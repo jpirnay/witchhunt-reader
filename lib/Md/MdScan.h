@@ -52,6 +52,7 @@ class MdScan final : public TextScan {
   bool stopped_ = false;
   uint32_t offset_ = 0;   // of the codepoint after the last one read
   uint32_t textEnd_ = 0;  // after the last one that is not blank
+  TextExtent extent_;
 
   // Both as the writer has them when it starts at spine_.
   MdFence fence_;

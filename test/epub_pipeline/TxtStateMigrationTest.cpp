@@ -1,5 +1,6 @@
 // The reading state of the old TXT and Markdown readers, which laid a file out line by line, taken over by the EPUB
 // reader.
+#include <BookCache.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -345,6 +346,27 @@ TEST_F(TxtState, ACutFirstOpenKeepsTheOldIndex) {
   Epub again(epub->getPath(), (work / "cache").string());
   ASSERT_TRUE(again.load(true, false));
   EXPECT_TRUE(fs::exists(cache / "index.bin"));
+}
+
+// Clear Reading Cache with Keep, after the update and before the text is opened once.
+TEST_F(TxtState, AClearBeforeTheFirstOpenKeepsTheBookmarksPlaces) {
+  writeOldProgress(2, pages[2], 5);
+  writeOldBookmarks({17});
+  writeIndex();
+  const std::string path = epub->getPath();
+  epub.reset();
+  ASSERT_TRUE(BookCache::clear(cache.generic_string(), BookCache::Keep::ReadingState));
+  ASSERT_FALSE(fs::exists(cache / "book.bin"));
+  epub = std::make_shared<Epub>(path, (work / "cache").string());
+  ASSERT_TRUE(epub->load(true, false));
+  ASSERT_TRUE(migrate());
+
+  BookmarkStore store;
+  store.load(cache.string());
+  ASSERT_EQ(store.getAll().size(), 1U);
+  EXPECT_EQ(store.getAll()[0].spineIndex, 1);
+  EXPECT_EQ(textAt(1, store.getAnchors()[0].offset, strlen(kPage17)), kPage17);
+  EXPECT_FALSE(fs::exists(cache / "index.bin"));
 }
 
 // The number a moved bookmark has until its chapter is laid out is no page: the page that has it was unstarred, and the

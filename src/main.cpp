@@ -9,6 +9,7 @@
 #include <Epub/CjkLineBreak.h>
 #include <Epub/Section.h>
 #include <Epub/WordShapeCache.h>
+#include <FileRespell.h>
 #include <FirmwareFiles.h>
 #include <FlashArea.h>
 #include <FontCacheManager.h>
@@ -2126,7 +2127,10 @@ void setup() {
   // A settings or password file that a save cut short left under its .bak name goes back before anything loads it.
   // The search reads all of /.crosspoint, so it runs only where a save can have been cut: not after a sleep, nor
   // after a planned restart.
-  if (!previousSessionSlept && !isSilentReboot) JsonFile::recoverCutSaves("/.crosspoint");
+  if (!previousSessionSlept && !isSilentReboot) {
+    JsonFile::recoverCutSaves("/.crosspoint");
+    FileRespell::recoverCutRename();
+  }
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();

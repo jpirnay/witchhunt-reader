@@ -34,7 +34,7 @@ The reader borrows wherever it can: Background-B and Background-C builds, the bl
 renderer.reclaimSecondaryBuffer()    // stop any standing lend (e.g. C3 BLE pool) before deciding
 GUI.drawPopup(STR_INDEXING)          // before any buffer change: drawing needs a resident buffer
 renderer.clearFontAccumulation()     // reset cumulative SD font metadata cache
-renderer.dropFontMetadata()          // drop SD font kern/interval tables
+renderer.releaseFontKernClasses()    // free the SD font's kern classes (the next page draw reads them again)
 resolvePendingImageHeadersFromFramebuffer()   // deferred image headers, walked in the lent buffer
 choose one:
   in place (X4 only, heapAllowsInPlaceBuild)   // buffer kept resident
@@ -44,7 +44,6 @@ section->createSectionFile(...)      // phase (a) inflate to html_<spine>.bin, p
 hand back:
   borrow  → returnSecondaryBuffer()  // cannot fail
   release → reallocSecondaryEvictingCaches(), else degraded mode / restart heuristic
-renderer.restoreFontMetadata()       // the caller, once the build returns
 ```
 
 The build releases instead of borrowing in two cases. The first is the Background-C failure latch (`forceBlockingBuildSpine_`): Background-C already built this spine in the borrowed buffer and ran out of heap, so the cure is the extra framebuffer of general heap a release gives. The second is having nothing to lend. An X4 in-place build that fails retries with the buffer released.

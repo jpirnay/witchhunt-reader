@@ -459,6 +459,8 @@ class Section {
   // The page a visible-text offset falls on, as getPageForVisibleTextOffset() will answer it, once
   // the build has laid out a page past it. nullopt until then.
   std::optional<uint16_t> activeBuildPageForVisibleOffset(uint32_t offset) const;
+  // Where a page the build has laid out starts, as getVisibleTextOffsetForPage() will answer it. nullopt before that.
+  std::optional<uint32_t> activeBuildVisibleOffsetForPage(uint16_t page) const;
   // Best-known total page count: the exact pageCount when no build is live (finalized) or once
   // the stream is consumed, otherwise a byte-based projection (pages so far scaled by the
   // consumed fraction) so a "page X of ~Y" display doesn't read off the small build watermark.

@@ -188,6 +188,10 @@ class HalStorage {
     if (!exists(path)) putFolder(path);
     return true;
   }
+  bool openFileForRead(const char*, const char* path, HalFile& file) {
+    file = open(path);
+    return file && !file.isDirectory();
+  }
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
     file = HalFile();
     file.key_ = "?";

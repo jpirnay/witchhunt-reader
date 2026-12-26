@@ -31,7 +31,7 @@ bool MdScan::finish() {
 void MdScan::onCodepoint(const uint32_t cp, const uint8_t bytes) {
   const uint32_t start = offset_;
   offset_ += bytes;
-  if (cp == 0) result_.nulBytes++;
+  if (cp == 0) extent_.onNul(result_, offset_);
   if (cp == TxtUtf8::kBad) result_.badSequences++;
   if (start < ScriptCount::kBytes && !fence_.isOpen()) {  // code is in no language
     if (cp == '\n' || cp == '\r') {
@@ -41,7 +41,10 @@ void MdScan::onCodepoint(const uint32_t cp, const uint8_t bytes) {
     }
   }
   lines_.push(cp, bytes, [this](const MdLines::Piece& piece) { onPiece(piece); });
-  if (cp != 0 && !txtIsBlank(txtShown(cp))) textEnd_ = offset_;
+  if (cp != 0 && !txtIsBlank(txtShown(cp))) {
+    textEnd_ = offset_;
+    extent_.onText(result_, offset_);
+  }
 }
 
 void MdScan::onPiece(const MdLines::Piece& piece) {

@@ -43,7 +43,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 152;  // v152: a table row inside a cell ends the cell and its row;
+constexpr uint8_t SECTION_FILE_VERSION = 153;  // v153: a table's lines stand as far apart as its rows were made for;
+                                               // v152: a table row inside a cell ends the cell and its row;
                                                // v151: a table's column has room for a bold word;
                                                // v150: a table cell stands where the book aligns it;
                                                // v149: a chapter's tags and attributes are read in either case;
@@ -3138,6 +3139,13 @@ std::optional<uint16_t> Section::activeBuildPageForVisibleOffset(const uint32_t 
   uint16_t page = 0;
   if (!buildState_->visitor->lookupVisibleOffsetInActiveBuild(offset, page)) return std::nullopt;
   return page;
+}
+
+std::optional<uint32_t> Section::activeBuildVisibleOffsetForPage(const uint16_t page) const {
+  if (!buildState_ || !buildState_->visitor) return std::nullopt;
+  uint32_t offset = 0;
+  if (!buildState_->visitor->lookupPageStartInActiveBuild(page, offset)) return std::nullopt;
+  return offset;
 }
 
 std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) {

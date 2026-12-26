@@ -250,6 +250,12 @@ console.log('- the converter');
   same(await suggestion(be), 'utf-16be', 'and UTF-16 BE');
   const bom = Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from('話\r\n', 'utf16le')]);
   same(await suggestion(bom), 'utf-16le', 'and by its BOM');
+  const padding = Buffer.alloc(5000);  // a download that broke off can end in it
+  check(await isUtf8(Buffer.concat([utf8Of('laocan-simp'), padding])), 'UTF-8 with NULs behind it needs nothing');
+  same(await suggestion(Buffer.concat([fixture('laocan-simp.gb18030'), padding])), 'gb18030', 'nor do they hide GB18030');
+  check(await isUtf8(Buffer.concat([Buffer.from('Rain.\n'), padding, Buffer.from('\n \t\r\n'), padding])),
+    'nor NULs with blanks between them');
+  check(!await isUtf8(padding), 'a file of NULs only is no text, as in the reader');
   const noBom = await T.convert(new File([bom], 'x.txt'), 'utf-16le');
   same(Buffer.from(await noBom.file.arrayBuffer()).toString('hex'), Buffer.from('話\r\n').toString('hex'),
     'which is not written; line ends stay');

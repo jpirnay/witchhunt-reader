@@ -94,8 +94,8 @@ class EpubReaderActivity final : public Activity {
   using NavigationTarget = EpubNavigationTarget;
 
   // Phase lifecycle for memory management at chapter boundaries.
-  // READING:      normal state — section loaded, SD font metadata resident
-  // PRECOMPILING: createSectionFile running — SD font metadata temporarily dropped
+  // READING:      normal state — section loaded
+  // PRECOMPILING: a section build is running
   enum class ReaderPhase : uint8_t { READING, PRECOMPILING };
   ReaderPhase readerPhase_ = ReaderPhase::READING;
 
@@ -600,6 +600,7 @@ class EpubReaderActivity final : public Activity {
     int spine = -1;
     int page = -1;
     uint32_t offset = 0;
+    NavigationTarget::PicturePage picture;
   };
   LandedText landedText_;
   // True while pageTurn() waits for the render lock: the one sign the render task can read that a turn is on its way.
@@ -1198,8 +1199,8 @@ class EpubReaderActivity final : public Activity {
   // What a restart to the reader must save first, since it skips onExit: the position, when it is authoritative (else
   // a page save still owed), and the link back stack.
   void saveStateForRestart();
-  // A layout change mid-session (a per-book override, the memory ladder's fewer families): the section goes, and
-  // the next render builds it again at the text on screen.
+  // A layout change mid-session (a per-book override, the orientation, a status bar of another height, the memory
+  // ladder's fewer families): the section goes, and the next render builds it again at the text on screen.
   void resetSectionKeepingPosition();
   void saveProgress(int spineIndex, int currentPage, int pageCount,
                     std::optional<uint16_t> paragraphIndex = std::nullopt,
@@ -1251,6 +1252,12 @@ class EpubReaderActivity final : public Activity {
   void prepareForOverlay(const char* overlay);
   // The deferred AA and the pre-render staged for the page dropped, `by` named in the log. Under RenderLock.
   void dropStagedPageWork(const char* by);
+  // The page a sync sends as the reader's, and its chapter's length. The caller holds the render lock.
+  struct SyncPlace {
+    int page = 0;
+    int pageCount = 0;
+  };
+  [[nodiscard]] SyncPlace placeForSync() const;
   void launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
                           const SyncPositionOverride* positionOverride = nullptr,
                           const SyncPostAction& postAction = {});
@@ -1579,6 +1586,8 @@ class EpubReaderActivity final : public Activity {
   void anchorNavTargetToCurrentPage();
   // Records the text `target` landed on, for readingOffset().
   void noteLandedText(const NavigationTarget& target);
+  // That text while the reader has not turned from its page.
+  [[nodiscard]] std::optional<NavigationTarget::TextPlace> landedPlace() const;
   // Where the reader is in the chapter's text, for a position that has to outlive the layout: the text they landed on
   // while they stay on that page, otherwise the page's start. The landed text sits somewhere on its page, so the
   // page's start would lie before it and every relayout would walk the reader back a little.

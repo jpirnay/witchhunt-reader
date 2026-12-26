@@ -1978,6 +1978,12 @@ bool ChapterHtmlSlimParser::lookupVisibleOffsetInActiveBuild(const uint32_t offs
   return false;
 }
 
+bool ChapterHtmlSlimParser::lookupPageStartInActiveBuild(const uint16_t page, uint32_t& offset) const {
+  if (page >= paragraphLutPerPage.size() - pageStartsAwaitingElement_) return false;
+  offset = paragraphLutPerPage[page].visibleTextOffset;
+  return true;
+}
+
 // Emit the current page, keeping paragraphLutPerPage and completedPageCount in lockstep.
 // Callers must ensure currentPage is non-null and carries content; the helper resets
 // currentPage to a fresh Page and zeroes currentPageNextY so the caller can keep building.
@@ -7493,6 +7499,7 @@ bool ChapterHtmlSlimParser::closeTableCell() {
     row.isHeaderRow = !row.cells.empty() &&
                       std::all_of(row.cells.begin(), row.cells.end(), [](const auto& cell) { return cell.isHeader; });
   }
+  if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // an open ruby's bases stay in this cell
   currentTableCell = nullptr;
   nextWordContinues = false;
   return true;
@@ -7575,7 +7582,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // paragraph fallback and drop the image).
   const uint16_t cellImageMaxHeight = static_cast<uint16_t>(
       std::min<int>(MAX_CELL_IMAGE_HEIGHT, std::max<int>(1, viewportHeight - 2 * TABLE_CELL_PADDING)));
-  const int lineHeight = lineCompression.apply(renderer.getLineHeight(fontId));
+  const int lineHeight = cellLineHeight();
 
   out.cells.clear();
   out.isHeaderRow = bufRow.isHeaderRow;
@@ -7747,6 +7754,10 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   return true;
 }
 
+uint16_t ChapterHtmlSlimParser::cellLineHeight() const {
+  return static_cast<uint16_t>(lineCompression.apply(renderer.getLineHeight(fontId)));
+}
+
 void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
   if (packer.rows.empty()) return;
 
@@ -7774,7 +7785,7 @@ void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
 #endif
   {
     fragment = makeUniqueNoThrow<PageTableFragment>(packer.cols, packer.widths, packer.totalWidth, fragTotalHeight,
-                                                    std::move(packer.rows),
+                                                    cellLineHeight(), std::move(packer.rows),
                                                     /*xPos=*/packer.xInset,
                                                     /*yPos=*/static_cast<int16_t>(currentPageNextY), packer.hasBorder);
   }
