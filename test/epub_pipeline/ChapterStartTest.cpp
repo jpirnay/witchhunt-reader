@@ -15,9 +15,9 @@
 #include "Epub/PagePreview.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
-#include "PageStart.h"
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
+#include "src/activities/reader/PageStart.h"
 
 namespace fs = std::filesystem;
 
@@ -509,7 +509,7 @@ TEST_F(ChapterStartTest, ThePageLaidOutAloneIsTheSame) {
     ASSERT_TRUE(page);
     PagePreviewFinder finder;
     ASSERT_TRUE(finder.begin(Section::sectionHtmlCachePath(epub->getCachePath(), 0),
-                             *section->getVisibleTextOffsetForPage(1), startsWith(*page), nullptr,
+                             *section->getVisibleTextOffsetForPage(1), PageStart(*page).starts, nullptr,
                              page->startsAtBreak));
     ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0));
     PagePreview place = finder.found();

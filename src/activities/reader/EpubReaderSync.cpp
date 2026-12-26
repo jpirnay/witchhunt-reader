@@ -114,6 +114,7 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   sync.visibleOffsetAtPage = 0;
   sync.visibleOffsetAtNextPage = UINT32_MAX;
   sync.hasVisibleOffset = false;
+  sync.savedPlaceUnread = !positionOverride && savedPlaceAwaited();
   if (place.text) {
     // Not from the section's tables: they are of another layout than the page, or not there yet. Its end is not known,
     // so only its first character is the same place to a comparison.
@@ -287,6 +288,8 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
   // estimated restorePage is plumbed through as fallbackPage so a LUT miss in the
   // target spine still lands the user on a sensible page rather than page 0.
   NavigationTarget restoreTarget;
+  std::optional<ProgressPpb> restoreShare;
+  if (sync.totalPagesInSpine > 0) restoreShare = ProgressPpb::of(restorePage, sync.totalPagesInSpine);
   if (sync.outcome == KOReaderSyncOutcomeState::APPLIED_REMOTE) {
     const int spineCount = epub->getSpineItemsCount();
     if (sync.resultSpineIndex < 0 || sync.resultSpineIndex >= spineCount) {
@@ -297,7 +300,9 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
     } else {
       restoreSpineIndex = sync.resultSpineIndex;
       restorePage = sync.resultPage;
-      restoreTarget = NavigationTarget::makeSynced(remotePlaceOf(sync));
+      const CrossPointPosition remote = remotePlaceOf(sync);
+      restoreTarget = NavigationTarget::makeSynced(remote);
+      restoreShare = remote.spineShare;
       LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d li[%u]=%d p[%u]=%d offset=%u/%d share=%u/%d",
               restoreSpineIndex, restorePage, sync.resultListItemIndex, sync.resultHasListItemIndex,
               sync.resultParagraphIndex, sync.resultHasParagraphIndex, sync.resultVisibleOffset,
@@ -321,12 +326,11 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
   // on progress.bin being read after this function ran, which clobbered the LUT target.
   // Live-state seeding is authoritative; the persistent write below is just for crash
   // recovery so a power loss before the next saveProgress() doesn't lose the synced
-  // spine/page. The next render's saveProgress() supplies the real percent before
-  // the user can return to the home screen.
+  // spine/page. The next render's saveProgress() supplies the page's own percent.
   currentSpineIndex = restoreSpineIndex;
   navTarget = restoreTarget;
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), restoreSpineIndex, restorePage, restorePageCount,
-                                0)) {
+                                percentOfShare(restoreSpineIndex, restoreShare))) {
     LOG_ERR("ERS", "Failed to persist sync restore to progress.bin; live state still seeded");
   } else {
     LOG_DBG("ERS", "Prepared progress.bin for sync restore: spine=%d page=%d/%d", restoreSpineIndex, restorePage,

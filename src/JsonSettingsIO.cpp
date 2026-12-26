@@ -161,7 +161,7 @@ bool writeStateFile(const JsonDocument& doc, const char* path) {
 bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path, const char* copyPath) {
   JsonDocument doc;
   doc["openEpubPath"] = s.openEpubPath;
-  doc["lastSleepImage"] = s.lastSleepImage;
+  doc["lastSleepPicture"] = s.lastSleepPicture;
   doc["readerActivityLoadCount"] = s.readerActivityLoadCount;
   doc["lastSleepFromReader"] = s.lastSleepFromReader;
   doc["recentBooksView"] = s.recentBooksView;
@@ -226,7 +226,7 @@ bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path, const
 
 void JsonSettingsIO::loadState(CrossPointState& s, const JsonDocument& doc) {
   s.openEpubPath = doc["openEpubPath"] | std::string("");
-  s.lastSleepImage = doc["lastSleepImage"] | SIZE_MAX;
+  s.lastSleepPicture = doc["lastSleepPicture"] | std::string("");
   s.readerActivityLoadCount = doc["readerActivityLoadCount"].as<uint8_t>();
   s.lastSleepFromReader = doc["lastSleepFromReader"].as<bool>();
   // Before Recent Books became a Browse Files list it had a grid/list switch: the grid is now

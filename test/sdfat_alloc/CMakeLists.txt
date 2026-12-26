@@ -63,3 +63,7 @@ target_compile_definitions(sdfat_test_api_host PUBLIC SERIAL_TEST_API=1)
 add_executable(SdFatAllocTest SdFatAllocTest.cpp)
 target_link_libraries(SdFatAllocTest PRIVATE crosspoint_test_common sdfat_host GTest::gtest_main)
 gtest_discover_tests(SdFatAllocTest)
+
+add_executable(SdFatPowerCutTest SdFatPowerCutTest.cpp)
+target_link_libraries(SdFatPowerCutTest PRIVATE crosspoint_test_common sdfat_host GTest::gtest_main)
+gtest_discover_tests(SdFatPowerCutTest)

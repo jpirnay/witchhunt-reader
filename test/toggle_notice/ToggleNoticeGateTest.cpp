@@ -65,6 +65,20 @@ TEST(ToggleNoticeGate, MeasuresTheWaitAcrossTheClockWrapping) {
   EXPECT_EQ(step(a, now(100)), Step::Paint);
 }
 
+// A profile that was not saved: nothing else says so, so the message waits out the screen the bars closed to open, and
+// a chapter laid out for longer than an ordinary message waits.
+TEST(ToggleNoticeGate, AMessageThatMustBeSeenIsNeverGivenUp) {
+  Asked a = asked(true);
+  a.mustBeSeen = true;
+  const unsigned long late = 1000 + ToggleNoticeGate::kMaxWaitMs + 1;
+  EXPECT_EQ(step(a, now(late, 20)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 21, /*busy=*/true)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 21)), Step::Paint);
+  EXPECT_EQ(step(a, now(1100, 21, false, /*activityChanges=*/8)), Step::Paint);
+  // Not before the new screen's first frame, which would draw over it.
+  EXPECT_EQ(step(a, now(1100, 20, false, /*activityChanges=*/8)), Step::Wait);
+}
+
 // The frame on the panel is lent to a chapter build (the C3s): it cannot be painted over.
 Now lent(const unsigned long ms, const bool screenDraws, const uint32_t renderPasses = 20, const bool busy = false) {
   Now n = now(ms, renderPasses, busy);
@@ -227,6 +241,34 @@ TEST(ToggleNoticeGate, AMessageUntilAPressIsNotPaintedAgainAfterAPassThatPutNoth
   Now read = drewAhead(1000 + 5000);
   read.presses = 5;
   EXPECT_EQ(clear(untilPress(), read), Clear::Redraw);
+}
+
+// The reader bars opened over a page with "Profile: Large" on it kept half of the message beside them (Murphy M3).
+TEST(ToggleNoticeGate, IsOnTheFrameUntilTheScreenDrawsAnother) {
+  ToggleNoticeGate::Shown shown;
+  shown.activityChanges = 7;
+  shown.framePasses = 20;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown, 7, 20));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 7, 21)) << "a frame of the screen's own has drawn over it";
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 8, 20)) << "another screen has replaced the one it went up over";
+}
+
+// "Touch Lock: On" over the open reader bars stayed until they closed: the pass that was to take it down painted
+// nothing, as the bars had not changed. That pass still finds it on the frame.
+TEST(ToggleNoticeGate, IsStillOnTheFrameInThePassThatTakesItDown) {
+  const Now due = now(1000 + kShowMs);
+  ASSERT_EQ(clear(shown(), due), Clear::Redraw);
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown(), due.activityChanges, due.framePasses));
+}
+
+// A message the page itself is to draw, during a chapter's build: the bars opened before the loop noted which frame it
+// came with.
+TEST(ToggleNoticeGate, IsOnTheFrameFromTheHandover) {
+  Shown handed = shown();
+  handed.awaitsFrame = true;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses));
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses + 1));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(handed, handed.activityChanges + 1, handed.framePasses + 1));
 }
 
 }  // namespace

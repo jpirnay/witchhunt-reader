@@ -29,6 +29,9 @@ struct PagePreview {
   // Set by the search for a page that starts with text: `begin` comes after a picture or a rule that stands before that
   // text. Not so where they are in one paragraph, which the page then begins with, the picture with it.
   bool pastPicture = false;
+  // And that picture is in the paragraph the text goes on in: a small one, set in the text's own line or in the one
+  // before it. The names of the elements do not tell which.
+  bool afterLinePicture = false;
   // The page starts at a break of the book's own (Page::startsAtBreak, or ::endsAtBreak of the one before it): the
   // space above its first block is on it, and the blank lines before that.
   bool startsAtBreak = false;

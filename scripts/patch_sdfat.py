@@ -48,6 +48,18 @@ And two are ours for the serial test API (CMD:CARDFAULT, lib/hal/CardReadFault.h
         same code as without the patch.
   0008  ExFatPartition: the same for exFAT.
 
+And three are ours for what a power cut or a refused access leaves in a folder; 0004, 0005
+and 0006 hold the rest of it, since one patch owns each file
+(test/sdfat_alloc/SdFatPowerCutTest.cpp):
+
+  0009  FatFileLFN: a long name whose entry was never written no longer hides the
+        files after it, and the entry of a removed or emptied file goes before its clusters.
+  0010  ExFatPartition: freeing clusters that are free already is no error, so a
+        file whose removal was cut short can be removed, and the search for a
+        free one ends on a full card.
+  0011  ExFatFile: an entry left without its others is not taken for a file, nor
+        for the start of the next one.
+
 Their safety gates come along too: SdFat must be exactly the release the patches were
 reviewed against, and every file a patch touches must hash to that release's bytes or
 to the reviewed patched bytes. Everything is checked before anything is written, and
@@ -119,19 +131,19 @@ PATCHES = (
         "0004-keep-free-cluster-search-moving-forward.patch",
         "src/FatLib/FatPartition.cpp",
         "36163b3dc4ee985da9a6c6fb99b635fb5b63255d35fa5b3ccc1778db1534c0fe",
-        "d50ebd94f6dfc5fc1dfe90352a5bca069fe9f440f5f5b7fe489709b9fa40f6aa",
+        "15bf921b29603dd2c98850c4ccfce19f20b259f720352e407f2e2e7168de510c",
     ),
     (
         "0005-zero-new-folder-cluster-fat.patch",
         "src/FatLib/FatFile.cpp",
         "c1757a57ea134df2aab650d2db109b7d731f66cf309e5a070a9b50667c258948",
-        "ab8864911b054edd59e8eeb427a33cb4379486b55f169fa9c5b7b6409f498616",
+        "2bdedee269c8cd149541007efd9a3d63aef6885ffd2be466b1dc2391daca05e3",
     ),
     (
         "0006-zero-new-folder-cluster-exfat.patch",
         "src/ExFatLib/ExFatFileWrite.cpp",
         "439e1fe566bc04c8e53962eeb8bdd91c89d5358cfff20bcf8be90c742e683ea4",
-        "ad7adea85952502927ac62c1674a6e5f499efd9ae2b95000be433f231ceb0a4b",
+        "2b26de23b3d11b88ad314b5427756bdec4aa0ccc699b7959527ec9074aa68002",
     ),
     (
         "0007-fail-card-reads-in-test-builds.patch",
@@ -144,6 +156,24 @@ PATCHES = (
         "src/ExFatLib/ExFatPartition.h",
         "7d542a80c4e68c52ec1c53b349e72d3fa8a271c18a02d28332a3d75aff9fef04",
         "f3ac0cdd7240ae00ceae3609eea92c8f748c82bb761e263d75baef5d34d13373",
+    ),
+    (
+        "0009-keep-a-folder-usable-after-a-power-cut-fat.patch",
+        "src/FatLib/FatFileLFN.cpp",
+        "e7a13328625505c5f2c18279087a36d90b308bc7c97513371a6ce14884026be2",
+        "fc96efc9ad3f8861d95233b67ba918c010a8558662013068f9759aef9b80f53c",
+    ),
+    (
+        "0010-free-clusters-that-are-free-exfat.patch",
+        "src/ExFatLib/ExFatPartition.cpp",
+        "50f5d03be0f0f6c282bbbecd5b1d20c76c1ee095850c057394e977689f77aa3b",
+        "c0606feb1e129e7252dd1827872041bab6caa5d5e05426c7a50f67c4c401f2bb",
+    ),
+    (
+        "0011-keep-a-folder-usable-after-a-power-cut-exfat.patch",
+        "src/ExFatLib/ExFatFile.cpp",
+        "ebcdb4c15e9200caf15a93095a37428d987e96da0f85733104550373ce6f0aa0",
+        "001a3e32a0e8872412555b77578b6f1f38e7494ecd086a2ba054d47aa049789c",
     ),
 )
 
