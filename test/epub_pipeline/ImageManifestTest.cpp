@@ -400,6 +400,7 @@ TEST_F(ImageManifestFixture, AFailedReadOfTheListIsTriedAgain) {
   HalFile::failReadAtTimes = 1;
   EXPECT_TRUE(manifest.find(name, d));
   EXPECT_EQ(d.width, 1);
+  manifest.persistIfDirty();  // the next build: what this one found is no longer in memory
 
   HalFile::failReadAt = kFirstRecord;
   HalFile::failReadAtTimes = -1;
