@@ -370,6 +370,9 @@ class CssParser {
   }
   void setLeanResolve(bool enable) { leanResolve_ = enable; }
   bool leanResolve() const { return leanResolve_; }
+  // With less free heap than this resolveStyle() reads no rules from the card and counts a skip. Whoever holds memory
+  // while styles are resolved leaves it that much.
+  [[nodiscard]] size_t resolveHeapFloor() const;
 
   // Background images. The renderer cannot paint behind text, so an element's background picture
   // reaches the page as a picture of its own, placed after the element's content (see

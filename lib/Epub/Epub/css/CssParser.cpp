@@ -3762,6 +3762,8 @@ void CssParser::applyComplexRules(const uint64_t self, const Ancestry* ancestry,
 
 // Style resolution
 
+size_t CssParser::resolveHeapFloor() const { return leanResolve_ ? LEAN_MIN_FREE_HEAP_FOR_CSS : MIN_FREE_HEAP_FOR_CSS; }
+
 CssStyle CssParser::resolveStyle(const std::string& tagName, const std::string& classAttr, const std::string& idAttr,
                                  const Ancestry* ancestry, bool* dependsOnAncestors) const {
   return resolve(tagName, classAttr, idAttr, ancestry, dependsOnAncestors, {});
@@ -3782,7 +3784,7 @@ CssStyle CssParser::resolve(const std::string& tagName, const std::string& class
   // Lean/arena builds keep the resolver's footprint off the heap (index in arena, hot cache
   // disabled), so they stay correct at the lower LEAN_MIN_FREE_HEAP_FOR_CSS floor. RESIDENT
   // lookups ignore lowHeapMode entirely inside lookupRules — they touch no SD.
-  const bool lowHeapMode = freeHeap < (leanResolve_ ? LEAN_MIN_FREE_HEAP_FOR_CSS : MIN_FREE_HEAP_FOR_CSS);
+  const bool lowHeapMode = freeHeap < resolveHeapFloor();
   if (lowHeapMode) {
     if (!lowHeapWarningLogged) {
       lowHeapWarningLogged = true;
@@ -3792,8 +3794,7 @@ CssStyle CssParser::resolve(const std::string& tagName, const std::string& class
       // once already. Resident rulesets serve every lookup from the arena, so a skip there is
       // harmless: say so rather than warning about missing styles that cannot happen.
       LOG_DBG("CSS", "Low heap (%u bytes) below %s floor (%u), skipping disk CSS lookups (%s)", freeHeap,
-              leanResolve_ ? "LEAN" : "full",
-              static_cast<unsigned>(leanResolve_ ? LEAN_MIN_FREE_HEAP_FOR_CSS : MIN_FREE_HEAP_FOR_CSS),
+              leanResolve_ ? "LEAN" : "full", static_cast<unsigned>(resolveHeapFloor()),
               arenaResident_ ? "harmless: ruleset is arena-resident" : "styles may be missing");
     }
     resolveStats_.lowHeapSkips++;
