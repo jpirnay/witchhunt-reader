@@ -3,13 +3,16 @@
 // (ProtectedBookPipelineTest.cpp).
 #include <BookSession.h>
 #include <CacheAtRest.h>
+#include <HalStorage.h>
 #include <ProtectionManifest.h>
 
 namespace book_protection {
 OpenResult openBook(const std::string&, const std::string&, uint64_t, bool, BuildArena*) { return OpenResult::Plain; }
 void closeBook(const std::string&) {}
 std::string manifestPath(const std::string& cacheDir) { return cacheDir + "/protect.bin"; }
-// Every book is plain here, so nothing calls it; a test that marks a folder itself does so through Storage.
+// Every book is plain here, so nothing calls encipherCache(); a test that marks a folder itself does so through
+// Storage.
+bool cacheEnciphered(const std::string& cacheDir) { return Storage.cacheFolderEnciphered(cacheDir.c_str()); }
 bool encipherCache(const std::string&, const std::string&) { return true; }
 ManifestProbe probeManifest(const std::string&) {
   ManifestProbe probe;

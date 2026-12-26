@@ -77,7 +77,8 @@ std::string_view nameBeforeSetAside(const std::string_view name) {
 bool isReadingState(const std::string_view fileName) {
   const std::string_view name = nameBeforeSetAside(fileName);
   return name == "progress.bin" || name == "linkstack.bin" || name == "bookmarks.bin" || name == "kosync_push.bin" ||
-         name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin";
+         name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin" ||
+         name == kPlainStateFolder;
 }
 
 bool isCoverImage(const std::string_view name) {
@@ -86,7 +87,15 @@ bool isCoverImage(const std::string_view name) {
 }
 
 bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, const Removal removal) {
-  if (!Storage.exists(cacheDir.c_str())) return true;
+  switch (Storage.lookUp(cacheDir.c_str())) {
+    case HalStorage::Found::Yes:
+      break;
+    case HalStorage::Found::No:
+      return true;
+    case HalStorage::Found::Unknown:
+      LOG_ERR("BKC", "%s: the card does not say whether it is there", cacheDir.c_str());
+      return false;
+  }
   const std::string cacheRoot = cacheDir.substr(0, cacheDir.find_last_of('/'));
 
   if (keep == Keep::Nothing && !keepCovers) {
@@ -105,6 +114,7 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
   char name[128];
   bool allRemoved = true;
   bool anyKept = false;
+  bool marked = false;
   for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
     HalSystem::feedWatchdog();
     entry.getName(name, sizeof(name));
@@ -118,7 +128,10 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
     // marker they read as noise, which the book's next open takes for an older cache's reading state and enciphers
     // once more under a new salt (book_protection::encipherCache): the position and the bookmarks lost for good. It
     // stays while anything else does; with nothing else kept it goes with the folder below.
-    if (std::string_view(name) == cache_cipher::kMarkerName) continue;
+    if (std::string_view(name) == cache_cipher::kMarkerName) {
+      marked = true;
+      continue;
+    }
     // A subdirectory (spines/, img/, fonts/) goes as a whole: a plain file remove refuses one.
     const std::string path = cacheDir + "/" + name;
     if (!(isDir ? removeFolder(cacheRoot, path, removal) : Storage.remove(path.c_str()))) {
@@ -126,10 +139,18 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
       allRemoved = false;
     }
   }
+  // Cut short, the listing says nothing about what is behind the cut: position and bookmarks may be.
+  if (dir.listingCut()) {
+    LOG_ERR("BKC", "%s: its listing was cut short, not all of it is cleared", cacheDir.c_str());
+    allRemoved = false;
+  }
   dir.close();
 
-  // A book never opened has no reading state, and a folder with nothing in it is no use to keep.
-  if (!anyKept && !Storage.removeDir(cacheDir.c_str())) {
+  // A book never opened has no reading state, and a folder with nothing in it is no use to keep. rmdir(), which refuses
+  // a folder that holds something: what is in it now is what the listing did not name.
+  if (!anyKept && allRemoved &&
+      !((!marked || Storage.remove((cacheDir + "/" + cache_cipher::kMarkerName).c_str())) &&
+        Storage.rmdir(cacheDir.c_str()))) {
     LOG_ERR("BKC", "Failed to remove %s", cacheDir.c_str());
     allRemoved = false;
   }

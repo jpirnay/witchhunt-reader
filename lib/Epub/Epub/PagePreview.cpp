@@ -206,6 +206,7 @@ void PagePreviewFinder::settle(int depth, uint32_t begin, uint32_t offset) {
   found_.offset = offset;
   found_.begin = begin;
   found_.pastPicture = picture_ < begin;  // kNone is not
+  found_.afterLinePicture = found_.pastPicture && pictureBlock_ >= 0;
   found_.tagCount = 0;
   for (int i = bodyDepth_; i < depth; ++i) found_.tags[found_.tagCount++] = {open_[i].begin, open_[i].items};
 }
