@@ -30,6 +30,7 @@ class BookBinIntegrityTest : public testing::Test {
 
   void TearDown() override {
     HalFile::failWritesFrom = -1;
+    HalFile::failReadIn = -1;
     std::error_code ec;
     fs::remove_all(dir_, ec);
   }
@@ -129,6 +130,34 @@ TEST_F(BookBinIntegrityTest, OneWhoseBookCannotBeOpenedIsNotKept) {
   writePasses(cache, 4);
   EXPECT_FALSE(cache.buildBookBin(dir_ + "/missing.epub", metadata()));
   EXPECT_FALSE(fs::exists(bookBin()));
+}
+
+// One read of the build fails, each in its turn. What it brought is a name, a chapter or a size, and book.bin is used
+// as it is on every later open: it is the same as ever, or there is none.
+TEST_F(BookBinIntegrityTest, OneMadeWithoutAFailedReadsBytesIsNotKept) {
+  BookMetadataCache cache(cacheDir_);
+  writePasses(cache, 1500);  // more spine numbers and TOC records than one read of each brings
+  ASSERT_TRUE(cache.buildBookBin(book_.path, metadata()));
+  const std::string whole = bytes();
+  int refused = 0;
+  long read = 1;
+  for (;; read++) {
+    SCOPED_TRACE(read);
+    fs::remove(bookBin());
+    HalFile::failReadIn = read;
+    const bool built = cache.buildBookBin(book_.path, metadata());
+    const bool failed = HalFile::failReadIn < 0;
+    HalFile::failReadIn = -1;
+    if (built) {
+      EXPECT_TRUE(bytes() == whole);
+    } else {
+      refused++;
+      EXPECT_FALSE(fs::exists(bookBin()));
+    }
+    if (!failed) break;  // there are not that many
+  }
+  std::printf("[ bookbin  ] %ld reads, %d of them needed\n", read - 1, refused);
+  EXPECT_GT(refused, 10);
 }
 
 // What book.bin is made from: a spine or a TOC the card took half of is a book with chapters missing.

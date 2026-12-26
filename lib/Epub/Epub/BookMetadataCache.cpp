@@ -506,6 +506,17 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     Storage.remove(bookBinPath.c_str());
     return false;
   };
+  // A read of the passes' files that the card failed left out a name or a chapter, and every record behind it is read
+  // from the wrong place. book.bin is used as it is on every later open. Asked on the way too: a chapter by a wrong
+  // name costs a walk of the whole archive's directory.
+  const auto passesUnread = [&] {
+    if (!spineReader.cardFailed() && !tocReader.cardFailed() &&
+        (tocSpineReader.has_value() ? !tocSpineReader->cardFailed() : tocCount == 0)) {
+      return false;
+    }
+    LOG_ERR("BMC", "The card did not give back what the passes wrote: no book.bin");
+    return true;
+  };
 
   FirstTocEntries firstTocEntries(tocSpineReader.has_value() ? &*tocSpineReader : nullptr, tocCount, spineCount);
   if (!firstTocEntries.ready()) {
@@ -569,6 +580,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     readSpineEntry(spineReader, spineScratch);
 
     spineScratch.tocIndex = firstTocEntries.of(i);
+    if (passesUnread()) return abandon();
 
     // Not a huge deal if we don't fine a TOC entry for the spine entry, this is expected behaviour for EPUBs
     // Logging here is for debugging
@@ -632,6 +644,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     readTocWithSpine(tocScratch);
     writeTocEntry(bookWriter, tocScratch);
   }
+  if (passesUnread()) return abandon();
 
   // Patch tocReliable placeholder in header A. Everything buffered must be on disk before the
   // out-of-band seek writes through the raw file handle.
