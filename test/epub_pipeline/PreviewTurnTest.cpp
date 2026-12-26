@@ -27,6 +27,7 @@
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/LayoutPreviewPages.h"
 #include "src/activities/reader/PageElementKey.h"
+#include "src/activities/reader/PageStart.h"
 
 namespace fs = std::filesystem;
 
@@ -150,16 +151,6 @@ uint32_t textBefore(const std::string& body, const std::string& element) {
     if (body[i] == '>') tag = false;
   }
   return text;
-}
-
-// What a page starts with, as the reader asks it.
-Starts startOf(const Page& page) {
-  for (const auto& el : page.elements) {
-    if (el->getTag() == TAG_PageBox) continue;
-    if (el->getTag() == TAG_PageLine) return Starts::Text;
-    return el->getTag() == TAG_PageTable ? Starts::Table : Starts::Other;
-  }
-  return Starts::Other;
 }
 
 class PreviewTurn : public ::testing::Test {
@@ -367,7 +358,7 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
       startsWithPicture_ = false;
     } else {
       ASSERT_NO_FATAL_FAILURE(
-          findPlace(old.getVisibleTextOffsetForPage(static_cast<uint16_t>(n)).value_or(0), startOf(*page)));
+          findPlace(old.getVisibleTextOffsetForPage(static_cast<uint16_t>(n)).value_or(0), PageStart(*page).starts));
     }
     ASSERT_NO_FATAL_FAILURE(layOut());
     out.pages++;

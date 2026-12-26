@@ -169,6 +169,10 @@ struct EpubNavigationTarget {
   // found by its offset alone; for what is no text the page is read for turnsFrom. Not for a turn back from a page that
   // starts with a picture at offset 0: that one is the chapter's first.
   void turnOff(Section& shown, const PagePreview& place, bool startsWithPicture, bool forward);
+  // Whether the page of `section` on screen, which starts with a picture or a rule, starts with the first one after the
+  // text before it. The search for its place goes by that text alone (PagePreviewFinder::Starts::Other), and would come
+  // to an earlier picture's page. Reads the page before it; false where that fails.
+  [[nodiscard]] static bool isFirstAfterText(Section& section);
   // Kind::VisibleOffset: its page in `section`, laid out or being laid out; nullopt until the build has come past it.
   // -1 for a turn back out of the chapter. A turn reads up to six pages for it: asked once, not in a pass that
   // repeats.

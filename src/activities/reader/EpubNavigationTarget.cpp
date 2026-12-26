@@ -363,6 +363,18 @@ EpubNavigationTarget::PicturePage picturePageOf(const Section& section, const ui
 }
 }  // namespace
 
+bool EpubNavigationTarget::isFirstAfterText(Section& section) {
+  const int before = section.currentPage - 1;
+  if (before < 0) return true;
+  // The pages of a run of pictures all start at the same text.
+  const auto start = startOfPage(section, before + 1);
+  if (!start || startOfPage(section, before) == start) return false;
+  const auto page = readPage(section, before);
+  if (!page) return false;
+  const uint8_t last = PageLook(*page).last.kind;
+  return last == TAG_PageLine || (last == TAG_PageTable && !page->hasImages());
+}
+
 std::optional<int> EpubNavigationTarget::placeIn(const Section& section) const {
   const auto text = pageOfText(section, visibleOffset);
   if (picture.number < 0) return text;

@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 
+#include "PageStart.h"
 #include "ReaderLayoutControls.h"
 #include "ReaderLayoutValues.h"
 
@@ -48,6 +49,7 @@ struct LayoutPreview {
 
   Place state = Place::Looking;
   std::unique_ptr<PagePreviewFinder> finder;  // while Looking
+  PageStart lookedFor;                        // how the page it looks for starts
   PagePreview place;                          // once Found
 
   // The last layout the chapter's section had whole, and the page in it. A change that comes while the chapter is laid

@@ -21,6 +21,7 @@
 #include "SyntheticBook.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/LayoutPreviewPages.h"
+#include "src/activities/reader/PageStart.h"
 
 namespace fs = std::filesystem;
 
@@ -78,20 +79,10 @@ std::string describe(const Page& page) {
   return out.str();
 }
 
-// What the page starts with, as the reader asks it (a frame around it is drawn first).
-PagePreviewFinder::Starts startsWith(const Page& page) {
-  for (const auto& el : page.elements) {
-    if (el->getTag() == TAG_PageBox) continue;
-    if (el->getTag() == TAG_PageLine) return PagePreviewFinder::Starts::Text;
-    if (el->getTag() == TAG_PageTable) return PagePreviewFinder::Starts::Table;
-    return PagePreviewFinder::Starts::Other;
-  }
-  return PagePreviewFinder::Starts::Text;
-}
-
 struct Compared {
   int pages = 0;
   int same = 0;
+  int notFound = 0;  // of those pages: the reader has no place for it, and lays the chapter out at each change
   std::string differences;
 };
 
@@ -118,12 +109,24 @@ void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& re
                               std::to_string(section.pageCount) + " at " + std::to_string(*offset);
     PagePreview place;
     if (n > 0) {
-      PagePreviewFinder finder;
-      ASSERT_TRUE(finder.begin(Section::sectionHtmlCachePath(epub->getCachePath(), spine), *offset, startsWith(*page)))
-          << where;
-      ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0)) << where;
-      place = finder.found();
-      ASSERT_LE(place.offset, *offset) << where;
+      // As EpubReaderActivity::beginPreview and lookForPreviewPlace have it.
+      const PageStart start(*page);
+      const bool canBeFound =
+          start.starts != PagePreviewFinder::Starts::Other || EpubNavigationTarget::isFirstAfterText(section);
+      if (canBeFound) {
+        PagePreviewFinder finder;
+        ASSERT_TRUE(finder.begin(Section::sectionHtmlCachePath(epub->getCachePath(), spine), *offset, start.starts))
+            << where;
+        ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0)) << where;
+        place = finder.found();
+        ASSERT_LE(place.offset, *offset) << where;
+      }
+      if (!canBeFound || start.losesPicture(place)) {
+        out.pages++;
+        out.notFound++;
+        if (getenv("PREVIEW_DIFFS")) out.differences += where + "\n--- no place\n" + describe(*page);
+        continue;
+      }
     }
     {
       Section preview(epub, spine, renderer);
@@ -234,7 +237,7 @@ void chain(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& rend
     PagePreview place;
     if (n > 0) {
       PagePreviewFinder finder;
-      ASSERT_TRUE(finder.begin(html, *old.getVisibleTextOffsetForPage(n), startsWith(*first))) << where;
+      ASSERT_TRUE(finder.begin(html, *old.getVisibleTextOffsetForPage(n), PageStart(*first).starts)) << where;
       ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0)) << where;
       place = finder.found();
       if (place.offset != *old.getVisibleTextOffsetForPage(n)) continue;  // a table's row taken whole
@@ -397,6 +400,7 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
     }
     all.pages += here.pages;
     all.same += here.same;
+    all.notFound += here.notFound;
   }
   EXPECT_GT(all.pages, 1900);
   // Not the same, with what PREVIEW_DIFFS=1 shows of each: a page inside a paragraph of hundreds of words, whose lines
@@ -527,7 +531,7 @@ TEST(PagePreview, TurnsOnFromAPicturesPageToTheText) {
     PagePreview place;
     if (shown > 0) {
       PagePreviewFinder finder;
-      ASSERT_TRUE(finder.begin(html, *chapter.getVisibleTextOffsetForPage(shown), startsWith(*shownPage)));
+      ASSERT_TRUE(finder.begin(html, *chapter.getVisibleTextOffsetForPage(shown), PageStart(*shownPage).starts));
       ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0));
       place = finder.found();
     }
@@ -565,6 +569,65 @@ TEST(PagePreview, TurnsOnFromAPicturesPageToTheText) {
     EXPECT_FALSE(textPage->hasImages());
   }
   fs::remove_all(work);
+}
+
+// The place of a page is looked for by the text before it. Two kinds of page cannot be told by that: one that starts
+// with a picture after another picture, and one whose first line starts with a small picture inside a paragraph. The
+// reader has no place for those, and never shows another page in their stead.
+TEST(PagePreview, HasNoPlaceForAPageItWouldNotComeTo) {
+  const fs::path work = fs::temp_directory_path() / ("page_preview_no_place_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const std::vector<SyntheticFile> files = {{"full.png", "image/png", syntheticPngHeader(300, 240)},
+                                            {"half.png", "image/png", syntheticPngHeader(100, 96)},
+                                            {"i.png", "image/png", syntheticPngHeader(20, 20)}};
+  const auto picture = [](const char* const name) {
+    return std::string("<p><img src=\"") + name + ".png\" alt=\"" + name + "\"/></p>";
+  };
+  const std::string small = "<img src=\"i.png\" alt=\"i\"/>";
+  // A paragraph with a small picture before each of its words, which ends up at the start of a line, and of a page.
+  std::string beforeEach = "<p>";
+  // And one with it after each, which leaves it at the end of the line before the page's.
+  std::string afterEach = "<p>";
+  for (int i = 0; i < 40; ++i) {
+    const std::string word = "wordwordword" + std::to_string(10 + i);
+    beforeEach += small + "\u00a0" + word + " ";
+    afterEach += word + "\u00a0" + small + " ";
+  }
+  beforeEach += "</p>";
+  afterEach += "</p>";
+  constexpr int kSome = -1;
+  constexpr int kAny = -2;
+  struct Case {
+    const char* name;
+    std::string body;
+    int notFound;  // or kSome, kAny
+  };
+  const Case cases[] = {
+      {"pictures alone", picture("full") + picture("full") + picture("full"), 2},
+      {"pictures after text", "<p>aaa</p>" + picture("full") + picture("full") + "<p>bbb</p>", 1},
+      {"a picture after one on the text's page", "<p>aaa</p>" + picture("half") + picture("full") + "<p>bbb</p>", 1},
+      {"a picture after a rule on the text's page", "<p>aaa</p><hr/>" + picture("full") + "<p>bbb</p>", 1},
+      {"one picture between texts", "<p>aaa</p>" + picture("full") + "<p>bbb</p>", 0},
+      {"a small picture before each word", "<p>aaa</p>" + beforeEach, kSome},
+      // The line can read from the right, so one that ends with a picture counts as one that starts with it.
+      {"a small picture after each word", "<p>aaa</p>" + afterEach, kAny},
+  };
+  int index = 0;
+  for (const Case& it : cases) {
+    SCOPED_TRACE(it.name);
+    const auto epub = syntheticBook(work, index++, it.body, files);
+    GfxRenderer renderer;
+    Compared here;
+    compare(epub, 0, renderer, here, it.name);
+    if (HasFatalFailure()) break;
+    EXPECT_GT(here.pages, 1);
+    if (it.notFound == kSome) EXPECT_GT(here.notFound, 0);
+    if (it.notFound >= 0) EXPECT_EQ(it.notFound, here.notFound);
+    EXPECT_EQ(here.pages, here.same + here.notFound) << here.differences;
+  }
+  std::error_code ignored;
+  fs::remove_all(work, ignored);
 }
 
 // A page that starts with the line that names a picture is not turned on to by its text, which is after that line.
@@ -814,6 +877,14 @@ TEST(PagePreviewFinder, ReadsOnFromAPictureInsideAParagraphsText) {
   EXPECT_TRUE(begins(text.rest, "bbb</p>")) << text.rest;
   EXPECT_EQ("body p ", text.open);
   EXPECT_TRUE(text.preview.pastPicture);
+  EXPECT_TRUE(text.preview.afterLinePicture);
+  // Not one of a paragraph before, nor one the page starts with.
+  const auto afterLine = [](const char* const body) { return placeOf(document(body), 3).preview.afterLinePicture; };
+  EXPECT_FALSE(afterLine("<p>aaa <img src=\"a.png\"/></p><p>bbb</p>"));
+  EXPECT_FALSE(afterLine("<p>aaa</p><p><img src=\"a.png\"/></p><p>bbb</p>"));
+  EXPECT_FALSE(afterLine("<p>aaa</p><p><img src=\"a.png\"/>bbb</p>"));
+  EXPECT_FALSE(afterLine("<p>aaa <img src=\"a.png\"/><br/>bbb</p>"));
+  EXPECT_TRUE(afterLine("<p>aaa <img src=\"a.png\"/> <i>bbb</i></p>"));
 }
 
 // A row set as paragraphs can have its pictures below its text: they are past once the table is.
