@@ -2529,6 +2529,7 @@ void CssParser::clear() {
   // carry the lean flag or a now-dangling arena pointer into the next (possibly heap-backed) one.
   indexArena_ = nullptr;
   arenaLoadAttempted_ = false;
+  rulesRefused_ = false;
   leanResolve_ = false;
 }
 
@@ -2999,6 +3000,7 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
   // The ruleset lives in arena memory (a heap-free fill), so load it even under heap pressure.
   if (indexArena_) {
     if (!ensureCacheIndexLoaded()) {
+      if (rulesRefused_) resolveStats_.lowHeapSkips++;
       return false;
     }
 
@@ -3037,6 +3039,7 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
     return false;
   }
   if (!ensureCacheIndexLoaded()) {
+    if (rulesRefused_) resolveStats_.lowHeapSkips++;
     return false;
   }
   return readAll(cacheRuleOffsets_.data(), cacheRuleOffsets_.data() + cacheRuleOffsets_.size(), true);
@@ -3050,6 +3053,7 @@ bool CssParser::ensureCacheIndexLoaded() const {
     if (arenaLoadAttempted_) return false;  // see the member: one load per build, at setup
     arenaLoadAttempted_ = true;
   }
+  rulesRefused_ = false;
 
   if (cachePath.empty()) {
     return false;
@@ -3067,7 +3071,11 @@ bool CssParser::ensureCacheIndexLoaded() const {
   };
 
   uint8_t version = 0;
-  if (file.read(&version, 1) != 1 || version != CssParser::CSS_CACHE_VERSION) {
+  if (file.read(&version, 1) != 1) {  // the card, not the cache: it stays
+    file.close();
+    return false;
+  }
+  if (version != CssParser::CSS_CACHE_VERSION) {
     return discard();
   }
 
@@ -3114,6 +3122,7 @@ bool CssParser::ensureCacheIndexLoaded() const {
     }
     if (table == nullptr || file.read(table, complexBytes) != complexBytes || !complexTableValid(table, complexBytes)) {
       LOG_ERR("CSS", "Could not load %u bytes of complex CSS rules", static_cast<unsigned>(complexBytes));
+      rulesRefused_ = table == nullptr;
       file.close();
       dropIndex();
       return false;
@@ -3154,6 +3163,7 @@ bool CssParser::ensureCacheIndexLoaded() const {
       auto* idx = static_cast<SelectorEntry*>(indexArena_->alloc(indexBytes, alignof(SelectorEntry)));
       if (!idx || !file.seek(CssParser::CSS_CACHE_HEADER_BYTES + complexBytes_) ||
           file.read(reinterpret_cast<uint8_t*>(idx), indexBytes) != static_cast<int>(indexBytes)) {
+        rulesRefused_ = idx == nullptr;
         file.close();
         return false;  // arena exhausted or short read — caller falls back to a released build
       }
@@ -3172,6 +3182,7 @@ bool CssParser::ensureCacheIndexLoaded() const {
     const size_t indexBytes = static_cast<size_t>(ruleCount) * sizeof(SelectorEntry);
     if (ruleCount > cacheRuleOffsets_.capacity() && !heapHasBlockFor(indexBytes)) {
       LOG_ERR("CSS", "No %zu bytes for the index of %u rules", indexBytes, static_cast<unsigned>(ruleCount));
+      rulesRefused_ = true;
       file.close();
       dropIndex();
       return false;

@@ -1102,8 +1102,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
   // Try to load existing cache first
   if (!retryLostToc && bookMetadataCache->load()) {
     if (!skipLoadingCss) {
-      // Rebuild CSS cache when missing or when cache version changed (loadFromCache removes stale file)
-      if (!cssParser->hasCache() || !cssParser->loadFromCache()) {
+      // Rebuild CSS cache when missing or when cache version changed (loadFromCache removes stale file). One whose
+      // rules there is no memory for right now is good: it stays, with the chapters laid out by it, and is asked for
+      // again by the next build.
+      if (!cssParser->hasCache() || (!cssParser->loadFromCache() && !cssParser->rulesRefused())) {
         LOG_DBG("EBP", "CSS rules cache missing or stale, attempting to parse CSS files");
         cssParser->deleteCache();
 
@@ -1123,8 +1125,9 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         }
         if (sheetsKnown) {
           parseCssFiles();
-          // Invalidate section caches so they are rebuilt with the new CSS
-          removeSpineCaches();
+          // Invalidate section caches so they are rebuilt with the new CSS. Not when the stylesheets did not compile
+          // again, too long for this board's memory: nothing is new, and each open laid every chapter out again.
+          if (cssParser->hasCache()) removeSpineCaches();
         }
       }
     }

@@ -319,6 +319,10 @@ class CssParser {
    * @return true if cache was loaded successfully
    */
   bool loadFromCache();
+  // The last load found the rules cache whole and had no memory for its rules: no block on the heap, or no room in the
+  // region lent to the build. That is no cache to compile again (Epub::load): the next load may well have the room. A
+  // lookup that goes without its rules for it counts in lowHeapSkips, as one skipped on low heap does.
+  [[nodiscard]] bool rulesRefused() const { return rulesRefused_; }
 
   // Low-memory CSS compilation pipeline:
   // - beginCacheCompile(): starts streaming compile mode
@@ -592,6 +596,7 @@ class CssParser {
   // audit 2026-09, L3) -- and a load that failed at setup would otherwise be retried, and
   // bump-allocate again, on every lookup.
   mutable bool arenaLoadAttempted_ = false;
+  mutable bool rulesRefused_ = false;  // see rulesRefused()
   mutable size_t cachedRuleCount_ = 0;
   mutable std::vector<SelectorEntry> cacheRuleOffsets_;  // heap backing (indexArena_ == nullptr)
   mutable uint32_t totalSelectorCandidates_ = 0;

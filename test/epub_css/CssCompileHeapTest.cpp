@@ -284,3 +284,88 @@ TEST(CssCompileHeap, AddsToTheRuleBeforeOnlyWhatIsDeclaredForIt) {
   EXPECT_EQ(CssFontStyle::Italic, b.fontStyle);
   EXPECT_EQ(CssTextAlign::Center, b.textAlign);
 }
+
+// A book without a stylesheet (every text file) gets a cache of no rules, or each open would count as its first. That
+// needs no framebuffer lent, and no block to speak of.
+TEST(CssCompileHeap, WritesTheEmptyCacheOfABookWithoutRules) {
+  for (const bool withSheet : {false, true}) {
+    SCOPED_TRACE(withSheet ? "a stylesheet without a rule" : "no stylesheet");
+    const Folder folder;
+    const std::string path = folder.sheet("/* nothing */\n");
+    CssParser parser(folder.path());
+    bool compiled = false;
+    {
+      const Heap heap(kFirstOpen, 1024);
+      if (withSheet) {
+        compiled = compile(parser, path);
+      } else {
+        compiled = parser.beginCacheCompile() && parser.endCacheCompile();
+      }
+    }
+    EXPECT_EQ(0u, model.restarts) << "the first over " << model.firstRefused << " B";
+    EXPECT_TRUE(compiled);
+    EXPECT_TRUE(parser.hasCache());
+    CssParser later(folder.path());
+    EXPECT_TRUE(later.loadFromCache());
+    EXPECT_EQ(0u, later.ruleCount());
+  }
+}
+
+// The rules are in the cache, but there is no block for them when they are asked for. That is not a cache to compile
+// again (rulesRefused), and an element that goes without its rules is counted as one the low heap cost them.
+TEST(CssCompileHeap, ALoadWithoutRoomIsToldFromACacheToCompileAgain) {
+  constexpr size_t kRules = 700;
+  constexpr size_t kIndex = kRules * CssParser::CSS_INDEX_BYTES_PER_RULE;
+  const Folder folder;
+  // The rules with a combinator are held apart from the index, in one block too.
+  std::string css = sheetOf(kRules, longName);
+  for (size_t i = 0; i < 100; ++i) css += "div." + longName(i) + " > p { text-indent: 1em }\n";
+  {
+    CssParser parser(folder.path());
+    ASSERT_TRUE(compile(parser, folder.sheet(css)));
+  }
+
+  const auto styled = [](CssParser& parser) {
+    parser.resetResolveStats();
+    return parser.resolveStyle("p", longName(3)).hasMarginTop();
+  };
+  const auto expectRefused = [&styled](CssParser& parser) {
+    EXPECT_FALSE(parser.loadFromCache());
+    EXPECT_TRUE(parser.rulesRefused());
+    EXPECT_TRUE(parser.hasCache());
+    EXPECT_FALSE(styled(parser));
+    EXPECT_GT(parser.getResolveStats().lowHeapSkips, 0u);
+    EXPECT_FALSE(parser.isArenaResident());
+  };
+  CssParser parser(folder.path());
+  for (const size_t largest : {kIndex - 8, size_t{1024}}) {  // no block for the index, none for the rules held apart
+    SCOPED_TRACE(std::to_string(largest) + " B in one block");
+    const Heap heap(kFirstOpen, largest);
+    expectRefused(parser);
+    EXPECT_EQ(0u, model.restarts) << "the first over " << model.firstRefused << " B";
+  }
+  for (const size_t lent : {kIndex - 8, size_t{1024}}) {
+    SCOPED_TRACE(std::to_string(lent) + " B lent");
+    BuildArena region(lent);
+    ASSERT_TRUE(region.valid());
+    parser.setIndexArena(&region);
+    expectRefused(parser);
+    parser.setIndexArena(nullptr);
+  }
+
+  // With the memory back it loads, and nothing is held against it.
+  EXPECT_TRUE(parser.loadFromCache());
+  EXPECT_FALSE(parser.rulesRefused());
+  EXPECT_TRUE(styled(parser));
+  EXPECT_EQ(0u, parser.getResolveStats().lowHeapSkips);
+
+  // The cache of another version goes, and is compiled again.
+  {
+    std::fstream cache(folder.path() + "/css_rules.cache", std::ios::in | std::ios::out | std::ios::binary);
+    cache.put(static_cast<char>(CssParser::CSS_CACHE_VERSION - 1));
+  }
+  CssParser stale(folder.path());
+  EXPECT_FALSE(stale.loadFromCache());
+  EXPECT_FALSE(stale.rulesRefused());
+  EXPECT_FALSE(stale.hasCache());
+}

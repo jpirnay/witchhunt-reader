@@ -1,8 +1,11 @@
 // What one failed read costs a book's styles. The rules cache compiled at the first open serves every later one, so a
 // stylesheet that a card error kept out of it stayed out until the cache was deleted by hand.
+#include <Arduino.h>
+#include <BuildArena.h>
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -48,7 +51,8 @@ struct CssReadFailureTest : testing::Test {
     HalFile::failReadAtTimes = times;
   }
 
-  void writeBook() {
+  // `rules`: how many more the stylesheet has, none of them used.
+  void writeBook(const int rules = 0) {
     test_zip::StoredZipWriter zip;
     zip.add("mimetype", "application/epub+zip");
     zip.add("META-INF/container.xml",
@@ -68,7 +72,9 @@ struct CssReadFailureTest : testing::Test {
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
             "<title>T</title><link rel=\"stylesheet\" href=\"main.css\" type=\"text/css\"/></head>"
             "<body><p class=\"note\">Some words here.</p></body></html>\n");
-    zip.add("main.css", ".note { font-style: italic; }\n");
+    std::string css = ".note { font-style: italic; }\n";
+    for (int i = 0; i < rules; ++i) css += ".x" + std::to_string(i) + " { font-weight: bold; }\n";
+    zip.add("main.css", css);
     bookPath = (work / "book.epub").string();
     zip.write(bookPath);
     opfOffset = zip.payloadOffset("content.opf");
@@ -82,17 +88,24 @@ struct CssReadFailureTest : testing::Test {
   }
   static fs::path rulesCache(const Epub& epub) { return fs::path(epub.getCachePath()) / "css_rules.cache"; }
 
-  // Whether the chapter, laid out now, has the stylesheet's italics.
-  static bool styled(const std::shared_ptr<Epub>& epub) {
+  static Section::BuildParams params() {
     Section::BuildParams params;
     params.viewportWidth = 480;
     params.viewportHeight = 800;
     params.lineCompression = TextScale();
     params.embeddedStyle = true;
+    return params;
+  }
+
+  // Whether the chapter, laid out now, has the stylesheet's italics. `lent`: the region the build runs in; `degraded`
+  // takes whether the chapter's cache says that styles are missing.
+  static bool styled(const std::shared_ptr<Epub>& epub, BuildArena* const lent = nullptr, bool* degraded = nullptr) {
     GfxRenderer renderer;
     Section section(epub, 0, renderer);
-    EXPECT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
-    EXPECT_TRUE(section.loadSectionFile(params));
+    section.setExternalBuildScratch(lent);
+    EXPECT_TRUE(section.createSectionFile(params(), {}, /*skipEviction=*/true));
+    EXPECT_TRUE(section.loadSectionFile(params()));
+    if (degraded != nullptr) *degraded = section.isCssLowHeapDegraded();
     const auto page = section.loadPageFromSectionFile();
     if (!page) return false;
     for (const auto& el : page->elements) {
@@ -147,4 +160,88 @@ TEST_F(CssReadFailureTest, NoRulesAreSavedWithoutThePackageDocument) {
   EXPECT_FALSE(fs::exists(rulesCache(*open())));
   noFaults();
   EXPECT_TRUE(styled(open()));
+}
+
+// The rules cache is whole, and there is no memory to hold its rules when the book is opened. It was taken for a stale
+// one: deleted, compiled again, and every chapter with it.
+TEST_F(CssReadFailureTest, ARulesCacheThereIsNoMemoryForStays) {
+  writeBook(1000);
+  const auto epub = open();
+  EXPECT_TRUE(styled(epub));
+  // Marked, so that a cache written again shows.
+  const auto written = fs::last_write_time(rulesCache(*epub)) - std::chrono::hours(1);
+  fs::last_write_time(rulesCache(*epub), written);
+  {
+    const HostLargestFreeBlock tight(4096);
+    const auto again = open();
+    EXPECT_TRUE(again->getCssParser()->rulesRefused());
+    ASSERT_TRUE(fs::exists(rulesCache(*again)));
+    EXPECT_EQ(written, fs::last_write_time(rulesCache(*again)));
+  }
+  GfxRenderer renderer;
+  Section section(epub, 0, renderer);
+  EXPECT_TRUE(section.loadSectionFile(params())) << "the chapter laid out before is gone";
+}
+
+// The same when a chapter is laid out: it has none of its styles, and its cache says so, for the reader to build it
+// again. It counted as complete, and stayed plain.
+TEST_F(CssReadFailureTest, AChapterLaidOutWithoutRoomForTheRulesIsCachedCssDegraded) {
+  writeBook(1400);
+  const auto epub = open();
+  BuildArena lent(10 * 1024);  // the size of a build's own arena; the rules take 11 KB
+  ASSERT_TRUE(lent.valid());
+  bool degraded = false;
+  EXPECT_FALSE(styled(epub, &lent, &degraded));
+  EXPECT_TRUE(degraded);
+  EXPECT_TRUE(styled(epub, nullptr, &degraded));
+  EXPECT_FALSE(degraded);
+}
+
+// Whatever the load failed on: here one read of the card, of the cache's version and of what follows. The cache stays,
+// too: a version byte that did not read was taken for another version's.
+TEST_F(CssReadFailureTest, AChapterLaidOutWhenTheRulesDidNotReadIsCachedCssDegraded) {
+  for (const uint32_t offset : {0u, 7u}) {
+    SCOPED_TRACE(offset);
+    const auto epub = open();
+    epub->getCssParser()->clearCaches(/*evictEverything=*/true);
+    bool degraded = false;
+    failReads(offset, 1);
+    styled(epub, nullptr, &degraded);
+    ASSERT_EQ(HalFile::failReadAt, -1) << "the read never came";
+    EXPECT_TRUE(fs::exists(rulesCache(*epub)));
+    EXPECT_TRUE(degraded);
+    noFaults();
+    EXPECT_TRUE(styled(epub, nullptr, &degraded));
+    EXPECT_FALSE(degraded);
+  }
+}
+
+// A book whose stylesheets do not compile here (too long for the memory) opens without them, and its chapters are laid
+// out once: they are whole as they are, and the next open, which tries again in vain, leaves them alone. It deleted
+// them, so every chapter was laid out again after every open. Once the stylesheets do compile they are laid out anew.
+TEST_F(CssReadFailureTest, ABookWhoseStylesNeverCompileKeepsItsChapters) {
+  const auto openShortOfHeap = [this] {
+    const uint32_t free = ESP.getFreeHeap();
+    ESP.setFreeHeap(20 * 1024);  // Epub::parseCssFiles asks for 24 KB and the stylesheet's size
+    const auto epub = open();
+    ESP.setFreeHeap(free);
+    return epub;
+  };
+  {
+    const auto epub = openShortOfHeap();
+    ASSERT_FALSE(fs::exists(rulesCache(*epub)));
+    bool degraded = true;
+    EXPECT_FALSE(styled(epub, nullptr, &degraded));
+    EXPECT_FALSE(degraded);
+    const auto again = openShortOfHeap();
+    EXPECT_FALSE(fs::exists(rulesCache(*again)));
+    GfxRenderer renderer;
+    Section section(again, 0, renderer);
+    EXPECT_TRUE(section.loadSectionFile(params())) << "laid out again after every open";
+  }
+  const auto epub = open();
+  ASSERT_TRUE(fs::exists(rulesCache(*epub)));
+  GfxRenderer renderer;
+  EXPECT_FALSE(Section(epub, 0, renderer).loadSectionFile(params())) << "the plain chapter stayed";
+  EXPECT_TRUE(styled(epub));
 }
