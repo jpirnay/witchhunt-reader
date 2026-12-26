@@ -1569,30 +1569,40 @@ namespace {
 struct NamedSheet {
   std::string path;  // in the EPUB, as Epub::parseCssFiles names it
   std::string css;
+  bool readLast = false;  // as Epub::parseCssFiles reads a long one: after the others, in the place it stands
 };
 
 // Compiles the sheets as Epub::parseCssFiles does: each named (setStylesheetPath) before it is read.
 ::testing::AssertionResult compileNamedSheets(CssParser& parser, const std::vector<NamedSheet>& sheets) {
   if (!parser.beginCacheCompile()) return ::testing::AssertionFailure() << "beginCacheCompile failed";
-  for (const NamedSheet& sheet : sheets) {
+  const auto compile = [&parser](const NamedSheet& sheet, const CssParser::SheetPlace* const place) {
     std::string cssPath;
-    if (!writeTempCssFile(std::vector<uint8_t>(sheet.css.begin(), sheet.css.end()), cssPath)) {
-      parser.abortCacheCompile();
-      return ::testing::AssertionFailure() << "cannot write " << sheet.path;
-    }
+    if (!writeTempCssFile(std::vector<uint8_t>(sheet.css.begin(), sheet.css.end()), cssPath)) return false;
     bool appended = false;
     {
       FsFile file;
       if (Storage.openFileForRead("CSS", cssPath.c_str(), file)) {
-        parser.setStylesheetPath(sheet.path);
+        parser.setStylesheetPath(sheet.path, place);
         appended = parser.appendCompiledFromStream(file);
       }
     }
     std::error_code ec;
     std::filesystem::remove(cssPath, ec);
-    if (!appended) {
+    return appended;
+  };
+  std::vector<std::pair<const NamedSheet*, CssParser::SheetPlace>> last;
+  for (const NamedSheet& sheet : sheets) {
+    if (sheet.readLast) {
+      last.emplace_back(&sheet, parser.keepPlaceForStylesheet(sheet.path));
+    } else if (!compile(sheet, nullptr)) {
       parser.abortCacheCompile();
       return ::testing::AssertionFailure() << "cannot compile " << sheet.path;
+    }
+  }
+  for (const auto& [sheet, place] : last) {
+    if (!compile(*sheet, &place)) {
+      parser.abortCacheCompile();
+      return ::testing::AssertionFailure() << "cannot compile " << sheet->path;
     }
   }
   if (!parser.endCacheCompile()) return ::testing::AssertionFailure() << "endCacheCompile failed";
@@ -1720,6 +1730,84 @@ TEST(CssSheetTable, ASelectorInTwoSheetsIsARuleInEach) {
     expectBoth(parser.resolveStyle("p", "x"), "arena resident");
     parser.clear();
   }
+  removePath(cacheDir);
+}
+
+// A sheet read after the others keeps the place it has among them: its rules lose to those of a sheet that stands
+// behind it, win over those of one before it, and its range, its imports and its pictures are its own.
+TEST(CssSheetTable, ASheetReadLastKeepsItsPlace) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  {
+    CssParser compiler(cacheDir);
+    ASSERT_TRUE(compileNamedSheets(
+        compiler,
+        {{"a.css", ".x { text-align: left; font-weight: bold }\n.p { background: url(a.png) no-repeat }\n"},
+         {"long.css",
+          "@import \"base.css\";\n.x { text-align: center; font-style: italic }\ndiv > p { margin-left: 1em }\n"
+          ".p { background: url(long.png) no-repeat }\n.q { background: url(long-q.png) no-repeat }\n",
+          /*readLast=*/true},
+         {"b.css", ".x { text-align: right }\n.q { background: url(b.png) no-repeat }\n"},
+         {"base.css", ".y { font-style: italic }\n"}}));
+  }
+  CssParser parser(cacheDir);
+  ASSERT_TRUE(parser.loadFromCache());
+  const CssStyle x = parser.resolveStyle("p", "x");
+  EXPECT_EQ(x.textAlign, CssTextAlign::Right) << "b.css stands behind long.css";
+  EXPECT_EQ(x.fontStyle, CssFontStyle::Italic) << "long.css is read";
+  EXPECT_EQ(x.fontWeight, CssFontWeight::Bold) << "a.css";
+
+  const auto ranges = parser.sheetRanges();
+  ASSERT_EQ(ranges.size(), 4u);
+  constexpr size_t kBehind = 2 + CssParser::KEPT_ORDERS;
+  EXPECT_TRUE(isRange(ranges[0], pathHash("a.css"), 0, 2));
+  EXPECT_TRUE(isRange(ranges[1], pathHash("long.css"), 2, kBehind));
+  EXPECT_TRUE(isRange(ranges[2], pathHash("b.css"), kBehind, kBehind + 2));
+  EXPECT_TRUE(isRange(ranges[3], pathHash("base.css"), kBehind + 2, kBehind + 3));
+  const std::vector<std::pair<uint8_t, uint32_t>> imports = {{1, pathHash("base.css")}};
+  EXPECT_EQ(importsOf(parser), imports) << "long.css imports it, not the sheet read before it";
+
+  const std::string* picture = parser.backgroundImageFor("p", "p");
+  ASSERT_NE(picture, nullptr);
+  EXPECT_EQ(*picture, "long.png");
+  picture = parser.backgroundImageFor("p", "q");
+  ASSERT_NE(picture, nullptr);
+  EXPECT_EQ(*picture, "b.png");
+  // Of two selectors as specific as each other the one that stands later wins, whichever was read first.
+  picture = parser.backgroundImageFor("p", "p q");
+  ASSERT_NE(picture, nullptr);
+  EXPECT_EQ(*picture, "b.png");
+  removePath(cacheDir);
+}
+
+// The selector that ended the sheet read before it and starts the sheet read last is a rule in each.
+TEST(CssSheetTable, ASheetReadLastTakesNoRuleOfAnother) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  CssParser parser(cacheDir);
+  ASSERT_TRUE(compileNamedSheets(parser, {{"long.css", ".x { text-align: center }\n", /*readLast=*/true},
+                                          {"b.css", ".x { text-align: right; font-style: italic }\n"}}));
+  EXPECT_EQ(parser.ruleCount(), 2u) << "a record for each sheet";
+  EXPECT_EQ(parser.resolveStyle("p", "x").textAlign, CssTextAlign::Right);
+  removePath(cacheDir);
+}
+
+// Why a long sheet is read last: what it has more than there is room for costs the other sheets nothing.
+TEST(CssSheetTable, ASheetReadLastTakesTheRoomTheOthersLeave) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  std::string many;
+  for (int i = 0; i < 2000; ++i) many += ".m" + std::to_string(i) + " { font-weight: bold }\n";
+  CssParser parser(cacheDir);
+  ASSERT_TRUE(compileNamedSheets(parser, {{"long.css", many, /*readLast=*/true},
+                                          {"b.css", ".x { text-align: right }\n.y { font-style: italic }\n"}}));
+  EXPECT_EQ(parser.ruleCount(), 1500u);
+  EXPECT_TRUE(parser.rulesTruncated());
+  EXPECT_EQ(parser.resolveStyle("p", "x").textAlign, CssTextAlign::Right);
+  EXPECT_EQ(parser.resolveStyle("p", "y").fontStyle, CssFontStyle::Italic);
+  EXPECT_EQ(parser.resolveStyle("p", "m0").fontWeight, CssFontWeight::Bold);
+  EXPECT_EQ(parser.resolveStyle("p", "m1497").fontWeight, CssFontWeight::Bold) << "the last there is room for";
+  EXPECT_FALSE(parser.resolveStyle("p", "m1498").anyDefined());
   removePath(cacheDir);
 }
 

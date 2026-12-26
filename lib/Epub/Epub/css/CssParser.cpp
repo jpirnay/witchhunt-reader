@@ -1785,9 +1785,9 @@ CssStyle CssParser::parseDeclarations(const std::string_view declBlock) {
 
 void CssParser::mergeIntoRuleBefore(const std::string& selector, const uint32_t hash, const uint16_t order,
                                     CssStyle& style) {
-  for (size_t i = stagedRules_.size(); i-- > 0;) {
+  for (size_t i = stagedRules_.size(); i-- > sheetFirstRule_;) {
     const StagedRule before = stagedRules_[i];
-    if (before.order + 1 < order || before.order < sheetFirstOrder_) return;
+    if (before.order + 1 < order) return;
     if (before.hash != hash) continue;
     // The earlier declaration is read back through a second handle, which sees only what has
     // reached the card. Synced here and only here: a sync writes the data and the directory
@@ -1928,7 +1928,7 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
     // their place: merged, they would take the later position and beat an intervening rule of
     // equal specificity they should lose to (`.a{x} .b{y} .a{z}` on class="a b": y beats x).
     // The adjacency rule is crosspoint-reader PR #3891's (Justin Mitchell, @itsthisjustin).
-    // Nor does a rule merge into one of the sheet before (sheetFirstOrder_): a record's order says
+    // Nor does a rule merge into one of the sheet before (sheetFirstRule_): a record's order says
     // which sheet it came from (sheetRanges), so it must not carry another sheet's declarations. The
     // two records resolve as the merged one did.
     if (compileModeActive_) {
@@ -1968,7 +1968,7 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
     }
     stored = true;
   }
-  if (stored && nextRuleOrder_ < UINT16_MAX) ++nextRuleOrder_;
+  if (stored && nextRuleOrder_ < lastRuleOrder_) ++nextRuleOrder_;
 }
 
 bool CssParser::supportsInitialLetter(std::string_view prelude) {
@@ -2265,10 +2265,12 @@ bool CssParser::appendCompiledFromStream(FsFile& source) {
   if (!compileModeActive_) {
     return false;
   }
-  if (!loadFromStream(source)) {
-    compileModeFailed_ = true;
-    return false;
+  const bool read = loadFromStream(source);
+  if (lastRuleOrder_ != UINT16_MAX) {  // the sheet had its own place: the next one goes on behind the others
+    nextRuleOrder_ = resumeRuleOrder_;
+    lastRuleOrder_ = UINT16_MAX;
   }
+  if (!read) compileModeFailed_ = true;
   return !compileModeFailed_;
 }
 
@@ -2505,9 +2507,12 @@ void CssParser::clear() {
   rulesTruncated_ = false;
   stagedRules_.clear();
   nextRuleOrder_ = 0;
+  lastRuleOrder_ = UINT16_MAX;
   sheetTableDropped_ = false;  // the table itself went with the index
   sheetTableLostToHeap_ = false;
   sheetFirstOrder_ = 0;
+  sheetFirstRule_ = 0;
+  currentSheet_ = 0;
   scopedSheets_ = 0;
   totalSelectorCandidates_ = 0;
   unsupportedSelectorSkips_ = 0;
@@ -4113,11 +4118,29 @@ bool CssParser::nextFontFace(std::string_view& records, FontFace& face) {
   return true;
 }
 
-void CssParser::setStylesheetPath(const std::string& sheetPathInEpub) {
+void CssParser::setStylesheetPath(const std::string& sheetPathInEpub, const SheetPlace* const place) {
   const size_t slash = sheetPathInEpub.rfind('/');
   stylesheetDir_ = slash == std::string::npos ? std::string() : sheetPathInEpub.substr(0, slash + 1);
+  if (place != nullptr) {
+    resumeRuleOrder_ = nextRuleOrder_;
+    nextRuleOrder_ = place->firstOrder;
+    lastRuleOrder_ = place->endOrder - 1;
+    currentSheet_ = place->sheet;
+  } else {
+    beginSheetRange(sheetPathHash(sheetPathInEpub));
+  }
   sheetFirstOrder_ = nextRuleOrder_;
+  sheetFirstRule_ = static_cast<uint16_t>(stagedRules_.size());
+}
+
+CssParser::SheetPlace CssParser::keepPlaceForStylesheet(const std::string& sheetPathInEpub) {
   beginSheetRange(sheetPathHash(sheetPathInEpub));
+  SheetPlace place;
+  place.firstOrder = nextRuleOrder_;
+  nextRuleOrder_ += KEPT_ORDERS;
+  place.endOrder = nextRuleOrder_;
+  place.sheet = currentSheet_;
+  return place;
 }
 
 // --- The sheet table (see CssParser.h, sheetRanges) ---
@@ -4183,12 +4206,14 @@ void CssParser::beginSheetRange(const uint32_t pathHash) {
               MAX_SHEETS);
       sheetRanges_[MAX_SHEETS - 1].pathHash = kFoldedSheets;
     }
+    currentSheet_ = MAX_SHEETS - 1;
     return;
   }
   if (!growSheetArray(sheetRanges_, sheetCapacity_, sheetCount_, MAX_SHEETS)) {
     loseSheetTableToHeap();
     return;
   }
+  currentSheet_ = sheetCount_;
   sheetRanges_[sheetCount_++] = SheetRange{pathHash, nextRuleOrder_, nextRuleOrder_};
 }
 
@@ -4218,7 +4243,7 @@ bool CssParser::noteImport(const std::string_view prelude) {
   }
   std::string path;
   if (!resolveStylesheetHref(stylesheetDir_, href, path)) return true;
-  const SheetImport edge{sheetPathHash(path), static_cast<uint8_t>(sheetCount_ - 1)};
+  const SheetImport edge{sheetPathHash(path), currentSheet_};
   for (uint8_t i = 0; i < importCount_; ++i) {
     if (sheetImports_[i].importer == edge.importer && sheetImports_[i].importedHash == edge.importedHash) return true;
   }
@@ -4426,15 +4451,18 @@ void CssParser::recordBackgroundImage(const std::string_view selectorGroup, cons
     if (key.empty() || key.size() > MAX_SELECTOR_LENGTH || !isSelectorUsableByResolver(key)) continue;
     auto existing = std::find_if(backgroundImages_.begin(), backgroundImages_.end(),
                                  [&](const BackgroundImageRule& r) { return r.selector == key; });
+    // The later rule wins, a `none` included, and takes the later place: the list is kept in
+    // stylesheet order, which settles ties between selectors in backgroundImageFor. The later is not
+    // always the one read later (SheetPlace).
     if (existing != backgroundImages_.end()) {
-      // The later rule wins, a `none` included, and takes the later place: the list is kept in
-      // stylesheet order, which settles ties between selectors in backgroundImageFor.
-      BackgroundImageRule redeclared{std::move(existing->selector), path};
+      if (existing->order > nextRuleOrder_) continue;
       backgroundImages_.erase(existing);
-      backgroundImages_.push_back(std::move(redeclared));
-    } else if (!path.empty() && backgroundImages_.size() < MAX_BACKGROUND_IMAGE_RULES) {
-      backgroundImages_.push_back({key, path});
+    } else if (path.empty() || backgroundImages_.size() >= MAX_BACKGROUND_IMAGE_RULES) {
+      continue;
     }
+    const auto behind = std::find_if(backgroundImages_.begin(), backgroundImages_.end(),
+                                     [&](const BackgroundImageRule& r) { return r.order > nextRuleOrder_; });
+    backgroundImages_.insert(behind, {key, path, nextRuleOrder_});
   }
 }
 

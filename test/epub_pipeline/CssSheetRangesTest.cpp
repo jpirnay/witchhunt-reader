@@ -227,6 +227,9 @@ std::string linkTo(const std::string& href) {
   return "<link rel=\"stylesheet\" type=\"text/css\" href=\"" + href + "\"/>";
 }
 
+// A stylesheet of more than 128 KB: `rules`, then a comment.
+std::string longSheet(const std::string& rules) { return rules + "/*" + std::string(129 * 1024, '-') + "*/\n"; }
+
 }  // namespace
 
 // Each sheet's range, in manifest order, main.css's import of base.css, and every rule record's order inside its own
@@ -298,6 +301,71 @@ TEST_F(CssSheetRangesTest, ASheetNoChapterLinksStylesNoChapter) {
   EXPECT_EQ(lines.at("text.").align, CssTextAlign::Justify);
   EXPECT_TRUE(lines.at("text.").italic);
   EXPECT_TRUE(lines.at("text.").bold) << "base.css, through main.css's @import";
+}
+
+// A stylesheet of more than 128 KB was left out for good, whatever the chapter linked. It is read as any other: its
+// rules, its @import, and its place, so that the sheet behind it wins over it and the one before it does not.
+TEST_F(CssSheetRangesTest, AStylesheetOver128KbStylesTheChapterThatLinksIt) {
+  const auto epub =
+      bookOf({{"first.css", ".note { text-align: right; }\n"},
+              {"long.css", longSheet("@import \"base.css\";\n.note { font-style: italic; text-align: center; }\n"
+                                     ".last { text-align: center; }\n")},
+              {"behind.css", ".last { text-align: right; }\n"},
+              {"base.css", ".note { font-weight: bold; }\n"},
+              {"other.css", "p { text-align: center; font-style: italic; }\n"}},
+             {{"c00.xhtml", linkTo("first.css") + linkTo("long.css") + linkTo("behind.css"),
+               "<p class=\"note\">NOTE text.</p><p class=\"last\">LAST words.</p><p>PLAIN lines.</p>", "One"}});
+  const auto lines = firstLines(epub, 0);
+  ASSERT_EQ(lines.size(), 3u);
+  EXPECT_TRUE(lines.at("text.").italic) << "long.css";
+  EXPECT_TRUE(lines.at("text.").bold) << "base.css, through long.css's @import";
+  EXPECT_EQ(lines.at("text.").align, CssTextAlign::Center) << "long.css stands behind first.css";
+  EXPECT_EQ(lines.at("words.").align, CssTextAlign::Right) << "behind.css stands behind long.css";
+  // The chapter knows all its sheets, so the one it does not link stays out of it.
+  EXPECT_EQ(lines.at("lines.").align, CssTextAlign::Justify);
+  EXPECT_FALSE(lines.at("lines.").italic);
+}
+
+// The book the limit was made for (crosspoint-reader PR #952) carries its publisher's home page stylesheet, 250 KB of
+// rules that no chapter uses, in front of its own. The own ones have their rules first.
+TEST_F(CssSheetRangesTest, ALongSheetNoChapterUsesLeavesTheBookItsOwnRules) {
+  std::string home = "p { text-align: center; }\n";
+  for (int i = 0; i < 2000; ++i) home += ".home" + std::to_string(i) + " { font-weight: bold; }\n";
+  std::string own;
+  for (int i = 0; i < 300; ++i) own += ".own" + std::to_string(i) + " { font-weight: bold; }\n";
+  own += ".note { font-style: italic; }\n";
+  const auto epub = bookOf(
+      {{"home.css", longSheet(home)}, {"main.css", own}},
+      {{"c00.xhtml", linkTo("main.css"), "<p class=\"note\">NOTE text.</p><p class=\"own299\">OWN words.</p>", "One"}});
+  const auto lines = firstLines(epub, 0);
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_TRUE(lines.at("text.").italic);
+  EXPECT_EQ(lines.at("text.").align, CssTextAlign::Justify);
+  EXPECT_TRUE(lines.at("words.").bold);
+}
+
+// There is a place for the first MAX_KEPT_PLACES of them; one more is read where it stands. All style the book.
+TEST_F(CssSheetRangesTest, EveryOneOfManyLongSheetsIsRead) {
+  std::vector<std::pair<std::string, std::string>> sheets;
+  std::string links;
+  const size_t count = CssParser::MAX_KEPT_PLACES + 1;
+  for (size_t i = 0; i < count; ++i) {
+    const std::string name = "long" + std::to_string(i) + ".css";
+    sheets.emplace_back(name, longSheet(".s" + std::to_string(i) + " { font-style: italic; }\n.all { text-align: " +
+                                        (i + 1 == count ? "right" : "center") + "; }\n"));
+    links += linkTo(name);
+  }
+  std::string body;
+  for (size_t i = 0; i < count; ++i) {
+    body += "<p class=\"all s" + std::to_string(i) + "\">Word w" + std::to_string(i) + "</p>";
+  }
+  const auto epub = bookOf(sheets, {{"c00.xhtml", links, body, "One"}});
+  const auto lines = firstLines(epub, 0);
+  ASSERT_EQ(lines.size(), count);
+  for (const auto& [word, line] : lines) {
+    EXPECT_TRUE(line.italic) << word;
+    EXPECT_EQ(line.align, CssTextAlign::Right) << word << ": the last sheet stands behind the others";
+  }
 }
 
 // test/epubs/test_css_scoping.epub (make_test_css_scoping.py): each chapter resolves against the sheets it links and

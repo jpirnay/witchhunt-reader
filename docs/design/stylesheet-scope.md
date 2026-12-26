@@ -40,6 +40,13 @@ a filter on `order`. The rule records do not change, and neither does the index.
   alternative, a gap of two orders at each sheet's start, would have renumbered every rule after the first sheet. The
   winning declaration is the same for every book; each cross-sheet redeclaration costs one more record against
   `MAX_RULES` (1,500).
+- **A long sheet is read last, in its own place.** A sheet over 128 KB used to be left out, for a book that carries its
+  publisher's home page stylesheet, 250 KB of rules no chapter uses (crosspoint-reader PR #952), and `MAX_RULES` is
+  for the whole book. A book whose own sheet is that long had no styles, and a chapter that linked it resolved against
+  every sheet, because the table did not know it. Now `Epub::parseCssFiles` compiles it after the others, so that it
+  takes only the rules they leave, and `CssParser::keepPlaceForStylesheet` keeps it 4,096 orders where it stands in the
+  book: which rule wins does not depend on a sheet's length. There are eight such places (`MAX_KEPT_PLACES`); one more
+  long sheet is read where it stands.
 - **Limits.** `MAX_SHEETS` (64): a book with more folds its 64th sheet and every later one into one last range with no
   path, which applies to every chapter. Past `MAX_SHEET_IMPORTS` (128) imports, or when the orders run out, the table
   is written empty, and every sheet applies to every chapter. A compile whose heap refuses the table's growth keeps no

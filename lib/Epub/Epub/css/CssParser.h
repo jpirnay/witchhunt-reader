@@ -170,7 +170,9 @@ class CssParser {
   //      cache holds it as not declared.
   // v42 also: `line-height: normal` is kept as declared, with a multiple of 0; a v41 cache holds it as not declared.
   // v42 also: text-orientation, which nothing read, is no longer kept: bits 7-8 of the flow word are 0.
-  static constexpr uint8_t CSS_CACHE_VERSION = 42;
+  // v43: a stylesheet over 128 KB is in the rules, with a range of KEPT_ORDERS orders; a v42 cache was saved without
+  // it.
+  static constexpr uint8_t CSS_CACHE_VERSION = 43;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
   // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
   static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 14;
@@ -403,8 +405,19 @@ class CssParser {
   [[nodiscard]] static BackgroundDeclaration parseBackground(std::string_view declarations);
   // The stylesheet about to be compiled, as a path inside the EPUB: url() resolves against its
   // directory. Set before each appendCompiledFromStream / loadFromStream. It starts the sheet's
-  // range of rule orders (sheetRanges).
-  void setStylesheetPath(const std::string& sheetPathInEpub);
+  // range of rule orders (sheetRanges), or with `place` goes on in the one that was kept for it.
+  struct SheetPlace {
+    uint16_t firstOrder = 0;  // the rule orders kept: firstOrder <= order < endOrder
+    uint16_t endOrder = 0;
+    uint8_t sheet = 0;  // its index in sheetRanges()
+  };
+  void setStylesheetPath(const std::string& sheetPathInEpub, const SheetPlace* place = nullptr);
+  // Keeps the place a stylesheet has among the others, for one that is compiled after them (Epub::parseCssFiles reads a
+  // long one last): KEPT_ORDERS rule orders, more than MAX_RULES and the complex rules together take. For
+  // MAX_KEPT_PLACES sheets a compile, which leaves the others half of all orders.
+  [[nodiscard]] SheetPlace keepPlaceForStylesheet(const std::string& sheetPathInEpub);
+  static constexpr uint16_t KEPT_ORDERS = 4096;
+  static constexpr size_t MAX_KEPT_PLACES = 8;
   // The background picture of an element as an EPUB path (directory of its sheet + url, not yet
   // normalised or unescaped), or nullptr. Same cascade as resolveStyle for the selectors it keeps
   // (tag, .class, tag.class, #id, tag#id): the most specific wins, then the later rule.
@@ -514,6 +527,7 @@ class CssParser {
   struct BackgroundImageRule {
     std::string selector;
     std::string path;
+    uint16_t order = 0;  // the rule's place in the stylesheets while they are compiled; the list is kept in this order
   };
   static constexpr size_t MAX_BACKGROUND_IMAGE_RULES = 32;
   mutable std::vector<BackgroundImageRule> backgroundImages_;
@@ -528,6 +542,10 @@ class CssParser {
   // rules come after an earlier sheet's. Saturates (rule blocks beyond 65535 tie, which only a
   // pathological sheet reaches: MAX_RULES caps the stored rules far below it).
   uint16_t nextRuleOrder_ = 0;
+  // While a sheet is compiled in the place kept for it (SheetPlace): its last order, at which its rules tie, and the
+  // order the compile goes on from after it. Otherwise UINT16_MAX, and unused.
+  uint16_t lastRuleOrder_ = UINT16_MAX;
+  uint16_t resumeRuleOrder_ = 0;
   struct OrderedStyle {
     CssStyle style;
     uint16_t order = 0;
@@ -547,9 +565,12 @@ class CssParser {
   bool sheetTableDropped_ = false;          // a cap or the heap refused it: the compile writes an empty table
   bool sheetTableLostToHeap_ = false;       // see sheetTableLostToHeap()
   mutable bool sheetTableRefused_ = false;  // see sheetTableRefused(); freeSheetTable clears it
-  // Where the sheet being read starts in the rule order. A redeclaration merges only into a rule of its own sheet, so
-  // that a record's order tells the sheet every one of its declarations came from.
+  // Where the sheet being read starts: in the rule order, and in the rules staged by a compile. A redeclaration merges
+  // only into a rule of its own sheet, so that a record's order tells the sheet every one of its declarations came
+  // from.
   uint16_t sheetFirstOrder_ = 0;
+  uint16_t sheetFirstRule_ = 0;
+  uint8_t currentSheet_ = 0;  // its index in the table
   // The sheets the chapter being built resolves against (scopeToSheets): bit i for sheetRanges()[i]; 0, every sheet.
   uint64_t scopedSheets_ = 0;
   void beginSheetRange(uint32_t pathHash);
