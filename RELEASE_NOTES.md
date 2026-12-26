@@ -141,9 +141,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 ### Screen
 
 - **X3: Thorough full refresh** (#1180). On some units whites darkened and turned mottled from 2.56 on. Menus and screen
-  changes clean the screen thoroughly again, as up to 2.55. That reduces the mottling, but does not always prevent it. It
-  takes about 2.2 s instead of 0.7; page turns stay as they are. If your X3 never showed this, **Settings → Display →
-  Screen refresh → Thorough full refresh** gives the speed back.
+  changes clean the screen thoroughly again, as up to 2.55. It takes about 2.2 s instead of 0.7; page turns stay as they
+  are. If your X3 never showed this, **Settings → Display → Screen refresh → Thorough full refresh** gives the speed back.
 - **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
   light brighter than asked.
 - **BOOX Picco:** the reading light no longer flashes at start with its slide switch off.
