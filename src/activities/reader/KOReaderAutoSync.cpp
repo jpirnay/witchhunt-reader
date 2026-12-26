@@ -6,7 +6,6 @@
 #include <ArduinoJson.h>
 #include <HalStorage.h>
 #include <JsonFile.h>
-#include <JsonText.h>
 #include <Logging.h>
 #include <PowerWatch.h>
 #include <esp_heap_caps.h>
@@ -84,18 +83,8 @@ bool AutoSyncState::saveToFile() {
 }
 
 bool AutoSyncState::loadFromFile() {
-  if (!Storage.savedFileExists(AUTOSYNC_FILE_JSON)) {
-    return false;
-  }
-  const String json = Storage.readFile(AUTOSYNC_FILE_JSON);
-  if (json.isEmpty()) {
-    return false;
-  }
   JsonDocument doc;
-  if (const auto error = JsonText::parse(doc, json.c_str())) {
-    LOG_ERR("AutoSync", "JSON parse error: %s", error.c_str());
-    return false;
-  }
+  if (JsonFile::load("AutoSync", AUTOSYNC_FILE_JSON, doc) != JsonFile::Loaded::Yes) return false;
   lastDocPath = doc["lastDocPath"] | std::string("");
   lastPushedSpine = doc["lastPushedSpine"] | -1;
   lastPushedPage = doc["lastPushedPage"] | -1;

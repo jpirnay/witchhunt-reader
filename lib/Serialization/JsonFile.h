@@ -3,7 +3,9 @@
 #include <ArduinoJson.h>
 #include <WString.h>
 
-// A JsonDocument written to the card whole, or not at all.
+#include <cstdint>
+
+// A JsonDocument written to the card whole, or not at all, and read back with a card error told from a missing file.
 //
 // Two allocations can fail on the way to the file without an error: the document's own, while it is
 // filled (doc.overflowed() reports it), and the String's, while serializeJson() appends to it.
@@ -20,8 +22,33 @@ namespace JsonFile {
 // document ran out of memory as it was built or out could not hold all of it.
 bool serializeWhole(const char* tag, const char* path, const JsonDocument& doc, String& out);
 
+// What reading a file gave.
+enum class Loaded : uint8_t {
+  Yes,     // `doc` holds it
+  None,    // there is no such file, or it is empty: a first start
+  Broken,  // read to its end, and what it says is not JSON (or it is far too long to be ours)
+  Unread,  // it is there, or may be, and could not be read: the card gave an error, or the heap was short
+};
+
+// Reads the file at `path` into `doc`, a second time when the first one fails. Everything but Yes is logged under tag
+// and leaves `doc` empty.
+Loaded read(const char* tag, const char* path, JsonDocument& doc);
+
+// read() for a store that holds the file's content in RAM and saves all of it with save(). `path` must outlive the
+// program (a constant).
+//
+// A store whose file could not be read comes up on its defaults, and its next save used to put them over the file:
+// one card error at a start cost every saved network. save() therefore refuses such a file (see there), until a later
+// load() has read it. A load that fails when an earlier one gave the content (File Transfer reads wifi.json again)
+// changes nothing: the store still holds what it had.
+Loaded load(const char* tag, const char* path, JsonDocument& doc);
+
 // serializeWhole(), then Storage.writeFile(path). False when either fails; a refused save leaves the
 // file on the card as it was.
+//
+// A file that load() could not read is read once more first. Readable now, it stands and the save is refused: the
+// store does not hold what it says, and the next start does. Its content still unreadable, it is moved to
+// <path>.unread and the save goes through, so that a file gone bad does not keep the reader from saving ever again.
 bool save(const char* tag, const char* path, const JsonDocument& doc);
 
 // Puts back the JSON files of `folder` that a save cut short left as <file>.json.bak alone.

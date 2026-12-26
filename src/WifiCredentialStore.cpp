@@ -1,6 +1,7 @@
 #include "WifiCredentialStore.h"
 
 #include <HalStorage.h>
+#include <JsonFile.h>
 #include <JsonSettingsIO.h>
 #include <Logging.h>
 #include <ObfuscationUtils.h>
@@ -16,19 +17,15 @@ bool WifiCredentialStore::saveToFile() const {
 }
 
 bool WifiCredentialStore::loadFromFile() {
-  if (Storage.savedFileExists(FILE_PATH)) {
-    String json = Storage.readFile(FILE_PATH);
-    if (!json.isEmpty()) {
-      bool resave = false;
-      bool result = JsonSettingsIO::loadWifi(*this, json.c_str(), &resave);
-      if (result && resave) {
-        LOG_DBG("WCS", "Resaving JSON with obfuscated passwords");
-        saveToFile();
-      }
-      return result;
-    }
+  JsonDocument doc;
+  if (JsonFile::load("WCS", FILE_PATH, doc) != JsonFile::Loaded::Yes) return false;
+  bool resave = false;
+  JsonSettingsIO::loadWifi(*this, doc, &resave);
+  if (resave) {
+    LOG_DBG("WCS", "Resaving JSON with obfuscated passwords");
+    saveToFile();
   }
-  return false;
+  return true;
 }
 
 bool WifiCredentialStore::addCredential(const std::string& ssid, const std::string& password) {

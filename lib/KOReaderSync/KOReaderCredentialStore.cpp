@@ -1,6 +1,7 @@
 #include "KOReaderCredentialStore.h"
 
 #include <HalStorage.h>
+#include <JsonFile.h>
 #include <Logging.h>
 #include <MD5Builder.h>
 #include <ObfuscationUtils.h>
@@ -22,21 +23,15 @@ bool KOReaderCredentialStore::saveToFile() const {
 }
 
 bool KOReaderCredentialStore::loadFromFile() {
-  if (Storage.savedFileExists(KOREADER_FILE_JSON)) {
-    String json = Storage.readFile(KOREADER_FILE_JSON);
-    if (!json.isEmpty()) {
-      bool resave = false;
-      bool result = JsonSettingsIO::loadKOReader(*this, json.c_str(), &resave);
-      if (result && resave) {
-        saveToFile();
-        LOG_DBG("KRS", "Resaved KOReader credentials to update format");
-      }
-      return result;
-    }
+  JsonDocument doc;
+  if (JsonFile::load("KRS", KOREADER_FILE_JSON, doc) != JsonFile::Loaded::Yes) return false;
+  bool resave = false;
+  JsonSettingsIO::loadKOReader(*this, doc, &resave);
+  if (resave) {
+    saveToFile();
+    LOG_DBG("KRS", "Resaved KOReader credentials to update format");
   }
-
-  LOG_DBG("KRS", "No credentials file found");
-  return false;
+  return true;
 }
 
 void KOReaderCredentialStore::setCredentials(const std::string& user, const std::string& pass) {

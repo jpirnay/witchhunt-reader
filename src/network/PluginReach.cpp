@@ -45,15 +45,14 @@ size_t entryBytes(const JsonArrayConst entries) {
 
 }  // namespace
 
-void loadApprovals(JsonDocument& doc) {
-  std::string text;
-  if ((Storage.exists(kApprovalsPath) || FileReplace::recover(kApprovalsPath)) &&
-      Storage.readFileToString("WEB", kApprovalsPath, kApprovalsMaxBytes, text) &&
-      JsonText::parse(doc, text) == DeserializationError::Ok && doc.is<JsonObject>()) {
-    return;
+bool loadApprovals(JsonDocument& doc) {
+  if (!Storage.exists(kApprovalsPath)) FileReplace::recover(kApprovalsPath);
+  const bool read = JsonFile::read("WEB", kApprovalsPath, doc) != JsonFile::Loaded::Unread;
+  if (!doc.is<JsonObject>()) {
+    doc.clear();
+    doc.to<JsonObject>();
   }
-  doc.clear();
-  doc.to<JsonObject>();
+  return read;
 }
 
 bool saveApprovals(const JsonDocument& doc) {
@@ -69,10 +68,34 @@ namespace {
 
 std::string wantedPath(const std::string& dir) { return dir + "/" + kWantedFile; }
 
+// The list in the plugin folder `dir`, empty when there is none. False when it is there and could not be read: a list
+// recorded over it would lose the other hosts, and which of them the user dismissed.
+bool readWanted(const std::string& dir, std::string& list) {
+  list.clear();
+  const std::string path = wantedPath(dir);
+  switch (Storage.lookUp(path.c_str())) {
+    case HalStorage::Found::No:
+      return true;
+    case HalStorage::Found::Unknown:
+      return false;
+    case HalStorage::Found::Yes:
+      break;
+  }
+  HalFile file;
+  if (!heapHasBlockFor(PluginHosts::kWantedMaxBytes) || !Storage.openFileForRead("PLG", path, file)) return false;
+  const size_t size = file.fileSize();
+  // A list that is larger than any this firmware writes is read as none, and replaced by the next record.
+  if (size == 0 || size > PluginHosts::kWantedMaxBytes) return true;
+  list.resize(size);
+  if (file.read(list.data(), size) == static_cast<int>(size)) return true;
+  list.clear();
+  return false;
+}
+
 // The list replaced whole (FileReplace), or the file removed once the list is empty.
 bool saveWanted(const std::string& dir, const std::string& list) {
   const std::string path = wantedPath(dir);
-  if (list.empty()) return !Storage.exists(path.c_str()) || Storage.remove(path.c_str());
+  if (list.empty()) return Storage.lookUp(path.c_str()) == HalStorage::Found::No || Storage.remove(path.c_str());
   const std::string temp = path + ".tmp";
   if (Storage.writeFile(temp.c_str(), String(list.c_str())) && FileReplace::replaceOwn(temp.c_str(), path.c_str())) {
     return true;
@@ -84,26 +107,21 @@ bool saveWanted(const std::string& dir, const std::string& list) {
 }  // namespace
 
 std::string loadWanted(const std::string& dir) {
-  std::string text;
-  const std::string path = wantedPath(dir);
-  // A list that is larger than any this firmware writes is read as none, and replaced by the next record.
-  if (dir.empty() || !Storage.exists(path.c_str()) || !heapHasBlockFor(PluginHosts::kWantedMaxBytes) ||
-      !Storage.readFileToString("PLG", path, PluginHosts::kWantedMaxBytes, text)) {
-    return "";
-  }
-  return text;
+  std::string list;
+  if (!dir.empty()) (void)readWanted(dir, list);
+  return list;
 }
 
 bool recordWanted(const std::string& dir, const std::string& host) {
-  if (dir.empty()) return false;
-  const std::string old = loadWanted(dir);
+  std::string old;
+  if (dir.empty() || !readWanted(dir, old)) return false;
   const std::string next = PluginHosts::wantedWith(old, host);
   return next == old || saveWanted(dir, next);
 }
 
 bool settleWanted(const std::string& dir, const std::string& host, const bool dismiss) {
-  if (dir.empty()) return false;
-  const std::string old = loadWanted(dir);
+  std::string old;
+  if (dir.empty() || !readWanted(dir, old)) return false;
   const std::string next = PluginHosts::wantedWithout(old, host, dismiss);
   return next == old || saveWanted(dir, next);
 }
@@ -144,7 +162,7 @@ Load load(PluginHosts::Reach& reach, const std::string& plugin, const std::strin
     }
   }
   JsonDocument approvals;
-  loadApprovals(approvals);
+  (void)loadApprovals(approvals);  // unread, the plugin reaches its manifest's hosts only, for now
   const JsonArrayConst approved = approvals[plugin.c_str()].as<JsonArrayConst>();
   const size_t bytes = entryBytes(approved);
   if (!heapHasBlockFor(bytes)) {

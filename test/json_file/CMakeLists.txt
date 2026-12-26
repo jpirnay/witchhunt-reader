@@ -20,7 +20,8 @@ target_include_directories(JsonFileTest PRIVATE
   ${REPO_ROOT}/lib/Weather
 )
 
-target_compile_definitions(JsonFileTest PRIVATE ARDUINOJSON_ENABLE_ARDUINO_STRING=1 ARDUINOJSON_ENABLE_ARDUINO_PRINT=1)
+target_compile_definitions(JsonFileTest PRIVATE ARDUINOJSON_ENABLE_ARDUINO_STRING=1 ARDUINOJSON_ENABLE_ARDUINO_PRINT=1
+  JSON_FILE_GUARDS=32)
 
 target_link_libraries(JsonFileTest PRIVATE
   crosspoint_test_common

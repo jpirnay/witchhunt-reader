@@ -15,6 +15,7 @@
 #include <cctype>
 #include <cstring>
 #include <iterator>
+#include <optional>
 #include <string>
 
 #include "ButtonActionNames.h"
@@ -79,13 +80,23 @@ struct PasswordKey {
 // from the file itself rather than from WIFI_STORE: the boot loads koreader.json before
 // wifi.json, and opds.json after it (WIFI_STORE re-keys a moved card's file as it loads, which is
 // why it keeps arrivedFrom). Read only for a file it decides, so it is rare.
-obfuscation::CardHint cardHintFromWifiJson() {
-  if (!Storage.exists(WifiCredentialStore::FILE_PATH)) return obfuscation::CardHint::None;
-  const String json = Storage.readFile(WifiCredentialStore::FILE_PATH);
-  // The whole small file, parsed as loadWifi() parses it: a filter for the two fields costs ~3 KB
-  // of flash in ArduinoJson template code to save a few hundred bytes of heap, once.
+//
+// Nothing when wifi.json is there and cannot be read: the caller then leaves its file as it is for
+// this start, as passwords stamped with the wrong reader's id are lost for good.
+std::optional<obfuscation::CardHint> cardHintFromWifiJson() {
+  // The whole small file, as WIFI_STORE reads it: a filter for the two fields costs ~3 KB of flash in
+  // ArduinoJson template code to save a few hundred bytes of heap, once. read(), not load(): this is
+  // not the store, and holds nothing that a save could write over the file.
   JsonDocument doc;
-  if (json.isEmpty() || JsonText::parse(doc, json.c_str())) return obfuscation::CardHint::None;
+  switch (JsonFile::read("WCS", WifiCredentialStore::FILE_PATH, doc)) {
+    case JsonFile::Loaded::Yes:
+      break;
+    case JsonFile::Loaded::None:
+    case JsonFile::Loaded::Broken:
+      return obfuscation::CardHint::None;
+    case JsonFile::Loaded::Unread:
+      return std::nullopt;
+  }
   return obfuscation::cardHint(doc["lastKnownMacAddress"] | std::string(""), doc["arrivedFrom"] | std::string(""));
 }
 
@@ -94,7 +105,12 @@ bool PasswordKey::resaveAfterLoad(const bool hasObfuscatedPassword, const bool a
   using obfuscation::PasswordWriter;
   // The hint only decides a file that names no key and decodes plausibly here.
   const bool undecided = writer == PasswordWriter::Unknown && hasObfuscatedPassword && allPlausible;
-  const CardHint hint = undecided ? cardHintFromWifiJson() : CardHint::None;
+  const std::optional<CardHint> read = undecided ? cardHintFromWifiJson() : CardHint::None;
+  if (!read) {
+    LOG_INF(tag, "Passwords name no key, and wifi.json cannot be read; leaving them");
+    return false;
+  }
+  const CardHint hint = *read;
   if (writer == PasswordWriter::Unknown && hasObfuscatedPassword) {
     if (!allPlausible) {
       LOG_INF(tag, "Passwords name no key and do not decode with this reader's; another reader wrote them");
@@ -206,14 +222,7 @@ bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path, const
   return writeStateFile(doc, path);
 }
 
-bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {
-  JsonDocument doc;
-  auto error = JsonText::parse(doc, json);
-  if (error) {
-    LOG_ERR("CPS", "JSON parse error: %s", error.c_str());
-    return false;
-  }
-
+void JsonSettingsIO::loadState(CrossPointState& s, const JsonDocument& doc) {
   s.openEpubPath = doc["openEpubPath"] | std::string("");
   s.lastSleepImage = doc["lastSleepImage"] | SIZE_MAX;
   s.readerActivityLoadCount = doc["readerActivityLoadCount"].as<uint8_t>();
@@ -241,7 +250,7 @@ bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {
   s.hyphenationOffersDeclined = doc["hyphenationOffersDeclined"] | std::string("");
   s.fontOffersDeclined = doc["fontOffersDeclined"] | std::string("");
   s.flashLayoutNoticeFor = doc["flashLayoutNoticeFor"].as<uint32_t>();  // absent: 0, never shown
-  JsonObject sync = doc["koReaderSyncSession"].as<JsonObject>();
+  const JsonObjectConst sync = doc["koReaderSyncSession"].as<JsonObjectConst>();
   s.koReaderSyncSession.active = sync["active"].as<bool>();
   s.koReaderSyncSession.epubPath = sync["epubPath"] | std::string("");
   s.koReaderSyncSession.spineIndex = sync["spineIndex"].as<int>();
@@ -273,12 +282,11 @@ bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {
     LOG_DBG("CPS", "Legacy autoPullOnOpen state found without epubPath - ignoring");
   }
 
-  JsonObject jump = doc["pendingBookmarkJump"].as<JsonObject>();
+  const JsonObjectConst jump = doc["pendingBookmarkJump"].as<JsonObjectConst>();
   s.pendingBookmarkJump.active = jump["active"].as<bool>();
   s.pendingBookmarkJump.bookPath = jump["bookPath"] | std::string("");
   s.pendingBookmarkJump.spineIndex = jump["spineIndex"].as<uint16_t>();
   s.pendingBookmarkJump.pageNumber = jump["pageNumber"].as<uint16_t>();
-  return true;
 }
 
 // ---- CrossPointSettings ----
@@ -354,14 +362,8 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   return JsonFile::save("CPS", path, doc);
 }
 
-bool JsonSettingsIO::loadSettings(CrossPointSettings& s, const char* json, bool* needsResave) {
+void JsonSettingsIO::loadSettings(CrossPointSettings& s, const JsonDocument& doc, bool* needsResave) {
   if (needsResave) *needsResave = false;
-  JsonDocument doc;
-  auto error = JsonText::parse(doc, json);
-  if (error) {
-    LOG_ERR("CPS", "JSON parse error: %s", error.c_str());
-    return false;
-  }
 
   auto clamp = [](uint8_t val, uint8_t maxVal, uint8_t def) -> uint8_t { return val < maxVal ? val : def; };
 
@@ -591,8 +593,6 @@ bool JsonSettingsIO::loadSettings(CrossPointSettings& s, const char* json, bool*
   if (s.quickResumeSleepScreen != quickResumeBeforeNormalize && needsResave) *needsResave = true;
 
   LOG_DBG("CPS", "Settings loaded from file");
-
-  return true;
 }
 
 // ---- KOReaderCredentialStore ----
@@ -617,14 +617,8 @@ bool JsonSettingsIO::saveKOReader(const KOReaderCredentialStore& store, const ch
   return JsonFile::save("KRS", path, doc);
 }
 
-bool JsonSettingsIO::loadKOReader(KOReaderCredentialStore& store, const char* json, bool* needsResave) {
+void JsonSettingsIO::loadKOReader(KOReaderCredentialStore& store, const JsonDocument& doc, bool* needsResave) {
   if (needsResave) *needsResave = false;
-  JsonDocument doc;
-  auto error = JsonText::parse(doc, json);
-  if (error) {
-    LOG_ERR("KRS", "JSON parse error: %s", error.c_str());
-    return false;
-  }
 
   store.username = doc["username"] | std::string("");
   const PasswordKey key = passwordKeyOf(doc, "KRS");
@@ -676,7 +670,6 @@ bool JsonSettingsIO::loadKOReader(KOReaderCredentialStore& store, const char* js
   store.showSyncIndicator = doc["showSyncIndicator"] | true;
 
   LOG_DBG("KRS", "Loaded KOReader credentials for user: %s", store.username.c_str());
-  return true;
 }
 
 // ---- WifiCredentialStore ----
@@ -724,14 +717,8 @@ bool JsonSettingsIO::saveWifi(const WifiCredentialStore& store, const char* path
   return JsonFile::save("WCS", path, doc);
 }
 
-bool JsonSettingsIO::loadWifi(WifiCredentialStore& store, const char* json, bool* needsResave) {
+void JsonSettingsIO::loadWifi(WifiCredentialStore& store, const JsonDocument& doc, bool* needsResave) {
   if (needsResave) *needsResave = false;
-  JsonDocument doc;
-  auto error = JsonText::parse(doc, json);
-  if (error) {
-    LOG_ERR("WCS", "JSON parse error: %s", error.c_str());
-    return false;
-  }
 
   store.lastConnectedSsid = doc["lastConnectedSsid"] | std::string("");
 
@@ -784,8 +771,8 @@ bool JsonSettingsIO::loadWifi(WifiCredentialStore& store, const char* json, bool
   }
 
   store.credentials.clear();
-  JsonArray arr = doc["credentials"].as<JsonArray>();
-  for (JsonObject obj : arr) {
+  const JsonArrayConst arr = doc["credentials"].as<JsonArrayConst>();
+  for (const JsonObjectConst obj : arr) {
     if (store.credentials.size() >= store.MAX_NETWORKS) break;
     WifiCredential cred;
     cred.ssid = obj["ssid"] | std::string("");
@@ -836,7 +823,6 @@ bool JsonSettingsIO::loadWifi(WifiCredentialStore& store, const char* json, bool
   }
 
   LOG_DBG("WCS", "Loaded %zu WiFi credentials from file", store.credentials.size());
-  return true;
 }
 
 // ---- RecentBooksStore ----
@@ -953,21 +939,15 @@ bool JsonSettingsIO::saveOpds(const OpdsServerStore& store, const char* path) {
   return JsonFile::save("OPS", path, doc);
 }
 
-bool JsonSettingsIO::loadOpds(OpdsServerStore& store, const char* json, bool* needsResave) {
+void JsonSettingsIO::loadOpds(OpdsServerStore& store, const JsonDocument& doc, bool* needsResave) {
   if (needsResave) *needsResave = false;
-  JsonDocument doc;
-  auto error = JsonText::parse(doc, json);
-  if (error) {
-    LOG_ERR("OPS", "JSON parse error: %s", error.c_str());
-    return false;
-  }
 
   const PasswordKey key = passwordKeyOf(doc, "OPS");
   bool hasObfuscatedPassword = false;
   bool allPlausible = true;
   store.servers.clear();
-  JsonArray arr = doc["servers"].as<JsonArray>();
-  for (JsonObject obj : arr) {
+  const JsonArrayConst arr = doc["servers"].as<JsonArrayConst>();
+  for (const JsonObjectConst obj : arr) {
     if (store.servers.size() >= OpdsServerStore::MAX_SERVERS) break;
     OpdsServer server;
     server.name = obj["name"] | std::string("");
@@ -1007,5 +987,4 @@ bool JsonSettingsIO::loadOpds(OpdsServerStore& store, const char* json, bool* ne
   if (stamped && needsResave) *needsResave = true;
 
   LOG_DBG("OPS", "Loaded %zu OPDS servers from file", store.servers.size());
-  return true;
 }

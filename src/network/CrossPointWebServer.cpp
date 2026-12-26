@@ -4215,7 +4215,10 @@ void CrossPointWebServer::fetchToSd(const String& plugin, const std::string& url
 // GET /api/plugins/hosts -> {"<plugin>": ["host", ...]}: the hosts the user approved.
 void CrossPointWebServer::handlePluginHostsList() const {
   JsonDocument doc;
-  PluginReach::loadApprovals(doc);
+  if (!PluginReach::loadApprovals(doc)) {
+    server->send(500, "application/json", "{\"error\":\"could not read the approvals\"}");
+    return;
+  }
   sendJson(server.get(), 200, doc);
 }
 
@@ -4260,7 +4263,10 @@ void CrossPointWebServer::handlePluginHostsSet() const {
     return;
   }
   JsonDocument doc;
-  PluginReach::loadApprovals(doc);
+  if (!PluginReach::loadApprovals(doc)) {
+    server->send(500, "application/json", "{\"error\":\"could not save\"}");
+    return;
+  }
   JsonArray hosts =
       doc[plugin.c_str()].is<JsonArray>() ? doc[plugin.c_str()].as<JsonArray>() : doc[plugin.c_str()].to<JsonArray>();
   for (size_t i = hosts.size(); i-- > 0;) {
@@ -4601,8 +4607,9 @@ void CrossPointWebServer::handlePluginRemove() const {
   }
   // Its approvals go with it: a later plugin of the same name starts without them.
   JsonDocument hosts;
-  PluginReach::loadApprovals(hosts);
-  if (hosts[name.c_str()].is<JsonArray>()) {
+  if (!PluginReach::loadApprovals(hosts)) {
+    LOG_ERR("WEB", "Could not read the approved hosts to drop those of %s", name.c_str());
+  } else if (hosts[name.c_str()].is<JsonArray>()) {
     hosts.remove(name.c_str());
     if (!PluginReach::saveApprovals(hosts)) LOG_ERR("WEB", "Could not drop the approved hosts of %s", name.c_str());
   }
