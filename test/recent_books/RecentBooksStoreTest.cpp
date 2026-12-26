@@ -266,32 +266,103 @@ TEST_F(RecentBooksStoreTest, RecentJsonWaitsForACardThatDoesNotAnswer) {
   EXPECT_EQ((std::vector<std::string>{"kept"}), homeNames());
 }
 
-// The book is then read with the settings of all books, and the first change made to it was saved as all it has.
-TEST_F(RecentBooksStoreTest, AChangeToABookWhoseSettingsWereNotReadKeepsThem) {
-  const std::string book = bookAt("own");
-  std::filesystem::create_directories(RecentBookMetadata::overridesCacheDir(book));
-  BookReaderOverrides own;
-  own.fontSizeOverride = 14;
-  own.hyphenationOverride = 1;
-  ASSERT_TRUE(RECENT_BOOKS.setReaderOverrides(book, own));
+// A book with settings of its own, opened while the card gives an error for them: the reader has it with the settings
+// of all books, and the first change made there was saved as all the book has.
+class UnreadOverridesTest : public RecentBooksStoreTest {
+ protected:
+  void SetUp() override {
+    RecentBooksStoreTest::SetUp();
+    book = bookAt("own");
+    std::filesystem::create_directories(RecentBookMetadata::overridesCacheDir(book));
+    own.fontSizeOverride = 14;
+    own.hyphenationOverride = 1;
+    ASSERT_TRUE(BookReaderOverridesFile::save(RecentBookMetadata::overridesCacheDir(book), own));
+  }
+  void TearDown() override {
+    HalStorage::failLookups = 0;
+    RecentBooksStoreTest::TearDown();
+  }
+  // As the reader opens it (EpubReaderActivity::onEnter()).
+  BookReaderOverrides openInReader() const {
+    BookReaderOverrides reader = RECENT_BOOKS.readerOverrides(book);
+    RECENT_BOOKS.holdReaderOverrides(book, reader);
+    return reader;
+  }
 
+  std::string book;
+  BookReaderOverrides own;
+};
+
+TEST_F(UnreadOverridesTest, AChangeKeepsThemAndTheReaderHasThemThen) {
   HalStorage::failLookups = -1;
-  BookReaderOverrides reader = RECENT_BOOKS.readerOverrides(book);
+  BookReaderOverrides reader = openInReader();
   EXPECT_FALSE(reader.any());
+  HalStorage::failLookups = 0;
+
   reader.guideDotsOverride = 1;
-  EXPECT_FALSE(RECENT_BOOKS.setReaderOverrides(book, reader)) << "still not to be read";
+  own.guideDotsOverride = 1;
+  EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
+  EXPECT_EQ(own, reader) << "the next change must not take the rest for removed";
+  EXPECT_EQ(own, RECENT_BOOKS.readerOverrides(book));
+}
+
+// What asks for the settings between two changes (the fonts, before a relayout) reads them well, and that says nothing
+// about the reader's set.
+TEST_F(UnreadOverridesTest, AReadByAnotherDoesNotCountAsTheReaders) {
+  HalStorage::failLookups = -1;
+  BookReaderOverrides reader = openInReader();
+  HalStorage::failLookups = 0;
+  EXPECT_EQ(own, RECENT_BOOKS.readerOverrides(book));
+
+  reader.guideDotsOverride = 1;
+  own.guideDotsOverride = 1;
+  EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
+  EXPECT_EQ(own, RECENT_BOOKS.readerOverrides(book));
+}
+
+// Nor does a failed one: a value taken off the book is off it, though the card gave an error for them in between.
+TEST_F(UnreadOverridesTest, AFailedReadByAnotherBringsNoValueBack) {
+  BookReaderOverrides reader = openInReader();
+  EXPECT_EQ(own, reader);
+  HalStorage::failLookups = -1;
+  EXPECT_FALSE(RECENT_BOOKS.readerOverrides(book).any());
+  HalStorage::failLookups = 0;
+
+  reader.hyphenationOverride = own.hyphenationOverride = -1;
+  EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
+  EXPECT_EQ(own, reader);
+  EXPECT_EQ(own, RECENT_BOOKS.readerOverrides(book));
+}
+
+TEST_F(UnreadOverridesTest, AChangeThatCouldNotBeSavedGoesWithTheNext) {
+  HalStorage::failLookups = -1;
+  BookReaderOverrides reader = openInReader();
+  reader.guideDotsOverride = 1;
+  BookReaderOverrides unsaved = reader;
+  EXPECT_FALSE(RECENT_BOOKS.setReaderOverrides(book, unsaved)) << "still not to be read";
+  EXPECT_EQ(reader, unsaved);
   HalStorage::failLookups = 0;
 
   reader.hyphenationOverride = 0;
   EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
-  reader.guideDotsOverride = -1;
-  EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
+  own.guideDotsOverride = 1;
   own.hyphenationOverride = 0;
+  EXPECT_EQ(own, reader);
   EXPECT_EQ(own, RECENT_BOOKS.readerOverrides(book));
+}
 
-  // Read now: what is saved from here on is all the book has.
+// With its last value gone the file goes, and it counts as gone only when the card says so.
+TEST_F(UnreadOverridesTest, TheLastValueTakenOffIsNotTakenForRemovedOnACardError) {
+  BookReaderOverrides reader = openInReader();
+  const std::string file = RecentBookMetadata::overridesCacheDir(book) + "/overrides.bin";
+  BookReaderOverrides none;
+  HalStorage::failLookupsOf = file;
+  EXPECT_FALSE(BookReaderOverridesFile::save(RecentBookMetadata::overridesCacheDir(book), none));
+  HalStorage::failLookupsOf.clear();
+  EXPECT_EQ(own, RECENT_BOOKS.readerOverrides(book));
+  reader = {};
   EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
-  EXPECT_EQ(reader, RECENT_BOOKS.readerOverrides(book));
+  EXPECT_FALSE(std::filesystem::exists(file));
 }
 
 TEST_F(RecentBooksStoreTest, ASlotWrittenForANewBookWhoseEntryWasNotIsThatBook) {

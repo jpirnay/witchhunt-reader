@@ -164,12 +164,12 @@ bool openList(File& file, const char* const binPathSet, const char* const jsonPa
       break;
   }
   std::vector<LegacyRecentBook> legacy;
-  const HalStorage::Found json = Storage.lookUp(jsonPath);
-  if (json == HalStorage::Found::Unknown) {
+  const HalStorage::Found jsonFound = Storage.lookUp(jsonPath);
+  if (jsonFound == HalStorage::Found::Unknown) {
     LOG_ERR("RBS", "Could not look for %s: its move waits", jsonPath);
     return false;
   }
-  if (json == HalStorage::Found::Yes) {
+  if (jsonFound == HalStorage::Found::Yes) {
     size_t size = 0;
     {
       HalFile probe;
@@ -202,7 +202,7 @@ bool openList(File& file, const char* const binPathSet, const char* const jsonPa
     file.writeEntry(slot, Entry{pathHash(row.book.path), static_cast<uint32_t>(legacy.size() - i)});
     ++slot;
   }
-  if (json == HalStorage::Found::Yes) Storage.remove(jsonPath);
+  if (jsonFound == HalStorage::Found::Yes) Storage.remove(jsonPath);
   if (!legacy.empty()) LOG_INF("RBS", "Recent books moved from recent.json (%u)", static_cast<unsigned>(slot));
   return true;
 }
@@ -386,25 +386,25 @@ bool RecentBooksStore::isMissing(const RecentBook& book) { return !Storage.exist
 BookReaderOverrides RecentBooksStore::readerOverrides(const std::string& path) {
   const std::string cacheDir = RecentBookMetadata::overridesCacheDir(path);
   BookReaderOverrides overrides;
-  if (cacheDir.empty()) return overrides;
-  if (BookReaderOverridesFile::load(cacheDir, overrides) == BookReaderOverridesFile::Loaded::Failed) {
-    unread_ = {path, {}};
-  } else if (unread_.path == path) {
-    unread_ = {};
-  }
+  if (!cacheDir.empty()) BookReaderOverridesFile::load(cacheDir, overrides);
   return overrides;
 }
 
-bool RecentBooksStore::setReaderOverrides(const std::string& path, const BookReaderOverrides& overrides) {
+void RecentBooksStore::holdReaderOverrides(const std::string& path, const BookReaderOverrides& overrides) {
+  held_ = {path, overrides};
+}
+
+bool RecentBooksStore::setReaderOverrides(const std::string& path, BookReaderOverrides& overrides) {
   const std::string cacheDir = RecentBookMetadata::overridesCacheDir(path);
   if (cacheDir.empty()) return false;
-  if (unread_.path != path) return BookReaderOverridesFile::save(cacheDir, overrides);
+  if (held_.path != path) return BookReaderOverridesFile::save(cacheDir, overrides);
 
-  // `overrides` lacks what the book has: saved as they are, they took its place.
+  // `overrides` may lack what the book has: saved as they are, they took its place.
   BookReaderOverrides stored;
   if (BookReaderOverridesFile::load(cacheDir, stored) == BookReaderOverridesFile::Loaded::Failed) return false;
-  stored.takeChanges(unread_.reader, overrides);
+  stored.takeChanges(held_.overrides, overrides);
   if (!BookReaderOverridesFile::save(cacheDir, stored)) return false;
-  unread_.reader = overrides;
+  held_.overrides = stored;
+  overrides = std::move(stored);
   return true;
 }

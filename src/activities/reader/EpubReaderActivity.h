@@ -1319,6 +1319,9 @@ class EpubReaderActivity final : public Activity {
   bool applyBookReaderOverrides(BookReaderOverrides next, bool profilesSaved = false);
   // The same with the book's profile looked up already.
   bool applyBookReaderSettings(BookReaderSettings after);
+  // Saves the book's own values of `settings`, which are about to be the reader's. Values of the book's that could not
+  // be read when it opened come into `settings` with them.
+  void saveOwnSettings(BookReaderSettings& settings) const;
   // The "Next profile" action: picks it and names it on the screen.
   void pickNextProfile();
   void openReaderMenu();

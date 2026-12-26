@@ -75,7 +75,7 @@ BookReaderOverrides valuesToSave(const BookReaderSettings& settings) {
 }
 
 bool takeSavedProfile(BookReaderOverrides& own, const uint8_t id, const std::string& bookPath,
-                      bool (*const store)(const std::string&, const BookReaderOverrides&)) {
+                      bool (*const store)(const std::string&, BookReaderOverrides&)) {
   BookReaderOverrides taken;
   taken.profileOverride = static_cast<int8_t>(id);
   if (!store(bookPath, taken)) return false;
