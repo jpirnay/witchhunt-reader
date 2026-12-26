@@ -54,7 +54,8 @@ bool isCoverImage(std::string_view name);
 // Clears `cacheDir` as `keep` says, and also leaves the covers when `keepCovers` is set. An
 // enciphered folder's marker (cipher.bin) stays with whatever is left, which is enciphered under
 // it. The folder itself goes when nothing is left in it. True when it is clear: there was no
-// folder, or every removal succeeded.
+// folder, or every removal succeeded. False too when the card gave an error in the folder's listing: what
+// it did not name is still there, and may be the reader's.
 bool clear(const std::string& cacheDir, Keep keep, bool keepCovers = false, Removal removal = Removal::Now);
 
 enum class Sweep : uint8_t {
