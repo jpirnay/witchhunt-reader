@@ -166,6 +166,9 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   (`progress.bin`) goes through
   `RecordFile::write()`: `openFileForWrite()` empties the file first, and a cut then loses it. When firmware code moves or renames a book, call `BookRelocation`
   (`src/BookRelocation.h`), or the book loses its cache, position and bookmarks.
+- A file that cannot be read is not a missing one: a store that takes it for one writes its defaults over the user's
+  content at the next save. Load JSON with `JsonFile::load()`, a small record with `RecordFile::read()`, and ask
+  `Storage.lookUp()`, which can answer `Unknown`, where `exists()` would decide what is written or deleted.
 - Board differences: ask `HalCapabilities` (`lib/hal/HalCapabilities.h`), the `GfxRenderer`/`HalDisplay`
   panel predicates, or `BoardConfig`. Never add a `deviceIsX3()` call or a board-name `#ifdef` in feature
   code. A setting that only some boards can use declares `.requiring(SettingRequires::X)`. Touch code is
