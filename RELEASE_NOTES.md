@@ -33,7 +33,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Large text files are ready sooner.** On an X3 a 1 MB text was laid out in the background for 63 s; it now takes 3.4 s,
   and a page turn 0.86 s instead of 1.17. The first page comes 0.2 to 0.5 s later than before.
 - **Old text files in another encoding** (GBK, Big5, Shift_JIS, Windows-1250 and others) are converted to UTF-8 by the
-  File Manager in the browser, at the upload or on the card. The reader says so when it cannot read one.
+  File Manager in the browser, at the upload or on the card. The reader says so when it cannot read one. Files with the
+  line ends of an old Mac, or with none, are recognised too (#1330).
 - **Text files that a broken download padded with zero bytes** open up to where their text ends (#1310).
 
 ### Fonts and layout
@@ -75,6 +76,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   it landed far ahead and saved that place. Starting or stopping Auto Turn could do the same.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
   (#1311).
+- **Books with long stylesheets** no longer restart the X3 and X4 at their first open (#1324). Where the memory does not
+  reach for a book's styles, it opens without them and tries again at the next open. Up to 2.58, turning **Embedded
+  Style** off avoided the restart.
 - **Three causes of restarts while a chapter is laid out** are gone (#1322, #1325). With little memory left, splitting a
   word at the end of a line, Bionic Reading and the cells of a table took more without asking whether there was any. A
   table that had to be shown as paragraphs for want of memory gets another try at a later opening.
