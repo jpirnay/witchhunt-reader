@@ -6,11 +6,8 @@ User-facing changes only. Full commit history is in git log.
 
 <!-- To finish before the release: the date; Reading Profiles (#1314, discussion #1276) with "Applies to" on the Layout
      tab and the Next Profile action. In the upgrade notes: 2.58 loses a book's choice of profile, and shows a book that
-     gave its values to a profile with the global settings. #1306 (card font crash), #1307 (rename cut short), #1310
-     (padded text files open); #1315 (Tables: a cell's lines keep to their row at every line spacing, and no longer run
-     over the row below at 80 or 90 %); #1316 (the place kept when the orientation changes twice in quick
-     succession); #1313 (questions shown whole on a small screen) and #1311 (cut-off chapters) if they make it. The
-     line on USB after standby (#1308) waits for its run on the X3. -->
+     gave its values to a profile with the global settings. #1311 (cut-off chapters) if it makes it. The line on USB
+     after standby (#1308) waits for its run on the X3. -->
 
 **Text and Markdown files open in the same reader as EPUBs, a changed font or margin shows on the page at once, and
 books open faster, above all on the X3.** Characters your font lacks are drawn from a second font, the X3 gets its
@@ -29,6 +26,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   and a page turn 0.86 s instead of 1.17. The first page comes 0.2 to 0.5 s later than before.
 - **Old text files in another encoding** (GBK, Big5, Shift_JIS and others) are converted to UTF-8 by the File Manager in
   the browser, at the upload or on the card. The reader says so when it cannot read one.
+- **Text files that a broken download padded with zero bytes** open up to where their text ends (#1310).
 
 ### Fonts and layout
 
@@ -42,7 +40,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **TrueType and OpenType fonts in steps of 1 pt**, from 8 to 26 (#1158).
 - **Tables:** columns are as wide as their text needs, cells stand where the book aligns them, and a long word no longer
   runs over the next cell or off the page. Header cells that stand before a table's first row are shown, and a row that
-  starts inside an unfinished cell no longer hangs the reader (#1309).
+  starts inside an unfinished cell no longer hangs the reader (#1309). A cell's lines follow your line spacing; at 80 and
+  90 % they ran over the row below (#1315).
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
@@ -55,12 +54,18 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Chinese paragraphs are indented by two characters** where the book says nothing, and not twice where the text brings
   its own indent.
 - **Pictures in books** have fewer stray dots in light and dark grays.
+- **A card font too large for the font area** no longer restarts the reader when a chapter is laid out in one go, behind
+  the "Indexing" message (#1306).
 
 ### Reading
 
 - **Every press turns a page.** Two quick presses while the reader was busy turned one page.
 - **Next and Previous Section** no longer get stuck where several entries of the table of contents share a page.
 - **"Mark as read" lasts.** Leaving the book put its old position back.
+- **Turning the reader twice in a row keeps your place** (#1316). Turned back while the chapter was still being laid out,
+  it landed far ahead and saved that place. Starting or stopping Auto Turn could do the same.
+- **A page with only a picture stays on the screen** when you change the font or turn the reader. It went to the text
+  after the picture.
 - **The reader bars over a picture page** no longer let the picture shine through.
 - **A font picked on the Layout tab** is kept when the reader goes to sleep or Home with the bars still open.
 - **Bookmarks on Home** are named after their chapter instead of "Section 3".
@@ -123,6 +128,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **New and Authors** in the Library notice books you copied onto the card on a computer even when the copy kept its old
   file date, as copies on a Mac do. Until now only **Refresh library** found them.
 - **The settings are called Font Family and Font Size** now, since they count for text files too.
+- **Questions and their answers are shown whole** (#1313), on the small screen of the Murphy M3 and in languages with long
+  words.
 
 ### Files, Wi-Fi and updates
 
@@ -141,7 +148,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   the same name used to open where the old one had been left.
 - **A reader on the cable answers again after the computer was on standby** (#1308). Flashing and USB Transfer found it
   silent until you pulled the cable.
-- **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`.
+- **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`. If the power fails in the middle of it,
+  the file has its old name back at the next start (#1307).
 - **A wrong Wi-Fi password** says "Authentication failed", and on touch boards a tap on **[abc]** shows what you typed.
 - **Bluetooth keyboards** that send the same byte in every report, such as the Keychron K2 HE, no longer press keys on
   their own.
