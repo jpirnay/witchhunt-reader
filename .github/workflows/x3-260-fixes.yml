@@ -1,0 +1,47 @@
+# Test branch only, never for master: one X3/X4 build of several open pull requests, without the other checks.
+name: X3 build of the open 2.60 fixes
+on:
+  push:
+    branches: [test/x3-260-fixes]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.platformio
+          key: pio-v2-${{ runner.os }}-c3-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
+          restore-keys: pio-v2-${{ runner.os }}-c3-
+      - run: |
+          set -euo pipefail
+          pio pkg install -e default
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+      - run: |
+          set -euo pipefail
+          pio run -e default 2>&1 | tee pio.log
+          grep -E "RAM:\s|Flash:\s" pio.log
+      - uses: actions/upload-artifact@v6
+        with:
+          name: x3-260-fixes
+          path: |
+            .pio/build/default/firmware.bin
+            .pio/build/default/web-*.bin
+          if-no-files-found: error
