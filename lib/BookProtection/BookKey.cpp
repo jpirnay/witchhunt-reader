@@ -52,8 +52,6 @@ bool wrapKey(uint8_t (&out)[32]) {
 
 }  // namespace
 
-std::string keyPath(const std::string& bookPath) { return bookPath + ".key"; }
-
 bool write(const std::string& bookPath, const uint8_t* key, const size_t keyLen, const int64_t expiresAt) {
   if (keyLen != 16 && keyLen != 32) return false;
   uint8_t kek[32];

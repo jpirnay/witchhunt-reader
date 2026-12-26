@@ -3,6 +3,7 @@ add_executable(ProgressComparisonTest
   LastPushCacheTest.cpp
   LastPushFileTest.cpp
   ${REPO_ROOT}/lib/KOReaderSync/ProgressComparison.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/src/activities/reader/LastPushFile.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
 )
@@ -17,6 +18,7 @@ target_include_directories(ProgressComparisonTest PRIVATE
   ${REPO_ROOT}/lib
   ${REPO_ROOT}/lib/Epub
   ${REPO_ROOT}/lib/KOReaderSync
+  ${REPO_ROOT}/lib/FsHelpers
 )
 
 # Inside the build tree, so two checkouts testing at once do not share a folder in /tmp.

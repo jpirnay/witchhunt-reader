@@ -6,6 +6,7 @@
 #include <HalSystem.h>
 #include <Logging.h>
 
+#include "FileReplace.h"
 #include "FsHelpers.h"
 
 namespace BookCache {
@@ -59,11 +60,22 @@ Sweep sweepFolder(const std::string& path, const unsigned long startMs, const un
   return Storage.rmdir(path.c_str()) ? Sweep::Done : Sweep::Failed;
 }
 
+// What a file's name was before the firmware set it aside: the old one while a new one moves in, and alone after a save
+// that was cut there (the next load puts it back), or a record the card would not give (RecordFile::setAside()).
+std::string_view nameBeforeSetAside(const std::string_view name) {
+  constexpr std::string_view kAside = FileReplace::kAsideSuffix;
+  if (name.size() > kAside.size() && name.substr(name.size() - kAside.size()) == kAside) {
+    return name.substr(0, name.size() - kAside.size());
+  }
+  return name.substr(0, name.find(".unread"));
+}
+
 }  // namespace
 
 // kosync_push.bin says which record on the sync server is this reader's own: without it, a reader who went back in the
 // book is thrown forward to that record at the next sync.
-bool isReadingState(const std::string_view name) {
+bool isReadingState(const std::string_view fileName) {
+  const std::string_view name = nameBeforeSetAside(fileName);
   return name == "progress.bin" || name == "linkstack.bin" || name == "bookmarks.bin" || name == "kosync_push.bin" ||
          name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin" ||
          name == kPlainStateFolder;

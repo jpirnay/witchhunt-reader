@@ -209,19 +209,30 @@ TEST(CompareProgress, OneSideWithoutAnOffsetFallsThrough) {
 // --- which place stands -------------------------------------------------------------------------------
 
 TEST(KeptPlace, TheFurtherSideStands) {
-  EXPECT_EQ(keptPlace(ProgressComparison::Synchronized, false), SyncKeeps::Both);
-  EXPECT_EQ(keptPlace(ProgressComparison::LocalAhead, false), SyncKeeps::Local);
-  EXPECT_EQ(keptPlace(ProgressComparison::RemoteAhead, false), SyncKeeps::Remote);
-  EXPECT_EQ(keptPlace(ProgressComparison::Unknown, false), SyncKeeps::Unknown);
+  constexpr RecordOwner another = RecordOwner::AnotherReader;
+  EXPECT_EQ(keptPlace(ProgressComparison::Synchronized, another), SyncKeeps::Both);
+  EXPECT_EQ(keptPlace(ProgressComparison::LocalAhead, another), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::RemoteAhead, another), SyncKeeps::Remote);
+  EXPECT_EQ(keptPlace(ProgressComparison::Unknown, another), SyncKeeps::Unknown);
 }
 
 // Gone back in the book, asleep without a network, awake with one: the server has the place from before, sent by this
 // reader. It was applied, without a question and with no way back.
 TEST(KeptPlace, OurOwnLastPushNeverMovesTheReaderOn) {
-  EXPECT_EQ(keptPlace(ProgressComparison::RemoteAhead, true), SyncKeeps::Local);
-  EXPECT_EQ(keptPlace(ProgressComparison::LocalAhead, true), SyncKeeps::Local);
-  EXPECT_EQ(keptPlace(ProgressComparison::Unknown, true), SyncKeeps::Local);
-  EXPECT_EQ(keptPlace(ProgressComparison::Synchronized, true), SyncKeeps::Both) << "nothing to send";
+  constexpr RecordOwner us = RecordOwner::Us;
+  EXPECT_EQ(keptPlace(ProgressComparison::RemoteAhead, us), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::LocalAhead, us), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::Unknown, us), SyncKeeps::Local);
+  EXPECT_EQ(keptPlace(ProgressComparison::Synchronized, us), SyncKeeps::Both) << "nothing to send";
+}
+
+// The note of our last push could not be read: a further record may be that push, and is not applied unasked.
+TEST(KeptPlace, AFurtherRecordThatMayBeOursIsNotTaken) {
+  constexpr RecordOwner notKnown = RecordOwner::NotKnown;
+  EXPECT_EQ(keptPlace(ProgressComparison::RemoteAhead, notKnown), SyncKeeps::Unknown);
+  EXPECT_EQ(keptPlace(ProgressComparison::Unknown, notKnown), SyncKeeps::Unknown);
+  EXPECT_EQ(keptPlace(ProgressComparison::LocalAhead, notKnown), SyncKeeps::Local) << "further, whoever wrote it";
+  EXPECT_EQ(keptPlace(ProgressComparison::Synchronized, notKnown), SyncKeeps::Both);
 }
 
 // --- choosing between two remote records --------------------------------------------------------------

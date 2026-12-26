@@ -95,6 +95,28 @@ TEST_F(BookCacheTest, TheCopiesOfACutEncipheringAreKept) {
   EXPECT_FALSE(fs::exists(dir_));
 }
 
+// A save cut between its two renames leaves the reader's file under the name it was set aside with, and nowhere else.
+TEST_F(BookCacheTest, KeepReadingStateLeavesFilesThatWaitSetAside) {
+  file("book.bin");
+  file("book.bin.old");
+  file("bookmarks.bin.old", "marks");
+  file("overrides.bin.old", "settings");
+  file("progress.bin", "page 1");
+  file("progress.bin.unread", "position");
+  file("progress.bin.unread2", "another");
+  EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::ReadingState));
+
+  EXPECT_EQ("marks", read("bookmarks.bin.old"));
+  EXPECT_EQ("settings", read("overrides.bin.old"));
+  EXPECT_EQ("page 1", read("progress.bin"));
+  EXPECT_EQ("position", read("progress.bin.unread"));
+  EXPECT_EQ("another", read("progress.bin.unread2"));
+  EXPECT_FALSE(has("book.bin"));
+  EXPECT_FALSE(has("book.bin.old"));
+  EXPECT_FALSE(BookCache::isReadingState(".old"));
+  EXPECT_FALSE(BookCache::isReadingState(".unread"));
+}
+
 TEST_F(BookCacheTest, KeepCoversLeavesTheImagesAndNothingElse) {
   fillLikeAReadBook();
   EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::Nothing, /*keepCovers=*/true));
