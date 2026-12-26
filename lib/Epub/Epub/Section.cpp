@@ -3339,6 +3339,7 @@ void Section::warmAllImageCaches(const int xOffset, const int yOffset, const boo
 // BookMetadataCache), then streams through on-disk anchors matching only those, stopping as
 // soon as all are found.
 void Section::buildTocBoundariesFromFile(FsFile& f) {
+  tocBoundaries.clear();  // of a layout before this one
   const int startTocIndex = epub->getTocIndexForSpineIndex(spineIndex);
   if (startTocIndex < 0) return;
 
