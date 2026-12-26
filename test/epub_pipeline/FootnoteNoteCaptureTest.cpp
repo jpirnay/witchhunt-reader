@@ -92,6 +92,12 @@ TEST(FootnoteNoteCapture, KeepsStructureAndEmphasisAndDropsTheRest) {
             "<p>First <i>italic</i> words.</p><p>Second <b>bold</b>, a span and <sup>a sup</sup>.</p>");
 }
 
+// <a name="n1"></a>, as books from before XHTML name a note. A name on another element is none.
+TEST(FootnoteNoteCapture, FindsANoteByALinksName) {
+  const Book book = openBook("named", "<p name=\"n1\">No note.</p><p><a name=\"n1\"></a>The note.</p>");
+  EXPECT_EQ(capture(book, "notes.xhtml#n1"), "The note.");
+}
+
 TEST(FootnoteNoteCapture, EscapesWhatXmlReserves) {
   const Book book = openBook("escape", "<p id=\"n1\">Fish &amp; chips &lt;b&gt; are &gt; nothing.</p>");
   EXPECT_EQ(capture(book, "notes.xhtml#n1"), "Fish &amp; chips &lt;b&gt; are &gt; nothing.");

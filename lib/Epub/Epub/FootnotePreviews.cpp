@@ -489,7 +489,9 @@ class NoteCapturer {
 
   static void startElement(void* ctx, const char* name, const char** atts) {
     auto* self = static_cast<NoteCapturer*>(ctx);
-    const int wantedIdx = self->findWanted(getAttribute(atts, "id"));
+    const char* id = getAttribute(atts, "id");
+    if (id == nullptr && strcmp(name, "a") == 0) id = getAttribute(atts, "name");  // as the anchor map takes it
+    const int wantedIdx = self->findWanted(id);
     if (wantedIdx >= 0) {
       // A new wanted anchor always terminates the previous note's tail capture, whether or not
       // it goes on to start one of its own — in sequential rearnote lists that is what ends each

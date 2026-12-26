@@ -3304,6 +3304,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   std::string classAttr;
   std::string styleAttr;
   std::string idAttr;
+  std::string nameAttr;
   std::string ariaLabel;
   std::string titleAttr;
   std::string dirAttr;
@@ -3318,6 +3319,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         styleAttr = atts[i + 1];
       } else if (strcmp(atts[i], "id") == 0) {
         idAttr = atts[i + 1];
+      } else if (strcmp(atts[i], "name") == 0 && strcmp(name, "a") == 0) {
+        nameAttr = atts[i + 1];
       } else if (strcmp(atts[i], "aria-label") == 0) {
         ariaLabel = atts[i + 1];
       } else if (strcmp(atts[i], "title") == 0) {
@@ -3338,6 +3341,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
   }
 
+  // What links and contents entries find the element by. Books from before XHTML name their places <a name="ch3">: left
+  // out of the anchor map, every jump to one landed on the chapter's first page. Not an id to the book's CSS.
+  const std::string& anchorId = idAttr.empty() ? nameAttr : idAttr;
+
   // Emit any "top-of-file" printed-page label as soon as we see real markup. NCX entries
   // without a fragment refer to the start of this XHTML; record now so the label lands on
   // page 0 (completedPageCount is still 0 until the first emitPage()).
@@ -3349,13 +3356,13 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // Match id against NCX-supplied pagebreak anchors (printed page list). If matched,
   // treat this element as if it carried an inline doc-pagebreak marker.
   std::string externalLabel;
-  if (!isPageBreakMarker && !idAttr.empty() && self->externalPageBreakAnchorCount > 0) {
+  if (!isPageBreakMarker && !anchorId.empty() && self->externalPageBreakAnchorCount > 0) {
     const char* entry = self->externalPageBreakAnchorPool.c_str();
     for (uint16_t i = 0; i < self->externalPageBreakAnchorCount; ++i) {
       const size_t idLen = std::strlen(entry);
       const char* extLabel = entry + idLen + 1;
       const size_t labelLen = std::strlen(extLabel);
-      if (idLen == idAttr.size() && std::memcmp(entry, idAttr.data(), idLen) == 0) {
+      if (idLen == anchorId.size() && std::memcmp(entry, anchorId.data(), idLen) == 0) {
         externalLabel.assign(extLabel, labelLen);
         isPageBreakMarker = true;
         break;
@@ -3370,9 +3377,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       label = std::move(externalLabel);
     }
     self->recordPageBreakLabel(label);
-    if (!idAttr.empty() && !self->carried_) {
-      self->recordAnchor(idAttr, static_cast<uint16_t>(self->completedPageCount));
-      self->pendingAnchorId = idAttr;
+    if (!anchorId.empty() && !self->carried_) {
+      self->recordAnchor(anchorId, static_cast<uint16_t>(self->completedPageCount));
+      self->pendingAnchorId = anchorId;
     }
   }
 
@@ -3383,8 +3390,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // by the thousand, so they have a budget of their own and never count against
   // MAX_ANCHORS_PER_CHAPTER, which the other elements keep whole -- see its definition. TOC
   // anchors bypass both, since they drive page breaks and core navigation.
-  if (!isPageBreakMarker && !idAttr.empty() && !self->carried_) {
-    const bool atTocAnchor = self->isTocAnchor(idAttr);
+  if (!isPageBreakMarker && !anchorId.empty() && !self->carried_) {
+    const bool atTocAnchor = self->isTocAnchor(anchorId);
     if (atTocAnchor ||
         (!isNonNavigableInlineElement(name) && self->anchorCount < self->anchorLimit() + self->spanAnchorCount_)) {
       // An id on an inline element inside a block waits in the queue for the line that reaches its word: the next
@@ -3393,12 +3400,12 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       // waits as pendingAnchorId, a single slot, for the next block's first line.
       if (!atTocAnchor && matches(name, INLINE_FORMATTING_TAGS, NUM_INLINE_FORMATTING_TAGS) &&
           (self->currentBlockOwnerDepth_ >= 0 || self->currentTable)) {
-        self->queueAnchorForNextLine(idAttr, self->inlineAnchorWordIndex());
+        self->queueAnchorForNextLine(anchorId, self->inlineAnchorWordIndex());
       } else {
-        self->pendingAnchorId = idAttr;
+        self->pendingAnchorId = anchorId;
       }
     } else if (isNonNavigableInlineElement(name)) {
-      self->recordSpanAnchor(idAttr);
+      self->recordSpanAnchor(anchorId);
     } else {
       self->noteCapOverflow(kCapAnchorsPerChapter, "anchors per chapter");
     }
