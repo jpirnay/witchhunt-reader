@@ -1,5 +1,6 @@
 #include "JsonFile.h"
 
+#include <FailedSaves.h>
 #include <HalStorage.h>
 #include <JsonText.h>
 #include <Logging.h>
@@ -210,7 +211,10 @@ bool readToChange(const char* tag, const char* path, JsonDocument& doc) {
 
 bool save(const char* tag, const char* path, const JsonDocument& doc) {
   String json;
-  return serializeWhole(tag, path, doc, json) && mayWrite(tag, path) && Storage.writeFile(path, json);
+  if (!serializeWhole(tag, path, doc, json)) return false;
+  if (mayWrite(tag, path) && Storage.writeFile(path, json)) return true;
+  FailedSaves::note();
+  return false;
 }
 
 }  // namespace JsonFile

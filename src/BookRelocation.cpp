@@ -74,9 +74,11 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
 
   const bool cacheIsOfNoUse = becomesAnotherText(oldPath, newPath);
   if (cacheIsOfNoUse) GLOBAL_BOOKMARKS.removeBySourcePath(oldPath);
-  if (Storage.exists(oldCache.c_str())) {
+  // A folder is not there only where the card says so. Left behind for a lookup that failed, the book's place and
+  // bookmarks were lost with it: the move is tried, and finds out itself.
+  if (Storage.lookUp(oldCache.c_str()) != HalStorage::Found::No) {
     // Whatever sits under the new path's key belonged to a book deleted from that path, or replaced there by this one.
-    if (Storage.exists(newCache.c_str())) Storage.removeDir(newCache.c_str());
+    if (Storage.lookUp(newCache.c_str()) != HalStorage::Found::No) Storage.removeDir(newCache.c_str());
     if (cacheIsOfNoUse) {
       Storage.removeDir(oldCache.c_str());
     } else if (!Storage.rename(oldCache.c_str(), newCache.c_str())) {
