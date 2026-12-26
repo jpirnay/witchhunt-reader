@@ -159,7 +159,7 @@ void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& re
 
 bool samePlace(const PagePreview& a, const PagePreview& b) {
   if (a.offset != b.offset || a.begin != b.begin || a.tagCount != b.tagCount || a.splitsRow != b.splitsRow ||
-      a.startsAtBreak != b.startsAtBreak || a.atLineEnd != b.atLineEnd) {
+      a.startsAtBreak != b.startsAtBreak || a.atLineEnd != b.atLineEnd || a.opensParagraph != b.opensParagraph) {
     return false;
   }
   for (int i = 0; i < a.tagCount; ++i) {
@@ -689,6 +689,22 @@ TEST(PagePreviewFinder, NamesTheTextInsideAParagraph) {
   const Place numeric = placeOf(html, 19);
   ASSERT_TRUE(numeric.found);
   EXPECT_TRUE(begins(numeric.rest, "&#233; end")) << numeric.rest;
+}
+
+// Text after a block's end is a paragraph, without a tag that says so.
+TEST(PagePreviewFinder, TellsAParagraphWithoutATagOfItsOwn) {
+  const auto opens = [](const std::string& body) {
+    const Place place = placeOf(document(body), 3);
+    EXPECT_TRUE(place.found) << body;
+    return place.preview.opensParagraph;
+  };
+  EXPECT_TRUE(opens("<div><p>One</p> two</div>"));
+  EXPECT_TRUE(opens("<div><div>One</div>two</div>"));
+  EXPECT_TRUE(opens("<div><p>One</p><hr/>two</div>"));
+  EXPECT_FALSE(opens("<div><p>One two</p></div>"));
+  EXPECT_FALSE(opens("<p><i>One</i> two</p>"));
+  EXPECT_FALSE(opens("<div><p>One</p><p>two</p></div>"));  // its tag is what the page starts at
+  EXPECT_FALSE(opens("<p>One<span><br/></span>two</p>"));
 }
 
 TEST(PagePreviewFinder, StartsAtTheLineBreakBeforeALine) {

@@ -37,6 +37,8 @@ struct PagePreview {
   bool startsAtBreak = false;
   // Then: `begin` is the <br> that ends the line of the text before, which leaves no blank one.
   bool atLineEnd = false;
+  // `begin` is text that comes after a block's end without a block of its own: a paragraph starts with it.
+  bool opensParagraph = false;
 
   // How the page ends, set before its build, for a page that goes on from one laid out alone and is to bring the reader
   // back to the chapter's own pages. `breakAt`: before the line that starts at this offset, where one of those begins.
@@ -172,6 +174,7 @@ class PagePreviewFinder {
   int breakDepth_ = 0;
   bool breakEndsLine_ = false;  // that <br> ends the line the text is on
   bool lineEnded_ = false;      // a <br> or a block's end came since the text or a picture
+  bool blockEnded_ = false;     // and it was a block's end, the last of them
   // Starts::Text: the last picture or rule since the text before the page, and its pictureBlock(), -1 once it is
   // passed.
   uint32_t picture_ = kNone;

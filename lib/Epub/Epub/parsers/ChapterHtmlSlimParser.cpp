@@ -594,6 +594,17 @@ int defaultIgnorableLen(const char* s, const int i, const int len) {
   return 0;
 }
 
+// Where in `s` the first character stands that is neither space nor ignorable; `len` if none does.
+int firstShown(const char* s, const int len) {
+  int at = 0;
+  while (at < len) {
+    const int ignorable = isWhitespace(s[at]) ? 1 : defaultIgnorableLen(s, at, len);
+    if (ignorable <= 0) break;
+    at += ignorable;
+  }
+  return at;
+}
+
 // Length in bytes of the bidi control that counts nowhere (BidiLine::isUncountedControl) starting at s[i], or 0 if
 // there isn't one. Each is U+061C (D8 9C) or a 3-byte sequence led by E2; one that runs past `len` is not matched, as
 // in defaultIgnorableLen. A literal isolate (U+2066-2069) is text.
@@ -3467,6 +3478,32 @@ BlockStyle ChapterHtmlSlimParser::lineFeedBlockStyle() const {
   return style;
 }
 
+BlockStyle ChapterHtmlSlimParser::looseTextStyle() const {
+  BlockStyle style =
+      BlockStyle::fromCssStyle(CssStyle{}, renderer.getFontAscenderSize(fontId),
+                               static_cast<CssTextAlign>(paragraphAlignment), viewportWidth, cssViewport());
+  takeTextAlignAround(style, depth);
+  style.direction = directionAround(depth);
+  takeInsetsAround(style, depth);
+  if (headingDepth_ < depth) applyHeadingScope(style, CssStyle{});
+  style.preformatted = CssWhiteSpaces::keepsSpaces(whiteSpace_);
+  style.listItem = !listStack.empty();
+  if (style.preformatted || style.listItem) style.keepsBookIndent = true;
+  return style;
+}
+
+bool ChapterHtmlSlimParser::startLooseText() {
+  // The element around may have closed since, if it is no block (<a><div>a</div></a> b).
+  const int owner = std::min(std::exchange(looseTextOwnerDepth_, -1), depth - 1);
+  // A table's cells end their paragraphs themselves (endsCellParagraph).
+  if (owner < 0 || currentTable || lineTokensSoFar() != lineStartTokens_) return true;
+  if (partWordHasText() && !flushPartWordBuffer()) return false;
+  if (!currentTextBlock || currentTextBlock->isEmpty()) return true;
+  startNewTextBlockWithinElements(looseTextStyle());
+  currentBlockOwnerDepth_ = owner;
+  return !layoutFailed && !streamFailed;
+}
+
 // start a new text block if needed
 void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
   endJoinerContext();            // a joiner still held ends the paragraph before: its word is flushed already
@@ -3475,6 +3512,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
   nextWordContinues = false;     // New block = new paragraph, no continuation
   lineColumn_ = 0;               // and a new line
   lineStartTokens_ = 0;
+  looseTextOwnerDepth_ = -1;
   pictureOnLine_ = false;
   if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // the open ruby's bases are in the block left behind
   endCjkSegment();
@@ -4593,6 +4631,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->floatOpenSides_[self->floatDepth_] = (cssStyle.cssFloat == CssFloat::Right);
     self->floatDepth_++;
   }
+  if (cssStyle.hasDisplay() && cssStyle.display == CssDisplay::Inline && isHeaderOrBlock(name) &&
+      self->inlineBlockDepth_ == INT_MAX) {
+    self->inlineBlockDepth_ = self->depth;
+  }
 
   const bool isList = strcmp(name, "ul") == 0 || strcmp(name, "ol") == 0;
   if (isList) {
@@ -5137,6 +5179,9 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
     return;
   }
 
+  // Text shown in the line that is not the book's (a footnote's) stays with what it is shown at.
+  if (source && self->looseTextOwnerDepth_ >= 0 && firstShown(s, len) < len && !self->startLooseText()) return;
+
   if (len > 0 && self->placeBehindPartWord_) {
     if (isWhitespace(s[0])) {
       self->placeBehindPartWord_ = false;
@@ -5151,12 +5196,7 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
 
   // A quotation begins with its first letter: what comes before that goes in first, then the marks.
   if (self->waitingQuotes_ > 0) {
-    int first = 0;
-    while (first < len) {
-      const int ignorable = isWhitespace(s[first]) ? 1 : defaultIgnorableLen(s, first, len);
-      if (ignorable <= 0) break;
-      first += ignorable;
-    }
+    const int first = firstShown(s, len);
     if (first < len) {
       const uint32_t at = source ? baseOffset + static_cast<uint32_t>(VisibleText::visibleBytes(s, first)) : baseOffset;
       if (first > 0) consumeText(self, s, first, baseOffset, source);
@@ -5496,7 +5536,11 @@ void ChapterHtmlSlimParser::endElement(void* userData, const char* name) {
   auto* self = static_cast<ChapterHtmlSlimParser*>(userData);
   self->deliverSplitTail();
   const bool endsLine = self->closeEndsLine(name);
+  const int closing = self->depth - 1;
+  const bool besideText = self->inlineBlockDepth_ == closing ||
+                          (self->floatDepth_ > 0 && self->floatOpenDepths_[self->floatDepth_ - 1] == closing);
   endElementBody(self, name);
+  if (self->inlineBlockDepth_ >= self->depth) self->inlineBlockDepth_ = INT_MAX;
   const FlowEntry openFlow = self->openFlow();
   self->whiteSpace_ = openFlow.whiteSpace;
   self->textTransform_ = openFlow.textTransform;
@@ -5513,7 +5557,10 @@ void ChapterHtmlSlimParser::endElement(void* userData, const char* name) {
   }
   // After all the close lays out (a box's last paragraph at closeBox, a caption, the background picture's block
   // above), so that a layout that hyphenates cannot move the count past the line's end.
-  if (endsLine) self->markLineStart();
+  if (endsLine) {
+    self->markLineStart();
+    self->looseTextOwnerDepth_ = besideText ? -1 : self->depth - 1;
+  }
 }
 
 void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const char* name) {
@@ -6182,6 +6229,7 @@ void ChapterHtmlSlimParser::resumeElement(const char* name) {
 
 void ChapterHtmlSlimParser::settleResume() {
   const bool splitsRow = resume_->splitsRow;
+  const bool opensParagraph = resume_->opensParagraph;
   resumedAtBreak_ = resume_->startsAtBreak;
   resumedAtLineEnd_ = resume_->atLineEnd;
   resume_ = nullptr;
@@ -6193,12 +6241,17 @@ void ChapterHtmlSlimParser::settleResume() {
   for (BoxScope& box : boxScopes_) box.continued = true;
   seatBoxesOnNewPage();
   lastBlockMarginBottom = 0;
-  if (currentTextBlock) currentTextBlock->continueParagraph();
+  if (currentTextBlock && opensParagraph) {
+    currentTextBlock->setBlockStyle(looseTextStyle());
+    currentTextBlock->startParagraph();
+  } else if (currentTextBlock) {
+    currentTextBlock->continueParagraph();
+  }
   resumeTop_ = true;
   if (!splitsRow || !currentTable) return;
   // The rest of a row that was set as paragraphs: its cells before this are not here to make a grid with.
   currentTable->rowDegraded = true;
-  if (currentTableCell && currentTableCell->text) currentTableCell->text->continueParagraph();
+  if (currentTableCell && currentTableCell->text && !opensParagraph) currentTableCell->text->continueParagraph();
 }
 
 int ChapterHtmlSlimParser::textBottom() const {
@@ -7483,6 +7536,7 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
     LOG_ERR("EHP", "No room for an inline image's record: placed as a block");
     return false;
   }
+  if (looseTextOwnerDepth_ >= 0 && !startLooseText()) return false;
   // The word in progress ends at the image; glued to it unless whitespace came between.
   if (partWordHasText() && !flushPartWordGlued()) return false;
   if (!currentTextBlock) return false;  // a split the flush ran could not lay the block out

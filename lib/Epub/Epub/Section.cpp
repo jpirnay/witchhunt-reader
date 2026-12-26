@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
+constexpr uint8_t SECTION_FILE_VERSION = 163;  // v163: text after a closed block, without a tag of its
+                                               // own, is a paragraph of the element around it;
+                                               // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
                                                // where the bool was) and a paragraph all its floats, each
                                                // below the one before; a table and a rule start below a
                                                // float; <q> has its marks; a table's cells take Bionic

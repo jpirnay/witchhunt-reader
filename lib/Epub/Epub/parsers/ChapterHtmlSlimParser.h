@@ -1609,6 +1609,14 @@ class ChapterHtmlSlimParser final : public Print {
   int lineTokensSoFar() const;
   bool closeEndsLine(const char* name) const;
   void markLineStart();
+  // Where a block closes, the depth of the element around it: text that comes there without a block of its own
+  // (<div><p>a</p> b</div>) is a paragraph in that element. -1 once a block starts, and after a float or a block the
+  // book shows in the line, which the text goes on beside.
+  int looseTextOwnerDepth_ = -1;
+  int inlineBlockDepth_ = INT_MAX;  // the outermost open block with display: inline
+  // Before such text's first word, and a picture in its line: false where the build cannot go on.
+  bool startLooseText();
+  BlockStyle looseTextStyle() const;
   // The current block's own font-size is body-relative (rem/px/pt): its size then ignores the
   // sizes of the inline containers it sits in. Set where a block or heading starts, cleared when
   // it ends, as the single block-style slot did before blocks went onto the style stack.

@@ -183,6 +183,7 @@ void PagePreviewFinder::settleAtText(const uint32_t at) {
   }
   if (depth < depth_) return settle(depth, open_[depth].begin, target_);
   // Text alone between the two: from its line's start, with the spaces a <pre> keeps there.
+  found_.opensParagraph = blockEnded_;
   settle(depth_, textBegin_ != kNone ? textBegin_ : at, target_);
 }
 
@@ -270,7 +271,10 @@ void PagePreviewFinder::onEnd(void* self, const char* name) {
   if (VisibleText::isNonVisibleTag(name) && finder->nonVisible_ > 0) finder->nonVisible_--;
   if (finder->depth_ == 0) return;
   const Open& ended = finder->open_[--finder->depth_];
-  if (ended.kind != Kind::Other && finder->visible_ >= finder->target_) finder->lineEnded_ = true;
+  if (ended.kind != Kind::Other && finder->visible_ >= finder->target_) {
+    finder->lineEnded_ = true;
+    finder->blockEnded_ = strcmp(name, "br") != 0;
+  }
   if (finder->depth_ < finder->breakDepth_) finder->break_ = kNone;
   finder->begunBefore_ = std::min(finder->begunBefore_, finder->depth_);
   if (finder->depth_ == finder->pictureBlock_) finder->passPicture();
