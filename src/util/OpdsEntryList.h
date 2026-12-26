@@ -80,7 +80,7 @@ class OpdsEntryList {
   // While the page arrives.
   HalFile entries_;
   HalFile index_;
-  uint32_t offsets_[kOffsetsHeld];
+  uint32_t offsets_[kOffsetsHeld] = {};
   size_t offsetsHeld_ = 0;
   uint32_t written_ = 0;  // bytes in entries_
   uint32_t added_ = 0;    // entries, without the one in front

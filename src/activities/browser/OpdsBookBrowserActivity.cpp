@@ -753,11 +753,8 @@ bool OpdsBookBrowserActivity::backAsked() {
   // Keys keep their events through this (ButtonEventManager reads the sampler's edges). A tap is seen for one update()
   // only, and it becomes a key press in ActivityManager, which does not run meanwhile.
   mappedInput.update();
-  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) return true;
-  int x = 0;
-  int y = 0;
-  return mappedInput.peekScreenTapIn(touchtransform::Portrait, x, y) &&
-         ButtonHintStrip::hitTest(x, y) == mappedInput.rawIndex(MappedInputManager::Button::Back);
+  return mappedInput.wasPressed(MappedInputManager::Button::Back) ||
+         ButtonHintStrip::takesTapFor(mappedInput, mappedInput.rawIndex(MappedInputManager::Button::Back));
 }
 
 void OpdsBookBrowserActivity::leave() {

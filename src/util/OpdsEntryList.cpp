@@ -111,7 +111,7 @@ void OpdsEntryList::putString(const std::string& text) {
 }
 
 uint32_t OpdsEntryList::putEntry(const OpdsEntry& entry) {
-  const uint32_t at = written_;
+  const uint32_t start = written_;
   const auto type = static_cast<uint8_t>(entry.type);
   put(&type, sizeof(type));
   putString(entry.title);
@@ -130,7 +130,7 @@ uint32_t OpdsEntryList::putEntry(const OpdsEntry& entry) {
     putString(link.fileExtension);
   }
   if (entry.type != OpdsEntryType::NAVIGATION) onlyNavigation_ = false;
-  return at;
+  return start;
 }
 
 void OpdsEntryList::add(const OpdsEntry& entry) {
@@ -215,12 +215,12 @@ bool OpdsEntryList::loadFrom(const std::string& path, std::string& searchTemplat
   Footer footer{};
   bool good = Storage.openFileForRead(kTag, kPath, file);
   if (good) {
-    const uint64_t size = file.fileSize();
-    good = size > sizeof(footer) && file.seekSet(static_cast<size_t>(size - sizeof(footer))) && readPod(file, footer) &&
-           footer.magic == kMagic && footer.version == kVersion;
+    const uint64_t bytes = file.fileSize();
+    good = bytes > sizeof(footer) && file.seekSet(static_cast<size_t>(bytes - sizeof(footer))) &&
+           readPod(file, footer) && footer.magic == kMagic && footer.version == kVersion;
     const uint64_t templateAt = uint64_t{footer.indexAt} + uint64_t{footer.count} * sizeof(uint32_t);
-    good = good && templateAt < size - sizeof(footer) && file.seekSet(static_cast<size_t>(templateAt)) &&
-           readString(file, searchTemplate) && file.position() == size - sizeof(footer);
+    good = good && templateAt < bytes - sizeof(footer) && file.seekSet(static_cast<size_t>(templateAt)) &&
+           readString(file, searchTemplate) && file.position() == bytes - sizeof(footer);
     file.close();
   }
   if (!good) {
