@@ -993,7 +993,7 @@ class EpubReaderActivity final : public Activity {
   // counted under this section format (StarAnchoring::knownOffset). Without one, that page while the star was counted
   // in `expectedLayout`, the layout the chapter will be shown in (0: not known yet), else by its XPath (a chapter
   // parse). A star without an anchor goes by its page. The caller holds the render lock.
-  NavigationTarget starJumpTarget(uint16_t spine, uint16_t page, uint32_t expectedLayout);
+  NavigationTarget starJumpTarget(uint16_t spine, uint16_t number, uint32_t expectedLayout);
   // The gates Background-B and the idle glyph-store step share: a section on screen in the READING phase, background
   // work not suspended, and no pre-render, pre-rendered page, display refresh or image decode pending.
   bool lookAheadMayRun() const;

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -1014,6 +1015,49 @@ TEST_F(Bookmarks, TheIndexKeepsNoAnchors) {
   store.rename(0, "x");
   GLOBAL_BOOKMARKS.syncFromStore(store, "/a.epub", kCache, "Title of /a.epub", false);
   EXPECT_EQ(Storage.content(kIndexPath), indexFile(1, indexEntry("/a.epub", {"x"})));
+}
+
+// A page of the old TXT reader, moved into a chapter that is not laid out yet: both lists showed its number as a page,
+// "p1" for the first of every chapter.
+TEST_F(Bookmarks, AMovedStarsNumberIsNoPageInTheIndexEither) {
+  BookmarkStore store;
+  store.load(kCache);
+  store.toggle(0, 57);
+  store.toggle(0, 90);
+  store.toggle(0, 91);
+  ASSERT_TRUE(store.toggle(4, 2, anchorOf(7, 30, kXPath)));
+  const uint16_t first = store.moveUnlaid(0, 4, 500, 3);
+  const uint16_t second = store.moveUnlaid(1, 4, 900, 3);
+  store.moveUnlaid(2, 5, 10, 3);
+  EXPECT_NE(first, second) << "a jump names the bookmark by it";
+  EXPECT_EQ(store.indexOf(4, second), std::optional<size_t>(1));
+  GLOBAL_BOOKMARKS.syncFromStore(store, "/a.txt", kCache, "A", false);
+
+  const auto all = entries();
+  ASSERT_EQ(all.size(), 1u);
+  const auto& listed = all[0].bookmarks;
+  ASSERT_EQ(listed.size(), 4u);
+  EXPECT_FALSE(listed[0].hasPage());
+  EXPECT_FALSE(listed[1].hasPage());
+  EXPECT_FALSE(listed[2].hasPage());
+  EXPECT_TRUE(listed[3].hasPage());
+
+  store.movePage(0, 12, 7, 30);  // laid out
+  EXPECT_TRUE(store.getAll()[0].hasPage());
+}
+
+// As many as a book may have, all in one chapter: the numbers do not run out.
+TEST_F(Bookmarks, EveryStarOfABookCanBeMovedIntoOneChapter) {
+  BookmarkStore store;
+  store.load(kCache);
+  for (uint16_t i = 0; i < 1000; i++) store.toggle(0, i);
+  uint16_t last = 0;
+  for (size_t i = 0; i < 1000; i++) {
+    const uint16_t number = store.moveUnlaid(i, 4, static_cast<uint32_t>(i), 3);
+    ASSERT_GT(number, last) << i;
+    ASSERT_FALSE(store.getAll()[i].hasPage()) << i;
+    last = number;
+  }
 }
 
 // What the bookmark screens do to a book's stars (StarredPagesActivity, GlobalBookmarksActivity::mutateBook): each

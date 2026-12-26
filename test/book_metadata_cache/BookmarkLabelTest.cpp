@@ -80,6 +80,17 @@ TEST_F(BookmarkLabelTest, ATocThatNamesTooLittleGivesSectionsAsTheListInTheBookD
   EXPECT_EQ(label(30, 4, false), "Cover - STR_PAGE_PREFIX5") << "the setting is off";
 }
 
+// Its number only names it until the chapter is laid out (BookmarkStore::moveUnlaid).
+TEST_F(BookmarkLabelTest, ABookmarkWithNoPageYetShowsNone) {
+  EXPECT_EQ(BookmarkLabel::page(Bookmark{1, Bookmark::kFirstUnlaid, {}}), "");
+  EXPECT_EQ(label(1, Bookmark::kFirstUnlaid), "Loomings");
+  EXPECT_EQ(label(0, UINT16_MAX), "STR_SECTION_PREFIX1");
+  EXPECT_EQ(label(1, Bookmark::kFirstUnlaid - 1), "Loomings - STR_PAGE_PREFIX64512");
+  const std::string longTitle(bookmark_file::kMaxNameBytes + 5, 'x');
+  EXPECT_EQ(BookmarkLabel::asName(longTitle, Bookmark{1, Bookmark::kFirstUnlaid, {}}).size(),
+            bookmark_file::kMaxNameBytes);
+}
+
 TEST_F(BookmarkLabelTest, ANameFromALongTitleKeepsThePageAndWholeCharacters) {
   const Bookmark bookmark{0, 11, {}};
   const std::string suffix = " - STR_PAGE_PREFIX12";
