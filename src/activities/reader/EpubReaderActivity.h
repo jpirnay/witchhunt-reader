@@ -1198,8 +1198,8 @@ class EpubReaderActivity final : public Activity {
   // The page save render() posted and loop() has not written yet, written now unless the book is finished: for
   // onExit() and a restart to the reader when they do not save the live position.
   void writeOwedPageSave();
-  // The place in the text of a chapter that is being laid out anew, saved for a book left before that is done. False,
-  // with nothing written, where the chapter is laid out or no text is known.
+  // The place in a chapter that is not laid out, or not to its end, saved for a book left before that is done. False,
+  // with nothing written, where the chapter is laid out or the place is the one the book was opened at.
   bool savePlaceInText();
   // What a restart to the reader must save first, since it skips onExit: the position, when it is authoritative (else
   // a page save still owed), and the link back stack.

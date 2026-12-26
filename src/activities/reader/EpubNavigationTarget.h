@@ -63,6 +63,10 @@ struct EpubNavigationTarget {
     int of = 0;  // how many there are; 0 not known: a build has not come to that text, or the heap ran out before it
   };
   PicturePage picture;
+  // Kind::Page from makeSavedPage(): a number of the layout it was saved in.
+  bool savedPage = false;
+  // The place the book was opened at: progress.bin says it already, with more than a target can, or there is none.
+  bool asOpened = false;
   // Kind::Anchor from a followed link that pushed a Back entry: where it lands is checked once
   // against the Back stack (settleFollowedLink). Any other navigation assigns a new target, which
   // clears it.
@@ -142,6 +146,7 @@ struct EpubNavigationTarget {
   static EpubNavigationTarget makeSavedPage(const int spineIndex, const int page, const int pageCount,
                                             const uint16_t paragraph, const uint32_t offset = kNoOffset) {
     EpubNavigationTarget t = makePage(page);
+    t.savedPage = true;
     t.restoreParagraph = paragraph;
     t.restoreOffset = offset;
     t.cachedSpineIdx = spineIndex;
@@ -178,8 +183,17 @@ struct EpubNavigationTarget {
     EpubNavigationTarget t = makeVisibleOffset(restoreOffset, page);
     t.cachedSpineIdx = cachedSpineIdx;
     t.cachedPageCount = cachedPageCount;
+    t.asOpened = asOpened;
     return t;
   }
+  // Kind::Page whose number may be of another layout than the one being built: a saved place, or the page of a finished
+  // layout that is made again. Such a number past the chapter's end says nothing of the next chapter: resolveInto()
+  // places it once the page count is known. Any other number was counted in the build itself, or is the chapter's
+  // start.
+  [[nodiscard]] bool ofAnotherLayout() const { return kind == Kind::Page && (savedPage || cachedPageCount > 0); }
+  // While the chapter is being laid out, with `builtPages` so far: whether a turn may count from this page. Until the
+  // build has a page of a number of another layout, the reader has seen none and turns from the place, not from a page.
+  [[nodiscard]] bool turnsFromPage(const int builtPages) const { return !ofAnotherLayout() || page < builtPages; }
 
   // Kind::VisibleOffset: its page in `section`, finished or being laid out. nullopt until a build has come to it.
   [[nodiscard]] std::optional<int> placeIn(const Section& section) const;
@@ -211,6 +225,18 @@ struct EpubNavigationTarget {
     const uint32_t offset = turn == Turn::Forward && visibleOffset > 0 ? visibleOffset - 1 : visibleOffset;
     return AwaitedText{offset, fallbackPage, cachedSpineIdx == spineIndex ? cachedPageCount : 0};
   }
+
+  // What progress.bin says of a book left while its chapter is laid out, or before that began: this target as a place
+  // that a later open finds. `building` is the chapter if its build has begun. nullopt for the place the book was
+  // opened at, which the record has already.
+  struct PlaceToSave {
+    int page = 0;
+    int pageCount = 0;  // 0 = unknown; EpubProgressRecord::kShareParts = `page` is a share
+    std::optional<uint16_t> paragraph = std::nullopt;
+    std::optional<uint32_t> offset = std::nullopt;
+  };
+  [[nodiscard]] std::optional<PlaceToSave> placeToSave(int spineIndex, const Section* building) const;
+
   // Where the page this target stands for starts in the text, saved or awaited: what a sync sends while no layout of
   // the chapter has that page. nullopt when no text is known.
   [[nodiscard]] std::optional<uint32_t> textKept(const int spineIndex) const {

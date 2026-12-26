@@ -449,6 +449,49 @@ class TurnedReader {
     target = EpubNavigationTarget::makePage(section->currentPage);
   }
 
+  // A page turned while the chapter is laid out (EpubReaderActivity::stepPageStateLocked()).
+  void turnDuringBuild(const bool forward) {
+    ASSERT_TRUE(section->hasActiveBuild());
+    if (target.kind != EpubNavigationTarget::Kind::Page) return;  // swallowed: no page to turn from
+    const bool fromPage = target.turnsFromPage(section->activeBuildPageCount());
+    section->currentPage += forward ? 1 : -1;
+    if (fromPage) {
+      goTo(section->currentPage);
+    } else {
+      target.page = section->currentPage;
+    }
+  }
+
+  // The build ends and the reader is put on a page (EpubReaderActivity::afterCurrentSectionSlice()). True when that is
+  // the first of the next chapter.
+  bool landsInNextChapter() {
+    finishSideways();
+    if (target.kind == EpubNavigationTarget::Kind::Page && !target.ofAnotherLayout()) {
+      return section->currentPage >= section->pageCount;
+    }
+    target.resolveInto(*section, spine_);
+    return false;
+  }
+
+  // The book left now, and opened again under the layout before it: the page it opens on. -1 where nothing is saved.
+  int reopenedUpright() {
+    const auto place = target.placeToSave(spine_, section.get());
+    if (!place) return -1;
+    EpubProgressRecord record;
+    record.spineIndex = spine_;
+    record.page = place->page;
+    record.pageCount = place->pageCount;
+    record.paragraph = place->paragraph;
+    record.visibleOffset = place->offset;
+    uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
+    const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
+    EXPECT_TRUE(read.has_value());
+    section.reset();
+    target = EpubNavigationTarget::makeSavedPage(spine_, read->page, read->pageCount, read->paragraph.value_or(0),
+                                                 read->visibleOffset.value_or(EpubNavigationTarget::kNoOffset));
+    return loadUpright();
+  }
+
   // The rest of the chapter.
   void finishSideways() {
     const int page = section ? section->currentPage : 0;
@@ -650,6 +693,129 @@ TEST(RelayoutKeepsPlace, ASavedPlaceStandsUntilThePageIsTurned) {
   ASSERT_FALSE(HasFatalFailure());
   reader.giveUpLayout();
   EXPECT_EQ(reader.loadUpright(), page);
+}
+
+// Next pressed under "Indexing", in a chapter laid out anew since the book was left: the turn counted from the page's
+// old number and dropped the text it was saved with.
+TEST(RelayoutKeepsPlace, ATurnBeforeThePageIsThereKeepsTheSavedText) {
+  TurnedReader reader("turn_under_popup");
+  const int pages = reader.section->pageCount;
+  const int page = pages / 2;
+  const auto offset = reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+  ASSERT_TRUE(offset.has_value());
+  for (const int presses : {1, 3}) {
+    SCOPED_TRACE(presses);
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, /*paragraph=*/0, *offset);
+    reader.buildSidewaysUntil([](const Section&) { return true; });
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_LT(reader.section->activeBuildPageCount(), page);
+    for (int i = 0; i < presses; ++i) reader.turnDuringBuild(/*forward=*/true);
+    EXPECT_FALSE(reader.landsInNextChapter());
+    EXPECT_NE(reader.section->currentPage, page + presses) << "the old layout's number says nothing here";
+    expectOffsetOnPage(*reader.section, reader.section->currentPage, *offset);
+  }
+}
+
+// A star or a link's Back entry with no text, past the end of the chapter as it is laid out now: it opened the next
+// chapter, and in the last one the finished-book screen. So did Next, pressed while its page did not come.
+TEST(RelayoutKeepsPlace, ASavedPagePastTheEndStaysInItsChapter) {
+  TurnedReader reader("past_the_end");
+  const int pages = reader.section->pageCount;
+  for (const int presses : {0, 2}) {
+    SCOPED_TRACE(presses);
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makeSavedPage(kSpine, 5000, /*pageCount=*/0, /*paragraph=*/0);
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() >= 2; });
+    ASSERT_FALSE(HasFatalFailure());
+    for (int i = 0; i < presses; ++i) reader.turnDuringBuild(/*forward=*/true);
+    EXPECT_FALSE(reader.landsInNextChapter());
+    EXPECT_EQ(reader.section->currentPage, reader.section->pageCount - 1);
+  }
+
+  // With the page count it was counted in, it is scaled.
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makeSavedPage(kSpine, 2500, 5000, /*paragraph=*/0);
+  reader.buildSidewaysUntil([](const Section&) { return true; });
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_FALSE(reader.landsInNextChapter());
+  EXPECT_EQ(reader.section->currentPage, reader.section->pageCount / 2);
+  ASSERT_GT(pages, 0);
+}
+
+// Read on during the build past what turns out to be the end: that is the next chapter, as before.
+TEST(RelayoutKeepsPlace, PagesTurnedPastTheEndDuringTheBuildAreTheNextChapter) {
+  TurnedReader reader("read_past_the_end");
+  for (const bool fromSavedPage : {false, true}) {
+    SCOPED_TRACE(fromSavedPage);
+    reader.section.reset();
+    // A saved page that the build has laid out and the reader has seen is a page like any other from the next turn on.
+    reader.target = fromSavedPage ? EpubNavigationTarget::makeSavedPage(kSpine, 1, /*pageCount=*/0, /*paragraph=*/0)
+                                  : EpubNavigationTarget::makePage(0);
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() >= 2; });
+    ASSERT_FALSE(HasFatalFailure());
+    for (int i = 0; i < 5000; ++i) reader.turnDuringBuild(/*forward=*/true);
+    EXPECT_TRUE(reader.landsInNextChapter());
+  }
+}
+
+// A jump, and the book left before its chapter is laid out: nothing was saved, and it opened at the place before the
+// jump.
+TEST(RelayoutKeepsPlace, AJumpIsSavedBeforeItsChapterIsLaidOut) {
+  TurnedReader reader("jump_saved");
+  const int pages = reader.section->pageCount;
+  ASSERT_GT(pages, 8);
+  const auto leftAfterJumpTo = [&](EpubNavigationTarget target) {
+    reader.section.reset();
+    reader.target = std::move(target);
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() >= 1; });
+    return reader.reopenedUpright();
+  };
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makePercent(ProgressPpb::of(1, 2))), pages / 2);
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makeLastPage()), pages - 1);
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makePage(0)), 0);
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makeTocIndex(1)), 0);
+
+  const auto paragraph = reader.section->getParagraphIndexForPage(static_cast<uint16_t>(pages / 2));
+  ASSERT_TRUE(paragraph.has_value());
+  const int itsPage = *reader.section->getPageForParagraphIndex(*paragraph);
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makeParagraph(*paragraph, 1)), itsPage);
+
+  // Nor has the build begun.
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makePercent(ProgressPpb::of(3, 4));
+  EXPECT_EQ(reader.reopenedUpright(), pages * 3 / 4);
+
+  // The place the book was opened at is on the card, with more than is known here.
+  auto opened = EpubNavigationTarget::makeSavedPage(kSpine, 3, pages, /*paragraph=*/0, 500);
+  opened.asOpened = true;
+  EXPECT_FALSE(opened.placeToSave(kSpine, nullptr).has_value());
+  EXPECT_FALSE(opened.atItsText().placeToSave(kSpine, nullptr).has_value());
+}
+
+// What a jump waits for comes after every page laid out so far, and a page turned to in the build has its text: both
+// are saved as text, which stands in any layout.
+TEST(RelayoutKeepsPlace, ABookLeftDuringTheBuildComesBackToTheTextItHadReached) {
+  TurnedReader reader("left_in_build");
+  constexpr int kReached = 6;
+  for (const bool anchor : {true, false}) {
+    SCOPED_TRACE(anchor);
+    reader.section.reset();
+    reader.target = anchor ? EpubNavigationTarget::makeAnchor("further-on") : EpubNavigationTarget::makePage(0);
+    reader.buildSidewaysUntil([](const Section& s) {
+      return s.activeBuildPageCount() > kReached && s.activeBuildVisibleOffsetForPage(kReached).has_value();
+    });
+    ASSERT_FALSE(HasFatalFailure());
+    if (!anchor) {
+      for (int i = 0; i < kReached; ++i) reader.turnDuringBuild(/*forward=*/true);
+    }
+    const int known = anchor ? reader.section->activeBuildPageCount() - 1 : kReached;
+    const auto offset = reader.section->activeBuildVisibleOffsetForPage(static_cast<uint16_t>(known));
+    ASSERT_TRUE(offset.has_value());
+    const int landed = reader.reopenedUpright();
+    ASSERT_GE(landed, 0);
+    expectOffsetOnPage(*reader.section, landed, *offset);
+  }
 }
 
 // Each turn on its own: the text decides, not the page's number.

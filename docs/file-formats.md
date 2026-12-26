@@ -490,7 +490,8 @@ Where the book was left, in its cache directory. The layout depends on the forma
 ```text
 u16 spine
 u16 page
-u16 pageCount           0: unknown (written mid-build or by a sync restore)
+u16 pageCount           0: unknown (written mid-build or by a sync restore); 10000: no count, `page` is the place in
+                        ten-thousandths of the chapter (left before the chapter jumped to was laid out)
 u8  percent
 u16 paragraph           the page's paragraph LUT entry; 0: none
 u16 chapterPage         1-based page within the TOC chapter, as the status bar showed it

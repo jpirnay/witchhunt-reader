@@ -779,6 +779,7 @@ void EpubReaderActivity::onEnter() {
     currentSpineIndex = 0;
     navTarget = NavigationTarget::makePage(0);
   }
+  navTarget.asOpened = true;
 
   applyPendingSyncSession(hadSavedProgress);
   const bool bookmarkJumpApplied = applyPendingBookmarkJump();
@@ -3022,7 +3023,6 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
     // build where the target lands; once known it becomes a page target, which the draw below
     // and the completion path both understand -- and the answer is the one the finished cache
     // would give.
-    if (navTarget.awaitsItsText()) navTarget = navTarget.atItsText();
     if (previewShown() && layoutPreview_->awaitsPage()) {
       // The page on screen is laid out already: the build only says which of its own it stands for.
       if (const auto page = previewedPageInSection()) landOnPreviewedPage(*page);
@@ -3104,18 +3104,12 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   SerialTestApi::noteBuildDone(currentSpineIndex, section->pageCount);
   readerPhase_ = ReaderPhase::READING;
 
-  // Resolve the display position. For a Page target, section->currentPage already tracked the
-  // user's position through any mid-build page turns, so DON'T resolveInto (it would reset to the
-  // original page). Clamp it; if they ran past the end while building, cross into the next spine.
+  // Resolve the display position. A page counted in this build is where the reader is, through any
+  // mid-build turns: clamp it, and if they ran past the end while building, cross into the next spine.
+  // A saved page they have not turned from is of another layout, and is placed like any other target:
+  // past the end of the new one it opened the next chapter.
   const int spineCount = epub->getSpineItemsCount();
-  if (navTarget.kind == NavigationTarget::Kind::Page) {
-    // A restored position whose chapter this build laid out anew lands on its paragraph, unless the
-    // reader has already turned away from the page shown while it built.
-    if (section->currentPage == navTarget.page) {
-      if (const auto p = navTarget.relaidOutRestorePage(*section, currentSpineIndex)) {
-        section->currentPage = *p;
-      }
-    }
+  if (navTarget.kind == NavigationTarget::Kind::Page && !navTarget.ofAnotherLayout()) {
     if (section->currentPage >= section->pageCount) {
       if (currentSpineIndex + 1 < spineCount) {
         navTarget = NavigationTarget::makePage(0);
@@ -3874,8 +3868,7 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   // Seed live state directly; the persistent write is for crash recovery only.
   // saveProgress() on the next render overwrites with the real percent.
   currentSpineIndex = jump.spineIndex;
-  navTarget = NavigationTarget::makePage(jump.pageNumber);
-  navTarget.cachedSpineIdx = jump.spineIndex;
+  navTarget = NavigationTarget::makeSavedPage(jump.spineIndex, jump.pageNumber, /*pageCount=*/0, /*paragraph=*/0);
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
@@ -3898,8 +3891,7 @@ void EpubReaderActivity::toggleStarOnCurrentPage() {
 
 EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const uint16_t spine, const uint16_t page,
                                                                         const uint32_t expectedLayout) {
-  NavigationTarget target = NavigationTarget::makePage(page);
-  target.cachedSpineIdx = spine;
+  const NavigationTarget target = NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0);
   const auto index = bookmarkStore.indexOf(spine, page);
   if (!index) return target;
   const StarAnchor& anchor = bookmarkStore.getAnchors()[*index];
@@ -4571,6 +4563,7 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
     if (navTarget.kind != NavigationTarget::Kind::Page) {
       return false;
     }
+    const bool fromPage = navTarget.turnsFromPage(section->activeBuildPageCount());
     if (isForwardTurn) {
       section->currentPage++;
     } else if (section->currentPage > 0) {
@@ -4587,7 +4580,9 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
     // #75). pageCount 0 = "unknown until completion" — the loader skips rescaling for it and the
     // first post-build render overwrites with the real count. Skipped when the back-cross branch
     // reset the section (position resolves when the previous spine loads).
-    if (section) {
+    if (section && !fromPage) {
+      navTarget.page = section->currentPage;  // still a number of the layout it was saved in
+    } else if (section) {
       // Mid-build turns are exactly the case the anchor was losing: a build that then falls
       // back to the released path restarts this chapter from navTarget.
       anchorNavTargetToCurrentPage();
@@ -6207,6 +6202,10 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
                 static_cast<unsigned>(section->activeBuildPageCount()), millis() - kickoffMs - builtMs);
       }
       if (step == Section::BuildStep::More) {
+        // A saved place waits for its text from here on, not for a page of its number, which is of the layout before.
+        // Done by the loop's first slice, it came after a press of Next that was waiting: the turn counted from that
+        // number, dropped the text and saved the result, up to tens of pages off.
+        if (navTarget.awaitsItsText()) navTarget = navTarget.atItsText();
         // The deferred case, now resolved: the build needs more slices, so a popup IS warranted.
         // renderSectionBuildingPass() paints it on the next pass (its `if (!buildingPopupShown_)`
         // branch), which is also where the reader would otherwise sit with no feedback. Arm the
@@ -6862,13 +6861,14 @@ bool EpubReaderActivity::savePlaceInText() {
   // layout given up, and a book opened on that number is pages off. EEGO A4, 2026-12-16: left at page 181 of 323 right
   // after a change from 17 to 15 pt, opened at page 181 of 256, some 40 pages on. The text is the same in both.
   if (!epub || currentSpineIndex >= epub->getSpineItemsCount() || (section && !section->hasActiveBuild())) return false;
-  std::optional<NavigationTarget::AwaitedText> text = navTarget.awaitedText(currentSpineIndex);
-  if (!text && section && landedText_.spine == currentSpineIndex && landedText_.page == section->currentPage) {
-    text = {landedText_.offset, section->currentPage, shownPageCount()};  // the build has come to it
+  // And a jump whose chapter is not laid out yet is on no card: the book opened again at the place before it.
+  std::optional<NavigationTarget::PlaceToSave> place = navTarget.placeToSave(currentSpineIndex, section.get());
+  if (navTarget.kind == NavigationTarget::Kind::Page && landedPlace()) {
+    place = {section->currentPage, shownPageCount(), std::nullopt, landedText_.offset};  // the build has come to it
   }
-  if (!text) return false;
+  if (!place) return false;
   pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // a page drawn before
-  saveProgress(currentSpineIndex, text->page, text->pageCount, std::nullopt, std::nullopt, text->offset);
+  saveProgress(currentSpineIndex, place->page, place->pageCount, place->paragraph, std::nullopt, place->offset);
   return true;
 }
 
