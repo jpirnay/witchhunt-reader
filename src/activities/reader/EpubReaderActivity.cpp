@@ -9444,17 +9444,25 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   // in that face.
   ensureSdFontLoadedForPath(filePath.c_str(), /*waitForBookFonts=*/false);
 
-  // Load saved spine index and page number
-  int spineIndex = 0, pageNumber = 0;
-  FsFile f;
-  if (Storage.openFileForRead("SLP", epub->getCachePath() + "/progress.bin", f)) {
-    if (isTextFile(epub->format()) && f.size() < EpubProgressRecord::kMinTxtSize) return false;  // the old reader's
-    uint8_t data[6];
-    if (f.read(data, 6) >= 4) {
-      spineIndex = (int)((uint32_t)data[0] | ((uint32_t)data[1] << 8));
-      pageNumber = (int)((uint32_t)data[2] | ((uint32_t)data[3] << 8));
-    }
-    f.close();
+  // The saved place. Not its page number alone: a change of the layout made just before the sleep is stored after the
+  // place is, and the chapter laid out anew below.
+  int spineIndex = 0;
+  NavigationTarget place;
+  uint8_t data[EpubProgressRecord::kMaxSize];
+  size_t size = 0;
+  switch (RecordFile::read("SLP", epub->getCachePath() + "/progress.bin", data, sizeof(data), size)) {
+    case RecordFile::Read::Whole:
+      if (const auto record = EpubProgressRecord::decode(data, size, epub->format())) {
+        spineIndex = record->spineIndex;
+        place = NavigationTarget::makeFromRecord(*record);
+      } else if (isTextFile(epub->format())) {
+        return false;  // the old reader's
+      }
+      break;
+    case RecordFile::Read::None:
+      break;
+    case RecordFile::Read::Unread:
+      return false;
   }
   if (spineIndex < 0 || spineIndex >= epub->getSpineItemsCount()) spineIndex = 0;
 
@@ -9523,14 +9531,13 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
     }
   }
 
-  if (pageNumber < 0 || pageNumber >= section->pageCount) pageNumber = 0;
-  section->currentPage = pageNumber;
+  place.resolveInto(*section, spineIndex);
 
   // During an active build the on-disk LUT is not yet written; load from the in-memory LUT.
-  auto page = section->hasActiveBuild() ? section->loadPageFromActiveBuild(static_cast<uint16_t>(pageNumber))
+  auto page = section->hasActiveBuild() ? section->loadPageFromActiveBuild(static_cast<uint16_t>(section->currentPage))
                                         : section->loadPageFromSectionFile();
   if (!page) {
-    LOG_DBG("SLP", "EPUB: failed to load page %d", pageNumber);
+    LOG_DBG("SLP", "EPUB: failed to load page %d", section->currentPage);
     return false;
   }
 
