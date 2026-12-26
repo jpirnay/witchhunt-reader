@@ -7489,6 +7489,7 @@ bool ChapterHtmlSlimParser::closeTableCell() {
     row.isHeaderRow = !row.cells.empty() &&
                       std::all_of(row.cells.begin(), row.cells.end(), [](const auto& cell) { return cell.isHeader; });
   }
+  if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // an open ruby's bases stay in this cell
   currentTableCell = nullptr;
   nextWordContinues = false;
   return true;
