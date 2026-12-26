@@ -92,7 +92,7 @@ When a section is loaded or created, `Section` builds an in-memory `tocBoundarie
 
 **From in-memory anchors** (`buildTocBoundaries`): Called after `createSectionFile` when the parser's anchor vector is still in memory. Iterates TOC entries and does linear scans against the anchor vector.
 
-**From disk** (`buildTocBoundariesFromFile`): Called from `loadSectionFile` when loading a cached section. Caches the small set of TOC anchor strings first (since `getTocItem()` does file I/O to `BookMetadataCache`), then streams through on-disk anchors matching only those, stopping early once all are resolved. Uses a reusable `std::string` buffer to avoid per-entry heap allocation.
+**From disk** (`buildTocBoundariesFromFile`): Called from `loadSectionFile` when loading a cached section. Takes the hashes of the TOC anchors first (8 bytes an entry in one block, as a book in one file has hundreds of them; `getTocItem()` does file I/O to `BookMetadataCache`), then streams through on-disk anchors matching only those, stopping early once all are resolved. Uses a reusable `std::string` buffer to avoid per-entry heap allocation.
 
 The two functions are kept separate because their iteration patterns differ fundamentally: in-memory iterates TOC entries with inner scans of anchors, while the disk path iterates disk entries with inner scans of the small TOC anchor set.
 
@@ -100,29 +100,53 @@ The two functions are kept separate because their iteration patterns differ fund
 
 If no TOC entries in the spine have anchors (`unresolvedCount == 0`), both functions return immediately without storing any boundaries. `getTocIndexForPage` falls back to `epub->getTocIndexForSpineIndex`, which gives the correct answer for the common 1:1 case.
 
+### Entries without a place of their own
+
+An entry whose place the file does not have (a wrong link, or a build that stopped before it) gets no boundary. Only the
+file's first entry is always there, at page 0 if need be, as what stands before the others needs a name. The boundaries
+are in the order of the pages, not of the TOC: the entry after or before is the one that starts on a later or an earlier
+page.
+
 ### Query methods
 
 - `getTocIndexForPage(page)` -- binary search on sorted `tocBoundaries` to find which chapter a page belongs to
 - `getPageForTocIndex(tocIndex)` -- linear scan to find a chapter's start page
+- `findPageForTocIndex(tocIndex)` -- the same for a jump: without boundaries (no heap for them) it looks in the anchor map on the card
 - `getPageRangeForTocIndex(tocIndex)` -- returns `[startPage, endPage)` range for a chapter within this spine
 
-All are in-memory, no file I/O.
+All but `findPageForTocIndex` are in-memory, no file I/O.
+
+### While the chapter is being laid out
+
+There are no boundaries yet, and the pages laid out so far are already on screen. The parser notes the page of each
+contents-list anchor as it records it (`ChapterHtmlSlimParser::setTocStarts`: two bytes an entry, in the block of the
+packed anchor ids), and `getTocIndexForPage` names a page after the last one up to it (`lastTocAnchorUpTo`), without a
+read of the card for the anchors. A Markdown book is laid out without that list where the heap has no room for it, as
+its headings start no page: a page then has the name of the file's first entry until the file is laid out.
 
 ## Chapter navigation in EpubReaderActivity
 
 ### Chapter skip (long-press)
 
-Navigates by TOC index, not spine index. Uses `getTocIndexForPage` to determine the current chapter, then increments or decrements.
+Navigates by TOC index, not spine index. `ChapterJump` works the jump out and `jumpToChapter()` carries it out:
+`entryAt()` says which entry the reader is in, `toNeighbour()` where the one after or before it is.
 
 - **Same-spine skip**: Resolves the target page via `getPageForTocIndex` entirely in memory
-- **Cross-spine skip**: Sets `pendingTocIndex` (a `std::optional<int>`) which is resolved after the target section loads in `render()`
+- **Same spine, still being laid out**: goes to the entry's page if the build has it. Else the target is the entry
+  (`EpubNavigationTarget::makeTocIndex`), the build goes on, and `stepCurrentSectionBuild()` finds the page. The reader
+  is in that entry from the press on, so a second press leads one further.
+- **Cross-spine skip**: the target is the entry, resolved after the target section loads in `render()`
 - **Forward past last TOC entry**: Jumps to end-of-book (spine index clamped in `render()`)
 - **Backward before first TOC entry**: Jumps to the spine before the current chapter's first spine (clamped to 0 in `render()`)
-- **No TOC entry for spine** (`curTocIndex < 0`): Falls back to spine-level skip
+- **No TOC entry for spine**: Falls back to spine-level skip
+- **Forward from a page before the file's first entry** (a title page, a preface): to that entry, not past it
+- **An entry that names no file of the book** (spine index -1, in the contents of a sample): passed over
+- **The entry is not known**: the press does nothing, as a page turn then. That is a file of several entries, being laid
+  out, with a target the build has not come to (a place in the text after a change of size, a link).
 
 ### Chapter selector
 
-The chapter selection activity receives `currentTocIndex` (per-page, not per-spine) so it highlights the correct sub-chapter. Returns `ChapterResult` with both `spineIndex` and `std::optional<int> tocIndex`. The reader resolves the page via `getPageForTocIndex` for same-spine navigation or defers via `pendingTocIndex` for cross-spine.
+The chapter selection activity receives `currentTocIndex` (per-page, not per-spine) so it highlights the correct sub-chapter. Returns `ChapterResult` with the entry chosen, and the reader goes there as by a skip (`ChapterJump::toEntry()`).
 
 ### Footnote navigation
 

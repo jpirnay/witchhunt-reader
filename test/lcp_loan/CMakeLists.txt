@@ -46,6 +46,7 @@ gtest_discover_tests(LcpLoanTest)
 add_executable(LcpStoreTest
   LcpStoreTest.cpp
   ${REPO_ROOT}/src/LcpStore.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/lib/Serialization/FixedDecimal.cpp
   ${REPO_ROOT}/lib/Serialization/JsonFile.cpp
   ${REPO_ROOT}/lib/Serialization/JsonText.cpp
@@ -59,6 +60,7 @@ target_include_directories(LcpStoreTest PRIVATE
   ${REPO_ROOT}/test/obfuscation/shims  # esp_mac.h, base64.h
   ${REPO_ROOT}/test/shims
   ${REPO_ROOT}/src
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/Logging

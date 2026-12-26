@@ -65,6 +65,7 @@ TEST(ProtectedPaths, CredentialStoresAreNeverReachable) {
     EXPECT_TRUE(refused("/.crosspoint/koreader.json", Target::Item, allowHidden));
     EXPECT_TRUE(refused("/.crosspoint/lcp.json", Target::Item, allowHidden));
     EXPECT_TRUE(refused("/.crosspoint/wifi.json.tmp", Target::Item, allowHidden));
+    EXPECT_TRUE(refused("/.crosspoint/wifi.json.unread", Target::Item, allowHidden));  // JsonFile::save()
     EXPECT_TRUE(refused("/.CrossPoint/WIFI.JSON", Target::Item, allowHidden));
   }
 }

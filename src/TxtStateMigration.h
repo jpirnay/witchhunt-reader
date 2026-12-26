@@ -26,6 +26,9 @@ struct Jump {
 // Before the reader reads the state of `epub`, a loaded text file. `jump`, where given, follows the bookmark it names.
 // `moving` gets the bookmarks at their new places before they are saved, for the global index: after a power cut
 // between the two, its places are the ones the next open gives the bookmarks, not pages that no bookmark has any more.
-void run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkStore&)>& moving);
+//
+// False when a file it goes by is there and could not be read (a card error): nothing is moved, the next open tries
+// again, and the place in progress.bin is not to be written over until then.
+bool run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkStore&)>& moving);
 
 }  // namespace TxtStateMigration
