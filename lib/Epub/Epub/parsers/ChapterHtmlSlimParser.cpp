@@ -3391,17 +3391,14 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->topOfFilePageLabelEmitted = true;
   }
 
-  // Match id against NCX-supplied pagebreak anchors (printed page list). If matched,
-  // treat this element as if it carried an inline doc-pagebreak marker.
-  std::string externalLabel;
-  if (!isPageBreakMarker && !anchorId.empty()) isPageBreakMarker = self->pageList_.find(anchorId, externalLabel);
-
-  if (isPageBreakMarker) {
-    std::string label = !ariaLabel.empty() ? ariaLabel : titleAttr;
-    if (label.empty()) {
-      label = std::move(externalLabel);
-    }
-    self->recordPageBreakLabel(label);
+  // A marker names the page it begins, or leaves the number to the book's page list (<span epub:type="pagebreak"
+  // id="p12"/>). Any other element in that list is a page break too, and its title is not the number.
+  const std::string& ownLabel = !ariaLabel.empty() ? ariaLabel : titleAttr;
+  if (isPageBreakMarker && !ownLabel.empty()) {
+    self->recordPageBreakLabel(ownLabel);
+  } else if (std::string listed; !anchorId.empty() && self->pageList_.find(anchorId, listed)) {
+    isPageBreakMarker = true;
+    self->recordPageBreakLabel(listed);
   }
   // A contents entry may name one: a chapter's start then, like any other.
   const bool atTocAnchor = !anchorId.empty() && self->isTocAnchor(anchorId);

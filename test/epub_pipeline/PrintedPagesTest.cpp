@@ -45,11 +45,17 @@ Section::BuildParams shortPages() {
   return p;
 }
 
-std::string bodyOf(const bool marked) {
+// None: elements that only the book's list calls a page, and whose title is no number.
+enum class Marks { None, Unnamed, Named };
+
+std::string bodyOf(const Marks marks) {
   std::string body;
   for (int i = 1; i <= kPrinted; ++i) {
-    body += "<p><span id=\"" + idOf(i) + "\"" +
-            (marked ? " epub:type=\"pagebreak\" title=\"" + labelOf(i) + "\"" : "") + "></span>word</p>\n";
+    body += "<p><span id=\"" + idOf(i) + "\"";
+    if (marks == Marks::None) body += " title=\"A place\"";
+    if (marks != Marks::None) body += " epub:type=\"pagebreak\"";
+    if (marks == Marks::Named) body += " title=\"" + labelOf(i) + "\"";
+    body += "></span>word</p>\n";
   }
   return body;
 }
@@ -107,25 +113,30 @@ class PrintedPagesTest : public testing::Test {
 }  // namespace
 
 TEST_F(PrintedPagesTest, AListGivesTheLabelsThatMarksInTheTextGive) {
-  const auto marked = bars(syntheticBook(work, 0, bodyOf(true)));
+  const auto marked = bars(syntheticBook(work, 0, bodyOf(Marks::Named)));
   ASSERT_EQ(marked.size(), static_cast<size_t>(kPrinted / 2));
   EXPECT_EQ(marked.front(), "(1/3)");
   EXPECT_EQ(marked.back(), "(1000)");
 
-  const auto inOrder = syntheticBook(work, 1, bodyOf(false));
+  const auto inOrder = syntheticBook(work, 1, bodyOf(Marks::None));
   writeList(inOrder->getCachePath(), listOf(inOrder->getSpineItem(0).href));
   EXPECT_EQ(bars(inOrder), marked);
 
   // Its order is the book's as a rule. Backwards is the worst it can be.
-  const auto backwards = syntheticBook(work, 2, bodyOf(false));
+  const auto backwards = syntheticBook(work, 2, bodyOf(Marks::None));
   auto list = listOf(backwards->getSpineItem(0).href);
   std::reverse(list.begin(), list.end());
   writeList(backwards->getCachePath(), list);
   EXPECT_EQ(bars(backwards), marked);
+
+  // Marks that say they are one, and leave the number to the list.
+  const auto unnamed = syntheticBook(work, 3, bodyOf(Marks::Unnamed));
+  writeList(unnamed->getCachePath(), listOf(unnamed->getSpineItem(0).href));
+  EXPECT_EQ(bars(unnamed), marked);
 }
 
 TEST_F(PrintedPagesTest, APrintedPageAskedForIsThePageThatShowsIt) {
-  const auto epub = syntheticBook(work, 0, bodyOf(false));
+  const auto epub = syntheticBook(work, 0, bodyOf(Marks::None));
   writeList(epub->getCachePath(), listOf(epub->getSpineItem(0).href));
   Section section(epub, 0, renderer);
   ASSERT_TRUE(section.createSectionFile(shortPages(), {}, /*skipEviction=*/true));
@@ -157,7 +168,7 @@ TEST_F(PrintedPagesTest, APrintedPageAskedForIsThePageThatShowsIt) {
 // The bar is drawn anew with every notice, clock minute and battery step, and on the C3 the card shares the panel's
 // bus.
 TEST_F(PrintedPagesTest, TheLabelsOfAPageAreReadOnceAndAFailedReadIsNotKept) {
-  const auto epub = syntheticBook(work, 0, bodyOf(true));
+  const auto epub = syntheticBook(work, 0, bodyOf(Marks::Named));
   Section section(epub, 0, renderer);
   ASSERT_TRUE(section.createSectionFile(shortPages(), {}, /*skipEviction=*/true));
   ASSERT_TRUE(section.loadSectionFile(shortPages()));
@@ -179,7 +190,7 @@ TEST_F(PrintedPagesTest, TheLabelsOfAPageAreReadOnceAndAFailedReadIsNotKept) {
 }
 
 TEST_F(PrintedPagesTest, AChapterWithoutLabelsIsNotAskedForThem) {
-  const auto epub = syntheticBook(work, 0, bodyOf(false));
+  const auto epub = syntheticBook(work, 0, bodyOf(Marks::None));
   Section section(epub, 0, renderer);
   ASSERT_TRUE(section.createSectionFile(shortPages(), {}, /*skipEviction=*/true));
   EXPECT_FALSE(fs::exists(Epub::spineCacheDir(epub->getCachePath(), 0) + "/labels_0.tmp"));
@@ -191,7 +202,7 @@ TEST_F(PrintedPagesTest, AChapterWithoutLabelsIsNotAskedForThem) {
 }
 
 TEST_F(PrintedPagesTest, LabelsTheCardDoesNotTakeAreLostNotTheChapter) {
-  const auto epub = syntheticBook(work, 0, bodyOf(true));
+  const auto epub = syntheticBook(work, 0, bodyOf(Marks::Named));
   // A folder where their file goes: it does not open.
   fs::create_directories(Epub::spineCacheDir(epub->getCachePath(), 0) + "/labels_0.tmp");
   Section section(epub, 0, renderer);
@@ -204,7 +215,7 @@ TEST_F(PrintedPagesTest, LabelsTheCardDoesNotTakeAreLostNotTheChapter) {
 }
 
 TEST_F(PrintedPagesTest, ABuildLeavesNoFileOfLabelsBehind) {
-  const auto epub = syntheticBook(work, 0, bodyOf(true));
+  const auto epub = syntheticBook(work, 0, bodyOf(Marks::Named));
   const std::string spill = Epub::spineCacheDir(epub->getCachePath(), 0) + "/labels_0.tmp";
   Section section(epub, 0, renderer);
   {

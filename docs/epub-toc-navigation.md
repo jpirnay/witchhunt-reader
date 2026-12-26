@@ -201,7 +201,7 @@ The status bar can show the printed-book page number for the current rendered pa
 
 The reader accepts printed-page data from three places, in priority order:
 
-1. **Inline `doc-pagebreak` markers** in the XHTML (EPUB 3 accessibility convention): any element with `role="doc-pagebreak"` or `epub:type="pagebreak"`. The visible label is read from `aria-label`, falling back to `title`, falling back to the NCX/nav/page-map label if cross-referenced.
+1. **Inline `doc-pagebreak` markers** in the XHTML (EPUB 3 accessibility convention): any element with `role="doc-pagebreak"` or `epub:type="pagebreak"`. The visible label is read from `aria-label`, falling back to `title`, falling back to the label the NCX/nav/page-map gives the marker's `id`. An element that only the list calls a page break takes the list's label, whatever its `title` says.
 2. **EPUB 3 `<nav epub:type="page-list">`** in the nav document (`TocNavParser`).
 3. **NCX `<pageList>`** (EPUB 2 extension) and **`page-map.xml`** (EPUB 2.01, a separate top-level manifest item with media-type `application/oebps-page-map+xml`), both parsed by `TocNcxParser` / `PageMapParser`.
 
