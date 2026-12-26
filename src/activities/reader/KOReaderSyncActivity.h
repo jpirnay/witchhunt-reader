@@ -103,7 +103,7 @@ class KOReaderSyncActivity final : public Activity {
   std::string epubPath;
   int currentSpineIndex;
   int currentPage;
-  int totalPagesInSpine;  // EpubProgressRecord::kShareParts: no page is known, and currentPage is a share
+  int totalPagesInSpine;
   uint16_t localParagraphIndex;
   bool hasLocalParagraphIndex;
   uint16_t localParagraphIndexBefore;
@@ -185,6 +185,9 @@ class KOReaderSyncActivity final : public Activity {
   // further along. When false, any hit wins because we had nothing.
   bool probeAlternateDocumentId(bool havePrimaryRecord);
   bool smartSyncEnabled() const;
+  // Whether currentPage is a page of a layout. Synced right after a jump into a chapter that has none it is a share of
+  // the chapter, or stands beside the text that says where the reader is.
+  bool localPageKnown() const;
   // Our place or the fetched record: which of the two "Use furthest" keeps (keptPlace in ProgressComparison.h).
   SyncKeeps keptOfTheTwo() const;
   // The row of the chooser the cursor is put on: the one "Use furthest" would take, but with the saved place unread

@@ -275,12 +275,13 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
     return;
   }
 
-  // Where the reader was: a page of the layout then, or a share of a chapter that had none.
+  // Where the reader was: a page of the layout then, a share of a chapter that had none, or a text in it.
   EpubProgressRecord before;
   if (sync.spineIndex >= 0 && sync.spineIndex < epub->getSpineItemsCount()) {
     before.spineIndex = sync.spineIndex;
     before.page = sync.page;
     before.pageCount = sync.totalPagesInSpine;
+    if (sync.hasVisibleOffset) before.visibleOffset = sync.visibleOffsetAtPage;
   } else {
     LOG_ERR("ERS", "Invalid sync restore spine index %d, resetting to 0", sync.spineIndex);
   }

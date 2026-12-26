@@ -214,6 +214,8 @@ void KOReaderSyncActivity::applyRemoteAndFinish() {
   requestUpdate(true);
 }
 
+bool KOReaderSyncActivity::localPageKnown() const { return EpubProgressRecord::pagesCounted(totalPagesInSpine) > 0; }
+
 LocalReadingPosition KOReaderSyncActivity::localReadingPosition() const {
   LocalReadingPosition local;
   local.spineIndex = currentSpineIndex;
@@ -495,7 +497,7 @@ void KOReaderSyncActivity::performFetchAndCompare() {
       case SyncKeeps::Both:
         LOG_DBG("KOSync", "Smart sync: the two sides agree, nothing to do");
 #if CROSSPOINT_KOREADER_AUTOSYNC
-        AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, currentPage);
+        AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, localPageKnown() ? currentPage : -1);
 #endif
         {
           RenderLock lock(*this);
@@ -653,7 +655,7 @@ void KOReaderSyncActivity::performUpload() {
   APP_STATE.koReaderSyncSession.outcome = KOReaderSyncOutcomeState::UPLOAD_COMPLETE;
   APP_STATE.saveToFile();
 #if CROSSPOINT_KOREADER_AUTOSYNC
-  AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, currentPage);
+  AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, localPageKnown() ? currentPage : -1);
 #endif
   if (syncIntent == KOReaderSyncIntentState::AUTO_PUSH) {
     // Auto-push doesn't need user acknowledgement on success; resume immediately
@@ -967,14 +969,11 @@ void KOReaderSyncActivity::render(RenderLock&&) {
       drawRow(y, localChapterStr);
     }
     char localPageStr[64];
-    if (totalPagesInSpine == EpubProgressRecord::kShareParts) {
-      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PERCENT_OVERALL_FORMAT),
-               overallPercentArg(localProgress.percentage));
-    } else if (totalPagesInSpine > 0) {
+    if (localPageKnown()) {
       snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_TOTAL_OVERALL_FORMAT), currentPage + 1,
                totalPagesInSpine, overallPercentArg(localProgress.percentage));
-    } else {  // synced right after a jump: the chapter is not laid out yet
-      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_OVERALL_FORMAT), currentPage + 1,
+    } else {
+      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PERCENT_OVERALL_FORMAT),
                overallPercentArg(localProgress.percentage));
     }
     y += rowStep;
