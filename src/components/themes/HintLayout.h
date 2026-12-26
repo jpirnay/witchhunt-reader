@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 
 // How big the button hint boxes are and where they sit once a label needs more than the tuned box.
 //
@@ -12,7 +14,9 @@
 //
 // So a box now grows to fit its label, by one rule for both kinds -- as far as the label needs,
 // never smaller than the tuned box, never past the room it has (grow()) -- and only a label that
-// still does not fit is shrunk and then clipped (BaseTheme::fitHintLabel()). Labels that fit the
+// still does not fit is shrunk and then clipped (BaseTheme::fitHintLabel()). Along the bottom a long
+// label may also take what its neighbours do not need (shareBottom()): on the Murphy's 60 px boxes
+// "Abbrechen" was clipped beside two empty ones. Labels that fit the
 // tuned boxes leave every box exactly where it was measured to sit.
 //
 // Everything here is in the PANEL coordinates (the Portrait draw frame) the themes draw the
@@ -50,17 +54,61 @@ inline int leftMargin(const int (&tuned)[BOTTOM_COUNT]) { return std::min(BOTTOM
 inline int rightMargin(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT]) {
   return std::min(BOTTOM_EDGE_MARGIN, screenWidth - tuned[BOTTOM_COUNT - 1] - base);
 }
+// What is left of the panel for the boxes once the gaps and margins are taken out.
+inline int bottomRoom(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT]) {
+  int room = screenWidth - leftMargin(tuned) - rightMargin(screenWidth, base, tuned);
+  for (int i = 0; i + 1 < BOTTOM_COUNT; ++i) room -= gapAfter(base, tuned, i);
+  return room;
+}
 }  // namespace detail
 
-// The widest a bottom box may grow: an equal share of what is left of the panel once the gaps
-// and margins are taken out, and never more than a quarter of it. Never less than `base`.
+// The widest a bottom box may grow while no neighbour gives way: an equal share of the room, and never
+// more than a quarter of the panel. Never less than `base`.
 inline int bottomMaxWidth(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT]) {
-  int room = screenWidth - detail::leftMargin(tuned) - detail::rightMargin(screenWidth, base, tuned);
-  for (int i = 0; i + 1 < BOTTOM_COUNT; ++i) room -= detail::gapAfter(base, tuned, i);
+  const int room = detail::bottomRoom(screenWidth, base, tuned);
   return std::max(base, std::min(room / BOTTOM_COUNT, screenWidth / BOTTOM_COUNT));
 }
 
-// Left edge of each bottom box, given each box's width (each within [base, bottomMaxWidth()]).
+// The width of each bottom box, given what its label needs with its margin (0: no label). While every label fits a
+// fair quarter this is grow(). Otherwise the boxes with room to spare give it up, down to two thirds of `base` with a
+// label, so that a finger still finds it, and a third without. Returns whether every label got what it needs; where
+// not, the widest boxes are the ones cut.
+inline bool shareBottom(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT],
+                        const int (&needed)[BOTTOM_COUNT], int (&out)[BOTTOM_COUNT]) {
+  const int fair = bottomMaxWidth(screenWidth, base, tuned);
+  if (*std::max_element(needed, needed + BOTTOM_COUNT) <= fair) {
+    for (int i = 0; i < BOTTOM_COUNT; ++i) out[i] = grow(base, needed[i], fair);
+    return true;
+  }
+  int least[BOTTOM_COUNT];
+  int spare = detail::bottomRoom(screenWidth, base, tuned);
+  for (int i = 0; i < BOTTOM_COUNT; ++i) {
+    least[i] = needed[i] > 0 ? std::max(needed[i], base * 2 / 3) : base / 3;
+    out[i] = std::max(base, needed[i]);
+    spare -= out[i];
+  }
+  for (; spare < 0; ++spare) {
+    int from = 0;
+    for (int i = 1; i < BOTTOM_COUNT; ++i) {
+      if (out[i] - least[i] > out[from] - least[from]) from = i;
+    }
+    if (out[from] <= least[from]) from = static_cast<int>(std::max_element(out, out + BOTTOM_COUNT) - out);
+    --out[from];
+  }
+  return std::equal(out, out + BOTTOM_COUNT, needed, [](const int width, const int need) { return width >= need; });
+}
+
+// What is left of a hint label without the arrow in front of its word, for one that has no room for both: "Back" of
+// "« Back". The arrow of "» / Options" is a label of its own and stays.
+inline const char* withoutArrow(const char* label) {
+  for (const char* arrow : {"\xC2\xAB ", "\xC2\xBB ", ">> "}) {
+    const size_t length = strlen(arrow);
+    if (strncmp(label, arrow, length) == 0 && label[length] != '/' && label[length] != '\0') return label + length;
+  }
+  return label;
+}
+
+// Left edge of each bottom box, given each box's width (as shareBottom() has them).
 inline void placeBottom(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT],
                         const int (&widths)[BOTTOM_COUNT], int (&out)[BOTTOM_COUNT]) {
   // Shift each box's wanted left edge by the room the boxes before it need. The constraint
@@ -100,6 +148,55 @@ inline void placeBottom(const int screenWidth, const int base, const int (&tuned
     const int value = std::clamp(sum[b] / count[b], lo, hi);
     for (int k = 0; k < count[b]; ++k, ++i) out[i] = value + offset[i];
   }
+}
+
+// Whether every label stands over its own key: its middle nearer to its tuned box than to another. `needed` is 0 for
+// a box without a label, `x` as placeBottom() has it.
+inline bool atOwnKeys(const int base, const int (&tuned)[BOTTOM_COUNT], const int (&needed)[BOTTOM_COUNT],
+                      const int (&widths)[BOTTOM_COUNT], const int (&x)[BOTTOM_COUNT]) {
+  for (int i = 0; i < BOTTOM_COUNT; ++i) {
+    if (needed[i] == 0) continue;
+    const auto offKey = [&](const int key) { return std::abs(2 * x[i] + widths[i] - 2 * tuned[key] - base); };
+    for (int key = 0; key < BOTTOM_COUNT; ++key) {
+      if (offKey(key) < offKey(i)) return false;
+    }
+  }
+  return true;
+}
+
+// How a label is drawn, from the first choice to the last before it is cut: in the strip's face, in the smaller one,
+// and in that without its arrow.
+enum class LabelForm : uint8_t { Full, Small, Bare };
+
+// shareBottom() for labels `labelWidth(i, form)` wide, 0 for none: all in full if they fit, else the long ones small,
+// else all of them, else bare. `overKeys`: the boxes stand over the four keys, so a step that pushes a label next to
+// another one's key counts only when no step leaves every label at its own.
+template <typename LabelWidth>
+void fitBottom(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT], const bool overKeys,
+               const LabelWidth& labelWidth, int (&out)[BOTTOM_COUNT]) {
+  const int fair = bottomMaxWidth(screenWidth, base, tuned);
+  constexpr LabelForm steps[][2] = {{LabelForm::Full, LabelForm::Full},  // {those within a quarter, the longer ones}
+                                    {LabelForm::Full, LabelForm::Small},
+                                    {LabelForm::Small, LabelForm::Small},
+                                    {LabelForm::Bare, LabelForm::Bare}};
+  int firstWhole[BOTTOM_COUNT];
+  bool anyWhole = false;
+  for (const auto& [within, longer] : steps) {
+    int needed[BOTTOM_COUNT];
+    for (int i = 0; i < BOTTOM_COUNT; ++i) {
+      const bool fits = labelWidth(i, LabelForm::Full) + BOTTOM_LABEL_PADDING <= fair;
+      const int width = labelWidth(i, fits ? within : longer);
+      needed[i] = width > 0 ? width + BOTTOM_LABEL_PADDING : 0;
+    }
+    if (!shareBottom(screenWidth, base, tuned, needed, out)) continue;
+    if (!overKeys) return;
+    int x[BOTTOM_COUNT];
+    placeBottom(screenWidth, base, tuned, out, x);
+    if (atOwnKeys(base, tuned, needed, out, x)) return;
+    if (!anyWhole) std::copy(out, out + BOTTOM_COUNT, firstWhole);
+    anyWhole = true;
+  }
+  if (anyWhole) std::copy(firstWhole, firstWhole + BOTTOM_COUNT, out);
 }
 
 // The tuned positions of a strip whose keys are measured on the case: each box centred over its key, `keyPermille` of

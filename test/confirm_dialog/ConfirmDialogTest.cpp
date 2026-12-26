@@ -6,7 +6,6 @@
 // screen and off the button hints, no two answers taking a tap at one place. The Murphy showed the first two going
 // wrong: "Delete this folder and everything in...", "Confi...". What does not hold yet is named and counted at its
 // test.
-#include <Utf8.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -18,6 +17,7 @@
 #include <vector>
 
 #include "components/ConfirmDialog.h"
+#include "ui_faces/FaceTarget.h"
 #include "ui_faces/UiFaces.h"
 
 namespace fui = freeink::ui;
@@ -72,57 +72,26 @@ const Board X4_INVERTED = {"X4 inverted", 480, 800, fui::Orientation::PortraitIn
 const Board BOARDS[] = {MURPHY, MURPHY_LARGE, MURPHY_LANDSCAPE,   MURPHY_LANDSCAPE_LARGE,
                         X4,     X4_LARGE,     X4_LANDSCAPE_LARGE, X4_INVERTED};
 
-// The width of `text` in a font from the card, which Chinese and Japanese need: each of their characters is a square as
-// wide as the face is high, here five sixths of its line. What is left is measured in the built-in face.
-int cardTextWidth(const Face& face, const char* text, const bool bold) {
-  int squares = 0;
-  std::string rest;
-  const auto* p = reinterpret_cast<const unsigned char*>(text);
-  while (*p) {
-    const auto* start = p;
-    if (utf8IsUnspacedCjk(utf8NextCodepoint(&p))) {
-      ++squares;
-    } else {
-      rest.append(reinterpret_cast<const char*>(start), p - start);
-    }
-  }
-  return squares * (face.lineHeight() * 5 / 6) + face.textWidth(rest.c_str(), bold);
-}
-
 // Measures in the board's faces and records the lines it is asked to draw, wrapped by the SDK's layoutText(). The
 // device draws a message with GfxRenderer::wrappedText(), which breaks a line at spaces only: a long name without any
 // is one line with an ellipsis there, and several here.
-class FaceTarget final : public fui::DrawTarget {
+class DialogTarget final : public FaceTarget {
  public:
-  explicit FaceTarget(const Faces& faces) : faces(faces) {}
+  using FaceTarget::FaceTarget;
 
-  fui::Size measureText(const fui::FontId font, const char* text, const fui::TextStyle style) const override {
-    return fui::Size{static_cast<int16_t>(cardTextWidth(face(font), text, style.bold)), lineHeight(font)};
-  }
-  int16_t lineHeight(const fui::FontId font) const override { return static_cast<int16_t>(face(font).lineHeight()); }
   void fill(const fui::Rect rect, fui::Paint, uint8_t, uint8_t) override {
     if (panel.empty()) panel = rect;  // the panel is filled before anything is drawn on it
   }
-  void stroke(fui::Rect, fui::Paint, uint8_t, uint8_t, uint8_t) override {}
-  void line(fui::Point, fui::Point, uint8_t, fui::Paint) override {}
-  void triangle(fui::Point, fui::Point, fui::Point, fui::Paint) override {}
   void text(const fui::Rect rect, const char* text, const fui::TextStyle style) override {
     fui::layoutText(*this, rect, text, style, [&](const char* line, fui::Rect) {
       lines.emplace_back(line);
       fonts.push_back(style.font);
     });
   }
-  void bitmap(fui::Rect, fui::BitmapRef, fui::BitmapMode, fui::Paint, fui::Rotation) override {}
 
   fui::Rect panel{};
   std::vector<std::string> lines;
   std::vector<fui::FontId> fonts;  // each line's
-
- private:
-  const Face& face(const fui::FontId font) const {
-    return font == fui::FONT_SLOT_SMALL ? faces.small : font == fui::FONT_SLOT_TITLE ? faces.title : faces.body;
-  }
-  const Faces& faces;
 };
 
 constexpr fui::ActionId CANCEL = 1;
@@ -166,7 +135,7 @@ Drawn draw(const Board& board, ConfirmDialog::Spec spec) {
   spec.cancelAction = CANCEL;
   spec.acceptAction = ACCEPT;
   spec.alternateAction = ALTERNATE;
-  FaceTarget target(board.faces);
+  DialogTarget target(board.faces);
   // uiThemeTokens(): the SDK's tokens for the body line height, the footer as high as the hint strip.
   fui::ThemeTokens tokens = fui::themeTokensForLineHeight(target.lineHeight(fui::FONT_SLOT_BODY));
   tokens.footerHeight = board.hintStrip;
