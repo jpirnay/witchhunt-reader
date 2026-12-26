@@ -168,6 +168,7 @@ class CssParser {
   // v41: a font-weight of 501 to 699 is stored as bold; a v40 cache holds it as normal.
   // v42: `float: none` is kept as declared (bit 2 of the cssFloat byte), so it takes a lower rule's float off; a v41
   //      cache holds it as not declared.
+  // v42 also: `line-height: normal` is kept as declared, with a multiple of 0; a v41 cache holds it as not declared.
   // v42 also: text-orientation, which nothing read, is no longer kept: bits 7-8 of the flow word are 0.
   static constexpr uint8_t CSS_CACHE_VERSION = 42;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
@@ -712,7 +713,7 @@ class CssParser {
   /** width:/height: on an image. Returns true when the declaration applies, with `out` holding
    *  either the length or the CssUnit::Auto marker; false for values we ignore. */
   static bool interpretImageSize(std::string_view val, CssLength& out);
-  /** line-height as a multiple of the element's font size; false for normal, the keywords and what is not a length. */
+  /** line-height as a multiple of the element's font size, 0 for normal; false for inherit, unset and no length. */
   static bool interpretLineHeight(std::string_view val, TextScale& em);
   // vertical-align as a length (CssStyle::verticalAlignShift and verticalAlignPercent); false for anything else.
   static bool interpretVerticalAlignLength(std::string_view val, int8_t& shift, bool& percent);

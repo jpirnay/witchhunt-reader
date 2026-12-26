@@ -2064,7 +2064,7 @@ TEST(CssParserCache, EveryDeclaredValueSurvivesTheCodecs) {
       {"list-style-type", {"disc", "none", "decimal", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman"}},
       {"page-break-before", {"always", "auto"}},
       {"page-break-after", {"always", "auto"}},
-      {"line-height", {"1.5"}},
+      {"line-height", {"normal", "1.5"}},
       {"font-size", {"1em", "120%", "1.25rem"}},
       {"float", {"none", "left", "right"}},
       {"font-variant", {"normal", "small-caps"}},

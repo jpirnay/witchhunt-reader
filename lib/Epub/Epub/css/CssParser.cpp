@@ -960,6 +960,11 @@ bool CssParser::interpretInitialLetter(const std::string_view v, uint8_t& out) {
 bool CssParser::interpretLineHeight(const std::string_view v, TextScale& em) {
   // A multiple of the element's font size, as CSS has it. px and pt are taken at CSS's 16 px medium, so a book written
   // in pixels keeps its ratio to the text. Clamped to what a page can sensibly show; zero and below are not a value.
+  // normal, which is also the initial value, is 0: declared, so that it takes a lower rule's or a parent's value off.
+  if (v == "normal" || v == "initial") {
+    em = TextScale::fromRaw(0);
+    return true;
+  }
   CssNumber number;
   std::string_view unit;
   if (!splitLength(v, number, unit)) return false;

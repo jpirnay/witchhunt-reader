@@ -154,6 +154,26 @@ TEST_F(LineSpacingLayout, AChildOverridesItsParent) {
   EXPECT_EQ(pitchAfter(ls, "Bravo"), 40);
 }
 
+TEST_F(LineSpacingLayout, NormalTakesAValueOff) {
+  // The body's 2 is a pitch of 40. normal gives a paragraph the font's own 24 back, and what stands in it too; it also
+  // beats a value a less specific rule gives the paragraph itself.
+  const auto inherited =
+      lines("body { line-height: 2 } .n { line-height: normal }",
+            para("Alpha", " class=\"n\"") + "<div class=\"n\">" + para("Bravo") + "</div>" + para("Carol"));
+  EXPECT_EQ(pitchAfter(inherited, "Alpha"), 24);
+  EXPECT_EQ(pitchAfter(inherited, "Bravo"), 24);
+  EXPECT_EQ(pitchAfter(inherited, "Carol"), 40);
+  const auto own =
+      lines("p { line-height: 2 } p.n { line-height: normal }", para("Alpha", " class=\"n\"") + para("Bravo"));
+  EXPECT_EQ(pitchAfter(own, "Alpha"), 24);
+  EXPECT_EQ(pitchAfter(own, "Bravo"), 40);
+  // A number from a lower rule, normal from a later one, both on the element around the paragraph, which inherits.
+  const auto child = lines("div { line-height: 2 } div.n { line-height: normal }",
+                           "<div class=\"n\">" + para("Alpha") + "</div><div>" + para("Bravo") + "</div>");
+  EXPECT_EQ(pitchAfter(child, "Alpha"), 24);
+  EXPECT_EQ(pitchAfter(child, "Bravo"), 40);
+}
+
 TEST_F(LineSpacingLayout, AHiddenElementsValueDoesNotLeak) {
   // The hidden div's line-height must not reach the paragraph after it.
   EXPECT_EQ(

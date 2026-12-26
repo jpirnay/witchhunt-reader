@@ -452,7 +452,8 @@ struct CssStyle {
   CssWritingMode writingMode = CssWritingMode::Unset;
   CssTextCombine textCombine = CssTextCombine::Unset;
   // line-height as a multiple of the element's font size, as CSS has it (unitless, em, % and px all end up here);
-  // unset is `normal`, the font's own line height. Layout reads it where the line-spacing setting follows the book.
+  // 0 is `normal`, the font's own line height, declared or not. Layout reads it where the line-spacing setting follows
+  // the book.
   TextScale lineHeightEm = TextScale::fromRaw(0);
   TextScale fontSizeMultiplier;  // font-size multiplier relative to body em size
   // Part of font-size, set with it: true for rem, px, pt and the absolute keywords, whose size is
