@@ -33,7 +33,9 @@ namespace {
 //      unchanged.
 // v21: the language is the first dc:language, trimmed; a v20 cache holds all of a book's in a row ("enfr"). Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 21;
+// v22: a contents list does not end at an entity or an '&' in a title; a v21 cache holds the part before it. Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 22;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";

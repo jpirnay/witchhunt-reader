@@ -45,7 +45,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 160;  // v160: a stylesheet's `float: none` and `line-height: normal` take a
+constexpr uint8_t SECTION_FILE_VERSION = 162;  // v162: a tag keeps its attributes when a value holds an entity, and a
+                                               // chapter does not end at an '&' or a number it could not read;
+                                               // v160: a stylesheet's `float: none` and `line-height: normal` take a
                                                // lower rule's value off;
                                                // v159: a book tagged "zho" is laid out as one tagged "zh" (every
                                                // three-letter code), and by the first dc:language

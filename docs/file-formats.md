@@ -125,7 +125,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `spines/<n>/<spine>_<hash>.bin` | EPUB, TXT, Markdown | `SECTION_FILE_VERSION` | Laid-out pages: [`section.bin`](#sectionbin) |
 | `spines/<n>/html_<spine>.bin` | EPUB, TXT, Markdown | none | The spine item's inflated XHTML, banked by its build for the footnote pass and later builds, and by the next item's build for a heading file it carries (below); checked against the inflated size. A TXT's or a Markdown file's is the HTML written from the chapter's bytes, whole when it ends with `</body></html>` |
 | `pages.bin` | EPUB, TXT, Markdown | `kFormatVersion` (1) in `SpinePageIndex.cpp`, plus the section version and property hash | Each spine item's page count and size under one render variant (`SpinePageIndex`), to count pages across a chapter split over several files. A carried heading file (below) is 0 pages and 0xFFFFFFFF bytes (`SpinePageIndex::kCarriedBytes`): a file of no pages to this firmware, "not recorded" to older firmware, which reads every 0-page entry so |
-| `footnotes.bin` | EPUB | `CACHE_VERSION` (4) | Inline footnote previews: [below](#footnotesbin) |
+| `footnotes.bin` | EPUB | `CACHE_VERSION` (5) | Inline footnote previews: [below](#footnotesbin) |
 | `images.bin`, `images.pending` | EPUB | `EpubImageManifest::VERSION` (5) | Image sizes, 12 B per image (FNV-1a 64 of its path in the EPUB, width, height), and the queue of images whose size is still to be read |
 | `img_<hash><ext>`, `<image>.1bit.pxc`, `<image>.bayer.pxc` | EPUB | `PixelCache::PXC_MAGIC` | Images extracted from the book (`<hash>` is FNV-1a 64 of the entry), and their dithered pixel caches: `u16` magic, `u16` width, `u16` height, 2-bit pixels. The B/W pass draws `.1bit.pxc`, the gray passes `.bayer.pxc` over it; the first holds that one's blacks and whites (`RenderConfig::baseUnderGrays`) |
 | `cover.img` | EPUB | none | The cover image's bytes, extracted once (or copied from a cover sidecar) |
@@ -207,7 +207,7 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 
 ## `book.bin`
 
-Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 21 (whose layout is version 18's).
+Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 22 (whose layout is version 18's).
 
 A TXT's spine items are ranges of the file, and `href` says which: `txt/<begin>-<end>.html`, byte offsets in decimal, `end` not included, or `txt/<begin>-<end>h.html` where the first line with text is the chapter's heading (`txt_source::hrefOf()`, `lib/Epub/Epub/TxtRange.h`). Its TOC entries have the same hrefs, no anchor. `zipUncompressedSize` is the range's length and the other `zip*` fields are 0. A Markdown file's are `md/<begin>-<end>.html`, or `md/<begin>-<end>s<number>.html` where the range starts inside a code block; the number is its fence (`MdFence::state()`). Only a `#` heading, or the size cap, starts a spine item, so the TOC entry of any other heading has an anchor: `h<offset>`, the heading's place in the file, which is the `id` it gets in the HTML.
 
@@ -490,7 +490,7 @@ The book's inline footnote previews (`lib/Epub/Epub/FootnotePreviews.*`), filled
 
 ```text
 u32 magic               'FNP1'
-u16 version             CACHE_VERSION in FootnotePreviews.cpp (4)
+u16 version             CACHE_VERSION in FootnotePreviews.cpp (5)
 u16 count               at most FootnotePreviews::MAX_ENTRIES (2048)
 u32 indexOffset
 u8  resolved[64]        one bit per spine item whose links are scanned and whose notes are all stored
@@ -498,7 +498,7 @@ blob                    count x { u16 textLen, text }, at most 240 bytes of text
 index (at indexOffset)  count x { u32 keyHash, u32 blobOffset }, sorted by keyHash
 ```
 
-The key is FNV-1a (32-bit) of `"<targetSpineIndex>#<fragment>"`. Each pass writes its notes over the old index and a merged index after them; while it runs, the old index is parked in `footnotes.bin.idx`. A store with another magic or version, or whose index does not end the file, is deleted and started again. Version 3 trims Unicode spaces at a note's edges and stores no note made of nothing else; version 4 resolves a caller's href against its chapter's folder.
+The key is FNV-1a (32-bit) of `"<targetSpineIndex>#<fragment>"`. Each pass writes its notes over the old index and a merged index after them; while it runs, the old index is parked in `footnotes.bin.idx`. A store with another magic or version, or whose index does not end the file, is deleted and started again. Version 3 trims Unicode spaces at a note's edges and stores no note made of nothing else; version 4 resolves a caller's href against its chapter's folder; version 5 does not end at an entity in the text.
 
 ## `progress.bin`
 
