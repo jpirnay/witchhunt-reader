@@ -245,6 +245,82 @@ TEST_F(ChapterStartTest, TwoPlacesInOneHeadingBreakOnce) {
   for (const char* const place : {"part", "ch3", "ch4"}) EXPECT_EQ(section->getPageForAnchor(place), 1) << place;
 }
 
+// Several ids in a row before the heading, on elements that open no block: each names the chapter's page, and any of
+// them may be the one the contents list names.
+TEST_F(ChapterStartTest, EveryIdBeforeTheHeadingNamesItsPage) {
+  const char* const kStarts[] = {
+      "<a id=\"ch3\"></a><h2 id=\"other\">HEADING</h2>",
+      "<a id=\"other\"></a><h2 id=\"ch3\">HEADING</h2>",
+      "<a name=\"ch3\"></a><div id=\"other\"><h2>HEADING</h2></div>",
+      "<section id=\"ch3\"><h2 id=\"other\">HEADING</h2></section>",
+      "<section id=\"ch3\"><span id=\"other\" epub:type=\"pagebreak\" title=\"12\"></span><h2>HEADING</h2></section>",
+      "<section id=\"other\"><a id=\"ch3\" epub:type=\"pagebreak\" title=\"12\"></a><h2>HEADING</h2></section>",
+      "<span id=\"other\"></span><span id=\"ch3\"></span><h2>HEADING</h2>",
+      "<section id=\"ch3\"><article id=\"a\"><a id=\"b\"></a><h2 id=\"other\"><a "
+      "id=\"c\"></a>HEADING</h2></article></section>",
+  };
+  for (const std::string start : kStarts) {
+    for (const std::vector<std::string>& places : {std::vector<std::string>{"ch3"}, {"ch3", "other"}}) {
+      SCOPED_TRACE(start + (places.size() > 1 ? " both in the contents list" : ""));
+      ASSERT_NO_FATAL_FAILURE(layOut(kBefore + start + kText, places));
+      ASSERT_EQ(section->pageCount, 2);
+      EXPECT_EQ(shown(0), "Before the chapter.");
+      EXPECT_EQ(shown(1), "HEADING Text of the chapter. More of it.");
+      EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+      EXPECT_EQ(section->getPageForTocIndex(1), 1);
+    }
+  }
+}
+
+// More of them than are held: none is lost, and the chapter still starts on its page.
+TEST_F(ChapterStartTest, ALongRunOfIdsBeforeTheHeading) {
+  std::string run;
+  for (int i = 0; i < 200; ++i) run += "<a id=\"id_number_" + std::to_string(i) + "\"></a>";
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + "<a id=\"ch3\"></a>" + run + "<h2>HEADING</h2>" + kText));
+  ASSERT_EQ(section->pageCount, 2);
+  EXPECT_EQ(shown(1), "HEADING Text of the chapter. More of it.");
+  EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+  for (const int i : {0, 20, 100, 199}) {
+    EXPECT_TRUE(section->getPageForAnchor("id_number_" + std::to_string(i)).has_value()) << i;
+  }
+}
+
+// A table's rows and cells, with plain text in them: each id names the page of its row, not that of the next.
+TEST_F(ChapterStartTest, ATableRowsIdNamesItsPage) {
+  std::string table = "<table>";
+  for (int i = 0; i < 120; ++i) {
+    const std::string n = std::to_string(i);
+    table += "<tr id=\"row" + n + "\"><td id=\"cell" + n + "\">R" + n + "x</td><td>beside it</td></tr>";
+  }
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + table + "</table>" + kText, {}));
+  ASSERT_GT(section->pageCount, 2);
+  for (int i = 0; i < 120; ++i) {
+    const std::string n = std::to_string(i);
+    int page = 0;
+    while (page < section->pageCount && shown(page).find("R" + n + "x") == std::string::npos) ++page;
+    EXPECT_EQ(section->getPageForAnchor("row" + n), page) << n;
+    EXPECT_EQ(section->getPageForAnchor("cell" + n), page) << n;
+  }
+}
+
+// Word processors set an empty line above a heading. Alone on its page it is not left behind as a blank one.
+TEST_F(ChapterStartTest, ABlankLineAloneIsNoPage) {
+  for (const std::string heading :
+       {"<h2 id=\"ch3\">HEADING</h2>", "<h2><a id=\"ch3\"></a>HEADING</h2>", "<h2><a name=\"ch3\"></a>HEADING</h2>"}) {
+    SCOPED_TRACE(heading);
+    ASSERT_NO_FATAL_FAILURE(layOut("<p>&#160;</p><p>&#160;&#160;</p>" + heading + kText));
+    ASSERT_EQ(section->pageCount, 1);
+    EXPECT_EQ(section->getPageForAnchor("ch3"), 0);
+  }
+  // A line to write on, or a picture, is something to see.
+  for (const std::string before : {"<p><u>&#160;&#160;&#160;</u></p>", "<p><img src=\"small.png\" alt=\"\"/></p>"}) {
+    SCOPED_TRACE(before);
+    ASSERT_NO_FATAL_FAILURE(layOut(before + "<h2 id=\"ch3\">HEADING</h2>" + kText));
+    EXPECT_EQ(section->pageCount, 2);
+    EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+  }
+}
+
 // The page laid out alone, after a change of size, stands where it will stand in the whole chapter.
 TEST_F(ChapterStartTest, ThePageLaidOutAloneIsTheSame) {
   for (const std::string heading :

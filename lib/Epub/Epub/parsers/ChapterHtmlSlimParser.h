@@ -1075,14 +1075,33 @@ class ChapterHtmlSlimParser final : public Print {
   // How many anchors this chapter may still record: the spilled cap when the spill is open, the
   // much smaller resident one when it is not. Defined in the .cpp beside the two constants.
   size_t anchorLimit() const;
-  std::string pendingAnchorId;  // deferred until after previous text block is flushed
+  // The ids that wait for the next block (or table row) to start, once the block before it is laid out, packed
+  // "id\0id\0...". Several often stand in a row: <section id="c3"><h2 id="t3">, a page marker between the two. With
+  // room for one, the last was kept, and a contents entry that named another opened the file's first page.
+  std::string pendingAnchors_;
+  bool pendingTocAnchor_ = false;  // one of them starts a chapter
+  void addPendingAnchor(const std::string& id);
+  // Queues them for the next line placed, behind the page break a chapter's start takes.
+  void queuePendingAnchors();
+  // Hands each to `take`; none waits afterwards.
+  template <typename Take>
+  void takePendingAnchors(const Take take) {
+    std::string ids;
+    ids.swap(pendingAnchors_);  // the memory goes with it
+    pendingTocAnchor_ = false;
+    for (size_t at = 0; at < ids.size();) {
+      std::string id(ids.c_str() + at);
+      at += id.size() + 1;
+      take(std::move(id));
+    }
+  }
   // The spine's TOC anchors, packed "id\0id\0...", owned by whoever built the parser (Section: the build arena or a
   // heap block, both outliving the parser). Empty when the spine has none.
   std::string_view tocAnchorPool;
   // True when `id` is one of them: a chapter boundary, which starts a page. Walks the pool.
   bool isTocAnchor(std::string_view id) const;
-  // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on an empty
-  // page, nor while tableRowsWait().
+  // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on a page that
+  // shows nothing yet, nor while tableRowsWait().
   void breakPageBeforeTocAnchor();
   // A contents entry's place on an inline element of the block in progress, <h2><a id="c3"></a>Chapter 3</h2> being the
   // usual form of older books. The chapter starts with this block, not with the next one: that put the heading on the
