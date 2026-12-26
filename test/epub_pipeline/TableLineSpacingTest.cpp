@@ -2,6 +2,8 @@
 // what has to hold is that the page draws them so:
 //   1. A cell's lines stand as far apart as they do in the text around the table.
 //   2. A row's text ends in the row, at a tight spacing too. It once ran over the row below.
+//   3. Its letters stay clear of the line under the row, the descenders of its last line too, with larger words in it.
+//   4. The rows fill the box around them. The last one was a pixel taller for each row above it.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -56,7 +58,7 @@ TEST_P(TableLineSpacing, IsTheOneTheRowsHeightWasMadeFor) {
           table.render(renderer, profile.fontId, 0, 0);
           renderer.textDraws = nullptr;
 
-          int rowTop = table.yPos;
+          int rowTop = table.yPos + 1;  // under the box's line
           for (const TableRow& row : table.getRows()) {
             size_t most = 0;
             for (const TableCell& cell : row.cells) most = std::max(most, cell.lines.size());
@@ -70,11 +72,113 @@ TEST_P(TableLineSpacing, IsTheOneTheRowsHeightWasMadeFor) {
             for (size_t i = 0; i < tops.size(); ++i) {
               EXPECT_EQ(rowTop + TABLE_CELL_PADDING + static_cast<int>(i) * pitch, tops[i]) << "line " << i;
             }
-            rowTop += row.height;
+            rowTop += row.height + 1;
           }
+          EXPECT_EQ(table.yPos + table.getTotalHeight(), rowTop) << "the last row ends at the box's bottom line";
         }
       }));
   EXPECT_EQ(1, tables);
+}
+
+// Rows of one line, of several, with larger words and with a picture under the text: each cell's letters end above the
+// row's line, two pixels clear, and a picture stands under them.
+TEST_P(TableLineSpacing, KeepsTheTextOffTheRowsLine) {
+  const std::string big = "<span style=\"font-size:2em\">larger</span>";
+  const std::vector<std::string> cells = {"gypsy", "gypsy " + big + " jumping", big + "<br/>gypsy<br/>" + big,
+                                          "<small>gypsy</small>", "gypsy<img src=\"pic.png\" alt=\"\"/>"};
+  std::string body = "<table>";
+  for (const std::string& cell : cells) body += "<tr><td>a</td><td>" + cell + "</td></tr>";
+  const std::string epub =
+      syntheticBook(work, 0, body + "</table>", {{"pic.png", "image/png", syntheticPngHeader(40, 30)}})->getPath();
+  pipeline_harness::Profile profile;
+  profile.lineCompression = TextScale::percent(GetParam());
+
+  int rows = 0;
+  int largerLines = 0;
+  int pictures = 0;
+  ASSERT_TRUE(pipeline_harness::forEachPage(
+      epub, (work / "cache").string(), profile, [&](int, const Section&, const Page& page, GfxRenderer& renderer) {
+        const int pitch = profile.lineCompression.apply(renderer.getLineHeight(profile.fontId));
+        for (const auto& element : page.elements) {
+          if (element->getTag() != TAG_PageTable) continue;
+          auto& table = static_cast<PageTableFragment&>(*element);
+          std::vector<GfxRenderer::TextDraw> draws;
+          std::vector<int> rules;
+          renderer.textDraws = &draws;
+          renderer.ruleDraws = &rules;
+          table.render(renderer, profile.fontId, 0, 0);
+          renderer.textDraws = nullptr;
+          renderer.ruleDraws = nullptr;
+          rules.push_back(table.yPos + table.getTotalHeight() - 1);  // the box's
+          ASSERT_EQ(table.getRows().size(), rules.size());
+
+          int rowTop = table.yPos + 1;
+          for (size_t r = 0; r < rules.size(); ++r) {
+            const TableRow& row = table.getRows()[r];
+            EXPECT_EQ(rowTop + row.height, rules[r]) << "row " << r;
+            for (const TableCell& cell : row.cells) {
+              int lineTop = rowTop + TABLE_CELL_PADDING;
+              int letters = lineTop;  // where they end
+              for (const auto& line : cell.lines) {
+                letters = lineTop + line->textHeight(renderer, profile.fontId);
+                // As a line of the text around the table: by its largest word.
+                lineTop += pitch * line->maxSizePct() / 100;
+                largerLines += line->maxSizePct() > 100 ? 1 : 0;
+              }
+              if (cell.image) {
+                ++pictures;
+                EXPECT_LE(std::max(lineTop, letters) + cell.image->getRenderedHeight() + TABLE_CELL_PADDING, rules[r]);
+              } else {
+                EXPECT_LE(lineTop + TABLE_CELL_PADDING, rules[r]) << "row " << r;
+                EXPECT_LE(letters + 2, rules[r]) << "row " << r;
+              }
+            }
+            rowTop = rules[r] + 1;
+            ++rows;
+          }
+        }
+      }));
+  EXPECT_EQ(5, rows);
+  EXPECT_EQ(3, largerLines);
+  EXPECT_EQ(1, pictures);
+}
+
+// Larger words in a cell: its lines are drawn as far apart as they are counted for the row.
+TEST_P(TableLineSpacing, LinesWithLargerWordsStandFurtherApart) {
+  std::string words;
+  for (int i = 0; i < 40; ++i) words += "word ";
+  const std::string epub = syntheticBook(work, 0,
+                                         "<table><tr><td>" + words + "<span style=\"font-size:2em\">larger</span> " +
+                                             words + "</td></tr></table>")
+                               ->getPath();
+  pipeline_harness::Profile profile;
+  profile.lineCompression = TextScale::percent(GetParam());
+  int lines = 0;
+  int larger = 0;
+  ASSERT_TRUE(pipeline_harness::forEachPage(
+      epub, (work / "cache").string(), profile, [&](int, const Section&, const Page& page, GfxRenderer& renderer) {
+        const int height = profile.lineCompression.apply(renderer.getLineHeight(profile.fontId));
+        for (const auto& element : page.elements) {
+          if (element->getTag() != TAG_PageTable) continue;
+          std::vector<GfxRenderer::TextDraw> draws;
+          renderer.textDraws = &draws;
+          element->render(renderer, profile.fontId, 0, 0);
+          renderer.textDraws = nullptr;
+          ASSERT_FALSE(draws.empty());
+          // A line's tallest word is drawn at its top, the first line has no larger one.
+          int top = draws.front().y;
+          for (const auto& line :
+               static_cast<const PageTableFragment&>(*element).getRows().front().cells.front().lines) {
+            EXPECT_TRUE(std::any_of(draws.begin(), draws.end(), [top](const auto& draw) { return draw.y == top; }))
+                << "no word at " << top << ", line " << lines;
+            ++lines;
+            larger += line->maxSizePct() == 200 ? 1 : 0;
+            top += height * line->maxSizePct() / 100;
+          }
+        }
+      }));
+  EXPECT_GT(lines, 4);
+  EXPECT_EQ(1, larger);
 }
 
 }  // namespace

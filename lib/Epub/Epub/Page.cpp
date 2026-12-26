@@ -141,16 +141,33 @@ std::unique_ptr<PageHR> PageHR::deserialize(serialization::BufferedFileReader& i
   return std::unique_ptr<PageHR>(new PageHR(xPos, yPos, width));
 }
 
-int PageTableFragment::layOutCellLines(GfxRenderer& renderer, const TableCell& cell, const int fontId, const int x,
-                                       int lineY, const bool draw) const {
+namespace {
+// Where a cell's lines end: where the next one would stand, and how far down the last one's letters reach, which is
+// further under a tight spacing. The cell's graphic goes below both.
+struct CellTextEnd {
+  int nextLine;
+  int letters;
+  int graphic() const { return std::max(nextLine, letters); }
+};
+
+// The one walk down a cell's lines, for the layout and the drawing: `onLine(line, y)` for each, the first at `y`. A
+// line takes the height it does in the text around the table: by its largest word, and with its ruby's band.
+template <typename OnLine>
+CellTextEnd walkCellLines(const GfxRenderer& renderer, const TableCell& cell, const int fontId,
+                          const uint16_t lineHeight, const int y, OnLine&& onLine) {
+  CellTextEnd end{y, y};
   for (const auto& line : cell.lines) {
-    if (draw) line->render(renderer, fontId, x, lineY);
-    lineY += lineHeight + line->annotationBand(renderer, fontId);
+    onLine(*line, end.nextLine);
+    end.letters = end.nextLine + line->textHeight(renderer, fontId);
+    end.nextLine += lineHeight * line->maxSizePct() / 100 + line->annotationBand(renderer, fontId);
   }
-  return lineY;
+  return end;
 }
 
-namespace {
+// Letters that reach below their line's height may take the padding under them, but for this much of it: at the usual
+// spacings a row is no taller for them.
+constexpr int kClearAboveRowLine = 2;
+
 // One edge of a box as strips along its side: `length` long from (x, y), `side.width` deep inward. Ported from
 // crosspoint-reader PR #3891 (Justin Mitchell, @itsthisjustin), its drawBorderEdge.
 void drawBoxEdge(const GfxRenderer& renderer, const int x, const int y, const int length, const PageBox::Edge& side,
@@ -255,6 +272,13 @@ std::unique_ptr<PageBox> PageBox::deserialize(serialization::BufferedFileReader&
   return box;
 }
 
+int PageTableFragment::cellContentHeight(const GfxRenderer& renderer, const TableCell& cell, const int fontId,
+                                         const uint16_t lineHeight) {
+  const CellTextEnd end = walkCellLines(renderer, cell, fontId, lineHeight, 0, [](const TextBlock&, int) {});
+  if (cell.image) return end.graphic() + cell.image->getRenderedHeight();
+  return std::max(end.nextLine, end.letters - (TABLE_CELL_PADDING - kClearAboveRowLine));
+}
+
 std::array<int, MAX_TABLE_COLS + 1> PageTableFragment::columnEdges(const int drawX) const {
   std::array<int, MAX_TABLE_COLS + 1> colX = {};
   colX[0] = drawX;
@@ -273,31 +297,33 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
   const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(drawX);
 
   // Rows: text content + separators. Column separators are drawn per row rather than as full-height
-  // lines, because a colspan cell has no internal boundaries to draw.
+  // lines, because a colspan cell has no internal boundaries to draw. rowY: the line above the row, if any.
   int rowY = drawY;
   for (size_t r = 0; r < rows.size(); r++) {
     const TableRow& row = rows[r];
     // The last row's separators run to the bottom border, matching the outer rect.
-    const int sepBottom = (r + 1 < rows.size()) ? rowY + row.height - 1 : drawY + totalHeight - 1;
+    const int nextRowY = rowY + rowLine() + row.height;
+    const int sepBottom = (r + 1 < rows.size()) ? nextRowY - 1 : drawY + totalHeight - 1;
     uint8_t col = 0;
     for (const TableCell& cell : row.cells) {
       if (col >= columnCount) break;
       const uint8_t span = std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col);
-      const int imageY = layOutCellLines(renderer, cell, fontId, colX[col] + TABLE_CELL_PADDING,
-                                         rowY + TABLE_CELL_PADDING, /*draw=*/true);
+      const int x = colX[col] + TABLE_CELL_PADDING;
+      const CellTextEnd textEnd =
+          walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
+                        [&](const TextBlock& line, const int y) { line.render(renderer, fontId, x, y); });
       // In-cell graphic, drawn below the cell text. Always 1-bit (BW) thumbnails:
       // the decode/cache machinery lives in ImageBlock; the BW cache is built during
       // the warm pass and simply blitted here (and again in grayscale strip passes).
       if (cell.image) {
-        cell.image->render(renderer, colX[col] + TABLE_CELL_PADDING, imageY, /*forceLoad=*/true,
-                           /*monochromeOutput=*/true);
+        cell.image->render(renderer, x, textEnd.graphic(), /*forceLoad=*/true, /*monochromeOutput=*/true);
       }
       col = static_cast<uint8_t>(col + span);
       if (hasBorder && col < columnCount) {
         renderer.drawLine(colX[col], rowY, colX[col], sepBottom, true);
       }
     }
-    rowY += row.height;
+    rowY = nextRowY;
     // Draw horizontal separator between rows (skip after last row)
     if (hasBorder && r + 1 < rows.size()) {
       const int sepLineWidth = row.isHeaderRow ? 2 : 1;
@@ -317,13 +343,15 @@ void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontI
       if (col >= columnCount) break;
       if (cell.image) {
         const int x = colX[col] + TABLE_CELL_PADDING;
-        const int imageY = layOutCellLines(renderer, cell, fontId, x, rowY + TABLE_CELL_PADDING, /*draw=*/false);
+        const int imageY = walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
+                                         [](const TextBlock&, int) {})
+                               .graphic();
         count.offered++;
         if (cell.image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
       }
       col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col));
     }
-    rowY += row.height;
+    rowY += rowLine() + row.height;
   }
 }
 

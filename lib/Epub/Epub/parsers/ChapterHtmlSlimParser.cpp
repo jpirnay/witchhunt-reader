@@ -7659,7 +7659,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // paragraph fallback and drop the image).
   const uint16_t cellImageMaxHeight = static_cast<uint16_t>(
       std::min<int>(MAX_CELL_IMAGE_HEIGHT, std::max<int>(1, viewportHeight - 2 * TABLE_CELL_PADDING)));
-  const int lineHeight = cellLineHeight();
+  const uint16_t lineHeight = cellLineHeight();
 
   out.cells.clear();
   out.isHeaderRow = bufRow.isHeaderRow;
@@ -7802,16 +7802,13 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       cell.image = buildCellImage(bufCell.imageSrc, bufCell.imageAlt, cellImageMaxWidth, cellImageMaxHeight);
     }
 
-    int cellTextHeight = 0;
     for (const auto& cellLine : cell.lines) {
       // A column of a vertical page's table. Set here, not in the layout callback above: one more capture would take
       // that std::function past its in-place storage, a heap block per cell.
       cellLine->setVertical(vertical_);
       cellLine->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
-      cellTextHeight += lineHeight + cellLine->annotationBand(renderer, fontId);
     }
-    uint16_t contentHeight = static_cast<uint16_t>(cellTextHeight);
-    if (cell.image) contentHeight = static_cast<uint16_t>(contentHeight + cell.image->getRenderedHeight());
+    const int contentHeight = PageTableFragment::cellContentHeight(renderer, cell, fontId, lineHeight);
     // A cell taller than the whole viewport can never be a grid row on any device, so the
     // fragment packer would emit a row that cannot be displayed. Adopted from CrossInk,
     // which guards this case and we did not.
@@ -7820,7 +7817,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
               static_cast<unsigned>(contentHeight), static_cast<unsigned>(viewportHeight));
       return false;
     }
-    if (contentHeight > maxContentHeight) maxContentHeight = contentHeight;
+    if (contentHeight > maxContentHeight) maxContentHeight = static_cast<uint16_t>(contentHeight);
     out.cells.push_back(std::move(cell));
   }
 
@@ -7833,7 +7830,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // follow the last, land on the left).
   if (currentTable->rtl) std::reverse(out.cells.begin(), out.cells.end());
 
-  if (maxContentHeight == 0) maxContentHeight = static_cast<uint16_t>(lineHeight);
+  if (maxContentHeight == 0) maxContentHeight = lineHeight;
   out.height = static_cast<uint16_t>(maxContentHeight + 2 * TABLE_CELL_PADDING);
   return true;
 }
