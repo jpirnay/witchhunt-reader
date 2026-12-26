@@ -271,18 +271,27 @@ inline bool panelRestsPoweredOff() {
 }
 
 // The panel's booster is powered down once the device is idle, and again after each frame drawn
-// while it stays idle (main.cpp's idle loop, HalDisplay::powerOffPanelBetweenFrames). Both drivers
+// while it stays idle (main.cpp's idle loop, HalDisplay::powerOffPanelBetweenFrames). These drivers
 // keep the booster up after a refresh unless the Sunlight Fading Fix asks for POF. Murphy's next
 // refresh resets and powers it up anyway; the X3's (UC8253, not the UC8279 run) powers up and keeps
 // its FAST, because the driver tells this power-off from a wake (Uc8253X3Driver::_idlePoweredOff).
+// The X4 family: the X4's stock FAST sequence (0xFC) leaves the analog rails up, and its next one
+// raises them again and stays FAST, as the cold-start HALF needs a board without a full-sequence
+// override (Ssd1677Driver::displayImpl); a UC8179 panel's next refresh powers up and keeps its mode
+// (Uc8179Driver::powerOffBetweenFrames). A UC8279 panel's driver has no idle power-off: the call does nothing.
 inline bool powersPanelOffWhenIdle() {
-  return BoardConfig::isMurphyM3() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3;
+  using BoardConfig::Board;
+  const Board board = BoardConfig::ACTIVE.board;
+  return BoardConfig::isMurphyM3() || board == Board::XteinkX3 || board == Board::XteinkX4 || BoardConfig::isX4Pro() ||
+         BoardConfig::isX4Classic();
 }
 
 // How long after the last input the booster goes down (powersPanelOffWhenIdle). Murphy powers up
-// for every refresh anyway, so it goes down as soon as the loop idles. The X3's next refresh waits
-// for the power-up, 128 ms measured 2026-11-20, which would land on nearly every page turn after a
-// second of reading: it waits past a page's reading time, so only a pause pays it.
+// for every refresh anyway, so it goes down as soon as the loop idles. Elsewhere the next refresh
+// waits for the power-up. On the X3 that is 128 ms, of which the page turn's early power-on
+// (beginPowerOn) hides about 48; a 15 s timer put the other 80 ms on nearly every turn at a reading
+// pace (2026-12-16, docs/future_work/panel-controllers/x3-idle-power.md). 120 s leaves it to the turn
+// after a pause.
 inline unsigned long panelIdlePowerOffAfterMs() { return BoardConfig::isMurphyM3() ? 0 : 120000; }
 
 // The 4-level image dither's table for this board's panel (quantizeGray4() in BitmapHelpers.h, copied there by
