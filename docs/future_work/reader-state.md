@@ -124,6 +124,10 @@ before. The page on screen is right in all three.
 - **A page with only a picture can be left for the text after it** when its size changes and the reader turns before the
   new layout has reached the page: `aimAtPreviewedPlace()` makes its target without the picture's number. Found by reading
   the code.
+- **Several pictures on one page.** In a run of pages with only pictures, where some pages hold more than one, the reader
+  can come up a few pages off within the run while the chapter is still being laid out (#1316). `picturePageOf()` counts
+  pages, and another layout has other pages. Next step: name the picture itself in the target, as a turn from a previewed
+  page does (`EpubNavigationTarget::turnOff()`).
 
 ## Paragraph indentation in a reading profile
 

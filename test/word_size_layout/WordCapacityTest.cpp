@@ -4,11 +4,18 @@
 // block never holds more tokens than that, but for the few a ruby group may hold the split up. Doubling took the
 // arrays of a span-per-word paragraph to 256 entries for at most 175 tokens: 33 B an entry on the device, at the
 // build's heap peak (docs/text-shaping.md, "The shaped store's heap").
+#include <Arduino.h>
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "../book_metadata_cache/AllocationRefusal.h"
 #include "Epub/ParsedText.h"
+#include "Epub/blocks/TextBlock.h"
+#include "Epub/hyphenation/Hyphenator.h"
+#include "GfxRenderer.h"
 
 namespace {
 
@@ -78,6 +85,160 @@ TEST(WordCapacity, AParagraphsArraysStartAtSixteen) {
   ParsedText text = paragraph();
   addWords(text, 1);
   EXPECT_EQ(text.wordCapacity(), 16u);
+}
+
+// A word split at a line's end is two entries of the word arrays, and the parser lays a long block out when its arrays
+// are full: the split has to grow them. It used to let them double, unasked: 4,656 B on the device, where a build goes
+// on down to a largest free block of 3,584 B, and a refused allocation is a restart (X3, 2026-12-26).
+
+constexpr int kFull = 97;                                      // a block at the parser's first threshold
+constexpr size_t kDoubled = 2 * kFull * sizeof(std::string);   // what the X3 was refused
+constexpr size_t kGrown = (kFull + 16) * sizeof(std::string);  // the word list with 16 more entries
+
+// The largest free block the layout's checks see, for a scope.
+class LargestFreeBlock {
+ public:
+  explicit LargestFreeBlock(const size_t bytes) : saved_(ESP.getMaxAllocHeap()) {
+    ESP.setMaxAllocHeap(static_cast<uint32_t>(bytes));
+  }
+  ~LargestFreeBlock() { ESP.setMaxAllocHeap(saved_); }
+  LargestFreeBlock(const LargestFreeBlock&) = delete;
+  LargestFreeBlock& operator=(const LargestFreeBlock&) = delete;
+
+ private:
+  uint32_t saved_;
+};
+
+// The heap of a build that is short of memory: no block of `bytes` or more, for the layout's checks and in fact.
+class ShortHeap {
+ public:
+  explicit ShortHeap(const size_t bytes) : seen_(bytes - 1), refused_(bytes) {}
+
+ private:
+  LargestFreeBlock seen_;
+  AllocationRefusal refused_;
+};
+
+BlockStyle noIndent() {
+  BlockStyle style;
+  style.textIndent = 0;
+  style.textIndentDefined = true;
+  return style;
+}
+
+// The lines of `text` at `width`, a string each, their words with a space between.
+std::vector<std::string> linesOf(ParsedText& text, const uint16_t width) {
+  const GfxRenderer renderer;
+  std::vector<std::string> lines;
+  text.layoutAndExtractLines(renderer, 1, width, [&](std::unique_ptr<TextBlock> line, bool, bool) {
+    std::string words;
+    for (size_t i = 0; i < line->wordCount(); ++i) {
+      if (i > 0) words += ' ';
+      words += line->wordText(static_cast<uint16_t>(i));
+    }
+    lines.push_back(std::move(words));
+    return ParsedText::LineProcessResult::Accepted;
+  });
+  return lines;
+}
+
+// Every letter of the lines, without the spaces and hyphens the layout put there.
+std::string lettersOf(const std::vector<std::string>& lines) {
+  std::string letters;
+  for (const std::string& line : lines) {
+    for (const char c : line) {
+      if (c != ' ' && c != '-') letters += c;
+    }
+  }
+  return letters;
+}
+
+// A full block of a paragraph the parser splits: `first`, then words of one letter.
+ParsedText fullBlock(const bool hyphenation, const std::string& first) {
+  ParsedText text(false, hyphenation, noIndent(), false);
+  text.setSplitCapacity(kFull);
+  text.addWord(first, EpdFontFamily::REGULAR);
+  addWords(text, kFull - 1);
+  return text;
+}
+
+TEST(WordCapacity, ASplitWordGrowsFullArraysBySixteen) {
+  for (const bool hyphenation : {false, true}) {
+    SCOPED_TRACE(hyphenation);
+    ParsedText text = fullBlock(hyphenation, "abcdefghijklmnop");  // 160 px in a line of 100
+    ASSERT_EQ(text.wordCapacity(), static_cast<size_t>(kFull));
+    std::vector<std::string> lines;
+    {
+      const ShortHeap heap(kGrown + 17);  // the grown list and the allocator's 16 B
+      ASSERT_NO_THROW(lines = linesOf(text, 100));
+    }
+    EXPECT_EQ(text.wordCapacity(), static_cast<size_t>(kFull + 16));
+    ASSERT_GT(lines.size(), 1u);
+    EXPECT_EQ(lines[0].back(), '-') << lines[0];
+    EXPECT_EQ(lettersOf(lines), "abcdefghijklmnop" + std::string(kFull - 1, 'w'));
+  }
+}
+
+// The lists grow one after another, and each needs only its own block: their sum, asked of one block, refused a split
+// on the device that had the room (a std::string is 24 B there and 32 B here, so the words cannot show it here).
+TEST(WordCapacity, ASplitAsksForNoMoreThanItsLargestList) {
+  ParsedText text(false, true, noIndent(), false);
+  text.addWord("abcdefghijklmnop", EpdFontFamily::REGULAR);
+  addWords(text, kFull - 1);
+  ASSERT_EQ(text.wordCapacity(), 128u);  // the words have room: the pass's own lists, at 97 entries, are what grows
+  std::vector<std::string> lines;
+  {
+    const LargestFreeBlock block((kFull + 16) * sizeof(int) + 16);  // the gaps between the words
+    lines = linesOf(text, 100);
+  }
+  ASSERT_GT(lines.size(), 1u);
+  EXPECT_EQ(lines[0].back(), '-') << lines[0];
+  EXPECT_EQ(lettersOf(lines), "abcdefghijklmnop" + std::string(kFull - 1, 'w'));
+}
+
+TEST(WordCapacity, WithoutRoomForItsRestAWordStaysWhole) {
+  for (const bool hyphenation : {false, true}) {
+    SCOPED_TRACE(hyphenation);
+    ParsedText text = fullBlock(hyphenation, "abcdefghijklmnop");
+    bool degraded = false;
+    text.setShapingLatch(&degraded);
+    std::vector<std::string> lines;
+    {
+      const ShortHeap heap(kGrown);
+      ASSERT_NO_THROW(lines = linesOf(text, 100));
+    }
+    EXPECT_EQ(text.wordCapacity(), static_cast<size_t>(kFull));
+    ASSERT_GT(lines.size(), 1u);
+    EXPECT_EQ(lines[0], "abcdefghijklmnop");
+    EXPECT_EQ(lettersOf(lines), "abcdefghijklmnop" + std::string(kFull - 1, 'w'));
+    EXPECT_TRUE(degraded);  // the chapter is laid out again with more memory
+  }
+}
+
+// As many splits as a narrow column makes of a block of long words: the arrays grow more than once, and the lines are
+// those of a heap with room for everything.
+TEST(WordCapacity, ManySplitsInAFullBlockLayOutAsWithRoom) {
+  Hyphenator::setPreferredLanguage("en");
+  const auto block = [] {
+    ParsedText text(false, true, noIndent(), false);
+    text.setSplitCapacity(kFull);
+    for (int i = 0; i < kFull; ++i) text.addWord(i % 2 ? "representation" : "hyphenation", EpdFontFamily::REGULAR);
+    return text;
+  };
+  ParsedText roomy = block();
+  const std::vector<std::string> expected = linesOf(roomy, 160);
+  int splits = 0;
+  for (const std::string& line : expected) splits += line.back() == '-';
+  EXPECT_GT(splits, 16);  // past one growth
+
+  ParsedText tight = block();
+  std::vector<std::string> lines;
+  {
+    const ShortHeap heap(kDoubled);
+    ASSERT_NO_THROW(lines = linesOf(tight, 160));
+  }
+  EXPECT_EQ(lines, expected);
+  Hyphenator::setPreferredLanguage("");
 }
 
 }  // namespace

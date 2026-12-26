@@ -614,6 +614,9 @@ class ParsedText {
                                         const std::vector<uint16_t>& wordWidths,
                                         const std::vector<TokenBoundary::Boundary>& boundaries, size_t lineStartIndex,
                                         int firstLineIndent, int16_t blockStartY = 0, int lineHeight = 0) const;
+  // Room for one more entry in each list hyphenateWordAtIndex inserts a split word's remainder into, and in the
+  // breakers' gaps; false, with the lists' contents unchanged, when the heap has no block for one of them.
+  bool reserveSplitRemainder(std::vector<uint16_t>& wordWidths);
   // Splits words[wordIndex] at the widest legal break whose prefix fits `availableWidth`. allowFallbackBreaks: the word
   // has the line to itself and is wider than it, so where no such break fits it is cut at the line's edge, without a
   // hyphen, as text that keeps its spaces, which is never hyphenated, always is. *outLineEndCut: the cut falls between
@@ -818,8 +821,8 @@ class ParsedText {
     lineArena_ = arena;
     lineRoom_ = room;
   }
-  // A run laid out as its code points because it could not be shaped (no memory, or the font failed it) sets *latch
-  // (Section's kStatusShapingDegraded). Survives reset().
+  // A run laid out as its code points because it could not be shaped (no memory, or the font failed it), or a word not
+  // split for want of memory, sets *latch (Section's kStatusShapingDegraded). Survives reset().
   void setShapingLatch(bool* latch) { shapingLatch_ = latch; }
   // Where the characters a word's font lacks are drawn: addWord puts them in BackupFont::slotOf(n), which the parser
   // fills before a layout pass, as it fills the families' slots. nullptr: nowhere, every word stays in its font. The
