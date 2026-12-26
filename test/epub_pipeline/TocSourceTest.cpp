@@ -242,6 +242,25 @@ TEST_F(TocSource, AnEmptyNavGivesWayToTheNcx) {
   EXPECT_EQ(open()->getTocItemsCount(), 4);
 }
 
+// The list ended at the first one, in the nav as in the NCX.
+TEST_F(TocSource, AnEntityInATitleDoesNotEndTheList) {
+  const std::vector<std::string> expected = {"Caf\xC3\xA9", "Q&A", "\xE2\x80\x9CLast\xE2\x80\x9D"};
+  BookShape shape;
+  shape.spine = chapters(3);
+  const std::vector<Link> written = {
+      {"text/c0.xhtml", "Caf&eacute;"}, {"text/c1.xhtml", "Q&A"}, {"text/c2.xhtml", "&ldquo;Last&rdquo;"}};
+  shape.nav = written;
+  writeBook(shape);
+  EXPECT_EQ(titles(*open()), expected);
+
+  shape.nav.clear();
+  shape.hasNcx = true;
+  shape.ncx = written;
+  fs::remove_all(cacheDir);
+  writeBook(shape);
+  EXPECT_EQ(titles(*open()), expected);
+}
+
 TEST_F(TocSource, TheNavsPageListOutlivesAnAdoptedNcx) {
   BookShape shape;
   shape.spine = chapters(8);
