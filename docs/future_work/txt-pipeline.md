@@ -49,8 +49,8 @@ wait behind the whole novel's layout for everything past its first page (shown m
 `Page::MAX_PAGES_PER_SECTION` stops at 10,000 pages.
 - **Boundaries:** at each heading, and at a line end once a spine reaches a size cap. 64 KB (about 21,000 CJK characters,
   60-70 pages) is a first guess, to tune on a device. The optimizer's own limit is 32 KB.
-  A line that has not ended after twice that is cut between two characters. The last spine ends with the text, as a
-  broken download can be padded with NULs.
+  A line that has not ended after twice that is cut before its next word, or between two characters where no space
+  comes. The last spine ends with the text, as a broken download can be padded with NULs.
 - **The range lives in the href,** `txt/<begin>-<end>.html` (`<end>h` where its first line is a heading, `TxtRange.h`),
   with the same string in the TOC, so the existing href pass matches TOC to spine and `book.bin` keeps its format.
   Of `SpineEntry`'s `zip*` fields only the size is set. `getSpineItemStat` is false for a TXT.
