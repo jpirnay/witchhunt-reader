@@ -2332,6 +2332,8 @@ void ChapterHtmlSlimParser::seatBoxesOnNewPage() {
 }
 
 int ChapterHtmlSlimParser::nextPageTop() const {
+  // Rows that wait for their page are the boxes' content on it.
+  if (currentTable && !currentTable->packer.rows.empty()) return 0;
   int y = 0;
   for (const BoxScope& box : boxScopes_) {
     if (!box.continued && box.contentBottom < 0) y += box.padTop;
@@ -6728,10 +6730,16 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // opens a fragment in the few pixels left at the bottom, the next row immediately has to flush
   // it, and the table arrives on the next page split into a one-row box followed by the rest --
   // two bordered boxes where the reader should see one continuous table. Only reachable now that
-  // tables span pages as grids rather than flattening at 48 rows. A page that has only the top of a box is as empty
-  // as the next would be.
-  if (t.packer.rows.empty() && currentPageNextY > nextPageTop() &&
-      currentPageNextY + headerContrib + rowContrib + closingBorder > viewportHeight) {
+  // tables span pages as grids rather than flattening at 48 rows.
+  const bool breakBeforeRow = t.packer.rows.empty() && currentPageNextY > 0 &&
+                              currentPageNextY + headerContrib + rowContrib + closingBorder > viewportHeight;
+  if (breakBeforeRow && currentPage && currentPage->elements.empty()) {
+    // Only space on the page so far (the margin above the table's box): that goes, as at every page break, and the row
+    // stays. The page would be an empty one.
+    currentPageNextY = 0;
+    lastBlockMarginBottom = 0;
+    if (!boxScopes_.empty()) seatBoxesOnNewPage();
+  } else if (breakBeforeRow) {
     dropRowLayout();  // its bytes were in the page about to be emitted
     emitPage();
     if (!currentPage) return;  // no heap for the next page: emitPage stopped the build

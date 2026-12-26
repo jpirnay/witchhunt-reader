@@ -144,9 +144,8 @@ TEST_P(TableLineSpacing, KeepsTheTextOffTheRowsLine) {
   EXPECT_EQ(1, pictures);
 }
 
-// A row nearly as tall as the page: with the header repeated above it, its last lines were below the page's edge. The
-// page heights are those around which the row just fits alone, in a box and with the header (298, 308 and 333 px and
-// its lines), and the same for the row of two lines more.
+// A row nearly as tall as the page: with the header repeated above it, its last lines were below the page's edge. Each
+// book has the page height its row fits from, and the one the header fits above it from.
 TEST(TableRowOnItsPage, EndsAbovePagesEdge) {
   const fs::path work = fs::temp_directory_path() / ("epub_table_tall_row_" + std::to_string(getpid()));
   fs::remove_all(work);
@@ -157,13 +156,20 @@ TEST(TableRowOnItsPage, EndsAbovePagesEdge) {
                            "</td></tr><tr><td>end</td></tr></tbody></table>";
   const std::string boxed = "<div style=\"border:3px solid black;padding:7px\"><table>";
   int book = 0;
-  const std::string first = "<table><tr><td>short " + tall + "end</td></tr></table>";  // nothing above the row
-  for (const std::string& body : {"<table>" + rows, "<table border=\"0\">" + rows, boxed + rows + "</div>",
-                                  boxed.substr(0, boxed.size() - 7) + first + "</div>"}) {
-    const std::string epub = syntheticBook(work, book, body)->getPath();
-    int alone = 0;       // tall rows on a page without the header, for want of room
-    int withHeader = 0;  // and with it
-    for (const uint16_t height : {290, 298, 299, 300, 310, 320, 333, 334, 335, 346, 348, 350, 357, 358}) {
+  const std::string first = "<tr><td>short " + tall + "end</td></tr></table></div>";  // nothing above the row
+  struct Case {
+    std::string body;
+    int fits;
+    int headerFits;
+  };
+  // Twelve lines of 24 px, the cell's padding, the lines of the border; fourteen in the last two, under the box's top.
+  for (const Case& c : {Case{"<table>" + rows, 300, 335}, Case{"<table border=\"0\">" + rows, 298, 332},
+                        Case{boxed + rows + "</div>", 300, 335}, Case{boxed + first, 358, 9999},
+                        Case{"<p></p><div style=\"margin-top:20px;" + boxed.substr(12) + first, 358, 9999}}) {
+    const std::string epub = syntheticBook(work, book, c.body)->getPath();
+    for (const uint16_t height : {290, 297, 298, 299, 300, 308, 320, 331, 332, 334, 335, 348, 357, 358, 365, 380}) {
+      int tallRows = 0;
+      int withHeader = 0;
       pipeline_harness::Profile profile;
       profile.viewportWidth = book < 2 ? 80 : 100;  // a word a line, in the box too
       profile.viewportHeight = height;
@@ -171,6 +177,7 @@ TEST(TableRowOnItsPage, EndsAbovePagesEdge) {
       ASSERT_TRUE(pipeline_harness::forEachPage(
           epub, (work / ("cache" + std::to_string(book) + "_" + std::to_string(height))).string(), profile,
           [&](int, const Section&, const Page& page, GfxRenderer&) {
+            EXPECT_FALSE(page.elements.empty()) << "book " << book << ", page height " << height;
             for (const auto& element : page.elements) {
               if (element->getTag() == TAG_PageLine) {
                 const auto& line = static_cast<const PageLine&>(*element).getBlock();
@@ -186,15 +193,17 @@ TEST(TableRowOnItsPage, EndsAbovePagesEdge) {
                     if (!row.isHeaderRow) text += std::string(line->wordText(w)) + " ";
                   }
                 }
-                if (row.cells.front().lines.size() >= 12) ++(r > 0 ? withHeader : alone);
+                if (row.cells.front().lines.size() < 12) continue;
+                ++tallRows;
+                if (r > 0 && table.getRows()[0].isHeaderRow) ++withHeader;
               }
             }
           }));
       EXPECT_NE(std::string::npos, text.find("short " + tall + "end"))
           << "book " << book << ", " << height << ": " << text;
+      EXPECT_EQ(height >= c.fits ? 1 : 0, tallRows) << "book " << book << ", page height " << height;
+      EXPECT_EQ(height >= c.headerFits ? 1 : 0, withHeader) << "book " << book << ", page height " << height;
     }
-    EXPECT_GT(alone, 0) << "book " << book;
-    EXPECT_EQ(withHeader > 0, book < 3) << "book " << book;
     ++book;
   }
   fs::remove_all(work);
