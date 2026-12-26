@@ -823,10 +823,11 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
             info.progressText = info.chapterName;
           } else if (pageCount > 0) {
             // Rounded as the "%.0f" of the translated strings below rounded the float it was; 100 on the book's last
-            // page only, as Home has it (BookEnd).
+            // page only, as Home has it (BookEnd). The record says less there where the text goes on after that page.
             const int shownPercent = BookEnd::pagePercent(
                 epub.calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, pageCount)).percentHalfEven(),
-                currentSpineIndex, epub.getSpineItemsCount(), currentPage, pageCount);
+                currentSpineIndex, epub.getSpineItemsCount(), currentPage, pageCount,
+                /*textGoesOn=*/record->percent < 100);
             const double bookPercent = printfDouble(static_cast<uint32_t>(shownPercent));
 
             // The reader records what its status bar showed when it closed the book: the page within

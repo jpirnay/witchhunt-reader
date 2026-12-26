@@ -85,6 +85,7 @@ KOReaderPosition EpubReaderActivity::currentKoPosition(const int page, const int
     if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
       pos.visibleTextOffset = *off;
       pos.hasVisibleTextOffset = true;
+      if (section->endsBeforeItsText()) pos.totalPages = 0;  // its share is the text's (placeForSync())
     }
     if (const auto paragraph = section->getParagraphIndexForPage(static_cast<uint16_t>(page))) {
       pos.paragraphIndex = *paragraph;
@@ -223,7 +224,11 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   const int total = section->estimatedTotalPages();
   // The percentage only. The local XPath costs an inflate and two parses of the chapter, and is
   // computed by silentUploadCurrentPosition() if an upload turns out to be needed.
-  const ProgressPpb localPercentage = ProgressMapper::percentageFor(epub, currentSpineIndex, page, total);
+  // Not known in a chapter cut short: by its pages the reader's place would count as further than it is, and be written
+  // over a record that is really ahead. Where nothing better compares the two, the reader is asked.
+  const std::optional<ProgressPpb> localPercentage =
+      section->endsBeforeItsText() ? std::nullopt
+                                   : std::optional(ProgressMapper::percentageFor(epub, currentSpineIndex, page, total));
   const ProgressComparison comparison = compareProgress(localReadingPosition(*section, currentSpineIndex, page),
                                                         localPercentage, peek(remote), remote.percentage);
   const RecordOwner owner =

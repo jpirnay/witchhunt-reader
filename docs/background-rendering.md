@@ -505,8 +505,8 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   build's "~" estimate, until the next turn (`keepBuildPageOnScreen()`): its AA comes as the deferred gray pass, which
   then asks for the next page's pre-render; a page that got its gray during the build (above) asks for the pre-render
   at once. A page with pictures is drawn again, with them.
-- **Failure (failed / cut short for want of memory / css-degraded):** latch `forceBlockingBuildSpine_`, owe the chapter a build
-  (`ChapterRebuilds::owe()`), and fall back to the **blocking** path (which builds with the buffer released for ~52 KB
+- **Failure (failed / cut short for want of memory / css-degraded):** latch `forceBlockingBuildSpine_`, owe the chapter
+  a build (`ChapterRebuilds::owe()`), and fall back to the **blocking** path (which builds with the buffer released for ~52 KB
   headroom). A build that goes without the book's style (`Section::activeBuildLeavesStyleOut()`) is known for
   it before its first page: it is given up there, in the kickoff slices too, and none of it is
   shown. Of any other the reader may have read pages, and the second layout can break them
@@ -534,6 +534,10 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   the heap ran out. That build takes no input, so it is tried once per cut file, not per session: the file is marked
   before the build starts (`Section::noteCutTry()`), and one that gets no further, crashes or is cut by a power loss
   leaves a chapter that opens at once. A page that twice does not load marks its file too (`noteUnreadablePage()`).
+  What ended the pages is `Section::cut()`. A turn on from the last page of any cut chapter first draws that page again
+  with the note (`holdTurnAtCut()`). Where the text goes on after it (`Section::endsBeforeItsText()`: memory or the
+  page limit, not an error in the book), the last chapter's last page is not the book's end: the turn stays there, no
+  finished-book screen comes, and the page reports at most 99 % (`BookEnd`).
 - **No build and no file:** only then the page area says that there is not enough memory, or that the card refused
   the file (`Section::cardRefused()`). A page turn leaves the chapter, and it is built again when the reader comes
   back. "Empty chapter" is for one the book has nothing in.

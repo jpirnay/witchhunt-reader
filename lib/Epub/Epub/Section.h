@@ -526,9 +526,18 @@ class Section {
   void warmAllImageCaches(int xOffset, int yOffset, bool forceLoad, bool monochromeOutput = true,
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
-  // Truncated by its own markup (or, in theory, by the page limit). Any other ran out of memory or could not be read
-  // on, also one that has been built again to no avail, for which isCutForHeap() is false.
-  bool isCutByMarkup() const { return truncatedCache && !cutForHeap_ && !triedAgain_; }
+  // What ended the pages before the chapter's text.
+  enum class Cut : uint8_t {
+    None,
+    Memory,     // the heap ran out, or the text could not be read on; also built again to no avail, where
+                // isCutForHeap() is false
+    PageLimit,  // it has more pages than a section may (Page::MAX_PAGES_PER_SECTION)
+    Markup,     // an error in the book, which every build and every setting ends at
+  };
+  Cut cut() const;
+  // The text goes on after the last page: that one is no end of the chapter, nor of the book. Not said of an error in
+  // the book: how much is behind it nobody can tell, often nothing, and there is no way to more.
+  bool endsBeforeItsText() const;
   // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
   // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
   // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.

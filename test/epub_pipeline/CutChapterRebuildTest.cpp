@@ -156,7 +156,8 @@ TEST(CutChapterRebuild, AChapterCutForWantOfMemorySaysSoWhenItIsOpenedAgain) {
   EXPECT_EQ(section->pageCount, cutPages);
   EXPECT_TRUE(section->isTruncatedCache());
   EXPECT_TRUE(section->isCutForHeap());
-  EXPECT_FALSE(section->isCutByMarkup());
+  EXPECT_EQ(section->cut(), Section::Cut::Memory);
+  EXPECT_TRUE(section->endsBeforeItsText()) << "its last page is not the book's end";
 }
 
 TEST(CutChapterRebuild, AWholeChapterIsNotBuiltAgain) {
@@ -165,7 +166,8 @@ TEST(CutChapterRebuild, AWholeChapterIsNotBuiltAgain) {
   ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   ASSERT_TRUE(section->loadSectionFile(pages()));
   EXPECT_FALSE(section->isCutForHeap());
-  EXPECT_FALSE(section->isCutByMarkup());
+  EXPECT_EQ(section->cut(), Section::Cut::None);
+  EXPECT_FALSE(section->endsBeforeItsText());
   ChapterRebuilds rebuilds;
   EXPECT_FALSE(rebuilds.due(*section, 0));
 }
@@ -179,7 +181,8 @@ TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
   EXPECT_FALSE(ChapterRebuilds::canComeOutBetter(*section)) << "the look-ahead keeps it";
   ASSERT_TRUE(section->loadSectionFile(pages()));
   EXPECT_TRUE(section->isTruncatedCache());
-  EXPECT_TRUE(section->isCutByMarkup()) << "what the note over it says";
+  EXPECT_EQ(section->cut(), Section::Cut::Markup) << "what the note over it says";
+  EXPECT_FALSE(section->endsBeforeItsText()) << "no build gets further: the book can be finished";
   EXPECT_FALSE(section->isCutForHeap());
   ChapterRebuilds rebuilds;
   EXPECT_FALSE(rebuilds.due(*section, 0));
@@ -327,7 +330,8 @@ TEST(CutChapterRebuild, ARebuildThatNeverEndedIsNotBegunAgain) {
   EXPECT_EQ(later->pageCount, cutPages);
   EXPECT_TRUE(later->isTruncatedCache()) << "the reader still says that the chapter may be cut short";
   EXPECT_FALSE(later->isCutForHeap());
-  EXPECT_FALSE(later->isCutByMarkup()) << "tried again or not, it was the memory";
+  EXPECT_EQ(later->cut(), Section::Cut::Memory) << "tried again or not, it was the memory";
+  EXPECT_TRUE(later->endsBeforeItsText());
   EXPECT_NE(lastWord(*later), "no page");
   ChapterRebuilds next;
   EXPECT_FALSE(next.due(*later, 0));

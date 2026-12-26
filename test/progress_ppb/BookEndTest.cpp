@@ -57,6 +57,22 @@ TEST(BookEnd, UnknownPageCountOrSpineIsNoEnd) {
   EXPECT_EQ(BookEnd::pagePercent(95, 0, 0, 0, 1), 95);
 }
 
+// A chapter of 3 MB in one file ended at its 10,000th page, and the book read "finished" with a third of it unread.
+TEST(BookEnd, ALastPageWithMoreTextBehindItIsNoEnd) {
+  const int top = lastSpineTop(kLastPages - 1, kLastPages).percentHalfUp();
+  EXPECT_EQ(BookEnd::pagePercent(top, kSpines - 1, kSpines, kLastPages - 1, kLastPages, /*textGoesOn=*/true), 95);
+  EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 1, kSpines, 9999, 10000, /*textGoesOn=*/true), 99);
+}
+
+TEST(BookEnd, ATurnFromTheLastPageOfAChapter) {
+  using BookEnd::PastLastPage;
+  EXPECT_EQ(BookEnd::pastLastPage(0, kSpines, false), PastLastPage::NextChapter);
+  EXPECT_EQ(BookEnd::pastLastPage(0, kSpines, true), PastLastPage::NextChapter) << "the rest of the book is there";
+  EXPECT_EQ(BookEnd::pastLastPage(kSpines - 1, kSpines, false), PastLastPage::BookFinished);
+  EXPECT_EQ(BookEnd::pastLastPage(kSpines - 1, kSpines, true), PastLastPage::Stay);
+  EXPECT_EQ(BookEnd::pastLastPage(kSpines, kSpines, false), PastLastPage::Stay) << "past the end already";
+}
+
 TEST(BookEnd, NoOtherPageReportsHundred) {
   // A page short of the end whose percent rounds up to the whole.
   EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 1, kSpines, kLastPages - 2, kLastPages), 99);
@@ -105,6 +121,18 @@ TEST(BookEnd, LongBookReachesHundredOnItsLastPageOnly) {
   EXPECT_EQ(shownHundreds, 1);
   // The case the cap is for: without it several pages before the end read 100.
   EXPECT_GT(unruledHundreds, 1);
+}
+
+// The status bar, the menu and "Go to %" show where the page falls. In a chapter whose text goes on after its last page
+// that is never the end; anywhere else it is shown as it is.
+TEST(BookEnd, ShownProgressStopsShortOfTheEndWhereTheTextGoesOn) {
+  const ProgressPpb end = ProgressPpb::of(1, 1);
+  EXPECT_EQ(BookEnd::shownProgress(end, true).percentHalfEven(), 99);
+  EXPECT_EQ(BookEnd::shownProgress(end, true).percentHalfUp(), 99);
+  EXPECT_EQ(BookEnd::shownProgress(end, false).percentHalfEven(), 100);
+  // The page before the last of 10,000, from its top, as the menu shows it.
+  EXPECT_EQ(BookEnd::shownProgress(ProgressPpb::of(9999, 10000), true).percentHalfUp(), 99);
+  EXPECT_EQ(BookEnd::shownProgress(ProgressPpb::of(1, 2), true), ProgressPpb::of(1, 2));
 }
 
 // A book of pages alone (TXT, Markdown, XTC; ReaderUtils::pageProgressPercentByte): the page's bottom rounded half up,

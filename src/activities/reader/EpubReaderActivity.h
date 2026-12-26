@@ -273,8 +273,16 @@ class EpubReaderActivity final : public Activity {
   bool grayCanvasOnScreen_ = false;
   bool showTruncatedSectionHintThisRender = false;
   CutChapterNote cutChapterNote_;
+  // The chapter laid out last whose text goes on after its last page (Section::endsBeforeItsText()), -1 for none: a
+  // page of it can be saved when `section` is another one already.
+  int textGoesOnSpine_ = -1;
   // `section` is complete, on whichever path: says so once when it is cut short.
   void noteIfCutShort();
+  // A turn on from the last page of a chapter that is cut short waits while the page is drawn again with the note.
+  // Under the RenderLock.
+  bool holdTurnAtCut();
+  // The last page there is of a book whose text goes on. Takes the RenderLock.
+  bool atCutOfBook();
   // The chapters built again this session because their cached layout is less than the book's (see the cache probe in
   // buildSection): one retry each, not one per entry.
   ChapterRebuilds chapterRebuilds_;
@@ -1174,6 +1182,8 @@ class EpubReaderActivity final : public Activity {
   void renderStatusBar() const;
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
+  // Where the book stands after `pagesBefore` pages of `section`, as it is shown on screen.
+  ProgressPpb bookProgressAt(int pagesBefore) const;
   std::string chapterTitle() const;
   // The TOC entry of the page shown, -1 for none. Under the render lock.
   int shownTocIndex() const;

@@ -50,6 +50,11 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
     }
   }
   if (!section) return {};
+  // The last page of a chapter cut short is not its end, and of the last one not the book's: by the page the server was
+  // told 100 %. With no page count the share is the text's.
+  if (section->endsBeforeItsText()) {
+    if (const auto offset = readingOffset()) return {section->currentPage, 0, offset};
+  }
   // Of a chapter still being laid out the estimate: its pageCount is the pages so far, and page 11 of 13 is a place
   // near the chapter's end. Its tables come with its end, and under a page laid out alone they are of the layout
   // before.

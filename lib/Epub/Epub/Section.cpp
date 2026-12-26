@@ -1344,6 +1344,24 @@ void Section::forgetPagesWithoutPictures() {
   pagesWithoutPicturesNext_ = 0;
 }
 
+Section::Cut Section::cut() const {
+  if (!truncatedCache) return Cut::None;
+  if (cutForHeap_ || triedAgain_) return Cut::Memory;
+  return pageCount >= Page::MAX_PAGES_PER_SECTION ? Cut::PageLimit : Cut::Markup;
+}
+
+bool Section::endsBeforeItsText() const {
+  switch (cut()) {
+    case Cut::Memory:
+    case Cut::PageLimit:
+      return true;
+    case Cut::None:
+    case Cut::Markup:
+      break;
+  }
+  return false;
+}
+
 void Section::dropLayout() {
   forgetPagesWithoutPictures();
   // Only close a handle we actually opened: a Section whose cache is cleared before it ever
