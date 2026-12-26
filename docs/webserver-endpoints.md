@@ -470,7 +470,9 @@ Folder created: NewFolder
 
 Renames an item in place. Books keep their reading position, bookmarks, place in
 the recent list and reading history: everything the reader keeps under a book's
-path moves with it (`BookRelocation::bookMoved()`). Protection sidecars (`.epub.key`,
+path moves with it (`BookRelocation::bookMoved()`). A new name that is no book's, or another
+kind of book's (`novel.epub.bak`), leaves the position, bookmarks and settings waiting under the
+old name: renamed back, the book has them again. Protection sidecars (`.epub.key`,
 `.epub.rights`) are renamed with the book (`SidecarFiles::moveProtection()`); cover
 and `.opf` metadata sidecars stay behind.
 

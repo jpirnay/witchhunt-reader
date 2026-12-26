@@ -145,7 +145,7 @@ class HalFile : public Print {
       std::fprintf(stderr, "HalFile::close() on a handle that was never opened — this aborts on device\n");
       std::abort();
     }
-    return closeQuiet();
+    return closeQuiet() && !failClose;
   }
 
   // Directory handle, so tests can exercise code that walks the SD card
@@ -198,6 +198,9 @@ class HalFile : public Print {
   // A card with no room left: a write stores what fits below this offset of its file and reports only that, as SdFat's
   // write does when it finds no free cluster. -1 turns it off.
   static inline long failWritesFrom = -1;
+  // close() reports a failure: what was written last did not reach the card. SdFat writes a file's last sector and its
+  // size only then.
+  static inline bool failClose = false;
   // Test instrumentation: when set, every seek within a file appends its target offset, so a test
   // can fail each offset a pass seeks to in turn.
   static inline std::vector<size_t>* seekLog = nullptr;

@@ -17,7 +17,8 @@
 #include "WebDAVHandler.h"
 #include "WebServer.h"
 
-extern std::vector<std::pair<std::string, std::string>> bookMoves;  // stubs/BookRelocation.cpp
+extern std::vector<std::pair<std::string, std::string>> bookMoves;        // stubs/BookRelocation.cpp
+extern std::vector<std::pair<std::string, std::string>> singleBookMoves;  // the same
 
 namespace {
 
@@ -326,6 +327,31 @@ TEST_F(WebDAVHandlerTest, PutClearsTheBookCacheAndKeepsThePosition) {
     EXPECT_EQ(Storage.content(uri), "new") << uri;
     EXPECT_TRUE(onlyThePositionStays(uri)) << uri;
   }
+}
+
+// "Novel.epub" replaces "novel.epub", one name on FAT, and what the reader keeps for a book goes by its path as
+// spelled: it has to go along, or the new copy opens at its first page.
+TEST_F(WebDAVHandlerTest, ABookSentUnderAnotherSpellingTakesThePlaceAlong) {
+  Storage.put("/Books/source.epub", "new");
+  const std::vector<std::pair<std::string, std::string>> along = {{"/Books/novel.epub", "/Books/Novel.epub"}};
+  const auto sent = [&](const int code) {
+    EXPECT_EQ(code, 204);
+    EXPECT_EQ(Storage.content("/Books/Novel.epub"), "new");
+    EXPECT_EQ(singleBookMoves, along);
+    // Back to the first spelling for the next one.
+    ASSERT_TRUE(Storage.remove("/Books/Novel.epub"));
+    Storage.put("/Books/novel.epub", "novel bytes");
+    singleBookMoves.clear();
+  };
+  singleBookMoves.clear();
+  sent(put("/Books/Novel.epub", "new").code);
+  sent(request(HTTP_COPY, "/Books/source.epub", nullptr, "http://reader.local/Books/Novel.epub").code);
+  sent(request(HTTP_MOVE, "/Books/source.epub", nullptr, "http://reader.local/Books/Novel.epub").code);
+
+  // The same spelling, and a name that was free: nothing to take along.
+  EXPECT_EQ(put("/Books/novel.epub", "new").code, 204);
+  EXPECT_EQ(put("/Books/another.epub", "new").code, 201);
+  EXPECT_TRUE(singleBookMoves.empty());
 }
 
 // ── PUT with Transfer-Encoding: chunked ─────────────────────────────────────

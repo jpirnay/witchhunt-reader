@@ -374,6 +374,22 @@ TEST_F(ProgressMapperFixture, LastPageUploadsAsTheLastParagraphAndComesBackThere
   EXPECT_EQ(back.pageNumber, kPagesInSpine - 2);
 }
 
+TEST_F(ProgressMapperFixture, AChapterIsCountedOnItsOwnWhateverWasSyncedBefore) {
+  // The mapper keeps the length of the chapter it counted last. Taken for another chapter's it would put the place far
+  // from the page.
+  const auto place = [&](const int spine) {
+    return ProgressMapper::toKOReader(epub, {spine, 20, kPagesInSpine}).xpath;
+  };
+  const std::string first = place(0);
+  const std::string second = place(kSectionSpine);
+  EXPECT_EQ(place(kSectionSpine), second);
+  EXPECT_EQ(place(0), first);
+  EXPECT_EQ(place(kSectionSpine), second);
+  // Half way through 40 and through 60 paragraphs.
+  EXPECT_NE(first.find("/p[2"), std::string::npos) << first;
+  EXPECT_NE(second.find("/p[3"), std::string::npos) << second;
+}
+
 TEST_F(ProgressMapperFixture, OnePageChapterUploadsAsItsStart) {
   const auto ko = ProgressMapper::toKOReader(epub, {kSectionSpine, 0, 1});
 
