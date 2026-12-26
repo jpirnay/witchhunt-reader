@@ -1026,12 +1026,11 @@ void FileBrowserActivity::buildScreen(UiScreen& screen) {
   // The grid is drawn straight to the frame after the (otherwise empty) screen, in afterUiRender().
   if (coversView()) return;
 
-  auto props = listProps(screen);
+  const bool details = detailsView();
+  auto props = details ? bookListProps(screen) : listProps(screen);
   if (rowsTakeLongPress()) props.inputMask |= freeink::ui::InputLongPress;
   props.count = static_cast<uint16_t>(listCount());
-  // A filename may wrap; a Details row is a title over a subtitle at a fixed two-line height.
-  const bool details = detailsView();
-  props.labelText.maxLines = details ? 1 : 3;
+  if (!details) props.labelText.maxLines = 3;  // a file name may be long
   syncListViewport(screen, props, /*hasSubtitle=*/details);
   materializeListWindow();
   props.items = windowItems.data();

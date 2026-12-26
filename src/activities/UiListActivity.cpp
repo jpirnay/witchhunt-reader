@@ -12,6 +12,7 @@
 #include "activities/ActivityManager.h"
 #include "activities/SliderPickerActivity.h"
 #include "components/UITheme.h"
+#include "components/UiTextRoom.h"
 #include "settings/SliderSettingPicker.h"
 
 namespace fui = freeink::ui;
@@ -158,8 +159,15 @@ fui::ListProps UiListActivity::listProps(UiScreen& screen) const {
   fui::ListProps props;
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
-  props.labelText = screen.theme().bodyText;
-  props.labelText.maxLines = 2;
+  UiTextRoom::giveRows(props, screen.theme());
+  return props;
+}
+
+fui::ListProps UiListActivity::bookListProps(UiScreen& screen) const {
+  fui::ListProps props = listProps(screen);
+  props.labelText.maxLines = 1;
+  props.subtitleText.maxLines = 1;
+  props.fitFont = fui::NO_FONT;
   return props;
 }
 
