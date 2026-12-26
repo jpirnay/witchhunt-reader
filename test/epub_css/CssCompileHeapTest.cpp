@@ -218,6 +218,39 @@ TEST(CssCompileHeap, KeepsAllRulesOrNoCacheWhateverIsFree) {
   EXPECT_GT(refused, 0u);
 }
 
+// The longest stylesheet a book's open reads, with all a compile keeps besides its rules: pictures, fonts, selectors
+// with a combinator, @import. Epub::parseCssFiles starts it at 24 KB free, whatever its length is.
+TEST(CssCompileHeap, TheLongestStylesheetNeverRestartsTheReader) {
+  std::string css;
+  for (size_t i = 0; i < 40; ++i) css += "@import url(\"styles/of/the/publisher/part-" + number(i) + ".css\");\n";
+  for (size_t i = 0; i < 60; ++i) {
+    css += "@font-face { font-family: \"A Family With A Long Name " + number(i) +
+           "\"; src: url(../fonts/a-folder-of-its-own/font-file-" + number(i) + ".ttf); }\n";
+  }
+  for (size_t i = 0; css.size() < 127 * 1024; ++i) {
+    css += "." + longName(i) + " { background-image: url(../images/ornaments/a-picture-behind-the-text-" + number(i) +
+           ".png); }\ndiv." + longName(i) + " > p.first { text-indent: 1em; font-family: \"A Family " + number(i) +
+           "\"; }\n";
+  }
+  const Folder folder;
+  const std::string path = folder.sheet(css);
+  size_t kept = 0;
+  for (size_t free = 24 * 1024; free <= kFirstOpen; free += 4 * 1024) {
+    SCOPED_TRACE(std::to_string(free) + " B free");
+    CssParser parser(folder.path());
+    std::filesystem::remove(folder.path() + "/css_rules.cache");
+    {
+      const Heap heap(free);
+      kept += compile(parser, path) ? 1 : 0;
+      parser.clear();
+    }
+    std::printf("[ css      ] %zu B free: lowest %zu, %s\n", free, model.lowest,
+                parser.hasCache() ? "kept" : "no cache");
+    EXPECT_EQ(0u, model.restarts) << "the first over " << model.firstRefused << " B";
+  }
+  EXPECT_GT(kept, 0u);
+}
+
 // The cache's index is one block, 8 B a rule. Enough is free in all, but not in one piece.
 TEST(CssCompileHeap, WritesNoCacheWithoutABlockForItsIndex) {
   constexpr size_t kRules = 700;
