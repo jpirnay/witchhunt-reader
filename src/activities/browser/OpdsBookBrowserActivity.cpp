@@ -47,6 +47,7 @@
 #include "network/WifiSessionEnd.h"
 #include "util/OpdsFilename.h"
 #include "util/OpdsLoginScope.h"
+#include "util/OpdsOlderCopy.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
 
@@ -972,20 +973,6 @@ void OpdsBookBrowserActivity::chooseBookFormat(const OpdsEntry& book) {
   requestUpdate();
 }
 
-namespace {
-
-// Whether the book just saved at `path` may take the place of the file at `wanted`, whose name it was to get. A newer
-// copy of a book does, and goes on where the old one was left (BookCacheReset.h), and so does a loan borrowed again.
-// Two books can want one name all the same: the volumes of an edition whose names are cut to the same 100 bytes, or two
-// called "Poems" where the name is the title alone. A loan ends, so it never takes the place of a book that is owned.
-bool replacesOlderCopy(const std::string& path, const std::string& wanted, const bool loan) {
-  size_t licenseBytes = 0;
-  if (loan && !Epub(wanted, "").getItemSize("META-INF/license.lcpl", &licenseBytes)) return false;
-  return Epub::isSameBook(path, wanted);
-}
-
-}  // namespace
-
 // Downloads the selected book's acquisition link and saves it to the SD card.
 void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcquisitionLink& acquisition) {
   const bool loan = acquisition.formatKey == "lcp";
@@ -1062,10 +1049,12 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     }
     downloadedFile.close();
 
-    if (filename != wantedName && replacesOlderCopy(filename, wantedName, loan) &&
-        FileReplace::replace(filename.c_str(), wantedName.c_str())) {
-      filename = wantedName;
-    }
+    // The package documents are read off the heap with the Wi-Fi up: without a block for them both copies stay.
+    LOG_DBG("OPDS", "Before the look for an older copy: largest free block %u",
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    const std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
+    const bool replaced = !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
+    if (replaced) filename = olderCopy;
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
     if (loan) {
@@ -1080,7 +1069,8 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     }
     // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. What is
     // kept for a name that was free is of a file that is gone. The shared helper clears every format's cache folder.
-    clearBookCacheIfNeeded(filename, filename == wantedName ? BookCache::Keep::ReadingState : BookCache::Keep::Nothing);
+    clearBookCacheIfNeeded(
+        filename, replaced || filename == wantedName ? BookCache::Keep::ReadingState : BookCache::Keep::Nothing);
     if (loan) {
       unlockLoan();
       return;

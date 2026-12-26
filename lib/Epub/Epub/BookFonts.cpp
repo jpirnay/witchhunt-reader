@@ -397,7 +397,7 @@ bool loadKeys(const Epub& epub, BuildArena* scratch, Keys& keys) {
   keys.loaded = true;
   // Released before the face is extracted, whose inflate ring needs the room; after the parser, which uses it.
   const ParserState state(scratch);
-  Epub::PackageMetadata package;
+  PackageMetadata package;
   if (!epub.readPackageMetadata(package, scratch, state.get())) return false;
   keys.hasIdpf = idpfKey(std::move(package.uniqueIdentifier), keys.idpf);
   keys.hasAdobe = adobeKey(package.uuidIdentifier, keys.adobe);

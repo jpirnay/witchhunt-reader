@@ -2255,6 +2255,7 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
 }
 
 bool Epub::readPackageMetadata(PackageMetadata& out, BuildArena* scratch, void* parserState) const {
+  if (formatOf(filepath) != BookFormat::Epub) return false;  // a text has none
   std::string opfPath;
   size_t opfSize = 0;
   if (!findContentOpfFile(&opfPath) || !getItemSize(opfPath, &opfSize)) return false;
@@ -2272,15 +2273,6 @@ bool Epub::readPackageMetadata(PackageMetadata& out, BuildArena* scratch, void* 
   out.uniqueIdentifier = std::move(opf->uniqueIdentifier);
   out.uuidIdentifier = std::move(opf->uuidIdentifier);
   return true;
-}
-
-bool Epub::isSameBook(const std::string& path, const std::string& otherPath) {
-  if (formatOf(path) != BookFormat::Epub || formatOf(otherPath) != BookFormat::Epub) return false;
-  PackageMetadata one;
-  PackageMetadata other;
-  return Epub(path, "").readPackageMetadata(one) && !one.uniqueIdentifier.empty() &&
-         Epub(otherPath, "").readPackageMetadata(other) && one.uniqueIdentifier == other.uniqueIdentifier &&
-         one.title == other.title && one.author == other.author;
 }
 
 size_t Epub::readItemHeaderBytes(const std::string& itemHref, uint8_t* outBuf, const size_t maxBytes) const {

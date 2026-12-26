@@ -46,6 +46,14 @@ class SameBook : public testing::Test {
   }
 };
 
+// As the download asks (src/util/OpdsOlderCopy.cpp).
+bool isSameBook(const std::string& path, const std::string& otherPath) {
+  PackageMetadata one;
+  PackageMetadata other;
+  return Epub(path, "").readPackageMetadata(one) && Epub(otherPath, "").readPackageMetadata(other) &&
+         one.isSameBook(other);
+}
+
 const std::string kId = "<dc:identifier id=\"id\">urn:uuid:1</dc:identifier>";
 
 }  // namespace
@@ -54,27 +62,26 @@ TEST_F(SameBook, ANewerCopyOfABookIsTheSameBook) {
   const std::string old = book("a.epub", kId, "Poems", "Ada");
   const std::string newer = book("b.epub", "<dc:identifier>isbn:2</dc:identifier>" + kId, "Poems", "Ada",
                                  "<item id=\"x\" href=\"x.xhtml\" media-type=\"application/xhtml+xml\"/>");
-  EXPECT_TRUE(Epub::isSameBook(newer, old));
+  EXPECT_TRUE(isSameBook(newer, old));
 }
 
 TEST_F(SameBook, AnotherIdentifierTitleOrAuthorIsAnotherBook) {
   const std::string old = book("a.epub", kId, "Poems", "Ada");
-  EXPECT_FALSE(
-      Epub::isSameBook(book("b.epub", "<dc:identifier id=\"id\">urn:uuid:2</dc:identifier>", "Poems", "Ada"), old));
+  EXPECT_FALSE(isSameBook(book("b.epub", "<dc:identifier id=\"id\">urn:uuid:2</dc:identifier>", "Poems", "Ada"), old));
   // One identifier for all the volumes of an edition, or for every book a tool made.
-  EXPECT_FALSE(Epub::isSameBook(book("c.epub", kId, "Poems, volume 2", "Ada"), old));
-  EXPECT_FALSE(Epub::isSameBook(book("d.epub", kId, "Poems", "Bea"), old));
+  EXPECT_FALSE(isSameBook(book("c.epub", kId, "Poems, volume 2", "Ada"), old));
+  EXPECT_FALSE(isSameBook(book("d.epub", kId, "Poems", "Bea"), old));
 }
 
 TEST_F(SameBook, WhatCannotBeToldIsNotTheSameBook) {
   const std::string unnamed = book("a.epub", "", "Poems", "Ada");
-  EXPECT_FALSE(Epub::isSameBook(book("b.epub", "", "Poems", "Ada"), unnamed));
+  EXPECT_FALSE(isSameBook(book("b.epub", "", "Poems", "Ada"), unnamed));
   const std::string old = book("c.epub", kId, "Poems", "Ada");
   std::ofstream(path("broken.epub"), std::ios::binary) << "no archive";
-  EXPECT_FALSE(Epub::isSameBook(old, path("broken.epub")));
-  EXPECT_FALSE(Epub::isSameBook(path("broken.epub"), old));
-  EXPECT_FALSE(Epub::isSameBook(old, path("gone.epub")));
+  EXPECT_FALSE(isSameBook(old, path("broken.epub")));
+  EXPECT_FALSE(isSameBook(path("broken.epub"), old));
+  EXPECT_FALSE(isSameBook(old, path("gone.epub")));
   std::ofstream(path("a.txt"), std::ios::binary) << "Poems";
   std::ofstream(path("b.txt"), std::ios::binary) << "Poems";
-  EXPECT_FALSE(Epub::isSameBook(path("a.txt"), path("b.txt")));
+  EXPECT_FALSE(isSameBook(path("a.txt"), path("b.txt")));
 }

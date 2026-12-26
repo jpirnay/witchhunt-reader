@@ -17,6 +17,7 @@
 #include "Epub/BookFormat.h"
 #include "Epub/BookMetadataCache.h"
 #include "Epub/EpubImageManifest.h"
+#include "Epub/PackageMetadata.h"
 #include "Epub/ProgressPpb.h"
 #include "Epub/ThumbResult.h"
 #include "Epub/TocReliability.h"
@@ -432,17 +433,7 @@ class Epub {
   // What the package document says of the book itself, read from the archive with nothing cached and no manifest
   // parsed. `scratch` hosts the reads as in readItemContentsToStream(), `parserState` the parser's
   // (SaxParser::stateBytes()); without them, the heap. False when it cannot be read, or the heap has no room.
-  struct PackageMetadata {
-    std::string title;
-    std::string author;
-    std::string uniqueIdentifier;  // ContentOpfParser::uniqueIdentifier
-    std::string uuidIdentifier;    // ContentOpfParser::uuidIdentifier
-  };
   bool readPackageMetadata(PackageMetadata& out, BuildArena* scratch = nullptr, void* parserState = nullptr) const;
-  // Whether the files at the two paths are EPUBs of the same book, perhaps in another version: the package's unique
-  // identifier, the title and the author agree. All three: tools have given one identifier to every book they made.
-  // False when that cannot be told.
-  static bool isSameBook(const std::string& path, const std::string& otherPath);
   // Read up to maxBytes decompressed bytes from a ZIP entry — no SD write, header-only use.
   size_t readItemHeaderBytes(const std::string& itemHref, uint8_t* outBuf, size_t maxBytes) const;
   // Arena bytes one extractItemToFile() needs to keep its inflate ring off the heap:
