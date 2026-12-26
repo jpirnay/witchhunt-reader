@@ -2,6 +2,7 @@
 // ends the open cell and its row. What has to hold:
 //   1. Every word is laid out once, in the row it stands in, whether the rows are a grid or go out as paragraphs.
 //   2. The cell the row ends takes no word any more: it is gone with its row.
+// And a table the chapter ends in, at markup the XML parser stops at: the rows before that stay, the open one included.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -120,6 +121,38 @@ TEST_F(TableRowInCell, EndsAHeaderRowThatStandsOnEachPage) {
   const std::string whole = shown("<table><tr><th>Head</th></tr>" + rows + "</table>");
   EXPECT_NE(whole.find("Head/"), whole.rfind("Head/")) << "one page only";
   EXPECT_EQ(whole, shown("<table><tr><th>Head" + rows + "</th></tr></table>"));
+}
+
+// </oops> closes nothing: the parser stops there, and the chapter ends.
+TEST_F(TableRowInCell, KeepsTheRowsOfATableTheChapterEndsIn) {
+  const std::string rows = "<table><tr><td>one</td><td>two</td></tr><tr><td>three</td><td>four</td></tr>";
+  EXPECT_EQ("before/one|two/three|four/", shown("<p>before</p>" + rows + "</oops></table><p>after</p>"));
+  EXPECT_EQ("one|two/three|four/five|six words/", shown(rows + "<tr><td>five</td><td>six <b>words</oops></table>"));
+  EXPECT_EQ("one|two/three|four/five|/", shown(rows + "<tr><td>five</td></oops></table>"));
+  // The end of the file, with everything still open.
+  EXPECT_EQ("one|two/three|four/five|six/", shown(rows + "<tr><td>five</td><td>six<!-- "));
+}
+
+TEST_F(TableRowInCell, KeepsThemWhereTheTableIsNoGrid) {
+  EXPECT_EQ("one/two/three/",
+            shown("<table><tr><td rowspan=\"2\">one</td><td>two</td></tr><tr><td>three</oops></table>"));
+  EXPECT_EQ("out/in/deep/", shown("<table><tr><td>out<table><tr><td>in</td><td>deep</oops></table>"));
+}
+
+// Paragraphs too: the last page before the error, and what stands between the last tag and the error. Such a chapter's
+// last page was lost, and one with its error on the first page did not open.
+TEST_F(TableRowInCell, KeepsTheTextBeforeTheErrorInAParagraph) {
+  EXPECT_EQ("some words here/", shown("<p>some <i>words</i> here</oops> gone</p>"));
+  EXPECT_EQ("one/two/three/", shown("<p>one</p><p>two</p><p>three</oops></p>"));
+  EXPECT_EQ("one/two/", shown("<p>one</p><p>two</p><!-- "));
+}
+
+// Whatever is open at the error ends there: a box, a list, a link to a note, a ruby.
+TEST_F(TableRowInCell, KeepsTheTextOfWhatIsOpenAtTheError) {
+  EXPECT_EQ("one/in box/", shown("<p>one</p><div style=\"border:1px solid;padding:4px\"><p>in box</oops></p></div>"));
+  EXPECT_EQ("one/two/", shown("<ol style=\"list-style:none\"><li>one</li><li>two</oops></li></ol>"));
+  EXPECT_EQ("text 1/", shown("<p>text <a epub:type=\"noteref\" href=\"#n\">1</oops></a></p>"));
+  EXPECT_EQ("text base/", shown("<p>text <ruby>base<rt>above</oops></rt></ruby></p>"));
 }
 
 TEST_F(TableRowInCell, EndsACellOfATableThatIsNoGrid) {
