@@ -38,7 +38,8 @@ struct PageStart {
   static bool isBesideWords(const PageLine& line, const int x) {
     const TextBlock* const words = line.getBlock();
     if (words == nullptr || words->wordCount() == 0) return false;
-    const auto [left, right] = std::minmax<int>(words->wordXpos(0), words->wordXpos(words->wordCount() - 1));
+    // The list form: of two arguments std::minmax returns references, here to converted copies that are gone by then.
+    const auto [left, right] = std::minmax({int{words->wordXpos(0)}, int{words->wordXpos(words->wordCount() - 1)}});
     return x < line.xPos + left || x > line.xPos + right;
   }
 };
