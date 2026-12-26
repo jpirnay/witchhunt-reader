@@ -202,7 +202,7 @@ TEST(ProtectedPaths, PluginsCannotNameTheHostApprovals) {
   EXPECT_TRUE(refused("/.crosspoint/plugin-hosts.json", Target::Item, false));
 }
 
-// The note of an unfinished rename (FileRespell.h) is an order the next boot carries out. Whoever could write it would
+// The note of an unfinished rename (FileReplace.h) is an order the next boot carries out. Whoever could write it would
 // have the firmware give a file of theirs any free name, the approvals' or a credential store's among them.
 TEST(ProtectedPaths, NobodyWritesTheRenameNote) {
   for (const char* path : {"/.crosspoint/renaming", "/.CrossPoint/Renaming", "/.crosspoint./renaming."}) {

@@ -182,6 +182,59 @@ TEST_F(FileReplaceTest, ABookThatCannotBeSetAsideStays) {
   EXPECT_FALSE(Storage.exists("/Books/Dune.epub.bak"));
 }
 
+// The power goes between the two renames. The card then holds what it holds when neither the new book can move in nor
+// the old one back: the book as its copy, the new one under its upload name, and the note.
+TEST_F(FileReplaceTest, AReplaceCutShortIsUndoneAtTheNextStart) {
+  Storage.put(kBook, "now");
+  Storage.put("/Books/Dune.epub.bak", "older");
+  Storage.put(kFresh, "new");
+  Storage.failRenameTo.insert(kBook);
+  std::string kept;
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+  Storage.failRenameTo.clear();
+  ASSERT_FALSE(Storage.exists(kBook));
+  ASSERT_EQ(kept, "/Books/Dune.epub.bak2");
+  ASSERT_EQ(Storage.content(kept.c_str()), "now");
+  ASSERT_TRUE(Storage.exists(FileReplace::kNotePath));
+
+  FileReplace::recoverCutRename();
+  EXPECT_EQ(Storage.content(kBook), "now");
+  EXPECT_FALSE(Storage.exists("/Books/Dune.epub.bak2"));
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "older");
+  EXPECT_FALSE(Storage.exists(kFresh)) << "no list shows it";
+  EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+}
+
+// The power goes after the second rename, before the note is removed.
+TEST_F(FileReplaceTest, AReplaceThatWasDoneStays) {
+  Storage.put(kBook, "first");
+  Storage.put(kFresh, "second");
+  Storage.failRemove.insert(HalStorage::key(FileReplace::kNotePath));
+  std::string kept;
+  EXPECT_TRUE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+  Storage.failRemove.clear();
+  ASSERT_TRUE(Storage.exists(FileReplace::kNotePath));
+
+  FileReplace::recoverCutRename();
+  EXPECT_EQ(Storage.content(kBook), "second");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "first");
+  EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+}
+
+TEST_F(FileReplaceTest, AReplaceThatEndedLeavesNoNote) {
+  Storage.put(kBook, "first");
+  Storage.put(kFresh, "second");
+  std::string kept;
+  EXPECT_TRUE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+  EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+
+  Storage.put(kFresh, "third");
+  failRename(kFresh);
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+  EXPECT_FALSE(Storage.exists(FileReplace::kNotePath)) << "the old one is back";
+  EXPECT_EQ(Storage.content(kFresh), "third");
+}
+
 // recover() and replaceOwn(), for the files only the firmware writes.
 
 TEST_F(FileReplaceTest, RecoverPutsTheOnlyCopyBack) {

@@ -209,8 +209,9 @@ suggested, it is also used for the other files that get the same suggestion, so 
 separately. You are still asked about a file whose encoding cannot be told, or in which much cannot be read.
 
 For files already on the card, tick them and click **Optimize** at the top. The original stays beside the converted file
-as `name.txt.bak`, and the reading position and bookmarks start over. Files that reach the card another way (USB, WebDAV,
-Calibre) are not checked: the reader tells you when you open a `.txt` it cannot read.
+as `name.txt.bak`; if there already is one, as `name.txt.bak2`, then `name.txt.bak3`. The reading position and bookmarks
+start over. Files that reach the card another way (USB, WebDAV, Calibre) are not checked: the reader tells you when you
+open a `.txt` it cannot read.
 
 ### Optimizing EPUBs
 
