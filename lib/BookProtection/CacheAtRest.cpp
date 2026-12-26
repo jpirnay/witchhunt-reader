@@ -99,6 +99,24 @@ Copies copyOut(const std::string& cacheDir) {
                                                                                            : Copies::Failed;
 }
 
+// Once more, after copyOut() failed: mostly the card is full. What makes the room goes in any case, all but the
+// reader's files. The manifest goes with it, and is made again.
+Copies makeRoomAndCopyOut(const std::string& cacheDir) {
+  LOG_INF("EBC", "Clearing %s for room to copy the reader's files", cacheDir.c_str());
+  if (!BookCache::clear(cacheDir, BookCache::Keep::ReadingState)) return Copies::Failed;
+  switch (Storage.lookUp(cacheDir.c_str())) {
+    case HalStorage::Found::No:  // nothing of the reader's was in it, and it went as a whole
+      return Copies::None;
+    case HalStorage::Found::Unknown:
+      return Copies::Failed;
+    case HalStorage::Found::Yes:
+      break;
+  }
+  const std::string plain = plainFolder(cacheDir);
+  if (Storage.exists(plain.c_str()) && !removePlainFolder(plain)) return Copies::Failed;
+  return copyOut(cacheDir);
+}
+
 // The copies back into the folder, which is enciphered now, and gone.
 bool copyBack(const std::string& cacheDir) {
   const std::string plain = plainFolder(cacheDir);
@@ -178,7 +196,8 @@ bool emptyAndMark(const std::string& cacheDir) {
     // Copies a cut left unfinished, if any: the files they were made from are still there.
     if (Storage.exists(plain.c_str()) && !removePlainFolder(plain)) return false;
     if (marker == Marker::None && folder == Found::Yes) {
-      const Copies copies = copyOut(cacheDir);
+      Copies copies = copyOut(cacheDir);
+      if (copies == Copies::Failed) copies = makeRoomAndCopyOut(cacheDir);
       if (copies == Copies::Failed) return false;
       if (copies == Copies::Whole) whole = Found::Yes;
     }

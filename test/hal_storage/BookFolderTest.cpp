@@ -150,6 +150,13 @@ class BookFolderTest : public ::testing::TestWithParam<CardFormat> {
     put("thumb_400.bmp", "BM");
     for (int i = 0; i < 6; ++i) put("spines/0/html_" + std::to_string(i) + ".bin", "Call me Ishmael. Some years ago");
   }
+  // Leaves `spare` clusters free on the card.
+  void fillCardBut(const int32_t spare) {
+    FsFile file = vol_.open("/the user's.bin", O_RDWR | O_CREAT | O_EXCL);
+    ASSERT_TRUE(file.preAllocate(static_cast<uint64_t>(vol_.freeClusterCount() - spare) * vol_.bytesPerCluster()));
+    ASSERT_TRUE(file.close());
+    ASSERT_EQ(vol_.freeClusterCount(), spare);
+  }
   // Through Storage, as the reader reads it.
   static std::string read(const std::string& name) {
     HalFile file = Storage.open((std::string(kFolder) + "/" + name).c_str());
@@ -223,6 +230,58 @@ TEST_P(BookFolderTest, APowerCutAtAnyWriteLosesNothingOfTheReaders) {
     restart();
     // Another screen may look at the book's position first: Home shows how far it was read.
     read("progress.bin");
+    ASSERT_TRUE(book_protection::encipherCache(kBook, kFolder)) << when;
+    restart();
+    expectEncipheredWithItsState(when);
+  }
+}
+
+// On a card with no room for the copies, or for some of them only, the book's derived files give theirs. The book was
+// refused at every open until the user made room.
+TEST_P(BookFolderTest, AFullCardMakesRoomForTheCopies) {
+  fillAsAnOlderFirmwareDid();
+  restart();
+  const RamCard::Sectors before = card_.sectors();
+  for (int32_t spare = 0; spare <= 12 && !HasFailure(); ++spare) {
+    const std::string when = std::to_string(spare) + " clusters free";
+    Storage.prepareForSleep();
+    vol_.end();
+    card_.put(before);
+    restart();
+    fillCardBut(spare);
+    EXPECT_TRUE(book_protection::encipherCache(kBook, kFolder)) << when;
+    restart();
+    expectEncipheredWithItsState(when);
+  }
+}
+
+// Nor is it refused when the reader made nothing in it yet.
+TEST_P(BookFolderTest, AFullCardTakesAFolderWithNothingOfTheReaders) {
+  put("protect.bin", "the manifest");
+  put("book.bin", "Call me Ishmael");
+  fillCardBut(0);
+  EXPECT_TRUE(book_protection::encipherCache(kBook, kFolder));
+  EXPECT_TRUE(Storage.cacheFolderEnciphered(kFolder));
+}
+
+TEST_P(BookFolderTest, APowerCutOnAFullCardLosesNothingOfTheReaders) {
+  fillAsAnOlderFirmwareDid();
+  fillCardBut(2);  // room for the first copy
+  restart();
+  const RamCard::Sectors before = card_.sectors();
+  const size_t start = card_.writes();
+  ASSERT_TRUE(book_protection::encipherCache(kBook, kFolder));
+  restart();
+  const size_t writes = card_.writes() - start;
+  for (size_t cut = 0; cut <= writes && !HasFailure(); ++cut) {
+    const std::string when = "the power gone after write " + std::to_string(cut) + " of " + std::to_string(writes);
+    Storage.prepareForSleep();
+    vol_.end();
+    card_.put(before);
+    restart();
+    card_.cutAfter(cut);
+    book_protection::encipherCache(kBook, kFolder);
+    restart();
     ASSERT_TRUE(book_protection::encipherCache(kBook, kFolder)) << when;
     restart();
     expectEncipheredWithItsState(when);
