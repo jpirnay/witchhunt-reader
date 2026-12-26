@@ -451,6 +451,31 @@ TEST_F(Bookmarks, AStoreTheCardDoesNotFindForAnErrorIsNotSavedOver) {
   EXPECT_EQ(Storage.content(kStorePath), file);
 }
 
+// Back on an older firmware after a newer one: what it cannot read is not nothing.
+TEST_F(Bookmarks, AStoreOfANewerFirmwareIsNotSavedOver) {
+  std::string body;
+  putBookmark(body, 1, 2, "mine");
+  const std::string file = storeFile(1, body, '\x7F');
+  Storage.put(kStorePath, file);
+  BookmarkStore store;
+  store.load(kCache);
+  EXPECT_FALSE(store.wasRead());
+  store.toggle(9, 9);
+  EXPECT_FALSE(store.isSaveDue());
+  store.save();
+  EXPECT_EQ(Storage.content(kStorePath), file);
+}
+
+TEST_F(Bookmarks, AnIndexOfANewerFirmwareIsNotSavedOver) {
+  std::string file = indexFile(1, indexEntry("/a.epub", {"mine"}));
+  file[0] = '\x7F';
+  Storage.put(kIndexPath, file);
+  GLOBAL_BOOKMARKS.upsertFromStore("/b.epub", kCache, "B", false, oneBookmark());
+  GLOBAL_BOOKMARKS.removeBySourcePath("/a.epub");
+  GLOBAL_BOOKMARKS.reconcile();
+  EXPECT_EQ(Storage.content(kIndexPath), file);
+}
+
 // The same for a read that fails inside the file, at its first byte or after some of the bookmarks: damage ends the
 // file or says something impossible, and what a card did not give is neither.
 TEST_F(Bookmarks, AStoreThatCannotBeReadIsNotSavedOver) {

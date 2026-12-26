@@ -70,7 +70,7 @@ bookmark_file::ReadResult GlobalBookmarkIndex::readEntries(FsFile& f) {
   if (!bookmark_file::readPod(f, version)) return bookmark_file::shortRead(f);
   if (version != FILE_VERSION) {
     LOG_ERR("GBI", "Bad version: %u", version);
-    return ReadResult::Damaged;
+    return version > FILE_VERSION ? ReadResult::Newer : ReadResult::Damaged;
   }
 
   uint16_t entryCount = 0;
@@ -123,8 +123,9 @@ void GlobalBookmarkIndex::load() {
       break;
     case ReadResult::NoMemory:
     case ReadResult::Unreadable:
+    case ReadResult::Newer:
       // Not loaded: nothing writes over the file from a part of it, and the next Hold tries again.
-      LOG_ERR("GBI", "%s", result == ReadResult::NoMemory ? "Not enough memory to load" : "Card error, not loaded");
+      LOG_ERR("GBI", "%s", result == ReadResult::NoMemory ? "Not enough memory to load" : "Not loaded");
       std::vector<Entry>().swap(entries);
       return;
   }

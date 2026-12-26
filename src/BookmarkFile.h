@@ -25,6 +25,7 @@ enum class ReadResult : uint8_t {
   Damaged,     // the file ends early or says something impossible: what came before it stands
   NoMemory,    // the file may be fine: it is not to be written over from what could be read
   Unreadable,  // as NoMemory: the card did not give bytes the file has
+  Newer,       // as NoMemory: a later firmware wrote it, in a version this one does not know
 };
 
 inline constexpr size_t kMaxNameBytes = 128;
