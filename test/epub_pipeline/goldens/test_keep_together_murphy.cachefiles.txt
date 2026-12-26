@@ -1,6 +1,6 @@
 book.bin 357 f3cbcc80
 css_rules.cache 243 71e5f7cb
-fingerprint.bin 31 29d93c84
+fingerprint.bin 31 2bd93faa
 footnotes.bin 76 c42eb1dd
 pages.bin 46 998873c1
 spines/0/0_cc2c6694.bin 1812 67af1cbb

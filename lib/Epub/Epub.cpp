@@ -2,6 +2,7 @@
 
 #include <Bitmap.h>
 #include <BookCache.h>
+#include <BookKey.h>
 #include <BookSession.h>
 #include <BufferedFileIO.h>
 #include <CacheAtRest.h>
@@ -272,7 +273,8 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
   auto hasReadableCover = [&](const std::string& path) {
     if (path.empty()) return false;
     size_t coverSize = 0;
-    return getItemSize(path, &coverSize);
+    // A card that does not answer says nothing against the book's word.
+    return lookUpItem(path, &coverSize) != ZipFile::Lookup::NotThere;
   };
 
   // Without a cover picture from the manifest, or with one missing from the archive, the fallbacks
@@ -316,7 +318,7 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
     int bestRank = 0;
     ZipFile zip(filepath);
     primeZip(zip);
-    zip.streamCentralDirectoryNames([&](std::string_view path) {
+    const bool allNamed = zip.streamCentralDirectoryNames([&](std::string_view path) {
       if (bestRank == 3) return;  // nothing ranks higher
       if (!FsHelpers::hasJpgExtension(path) && !FsHelpers::hasPngExtension(path)) return;
 
@@ -339,6 +341,7 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
         bookMetadata.coverItemHref = std::string{path};
       }
     });
+    if (!allNamed) archiveUnread_ = true;
 
     if (bookMetadata.coverItemHref.empty()) {
       LOG_DBG("EBP", "Cover ZIP scan found no match (%lu ms)", millis() - coverBatchStart);
@@ -412,7 +415,7 @@ std::string Epub::findCoverImageInDocument(const std::string& docHref) const {
   for (size_t i = 0; i < count; i++) {
     std::string path = resolveInFolderOf(docHref, scanner->candidate(i));
     size_t size = 0;
-    if (getItemSize(path, &size) && (best.empty() || size > bestSize)) {
+    if (lookUpItem(path, &size) != ZipFile::Lookup::NotThere && (best.empty() || size > bestSize)) {
       best = std::move(path);
       bestSize = size;
     }
@@ -561,16 +564,17 @@ void Epub::adoptZipDetails(const ZipFile& zip) const {
   zipDetails_ = d;
 }
 
-bool Epub::lookupItemStat(ZipFile& zip, const std::string& path, ZipFile::FileStatSlim* out) const {
+ZipFile::Lookup Epub::lookupItemStat(ZipFile& zip, const std::string& path, ZipFile::FileStatSlim* out) const {
   if (statMemoValid_ && statMemoPath_ == path) {
     *out = statMemo_;
-    return true;
+    return ZipFile::Lookup::Found;
   }
-  if (!zip.loadFileStatSlim(path.c_str(), out)) return false;
+  const ZipFile::Lookup found = zip.lookUp(path.c_str(), out);
+  if (found != ZipFile::Lookup::Found) return found;
   statMemoPath_ = path;
   statMemo_ = *out;
   statMemoValid_ = true;
-  return true;
+  return found;
 }
 
 namespace {
@@ -605,28 +609,43 @@ bool Epub::computeZipFingerprint(uint64_t* out) const {
   return true;
 }
 
-bool Epub::hasEncryptionManifest() const {
-  if (hasEncryptionXml_ >= 0) return hasEncryptionXml_ != 0;
-  bool found = false;
+ZipFile::Lookup Epub::encryptionManifest() const {
+  using Lookup = ZipFile::Lookup;
+  if (hasEncryptionXml_ >= 0) return hasEncryptionXml_ != 0 ? Lookup::Found : Lookup::NotThere;
+  Lookup found = Lookup::NotThere;
   // The walk noted every package document it passed: none noted means none, unless it ran out of room.
   if (packageEntries_ != nullptr &&
       (packageEntries_->find(ENCRYPTION_XML) != nullptr || !packageEntries_->overflowed())) {
-    found = packageEntries_->find(ENCRYPTION_XML) != nullptr;
+    if (packageEntries_->find(ENCRYPTION_XML) != nullptr) found = Lookup::Found;
   } else {
     ZipFile zip(filepath);
     primeZip(zip);
     ZipFile::FileStatSlim stat = {};
-    found = zip.loadFileStatSlim(ENCRYPTION_XML, &stat);
+    found = zip.lookUp(ENCRYPTION_XML, &stat);
     adoptZipDetails(zip);
   }
-  hasEncryptionXml_ = found ? 1 : 0;
+  if (found != Lookup::Unreadable) hasEncryptionXml_ = found == Lookup::Found ? 1 : 0;
   return found;
 }
 
 bool Epub::openProtection(const bool build) {
   protection_ = static_cast<uint8_t>(book_protection::OpenResult::Plain);
+  if (txt_) return true;
+  const ZipFile::Lookup listed = encryptionManifest();
+  if (listed == ZipFile::Lookup::NotThere) return true;
   uint64_t fingerprint = 0;
-  if (txt_ || !hasEncryptionManifest() || !computeZipFingerprint(&fingerprint)) return true;
+  if (listed == ZipFile::Lookup::Unreadable || !computeZipFingerprint(&fingerprint)) {
+    // The card does not give the whole directory. A book that lists encrypted entries, or that may (nothing says so,
+    // but a key lies beside it), would be laid out from its ciphertext, so it waits for the next open. Any other opens
+    // as a plain book, and nothing is recorded: a card that never reads this part again must not take it from its
+    // reader.
+    const bool plain = listed == ZipFile::Lookup::Found
+                           ? book_protection::probeManifest(filepath).status == book_protection::ManifestStatus::Plain
+                           : Storage.lookUp(bookkey::keyPath(filepath).c_str()) == HalStorage::Found::No;
+    if (plain) return true;
+    protection_ = static_cast<uint8_t>(book_protection::OpenResult::Unreadable);
+    return false;
+  }
   setupCacheDir();
   if (!encipherCacheIfProtected(build)) {
     protection_ = static_cast<uint8_t>(book_protection::OpenResult::Unreadable);
@@ -687,6 +706,9 @@ constexpr uint32_t FINGERPRINT_MAGIC = 0x31504658;  // "XFP1": the fingerprint a
 // record, as for a cache from before fingerprints: it keeps the cache and writes XFP1 over it.
 constexpr uint32_t FINGERPRINT_MAGIC_V2 = 0x32504658;
 constexpr uint8_t RECORD_HAS_ENCRYPTION_XML = 0x01;
+// The fingerprint and the bit above come from the whole directory. A walk that a read error cut short used to be taken
+// for one, so a record without this bit has its facts made anew, once.
+constexpr uint8_t RECORD_WHOLE_DIRECTORY = 0x02;
 // The record after its magic: fingerprint 8, file size 4, central-directory offset 4 and size 4, entries 2, modify
 // stamp 4, flags 1.
 constexpr size_t RECORD_BODY_BYTES = 8 + 4 + 4 + 4 + 2 + 4 + 1;
@@ -749,7 +771,7 @@ bool Epub::readRecordedArchive(RecordedArchive& out) const {
         memcpy(&recorded_.totalEntries, body + 20, 2);
         memcpy(&recorded_.modified, body + 22, 4);
         recorded_.hasEncryptionXml = (body[26] & RECORD_HAS_ENCRYPTION_XML) != 0;
-        recorded_.hasArchiveFacts = true;
+        recorded_.hasArchiveFacts = (body[26] & RECORD_WHOLE_DIRECTORY) != 0;
       }
     }
   }
@@ -782,9 +804,11 @@ void Epub::writeStoredFingerprint(const uint64_t fp) const {
   rec.centralDirSize = zipDetails_.centralDirSize;
   rec.totalEntries = zipDetails_.totalEntries;
   rec.modified = zipDetails_.modified;
-  rec.hasEncryptionXml = hasEncryptionManifest();
-  // No EOCD, no facts: the record then holds the fingerprint alone, and every open walks.
-  rec.hasArchiveFacts = zipDetails_.isSet;
+  const ZipFile::Lookup listed = encryptionManifest();
+  rec.hasEncryptionXml = listed == ZipFile::Lookup::Found;
+  // No EOCD, or no word about the encryption list, no facts: the record then holds the fingerprint alone, and every
+  // open walks.
+  rec.hasArchiveFacts = zipDetails_.isSet && listed != ZipFile::Lookup::Unreadable;
   const uint32_t magic = rec.hasArchiveFacts ? FINGERPRINT_MAGIC_V2 : FINGERPRINT_MAGIC;
   uint8_t body[RECORD_BODY_BYTES] = {};
   memcpy(body, &rec.fingerprint, 8);
@@ -793,7 +817,7 @@ void Epub::writeStoredFingerprint(const uint64_t fp) const {
   memcpy(body + 16, &rec.centralDirSize, 4);
   memcpy(body + 20, &rec.totalEntries, 2);
   memcpy(body + 22, &rec.modified, 4);
-  body[26] = rec.hasEncryptionXml ? RECORD_HAS_ENCRYPTION_XML : 0;
+  body[26] = RECORD_WHOLE_DIRECTORY | (rec.hasEncryptionXml ? RECORD_HAS_ENCRYPTION_XML : 0);
   FsFile f;
   if (!Storage.openFileForWrite("EBP", cachePath + FINGERPRINT_FILE, f)) {
     LOG_ERR("EBP", "Could not write fingerprint sidecar");
@@ -895,15 +919,15 @@ void Epub::loadImageManifest() {
     return;
   }
   // Loads images.bin if present, else starts an empty cache. Either way the manifest fills
-  // incrementally via ensureResolved() as section indexing first encounters each image, so
+  // incrementally via resolve() as section indexing first encounters each image, so
   // there is no up-front whole-book header scan.
   imageManifest->load(cachePath);
 }
 
-void Epub::discoverCssFilesFromZip() {
+bool Epub::discoverCssFilesFromZip() {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     LOG_ERR("EBP", "Cannot discover CSS from ZIP because book metadata cache is not loaded");
-    return;
+    return true;
   }
 
   // Use streamCentralDirectoryNames (a 4 KB read window and a fixed 256-byte name buffer)
@@ -927,11 +951,11 @@ void Epub::discoverCssFilesFromZip() {
   // The fingerprint walk noted every stylesheet unless it ran out of room: no walk of our own.
   if (packageEntries_ && !packageEntries_->overflowed()) {
     for (size_t i = 0; i < packageEntries_->size(); i++) consider(packageEntries_->name(i));
-    return;
+    return true;
   }
-  if (!zf.streamCentralDirectoryNames(consider)) {
-    LOG_ERR("EBP", "Failed to stream ZIP central directory for CSS discovery");
-  }
+  if (zf.streamCentralDirectoryNames(consider)) return true;
+  LOG_ERR("EBP", "Failed to stream ZIP central directory for CSS discovery");
+  return false;
 }
 
 // What has to be free to compile a stylesheet: the parser's state, the card's buffers and a reserve.
@@ -1002,7 +1026,7 @@ bool Epub::compileStylesheet(const std::string& cssPath, const std::optional<siz
   return compiledOk;
 }
 
-void Epub::parseCssFiles() const {
+void Epub::parseCssFiles(const bool allNamed) const {
   // A longer stylesheet (uncompressed) is read after the others. A book has room for CssParser::MAX_RULES, and a long
   // sheet can be one no chapter uses: a publisher's home page's, 250 KB of rules (crosspoint-reader PR #952). Its rules
   // keep the place it has in the book, so what a chapter that links it resolves to does not depend on its length.
@@ -1028,7 +1052,8 @@ void Epub::parseCssFiles() const {
     return;
   }
 
-  const char* lost = nullptr;  // why a stylesheet the book has is not in the rules, when that is
+  // Why a stylesheet the book has is not in the rules, when that is.
+  const char* lost = allNamed ? nullptr : "the card did not give every name in the archive";
   struct LongSheet {
     const std::string* path = nullptr;
     size_t size = 0;
@@ -1039,7 +1064,13 @@ void Epub::parseCssFiles() const {
   bool compiling = true;
   for (const auto& cssPath : cssFiles) {
     size_t size = 0;
-    const bool inArchive = getItemSize(cssPath, &size);
+    const ZipFile::Lookup listed = lookUpItem(cssPath, &size);
+    if (listed == ZipFile::Lookup::Unreadable) {
+      LOG_ERR("EBP", "The card did not give the archive's directory for %s", cssPath.c_str());
+      lost = "the card did not give a stylesheet's entry";
+      continue;
+    }
+    const bool inArchive = listed == ZipFile::Lookup::Found;
     if (inArchive && size > LONG_CSS_BYTES && longCount < longSheets.size()) {
       longSheets[longCount++] = {&cssPath, size, cssParser->keepPlaceForStylesheet(cssPath)};
       continue;
@@ -1150,6 +1181,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         if (again) cssParser->retryLateSheet();
 
         bool sheetsKnown = true;
+        bool allNamed = true;
         if (txt_) {
           // No stylesheet: the empty cache below says so, as for an EPUB without one.
         } else if (!parseContentOpf(bookMetadataCache->coreMetadata, OpfCacheMode::Disabled) &&
@@ -1161,10 +1193,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         } else {
           // Handle case where CSS files are not listed in OPF manifest
           // but are still referenced by HTML files - discover and parse them too
-          discoverCssFilesFromZip();
+          allNamed = discoverCssFilesFromZip();
         }
         if (sheetsKnown) {
-          parseCssFiles();
+          parseCssFiles(allNamed);
           // Invalidate section caches so they are rebuilt with the new CSS. Not when the stylesheets did not compile
           // again, too long for this board's memory: nothing is new, and each open laid every chapter out again.
           if (cssParser->hasCache()) removeSpineCaches();
@@ -1190,7 +1222,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
   setupCacheDir();
   if (txt_) {
     if (!buildFromTxt()) return false;
-    parseCssFiles();  // none: the empty cache, without which every open would count as the first
+    parseCssFiles(true);  // none: the empty cache, without which every open would count as the first
     removeSpineCaches();
     applyMetadataSidecar();
     LOG_DBG("EBP", "Loaded ePub: %s", filepath.c_str());
@@ -1205,6 +1237,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
 
   const uint32_t indexingStart = millis();
 
+  archiveUnread_ = false;
   // Begin building cache - stream entries to disk immediately
   if (!bookMetadataCache->beginWrite()) {
     LOG_ERR("EBP", "Could not begin writing cache");
@@ -1299,12 +1332,12 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
   // Recorded before book.bin is written, so no book.bin without its TOC outlives the build
   // unrecorded. A book that declares no TOC has nothing to lose.
   const bool tocLost = !tocParsed && (!tocNavItem.empty() || !tocNcxItem.empty());
-  if (tocLost && !retryLostToc) {
-    writeTocLossCount(tocLossesAfter);
-  } else if (!tocLost && tocLossesBefore > 0) {
-    Storage.remove((cachePath + TOC_RETRY_FILE).c_str());
-    tocLossCount_ = 0;
-  }
+  bool lossCounted = retryLostToc;
+  const auto countLoss = [&] {
+    if (!lossCounted) writeTocLossCount(tocLossesAfter);
+    lossCounted = true;
+  };
+  if (tocLost) countLoss();
 
   // EPUB 2.01 page-map.xml — only parse if neither NCX <pageList> nor nav page-list
   // wrote a pagelist.bin already (so an explicit NCX/nav printed-page list always wins).
@@ -1336,6 +1369,13 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     return false;
   }
   LOG_DBG("EBP", "buildBookBin completed in %lu ms", millis() - buildStart);
+  if (archiveUnread_ || bookMetadataCache->spineSizesUnread()) {
+    LOG_ERR("EBP", "The card did not give the archive's whole directory; the index is built again at the next open");
+    countLoss();
+  } else if (!tocLost && tocLossesBefore > 0) {
+    Storage.remove((cachePath + TOC_RETRY_FILE).c_str());
+    tocLossCount_ = 0;
+  }
   reportBuildProgress(85);
   LOG_DBG("EBP", "Total indexing completed in %lu ms", millis() - indexingStart);
 
@@ -1354,9 +1394,9 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
   if (!skipLoadingCss) {
     // Handle case where CSS files are not listed in OPF manifest
     // but are still referenced by HTML files - discover and parse them too
-    discoverCssFilesFromZip();
+    const bool allNamed = discoverCssFilesFromZip();
     // Parse CSS files after cache reload
-    parseCssFiles();
+    parseCssFiles(allNamed);
   }
   // Sections laid out before this build are stale when the CSS was just recompiled, or when a
   // retry got the TOC back: its anchors start new pages, which also changes the page counts
@@ -2335,7 +2375,7 @@ bool Epub::readItemContentsToStreamWithArena(const std::string& itemHref, Print&
   // always mallocs. Same 1 KB chunk size as that path, so the SD write pattern is unchanged.
   ZipFile::EntryReader reader(zip, 1024, arena);
   ZipFile::FileStatSlim stat = {};
-  const bool found = lookupItemStat(zip, path, &stat);
+  const bool found = lookupItemStat(zip, path, &stat) == ZipFile::Lookup::Found;
   if (!found) LOG_ERR("EBP", "Entry not found: %s", path.c_str());
   const bool opened = found && reader.open(stat);
   adoptZipDetails(zip);
@@ -2516,20 +2556,23 @@ bool Epub::extractItemToFile(const std::string& itemHref, const std::string& des
   return extractItemToFileOnce(itemHref, destPath, nullptr);
 }
 
-bool Epub::getItemSize(const std::string& itemHref, size_t* size, bool* exact) const {
+ZipFile::Lookup Epub::lookUpItem(const std::string& itemHref, size_t* size, bool* exact) const {
+  using Lookup = ZipFile::Lookup;
   if (txt_) {
     if (exact != nullptr) *exact = false;
-    return TextBook::itemSize(itemHref, size);
+    return TextBook::itemSize(itemHref, size) ? Lookup::Found : Lookup::NotThere;
   }
   const std::string path = FsHelpers::normalisePath(itemHref);
   ZipFile zip(filepath);
   primeZip(zip);
   ZipFile::FileStatSlim stat = {};
-  const bool ok = lookupItemStat(zip, path, &stat);
+  const Lookup found = lookupItemStat(zip, path, &stat);
   adoptZipDetails(zip);
-  if (ok) *size = static_cast<size_t>(stat.uncompressedSize);
-  if (ok && exact != nullptr) *exact = ZipFile::hasExactSize(stat);
-  return ok;
+  if (found == Lookup::Unreadable) archiveUnread_ = true;
+  if (found != Lookup::Found) return found;
+  *size = static_cast<size_t>(stat.uncompressedSize);
+  if (exact != nullptr) *exact = ZipFile::hasExactSize(stat);
+  return found;
 }
 
 bool Epub::getStoredItemRange(const std::string& itemHref, uint32_t* offset, uint32_t* size) const {

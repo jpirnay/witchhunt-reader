@@ -403,6 +403,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
                                      const BookFormat format) {
   LOG_DBG("BMC", "buildBookBin start: free=%lu contig=%lu", static_cast<unsigned long>(esp_get_free_heap_size()),
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
+  spineSizesUnread_ = false;
   // Open all three files, writing to meta, reading from spine and toc
   const std::string bookBinPath = cachePath + bookBinFile;
   if (!Storage.openFileForRead("BMC", cachePath + tmpSpineBinFile, spineFile)) {
@@ -586,11 +587,16 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
       if (txt_source::parseHref(spineScratch.href, range)) stat.uncompressedSize = range.end - range.begin;
     } else if (found != nullptr && found->found()) {
       stat = found->stat();
-    } else if (!zip.loadFileStatSlim(pathScratch.c_str(), &stat)) {
+    } else if (batched && spineSizesUnread_) {
+      // The card already failed to give the directory; asking for each of a web novel's chapters would read it up to
+      // the same place each time.
+    } else if (const ZipFile::Lookup listed = zip.lookUp(pathScratch.c_str(), &stat);
+               listed != ZipFile::Lookup::Found) {
       // Not matched by the walk, which compares names byte for byte (an entry stored in another
       // case or with backslashes): looked up on its own, and still unknown if that fails too.
       LOG_ERR("BMC", "Warning: Could not get size for spine item: %s", pathScratch.c_str());
       stat = {};
+      if (listed == ZipFile::Lookup::Unreadable) spineSizesUnread_ = true;
     }
 
     cumSize += stat.uncompressedSize;
