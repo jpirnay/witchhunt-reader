@@ -21,15 +21,18 @@ reader's own key. From there the book opens as every protected book does (D1, `l
    only if the heap holds the block). `lcp::parseLicense()` takes the id, provider, profile and passphrase hint, and
    refuses a document without a content key or key check.
 4. **Fulfilment.** The license is POSTed to `/fulfill`; the answer, the encrypted EPUB with the license inside, is
-   written as the book (`HttpDownloader::postToFile()`, through `.part`). An answer that is not a ZIP is deleted. A key
-   left from an earlier loan of the same book is deleted, since it opens nothing of the new file.
+   written as the book (`HttpDownloader::postToFile()`, through `.part`). An answer that is not a ZIP is deleted. It
+   lies under a free name at first: an earlier loan of the same book (`opdsOlderCopy()`) stays with its key until the
+   new one is unlocked, since it may still be good. Then the new file and its key take its place (`keepOpdsLoan()`),
+   and the reading place and bookmarks stay.
 5. **Unlock.** `LcpClient::unlock()` enrols the reader if the service does not know it (`/enroll`: the X25519 public
    key and the release key give a device id), then POSTs device id, user key and license to `/unlock`. 401: enrol again,
-   once. 403: wrong passphrase, asked again. 422: a license profile the service cannot open; the book is deleted.
+   once. 403: wrong passphrase, asked again. 422: a license profile the service cannot open; the new file is deleted.
    200: the wrapped key is opened (`lcp::unwrapContentKey()`) and written beside the book with the loan's end.
 6. **The passphrase.** The user key (SHA-256 of the passphrase) that last opened a loan from a library is kept per
    provider, so the next loan from it opens without asking; a 403 with it asks again. The prompt is the license's own
-   hint. Cancelling keeps the book, locked; downloading it again asks again.
+   hint. Cancelling keeps a first loan, locked; downloading it again asks again. Beside an earlier loan the new file
+   goes instead (`dropOpdsLoan()`), as it does after a failed unlock and when the screen is left at the passphrase.
 7. **The cover** comes once the loan opens.
 
 ## Keys

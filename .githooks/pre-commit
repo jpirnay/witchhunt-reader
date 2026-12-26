@@ -6,12 +6,56 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "${REPO_ROOT}"
 
+# The SDK pin must not slip back. Git does not move the freeink-sdk folder when a merge, a pull or a
+# branch switch brings a newer pin, so `git commit -a` and `git add -A` then stage the old commit the
+# folder is still on, and the SDK fixes in between are gone without a word.
+in_sdk() {
+  # Git tells a hook where the app's index and .git are; those would win over the -C.
+  # shellcheck disable=SC2046
+  (unset $(git rev-parse --local-env-vars) && git -C freeink-sdk "$@" 2>/dev/null)
+}
+
+sdk_has() { in_sdk cat-file -e "$1^{commit}"; }
+
+refuse_sdk_pin_behind() {
+  local staged pinned parent
+  # Without the SDK checked out nothing can stage an old folder (and -C would ask the app's repository).
+  [[ -e freeink-sdk/.git ]] || return 0
+  staged="$(git rev-parse --quiet --verify :freeink-sdk)" || return 0
+  # In a merge the pin must not be behind either side's.
+  for parent in HEAD MERGE_HEAD; do
+    pinned="$(git rev-parse --quiet --verify "${parent}:freeink-sdk")" || continue
+    [[ "${staged}" != "${pinned}" ]] || continue
+    # A pin the folder does not know came with the merge, not from the folder.
+    sdk_has "${staged}" || continue
+    # A folder that has never fetched the pinned commit cannot be on a newer one.
+    if sdk_has "${pinned}" && ! in_sdk merge-base --is-ancestor "${staged}" "${pinned}"; then
+      continue
+    fi
+    cat >&2 <<MESSAGE
+This commit would set the SDK back: it pins freeink-sdk to ${staged:0:9}, and ${parent} pins ${pinned:0:9}.
+Most likely the freeink-sdk folder was not updated. Take the pin of ${parent}, then commit again:
+
+    git restore --source=${parent} --staged freeink-sdk
+    git submodule update freeink-sdk
+
+If the SDK is to go back, commit with SDK_PIN_BACK=1 in front: SDK_PIN_BACK=1 git commit ...
+MESSAGE
+    return 1
+  done
+}
+
+if [[ -z "${SDK_PIN_BACK:-}" ]]; then
+  refuse_sdk_pin_behind
+fi
+
 # Capture the files already staged for commit so we only re-stage those
-# paths after formatting.
+# paths after formatting. Not the submodules: adding one again stages the
+# commit its folder is on, not the pin that was staged.
 staged_files=()
 while IFS= read -r -d '' file; do
   staged_files+=("${file}")
-done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+done < <(git diff --cached --name-only -z --diff-filter=ACMR --ignore-submodules=all)
 
 # Format only tracked C/C++ files modified relative to HEAD (-g), so the
 # hook never touches unrelated files elsewhere in the working tree.

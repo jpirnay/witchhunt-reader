@@ -20,7 +20,7 @@ constexpr size_t KEY_LEN = 16;
 constexpr size_t MAX_KEY_LEN = 32;
 
 // "<book>.key".
-std::string keyPath(const std::string& bookPath);
+inline std::string keyPath(const std::string& bookPath) { return bookPath + ".key"; }
 
 // expiresAt: epoch seconds, 0 = no expiry. keyLen: 16 or 32.
 bool write(const std::string& bookPath, const uint8_t* key, size_t keyLen, int64_t expiresAt);

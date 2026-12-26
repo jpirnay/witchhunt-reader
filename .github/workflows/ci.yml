@@ -478,6 +478,9 @@ jobs:
       - name: Test the pin check
         run: test/scripts/check_sdk_pin_test.sh
 
+      - name: Test that the pre-commit hook keeps the pin
+        run: test/scripts/pre_commit_test.sh
+
       # A pull request may pin SDK commits that are still on a pushed fork branch (warning); master may not.
       - name: Check the SDK pin is on the fork's long-lived branch
         run: scripts/check_sdk_pin.sh ${{ github.event_name == 'pull_request' && '--allow-pending' || '' }}

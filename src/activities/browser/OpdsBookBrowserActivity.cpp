@@ -343,6 +343,8 @@ void OpdsBookBrowserActivity::onExit() {
   // to the server list or File Transfer, Home, sleep, and a browser buried under a child when the
   // stack is replaced (ActivityManager calls onExit() on those too).
   removeCoverFiles();
+  // Left at the passphrase, by sleep for one: as cancelled there.
+  dropPendingLoan(false);
 
   if (WiFi.getMode() != WIFI_MODE_NULL) {
     // Where the heap allows (the PSRAM boards), the navigation leave() queued runs in this boot.
@@ -1052,16 +1054,17 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     // The package documents are read off the heap with the Wi-Fi up: without a block for them both copies stay.
     LOG_DBG("OPDS", "Before the look for an older copy: largest free block %u",
             static_cast<unsigned>(ESP.getMaxAllocHeap()));
-    const std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
-    const bool replaced = !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
+    std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
+    // A loan takes the earlier one's place once it is unlocked (finishLoan()).
+    const bool replaced = !loan && !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
     if (replaced) filename = olderCopy;
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
     if (loan) {
-      // The key of an earlier loan of this book opens nothing of the new file.
+      // A key left under this name is of a loan that is gone, and opens nothing of the new file.
       const std::string oldKey = bookkey::keyPath(filename);
       if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
-      pendingLoan.bookPath = filename;
+      pendingLoan.file = {filename, std::move(olderCopy)};
       // Its cover once it is unlocked: a loan the service cannot open is deleted again.
       pendingLoan.imageHref = book.imageHref;
     } else if (acquisition.mimeType == "application/epub+zip") {
@@ -1227,7 +1230,7 @@ LcpClient::Unlock OpdsBookBrowserActivity::requestUnlock(const std::string& user
   downloadProgress = 0;
   downloadTotal = 0;
   requestUpdate(true);
-  return LcpClient::unlock(pendingLoan.license, userKeyHex, pendingLoan.bookPath);
+  return LcpClient::unlock(pendingLoan.license, userKeyHex, pendingLoan.file.path);
 }
 
 void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
@@ -1244,8 +1247,8 @@ void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
   }
   startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
     if (result.isCancelled) {
-      // The book stays, locked: downloading it again asks again.
-      pendingLoan = {};
+      // Downloading it again asks again.
+      dropPendingLoan(false);
       selectedBookIndex = -1;
       formatSelectionLabels.clear();
       state = BrowserState::BROWSING;
@@ -1264,28 +1267,46 @@ void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
   });
 }
 
+bool OpdsBookBrowserActivity::dropPendingLoan(const bool neverOpens) {
+  const bool stayed = !pendingLoan.file.path.empty() && dropOpdsLoan(pendingLoan.file, neverOpens);
+  pendingLoan = {};
+  return stayed;
+}
+
 void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
+  bool opens = false;
   switch (result) {
-    case LcpClient::Unlock::OK:
-      downloadCoverSidecar(pendingLoan.imageHref, pendingLoan.bookPath);
+    case LcpClient::Unlock::OK: {
+      const std::string path = keepOpdsLoan(pendingLoan.file);
+      // As for any newer copy: the layout and the covers were about the old bytes, the reading place stays.
+      if (path != pendingLoan.file.path) clearBookCacheIfNeeded(pendingLoan.file.older, BookCache::Keep::ReadingState);
+      opens = !path.empty();
+      if (opens) {
+        downloadCoverSidecar(pendingLoan.imageHref, path);
+      } else {
+        errorMessage = tr(STR_LCP_NOT_UNLOCKED);
+      }
+      pendingLoan = {};
       break;
+    }
     case LcpClient::Unlock::UNSUPPORTED_PROFILE:
       // No passphrase opens it: the book goes.
-      Storage.remove(pendingLoan.bookPath.c_str());
+      dropPendingLoan(true);
       errorMessage = tr(STR_LCP_UNSUPPORTED);
       break;
     case LcpClient::Unlock::NOT_OFFICIAL_BUILD:
+      dropPendingLoan(false);
       errorMessage = tr(STR_LCP_OFFICIAL_BUILD);
       break;
     case LcpClient::Unlock::WRONG_PASSPHRASE:  // asked again before it gets here
     case LcpClient::Unlock::FAILED:
-      errorMessage = tr(STR_LCP_NOT_UNLOCKED);
+      // Beside an earlier loan nothing of this one was saved.
+      errorMessage = dropPendingLoan(false) ? tr(STR_LCP_NOT_UNLOCKED) : tr(STR_DOWNLOAD_FAILED);
       break;
   }
-  pendingLoan = {};
   selectedBookIndex = -1;
   formatSelectionLabels.clear();
-  state = result == LcpClient::Unlock::OK ? BrowserState::BROWSING : BrowserState::ERROR;
+  state = opens ? BrowserState::BROWSING : BrowserState::ERROR;
   requestUpdate();
 }
 
