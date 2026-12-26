@@ -197,6 +197,9 @@ class HalStorage {
     file = open(path);
     return file && !file.isDirectory();
   }
+  bool openFileForRead(const char* module, const std::string& path, HalFile& file) {
+    return openFileForRead(module, path.c_str(), file);
+  }
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
     file = HalFile();
     file.key_ = "?";
