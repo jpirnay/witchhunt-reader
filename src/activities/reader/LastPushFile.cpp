@@ -68,8 +68,12 @@ void save(const std::string& bookCachePath, const std::optional<LastPush>& push)
     return;
   }
   const auto buffer = makeUniqueNoThrow<Encoded>();
-  if (!buffer) return;
-  RecordFile::write("KOSync", path, buffer->bytes, push->encode(buffer->bytes));
+  if (buffer && RecordFile::write("KOSync", path, buffer->bytes, push->encode(buffer->bytes))) return;
+  // The server has a push of ours that the card does not know. By the note before it, or by none, that record would be
+  // another reader's, so the file is made one that is no record: not known whose (matching()).
+  constexpr uint8_t noRecord = 0;
+  const bool marked = RecordFile::write("KOSync", path, &noRecord, sizeof(noRecord));
+  LOG_ERR("KOSync", "The last push is not noted%s", marked ? "" : ", and the one before stands for it");
 }
 
 }  // namespace LastPushFile

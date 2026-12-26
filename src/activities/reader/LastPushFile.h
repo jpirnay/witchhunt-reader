@@ -36,7 +36,8 @@ RemoteRecordChoice liveRecord(const std::string& bookCachePath, RemoteRecordChoi
                               const ServerRecord& alternate);
 
 // After a push that went through. nullopt (LastPush::make refused it) removes the record before, so that the file
-// always holds the last push or nothing. A book opened without a saved place passes nullopt too.
+// always holds the last push or nothing. A book opened without a saved place passes nullopt too. A push that cannot be
+// written leaves a file that is no record.
 void save(const std::string& bookCachePath, const std::optional<LastPush>& push);
 
 }  // namespace LastPushFile

@@ -152,3 +152,14 @@ TEST_F(LastPushFileTest, ARecordTheCardDidNotShowIsRemovedAllTheSame) {
   Storage.failLookups = 0;
   EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::AnotherReader);
 }
+
+// The push reached the server and could not be noted: by the note of the one before, our own record was another
+// reader's.
+TEST_F(LastPushFileTest, APushThatCannotBeNotedLeavesItOpenWhoseTheRecordIs) {
+  LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
+  constexpr const char* later = "/body/DocFragment[31]/body/p[1]/text().0";
+  HalFile::failWritesFrom = 1;  // no room for a whole record
+  LastPushFile::save(dir_, LastPush::make(kHash, later, kShare, 30, 0, 0, true));
+  HalFile::failWritesFrom = -1;
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, later, kShare).owner, RecordOwner::NotKnown);
+}
