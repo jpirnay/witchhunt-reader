@@ -777,6 +777,45 @@ TEST(SaxParser, TextBeforeAnErrorIsReported) {
   EXPECT_EQ("onetwo words", text);
 }
 
+// So is a start tag read to its '>': it is held back until the next token, and an error or the end of the file came
+// instead. A tag the error is in is none yet: its attributes may be cut short.
+TEST(SaxParser, AStartTagBeforeAnErrorOrTheEndIsReported) {
+  const auto onStart = [](void* ud, const char* name, const char** atts) {
+    std::string& out = *static_cast<std::string*>(ud);
+    out += name;
+    for (size_t i = 0; atts[i]; i += 2) out += std::string(" ") + atts[i] + "=" + atts[i + 1];
+    out += ";";
+  };
+  const std::pair<const char*, const char*> kCases[] = {
+      {"<html><p>one</p><h2 id=\"x\"></oops>", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2 id=\"x\" ></oops>", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2></oops>", "html;p;h2;"},
+      {"<html><p>one</p><h2 id=\"x\"><$", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2 id=\"x\"><b$", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2 id=\"x\">", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2>", "html;p;h2;"},
+      {"<html><p>one</p><h2 id=\"x\"", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x\" <b>two</b>", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x\"class=\"y\">", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x\" $>", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x<b>two</b>", "html;p;"},
+  };
+  for (const auto& [xml, expected] : kCases) {
+    SCOPED_TRACE(xml);
+    for (const size_t step : {strlen(xml), size_t{1}}) {
+      std::string started;
+      SaxParser p;
+      ASSERT_TRUE(p.init(&started, onStart, nullptr, nullptr, nullptr, /*htmlVoidTagRepair=*/true));
+      bool good = true;
+      for (size_t at = 0; good && at < strlen(xml); at += step) {
+        good = p.feed(reinterpret_cast<const uint8_t*>(xml) + at, step);
+      }
+      EXPECT_FALSE(good && p.finalize()) << "no whole document";
+      EXPECT_EQ(started, expected);
+    }
+  }
+}
+
 TEST(SaxParser, SiblingAfterRootCloseIsIgnoredNotParsed) {
   // A well-formed-looking second root is still past the end of the document.
   // yxml rejects it; we stop there rather than failing the whole parse.

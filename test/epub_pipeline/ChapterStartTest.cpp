@@ -417,19 +417,22 @@ TEST_F(ChapterStartTest, TheIdsOfATableTheMarkupBreaksOffIn) {
       EXPECT_EQ(section->getPageForAnchor("in"), section->pageCount - 1);
     }
     // The row's cell is lost, and what stood in the row above is not.
-    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + rows(count) + "<tr id=\"last\"><td>" + lost, {"last"}));
-    EXPECT_LT(pageWith("R" + std::to_string(count - 1) + "x"), section->pageCount) << count;
-    const auto page = section->getPageForAnchor("last");
-    ASSERT_TRUE(page) << count;
-    EXPECT_EQ(*page, section->pageCount - 1) << count;
+    for (const std::string open : {"<tr id=\"last\"><td>", "<tr id=\"last\">", "<tr><td id=\"last\">"}) {
+      SCOPED_TRACE(std::to_string(count) + " rows, then " + open);
+      ASSERT_NO_FATAL_FAILURE(layOut(kBefore + rows(count) + open + lost, {"last"}));
+      EXPECT_LT(pageWith("R" + std::to_string(count - 1) + "x"), section->pageCount);
+      const auto page = section->getPageForAnchor("last");
+      ASSERT_TRUE(page);
+      EXPECT_EQ(*page, section->pageCount - 1);
+    }
   }
 }
 
-// So does an id outside a table that waits for a block the error takes away. (SaxParser reports a start tag with what
-// follows it, so one the error follows at once is not seen at all.)
+// So does an id outside a table that waits for a block the error takes away.
 TEST_F(ChapterStartTest, AnIdBeforeAMarkupErrorNamesTheLastPage) {
-  for (const std::string end : {"<a id=\"ch3\"></a></oops>", "<h2 id=\"ch3\"> </oops></h2>",
-                                "<h2 id=\"ch3\"><b></oops></b></h2>", "<div id=\"ch3\"><p></oops>"}) {
+  for (const std::string end :
+       {"<a id=\"ch3\"></a></oops>", "<h2 id=\"ch3\"></oops></h2>", "<h2 id=\"ch3\"> </oops></h2>",
+        "<h2 id=\"ch3\"><b></oops></b></h2>", "<div id=\"ch3\"><p></oops>"}) {
     SCOPED_TRACE(end);
     ASSERT_NO_FATAL_FAILURE(layOut(kBefore + kText + end + "<p>lost</p>"));
     ASSERT_EQ(section->pageCount, 1);
