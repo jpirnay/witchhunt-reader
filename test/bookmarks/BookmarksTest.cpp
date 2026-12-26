@@ -347,6 +347,12 @@ TEST_F(Bookmarks, ReconcileKeepsABookTheCardGaveAnErrorFor) {
   Storage.failLookup.insert("/a.epub");
   EXPECT_FALSE(GLOBAL_BOOKMARKS.reconcile());
   EXPECT_EQ(Storage.content(kIndexPath), file);
+
+  // The same for the book's cache folder.
+  Storage.put("/a.epub", "book");
+  Storage.failLookup = {HalStorage::key(kCache)};
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.reconcile());
+  EXPECT_EQ(Storage.content(kIndexPath), file);
 }
 
 // A screen draws from the file, and the file may only change under its render lock: the new one is written first,
