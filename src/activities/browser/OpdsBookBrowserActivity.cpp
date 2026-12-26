@@ -319,6 +319,10 @@ bool OpdsBookBrowserActivity::CatalogHost::listActionAvailable(const ListGrammar
 void OpdsBookBrowserActivity::CatalogHost::onListActivate(const int row, bool /*longPress*/) {
   if (row < 0 || row >= listCount()) return;
   const auto entry = browser.entries.at(row);
+  if (entry.href.empty()) {  // every entry leads somewhere: the card did not give this one
+    browser.showError(tr(STR_SD_CARD_ERROR));
+    return;
+  }
   entry.type == OpdsEntryType::BOOK ? browser.chooseBookFormat(entry) : browser.navigateToEntry(entry);
 }
 
@@ -354,7 +358,11 @@ void OpdsBookBrowserActivity::FormatHost::listSelect(const int row) {
 
 void OpdsBookBrowserActivity::FormatHost::onListActivate(const int row, bool /*longPress*/) {
   const auto entry = browser.entries.at(browser.selectedBookIndex);
-  if (row < 0 || row >= static_cast<int>(entry.acquisitionLinks.size())) return;
+  if (row < 0) return;
+  if (row >= static_cast<int>(entry.acquisitionLinks.size())) {  // the card did not give the entry
+    browser.showError(tr(STR_SD_CARD_ERROR));
+    return;
+  }
   browser.downloadBook(entry, entry.acquisitionLinks[row]);
 }
 
