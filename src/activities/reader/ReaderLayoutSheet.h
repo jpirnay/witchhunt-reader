@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 
 #include "ReaderLayoutValues.h"
+#include "components/UiFontSlots.h"
 
 // The reader bars' Layout tab, laid out: FreeInkUI only, like ReaderBarsLayout, which draws it above its tab bar, and
 // laid out by test/reader_bars_layout at every board's size.
@@ -58,20 +60,26 @@ struct Model {
 };
 
 struct Metrics {
-  int16_t row = 0;    // a row of cells
-  int16_t step = 0;   // the width of a stepper's [-] and [+]
-  int16_t gap = 0;    // between rows, and above and below them
-  int16_t inset = 0;  // between the screen's sides and the cells
+  int16_t row = 0;         // a row of cells
+  int16_t stepperRow = 0;  // a row of steppers
+  int16_t step = 0;        // the width of a stepper's [-] and [+]
+  int16_t gap = 0;         // between rows, and above and below them
+  int16_t inset = 0;       // between the screen's sides and the cells
   uint8_t stepperColumns = 2;
   uint8_t pressColumns = 4;
-  // A cell's label and value on one line, label left and value right, where a label over its value leaves the sheet
-  // too tall for the screen (the Murphy at the large UI font).
+  // A stepper's label and value on one line, label left and value right, where a label over its value leaves the sheet
+  // too tall for the screen (the Murphy at the large UI font). A stepper is as wide as the screen there; the other
+  // cells are half as wide and keep two lines.
   bool singleLine = false;
 };
 
 inline uint8_t stepperRows(const Metrics& m);
 inline uint8_t pressRows(const Metrics& m);
 inline int16_t height(const Metrics& m);
+
+namespace detail {
+constexpr int16_t kBorder = 2;  // around a cell
+}
 
 // `available` is the height the sheet may take: the screen's, less the tab bar and its rule.
 inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens& theme, const int16_t width,
@@ -80,8 +88,13 @@ inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens&
   const int small = target.lineHeight(theme.smallText.font);
   const int body = target.lineHeight(theme.bodyText.font);
   const int minRow = touch ? static_cast<int>(theme.minTouchSize) : 0;
-  metrics.row = static_cast<int16_t>(std::max(small + body + theme.spaceSm * 3, minRow));
-  metrics.step = static_cast<int16_t>(std::max(metrics.row * 3 / 4, touch ? theme.minTouchSize * 3 / 4 : 0));
+  const auto setRows = [&](const int row, const int stepperRow) {
+    metrics.row = static_cast<int16_t>(std::max(row, minRow));
+    metrics.stepperRow = static_cast<int16_t>(std::max(stepperRow, minRow));
+    metrics.step = static_cast<int16_t>(std::max(metrics.stepperRow * 3 / 4, minRow * 3 / 4));
+  };
+  const int spacious = small + body + theme.spaceSm * 3;
+  setRows(spacious, spacious);
   const bool narrow = width < 400;
   metrics.gap = static_cast<int16_t>(narrow ? theme.spaceSm : theme.spaceMd);
   metrics.inset = static_cast<int16_t>(narrow ? theme.spaceSm : theme.spaceLg);
@@ -98,10 +111,13 @@ inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens&
   };
   metrics.stepperColumns = balanced(kStepperCount, std::clamp(room / std::max(stepperCell, 1), 1, 4));
   metrics.pressColumns = balanced(kControlCount - kStepperCount, std::clamp(room / std::max(pressCell, 1), 2, 4));
+  // Too tall: the rows lower, a label over its value between the cell's borders and no more. Where that is still too
+  // tall, the steppers on one line.
+  const int tight = small + body + 2 * detail::kBorder;
+  if (height(metrics) > available) setRows(tight, tight);
   if (height(metrics) > available) {
     metrics.singleLine = true;
-    metrics.row = static_cast<int16_t>(std::max(body + theme.spaceSm * 2, minRow));
-    metrics.step = static_cast<int16_t>(std::max(metrics.row * 3 / 4, touch ? theme.minTouchSize * 3 / 4 : 0));
+    setRows(tight, body + theme.spaceSm * 2);
   }
   return metrics;
 }
@@ -115,34 +131,43 @@ inline uint8_t pressRows(const Metrics& m) {
 }
 inline uint8_t rowCount(const Metrics& m) { return static_cast<uint8_t>(1 + stepperRows(m) + pressRows(m)); }
 
-// The height the sheet takes above the tab bar: its rows, the gaps between them and one gap above and below.
-inline int16_t height(const Metrics& m) {
-  const int rows = rowCount(m);
-  return static_cast<int16_t>(rows * m.row + (rows + 1) * m.gap);
+// The steppers' rows come after the first one.
+inline int16_t rowHeight(const Metrics& m, const uint8_t row) {
+  return row >= 1 && row <= stepperRows(m) ? m.stepperRow : m.row;
 }
 
-// Where row `row` of cells starts, down from the top of `sheet`.
+// Where row `row` of cells starts, down from the top of `sheet`: a gap above each row.
 inline int16_t rowTop(const fui::Rect& sheet, const Metrics& m, const uint8_t row) {
-  return static_cast<int16_t>(sheet.y + m.gap + row * (m.row + m.gap));
+  int top = sheet.y + m.gap;
+  for (uint8_t above = 0; above < row; ++above) top += rowHeight(m, above) + m.gap;
+  return static_cast<int16_t>(top);
 }
+
+// The height the sheet takes above the tab bar: its rows, the gaps between them and one gap above and below.
+inline int16_t height(const Metrics& m) { return rowTop(fui::Rect{}, m, rowCount(m)); }
 
 // The cells: 0 the font, 1 the scope, then 2 + each Control.
 constexpr uint8_t kCellCount = 2 + kControlCount;
 
+inline uint8_t cellRow(const Metrics& m, const uint8_t cell) {
+  if (cell < 2) return 0;
+  const uint8_t control = static_cast<uint8_t>(cell - 2);
+  if (control < kStepperCount) return static_cast<uint8_t>(1 + control / m.stepperColumns);
+  return static_cast<uint8_t>(1 + stepperRows(m) + (control - kStepperCount) / m.pressColumns);
+}
+
 inline fui::Rect cellRect(const fui::Rect& sheet, const Metrics& m, const uint8_t cell) {
-  uint8_t row = 0;
+  const uint8_t row = cellRow(m, cell);
   uint8_t column = 0;
   uint8_t columns = 2;
   if (cell >= 2) {
     const uint8_t control = static_cast<uint8_t>(cell - 2);
     if (control < kStepperCount) {
       columns = m.stepperColumns;
-      row = static_cast<uint8_t>(1 + control / columns);
       column = static_cast<uint8_t>(control % columns);
     } else {
       columns = m.pressColumns;
       const uint8_t index = static_cast<uint8_t>(control - kStepperCount);
-      row = static_cast<uint8_t>(1 + stepperRows(m) + index / columns);
       column = static_cast<uint8_t>(index % columns);
     }
   } else {
@@ -151,7 +176,7 @@ inline fui::Rect cellRect(const fui::Rect& sheet, const Metrics& m, const uint8_
   const int room = sheet.width - 2 * m.inset;
   const int width = (room - (columns - 1) * m.gap) / columns;
   return fui::Rect{static_cast<int16_t>(sheet.x + m.inset + column * (width + m.gap)), rowTop(sheet, m, row),
-                   static_cast<int16_t>(width), m.row};
+                   static_cast<int16_t>(width), rowHeight(m, row)};
 }
 
 // What a key press can land on, in reading order: what Confirm there fires, the row it sits in, and its centre across
@@ -167,25 +192,26 @@ constexpr uint8_t kMaxTargets = 2 + 2 * kStepperCount + (kControlCount - kSteppe
 
 inline uint8_t targets(const fui::Rect& sheet, const Metrics& m, Target (&out)[kMaxTargets]) {
   uint8_t count = 0;
-  const auto add = [&](const fui::ActionId action, const int16_t value, const fui::Rect& rect) {
+  const auto add = [&](const uint8_t cell, const int16_t value, const fui::Rect& rect) {
     Target& target = out[count++];
-    target.action = action;
+    target.action = ACTION_SHEET;
     target.value = value;
     target.rect = rect;
-    target.row = static_cast<uint8_t>((rect.y - sheet.y - m.gap) / (m.row + m.gap));
+    target.row = cellRow(m, cell);
     target.centre = static_cast<int16_t>((rect.x + rect.width / 2 - sheet.x) * 1000 / std::max<int>(sheet.width, 1));
   };
-  add(ACTION_SHEET, kFontValue, cellRect(sheet, m, 0));
-  add(ACTION_SHEET, kScopeValue, cellRect(sheet, m, 1));
+  add(0, kFontValue, cellRect(sheet, m, 0));
+  add(1, kScopeValue, cellRect(sheet, m, 1));
   for (uint8_t control = 0; control < kControlCount; ++control) {
-    const fui::Rect cell = cellRect(sheet, m, static_cast<uint8_t>(2 + control));
+    const auto index = static_cast<uint8_t>(2 + control);
+    const fui::Rect cell = cellRect(sheet, m, index);
     const auto c = static_cast<Control>(control);
     if (ReaderLayout::isStepper(c)) {
-      add(ACTION_SHEET, stepValue(c, false), fui::Rect{cell.x, cell.y, m.step, cell.height});
-      add(ACTION_SHEET, stepValue(c, true),
+      add(index, stepValue(c, false), fui::Rect{cell.x, cell.y, m.step, cell.height});
+      add(index, stepValue(c, true),
           fui::Rect{static_cast<int16_t>(cell.right() - m.step), cell.y, m.step, cell.height});
     } else {
-      add(ACTION_SHEET, stepValue(c, true), cell);
+      add(index, stepValue(c, true), cell);
     }
   }
   return count;
@@ -241,7 +267,17 @@ inline void drawText(fui::DrawTarget& target, const fui::Rect& rect, const char*
   target.text(rect, text, style);
 }
 
-// A label over its value, centred in `rect`; or on one line, the label left and the value right.
+// The first of `fonts` that has `text` in `width`, the last where none has.
+inline fui::FontId fitFont(const fui::DrawTarget& target, const char* text, const fui::TextStyle& style,
+                           const int width, const std::initializer_list<fui::FontId> fonts) {
+  for (const fui::FontId font : fonts) {
+    if (!text || target.measureText(font, text, style).width <= width) return font;
+  }
+  return *(fonts.end() - 1);
+}
+
+// A label over its value, centred in `rect`; or on one line, the label left and the value right, each with the room the
+// other leaves. A text with no room goes down a face, and is cut in the smallest.
 inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& theme, const fui::Rect& rect,
                               const Cell& cell, const bool inverted, const bool singleLine) {
   fui::TextStyle label = theme.smallText;
@@ -250,11 +286,23 @@ inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& t
   fui::Rect labelRect = rect;
   fui::Rect valueRect = rect;
   if (singleLine) {
-    const fui::Rect inner = rect.inset(fui::Insets{0, theme.spaceSm, 0, theme.spaceSm});
-    labelRect = valueRect = inner;
-    labelRect.width = static_cast<int16_t>(inner.width / 2);
-    valueRect.x = static_cast<int16_t>(inner.x + labelRect.width);
-    valueRect.width = static_cast<int16_t>(inner.width - labelRect.width);
+    // Up to the [-] and [+] on either side: the signs stand well inside their boxes.
+    const int room = rect.width - theme.spaceSm;
+    const fui::FontId faces[][2] = {{label.font, value.font}, {label.font, label.font}, {FONT_SLOT_FIT, FONT_SLOT_FIT}};
+    int labelNeeds = 0;
+    int valueNeeds = 0;
+    for (const auto& face : faces) {
+      label.font = face[0];
+      value.font = face[1];
+      labelNeeds = cell.label ? target.measureText(label.font, cell.label, label).width : 0;
+      valueNeeds = cell.value ? target.measureText(value.font, cell.value, value).width : 0;
+      if (labelNeeds + valueNeeds <= room) break;
+    }
+    // Still too wide: half each, or what the other has no need of.
+    const int valueWidth = std::min(valueNeeds, std::max(room / 2, room - labelNeeds));
+    labelRect.width = static_cast<int16_t>(room - valueWidth);
+    valueRect.x = static_cast<int16_t>(rect.right() - valueWidth);
+    valueRect.width = static_cast<int16_t>(valueWidth);
     value.align = fui::TextAlign::Right;
   } else {
     labelRect.height = target.lineHeight(label.font);
@@ -262,6 +310,10 @@ inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& t
     labelRect.y = static_cast<int16_t>(rect.y + (rect.height - labelRect.height - valueRect.height) / 2);
     valueRect.y = static_cast<int16_t>(labelRect.y + labelRect.height);
     label.align = value.align = fui::TextAlign::Center;
+    // The two lines stay where they are in the cells beside this one, whatever face a text takes.
+    const fui::FontId small = theme.smallText.font;
+    label.font = fitFont(target, cell.label, label, labelRect.width, {small, FONT_SLOT_FIT});
+    value.font = fitFont(target, cell.value, value, valueRect.width, {value.font, small, FONT_SLOT_FIT});
   }
   if (cell.label) target.text(labelRect, cell.label, label);
   if (cell.value) target.text(valueRect, cell.value, value);
@@ -322,13 +374,14 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
     if (!stepper) {
       const bool inverted = focused(index);
       if (inverted) target.fill(rect, black, kRadius);
-      target.stroke(rect, black, 2, kRadius);
-      detail::drawLabelAndValue(target, theme, rect, content, inverted, m.singleLine);
+      target.stroke(rect, black, detail::kBorder, kRadius);
+      const fui::Rect inside = rect.inset(fui::Insets{0, detail::kBorder, 0, detail::kBorder});
+      detail::drawLabelAndValue(target, theme, inside, content, inverted, /*singleLine=*/false);
       hit(all[index], rect);
       ++index;
       continue;
     }
-    target.stroke(rect, black, 2, kRadius);
+    target.stroke(rect, black, detail::kBorder, kRadius);
     for (const char* sign : {"-", "+"}) {
       const Target& button = all[index];
       const bool inverted = focused(index);
