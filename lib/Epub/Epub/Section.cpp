@@ -43,7 +43,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 154;  // v154: a table's column has room for a word the book's CSS sets bold;
+constexpr uint8_t SECTION_FILE_VERSION = 158;  // v158: a chapter that ends at an error of its markup keeps its last
+                                               // page up to the error, a table's rows included;
+                                               // v154: a table's column has room for a word the book's CSS sets bold;
                                                // v153: a table's lines stand as far apart as its rows were made for;
                                                // v152: a table row inside a cell ends the cell and its row;
                                                // v151: a table's column has room for a bold word;

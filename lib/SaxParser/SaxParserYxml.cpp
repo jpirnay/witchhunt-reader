@@ -373,6 +373,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       }
       errorLine_ = static_cast<int>(impl->x.line);
       errorString_ = "yxml parse error";
+      flushChar(impl);  // the text before the error is good
       return false;
     }
     switch (r) {
