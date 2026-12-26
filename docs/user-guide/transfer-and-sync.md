@@ -227,7 +227,7 @@ A synced position lands on the exact page, in both directions, when the page sta
 Under **Settings → System → KOReader Sync**, two behavior settings control how books are matched and how conflicts are resolved:
 
 - **Document Matching**: How a book is identified on the sync server — **Filename** (matches by file name) or **Binary** (matches by a partial MD5 hash of the file contents, matching KOReader's default so renamed copies still sync).
-- **Sync Conflict**: What happens when the server and the device are at different places — **Ask every time** (shows both positions and lets you choose) or **Use furthest** (automatically keeps whichever position is further on in the book). If you go back in a book, your new place is kept: a further position on the server counts only when it comes from another device.
+- **Sync Conflict**: What happens when the server and the device are at different places — **Ask every time** (shows both positions and lets you choose) or **Use furthest** (automatically keeps whichever position is further on in the book). If you go back in a book, your new place is kept: a further position on the server counts only when it comes from another device. With two readers, that also means: go back on one, and the other one's place, still further on, wins at the next sync after it has been sent again. Go back on both, or choose **Ask every time**.
 
 ### Automatic Sync
 
