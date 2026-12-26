@@ -657,7 +657,7 @@ STR_CAPTIVE_PORTAL_HINT_1: "La rete richiede accesso via browser. Su un altro di
 STR_CAPTIVE_PORTAL_HINT_2: "visita l’URL sottostante per autorizzare, poi premi OK."
 STR_CAPTIVE_PORTAL_DONE: "Sono autorizzato"
 STR_WEATHER_SUN_INFO: "Sole"
-STR_READER_TOOLS: "Strumenti"
+STR_READER_TOOLS: "Extra"
 STR_READER_NAVIGATION: "Navigazione"
 STR_MENU_SYS_SYSTEM: "Sistema"
 STR_MENU_SYS_NETWORK: "Rete"
