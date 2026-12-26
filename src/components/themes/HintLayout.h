@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 // How big the button hint boxes are and where they sit once a label needs more than the tuned box.
@@ -107,31 +108,6 @@ inline const char* withoutArrow(const char* label) {
   return label;
 }
 
-// How a label is drawn, from the first choice to the last before it is cut: in the strip's face, in the smaller one,
-// and in that without its arrow.
-enum class LabelForm : uint8_t { Full, Small, Bare };
-
-// shareBottom() for labels `labelWidth(i, form)` wide, 0 for none: all in full if they fit, else the long ones small,
-// else all of them, else bare.
-template <typename LabelWidth>
-void fitBottom(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT], const LabelWidth& labelWidth,
-               int (&out)[BOTTOM_COUNT]) {
-  const int fair = bottomMaxWidth(screenWidth, base, tuned);
-  constexpr LabelForm steps[][2] = {{LabelForm::Full, LabelForm::Full},  // {those within a quarter, the longer ones}
-                                    {LabelForm::Full, LabelForm::Small},
-                                    {LabelForm::Small, LabelForm::Small},
-                                    {LabelForm::Bare, LabelForm::Bare}};
-  for (const auto& [within, longer] : steps) {
-    int needed[BOTTOM_COUNT];
-    for (int i = 0; i < BOTTOM_COUNT; ++i) {
-      const bool fits = labelWidth(i, LabelForm::Full) + BOTTOM_LABEL_PADDING <= fair;
-      const int width = labelWidth(i, fits ? within : longer);
-      needed[i] = width > 0 ? width + BOTTOM_LABEL_PADDING : 0;
-    }
-    if (shareBottom(screenWidth, base, tuned, needed, out)) return;
-  }
-}
-
 // Left edge of each bottom box, given each box's width (as shareBottom() has them).
 inline void placeBottom(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT],
                         const int (&widths)[BOTTOM_COUNT], int (&out)[BOTTOM_COUNT]) {
@@ -172,6 +148,55 @@ inline void placeBottom(const int screenWidth, const int base, const int (&tuned
     const int value = std::clamp(sum[b] / count[b], lo, hi);
     for (int k = 0; k < count[b]; ++k, ++i) out[i] = value + offset[i];
   }
+}
+
+// Whether every label stands over its own key: its middle nearer to its tuned box than to another. `needed` is 0 for
+// a box without a label, `x` as placeBottom() has it.
+inline bool atOwnKeys(const int base, const int (&tuned)[BOTTOM_COUNT], const int (&needed)[BOTTOM_COUNT],
+                      const int (&widths)[BOTTOM_COUNT], const int (&x)[BOTTOM_COUNT]) {
+  for (int i = 0; i < BOTTOM_COUNT; ++i) {
+    if (needed[i] == 0) continue;
+    const auto offKey = [&](const int key) { return std::abs(2 * x[i] + widths[i] - 2 * tuned[key] - base); };
+    for (int key = 0; key < BOTTOM_COUNT; ++key) {
+      if (offKey(key) < offKey(i)) return false;
+    }
+  }
+  return true;
+}
+
+// How a label is drawn, from the first choice to the last before it is cut: in the strip's face, in the smaller one,
+// and in that without its arrow.
+enum class LabelForm : uint8_t { Full, Small, Bare };
+
+// shareBottom() for labels `labelWidth(i, form)` wide, 0 for none: all in full if they fit, else the long ones small,
+// else all of them, else bare. `overKeys`: the boxes stand over the four keys, so a step that pushes a label next to
+// another one's key counts only when no step leaves every label at its own.
+template <typename LabelWidth>
+void fitBottom(const int screenWidth, const int base, const int (&tuned)[BOTTOM_COUNT], const bool overKeys,
+               const LabelWidth& labelWidth, int (&out)[BOTTOM_COUNT]) {
+  const int fair = bottomMaxWidth(screenWidth, base, tuned);
+  constexpr LabelForm steps[][2] = {{LabelForm::Full, LabelForm::Full},  // {those within a quarter, the longer ones}
+                                    {LabelForm::Full, LabelForm::Small},
+                                    {LabelForm::Small, LabelForm::Small},
+                                    {LabelForm::Bare, LabelForm::Bare}};
+  int firstWhole[BOTTOM_COUNT];
+  bool anyWhole = false;
+  for (const auto& [within, longer] : steps) {
+    int needed[BOTTOM_COUNT];
+    for (int i = 0; i < BOTTOM_COUNT; ++i) {
+      const bool fits = labelWidth(i, LabelForm::Full) + BOTTOM_LABEL_PADDING <= fair;
+      const int width = labelWidth(i, fits ? within : longer);
+      needed[i] = width > 0 ? width + BOTTOM_LABEL_PADDING : 0;
+    }
+    if (!shareBottom(screenWidth, base, tuned, needed, out)) continue;
+    if (!overKeys) return;
+    int x[BOTTOM_COUNT];
+    placeBottom(screenWidth, base, tuned, out, x);
+    if (atOwnKeys(base, tuned, needed, out, x)) return;
+    if (!anyWhole) std::copy(out, out + BOTTOM_COUNT, firstWhole);
+    anyWhole = true;
+  }
+  if (anyWhole) std::copy(firstWhole, firstWhole + BOTTOM_COUNT, out);
 }
 
 // The tuned positions of a strip whose keys are measured on the case: each box centred over its key, `keyPermille` of

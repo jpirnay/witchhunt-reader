@@ -1,6 +1,7 @@
 #include "BaseTheme.h"
 
 #include <GfxRenderer.h>
+#include <HalCapabilities.h>
 #include <HalClock.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
@@ -317,7 +318,8 @@ void BaseTheme::layOutButtonHints(const GfxRenderer& renderer, const int fontId,
     return hintLabelWidth(renderer, form == HintLayout::LabelForm::Full ? fontId : FIT_SMALL_FONT_ID,
                           form == HintLayout::LabelForm::Bare ? HintLayout::withoutArrow(labels[i]) : labels[i]);
   };
-  HintLayout::fitBottom(renderer.getScreenWidth(), base, tuned, labelWidth, width);
+  HintLayout::fitBottom(renderer.getScreenWidth(), base, tuned, HalCapabilities::hasFourDirectionKeys(), labelWidth,
+                        width);
   HintLayout::placeBottom(renderer.getScreenWidth(), base, tuned, width, x);
 }
 

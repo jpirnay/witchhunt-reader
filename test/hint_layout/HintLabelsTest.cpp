@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -26,16 +27,26 @@ struct Strip {
   int tuned[HintLayout::BOTTOM_COUNT];
   const Face& face;
   const Face& smaller;
+  bool overKeys;  // the panel's lower edge has the four keys below it; else the boxes are the buttons
 };
 const Strip STRIPS[] = {
-    {"Murphy", 240, 60, {0, 60, 120, 180}, MURPHY_NORMAL.small, MURPHY_NORMAL.small},
-    {"Murphy Large", 240, 60, {0, 60, 120, 180}, NORMAL.small, MURPHY_NORMAL.small},
-    {"Murphy Classic", 240, 60, {0, 60, 120, 180}, MURPHY_NORMAL.body, MURPHY_NORMAL.small},
-    {"Murphy Classic Large", 240, 60, {0, 60, 120, 180}, NORMAL.body, MURPHY_NORMAL.small},
-    {"X4", 480, 80, {58, 146, 254, 342}, NORMAL.small, NORMAL.small},
-    {"X4 Large", 480, 80, {58, 146, 254, 342}, LARGE.small, NORMAL.small},
-    {"X4 Classic", 480, 106, {25, 130, 245, 350}, NORMAL.body, NORMAL.small},
-    {"X4 Classic Large", 480, 106, {25, 130, 245, 350}, LARGE.body, NORMAL.small},
+    {"Murphy", 240, 60, {0, 60, 120, 180}, MURPHY_NORMAL.small, MURPHY_NORMAL.small, false},
+    {"Murphy Large", 240, 60, {0, 60, 120, 180}, NORMAL.small, MURPHY_NORMAL.small, false},
+    {"Murphy Classic", 240, 60, {0, 60, 120, 180}, MURPHY_NORMAL.body, MURPHY_NORMAL.small, false},
+    {"Murphy Classic Large", 240, 60, {0, 60, 120, 180}, NORMAL.body, MURPHY_NORMAL.small, false},
+    {"X4", 480, 80, {58, 146, 254, 342}, NORMAL.small, NORMAL.small, true},
+    {"X4 Large", 480, 80, {58, 146, 254, 342}, LARGE.small, NORMAL.small, true},
+    {"X4 Classic", 480, 106, {25, 130, 245, 350}, NORMAL.body, NORMAL.small, true},
+    {"X4 Classic Large", 480, 106, {25, 130, 245, 350}, LARGE.body, NORMAL.small, true},
+    // The X4 Classic's boxes stand where its keys were measured (HintLayout::bottomAtKeys()).
+    {"X4C", 480, 80, {48, 137, 271, 359}, NORMAL.small, NORMAL.small, true},
+    {"X4C Large", 480, 80, {48, 137, 271, 359}, LARGE.small, NORMAL.small, true},
+    {"X4C Classic", 480, 106, {27, 132, 249, 354}, NORMAL.body, NORMAL.small, true},
+    {"X4C Classic Large", 480, 106, {27, 132, 249, 354}, LARGE.body, NORMAL.small, true},
+    {"X3", 528, 80, {65, 157, 291, 383}, NORMAL.small, NORMAL.small, true},
+    {"X3 Large", 528, 80, {65, 157, 291, 383}, LARGE.small, NORMAL.small, true},
+    {"X3 Classic", 528, 106, {38, 154, 268, 384}, NORMAL.body, NORMAL.small, true},
+    {"X3 Classic Large", 528, 106, {38, 154, 268, 384}, LARGE.body, NORMAL.small, true},
 };
 
 // The four labels of one call, each a key, a sign, or "" for none.
@@ -146,7 +157,7 @@ TEST(HintLabels, AreWholeInEveryLanguage) {
   for (const Strip& strip : STRIPS) {
     SCOPED_TRACE(strip.name);
     int cutStrips = 0;
-    std::string cut;
+    std::string cut, strayed;
     for (const Language& language : all) {
       for (const Labels& labels : calls) {
         std::string texts[HintLayout::BOTTOM_COUNT];
@@ -165,7 +176,7 @@ TEST(HintLabels, AreWholeInEveryLanguage) {
           return *text ? (form == LabelForm::Full ? strip.face : strip.smaller).textWidth(text, false) : 0;
         };
         int widths[HintLayout::BOTTOM_COUNT], x[HintLayout::BOTTOM_COUNT];
-        HintLayout::fitBottom(strip.width, strip.base, strip.tuned, labelWidth, widths);
+        HintLayout::fitBottom(strip.width, strip.base, strip.tuned, strip.overKeys, labelWidth, widths);
         HintLayout::placeBottom(strip.width, strip.base, strip.tuned, widths, x);
         bool whole = true;
         for (int i = 0; i < HintLayout::BOTTOM_COUNT; ++i) {
@@ -173,6 +184,15 @@ TEST(HintLabels, AreWholeInEveryLanguage) {
                   (texts[i].empty() || labelWidth(i, LabelForm::Bare) + HintLayout::BOTTOM_LABEL_PADDING <= widths[i]);
           const int end = i + 1 < HintLayout::BOTTOM_COUNT ? x[i + 1] : strip.width;
           EXPECT_LE(x[i] + widths[i], end + 1) << language.name << ": " << texts[i];  // Classic's boxes share a border
+          // Over the keys a label names the one it is nearest to.
+          const auto offKey = [&](const int key) {
+            return std::abs(2 * x[i] + widths[i] - 2 * strip.tuned[key] - strip.base);
+          };
+          for (int key = 0; strip.overKeys && !texts[i].empty() && key < HintLayout::BOTTOM_COUNT; ++key) {
+            if (offKey(key) >= offKey(i)) continue;
+            strayed += language.name + ": [" + texts[i] + "], " + std::to_string(offKey(i) / 2) + " px off key " +
+                       std::to_string(i + 1) + ", nearer to key " + std::to_string(key + 1) + "\n";
+          }
         }
         if (whole) continue;
         ++cutStrips;
@@ -182,6 +202,7 @@ TEST(HintLabels, AreWholeInEveryLanguage) {
       }
     }
     EXPECT_LE(cutStrips, strip.width == 240 ? KNOWN_CUT_ON_MURPHY : 0) << cut;
+    EXPECT_EQ(strayed, "");
   }
 }
 
