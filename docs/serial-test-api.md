@@ -71,7 +71,7 @@ keep only these:
 
 | Command | In a release build |
 | --- | --- |
-| `BTN` | the six front and side keys, `:LONG` |
+| `BTN` | the six front and side keys, `:LONG`; the same key again only after 300 ms |
 | `ACT` | `HOME`, `READER:<path>`, `SETTINGS`, `BOOKMARKS`, `FILES`, `LIBRARY`, `USB_TRANSFER` |
 | `STATE` | screen, stack, the reader's book, spine and page, and the reader bars' focus |
 | `WEB` | all of it ([The web bundle](#the-web-bundle-web)) |
@@ -200,6 +200,8 @@ Reply: `BTN_OK`, or `BTN_ERROR:unknown button <name>` / `BTN_ERROR:bad press <te
   and the next `IDLE` answers `IDLE_ERROR:press dropped`.
 - **Release builds** have no `POWER`, `:DOUBLE` or `:<ms>`. There a press and its release are handed over at once,
   above the debounce, and `:LONG` is dated back 1.5 s: code that checks whether a key is still down never sees it.
+  Within 300 ms of a press, another one of the same key answers `BTN_ERROR:busy` and is not made, because the two
+  would count as a double press. Send it again after that; the other keys are free meanwhile.
 
 ```
 > CMD:BTN:DOWN
