@@ -106,14 +106,20 @@ bool EpubReaderActivity::goBackToWholeSection() {
     return false;
   }
   section = std::move(loaded);
-  section->currentPage = whole.page;
+  int page = whole.page;
+  if (whole.turned) {
+    // Where the page on screen lies in this layout; one not laid out yet has no end, and goes by its first character.
+    page = (layoutPreview_->laidOut ? previewedPageInSection() : sectionPageAt(layoutPreview_->place.offset))
+               .value_or(page);
+  }
+  section->currentPage = page;
   layoutPreview_->sectionValues = whole.values;
-  layoutPreview_->page = whole.page;
+  layoutPreview_->page = page;
   layoutPreview_->leadsTo = LayoutPreview::kNoPage;  // a page of the layout given up
   layoutPreview_->pageIsSections = whole.pageIsSections;
-  // Pages turned alone since `whole` was noted are not in its page: the reader's place is where the page on screen
-  // starts (readingOffset()), for a book left now, and for a change that lays the chapter out at once.
-  if (layoutPreview_->needed()) landedText_ = {currentSpineIndex, whole.page, layoutPreview_->place.offset};
+  // The page on screen starts elsewhere than that one: the reader's place is its first character (readingOffset()), for
+  // a book left now, and for a change that lays the chapter out at once.
+  if (layoutPreview_->needed()) landedText_ = {currentSpineIndex, page, layoutPreview_->place.offset};
   anchorNavTargetToCurrentPage();
   readerPhase_ = ReaderPhase::READING;
   backgroundBuildPercent_ = -1;
@@ -447,9 +453,10 @@ void EpubReaderActivity::showAlone(const PagePreview& next, const int step) {
   const int number = std::max(
       0, pages ? std::min<int>(section->currentPage + step, section->pageCount - 1) : navTarget.fallbackPage + step);
   if (section) section->currentPage = number;
-  if (layoutPreview_->whole && sectionStale()) {
+  if (layoutPreview_->whole) {
     layoutPreview_->whole->page = number;
     layoutPreview_->whole->pageIsSections = false;
+    layoutPreview_->whole->turned = true;
   }
   navTarget = NavigationTarget::makeVisibleOffset(next.offset, number);
   navTarget.cachedPageCount = pageCount;

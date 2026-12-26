@@ -58,6 +58,7 @@ struct LayoutPreview {
     Section::BuildParams params;
     int page = kNoPage;
     bool pageIsSections = true;
+    bool turned = false;  // since: `page` is counted on at best, and the page on screen is looked up by its text
   };
   std::optional<Whole> whole;
 
