@@ -511,9 +511,7 @@ void KOReaderSyncActivity::performFetchAndCompare() {
   {
     RenderLock lock(*this);
     state = SHOWING_RESULT;
-    // Default to the option "Use furthest" would take, but with the saved place unread to none that has the page on
-    // screen go over the server's: that can be our own last push, the only one left that is near the place.
-    selectedOption = kept == SyncKeeps::Local && !savedPlaceUnread ? 1 /* Upload local */ : 0 /* Apply remote */;
+    selectedOption = preselected(kept);
   }
   requestUpdate(true);
 }
@@ -1296,7 +1294,7 @@ void KOReaderSyncActivity::loop() {
         // back and shows what "use furthest" actually resolves to for this book.
         {
           RenderLock lock(*this);
-          selectedOption = keptOfTheTwo() == SyncKeeps::Local ? 1 : 0;
+          selectedOption = preselected(keptOfTheTwo());
         }
         requestUpdate();
         return;

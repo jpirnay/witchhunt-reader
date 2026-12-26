@@ -187,6 +187,12 @@ class KOReaderSyncActivity final : public Activity {
   bool smartSyncEnabled() const;
   // Our place or the fetched record: which of the two "Use furthest" keeps (keptPlace in ProgressComparison.h).
   SyncKeeps keptOfTheTwo() const;
+  // The row of the chooser the cursor is put on: the one "Use furthest" would take, but with the saved place unread
+  // none that has the page on screen go over the server's. That can be our own last push, the only one left near the
+  // place.
+  int preselected(const SyncKeeps kept) const {
+    return kept == SyncKeeps::Local && !savedPlaceUnread ? 1 /* Upload local */ : 0 /* Apply remote */;
+  }
   // The reader's position as ProgressComparison wants it.
   LocalReadingPosition localReadingPosition() const;
   // Persist the mapped remote position and show the apply confirmation (or return straight
