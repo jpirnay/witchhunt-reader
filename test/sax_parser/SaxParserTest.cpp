@@ -284,6 +284,22 @@ TEST(SaxParser, AnAmpersandThatBeginsNoEntityIsOne) {
   }
 }
 
+// Each of these ended the parse. U+E000 to U+E7FD are characters: fonts keep signs of their own there.
+TEST(SaxParser, ANumberIsReadHoweverItIsWritten) {
+  for (const bool resolves : {true, false}) {
+    EXPECT_EQ(lineOf("<p t=\"&#xE000;\">&#xE001;&#59389;</p>", resolves),
+              "<p t=[\xEE\x80\x80]>\xEE\x80\x81\xEE\x9F\xBD</p>");
+    EXPECT_EQ(lineOf("<p>&#x0001F600;&#00000233;&#XE9;&#x10FFFD;</p>", resolves),
+              "<p>\xF0\x9F\x98\x80\xC3\xA9\xC3\xA9\xF4\x8F\xBF\xBD</p>");
+    EXPECT_EQ(lineOf("<p>&#60;&#x26;&#0065;</p>", resolves), "<p><&A</p>");
+    // No characters: U+FFFD, as in a browser.
+    EXPECT_EQ(lineOf("<p>&#0;-&#xD83D;-&#x110000;-&#99999999999999999;</p>", resolves),
+              "<p>\xEF\xBF\xBD-\xEF\xBF\xBD-\xEF\xBF\xBD-\xEF\xBF\xBD</p>");
+    // No numbers.
+    EXPECT_EQ(lineOf("<p>&#; &#x; &#12a; &#xyz; &#5</p>", resolves), "<p>&#; &#x; &#12a; &#xyz; &#5</p>");
+  }
+}
+
 TEST(SaxParser, AParserWithoutAResolverReadsEntitiesInText) {
   EXPECT_EQ(lineOf("<text>Caf&eacute;&nbsp;1 &mdash; 2</text>", false),
             "<text>Caf\xC3\xA9\xC2\xA0"

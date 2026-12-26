@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <new>
 #include <type_traits>
@@ -163,6 +164,52 @@ struct SaxParserImpl {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// The character a numeric reference ("&#233;", "&#xE9;") stands for, as yxml takes it: its UTF-8 bytes, or the
+// reference again where the character is ASCII and could be markup. False where it holds no number.
+//
+// yxml reads such references itself, but ends the parse at many good ones: more than seven characters, leading zeros
+// included, and U+E000 to U+E7FD, where fonts keep signs of their own. And at those that are no character, which HTML
+// shows as U+FFFD.
+static bool readNumber(const char* ref, char (&out)[8]) {
+  const char* s = ref + 2;  // past "&#"
+  const uint32_t base = *s == 'x' || *s == 'X' ? 16 : 10;
+  if (base == 16) ++s;
+  if (*s == ';') return false;
+  uint32_t code = 0;
+  for (; *s != ';'; ++s) {
+    const char lower = static_cast<char>(*s | 0x20);
+    uint32_t digit = 0;
+    if (*s >= '0' && *s <= '9') {
+      digit = static_cast<uint32_t>(*s - '0');
+    } else if (base == 16 && lower >= 'a' && lower <= 'f') {
+      digit = static_cast<uint32_t>(lower - 'a' + 10);
+    } else {
+      return false;
+    }
+    code = std::min<uint32_t>(code * base + digit, 0x110000);  // past the last character: stays there
+  }
+  if (code == 0 || code > 0x10FFFF || (code >= 0xD800 && code < 0xE000)) code = 0xFFFD;
+  if (code < 0x80) {
+    snprintf(out, sizeof(out), "&#%u;", static_cast<unsigned>(code));
+    return true;
+  }
+  size_t n = 0;
+  if (code < 0x800) {
+    out[n++] = static_cast<char>(0xC0 | (code >> 6));
+  } else {
+    if (code < 0x10000) {
+      out[n++] = static_cast<char>(0xE0 | (code >> 12));
+    } else {
+      out[n++] = static_cast<char>(0xF0 | (code >> 18));
+      out[n++] = static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+    }
+    out[n++] = static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+  }
+  out[n++] = static_cast<char>(0x80 | (code & 0x3F));
+  out[n] = '\0';
+  return true;
+}
 
 // HTML5 void elements — never carry content or a matching end tag. Compared
 // case-insensitively since sloppy converters aren't consistent about case.
@@ -443,9 +490,9 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   // ---------------------------------------------------------------------------
   // References
   //
-  // XHTML names characters that only its DTD defines (&nbsp;, &eacute;). yxml reads no DTD: it knows numbers and the
-  // five names of XML, and ends the parse at any other. It ends it as well at an '&' that begins no reference at all,
-  // as in "AT&T" or href="a?b=1&c=2", which every browser shows as it is written.
+  // XHTML names characters that only its DTD defines (&nbsp;, &eacute;). yxml reads no DTD: it knows most numbers (see
+  // readNumber) and the five names of XML, and ends the parse at any other. It ends it as well at an '&' that begins no
+  // reference at all, as in "AT&T" or href="a?b=1&c=2", which every browser shows as it is written.
   //
   // So nothing but what yxml knows is given to it as a reference. entityBuf holds a `whole` one ("&nbsp;"), or an '&'
   // with the letters behind it. In text a named one goes to defaultCb, whose owner knows what it means there. In an
@@ -460,8 +507,9 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       }
       return true;
     };
-    const bool knownToYxml = ref[1] == '#' || strcmp(ref, "&amp;") == 0 || strcmp(ref, "&lt;") == 0 ||
-                             strcmp(ref, "&gt;") == 0 || strcmp(ref, "&quot;") == 0 || strcmp(ref, "&apos;") == 0;
+    const bool knownToYxml = strcmp(ref, "&amp;") == 0 || strcmp(ref, "&lt;") == 0 || strcmp(ref, "&gt;") == 0 ||
+                             strcmp(ref, "&quot;") == 0 || strcmp(ref, "&apos;") == 0;
+    const bool number = whole && ref[1] == '#';
     const yxml_place_t place = yxml_place(&impl->x);
     const uint64_t sourceBytes = impl->x.total + strlen(ref);
     bool ok = true;
@@ -470,7 +518,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     } else if (place == YXML_INMARKUP) {
       // Around the root or between attributes: it means nothing, and what follows is good.
       if (!whole) ok = feedText(ref);
-    } else if (whole && place == YXML_INCONTENT && impl->defaultCb) {
+    } else if (whole && !number && place == YXML_INCONTENT && impl->defaultCb) {
       // The start of the element and the text before it come first.
       if (impl->inOpeningTag) {
         impl->byteOffset = static_cast<uint32_t>(impl->x.total);
@@ -479,7 +527,13 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       flushChar(impl);
       impl->defaultCb(impl->userData, ref, impl->entityLen);
     } else {
-      const char* const value = whole ? lookupHtmlEntity(ref, static_cast<size_t>(impl->entityLen)) : nullptr;
+      char character[8];
+      const char* value = nullptr;
+      if (number) {
+        if (readNumber(ref, character)) value = character;
+      } else if (whole) {
+        value = lookupHtmlEntity(ref, static_cast<size_t>(impl->entityLen));
+      }
       ok = value ? feedText(value) : feedText("&amp;") && feedText(ref + 1);
     }
     impl->x.total = sourceBytes;  // byteOffset() counts the document's bytes, not those given for them
