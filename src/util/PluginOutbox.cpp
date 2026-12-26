@@ -51,9 +51,17 @@ bool outboxExists(const std::string& path) {
   return Storage.exists(path.c_str()) || FileReplace::recover(path.c_str());
 }
 
+void removeOutbox(const std::string& path) {
+  if (!FileReplace::removeOwn(path.c_str())) {
+    LOG_ERR("PEVT", "cannot remove %s", path.c_str());
+  }
+}
+
 bool appendToOutbox(const std::string& path, const std::string& line) {
-  // A new queue beside one set aside would make the next replaceOwn() remove that one.
-  if (!outboxExists(path) && !FileReplace::isMissing(path.c_str())) {
+  // A new queue beside one set aside would make the next replaceOwn() remove that one. A second look: an error is often
+  // gone by then, and the queue is there after all.
+  if (!outboxExists(path) && Storage.lookUp(path.c_str()) != HalStorage::Found::Yes &&
+      !FileReplace::isMissing(path.c_str())) {
     LOG_ERR("PEVT", "%s may be there and cannot be had", path.c_str());
     return false;
   }

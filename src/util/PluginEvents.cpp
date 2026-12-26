@@ -490,7 +490,7 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
     }
     if (!runnable) {
       // Subscribed, but nothing it can send: the queue could never move, so it goes.
-      Storage.remove(path.c_str());
+      removeOutbox(path);
       continue;
     }
     if (PluginReach::load(dc.reach, s.name, s.dir) == PluginReach::Load::NoRoom) return result;
@@ -547,7 +547,7 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
       pos = nl + 1;
     }
     if (pos >= raw.size() && !stalled) {
-      Storage.remove(path.c_str());
+      removeOutbox(path);
     } else if (pos > 0) {
       // The rest, so a delivered event is not sent again; on a failed rewrite the old queue stays (sending one again
       // beats losing one).

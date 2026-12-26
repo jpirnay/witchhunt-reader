@@ -95,6 +95,8 @@ class HalStorage {
     failRemove.clear();
     failOpen.clear();
     failLookup.clear();
+    failedLookups = 0;
+    failLookupsAtMost = SIZE_MAX;
     HalFile::failReadsFrom = -1;
     HalFile::failedReads = 0;
     HalFile::failReadsAtMost = SIZE_MAX;
@@ -110,10 +112,14 @@ class HalStorage {
     return it->second.content;
   }
 
-  bool exists(const char* path) { return failLookup.count(key(path)) == 0 && entries.count(key(path)) != 0; }
+  bool exists(const char* path) { return lookUp(path) == Found::Yes; }
   enum class Found : uint8_t { Yes, No, Unknown };
   Found lookUp(const char* path) {
-    return exists(path) ? Found::Yes : failLookup.count(key(path)) != 0 ? Found::Unknown : Found::No;
+    if (failLookup.count(key(path)) != 0 && failedLookups < failLookupsAtMost) {
+      ++failedLookups;
+      return Found::Unknown;
+    }
+    return entries.count(key(path)) != 0 ? Found::Yes : Found::No;
   }
   // Whether something is there, or with O_APPEND a file to write on at its end, made if O_CREAT asks for it.
   HalFile open(const char* path, const int flags = 0) {
@@ -197,8 +203,10 @@ class HalStorage {
   std::set<std::string> failRemove;      // key()s whose remove fails
   std::set<std::string> failOpen;        // key()s that are on the card, but cannot be opened to be read
   std::set<std::string> failLookup;      // key()s the card gives an error for when they are looked for
-  long writeBudget = -1;                 // what a file opened for write may take; -1: no limit
-  uint64_t freeBytes = 0;                // what sdFreeBytes() reports
+  size_t failedLookups = 0;
+  size_t failLookupsAtMost = SIZE_MAX;  // so many of them, then the card answers again
+  long writeBudget = -1;                // what a file opened for write may take; -1: no limit
+  uint64_t freeBytes = 0;               // what sdFreeBytes() reports
 };
 
 #define Storage HalStorage::getInstance()
