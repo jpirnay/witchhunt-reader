@@ -257,6 +257,7 @@ class PreviewTurn : public ::testing::Test {
     int pages = 0;
     int onByElement = 0;    // turns on that looked for the page's last element
     int backByElement = 0;  // and back for its first
+    int whileBuilding = 0;  // turns answered by a build that had not come to its end
   };
   void walk(const std::string& body, const std::vector<SyntheticFile>& files, const Section::BuildParams& before,
             const Section::BuildParams& after, Walked& out);
@@ -347,6 +348,14 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
   starts.push_back(all.size());
   ASSERT_EQ(joined(source.tokens), joined(all)) << "the chapter's pages hold the chapter";
 
+  struct Turned {
+    EpubNavigationTarget target;
+    std::optional<int> landed;
+    std::string from;
+    std::optional<int> whileBuilding;
+  };
+  std::vector<Turned> turned;
+
   Section old(epub_, 0, renderer_);
   ASSERT_TRUE(old.createSectionFile(before, {}, /*skipEviction=*/true) && old.loadSectionFile(before));
   for (int n = 0; n < old.pageCount; ++n) {
@@ -373,6 +382,7 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
       out.backByElement += target.turn == EpubNavigationTarget::Turn::Back;
       const auto landed = target.pageIn(*chapter_);
       ASSERT_TRUE(landed);
+      turned.push_back({target, landed, "back from [" + joined(shown_) + "]", std::nullopt});
       back = *landed;
     }
     ASSERT_LT(back, chapter_->pageCount);
@@ -402,6 +412,7 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
       out.onByElement += target.turn == EpubNavigationTarget::Turn::Forward;
       const auto landed = target.pageIn(*chapter_);
       ASSERT_TRUE(landed);
+      turned.push_back({target, landed, "on from [" + joined(shown_) + "]", std::nullopt});
       ASSERT_TRUE(*landed >= 0 && *landed < chapter_->pageCount) << *landed;
       EXPECT_LE(starts[*landed], covered)
           << "on from [" << joined(shown_) << "] to [" << textOf(*chapter_, *landed) << "]";
@@ -410,6 +421,30 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
     if (place_.end == UINT32_MAX) {
       EXPECT_EQ(source.tokens.size(), covered) << "[" << joined(shown_) << "] ends the chapter";
     }
+  }
+
+  // The same turns while the chapter is still being laid out, as when a change of the layout is a moment old: the
+  // first answer takes the reader there, so it has to be the finished chapter's.
+  chapter_.reset();
+  Section live(epub_, 0, renderer_);
+  auto step = Section::BuildStep::More;
+  int pages = -1;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step != Section::BuildStep::Done && step != Section::BuildStep::Failed; ++i) {
+      step = live.stepSectionBuild(after, /*budgetMs=*/1);
+      if (!live.hasActiveBuild() || live.activeBuildPageCount() == pages) continue;
+      pages = live.activeBuildPageCount();
+      for (Turned& turn : turned) {
+        if (!turn.whileBuilding) turn.whileBuilding = turn.target.pageIn(live);
+      }
+    }
+  }
+  ASSERT_EQ(Section::BuildStep::Done, step);
+  for (const Turned& turn : turned) {
+    if (!turn.whileBuilding) continue;
+    out.whileBuilding++;
+    EXPECT_EQ(turn.landed, turn.whileBuilding) << turn.from << " while the chapter is laid out";
   }
 }
 
@@ -913,4 +948,5 @@ TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
   EXPECT_GT(all.pages, 200);
   EXPECT_GT(all.onByElement, 30);
   EXPECT_GT(all.backByElement, 50);
+  EXPECT_GT(all.whileBuilding, 200);
 }

@@ -406,6 +406,52 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
   fs::remove_all(work);
 }
 
+// A small picture is set in the line of its text (takesLineImage), and a page's first line can begin with one straight
+// in a container, after the container's paragraphs or before them. Some of these containers start a block in the layout
+// and some do not (BLOCK_TAGS, INSET_CONTAINER_TAGS); the finder has one list for both.
+TEST(PagePreview, KeepsTheSmallPictureItsFirstLineBeginsWith) {
+  const fs::path work = fs::temp_directory_path() / ("page_preview_small_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const std::vector<SyntheticFile> files = {{"i.png", "image/png", syntheticPngHeader(20, 20)}};
+  const std::string small = "<img src=\"i.png\" alt=\"i\"/>";
+  const auto paragraphs = [](const int count) {
+    std::string out;
+    for (int i = 1; i <= count; ++i) out += "<p>l" + std::to_string(i) + "</p>";
+    return out;
+  };
+  struct Case {
+    std::string name;
+    std::string body;
+  };
+  std::vector<Case> cases;
+  for (const char* const tag : {"section", "article", "aside", "main", "div", "blockquote"}) {
+    const std::string open = std::string("<") + tag + ">";
+    const std::string close = std::string("</") + tag + ">";
+    // Ten lines a page: at the end of the first one, at the start of the second and in its first lines.
+    for (int before = 9; before <= 12; ++before) {
+      const std::string count = std::to_string(before);
+      cases.push_back({std::string(tag) + " after " + count + " of its own",
+                       open + paragraphs(before) + small + " bbb ccc" + close + "<p>ddd</p>"});
+      cases.push_back({std::string(tag) + " begins with it after " + count,
+                       paragraphs(before) + open + small + " bbb ccc" + close + "<p>ddd</p>"});
+    }
+  }
+
+  int index = 0;
+  for (const Case& it : cases) {
+    const auto epub = syntheticBook(work, index++, it.body, files);
+    GfxRenderer renderer;
+    Compared here;
+    compare(epub, 0, renderer, here, it.name);
+    if (HasFatalFailure()) break;
+    EXPECT_GT(here.pages, 1) << it.name;
+    EXPECT_EQ(here.pages, here.same) << here.differences;
+  }
+  std::error_code ignored;
+  fs::remove_all(work, ignored);
+}
+
 TEST(PagePreview, LeadsBackToTheChaptersOwnPages) {
   const fs::path work = fs::temp_directory_path() / ("page_preview_chain_" + std::to_string(getpid()));
   fs::remove_all(work);
