@@ -12,6 +12,8 @@ constexpr size_t kMinRule = 3;
 constexpr size_t kMaxDigits = 3;  // "1984. " at the start of a line is rather a year
 constexpr uint16_t kMaxMarkerSpace = 4;
 
+constexpr std::string_view kSeparator = "|-: \t";  // what the marks under a table's header are made of
+
 constexpr uint16_t kTildeState = 0x100;  // MdFence::state(): the length in the low byte, this for ~~~
 
 constexpr bool isSpace(const char c) { return c == ' ' || c == '\t'; }
@@ -162,7 +164,30 @@ MdLine MdLine::innermost(int* quotes) const {
 
 bool MdLine::isTableSeparator() const {
   return (block == MdBlock::TableRow || block == MdBlock::Text) && text.find('-') != std::string_view::npos &&
-         text.find('|') != std::string_view::npos && text.find_first_not_of("|-: \t") == std::string_view::npos;
+         text.find('|') != std::string_view::npos && text.find_first_not_of(kSeparator) == std::string_view::npos;
+}
+
+bool MdLine::opensFence(const bool whole) const {
+  return block == MdBlock::Fence && (whole || mark != '`' || text.find_first_not_of(mark) == std::string_view::npos);
+}
+
+size_t mdWithoutPadding(char* const line, const size_t length, size_t& at) {
+  const std::string_view text(line, length);
+  const bool isMarks = text.find_first_not_of(kSeparator) == std::string_view::npos;
+  size_t kept = std::min(text.find_first_not_of(" \t"), length);
+  size_t movedAt = at;
+  size_t run = 0;
+  char before = '\0';
+  for (size_t i = kept; i < length; ++i) {
+    const char c = line[i];
+    run = c == before ? run + 1 : 1;
+    before = c;
+    const bool isPadding = (c == ' ' && run > kMaxMarkerSpace) || (isMarks && c == '-' && run > kMinRule);
+    if (!isPadding) line[kept++] = c;
+    if (i + 1 == at) movedAt = kept;
+  }
+  at = movedAt;
+  return kept;
 }
 
 MdFence MdFence::fromState(const uint16_t state) {

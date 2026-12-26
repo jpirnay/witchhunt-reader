@@ -47,10 +47,18 @@ struct MdLine {
   [[nodiscard]] bool inToc() const { return block == MdBlock::Heading && column < kCodeIndent; }
   // | --- | :-: |, with or without the pipes at its ends.
   [[nodiscard]] bool isTableSeparator() const;
+  // Whether a block of code begins here. `whole`: the line is all there. Of a longer one nobody has seen whether a
+  // ``` closes it again, and 1 KB is no name of a language: it is code in one line, ```{...}```.
+  [[nodiscard]] bool opensFence(bool whole) const;
 };
 
 // The space at the ends of `text`: a space or a tab. A line end is none of a line.
 std::string_view mdTrimmed(std::string_view text);
+
+// Takes out of the start of a line what editors pad a table with: more than four spaces in a row, as many as a list's
+// marker counts, and more than three dashes in a line that is nothing yet but the marks under a header. Space at the
+// line's start stays. Returns the bytes left; `at`, a place behind a space or 0, moves along.
+size_t mdWithoutPadding(char* line, size_t length, size_t& at);
 
 // A block of code between fences, the one thing that reaches over blank lines and decides what a line is.
 class MdFence {

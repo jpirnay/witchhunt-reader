@@ -41,13 +41,14 @@ class MdHtmlWriter final : public TextHtmlWriter, private MdInline::Out {
   void piece(const MdLines::Piece& piece);
   void startLine(const MdLines::Piece& piece);
   void goOn(const MdLines::Piece& piece);
+  void goOnBehindMarks(MdLines::Piece piece);
 
   // How many of the open containers `line` is in. Takes the marks of the quotes among them off it.
   size_t matchContainers(MdLine& line) const;
   [[nodiscard]] bool isInList(size_t depth) const { return depth > 0 && stack_[depth - 1].holder != Holder::Quote; }
   [[nodiscard]] bool isSetInAsCode(const MdLine& line, size_t depth) const;
-  // Whether a line in an open paragraph is one more of it, `depth` as matchContainers() gave it.
-  [[nodiscard]] bool isMoreText(const MdLine& line, const MdLine& innermost, size_t depth) const;
+  // Whether a line in an open paragraph is one more of it, `depth` as matchContainers() gave it. It opens no fence.
+  [[nodiscard]] bool isMoreText(const MdLine& line, size_t depth) const;
   void openContainer(MdLine& line);
   void openItem(MdLine& line);
   void closeContainers(size_t depth);
@@ -73,8 +74,8 @@ class MdHtmlWriter final : public TextHtmlWriter, private MdInline::Out {
   TxtUtf8 utf8_;
   MdLines lines_;
   MdFence fence_;
-  // The line's first piece said all there is to say: a rule, a fence, the marks under a table's header. What such a
-  // line goes on with is no text, and in a table it would be a cell outside a row, where the layout's parser stops.
+  // The line's first piece said all there is to say: a rule, a fence, the marks under a table's header. More of such
+  // marks are no text, and in a table they would be a cell outside a row, where the layout's parser stops.
   bool restIsMarks_ = false;
 
   static constexpr size_t kNoLine = SIZE_MAX;

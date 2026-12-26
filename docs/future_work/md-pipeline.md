@@ -174,10 +174,14 @@ span in a loop the size of the file. Its grammar is kept and its tests are carri
 - **A line or paragraph longer than the buffer** is written in pieces cut at a space. The first piece decides the block.
   What opens in one piece and closes in the next shows its marks. Today's reader holds up to 64 KB of one line in RAM
   instead.
-  Of a rule, a fence and the marks under a table's header the rest is dropped (`restIsMarks_`): an editor that pads a
-  table's columns to their widest cell writes such marks. Columns whose mark is in a later piece are not aligned.
-- **Lookahead** is one line, for one question: is the row after a table's first row a separator. A first row over 2 KB
-  has no header.
+  Behind a rule, a fence and the marks under a table's header more marks are dropped (`restIsMarks_`); text there is a
+  paragraph, in a table a row.
+- **A table padded to its widest cells** has a header and marks as wide as those. Where the start of a line fills the
+  buffer, runs of spaces and of the dashes under a header are cut short (`mdWithoutPadding`), but not in code.
+- **A first line of a fence longer than the buffer** is text, unless the fence is made of `~`: code in one line,
+  ` ```{...}``` `, whose end is not seen yet.
+- **Lookahead** is one line, for one question: is the row after a table's first row a separator. A first row with over
+  2 KB of text has no header.
 - **`MdLines`** cuts a file into lines and pieces for the scan and the writer alike, so both read the same ones.
 
 Checked against markdown-it (CommonMark, tables, `~~`; what is left out below turned off there too) on 1,127 Markdown
