@@ -26,8 +26,9 @@ bool serializeWhole(const char* tag, const char* path, const JsonDocument& doc, 
 enum class Loaded : uint8_t {
   Yes,     // `doc` holds it
   None,    // there is no such file, or it is empty: a first start
-  Broken,  // read to its end, and what it says is not JSON (or it is far too long to be ours)
-  Unread,  // it is there, or may be, and could not be read: the card gave an error, or the heap was short
+  Broken,  // read to its end, and what it says is not JSON
+  Unread,  // it is there, or may be, and could not be read: the card gave an error, the heap was short, or it is longer
+           // than any the firmware saves this way
 };
 
 // Reads the file at `path` into `doc`, a second time when the first one fails. Everything but Yes is logged under tag

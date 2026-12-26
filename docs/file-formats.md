@@ -63,8 +63,8 @@ is loaded, and removes one whose file is there.
 A file that is there and cannot be read (`JsonFile::load()`: a card error, or no memory for it) is not taken for a
 missing one. A save of its store is refused while the file can be read again or cannot be looked for, and the next start
 loads it. One whose content still cannot be read at the save, twice, goes to `<file>.unread` (later ones to `.unread2`
-and `.unread3`; a fourth is removed), and a new file is written. A file that is read whole but holds no JSON is started
-anew. `lcp.json` and `plugin-hosts.json`, which no store holds in RAM, are asked the same way before each change
+and `.unread3`; a fourth is removed), and a new file is written; so does one over 50,000 bytes, longer than any the
+firmware saves this way. A file that is read whole but holds no JSON is started anew. `lcp.json` and `plugin-hosts.json`, which no store holds in RAM, are asked the same way before each change
 (`JsonFile::readToChange()`).
 
 `state.json` is streamed to its file and checked against `measureJson()` the same way.
