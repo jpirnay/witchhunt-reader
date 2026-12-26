@@ -19,6 +19,7 @@
 #include "activities/home/LibraryTab.h"
 #include "network/WebAssets.h"
 #include "util/ButtonPressQueue.h"
+#include "util/PressSpacing.h"
 #include "util/SerialCommandGrammar.h"
 
 #if SERIAL_TEST_API
@@ -59,6 +60,13 @@ std::string sleepScreenBook;
 
 }  // namespace
 
+#else
+namespace {
+
+PressSpacing pressSpacing;
+static_assert(HalGPIO::BTN_POWER < PressSpacing::KEYS);
+
+}  // namespace
 #endif  // SERIAL_TEST_API
 
 // ---- BTN ------------------------------------------------------------------------------------
@@ -108,7 +116,13 @@ void cmdButton(const std::string_view arg) {
       reply("BTN_ERROR:bad press ", arg);
       return;
     }
-    gpio.injectPress(button.index, /*longPress=*/kind == PressKind::Long);
+    // One time for both, so that what take() let through is as far apart for the classifier.
+    const uint32_t now = millis();
+    if (!pressSpacing.take(button.index, now)) {
+      reply("BTN_ERROR:busy");
+      return;
+    }
+    gpio.injectPress(button.index, /*longPress=*/kind == PressKind::Long, now);
     reply("BTN_OK");
 #endif
     return;
