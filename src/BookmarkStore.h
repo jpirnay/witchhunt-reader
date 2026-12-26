@@ -23,9 +23,9 @@ class BookmarkStore {
   using Bookmark = ::Bookmark;
 
   // Load bookmarks from the cache directory (e.g. .crosspoint/epub_<hash>/). What a damaged file
-  // holds before the damage stands. With too little heap, or a card that does not give the file, the
-  // list stays empty and save() is refused: the file may be fine, and is not to be written over from
-  // a part of it.
+  // holds before the damage stands. With too little heap, a card that does not give the file, or a
+  // file of a newer firmware, the list stays empty and save() is refused: the file may be fine, and is not to be
+  // written over from a part of it.
   void load(const std::string& cachePath) {
     using bookmark_file::ReadResult;
 
@@ -56,6 +56,9 @@ class BookmarkStore {
       return;
     }
     if (version < 1 || version > FILE_VERSION) {
+      // A newer firmware's bookmarks stay for it; no firmware wrote a 0.
+      writable = version < 1;
+      LOG_ERR("BKM", "The bookmarks file has version %u", static_cast<unsigned>(version));
       f.close();
       return;
     }
