@@ -109,8 +109,8 @@ constexpr size_t CSS_LENGTH_BYTES = sizeof(int32_t) + sizeof(uint8_t);
 //         + line-height in ems (u32; defined is bit 3 of the font-size flags byte; v30; text-transform is bits 4-6
 //           of that byte, v39)
 //         Lengths are 16.16 (CssLength), the multiplier and the line-height TextScale (v37; floats before)
-//         + the flow word (uint16: writing-mode, direction, text-combine-upright, text-orientation,
-//           unicode-bidi; packFlow; v30; white-space, v35)
+//         + the flow word (uint16: writing-mode, direction, text-combine-upright, unicode-bidi; packFlow; v30;
+//           white-space, v35)
 //         + the initial-letter byte (CssStyle::initialLetter; v35)
 //         + the box (CssBox's three bytes: the borders, the background and the <hr> facts; v35)
 constexpr size_t CSS_FIXED_STYLE_BYTES =
@@ -834,19 +834,6 @@ bool CssParser::interpretWritingMode(const std::string_view v, CssWritingMode& o
   return true;
 }
 
-bool CssParser::interpretTextOrientation(const std::string_view v, CssTextOrientation& out) {
-  if (v == "mixed" || v == "use-glyph-orientation" || v == "initial") {
-    out = CssTextOrientation::Mixed;
-  } else if (v == "upright") {
-    out = CssTextOrientation::Upright;
-  } else if (v == "sideways" || v == "sideways-right") {
-    out = CssTextOrientation::Sideways;
-  } else {
-    return false;
-  }
-  return true;
-}
-
 bool CssParser::interpretTextCombine(const std::string_view v, CssTextCombine& out) {
   // text-combine-upright: none | all | digits [2-4]; -webkit-text-combine and -epub-text-combine: horizontal [n];
   // -ms-text-combine-horizontal takes the unprefixed values.
@@ -1429,9 +1416,6 @@ void CssParser::parseDeclarationIntoStyle(const std::string_view decl, CssStyle&
   if (propNameBuf == "writing-mode" || propNameBuf == "-webkit-writing-mode" || propNameBuf == "-epub-writing-mode" ||
       propNameBuf == "-ms-writing-mode") {
     interpretWritingMode(propValueBuf, style.writingMode);
-  } else if (propNameBuf == "text-orientation" || propNameBuf == "-webkit-text-orientation" ||
-             propNameBuf == "-epub-text-orientation") {
-    interpretTextOrientation(propValueBuf, style.textOrientation);
   } else if (propNameBuf == "text-combine-upright" || propNameBuf == "-webkit-text-combine" ||
              propNameBuf == "-epub-text-combine" || propNameBuf == "-ms-text-combine-horizontal") {
     interpretTextCombine(propValueBuf, style.textCombine);
@@ -2554,19 +2538,20 @@ void CssParser::logResolveStats(const char* context) const {
 }
 
 namespace {
-// The flow properties (CssStyle's writingMode, direction, textCombine, textOrientation, unicodeBidi) and whiteSpace,
-// packed the same way in the rule cache's payload and in the arena's records: bits 0-1, 2-3, 4-6, 7-8, 9-11 and 12-14,
-// each 0 when unset.
+// The flow properties (CssStyle's writingMode, direction, textCombine, unicodeBidi) and whiteSpace, packed the same way
+// in the rule cache's payload and in the arena's records: bits 0-1, 2-3, 4-6, 9-11 and 12-14, each 0 when unset. Bits
+// 7-8 are free: they held text-orientation, which nothing read.
 uint16_t packFlow(const CssStyle& s) {
   return static_cast<uint16_t>(
       (static_cast<unsigned>(s.writingMode) & 3u) | ((static_cast<unsigned>(s.direction) & 3u) << 2) |
-      ((static_cast<unsigned>(s.textCombine) & 7u) << 4) | ((static_cast<unsigned>(s.textOrientation) & 3u) << 7) |
-      ((static_cast<unsigned>(s.unicodeBidi) & 7u) << 9) | ((static_cast<unsigned>(s.whiteSpace) & 7u) << 12));
+      ((static_cast<unsigned>(s.textCombine) & 7u) << 4) | ((static_cast<unsigned>(s.unicodeBidi) & 7u) << 9) |
+      ((static_cast<unsigned>(s.whiteSpace) & 7u) << 12));
 }
 
 // The rule pool's vertical-align byte (compressStyle, extra bit 7): vertical-align's third bit, whether its length is
-// a percentage, whether the length's byte follows, text-transform and part of list-style-type. The flow word is full
-// (packFlow, and bit 15 for initial-letter). The rule cache's payload stores vertical-align in bytes of its own.
+// a percentage, whether the length's byte follows, text-transform and part of list-style-type. The flow word has
+// two bits left (packFlow; bit 15 is initial-letter's). The rule cache's payload stores vertical-align in bytes of its
+// own.
 constexpr uint8_t kPoolVerticalAlignBit = 0x01;
 constexpr uint8_t kPoolVerticalAlignPercent = 0x02;
 constexpr uint8_t kPoolVerticalAlignShift = 0x04;
@@ -2578,7 +2563,6 @@ void unpackFlow(const uint16_t flow, CssStyle& s) {
   s.writingMode = static_cast<CssWritingMode>(flow & 3u);
   s.direction = static_cast<CssDirection>((flow >> 2) & 3u);
   s.textCombine = static_cast<CssTextCombine>((flow >> 4) & 7u);
-  s.textOrientation = static_cast<CssTextOrientation>((flow >> 7) & 3u);
   s.unicodeBidi = static_cast<CssUnicodeBidi>((flow >> 9) & 7u);
   s.whiteSpace = static_cast<CssWhiteSpace>((flow >> 12) & 7u);
 }

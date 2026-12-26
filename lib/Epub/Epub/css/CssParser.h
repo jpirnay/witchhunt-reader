@@ -168,6 +168,7 @@ class CssParser {
   // v41: a font-weight of 501 to 699 is stored as bold; a v40 cache holds it as normal.
   // v42: `float: none` is kept as declared (bit 2 of the cssFloat byte), so it takes a lower rule's float off; a v41
   //      cache holds it as not declared.
+  // v42 also: text-orientation, which nothing read, is no longer kept: bits 7-8 of the flow word are 0.
   static constexpr uint8_t CSS_CACHE_VERSION = 42;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
   // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
@@ -718,7 +719,6 @@ class CssParser {
   // How text runs. Each leaves `out` alone and returns false for inherit, unset, revert and values it does not know,
   // which leaves the property unset: the element takes its parent's value where the property is inherited.
   static bool interpretWritingMode(std::string_view val, CssWritingMode& out);
-  static bool interpretTextOrientation(std::string_view val, CssTextOrientation& out);
   static bool interpretTextCombine(std::string_view val, CssTextCombine& out);
   static bool interpretDirection(std::string_view val, CssDirection& out);
   static bool interpretUnicodeBidi(std::string_view val, CssUnicodeBidi& out);

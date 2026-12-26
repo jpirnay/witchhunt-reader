@@ -496,10 +496,9 @@ bool stylesEqual(const CssStyle& a, const CssStyle& b) {
          len(a.paddingRight) == len(b.paddingRight) && len(a.imageHeight) == len(b.imageHeight) &&
          len(a.imageWidth) == len(b.imageWidth) && a.fontFamily == b.fontFamily &&
          a.colorTransparent == b.colorTransparent && a.opacityZero == b.opacityZero &&
-         a.visibilityHidden == b.visibilityHidden && a.writingMode == b.writingMode &&
-         a.textOrientation == b.textOrientation && a.textCombine == b.textCombine && a.direction == b.direction &&
-         a.unicodeBidi == b.unicodeBidi && a.textEmphasis == b.textEmphasis && a.whiteSpace == b.whiteSpace &&
-         a.initialLetter == b.initialLetter && a.textTransform == b.textTransform &&
+         a.visibilityHidden == b.visibilityHidden && a.writingMode == b.writingMode && a.textCombine == b.textCombine &&
+         a.direction == b.direction && a.unicodeBidi == b.unicodeBidi && a.textEmphasis == b.textEmphasis &&
+         a.whiteSpace == b.whiteSpace && a.initialLetter == b.initialLetter && a.textTransform == b.textTransform &&
          definedEqual(a.defined, b.defined) && std::memcmp(a.box.bytes(), b.box.bytes(), CssBox::kBytes) == 0;
 }
 }  // namespace
@@ -714,7 +713,7 @@ TEST(CssParserArena, ResidentPreservesAllStyleFields) {
       ".c { display: none; }\n"
       ".d { display: inline; }\n"
       ".e { color: transparent; opacity: 0; visibility: hidden; }\n"
-      ".f { -webkit-writing-mode: vertical-lr; -webkit-text-orientation: upright; text-combine-upright: digits 3; "
+      ".f { -webkit-writing-mode: vertical-lr; text-combine-upright: digits 3; "
       "direction: rtl; unicode-bidi: isolate-override; text-align: end; }\n"
       ".g { writing-mode: vertical-rl; }\n"  // a rule with nothing else is kept
       ".h { text-emphasis-style: none; }\n"
@@ -765,7 +764,6 @@ TEST(CssParserArena, ResidentPreservesAllStyleFields) {
   EXPECT_EQ(TextScale::percent(160), heapStyles[0].lineHeightEm);
   const CssStyle& flow = heapStyles[7];
   EXPECT_EQ(CssWritingMode::VerticalLr, flow.writingMode) << "the flow word did not survive the disk cache";
-  EXPECT_EQ(CssTextOrientation::Upright, flow.textOrientation);
   EXPECT_EQ(CssTextCombine::Digits3, flow.textCombine);
   EXPECT_EQ(CssDirection::Rtl, flow.direction);
   EXPECT_EQ(CssUnicodeBidi::IsolateOverride, flow.unicodeBidi);
