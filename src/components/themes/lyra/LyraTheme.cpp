@@ -47,7 +47,6 @@ namespace {
 constexpr int hPaddingInSelection = 8;
 constexpr int cornerRadius = 6;
 constexpr int topHintButtonY = 345;
-constexpr int maxListValueWidth = 200;
 constexpr int mainMenuIconSize = 32;
 constexpr int listIconSize = 24;
 constexpr int mainMenuColumns = 2;
@@ -315,15 +314,18 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
 
     // Draw name
     int valueWidth = 0;
-    std::string valueText = "";
+    BodyText::Fitted value;
+    auto itemName = rowTitle(i);
     if (rowValue != nullptr) {
-      valueText = rowValue(i);
-      valueText = renderer.truncatedText(UI_10_FONT_ID, valueText.c_str(), maxListValueWidth);
-      valueWidth = renderer.getTextWidth(UI_10_FONT_ID, valueText.c_str()) + hPaddingInSelection;
+      const std::string valueText = rowValue(i);
+      value =
+          BodyText::fitRowValue(renderer, valueText.c_str(), UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                                renderer.getTextWidth(UI_10_FONT_ID, itemName.c_str()), hPaddingInSelection, textWidth);
+      if (!value.lines.empty()) valueWidth = renderer.getTextWidth(value.fontId, value.lines.front().c_str());
+      valueWidth += hPaddingInSelection;
       rowTextWidth -= valueWidth;
     }
 
-    auto itemName = rowTitle(i);
     if (i == selectedIndex) SerialTestApi::noteSelection(i, itemName.c_str());  // CMD:STATE sel=, label=
     const bool isSeparator = UITheme::isSeparatorTitle(itemName);
     touchBand.addRow(itemY, rowHeight, !isSeparator);
@@ -336,8 +338,9 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
       continue;
     }
 
-    auto item = renderer.truncatedText(UI_10_FONT_ID, itemName.c_str(), rowTextWidth);
-    renderer.drawText(UI_10_FONT_ID, textX, itemY + 7, item.c_str(), ink);
+    const auto title =
+        BodyText::fitLine(renderer, itemName.c_str(), UI_10_FONT_ID, EpdFontFamily::REGULAR, rowTextWidth);
+    BodyText::drawLine(renderer, title, UI_10_FONT_ID, EpdFontFamily::REGULAR, textX, itemY + 7, ink);
 
     if (rowIcon != nullptr) {
       UIIcon icon = rowIcon(i);
@@ -376,15 +379,16 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
     }
 
     // Draw value
-    if (!valueText.empty()) {
+    if (!value.lines.empty()) {
       if (selected && highlightValue) {
         renderer.fillRoundedRect(
             rect.x + contentWidth - LyraMetrics::values.contentSidePadding - hPaddingInSelection - valueWidth, itemY,
             valueWidth + hPaddingInSelection, rowHeight, cornerRadius, Color::Black);
       }
 
-      renderer.drawText(UI_10_FONT_ID, rect.x + contentWidth - LyraMetrics::values.contentSidePadding - valueWidth,
-                        itemY + 6, valueText.c_str(), ink && !(selected && highlightValue));
+      BodyText::drawLine(renderer, value, UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                         rect.x + contentWidth - LyraMetrics::values.contentSidePadding - valueWidth, itemY + 6,
+                         ink && !(selected && highlightValue));
     }
   }
 
