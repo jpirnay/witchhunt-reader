@@ -153,10 +153,13 @@ traces themselves were not measured.
 
 `test/epub_pipeline/PagePreviewTest.cpp` lays out every page of the test corpus alone, with the settings unchanged, and
 compares it with the page of the whole chapter by the place of every word, picture and table row: 1,925 of 2,004 pages
-are the same. The others are of three kinds: a page inside a paragraph of hundreds of words, whose lines are broken in
-parts of it that start elsewhere; a table's rows without the header row repeated above them; a picture that shares its
-place in the text with the one before. The test allows 85 and fails above that. For the reader the difference lasts
-until the next turn.
+are the same. Of the other 79, 55 are pages inside a paragraph of hundreds of words, whose lines are broken in parts of
+it that start elsewhere, and 12 are a table's rows without the header row repeated above them. Four have no place, for a
+picture the search cannot tell from another one (above): the chapter is laid out for them. Three lack a picture at their
+top, a background picture alone on its page and two in the outer cell of a nested table. The last five differ by an
+indent, the space above the first line, the lower edge of a box from the page before, or the text of a `<style>` in the
+body, which the chapter printed. The test allows 85 and fails above that. For the reader the difference lasts until the
+next turn.
 
 `PagePreview.LeadsBackToTheChaptersOwnPages` turns on from every page of the corpus after a change of the layout, and
 puts the pages' words together: 1,908 of 1,913 runs give the chapter's text, nothing twice and nothing left out. The
