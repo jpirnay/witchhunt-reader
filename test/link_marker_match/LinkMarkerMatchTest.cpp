@@ -254,3 +254,66 @@ TEST(LinkMarkerMatch, OnlyTheLastTokenOfACutTextMayBeTheFrontOfAWord) {
             2);
   EXPECT_TRUE(done);
 }
+
+// --- A word split over two lines ---
+
+namespace {
+
+// As runLength, of words that each end their line.
+bool matchesOverLines(const std::string& marker, const std::vector<std::string>& words,
+                      const LinkMarkerMatch::LineEnd lineEnd, const bool markerCut = false) {
+  size_t pos = 0;
+  for (const std::string& word : words) {
+    if (!LinkMarkerMatch::consumeToken(marker.c_str(), marker.size(), pos, word.c_str(), word.size(),
+                                       /*nextGlued=*/false, markerCut, lineEnd)) {
+      return false;
+    }
+  }
+  return LinkMarkerMatch::complete(marker.c_str(), marker.size(), pos);
+}
+
+using LinkMarkerMatch::LineEnd;
+
+}  // namespace
+
+TEST(LinkMarkerMatch, AHyphenatedWordMatches) {
+  EXPECT_TRUE(matchesOverLines("Chapter", {"Chap-", "ter"}, LineEnd::Yes));
+  EXPECT_TRUE(matchesOverLines("Donaudampfschifffahrt", {"Donau-", "dampf-", "schifffahrt"}, LineEnd::Yes));
+  EXPECT_TRUE(matchesOverLines("The Chapter", {"The", "Chap-", "ter"}, LineEnd::Yes));
+  EXPECT_TRUE(
+      matchesOverLines("\xC3\x9C"
+                       "bersicht",
+                       {"\xC3\x9C"
+                        "ber-",
+                        "sicht"},
+                       LineEnd::Yes));
+  // Not in the middle of a line, where nothing was split, nor on to another word.
+  EXPECT_FALSE(matchesOverLines("Chapter", {"Chap-", "ter"}, LineEnd::No));
+  EXPECT_FALSE(matchesOverLines("Chapter", {"Chap-", "man"}, LineEnd::Yes));
+}
+
+TEST(LinkMarkerMatch, AWordSplitAtADashOfItsOwnMatches) {
+  EXPECT_TRUE(matchesOverLines("Jean-Luc", {"Jean-", "Luc"}, LineEnd::Yes));
+  EXPECT_TRUE(
+      matchesOverLines("1914\xE2\x80\x93"
+                       "1918",
+                       {"1914\xE2\x80\x93", "1918"}, LineEnd::Yes));
+  EXPECT_FALSE(matchesOverLines("Jean-Luc", {"Jean-", "Luc"}, LineEnd::No));
+}
+
+// In a column narrower than the word it is cut anywhere, without a hyphen: the front has the line to itself.
+TEST(LinkMarkerMatch, AWordCutAtAColumnsEdgeMatches) {
+  EXPECT_TRUE(matchesOverLines("Chapter", {"Chap", "ter"}, LineEnd::Alone));
+  EXPECT_FALSE(matchesOverLines("Chapter", {"Chap", "ter"}, LineEnd::Yes));
+}
+
+TEST(LinkMarkerMatch, TwoNumbersOnLinesOfTheirOwnAreNotALink) {
+  EXPECT_FALSE(matchesOverLines("12", {"1", "2"}, LineEnd::Alone));
+  EXPECT_FALSE(matchesOverLines("12", {"1", "2"}, LineEnd::Yes));
+}
+
+// The stored text ends inside the word, and the page splits the word before or after that place.
+TEST(LinkMarkerMatch, ACutTextMatchesAHyphenatedWord) {
+  EXPECT_TRUE(matchesOverLines("The Speck", {"The", "Spec-", "kled"}, LineEnd::Yes, /*markerCut=*/true));
+  EXPECT_TRUE(matchesOverLines("The Speck", {"The", "Speckled-"}, LineEnd::Yes, /*markerCut=*/true));
+}

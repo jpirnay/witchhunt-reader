@@ -22,7 +22,8 @@ struct TableLinks : PlacedChapter {
   std::map<int, int> linksOfPage;
   int links = 0;
   int pageCount = 0;
-  int taps = 0;  // the boxes found for them
+  int taps = 0;       // the boxes found for them
+  int lineCount = 0;  // the most a cell has
   struct Box {
     int left, top, right, bottom;
   };
@@ -88,6 +89,28 @@ struct TableLinks : PlacedChapter {
       });
       EXPECT_TRUE(drawnThere) << box.left << "," << box.top;
     }
+  }
+
+  // Only that every link has its box: a link's words are not its name here.
+  int tapsOf(const std::string& body) {
+    const std::vector<SyntheticFile> files = {{"other.xhtml", "application/xhtml+xml", "<html><body/></html>"}};
+    const std::string epub = syntheticBook(work, books, body, files)->getPath();
+    const std::string cache = (work / ("cache" + std::to_string(books++))).string();
+    int found = 0;
+    EXPECT_TRUE(pipeline_harness::forEachPage(
+        epub, cache, profile, [&](int, const Section&, const Page& page, GfxRenderer& renderer) {
+          links += static_cast<int>(page.footnotes.size());
+          for (const auto& element : page.elements) {
+            if (element->getTag() != TAG_PageTable) continue;
+            for (const auto& row : static_cast<const PageTableFragment&>(*element).getRows()) {
+              for (const auto& cell : row.cells) lineCount = std::max(lineCount, static_cast<int>(cell.lines.size()));
+            }
+          }
+          visitPageLinkBoxes(
+              renderer, page, page.footnotes, profile.fontId, 0, 0,
+              [](void* ctx, int, int, int, int, size_t) { ++*static_cast<int*>(ctx); }, &found);
+        }));
+    return found;
   }
 
   void layOut(const std::string& body) {
@@ -209,6 +232,23 @@ TEST_F(TableLinks, ATableInACellKeepsThemToo) {
   layOut(body + "</table>" + words(30) + link(501) + "</td></tr></table><p>" + link(502) + "</p>");
   EXPECT_GT(pageCount, 3);
   expectEachWhereItIsDrawn(63);
+}
+
+// A column too narrow for a link's word splits it, and one link not found loses every later one of its page too.
+TEST_F(TableLinks, AWordSplitOverTwoLinesIsFound) {
+  for (const bool hyphenation : {true, false}) {
+    SCOPED_TRACE(hyphenation ? "hyphenated" : "cut at the column's edge");
+    profile.hyphenationEnabled = hyphenation;
+    links = lineCount = 0;
+    std::string row = "<tr>";
+    for (int i = 0; i < 6; ++i) {
+      row += "<td><a href=\"other.xhtml#a\">Internationalization</a></td><td>" + link(i) + "</td>";
+      if (i == 2) row += "</tr><tr>";
+    }
+    EXPECT_EQ(12, tapsOf("<table>" + row + "</tr></table>"));
+    EXPECT_EQ(12, links);
+    EXPECT_GT(lineCount, 1) << "nothing was split";
+  }
 }
 
 // A link around a picture has no words: it goes where the picture does, for the picture is what the reader taps.
