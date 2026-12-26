@@ -257,8 +257,8 @@ constexpr size_t TABLE_BUFFER_SSO_CAPACITY = 15;
 // One buffered cell: BufferedTableCell (its picture list, colSpan/isHeader, the owning
 // pointer) plus the heap-allocated ParsedText and its five empty vectors.
 constexpr size_t TABLE_BUFFER_BYTES_PER_CELL = 128;
-// One picture of a cell: its CellPicture (two std::string and a size, 52 B on the device) and a part of the list's
-// growth headroom. A path or a name past the strings' own room is charged beside it.
+// One picture of a cell: its CellPicture (two std::string, a size and a link, 56 B on the device) and a part of the
+// list's growth headroom. A path or a name past the strings' own room is charged beside it.
 constexpr size_t TABLE_BUFFER_BYTES_PER_PICTURE = 80;
 
 // The separate 96-word bound on a single cell is gone. It existed only because the old whole-table
@@ -3981,6 +3981,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->currentTable->packer.xInset =
         (self->currentTable->contentWidth < self->viewportWidth) ? tableBlockStyle.leftInset() : 0;
     self->currentTable->packer.hasBorder = self->currentTable->hasBorder;
+    self->currentTable->packer.rtl = self->currentTable->rtl;
     self->currentTable->marginBottom = std::max<int16_t>(tableBlockStyle.marginBottom, 0);
     if (!self->placeSpaceAbove(tableBlockStyle.marginTop)) return;
     self->measureTable();
@@ -5686,15 +5687,19 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
     if ((self->currentFootnote.number[0] != '\0' || self->currentFootnoteHoldsImage_) &&
         self->currentFootnote.href[0] != '\0') {
       FootnoteEntry entry = self->currentFootnote;
-      // In the parser's tokens, as each line counts them: a token layout merged counts as its parts.
-      int wordIndex = self->wordsExtractedInBlock +
-                      (self->currentTextBlock ? static_cast<int>(self->currentTextBlock->sourceTokenCount()) : 0);
+      const int wordIndex = self->tokenOfLink();
       // The block's links wait here for the line that ends them, and a table of contents is one block of dozens:
       // Pride and Prejudice's holds 63, an 8.4 KB list once it doubles. A link is worth less than the chapter, so
       // without a heap block to grow the list it is dropped rather than the build aborted (X3, 2026-11-13: abort()
       // in this push_back, building that chapter with 21 KB as the largest block).
       if (heapReserveFor(self->pendingFootnotes, 1)) {
         self->pendingFootnotes.push_back({wordIndex, entry});
+        if (self->currentTableCell) {
+          ++self->currentTableCell->links;
+          // Held with its row, and counted with it: a row of too many goes out as paragraphs, which place them as they
+          // come.
+          self->currentTable->pendingRowBytes += sizeof(self->pendingFootnotes[0]);
+        }
       } else {
         self->noteCapOverflow(kCapFootnotesPerPage, "footnote links: no heap block to grow the list");
       }
@@ -5835,6 +5840,17 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
       }
     }
   }
+}
+
+int ChapterHtmlSlimParser::tokenOfLink() const {
+  // In the parser's tokens, as each line counts them: a token layout merged counts as its parts.
+  if (!currentTableCell) {
+    return wordsExtractedInBlock + (currentTextBlock ? static_cast<int>(currentTextBlock->sourceTokenCount()) : 0);
+  }
+  const ParsedText* const text = currentTableCell->text.get();
+  if (!text || currentFootnote.number[0] == '\0') return kLinkOfPicture;
+  // A cell's first part starts a block of its own (layOutCellText), and with it the count.
+  return (text->isContinuation() ? wordsExtractedInBlock : 0) + static_cast<int>(text->sourceTokenCount());
 }
 
 int ChapterHtmlSlimParser::lineTokensSoFar() const {
@@ -6545,14 +6561,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
   // Every emitPage() that this line could trigger is above, so completedPageCount is now the page the line is going
   // on: the page any anchor waiting on a word of it should name.
   flushAnchorsInRange(0, wordsExtractedInBlock);
-  auto footnoteIt = pendingFootnotes.begin();
-  while (footnoteIt != pendingFootnotes.end() && footnoteIt->first <= wordsExtractedInBlock) {
-    if (!currentPage->addFootnote(footnoteIt->second.number, footnoteIt->second.href)) {
-      noteCapOverflow(kCapFootnotesPerPage, "footnote links per page");
-    }
-    ++footnoteIt;
-  }
-  pendingFootnotes.erase(pendingFootnotes.begin(), footnoteIt);
+  placeFootnotes(wordsExtractedInBlock);
 
   // Apply horizontal left inset (margin + padding) as x position offset.
   // For lines that overlap an active left float zone, also shift right by the zone
@@ -6871,14 +6880,25 @@ void ChapterHtmlSlimParser::makePages() {
   if (currentTextBlock) currentTextBlock->getBlockStyle().clearVerticalSpacing();
 }
 
+void ChapterHtmlSlimParser::placeFootnotes(const int reached) {
+  if (pendingFootnotes.size() <= laterCellsLinks_) return;
+  const auto end = pendingFootnotes.end() - static_cast<ptrdiff_t>(laterCellsLinks_);
+  auto left = pendingFootnotes.begin();
+  for (auto it = left; it != end; ++it) {
+    if (it->first > reached) {
+      if (left != it) *left = *it;
+      ++left;
+    } else if (!currentPage->addFootnote(it->second.number, it->second.href)) {
+      noteCapOverflow(kCapFootnotesPerPage, "footnote links per page");
+    }
+  }
+  pendingFootnotes.erase(left, end);
+}
+
 void ChapterHtmlSlimParser::placeLeftoverFootnotes() {
   // addLineToPage hands a link to the page of its last word. This catches those it does not see: a word index that
   // equals the block's size, a link around an image alone.
-  if (pendingFootnotes.empty() || !currentPage) return;
-  for (const auto& [idx, fn] : pendingFootnotes) {
-    if (!currentPage->addFootnote(fn.number, fn.href)) noteCapOverflow(kCapFootnotesPerPage, "footnote links per page");
-  }
-  pendingFootnotes.clear();
+  if (currentPage) placeFootnotes(INT_MAX);
 }
 
 void ChapterHtmlSlimParser::settleAnchorsAfterBlock() {
@@ -7162,6 +7182,8 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // a grid waited for the next ordinary paragraph instead -- measured ten pages later on a book
   // whose notes are one long table.
   flushAnchorsAwaitingLine(completedPageCount);
+  // Its links as well: each page of the table lists those of its rows.
+  placeLeftoverFootnotes();
 
   // Free the row's words. Everything above exists to make this possible one row at a time.
   t.pendingRow.cells.clear();
@@ -7259,6 +7281,7 @@ void ChapterHtmlSlimParser::takeTableImage(const std::string& src, const std::st
     nameTableImage(alt);
     return;
   }
+  picture.linkHash = linkOpenAtImage();
 
   if (!currentTableCell) {
     // Inside a table inside a table and in none of its cells: below the text before it, as a degraded cell's is.
@@ -7324,6 +7347,7 @@ std::unique_ptr<ImageBlock> ChapterHtmlSlimParser::buildImage(const CellPicture&
     return nullptr;
   }
   turnIfVertical(image.get());
+  if (leavesRoomToTurn(displayWidth, displayHeight)) image->setLinkHash(picture.linkHash);
   return image;
 }
 
@@ -7598,15 +7622,23 @@ void ChapterHtmlSlimParser::trimLinkText() {
   text[textLen] = '\0';
 }
 
-uint32_t ChapterHtmlSlimParser::imageLinkHash(const int width, const int height) {
+uint32_t ChapterHtmlSlimParser::linkOpenAtImage() {
   if (!insideFootnoteLink || currentFootnote.href[0] == '\0') return 0;
   if (currentFootnoteLeadsToDocument_ < 0) {
     currentFootnoteLeadsToDocument_ = linkLeadsToDocument(currentFootnote.href) ? 1 : 0;
   }
   if (currentFootnoteLeadsToDocument_ == 0) return 0;
   currentFootnoteHoldsImage_ = true;
-  if (2 * static_cast<int64_t>(width) * height > static_cast<int64_t>(viewportWidth) * viewportHeight) return 0;
   return linkHrefHash(currentFootnote.href);
+}
+
+bool ChapterHtmlSlimParser::leavesRoomToTurn(const int width, const int height) const {
+  return 2 * static_cast<int64_t>(width) * height <= static_cast<int64_t>(viewportWidth) * viewportHeight;
+}
+
+uint32_t ChapterHtmlSlimParser::imageLinkHash(const int width, const int height) {
+  const uint32_t link = linkOpenAtImage();
+  return leavesRoomToTurn(width, height) ? link : 0;
 }
 
 const ChapterHtmlSlimParser::PendingLineImage* ChapterHtmlSlimParser::pendingLineImage(const uint16_t id) const {
@@ -7895,7 +7927,9 @@ bool ChapterHtmlSlimParser::degradeRowAtOpenCell(const char* reason) {
     std::optional<uint32_t> openStart;
     if (open.text) openStart = open.text->firstWordVisibleOffset();
     const PinnedPlacement beforeOpenCell(*this, openStart ? *openStart : placementOffset());
+    laterCellsLinks_ = open.links;
     degradeRow(reason);
+    laterCellsLinks_ = 0;
   }
 
   // The open cell's words come after everything buffered before it, in document order. Its images
@@ -7905,7 +7939,9 @@ bool ChapterHtmlSlimParser::degradeRowAtOpenCell(const char* reason) {
     BufferedTableCell chunk;
     chunk.text = std::move(open.text);
     chunk.isHeader = open.isHeader;
+    chunk.links = open.links;
     ok = emitCellAsParagraph(chunk, /*emitImage=*/false);
+    open.links = chunk.links;
   }
   open.text = makeCellText();
   if (!open.text) return false;  // the parse stops; the open cell is left out (currentTableCell stays null)
@@ -8007,7 +8043,14 @@ void ChapterHtmlSlimParser::emitRowImagesAsBlocks(BufferedTableRow& row) {
   // full-width block image below them, one per line — same as any other block image. Runs after
   // emitRowAsParagraphs, which has already released every cell's ParsedText, so the image decodes
   // below get the heap the text was holding.
-  for (auto& cell : row.cells) placePicturesAsBlocks(cell.pictures);
+  const size_t openCellsLinks = laterCellsLinks_;
+  for (const auto& cell : row.cells) laterCellsLinks_ += cell.links;
+  for (auto& cell : row.cells) {
+    placePicturesAsBlocks(cell.pictures);
+    laterCellsLinks_ -= cell.links;
+    placeLeftoverFootnotes();
+  }
+  laterCellsLinks_ = openCellsLinks;
 }
 
 void ChapterHtmlSlimParser::placePicturesAsBlocks(std::vector<CellPicture>& pictures) {
@@ -8340,10 +8383,10 @@ void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
   if (!tableGrowthFault(fragmentAllocLeft()))
 #endif
   {
-    fragment = makeUniqueNoThrow<PageTableFragment>(packer.cols, packer.widths, packer.totalWidth, fragTotalHeight,
-                                                    cellLineHeight(), std::move(packer.rows),
-                                                    /*xPos=*/packer.xInset,
-                                                    /*yPos=*/static_cast<int16_t>(currentPageNextY), packer.hasBorder);
+    fragment = makeUniqueNoThrow<PageTableFragment>(
+        packer.cols, packer.widths, packer.totalWidth, fragTotalHeight, cellLineHeight(), std::move(packer.rows),
+        /*xPos=*/packer.xInset,
+        /*yPos=*/static_cast<int16_t>(currentPageNextY), packer.hasBorder, packer.rtl);
   }
   if (!fragment) {
     // The rows are packed text the section has no other copy of: stop the build, which marks the section truncated,
@@ -8427,15 +8470,22 @@ bool ChapterHtmlSlimParser::emitCellAsParagraph(BufferedTableCell& cell, const b
   // path peak at buffer + emit simultaneously.
   std::unique_ptr<ParsedText> text = std::move(cell.text);
 
+  const size_t linksBefore = pendingFootnotes.size();
   if (text && !text->isEmpty() && !layOutCellText(*text, /*includeLastLine=*/true)) {
     return false;  // parse already stopped; cell text freed on return
   }
   text.reset();  // free the words before the image decode below needs contiguous heap
+  if (currentPage) placeFootnotes(kLinkOfPicture - 1);
+  // What is left waits for the cell's pictures.
+  cell.links -= std::min<size_t>(cell.links, linksBefore - pendingFootnotes.size());
 
   // degradeRow() emits images in a second pass (emitRowImagesAsBlocks) to keep all of the row's
   // text above all of its images, matching the historical fallback order. A cell closed while
   // already degraded has no second pass, so it emits its images inline here.
-  if (emitImage) placePicturesAsBlocks(cell.pictures);
+  if (emitImage) {
+    placePicturesAsBlocks(cell.pictures);
+    placeLeftoverFootnotes();
+  }
   return true;
 }
 
@@ -8444,11 +8494,15 @@ bool ChapterHtmlSlimParser::emitRowAsParagraphs(BufferedTableRow& row) {
   // Each cell's ParsedText is released as it is laid out (see emitCellAsParagraph), so the
   // buffer shrinks while the emit grows instead of both peaking together. The cell shells stay
   // until emitRowImagesAsBlocks has run — it still needs the pictures — and are dropped by the caller.
+  const size_t openCellsLinks = laterCellsLinks_;
+  for (const auto& cell : row.cells) laterCellsLinks_ += cell.links;
   for (auto& cell : row.cells) {
+    laterCellsLinks_ -= cell.links;
     if (!emitCellAsParagraph(cell, /*emitImage=*/false)) {
       // Heap guard stopped the parse. Drop the remaining buffered text now rather than holding it
       // until the row is destroyed; nothing further will be laid out.
       for (auto& c : row.cells) c.text.reset();
+      laterCellsLinks_ = openCellsLinks;
       return false;
     }
   }

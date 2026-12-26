@@ -91,9 +91,9 @@ bool PageImage::serialize(serialization::BufferedFileWriter& out) {
   out.writePod(xPos);
   out.writePod(yPos);
   // A flags byte, and the link's hash after it when it has one: a block image costs one byte.
-  const uint8_t flags = static_cast<uint8_t>((inLine_ ? kInLine : 0) | (linkHash_ != 0 ? kLinked : 0));
+  const uint8_t flags = static_cast<uint8_t>((inLine_ ? kInLine : 0) | (linkHash() != 0 ? kLinked : 0));
   out.writePod(flags);
-  if (linkHash_ != 0) out.writePod(linkHash_);
+  if (linkHash() != 0) out.writePod(linkHash());
 
   // serialize ImageBlock
   return imageBlock->serialize(out);
@@ -423,7 +423,7 @@ bool PageTableFragment::serialize(serialization::BufferedFileWriter& out) {
   out.writePod(totalWidth);
   out.writePod(totalHeight);
   out.writePod(lineHeight);
-  out.writePod(hasBorder);
+  out.writePod(static_cast<uint8_t>((hasBorder ? kBorder : 0) | (rtl ? kRtl : 0)));
   for (uint8_t c = 0; c < columnCount; c++) out.writePod(columnWidths[c]);
   const uint16_t rowCount = static_cast<uint16_t>(rows.size());
   out.writePod(rowCount);
@@ -443,6 +443,7 @@ bool PageTableFragment::serialize(serialization::BufferedFileWriter& out) {
       const uint8_t imageCount = static_cast<uint8_t>(cell.images.size());  // MAX_CELL_IMAGES at most
       out.writePod(imageCount);
       for (const auto& image : cell.images) {
+        out.writePod(image->linkHash());
         if (!image->serialize(out)) return false;
       }
     }
@@ -468,8 +469,12 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
     return nullptr;
   }
 
-  bool hasBorder;
-  in.readPod(hasBorder);
+  uint8_t flags = 0;
+  in.readPod(flags);
+  if ((flags & ~(kBorder | kRtl)) != 0) {
+    LOG_ERR("PGE", "TableFragment: unknown flags 0x%02X", flags);
+    return nullptr;
+  }
 
   TableColumnWidths columnWidths{};
   uint32_t widthSum = 0;
@@ -536,11 +541,14 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
         return nullptr;
       }
       for (uint8_t i = 0; i < imageCount; i++) {
+        uint32_t linkHash = 0;
+        in.readPod(linkHash);
         auto image = ImageBlock::deserialize(in);
         if (!image) {
           LOG_ERR("PGE", "TableFragment: ImageBlock deserialize failed at row %u cell %u", r, c);
           return nullptr;
         }
+        image->setLinkHash(linkHash);
         cell.images.push_back(std::move(image));
       }
       row.cells.push_back(std::move(cell));
@@ -549,7 +557,8 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
   }
 
   return std::unique_ptr<PageTableFragment>(new PageTableFragment(columnCount, columnWidths, totalWidth, totalHeight,
-                                                                  lineHeight, std::move(rows), xPos, yPos, hasBorder));
+                                                                  lineHeight, std::move(rows), xPos, yPos,
+                                                                  (flags & kBorder) != 0, (flags & kRtl) != 0));
 }
 
 void Page::render(GfxRenderer& renderer, const int fontId, const int xOffsetIn, const int yOffsetIn,

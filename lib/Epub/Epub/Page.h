@@ -124,18 +124,19 @@ class PageImage final : public PageElement {
   std::unique_ptr<ImageBlock> imageBlock;
   // Set in a line of text (an inline image), not a block of its own.
   bool inLine_ = false;
-  // The internal link the image is inside (linkHrefHash of its href); 0: none.
-  uint32_t linkHash_ = 0;
   // The serialized flags byte.
   static constexpr uint8_t kInLine = 0x01;
   static constexpr uint8_t kLinked = 0x02;
 
  public:
+  // linkHash: the link it is inside, where the block does not have it yet.
   PageImage(std::unique_ptr<ImageBlock> block, const int16_t xPos, const int16_t yPos, const bool inLine = false,
             const uint32_t linkHash = 0)
-      : PageElement(xPos, yPos), imageBlock(std::move(block)), inLine_(inLine), linkHash_(linkHash) {}
+      : PageElement(xPos, yPos), imageBlock(std::move(block)), inLine_(inLine) {
+    if (linkHash != 0) imageBlock->setLinkHash(linkHash);
+  }
   bool isInLine() const { return inLine_; }
-  uint32_t linkHash() const { return linkHash_; }
+  uint32_t linkHash() const { return imageBlock->linkHash(); }
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   void renderWithForceLoad(GfxRenderer& renderer, int xOffset, int yOffset, bool forceLoad,
                            bool monochromeOutput = true, bool alsoCacheOtherVariant = false);
@@ -226,10 +227,15 @@ class PageTableFragment final : public PageElement {
   // In a bordered table each row stands under a line of its own, the first under the box's.
   int rowLine() const { return hasBorder ? 1 : 0; }
   bool hasBorder = true;
+  bool rtl = false;  // each row's cells stand here from left to right, and are read from the right
+  // The serialized flags byte.
+  static constexpr uint8_t kBorder = 0x01;
+  static constexpr uint8_t kRtl = 0x02;
 
  public:
   PageTableFragment(uint8_t colCount, const TableColumnWidths& columnWidths, uint16_t totalWidth, uint16_t totalHeight,
-                    uint16_t lineHeight, std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true)
+                    uint16_t lineHeight, std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true,
+                    bool rtl = false)
       : PageElement(xPos, yPos),
         columnCount(colCount),
         columnWidths(columnWidths),
@@ -237,7 +243,8 @@ class PageTableFragment final : public PageElement {
         totalHeight(totalHeight),
         lineHeight(lineHeight),
         rows(std::move(rows)),
-        hasBorder(hasBorder) {}
+        hasBorder(hasBorder),
+        rtl(rtl) {}
 
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   // The height a cell's lines and its graphics take between its paddings, as render() places them: what its row's
