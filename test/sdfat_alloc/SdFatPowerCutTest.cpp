@@ -580,9 +580,10 @@ TEST_P(SdFatPowerCut, AFolderGoesOnWhateverTheCutLeft) {
   EXPECT_GT(cutsTried, 500u);
 }
 
-// A file by both names, after a cut in the middle of a rename. The firmware finds such pairs without knowing it: it
-// removes the copy that a save had set aside, writes a temporary file anew, or the user removes what looks like a
-// second copy of a book. Whichever name goes, the file stays whole by the other.
+// A file or a folder by both names, after a cut in the middle of a rename. The firmware finds such pairs without
+// knowing it: it removes the copy that a save had set aside, writes a temporary file anew, or the user removes what
+// looks like a second copy of a book, or of a folder of books. Whichever name goes, the file stays whole by the other,
+// and the folder keeps its files.
 TEST_P(SdFatPowerCut, EitherNameOfACutRenameCanGo) {
   enum class Way : uint8_t { Remove, Rewrite, Shorten, RenameAndRemove };
   constexpr char kThird[] = "/box/the file by a third name.bin";
@@ -607,21 +608,32 @@ TEST_P(SdFatPowerCut, EitherNameOfACutRenameCanGo) {
           const char* goes = oldGoes ? kObject : target;
           const char* stays = oldGoes ? target : kObject;
           for (const Way way : {Way::Remove, Way::Rewrite, Way::Shorten, Way::RenameAndRemove}) {
-            if (operation == Operation::MoveFolder && way != Way::Remove) continue;
+            if (operation == Operation::MoveFolder && way == Way::Shorten) continue;
             SCOPED_TRACE(std::string(nameOf(operation)) + ", " + std::to_string(padding) +
                          " files before it, the power gone after " + std::to_string(cut) + " of " +
                          std::to_string(writes.size()) + " writes, " + goes + " goes, way " +
                          std::to_string(static_cast<int>(way)));
             Mounted m(sectors_, image);
             if (operation == Operation::MoveFolder) {
-              // What is in it goes by either name. The folder itself stays, and holds new files.
-              EXPECT_TRUE(removeWhateverItIs(m, goes));
+              const std::string inIt = std::string(stays) + (kInObject + strlen(kObject));
+              if (way == Way::Rewrite) {
+                // Emptied file by file, it is empty by both names: they are one folder. It holds new files.
+                for (const std::string& file : list(m, goes)) EXPECT_TRUE(m.vol.remove(file.c_str()));
+                EXPECT_TRUE(list(m, stays).empty());
+                EXPECT_TRUE(m.put(inIt.c_str(), m.first()));
+                EXPECT_TRUE(m.vol.rmdir(goes));
+              } else if (way == Way::Remove) {
+                EXPECT_TRUE(m.vol.rmdir(goes)) << "the name alone, with a file in the folder";
+              } else {
+                EXPECT_TRUE(m.vol.rename(goes, kThird));
+                EXPECT_TRUE(m.vol.rmdir(kThird));
+              }
               newFilesAreTheirOwn(m);
-              EXPECT_TRUE(list(m, stays).empty());
-              const std::string inIt = std::string(stays) + "/new in it.bin";
-              EXPECT_TRUE(m.put(inIt.c_str(), m.second()));
+              EXPECT_FALSE(m.vol.exists(goes));
+              EXPECT_EQ(list(m, stays).size(), 1u);
+              EXPECT_TRUE(m.get(inIt.c_str()) == m.first()) << "by the name that stays";
+              EXPECT_TRUE(removeWhateverItIs(m, stays));
               newFilesAreWhole(m);
-              EXPECT_TRUE(m.get(inIt.c_str()) == m.second());
             } else {
               switch (way) {
                 case Way::Remove:
@@ -662,6 +674,15 @@ TEST_P(SdFatPowerCut, EitherNameOfACutRenameCanGo) {
     }
   }
   EXPECT_GT(pairs, 0u);
+}
+
+// Only a folder that may have another name goes with files in it.
+TEST_P(SdFatPowerCut, AFolderWithAFileInItIsNotRemoved) {
+  Mounted m(sectors_, prepare(Operation::MoveFolder, 0));
+  EXPECT_FALSE(m.vol.rmdir(kObject));
+  ASSERT_TRUE(run(m, Operation::MoveFolder));
+  EXPECT_FALSE(m.vol.rmdir(kMoved)) << "renamed without a cut, it has one name";
+  EXPECT_EQ(list(m, kMoved).size(), 1u);
 }
 
 // A rename that was not cut leaves an entry like any other: removed, it gives its clusters back.

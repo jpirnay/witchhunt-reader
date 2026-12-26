@@ -139,13 +139,13 @@ PATCHES = (
         "0005-zero-new-folder-cluster-fat.patch",
         "src/FatLib/FatFile.cpp",
         "c1757a57ea134df2aab650d2db109b7d731f66cf309e5a070a9b50667c258948",
-        "5dd2f3ce64fa4e6d73cede74ea045c1ea17c457dd561038493a6f9c1893db21c",
+        "fdfa48ab72330e208f57e7cc5db971a5f0e59673a55fc83b2798a985bc76b0e1",
     ),
     (
         "0006-zero-new-folder-cluster-exfat.patch",
         "src/ExFatLib/ExFatFileWrite.cpp",
         "439e1fe566bc04c8e53962eeb8bdd91c89d5358cfff20bcf8be90c742e683ea4",
-        "4c29e0f31c41e09a2c521eab7c7e5cbe3ba7ed89fedcf5af46da4eed7f901e67",
+        "f13769976c9054cee91634c7ad871b91ebaf4d0cd538c93d5e424b46e7f173f0",
     ),
     (
         "0007-fail-card-reads-in-test-builds.patch",

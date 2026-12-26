@@ -41,8 +41,9 @@ addDirCluster() gives back a cluster it could not zero, as 0005 has them
 for FAT.
 
 rename() marks both names, and writes the new one with its clusters, as 0005
-has it for FAT. syncDir() writes the first entry of a set last, and only
-then is a new one in use (0011).
+has it for FAT, and rmdir() takes a marked folder's name as it does there.
+syncDir() writes the first entry of a set last, and only then is a new one in
+use (0011).
 
 ---
 --- a/src/ExFatLib/ExFatFileWrite.cpp
@@ -301,7 +302,7 @@ then is a new one in use (0011).
  
    // Must be an open file or subdirectory.
    if (!(isFile() || isSubDir())) {
-@@ -309,51 +418,70 @@ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
+@@ -309,51 +418,79 @@ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
      DBG_FAIL_MACRO;
      goto fail;
    }
@@ -361,6 +362,8 @@ then is a new one in use (0011).
 -  int n;
 -  uint8_t dir[FS_DIR_SIZE];
 +  ExFatFile file;
++  const DirFile_t* own;
++  bool shared;
    // must be open subdirectory
    if (!isSubDir()) {
      DBG_FAIL_MACRO;
@@ -372,6 +375,12 @@ then is a new one in use (0011).
 +    m_flags = FILE_FLAG_WRITE;
 +    return remove();
 +  }
++  own = reinterpret_cast<DirFile_t*>(dirCache(0, FsCache::CACHE_FOR_READ));
++  if (!own) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  shared = own->reserved1[0] & EXFAT_SHARED;
    rewind();
  
 -  // make sure directory is empty
@@ -389,13 +398,14 @@ then is a new one in use (0011).
 -    }
 +  // make sure directory is empty: of files that can be opened. An entry that a
 +  // power cut left without its others is nobody's, and cannot be removed first.
-+  if (file.openNext(this, O_RDONLY) || getError()) {
++  // What another name may have, too, stays: remove() takes this name only.
++  if (!shared && (file.openNext(this, O_RDONLY) || getError())) {
 +    DBG_FAIL_MACRO;
 +    goto fail;
    }
    // convert empty directory to normal file for remove
    m_attributes = FILE_ATTR_FILE;
-@@ -369,9 +497,13 @@ bool ExFatFile::sync() {
+@@ -369,9 +506,13 @@ bool ExFatFile::sync() {
      return true;
    }
    if (m_flags & FILE_FLAG_DIR_DIRTY) {
@@ -410,7 +420,7 @@ then is a new one in use (0011).
    }
    if (!m_vol->cacheSync()) {
      DBG_FAIL_MACRO;
-@@ -397,6 +529,7 @@ bool ExFatFile::syncDir() {
+@@ -397,6 +538,7 @@ bool ExFatFile::syncDir() {
        goto fail;
      }
      switch (cache[0]) {
@@ -418,7 +428,7 @@ then is a new one in use (0011).
        case EXFAT_TYPE_FILE:
          df = reinterpret_cast<DirFile_t*>(cache);
          setLe16(df->attributes, m_attributes & FS_ATTRIB_COPY);
-@@ -434,7 +567,15 @@ bool ExFatFile::syncDir() {
+@@ -434,7 +576,15 @@ bool ExFatFile::syncDir() {
          goto fail;
          break;
      }
@@ -435,7 +445,7 @@ then is a new one in use (0011).
    }
    df = reinterpret_cast<DirFile_t*>(
        m_vol->dirCache(&m_dirPos, FsCache::CACHE_FOR_WRITE));
-@@ -442,6 +583,7 @@ bool ExFatFile::syncDir() {
+@@ -442,6 +592,7 @@ bool ExFatFile::syncDir() {
      DBG_FAIL_MACRO;
      goto fail;
    }
@@ -443,7 +453,7 @@ then is a new one in use (0011).
    setLe16(df->setChecksum, checksum);
    if (!m_vol->cacheSync()) {
      DBG_FAIL_MACRO;
-@@ -538,7 +680,11 @@ fail:
+@@ -538,7 +689,11 @@ fail:
  }
  //------------------------------------------------------------------------------
  bool ExFatFile::truncate() {
@@ -456,7 +466,7 @@ then is a new one in use (0011).
    // error if not a normal file or read-only
    if (!isWritable()) {
      DBG_FAIL_MACRO;
-@@ -547,50 +693,65 @@ bool ExFatFile::truncate() {
+@@ -547,50 +702,65 @@ bool ExFatFile::truncate() {
    if (m_firstCluster == 0) {
      return true;
    }
@@ -554,7 +564,7 @@ then is a new one in use (0011).
  
  fail:
    return false;
-@@ -758,6 +919,11 @@ size_t ExFatFile::write(const void* buf, size_t nbyte) {
+@@ -758,6 +928,11 @@ size_t ExFatFile::write(const void* buf, size_t nbyte) {
    return nbyte;
  
  fail:

@@ -36,6 +36,8 @@ bool removeFolder(const std::string& cacheRoot, const std::string& path, const R
 }
 
 Sweep sweepFolder(const std::string& path, const unsigned long startMs, const unsigned long budgetMs) {
+  // Before the files in it are touched: see HalStorage::removeDir().
+  if (Storage.rmdir(path.c_str())) return Sweep::Done;
   HalFile folder = Storage.open(path.c_str());
   if (!folder || !folder.isDirectory()) return Sweep::Failed;
   char name[128];

@@ -4,6 +4,9 @@
 add_executable(HalStorageTest
   HalStorageTest.cpp
   ${REPO_ROOT}/lib/hal/HalStorage.cpp
+  ${REPO_ROOT}/lib/FsHelpers/BookCache.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FolderWalk.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/src/activities/reader/UnreadPlace.cpp
 )
@@ -16,6 +19,7 @@ target_include_directories(HalStorageTest PRIVATE
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/hal
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/src/activities/reader
   ${REPO_ROOT}/test/shims
 )
