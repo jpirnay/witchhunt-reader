@@ -1153,6 +1153,7 @@ class ChapterHtmlSlimParser final : public Print {
   int progressStepPercent = 0;
   bool progressUiEnabled = true;
   bool streamFailed = false;
+  bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
@@ -1801,6 +1802,9 @@ class ChapterHtmlSlimParser final : public Print {
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed; }
+  // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
+  // stop that comes at the same place every time (broken markup, a chapter past the page limit).
+  [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }
   // True when at least one image was dropped to alt text because the heap gate refused its
   // header read, or dropped because the heap could not hold its page element — a transient
   // condition, unlike an unreadable or unsupported image. The pages are usable but incomplete,

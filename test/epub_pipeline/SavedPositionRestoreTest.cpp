@@ -24,6 +24,7 @@
 #include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "Epub/blocks/ImageBlock.h"
+#include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
@@ -240,6 +241,21 @@ TEST(SavedPositionRestore, AnUnchangedChapterKeepsEveryPageWithAnOffset) {
   }
 }
 
+// A chapter that was cut off for want of memory and is whole now has its first pages where they were, and more after
+// them: a page that still starts on the saved text is the saved page, whatever the count says.
+TEST(SavedPositionRestore, AChapterThatGotLongerKeepsItsPages) {
+  auto built = build("got_longer", kSpine, /*viewportHeight=*/160);
+  const int pages = built.section->pageCount;
+  ASSERT_GT(pages, 4);
+  const int cutAt = pages / 2;
+  for (int page = 0; page < cutAt; ++page) {
+    const auto offset = built.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+    ASSERT_TRUE(offset.has_value());
+    const auto target = EpubNavigationTarget::makeSavedPage(kSpine, page, cutAt, 0, *offset);
+    EXPECT_EQ(resolve(target, *built.section), page);
+  }
+}
+
 // A new layout can have the old page count by chance. The paragraph path never looks, the offset
 // does: the page no longer starts on the saved text.
 TEST(SavedPositionRestore, AnOffsetSeesANewLayoutWithTheSamePageCount) {
@@ -319,9 +335,13 @@ std::shared_ptr<Epub> fixtureBook(const std::string& tag) {
 class TurnedReader {
  public:
   explicit TurnedReader(const std::string& tag) : TurnedReader(fixtureBook(tag), kSpine) {}
-  TurnedReader(std::shared_ptr<Epub> epub, const int spine) : spine_(spine), epub_(std::move(epub)) {
+  // `cellTexts`: how many table cells the upright build has the memory for. It ends at the next one.
+  TurnedReader(std::shared_ptr<Epub> epub, const int spine, const size_t cellTexts = SIZE_MAX)
+      : spine_(spine), epub_(std::move(epub)) {
     section = std::make_unique<Section>(epub_, spine_, renderer_);
+    tableCellTextsLeft() = cellTexts;
     EXPECT_TRUE(section->createSectionFile(turnedParams(kUprightWidth), {}, /*skipEviction=*/true));
+    tableCellTextsLeft() = SIZE_MAX;
     loadUpright();
   }
 
@@ -638,13 +658,22 @@ std::string sentences(const int count) {
 
 // A chapter of text and pictures: 'T' a few pages of text, 'P' a picture that fills a page in both layouts, 'W' one
 // so wide that two share an upright page, 'Q' one that fills an upright page and leaves room for text on a sideways
-// one.
+// one, 'E' a table with an empty cell, which has no place in the text and is where a build can be cut off,
+// 'X' markup that ends any build.
 std::shared_ptr<Epub> picturedBook(const std::string& tag, const std::string& parts) {
   std::string body;
   std::vector<SyntheticFile> files;
   for (const char part : parts) {
     if (part == 'T') {
       body += sentences(12);
+      continue;
+    }
+    if (part == 'E') {
+      body += "<table><tr><td></td></tr></table>\n";
+      continue;
+    }
+    if (part == 'X') {
+      body += "<p>broken</q>\n";
       continue;
     }
     const std::string name = "p" + std::to_string(files.size()) + ".png";
@@ -710,26 +739,31 @@ TEST(RelayoutKeepsPlace, APictureStaysOnScreen) {
   }
 }
 
-// Two pictures a page upright, one sideways: by its number a page of pictures would come to one far before it.
+// Two pictures a page upright, one sideways: by its number a page of pictures would come to one far before it. So it is
+// in a chapter cut off after them.
 TEST(RelayoutKeepsPlace, APictureIsFoundWhereItsPagesAreMore) {
-  TurnedReader reader(picturedBook("wide_pictures", "TWWWWWWWWT"), 0);
-  const auto pages = picturePages(reader);
-  ASSERT_GE(pages.size(), 3u);
-  int upright = 0;
-  for (const int page : pages) {
-    SCOPED_TRACE("page " + std::to_string(page));
-    reader.goTo(page);
-    const auto shown = reader.look(page).pictures;
-    upright = std::max(upright, static_cast<int>(shown.size()));
-    reader.giveUpLayout();
-    reader.finishSideways();
-    ASSERT_FALSE(HasFatalFailure());
-    const int sideways = reader.load(kSidewaysWidth);
-    EXPECT_TRUE(share(reader.look(sideways).pictures, shown));
-    reader.giveUpLayout();
-    EXPECT_EQ(reader.loadUpright(), page);
+  for (const std::string parts : {"TWWWWWWWWT", "TWWWWWWWWTTET"}) {
+    SCOPED_TRACE(parts);
+    TurnedReader reader(picturedBook("wide_pictures_" + parts, parts), 0, /*cellTexts=*/0);
+    ASSERT_EQ(reader.section->isCutForHeap(), parts.find('E') != std::string::npos);
+    const auto pages = picturePages(reader);
+    ASSERT_GE(pages.size(), 3u);
+    int upright = 0;
+    for (const int page : pages) {
+      SCOPED_TRACE("page " + std::to_string(page));
+      reader.goTo(page);
+      const auto shown = reader.look(page).pictures;
+      upright = std::max(upright, static_cast<int>(shown.size()));
+      reader.giveUpLayout();
+      reader.finishSideways();
+      ASSERT_FALSE(HasFatalFailure());
+      const int sideways = reader.load(kSidewaysWidth);
+      EXPECT_TRUE(share(reader.look(sideways).pictures, shown));
+      reader.giveUpLayout();
+      EXPECT_EQ(reader.loadUpright(), page);
+    }
+    EXPECT_GE(upright, 2) << "the pictures do not share a page: the test says nothing";
   }
-  EXPECT_GE(upright, 2) << "the pictures do not share a page: the test says nothing";
 }
 
 // The last picture has a page of its own upright and shares the text's sideways: one page fewer, and the pictures
@@ -780,4 +814,72 @@ TEST(RelayoutKeepsPlace, APictureReopenedStaysOnScreen) {
   reader.buildSidewaysToTarget();
   ASSERT_FALSE(HasFatalFailure());
   EXPECT_TRUE(share(reader.look(reader.section->currentPage).pictures, shown));
+}
+
+// A chapter cut off for want of memory among its pictures, and whole in the other layout: the pages it has say neither
+// how many pictures there are nor that the last of them is the page of the text.
+TEST(RelayoutKeepsPlace, APictureOfAChapterCutOffAmongThemStaysOnScreen) {
+  for (const std::string parts : {"TPPPPEPPPPT", "TPPPPET", "TPPET", "TPPPEWWWWWWT"}) {
+    SCOPED_TRACE(parts);
+    TurnedReader reader(picturedBook("cut_pictures_" + parts, parts), 0, /*cellTexts=*/0);
+    ASSERT_TRUE(reader.section->isCutForHeap());
+    const auto pages = picturePages(reader);
+    ASSERT_EQ(pages.size(), parts.find('E') - 2) << "the page the build was at is gone";
+    for (const int page : pages) {
+      SCOPED_TRACE("page " + std::to_string(page));
+      reader.goTo(page);
+      const auto shown = reader.look(page).pictures;
+      reader.giveUpLayout();
+      reader.finishSideways();
+      ASSERT_FALSE(HasFatalFailure());
+      const int sideways = reader.load(kSidewaysWidth);
+      ASSERT_FALSE(reader.section->isTruncatedCache());
+      EXPECT_TRUE(share(reader.look(sideways).pictures, shown)) << "sideways page " << sideways;
+      reader.giveUpLayout();
+      EXPECT_EQ(reader.loadUpright(), page) << "turned back";
+    }
+  }
+}
+
+// How many pictures there are is known where the chapter's own markup ends it, at the same place in every layout, and
+// not where the heap did.
+TEST(RelayoutKeepsPlace, OnlyAChapterTheHeapCutLeavesTheNumberOfItsPicturesOpen) {
+  for (const std::string parts : {"TPPPPX", "TPPPPE"}) {
+    SCOPED_TRACE(parts);
+    TurnedReader reader(picturedBook("number_of_pictures_" + parts, parts), 0, /*cellTexts=*/0);
+    const bool cutForHeap = parts.back() == 'E';
+    ASSERT_TRUE(reader.section->isTruncatedCache());
+    ASSERT_EQ(reader.section->isCutForHeap(), cutForHeap);
+    const auto pages = picturePages(reader);
+    ASSERT_EQ(pages.size(), 3u) << "the page the build was at is gone";
+    reader.goTo(pages[1]);
+    reader.giveUpLayout();
+    EXPECT_EQ(reader.target.picture.number, 1);
+    EXPECT_EQ(reader.target.picture.of, cutForHeap ? 0 : 2);
+  }
+}
+
+// The last page of a cut chapter can as well be one of text.
+TEST(RelayoutKeepsPlace, ThePagesOfACutChapterKeepTheirText) {
+  TurnedReader reader(picturedBook("cut_text", "TPPTETPT"), 0, /*cellTexts=*/0);
+  ASSERT_TRUE(reader.section->isCutForHeap());
+  const int cutPages = reader.section->pageCount;
+  for (int page = 0; page < cutPages; ++page) {
+    SCOPED_TRACE("page " + std::to_string(page));
+    reader.goTo(page);
+    const auto offset = reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+    ASSERT_TRUE(offset.has_value());
+    const auto shown = reader.look(page);
+    reader.giveUpLayout();
+    reader.finishSideways();
+    ASSERT_FALSE(HasFatalFailure());
+    const int sideways = reader.load(kSidewaysWidth);
+    if (shown.words) {
+      expectOffsetOnPage(*reader.section, sideways, *offset);
+    } else {
+      EXPECT_TRUE(share(reader.look(sideways).pictures, shown.pictures));
+    }
+    reader.giveUpLayout();
+    EXPECT_EQ(reader.loadUpright(), page) << "turned back";
+  }
 }

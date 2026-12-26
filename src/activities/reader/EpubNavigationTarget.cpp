@@ -8,9 +8,10 @@
 std::optional<int> EpubNavigationTarget::relaidOutRestorePage(const Section& sec, const int spineIndex) const {
   if (restoreOffset != kNoOffset && cachedSpineIdx == spineIndex) {
     // The page still starts on the same text: the layout has not moved it, and the page number is
-    // exact. The offset alone would not always say so: pages can share a start (an image before
+    // exact, also in a chapter that has more pages than it had (one that was cut off and is whole
+    // now). The offset alone would not always say so: pages can share a start (an image before
     // the text at that offset), and it answers the last of them.
-    if (sec.getVisibleTextOffsetForPage(static_cast<uint16_t>(page)) == restoreOffset) return std::nullopt;
+    if (sec.getVisibleTextOffsetForPage(static_cast<uint16_t>(page)) == restoreOffset) return page;
     if (const auto p = sec.getPageForVisibleTextOffset(restoreOffset)) {
       LOG_DBG("ERS", "Chapter relaid out (%d -> %d pages): restoring offset %u -> page %u", cachedPageCount,
               sec.pageCount, restoreOffset, *p);
@@ -26,6 +27,18 @@ std::optional<int> EpubNavigationTarget::relaidOutRestorePage(const Section& sec
   LOG_DBG("ERS", "Chapter relaid out (%d -> %d pages): restoring p[%u] -> page %u", cachedPageCount, sec.pageCount,
           restoreParagraph, *p);
   return *p;
+}
+
+bool EpubNavigationTarget::pinToText(const Section& sec, const int spineIndex) {
+  // Another page count is another layout: its page numbers say nothing here.
+  if (kind != Kind::Page || restoreOffset != kNoOffset || page < 0 || cachedSpineIdx != spineIndex ||
+      cachedPageCount != sec.pageCount) {
+    return false;
+  }
+  const auto offset = sec.getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+  if (!offset) return false;
+  restoreOffset = *offset;
+  return true;
 }
 
 void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
@@ -179,7 +192,10 @@ std::optional<int> firstPageFrom(const Section& section, const uint32_t offset) 
 // EpubNavigationTarget::picture for a place at `offset` on `page`.
 EpubNavigationTarget::PicturePage picturePageOf(const Section& section, const uint32_t offset, const int page) {
   if (startOfPage(section, page) != offset) return {};
-  const auto text = pageOfText(section, offset);
+  auto text = pageOfText(section, offset);
+  // The last page of a chapter cut off where the heap ran out answers for a text that may come after it, with more
+  // pictures before that: not known, as in a build that has not come to it. The next layout can get further.
+  if (section.isCutForHeap() && text == section.pageCount - 1) text.reset();
   if (text == page) return {};
   const auto first = firstPageFrom(section, offset);
   if (!first) return {};

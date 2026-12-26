@@ -57,7 +57,7 @@ struct EpubNavigationTarget {
   // answers the last page that starts there, the one with that text. This is which of the pages before it is meant.
   struct PicturePage {
     int number = -1;  // 0 the first; -1 none of them, the page with the text
-    int of = 0;       // how many there are; 0 not known, in a build that has not come to that text
+    int of = 0;  // how many there are; 0 not known: a build has not come to that text, or the heap ran out before it
   };
   PicturePage picture;
   // Kind::Anchor from a followed link that pushed a Back entry: where it lands is checked once
@@ -143,10 +143,15 @@ struct EpubNavigationTarget {
   // Resolves the target into section.currentPage. Must be called on the render task
   // after the section has been loaded (pageCount is known).
   void resolveInto(Section& section, int spineIndex) const;
-  // The page a saved position lands on when `section` has been laid out anew since it was saved:
-  // from restoreOffset, else restoreParagraph. nullopt when the saved page stands, or nothing says
-  // otherwise. The offset also sees through a new layout that happens to have the same page count.
+  // The page a saved position lands on when `section` has been laid out anew since it was saved: the saved page itself
+  // while it still starts on the saved text, else from restoreOffset, else from restoreParagraph. nullopt when neither
+  // says anything. The offset also sees through a new layout that happens to have the same page count.
   std::optional<int> relaidOutRestorePage(const Section& section, int spineIndex) const;
+  // For a chapter about to be laid out again while `section` still holds the layout the saved page is of: takes the
+  // text the page starts on, where the save had none (the one at each page turn: progress.bin of a book that was not
+  // left in the ordinary way). True when it did; the caller then writes it to progress.bin too, or a restart once the
+  // new layout is in place would scale the page number.
+  bool pinToText(const Section& section, int spineIndex);
   // A saved position with an offset, as a target that waits for the text rather than the page number: the one a build
   // of its chapter needs, since it draws a Page target as soon as a page of that number exists, and that number
   // belongs to the old layout. The page stays as the fallback.
