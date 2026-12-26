@@ -103,7 +103,7 @@ class KOReaderSyncActivity final : public Activity {
   std::string epubPath;
   int currentSpineIndex;
   int currentPage;
-  int totalPagesInSpine;
+  int totalPagesInSpine;  // EpubProgressRecord::kShareParts: no page is known, and currentPage is a share
   uint16_t localParagraphIndex;
   bool hasLocalParagraphIndex;
   uint16_t localParagraphIndexBefore;

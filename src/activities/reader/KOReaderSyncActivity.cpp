@@ -15,6 +15,7 @@
 #include <new>
 
 #include "CrossPointSettings.h"
+#include "EpubProgressRecord.h"
 #include "KOReaderAutoSync.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
@@ -78,7 +79,7 @@ bool shouldSyncNtpNow() {
 // A record's percentage for a log line, in billionths; 0 for one that is no usable number.
 unsigned long logPpb(const std::optional<ProgressPpb> percentage) { return percentage ? percentage->ppb() : 0; }
 
-// A percentage as the "%.2f" of STR_PAGE_OVERALL_FORMAT and STR_PAGE_TOTAL_OVERALL_FORMAT takes it.
+// A percentage as the "%.2f" of STR_PAGE_OVERALL_FORMAT and its siblings takes it.
 double overallPercentArg(const std::optional<ProgressPpb> percentage) {
   return printfDouble(percentage ? percentage->basisPointsHalfEven() : 0, 100);
 }
@@ -936,8 +937,13 @@ void KOReaderSyncActivity::render(RenderLock&&) {
       drawRow(y, remoteChapterStr);
     }
     char remotePageStr[64];
-    snprintf(remotePageStr, sizeof(remotePageStr), tr(STR_PAGE_OVERALL_FORMAT), remotePosition.pageNumber + 1,
-             overallPercentArg(remoteProgress.percentage));
+    if (remotePosition.totalPages > 0) {
+      snprintf(remotePageStr, sizeof(remotePageStr), tr(STR_PAGE_OVERALL_FORMAT), remotePosition.pageNumber + 1,
+               overallPercentArg(remoteProgress.percentage));
+    } else {  // nothing to estimate a page from
+      snprintf(remotePageStr, sizeof(remotePageStr), tr(STR_PERCENT_OVERALL_FORMAT),
+               overallPercentArg(remoteProgress.percentage));
+    }
     y += rowStep;
     drawRow(y, remotePageStr);
 
@@ -961,7 +967,10 @@ void KOReaderSyncActivity::render(RenderLock&&) {
       drawRow(y, localChapterStr);
     }
     char localPageStr[64];
-    if (totalPagesInSpine > 0) {
+    if (totalPagesInSpine == EpubProgressRecord::kShareParts) {
+      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PERCENT_OVERALL_FORMAT),
+               overallPercentArg(localProgress.percentage));
+    } else if (totalPagesInSpine > 0) {
       snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_TOTAL_OVERALL_FORMAT), currentPage + 1,
                totalPagesInSpine, overallPercentArg(localProgress.percentage));
     } else {  // synced right after a jump: the chapter is not laid out yet
@@ -1095,7 +1104,8 @@ bool KOReaderSyncActivity::ensureRemotePositionMapped(const bool closeSessionBef
   if (!ensureEpubLoadedForMapping()) {
     return false;
   }
-  remotePosition = ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, totalPagesInSpine);
+  remotePosition =
+      ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, EpubProgressRecord::pagesCounted(totalPagesInSpine));
   computeRemoteChapter();
   releaseEpubForMapping();
   hasRemoteProgress = true;

@@ -7039,11 +7039,6 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
-uint8_t EpubReaderActivity::percentOfShare(const int spineIndex, const std::optional<ProgressPpb>& share) const {
-  const int percent = epub->calculateProgress(spineIndex, share.value_or(ProgressPpb())).percentHalfUp();
-  return static_cast<uint8_t>(BookEnd::pagePercent(percent, spineIndex, epub->getSpineItemsCount(), 0, 0));
-}
-
 void EpubReaderActivity::goToSavedPlace(const EpubProgressRecord& record) {
   currentSpineIndex = record.spineIndex;
   // A Page target even when the text is known: it stands while the layout has not moved, and
@@ -7111,6 +7106,13 @@ void EpubReaderActivity::moveOldTextStateLate() {
     }
   }
   if (!savedPlace_) unreadPlace_.again();
+}
+
+bool EpubReaderActivity::writeSyncedPlace() const {
+  const auto place = navTarget.placeToSave(currentSpineIndex, /*building=*/nullptr);
+  return place && writeReaderProgressCache(epub->getCachePath(), epub->format(), currentSpineIndex, place->page,
+                                           place->pageCount, navTarget.percentToSave(*epub, currentSpineIndex, *place),
+                                           place->paragraph, std::nullopt, place->text);
 }
 
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,

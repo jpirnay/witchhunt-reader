@@ -512,7 +512,8 @@ u16 pageCount           0: unknown (written mid-build or by a sync restore); 100
                         2.58 and older take it for a page of 10000: a chapter they have to lay out
                         anew opens at the next one
 u8  percent
-u16 paragraph           the page's paragraph LUT entry; 0: none
+u16 paragraph           the page's paragraph LUT entry; 0: none. Beside a share of the chapter: a synced record's, taken
+                        before the share where the chapter counts paragraphs
 u16 chapterPage         1-based page within the TOC chapter, as the status bar showed it
 u16 chapterTotal        0: unknown
 u8  printedPageLength   0 when the label is longer than 15 bytes
