@@ -927,7 +927,8 @@ void ReaderActivity::onEnter() {
   } else {
     // Publisher Fonts: the book's embedded fonts are examined once, here, with the same popup and lent buffer.
     // onEnter() left the loaded font alone until then (ensureSdFontLoadedForPath).
-    const bool bookFontsPending = bookFontsPendingForPath(initialBookPath.c_str());
+    bool profileMayDiffer = false;  // once the load has learned the book's language
+    const bool bookFontsPending = bookFontsPendingForPath(initialBookPath.c_str(), &profileMayDiffer);
     // The size of the book's running text (Normalize Font Size) is not measured here: the chapter builds count it from
     // the text they lay out (BodySize).
     const bool indexing = firstOpenIndexing || bookFontsPending;
@@ -1041,7 +1042,6 @@ void ReaderActivity::onEnter() {
       const bool rightToLeft = epub->pageProgression() == PageProgression::Rtl;
       languageLearned = languagePending || epub->getLanguage() != cachedLanguage || rightToLeft != cachedRightToLeft;
       if (languageLearned) sdFontSystem.setReaderLanguage(epub->getLanguage(), rightToLeft);
-      const bool profileMayDiffer = languagePending && ReadingProfiles::hasLanguageDefaultFor(epub->format());
       if (bookFontsPending || (profileMayDiffer && bookFontsPendingForPath(initialBookPath.c_str()))) {
         // load() left nothing in the region: its rings were scoped to each read.
         BookFonts::prepare(*epub, indexingScratch.valid() ? &indexingScratch : nullptr);

@@ -1519,11 +1519,13 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
 }
 }  // namespace
 
-bool bookFontsPendingForPath(const char* path) {
+bool bookFontsPendingForPath(const char* path, bool* const profileAwaitsLanguage) {
   // No shortcut on the setting being Off: a book can have them on of its own
   // (BookReaderOverrides::publisherFontsOverride).
   if (!path || !FsHelpers::hasEpubExtension(std::string_view(path))) return false;
-  const std::string cachePath = publisherFontsCache(path, bookReaderSettings(path));
+  const BookReaderSettings book = bookReaderSettings(path);
+  if (profileAwaitsLanguage != nullptr) *profileAwaitsLanguage = book.profileAwaitsLanguage;
+  const std::string cachePath = publisherFontsCache(path, book);
   return !cachePath.empty() && BookFonts::read(cachePath) == BookFonts::State::Pending;
 }
 

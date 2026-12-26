@@ -34,8 +34,10 @@ class BuildArena;
 BuildArena* lendFramebufferForGlyphs(size_t bytes);
 
 // True when the EPUB at `path` is to be drawn in its embedded body font (Publisher Fonts on, the book's own
-// style in use, no font family chosen for it) and BookFonts has not examined it yet. Defined in main.cpp.
-extern bool bookFontsPendingForPath(const char* path);
+// style in use, no font family chosen for it) and BookFonts has not examined it yet. Sets
+// `profileAwaitsLanguage` for an EPUB: whether the answer may be another once the book's language is known
+// (BookReaderSettings::profileAwaitsLanguage). Defined in main.cpp.
+extern bool bookFontsPendingForPath(const char* path, bool* profileAwaitsLanguage = nullptr);
 
 // Unload any loaded SD font payload (heap reclamation). Safe no-op when none
 // is loaded. Defined in main.cpp.
