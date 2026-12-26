@@ -123,12 +123,11 @@ void EpubReaderFootnotesActivity::render(RenderLock&&) {
   // the content area's top, which the hint strip holds in PortraitInverted, and the rows from the
   // title's line, which grows with the UI font size.
   const Rect contentRect = UITheme::getContentRect(renderer, true, false);
-  renderer.drawCenteredText(UI_12_FONT_ID, HeaderLayout::overlayTitleY(contentRect), tr(STR_FOOTNOTES), true,
-                            EpdFontFamily::BOLD);
+  GUI.drawOverlayTitle(renderer, contentRect, tr(STR_FOOTNOTES));
   const Rect body = HeaderLayout::overlayBody(contentRect, renderer.getLineHeight(UI_12_FONT_ID));
 
   if (order.empty()) {
-    renderer.drawCenteredText(UI_10_FONT_ID, body.y + 40, tr(STR_NO_FOOTNOTES));
+    GUI.drawBodyText(renderer, body, body.y + 40, tr(STR_NO_FOOTNOTES));
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();

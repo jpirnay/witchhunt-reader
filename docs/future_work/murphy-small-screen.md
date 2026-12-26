@@ -23,8 +23,6 @@ minimums on a 230 px column, the TXT and Markdown body layout beyond its constan
 `http://crosspoint.local/` does not fit next to a code in 240 px.
 
 **Open, most useful first:**
-- System Information in P truncates its labels and values (`SystemInformationActivity::render`, `drawRow`); the user
-  called the screen unreadable. Serial screenshots were the only way to read the light-sleep figures.
 - XTC: a page encoded for another panel is cropped (`XtcReaderActivity::renderPage`, and
   `drawCurrentPageToBuffer` for the sleep overlay: the source is clamped to the display, so 480x800 shows its top-left
   quarter). Needs a 2:1 reduction and a test file.
@@ -35,6 +33,20 @@ minimums on a 230 px column, the TXT and Markdown body layout beyond its constan
   forces a large payload to 1 px modules (`QrUtils::drawQrCode`).
 - Button Actions Overview lists all 7 keys, some of which Murphy does not have (`kButtonRows` in
   `ButtonActionsOverviewActivity.cpp`).
+
+The texts a screen draws into its own body wrap in the room there is and go down a face before they are cut
+(`GUI.drawBodyText()`, `BodyText.h`), and so do the popups and the questions (`ConfirmDialog.h`); a header's title goes
+down a face too. `BodyTextTest` takes the texts from the sources and `ConfirmDialogTest` lists the questions; both
+measure every translation at every size. Still cut:
+- "Hintergrund-Synchronisierung" (Sync Time and three others), at the Large size: one word wider than the panel. A
+  break after a hyphen in `textWrap::wrapLines` would do it, for every wrapped text at once.
+- The longest titles at the Large size ("Netzwerknamen eingeben (SSID)"): 63 across all languages. Two small lines have
+  no room in the 52 px header. In Classic, where the title stands between the clock and the battery, more of them, at
+  Normal too.
+- The labels of the button hints ("Zurücksetzen", "Abbrechen"): a quarter of the width each, in the smallest face.
+- A list row's label beside its value, switch or arrow ("HTTPS-Prüfung", at Large "WLAN-Netzwerke"), the settings
+  tabs ("Bedienung"), a section heading at Large ("Alternative Firmware-Updates"), and the Wi-Fi list's subtitle
+  beside its title.
 
 A background build on the S3 boards still gives way to a render, although the PSRAM arena it builds in holds nothing
 the page needs: in [reader-priority-scheme.md](reader-priority-scheme.md), "A page turn on an S3 board discards
@@ -101,9 +113,7 @@ bookmarks: `useWeather` and every `show*OnHome` default to 1 (`CrossPointSetting
 | Sev | Where | Constant / expression | What happens at 240x416 / 416x240 | Fix |
 |---|---|---|---|---|
 | S2 | `measureListRow` in the SDK's `list.h`, `UiListActivity::listProps` | content = 202-40 = 162, value width unbounded, `maxLines = 2` | Toggle rows leave 114 px for the label: 94 of the 254 strings referenced from `SettingsList.h` need a second line, 4 are ellipsized. A value row with a 100 px value leaves a 52 px label. A value over 152 px gives label width 0 and the value runs left out of its band (the value draw in `list.h`). Not truncated. The 3/5 cap there (`balanceWrappedLabelWithValue`) narrows a wrapping label, not the value. | SDK: cap the value width at 60 % |
-| S2 | `ConfirmDialog::draw` (`ConfirmDialog.h`) | three answers stacked at 44 px each | L, Delete Book Cache from a book's menu: where the three answers do not fit in one row, the panel ends below the screen, in 11 languages at Large, in German and Hungarian at Normal too. At Large 24 px of the last answer, Keep, show, and its tap area covers 12 px of Reset above it. The question also loses its last words in most of them. P: Clear Reading Cache does in Hungarian at Large. `ConfirmDialogTest` counts both. | Lower buttons in L |
-| S3 | `ConfirmDialog::draw` | a label is one line | P at Large: 18 answers in 12 languages are wider than a full-width button and end in an ellipsis ("Standby-Bild setzen", "Opnieuw opstarten"). | Shorter translations |
-| S3 | `GfxRendererTarget::text` in the SDK, drawing `ConfirmDialog`'s message | `wrappedText()` breaks at spaces only, `measureWrappedText()` inside words too | Every board: a file name without spaces that is wider than the panel is one line with an ellipsis, in room kept for up to four. | SDK: break a word wider than the line, as `layoutText()` does |
+| S3 | `GfxRendererTarget::text` in the SDK, drawing `ConfirmDialog`'s message | `wrappedText()` breaks at spaces only, `measureWrappedText()` inside words too | Every board: a file name without spaces that is wider than the panel is one line with an ellipsis, in room kept for the lines it was measured at. | SDK: break a word wider than the line, as `layoutText()` does |
 
 ## Settings-side activities
 
@@ -111,7 +121,6 @@ bookmarks: `useWeather` and every `show*OnHome` default to 1 (`CrossPointSetting
 |---|---|---|---|---|
 | S1 | `ReadingStatsBookDetailActivity::render` | cards stacked, only the 30-day spark checks the room left (`sparkFits`) | L (opened from the reader menu): body 135 px, summary 55 + time 104 already exceed it. History card off-panel. P: fits. | Local: paging |
 | S2 | `kButtonRows` in `ButtonActionsOverviewActivity.cpp` | all 7 keys | Rows name keys Murphy does not have (it has Confirm, Up and Down). The layout fits since 21cdf87f7. | Local: list the board's keys |
-| S1 | `SystemInformationActivity::render` (`drawRow`) | label and value columns at half the width each | P: labels ("App parti...", "Display S...") and values ("ESP32-S3 re...", the light-sleep decline reasons) end in an ellipsis; the user called the screen unreadable. | Local: value under its label on a compact panel |
 
 ## Reader and its overlays
 

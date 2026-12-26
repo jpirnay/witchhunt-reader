@@ -429,6 +429,33 @@ TEST_F(OffsetPushFixture, AMidParagraphPageStartPushesAsATextPoint) {
   EXPECT_EQ(ko.xpath, "/body/DocFragment[2]/body/section[1]/p[13]/text()[1].154");
 }
 
+// A sync right after a jump to a bookmark or a search hit: the text is known, the chapter's pages are not yet.
+TEST_F(OffsetPushFixture, ATextInAChapterWithNoPageCountPushesItsOwnShare) {
+  const auto section = build(kSectionSpine);
+  const int last = section->pageCount - 1;
+  ASSERT_GT(last, 3);
+  std::optional<ProgressPpb> before;
+  for (const int page : {0, last / 2, last}) {
+    const auto counted = pageWithOffset(*section, kSectionSpine, page);
+    ASSERT_TRUE(counted.hasVisibleTextOffset);
+    auto uncounted = counted;
+    uncounted.pageNumber = page > 0 ? 1 : 0;
+    uncounted.totalPages = 0;
+
+    const auto ko = ProgressMapper::toKOReader(epub, uncounted);
+    EXPECT_EQ(ko.xpath, ProgressMapper::toKOReader(epub, counted).xpath);
+    ASSERT_TRUE(ko.percentage.has_value());
+    // By the text, not by the pages: a page's share of 60 equal paragraphs, to about a page.
+    const double share = static_cast<double>(page) / section->pageCount;
+    EXPECT_NEAR(
+        ko.percentage->ppb(), percentageInto(kSectionSpine, share).ppb(),
+        percentageInto(kSectionSpine, 1.0 / section->pageCount).ppb() - percentageInto(kSectionSpine, 0.0).ppb())
+        << "page " << page;
+    if (before) EXPECT_GT(ko.percentage->ppb(), before->ppb()) << "page " << page;
+    before = ko.percentage;
+  }
+}
+
 TEST_F(OffsetPushFixture, APageStartingAtAParagraphPushesAsItsFirstCodepoint) {
   const auto section = build(kSectionSpine);
   ASSERT_GT(section->pageCount, 3);

@@ -207,7 +207,7 @@ struct TableCell {
 
 struct TableRow {
   std::vector<TableCell> cells;
-  uint16_t height = 0;       // pixel height including 2×CELL_PADDING
+  uint16_t height = 0;       // pixel height including 2×CELL_PADDING, without the line above it
   bool isHeaderRow = false;  // drives 2px separator below this row
 };
 
@@ -216,13 +216,13 @@ class PageTableFragment final : public PageElement {
   TableColumnWidths columnWidths{};  // add up to totalWidth
   uint16_t totalWidth = 0;
   uint16_t totalHeight = 0;
-  uint16_t lineHeight = 0;  // from a cell's line to the next, as the rows' heights count it
+  uint16_t lineHeight = 0;  // from a cell's line to the next at the text's own size, as the rows' heights count it
   std::vector<TableRow> rows;
 
   // Each column's left edge, and the table's right edge last, for the table drawn at drawX.
   std::array<int, MAX_TABLE_COLS + 1> columnEdges(int drawX) const;
-  // A cell's lines from (x, lineY) down, drawn when `draw`; returns where its graphic goes, below them.
-  int layOutCellLines(GfxRenderer& renderer, const TableCell& cell, int fontId, int x, int lineY, bool draw) const;
+  // In a bordered table each row stands under a line of its own, the first under the box's.
+  int rowLine() const { return hasBorder ? 1 : 0; }
   bool hasBorder = true;
 
  public:
@@ -238,6 +238,9 @@ class PageTableFragment final : public PageElement {
         hasBorder(hasBorder) {}
 
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
+  // The height a cell's lines and its graphic take between its paddings, as render() places them: what its row's height
+  // is made of. `lineHeight` as above.
+  static int cellContentHeight(const GfxRenderer& renderer, const TableCell& cell, int fontId, uint16_t lineHeight);
   bool serialize(serialization::BufferedFileWriter& out) override;
   static std::unique_ptr<PageTableFragment> deserialize(serialization::BufferedFileReader& in,
                                                         BuildArena* scratch = nullptr);

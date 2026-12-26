@@ -47,7 +47,6 @@ ConfirmationActivity::Question question(const Offer& offer) {
              LanguageNames::languageName(offer.hyphenation));
   }
   question.message = message;
-  question.messageMaxLines = 10;
   question.cancelLabel = StrId::STR_NO;
   question.acceptLabel = StrId::STR_DOWNLOAD;
   return question;

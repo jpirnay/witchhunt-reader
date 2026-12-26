@@ -135,15 +135,24 @@ CrossPointPosition ProgressMapper::peekRemote(const KOReaderPosition& koPos, con
 KOReaderPosition ProgressMapper::toKOReader(const std::shared_ptr<Epub>& epub, const CrossPointPosition& pos) {
   KOReaderPosition result;
 
-  const ProgressPpb intraSpineProgress = intraSpineProgressOf(pos.pageNumber, pos.totalPages);
-  const ProgressPpb percentage = epub->calculateProgress(pos.spineIndex, intraSpineProgress);
-  result.percentage = percentage;
+  ProgressPpb intraSpineProgress = intraSpineProgressOf(pos.pageNumber, pos.totalPages);
 
   // The page's content offset names the text to the character; the byte fraction is the fallback
   // for a position without one (the finished-book sentinel, a chapter not laid out yet).
   if (pos.hasVisibleTextOffset) {
     result.xpath = ChapterXPathIndexer::findXPathForVisibleOffset(epub, pos.spineIndex, pos.visibleTextOffset);
+    // A text in a chapter that has no page count yet (synced right after a jump into it): the share is the text's own,
+    // for the price of another pass over the chapter. By the pages it would be the chapter's start, and another device
+    // compares by the percentage.
+    ProgressPpb share;
+    bool exact = false;
+    if (pos.totalPages <= 0 && !result.xpath.empty() &&
+        ChapterXPathIndexer::findProgressForXPath(epub, pos.spineIndex, result.xpath, share, exact)) {
+      intraSpineProgress = share;
+    }
   }
+  const ProgressPpb percentage = epub->calculateProgress(pos.spineIndex, intraSpineProgress);
+  result.percentage = percentage;
   if (result.xpath.empty()) {
     result.xpath = ChapterXPathIndexer::findXPathForProgress(epub, pos.spineIndex, intraSpineProgress);
   }

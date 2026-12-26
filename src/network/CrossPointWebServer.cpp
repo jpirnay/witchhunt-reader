@@ -4478,8 +4478,8 @@ void CrossPointWebServer::handleBookOpf() const {
 //
 // The File Manager's in-place optimize: it downloads a book, optimizes it in the browser and sends
 // it back here. The new file is written beside the book and swapped in only once complete. The
-// original stays as <book>.bak - unless a .bak is already there, which then holds the older
-// original and is kept. keep=1 means the optimizer left the chapter list as it was: the reading
+// original stays as <book>.bak, or as .bak2, .bak3 and so on when there are older ones: none is lost,
+// however often a book is put back. keep=1 means the optimizer left the chapter list as it was: the reading
 // position and the bookmarks stay, and only what the new content makes wrong (laid-out chapters,
 // indexes, thumbnails) goes. Without it the book starts afresh: its position names a chapter that moved.
 //
@@ -4516,29 +4516,12 @@ void CrossPointWebServer::handleBookReplace() {
   bookReplacePath = "";
   if (stagedUpload.answerFailure(*server)) return;
   const String fresh = path + ".new";
-  const String backup = path + ".bak";
   // The upload wrote <path>.new.part and renamed it to <path>.new; now <path> itself moves.
-  const bool keepOlderBackup = Storage.exists(backup.c_str());
-  if (keepOlderBackup) {
-    // The older original stays the backup. This one steps aside only until the new book is in its
-    // place, and comes back if it cannot be; removing it first lost the book when the swap failed.
-    if (!FileReplace::replace(fresh.c_str(), path.c_str())) {
-      Storage.remove(fresh.c_str());
-      server->send(500, "application/json", "{\"error\":\"could not replace the book\"}");
-      return;
-    }
-  } else {
-    if (!Storage.rename(path.c_str(), backup.c_str())) {
-      Storage.remove(fresh.c_str());
-      server->send(500, "application/json", "{\"error\":\"could not set the original aside\"}");
-      return;
-    }
-    if (!Storage.rename(fresh.c_str(), path.c_str())) {
-      LOG_ERR("WEB", "Could not swap in %s", fresh.c_str());
-      Storage.rename(backup.c_str(), path.c_str());
-      server->send(500, "application/json", "{\"error\":\"could not replace the book\"}");
-      return;
-    }
+  std::string backup;
+  if (!FileReplace::replaceKeeping(fresh.c_str(), path.c_str(), backup)) {
+    Storage.remove(fresh.c_str());
+    server->send(500, "application/json", "{\"error\":\"could not replace the book\"}");
+    return;
   }
 
   // A text's reading state is offsets into its bytes, and those moved: never kept, whatever was asked.
@@ -4555,8 +4538,7 @@ void CrossPointWebServer::handleBookReplace() {
   JsonDocument doc;
   doc["ok"] = true;
   doc["path"] = path.c_str();
-  doc["backup"] = backup.c_str();
-  doc["keptOlderBackup"] = keepOlderBackup;
+  doc["backup"] = backup;
   doc["keptReadingState"] = keep;
   sendJson(server.get(), 200, doc);
 }

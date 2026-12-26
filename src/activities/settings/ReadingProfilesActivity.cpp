@@ -164,11 +164,10 @@ void ReadingProfilesActivity::askNewName() {
 void ReadingProfilesActivity::askReplace(const ReadingProfile& profile) {
   const uint8_t id = profile.id;
   startActivityForResult(
-      std::make_unique<ConfirmationActivity>(renderer, mappedInput,
-                                             ConfirmationActivity::Question{.headline = profile.name,
-                                                                            .message = tr(STR_REPLACE_PROFILE),
-                                                                            .acceptLabel = StrId::STR_REPLACE,
-                                                                            .messageMaxLines = 8}),
+      std::make_unique<ConfirmationActivity>(
+          renderer, mappedInput,
+          ConfirmationActivity::Question{
+              .headline = profile.name, .message = tr(STR_REPLACE_PROFILE), .acceptLabel = StrId::STR_REPLACE}),
       [this, id](const ActivityResult& result) {
         if (!result.isCancelled) replace(id);
       });

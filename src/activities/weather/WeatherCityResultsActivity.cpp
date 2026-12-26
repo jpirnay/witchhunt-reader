@@ -32,7 +32,7 @@ void WeatherCityResultsActivity::drawChrome() {
   const Rect header = listHeaderRect();
   const int top = header.y + header.height + metrics.verticalSpacing;
   const int bottom = content.y + content.height;
-  renderer.drawCenteredText(UI_10_FONT_ID, top + (bottom - top) / 2, tr(STR_NO_ENTRIES));
+  GUI.drawBodyText(renderer, content, top + (bottom - top) / 2, tr(STR_NO_ENTRIES));
 }
 
 void WeatherCityResultsActivity::provideRow(void* ctx, const uint16_t index, fui::ListItem& item) {

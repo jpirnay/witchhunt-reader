@@ -2124,8 +2124,8 @@
         <p class="file-info">Each book is downloaded, optimized in this browser with the options under
           Upload, Advanced Mode, and put back in its place. A text file (.txt, .md) that is not UTF-8 is converted
           to it; one that is stays as it is.</p>
-        <p class="file-info">The original stays beside it as <strong>name.epub.bak</strong> (an older one is
-          kept). If long chapters get split, the book's reading position and bookmarks start over; otherwise
+        <p class="file-info">The original stays beside it as <strong>name.epub.bak</strong>; if there is one
+          already, as <strong>name.epub.bak2</strong> and so on. If long chapters get split, the book's reading position and bookmarks start over; otherwise
           they stay. For a converted text file they start over.</p>
         <div id="optimizeList" class="optimize-list"></div>
         <button class="move-btn-confirm" id="optimizeStartBtn" onclick="optimizeSelected()">Optimize</button>
@@ -2197,8 +2197,9 @@
   <script>
 <!--#include file="shared/FileNames.js.inc" -->
 
-    // get current path from query parameter
-    const currentPath = decodeURIComponent(new URLSearchParams(window.location.search).get('path') || '/');
+    // The folder this page lists. URLSearchParams has decoded it: decoding it again threw on a folder named "100%"
+    // and took "a%20b" for "a b".
+    const currentPath = new URLSearchParams(window.location.search).get('path') || '/';
     if (currentPath !== '/') {
       const leaf = currentPath.split('/').filter(Boolean).pop();
       if (leaf) document.title = leaf + ' - Files - %%CROSSPOINT%%';
@@ -3641,7 +3642,7 @@
     // ---- Optimize books already on the card ------------------------------------------------------
     //
     // Each selected EPUB is downloaded, run through convertEpubFile() with the upload dialog's
-    // options, and sent to /api/book/replace, which swaps it in and keeps the original as .bak.
+    // options, and sent to /api/book/replace, which swaps it in and keeps the original as .bak (.bak2, ...).
     // keep=1 when the chapter list stayed as it was: the reading position and bookmarks still fit.
     // One book at a time - the reader serves one connection at a time.
     let optimizeItems = [];

@@ -106,6 +106,14 @@ struct KOReaderSyncSessionState {
   // before rendering its first page. Stored by EPUB path so the flag cannot leak across books.
   std::string autoPullEpubPath;
 
+  // Whether the reader that comes back goes on from the place it saved when it closed for this session (progress.bin,
+  // with its text), rather than from this one's page. Always, but for a remote position applied and a reader that had
+  // saved none. An AUTO_PULL ran before the reader was open and was handed no page.
+  bool leavesSavedPlace(const bool savedPlace) const {
+    return outcome != KOReaderSyncOutcomeState::APPLIED_REMOTE &&
+           (savedPlace || intent == KOReaderSyncIntentState::AUTO_PULL);
+  }
+
   // Every result* field: where an applied remote position lands. One list, so a new result field
   // cannot be missed by one of the sites that reset them.
   void clearResult() {

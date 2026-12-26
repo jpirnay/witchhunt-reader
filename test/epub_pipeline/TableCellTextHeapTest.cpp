@@ -177,6 +177,7 @@ void expectTableKeptAsParagraphs(const std::string& tag, const size_t scratch, c
   }
   ASSERT_TRUE(ok);
   EXPECT_FALSE(built.isTruncatedCache()) << "a refused line list is a softer exit: the row goes out as paragraphs";
+  EXPECT_TRUE(built.isTableRowDegraded()) << "the reader lays the chapter out once more, with more memory";
   const auto words = wordsOfAllPages(built);
   for (int r = 0; r < kRows; ++r) {
     for (int c = 0; c < kCols; ++c) {
@@ -206,6 +207,7 @@ TEST(TableCellLines, OneAllocationPerCell) {
     EXPECT_EQ(cellLinesAllocated() % kCols, 0u);
   }
   EXPECT_FALSE(built.isTruncatedCache());
+  EXPECT_FALSE(built.isTableRowDegraded());
   epub.reset();
   fs::remove_all(work);
 }
@@ -270,6 +272,33 @@ std::vector<std::string> wordsOfAllPagesAndGrids(Section& section) {
   return words;
 }
 
+// The boxes the chapter's table is drawn in: one a page, and one more for each cut.
+size_t gridsOf(Section& section) {
+  size_t grids = 0;
+  for (int pg = 0; pg < section.pageCount; ++pg) {
+    section.currentPage = pg;
+    const auto page = section.loadPageFromSectionFile();
+    if (!page) break;
+    for (const auto& el : page->elements) grids += el->getTag() == TAG_PageTable ? 1 : 0;
+  }
+  return grids;
+}
+
+size_t gridsWithRoom() {
+  GfxRenderer renderer;
+  const auto work = freshWorkDir("growth_none");
+  auto epub = syntheticBook(work, 0, body());
+  size_t grids = 0;
+  {
+    Section built(epub, 0, renderer);
+    EXPECT_TRUE(built.createSectionFile(pages(), {}, /*skipEviction=*/true));
+    grids = gridsOf(built);
+  }
+  epub.reset();
+  fs::remove_all(work);
+  return grids;
+}
+
 // Every word the whole chapter holds, in order.
 std::vector<std::string> expectedWords() {
   std::vector<std::string> out;
@@ -283,7 +312,8 @@ std::vector<std::string> expectedWords() {
 // Builds `body()` refusing the (`asks`+1)-th ask of `kind`. A refusal the table absorbs leaves the whole chapter, every
 // word in order; one the build cannot absorb stops it with the pages before it kept and nothing lost out of order.
 // Returns whether any ask was refused (false: `asks` is past the table's last ask).
-bool buildRefusingGrowth(const TableGrowth kind, const size_t asks, const size_t refusals, const bool mustStop) {
+bool buildRefusingGrowth(const TableGrowth kind, const size_t asks, const size_t refusals, const bool mustStop,
+                         const size_t wholeGrids) {
   SCOPED_TRACE("kind " + std::to_string(static_cast<int>(kind)) + ", asks allowed " + std::to_string(asks) +
                ", refusals " + std::to_string(refusals));
   GfxRenderer renderer;
@@ -306,6 +336,7 @@ bool buildRefusingGrowth(const TableGrowth kind, const size_t asks, const size_t
     const auto expected = expectedWords();
     if (refused == 0) {
       EXPECT_FALSE(built.isTruncatedCache());
+      EXPECT_FALSE(built.isTableRowDegraded());
       EXPECT_EQ(words, expected);
     } else if (mustStop) {
       EXPECT_TRUE(built.isTruncatedCache()) << "the heap stayed out: the build stops and says so";
@@ -316,6 +347,9 @@ bool buildRefusingGrowth(const TableGrowth kind, const size_t asks, const size_t
     } else {
       EXPECT_FALSE(built.isTruncatedCache()) << "a softer exit: the row goes out as paragraphs";
       EXPECT_EQ(words, expected) << "every word of every degraded row, in order";
+      // A row that opens a fragment finds none to cut: asked again, it goes in as with room.
+      EXPECT_EQ(built.isTableRowDegraded(), kind != TableGrowth::PackerRows || gridsOf(built) != wholeGrids)
+          << "another layout than with room: the reader lays the chapter out once more";
     }
   }
   epub.reset();
@@ -325,8 +359,9 @@ bool buildRefusingGrowth(const TableGrowth kind, const size_t asks, const size_t
 
 // Walks the refusal over every ask of `kind` the fixture makes, until a count that refuses nothing.
 void walkGrowth(const TableGrowth kind, const size_t refusals, const bool mustStop) {
+  const size_t wholeGrids = gridsWithRoom();
   size_t asks = 0;
-  while (buildRefusingGrowth(kind, asks, refusals, mustStop)) {
+  while (buildRefusingGrowth(kind, asks, refusals, mustStop, wholeGrids)) {
     ++asks;
     ASSERT_LT(asks, 64u) << "the walk never ran out of asks";
   }

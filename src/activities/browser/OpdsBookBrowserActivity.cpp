@@ -552,7 +552,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, UITheme::getHeaderRect(renderer, true, showsList), headerTitle);
 
   if (state == BrowserState::CHECK_WIFI) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, statusMessage.c_str());
+    GUI.drawBodyText(renderer, body, midY, statusMessage.c_str());
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -560,7 +560,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   }
 
   if (state == BrowserState::LOADING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, statusMessage.c_str());
+    GUI.drawBodyText(renderer, body, midY, statusMessage.c_str());
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -568,8 +568,8 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   }
 
   if (state == BrowserState::ERROR) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY - 20, tr(STR_ERROR_MSG));
-    renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, errorMessage.c_str());
+    const int below = GUI.drawBodyText(renderer, body, midY - 20, tr(STR_ERROR_MSG));
+    GUI.drawBodyText(renderer, body, std::max(midY + 10, below), errorMessage.c_str());
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_RETRY), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -694,8 +694,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
       renderer.drawCenteredText(UI_10_FONT_ID, fmtY, fmtsStr.c_str());
     } else {
       // Offered only in formats the reader cannot open (see OpdsEntry::acquisitionLinks).
-      auto note = renderer.truncatedText(UI_10_FONT_ID, tr(STR_FORMAT_NOT_SUPPORTED), body.width - 20);
-      renderer.drawCenteredText(UI_10_FONT_ID, fmtY, note.c_str());
+      GUI.drawBodyText(renderer, body, fmtY, tr(STR_FORMAT_NOT_SUPPORTED));
     }
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_DOWNLOAD), "", "");
@@ -711,7 +710,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   catalogList.drawHints(renderer, tr(STR_BACK), selectedIsBook ? tr(STR_DOWNLOAD) : tr(STR_OPEN));
 
   if (entryOffsets.empty()) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, tr(STR_NO_ENTRIES));
+    GUI.drawBodyText(renderer, body, midY, tr(STR_NO_ENTRIES));
     renderer.displayBuffer();
     return;
   }

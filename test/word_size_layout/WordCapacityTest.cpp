@@ -241,4 +241,147 @@ TEST(WordCapacity, ManySplitsInAFullBlockLayOutAsWithRoom) {
   Hyphenator::setPreferredLanguage("");
 }
 
+// Bionic Reading makes a token of each part of a word: its bold start, its rest, and the punctuation inside it.
+
+ParsedText bionicBlock(const std::string& word) {
+  ParsedText text(false, false, noIndent(), /*bionicReadingEnabled=*/true);
+  text.setSplitCapacity(kFull);
+  for (int i = 0; i < kFull; ++i) text.addWord(word, EpdFontFamily::REGULAR);
+  return text;
+}
+
+std::string repeated(const std::string& word, const int times) {
+  std::string out;
+  for (int i = 0; i < times; ++i) out += word;
+  return out;
+}
+
+// "well+read" is five tokens. Room for two a word was reserved, and past it the list doubled, unasked.
+TEST(WordCapacity, BionicReadingAsksForTheTokensItMakes) {
+  constexpr int kTokens = 5 * kFull;
+  ParsedText text = bionicBlock("well+read");
+  bool degraded = false;
+  text.setShapingLatch(&degraded);
+  std::vector<std::string> lines;
+  {
+    const ShortHeap heap(kTokens * sizeof(std::string) + 17);
+    ASSERT_NO_THROW(lines = linesOf(text, 200));
+  }
+  EXPECT_EQ(lettersOf(lines), repeated("well+read", kFull));
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0].substr(0, 13), "we ll + re ad");
+  EXPECT_FALSE(degraded);
+}
+
+TEST(WordCapacity, WithoutRoomBionicReadingLeavesTheWordsPlain) {
+  constexpr int kTokens = 5 * kFull;
+  ParsedText text = bionicBlock("well+read");
+  bool degraded = false;
+  text.setShapingLatch(&degraded);
+  std::vector<std::string> lines;
+  {
+    const ShortHeap heap(kTokens * sizeof(std::string));
+    ASSERT_NO_THROW(lines = linesOf(text, 200));
+  }
+  EXPECT_EQ(lettersOf(lines), repeated("well+read", kFull));
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0].substr(0, 9), "well+read");
+  EXPECT_TRUE(degraded);  // the chapter is laid out again with more memory
+}
+
+// The pass that lays the tokens out fills lists of its own, unasked: with room for the tokens alone it aborted there.
+TEST(WordCapacity, BionicReadingLeavesTheHeapForThePassAfterIt) {
+  const auto plainWith = [](const uint32_t freeHeap) {
+    ParsedText text = bionicBlock("well+read");
+    bool degraded = false;
+    text.setShapingLatch(&degraded);
+    const uint32_t saved = ESP.getFreeHeap();
+    ESP.setFreeHeap(freeHeap);
+    const std::vector<std::string> lines = linesOf(text, 200);
+    ESP.setFreeHeap(saved);
+    EXPECT_EQ(lettersOf(lines), repeated("well+read", kFull));
+    const bool plain = !lines.empty() && lines[0].substr(0, 9) == "well+read";
+    EXPECT_EQ(plain, degraded);
+    return plain;
+  };
+  constexpr uint32_t kTokens = 5 * kFull;
+  constexpr uint32_t kWordLists =
+      kTokens * (sizeof(std::string) + sizeof(EpdFontFamily::Style) + sizeof(TextBlock::WordSize) + sizeof(uint32_t) +
+                 sizeof(TokenBoundary::Boundary));
+  EXPECT_TRUE(plainWith(kWordLists + 5 * 1024)) << "the pass's lists take " << 24 * kTokens << " B on the device";
+  EXPECT_FALSE(plainWith(kWordLists + 40 * kTokens + 5 * 1024));
+}
+
+// The words a long block's split kept are tokens already; the ones that follow join them.
+TEST(WordCapacity, BionicReadingGoesOnAfterTheWordsASplitKept) {
+  const auto layOutInTwo = [](ParsedText& text, std::vector<std::string>& lines) {
+    const GfxRenderer renderer;
+    const auto collect = [&](std::unique_ptr<TextBlock> line, bool, bool) {
+      for (uint16_t i = 0; i < line->wordCount(); ++i) lines.push_back(line->wordText(i));
+      return ParsedText::LineProcessResult::Accepted;
+    };
+    text.layoutAndExtractLines(renderer, 1, 200, collect, /*includeLastLine=*/false);
+    ASSERT_GT(text.size(), 0u);
+    text.addWord("reading", EpdFontFamily::REGULAR);
+    text.layoutAndExtractLines(renderer, 1, 200, collect);
+  };
+  ParsedText text = bionicBlock("word");
+  std::vector<std::string> tokens;
+  ASSERT_NO_FATAL_FAILURE(layOutInTwo(text, tokens));
+  ASSERT_EQ(tokens.size(), 2u * kFull + 2);
+  for (int i = 0; i < kFull; ++i) {
+    ASSERT_EQ(tokens[2 * i], "wo") << i;
+    ASSERT_EQ(tokens[2 * i + 1], "rd") << i;
+  }
+  EXPECT_EQ(tokens[2 * kFull], "read");
+  EXPECT_EQ(tokens[2 * kFull + 1], "ing");
+}
+
+// A table cell is laid out from a copy of its words, so that its row can still go out as paragraphs. The copy was
+// taken unasked: 6,144 B for the longest cell on the device.
+TEST(WordCapacity, WithoutRoomForItsCopyACellIsNotLaidOut) {
+  ParsedText cell(false, false, noIndent());
+  addWords(cell, kFull);
+  const GfxRenderer renderer;
+  int lines = 0;
+  const auto count = [&](std::unique_ptr<TextBlock>, bool, bool) {
+    ++lines;
+    return ParsedText::LineProcessResult::Accepted;
+  };
+  const auto layOut = [&] {
+    return cell.layoutAndExtractLines(renderer, 1, 100, count, true, 0, 0, /*preserveSource=*/true);
+  };
+  bool laidOut = true;
+  {
+    const ShortHeap heap(kFull * sizeof(std::string) + 16);
+    ASSERT_NO_THROW(laidOut = layOut());
+  }
+  EXPECT_FALSE(laidOut);
+  EXPECT_EQ(lines, 0);
+  EXPECT_EQ(cell.size(), static_cast<size_t>(kFull));
+  {
+    const ShortHeap heap(kFull * sizeof(std::string) + 17);
+    ASSERT_NO_THROW(laidOut = layOut());
+  }
+  EXPECT_TRUE(laidOut);
+  EXPECT_GT(lines, 1);
+  EXPECT_EQ(cell.size(), static_cast<size_t>(kFull));
+}
+
+// Words past a std::string's own 15 characters are a block each in the copy: small, but the heap has to hold them all.
+TEST(WordCapacity, ACellsCopyLeavesTheHeapForItsLayout) {
+  ParsedText cell(false, false, noIndent());
+  for (int i = 0; i < 40; ++i) cell.addWord(std::string(100, 'w'), EpdFontFamily::REGULAR);
+  const GfxRenderer renderer;
+  const auto drop = [](std::unique_ptr<TextBlock>, bool, bool) { return ParsedText::LineProcessResult::Accepted; };
+  const uint32_t saved = ESP.getFreeHeap();
+  ESP.setFreeHeap(8 * 1024);  // the copy takes 40 x (32 + 101) B and more
+  const bool tight = cell.layoutAndExtractLines(renderer, 1, 1200, drop, true, 0, 0, /*preserveSource=*/true);
+  ESP.setFreeHeap(16 * 1024);
+  const bool roomy = cell.layoutAndExtractLines(renderer, 1, 1200, drop, true, 0, 0, /*preserveSource=*/true);
+  ESP.setFreeHeap(saved);
+  EXPECT_FALSE(tight);
+  EXPECT_TRUE(roomy);
+}
+
 }  // namespace

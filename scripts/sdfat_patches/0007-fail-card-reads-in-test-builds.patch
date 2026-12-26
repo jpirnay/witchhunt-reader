@@ -1,0 +1,73 @@
+Subject: [PATCH] FsCache: let test builds make reads of the card fail
+
+Not from upstream SdFat: written for witchhunt-reader, for the serial test
+command CMD:CARDFAULT (lib/hal/CardReadFault.h).
+
+What the firmware does after a card error can be tried on a device only
+when reads fail at a chosen moment. Every read of a mounted volume goes
+through the block device pointer FsCache holds, but for exFAT's own sector
+reads (0008). In a build with SERIAL_TEST_API that pointer becomes
+FsReadDevice, which asks the firmware before each read. A wrapped block
+device would not do: the SPI boards build SdFat without
+USE_BLOCK_DEVICE_INTERFACE, where SdSpiCard has no virtual functions.
+
+A build without SERIAL_TEST_API has a typedef for the same plain pointer,
+and so the same code as before.
+
+---
+--- a/src/common/FsCache.h
++++ b/src/common/FsCache.h
+@@ -29,6 +29,44 @@
+  */
+ #include "FsBlockDevice.h"
+ #include "SysCall.h"
++#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
++/** The firmware's, in its test builds only (lib/hal/CardReadFault.h).
++ * \return true to fail this read.
++ */
++bool sdFatReadFault(Sector_t sector, size_t count);
++/**
++ * \class FsReadDevice
++ * \brief A pointer to the block device whose reads can be made to fail.
++ */
++class FsReadDevice {
++ public:
++  FsReadDevice& operator=(FsBlockDevice* dev) {
++    m_dev = dev;
++    return *this;
++  }
++  operator FsBlockDevice*() const { return m_dev; }
++  const FsReadDevice* operator->() const { return this; }
++  bool isBusy() const { return m_dev->isBusy(); }
++  bool syncDevice() const { return m_dev->syncDevice(); }
++  bool readSector(Sector_t sector, uint8_t* dst) const {
++    return !sdFatReadFault(sector, 1) && m_dev->readSector(sector, dst);
++  }
++  bool readSectors(Sector_t sector, uint8_t* dst, size_t ns) const {
++    return !sdFatReadFault(sector, ns) && m_dev->readSectors(sector, dst, ns);
++  }
++  bool writeSector(Sector_t sector, const uint8_t* src) const {
++    return m_dev->writeSector(sector, src);
++  }
++  bool writeSectors(Sector_t sector, const uint8_t* src, size_t ns) const {
++    return m_dev->writeSectors(sector, src, ns);
++  }
++
++ private:
++  FsBlockDevice* m_dev;
++};
++#else   // SERIAL_TEST_API
++typedef FsBlockDevice* FsReadDevice;
++#endif  // SERIAL_TEST_API
+ /**
+  * \class FsCache
+  * \brief Sector cache.
+@@ -167,7 +205,7 @@ class FsCache {
+ 
+  private:
+   uint8_t m_status;
+-  FsBlockDevice* m_blockDev;
++  FsReadDevice m_blockDev;
+   Sector_t m_sector;
+   uint32_t m_mirrorOffset;
+   uint8_t m_buffer[512] __attribute__((aligned(4)));

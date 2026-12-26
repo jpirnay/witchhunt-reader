@@ -787,7 +787,7 @@ void EpubReaderActivity::onEnter() {
     navTarget = NavigationTarget::makePage(0);
   }
 
-  applyPendingSyncSession();
+  applyPendingSyncSession(hadSavedProgress);
   const bool bookmarkJumpApplied = applyPendingBookmarkJump();
 #if SERIAL_TEST_API
   applyPendingPercentJump();
@@ -831,6 +831,7 @@ void EpubReaderActivity::onEnter() {
   }
   openBookkeeping_.owe(epub->getPath(), epub->getTitle(), epub->getAuthor(), std::move(series));
   settings_ = bookReaderSettings(epub->getPath());
+  RECENT_BOOKS.holdReaderOverrides(epub->getPath(), settings_.own);
   renderer.setTextDarkness(getEffectiveTextDarkness());
   // Found by the builds (adoptBuiltBodySize); taken into account with Normalize Font Size and the book's style on
   // (makeSectionBuildParams).
@@ -1284,11 +1285,7 @@ void EpubReaderActivity::loop() {
   // A tap on the search's strip is the strip's (ActivityManager::dispatchHintStripTap, after this loop), not the page
   // turn or the link beneath it. Not compiled without touch, where the strip records nothing to hit.
 #if CP_TOUCH_UI
-  if (bookSearchShown() && mappedInput.hasTouch()) {
-    int x = 0;
-    int y = 0;
-    if (mappedInput.peekScreenTapIn(touchtransform::Portrait, x, y) && ButtonHintStrip::hitTest(x, y) >= 0) return;
-  }
+  if (bookSearchShown() && ButtonHintStrip::takesTap(mappedInput)) return;
 #endif  // CP_TOUCH_UI
 
 #if CP_TOUCH_UI
@@ -4043,10 +4040,26 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next, cons
   return applyBookReaderSettings(std::move(after));
 }
 
+void EpubReaderActivity::saveOwnSettings(BookReaderSettings& settings) const {
+  BookReaderOverrides own = settings.own;
+  if (!RECENT_BOOKS.setReaderOverrides(epub->getPath(), own)) {
+    LOG_ERR("ERS", "The book's own settings could not be saved");
+    return;
+  }
+  if (own == settings.own) return;
+  LOG_INF("ERS", "The book's own settings are read now");
+  if (own.profileOverride == settings.own.profileOverride) {
+    settings.own = std::move(own);
+  } else {
+    settings = bookReaderSettings(std::move(own), settings.traits);
+  }
+}
+
 bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
   if (!epub) {
     return false;
   }
+  saveOwnSettings(after);
 
   // What is only drawn (guide dots, darkness, images in black and white) must not fall through to the section
   // relayout below.
@@ -4060,7 +4073,6 @@ bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
     RenderLock lock(*this);
     settings_ = std::move(after);
   }
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
   if (darknessChanged) renderer.setTextDarkness(textDarkness);
 
   if (layoutUnchanged) {
@@ -5917,7 +5929,8 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   //     out, and the heap-recovery reboot that followed would have had room for every one);
   //   - a table row was written as paragraphs, or elements were cached without their styles
   //     (memory audit 2026-09, F3);
-  //   - a shaped-script run was laid out unshaped (no memory for it, or the font could not shape it).
+  //   - a shaped-script run was laid out unshaped (no memory for it, or the font could not shape it), or for want of
+  //     memory a word was not split or words were left without Bionic Reading's bold starts.
   // All were once baked in for good. One rebuild per spine per session (ChapterRebuilds): if that
   // one comes out no better, reading on beats rebuilding on every entry.
   //
@@ -5930,7 +5943,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             section->isCutForHeap()            ? "cut off where the heap ran out"
             : section->isImageHeaderDegraded() ? "without images the heap could not size"
             : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
-            : section->isShapingDegraded()     ? "with a run laid out unshaped or a word not split"
+            : section->isShapingDegraded()     ? "with a run laid out unshaped, or words not split or not bolded"
                                                : "with CSS lookups skipped");
     if (section->isCutForHeap()) {
       if (navTarget.pinToText(*section, currentSpineIndex)) {
@@ -6351,8 +6364,8 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->currentPage < 0 || section->currentPage >= section->pageCount) {
     LOG_DBG("ERS", "Page out of bounds: %d (max %d)", section->currentPage, section->pageCount);
-    renderer.drawCenteredText(UI_12_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_OUT_OF_BOUNDS), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, /*hasBottomHints=*/false, /*hasSideHints=*/false),
+                     ReaderUtils::messageY(renderer), tr(STR_OUT_OF_BOUNDS), {.fontId = UI_12_FONT_ID, .bold = true});
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
@@ -10242,6 +10255,7 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optio
 
   BookReaderSettings next = change.scope == LayoutScope::AllBooks ? withoutProfile(settings_) : profiled;
   next.own = std::move(stores.own);
+  saveOwnSettings(next);
   static constexpr const char* kScope[] = {"this book", "all books", "profile"};
   LOG_INF("ERS", "Layout tab: %s, pressed 0x%x, size %u, line step %u, margin %u",
           kScope[static_cast<uint8_t>(change.scope)], static_cast<unsigned>(change.pressed),
@@ -10255,7 +10269,6 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optio
     settings_ = std::move(next);
   }
   if (stores.writeGlobals) settingsSaveOwed_ = true;
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
   return profileKept;
 }
 

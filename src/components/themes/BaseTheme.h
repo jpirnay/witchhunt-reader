@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "components/themes/BodyText.h"
 #include "components/themes/HintLayout.h"
 #include "components/themes/HomeGridNav.h"
 #include "components/themes/PanelMetrics.h"
@@ -414,6 +415,30 @@ class BaseTheme {
   // "Loading" centred in `box`, where a cover the pass is still making will go.
   static void drawCoverLoading(const GfxRenderer& renderer, Rect box);
 
+  // ---- Texts in a screen's own body, see BodyText.h ----
+  // Every status, hint and error a screen draws itself goes through these; a line cap of its own is too small for
+  // some language, and a single line has no room on a narrow panel.
+
+  // `text` between the side margins of `area`, its first line at `y`. It is whole while the room from there to the
+  // foot of `area` takes it, in a smaller face if it has to. Returns the y below it, where the next line goes.
+  static int drawBodyText(const GfxRenderer& renderer, const Rect& area, int y, const char* text,
+                          const BodyText::Style& style = {});
+  // The two halves of it, for a screen that places a text by its height: fitted to `height`, then drawn.
+  static BodyText::Fitted fitBodyText(const GfxRenderer& renderer, const Rect& area, const char* text, int height,
+                                      const BodyText::Style& style = {});
+  static int drawFittedText(const GfxRenderer& renderer, const Rect& area, int y, const BodyText::Fitted& text,
+                            const BodyText::Style& style = {});
+
+  // The bare title of a screen over the book (HeaderLayout::overlayTitleY), whose body starts right below its line: one
+  // that does not fit goes down a face, and then takes two lines, upwards.
+  static void drawOverlayTitle(const GfxRenderer& renderer, const Rect& content, const char* title);
+
+  // A bold label and its value, UI_10, across `area`: side by side with the value from `valueX`, or where either is
+  // too wide for its column the value below its label, both across all of `area`. An empty label takes no line.
+  static BodyText::Row fitBodyRow(const GfxRenderer& renderer, const Rect& area, int valueX, const char* label,
+                                  const char* value);
+  static void drawBodyRow(const GfxRenderer& renderer, const Rect& area, int valueX, int y, const BodyText::Row& row);
+
  protected:
   // The floors the default homeLayout() shrinks to before the menu rows lose height.
   struct StackedHomeRules {
@@ -439,14 +464,6 @@ class BaseTheme {
   // was the write buffer's frame of that moment, not the panel's. Not the screen's own redraw, as the manager's
   // routine asks for: a popup is drawn from the middle of the screen's own work.
   static void overlayOnDisplayedFrame(const GfxRenderer& renderer, const char* what);
-
-  // A popup message too wide for one line wraps to this many lines (each theme's drawPopup()), the last one cut short
-  // when more is left. The box has to stay on the panel, or it loses its frame and both ends of the message.
-  static constexpr int POPUP_MAX_LINES = 3;
-  // The lines a popup draws `message` in (UI_12, bold or regular), each no wider than `maxWidth`, and the widest one's
-  // width. Never empty.
-  static std::vector<std::string> popupLines(const GfxRenderer& renderer, const char* message, int maxWidth, bool bold,
-                                             int& widest);
 
   // ---- Hint box sizing, shared by every drawButtonHints() / drawSideButtonHints() ----
   // See HintLayout.h for the rule: a box grows to fit its label, then the label shrinks, then

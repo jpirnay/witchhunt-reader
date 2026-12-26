@@ -317,6 +317,8 @@ class ChapterHtmlSlimParser final : public Print {
   // emitPage's two halves: the open boxes' frames on the page that ends, then their seats on the page that begins.
   void sliceBoxesAtPageEnd();
   void seatBoxesOnNewPage();
+  // Where the next page's content starts: 0, or under the tops of the boxes that have nothing on a page yet.
+  [[nodiscard]] int nextPageTop() const;
   // The x of a picture placed as a block, `width` wide: centred on the page, or in the innermost open box.
   [[nodiscard]] int16_t blockPictureX(int width) const;
   // Emphasis that holds to an element's end whatever the CSS inside it says: a picture's alt text in italic, the line
@@ -1172,8 +1174,8 @@ class ChapterHtmlSlimParser final : public Print {
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
-  // Set when any table row was demoted to paragraphs (degradeRow), for any reason: the pages
-  // are usable but the cache holds a layout the heap chose, not the book. See tableRowDegraded().
+  // Set when the heap, not the book, chose a table's layout: a row demoted to paragraphs (degradeRow), a grid cut in
+  // two or left without its repeated header, columns not measured. The pages are usable. See tableRowDegraded().
   bool tableRowDegradedAny_ = false;
   // Set by any ParsedText of this parse that laid a shaped-script run out unshaped. See shapingDegraded().
   bool shapingDegradedAny_ = false;
@@ -1835,8 +1837,8 @@ class ChapterHtmlSlimParser final : public Print {
   // and the caller must not keep them: see the latch site in startElement's image branch and
   // noteImageDroppedForHeap().
   [[nodiscard]] bool imageHeaderDegraded() const { return imageHeaderSkippedForHeap; }
-  // True when at least one table row was emitted as paragraphs instead of a grid (heap gate,
-  // row byte budget, an open-cell overflow), or a table's columns were not measured for want of memory. Latched into
+  // True when for want of memory at least one table row was emitted as paragraphs instead of a grid, or a table was
+  // cut in two, went on without its repeated header or has columns that were not measured. Latched into
   // the section status byte so the reader can rebuild the chapter once when memory allows, instead of keeping the
   // demoted layout for good (memory audit 2026-09, F3/R3).
   [[nodiscard]] bool tableRowDegraded() const { return tableRowDegradedAny_; }
