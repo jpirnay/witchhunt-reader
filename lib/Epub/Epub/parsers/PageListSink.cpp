@@ -3,6 +3,8 @@
 #include <Logging.h>
 #include <Serialization.h>
 
+#include <algorithm>
+
 PageListSink::PageListSink(const std::string& cachePath) : path(cachePath + "/pagelist.bin") {
   if (!Storage.openFileForWrite("EBP", path, file)) {
     LOG_ERR("EBP", "PageListSink: could not open pagelist.bin for writing");
@@ -21,6 +23,8 @@ PageListSink::~PageListSink() {
 
 void PageListSink::addEntry(const std::string& href, const std::string& anchor, const std::string& label) {
   if (!file.isOpen() || finalized) return;
+  // A reader stops at a string of more than that, and loses the entries behind it.
+  if (std::max({href.size(), anchor.size(), label.size()}) > serialization::MAX_STRING_LENGTH) return;
   writer->writeString(href);
   writer->writeString(anchor);
   writer->writeString(label);

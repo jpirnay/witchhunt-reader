@@ -61,7 +61,7 @@ When modifying the header layout, bump `SECTION_FILE_VERSION` to invalidate stal
 
 `ChapterHtmlSlimParser` records every HTML `id` attribute and its corresponding page number into `anchorData` (a flat `std::vector<std::pair<std::string, uint16_t>>`). Recording is deferred via `pendingAnchors_` until `startNewTextBlock()` (a table row's until its start tag), after the previous text block is flushed to pages via `makePages()`. This ensures `completedPageCount` reflects the correct page. All ids that stand before one block wait together (`<section id="c3"><h2 id="t3">`), and each names that block's page.
 
-On the normal path the records are spilled to a scratch file on the SD card as they are recorded, and `Section::createSectionFile` copies them into the section cache when the build ends (`copyAnchorSpill`). The resident vector only holds them if the spill file cannot be opened. The serialized map is the same either way.
+On the normal path the records are spilled to a scratch file on the SD card as they are recorded, and `Section::createSectionFile` copies them into the section cache when the build ends (`copySpill`). The resident vector only holds them if the spill file cannot be opened. The serialized map is the same either way.
 
 For TOC anchors specifically, `startNewTextBlock` also forces a page break before recording (`breakPageBeforeTocAnchor`), so chapters start on fresh pages rather than mid-page. A page that shows nothing yet (empty, or lines of no-break spaces) counts as fresh. Not while a table's rows wait in its fragment packer: they were laid out for the page in progress (on an arena build in its arena block, which emitting the page rewinds), and a table is placed by its rows, as a CSS page break inside one is not taken either. A TOC anchor in a later row (a `<tr>`'s or `<td>`'s id, or the id of a block in a cell) then names the page its row is placed on (`commitPendingRow`); one before the table's first row still starts the table on a fresh page. The parser receives the spine's TOC anchors packed into one pool (`tocAnchorPool`, `"id\0id\0..."`) from the section build's setup.
 
@@ -220,13 +220,15 @@ Written once per book at index time; consumed once per section build. Format:
 
 ### Section parse path
 
-When a section build sets up its parser (`Section::runBuildSetup`), it streams `pagelist.bin`, filters to entries whose `href` matches the current spine item, and hands each matching `(anchor → label)` pair straight to the parser (`ChapterHtmlSlimParser::beginExternalPageBreakAnchors`, one `addExternalPageBreakAnchor` per entry, `endExternalPageBreakAnchors`), with no intermediate container. During parsing, an element whose `id=` matches a known external anchor is treated as if it carried an inline `doc-pagebreak` marker — the existing `recordPageBreakLabel()` path is reused. The NCX/nav/page-map "start of file" entries (empty anchor) emit their label on the very first element of the chapter.
+When a section build sets up its parser (`Section::runBuildSetup`), it opens `pagelist.bin` for the chapter (`ChapterPageList`). One pass over the list finds the entries whose `href` is the current spine item's, and keeps where they stand in the file and a filter of their ids (2 KB at most); the entries themselves stay on the card, because a book that is one file brings its whole list. During parsing, an element whose `id=` passes the filter is looked for in the list, from where the last one was found on; one that is there is treated as if it carried an inline `doc-pagebreak` marker — the existing `recordPageBreakLabel()` path is reused. The NCX/nav/page-map "start of file" entries (empty anchor) emit their label on the very first element of the chapter.
 
 ### Section cache storage
 
-The section cache file (`section.bin`) gained a `pageBreakMap` block: `uint16_t count`, then for each entry `uint16_t pageIndex` + `String label`. The header carries a `pageBreakMapOffset` between `anchorMapOffset` and `paragraphLutOffset`. On reload, `Section::buildPageBreakLabelsFromFile` populates `pageBreakLabels` for status-bar queries.
+The section cache file (`section.bin`) gained a `pageBreakMap` block: `uint16_t count`, then for each entry `uint16_t pageIndex` + `String label`. The header carries a `pageBreakMapOffset` between `anchorMapOffset` and `paragraphLutOffset`. While the chapter is laid out the entries go to a scratch file (`labels_<spine>.tmp`), which is copied into the block at the end. The block is not loaded: `Section` keeps where it is and how many entries it has.
 
 ### Status bar lookup
+
+Both queries read the block through a small window, once for a page: what they found is kept for the last two pages asked about. A failed read shows no label and is not kept.
 
 `Section::getPrintedPageLabelForPage(devicePage)` returns the parenthesised label (e.g. `"(42)"`) for the rendered device page if one or more printed-page anchors land on it. When several labels co-occur on a single device page (short page contains both `page_7` and `page_8`), the result collapses to `"(7/8)"`. Returns `nullopt` when no printed-page anchor falls on this exact device page — in that case the status bar shows only the device counter.
 

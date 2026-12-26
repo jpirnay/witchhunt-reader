@@ -393,7 +393,7 @@ One entry per page: `u32 visibleTextOffset + u16 paragraphIndex + u16 listItemIn
 
 ### Page break label map
 
-Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
+Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. While the chapter is laid out they wait in `spines/<n>/labels_<spine>.tmp`. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
 
 ## `content.bin`
 
@@ -401,7 +401,7 @@ Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `
 
 ## `pagelist.bin`
 
-Per-book cache file produced at index time from one of the EPUB printed-page sources (NCX `<pageList>`, EPUB 3 nav `<nav epub:type="page-list">`, or EPUB 2.01 `page-map.xml`). Consumed once per section build by `Section::createSectionFile`. Absent for books that have no printed-page data.
+Per-book cache file produced at index time from one of the EPUB printed-page sources (NCX `<pageList>`, EPUB 3 nav `<nav epub:type="page-list">`, or EPUB 2.01 `page-map.xml`). Read by each section build (`ChapterPageList`) and by "Go to printed page". Absent for books that have no printed-page data.
 
 ```text
 u16 entryCount
