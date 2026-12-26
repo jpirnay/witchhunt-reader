@@ -192,7 +192,10 @@ std::optional<int> firstPageFrom(const Section& section, const uint32_t offset) 
 // EpubNavigationTarget::picture for a place at `offset` on `page`.
 EpubNavigationTarget::PicturePage picturePageOf(const Section& section, const uint32_t offset, const int page) {
   if (startOfPage(section, page) != offset) return {};
-  const auto text = pageOfText(section, offset);
+  auto text = pageOfText(section, offset);
+  // The last page of a chapter cut off where the heap ran out answers for a text that may come after it, with more
+  // pictures before that: not known, as in a build that has not come to it. The next layout can get further.
+  if (section.isCutForHeap() && text == section.pageCount - 1) text.reset();
   if (text == page) return {};
   const auto first = firstPageFrom(section, offset);
   if (!first) return {};

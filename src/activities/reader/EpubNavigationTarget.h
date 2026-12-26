@@ -57,7 +57,7 @@ struct EpubNavigationTarget {
   // answers the last page that starts there, the one with that text. This is which of the pages before it is meant.
   struct PicturePage {
     int number = -1;  // 0 the first; -1 none of them, the page with the text
-    int of = 0;       // how many there are; 0 not known, in a build that has not come to that text
+    int of = 0;  // how many there are; 0 not known: a build has not come to that text, or the heap ran out before it
   };
   PicturePage picture;
   // Kind::Anchor from a followed link that pushed a Back entry: where it lands is checked once
