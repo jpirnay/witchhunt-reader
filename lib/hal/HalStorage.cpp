@@ -981,9 +981,11 @@ void HalStorage::setCacheKeySource(const cache_cipher::KeySource source) {
 cache_cipher::FolderState HalStorage::cacheFolderState(const char* path, const size_t folderLen,
                                                        uint8_t (&key)[cache_cipher::kKeyBytes]) {
   const auto readMarker = [](const char* markerPath, uint8_t* bytes, const size_t cap) -> int {
-    if (!cardExists(markerPath)) return 0;
+    if (cardLookUp(markerPath) == Found::No) return 0;
+    // There, or the card gave an error, and not readable: refuse the folder rather than take it as plain, which wrote
+    // the book's text on the card in the clear and lost what was there enciphered.
     FsFile marker = cardOpen(markerPath, O_RDONLY);
-    if (!marker) return -1;  // there and not readable: refuse the folder rather than take it as plain
+    if (!marker) return -1;
     const int got = marker.read(bytes, cap);
     marker.close();
     return got > 0 ? got : -1;
@@ -1065,7 +1067,7 @@ bool HalStorage::cacheFolderRefuses(const char* path) {
   uint8_t key[cache_cipher::kKeyBytes];
   const bool refused = cacheFolderState(path, folderLen, key) == cache_cipher::FolderState::Unreadable;
   memset(key, 0, sizeof(key));
-  if (refused) LOG_ERR("SD", "%s: its folder is enciphered under a key this device does not have", path);
+  if (refused) LOG_ERR("SD", "%s: its folder's marker cannot be read, or its key is another device's", path);
   return refused;
 }
 

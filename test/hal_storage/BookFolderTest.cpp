@@ -1,5 +1,5 @@
 // A book's cache folder on SdFat itself: the reader's own files in it (position, bookmarks, settings) are there after a
-// clear whose listing the card cut short.
+// clear whose listing the card cut short, and a protected book's text never reaches the card in the clear.
 #define HAL_STORAGE_IMPL
 #include <BookCache.h>
 #include <CacheAtRest.h>
@@ -150,9 +150,64 @@ class BookFolderTest : public ::testing::TestWithParam<CardFormat> {
     text.resize(got > 0 ? static_cast<size_t>(got) : 0);
     return text;
   }
+  // Every file on the card under `folder` that starts in the clear.
+  void inTheClear(const std::string& folder, std::vector<std::string>& out) {
+    FsFile dir = vol_.open(folder.c_str(), O_RDONLY);
+    char name[64];
+    for (FsFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+      entry.getName(name, sizeof(name));
+      const std::string path = folder + "/" + name;
+      if (entry.isDirectory()) {
+        entry.close();
+        inTheClear(path, out);
+        continue;
+      }
+      char magic[4] = {};
+      const bool empty = entry.size() == 0;
+      entry.read(magic, sizeof(magic));
+      entry.close();
+      if (!empty && memcmp(magic, "WCC1", 4) != 0 && memcmp(magic, "WCF1", 4) != 0) out.push_back(path);
+    }
+  }
+
   RamCard card_{512 * 2048};  // 512 MB
   FsVolume vol_;
 };
+
+// A folder whose marker the card does not give is refused, not taken for a plain one: a file written then would put the
+// book's text on the card in the clear.
+TEST_P(BookFolderTest, AMarkerTheCardDoesNotGiveIsNoPlainFolder) {
+  ASSERT_TRUE(Storage.markCacheFolderEnciphered(kFolder));
+  const auto write = [] {
+    HalFile file;
+    if (Storage.openFileForWrite("TEST", std::string(kFolder) + "/book.bin", file)) {
+      file.write("Call me Ishmael", 15);
+      file.close();
+    }
+  };
+  restart();
+  const RamCard::Sectors before = card_.sectors();
+  const uint32_t from = CardReadFault::status().reads;
+  write();
+  const uint32_t reads = CardReadFault::status().reads - from;
+  ASSERT_GT(reads, 0u);
+  bool anyFailed = false;
+  for (uint32_t at = 0; at < reads && !HasFailure(); ++at) {
+    const std::string when = "read " + std::to_string(at) + " of " + std::to_string(reads) + " failed";
+    Storage.prepareForSleep();
+    vol_.end();
+    card_.put(before);
+    restart();
+    CardReadFault::arm(at, 1);
+    write();
+    anyFailed |= CardReadFault::status().failed > 0;
+    CardReadFault::off();
+    std::vector<std::string> clear;
+    inTheClear(kFolder, clear);
+    EXPECT_TRUE(clear.empty()) << clear.front() << " is in the clear, " << when;
+  }
+  EXPECT_TRUE(anyFailed);
+}
 
 // A clear asks the folder's listing what the reader made. One the card cut short names none of it, which is no reason
 // to delete the folder.
