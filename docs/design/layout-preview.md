@@ -108,7 +108,10 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    screen starts with (`readingOffset()`).
 
 Where there is no place, the chapter is laid out at each change as before: a chapter still being built when the tab
-opens, or one whose text no longer parses to the page's offset.
+opens, or one whose text no longer parses to the page's offset. Nor is there one where the search, which goes by the
+text before the page, would come to another page: a page that starts with a picture or a rule after another one with no
+text between (`EpubNavigationTarget::isFirstAfterText()`), and a page whose first line starts with a small picture inside
+a paragraph (`PageStart::losesPicture()`).
 
 ## Measured
 
@@ -166,10 +169,9 @@ as the line that names it (the placeholder setting, a picture that cannot be rea
 with that line leaves it out. A picture at the end of a page is shown again on the next one where its own paragraph goes
 on with text there.
 
-A turn back can pass over a picture in three cases, and the next turn on shows it: where the same picture, or the same
-table row of pictures, stands twice with no text between the two; where a picture in a line of text starts that line in
-the middle of a paragraph, for the page laid out alone starts with the text after it; and from a page without text, where
-more than three pages lie between the text before it and the text after, or pages cannot be read.
+A turn back can pass over a picture in two cases, and the next turn on shows it: where the same picture, or the same
+table row of pictures, stands twice with no text between the two; and from a page without text, where more than three
+pages lie between the text before it and the text after, or pages cannot be read.
 
 In one case a turn on does not show it either, for the turn back lands past the page on screen: where that starts with an
 item's marker that has a picture after it on the page of the text before, and another marker stands on its own on one of
