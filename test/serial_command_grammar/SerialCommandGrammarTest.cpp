@@ -347,6 +347,37 @@ TEST(SerialCommandGrammar, HeapRefusalsOfDecodesAndReloads) {
   EXPECT_FALSE(SerialCommandGrammar::parseHeapRefuse("HOLD=2", decodes, reloads));
 }
 
+TEST(SerialCommandGrammar, CardFaultsNowOrAtTheNextStart) {
+  bool atNextStart = true;
+  int skip = 9;
+  int fail = 9;
+  ASSERT_TRUE(SerialCommandGrammar::parseCardFault("0,1", atNextStart, skip, fail));
+  EXPECT_FALSE(atNextStart);
+  EXPECT_EQ(0, skip);
+  EXPECT_EQ(1, fail);
+  ASSERT_TRUE(SerialCommandGrammar::parseCardFault("12,-1", atNextStart, skip, fail)) << "every read until OFF";
+  EXPECT_FALSE(atNextStart);
+  EXPECT_EQ(12, skip);
+  EXPECT_EQ(-1, fail);
+  ASSERT_TRUE(SerialCommandGrammar::parseCardFault("BOOT:40,3", atNextStart, skip, fail));
+  EXPECT_TRUE(atNextStart);
+  EXPECT_EQ(40, skip);
+  EXPECT_EQ(3, fail);
+}
+
+TEST(SerialCommandGrammar, CardFaultsRefuseWhatWouldNotBeMeant) {
+  for (const char* const arg : {"", "3", "3,", ",3", "3,0", "3,-2", "-1,3", "3,1,1", "BOOT", "BOOT:", "BOOT:3",
+                                "BOOT:3,0", "boot:3,1", "BOOT:BOOT:3,1", "3, 1", "OFF"}) {
+    bool atNextStart = false;
+    int skip = 7;
+    int fail = 7;
+    EXPECT_FALSE(SerialCommandGrammar::parseCardFault(arg, atNextStart, skip, fail)) << arg;
+    EXPECT_FALSE(atNextStart) << arg;
+    EXPECT_EQ(7, skip) << arg;
+    EXPECT_EQ(7, fail) << arg;
+  }
+}
+
 TEST(SerialCommandGrammar, LogLevelsByTagOrName) {
   uint8_t level = 9;
   ASSERT_TRUE(SerialCommandGrammar::parseLogLevel("ERR", level));

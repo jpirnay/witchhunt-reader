@@ -115,9 +115,6 @@ void ReadingProfileActivity::buildScreen(UiScreen& screen) {
   props.items = rowItems_;
   props.count = ROWS;
   props.valueInset = 8;  // air between the value and the row edge
-  // The row with a subtitle grows by it. Wrapped: it is longer than the narrowest screen is wide.
-  props.subtitleText = screen.theme().smallText;
-  props.subtitleText.maxLines = 2;
   addList(screen, props);
 }
 
@@ -236,11 +233,10 @@ void ReadingProfileActivity::askDelete() {
   const ReadingProfile* profile = profiles_.find(id_);
   if (profile == nullptr) return;
   startActivityForResult(
-      std::make_unique<ConfirmationActivity>(renderer, mappedInput,
-                                             ConfirmationActivity::Question{.headline = profile->name,
-                                                                            .message = tr(STR_DELETE_PROFILE),
-                                                                            .acceptLabel = StrId::STR_DELETE,
-                                                                            .messageMaxLines = 8}),
+      std::make_unique<ConfirmationActivity>(
+          renderer, mappedInput,
+          ConfirmationActivity::Question{
+              .headline = profile->name, .message = tr(STR_DELETE_PROFILE), .acceptLabel = StrId::STR_DELETE}),
       [this](const ActivityResult& result) {
         if (!result.isCancelled) deleteProfile();
       });

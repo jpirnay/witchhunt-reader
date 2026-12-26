@@ -378,7 +378,7 @@ TEST(CssParserDeclarations, InheritDefersToTheParent) {
   EXPECT_FALSE(resolved.hasTextAlign());
 }
 
-// ---- How text runs: writing-mode, text-orientation, text-combine-upright, direction, unicode-bidi, start/end ----
+// ---- How text runs: writing-mode, text-combine-upright, direction, unicode-bidi, start/end ----
 
 // Every spelling a book uses: the unprefixed property, the EPUB 3.0 and WebKit prefixes (a calibre conversion keeps
 // only -webkit-), and IE's, whose legacy values CSS Writing Modes 3 maps.
@@ -402,17 +402,12 @@ TEST(CssParserDeclarations, WritingModeSpellings) {
   EXPECT_EQ(CssWritingMode::Unset, mode("writing-mode: diagonal"));
 }
 
-TEST(CssParserDeclarations, TextOrientationSpellings) {
-  const auto orient = [](const char* decl) { return CssParser::parseInlineStyle(decl).textOrientation; };
-  EXPECT_EQ(CssTextOrientation::Upright, orient("text-orientation: upright"));
-  EXPECT_EQ(CssTextOrientation::Upright, orient("-epub-text-orientation: upright"));
-  EXPECT_EQ(CssTextOrientation::Sideways, orient("-webkit-text-orientation: sideways"));
-  EXPECT_EQ(CssTextOrientation::Sideways, orient("text-orientation: sideways-right"));
-  EXPECT_EQ(CssTextOrientation::Mixed, orient("text-orientation: mixed"));
-  EXPECT_EQ(CssTextOrientation::Mixed, orient("text-orientation: use-glyph-orientation"));
-  EXPECT_EQ(CssTextOrientation::Mixed, orient("text-orientation: initial"));
-  EXPECT_EQ(CssTextOrientation::Unset, orient("text-orientation: inherit"));
-  EXPECT_EQ(CssTextOrientation::Unset, orient("text-orientation: diagonal"));
+// Nothing draws by text-orientation (every character takes its UAX #50 class), so a rule with nothing else is not kept.
+TEST(CssParserDeclarations, TextOrientationIsNotKept) {
+  for (const char* decl : {"text-orientation: upright", "-epub-text-orientation: upright",
+                           "-webkit-text-orientation: sideways", "text-orientation: mixed"}) {
+    EXPECT_FALSE(CssParser::parseInlineStyle(decl).anyDefined()) << decl;
+  }
 }
 
 TEST(CssParserDeclarations, TextCombineSpellings) {
@@ -477,13 +472,12 @@ TEST(CssParserDeclarations, TheFlowPropertiesCascade) {
   merged.applyOver(CssParser::parseInlineStyle("direction: ltr; unicode-bidi: isolate; writing-mode: vertical-lr"), 2,
                    ranks);
   merged.applyOver(CssParser::parseInlineStyle("direction: rtl; unicode-bidi: plaintext; writing-mode: vertical-rl; "
-                                               "text-orientation: upright; text-combine-upright: all"),
+                                               "text-combine-upright: all"),
                    1, ranks);
   EXPECT_EQ(CssDirection::Ltr, merged.direction);
   EXPECT_EQ(CssUnicodeBidi::Isolate, merged.unicodeBidi);
   EXPECT_EQ(CssWritingMode::VerticalLr, merged.writingMode);
-  EXPECT_EQ(CssTextOrientation::Upright, merged.textOrientation);  // only the lower rule set these two
-  EXPECT_EQ(CssTextCombine::All, merged.textCombine);
+  EXPECT_EQ(CssTextCombine::All, merged.textCombine);  // only the lower rule set this one
 }
 
 TEST(CssParserDeclarations, WhiteSpaceValues) {

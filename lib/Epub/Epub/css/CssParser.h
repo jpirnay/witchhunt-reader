@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ChunkedVector.h>
 #include <HalStorage.h>
 
 #include <list>
@@ -67,6 +68,8 @@ class CssParser {
  public:
   struct ResolveStats {
     uint32_t resolveCalls = 0;
+    // Resolves that may have gone without rules the book has: skipped below the heap floor, or its rules cache did not
+    // load, for memory or for the card. Never counted for a book without a rules cache, or whose cache holds no rule.
     uint32_t lowHeapSkips = 0;
     uint32_t lowHeapRescuedHits = 0;
     uint32_t lowHeapDiskBypasses = 0;
@@ -163,7 +166,11 @@ class CssParser {
   // v39: `text-transform` is persisted, in bits 4-6 of the font-size flags byte; a v38 cache never recorded it.
   // v40: list-style-type is persisted, not only `none` of it: its upper two bits in bits 6-7 of the block flags byte.
   // v41: a font-weight of 501 to 699 is stored as bold; a v40 cache holds it as normal.
-  static constexpr uint8_t CSS_CACHE_VERSION = 41;
+  // v42: `float: none` is kept as declared (bit 2 of the cssFloat byte), so it takes a lower rule's float off; a v41
+  //      cache holds it as not declared.
+  // v42 also: `line-height: normal` is kept as declared, with a multiple of 0; a v41 cache holds it as not declared.
+  // v42 also: text-orientation, which nothing read, is no longer kept: bits 7-8 of the flow word are 0.
+  static constexpr uint8_t CSS_CACHE_VERSION = 42;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
   // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
   static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 14;
@@ -318,6 +325,9 @@ class CssParser {
    * @return true if cache was loaded successfully
    */
   bool loadFromCache();
+  // The last load found the rules cache whole and had no memory for its rules: no block on the heap, or no room in the
+  // region lent to the build. That is no cache to compile again (Epub::load): the next load may well have the room.
+  [[nodiscard]] bool rulesRefused() const { return rulesRefused_; }
 
   // Low-memory CSS compilation pipeline:
   // - beginCacheCompile(): starts streaming compile mode
@@ -557,7 +567,8 @@ class CssParser {
   bool writeSheetTable(serialization::BufferedFileWriter& out) const;
   // Reads the table at the end of the open rules cache, which must not reach below `floor` (the end of the index), into
   // sheetRanges() and sheetImports(). Damaged: the file ends in no table that adds up.
-  enum class SheetTableLoad : uint8_t { Loaded, Damaged, NoMemory };
+  // Unread: the card failed a read, which says nothing about the file.
+  enum class SheetTableLoad : uint8_t { Loaded, Damaged, NoMemory, Unread };
   SheetTableLoad loadSheetTable(FsFile& file, size_t floor) const;
   // Whether a rule of this order is in the scope (scopeToSheets), which is on: a rule before the first range is of no
   // named sheet.
@@ -591,6 +602,11 @@ class CssParser {
   // audit 2026-09, L3) -- and a load that failed at setup would otherwise be retried, and
   // bump-allocate again, on every lookup.
   mutable bool arenaLoadAttempted_ = false;
+  mutable bool rulesRefused_ = false;  // see rulesRefused()
+  // There is no rules cache file: the book's stylesheets do not compile on this board, or are yet to be. Lookups leave
+  // the card alone until the next loadFromCache() or compile: each of them, one an element and two more a class,
+  // searched the book's folder for it. A file that is there and does not open or load is not missing.
+  mutable bool cacheMissing_ = false;
   mutable size_t cachedRuleCount_ = 0;
   mutable std::vector<SelectorEntry> cacheRuleOffsets_;  // heap backing (indexArena_ == nullptr)
   mutable uint32_t totalSelectorCandidates_ = 0;
@@ -654,14 +670,20 @@ class CssParser {
   bool compileModeFailed_ = false;
   std::string compileTempPath_;
   FsFile compileTempFile_;
-  // The latest staged record of each selector (the one a redeclaration may merge into), and the
-  // earlier records of selectors redeclared after other rules, which stay rules of their own.
+  // Every rule staged so far, in the order of the records in the staging file, which is the order of `order` too. The
+  // selectors stay in that file: a map of them took 48 to 80 B a rule from the heap of a first open, and 700 rules
+  // restarted the X3 (2026-12-26).
   struct StagedRule {
-    uint32_t offset;  // of the record in the staging file
+    uint32_t hash;    // of its selector
+    uint32_t offset;  // of its record
     uint16_t order;
   };
-  std::unordered_map<std::string, StagedRule> compileSelectorOffsets_;
-  std::vector<uint32_t> compileRetiredOffsets_;
+  // The most rules a book's stylesheets give; the ones after them are left out (rulesTruncated()).
+  static constexpr size_t MAX_RULES = 1500;
+  ChunkedVector<StagedRule, 64, 128, MAX_RULES> stagedRules_;
+  // Merges `style` onto the rule declared for the same selector right before it, if there is one, and takes that rule
+  // off stagedRules_: the caller stages the two as one.
+  void mergeIntoRuleBefore(const std::string& selector, uint32_t hash, uint16_t order, CssStyle& style);
 
   // Reused scratch for the selector currently being processed (processRuleBlockWithStyle).
   // A member rather than a local so its buffer survives across selectors AND across rule
@@ -691,14 +713,13 @@ class CssParser {
   /** width:/height: on an image. Returns true when the declaration applies, with `out` holding
    *  either the length or the CssUnit::Auto marker; false for values we ignore. */
   static bool interpretImageSize(std::string_view val, CssLength& out);
-  /** line-height as a multiple of the element's font size; false for normal, the keywords and what is not a length. */
+  /** line-height as a multiple of the element's font size, 0 for normal; false for inherit, unset and no length. */
   static bool interpretLineHeight(std::string_view val, TextScale& em);
   // vertical-align as a length (CssStyle::verticalAlignShift and verticalAlignPercent); false for anything else.
   static bool interpretVerticalAlignLength(std::string_view val, int8_t& shift, bool& percent);
   // How text runs. Each leaves `out` alone and returns false for inherit, unset, revert and values it does not know,
   // which leaves the property unset: the element takes its parent's value where the property is inherited.
   static bool interpretWritingMode(std::string_view val, CssWritingMode& out);
-  static bool interpretTextOrientation(std::string_view val, CssTextOrientation& out);
   static bool interpretTextCombine(std::string_view val, CssTextCombine& out);
   static bool interpretDirection(std::string_view val, CssDirection& out);
   static bool interpretUnicodeBidi(std::string_view val, CssUnicodeBidi& out);

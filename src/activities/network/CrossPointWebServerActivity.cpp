@@ -325,7 +325,7 @@ void CrossPointWebServerActivity::render(RenderLock&&) {
                      isApMode ? tr(STR_HOTSPOT_MODE) : tr(STR_FILE_TRANSFER), nullptr);
       const auto height = renderer.getLineHeight(UI_10_FONT_ID);
       const auto top = contentRect.y + (contentRect.height - height) / 2;
-      renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_STARTING_HOTSPOT));
+      GUI.drawBodyText(renderer, contentRect, top, tr(STR_STARTING_HOTSPOT));
     }
     renderer.displayBuffer();
   }
@@ -352,26 +352,28 @@ void CrossPointWebServerActivity::renderServerRunningCompact() const {
   int y = metrics.topPadding + metrics.headerHeight + gap;
 
   if (isApMode) {
-    constexpr int kHintLines = 3;
+    constexpr int kMaxHintLines = 6;  // of a column's width; the codes start below the longer hint
     const int columnGap = metrics.verticalSpacing;
     const int columnWidth = std::max(0, (width - columnGap) / 2);
+    const auto fitHint = [&](const char* hint) {
+      return BodyText::fit(renderer, hint, SMALL_FONT_ID, EpdFontFamily::REGULAR, columnWidth,
+                           kMaxHintLines * lineHeight);
+    };
+    const BodyText::Fitted joinHint = fitHint(tr(STR_CONNECT_WIFI_HINT));
+    const BodyText::Fitted openHint = fitHint(tr(STR_OPEN_URL_HINT));
     const std::string hostnameUrl = std::string("http://") + ServerSession::HOSTNAME + ".local/";
     const std::string details[] = {connectedSSID, hostnameUrl, tr(STR_OR_HTTP_PREFIX) + connectedIP + "/"};
     const int detailsHeight = static_cast<int>(std::size(details)) * (lineHeight + gap);
-    const int codeY = y + kHintLines * lineHeight + gap;
+    const int hintsHeight = std::max(BodyText::heightOf(renderer, joinHint), BodyText::heightOf(renderer, openHint));
+    const int codeY = y + hintsHeight + gap;
     const int code = std::max(0, std::min(columnWidth, bottom - codeY - gap - detailsHeight));
 
-    const auto drawColumn = [&](const int x, const char* hint, const std::string& payload) {
-      int lineY = y;
-      for (const auto& line : renderer.wrappedText(SMALL_FONT_ID, hint, columnWidth, kHintLines)) {
-        const int lineWidth = renderer.getTextWidth(SMALL_FONT_ID, line.c_str());
-        renderer.drawText(SMALL_FONT_ID, x + (columnWidth - lineWidth) / 2, lineY, line.c_str());
-        lineY += lineHeight;
-      }
+    const auto drawColumn = [&](const int x, const BodyText::Fitted& hint, const std::string& payload) {
+      BodyText::draw(renderer, hint, EpdFontFamily::REGULAR, /*centered=*/true, x, columnWidth, y);
       QrUtils::drawQrCode(renderer, Rect{x + (columnWidth - code) / 2, codeY, code, code}, payload);
     };
-    drawColumn(left, tr(STR_CONNECT_WIFI_HINT), std::string("WIFI:T:nopass;S:") + connectedSSID + ";;");
-    drawColumn(left + columnWidth + columnGap, tr(STR_OPEN_URL_HINT), hostnameUrl);
+    drawColumn(left, joinHint, std::string("WIFI:T:nopass;S:") + connectedSSID + ";;");
+    drawColumn(left + columnWidth + columnGap, openHint, hostnameUrl);
 
     y = codeY + code + gap;
     for (const auto& detail : details) {
@@ -386,8 +388,7 @@ void CrossPointWebServerActivity::renderServerRunningCompact() const {
     drawWifiSignalStrength(renderer, left + width - signalWidth, y, signalWidth, lineHeight, currentRssi);
     y += lineHeight + gap;
 
-    renderer.drawCenteredText(SMALL_FONT_ID, y, tr(STR_OPEN_URL_HINT), true);
-    y += lineHeight + gap;
+    y = GUI.drawBodyText(renderer, contentRect, y, tr(STR_OPEN_URL_HINT), {.fontId = SMALL_FONT_ID}) + gap;
 
     const std::string url = "http://" + connectedIP + "/";
     const std::string hostnameUrl = std::string(tr(STR_OR_HTTP_PREFIX)) + ServerSession::HOSTNAME + ".local/";
@@ -457,9 +458,13 @@ void CrossPointWebServerActivity::renderServerRunning() const {
     TouchExitButton::draw(renderer, mappedInput, contentX, at.exitY, contentWidth);
   } else {
     const ServerScreenLayout::Station at = ServerScreenLayout::station(input);
-    renderer.drawCenteredText(UI_10_FONT_ID, at.hintY, tr(STR_OPEN_URL_HINT), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, at.hintY + input.bodyLine, tr(STR_SCAN_QR_HINT), true,
-                              EpdFontFamily::BOLD);
+    // One line each: the code's place is measured from them.
+    int hintY = at.hintY;
+    for (const char* hint : {tr(STR_OPEN_URL_HINT), tr(STR_SCAN_QR_HINT)}) {
+      const Rect line{contentRect.x, hintY, contentRect.width, input.bodyLine};
+      GUI.drawBodyText(renderer, line, hintY, hint, {.bold = true});
+      hintY += input.bodyLine;
+    }
 
     const std::string webInfo = "http://" + connectedIP + "/";
     QrUtils::drawQrCode(

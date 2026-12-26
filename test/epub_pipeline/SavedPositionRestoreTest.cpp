@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "CrossPointPosition.h"
 #include "Epub.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
@@ -27,6 +28,7 @@
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "src/CrossPointState.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/EpubProgressRecord.h"
 
@@ -151,6 +153,47 @@ TEST(SavedPositionRestore, ARelaidOutChapterWithoutAParagraphRescalesThePage) {
       static_cast<int>(static_cast<float>(savedPage) / static_cast<float>(savedPageCount) * static_cast<float>(pages));
   ASSERT_NE(rescaled, savedPage);
   EXPECT_EQ(resolve(target, *built.section), rescaled);
+}
+
+// A synced record that names no text: its page was counted in another chapter, or not at all, and a chapter of 2196
+// pages opened 93 % in for a record at 70 % (Murphy, 2026-12-26). The share is the chapter's own.
+TEST(SavedPositionRestore, ASyncedShareLandsThereWhateverThePageCount) {
+  auto built = build("synced_share", kSpine, /*viewportHeight=*/200);
+  auto wrapped = build("synced_share_wrapped", kWrappedSpine, /*viewportHeight=*/200);
+  const int pages = built.section->pageCount;
+  ASSERT_GT(pages, 5);
+  for (const int guess : {0, pages - 1, pages * 2}) {
+    CrossPointPosition remote{kSpine, guess, guess * 2};
+    remote.spineShare = ProgressPpb::of(1, 2);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *built.section), pages / 2) << guess;
+
+    // A paragraph or list item where the chapter counts none: the share again, not the guess, nor the last page.
+    remote.hasParagraphIndex = true;
+    remote.paragraphIndex = 3;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2)
+        << guess;
+    CrossPointPosition item = remote;
+    item.hasListItemIndex = true;
+    item.listItemIndex = 3;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(item), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2)
+        << guess;
+
+    // Nor the paragraph of that number, in a chapter that has paragraphs and no list item.
+    ASSERT_FALSE(built.section->getPageForListItemIndex(3).has_value());
+    ASSERT_NE(*built.section->getPageForParagraphIndex(3), pages / 2);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(item), *built.section), pages / 2) << guess;
+
+    // A text goes before the share.
+    remote.hasVisibleTextOffset = true;
+    remote.visibleTextOffset = *built.section->getVisibleTextOffsetForPage(1);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *built.section), 1) << guess;
+  }
+  // The chapter's start need not wait for its last page.
+  CrossPointPosition start{kSpine, 0, 0};
+  start.spineShare = ProgressPpb();
+  EXPECT_EQ(EpubNavigationTarget::makeSynced(start).kind, EpubNavigationTarget::Kind::Page);
 }
 
 // Another font or size: the page number means nothing, the text does.
@@ -323,6 +366,28 @@ TEST(SavedPositionRestore, ALiveBuildAnswersAsTheFinishedChapterWill) {
   EXPECT_EQ(answered, section.getPageForVisibleTextOffset(*offset));
 }
 
+// A sync pushed, cancelled or failed leaves the place the reader saved before it, with its text. A cancelled or failed
+// one used to write its own page over that, a bare number, and once the chapter was laid out anew the book opened pages
+// off (X3, 2026-12-26).
+TEST(SavedPositionRestore, OnlyAnAppliedRemotePlaceGoesOverTheSavedOne) {
+  using Intent = KOReaderSyncIntentState;
+  using Outcome = KOReaderSyncOutcomeState;
+  for (const Intent intent :
+       {Intent::COMPARE, Intent::PULL_REMOTE, Intent::PUSH_LOCAL, Intent::AUTO_PUSH, Intent::AUTO_PULL}) {
+    for (const Outcome outcome : {Outcome::NONE, Outcome::PENDING, Outcome::CANCELLED, Outcome::FAILED,
+                                  Outcome::UPLOAD_COMPLETE, Outcome::APPLIED_REMOTE}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(intent)) + "/" + std::to_string(static_cast<int>(outcome)));
+      KOReaderSyncSessionState session;
+      session.intent = intent;
+      session.outcome = outcome;
+      const bool applied = outcome == Outcome::APPLIED_REMOTE;
+      EXPECT_EQ(session.leavesSavedPlace(/*savedPlace=*/true), !applied);
+      // Without one the session's page is all there is, but for a pull at the open: that was handed none.
+      EXPECT_EQ(session.leavesSavedPlace(/*savedPlace=*/false), !applied && intent == Intent::AUTO_PULL);
+    }
+  }
+}
+
 // A chapter given up for another layout of it while the reader is in the middle: the orientation cycled or the reader
 // turned, and turned back before the chapter is laid out sideways. The upright layout is on the card, so the second
 // turn loads it at once. The count of the pages laid out so far was taken for the chapter's, and the page scaled by it:
@@ -424,6 +489,42 @@ class TurnedReader {
     section->currentPage = *target.placeIn(*section);
     noteLanded();
     target = EpubNavigationTarget::makePage(section->currentPage);
+  }
+
+  // A page turned while the chapter is laid out (EpubReaderActivity::stepPageStateLocked()).
+  void turnDuringBuild(const bool forward) {
+    ASSERT_TRUE(section->hasActiveBuild());
+    if (!target.turnsDuringBuild(section->activeBuildPageCount())) return;  // swallowed: no page to turn from
+    goTo(section->currentPage + (forward ? 1 : -1));
+  }
+
+  // The build ends and the reader is put on a page (EpubReaderActivity::afterCurrentSectionSlice()). True when that is
+  // the first of the next chapter.
+  bool landsInNextChapter() {
+    finishSideways();
+    if (target.kind == EpubNavigationTarget::Kind::Page && !target.ofAnotherLayout()) {
+      return section->currentPage >= section->pageCount;
+    }
+    target.resolveInto(*section, spine_);
+    return false;
+  }
+
+  // The book left now, and opened again under the layout before it: the page it opens on. -1 where nothing is saved.
+  int reopenedUpright() {
+    const auto place = target.placeToSave(spine_, section.get());
+    if (!place) return -1;
+    EpubProgressRecord record;
+    record.spineIndex = spine_;
+    record.page = place->page;
+    record.pageCount = place->pageCount;
+    record.paragraph = place->paragraph;
+    record.visibleOffset = place->offset;
+    uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
+    const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
+    EXPECT_TRUE(read.has_value());
+    section.reset();
+    target = EpubNavigationTarget::makeFromRecord(*read);
+    return loadUpright();
   }
 
   // The rest of the chapter.
@@ -556,6 +657,48 @@ TEST(RelayoutKeepsPlace, APlaceInAnUnfinishedChapterCarriesItsEstimatedLength) {
   EXPECT_EQ(reader.target.cachedPageCount, estimated);
 }
 
+// A sync asked for while the chapter is laid out anew, from the menu the change was made in, sends the text of the page
+// the reader was on. Its number means nothing to the new layout's tables, which were asked for it.
+TEST(RelayoutKeepsPlace, ASyncIsToldTheTextOfThePage) {
+  TurnedReader reader("sync_text");
+  const int pages = reader.section->pageCount;
+  const int page = pages * 2 / 3;
+  reader.goTo(page);
+  const auto offset = reader.readingOffset();
+  ASSERT_TRUE(offset.has_value());
+  reader.giveUpLayout();
+  EXPECT_EQ(reader.target.textKept(kSpine), offset);
+
+  // The same for a book opened under another layout than it was left in.
+  const auto saved = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, /*paragraph=*/0, *offset);
+  EXPECT_EQ(saved.textKept(kSpine), offset);
+  EXPECT_EQ(saved.textKept(kSpine + 1), std::nullopt);
+  EXPECT_EQ(EpubNavigationTarget::makePage(page).textKept(kSpine), std::nullopt);
+
+  const auto kept = reader.target.placeKept(kSpine);
+  ASSERT_TRUE(kept.has_value());
+  EXPECT_EQ(kept->page, page);
+  EXPECT_EQ(kept->pageCount, pages);
+  EXPECT_EQ(kept->text, offset);
+}
+
+// A jump to a search hit has its text and no page: with the length estimated for the chapter, "page 1 of 40" went out,
+// the chapter's start, for a hit at its end.
+TEST(RelayoutKeepsPlace, AJumpToATextIsSyncedWithNoPageCount) {
+  auto jump = EpubNavigationTarget::makeVisibleOffset(5000, 0);
+  jump.cachedSpineIdx = kSpine;
+  const auto kept = jump.placeKept(kSpine);
+  ASSERT_TRUE(kept.has_value());
+  EXPECT_EQ(kept->page, 1) << "page 0 is the chapter's start";
+  EXPECT_EQ(kept->pageCount, 0);
+  EXPECT_EQ(kept->text, 5000u);
+
+  const auto toStart = EpubNavigationTarget::makeVisibleOffset(0, 0).placeKept(kSpine);
+  ASSERT_TRUE(toStart.has_value());
+  EXPECT_EQ(toStart->page, 0);
+  EXPECT_FALSE(EpubNavigationTarget::makePage(3).placeKept(kSpine).has_value()) << "neither a count nor a text";
+}
+
 // Turned on faster than the chapter is laid out: no text is known for that page. Its number stands, unscaled.
 TEST(RelayoutKeepsPlace, APageNotLaidOutYetKeepsItsNumber) {
   TurnedReader reader("not_laid_out");
@@ -585,6 +728,267 @@ TEST(RelayoutKeepsPlace, ASavedPlaceStandsUntilThePageIsTurned) {
   ASSERT_FALSE(HasFatalFailure());
   reader.giveUpLayout();
   EXPECT_EQ(reader.loadUpright(), page);
+}
+
+// Next pressed under "Indexing", in a chapter laid out anew since the book was left: the turn counted from the page's
+// old number and dropped the text it was saved with.
+TEST(RelayoutKeepsPlace, ATurnBeforeThePageIsThereKeepsTheSavedText) {
+  TurnedReader reader("turn_under_popup");
+  const int pages = reader.section->pageCount;
+  const int page = pages / 2;
+  const auto offset = reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+  ASSERT_TRUE(offset.has_value());
+  // The reader has the text awaited from the build's first slice on (atItsText); pressed before that, or with the build
+  // past a page of that number, the place stands as well.
+  for (const bool awaited : {false, true}) {
+    for (const bool numberBuilt : {false, true}) {
+      SCOPED_TRACE(testing::Message() << "awaited " << awaited << ", number built " << numberBuilt);
+      reader.section.reset();
+      reader.target = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, /*paragraph=*/0, *offset);
+      if (awaited) reader.target = reader.target.atItsText();
+      reader.buildSidewaysUntil([&](const Section& s) { return !numberBuilt || s.activeBuildPageCount() > page; });
+      ASSERT_FALSE(HasFatalFailure());
+      for (int i = 0; i < 3; ++i) reader.turnDuringBuild(/*forward=*/true);
+      EXPECT_FALSE(reader.landsInNextChapter());
+      EXPECT_NE(reader.section->currentPage, page + 3) << "the old layout's number says nothing here";
+      expectOffsetOnPage(*reader.section, reader.section->currentPage, *offset);
+    }
+  }
+}
+
+// The same for a place saved without its text: with a paragraph the turns were lost at the end of the build, without
+// one they counted, from a page nobody had seen. From the chapter's start they count: that is one page in any layout.
+TEST(RelayoutKeepsPlace, ATurnBeforeThePageIsThereKeepsAPlaceWithoutText) {
+  TurnedReader reader("turn_without_text");
+  const int pages = reader.section->pageCount;
+  const int page = pages / 2;
+  const auto paragraph = reader.section->getParagraphIndexForPage(static_cast<uint16_t>(page));
+  ASSERT_TRUE(paragraph.has_value());
+  for (const uint16_t saved : {*paragraph, uint16_t{0}}) {
+    SCOPED_TRACE(saved);
+    const auto leftWith = [&](const int presses) {
+      reader.section.reset();
+      reader.target = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, saved);
+      reader.buildSidewaysUntil([](const Section&) { return true; });
+      EXPECT_LE(reader.section->activeBuildPageCount(), page);
+      for (int i = 0; i < presses; ++i) reader.turnDuringBuild(/*forward=*/true);
+      EXPECT_FALSE(reader.landsInNextChapter());
+      return reader.section->currentPage;
+    };
+    const int unturned = leftWith(0);
+    if (saved != 0) {
+      EXPECT_EQ(unturned, *reader.section->getPageForParagraphIndex(saved));
+    }
+    EXPECT_EQ(leftWith(3), unturned);
+  }
+
+  EXPECT_TRUE(EpubNavigationTarget::makeSavedPage(kSpine, 0, pages, 0).turnsDuringBuild(0));
+}
+
+// A book left before the chapter it had jumped to was laid out has the place as a share, in ten-thousandths: taken for
+// a page number, the build showed that page as soon as it had one.
+TEST(RelayoutKeepsPlace, AShareOfTheChapterIsNoPageNumber) {
+  TurnedReader reader("share");
+  for (const int share : {0, 3, 6000}) {
+    SCOPED_TRACE(share);
+    EpubProgressRecord record;
+    record.spineIndex = kSpine;
+    record.page = share;
+    record.pageCount = EpubProgressRecord::kShareParts;
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makeFromRecord(record);
+    // The first page the build has is the chapter's start.
+    EXPECT_EQ(reader.target.kind == EpubNavigationTarget::Kind::Page, share == 0);
+    if (share != 0) {
+      const auto kept = reader.target.placeKept(kSpine);  // what a sync sends
+      ASSERT_TRUE(kept.has_value());
+      EXPECT_EQ(kept->page, share);
+      EXPECT_EQ(kept->pageCount, EpubProgressRecord::kShareParts);
+    }
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() > 4; });
+    ASSERT_FALSE(HasFatalFailure());
+    if (share != 0) reader.turnDuringBuild(/*forward=*/true);
+    EXPECT_FALSE(reader.landsInNextChapter());
+    EXPECT_EQ(reader.section->currentPage, reader.section->pageCount * share / EpubProgressRecord::kShareParts);
+  }
+}
+
+// The same for a synced paragraph or list item, whose record names the share too. The page beside it was counted in
+// another chapter: the book opened there, or on the chapter's last page.
+TEST(RelayoutKeepsPlace, ASyncedPlaceNotLaidOutYetKeepsItsShare) {
+  TurnedReader reader("synced_not_laid_out");
+  auto wrapped = build("synced_not_laid_out_wrapped", kWrappedSpine, /*viewportHeight=*/200);
+  const int pages = reader.section->pageCount;
+  ASSERT_FALSE(reader.section->getPageForListItemIndex(3).has_value());
+  const auto ofParagraph = reader.section->getPageForParagraphIndex(3);
+  ASSERT_TRUE(ofParagraph.has_value());
+  ASSERT_NE(*ofParagraph, pages / 2);
+  for (const bool item : {false, true}) {
+    SCOPED_TRACE(item ? "list item" : "paragraph");
+    CrossPointPosition remote{kSpine, pages * 2, 0};
+    remote.spineShare = ProgressPpb::of(1, 2);
+    remote.hasParagraphIndex = !item;
+    remote.paragraphIndex = 3;
+    remote.hasListItemIndex = item;
+    remote.listItemIndex = 3;
+    const auto target = EpubNavigationTarget::makeSynced(remote);
+
+    const auto sent = target.placeKept(kSpine);  // a sync before the chapter is laid out
+    ASSERT_TRUE(sent.has_value());
+    EXPECT_EQ(sent->page, EpubProgressRecord::kShareParts / 2);
+    EXPECT_EQ(sent->pageCount, EpubProgressRecord::kShareParts);
+
+    const auto place = target.placeToSave(kSpine, nullptr);
+    ASSERT_TRUE(place.has_value());
+    EpubProgressRecord record;
+    record.spineIndex = kSpine;
+    record.page = place->page;
+    record.pageCount = place->pageCount;
+    record.paragraph = place->paragraph;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeFromRecord(record), *reader.section), item ? pages / 2 : *ofParagraph);
+    // Where the chapter counts no paragraphs, the share.
+    record.spineIndex = kWrappedSpine;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeFromRecord(record), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2);
+  }
+}
+
+// A star or a link's Back entry with no text, past the end of the chapter as it is laid out now: it opened the next
+// chapter, and in the last one the finished-book screen. So did Next, pressed while its page did not come.
+TEST(RelayoutKeepsPlace, ASavedPagePastTheEndStaysInItsChapter) {
+  TurnedReader reader("past_the_end");
+  const int pages = reader.section->pageCount;
+  for (const int presses : {0, 2}) {
+    SCOPED_TRACE(presses);
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makeSavedPage(kSpine, 5000, /*pageCount=*/0, /*paragraph=*/0);
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() >= 2; });
+    ASSERT_FALSE(HasFatalFailure());
+    for (int i = 0; i < presses; ++i) reader.turnDuringBuild(/*forward=*/true);
+    EXPECT_FALSE(reader.landsInNextChapter());
+    EXPECT_EQ(reader.section->currentPage, reader.section->pageCount - 1);
+  }
+
+  // With the page count it was counted in, it is scaled.
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makeSavedPage(kSpine, 2500, 5000, /*paragraph=*/0);
+  reader.buildSidewaysUntil([](const Section&) { return true; });
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_FALSE(reader.landsInNextChapter());
+  EXPECT_EQ(reader.section->currentPage, reader.section->pageCount / 2);
+  ASSERT_GT(pages, 0);
+}
+
+// Read on during the build past what turns out to be the end: that is the next chapter, as before.
+TEST(RelayoutKeepsPlace, PagesTurnedPastTheEndDuringTheBuildAreTheNextChapter) {
+  TurnedReader reader("read_past_the_end");
+  for (const bool fromSavedPage : {false, true}) {
+    SCOPED_TRACE(fromSavedPage);
+    reader.section.reset();
+    // A saved page that the build has laid out and the reader has seen is a page like any other from the next turn on.
+    reader.target = fromSavedPage ? EpubNavigationTarget::makeSavedPage(kSpine, 1, /*pageCount=*/0, /*paragraph=*/0)
+                                  : EpubNavigationTarget::makePage(0);
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() >= 2; });
+    ASSERT_FALSE(HasFatalFailure());
+    for (int i = 0; i < 5000; ++i) reader.turnDuringBuild(/*forward=*/true);
+    EXPECT_TRUE(reader.landsInNextChapter());
+  }
+}
+
+// A jump, and the book left before its chapter is laid out: nothing was saved, and it opened at the place before the
+// jump.
+TEST(RelayoutKeepsPlace, AJumpIsSavedBeforeItsChapterIsLaidOut) {
+  TurnedReader reader("jump_saved");
+  const int pages = reader.section->pageCount;
+  ASSERT_GT(pages, 8);
+  const auto leftAfterJumpTo = [&](EpubNavigationTarget target) {
+    reader.section.reset();
+    reader.target = std::move(target);
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() >= 1; });
+    return reader.reopenedUpright();
+  };
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makePercent(ProgressPpb::of(1, 2))), pages / 2);
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makeLastPage()), pages - 1);
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makePage(0)), 0);
+
+  const auto paragraph = reader.section->getParagraphIndexForPage(static_cast<uint16_t>(pages / 2));
+  ASSERT_TRUE(paragraph.has_value());
+  const int itsPage = *reader.section->getPageForParagraphIndex(*paragraph);
+  EXPECT_EQ(leftAfterJumpTo(EpubNavigationTarget::makeParagraph(*paragraph, 1)), itsPage);
+
+  // A list item is found at the end of the build only, wherever that is by now: its estimated page.
+  for (const int built : {1, 8}) {
+    SCOPED_TRACE(built);
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makeListItem(2, pages / 3);
+    reader.target.cachedPageCount = pages;
+    reader.target.cachedSpineIdx = kSpine;
+    reader.buildSidewaysUntil([&](const Section& s) { return s.activeBuildPageCount() >= built; });
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(reader.reopenedUpright(), pages / 3);
+  }
+
+  // Nor has the build begun.
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makePercent(ProgressPpb::of(3, 4));
+  EXPECT_EQ(reader.reopenedUpright(), pages * 3 / 4);
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makeTocIndex(1);
+  EXPECT_EQ(reader.reopenedUpright(), 0);
+
+  // The place the book was opened at is on the card, with more than is known here.
+  auto opened = EpubNavigationTarget::makeSavedPage(kSpine, 3, pages, /*paragraph=*/0, 500);
+  opened.asOpened = true;
+  EXPECT_FALSE(opened.placeToSave(kSpine, nullptr).has_value());
+  EXPECT_FALSE(opened.atItsText().placeToSave(kSpine, nullptr).has_value());
+}
+
+// What a jump waits for comes after every page laid out so far, and a page turned to in the build has its text: both
+// are saved as text, which stands in any layout.
+TEST(RelayoutKeepsPlace, ABookLeftDuringTheBuildComesBackToTheTextItHadReached) {
+  TurnedReader reader("left_in_build");
+  constexpr int kReached = 6;
+  for (const auto& jump : {EpubNavigationTarget::makeAnchor("further-on"), EpubNavigationTarget::makeTocIndex(1),
+                           EpubNavigationTarget::makePage(0)}) {
+    SCOPED_TRACE(static_cast<int>(jump.kind));
+    const bool waits = jump.kind != EpubNavigationTarget::Kind::Page;
+    reader.section.reset();
+    reader.target = jump;
+    reader.buildSidewaysUntil([](const Section& s) {
+      return s.activeBuildPageCount() > kReached && s.activeBuildVisibleOffsetForPage(kReached).has_value();
+    });
+    ASSERT_FALSE(HasFatalFailure());
+    if (!waits) {
+      for (int i = 0; i < kReached; ++i) reader.turnDuringBuild(/*forward=*/true);
+    }
+    const int known = waits ? reader.section->activeBuildPageCount() - 1 : kReached;
+    const auto offset = reader.section->activeBuildVisibleOffsetForPage(static_cast<uint16_t>(known));
+    ASSERT_TRUE(offset.has_value());
+    const int landed = reader.reopenedUpright();
+    ASSERT_GE(landed, 0);
+    expectOffsetOnPage(*reader.section, landed, *offset);
+  }
+}
+
+// Saved with its paragraph and no text (the Back entry of a link), and left while the build was past a page of that
+// number: the text of that page of the new layout was saved for it.
+TEST(RelayoutKeepsPlace, ASavedPageIsSavedAgainAsItWas) {
+  TurnedReader reader("saved_again");
+  const int pages = reader.section->pageCount;
+  const int page = pages / 2;
+  const auto paragraph = reader.section->getParagraphIndexForPage(static_cast<uint16_t>(page));
+  ASSERT_TRUE(paragraph.has_value());
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, *paragraph);
+  reader.buildSidewaysUntil([&](const Section& s) { return s.activeBuildPageCount() > page + 1; });
+  ASSERT_FALSE(HasFatalFailure());
+  const auto place = reader.target.placeToSave(kSpine, reader.section.get());
+  ASSERT_TRUE(place.has_value());
+  EXPECT_EQ(place->page, page);
+  EXPECT_EQ(place->pageCount, pages);
+  EXPECT_EQ(place->paragraph, paragraph);
+  EXPECT_EQ(place->offset, std::nullopt);
+  EXPECT_EQ(reader.reopenedUpright(), page);
 }
 
 // Each turn on its own: the text decides, not the page's number.
@@ -872,11 +1276,13 @@ TEST(RelayoutKeepsPlace, OnlyAChapterTheHeapCutLeavesTheNumberOfItsPicturesOpen)
     ASSERT_TRUE(reader.section->isTruncatedCache());
     ASSERT_EQ(reader.section->isCutForHeap(), cutForHeap);
     const auto pages = picturePages(reader);
-    ASSERT_EQ(pages.size(), 3u) << "the page the build was at is gone";
+    // The page a build is at when the heap runs out is gone; markup that ends it leaves that page, and the word before
+    // the error on one more.
+    ASSERT_EQ(pages.size(), cutForHeap ? 3u : 4u);
     reader.goTo(pages[1]);
     reader.giveUpLayout();
     EXPECT_EQ(reader.target.picture.number, 1);
-    EXPECT_EQ(reader.target.picture.of, cutForHeap ? 0 : 2);
+    EXPECT_EQ(reader.target.picture.of, cutForHeap ? 0 : 4);
   }
 }
 

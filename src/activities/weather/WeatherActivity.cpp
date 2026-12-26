@@ -369,7 +369,8 @@ void WeatherActivity::render(RenderLock&&) {
 
   if (state == State::LOCATION_REQUIRED) {
     renderer.drawCenteredText(FIT_TITLE_FONT_ID, pageHeight / 2 - 20, tr(STR_WEATHER), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(FIT_BODY_FONT_ID, pageHeight / 2 + 10, tr(STR_WEATHER_NO_LOCATION));
+    GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, true, false), pageHeight / 2 + 10,
+                     tr(STR_WEATHER_NO_LOCATION), {.fontId = FIT_BODY_FONT_ID});
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_WEATHER_SETTINGS_SHORT), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -389,7 +390,8 @@ void WeatherActivity::render(RenderLock&&) {
 
   if (state == State::ERROR) {
     renderer.drawCenteredText(FIT_TITLE_FONT_ID, pageHeight / 2 - 20, tr(STR_ERROR_MSG));
-    renderer.drawCenteredText(FIT_BODY_FONT_ID, pageHeight / 2 + 10, errorMessage.c_str());
+    GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, true, false), pageHeight / 2 + 10,
+                     errorMessage.c_str(), {.fontId = FIT_BODY_FONT_ID});
     const auto labels =
         mappedInput.mapLabels(tr(STR_BACK), tr(STR_WEATHER_SETTINGS_SHORT), tr(STR_WEATHER_REFRESH), "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

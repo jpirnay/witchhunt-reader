@@ -942,29 +942,6 @@ void KeyboardEntryActivity::render(RenderLock&&) {
     }
   }
 
-  // The tips block below starts under these rows (its tipsTop) whether or not
-  // they are drawn, so a row added here has to be reserved there as well.
-  if (hintVisible && cursorMode && !text.empty()) {
-    const int hintLh = renderer.getLineHeight(SMALL_FONT_ID);
-    const int underlineY = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing;
-    const int hintY = underlineY + 4;
-    int hintLineY = hintY;
-    if (inputType == InputType::Password && togglePos) {
-      renderer.drawCenteredText(
-          SMALL_FONT_ID, hintLineY,
-          passwordVisible ? tr(STR_KB_HINT_TOGGLE_HIDE_PASSWORD) : tr(STR_KB_HINT_TOGGLE_SHOW_PASSWORD), true);
-      hintLineY += hintLh;
-      renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, tr(STR_KB_HINT_RETURN_CURSOR), true);
-    } else {
-      renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, tr(STR_KB_HINT_MOVE_CURSOR), true);
-      hintLineY += hintLh;
-      if (inputType == InputType::Password) {
-        const char* passTip = passwordVisible ? tr(STR_KB_HINT_HIDE_PASSWORD) : tr(STR_KB_HINT_SHOW_PASSWORD);
-        renderer.drawCenteredText(SMALL_FONT_ID, hintLineY, passTip, true);
-      }
-    }
-  }
-
   const fui::KeyboardLayout& layout = buildLayer(renderLayer);
   const bool hasTouch = mappedInput.hasTouch();
   const fui::Rect kbRect = keyboardRect(layout.rowCount);
@@ -985,6 +962,32 @@ void KeyboardEntryActivity::render(RenderLock&&) {
 
   const int tipsLh = renderer.getLineHeight(SMALL_FONT_ID);
   const int underlineBottom = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing + 4;
+
+  // What the cursor can do where it is, right under the field: in the text, or on a password's toggle. The tips start
+  // below the longer of the two whether or not it is drawn, so they stay in place when the cursor moves there or the
+  // field is empty.
+  int cursorHintRows = 0;
+  if (cursorMode) {
+    const BodyText::Style hintStyle{.fontId = SMALL_FONT_ID};
+    const int room = (kbRect.y - underlineBottom) / (isPassword ? 2 : 1);
+    const auto fitHint = [&](const char* hint) { return GUI.fitBodyText(renderer, content, hint, room, hintStyle); };
+    BodyText::Fitted inText[2] = {fitHint(tr(STR_KB_HINT_MOVE_CURSOR)), {}};
+    BodyText::Fitted onToggle[2];
+    if (isPassword) {
+      inText[1] = fitHint(passwordVisible ? tr(STR_KB_HINT_HIDE_PASSWORD) : tr(STR_KB_HINT_SHOW_PASSWORD));
+      onToggle[0] =
+          fitHint(passwordVisible ? tr(STR_KB_HINT_TOGGLE_HIDE_PASSWORD) : tr(STR_KB_HINT_TOGGLE_SHOW_PASSWORD));
+      onToggle[1] = fitHint(tr(STR_KB_HINT_RETURN_CURSOR));
+    }
+    cursorHintRows = static_cast<int>(
+        std::max(inText[0].lines.size() + inText[1].lines.size(), onToggle[0].lines.size() + onToggle[1].lines.size()));
+    if (hintVisible && !text.empty()) {
+      const BodyText::Fitted(&shown)[2] = isPassword && togglePos ? onToggle : inText;
+      const int below = GUI.drawFittedText(renderer, content, underlineBottom, shown[0], hintStyle);
+      GUI.drawFittedText(renderer, content, below, shown[1], hintStyle);
+    }
+  }
+
   // Ported from crosspoint-reader PR #3863 ("fix: stable tip positions in keyboard activity",
   // Uri Tauber / @Uri-Tauber). Theirs: the fixed row counts, the cursor-hint reservation, the
   // fit check and "Hold UP to edit entry" as a standing tip. Different here: the double-DEL
@@ -1028,9 +1031,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
     tipRows += static_cast<int>(tipLines[i].size());
   }
   const int tipsHeight = tipRows * tipsLh;
-  // In cursor mode the instructions above sit right under the field; start
-  // below their rows, reserved even while an empty field hides them.
-  const int tipsTop = underlineBottom + (cursorMode ? (isPassword ? 2 : 1) * tipsLh : 0);
+  const int tipsTop = underlineBottom + cursorHintRows * tipsLh;
 
   // Without the room (landscape, where the keys start just under the field,
   // or a long wrapped entry) the block would be drawn over the field and the

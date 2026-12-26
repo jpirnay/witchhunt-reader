@@ -176,6 +176,7 @@ add_executable(EpubPipelineTest
   TocBoundariesAfterBuildTest.cpp
   TocSharedPageTest.cpp
   SpanAnchorTest.cpp
+  ChapterStartTest.cpp
   ImageExtractionTest.cpp
   ImageManifestTest.cpp
   ImageWrapperWidthTest.cpp
@@ -248,6 +249,7 @@ add_executable(EpubPipelineTest
   CoverPipelineTest.cpp
   CoverWrapperTest.cpp
   CoverFallbackTest.cpp
+  SameBookTest.cpp
   ProgressMapperTest.cpp
   ProgressMapperRoundTripTest.cpp
   XPathExtractionTest.cpp

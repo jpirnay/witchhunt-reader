@@ -181,26 +181,14 @@ void SerialTransferActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, Rect{contentRect.x, metrics.topPadding, contentRect.width, metrics.headerHeight},
                  tr(STR_USB_TRANSFER));
 
-  const int x = contentRect.x + metrics.contentSidePadding;
-  const int maxWidth = contentRect.width - 2 * metrics.contentSidePadding;
-  const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
   int y = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing * 2;
 
-  // Word-wrap both texts so long file names / hints don't overflow the screen.
-  auto drawWrapped = [&](const char* text, int maxLines, EpdFontFamily::Style style) {
-    for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, text, maxWidth, maxLines, style)) {
-      renderer.drawText(UI_10_FONT_ID, x, y, line.c_str(), true, style);
-      y += lineH;
-    }
-  };
-
-  // Instruction chrome (translated). Generous line budget so a longer hint
-  // isn't truncated; it sits at the top with room above the status line.
-  drawWrapped(tr(STR_USB_TRANSFER_HINT), 5, EpdFontFamily::REGULAR);
+  // Instruction chrome (translated).
+  y = GUI.drawBodyText(renderer, contentRect, y, tr(STR_USB_TRANSFER_HINT), {.centered = false});
   y += metrics.verticalSpacing * 2;
 
   // Live status / diagnostic line (dynamic, includes file names; not translated).
-  drawWrapped(statusMessage_.c_str(), 3, EpdFontFamily::BOLD);
+  GUI.drawBodyText(renderer, contentRect, y, statusMessage_.c_str(), {.bold = true, .centered = false});
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

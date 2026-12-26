@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 // Putting a file in the place of another without ever losing the one that was there.
 //
 // FAT cannot rename onto a name that is taken, so a replace has to free the name first. The
@@ -26,12 +28,27 @@ inline constexpr char kAsideSuffix[] = ".old";
 // file of the user's. The log says which.
 bool replace(const char* fromPath, const char* destPath);
 
+// The same, but the old file stays: as <destPath>.bak, or as .bak2, .bak3 and so on, the first of them that is
+// free. No older copy is touched, so .bak is the first original. `kept` is the name it got.
+//
+// False leaves `destPath` and `fromPath` where they were, as above, except that a file that could not be put back
+// stays under `kept`. There must be a file at `destPath`.
+bool replaceKeeping(const char* fromPath, const char* destPath, std::string& kept);
+
 // For a file only the firmware writes, whose <path>.old can be nothing but a replace() that a reset or a
 // power cut stopped half way. Not for one the user names: theirs may have a .old of its own.
 //
 // Without the new file in place the old one is the only copy, and goes back; beside it, it only wants
 // removing. True when the file went back, so a loader that found none can read it now.
 bool recover(const char* path);
+
+// For the same files: whether there is neither one at `path` nor one set aside. False too when the card gives an error
+// for either: nothing is then to be made anew over what may be there.
+bool isMissing(const char* path);
+
+// For the same files: removes the one at `path` and one set aside, which a loader would take for it. False when either
+// may still be there.
+bool removeOwn(const char* path);
 
 // recover(), then replace(), for the same files. A left-over .old made replace() refuse every later
 // save of the file, for good.

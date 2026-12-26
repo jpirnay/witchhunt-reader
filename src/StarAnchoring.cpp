@@ -15,22 +15,31 @@ namespace {
 // The pull's reverse mapping, as far as a star needs it: the offset of the text the XPath names. Our own push names
 // text to the codepoint (/text()[N].M); only stray text in a table row is named by its element, which an exact match
 // anchors at that text. Anything else is a stand-in (an ancestor, a sibling) and lands nowhere a page starts.
+// `searched` is false when the chapter could not be read for it: another time it may resolve.
 std::optional<uint32_t> resolveXPath(const std::shared_ptr<Epub>& epub, const int spineIndex, const std::string& xpath,
-                                     BuildArena* const scratch) {
+                                     BuildArena* const scratch, bool& searched) {
   ProgressPpb intra;
   bool exact = false;
   uint32_t offset = 0;
   bool textPoint = false;
   const unsigned long start = millis();
   const bool found = ChapterXPathIndexer::findProgressForXPath(epub, spineIndex, xpath, intra, exact, nullptr, &offset,
-                                                               &textPoint, scratch);
+                                                               &textPoint, scratch, &searched);
   const unsigned long took = millis() - start;
   if (!found || (!textPoint && !exact)) {
-    LOG_INF("STAR", "Spine %d: %s did not resolve (%lu ms)", spineIndex, xpath.c_str(), took);
+    LOG_INF("STAR", "Spine %d: %s %s (%lu ms)", spineIndex, xpath.c_str(),
+            searched ? "did not resolve" : "could not be looked for", took);
     return std::nullopt;
   }
   LOG_INF("STAR", "Spine %d: %s -> offset %u (%lu ms)", spineIndex, xpath.c_str(), static_cast<unsigned>(offset), took);
   return offset;
+}
+
+// The offset the star has from another section format, when it has no better: the count may have changed since, and
+// still it is nearer to the text than a page number of another layout. Its XPath, where it has one, comes first.
+std::optional<uint32_t> offsetOfAnotherFormat(const StarAnchor& anchor) {
+  if (anchor.offset == StarAnchor::kNoOffset || anchor.offsetFormat == Section::formatVersion()) return std::nullopt;
+  return anchor.offset;
 }
 
 // The page `offset` is on: the star's own page while that still starts there (a page that shares its start with the
@@ -48,10 +57,10 @@ bool standsIn(const StarAnchor& anchor, const Section& section) {
   return anchor.layout == section.layoutFingerprint() && anchor.pageCount == section.pageCount;
 }
 
-// Moves star `index`, whose offset is known, onto the page of `section` holding it, and counts it in that layout.
-void settle(BookmarkStore& store, const size_t index, const Section& section, const int spineIndex) {
+// Moves star `index` onto the page of `section` holding `offset`, and counts it in that layout.
+void settle(BookmarkStore& store, const size_t index, const Section& section, const int spineIndex,
+            const uint32_t offset) {
   const Bookmark& star = store.getAll()[index];
-  const uint32_t offset = *knownOffset(store.getAnchors()[index]);
   const auto page = pageHolding(section, star.pageNumber, offset);
   if (!page) {
     LOG_ERR("STAR", "Spine %d: no page holds offset %u", spineIndex, static_cast<unsigned>(offset));
@@ -147,9 +156,14 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
     }
     if (standsIn(anchor, section)) continue;
     if (!knownOffset(anchor)) {
-      if (anchor.layout != section.layoutFingerprint() || !anchor.xpath.empty()) continue;  // for parseNext()
-      // Starred while this layout was still being built, before the page had an offset in the table.
-      if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
+      if (!anchor.xpath.empty()) continue;  // for parseNext()
+      if (const auto old = offsetOfAnotherFormat(anchor)) {
+        store.setOffset(i, *old, Section::formatVersion());
+        store.noteNameOwed(i);  // named, it finds its text under the next format too
+      } else if (anchor.layout != section.layoutFingerprint()) {
+        continue;  // nothing says where its text is
+      } else if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
+        // Starred while this layout was still being built, before the page had an offset in the table.
         store.setOffset(i, *offset, Section::formatVersion());
       } else {
         store.noteMappingFailed(i);
@@ -157,7 +171,7 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
         continue;
       }
     }
-    settle(store, i, section, spineIndex);
+    settle(store, i, section, spineIndex, *knownOffset(anchor));
     changed = true;
   }
   return changed;
@@ -173,9 +187,13 @@ Work parseNext(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Se
       const StarAnchor& anchor = anchors[i];
       if (stars[i].spineIndex != spineIndex || anchor.layout == 0 || anchor.mappingFailed) continue;
       if (standsIn(anchor, *section) || knownOffset(anchor) || anchor.xpath.empty()) continue;
-      if (const auto offset = resolveXPath(epub, spineIndex, anchor.xpath, scratch)) {
-        store.setOffset(i, *offset, Section::formatVersion());
-        settle(store, i, *section, spineIndex);
+      bool searched = false;
+      auto offset = resolveXPath(epub, spineIndex, anchor.xpath, scratch, searched);
+      if (!offset) offset = offsetOfAnotherFormat(anchor);
+      if (offset) {
+        // Not looked for: the star goes by the old offset in this layout, and the next one asks the XPath again.
+        if (searched) store.setOffset(i, *offset, Section::formatVersion());
+        settle(store, i, *section, spineIndex, *offset);
       } else {
         store.noteMappingFailed(i);
       }
@@ -216,12 +234,22 @@ std::optional<uint32_t> textOffset(BookmarkStore& store, const size_t index, con
   if (index >= store.getAll().size()) return std::nullopt;
   const StarAnchor& anchor = store.getAnchors()[index];
   if (const auto known = knownOffset(anchor)) return known;
-  if (anchor.xpath.empty() || anchor.mappingFailed) return std::nullopt;
-  const auto offset = resolveXPath(epub, store.getAll()[index].spineIndex, anchor.xpath, scratch);
-  if (offset) {
-    store.setOffset(index, *offset, Section::formatVersion());
-  } else {
+  if (anchor.mappingFailed) return std::nullopt;
+  if (anchor.xpath.empty()) {
+    const auto old = offsetOfAnotherFormat(anchor);
+    if (old) {
+      store.setOffset(index, *old, Section::formatVersion());
+      store.noteNameOwed(index);  // as in settleKnown()
+    }
+    return old;
+  }
+  bool searched = false;
+  auto offset = resolveXPath(epub, store.getAll()[index].spineIndex, anchor.xpath, scratch, searched);
+  if (!offset) offset = offsetOfAnotherFormat(anchor);
+  if (!offset) {
     store.noteMappingFailed(index);
+  } else if (searched) {
+    store.setOffset(index, *offset, Section::formatVersion());
   }
   return offset;
 }

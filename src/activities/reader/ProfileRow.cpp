@@ -37,10 +37,9 @@ void ProfileRow::pick(const uint8_t slot) {
 
 bool ProfileRow::savedTo(const uint8_t id, const std::string& bookPath) {
   BookReaderOverrides own = pending_.own;
-  const bool stored =
-      takeSavedProfile(own, id, bookPath, [](const std::string& path, const BookReaderOverrides& overrides) {
-        return RECENT_BOOKS.setReaderOverrides(path, overrides);
-      });
+  const bool stored = takeSavedProfile(own, id, bookPath, [](const std::string& path, BookReaderOverrides& overrides) {
+    return RECENT_BOOKS.setReaderOverrides(path, overrides);
+  });
   // Either way: the profile that was saved can be the one the book had already.
   ReadingProfiles profiles = ReadingProfiles::load();
   BookReaderSettings settings = bookReaderSettings(std::move(own), profiles, pending_.traits);

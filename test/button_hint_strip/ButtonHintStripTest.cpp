@@ -22,6 +22,29 @@ Strip x4Strip() {
   return s;
 }
 
+// What a screen's input says of a tap, in the frame it is asked for.
+struct Tap {
+  bool tapped;
+  int x, y;
+  bool peekScreenTapIn(const touchtransform::Orientation orientation, int& outX, int& outY) const {
+    if (!tapped || orientation != touchtransform::Portrait) return false;
+    outX = x;
+    outY = y;
+    return true;
+  }
+};
+
+// A dialog's answer takes a finger's height, some of it over the hints below: a tap on the Cancel hint there confirmed.
+TEST(ButtonHintStrip, ATapOnAHintIsTheHintsWhateverElseReachesThere) {
+  const Strip s = x4Strip();
+  ButtonHintStrip::record(s);
+  EXPECT_TRUE(ButtonHintStrip::takesTap(Tap{true, s.x[2] + 5, s.y}));
+  EXPECT_FALSE(ButtonHintStrip::takesTap(Tap{true, s.x[2] + 5, s.y - 1}));
+  EXPECT_FALSE(ButtonHintStrip::takesTap(Tap{false, s.x[2] + 5, s.y}));
+  ButtonHintStrip::invalidate();
+  EXPECT_FALSE(ButtonHintStrip::takesTap(Tap{true, s.x[2] + 5, s.y}));
+}
+
 TEST(ButtonHintStrip, HitsEachBoxAtItsCentre) {
   const Strip s = x4Strip();
   const int y = s.y + s.height / 2;

@@ -12,6 +12,7 @@ target_include_directories(CssGapsTest PRIVATE
   ${REPO_ROOT}/lib/Memory        # BuildArena.h (CssParser Phase-2 arena mode)
   ${REPO_ROOT}/lib/FsHelpers     # FsHelpers.h (CssParser resolves an @import's path)
   ${REPO_ROOT}/lib/Serialization # BufferedFileIO.h (the cache compile's windows)
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_compile_definitions(CssGapsTest PRIVATE

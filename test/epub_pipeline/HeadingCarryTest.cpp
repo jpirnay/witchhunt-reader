@@ -1,5 +1,6 @@
 // HeadingCarry: which spine files hold only their chapter's heading (or nothing) and are laid out with the next one.
 // The scan of a file's body, calibre's split names, and the decision over a book's spine, its TOC and its files.
+#include <SaxParser/SaxParser.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -112,6 +113,42 @@ TEST(HeadingCarryScan, FindsTheBodysContent) {
     const HeadingCarry::Scanner scanner = scanned(xhtml, piece);
     ASSERT_EQ(Shape::Heading, scanner.finish());
     EXPECT_EQ("\n<h1>13</h1>\n", xhtml.substr(scanner.bodyBegin(), scanner.bodyEnd() - scanner.bodyBegin()));
+  }
+}
+
+// The parser that checks the markup is given the body's bytes, however the file comes in.
+TEST(HeadingCarryScan, ABodyParserReadsTheBodyAlone) {
+  struct Seen {
+    std::string names;
+    std::string text;
+  };
+  const auto scan = [](const std::string& xhtml, const size_t piece, Seen& seen) {
+    SaxParser parser;
+    EXPECT_TRUE(parser.init(
+        &seen, [](void* s, const char* name, const char**) { static_cast<Seen*>(s)->names += std::string(name) + " "; },
+        [](void*, const char*) {},
+        [](void* s, const char* text, const int len) { static_cast<Seen*>(s)->text.append(text, len); },
+        [](void*, const char*, int) {}, /*htmlVoidTagRepair=*/true));
+    EXPECT_TRUE(parser.feed(reinterpret_cast<const uint8_t*>("<body>"), 6));
+    HeadingCarry::Scanner scanner;
+    scanner.setBodyParser(&parser);
+    for (size_t at = 0; at < xhtml.size(); at += piece) {
+      const std::string part = xhtml.substr(at, piece);
+      scanner.feed(reinterpret_cast<const uint8_t*>(part.data()), part.size());
+    }
+    return scanner.finish();
+  };
+  const std::string good = doc("<h1>13 &amp; 14</h1>");
+  const std::string broken = doc("<h1>13 & 14</h1>");
+  for (const size_t piece : {size_t{1}, size_t{5}, size_t{64}, good.size()}) {
+    SCOPED_TRACE(piece);
+    Seen seen;
+    EXPECT_EQ(Shape::Heading, scan(good, piece, seen));
+    EXPECT_EQ("body h1 ", seen.names);
+    EXPECT_EQ("\n13 & 14\n", seen.text);
+    EXPECT_EQ(Shape::Other, scan(broken, piece, seen));
+    EXPECT_EQ(Shape::Empty, scan("<html><head></head><body/></html>", piece, seen));
+    EXPECT_EQ(Shape::Empty, scan("<html><head></head><body></body></html>", piece, seen));
   }
 }
 
@@ -263,6 +300,67 @@ TEST_F(HeadingCarryBookTest, AFileThatCannotBeReadIsAskedAgain) {
     EXPECT_FALSE(epub->isCarriedSpine(0));
   }
   EXPECT_TRUE(epub->isCarriedSpine(0));
+}
+
+// The layout's parser stops at a markup error. A heading file with one, laid out at the top of the next file, ended
+// that build in the heading, and the chapter was its title alone. It keeps a page of its own.
+TEST_F(HeadingCarryBookTest, AHeadingFileWithAMarkupErrorIsNotCarried) {
+  Section::BuildParams p;
+  p.viewportWidth = 480;
+  p.viewportHeight = 800;
+  p.lineCompression = TextScale();
+  GfxRenderer renderer;
+  for (const char* const body : {"<h2>Chapter 1 & more</h2>", "<h2>Chapter 1 &amp more</h2>", "<h2>Chapter 1</h3>",
+                                 "<div><h2>Chapter 1</div></h2>", "<h2 class=title>Chapter 1</h2>"}) {
+    SCOPED_TRACE(body);
+    const auto epub = book({{"c00.xhtml", body, "One"}, {"c01.xhtml", text("ONE"), ""}});
+    EXPECT_FALSE(epub->isCarriedSpine(0));
+    Section next(epub, 1, renderer);
+    ASSERT_TRUE(next.createSectionFile(p, {}, /*skipEviction=*/true));
+    ASSERT_TRUE(next.loadSectionFile(p));
+    EXPECT_FALSE(next.carriesHeadingFile());
+    EXPECT_FALSE(next.isTruncatedCache()) << "the chapter's text is lost";
+  }
+  // What the parser reads as HTML has it is no error.
+  for (const char* const body : {"<h2>Chapter&nbsp;1 &amp; more</h2>", "<h2>Chapter 1<br>One</h2>",
+                                 "<h2>Chapter 1<br></br>One</h2>", "<H2>Chapter 1</H2>"}) {
+    SCOPED_TRACE(body);
+    const auto epub = book({{"c00.xhtml", body, "One"}, {"c01.xhtml", text("ONE"), ""}});
+    EXPECT_TRUE(epub->isCarriedSpine(0));
+    Section next(epub, 1, renderer);
+    ASSERT_TRUE(next.createSectionFile(p, {}, /*skipEviction=*/true));
+    ASSERT_TRUE(next.loadSectionFile(p));
+    EXPECT_TRUE(next.carriesHeadingFile());
+    EXPECT_FALSE(next.isTruncatedCache());
+  }
+}
+
+// Of two heading files the last is carried, unless its markup is broken: then the first goes to the top of its page.
+TEST_F(HeadingCarryBookTest, AHeadingFileIsCarriedIntoOneWithAMarkupError) {
+  const auto epub = book({
+      {"c00_split_000.xhtml", "<h1>Part Two</h1>", "Part Two"},
+      {"c00_split_001.xhtml", "<h1>5 & 6</h1>", ""},
+      {"c00_split_002.xhtml", text("FIVE"), ""},
+  });
+  EXPECT_TRUE(epub->isCarriedSpine(0));
+  EXPECT_FALSE(epub->isCarriedSpine(1));
+}
+
+// The check's parser needs one block of some 5 KB: from a build's lent region, else from the heap. Without either the
+// file cannot be told, which is asked again.
+TEST_F(HeadingCarryBookTest, TheCheckOfTheMarkupTakesItsMemoryFromTheRegion) {
+  const std::vector<Item> items = {{"c00.xhtml", "<h1>1</h1>", "One"}, {"c01.xhtml", text("ONE"), ""}};
+  const auto heap = book(items);
+  const auto lent = book(items);
+  BuildArena region(16 * 1024);
+  ASSERT_TRUE(region.valid());
+  {
+    const AllocationRefusal refusal(SaxParser::stateBytes(SaxParser::Profile::Lean));
+    EXPECT_FALSE(heap->isCarriedSpine(0));
+    EXPECT_TRUE(lent->isCarriedSpine(0, &region));
+  }
+  EXPECT_EQ(0u, region.used()) << "given back";
+  EXPECT_TRUE(heap->isCarriedSpine(0));
 }
 
 // A build asks with its lent region: a heading file not banked yet is inflated there, its ring off the heap.

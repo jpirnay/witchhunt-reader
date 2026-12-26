@@ -76,7 +76,8 @@ class Section {
   // See layoutFingerprint(). 0 until a load or a build names the variant, and again once the cache is cleared.
   uint32_t layoutFingerprint_ = 0;
   bool truncatedCache = false;
-  // The pages end where the heap ran out (isCutForHeap). Persisted in the status byte (kStatusCutForHeap).
+  // The pages end where the heap ran out, or where the chapter's text could not be read on (isCutForHeap). Persisted in
+  // the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
@@ -495,8 +496,8 @@ class Section {
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
   // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
-  // out, and no rebuild of that file was tried: another build can get further. A chapter cut by its own markup, or by
-  // the page limit, is not one of these.
+  // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
+  // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
   bool isEmbeddedStyleFallback() const { return embeddedStyleFallback; }
   // True when the last build's CSS resolution hit low-heap skips (styles silently
@@ -581,14 +582,15 @@ class Section {
 
   // Look up the page number for a paragraph index (1-based, from XPath p[N]).
   // Uses the per-page paragraph LUT stored in the section cache.
-  // Returns nullopt if the paragraph LUT is not available (old cache format) or pIndex is 0,
-  // which is not a paragraph but the LUT's "no <p> seen yet" value.
+  // Returns nullopt if the paragraph LUT is not available (old cache format), pIndex is 0,
+  // which is not a paragraph but the LUT's "no <p> seen yet" value, or the chapter counts none
+  // (its paragraphs are wrapped). Past the last one: the last page.
   std::optional<uint16_t> getPageForParagraphIndex(uint16_t pIndex) const;
 
   // Look up the page number for a running <li> index (1-based, the Nth <li> at any depth
   // in the chapter). Used to snap KOReader-supplied list-item XPaths to a precise page
   // the same way getPageForParagraphIndex handles <p>-anchored XPaths.
-  // Returns nullopt if the LUT is not available or the index is out of range.
+  // Returns nullopt as above, for a chapter without list items too.
   std::optional<uint16_t> getPageForListItemIndex(uint16_t liIndex) const;
 
   // Look up the paragraph index for a given page number.

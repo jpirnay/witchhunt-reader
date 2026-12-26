@@ -95,6 +95,9 @@ struct KOReaderSyncSessionState {
   // Section::getPageForVisibleTextOffset. Preferred over both LUT indices above.
   uint32_t resultVisibleOffset = 0;
   bool resultHasVisibleOffset = false;
+  // The remote position as a share of resultSpineIndex, in a ProgressPpb's billionths: where a record names no text.
+  uint32_t resultSpineShare = 0;
+  bool resultHasSpineShare = false;
   // Where to land once this sync (and its reboot) completes. Defaults to Reader so auto-push-on-
   // close and reader-menu-triggered syncs keep their existing behavior without every call site
   // having to set it explicitly; AUTO_PUSH's caller sets it to Home, the finished-book flow sets
@@ -105,6 +108,14 @@ struct KOReaderSyncSessionState {
   // Set by RecentBooks / FileBrowser long-press to ask the reader to perform an AUTO_PULL
   // before rendering its first page. Stored by EPUB path so the flag cannot leak across books.
   std::string autoPullEpubPath;
+
+  // Whether the reader that comes back goes on from the place it saved when it closed for this session (progress.bin,
+  // with its text), rather than from this one's page. Always, but for a remote position applied and a reader that had
+  // saved none. An AUTO_PULL ran before the reader was open and was handed no page.
+  bool leavesSavedPlace(const bool savedPlace) const {
+    return outcome != KOReaderSyncOutcomeState::APPLIED_REMOTE &&
+           (savedPlace || intent == KOReaderSyncIntentState::AUTO_PULL);
+  }
 
   // Every result* field: where an applied remote position lands. One list, so a new result field
   // cannot be missed by one of the sites that reset them.
@@ -117,6 +128,8 @@ struct KOReaderSyncSessionState {
     resultHasListItemIndex = false;
     resultVisibleOffset = 0;
     resultHasVisibleOffset = false;
+    resultSpineShare = 0;
+    resultHasSpineShare = false;
   }
 
   void clear() {

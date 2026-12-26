@@ -40,14 +40,16 @@ MdHtmlWriter::MdHtmlWriter(const TextSpine& range, Print& out)
 
 bool MdHtmlWriter::feed(const uint8_t* data, const size_t size) {
   const auto onPiece = [this](const MdLines::Piece& next) { piece(next); };
-  const auto onCodepoint = [&](const uint32_t cp, const uint8_t bytes) { lines_.push(cp, bytes, onPiece); };
+  const auto onCodepoint = [&](const uint32_t cp, const uint8_t bytes) {
+    lines_.push(cp, bytes, fence_.isOpen(), onPiece);
+  };
   for (size_t i = 0; i < size && !html_.failed(); ++i) utf8_.push(data[i], onCodepoint);
   return !html_.failed();
 }
 
 bool MdHtmlWriter::finish() {
   const auto onPiece = [this](const MdLines::Piece& next) { piece(next); };
-  utf8_.finish([&](const uint32_t cp, const uint8_t bytes) { lines_.push(cp, bytes, onPiece); });
+  utf8_.finish([&](const uint32_t cp, const uint8_t bytes) { lines_.push(cp, bytes, fence_.isOpen(), onPiece); });
   lines_.finish(onPiece);
   closeContainers(0);
   return html_.finish();
@@ -62,7 +64,26 @@ void MdHtmlWriter::piece(const MdLines::Piece& piece) {
   if (piece.first) {
     restIsMarks_ = false;
     startLine(piece);
-  } else if (!restIsMarks_) {
+  } else if (restIsMarks_) {
+    goOnBehindMarks(piece);
+  } else {
+    goOn(piece);
+  }
+}
+
+// More marks, or text after all: that is a paragraph then, and in a table a row.
+void MdHtmlWriter::goOnBehindMarks(MdLines::Piece piece) {
+  if (leaf_ == Leaf::Code) return;  // a language's name
+  const size_t text = piece.text.find_first_not_of("-*_`~|: \t");
+  if (text == std::string_view::npos) return;
+  // From its first word, with the marks of that: "*so*".
+  const size_t space = piece.text.find_last_of(" \t", text);
+  if (space != std::string_view::npos) piece.text.remove_prefix(space + 1);
+  restIsMarks_ = false;
+  if (leaf_ == Leaf::Table) {
+    textLength_ = piece.text.copy(text_.data(), text_.size());
+    writeRow(true, piece.last, false);
+  } else {
     goOn(piece);
   }
 }
@@ -123,7 +144,8 @@ void MdHtmlWriter::startLine(const MdLines::Piece& piece) {
   }
   const bool isInAll = depth == depth_;
   if (leaf_ == Leaf::Paragraph && isInAll && line.isTableSeparator() && makeHeaderOfLastLine(line.text)) return;
-  if (leaf_ == Leaf::Paragraph && isMoreText(line, innermost, depth)) {
+  const bool opensFence = innermost.opensFence(piece.last);
+  if (leaf_ == Leaf::Paragraph && !opensFence && isMoreText(line, depth)) {
     addToParagraph(line.text, true, piece.last);
     return;
   }
@@ -152,7 +174,7 @@ void MdHtmlWriter::startLine(const MdLines::Piece& piece) {
   if (nextItem) marks++;
   for (; marks < MdLine::kMaxMarks && line.holdsBlocks(); ++marks) openContainer(line);
 
-  if (innermost.block == MdBlock::Fence) {
+  if (opensFence) {
     fence_ = MdFence(innermost, quotes);
     leaf_ = Leaf::Code;
     itemIsEmpty_ = false;
@@ -205,11 +227,13 @@ bool MdHtmlWriter::isSetInAsCode(const MdLine& line, const size_t depth) const {
   return line.column >= from + MdLine::kCodeIndent;
 }
 
-bool MdHtmlWriter::isMoreText(const MdLine& line, const MdLine& innermost, const size_t depth) const {
-  if (innermost.block == MdBlock::Fence) return false;
+bool MdHtmlWriter::isMoreText(const MdLine& line, const size_t depth) const {
   switch (line.block) {
     case MdBlock::Text:
       return !line.text.starts_with(kIdeographicSpace);  // a paragraph's indent
+    // It opens none: code in one line.
+    case MdBlock::Fence:
+      return true;
     case MdBlock::Heading:
     case MdBlock::Rule:
       return isSetInAsCode(line, depth);
@@ -220,7 +244,6 @@ bool MdHtmlWriter::isMoreText(const MdLine& line, const MdLine& innermost, const
     case MdBlock::Numbered:
       return depth == depth_ && (line.content.empty() || line.number != 1);
     case MdBlock::Blank:
-    case MdBlock::Fence:
     case MdBlock::Quote:
     case MdBlock::TableRow:
       return false;

@@ -27,7 +27,7 @@ truncates the file in place.
 | `weather_settings.json`, `weather_cache.json` | `WeatherSettingsStore`, `WeatherClient::saveCache` | cache: `layout=2` in `requestSignature` | Weather settings, the location in millionths of a degree (`latitudeE6`, `longitudeE6`) and as the decimal `latitude` and `longitude` that older firmware reads (a file with only those is read as that firmware held them); and the last forecast, its numbers in `lib/Weather/WeatherUnits.h`'s integer units (dropped when its `requestSignature`, which names the layout, no longer matches the settings) |
 | `autosync.json` | `AutoSyncState::saveToFile` | none | KOReader auto-sync state |
 | `language.bin` | `I18n::saveSettings` | `SETTINGS_VERSION` (2) | `u8` version, then the UI language's code; version 1 (an enum index) is migrated. See [i18n.md](i18n.md) |
-| `global_bookmarks.bin` | `GlobalBookmarkIndex::save` | `FILE_VERSION` (1) | Every book's bookmarks, updated from its `bookmarks.bin` as that saves |
+| `global_bookmarks.bin` | `GlobalBookmarkIndex::save` | `FILE_VERSION` (1) | Every book's bookmarks, updated as a book closes; its own `bookmarks.bin` is saved while it is read |
 | `reading-stats.bin` | `ReadingStatsStore` | `ReadingStatsSlotFile::kVersion` (1) | Reading history in fixed slots, magic `RSTB`: [design/reading-stats-slot-file.md](design/reading-stats-slot-file.md). A `reading-stats.json` from older firmware is imported once and renamed `reading-stats.json.imported` |
 | `ble-remotes.bin` | `BleRadio` (`src/BleRemoteKeyFile.h`) | `kVersion` (1) | The keys taught to each Bluetooth remote, by its address: `BRK`, version, a record count (at most 8; when full the oldest goes), then per record the address (18 bytes, NUL-padded) and per slot (`BleRemoteKeys::Slot`'s order: Page Forward, Page Back, each held, Confirm, Back) the raw code in 3 bytes little-endian and the key the SDK read. A record with nothing taught is dropped, the file with its last record. Read when a remote links; replaced whole through `FileReplace`. Another version reads as none |
 | `bootdiag.bin` | `BootDiagnostics` | `kRingVersion` (2) in `src/BootDiagRing.h` | A ring of the last 16 sleep and wake events, magic `WBD1` |
@@ -73,13 +73,19 @@ goes back, or goes away beside its file, before the next save. `FileReplace::rep
 refuses over a `.old` instead, which may be theirs. The loaders of settings (`overrides.bin`, the bookmarks,
 `ble-remotes.bin`, `profiles.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
+A store that starts its file anew when there is none must not take a card error for that: `Storage.exists()` is false for
+both, `Storage.lookUp()` tells them apart. `overrides.bin`, `recent-books.bin`, the bookmarks and `ble-remotes.bin` go by
+it: what could not be read is not written over. The reader puts each change to a book's own settings into what `overrides.bin`
+holds, value by value (`RecentBooksStore::setReaderOverrides()`), and has those of a book it opened without them from then
+on.
+
 ### Per book
 
 `<hash>` is `std::hash` of the book's path, so a book moved or renamed gets a new directory (the
 `Epub`, `Xtc` and `Txt` constructors; `ReaderActivity::bookCacheDir`). TXT and Markdown books share
 `txt_`. Settings → System → Clear Reading Cache (`ClearCacheActivity`, which also removes
 `fontprev/` and `aside_0/`) and a book's Delete Book Cache clear them through `BookCache` (`lib/FsHelpers/`):
-**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`,
+**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`, `kosync_push.bin`,
 `koreader_syncmethod.txt`, `overrides.bin` and an old `index.bin` (`BookCache::isReadingState`), and removes the rest;
 **Reset** removes the directory whole.
 
@@ -96,16 +102,16 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `cipher.bin` | EPUB | `WCF1` | Only in a protected book's directory, which it marks enciphered: [below](#enciphered-cache-folders-cipherbin) |
 | `protect.bin` | EPUB | in its header | A protected book's manifest: which archive entries are encrypted, and how (`lib/BookProtection/ProtectionManifest.cpp`) |
 | `progress.bin` | all | none (told apart by length) | Where the book was left: [below](#progressbin) |
-| `bookmarks.bin` | all | `BookmarkStore::FILE_VERSION` (4) | `u8` version, `u16` count, then per bookmark `u16` spine, `u16` page, `u16` name length, the name, and what finds an EPUB page's text again after a relayout (`StarAnchor`): `u32` layout (`Section::layoutFingerprint()` of the layout the page was counted in; 0 = not known: a bookmark from older firmware, which the reader anchors when its chapter is first shown complete, its page taken as counted in that layout; 1 = a bookmark of the old TXT reader, whose text is known and whose page is not until its chapter is laid out), `u16` that layout's page count for the chapter, `u16` XPath length, the KOReader XPath of the page's first text (at most 512 bytes; longer is written as none), `u8` the section format the offset was counted under (`Section::formatVersion()`; 0 = none) and `u32` the visible-text offset of that text in the chapter. The offset finds the text with no parse while that format stands; the XPath is what the text is, resolved again under another format. Versions 3 (no offset; it never left test devices), 2 (no anchor) and 1 (no names either) still read. Replaced whole through `FileReplace`. The anchors stay out of `global_bookmarks.bin` |
+| `bookmarks.bin` | all | `BookmarkStore::FILE_VERSION` (4) | `u8` version, `u16` count, then per bookmark `u16` spine, `u16` page, `u16` name length, the name, and what finds an EPUB page's text again after a relayout (`StarAnchor`): `u32` layout (`Section::layoutFingerprint()` of the layout the page was counted in; 0 = not known: a bookmark from older firmware, which the reader anchors when its chapter is first shown complete, its page taken as counted in that layout; 1 = a bookmark of the old TXT reader, whose text is known and whose page is not until its chapter is laid out), `u16` that layout's page count for the chapter, `u16` XPath length, the KOReader XPath of the page's first text (at most 512 bytes; longer is written as none), `u8` the section format the offset was counted under (`Section::formatVersion()`; 0 = none) and `u32` the visible-text offset of that text in the chapter. The offset finds the text with no parse while that format stands; the XPath is what the text is, resolved again under another format, where the offset serves only a bookmark without an XPath. Versions 3 (no offset; it never left test devices), 2 (no anchor) and 1 (no names either) still read. Replaced whole through `FileReplace`. The anchors stay out of `global_bookmarks.bin` |
 | `overrides.bin` | EPUB, TXT, Markdown | `kFormatVersion` (1) in `src/BookReaderOverrides.cpp` | The settings chosen for this book alone (`BookReaderOverridesFile`): `BO`, `u8` format version, `u8` font-size numbering (`FONT_SIZE_ORDER_VERSION`), `u8` line-spacing numbering (`LINE_SPACING_ORDER_VERSION`), `u8` count, then `count` `i8` values in `BookReaderOverrides::Field` order (-1 follows the global setting), `u8` length and the SD font family's name. The 18th value, `Field::Profile`, is the reading profile picked for the book: -1 nothing picked (the profile that is the default for the book, if there is one), 0 "None", 1 to 126 the profile's id; an id no profile has counts as -1. Fields are only appended: a reader takes the ones it knows. No file while the book follows every setting and has picked no profile ("None" keeps it). Replaced whole through `FileReplace`; a left-over `overrides.bin.old` is read when the file is missing |
 | `details.bin` | all | `BookDetailsCache` `VERSION` (3) | What the Library's lists show: [below](#detailsbin) |
 | `thumb_*.bmp` | all | in the name | Cover thumbnails: [below](#cover-thumbnails) |
 | `cover.bmp` | all | none | The sleep screen's cover (`cover_crop.bmp` for an EPUB's cropped one) |
 | `.cover.bmp.t<n>.rows`, `.cover.bmp.t0m.rows` | all | `BRC` and a version byte (`1`) | The sleep cover's 2-bit rows as `Bitmap::readNextRow()` makes them, one file per tone mapping `<n>` and one for the 1-bit filters' black-and-white rows (`.cover_crop.bmp.t<n>.rows` beside the cropped one): [below](#sleep-picture-row-caches-rows) |
-| `book.bin` | EPUB, TXT, Markdown | `BOOK_CACHE_VERSION` (20) | Metadata, spine and TOC: [below](#bookbin) |
+| `book.bin` | EPUB, TXT, Markdown | `BOOK_CACHE_VERSION` (21) | Metadata, spine and TOC: [below](#bookbin) |
 | `fingerprint.bin`, `toc.retry` | EPUB; TXT and Markdown `fingerprint.bin` only | none | [below](#fingerprintbin-and-tocretry) |
 | `pagelist.bin` | EPUB | none | The printed-page list: [below](#pagelistbin) |
-| `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (40), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
+| `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (42), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
 | `spines/<n>/<spine>_<hash>.bin` | EPUB, TXT, Markdown | `SECTION_FILE_VERSION` | Laid-out pages: [`section.bin`](#sectionbin) |
 | `spines/<n>/html_<spine>.bin` | EPUB, TXT, Markdown | none | The spine item's inflated XHTML, banked by its build for the footnote pass and later builds, and by the next item's build for a heading file it carries (below); checked against the inflated size. A TXT's or a Markdown file's is the HTML written from the chapter's bytes, whole when it ends with `</body></html>` |
 | `pages.bin` | EPUB, TXT, Markdown | `kFormatVersion` (1) in `SpinePageIndex.cpp`, plus the section version and property hash | Each spine item's page count and size under one render variant (`SpinePageIndex`), to count pages across a chapter split over several files. A carried heading file (below) is 0 pages and 0xFFFFFFFF bytes (`SpinePageIndex::kCarriedBytes`): a file of no pages to this firmware, "not recorded" to older firmware, which reads every 0-page entry so |
@@ -116,7 +122,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (1) | The link Back stack: [below](#linkstackbin) |
 | `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (7) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
 | `bodysize.bin` | EPUB, TXT, Markdown | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
-| `kosync_push.bin` | EPUB | `LastPush::kVersion` (1) | Our last KOReader push: [below](#kosync_pushbin) |
+| `kosync_push.bin` | EPUB | `LastPush::kVersion` (2) | Our last KOReader push: [below](#kosync_pushbin) |
 | `koreader_docid.txt`, `koreader_syncmethod.txt` | EPUB | none | The KOReader document id, after the file size and fingerprint it was computed for, and the match method learned for the book |
 | `index.bin` | TXT, Markdown | `TXT_VERSION` (2, magic `TXTI`), `MD_VERSION` (12, `MKDI`), `LineIndexHeader.h` | The page offsets of the reader these files had before the EPUB reader took them. The first open finds the old progress and a TXT's old bookmarks by it and removes it (`TxtStateMigration`) |
 | `page_<n>.bw1`, `page_<n>.gr2` | XTC | none | Up to four pages' planes, transposed for drawing (`Xtc::kPageCacheMax`) |
@@ -188,7 +194,7 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 
 ## `book.bin`
 
-Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 20 (whose layout is version 18's).
+Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 21 (whose layout is version 18's).
 
 A TXT's spine items are ranges of the file, and `href` says which: `txt/<begin>-<end>.html`, byte offsets in decimal, `end` not included, or `txt/<begin>-<end>h.html` where the first line with text is the chapter's heading (`txt_source::hrefOf()`, `lib/Epub/Epub/TxtRange.h`). Its TOC entries have the same hrefs, no anchor. `zipUncompressedSize` is the range's length and the other `zip*` fields are 0. A Markdown file's are `md/<begin>-<end>.html`, or `md/<begin>-<end>s<number>.html` where the range starts inside a code block; the number is its fence (`MdFence::state()`). Only a `#` heading, or the size cap, starts a spine item, so the TOC entry of any other heading has an anchor: `h<offset>`, the heading's place in the file, which is the `id` it gets in the HTML.
 
@@ -222,7 +228,7 @@ fn format_string(String s) {
 struct Metadata {
     String title [[comment("Book title")]];
     String author [[comment("Book author")]];
-    String language [[comment("BCP47 language tag")]];
+    String language [[comment("BCP47 language tag: the first dc:language that is not empty, trimmed")]];
     String coverItemHref [[comment("Path to cover image")]];
     String textReferenceHref [[comment("Path to guided first text reference")]];
     String series [[comment("Series name")]];
@@ -350,7 +356,7 @@ These fields are the `header::*` constants in `Section.cpp`, in file order. The 
 | `imageRendering`       | u8      |                                                                         |
 | `verticalText`         | u8      | The request the section was built with (`VerticalText`: 0 Automatic, 1 On, 2 Off). A file whose byte differs from the current request is rejected and rebuilt |
 | `codeStyle`            | bool    | Code is set apart: a bar beside a `<pre>`, its wrapped lines hung in, a frame around an inline `<code>` |
-| status                 | u8      | Bit flags: parse complete, and the "degraded" flags for a build that ran short of heap (image, table row, CSS) or hit a fixed capacity (simplified), bit 5, `kStatusVertical`: the build set the section vertical-rl, which under Automatic depends on the chapter, not on the request alone, and bit 6, `kStatusShapingDegraded`: a shaped-script run was laid out as code points (no memory for it, or the font could not shape it), or a word was not split at a line's end for want of memory, so the reader rebuilds the section once per spine per session, and bit 7, `kStatusCutForHeap`: the parse is not complete because the heap ran out, so the reader rebuilds it once and clears this bit in the file before it does (a parse that broken markup or the page limit ended has neither bit 0 nor bit 7, and stays as it is). The `kStatus*` constants in `Section.cpp` name them. Written as a bool by early builds, so a flag-less file still reads correctly |
+| status                 | u8      | Bit flags: parse complete, and the "degraded" flags for a build that ran short of heap (image, table row, CSS) or hit a fixed capacity (simplified), bit 5, `kStatusVertical`: the build set the section vertical-rl, which under Automatic depends on the chapter, not on the request alone, and bit 6, `kStatusShapingDegraded`: a shaped-script run was laid out as code points (no memory for it, or the font could not shape it), or for want of memory a word was not split at a line's end or the words were left without Bionic Reading's bold starts, so the reader rebuilds the section once per spine per session, and bit 7, `kStatusCutForHeap`: the parse is not complete because the heap ran out, so the reader rebuilds it once and clears this bit in the file before it does (a parse that broken markup or the page limit ended has neither bit 0 nor bit 7, and stays as it is). The `kStatus*` constants in `Section.cpp` name them. Written as a bool by early builds, so a flag-less file still reads correctly |
 | `pageCount`            | u16     |                                                                         |
 | page LUT offset        | u32     |                                                                         |
 | anchor map offset      | u32     |                                                                         |
@@ -366,7 +372,7 @@ These fields are the `header::*` constants in `Section.cpp`, in file order. The 
 - A scale on a line, the font-size multiplier after its word arena (`u8` alignment, `u32` multiplier, `i32` heading font ID) and each word font's in the arena (`i32` font ID, `u32` scale), is a `TextScale`: 2^-20ths of 1, so 0x100000 is 1.0. Before v130 both were floats.
 - A line with annotations writes a `u16` byte count after its text size, and its word arena ends with the annotation region: a `u16` record count, then 10-byte records (`u16 firstWord`, `u16 wordCount`, `s16 x`, `u16 width`, `u8 kind`, `u8 len`) in `firstWord` order, then the ruby texts back to back (`TextBlock.h`). Kind 1 is Ruby (`len` bytes of ruby text over the words, `x`/`width` its box), kind 2 Emphasis (`len` is the mark, no text). Kind 3 is Combine, on a vertical line only: one word set upright as one block (tate-chu-yoko, from `text-combine-upright`), `x` and `width` its one-em cell along the column, `len` 0 and no text. Kind 4 is Frame, on a horizontal line only (v144, `BuildParams::codeStyle`): the words of a run of inline code with a rounded box around them, `x` and `width` the box, which is 4 px wider than the words at either end, `len` 0 and no text; on a right-to-left line `firstWord` counts the stored words, which are in visual order. Ruby and Emphasis reserve the annotation band beside the column (above a horizontal line); Combine and Frame reserve no band, so a line with no other record is as wide as one without annotations. A record of any other kind fails the line's read (`TextBlock::annotationsValid`).
 - A line with a bidi region (a right-to-left line, one with right-to-left words, or one with shaped words) ends its word arena with it, after the annotation region: a `u8 parts` byte (bit 0 display forms, bit 1 logical order, bit 2 glyph forms; bits 3-7 reserved and rejected), then, with bit 0 or bit 2, a `u16` offset per word into the texts that follow (0xFFFF: the word has none) and the forms; then, with bit 1, a `u8` per word, its place in reading order. A word has one form at most, and its text stays its logical text. A display form is UTF-8, NUL-terminated: what the word is drawn as (its characters in visual order), kept only where it differs from the word's text. A glyph form is what a shaped word is drawn as, by glyph ID (writing modes step 2, decision 4): 0xFF (which no UTF-8 form starts with), a `u16` glyph count (little-endian), the glyph records, then 0x00. A record is `u16 glyph`, then a `u16` whose bit 15 says an offset follows and whose bits 0-14 are the advance in 12.4 pixels (two's complement), then `i8 dx`, `i8 dy` (whole pixels, y down) when it does: 4 bytes, or 6 with an offset (`GlyphRun.h`), in the pixels the word is drawn at. The order is kept only when it is not the stored order, and only on a line of at most 255 words. The words stay in visual order, drawn at their x. The line's read fails (`TextBlock::bidiValid`) on a region whose parts are 0 or set a bit past bit 2, whose sizes do not add up, with an offset outside the texts, texts that do not end with a NUL, a forms bit with none of its forms set, a 0xFF form without bit 2 or another without bit 0, a glyph form that is not at least one glyph's whole records followed by its 0x00 inside the texts, a glyph form on a vertical line, or an order that is not a permutation. A line without a region writes the bytes it did before v108, and one without glyph forms the bytes it did before them.
-- A table fragment (`PageTableFragment::serialize`) holds the rows of a grid on one page: its place (`s16 x`, `s16 y`), `u8` column count (at most 8), `u16` width and height, since v153 the `u16` pixels from a cell's line to the next (the reader's line spacing, which the rows' heights are made of), a border byte, then since v147 a `u16` width per column, from the left, which add up to the table's; a `u16` row count, and per row its `u16` height, a header byte, a `u8` cell count and the cells (`u8` header, `u8` columns spanned, `u8` line count, the lines, a `u8` that says whether an image follows). A fragment whose columns do not add up is rejected.
+- A table fragment (`PageTableFragment::serialize`) holds the rows of a grid on one page: its place (`s16 x`, `s16 y`), `u8` column count (at most 8), `u16` width and height, since v153 the `u16` pixels from a cell's line to the next (the reader's line spacing, which the rows' heights are made of; since v156 a line with larger or smaller words takes its share of it, by its largest word), a border byte, then since v147 a `u16` width per column, from the left, which add up to the table's; a `u16` row count, and per row its `u16` height without the line above it (each row of a bordered table stands under one), a header byte, a `u8` cell count and the cells (`u8` header, `u8` columns spanned, `u8` line count, the lines, a `u8` that says whether an image follows). A fragment whose columns do not add up is rejected.
 - An image (`ImageBlock::serialize`) ends with a flags byte whose bit 0 says the image is turned, as on a vertical page. A turned image stores the size it is decoded and drawn at, upright in the reader's frame; the box it takes on the page is that size with width and height swapped (`ImageBlock::getWidth`, `getHeight`).
 
 ### Paragraph LUT entry
@@ -452,7 +458,7 @@ count x {
 `css_fonts.bin` holds the book's `@font-face` rules (`CssParser::loadFontFaces`, read one at a time by `CssParser::nextFontFace`), in source order, for its embedded fonts: at most `MAX_FONT_FACES` (32). Absent when the book declares none.
 
 ```text
-u8  version             CSS_CACHE_VERSION (39)
+u8  version             CSS_CACHE_VERSION (42)
 then, to the end of the file, one record per face {
     u16 weight          font-weight, 100-900 (normal 400, bold 700)
     u8  italic          1 when font-style is not normal
@@ -490,7 +496,10 @@ Where the book was left, in its cache directory. The layout depends on the forma
 ```text
 u16 spine
 u16 page
-u16 pageCount           0: unknown (written mid-build or by a sync restore)
+u16 pageCount           0: unknown (written mid-build or by a sync restore); 10000: no count, `page` is the place in
+                        ten-thousandths of the chapter (left before the chapter jumped to was laid out)
+                        2.58 and older take it for a page of 10000: a chapter they have to lay out
+                        anew opens at the next one
 u8  percent
 u16 paragraph           the page's paragraph LUT entry; 0: none
 u16 chapterPage         1-based page within the TOC chapter, as the status bar showed it
@@ -539,10 +548,10 @@ The body family's files sit in `fonts/`, accent family n's in `fonts/accent<n>/`
 
 ## `kosync_push.bin`
 
-Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written by `KOReaderSyncActivity::saveOwnLastPush`). A server record with the same document id and XPath is this push, so the sync screen takes its position from here instead of mapping the XPath back through the chapter.
+Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written through `LastPushFile` by the sync screen and by the silent pushes). A server record with the same document id and XPath is this push: the sync screen takes its position from here instead of mapping the XPath back through the chapter, and it never moves the reader on (`keptPlace`).
 
 ```text
-u8  version             LastPush::kVersion (1)
+u8  version             LastPush::kVersion (2); 1 (up to 2.60.0-rc.1) ends before the percentage
     documentId          32 ASCII hex characters, no terminator
 u8  xpathLen            1..191
     xpath               no terminator
@@ -550,9 +559,10 @@ s32 spine
 s32 page
 u32 visibleOffset       the page's visible-text offset (see the paragraph LUT above)
 u8  hasVisibleOffset
+u32 percentage          of the whole book, in billionths; 0xFFFFFFFF: none sent
 ```
 
-The file is exactly `47 + xpathLen` bytes; anything else reads as no cached push. Only a push that carried the page's visible-text offset is recorded; any other push removes the file, so it always holds the last push or nothing.
+The file is exactly `51 + xpathLen` bytes (version 1: `47 + xpathLen`); anything else reads as no cached push. A push without the page's visible-text offset is recorded with `hasVisibleOffset` 0 (the silent pushes) and is no position for the sync screen; one whose XPath does not fit removes the file, so it always holds the last push or nothing. So does opening the book without a readable `progress.bin`: its start must not win over the server's record as a place gone back to. An XPath that names only the chapter (`/body/DocFragment[N]/body`, sent for a chapter without text, as a page of a comic, and for one that could not be read) is the same for every place in it: such a record is this push only when its percentage is the same too, to 0.001 %, and it carries no offset.
 
 ## `details.bin`
 

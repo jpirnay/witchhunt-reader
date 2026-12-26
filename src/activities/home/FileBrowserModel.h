@@ -183,6 +183,9 @@ class FileBrowserModel {
   // The row's file size in bytes, or 0 when not known: a directory, a card-wide search result
   // (the walk keeps paths only), or an index read failure.
   [[nodiscard]] uint32_t entrySize(size_t displayIndex);
+  // A book of the card-wide search was moved to `to`, or deleted (""): its row follows it, and goes where the search
+  // would not find it any more. load() reads the folder below the results, not the results. Nothing in other lists.
+  void resultMoved(const std::string& from, const std::string& to);
   // Ends a card-wide search and returns the browser to the folder it was started from.
   void clearSearch() { clearDeepSearch(); }
   // Folder holding a result row, relative to the search root ("" when it sat at the root).

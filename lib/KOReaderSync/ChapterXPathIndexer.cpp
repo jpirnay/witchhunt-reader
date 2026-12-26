@@ -30,9 +30,9 @@ bool ChapterXPathIndexer::findProgressForXPath(const std::shared_ptr<Epub>& epub
                                                const std::string& xpath, ProgressPpb& outIntraSpineProgress,
                                                bool& outExactMatch, uint16_t* outListItemIndex,
                                                uint32_t* outVisibleOffset, bool* outIsTextPoint,
-                                               BuildArena* const scratch) {
+                                               BuildArena* const scratch, bool* outSearched) {
   return findProgressForXPathInternal(epub, spineIndex, xpath, outIntraSpineProgress, outExactMatch, outListItemIndex,
-                                      outVisibleOffset, outIsTextPoint, scratch);
+                                      outVisibleOffset, outIsTextPoint, scratch, outSearched);
 }
 
 bool ChapterXPathIndexer::tryExtractSpineIndexFromXPath(const std::string& xpath, int& outSpineIndex) {

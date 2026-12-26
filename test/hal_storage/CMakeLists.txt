@@ -30,3 +30,27 @@ target_link_libraries(HalStorageTest PRIVATE
 )
 
 gtest_discover_tests(HalStorageTest)
+
+# HalStorage.cpp and SdFat as a test build has them, where CMD:CARDFAULT makes reads of the card fail.
+add_executable(CardReadFaultTest
+  CardReadFaultTest.cpp
+  ${REPO_ROOT}/lib/hal/CardReadFault.cpp
+  ${REPO_ROOT}/lib/hal/HalStorage.cpp
+)
+target_include_directories(CardReadFaultTest BEFORE PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+)
+target_include_directories(CardReadFaultTest PRIVATE
+  ${REPO_ROOT}/lib/FsHelpers
+  ${REPO_ROOT}/lib/hal
+  ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/test/shims
+)
+target_compile_definitions(CardReadFaultTest PRIVATE FREEINK_MCU_C3=1 FREEINK_CAP_USB_MSC=0)
+target_compile_options(CardReadFaultTest PRIVATE -UNDEBUG)
+target_link_libraries(CardReadFaultTest PRIVATE
+  crosspoint_test_common
+  sdfat_test_api_host
+  GTest::gtest_main
+)
+gtest_discover_tests(CardReadFaultTest)

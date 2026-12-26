@@ -26,6 +26,7 @@ target_include_directories(CssParserTest PRIVATE
   ${REPO_ROOT}/lib/uzlib/src
   ${REPO_ROOT}/test/zip_entry_reader
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_link_libraries(CssParserTest PRIVATE
@@ -62,6 +63,7 @@ target_include_directories(EpubCssCacheTest PRIVATE
   ${REPO_ROOT}/lib/uzlib/src
   ${REPO_ROOT}/test/zip_entry_reader
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_compile_definitions(EpubCssCacheTest PRIVATE
@@ -74,6 +76,34 @@ target_link_libraries(EpubCssCacheTest PRIVATE
 )
 
 gtest_discover_tests(EpubCssCacheTest)
+
+# The compile on a heap of the device's size. Its own binary: it replaces operator new.
+add_executable(EpubCssCompileHeapTest
+  CssCompileHeapTest.cpp
+  ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/css/CssParser.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
+)
+
+target_include_directories(EpubCssCompileHeapTest PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${REPO_ROOT}
+  ${REPO_ROOT}/lib
+  ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Serialization
+  ${REPO_ROOT}/lib/Memory
+  ${REPO_ROOT}/lib/FsHelpers
+  ${REPO_ROOT}/test/zip_entry_reader
+  ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
+)
+
+target_link_libraries(EpubCssCompileHeapTest PRIVATE
+  crosspoint_test_common
+  GTest::gtest_main
+)
+
+gtest_discover_tests(EpubCssCompileHeapTest)
 
 # The cascade (which matching rule wins), resolved through every store the resolver serves from:
 # an in-RAM parse, the compiled cache through the heap index, and both arena layouts.
@@ -94,6 +124,7 @@ target_include_directories(EpubCssCascadeTest PRIVATE
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/test/zip_entry_reader
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_link_libraries(EpubCssCascadeTest PRIVATE
@@ -132,6 +163,7 @@ target_include_directories(EpubCssCensusTest PRIVATE
   ${REPO_ROOT}/lib/uzlib/src
   ${REPO_ROOT}/test/zip_entry_reader
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
 )
 
 target_compile_definitions(EpubCssCensusTest PRIVATE

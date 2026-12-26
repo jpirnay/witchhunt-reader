@@ -2,6 +2,9 @@
 
 #include <ArduinoJson.h>
 #include <BookKey.h>
+#include <Epub.h>
+#include <FileReplace.h>
+#include <FreePath.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -44,6 +47,7 @@
 #include "network/WifiSessionEnd.h"
 #include "util/OpdsFilename.h"
 #include "util/OpdsLoginScope.h"
+#include "util/OpdsOlderCopy.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
 
@@ -552,7 +556,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, UITheme::getHeaderRect(renderer, true, showsList), headerTitle);
 
   if (state == BrowserState::CHECK_WIFI) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, statusMessage.c_str());
+    GUI.drawBodyText(renderer, body, midY, statusMessage.c_str());
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -560,7 +564,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   }
 
   if (state == BrowserState::LOADING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, statusMessage.c_str());
+    GUI.drawBodyText(renderer, body, midY, statusMessage.c_str());
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -568,8 +572,8 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   }
 
   if (state == BrowserState::ERROR) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY - 20, tr(STR_ERROR_MSG));
-    renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, errorMessage.c_str());
+    const int below = GUI.drawBodyText(renderer, body, midY - 20, tr(STR_ERROR_MSG));
+    GUI.drawBodyText(renderer, body, std::max(midY + 10, below), errorMessage.c_str());
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_RETRY), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -694,8 +698,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
       renderer.drawCenteredText(UI_10_FONT_ID, fmtY, fmtsStr.c_str());
     } else {
       // Offered only in formats the reader cannot open (see OpdsEntry::acquisitionLinks).
-      auto note = renderer.truncatedText(UI_10_FONT_ID, tr(STR_FORMAT_NOT_SUPPORTED), body.width - 20);
-      renderer.drawCenteredText(UI_10_FONT_ID, fmtY, note.c_str());
+      GUI.drawBodyText(renderer, body, fmtY, tr(STR_FORMAT_NOT_SUPPORTED));
     }
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_DOWNLOAD), "", "");
@@ -711,7 +714,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   catalogList.drawHints(renderer, tr(STR_BACK), selectedIsBook ? tr(STR_DOWNLOAD) : tr(STR_OPEN));
 
   if (entryOffsets.empty()) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, tr(STR_NO_ENTRIES));
+    GUI.drawBodyText(renderer, body, midY, tr(STR_NO_ENTRIES));
     renderer.displayBuffer();
     return;
   }
@@ -1002,12 +1005,21 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   // downloadToFile() needs a std::string, and titles are unbounded (a fixed
   // char[] would truncate). Cold path (a multi-second download follows), so one
   // reserve'd, in-place-appended owning string is the right call.
-  std::string filename;
-  filename.reserve(96);
-  if (haveFolder) filename += folder;
-  filename += '/';
-  filename += opdsBookFilename(book.author, book.title, static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat),
-                               acquisition.fileExtension);
+  std::string wantedName;
+  wantedName.reserve(96);
+  if (haveFolder) wantedName += folder;
+  wantedName += '/';
+  wantedName += opdsBookFilename(book.author, book.title, static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat),
+                                 acquisition.fileExtension);
+  // Beside a file of that name first: only the book itself tells whether it is the same one.
+  std::string filename = FreePath::of(wantedName);
+  if (filename.empty()) {
+    LOG_ERR("OPDS", "No free name for %s", wantedName.c_str());
+    state = BrowserState::ERROR;
+    errorMessage = tr(STR_DOWNLOAD_FAILED);
+    requestUpdate();
+    return;
+  }
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
 
   HttpDownloader::DownloadError result;
@@ -1037,17 +1049,28 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     }
     downloadedFile.close();
 
+    // The package documents are read off the heap with the Wi-Fi up: without a block for them both copies stay.
+    LOG_DBG("OPDS", "Before the look for an older copy: largest free block %u",
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    const std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
+    const bool replaced = !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
+    if (replaced) filename = olderCopy;
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
     if (loan) {
+      // The key of an earlier loan of this book opens nothing of the new file.
+      const std::string oldKey = bookkey::keyPath(filename);
+      if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
+      pendingLoan.bookPath = filename;
       // Its cover once it is unlocked: a loan the service cannot open is deleted again.
       pendingLoan.imageHref = book.imageHref;
     } else if (acquisition.mimeType == "application/epub+zip") {
       downloadCoverSidecar(book.imageHref, filename);
     }
-    // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. The
-    // shared helper clears every format's cache folder.
-    clearBookCacheIfNeeded(filename, BookCache::Keep::ReadingState);
+    // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. What is
+    // kept for a name that was free is of a file that is gone. The shared helper clears every format's cache folder.
+    clearBookCacheIfNeeded(
+        filename, replaced || filename == wantedName ? BookCache::Keep::ReadingState : BookCache::Keep::Nothing);
     if (loan) {
       unlockLoan();
       return;
@@ -1177,14 +1200,10 @@ HttpDownloader::DownloadError OpdsBookBrowserActivity::fulfilLoan(const std::str
     Storage.remove(bookPath.c_str());
     return HttpDownloader::HTTP_ERROR;
   }
-  // The key of an earlier loan of this book opens nothing of the new file.
-  const std::string oldKey = bookkey::keyPath(bookPath);
-  if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
 
   pendingLoan.license = std::move(license);
   pendingLoan.provider = std::move(parsed.provider);
   pendingLoan.hint = std::move(parsed.hint);
-  pendingLoan.bookPath = bookPath;
   return HttpDownloader::OK;
 }
 

@@ -1,11 +1,12 @@
 // The serial test commands that measure the device or put it in a state no reader would: LSLEEP, HEAP, TTF, LAB, IMU,
-// BLE, CPU, LEND. SerialTestApi.cpp dispatches to them.
+// BLE, CPU, LEND, CARDFAULT. SerialTestApi.cpp dispatches to them.
 
 #include "SerialTestApiInternal.h"
 
 #if SERIAL_TEST_API
 #include <ArabicScripts.h>
 #include <Arduino.h>
+#include <CardReadFault.h>
 #include <EpdFontFamily.h>
 #include <GfxRenderer.h>
 #include <GlyphKey.h>
@@ -837,6 +838,33 @@ void cmdLend(std::string_view arg) {
          static_cast<unsigned>(lendtest::block.load() != nullptr ? lendtest::blockSize : 0),
          static_cast<unsigned long>(lendtest::reclaims.load()), static_cast<unsigned long>(lendtest::corrupt.load()),
          renderer.hasSecondaryBuffer() ? 1 : 0);
+}
+
+// CMD:CARDFAULT[:<skip>,<fail>|:BOOT:<skip>,<fail>|:OFF]: reads of the card that fail (lib/hal/CardReadFault.h).
+void cmdCardFault(const std::string_view arg) {
+  bool atNextStart = false;
+  int skip = 0;
+  int fail = 0;
+  if (arg == "OFF") {
+    CardReadFault::off();
+  } else if (SerialCommandGrammar::parseCardFault(arg, atNextStart, skip, fail)) {
+    if (atNextStart) {
+      CardReadFault::keepForRestart(skip, fail);
+    } else {
+      CardReadFault::arm(skip, fail);
+    }
+  } else if (!arg.empty()) {
+    return static_cast<void>(reply("CARDFAULT_ERROR:<skip>,<fail>, BOOT:<skip>,<fail>, OFF or nothing"));
+  }
+  const CardReadFault::Status status = CardReadFault::status();
+  char kept[24] = "none";
+  if (status.kept) {
+    std::snprintf(kept, sizeof(kept), "%ld,%ld", static_cast<long>(status.keptSkip),
+                  static_cast<long>(status.keptFail));
+  }
+  replyf("CARDFAULT:reads=%lu failed=%lu skip=%ld fail=%ld restart=%s", static_cast<unsigned long>(status.reads),
+         static_cast<unsigned long>(status.failed), static_cast<long>(status.skip), static_cast<long>(status.fail),
+         kept);
 }
 
 }  // namespace SerialTestApi

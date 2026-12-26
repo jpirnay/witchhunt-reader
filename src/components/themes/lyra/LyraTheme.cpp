@@ -36,7 +36,9 @@
 #include "components/icons/weather32.h"
 #include "components/themes/ButtonHintLayout.h"
 #include "components/themes/CardTextFit.h"
+#include "components/themes/HeaderLayout.h"
 #include "components/themes/ListTouchBand.h"
+#include "components/themes/PopupLayout.h"
 #include "components/themes/TapTargets.h"
 #include "fontIds.h"
 
@@ -45,9 +47,6 @@ namespace {
 constexpr int hPaddingInSelection = 8;
 constexpr int cornerRadius = 6;
 constexpr int topHintButtonY = 345;
-constexpr int popupMarginX = 16;
-constexpr int popupMarginY = 12;
-constexpr int maxListValueWidth = 200;
 constexpr int mainMenuIconSize = 32;
 constexpr int listIconSize = 24;
 constexpr int mainMenuColumns = 2;
@@ -189,42 +188,25 @@ void LyraTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
     renderer.drawText(SMALL_FONT_ID, status.left, status.y, clockStr);
   }
 
-  int maxTitleWidth = title != nullptr ? renderer.getTextWidth(UI_12_FONT_ID, title, EpdFontFamily::BOLD) : 0;
-  int maxSubtitleWidth =
-      subtitle != nullptr ? renderer.getTextWidth(SMALL_FONT_ID, subtitle, EpdFontFamily::REGULAR) : 0;
-
-  // Available space is the distance between the side paddings, and a with side padding between title and subtitle.
-  const int availableSpace = rect.width - LyraMetrics::values.contentSidePadding * 3;
-
-  if (maxTitleWidth + maxSubtitleWidth > availableSpace) {
-    if ((maxTitleWidth > availableSpace / 2) && (maxSubtitleWidth > availableSpace / 2)) {
-      // Both are wider then half the space, truncate both.
-      maxTitleWidth = availableSpace / 2;
-      maxSubtitleWidth = availableSpace / 2;
-    } else {
-      // Truncate the the longest one
-      if (maxTitleWidth > maxSubtitleWidth) {
-        maxTitleWidth = availableSpace - maxSubtitleWidth;
-      } else {
-        maxSubtitleWidth = availableSpace - maxTitleWidth;
-      }
-    }
-  }
+  // Available space is the distance between the side paddings, and with a subtitle a side padding between the two.
+  const int availableSpace =
+      rect.width - LyraMetrics::values.contentSidePadding * (HeaderLayout::hasText(subtitle) ? 3 : 2);
+  const BodyText::Header fitted = BodyText::fitHeader(renderer, title, UI_12_FONT_ID, EpdFontFamily::BOLD, subtitle,
+                                                      SMALL_FONT_ID, EpdFontFamily::REGULAR, availableSpace);
 
   if (title) {
-    auto truncatedTitle = renderer.truncatedText(UI_12_FONT_ID, title, maxTitleWidth, EpdFontFamily::BOLD);
-    renderer.drawText(UI_12_FONT_ID, rect.x + LyraMetrics::values.contentSidePadding,
-                      rect.y + LyraMetrics::values.batteryBarHeight + 3, truncatedTitle.c_str(), true,
-                      EpdFontFamily::BOLD);
+    BodyText::drawLine(renderer, fitted.title, UI_12_FONT_ID, EpdFontFamily::BOLD,
+                       rect.x + LyraMetrics::values.contentSidePadding,
+                       rect.y + LyraMetrics::values.batteryBarHeight + 3);
     renderer.drawLine(rect.x, rect.y + rect.height - 3, rect.x + rect.width - 1, rect.y + rect.height - 3, 3, true);
   }
 
-  if (subtitle) {
-    auto truncatedSubtitle = renderer.truncatedText(SMALL_FONT_ID, subtitle, maxSubtitleWidth, EpdFontFamily::REGULAR);
-    int truncatedSubtitleWidth = renderer.getTextWidth(SMALL_FONT_ID, truncatedSubtitle.c_str());
+  if (!fitted.subtitle.lines.empty()) {
+    const std::string& line = fitted.subtitle.lines.front();
     renderer.drawText(SMALL_FONT_ID,
-                      rect.x + rect.width - LyraMetrics::values.contentSidePadding - truncatedSubtitleWidth,
-                      rect.y + LyraMetrics::values.batteryBarHeight + 10, truncatedSubtitle.c_str(), true);
+                      rect.x + rect.width - LyraMetrics::values.contentSidePadding -
+                          renderer.getTextWidth(SMALL_FONT_ID, line.c_str()),
+                      rect.y + LyraMetrics::values.batteryBarHeight + 10, line.c_str(), true);
   }
 }
 
@@ -245,9 +227,9 @@ void LyraTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char
   }
 
   if (labelWidth > 0) {
-    auto truncatedLabel = renderer.truncatedText(UI_10_FONT_ID, label, labelWidth, EpdFontFamily::REGULAR);
-    renderer.drawText(UI_10_FONT_ID, rect.x + LyraMetrics::values.contentSidePadding, rect.y + 6,
-                      truncatedLabel.c_str(), true, EpdFontFamily::REGULAR);
+    const auto fitted = BodyText::fitLine(renderer, label, UI_10_FONT_ID, EpdFontFamily::REGULAR, labelWidth);
+    BodyText::drawLine(renderer, fitted, UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                       rect.x + LyraMetrics::values.contentSidePadding, rect.y + 6);
   }
 
   renderer.drawLine(rect.x, rect.y + rect.height - 1, rect.x + rect.width - 1, rect.y + rect.height - 1, true);
@@ -332,15 +314,18 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
 
     // Draw name
     int valueWidth = 0;
-    std::string valueText = "";
+    BodyText::Fitted value;
+    auto itemName = rowTitle(i);
     if (rowValue != nullptr) {
-      valueText = rowValue(i);
-      valueText = renderer.truncatedText(UI_10_FONT_ID, valueText.c_str(), maxListValueWidth);
-      valueWidth = renderer.getTextWidth(UI_10_FONT_ID, valueText.c_str()) + hPaddingInSelection;
+      const std::string valueText = rowValue(i);
+      value =
+          BodyText::fitRowValue(renderer, valueText.c_str(), UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                                renderer.getTextWidth(UI_10_FONT_ID, itemName.c_str()), hPaddingInSelection, textWidth);
+      if (!value.lines.empty()) valueWidth = renderer.getTextWidth(value.fontId, value.lines.front().c_str());
+      valueWidth += hPaddingInSelection;
       rowTextWidth -= valueWidth;
     }
 
-    auto itemName = rowTitle(i);
     if (i == selectedIndex) SerialTestApi::noteSelection(i, itemName.c_str());  // CMD:STATE sel=, label=
     const bool isSeparator = UITheme::isSeparatorTitle(itemName);
     touchBand.addRow(itemY, rowHeight, !isSeparator);
@@ -353,8 +338,9 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
       continue;
     }
 
-    auto item = renderer.truncatedText(UI_10_FONT_ID, itemName.c_str(), rowTextWidth);
-    renderer.drawText(UI_10_FONT_ID, textX, itemY + 7, item.c_str(), ink);
+    const auto title =
+        BodyText::fitLine(renderer, itemName.c_str(), UI_10_FONT_ID, EpdFontFamily::REGULAR, rowTextWidth);
+    BodyText::drawLine(renderer, title, UI_10_FONT_ID, EpdFontFamily::REGULAR, textX, itemY + 7, ink);
 
     if (rowIcon != nullptr) {
       UIIcon icon = rowIcon(i);
@@ -393,15 +379,16 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
     }
 
     // Draw value
-    if (!valueText.empty()) {
+    if (!value.lines.empty()) {
       if (selected && highlightValue) {
         renderer.fillRoundedRect(
             rect.x + contentWidth - LyraMetrics::values.contentSidePadding - hPaddingInSelection - valueWidth, itemY,
             valueWidth + hPaddingInSelection, rowHeight, cornerRadius, Color::Black);
       }
 
-      renderer.drawText(UI_10_FONT_ID, rect.x + contentWidth - LyraMetrics::values.contentSidePadding - valueWidth,
-                        itemY + 6, valueText.c_str(), ink && !(selected && highlightValue));
+      BodyText::drawLine(renderer, value, UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                         rect.x + contentWidth - LyraMetrics::values.contentSidePadding - valueWidth, itemY + 6,
+                         ink && !(selected && highlightValue));
     }
   }
 
@@ -432,10 +419,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   ButtonHintLayout::positions(renderer.getScreenWidth(), buttonWidth, x4ButtonPositions, x3ButtonPositions,
                               buttonPositions);
   const char* labels[] = {btn1, btn2, btn3, btn4};
-  // A box grows when its label needs it, and the strip makes room around it.
-  int boxX[4];
-  int boxWidth[4];
-  layOutButtonHints(renderer, SMALL_FONT_ID, buttonWidth, buttonPositions, labels, boxX, boxWidth);
+  // A box grows when its label needs it, and the strip makes room around it. Laid out into what touch is matched
+  // against and drawn from there, so the tap target cannot drift from the painted box.
+  ButtonHintStrip::Strip strip;
+  strip.y = pageHeight - buttonY;
+  strip.height = buttonHeight;
+  layOutButtonHints(renderer, SMALL_FONT_ID, buttonWidth, buttonPositions, labels, strip.x, strip.width);
 
   // Inverted flips both axes: the strip's panel-bottom band becomes the top one and each slot
   // mirrors across the width, which is what carries every box back to its own button.
@@ -458,19 +447,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   // Only the full-size boxes are tappable: an empty label still paints here, but as a
   // decorative stub of smallButtonHeight with no meaning behind it, so a finger landing on
   // one must do nothing.
-  ButtonHintStrip::Strip strip;
-  strip.y = pageHeight - buttonY;
-  strip.height = buttonHeight;
-  for (int i = 0; i < 4; i++) {
-    strip.x[i] = boxX[i];
-    strip.width[i] = boxWidth[i];
-    strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
-  }
+  for (int i = 0; i < 4; i++) strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
   ButtonHintStrip::record(strip);
 
   for (int i = 0; i < 4; i++) {
-    const int width = boxWidth[i];
-    const int x = inverted ? pageWidth - boxX[i] - width : boxX[i];
+    const int width = strip.width[i];
+    const int x = inverted ? pageWidth - strip.x[i] - width : strip.x[i];
     if (labels[i] != nullptr && labels[i][0] != '\0') {
       // Draw the filled background and border for a FULL-sized button
       renderer.fillRoundedRect(x, fullY, width, buttonHeight, cornerRadius, Color::White);
@@ -907,39 +889,28 @@ Rect LyraTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   // See BaseTheme::drawPopup: overlay the box on the displayed frame unless the caller composed its
   // own full frame into the write buffer.
   if (overlayDisplayedFrame) overlayOnDisplayedFrame(renderer, "Popup");
-  constexpr int y = 132;
-  constexpr int outline = 2;
-  int textWidth = 0;
-  const std::vector<std::string> lines = popupLines(
-      renderer, message, renderer.getScreenWidth() - (popupMarginX + outline) * 2, /*bold=*/false, textWidth);
-  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-  const int w = textWidth + popupMarginX * 2;
-  const int h = lineHeight * static_cast<int>(lines.size()) + popupMarginY * 2;
-  const int x = (renderer.getScreenWidth() - w) / 2;
+  constexpr PopupLayout::Look look = PopupLayout::LYRA;
+  const PopupLayout::Box box = PopupLayout::layOut(renderer, message, look, EpdFontFamily::REGULAR);
 
-  renderer.fillRoundedRect(x - outline, y - outline, w + outline * 2, h + outline * 2, cornerRadius + outline,
-                           Color::White);
-  renderer.fillRoundedRect(x, y, w, h, cornerRadius, Color::Black);
+  renderer.fillRoundedRect(box.x - look.frame, box.y - look.frame, box.width + 2 * look.frame,
+                           box.height + 2 * look.frame, cornerRadius + look.frame, Color::White);
+  renderer.fillRoundedRect(box.x, box.y, box.width, box.height, cornerRadius, Color::Black);
 
-  int textY = y + popupMarginY - 2;
-  for (const std::string& line : lines) {
-    const int lineWidth = renderer.getTextWidth(UI_12_FONT_ID, line.c_str(), EpdFontFamily::REGULAR);
-    renderer.drawText(UI_12_FONT_ID, x + (w - lineWidth) / 2, textY, line.c_str(), false, EpdFontFamily::REGULAR);
-    textY += lineHeight;
-  }
+  BodyText::draw(renderer, box.text, EpdFontFamily::REGULAR, /*centered=*/true, box.x, box.width,
+                 box.y + look.marginY - 2, /*black=*/false);
   shipPopup(renderer, ship);
 
-  return Rect{x, y, w, h};
+  return Rect{box.x, box.y, box.width, box.height};
 }
 
 void LyraTheme::fillPopupProgress(const GfxRenderer& renderer, const Rect& layout, const int progress) const {
   constexpr int barHeight = 4;
 
   // Twice the margin in drawPopup to match text width
-  const int barWidth = layout.width - popupMarginX * 2;
+  const int barWidth = layout.width - PopupLayout::LYRA.marginX * 2;
   const int barX = layout.x + (layout.width - barWidth) / 2;
   // Center inside the margin of drawPopup. The - 1 is added to account for the - 2 in drawPopup.
-  const int barY = layout.y + layout.height - popupMarginY / 2 - barHeight / 2 - 1;
+  const int barY = layout.y + layout.height - PopupLayout::LYRA.marginY / 2 - barHeight / 2 - 1;
 
   int fillWidth = barWidth * progress / 100;
 

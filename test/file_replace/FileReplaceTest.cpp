@@ -4,6 +4,8 @@
 #include <FileReplace.h>
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include "HalStorage.h"
 
 namespace {
@@ -121,6 +123,65 @@ TEST_F(FileReplaceTest, TheSameFileNamedTwoWaysIsKept) {
   EXPECT_FALSE(Storage.exists(kAside));
 }
 
+// replaceKeeping(), for a book the File Manager puts back changed: what was there stays, however often.
+
+TEST_F(FileReplaceTest, TheOriginalStaysBesideTheNewBook) {
+  Storage.put(kBook, "first");
+  Storage.put(kFresh, "second");
+  std::string kept;
+
+  EXPECT_TRUE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+
+  EXPECT_EQ(kept, "/Books/Dune.epub.bak");
+  EXPECT_EQ(Storage.content(kBook), "second");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "first");
+  EXPECT_FALSE(Storage.exists(kFresh));
+}
+
+// The second time, the older original kept its .bak and the book itself was gone without a copy.
+TEST_F(FileReplaceTest, EveryLaterReplaceKeepsItsBookToo) {
+  Storage.put(kBook, "1");
+  std::string kept;
+  for (const char* next : {"2", "3", "4"}) {
+    Storage.put(kFresh, next);
+    ASSERT_TRUE(FileReplace::replaceKeeping(kFresh, kBook, kept)) << next;
+  }
+
+  EXPECT_EQ(kept, "/Books/Dune.epub.bak3");
+  EXPECT_EQ(Storage.content(kBook), "4");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "1");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak2"), "2");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak3"), "3");
+}
+
+TEST_F(FileReplaceTest, AFailedMoveInPutsTheBookBackAndLeavesTheOlderCopies) {
+  Storage.put(kBook, "now");
+  Storage.put("/Books/Dune.epub.bak", "older");
+  Storage.put(kFresh, "new");
+  failRename(kFresh);
+  std::string kept;
+
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+
+  EXPECT_EQ(Storage.content(kBook), "now");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "older");
+  EXPECT_FALSE(Storage.exists("/Books/Dune.epub.bak2"));
+  EXPECT_EQ(Storage.content(kFresh), "new");  // the caller's to remove
+}
+
+TEST_F(FileReplaceTest, ABookThatCannotBeSetAsideStays) {
+  Storage.put(kBook, "now");
+  Storage.put(kFresh, "new");
+  failRename(kBook);
+  std::string kept;
+
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+
+  EXPECT_EQ(Storage.content(kBook), "now");
+  EXPECT_EQ(Storage.content(kFresh), "new");
+  EXPECT_FALSE(Storage.exists("/Books/Dune.epub.bak"));
+}
+
 // recover() and replaceOwn(), for the files only the firmware writes.
 
 TEST_F(FileReplaceTest, RecoverPutsTheOnlyCopyBack) {
@@ -153,6 +214,38 @@ TEST_F(FileReplaceTest, RecoverKeepsACopyThatCannotBePutBack) {
 }
 
 // Cut before the old copy was removed: every later replace() refused over it.
+// Neither the file nor the one set aside: what a store begun anew needs to know, and a card error does not tell.
+TEST_F(FileReplaceTest, AFileIsMissingOnlyWithoutItsCopyAndWithoutACardError) {
+  EXPECT_TRUE(FileReplace::isMissing("/a.bin"));
+  Storage.put("/a.bin.old", "old");
+  EXPECT_FALSE(FileReplace::isMissing("/a.bin"));
+  Storage.remove("/a.bin.old");
+  for (const char* const path : {"/a.bin", "/a.bin.old"}) {
+    SCOPED_TRACE(path);
+    Storage.failLookup = {HalStorage::key(path)};
+    EXPECT_FALSE(FileReplace::isMissing("/a.bin"));
+    Storage.failLookup.clear();
+  }
+}
+
+TEST_F(FileReplaceTest, AnOwnFileIsRemovedWithItsCopy) {
+  EXPECT_TRUE(FileReplace::removeOwn("/a.bin")) << "nothing there is as good as removed";
+  Storage.put("/a.bin", "new");
+  Storage.put("/a.bin.old", "old");
+  EXPECT_TRUE(FileReplace::removeOwn("/a.bin"));
+  EXPECT_TRUE(FileReplace::isMissing("/a.bin"));
+}
+
+TEST_F(FileReplaceTest, AnOwnFileTheCardGaveAnErrorForIsNotTakenForRemoved) {
+  Storage.put("/a.bin", "new");
+  Storage.failLookup = {HalStorage::key("/a.bin")};
+  EXPECT_FALSE(FileReplace::removeOwn("/a.bin"));
+  Storage.failLookup = {HalStorage::key("/a.bin.old")};
+  EXPECT_FALSE(FileReplace::removeOwn("/a.bin"));
+  Storage.failLookup.clear();
+  EXPECT_FALSE(FileReplace::isMissing("/a.bin"));
+}
+
 TEST_F(FileReplaceTest, AReplaceOfAnOwnFileIsNotRefusedOverALeftOver) {
   Storage.put(kBook, "old");
   Storage.put(kAside, "older");

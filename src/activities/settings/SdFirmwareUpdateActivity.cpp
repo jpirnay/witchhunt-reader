@@ -196,9 +196,10 @@ void SdFirmwareUpdateActivity::render(RenderLock&&) {
 
   const auto lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = (pageHeight - lineHeight) / 2;
+  const Rect contentRect = UITheme::getContentRect(renderer, true, false);
 
   if (state == State::VALIDATING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_VALIDATING_FIRMWARE));
+    GUI.drawBodyText(renderer, contentRect, top, tr(STR_VALIDATING_FIRMWARE));
   } else if (state == State::UPDATING) {
     const unsigned int pct = firmwareSize > 0 ? static_cast<unsigned int>((writtenBytes * 100) / firmwareSize) : 0;
     if (pct == lastRenderedPercent) {
@@ -214,33 +215,21 @@ void SdFirmwareUpdateActivity::render(RenderLock&&) {
             Rect{metrics.contentSidePadding, y, pageWidth - metrics.contentSidePadding * 2, metrics.progressBarHeight},
             static_cast<int>(pct), 100) +
         metrics.verticalSpacing;
-    renderer.drawCenteredText(UI_10_FONT_ID, y, tr(STR_FIRMWARE_UPDATE_DO_NOT_POWER_OFF));
+    GUI.drawBodyText(renderer, contentRect, y, tr(STR_FIRMWARE_UPDATE_DO_NOT_POWER_OFF));
   } else if (state == State::SUCCESS) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_UPDATE_COMPLETE), true, EpdFontFamily::BOLD);
-    const int hintWidth = pageWidth - 2 * metrics.contentSidePadding;
-    const auto hintLines = renderer.wrappedText(UI_10_FONT_ID, tr(STR_RESTARTING_HINT), hintWidth, 4);
-    int hintY = top + lineHeight + metrics.verticalSpacing;
-    for (const auto& line : hintLines) {
-      renderer.drawCenteredText(UI_10_FONT_ID, hintY, line.c_str());
-      hintY += lineHeight;
-    }
+    const int below = GUI.drawBodyText(renderer, contentRect, top, tr(STR_UPDATE_COMPLETE), {.bold = true});
+    GUI.drawBodyText(renderer, contentRect, below + metrics.verticalSpacing, tr(STR_RESTARTING_HINT));
   } else if (state == State::FAILED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_UPDATE_FAILED), true, EpdFontFamily::BOLD);
+    const int below = GUI.drawBodyText(renderer, contentRect, top, tr(STR_UPDATE_FAILED), {.bold = true});
     if (!errorMessage.empty()) {
-      renderer.drawCenteredText(UI_10_FONT_ID, top + lineHeight + metrics.verticalSpacing, errorMessage.c_str());
+      GUI.drawBodyText(renderer, contentRect, below + metrics.verticalSpacing, errorMessage.c_str());
     }
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else {
     // PICKING / CONFIRMING: a sub-activity is on top, nothing to draw.
     if (recoveryMode) {
-      const int hintWidth = pageWidth - 2 * metrics.contentSidePadding;
-      const auto hintLines = renderer.wrappedText(UI_10_FONT_ID, tr(STR_RECOVERY_MODE_HINT), hintWidth, 4);
-      int hintY = top;
-      for (const auto& line : hintLines) {
-        renderer.drawCenteredText(UI_10_FONT_ID, hintY, line.c_str());
-        hintY += lineHeight;
-      }
+      GUI.drawBodyText(renderer, contentRect, top, tr(STR_RECOVERY_MODE_HINT));
     }
   }
 

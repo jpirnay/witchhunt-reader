@@ -186,7 +186,6 @@ enum class CssListStyle : uint8_t { Disc = 0, None, Decimal, LowerAlpha, UpperAl
 // 0 is Unset in each, which tells "not declared" from a declared initial value. Sideways writing modes read as the
 // vertical mode with the same block direction; Auto direction comes only from the HTML dir attribute.
 enum class CssWritingMode : uint8_t { Unset = 0, HorizontalTb, VerticalRl, VerticalLr };
-enum class CssTextOrientation : uint8_t { Unset = 0, Mixed, Upright, Sideways };
 enum class CssTextCombine : uint8_t { Unset = 0, None, All, Digits2, Digits3, Digits4 };
 enum class CssDirection : uint8_t { Unset = 0, Ltr, Rtl, Auto };
 enum class CssUnicodeBidi : uint8_t { Unset = 0, Normal, Embed, Isolate, BidiOverride, IsolateOverride, Plaintext };
@@ -449,12 +448,12 @@ struct CssStyle {
   CssListStyle listStyle = CssListStyle::Disc;  // list-style-type, from list-style too; unset, the element decides
   bool pageBreakBefore = false;                 // true when page-break-before: always (or break-before: page)
   bool pageBreakAfter = false;                  // true when page-break-after: always (or break-after: page)
-  // Three of the five flow properties, in the padding before the floats (see the size check below the struct).
+  // Two of the four flow properties, in the padding before the floats (see the size check below the struct).
   CssWritingMode writingMode = CssWritingMode::Unset;
-  CssTextOrientation textOrientation = CssTextOrientation::Unset;
   CssTextCombine textCombine = CssTextCombine::Unset;
   // line-height as a multiple of the element's font size, as CSS has it (unitless, em, % and px all end up here);
-  // unset is `normal`, the font's own line height. Not read by layout yet: the reader's line-spacing setting decides.
+  // 0 is `normal`, the font's own line height, declared or not. Layout reads it where the line-spacing setting follows
+  // the book.
   TextScale lineHeightEm = TextScale::fromRaw(0);
   TextScale fontSizeMultiplier;  // font-size multiplier relative to body em size
   // Part of font-size, set with it: true for rem, px, pt and the absolute keywords, whose size is
@@ -505,7 +504,7 @@ struct CssStyle {
   CssTextTransform textTransform : 3 = CssTextTransform::Unset;
 
   // Number of properties applyOver() merges: the size of its `ranks` array. The box's longhands are the last ones.
-  static constexpr int kFirstBoxProperty = 37;
+  static constexpr int kFirstBoxProperty = 36;
   static constexpr int kCascadeProperties = kFirstBoxProperty + CssBox::kCascadeLonghands;
 
   // Apply properties from another style, only overwriting if the other style
@@ -643,7 +642,7 @@ struct CssStyle {
       defined.fontFamily = 1;
     }
     if (base.hasWritingMode() && take(hasWritingMode(), 28)) writingMode = base.writingMode;
-    if (base.hasTextOrientation() && take(hasTextOrientation(), 29)) textOrientation = base.textOrientation;
+    if (base.hasTextTransform() && take(hasTextTransform(), 29)) textTransform = base.textTransform;
     if (base.hasTextCombine() && take(hasTextCombine(), 30)) textCombine = base.textCombine;
     if (base.hasDirection() && take(hasDirection(), 31)) direction = base.direction;
     if (base.hasUnicodeBidi() && take(hasUnicodeBidi(), 32)) unicodeBidi = base.unicodeBidi;
@@ -653,7 +652,6 @@ struct CssStyle {
     }
     if (base.hasWhiteSpace() && take(hasWhiteSpace(), 34)) whiteSpace = base.whiteSpace;
     if (base.hasInitialLetter() && take(hasInitialLetter(), 35)) initialLetter = base.initialLetter;
-    if (base.hasTextTransform() && take(hasTextTransform(), 36)) textTransform = base.textTransform;
     if (base.box.any()) box.cascadeFrom(base.box, rank, ranks ? ranks + kFirstBoxProperty : nullptr);
   }
 
@@ -714,7 +712,6 @@ struct CssStyle {
   [[nodiscard]] bool hasPageBreakAfter() const { return defined.pageBreakAfter; }
   [[nodiscard]] bool hasLineHeight() const { return defined.lineHeight; }
   [[nodiscard]] bool hasWritingMode() const { return writingMode != CssWritingMode::Unset; }
-  [[nodiscard]] bool hasTextOrientation() const { return textOrientation != CssTextOrientation::Unset; }
   [[nodiscard]] bool hasTextCombine() const { return textCombine != CssTextCombine::Unset; }
   [[nodiscard]] bool hasDirection() const { return direction != CssDirection::Unset; }
   [[nodiscard]] bool hasUnicodeBidi() const { return unicodeBidi != CssUnicodeBidi::Unset; }
@@ -728,8 +725,8 @@ struct CssStyle {
   }
   // Whether the style says anything at all: a defined bit, or one of the properties that have none.
   [[nodiscard]] bool anyDefined() const {
-    return defined.anySet() || box.any() || hasWritingMode() || hasTextOrientation() || hasTextCombine() ||
-           hasDirection() || hasUnicodeBidi() || hasWhiteSpace() || hasInitialLetter() || hasTextTransform();
+    return defined.anySet() || box.any() || hasWritingMode() || hasTextCombine() || hasDirection() ||
+           hasUnicodeBidi() || hasWhiteSpace() || hasInitialLetter() || hasTextTransform();
   }
   [[nodiscard]] bool hasFontSizeMultiplier() const { return defined.fontSizeMultiplier; }
 
@@ -823,7 +820,6 @@ struct CssStyle {
     fontFamily = 0;
     box = CssBox{};
     writingMode = CssWritingMode::Unset;
-    textOrientation = CssTextOrientation::Unset;
     textCombine = CssTextCombine::Unset;
     direction = CssDirection::Unset;
     unicodeBidi = CssUnicodeBidi::Unset;

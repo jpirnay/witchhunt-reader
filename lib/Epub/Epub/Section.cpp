@@ -43,7 +43,20 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 154;  // v154: a table's column has room for a word the book's CSS sets bold;
+constexpr uint8_t SECTION_FILE_VERSION = 160;  // v160: a stylesheet's `float: none` and `line-height: normal` take a
+                                               // lower rule's value off;
+                                               // v159: a book tagged "zho" is laid out as one tagged "zh" (every
+                                               // three-letter code), and by the first dc:language
+                                               // that names one; <a name> is in the anchor map; a
+                                               // chapter whose place is inside its heading starts
+                                               // its page with the heading; an id before a picture
+                                               // names the picture's page;
+                                               // v158: a chapter that ends at an error of its markup keeps its last
+                                               // page up to the error, a table's rows included, and a heading file
+                                               // with such an error is not laid out with the next file;
+                                               // v156: a table's rows have room for larger words and, under a tight
+                                               // spacing, for the letters of their last line;
+                                               // v154: a table's column has room for a word the book's CSS sets bold;
                                                // v153: a table's lines stand as far apart as its rows were made for;
                                                // v152: a table row inside a cell ends the cell and its row;
                                                // v151: a table's column has room for a bold word;
@@ -328,11 +341,13 @@ constexpr uint8_t kStatusSimplified = 1 << 4;
 //   depends on the chapter.
 constexpr uint8_t kStatusVertical = 1 << 5;
 //   kStatusShapingDegraded: a shaped-script run was laid out as code points (no memory for it, or the font could not
-//   shape it), or as IndicReorder's form because its font's face was refused its memory, or a word of any script was
-//   not split at a line's end for want of memory (ParsedText::hyphenateWordAtIndex); the reader rebuilds once per spine
-//   per session, as for the table-row bit.
+//   shape it), or as IndicReorder's form because its font's face was refused its memory, or, for want of
+//   memory, a word of any script was not split at a line's end (ParsedText::hyphenateWordAtIndex) or words were left
+//   without Bionic Reading's bold starts (applyBionicReadingTransform); the reader rebuilds once per spine per session,
+//   as for the table-row bit.
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
-//   kStatusCutForHeap: not complete, because the heap ran out during the parse (Section::isCutForHeap). The reader
+//   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
+//   to its end (Section::isCutForHeap). The reader
 //   builds the chapter once more, beside this file, and clears the bit here before it does (rebuildBesideCut). A file
 //   cut for another reason has neither this bit nor kStatusParseComplete; so has one written before the bit existed.
 constexpr uint8_t kStatusCutForHeap = 1 << 7;
@@ -1335,8 +1350,8 @@ struct Section::BuildState {
   ZipFile::FileStatSlim spineStat = {};
   bool statValid = false;
   bool statResolved = false;  // resolveSpineStat ran (statValid/inflatedSize are meaningful)
-  // The book's sheet table had no heap (CssParser::sheetTableRefused): the build resolves against every sheet, and is
-  // cached CSS-degraded (scopeStylesheets).
+  // The book's rules did not load at setup, or its sheet table had no heap (CssParser::sheetTableRefused): the build
+  // resolves against none or against every sheet, and is cached CSS-degraded (runBuildSetup, scopeStylesheets).
   bool cssUnscoped = false;
   CssParser* cssParser = nullptr;
   // The parser stops a build at MAX_PAGES_PER_SECTION, so the table must never refuse below it.
@@ -1845,7 +1860,14 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
       // path, instead of only the borrowed one.
       st.cssParser->setLeanResolve(true);
       if (!st.cssParser->loadFromCache()) {
-        LOG_ERR("SCT", "Failed to load CSS from cache");
+        // No memory for the rules, or the card did not read. The chapter goes without styles the book has (a lookup
+        // that loads them after all resolves against every sheet), and cached as complete it stayed that way: degraded,
+        // the reader builds it once more. Without a rules cache (stylesheets too long for this board's memory) there is
+        // nothing to miss, and it is as complete as it gets; a stale one is gone by now, and the next open compiles the
+        // stylesheets and lays the chapters out again (Epub::load).
+        st.cssUnscoped = st.cssParser->hasCache();
+        LOG_ERR("SCT", "spine=%d: the CSS rules did not load%s", spineIndex,
+                st.cssUnscoped ? "; cached CSS-degraded" : "");
       }
       st.cssParser->resetResolveStats();
     }
@@ -2491,6 +2513,9 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #ifdef BENCH_EXTRACT_PROFILE
   const int64_t tFin = esp_timer_get_time();
 #endif
+  // Not the parser's stop: the card or the archive gave no more. Asked before finalize(), which finds the document
+  // short and calls that a markup error.
+  const bool readFailed = streamFailed && st.visitor->streamSucceeded();
   st.finalizeOk = st.visitor->finalize();
   // A page begun by the chapter's last words, which only finalize() lays out.
   if (preview_ != nullptr) st.visitor->secondPageStart(*preview_);
@@ -2506,7 +2531,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->imageHeaderDegraded()) {
     imageHeaderDegraded_ = true;
   }
-  if (st.visitor->stoppedForHeap()) {
+  // Both can go better the next time, a stop in the chapter's own markup cannot.
+  if (st.visitor->stoppedForHeap() || readFailed) {
     cutForHeap_ = true;
   }
   if (st.visitor->tableRowDegraded()) {
@@ -2515,8 +2541,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->shapingDegraded()) {
     shapingDegraded_ = true;
     LOG_INF("SCT",
-            "spine=%d shaping degraded: a shaped-script run was laid out unshaped or a word not split (no memory, or "
-            "the font could not shape it)",
+            "spine=%d shaping degraded: a run laid out unshaped, a word not split or left without its bold start (no "
+            "memory, or the font could not shape it)",
             spineIndex);
   }
   if (st.visitor->capOverflowFlags() != 0) {
@@ -2535,7 +2561,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // 14-page background build discarded after a single 960-byte dip below the lean floor,
     // forcing the released-path foreground rebuild whose 52 KB framebuffer realloc is the
     // failure that ends the session.
-    // A stylesheet table the heap refused is lost whatever holds the rules: the chapter was not scoped.
+    // A stylesheet table the heap refused is lost whatever holds the rules: the chapter was not scoped. So are rules
+    // that did not load at setup.
     cssLowHeapDegraded_ =
         st.cssUnscoped || (!st.cssParser->isArenaResident() && st.cssParser->getResolveStats().lowHeapSkips > 0);
   }
@@ -3194,7 +3221,7 @@ bool Section::activeBuildCssDegraded() const {
   // is the mid-parse half of the same rule: Background-B polls this every slice and discards
   // the whole build the first time it returns true.
   if (!buildState_ || !buildState_->cssParser) return false;
-  if (buildState_->cssUnscoped) return true;  // no stylesheet table: degraded from its first slice, whatever the store
+  if (buildState_->cssUnscoped) return true;  // no rules or no sheet table: degraded from its first slice
   if (buildState_->cssParser->isArenaResident()) return false;
   return buildState_->cssParser->getResolveStats().lowHeapSkips > 0;
 }
@@ -3304,6 +3331,7 @@ void Section::warmAllImageCaches(const int xOffset, const int yOffset, const boo
 // BookMetadataCache), then streams through on-disk anchors matching only those, stopping as
 // soon as all are found.
 void Section::buildTocBoundariesFromFile(FsFile& f) {
+  tocBoundaries.clear();  // a section laid out and then loaded has them already
   const int startTocIndex = epub->getTocIndexForSpineIndex(spineIndex);
   if (startTocIndex < 0) return;
 
@@ -3700,6 +3728,7 @@ std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex)
   // Each LUT entry stores the paragraph index at page-break time — i.e. the last
   // <p> whose start tag had been seen while page i was being laid out. Paragraph
   // P therefore first appears on the smallest i where storedPIdx[i] >= P.
+  uint16_t pagePIdx = 0;
   for (uint16_t i = 0; i < count; i++) {
     const uint32_t entryOffset = paragraphLutEntryOffset(lutStart, i) + sizeof(uint32_t);
     const uint64_t requiredOffset = static_cast<uint64_t>(entryOffset) + sizeof(uint16_t);
@@ -3708,7 +3737,6 @@ std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex)
       return std::nullopt;
     }
     f.seek(entryOffset);
-    uint16_t pagePIdx;
     serialization::readPod(f, pagePIdx);
     if (pagePIdx >= pIndex) {
       f.close();
@@ -3717,6 +3745,8 @@ std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex)
   }
 
   f.close();
+  // Past the chapter's last paragraph: its last page. None counted (wrapped, see above): the number says nothing.
+  if (pagePIdx == 0) return std::nullopt;
   return static_cast<uint16_t>(count - 1);
 }
 
@@ -3771,6 +3801,7 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
   // Mirror getPageForParagraphIndex: each entry stores the running li count at page-break
   // time, so the target li first appears on the smallest i where storedLiIdx[i] >= liIndex.
   // The listItemIndex field follows visibleTextOffset + paragraphIndex within each entry.
+  uint16_t pageLiIdx = 0;
   for (uint16_t i = 0; i < count; i++) {
     const uint32_t entryOffset = paragraphLutEntryOffset(lutStart, i) + sizeof(uint32_t) + sizeof(uint16_t);
     const uint64_t requiredOffset = static_cast<uint64_t>(entryOffset) + sizeof(uint16_t);
@@ -3779,7 +3810,6 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
       return std::nullopt;
     }
     f.seek(entryOffset);
-    uint16_t pageLiIdx;
     serialization::readPod(f, pageLiIdx);
     if (pageLiIdx >= liIndex) {
       f.close();
@@ -3788,6 +3818,7 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
   }
 
   f.close();
+  if (pageLiIdx == 0) return std::nullopt;  // no list item counted, as for the paragraphs above
   return static_cast<uint16_t>(count - 1);
 }
 

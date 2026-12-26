@@ -17,6 +17,7 @@
 #include "Epub/BookFormat.h"
 #include "Epub/BookMetadataCache.h"
 #include "Epub/EpubImageManifest.h"
+#include "Epub/PackageMetadata.h"
 #include "Epub/ProgressPpb.h"
 #include "Epub/ThumbResult.h"
 #include "Epub/TocReliability.h"
@@ -429,6 +430,10 @@ class Epub {
   // loading anything else: for handing the OPF out as it is, sidecar or not (the web interface's
   // Details dialog reads a book's own metadata from it).
   bool contentOpfPath(std::string* out) const { return findContentOpfFile(out); }
+  // What the package document says of the book itself, read from the archive with nothing cached and no manifest
+  // parsed. `scratch` hosts the reads as in readItemContentsToStream(), `parserState` the parser's
+  // (SaxParser::stateBytes()); without them, the heap. False when it cannot be read, or the heap has no room.
+  bool readPackageMetadata(PackageMetadata& out, BuildArena* scratch = nullptr, void* parserState = nullptr) const;
   // Read up to maxBytes decompressed bytes from a ZIP entry — no SD write, header-only use.
   size_t readItemHeaderBytes(const std::string& itemHref, uint8_t* outBuf, size_t maxBytes) const;
   // Arena bytes one extractItemToFile() needs to keep its inflate ring off the heap:

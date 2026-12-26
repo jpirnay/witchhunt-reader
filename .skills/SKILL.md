@@ -79,6 +79,8 @@ Details: `docs/memory-allocation-strategy.md`, `docs/contributing/heap-and-data-
 - Data per spine item, per page or per book goes on the SD card in one compact file, read in ranges.
   Never hold a RAM table sized by spine count: books with 1,700+ spine items exist. Avoid one file open
   per spine item, because a FAT open scans the directory linearly.
+- A list whose length the card, a book or a server decides is passed on entry by entry, or kept on the card and
+  read by window; a cap that stays must tell the reader that more exists.
 - Stacks: the loop task has 16 KB (it also runs sliced background section builds) and the render task
   10 KB. The render task's stack abuts the heap, so an overflow looks like heap corruption. Keep large
   buffers off the stack. A function-local `static` with a constructor takes a guard mutex on first use,
@@ -150,7 +152,8 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
 
 - SD access goes through `Storage` / `HalFile`. `FsFile` is an alias of `HalFile` outside the HAL. Never
   use SdFat, `SDCardManager`, `EInkDisplay` or `InputManager` directly outside `lib/hal`. A `HalFile`
-  closes in its destructor. `close()` on a handle that was never opened asserts.
+  closes in its destructor. `close()` on a handle that was never opened asserts. `exists()` is false for a card error
+  too: a store that starts its file anew when there is none asks `lookUp()`.
 - `HalStorage` keeps the last `/.crosspoint/<folder>` it found open and finds paths inside it from there
   (`HeldFolder`, `lib/hal/HalStorage.cpp`): finding a book folder among hundreds took up to 24 ms a lookup on
   the X3. It also remembers the one it last found missing, which a first open asks after a dozen times. Inside
@@ -172,6 +175,8 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   and bind global actions; route through `onButtonAction()`/`takesButtonAction()`.
 - Rendering goes through `GUI` (UITheme) and its tokens. Do not hardcode fonts, metrics or colours.
   Dark Mode inverts output per screen (`outputPolarity()`).
+- A status, hint or error in a screen's own body goes through `GUI.drawBodyText()` (`BodyText.h`), never a bare
+  `drawCenteredText()` or a wrap loop with a line cap: translations are longer, and the Murphy is 240 px wide.
 - User-facing text uses `tr(STR_*)`. Log lines do not.
 
 ## Code conventions

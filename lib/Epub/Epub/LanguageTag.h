@@ -12,7 +12,31 @@
 // and the reading profiles' defaults (ReadingProfiles) ask for the language alone (primaryOf).
 namespace language_tag {
 
-// The tag lowercased, with '_' read as '-' (zh_TW is common in OPF files).
+namespace detail {
+struct LanguageCodeRow {
+  char code[4];
+  char primary[3];
+};
+// The three-letter codes some books carry in place of the two-letter ones, for every language a rule here or a table
+// read with these tags (hyphenation, ot::languageTagsFor, LanguageNames) knows by two: ISO 639-2, both where a language
+// has two, and the ISO 639-3 codes of Mandarin, Cantonese, Standard Arabic and Iranian Persian. Also the withdrawn "iw"
+// for Hebrew. Not Classical Chinese ("lzh"), which cjkRegionOf() must tell from "zh".
+inline constexpr LanguageCodeRow kLanguageCodes[] = {
+    {"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"}, {"ger", "de"}, {"rus", "ru"}, {"spa", "es"},
+    {"ita", "it"}, {"ukr", "uk"}, {"swe", "sv"}, {"pol", "pl"}, {"por", "pt"}, {"nld", "nl"}, {"dut", "nl"},
+    {"ces", "cs"}, {"cze", "cs"}, {"dan", "da"}, {"slv", "sl"}, {"lit", "lt"}, {"cat", "ca"}, {"bel", "be"},
+    {"fin", "fi"}, {"tur", "tr"}, {"hun", "hu"}, {"ell", "el"}, {"gre", "el"}, {"asm", "as"}, {"ben", "bn"},
+    {"guj", "gu"}, {"hin", "hi"}, {"kan", "kn"}, {"mal", "ml"}, {"mar", "mr"}, {"ori", "or"}, {"ory", "or"},
+    {"pan", "pa"}, {"san", "sa"}, {"tam", "ta"}, {"tel", "te"}, {"nep", "ne"}, {"sin", "si"}, {"pli", "pi"},
+    {"div", "dv"}, {"chi", "zh"}, {"zho", "zh"}, {"cmn", "zh"}, {"yue", "zh"}, {"jpn", "ja"}, {"kor", "ko"},
+    {"ara", "ar"}, {"arb", "ar"}, {"fas", "fa"}, {"per", "fa"}, {"pes", "fa"}, {"urd", "ur"}, {"pus", "ps"},
+    {"snd", "sd"}, {"uig", "ug"}, {"kas", "ks"}, {"kur", "ku"}, {"heb", "he"}, {"iw", "he"},  {"yid", "yi"},
+    {"mya", "my"}, {"bur", "my"}, {"aze", "az"}, {"kaz", "kk"}, {"ron", "ro"}, {"rum", "ro"}, {"vie", "vi"}};
+}  // namespace detail
+
+// The tag lowercased, with '_' read as '-' (zh_TW is common in OPF files) and its language as the two-letter code where
+// the table above has one: "zh-hant" for "zho_Hant". Every rule below asks by it, so none knows a code another does
+// not.
 inline std::string normalised(const std::string& tag) {
   std::string out;
   out.reserve(tag.size());
@@ -20,6 +44,12 @@ inline std::string normalised(const std::string& tag) {
     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     if (c == '_') c = '-';
     out.push_back(c);
+  }
+  const size_t end = std::min(out.find('-'), out.size());
+  for (const auto& row : detail::kLanguageCodes) {
+    if (out.compare(0, end, row.code) != 0) continue;
+    out.replace(0, end, row.primary);
+    break;
   }
   return out;
 }
@@ -39,35 +69,13 @@ inline bool hasSubtag(const std::string& tag, const char* subtag) {
   return false;
 }
 
-namespace detail {
-struct LanguageCodeRow {
-  char code[4];
-  char primary[3];
-};
-// The ISO 639-2 codes some books carry in place of the 639-1 ones, both where a language has two, and two older codes:
-// Classical Chinese, and the withdrawn "iw" for Hebrew. "hun" is missing on purpose: with it Hungarian books tagged so
-// would be hyphenated, and laid out again.
-inline constexpr LanguageCodeRow kLanguageCodes[] = {
-    {"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"}, {"ger", "de"}, {"rus", "ru"}, {"spa", "es"},
-    {"ita", "it"}, {"ukr", "uk"}, {"swe", "sv"}, {"pol", "pl"}, {"por", "pt"}, {"nld", "nl"}, {"dut", "nl"},
-    {"ces", "cs"}, {"cze", "cs"}, {"dan", "da"}, {"slv", "sl"}, {"lit", "lt"}, {"cat", "ca"}, {"bel", "be"},
-    {"fin", "fi"}, {"tur", "tr"}, {"ell", "el"}, {"gre", "el"}, {"asm", "as"}, {"ben", "bn"}, {"guj", "gu"},
-    {"hin", "hi"}, {"kan", "kn"}, {"mal", "ml"}, {"mar", "mr"}, {"ori", "or"}, {"ory", "or"}, {"pan", "pa"},
-    {"san", "sa"}, {"tam", "ta"}, {"tel", "te"}, {"chi", "zh"}, {"zho", "zh"}, {"lzh", "zh"}, {"jpn", "ja"},
-    {"kor", "ko"}, {"ara", "ar"}, {"fas", "fa"}, {"per", "fa"}, {"heb", "he"}, {"iw", "he"},  {"kaz", "kk"},
-    {"ron", "ro"}, {"rum", "ro"}, {"vie", "vi"}};
-}  // namespace detail
-
-// The language of a tag without its script and region, lower case, as its two-letter code where the table above has one
-// for it: "zh" for "ZH_cn", "zho" and, as cjkRegionOf() takes them, "lzh" and a whole tag of "cn". "" for an empty tag.
+// The language of a tag without its script and region, as normalised() has it: "zh" for "ZH_cn", "zho" and, as
+// cjkRegionOf() takes them, "lzh" and a whole tag of "cn". "" for an empty tag.
 inline std::string primaryOf(const std::string& rawTag) {
   std::string tag = normalised(rawTag);
   if (tag == "cn") return "zh";
   tag.resize(std::min(tag.find('-'), tag.size()));
-  for (const auto& row : detail::kLanguageCodes) {
-    if (tag == row.code) return row.primary;
-  }
-  return tag;
+  return tag == "lzh" ? "zh" : tag;
 }
 
 // Which CJK writing a tag names. ChineseAmbiguous is Chinese that gives neither a script nor a region.
@@ -154,22 +162,21 @@ inline bool isArabicScript(const std::string& rawTag) {
   return detail::writtenIn(normalised(rawTag), kLanguages, "arab");
 }
 
-// Whether a tag is written in the Hebrew script: Hebrew ("he", and the withdrawn "iw" that older books carry), Yiddish
-// and Ladino ("yi", "lad"), and Judeo-Arabic ("jrb"), unless a script subtag names another ("lad-Latn"); any other
-// language that a script subtag of Hebr puts there. The same scan as isArabicScript.
+// Whether a tag is written in the Hebrew script: Hebrew, Yiddish and Ladino ("he", "yi", "lad"), and Judeo-Arabic
+// ("jrb"), unless a script subtag names another ("lad-Latn"); any other language that a script subtag of Hebr puts
+// there. The same scan as isArabicScript.
 inline bool isHebrewScript(const std::string& rawTag) {
-  static constexpr const char* kLanguages[] = {"he", "iw", "yi", "lad", "jrb"};
+  static constexpr const char* kLanguages[] = {"he", "yi", "lad", "jrb"};
   return detail::writtenIn(normalised(rawTag), kLanguages, "hebr");
 }
 
-// Whether a tag is written in the Myanmar script: Burmese ("my", and the ISO 639-2 "mya" and "bur" that some books
-// carry), Mon, Shan, the Karen languages (S'gaw, Eastern and Western Pwo, Pa'o), Khamti Shan, Aiton, Phake, the
-// Palaung languages, Rakhine, Tavoyan and Intha, unless a script subtag names another ("shn-Latn"); any other language
-// that a script subtag of Mymr puts there. Pali ("pi") is written in many scripts: only "pi-Mymr" is. The same scan as
-// isArabicScript.
+// Whether a tag is written in the Myanmar script: Burmese ("my"), Mon, Shan, the Karen languages (S'gaw, Eastern and
+// Western Pwo, Pa'o), Khamti Shan, Aiton, Phake, the Palaung languages, Rakhine, Tavoyan and Intha, unless a script
+// subtag names another ("shn-Latn"); any other language that a script subtag of Mymr puts there. Pali ("pi") is written
+// in many scripts: only "pi-Mymr" is. The same scan as isArabicScript.
 inline bool isMyanmarScript(const std::string& rawTag) {
-  static constexpr const char* kLanguages[] = {"my",  "mya", "bur", "mnw", "shn", "ksw", "kjp", "pwo", "blk",
-                                               "kht", "aio", "phk", "pll", "rbb", "pce", "rki", "tvn", "int"};
+  static constexpr const char* kLanguages[] = {"my",  "mnw", "shn", "ksw", "kjp", "pwo", "blk", "kht",
+                                               "aio", "phk", "pll", "rbb", "pce", "rki", "tvn", "int"};
   return detail::writtenIn(normalised(rawTag), kLanguages, "mymr");
 }
 

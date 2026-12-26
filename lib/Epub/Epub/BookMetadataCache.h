@@ -117,6 +117,8 @@ class BookMetadataCache {
   // spineCount is uint16_t and would silently wrap past this; no real EPUB approaches it, but the
   // limit should be stated rather than latent.
   static constexpr int MAX_ADDRESSABLE_SPINES = 32767;
+  // So is SpineEntry::tocIndex. Entries past what it can name are left out (createTocEntry).
+  static constexpr uint16_t MAX_TOC_ENTRIES = 32767;
   FsFile tocSpineFile_;
   std::optional<serialization::BufferedFileWriter> tocSpineWriter_;
   uint16_t tocResolved_ = 0;        // entries whose spine item is in toc.spine.tmp

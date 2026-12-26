@@ -126,6 +126,9 @@ constexpr size_t ANCHOR_SPILL_BUFFER_BYTES = 512;
 // and the ids of elements that have produced no text yet. The 17th and later in one layout window are recorded at the
 // page reached so far rather than held.
 constexpr size_t MAX_ANCHORS_AWAITING_LINE = 16;
+// The bytes of the ids that may wait for the next block at once (pendingAnchors_). Past it an id is recorded at the
+// page reached so far as well.
+constexpr size_t MAX_PENDING_ANCHOR_BYTES = 1024;
 
 // Image extraction is now deferred to render time (ImageBlock::ensureExtracted).
 // No heap guard needed at parse time — only a ZIP header read (~4 KB buffer on stack in
@@ -158,8 +161,8 @@ static_assert(heap_growth::kShapedFreeFloor > EHP_TEXT_LAYOUT_HARD_MIN_FREE_HEAP
 // line's TextBlock bytes came from the heap too; keeping it for arena builds aborted Strange
 // Pictures' Chapter 3 at page 146 with 3,956 B contiguous and 14 KB free (device run 10), and
 // the released rebuild that followed is what fragments the heap for the rest of the session.
-// Bionic reading doubles the word count of the layout scratch and builds a transformed copy of
-// the block's tail (up to 2 * 97 entries), so it keeps a higher floor.
+// Bionic reading makes two tokens of most words, more of one with punctuation inside, so it keeps a
+// higher floor: room for 2 * 97 entries. More than that asks first (applyBionicReadingTransform).
 #ifndef EHP_TEXT_LAYOUT_HARD_MIN_MAX_ALLOC_ARENA
 #define EHP_TEXT_LAYOUT_HARD_MIN_MAX_ALLOC_ARENA (3584)
 #endif
@@ -699,6 +702,21 @@ bool endsCellParagraph(const char* name) {
 // (ChapterHtmlSlimParser::recordSpanAnchor) rather than dropped.
 // Block-level, sectioning, and structural elements are always considered navigable.
 bool isNonNavigableInlineElement(const char* name) { return strcmp(name, "span") == 0; }
+
+// Whether a reader would see the page as blank: it holds no more than lines of no-break spaces, the spacer paragraphs
+// (<p>&nbsp;</p>) that word processors set above a heading. Such a space is a word " " of its own.
+bool showsNothing(const Page& page) {
+  return std::all_of(page.elements.begin(), page.elements.end(), [](const auto& element) {
+    if (element->getTag() != TAG_PageLine) return false;
+    const TextBlock* const line = static_cast<const PageLine&>(*element).getBlock();
+    if (!line || line->hasAnnotations()) return false;
+    for (uint16_t i = 0; i < line->wordCount(); ++i) {
+      if (strcmp(line->wordText(i), " ") != 0) return false;
+      if ((line->wordStyle(i) & (EpdFontFamily::UNDERLINE | EpdFontFamily::STRIKETHROUGH)) != 0) return false;
+    }
+    return true;
+  });
+}
 
 bool isTableStructuralTag(const char* name) {
   return strcmp(name, "table") == 0 || strcmp(name, "tr") == 0 || strcmp(name, "td") == 0 || strcmp(name, "th") == 0;
@@ -2331,6 +2349,16 @@ void ChapterHtmlSlimParser::seatBoxesOnNewPage() {
   currentPageNextY = static_cast<int16_t>(y);
 }
 
+int ChapterHtmlSlimParser::nextPageTop() const {
+  // Rows that wait for their page are the boxes' content on it.
+  if (currentTable && !currentTable->packer.rows.empty()) return 0;
+  int y = 0;
+  for (const BoxScope& box : boxScopes_) {
+    if (!box.continued && box.contentBottom < 0) y += box.padTop;
+  }
+  return y;
+}
+
 int16_t ChapterHtmlSlimParser::blockPictureX(const int width) const {
   if (boxScopes_.empty()) return static_cast<int16_t>((viewportWidth - width) / 2);
   const BoxScope& box = boxScopes_.back();
@@ -2638,8 +2666,54 @@ bool ChapterHtmlSlimParser::isTocAnchor(const std::string_view id) const {
 // one either; the anchor names the page its row is placed on (commitPendingRow). Before the first packed row the break
 // stands, and the table starts the fresh page.
 void ChapterHtmlSlimParser::breakPageBeforeTocAnchor() {
-  if (!currentPage || currentPage->elements.empty() || tableRowsWait()) return;
+  if (!currentPage || showsNothing(*currentPage) || tableRowsWait()) return;
   emitPage();
+}
+
+void ChapterHtmlSlimParser::addPendingAnchor(const std::string& id) {
+  if (id.empty() || census_) return;
+  if (isTocAnchor(id)) pendingTocAnchor_ = true;
+  if (pendingAnchors_.size() + id.size() >= MAX_PENDING_ANCHOR_BYTES ||
+      !heapReserveFor(pendingAnchors_, id.size() + 1)) {
+    recordAnchor(id, static_cast<uint16_t>(completedPageCount));
+    return;
+  }
+  pendingAnchors_.append(id).push_back('\0');
+}
+
+void ChapterHtmlSlimParser::queuePendingAnchors() {
+  // A chapter's boundary: it starts on a fresh page, what came before it being laid out by now.
+  if (pendingTocAnchor_) breakPageBeforeTocAnchor();
+  takePendingAnchors([this](std::string id) { queueAnchorForNextLine(std::move(id)); });
+}
+
+void ChapterHtmlSlimParser::placeTocAnchorInBlock(const std::string& id) {
+  if (currentTable) {
+    // The row's page, or the next line's where the cells are laid out as paragraphs.
+    breakPageBeforeTocAnchor();
+    queueAnchorForNextLine(id);
+    return;
+  }
+  const bool midBlock =
+      partWordHasText() || (currentTextBlock && (!currentTextBlock->isEmpty() || currentTextBlock->isContinuation()));
+  if (pictureOnLine_ && !midBlock) {  // the block's picture, a chapter's title often, is on the page already
+    recordAnchor(id, static_cast<uint16_t>(completedPageCount));
+    return;
+  }
+  // A float's picture is on the page, and its text goes beside it.
+  const bool besideFloat = currentTextBlock && currentTextBlock->getBlockStyle().floatZoneCount > 0;
+  const bool inHeading = headingDepth_ != INT_MAX;
+  // A heading is one thing wherever in it the place stands: nothing of it placed, all of it goes to the new page.
+  if (!besideFloat && (inHeading ? !headingPlacedInPart() : !midBlock)) {
+    breakPageBeforeTocAnchor();
+    resumeTop_ = false;  // the break is the block's own (startNewTextBlock)
+  }
+  if (inHeading || !midBlock) {
+    queueAnchorForNextLine(id, inlineAnchorWordIndex());
+  } else {
+    // The next word, not one the place stands at the end of ("... the end.<a id="c3"></a>").
+    queueAnchorForNextLine(id, lineTokensSoFar() + 1, AfterBlock::NewPage);
+  }
 }
 
 void ChapterHtmlSlimParser::addExternalPageBreakAnchor(const std::string& id, const std::string& label) {
@@ -3174,16 +3248,12 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
         // A block of the page's own starts, with its indent. Its space above was lost to the page break before it,
         // unless the break is its own.
         currentTextBlock->startParagraph();
-        if (pageBreakPending_ || (!pendingAnchorId.empty() && isTocAnchor(pendingAnchorId))) resumeTop_ = false;
+        if (pageBreakPending_ || pendingTocAnchor_) resumeTop_ = false;
       }
 
       // Whatever came before is laid out already: the block is empty.
       applyPendingPageBreak();
-      if (!pendingAnchorId.empty()) {
-        if (isTocAnchor(pendingAnchorId)) breakPageBeforeTocAnchor();
-        queueAnchorForNextLine(std::move(pendingAnchorId));
-        pendingAnchorId.clear();
-      }
+      queuePendingAnchors();
       wordsExtractedInBlock = 0;
       // If an inline image is waiting, fall through to place it now rather than
       // returning early — otherwise the image skips empty wrapper blocks and
@@ -3204,7 +3274,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
     if (overtaken) {
       const int tokens = lineTokensSoFar();
       for (auto& entry : anchorsAwaitingLine_) {
-        if (entry.wordIndex > tokens) entry.wordIndex = -1;
+        if (entry.wordIndex > tokens && entry.afterBlock == AfterBlock::LastLine) entry.wordIndex = -1;
       }
     }
     if (!currentTextBlock->isEmpty()) makePages();
@@ -3217,15 +3287,9 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
   blockFamilyState_ = 0;  // the next block's words start over
   wordFontsSize_ = TextScale::fromRaw(0);
   applyPendingPageBreak();
-  // If the pending anchor is a TOC chapter boundary, force a page break after the previous
-  // block is flushed so the chapter starts on a fresh page.
-  if (!pendingAnchorId.empty() && isTocAnchor(pendingAnchorId)) breakPageBeforeTocAnchor();
-  // Queue the deferred anchor now that the previous block is flushed (and any TOC page break has
-  // happened); its PAGE is settled by addLineToPage, once this block's first line is placed.
-  if (!pendingAnchorId.empty()) {
-    queueAnchorForNextLine(std::move(pendingAnchorId));
-    pendingAnchorId.clear();
-  }
+  // Now that the previous block is flushed. Their PAGE is settled by addLineToPage, once this block's first line is
+  // placed.
+  queuePendingAnchors();
   // Apply pending inline image: attach float zone and place image on current page.
   // The image's actual yPos will be fixed in addLineToPage once the baseline is known.
   BlockStyle blockStyleWithIndent = *effectiveBase;
@@ -3304,6 +3368,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   std::string classAttr;
   std::string styleAttr;
   std::string idAttr;
+  std::string nameAttr;
   std::string ariaLabel;
   std::string titleAttr;
   std::string dirAttr;
@@ -3318,6 +3383,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         styleAttr = atts[i + 1];
       } else if (strcmp(atts[i], "id") == 0) {
         idAttr = atts[i + 1];
+      } else if (strcmp(atts[i], "name") == 0 && strcmp(name, "a") == 0) {
+        nameAttr = atts[i + 1];
       } else if (strcmp(atts[i], "aria-label") == 0) {
         ariaLabel = atts[i + 1];
       } else if (strcmp(atts[i], "title") == 0) {
@@ -3338,6 +3405,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
   }
 
+  // What links and contents entries find the element by. Books from before XHTML name their places <a name="ch3">: left
+  // out of the anchor map, every jump to one landed on the chapter's first page. Not an id to the book's CSS.
+  const std::string& anchorId = idAttr.empty() ? nameAttr : idAttr;
+
   // Emit any "top-of-file" printed-page label as soon as we see real markup. NCX entries
   // without a fragment refer to the start of this XHTML; record now so the label lands on
   // page 0 (completedPageCount is still 0 until the first emitPage()).
@@ -3349,13 +3420,13 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // Match id against NCX-supplied pagebreak anchors (printed page list). If matched,
   // treat this element as if it carried an inline doc-pagebreak marker.
   std::string externalLabel;
-  if (!isPageBreakMarker && !idAttr.empty() && self->externalPageBreakAnchorCount > 0) {
+  if (!isPageBreakMarker && !anchorId.empty() && self->externalPageBreakAnchorCount > 0) {
     const char* entry = self->externalPageBreakAnchorPool.c_str();
     for (uint16_t i = 0; i < self->externalPageBreakAnchorCount; ++i) {
       const size_t idLen = std::strlen(entry);
       const char* extLabel = entry + idLen + 1;
       const size_t labelLen = std::strlen(extLabel);
-      if (idLen == idAttr.size() && std::memcmp(entry, idAttr.data(), idLen) == 0) {
+      if (idLen == anchorId.size() && std::memcmp(entry, anchorId.data(), idLen) == 0) {
         externalLabel.assign(extLabel, labelLen);
         isPageBreakMarker = true;
         break;
@@ -3370,10 +3441,12 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       label = std::move(externalLabel);
     }
     self->recordPageBreakLabel(label);
-    if (!idAttr.empty() && !self->carried_) {
-      self->recordAnchor(idAttr, static_cast<uint16_t>(self->completedPageCount));
-      self->pendingAnchorId = idAttr;
-    }
+  }
+  // A contents entry may name one: a chapter's start then, like any other.
+  const bool atTocAnchor = !anchorId.empty() && self->isTocAnchor(anchorId);
+  if (isPageBreakMarker && !atTocAnchor && !anchorId.empty() && !self->carried_) {
+    self->recordAnchor(anchorId, static_cast<uint16_t>(self->completedPageCount));
+    self->addPendingAnchor(anchorId);
   }
 
   // Defer generic anchor recording until startNewTextBlock, after the previous block
@@ -3383,22 +3456,31 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // by the thousand, so they have a budget of their own and never count against
   // MAX_ANCHORS_PER_CHAPTER, which the other elements keep whole -- see its definition. TOC
   // anchors bypass both, since they drive page breaks and core navigation.
-  if (!isPageBreakMarker && !idAttr.empty() && !self->carried_) {
-    const bool atTocAnchor = self->isTocAnchor(idAttr);
+  if ((!isPageBreakMarker || atTocAnchor) && !anchorId.empty() && !self->carried_) {
     if (atTocAnchor ||
         (!isNonNavigableInlineElement(name) && self->anchorCount < self->anchorLimit() + self->spanAnchorCount_)) {
       // An id on an inline element inside a block waits in the queue for the line that reaches its word: the next
       // word's index, or 0 (the block's first line) before the block's first word and in a table cell, whose row
       // records it at the page the row reaches. Any other id (a block element's, an inline one outside any block)
-      // waits as pendingAnchorId, a single slot, for the next block's first line.
-      if (!atTocAnchor && matches(name, INLINE_FORMATTING_TAGS, NUM_INLINE_FORMATTING_TAGS) &&
-          (self->currentBlockOwnerDepth_ >= 0 || self->currentTable)) {
-        self->queueAnchorForNextLine(idAttr, self->inlineAnchorWordIndex());
+      // waits in pendingAnchors_ for the next block's first line, or its table row's.
+      const bool isImg = strcmp(name, "img") == 0;
+      const bool inlineInBlock = (isImg || matches(name, INLINE_FORMATTING_TAGS, NUM_INLINE_FORMATTING_TAGS)) &&
+                                 (self->currentBlockOwnerDepth_ >= 0 || self->currentTable);
+      if (inlineInBlock && atTocAnchor) {
+        self->placeTocAnchorInBlock(anchorId);
+      } else if (inlineInBlock) {
+        const int wordIndex = self->inlineAnchorWordIndex();
+        if (isImg) {  // never inside the word before it
+          self->queueAnchorForNextLine(anchorId, wordIndex > 0 ? self->lineTokensSoFar() + 1 : 0,
+                                       AfterBlock::WhatComes);
+        } else {
+          self->queueAnchorForNextLine(anchorId, wordIndex);
+        }
       } else {
-        self->pendingAnchorId = idAttr;
+        self->addPendingAnchor(anchorId);
       }
     } else if (isNonNavigableInlineElement(name)) {
-      self->recordSpanAnchor(idAttr);
+      self->recordSpanAnchor(anchorId);
     } else {
       self->noteCapOverflow(kCapAnchorsPerChapter, "anchors per chapter");
     }
@@ -3645,6 +3727,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     if (self->currentTableCell && !self->closeTableCell()) return;
     self->commitPendingRow();
     if (self->streamFailed) return;
+    self->queuePendingAnchors();  // the row's own, and the table's before its first
     // One row of scratch, reused for every <tr>. Clearing rowDegraded here is what bounds a bad
     // row to itself: a row that overflowed the budget, or could not be a grid row, does not stop
     // the next one from going back into the grid.
@@ -3676,6 +3759,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         self->degradeRow("column overflow");
       }
     }
+    self->queuePendingAnchors();  // the cell's: its row's page, or its first line's where the row is no grid row
     // Parse colspan attribute (inspired by uxjulia/CrossInk; rewritten for our codebase).
     // Any rowspan != 1 is unsupported; we ignore it and let the fallback handle those tables.
     // Parsed BEFORE the cell is pushed: a rowspan degrades the table, which clears pendingRow.
@@ -3707,6 +3791,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     // second ask is for that one cell: in the capacity the emptied list kept when it had any, else a fresh block, and a
     // refusal of that stops the build with its pages kept.
     if (!self->reserveRowCell(row)) {
+      self->tableRowDegradedAny_ = true;  // for want of heap, as in commitPendingRow
       self->degradeRow("no heap for the row");
       if (!self->reserveRowCell(row)) {
         self->currentTableCell = nullptr;
@@ -4519,6 +4604,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
     self->holdBottomSpacing(headerBlockStyle, isFloated);
     self->startNewTextBlock(headerBlockStyle);
+    if (self->headingDepth_ == self->depth) {
+      self->headingPage_ = self->completedPageCount;
+      self->headingPageElements_ = self->currentPage ? self->currentPage->elements.size() : 0;
+    }
     self->currentBlockOwnerDepth_ = self->depth;
     self->updateEffectiveInlineStyle();
   } else if (matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS)) {
@@ -5472,12 +5561,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
     if (self->partWordBufferIndex > 0) {
       if (!self->flushPartWordBuffer()) return;
     }
-    self->currentTableCell = nullptr;
-    // A table whose last row had no </tr> (or no <tr> at all) still has cells pending.
-    self->commitPendingRow();
-    self->flushTableFragment(self->currentTable->packer);
-    self->currentTable.reset();
-    std::vector<std::unique_ptr<TextBlock>>().swap(self->cellLineScratch_);
+    self->endTable();
     self->nextWordContinues = false;
     // The block a caption drained holds the table's direction: what follows the table takes the one around it.
     self->clearSpentBlockStyle(self->depth);
@@ -5630,7 +5714,7 @@ int ChapterHtmlSlimParser::inlineAnchorWordIndex() const {
   return soFar > 0 ? soFar + (partWordHasText() ? 0 : 1) : 0;
 }
 
-void ChapterHtmlSlimParser::queueAnchorForNextLine(std::string id, const int wordIndex) {
+void ChapterHtmlSlimParser::queueAnchorForNextLine(std::string id, const int wordIndex, const AfterBlock afterBlock) {
   if (id.empty() || census_) return;  // the census places no line for an anchor to wait for
   // Bounded: a paragraph's inline ids wait until the lines that reach them are placed, and an id'd element that never
   // produces a line leaves its entry queued, so a run of either would grow this. Past the cap an id is recorded at the
@@ -5639,7 +5723,8 @@ void ChapterHtmlSlimParser::queueAnchorForNextLine(std::string id, const int wor
     recordAnchor(std::move(id), static_cast<uint16_t>(completedPageCount));
     return;
   }
-  (void)pushOrStop(anchorsAwaitingLine_, AnchorAwaitingLine{std::move(id), wordIndex}, "the anchors awaiting a line");
+  (void)pushOrStop(anchorsAwaitingLine_, AnchorAwaitingLine{std::move(id), wordIndex, afterBlock},
+                   "the anchors awaiting a line");
 }
 
 // A <span id> used to be left out of the anchor map altogether, to keep converter-injected ids
@@ -5665,8 +5750,8 @@ void ChapterHtmlSlimParser::recordSpanAnchor(const std::string& id) {
   // <span id><div><p>..</p></div></span>, in one): the block still in progress is the previous note's, so the id waits
   // for the next block the way any element's does.
   const bool opensNextBlock = currentTextBlock && !currentTextBlock->isEmpty() && currentBlockOwnerDepth_ < 0;
-  if (opensNextBlock && pendingAnchorId.empty()) {
-    pendingAnchorId = id;
+  if (opensNextBlock) {
+    addPendingAnchor(id);
     return;
   }
   // At the word it precedes: a span in the middle of a paragraph that crosses a page is on that line's page.
@@ -5789,6 +5874,7 @@ bool ChapterHtmlSlimParser::setup(const size_t totalInflatedSize) {
   bytesStreamed = 0;
   lastReportedProgress = -1;
   streamFailed = false;
+  parseError_ = false;
   layoutFailed = false;
   streamStartTimeMs = millis();
 
@@ -5872,7 +5958,7 @@ void ChapterHtmlSlimParser::settleResume() {
   firstLetterDepth_ = -1;
   // Their breaks and ids were taken where they opened.
   pageBreakPending_ = false;
-  pendingAnchorId.clear();
+  takePendingAnchors([](std::string) {});
   for (BoxScope& box : boxScopes_) box.continued = true;
   seatBoxesOnNewPage();
   lastBlockMarginBottom = 0;
@@ -5925,18 +6011,36 @@ void ChapterHtmlSlimParser::endCarried() {
   carriedTop_ = true;
 }
 
+void ChapterHtmlSlimParser::endTable() {
+  currentTableCell = nullptr;
+  // A table whose last row had no </tr> (or no <tr> at all) still has cells pending.
+  commitPendingRow();
+  flushTableFragment(currentTable->packer);
+  currentTable.reset();
+  std::vector<std::unique_ptr<TextBlock>>().swap(cellLineScratch_);
+}
+
+void ChapterHtmlSlimParser::endAtParseError() {
+  parseError_ = true;
+  if (streamFailed) return;  // stopped already, for want of memory or at a cap
+  if (partWordBufferIndex > 0 && !flushPartWordBuffer()) return;
+  if (!currentTable) return;
+  if (currentTableCell && !closeTableCell()) return;
+  endTable();
+}
+
 size_t ChapterHtmlSlimParser::write(const uint8_t data) { return write(&data, 1); }
 
 size_t ChapterHtmlSlimParser::write(const uint8_t* buffer, const size_t size) {
   if (size == 0) return 0;
-  if (!saxParser_.isActive() || streamFailed) return 0;
+  if (!saxParser_.isActive() || streamFailed || parseError_) return 0;
 
   bytesStreamed += size;
   // The streaming source doesn't know "this was the last chunk" — pass isFinal=false
   // here and let finalize() emit the terminating empty parse with isFinal=true.
   if (!saxParser_.feed(buffer, size)) {
     LOG_ERR("EHP", "Parse error at line %d:\n%s", saxParser_.errorLine(), saxParser_.errorString());
-    streamFailed = true;
+    endAtParseError();
     return 0;
   }
 
@@ -5955,13 +6059,13 @@ size_t ChapterHtmlSlimParser::write(const uint8_t* buffer, const size_t size) {
 }
 
 bool ChapterHtmlSlimParser::finalize() {
-  bool success = !streamFailed;
+  bool success = streamSucceeded();
   if (saxParser_.isActive()) {
     // Emit terminating empty parse so the parser finalizes any pending tokens.
     if (success && !saxParser_.finalize()) {
       LOG_ERR("EHP", "Parse error at line %d (finalize):\n%s", saxParser_.errorLine(), saxParser_.errorString());
+      endAtParseError();
       success = false;
-      streamFailed = true;
     }
   }
 
@@ -5994,17 +6098,14 @@ bool ChapterHtmlSlimParser::finalize() {
     makePages();
     // A box whose element never closed closes with the chapter; a parse that stopped early leaves its boxes to the last
     // page's slice, open below.
-    while (!boxScopes_.empty() && !layoutFailed && !streamFailed) closeBox();
+    while (!boxScopes_.empty() && !layoutFailed && streamSucceeded()) closeBox();
     if (!layoutFailed) {
       const bool hasFinalPageContent = currentPage && !currentPage->elements.empty();
       // Avoid mapping trailing anchors to a non-existent blank page when the
       // chapter ended exactly on a page boundary.
       const int anchorPage =
           !hasFinalPageContent && completedPageCount > 0 ? completedPageCount - 1 : completedPageCount;
-      if (!pendingAnchorId.empty()) {
-        recordAnchor(std::move(pendingAnchorId), static_cast<uint16_t>(anchorPage));
-        pendingAnchorId.clear();
-      }
+      takePendingAnchors([&](std::string id) { recordAnchor(std::move(id), static_cast<uint16_t>(anchorPage)); });
       // An id still waiting on a line gets none (an element with no text of its own ends the chapter: <p id></p>,
       // <p><a id></a></p>). Recorded after the emitPage below, it named a page past the last.
       flushAnchorsAwaitingLine(anchorPage);
@@ -6497,6 +6598,11 @@ void ChapterHtmlSlimParser::makePages() {
     pendingFootnotes.clear();
   }
 
+  for (auto& entry : anchorsAwaitingLine_) {
+    if (entry.wordIndex == 0 || entry.afterBlock == AfterBlock::LastLine) continue;
+    entry.wordIndex = 0;
+    if (entry.afterBlock == AfterBlock::NewPage) pageBreakPending_ = true;
+  }
   // An id after the block's last word has no later line to reach: it is on the page the last line went to.
   flushAnchorsInRange(1, INT_MAX);
 
@@ -6672,13 +6778,6 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // which an arena build could not do, its bytes being in this page's block.
   const uint16_t closingBorder = t.packer.hasBorder ? 1 : 0;
 
-  // Height the repeated header adds when this row is the one that opens a continuation fragment.
-  // Zero for the header row itself, which would otherwise be emitted twice at the top of the table.
-  const bool repeatHeaderHere = t.repeatHeader && !lr.isHeaderRow && t.repeatHeaderHeight > 0;
-  const uint16_t headerContrib =
-      repeatHeaderHere ? (t.packer.hasBorder ? static_cast<uint16_t>(t.repeatHeaderHeight + 1) : t.repeatHeaderHeight)
-                       : 0;
-
   // MAX_TABLE_ROWS used to bound the whole table, which is what kept PageTableFragment::deserialize
   // from ever seeing an over-long fragment (Page.cpp rejects rowCount > MAX_TABLE_ROWS). Tables are
   // no longer bounded, so the cap has to live here, on the fragment that actually has to satisfy
@@ -6695,6 +6794,14 @@ void ChapterHtmlSlimParser::commitPendingRow() {
     t.openFragment();
   }
 
+  // Height the repeated header adds when this row is the one that opens a continuation fragment.
+  // Zero for the header row itself, which would otherwise be emitted twice at the top of the table, and for a row a
+  // page has no room for under it: the row's last lines would lie below the page's edge.
+  const auto headerHeight = static_cast<uint16_t>(t.repeatHeaderHeight + (t.packer.hasBorder ? 1 : 0));
+  const bool repeatHeaderHere = t.repeatHeader && !lr.isHeaderRow && t.repeatHeaderHeight > 0 &&
+                                nextPageTop() + headerHeight + rowContrib + closingBorder <= viewportHeight;
+  const uint16_t headerContrib = repeatHeaderHere ? headerHeight : 0;
+
   // The fragment's row list takes this row and, when this row opens a continuation fragment, the repeated header ahead
   // of it. Asked here, after every flush above: flushTableFragment moves the list into the fragment, which leaves it
   // with no capacity, so an ask made earlier would be lost. A refusal flushes the fragment (which empties the list) and
@@ -6703,6 +6810,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   {
     const auto rowsNeeded = [&] { return size_t{1} + ((repeatHeaderHere && t.packer.rows.empty()) ? 1 : 0); };
     if (!reservePackerRows(t.packer, rowsNeeded())) {
+      if (!t.packer.rows.empty()) tableRowDegradedAny_ = true;  // the table is cut in two here for want of heap
       flushFragmentBeforeRow();
       t.openFragment();
       if (!currentPage || streamFailed || !reservePackerRows(t.packer, rowsNeeded())) {
@@ -6718,8 +6826,15 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // it, and the table arrives on the next page split into a one-row box followed by the rest --
   // two bordered boxes where the reader should see one continuous table. Only reachable now that
   // tables span pages as grids rather than flattening at 48 rows.
-  if (t.packer.rows.empty() && currentPageNextY > 0 &&
-      currentPageNextY + headerContrib + rowContrib + closingBorder > viewportHeight) {
+  const bool breakBeforeRow = t.packer.rows.empty() && currentPageNextY > 0 &&
+                              currentPageNextY + headerContrib + rowContrib + closingBorder > viewportHeight;
+  if (breakBeforeRow && currentPage && currentPage->elements.empty()) {
+    // Only space on the page so far (the margin above the table's box): that goes, as at every page break, and the row
+    // stays. The page would be an empty one.
+    currentPageNextY = 0;
+    lastBlockMarginBottom = 0;
+    if (!boxScopes_.empty()) seatBoxesOnNewPage();
+  } else if (breakBeforeRow) {
     dropRowLayout();  // its bytes were in the page about to be emitted
     emitPage();
     if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
@@ -6754,6 +6869,8 @@ void ChapterHtmlSlimParser::commitPendingRow() {
       if (header) {
         t.repeatHeader = std::move(header);
         t.repeatHeaderHeight = lr.height;
+      } else {
+        tableRowDegradedAny_ = true;  // for want of heap the table goes on without its header on later pages
       }
     }
   }
@@ -6975,6 +7092,8 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
   }
   noteElementOnPage(visibleOffset);
   if (!addPageElement(std::move(pageImage))) return false;
+  // An id that waits for the next thing placed names the picture's page: a figure, or a chapter whose title is one.
+  flushAnchorsInRange(0, 0);
   currentPageNextY += displayHeight;
   noteBoxContent(currentPageNextY);
   currentPageNextY += imageSpacingBottom;
@@ -7294,6 +7413,7 @@ void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> i
     if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
   }
 
+  flushAnchorsInRange(0, 0);  // as in placeImageWithBlockSpacing
   const int xPos = blockPictureX(displayWidth);
 
   // A turned image was sized to fit the viewport, and is never sliced.
@@ -7655,7 +7775,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // paragraph fallback and drop the image).
   const uint16_t cellImageMaxHeight = static_cast<uint16_t>(
       std::min<int>(MAX_CELL_IMAGE_HEIGHT, std::max<int>(1, viewportHeight - 2 * TABLE_CELL_PADDING)));
-  const int lineHeight = cellLineHeight();
+  const uint16_t lineHeight = cellLineHeight();
 
   out.cells.clear();
   out.isHeaderRow = bufRow.isHeaderRow;
@@ -7670,6 +7790,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   if (cellsRefused) {
     LOG_DBG("EHP", "No heap for a row's %u laid-out cells - falling back to paragraphs",
             static_cast<unsigned>(columnCount));
+    tableRowDegradedAny_ = true;  // for want of heap, as in commitPendingRow; so are the three below
     return false;
   }
   // The table's first grid row reserves the shared line scratch; later rows find it in place. A refusal sends the row
@@ -7691,6 +7812,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   if (scratchRefused) {
     LOG_DBG("EHP", "No heap for the cell line scratch (%u B) — falling back to paragraphs",
             static_cast<unsigned>(MAX_CELL_LINES * sizeof(std::unique_ptr<TextBlock>)));
+    tableRowDegradedAny_ = true;
     return false;
   }
   struct ScratchGuard {
@@ -7736,7 +7858,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       bufCell.text->setBeforeLineHook(nullptr);
       bufCell.text->setGridCell(true);
       resolveBackupFont(*bufCell.text);
-      bufCell.text->layoutAndExtractLines(
+      const bool laidOut = bufCell.text->layoutAndExtractLines(
           renderer, fontId, renderInnerWidth,
           [&sink](std::unique_ptr<TextBlock> tb, bool, bool) {
             ++sink.produced;
@@ -7749,6 +7871,10 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
             return ParsedText::LineProcessResult::Accepted;
           },
           /*includeLastLine=*/true, /*blockStartY=*/0, /*lineHeight=*/0, /*preserveSource=*/true);
+      if (!laidOut) {
+        tableRowDegradedAny_ = true;
+        return false;
+      }
       // A cell that lays out to more lines than the grid can carry used to be TRUNCATED here --
       // silently, with no log and no fallback, so the tail of the cell was simply deleted from
       // the book. Measured on alice-illustrated: 189 words lost from one cell. Fall back to
@@ -7780,6 +7906,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
         if (refused) {
           LOG_DBG("EHP", "No heap for a cell's %u lines — falling back to paragraphs",
                   static_cast<unsigned>(cellLineScratch_.size()));
+          tableRowDegradedAny_ = true;
           return false;
         }
         for (auto& line : cellLineScratch_) cell.lines.push_back(std::move(line));
@@ -7791,25 +7918,23 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       cell.image = buildCellImage(bufCell.imageSrc, bufCell.imageAlt, cellImageMaxWidth, cellImageMaxHeight);
     }
 
-    int cellTextHeight = 0;
     for (const auto& cellLine : cell.lines) {
       // A column of a vertical page's table. Set here, not in the layout callback above: one more capture would take
       // that std::function past its in-place storage, a heap block per cell.
       cellLine->setVertical(vertical_);
       cellLine->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
-      cellTextHeight += lineHeight + cellLine->annotationBand(renderer, fontId);
     }
-    uint16_t contentHeight = static_cast<uint16_t>(cellTextHeight);
-    if (cell.image) contentHeight = static_cast<uint16_t>(contentHeight + cell.image->getRenderedHeight());
+    const int contentHeight = PageTableFragment::cellContentHeight(renderer, cell, fontId, lineHeight);
     // A cell taller than the whole viewport can never be a grid row on any device, so the
     // fragment packer would emit a row that cannot be displayed. Adopted from CrossInk,
-    // which guards this case and we did not.
-    if (contentHeight + 2 * TABLE_CELL_PADDING > viewportHeight) {
+    // which guards this case and we did not. A bordered table has a line above the row and one below it.
+    const int borderLines = currentTable->packer.hasBorder ? 2 : 0;
+    if (nextPageTop() + contentHeight + 2 * TABLE_CELL_PADDING + borderLines > viewportHeight) {
       LOG_DBG("EHP", "Table cell is %u px, taller than the %u px viewport — falling back to paragraphs",
               static_cast<unsigned>(contentHeight), static_cast<unsigned>(viewportHeight));
       return false;
     }
-    if (contentHeight > maxContentHeight) maxContentHeight = contentHeight;
+    if (contentHeight > maxContentHeight) maxContentHeight = static_cast<uint16_t>(contentHeight);
     out.cells.push_back(std::move(cell));
   }
 
@@ -7822,7 +7947,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // follow the last, land on the left).
   if (currentTable->rtl) std::reverse(out.cells.begin(), out.cells.end());
 
-  if (maxContentHeight == 0) maxContentHeight = static_cast<uint16_t>(lineHeight);
+  if (maxContentHeight == 0) maxContentHeight = lineHeight;
   out.height = static_cast<uint16_t>(maxContentHeight + 2 * TABLE_CELL_PADDING);
   return true;
 }

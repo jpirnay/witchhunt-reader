@@ -5,6 +5,7 @@
 #include <I18n.h>
 #include <Logging.h>
 
+#include <algorithm>
 #include <variant>
 
 #include "GlobalBookmarkIndex.h"
@@ -38,9 +39,7 @@ void ClearCacheActivity::onEnter() {
 
   state = WARNING;
   ConfirmationActivity::Question question;
-  // Warning 1 is a sentence, not a caption, so it may wrap.
   question.title = tr(STR_CLEAR_CACHE_WARNING_1);
-  question.titleMaxLines = 3;
   askToKeepReadingState(question);
   // Warnings 3 and 4 are one sentence split across two keys.
   question.message = std::string(tr(STR_CLEAR_CACHE_WARNING_3)) + " " + tr(STR_CLEAR_CACHE_WARNING_4);
@@ -80,18 +79,18 @@ void ClearCacheActivity::render(RenderLock&&) {
 
   const int midY = contentRect.y + contentRect.height / 2;
   if (state == CLEARING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, tr(STR_CLEARING_CACHE));
+    GUI.drawBodyText(renderer, contentRect, midY, tr(STR_CLEARING_CACHE));
     renderer.displayBuffer();
     return;
   }
 
   if (state == SUCCESS) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY - 20, tr(STR_CACHE_CLEARED), true, EpdFontFamily::BOLD);
+    const int below = GUI.drawBodyText(renderer, contentRect, midY - 20, tr(STR_CACHE_CLEARED), {.bold = true});
     std::string resultText = std::to_string(clearedCount) + " " + std::string(tr(STR_ITEMS_REMOVED));
     if (failedCount > 0) {
       resultText += ", " + std::to_string(failedCount) + " " + std::string(tr(STR_FAILED_LOWER));
     }
-    renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, resultText.c_str());
+    GUI.drawBodyText(renderer, contentRect, std::max(midY + 10, below), resultText.c_str());
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -100,8 +99,8 @@ void ClearCacheActivity::render(RenderLock&&) {
   }
 
   if (state == FAILED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY - 20, tr(STR_CLEAR_CACHE_FAILED), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, midY + 10, tr(STR_CHECK_SERIAL_OUTPUT));
+    const int below = GUI.drawBodyText(renderer, contentRect, midY - 20, tr(STR_CLEAR_CACHE_FAILED), {.bold = true});
+    GUI.drawBodyText(renderer, contentRect, std::max(midY + 10, below), tr(STR_CHECK_SERIAL_OUTPUT));
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

@@ -284,6 +284,32 @@ TEST_F(ProgressMapperFixture, NoDocFragmentFallsBackToThePercentageSpine) {
   EXPECT_FALSE(pos.hasParagraphIndex);
 }
 
+// A record from a web reader or a Kobo has no XPath of ours. Its page is a guess from the open chapter's count, and
+// there is none before a book is open; the share of the chapter needs no count.
+TEST_F(ProgressMapperFixture, APercentageAloneGivesItsShareOfTheChapter) {
+  for (const int pagesInOpenSpine : {0, 1, kPagesInSpine}) {
+    const auto pos =
+        ProgressMapper::toCrossPoint(epub, {"", percentageInto(kFlatSpine, 0.7)}, kSectionSpine, pagesInOpenSpine);
+
+    EXPECT_EQ(pos.spineIndex, kFlatSpine);
+    ASSERT_TRUE(pos.spineShare.has_value()) << pagesInOpenSpine;
+    // To a byte of the book, which is what the share is worked out in.
+    EXPECT_LT(distance(*pos.spineShare, ProgressPpb(700000000)), 20000u) << pagesInOpenSpine;
+  }
+  EXPECT_FALSE(map("", std::nullopt).spineShare.has_value());
+}
+
+// Sent as a percentage and taken back in the same layout, no page drifts. From the second on: a chapter's first page is
+// the end of the one before (PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpine).
+TEST_F(ProgressMapperFixture, APagesPercentageComesBackToThatPage) {
+  for (int page = 1; page < kPagesInSpine; ++page) {
+    const auto pos = map("", ProgressMapper::percentageFor(epub, kSectionSpine, page, kPagesInSpine));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << page;
+    ASSERT_TRUE(pos.spineShare.has_value()) << page;
+    EXPECT_EQ(std::min(static_cast<int>(pos.spineShare->partOf(kPagesInSpine)), kPagesInSpine - 1), page);
+  }
+}
+
 TEST_F(ProgressMapperFixture, PercentageZeroIsTheStartOfTheBook) {
   const auto pos = map("", ProgressPpb());
 
@@ -305,6 +331,11 @@ TEST_F(ProgressMapperFixture, PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpin
 
   EXPECT_EQ(pos.spineIndex, kFlatSpine);
   EXPECT_EQ(pos.pageNumber, kPagesInSpine - 1);
+  // Worked out in whole bytes of the book, so it can be one short of the end: the last page all the same.
+  ASSERT_TRUE(pos.spineShare.has_value());
+  for (const uint32_t pages : {1u, 40u, 2000u}) {
+    EXPECT_EQ(std::min(pos.spineShare->partOf(pages), pages - 1), pages - 1) << pages;
+  }
 }
 
 TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveTheStartOfTheBook) {
@@ -427,6 +458,33 @@ TEST_F(OffsetPushFixture, AMidParagraphPageStartPushesAsATextPoint) {
   // "Target paragraph 13 carries ... a second clause long enough that a page can end inside it, " is 154
   // codepoints: the page opens on "which takes".
   EXPECT_EQ(ko.xpath, "/body/DocFragment[2]/body/section[1]/p[13]/text()[1].154");
+}
+
+// A sync right after a jump to a bookmark or a search hit: the text is known, the chapter's pages are not yet.
+TEST_F(OffsetPushFixture, ATextInAChapterWithNoPageCountPushesItsOwnShare) {
+  const auto section = build(kSectionSpine);
+  const int last = section->pageCount - 1;
+  ASSERT_GT(last, 3);
+  std::optional<ProgressPpb> before;
+  for (const int page : {0, last / 2, last}) {
+    const auto counted = pageWithOffset(*section, kSectionSpine, page);
+    ASSERT_TRUE(counted.hasVisibleTextOffset);
+    auto uncounted = counted;
+    uncounted.pageNumber = page > 0 ? 1 : 0;
+    uncounted.totalPages = 0;
+
+    const auto ko = ProgressMapper::toKOReader(epub, uncounted);
+    EXPECT_EQ(ko.xpath, ProgressMapper::toKOReader(epub, counted).xpath);
+    ASSERT_TRUE(ko.percentage.has_value());
+    // By the text, not by the pages: a page's share of 60 equal paragraphs, to about a page.
+    const double share = static_cast<double>(page) / section->pageCount;
+    EXPECT_NEAR(
+        ko.percentage->ppb(), percentageInto(kSectionSpine, share).ppb(),
+        percentageInto(kSectionSpine, 1.0 / section->pageCount).ppb() - percentageInto(kSectionSpine, 0.0).ppb())
+        << "page " << page;
+    if (before) EXPECT_GT(ko.percentage->ppb(), before->ppb()) << "page " << page;
+    before = ko.percentage;
+  }
 }
 
 TEST_F(OffsetPushFixture, APageStartingAtAParagraphPushesAsItsFirstCodepoint) {

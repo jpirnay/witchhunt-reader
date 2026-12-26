@@ -1,5 +1,7 @@
 #pragma once
 
+#include <TouchTransform.h>
+
 #include <atomic>
 #include <cstdint>
 
@@ -123,6 +125,16 @@ inline int hitTest(const int px, const int py) {
   return hitTestIn(s, px, py);
 }
 
+// True when this tick's tap landed on a hint, for a screen with a tap area of its own over the strip: it leaves the
+// tap alone, and ActivityManager::dispatchHintStripTap takes it after the screen's loop. Reads the tap without
+// consuming it. `Input` is MappedInputManager.
+template <typename Input>
+bool takesTap(const Input& input) {
+  int x = 0;
+  int y = 0;
+  return input.peekScreenTapIn(touchtransform::Portrait, x, y) && hitTest(x, y) >= 0;
+}
+
 // Same seqlock scheme as above, published/consumed independently of the bottom strip so a
 // screen carrying both (the common case) does not have one draw's write torn by the other's.
 namespace Side {
@@ -190,6 +202,10 @@ inline bool snapshot(Strip&) { return false; }
 inline bool hasStrip() { return false; }
 inline int hitTestIn(const Strip&, int, int) { return -1; }
 inline int hitTest(int, int) { return -1; }
+template <typename Input>
+bool takesTap(const Input&) {
+  return false;
+}
 
 namespace Side {
 inline void record(const SideStrip&) {}

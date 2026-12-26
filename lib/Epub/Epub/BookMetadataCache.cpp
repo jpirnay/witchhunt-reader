@@ -31,7 +31,9 @@ namespace {
 //      entries unmapped (-1). Layout unchanged.
 // v20: TOC titles are stored without soft hyphens; a v19 cache holds them as the nav or NCX gave them. Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 20;
+// v21: the language is the first dc:language, trimmed; a v20 cache holds all of a book's in a row ("enfr"). Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 21;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";
@@ -312,6 +314,7 @@ void BookMetadataCache::resolvePendingTocEntries() {
 }
 
 bool BookMetadataCache::endTocPass() {
+  if (tocCount == MAX_TOC_ENTRIES) LOG_ERR("BMC", "The TOC ends at its entry %u", static_cast<unsigned>(tocCount));
   resolvePendingTocEntries();
   bool written = true;
   if (tocWriter_.has_value()) {
@@ -761,6 +764,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
     LOG_DBG("BMC", "createTocEntry called but not in build mode");
     return;
   }
+  if (tocCount >= MAX_TOC_ENTRIES) return;  // endTocPass() says so
 
   // Its spine item is found later, a table-full of entries at a time (resolvePendingTocEntries);
   // the record goes out now. Written field by field, not through a TocEntry: its three string

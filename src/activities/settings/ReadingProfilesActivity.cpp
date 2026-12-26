@@ -75,11 +75,9 @@ void ReadingProfilesActivity::buildScreen(UiScreen& screen) {
   }
 
   auto props = listProps(screen);
-  // The labels stay on one line. A whole condition can take two small ones on a narrow screen: its row is then one
-  // small line taller than its neighbours, since the padding stays that of a row with a subtitle of one line.
+  // The labels stay on one line. A whole condition can take more than one on a narrow screen: its row is then taller
+  // than its neighbours, since the padding stays that of a row with a subtitle of one line.
   props.labelText = {};
-  props.subtitleText = screen.theme().smallText;
-  props.subtitleText.maxLines = 2;
   props.items = rowItems_;
   props.count = static_cast<uint16_t>(count);
   addList(screen, props, /*hasSubtitle=*/true);
@@ -164,11 +162,10 @@ void ReadingProfilesActivity::askNewName() {
 void ReadingProfilesActivity::askReplace(const ReadingProfile& profile) {
   const uint8_t id = profile.id;
   startActivityForResult(
-      std::make_unique<ConfirmationActivity>(renderer, mappedInput,
-                                             ConfirmationActivity::Question{.headline = profile.name,
-                                                                            .message = tr(STR_REPLACE_PROFILE),
-                                                                            .acceptLabel = StrId::STR_REPLACE,
-                                                                            .messageMaxLines = 8}),
+      std::make_unique<ConfirmationActivity>(
+          renderer, mappedInput,
+          ConfirmationActivity::Question{
+              .headline = profile.name, .message = tr(STR_REPLACE_PROFILE), .acceptLabel = StrId::STR_REPLACE}),
       [this, id](const ActivityResult& result) {
         if (!result.isCancelled) replace(id);
       });

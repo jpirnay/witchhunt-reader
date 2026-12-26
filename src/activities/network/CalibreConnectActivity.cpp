@@ -199,9 +199,9 @@ void CalibreConnectActivity::render(RenderLock&&) {
   const auto top = contentRect.y + (contentRect.height - height) / 2;
 
   if (state == CalibreConnectState::SERVER_STARTING) {
-    renderer.drawCenteredText(UI_12_FONT_ID, top, tr(STR_CALIBRE_STARTING));
+    GUI.drawBodyText(renderer, contentRect, top, tr(STR_CALIBRE_STARTING), {.fontId = UI_12_FONT_ID});
   } else if (state == CalibreConnectState::ERROR) {
-    renderer.drawCenteredText(UI_12_FONT_ID, top, tr(STR_CONNECTION_FAILED), true, EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, contentRect, top, tr(STR_CONNECTION_FAILED), {.fontId = UI_12_FONT_ID, .bold = true});
   } else if (state == CalibreConnectState::SERVER_RUNNING) {
     GUI.drawSubHeader(
         renderer,

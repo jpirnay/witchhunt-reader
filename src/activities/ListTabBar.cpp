@@ -1,5 +1,7 @@
 #include "ListTabBar.h"
 
+#include "components/UiTextRoom.h"
+
 namespace fui = freeink::ui;
 
 namespace ListTabBar {
@@ -11,8 +13,7 @@ fui::TabBarProps props(UiAppHost::UiScreen& screen, const fui::TabItem* tabs, co
   props.count = count;
   props.action = action;
   props.inputMask = fui::InputTouch;
-  // Four tabs share 60 px on a compact panel, where a body-size "Controls" does not fit.
-  props.text = PanelMetrics::COMPACT ? screen.theme().smallText : screen.theme().bodyText;
+  UiTextRoom::giveTabs(props, screen.theme(), PanelMetrics::COMPACT);
   props.tabInset = fui::Insets{};
   props.contentInset = fui::Insets{};
 

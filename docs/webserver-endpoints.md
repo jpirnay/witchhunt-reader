@@ -996,7 +996,7 @@ browser (or converts a text file to UTF-8) and sends the result here as a `multi
 ```bash
 curl -X POST -F "file=@optimized.epub" \
   "http://crosspoint.local/api/book/replace?path=%2FBooks%2Fbook.epub&keep=1"
-# -> {"ok":true,"path":"/Books/book.epub","backup":"/Books/book.epub.bak","keptOlderBackup":false,"keptReadingState":true}
+# -> {"ok":true,"path":"/Books/book.epub","backup":"/Books/book.epub.bak","keptReadingState":true}
 ```
 
 | Parameter | Description |
@@ -1005,8 +1005,8 @@ curl -X POST -F "file=@optimized.epub" \
 | `keep`    | `1` when the new copy has the same chapter list: the reading position, the link Back stack, the bookmarks and the learned KOReader sync method stay, and only the laid-out chapters, indexes and thumbnails are dropped. Without it the book starts afresh, and its entries leave the bookmark index. A `.txt` or `.md` always starts afresh, whatever `keep` says. |
 
 The body is written to `<path>.new` and swapped in only once complete. The original is kept as
-`<path>.bak`; if a `.bak` already exists, it holds the older original and stays, and the current
-file is replaced. Reading stats follow the file name, so they always stay.
+`<path>.bak`, or as `<path>.bak2`, `.bak3` and so on when there are older copies: none is replaced or
+removed, and `backup` in the answer names the new one. Reading stats follow the file name, so they always stay.
 
 | Status | Cause |
 | ------ | ----- |
