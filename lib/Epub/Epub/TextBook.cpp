@@ -230,10 +230,11 @@ std::string TextBook::titleOf(const std::string& path) {
   return name;
 }
 
-bool TextBook::isNotUtf8(const TextScanResult& counted, const uint32_t bytes) {
+bool TextBook::isNotUtf8(const TextScanResult& counted) {
   // Measured 2026-12-23, bad sequences to bytes: GBK, Big5, Shift-JIS, EUC-JP, cp949 and cp1251 text 52% to 84%,
   // UTF-16 Chinese with no BOM 29%, which has 2.6% NUL bytes too. Dense French in cp1252 has 20%, and is worth opening:
   // only its accents are lost.
+  const uint32_t bytes = counted.textBytes;  // not what pads a broken download: it would let all of these pass
   return counted.utf16Bom || uint64_t{counted.nulBytes} * 100 > bytes || uint64_t{counted.badSequences} * 4 > bytes;
 }
 
@@ -262,7 +263,7 @@ TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::Bo
   if (const auto pass = format_.makeScan(sink)) {
     ok = feedScan(file, *pass, buffer.get(), size, [&](const uint32_t done) {
       // The BOM of UTF-16 is known only after finish(), but such a text has the NULs or the bad sequences too.
-      if (done == kSampleBytes && isNotUtf8(pass->result(), done)) {
+      if (done == kSampleBytes && isNotUtf8(pass->result())) {
         notUtf8 = true;
         return false;
       }
@@ -281,7 +282,7 @@ TextBook::Scanned TextBook::scan(BookMetadataCache& cache, BookMetadataCache::Bo
   ok = titles.close() && ok;
   ok = cache.endContentOpfPass() && ok;
 
-  if (notUtf8 || (ok && isNotUtf8(found, size))) {
+  if (notUtf8 || (ok && isNotUtf8(found))) {
     Storage.remove(titlesPath.c_str());
     return Scanned::NotUtf8;
   }

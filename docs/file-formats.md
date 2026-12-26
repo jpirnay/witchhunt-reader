@@ -79,8 +79,8 @@ refuses over a `.old` instead, which may be theirs. The loaders of settings (`ov
 `txt_`. Settings → System → Clear Reading Cache (`ClearCacheActivity`, which also removes
 `fontprev/` and `aside_0/`) and a book's Delete Book Cache clear them through `BookCache` (`lib/FsHelpers/`):
 **Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`,
-`koreader_syncmethod.txt` and `overrides.bin` (`BookCache::isReadingState`), and removes the rest; **Reset** removes the
-directory whole.
+`koreader_syncmethod.txt`, `overrides.bin` and an old `index.bin` (`BookCache::isReadingState`), and removes the rest;
+**Reset** removes the directory whole.
 
 A clear somebody waits for (an upload or a removal on the USB Transfer screen) moves the directory, or the folders in
 it, to `aside_0/` instead of deleting them (`BookCache::Removal::SetAside`): a rename, whatever their size. The screen
