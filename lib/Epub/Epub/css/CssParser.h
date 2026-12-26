@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ChunkedVector.h>
 #include <HalStorage.h>
 
 #include <list>
@@ -651,14 +652,20 @@ class CssParser {
   bool compileModeFailed_ = false;
   std::string compileTempPath_;
   FsFile compileTempFile_;
-  // The latest staged record of each selector (the one a redeclaration may merge into), and the
-  // earlier records of selectors redeclared after other rules, which stay rules of their own.
+  // Every rule staged so far, in the order of the records in the staging file, which is the order of `order` too. The
+  // selectors stay in that file: a map of them took 48 to 80 B a rule from the heap of a first open, and 700 rules
+  // restarted the X3 (2026-12-26).
   struct StagedRule {
-    uint32_t offset;  // of the record in the staging file
+    uint32_t hash;    // of its selector
+    uint32_t offset;  // of its record
     uint16_t order;
   };
-  std::unordered_map<std::string, StagedRule> compileSelectorOffsets_;
-  std::vector<uint32_t> compileRetiredOffsets_;
+  // The most rules a book's stylesheets give; the ones after them are left out (rulesTruncated()).
+  static constexpr size_t MAX_RULES = 1500;
+  ChunkedVector<StagedRule, 64, 128, MAX_RULES> stagedRules_;
+  // Merges `style` onto the rule declared for the same selector right before it, if there is one, and takes that rule
+  // off stagedRules_: the caller stages the two as one.
+  void mergeIntoRuleBefore(const std::string& selector, uint32_t hash, uint16_t order, CssStyle& style);
 
   // Reused scratch for the selector currently being processed (processRuleBlockWithStyle).
   // A member rather than a local so its buffer survives across selectors AND across rule

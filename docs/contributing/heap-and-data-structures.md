@@ -70,6 +70,8 @@ The cover fallback in `Epub::parseContentOpf` previously iterated ~72 candidate 
 
 When a section build runs in the borrowed framebuffer, the parser keeps the ruleset in the build arena instead (`CssParser::setIndexArena`): either resident, as a sorted index plus a pool of distinct compressed styles, or as an arena-backed copy of the same 8-byte index. Every build also runs with `setLeanResolve(true)`, which skips the hot-rule cache.
 
+The compile that writes this index had the same fault for longer: `compileSelectorOffsets_`, an `unordered_map` from each selector to its record in the staging file. At a first open on the X3 (64.9 KB free), 700 rules with 20-letter class names used up the heap and restarted the reader, at every open of the book (2026-12-26). `stagedRules_` keeps a hash, an offset and an order per rule instead: 1,500 rules leave 29 KB free where 700 left nothing (`CssCompileHeapTest`, a heap modelled on the host).
+
 ## CSS bounds and other bounded caches
 
 The following in-RAM structures are all bounded at compile time:
@@ -80,7 +82,7 @@ The following in-RAM structures are all bounded at compile time:
 | `hotRuleCache_` | `HOT_RULE_CACHE_SIZE = 128` entries | LRU eviction on insert; unused during builds (lean resolve) |
 | `negativeRuleCache_` | `NEGATIVE_CACHE_SIZE = 256` entries | Cleared wholesale when full |
 | `rulesBySelector_` | `MAX_RULES = 1500` | Parse-time cap (freed to disk after `saveToCache`) |
-| `compileSelectorOffsets_` | `MAX_RULES = 1500` | Parse-time cap (freed after `endCacheCompile`) |
+| `stagedRules_` | `MAX_RULES = 1500` entries of 12 bytes, in blocks of up to 1.5 KB | Parse-time cap (freed after `endCacheCompile`); a rule the heap has no room for ends the compile without a cache |
 
 `negativeRuleCache_` clears wholesale rather than evicting LRU. This is a deliberate simplicity choice: under adversarial CSS it thrashes, but typical EPUB CSS is well-behaved and the cache stays cold.
 

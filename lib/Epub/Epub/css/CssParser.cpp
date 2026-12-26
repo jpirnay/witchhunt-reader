@@ -4,7 +4,9 @@
 #include <BufferedFileIO.h>
 #include <BuildArena.h>
 #include <FsHelpers.h>
+#include <HeapFit.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <array>
@@ -59,10 +61,6 @@ struct StackBuffer {
 
 // Buffer size for reading CSS files
 constexpr size_t READ_BUFFER_SIZE = 512;
-
-// Maximum number of CSS rules to store in the selector map
-// Prevents unbounded memory growth from pathological CSS files
-constexpr size_t MAX_RULES = 1500;
 
 // Minimum free heap required to apply CSS during rendering
 // If below this threshold, we skip CSS to avoid display artifacts.
@@ -126,6 +124,9 @@ static_assert(CSS_FIXED_STYLE_BYTES == 88,
 constexpr size_t CSS_RULE_ORDER_BYTES = sizeof(uint16_t);
 // The read and write windows of endCacheCompile's copy of the staged rules into the cache.
 constexpr size_t CSS_FINALIZE_WINDOW_BYTES = 2048;
+// What staging a rule leaves free besides the index the rules read so far will need: the next block of stagedRules_,
+// the strings of the parse, the windows above and the card's handles.
+constexpr size_t CSS_COMPILE_HEAP_LEFT = 8 * 1024;
 
 // Specificity, packed so that comparing two values compares (ids, classes, element names) in that
 // order: five bits each, the element count lowest. resolveStyle ranks a rule as
@@ -1793,12 +1794,48 @@ CssStyle CssParser::parseDeclarations(const std::string_view declBlock) {
 
 // Rule processing
 
+void CssParser::mergeIntoRuleBefore(const std::string& selector, const uint32_t hash, const uint16_t order,
+                                    CssStyle& style) {
+  for (size_t i = stagedRules_.size(); i-- > 0;) {
+    const StagedRule before = stagedRules_[i];
+    if (before.order + 1 < order || before.order < sheetFirstOrder_) return;
+    if (before.hash != hash) continue;
+    // The earlier declaration is read back through a second handle, which sees only what has
+    // reached the card. Synced here and only here: a sync writes the data and the directory
+    // entry, a few ms on the device, and one before every rule cost seconds a stylesheet.
+    compileTempFile_.flush();
+    uint16_t length = 0;
+    char text[MAX_SELECTOR_LENGTH];
+    CssStyle existing;
+    FsFile file;
+    if (!Storage.openFileForRead("CSS", compileTempPath_, file) || !file.seek(before.offset) ||
+        file.read(&length, sizeof(length)) != sizeof(length) || length > sizeof(text) ||
+        file.read(text, length) != length) {
+      LOG_ERR("CSS", "Failed to read a compiled rule back at offset %u", static_cast<unsigned>(before.offset));
+      return;  // two rules of their own then
+    }
+    if (std::string_view(text, length) != selector) continue;  // another selector of the same hash
+    if (!file.seek(before.offset + sizeof(length) + length + CSS_RULE_ORDER_BYTES) ||
+        !readCssStylePayload(file, existing)) {
+      LOG_ERR("CSS", "Failed to read compiled style for selector '%s' at offset %u", selector.c_str(),
+              static_cast<unsigned>(before.offset));
+      return;
+    }
+    existing.applyOver(style);
+    style = existing;
+    for (; i + 1 < stagedRules_.size(); ++i) stagedRules_[i] = stagedRules_[i + 1];
+    stagedRules_.pop_back();
+    return;
+  }
+}
+
 void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, const CssStyle& style) {
   // Inspired by crosspoint-reader#2604: a selector with no renderer-supported
   // declarations only consumes scarce rule-map and cache-index capacity.
   if (!style.anyDefined()) {
     return;
   }
+  if (compileModeActive_ && compileModeFailed_) return;  // there will be no cache
 
   // Check if we've reached the rule limit before processing
   if (rulesBySelector_.size() >= MAX_RULES) {
@@ -1883,8 +1920,7 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
     if (key.find('#') != std::string::npos) hasIdSelectors_ = true;
 
     // Skip if this would exceed the rule limit
-    const size_t ruleCount =
-        compileModeActive_ ? compileSelectorOffsets_.size() + compileRetiredOffsets_.size() : rulesBySelector_.size();
+    const size_t ruleCount = compileModeActive_ ? stagedRules_.size() : rulesBySelector_.size();
     if (ruleCount >= MAX_RULES) {
       // The cache keeps the first MAX_RULES rules and is stamped truncated (flags bit 1), so
       // the book is parsed once and every open logs what is missing. The compile used to fail
@@ -1912,39 +1948,19 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
         continue;
       }
 
+      // Asked before the rule is taken: what is read must be written too, and a plain operator new that is refused
+      // restarts the reader. No cache then, rather than one with a part of the rules: the next open tries again.
+      const size_t indexBytes = (stagedRules_.size() + 1) * sizeof(SelectorEntry);
       CssStyle merged = style;
-      auto existingIt = compileSelectorOffsets_.find(key);
-      if (existingIt != compileSelectorOffsets_.end() && existingIt->second.order + 1 >= order &&
-          existingIt->second.order >= sheetFirstOrder_) {
-        // The earlier declaration is read back through a second handle, which sees only what has
-        // reached the card. Synced here and only here: a sync writes the data and the directory
-        // entry, a few ms on the device, and one before every rule cost seconds a stylesheet.
-        compileTempFile_.flush();
-        CssStyle existing;
-        FsFile tempRead;
-        if (Storage.openFileForRead("CSS", compileTempPath_, tempRead) &&
-            tempRead.seek(existingIt->second.offset + sizeof(uint16_t) + key.size() + CSS_RULE_ORDER_BYTES) &&
-            readCssStylePayload(tempRead, existing)) {
-          existing.applyOver(merged);
-          merged = existing;
-        } else {
-          LOG_ERR("CSS", "Failed to read compiled style for selector '%s' at offset %u", key.c_str(),
-                  existingIt->second.offset);
-        }
-        if (tempRead) {
-          tempRead.close();
-        }
-      } else if (existingIt != compileSelectorOffsets_.end()) {
-        compileRetiredOffsets_.push_back(existingIt->second.offset);
+      const uint32_t hash = selectorHash(key);
+      mergeIntoRuleBefore(key, hash, order, merged);
+      const auto offset = static_cast<uint32_t>(compileTempFile_.position());
+      if (!heapHasFree(indexBytes + CSS_COMPILE_HEAP_LEFT) || !stagedRules_.push_back({hash, offset, order})) {
+        LOG_ERR("CSS", "No memory for more than %zu rules: the stylesheets are not compiled", stagedRules_.size());
+        compileModeFailed_ = true;
+        return;
       }
-
-      const StagedRule staged{static_cast<uint32_t>(compileTempFile_.position()), order};
       writeRuleRecord(compileTempFile_, key, order, merged);
-      if (existingIt != compileSelectorOffsets_.end()) {
-        existingIt->second = staged;
-      } else {
-        compileSelectorOffsets_.emplace(key, staged);
-      }
       stored = true;
       continue;
     }
@@ -2235,8 +2251,7 @@ bool CssParser::loadFromStream(FsFile& source) {
   if (inAtRule && atDepth == 0 && importsOpen && !declBuffer.overflowed) noteImport(declBuffer.view());
 
   if (compileModeActive_) {
-    LOG_DBG("CSS", "Parsed %zu usable selectors from %zu bytes (compile mode)", compileSelectorOffsets_.size(),
-            totalRead);
+    LOG_DBG("CSS", "Parsed %zu usable selectors from %zu bytes (compile mode)", stagedRules_.size(), totalRead);
   } else {
     LOG_DBG("CSS", "Parsed %zu rules from %zu bytes", rulesBySelector_.size(), totalRead);
   }
@@ -2250,8 +2265,7 @@ bool CssParser::beginCacheCompile() {
   if (!Storage.openFileForWrite("CSS", compileTempPath_, compileTempFile_)) {
     return false;
   }
-  compileSelectorOffsets_.clear();
-  compileRetiredOffsets_.clear();
+  stagedRules_.clear();
   compileModeActive_ = true;
   compileModeFailed_ = false;
   rulesTruncated_ = false;
@@ -2286,14 +2300,12 @@ bool CssParser::endCacheCompile(BuildArena* const scratch) {
 
   compileModeActive_ = false;
   compileTempFile_.close();
-  // swap, not clear(): clear() frees the nodes but keeps the bucket array, which would sit
-  // under the index ensureCacheIndexLoaded() is about to allocate.
+  // The staged rules go before ensureCacheIndexLoaded() asks for the index.
   // The complex-rule table is staged in RAM: dropIndex() releases it (written to the cache by
   // then, or abandoned with the failed compile). So is the sheet table.
   const auto dropStaging = [this] {
     Storage.remove(compileTempPath_.c_str());
-    std::unordered_map<std::string, StagedRule>().swap(compileSelectorOffsets_);
-    std::vector<uint32_t>().swap(compileRetiredOffsets_);
+    stagedRules_.clear();
     dropIndex();
   };
 
@@ -2364,6 +2376,19 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
       if (region != nullptr) region->release(block);
     }
   } windows(scratch, 2 * CSS_FINALIZE_WINDOW_BYTES);
+  // The index goes the same way, except that nothing is written without it.
+  const size_t ruleCount = stagedRules_.size();
+  std::unique_ptr<SelectorEntry[]> indexOnHeap;
+  SelectorEntry* index = windows.region != nullptr ? windows.region->allocArray<SelectorEntry>(ruleCount) : nullptr;
+  if (index == nullptr) {
+    indexOnHeap = makeUniqueNoThrow<SelectorEntry[]>(ruleCount);
+    index = indexOnHeap.get();
+  }
+  if (index == nullptr) {
+    LOG_ERR("CSS", "No %zu bytes for the index of %zu rules: the stylesheets are not compiled",
+            ruleCount * sizeof(SelectorEntry), ruleCount);
+    return false;
+  }
   std::optional<serialization::BufferedFileWriter> writer;
   std::optional<serialization::BufferedFileReader> reader;
   if (windows.data != nullptr) {
@@ -2377,8 +2402,7 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
   serialization::BufferedFileReader& in = *reader;
 
   out.writePod(CssParser::CSS_CACHE_VERSION);
-  const auto ruleCount = static_cast<uint16_t>(compileSelectorOffsets_.size() + compileRetiredOffsets_.size());
-  out.writePod(ruleCount);
+  out.writePod(static_cast<uint16_t>(ruleCount));
   out.writePod(totalSelectorCandidates_);
   out.writePod(unsupportedSelectorSkips_);
   out.writePod(static_cast<uint8_t>((hasIdSelectors_ ? 1 : 0) | (rulesTruncated_ ? 2 : 0) |
@@ -2388,30 +2412,22 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
   // v10: index immediately after the header — write zeroed placeholder, patch below.
   {
     constexpr SelectorEntry kZero{};
-    for (uint16_t i = 0; i < ruleCount; ++i) out.writePod(kZero);
+    for (size_t i = 0; i < ruleCount; ++i) out.writePod(kZero);
   }
 
-  // The live staging records, in the order they were staged: the staging file is read once, front
-  // to back, with superseded records skipped inside the window. Each entry holds the record's
-  // staging offset until it is copied, then its hash and its offset in the cache.
-  std::vector<SelectorEntry> indexEntries;
-  indexEntries.reserve(ruleCount);
-  for (const auto& it : compileSelectorOffsets_) indexEntries.push_back({0, it.second.offset});
-  for (const uint32_t offset : compileRetiredOffsets_) indexEntries.push_back({0, offset});
-  std::sort(indexEntries.begin(), indexEntries.end(),
-            [](const SelectorEntry& a, const SelectorEntry& b) { return a.offset < b.offset; });
-
+  // The staging file is read once, front to back, with superseded records skipped inside the window.
   // The staging records are already in the cache's record format; copy each live one across.
   char selectorBuf[MAX_SELECTOR_LENGTH];
   std::array<uint8_t, CSS_RULE_ORDER_BYTES + CSS_FIXED_STYLE_BYTES> tail{};
-  for (SelectorEntry& entry : indexEntries) {
+  for (size_t i = 0; i < ruleCount; ++i) {
+    const StagedRule& rule = stagedRules_[i];
     uint16_t selectorLen = 0;
-    in.seek(entry.offset);
+    in.seek(rule.offset);
     if (!in.readPod(selectorLen) || selectorLen > MAX_SELECTOR_LENGTH || !in.read(selectorBuf, selectorLen) ||
         !in.read(tail.data(), tail.size())) {
       return false;
     }
-    entry = {selectorHash(std::string_view(selectorBuf, selectorLen)), out.position()};
+    index[i] = {rule.hash, out.position()};
     out.writePod(selectorLen);
     out.write(selectorBuf, selectorLen);
     out.write(tail.data(), tail.size());
@@ -2420,12 +2436,10 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
   const uint32_t recordsEnd = out.position();
 
   // Sort and patch the index placeholder, in one write.
-  std::sort(indexEntries.begin(), indexEntries.end(),
-            [](const SelectorEntry& a, const SelectorEntry& b) { return a.hash < b.hash; });
-  const size_t indexBytes = indexEntries.size() * sizeof(SelectorEntry);
+  std::sort(index, index + ruleCount, [](const SelectorEntry& a, const SelectorEntry& b) { return a.hash < b.hash; });
+  const size_t indexBytes = ruleCount * sizeof(SelectorEntry);
   if (!outFile.seek(CssParser::CSS_CACHE_HEADER_BYTES + complexBytes_) ||
-      (indexBytes != 0 &&
-       outFile.write(reinterpret_cast<const uint8_t*>(indexEntries.data()), indexBytes) != indexBytes)) {
+      (indexBytes != 0 && outFile.write(reinterpret_cast<const uint8_t*>(index), indexBytes) != indexBytes)) {
     return false;
   }
   // The sheet table last, so that a file that ends in a valid one is complete (ensureCacheIndexLoaded). The writer
@@ -2499,8 +2513,7 @@ void CssParser::clear() {
   compileModeActive_ = false;
   compileModeFailed_ = false;
   rulesTruncated_ = false;
-  std::unordered_map<std::string, StagedRule>().swap(compileSelectorOffsets_);
-  std::vector<uint32_t>().swap(compileRetiredOffsets_);
+  stagedRules_.clear();
   nextRuleOrder_ = 0;
   sheetTableDropped_ = false;  // the table itself went with the index
   sheetTableLostToHeap_ = false;
@@ -3156,8 +3169,14 @@ bool CssParser::ensureCacheIndexLoaded() const {
   }
 
   if (ruleCount > 0) {
-    cacheRuleOffsets_.resize(ruleCount);
     const size_t indexBytes = static_cast<size_t>(ruleCount) * sizeof(SelectorEntry);
+    if (ruleCount > cacheRuleOffsets_.capacity() && !heapHasBlockFor(indexBytes)) {
+      LOG_ERR("CSS", "No %zu bytes for the index of %u rules", indexBytes, static_cast<unsigned>(ruleCount));
+      file.close();
+      dropIndex();
+      return false;
+    }
+    cacheRuleOffsets_.resize(ruleCount);
     if (file.read(reinterpret_cast<uint8_t*>(cacheRuleOffsets_.data()), indexBytes) != static_cast<int>(indexBytes)) {
       file.close();
       dropIndex();

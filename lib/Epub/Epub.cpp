@@ -973,8 +973,9 @@ void Epub::parseCssFiles() const {
     // stages rules to a temp SD file, so its heap need is a small base working set plus
     // per-selector bookkeeping that scales with the stylesheet — not the flat 64 KB the old gate
     // demanded (observed skipping a 3.3 KB stylesheet at 63.8 KB free, silently stripping the
-    // book's styles). Base covers parser state + SD buffers + reserve; 1x file size generously
-    // covers the selector-offset staging. Unknown size (lookup failed) gates on the base alone.
+    // book's styles). Base covers parser state + SD buffers + reserve; 1x file size covers what the
+    // compile holds a rule, 20 bytes with its index entry (CssParser::stagedRules_), which asks the
+    // heap itself besides. Unknown size (lookup failed) gates on the base alone.
     const uint32_t freeHeap = ESP.getFreeHeap();
     const size_t neededHeap = CSS_PARSE_BASE_HEAP_BYTES + cssFileSize;
     if (freeHeap < neededHeap) {
