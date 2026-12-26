@@ -126,6 +126,7 @@ class BookmarkStore {
 
     if (bookmarks.size() > MAX_BOOKMARKS) {
       LOG_ERR("BKM", "Too many bookmarks to save: %u", static_cast<unsigned>(bookmarks.size()));
+      refused = true;
       return;
     }
 
@@ -152,7 +153,8 @@ class BookmarkStore {
 
   // An EPUB page: a new star keeps `anchor`, what finds its text after a relayout (StarAnchoring::forPage).
   // Unstarring takes every star on the page: stars made under other layouts can come to rest on one page.
-  // Returns true if the page is now starred; false when it was unstarred, or the heap had no room for one more.
+  // Returns true if the page is now starred; false when it was unstarred, or there was no room for one more, on the
+  // heap or in the file (MAX_BOOKMARKS).
   bool toggle(uint16_t spineIndex, uint16_t pageNumber, StarAnchor anchor) {
     const size_t before = bookmarks.size();
     for (size_t i = before; i-- > 0;) {
@@ -160,6 +162,11 @@ class BookmarkStore {
     }
     if (bookmarks.size() != before) {
       markDirty();
+      return false;
+    }
+    // One more than a file holds, and every save would be refused from then on.
+    if (before >= MAX_BOOKMARKS) {
+      LOG_ERR("BKM", "No room for bookmark %u", static_cast<unsigned>(before + 1));
       return false;
     }
     // The count is the reader's own doing, but the growth asks through the throwing operator new.

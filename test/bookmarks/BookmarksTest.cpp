@@ -563,6 +563,31 @@ TEST_F(Bookmarks, AStoreThatMayNotBeSavedIsNeverDue) {
   EXPECT_FALSE(store.isSaveDue());
 }
 
+// A file holds 1,000 bookmarks. The next one was taken, and from then on every save was refused: that star and all
+// changes after it were lost, and an idle reader would have asked for the save on every pass.
+TEST_F(Bookmarks, ABookWithAllTheStarsAFileHoldsKeepsSavingItsChanges) {
+  BookmarkStore store;
+  store.load(kCache);
+  for (uint16_t page = 0; page < 1000; ++page) ASSERT_TRUE(store.toggle(1, page));
+  store.save();
+  ASSERT_FALSE(store.isDirty());
+
+  EXPECT_FALSE(store.toggle(2, 0));
+  EXPECT_FALSE(store.has(2, 0));
+  store.save();
+  EXPECT_FALSE(store.isSaveDue());
+
+  EXPECT_FALSE(store.toggle(1, 7));  // one taken off makes room for another
+  EXPECT_TRUE(store.toggle(2, 0));
+  store.save();
+  EXPECT_FALSE(store.isDirty());
+  BookmarkStore again;
+  again.load(kCache);
+  EXPECT_EQ(again.getAll().size(), 1000u);
+  EXPECT_FALSE(again.has(1, 7));
+  EXPECT_TRUE(again.has(2, 0));
+}
+
 // ---- What finds a starred page's text again (version 3)
 
 TEST_F(Bookmarks, AStoreKeepsEachStarsAnchor) {
