@@ -244,6 +244,19 @@ bool parseHeapRefuse(const std::string_view arg, int& decodes, int& reloads) {
   return true;
 }
 
+bool parseCardFault(std::string_view arg, bool& atNextStart, int& skip, int& fail) {
+  constexpr std::string_view kBoot = "BOOT:";
+  const bool boot = arg.substr(0, kBoot.size()) == kBoot;
+  if (boot) arg.remove_prefix(kBoot.size());
+  int numbers[2];
+  if (!parseIntList(arg, numbers, 2)) return false;
+  if (numbers[0] < 0 || numbers[1] == 0 || numbers[1] < -1) return false;
+  atNextStart = boot;
+  skip = numbers[0];
+  fail = numbers[1];
+  return true;
+}
+
 bool parseLogLevel(const std::string_view text, uint8_t& level) {
   // Tag and long name per level, in level order: "ERR" or "ERROR" is 0.
   static constexpr const char* kNames[] = {"ERR", "ERROR", "INF", "INFO", "DBG", "DEBUG", "TRC", "TRACE"};

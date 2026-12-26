@@ -312,6 +312,7 @@ void BookMetadataCache::resolvePendingTocEntries() {
 }
 
 bool BookMetadataCache::endTocPass() {
+  if (tocCount == MAX_TOC_ENTRIES) LOG_ERR("BMC", "The TOC ends at its entry %u", static_cast<unsigned>(tocCount));
   resolvePendingTocEntries();
   bool written = true;
   if (tocWriter_.has_value()) {
@@ -761,6 +762,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
     LOG_DBG("BMC", "createTocEntry called but not in build mode");
     return;
   }
+  if (tocCount >= MAX_TOC_ENTRIES) return;  // endTocPass() says so
 
   // Its spine item is found later, a table-full of entries at a time (resolvePendingTocEntries);
   // the record goes out now. Written field by field, not through a TocEntry: its three string
