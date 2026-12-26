@@ -961,6 +961,9 @@ class EpubReaderActivity final : public Activity {
   // One step of making room in the TrueType glyph store (a segment reclaimed or the index rebuilt), under a Try
   // RenderLock. True when it did work; the tick then yields to the loop.
   bool stepGlyphStoreRoom();
+  // Writes the stars changed since the last save, at the first idle moment, under a Try RenderLock. True when it did;
+  // the tick then yields to the loop.
+  bool saveChangedStars();
   // One step of the starred pages' upkeep (StarAnchoring): the chapter on screen's stars counted in another layout
   // moved onto their text, or a new star's text named. At most one chapter parse, in the lent secondary framebuffer,
   // under a Try RenderLock, at the glyph-store step's moments. True when it did work; the tick then yields to the loop.
@@ -1198,8 +1201,8 @@ class EpubReaderActivity final : public Activity {
   // The page save render() posted and loop() has not written yet, written now unless the book is finished: for
   // onExit() and a restart to the reader when they do not save the live position.
   void writeOwedPageSave();
-  // The place in the text of a chapter that is being laid out anew, saved for a book left before that is done. False,
-  // with nothing written, where the chapter is laid out or no text is known.
+  // The place in a chapter that is not laid out, or not to its end, saved for a book left before that is done. False,
+  // with nothing written, where the chapter is laid out or the place is the one the book was opened at.
   bool savePlaceInText();
   // What a restart to the reader must save first, since it skips onExit: the position, when it is authoritative (else
   // a page save still owed), and the link back stack.
@@ -1316,6 +1319,9 @@ class EpubReaderActivity final : public Activity {
   bool applyBookReaderOverrides(BookReaderOverrides next, bool profilesSaved = false);
   // The same with the book's profile looked up already.
   bool applyBookReaderSettings(BookReaderSettings after);
+  // Saves the book's own values of `settings`, which are about to be the reader's. Values of the book's that could not
+  // be read when it opened come into `settings` with them.
+  void saveOwnSettings(BookReaderSettings& settings) const;
   // The "Next profile" action: picks it and names it on the screen.
   void pickNextProfile();
   void openReaderMenu();

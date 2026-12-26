@@ -157,6 +157,25 @@ class CrossPointSerial:
         if resp != "OK":
             raise TransferError(f"{what} failed: {resp or '<no reply>'}")
 
+    def _entries(self, what):
+        """The lines of a list up to its END, however long it takes: only silence is given a time.
+
+        The device sends a blank every 2 s while it looks for the next entry; one can stand at the
+        start of a line. A list it could not read to its end finishes with ERR: in place of END.
+        """
+        self.s.timeout = 5.0
+        while True:
+            raw = self.s.readline()
+            if not raw.endswith(b"\n"):
+                raise TransferError(f"{what}: the list stopped before its end")
+            line = raw.decode("utf-8", "replace").lstrip(" ").rstrip("\r\n")
+            if line == "END":
+                return
+            if line.startswith("ERR:"):
+                raise TransferError(f"{what}: the device could not read all of it ({line})")
+            if line:
+                yield line
+
     # -- operations ---------------------------------------------------------
     def status(self):
         self.s.reset_input_buffer()
@@ -174,13 +193,7 @@ class CrossPointSerial:
         if head is None or head.startswith("ERR:"):
             raise TransferError(f"ls {path} failed: {head or '<no reply>'}")
         entries = []
-        end = time.time() + 15.0
-        while time.time() < end:
-            line = self._read_line(timeout=5.0)
-            if line == "END":
-                break
-            if not line:
-                continue
+        for line in self._entries(f"ls {path}"):
             parts = line.split("|")
             if parts[0] == "d" and len(parts) >= 2:
                 entries.append({"name": parts[1], "is_dir": True, "size": 0, "mtime": 0,
@@ -199,13 +212,7 @@ class CrossPointSerial:
         if self._read_until(("BOOKS:",), timeout=5.0) is None:
             raise TransferError("no BOOKS reply")
         books = []
-        end = time.time() + 15.0
-        while time.time() < end:
-            line = self._read_line(timeout=5.0)
-            if line == "END":
-                break
-            if not line:
-                continue
+        for line in self._entries("books"):
             parts = line.split("|")
             books.append({"path": parts[0],
                           "title": parts[1] if len(parts) > 1 else "",

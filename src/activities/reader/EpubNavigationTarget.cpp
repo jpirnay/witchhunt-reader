@@ -27,6 +27,16 @@ std::unique_ptr<Page> readPage(Section& section, const int page) {
 }
 }  // namespace
 
+EpubNavigationTarget EpubNavigationTarget::makeFromRecord(const EpubProgressRecord& record) {
+  // A share is no page number: a build shows a page target as soon as it has a page of that number. None of the chapter
+  // is its first page, which the build has at once.
+  if (record.pageCount == EpubProgressRecord::kShareParts) {
+    return record.page == 0 ? makePage(0) : makePercent(ProgressPpb::of(record.page, record.pageCount));
+  }
+  return makeSavedPage(record.spineIndex, record.page, record.pageCount, record.paragraph.value_or(0),
+                       record.visibleOffset.value_or(kNoOffset));
+}
+
 void EpubNavigationTarget::turnOff(Section& shown, const PagePreview& place, const bool startsWithPicture,
                                    const bool forward) {
   visibleOffset = forward ? place.end : place.offset;
@@ -95,8 +105,8 @@ std::optional<int> EpubNavigationTarget::relaidOutRestorePage(const Section& sec
       return *p;
     }
   }
-  if (restoreParagraph == 0 || cachedSpineIdx != spineIndex || cachedPageCount <= 0 ||
-      sec.pageCount == cachedPageCount) {
+  // No page count: the page is a guess beside the paragraph (placeToSave).
+  if (restoreParagraph == 0 || cachedSpineIdx != spineIndex || sec.pageCount == cachedPageCount) {
     return std::nullopt;
   }
   const auto p = sec.getPageForParagraphIndex(restoreParagraph);
@@ -116,6 +126,48 @@ bool EpubNavigationTarget::pinToText(const Section& sec, const int spineIndex) {
   if (!offset) return false;
   restoreOffset = *offset;
   return true;
+}
+
+std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSave(const int spineIndex,
+                                                                                   const Section* building) const {
+  constexpr int kParts = EpubProgressRecord::kShareParts;
+  if (asOpened) return std::nullopt;
+  const int count = cachedSpineIdx == spineIndex ? cachedPageCount : 0;
+  if (const auto text = awaitedText(spineIndex)) return PlaceToSave{text->page, text->pageCount, {}, text->offset};
+  if (awaitsItsText()) return PlaceToSave{page, count, {}, restoreOffset};
+  const int built = building && building->hasActiveBuild() ? building->activeBuildPageCount() : 0;
+  switch (kind) {
+    case Kind::Percent:
+      return PlaceToSave{static_cast<int>(ProgressPpb(spineProgress).partOf(kParts)), kParts};
+    case Kind::LastPage:
+      return PlaceToSave{kParts - 1, kParts};
+    case Kind::Paragraph:
+      return PlaceToSave{fallbackPage, 0, lutIndex};
+    case Kind::ListItem:
+      // The build finds it at its end only, and the record has no place for it: the page estimated for it.
+      return PlaceToSave{fallbackPage, count};
+    case Kind::Page: {
+      if (ofAnotherLayout()) {
+        return PlaceToSave{page, count,
+                           restoreParagraph != 0 ? std::optional<uint16_t>(restoreParagraph) : std::nullopt};
+      }
+      if (page >= built && page > 0) return PlaceToSave{page, 0};  // turned to, and not laid out yet
+      break;
+    }
+    case Kind::Anchor:
+    case Kind::TocIndex:
+    case Kind::VisibleOffset:  // awaitedText()
+      break;
+  }
+  // What is waited for comes after every page the build has, so the last of them is the nearest place known.
+  const int known = kind == Kind::Page ? page : built - 1;
+  if (known > 0) {
+    if (const auto offset = building->activeBuildVisibleOffsetForPage(static_cast<uint16_t>(known))) {
+      return PlaceToSave{known, building->estimatedTotalPages(), {}, *offset};
+    }
+    return PlaceToSave{known, 0};
+  }
+  return PlaceToSave{0, kParts};
 }
 
 EpubNavigationTarget EpubNavigationTarget::makeSynced(const CrossPointPosition& remote) {
