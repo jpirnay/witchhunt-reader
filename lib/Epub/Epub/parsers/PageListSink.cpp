@@ -53,13 +53,12 @@ void PageListSink::finalize() {
     return;
   }
   file.flush();
-  if (!file.seek(0)) {
-    LOG_ERR("EBP", "PageListSink: could not seek to patch count");
-    file.close();
+  // Without its count the list reads as an empty one, and no other source is asked where there is a list.
+  const bool counted = file.seek(0) && file.write(&count, sizeof(count)) == sizeof(count);
+  if (!file.close() || !counted) {
+    LOG_ERR("EBP", "PageListSink: writing the count failed");
+    Storage.remove(path.c_str());
     return;
   }
-  serialization::writePod(file, count);
-  file.flush();
-  file.close();
   LOG_DBG("EBP", "Wrote pagelist.bin with %u entries", static_cast<unsigned>(count));
 }

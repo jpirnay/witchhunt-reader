@@ -464,7 +464,7 @@ bool Epub::parseTocNcxFile(const bool writePageList) const {
   return true;
 }
 
-bool Epub::parseTocNavFile() const {
+bool Epub::parseTocNavFile(const bool writePageList) const {
   // the nav file should have been specified in the content.opf file (EPUB 3)
   if (tocNavItem.empty()) {
     LOG_DBG("EBP", "No nav file specified");
@@ -475,7 +475,7 @@ bool Epub::parseTocNavFile() const {
 
   size_t navSize = 0;
   if (!getItemSize(tocNavItem, &navSize)) {
-    Storage.remove((getCachePath() + "/pagelist.bin").c_str());
+    if (writePageList) Storage.remove((getCachePath() + "/pagelist.bin").c_str());
     return false;
   }
 
@@ -483,23 +483,25 @@ bool Epub::parseTocNavFile() const {
   // and the HTMLX nav file will have hrefs relative to itself
   const std::string navContentBasePath = tocNavItem.substr(0, tocNavItem.find_last_of('/') + 1);
   // Stream <nav epub:type="page-list"> entries straight to pagelist.bin (see PageListSink).
-  PageListSink navPageListSink(getCachePath());
-  TocNavParser navParser(navContentBasePath, navSize, bookMetadataCache.get(), &navPageListSink);
+  std::optional<PageListSink> navPageListSink;
+  if (writePageList) navPageListSink.emplace(getCachePath());
+  TocNavParser navParser(navContentBasePath, navSize, bookMetadataCache.get(),
+                         navPageListSink ? &*navPageListSink : nullptr);
 
   if (!navParser.setup()) {
     LOG_ERR("EBP", "Could not setup toc nav parser");
-    navPageListSink.discard();
+    if (navPageListSink) navPageListSink->discard();
     return false;
   }
 
   if (!readItemContentsToStream(tocNavItem, navParser, 1024)) {
     LOG_ERR("EBP", "Could not stream toc nav data");
-    navPageListSink.discard();
+    if (navPageListSink) navPageListSink->discard();
     return false;
   }
 
   // Flush u16 count + close pagelist.bin (or remove it if no entries were streamed).
-  navPageListSink.finalize();
+  if (navPageListSink) navPageListSink->finalize();
 
   LOG_DBG("EBP", "Parsed TOC nav items");
   return true;
@@ -1248,7 +1250,8 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         LOG_ERR("EBP", "Could not reset TOC temp output to restore the nav TOC");
         return false;
       }
-      tocParsed = parseTocNavFile();
+      // The page list stays, the nav's of the first time or the NCX's where the nav has none.
+      tocParsed = parseTocNavFile(/*writePageList=*/false);
     }
   }
 

@@ -305,6 +305,38 @@ TEST_F(TocSource, AnAdoptedNcxBringsItsPageListWhereTheNavHasNone) {
   EXPECT_EQ(page->href, "OEBPS/text/c5.xhtml");
 }
 
+// The nav is parsed a second time then, and has no page list to put in the place of the NCX's.
+TEST_F(TocSource, TheNcxsPageListStaysWhereTheNavIsKept) {
+  BookShape shape;
+  shape.spine = chapters(8);
+  shape.nav = links({0, 4}, "Nav");
+  shape.hasNcx = true;
+  shape.ncx = links({0, 4}, "Ncx");
+  shape.ncxPageList = {{"text/c1.xhtml", "11"}, {"text/c5.xhtml", "12"}};
+  writeBook(shape);
+
+  const auto epub = open();
+  EXPECT_EQ(titles(*epub), (std::vector<std::string>{"Nav 0", "Nav 4"}));
+  const auto page = epub->findPrintedPageByLabel(12);
+  ASSERT_TRUE(page.has_value());
+  EXPECT_EQ(page->href, "OEBPS/text/c5.xhtml");
+}
+
+TEST_F(TocSource, TheNavsPageListStaysWhereTheNavIsKept) {
+  BookShape shape;
+  shape.spine = chapters(8);
+  shape.nav = links({0, 4}, "Nav");
+  shape.navPageList = {{"text/c1.xhtml", "11"}, {"text/c5.xhtml", "12"}};
+  shape.hasNcx = true;
+  shape.ncx = links({0, 4}, "Ncx");
+  shape.ncxPageList = {{"text/c0.xhtml", "11"}, {"text/c7.xhtml", "12"}};
+  writeBook(shape);
+
+  const auto page = open()->findPrintedPageByLabel(12);
+  ASSERT_TRUE(page.has_value());
+  EXPECT_EQ(page->href, "OEBPS/text/c5.xhtml");
+}
+
 TEST_F(TocSource, TheNavsPageListIsNotReplacedByTheNcxs) {
   BookShape shape;
   shape.spine = chapters(8);
