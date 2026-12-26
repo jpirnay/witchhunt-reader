@@ -292,20 +292,8 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
     return;
   }
 
-  NavigationTarget target;
-  if (remotePos.hasVisibleTextOffset) {
-    target = NavigationTarget::makeVisibleOffset(remotePos.visibleTextOffset, remotePos.pageNumber);
-  } else if (remotePos.hasListItemIndex) {
-    target = NavigationTarget::makeListItem(remotePos.listItemIndex, remotePos.pageNumber);
-  } else if (remotePos.hasParagraphIndex) {
-    target = NavigationTarget::makeParagraph(remotePos.paragraphIndex, remotePos.pageNumber);
-  } else {
-    target = NavigationTarget::makePage(remotePos.pageNumber);
-  }
-  target.cachedSpineIdx = remotePos.spineIndex;
-
   currentSpineIndex = remotePos.spineIndex;
-  navTarget = target;
+  navTarget = NavigationTarget::makeSynced(remotePos);
   section.reset();
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), remotePos.spineIndex, remotePos.pageNumber, 0,
                                 0)) {

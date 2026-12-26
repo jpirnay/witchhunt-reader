@@ -582,14 +582,15 @@ class Section {
 
   // Look up the page number for a paragraph index (1-based, from XPath p[N]).
   // Uses the per-page paragraph LUT stored in the section cache.
-  // Returns nullopt if the paragraph LUT is not available (old cache format) or pIndex is 0,
-  // which is not a paragraph but the LUT's "no <p> seen yet" value.
+  // Returns nullopt if the paragraph LUT is not available (old cache format), pIndex is 0,
+  // which is not a paragraph but the LUT's "no <p> seen yet" value, or the chapter counts none
+  // (its paragraphs are wrapped). Past the last one: the last page.
   std::optional<uint16_t> getPageForParagraphIndex(uint16_t pIndex) const;
 
   // Look up the page number for a running <li> index (1-based, the Nth <li> at any depth
   // in the chapter). Used to snap KOReader-supplied list-item XPaths to a precise page
   // the same way getPageForParagraphIndex handles <p>-anchored XPaths.
-  // Returns nullopt if the LUT is not available or the index is out of range.
+  // Returns nullopt as above, for a chapter without list items too.
   std::optional<uint16_t> getPageForListItemIndex(uint16_t liIndex) const;
 
   // Look up the paragraph index for a given page number.

@@ -43,7 +43,7 @@ struct EpubProgressRecord {
   int pageCount = 0;  // 0: unknown (written mid-build or by a sync restore)
   // As pageCount: no page is known yet, and `page` is the place as this many parts of the chapter. A book left while
   // the chapter it had jumped to was not laid out. Scaled to the chapter's pages on the next open, as any page of
-  // another layout is; no chapter comes near this many.
+  // another layout is; no chapter comes near this many. A paragraph beside it goes first, where the chapter counts it.
   static constexpr int kShareParts = 10000;
   uint8_t percent = 0;
   std::optional<uint16_t> paragraph;

@@ -11,6 +11,8 @@
 #include "EpubProgressRecord.h"
 #include "PageElementKey.h"
 
+struct CrossPointPosition;
+
 // Encodes pending navigation intent — where to land once the target section is loaded.
 // Replaces the scattered nextPageNumber / pendingTocIndex / pendingAnchor /
 // cachedSpineIndex / cachedChapterTotalPageCount / pendingPercent* / pendingParagraph* fields.
@@ -44,6 +46,8 @@ struct EpubNavigationTarget {
   // when the lookup misses. Only meaningful for Kind::Paragraph / Kind::ListItem /
   // Kind::VisibleOffset / Kind::Anchor — for Kind::Page the `page` field is the baseline.
   int fallbackPage = 0;
+  // A synced record's place as a share of the chapter: takes fallbackPage's part when the lookup misses.
+  std::optional<ProgressPpb> fallbackShare;
   // Kind::Page restored from a saved position (makeSavedPage): the paragraph LUT index of the saved
   // page (0 = none).
   // Used only once the chapter turns out to have been laid out anew (its page count differs from
@@ -113,6 +117,9 @@ struct EpubNavigationTarget {
     t.spineProgress = sp.ppb();
     return t;
   }
+  // Where a synced record's place is: at its text, its list item or its paragraph, else at its share of the chapter,
+  // which stands whatever number of pages the chapter turns out to have.
+  static EpubNavigationTarget makeSynced(const CrossPointPosition& remote);
   static EpubNavigationTarget makeParagraph(uint16_t i, int fallback = 0) {
     EpubNavigationTarget t;
     t.kind = Kind::Paragraph;
@@ -262,11 +269,12 @@ struct EpubNavigationTarget {
   // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter that share, as
   // in the record. nullopt for a target that says none of these.
   [[nodiscard]] std::optional<SyncPlace> placeKept(const int spineIndex) const {
-    if (kind == Kind::Percent) {
-      constexpr int kParts = EpubProgressRecord::kShareParts;
-      return SyncPlace{static_cast<int>(ProgressPpb(spineProgress).partOf(kParts)), kParts};
-    }
     const std::optional<uint32_t> text = textKept(spineIndex);
+    const std::optional<ProgressPpb> share = kind == Kind::Percent ? ProgressPpb(spineProgress) : fallbackShare;
+    if (share && !text && kind != Kind::Page) {
+      constexpr int kParts = EpubProgressRecord::kShareParts;
+      return SyncPlace{static_cast<int>(share->partOf(kParts)), kParts};
+    }
     const bool counted = cachedPageCount > 0 && cachedSpineIdx == spineIndex;
     if (!counted && !text) return std::nullopt;
     const int shown = kind == Kind::Page ? page : fallbackPage;
