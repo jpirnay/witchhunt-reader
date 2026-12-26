@@ -141,8 +141,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **New and Authors** in the Library notice books you copied onto the card on a computer even when the copy kept its old
   file date, as copies on a Mac do. Until now only **Refresh library** found them.
 - **The settings are called Font Family and Font Size** now, since they count for text files too.
-- **Questions and their answers are shown whole** (#1313), on the small screen of the Murphy M3 and in languages with long
-  words.
+- **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
+  long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
+  its name stands below it. Held sideways, a question on the Murphy could lose its last answer.
 
 ### Files, Wi-Fi and updates
 
@@ -151,6 +152,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Settings and passwords survive a power cut** in the middle of a save. So do a book's styles and bookmarks when the card
   fails to read them once.
 - **The File Manager deletes a folder with everything in it**, after telling you what it holds.
+- **The File Manager opens folders with a percent sign in their name**, such as `100%` (#1327).
+- **Every book that Optimize or the text converter replaces is kept** (#1327), with `.bak` behind its name, the next one
+  with `.bak2` and so on. From the second time on, the replaced book was lost. The copies take room on the card: delete
+  the ones you no longer need.
 - **Downloads go on where they broke off** instead of starting over.
 - **Before sleep, the reader tries your other saved networks** when the last one is out of range (#1205), and a press of
   Power interrupts it and the KOReader sync.
