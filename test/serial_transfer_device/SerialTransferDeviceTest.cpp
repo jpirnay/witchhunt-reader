@@ -8,12 +8,15 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "BookRelocation.h"
 #include "HalStorage.h"
 #include "RecentBooksStore.h"
 #include "SerialTransferDevice.h"
+
+extern std::vector<std::pair<std::string, std::string>> singleBookMoves;  // stubs/BookRelocation.cpp
 
 // The recent list, which only the book listing reads: the books in it, and how often it was asked.
 namespace {
@@ -130,6 +133,24 @@ TEST_F(SerialTransferDeviceTest, AReplacedPictureDropsTheThumbnailsOnly) {
   EXPECT_TRUE(has(dir, "spines/0/0_1a2b3c4d.bin"));
 }
 
+// "Novel.epub" replaces "novel.epub", one name on FAT, and what the reader keeps for a book goes by its path as
+// spelled: it has to go along, or the new copy opens at its first page.
+TEST_F(SerialTransferDeviceTest, ABookSentUnderAnotherSpellingTakesThePlaceAlong) {
+  Storage.put("/Books/novel.epub", "old bytes");
+  singleBookMoves.clear();
+  upload("/Books/Novel.epub");
+  EXPECT_EQ(Storage.content("/Books/Novel.epub"), "new bytes");
+  const std::vector<std::pair<std::string, std::string>> along = {{"/Books/novel.epub", "/Books/Novel.epub"}};
+  EXPECT_EQ(singleBookMoves, along);
+
+  // The same spelling, a name that was free, an upload that failed: nothing to take along.
+  singleBookMoves.clear();
+  upload("/Books/Novel.epub");
+  upload("/Books/another.epub");
+  upload("/Books/NOVEL.epub", /*keep=*/false);
+  EXPECT_TRUE(singleBookMoves.empty());
+}
+
 TEST_F(SerialTransferDeviceTest, AFailedUploadLeavesTheBookAndItsCache) {
   const std::string dir = book("/Books/novel.epub");
   upload("/Books/novel.epub", /*keep=*/false);
@@ -241,7 +262,10 @@ TEST_F(SerialTransferDeviceTest, AFolderListingHasVeryLongNamesToo) {
   Storage.put("/Books/" + std::string(800, 'n') + ".epub", "x");  // longer than a card can name it: no name at all
   Storage.put("/Books/z.epub", "x");
   EXPECT_EQ(folderList("/Books"),
-            (std::vector<std::string>{"DIR:/Books", "f|" + name + ".epub|1|0", "f|z.epub|1|0", "END"}));
+            (std::vector<std::string>{"DIR:/Books", "f|" + name + ".epub|1|0", "f|z.epub|1|0", "ERR:list"}))
+      << "the host is to know that the list lacks one";
+  ASSERT_TRUE(Storage.remove(("/Books/" + std::string(800, 'n') + ".epub").c_str()));
+  EXPECT_EQ(folderList("/Books").back(), "END");
 }
 
 TEST_F(SerialTransferDeviceTest, AListTheCardCutShortSaysSo) {

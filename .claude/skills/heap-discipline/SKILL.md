@@ -24,6 +24,10 @@ dies at the same page again.
 
 Ask in order; stop at the first yes.
 
+0. **Can you do without holding it?** Often only the visible rows, or one entry at a time, are used. Read the window from the
+   card (a file that has the data already counts), or pass the entries on one by one, so that the memory does not depend
+   on the size. Name what reading again costs. Steps 6 to 9 are for what is left after this question: they keep a
+   too-large book from restarting the reader, they do not make it work.
 1. **Does it belong on the card?** Data per spine item, per page or per book that is read later goes in
    one compact file under the book's cache folder, read in ranges. Never size a RAM table by spine count
    (books with 1,700+ spine items exist).
@@ -83,6 +87,8 @@ lanes, or a device `STATE` heap/maxblock reading.
 - [ ] No throwing allocation (`new`, `make_unique`, unguarded container growth) whose size comes from data.
 - [ ] Every fallible allocation is null-checked, logged with its size, and has a fallback.
 - [ ] Nothing per spine item or per page is held in RAM; it lives on the card.
+- [ ] Nothing that grows with a page, a book, the card or a server is held where a window or a stream would do. What is
+      held has a limit, its reason is in the PR text, and the reader is told when it cuts.
 - [ ] No allocation in a loop or render path that could be hoisted; every `push_back` loop reserves.
 - [ ] No `vector::shrink_to_fit()` relied on to free memory.
 - [ ] String and pointer tables are `const char* const`.

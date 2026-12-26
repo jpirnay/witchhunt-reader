@@ -144,14 +144,9 @@ bool FontPreviewCache::restore(const GfxRenderer& renderer, const Key& key, cons
 bool FontPreviewCache::store(const GfxRenderer& renderer, const Key& key, const int x, const int y) {
   if (!keyUsable(key)) return false;
 
-  // mkdir() fails when the directory is already there, so it must only be called
-  // when it is not -- the guard the rest of the codebase uses. Without the
-  // exists() check every store after the first one failed silently and nothing
-  // was ever cached.
-  if (!Storage.exists(CACHE_DIR) && !Storage.mkdir(CACHE_DIR)) {
-    LOG_ERR(MODULE, "Cannot create %s", CACHE_DIR);
-    return false;
-  }
+  // Not mkdir(), which fails when the folder is already there: every store after the first one failed silently, and
+  // nothing was ever cached.
+  if (!Storage.ensureDirectoryExists(CACHE_DIR)) return false;
 
   char path[112];
   buildPath(key, path, sizeof(path));

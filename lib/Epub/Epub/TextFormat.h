@@ -13,7 +13,8 @@ class Print;
 struct TextFormat {
   BookFormat format;
   // Goes up when the scan or the writer changes what it makes of the same file: every file of the format is then
-  // indexed again, and a saved position names a spine that may begin elsewhere.
+  // indexed again, and a saved position names a spine that may begin elsewhere. Not for a change after which a book
+  // indexed before still reads as well as it did.
   uint32_t version;
   const char* hrefFolder;  // one that txt_source::parseHref() knows
   // A heading can stand inside a spine item. The writer names it then, h and its offset in the file, and the TOC goes

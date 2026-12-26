@@ -1,4 +1,5 @@
 #include <DeviceSecret.h>
+#include <HalStorage.h>
 #include <gtest/gtest.h>
 #include <nvs.h>
 #include <openssl/evp.h>
@@ -87,6 +88,21 @@ TEST_F(BookKeyTest, RefusesWhatThisDeviceDidNotWrap) {
   bytes.pop_back();  // cut short
   writeBytes(book_ + ".key", bytes);
   EXPECT_EQ(bookkey::read(book_, out, &expires), 0u);
+}
+
+// The new key's last sector and size are written as the file is closed. Failing there, it must not take the place of
+// the key that opens the book.
+TEST_F(BookKeyTest, AKeyThatDidNotReachTheCardReplacesNothing) {
+  const uint8_t key[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+  const uint8_t renewed[16] = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
+  ASSERT_TRUE(bookkey::write(book_, key, sizeof(key), 100));
+  const std::vector<uint8_t> before = fileBytes(book_ + ".key");
+
+  HalFile::failClose = true;
+  EXPECT_FALSE(bookkey::write(book_, renewed, sizeof(renewed), 200));
+  HalFile::failClose = false;
+  EXPECT_EQ(fileBytes(book_ + ".key"), before);
+  EXPECT_FALSE(std::filesystem::exists(book_ + ".key.tmp"));
 }
 
 TEST_F(BookKeyTest, OtherDeviceCannotRead) {

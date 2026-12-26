@@ -111,6 +111,11 @@ class BookmarkStore {
       bookmarks.push_back(std::move(bm));
       anchors.push_back(std::move(anchor));
     }
+    // Behind a file cut off or damaged before them there are none.
+    if (withOffset && bookmarks.size() == count && bookmark_file::readBlocks(f, anchors) == ReadResult::Unreadable) {
+      LOG_ERR("BKM", "Card error behind the bookmarks");
+      return refuse();
+    }
 
     f.close();
     LOG_DBG("BKM", "Loaded %u bookmarks", static_cast<unsigned>(bookmarks.size()));
@@ -139,7 +144,7 @@ class BookmarkStore {
       for (size_t i = 0; ok && i < bookmarks.size(); i++) {
         ok = bookmark_file::writeBookmark(f, bookmarks[i]) && bookmark_file::writeStarAnchor(f, anchors[i]);
       }
-      return ok;
+      return ok && bookmark_file::writePicturePages(f, anchors);
     });
     refused = !saved;
     if (!saved) {
@@ -258,6 +263,15 @@ class BookmarkStore {
     anchor.offsetFormat = format;
     markDirty();
   }
+  // Whether the star is on one of `pictures` pages with nothing but pictures before its text (StarAnchor::picture).
+  void setPicture(size_t index, uint16_t picture, uint16_t pictures) {
+    if (index >= anchors.size()) return;
+    StarAnchor& anchor = anchors[index];
+    if (anchor.picture == picture && anchor.pictures == pictures) return;
+    anchor.picture = picture;
+    anchor.pictures = pictures;
+    markDirty();
+  }
   // Session-only state (StarAnchor): nothing to save.
   void noteNameOwed(size_t index) {
     if (index < anchors.size()) anchors[index].nameOwed = true;
@@ -286,6 +300,7 @@ class BookmarkStore {
   static constexpr uint16_t MAX_NAME_LENGTH = bookmark_file::kMaxNameBytes;
 
  private:
+  // Not raised for more: older firmware reads a higher one as no bookmarks (bookmark_file::kPicturePages).
   // 4: the anchor's offset and its format. 3: a StarAnchor after each bookmark (layout, page count, XPath). 2: names.
   // 1: spine and page.
   static constexpr uint8_t FILE_VERSION = 4;

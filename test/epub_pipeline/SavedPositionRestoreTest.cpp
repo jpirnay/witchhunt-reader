@@ -28,7 +28,9 @@
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "src/BookmarkStore.h"
 #include "src/CrossPointState.h"
+#include "src/StarAnchoring.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/EpubProgressRecord.h"
 
@@ -460,16 +462,20 @@ class TurnedReader {
     section.reset();
   }
 
-  // Lays the chapter out sideways until `reached` says so, the build still under way.
+  // Lays the chapter out until `reached` says so, the build still under way.
   template <class Reached>
   void buildSidewaysUntil(Reached&& reached) {
+    buildUntil(kSidewaysWidth, reached);
+  }
+  template <class Reached>
+  void buildUntil(const uint16_t viewportWidth, Reached&& reached) {
     if (!section) {
       section = std::make_unique<Section>(epub_, spine_, renderer_);
       section->currentPage = target.kind == EpubNavigationTarget::Kind::Page ? target.page : target.fallbackPage;
     }
     const host_clock::Ticking tick(1);
     for (int i = 0; i < 200000; ++i) {
-      ASSERT_EQ(section->stepSectionBuild(turnedParams(kSidewaysWidth), /*budgetMs=*/1), Section::BuildStep::More)
+      ASSERT_EQ(section->stepSectionBuild(turnedParams(viewportWidth), /*budgetMs=*/1), Section::BuildStep::More)
           << "the build ended before what the test waits for";
       if (section->hasActiveBuild() && reached(*section)) return;
     }
@@ -478,13 +484,14 @@ class TurnedReader {
 
   // The build comes to what the target waits for, and its page is shown (afterCurrentSectionSlice): the page of a text,
   // or of a number as soon as there is one.
-  void buildSidewaysToTarget() {
+  void buildSidewaysToTarget() { buildToTarget(kSidewaysWidth); }
+  void buildToTarget(const uint16_t viewportWidth) {
     if (target.kind == EpubNavigationTarget::Kind::Page) {
-      buildSidewaysUntil([&](const Section& s) { return s.activeBuildPageCount() > target.page; });
+      buildUntil(viewportWidth, [&](const Section& s) { return s.activeBuildPageCount() > target.page; });
       return;
     }
     ASSERT_EQ(target.kind, EpubNavigationTarget::Kind::VisibleOffset);
-    buildSidewaysUntil([&](const Section& s) { return target.placeIn(s).has_value(); });
+    buildUntil(viewportWidth, [&](const Section& s) { return target.placeIn(s).has_value(); });
     if (::testing::Test::HasFatalFailure()) return;
     section->currentPage = *target.placeIn(*section);
     noteLanded();
@@ -518,7 +525,10 @@ class TurnedReader {
     record.page = place->page;
     record.pageCount = place->pageCount;
     record.paragraph = place->paragraph;
-    record.visibleOffset = place->offset;
+    if (place->text) {
+      record.visibleOffset = place->text->offset;
+      record.picture = place->text->picture;
+    }
     uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
     const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
     EXPECT_TRUE(read.has_value());
@@ -987,7 +997,7 @@ TEST(RelayoutKeepsPlace, ASavedPageIsSavedAgainAsItWas) {
   EXPECT_EQ(place->page, page);
   EXPECT_EQ(place->pageCount, pages);
   EXPECT_EQ(place->paragraph, paragraph);
-  EXPECT_EQ(place->offset, std::nullopt);
+  EXPECT_FALSE(place->text.has_value());
   EXPECT_EQ(reader.reopenedUpright(), page);
 }
 
@@ -1239,6 +1249,181 @@ TEST(RelayoutKeepsPlace, APictureReopenedStaysOnScreen) {
   reader.buildSidewaysToTarget();
   ASSERT_FALSE(HasFatalFailure());
   EXPECT_TRUE(share(reader.look(reader.section->currentPage).pictures, shown));
+}
+
+// The same place opened under a layout made since: the font of the book's profile changed from another book (X4,
+// 2.60.0-rc.1, discussion #1304). The page has another number there, and the offset alone names the page of the text
+// after the pictures.
+TEST(RelayoutKeepsPlace, APictureReopenedUnderAnotherLayoutStaysOnScreen) {
+  for (const std::string parts : {"TPT", "TPPPPT"}) {
+    SCOPED_TRACE(parts);
+    TurnedReader reader(picturedBook("reopened_elsewhere_" + parts, parts), 0);
+    const auto pages = picturePages(reader);
+    ASSERT_EQ(pages.size(), parts.size() - 2);
+    for (const int page : pages) {
+      SCOPED_TRACE("page " + std::to_string(page));
+      const auto shown = reader.look(page).pictures;
+      const auto offset = reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+      ASSERT_TRUE(offset.has_value());
+      EpubProgressRecord record;  // as EpubReaderActivity::onExit() writes it
+      record.page = page;
+      record.pageCount = reader.section->pageCount;
+      record.visibleOffset = offset;
+      record.picture = EpubNavigationTarget::picturePageOf(*reader.section, *offset, page);
+      uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
+      const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
+      ASSERT_TRUE(read.has_value());
+      reader.section.reset();
+      reader.finishSideways();
+      ASSERT_FALSE(HasFatalFailure());
+      reader.target = EpubNavigationTarget::makeFromRecord(*read);
+      const int sideways = reader.load(kSidewaysWidth);
+      EXPECT_NE(sideways, page) << "the number says it too: the test says nothing";
+      EXPECT_TRUE(share(reader.look(sideways).pictures, shown)) << "sideways page " << sideways;
+      reader.section.reset();
+      reader.target = EpubNavigationTarget::makePage(0);
+      reader.loadUpright();
+    }
+  }
+}
+
+// A record from before the number was written (2.58, 2.60.0-rc.1), and the first open after the update: the chapter is
+// laid out anew, as it was, and the page is asked of the build. It came up on the text after the pictures.
+TEST(RelayoutKeepsPlace, APictureSavedWithoutItsNumberIsFoundWhileTheChapterIsLaidOut) {
+  for (const std::string parts : {"TPT", "TPPPPT", "PPPPPPPPPP"}) {
+    SCOPED_TRACE(parts);
+    TurnedReader reader(picturedBook("no_number_" + parts, parts), 0);
+    auto pages = picturePages(reader);
+    ASSERT_EQ(pages.size(), static_cast<size_t>(std::count(parts.begin(), parts.end(), 'P')));
+    // The page of the text starts at the same offset. The chapter's last page is up with the end of the build.
+    if (pages.back() + 1 < reader.section->pageCount) {
+      pages.push_back(pages.back() + 1);
+    } else {
+      pages.pop_back();
+    }
+    std::vector<EpubProgressRecord> records;
+    for (const int page : pages) {
+      EpubProgressRecord record;
+      record.page = page;
+      record.pageCount = reader.section->pageCount;
+      record.visibleOffset = reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+      ASSERT_EQ(record.visibleOffset,
+                reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(pages.front())));
+      records.push_back(record);
+    }
+    for (const EpubProgressRecord& record : records) {
+      SCOPED_TRACE("page " + std::to_string(record.page));
+      uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
+      const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
+      ASSERT_TRUE(read.has_value());
+      reader.section.reset();
+      reader.target = EpubNavigationTarget::makeFromRecord(*read).atItsText();
+      reader.buildToTarget(kUprightWidth);
+      ASSERT_FALSE(HasFatalFailure());
+      EXPECT_EQ(reader.section->currentPage, record.page);
+    }
+  }
+}
+
+// The page of the text after the pictures says so: under another layout its number is that of one of them, which starts
+// at the same offset.
+TEST(RelayoutKeepsPlace, TheTextAfterPicturesReopenedUnderAnotherLayoutStaysOnScreen) {
+  TurnedReader reader(picturedBook("text_after_pictures", "TPPPPT"), 0);
+  const int page = picturePages(reader).back() + 1;
+  EpubProgressRecord record;
+  record.page = page;
+  record.pageCount = reader.section->pageCount;
+  record.visibleOffset = reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+  ASSERT_TRUE(record.visibleOffset.has_value());
+  record.picture = EpubNavigationTarget::picturePageOf(*reader.section, *record.visibleOffset, page);
+  uint8_t bytes[EpubProgressRecord::kMaxSize] = {};
+  const auto read = EpubProgressRecord::decode(bytes, record.encode(bytes, BookFormat::Epub), BookFormat::Epub);
+  ASSERT_TRUE(read.has_value());
+  reader.section.reset();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  ASSERT_EQ(reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page)), record.visibleOffset)
+      << "the number is no picture's there: the test says nothing";
+  reader.target = EpubNavigationTarget::makeFromRecord(*read);
+  const auto shown = reader.look(reader.load(kSidewaysWidth));
+  EXPECT_TRUE(shown.words);
+  EXPECT_TRUE(shown.pictures.empty());
+}
+
+// A bookmark on such a page, the book closed in between: in the other layout it is on the same picture, and back in the
+// first one on its own page. A jump to it, before its chapter is shown, lands there too.
+TEST(RelayoutKeepsPlace, ABookmarkOnAPictureStaysOnIt) {
+  for (const std::string parts : {"TPT", "TPPPPT", "TPTPTPT", "PPPT"}) {
+    SCOPED_TRACE(parts);
+    const auto epub = picturedBook("starred_" + parts, parts);
+    TurnedReader reader(epub, 0);
+    const auto pages = picturePages(reader);
+    ASSERT_FALSE(pages.empty());
+    std::vector<std::set<std::string>> shown;
+    {
+      BookmarkStore store;
+      store.load(epub->getCachePath());
+      for (const int page : pages) {
+        shown.push_back(reader.look(page).pictures);
+        ASSERT_TRUE(store.toggle(0, static_cast<uint16_t>(page), StarAnchoring::forPage(*reader.section, page)));
+      }
+      store.save();
+    }
+    reader.section.reset();
+    reader.finishSideways();
+    ASSERT_FALSE(HasFatalFailure());
+    BookmarkStore store;
+    store.load(epub->getCachePath());
+    ASSERT_EQ(store.getAll().size(), pages.size());
+    for (size_t i = 0; i < pages.size(); ++i) {
+      SCOPED_TRACE("jump to the star on page " + std::to_string(pages[i]));
+      const StarAnchor& anchor = store.getAnchors()[i];
+      reader.target = EpubNavigationTarget::makeSavedPage(0, pages[i], 0, 0, *StarAnchoring::knownOffset(anchor),
+                                                          StarAnchoring::pictureOf(anchor));
+      const int landed = reader.load(kSidewaysWidth);
+      EXPECT_TRUE(share(reader.look(landed).pictures, shown[i])) << "sideways page " << landed;
+    }
+    EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+    for (size_t i = 0; i < pages.size(); ++i) {
+      const int page = store.getAll()[i].pageNumber;
+      EXPECT_TRUE(share(reader.look(page).pictures, shown[i])) << "page " << pages[i] << " -> " << page;
+    }
+    store.save();
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makePage(0);
+    reader.loadUpright();
+    BookmarkStore again;
+    again.load(epub->getCachePath());
+    EXPECT_TRUE(StarAnchoring::settleKnown(again, *reader.section, 0));
+    for (size_t i = 0; i < pages.size(); ++i) EXPECT_EQ(again.getAll()[i].pageNumber, pages[i]);
+  }
+}
+
+// A bookmark on the page of the text after them starts at the same offset, and says it is on the text: under another
+// layout its number is that of a picture.
+TEST(RelayoutKeepsPlace, ABookmarkOnTheTextAfterPicturesStaysOnIt) {
+  const auto epub = picturedBook("starred_text", "TPPPPT");
+  TurnedReader reader(epub, 0);
+  const int page = picturePages(reader).back() + 1;
+  {
+    BookmarkStore store;
+    store.load(epub->getCachePath());
+    ASSERT_TRUE(store.toggle(0, static_cast<uint16_t>(page), StarAnchoring::forPage(*reader.section, page)));
+    store.save();
+  }
+  reader.section.reset();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  BookmarkStore store;
+  store.load(epub->getCachePath());
+  ASSERT_EQ(store.getAll().size(), 1u);
+  const uint32_t offset = *StarAnchoring::knownOffset(store.getAnchors()[0]);
+  ASSERT_EQ(reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page)), offset)
+      << "the number is no picture's there: the test says nothing";
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  const auto shown = reader.look(store.getAll()[0].pageNumber);
+  EXPECT_TRUE(shown.words);
+  EXPECT_TRUE(shown.pictures.empty());
 }
 
 // A chapter cut off for want of memory among its pictures, and whole in the other layout: the pages it has say neither

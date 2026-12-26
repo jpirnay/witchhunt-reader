@@ -3,23 +3,26 @@
 #include <Epub/FootnoteEntry.h>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "../Activity.h"
 
 class EpubReaderFootnotesActivity final : public Activity {
  public:
-  // previews: optional note text per footnote (parallel to footnotes, resolved from the
-  // book-level footnotes.bin when it exists); empty strings render as the plain marker.
+  // textAt: where each footnote's text stands in the book's note store, which is in bookCachePath (parallel to
+  // footnotes; FootnotePreviews::NO_TEXT, or a text the card does not give, renders as the plain marker). The texts are
+  // read for the rows on screen as they are drawn: those of a page with many notes are too much to hold on the C3.
   // isNote: 1 where the entry is a real footnote, 0 where it is navigation (a contents link, a
   // cross-reference). Parallel to footnotes; an empty vector means "all notes", which is what a
   // book with no preview store looks like.
   explicit EpubReaderFootnotesActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                       const std::vector<FootnoteEntry>& footnotes,
-                                       std::vector<std::string> previews = {}, std::vector<uint8_t> isNote = {})
+                                       const std::vector<FootnoteEntry>& footnotes, std::string bookCachePath,
+                                       std::vector<uint32_t> textAt, std::vector<uint8_t> isNote)
       : Activity("EpubReaderFootnotes", renderer, mappedInput),
         footnotes(footnotes),
-        previews(std::move(previews)),
+        bookCachePath(std::move(bookCachePath)),
+        textAt(std::move(textAt)),
         isNote(std::move(isNote)) {}
 
   void onEnter() override;
@@ -45,7 +48,8 @@ class EpubReaderFootnotesActivity final : public Activity {
   bool entryIsNote(size_t i) const { return i >= isNote.size() || isNote[i] != 0; }
 
   const std::vector<FootnoteEntry>& footnotes;
-  const std::vector<std::string> previews;
+  const std::string bookCachePath;
+  const std::vector<uint32_t> textAt;
   const std::vector<uint8_t> isNote;
   // Display order: notes first, then navigation links, each keeping its page order. Holds indices
   // into `footnotes`, so selection and activation go through it rather than indexing directly.

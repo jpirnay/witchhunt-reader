@@ -540,7 +540,7 @@ void EpubReaderMenuActivity::openSaveToProfile() {
         if (result.isCancelled || saved == nullptr) return;
         profilesSaved = true;
         if (profileRow.savedTo(saved->id, bookPath)) return;
-        ToggleNotice::showMessage(tr(STR_PROFILE_SAVE_FAILED), ToggleNotice::Stays::UntilPress, /*afterFrame=*/true);
+        ToggleNotice::showMessage(tr(STR_PROFILE_SAVE_FAILED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
       });
 }
 

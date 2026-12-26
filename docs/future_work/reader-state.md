@@ -70,18 +70,6 @@ Left over:
   `stepStarredPages()`); device results so far are Murphy and Picco. On the X3, check a large chapter's `STAR` parse
   time and the ghosting of the next page turn after a bookmark is named.
 
-## Reading profiles that cannot be read look like none
-
-`ReadingProfiles::load()` gives an empty list for a `profiles.bin` it could not read: one of a newer firmware, one it
-had no memory for, or a card error (`ReadingProfiles::locked_`). Nothing is lost, as such a file is never written over.
-But Settings then says there are no reading profiles and how to make one, Next Profile says "No reading profiles"
-(`EpubReaderActivity::pickNextProfile()`), the books are shown without their profiles, and an attempt to save one ends
-with "Could not save the profile". A damaged file is another case: what can still be read of it is listed, and the next
-change replaces it.
-
-- Next step: a way to ask the object whether it is locked, and a message of its own in the two places. That is a new
-  text in 32 languages.
-
 ## Publisher Fonts that only the language's profile turns on are examined on the heap
 
 `ReaderActivity::onEnter()` decides on the Indexing box and lends the framebuffer before the load, but a book with a
