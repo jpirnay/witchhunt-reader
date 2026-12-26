@@ -241,6 +241,34 @@ TEST_F(RecentBooksStoreTest, RecentJsonWaitsWhenThereIsNoMemoryToReadIt) {
   EXPECT_EQ((std::vector<std::string>{"kept"}), homeNames());
 }
 
+// The book is then read with the settings of all books, and the first change made to it was saved as all it has.
+TEST_F(RecentBooksStoreTest, AChangeToABookWhoseSettingsWereNotReadKeepsThem) {
+  const std::string book = bookAt("own");
+  std::filesystem::create_directories(RecentBookMetadata::overridesCacheDir(book));
+  BookReaderOverrides own;
+  own.fontSizeOverride = 14;
+  own.hyphenationOverride = 1;
+  ASSERT_TRUE(RECENT_BOOKS.setReaderOverrides(book, own));
+
+  HalStorage::failLookups = -1;
+  BookReaderOverrides reader = RECENT_BOOKS.readerOverrides(book);
+  EXPECT_FALSE(reader.any());
+  reader.guideDotsOverride = 1;
+  EXPECT_FALSE(RECENT_BOOKS.setReaderOverrides(book, reader)) << "still not to be read";
+  HalStorage::failLookups = 0;
+
+  reader.hyphenationOverride = 0;
+  EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
+  reader.guideDotsOverride = -1;
+  EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
+  own.hyphenationOverride = 0;
+  EXPECT_EQ(own, RECENT_BOOKS.readerOverrides(book));
+
+  // Read now: what is saved from here on is all the book has.
+  EXPECT_TRUE(RECENT_BOOKS.setReaderOverrides(book, reader));
+  EXPECT_EQ(reader, RECENT_BOOKS.readerOverrides(book));
+}
+
 TEST_F(RecentBooksStoreTest, ASlotWrittenForANewBookWhoseEntryWasNotIsThatBook) {
   open("a");
   open("b");

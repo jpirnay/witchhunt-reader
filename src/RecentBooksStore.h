@@ -101,8 +101,10 @@ class RecentBooksStore {
   static bool isMissing(const RecentBook& book);
 
   // The EPUB's own reader settings, from its folder (BookReaderOverridesFile); none for another book or one without.
-  BookReaderOverrides readerOverrides(const std::string& path) const;
-  // Saves the EPUB's own reader settings in its folder. False when the save failed.
+  // None too when they could not be read (logged).
+  BookReaderOverrides readerOverrides(const std::string& path);
+  // Saves the EPUB's own reader settings in its folder. False when the save failed. Of settings that could not be read
+  // it changes only what was changed since, and nothing while they still cannot be.
   bool setReaderOverrides(const std::string& path, const BookReaderOverrides& overrides);
 
   // Where the list lives, for a test: recent-books.bin and the recent.json it moves from; nullptr for the card's. The
@@ -110,6 +112,14 @@ class RecentBooksStore {
   void useFilesForTest(const char* binPath, const char* legacyJsonPath);
 
  private:
+  // The book whose own settings could not be read when they were last asked for, and the set its reader has instead of
+  // them: none at first, then the last one saved.
+  struct Unread {
+    std::string path;
+    BookReaderOverrides reader;
+  };
+
+  Unread unread_;
   const char* binPath_ = nullptr;
   const char* legacyJsonPath_ = nullptr;
 };

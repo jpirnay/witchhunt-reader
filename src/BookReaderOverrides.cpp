@@ -159,6 +159,18 @@ void BookReaderOverrides::setSdFontFamilyFromStored(std::string name) {
   if (!sdFontFamilyOverride.empty()) fontFamilyOverride = -1;
 }
 
+void BookReaderOverrides::takeChanges(const BookReaderOverrides& before, const BookReaderOverrides& after) {
+  // A family by name and a built-in one are one choice: neither is taken without the other.
+  const bool family = before.fontFamilyOverride != after.fontFamilyOverride ||
+                      before.sdFontFamilyOverride != after.sdFontFamilyOverride;
+  if (family) setSdFontFamilyFromStored(after.sdFontFamilyOverride);
+  for (uint8_t i = 0; i < kFieldCount; ++i) {
+    const auto field = static_cast<Field>(i);
+    const bool changed = field == Field::FontFamily ? family : before.get(field) != after.get(field);
+    if (changed) setFromStored(field, after.get(field), current());
+  }
+}
+
 bool BookReaderOverrides::any() const {
   if (!sdFontFamilyOverride.empty()) return true;
   for (uint8_t i = 0; i < kFieldCount; ++i) {
@@ -209,26 +221,45 @@ size_t read(const std::string_view bytes, BookReaderOverrides& out) {
 
 namespace BookReaderOverridesFile {
 
-bool load(const std::string& cacheDir, BookReaderOverrides& out) {
+Loaded load(const std::string& cacheDir, BookReaderOverrides& out) {
+  using Found = HalStorage::Found;
   std::string path = pathIn(cacheDir);
-  if (!Storage.exists(path.c_str())) {
+  Found found = Storage.lookUp(path.c_str());
+  if (found == Found::No) {
     // A replace cut between setting the old file aside and moving the new one in leaves only the old one
     // (FileReplace::replace); it is the book's settings until the next save.
     path += FileReplace::kAsideSuffix;
-    if (!Storage.exists(path.c_str())) return false;
+    found = Storage.lookUp(path.c_str());
+    if (found == Found::No) return Loaded::None;
   }
-  std::string bytes;
-  if (!Storage.readFileToString("BKO", path, kMaxFileBytes, bytes)) return false;
-  if (bytes.size() < kHeaderBytes || bytes[0] != kMagic[0] || bytes[1] != kMagic[1] ||
+  char bytes[kMaxFileBytes];
+  size_t size = 0;
+  bool read = false;
+  if (found == Found::Yes) {
+    HalFile file;
+    if (Storage.openFileForRead("BKO", path, file)) {
+      size = file.fileSize();
+      if (size > sizeof(bytes)) {
+        LOG_ERR("BKO", "%s is not a settings file: %u bytes", path.c_str(), static_cast<unsigned>(size));
+        return Loaded::None;
+      }
+      read = size == 0 || file.read(bytes, size) == static_cast<int>(size);
+    }
+  }
+  if (!read) {
+    LOG_ERR("BKO", "Could not read %s", path.c_str());
+    return Loaded::Failed;
+  }
+  if (size < kHeaderBytes || bytes[0] != kMagic[0] || bytes[1] != kMagic[1] ||
       static_cast<uint8_t>(bytes[2]) != kFormatVersion) {
     LOG_ERR("BKO", "%s is not a settings file this firmware reads", path.c_str());
-    return false;
+    return Loaded::None;
   }
-  if (BookReaderOverridesCodec::read(std::string_view(bytes).substr(kHeaderBytes), out) == 0) {
+  if (BookReaderOverridesCodec::read(std::string_view(bytes, size).substr(kHeaderBytes), out) == 0) {
     LOG_ERR("BKO", "%s is cut short or malformed", path.c_str());
-    return false;
+    return Loaded::None;
   }
-  return true;
+  return Loaded::Yes;
 }
 
 bool save(const std::string& cacheDir, const BookReaderOverrides& overrides) {

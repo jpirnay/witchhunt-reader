@@ -73,6 +73,11 @@ goes back, or goes away beside its file, before the next save. `FileReplace::rep
 refuses over a `.old` instead, which may be theirs. The loaders of settings (`overrides.bin`, the bookmarks,
 `ble-remotes.bin`, `profiles.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
+A store that starts its file anew when there is none must not take a card error for that: `Storage.exists()` is false for
+both, `Storage.lookUp()` tells them apart. `overrides.bin` goes by
+it: what could not be read is not written over. A change to a book whose `overrides.bin` could not be read at its opening
+goes into the file as soon as it can be, value by value (`RecentBooksStore::setReaderOverrides()`).
+
 ### Per book
 
 `<hash>` is `std::hash` of the book's path, so a book moved or renamed gets a new directory (the

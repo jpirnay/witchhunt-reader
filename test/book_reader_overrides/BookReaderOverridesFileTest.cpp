@@ -13,6 +13,7 @@
 
 namespace fs = std::filesystem;
 using Field = BookReaderOverrides::Field;
+using BookReaderOverridesFile::Loaded;
 
 namespace {
 
@@ -70,7 +71,7 @@ TEST_F(BookReaderOverridesFileTest, SavedSettingsReadBack) {
   const BookReaderOverrides saved = someSettings();
   ASSERT_TRUE(BookReaderOverridesFile::save(dir_, saved));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read, saved);
   // Nothing of the replace is left beside it.
   EXPECT_FALSE(fs::exists(path(".tmp")));
@@ -83,14 +84,14 @@ TEST_F(BookReaderOverridesFileTest, ASecondSaveReplacesTheFirst) {
   other.setFromStored(Field::BionicReading, 1, BookReaderOverrides::current());
   ASSERT_TRUE(BookReaderOverridesFile::save(dir_, other));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read, other);
   EXPECT_FALSE(fs::exists(path(".old")));
 }
 
 TEST_F(BookReaderOverridesFileTest, ABookWithNoFileHasNoSettings) {
   BookReaderOverrides read = someSettings();
-  EXPECT_FALSE(BookReaderOverridesFile::load(dir_, read));
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::None);
   EXPECT_EQ(read, someSettings()) << "a failed load leaves what it was given";
 }
 
@@ -107,8 +108,26 @@ TEST_F(BookReaderOverridesFileTest, ACutFileIsNotRead) {
   for (const size_t length : {size_t{0}, size_t{3}, size_t{6}, whole.size() - 9, whole.size() - 1}) {
     writeBytes(whole.substr(0, length));
     BookReaderOverrides read;
-    EXPECT_FALSE(BookReaderOverridesFile::load(dir_, read)) << "length " << length;
+    EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::None) << "length " << length;
   }
+}
+
+// The book may have settings: whoever takes this for "none" writes over them.
+TEST_F(BookReaderOverridesFileTest, ACardThatDoesNotGiveTheFileIsNoBookWithoutSettings) {
+  ASSERT_TRUE(BookReaderOverridesFile::save(dir_, someSettings()));
+  BookReaderOverrides read;
+
+  HalStorage::failLookups = -1;
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Failed);
+  HalStorage::failLookups = 0;
+
+  HalStorage::failReadOpens = true;
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Failed);
+  HalStorage::failReadOpens = false;
+
+  EXPECT_EQ(read, BookReaderOverrides{});
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
+  EXPECT_EQ(read, someSettings());
 }
 
 TEST_F(BookReaderOverridesFileTest, AFileOfAnotherKindIsNotRead) {
@@ -116,18 +135,18 @@ TEST_F(BookReaderOverridesFileTest, AFileOfAnotherKindIsNotRead) {
   bytes[0] = 'X';
   writeBytes(bytes);
   BookReaderOverrides read;
-  EXPECT_FALSE(BookReaderOverridesFile::load(dir_, read));
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::None);
 
   bytes = fileWith(BookReaderOverrides::kFieldCount, 1);
   bytes[2] = 2;  // a format version this firmware does not know
   writeBytes(bytes);
-  EXPECT_FALSE(BookReaderOverridesFile::load(dir_, read));
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::None);
 }
 
 TEST_F(BookReaderOverridesFileTest, AFileFromAnOlderFirmwareLeavesTheLaterFieldsFollowingTheSettings) {
   writeBytes(fileWith(3, 1));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read.get(Field::EmbeddedStyle), 1);
   EXPECT_EQ(read.get(Field::ImageRendering), 1);
   EXPECT_EQ(read.get(Field::FontFamily), 1);
@@ -139,7 +158,7 @@ TEST_F(BookReaderOverridesFileTest, AFileFromAnOlderFirmwareLeavesTheLaterFields
 TEST_F(BookReaderOverridesFileTest, AFileFromANewerFirmwareReadsTheFieldsThisOneKnows) {
   writeBytes(fileWith(BookReaderOverrides::kFieldCount + 3, 0, "Literata"));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read.get(Field::Hyphenation), 0);
   EXPECT_EQ(read.get(Field::PublisherFonts), 0);
   EXPECT_EQ(read.sdFontFamilyOverride, "Literata");
@@ -149,7 +168,7 @@ TEST_F(BookReaderOverridesFileTest, SizesAreReadInTheNumberingTheFileWasWrittenI
   // Font size 1 in a file stamped before point sizes is a FONT_SIZE rung, converted as recent.json converts it.
   writeBytes(fileWith(BookReaderOverrides::kFieldCount, 1, "", 0));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read.get(Field::FontSize), static_cast<int8_t>(CrossPointSettings::fontPointSizeFromStored(1, 0)));
 }
 
@@ -158,7 +177,7 @@ TEST_F(BookReaderOverridesFileTest, TheSetAsideCopyIsReadWhenAReplaceWasCutShort
   // FileReplace moved the old file aside and stopped before the new one moved in.
   fs::rename(path(), path(".old"));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read, someSettings());
 }
 
@@ -171,7 +190,7 @@ TEST_F(BookReaderOverridesFileTest, SavingGoesOnAfterAReplaceWasCutShort) {
     changed.setFromStored(Field::Hyphenation, hyphenation, BookReaderOverrides::current());
     ASSERT_TRUE(BookReaderOverridesFile::save(dir_, changed));
     BookReaderOverrides read;
-    ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+    ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
     EXPECT_EQ(read, changed);
   }
   EXPECT_FALSE(fs::exists(path(".old")));
@@ -183,7 +202,7 @@ TEST_F(BookReaderOverridesFileTest, DroppedSettingsDoNotComeBackFromTheSetAsideC
   fs::rename(path(), path(".old"));
   ASSERT_TRUE(BookReaderOverridesFile::save(dir_, BookReaderOverrides{}));
   BookReaderOverrides read;
-  EXPECT_FALSE(BookReaderOverridesFile::load(dir_, read));
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::None);
 }
 
 // The expected bytes are worked out from the layout docs/file-formats.md gives, as written before there were profiles:
@@ -221,7 +240,7 @@ TEST_F(BookReaderOverridesFileTest, TheFileKeepsItsBytes) {
 TEST_F(BookReaderOverridesFileTest, AFileFromBeforeProfilesHasNonePicked) {
   writeBytes(fileWith(17, 1, "Literata"));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read.profileOverride, -1);
   EXPECT_EQ(read.textDarknessOverride, 1);
   EXPECT_EQ(read.sdFontFamilyOverride, "Literata");
@@ -237,7 +256,7 @@ TEST_F(BookReaderOverridesFileTest, AProfileIdOutOfRangeLoadsAsNonePicked) {
     bytes[6 + static_cast<size_t>(Field::Profile)] = static_cast<char>(c.stored);
     writeBytes(bytes);
     BookReaderOverrides read;
-    ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+    ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
     EXPECT_EQ(read.profileOverride, c.loaded) << "stored " << int{c.stored};
   }
 }
@@ -248,6 +267,6 @@ TEST_F(BookReaderOverridesFileTest, PickingNoProfileIsWritten) {
   none.profileOverride = 0;
   ASSERT_TRUE(BookReaderOverridesFile::save(dir_, none));
   BookReaderOverrides read;
-  ASSERT_TRUE(BookReaderOverridesFile::load(dir_, read));
+  ASSERT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Yes);
   EXPECT_EQ(read, none);
 }

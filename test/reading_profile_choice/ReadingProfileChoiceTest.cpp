@@ -453,7 +453,7 @@ TEST_F(SaveToProfileTest, TheBookHasTheProfileOnTheCardAsSoonAsItIsSaved) {
   expected.profileOverride = id;
   EXPECT_EQ(own, expected);
   BookReaderOverrides stored;
-  ASSERT_TRUE(BookReaderOverridesFile::load("card", stored));
+  ASSERT_EQ(BookReaderOverridesFile::load("card", stored), BookReaderOverridesFile::Loaded::Yes);
   EXPECT_EQ(stored, expected);
 }
 
@@ -470,7 +470,7 @@ TEST_F(SaveToProfileTest, ABookThatCannotBeStoredKeepsItsOwnValues) {
   EXPECT_FALSE(taken);
   EXPECT_EQ(own, before);
   BookReaderOverrides stored;
-  ASSERT_TRUE(BookReaderOverridesFile::load("card", stored));
+  ASSERT_EQ(BookReaderOverridesFile::load("card", stored), BookReaderOverridesFile::Loaded::Yes);
   EXPECT_EQ(stored, before);
 }
 

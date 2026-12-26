@@ -189,3 +189,45 @@ TEST(BookReaderOverridesCodec, FieldsAnOlderFirmwareDidNotWriteFollowTheSettings
   expected.embeddedStyleOverride = 1;
   EXPECT_EQ(out, expected);
 }
+
+// A change made to a set that lacks what the book has, onto what the book has.
+TEST(BookReaderOverridesTest, OnlyWhatChangedIsTaken) {
+  const auto numbering = BookReaderOverrides::current();
+  BookReaderOverrides stored;
+  stored.setFromStored(Field::FontSize, 14, numbering);
+  stored.setFromStored(Field::Hyphenation, 0, numbering);
+  stored.setSdFontFamilyFromStored("Literata");
+
+  BookReaderOverrides before;
+  BookReaderOverrides after;
+  after.setFromStored(Field::Hyphenation, 1, numbering);
+  after.setFromStored(Field::GuideDots, 1, numbering);
+  stored.takeChanges(before, after);
+  EXPECT_EQ(stored.fontSizeOverride, 14);
+  EXPECT_EQ(stored.hyphenationOverride, 1);
+  EXPECT_EQ(stored.guideDotsOverride, 1);
+  EXPECT_EQ(stored.sdFontFamilyOverride, "Literata");
+
+  // A value put back to the global one is a change too.
+  before = after;
+  after.setFromStored(Field::GuideDots, -1, numbering);
+  stored.takeChanges(before, after);
+  EXPECT_EQ(stored.guideDotsOverride, -1);
+  EXPECT_EQ(stored.hyphenationOverride, 1);
+}
+
+TEST(BookReaderOverridesTest, AChangedFontReplacesTheOneOfTheOtherKind) {
+  const auto numbering = BookReaderOverrides::current();
+  BookReaderOverrides card;
+  card.setSdFontFamilyFromStored("Literata");
+  BookReaderOverrides builtIn;
+  builtIn.setFromStored(Field::FontFamily, 1, numbering);
+
+  BookReaderOverrides stored = card;
+  stored.takeChanges({}, builtIn);
+  EXPECT_EQ(stored, builtIn);
+  stored.takeChanges({}, card);
+  EXPECT_EQ(stored, card);
+  stored.takeChanges(card, {});
+  EXPECT_EQ(stored, BookReaderOverrides{});
+}
