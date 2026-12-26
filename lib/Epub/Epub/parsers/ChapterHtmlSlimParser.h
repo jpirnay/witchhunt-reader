@@ -1191,6 +1191,9 @@ class ChapterHtmlSlimParser final : public Print {
   int progressStepPercent = 0;
   bool progressUiEnabled = true;
   bool streamFailed = false;
+  // The markup has an error and no more of it is read (endAtParseError). Not streamFailed, after which nothing is laid
+  // out: the text before the error is the chapter's.
+  bool parseError_ = false;
   bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
@@ -1597,6 +1600,11 @@ class ChapterHtmlSlimParser final : public Print {
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
   // reset the packer. No-op when nothing is packed.
   void flushTableFragment(TableFragmentPacker& packer);
+  // What the table still holds goes out, and the table is gone: a row without its end tag, then the packed rows.
+  void endTable();
+  // At an error of the markup, where the XML parser stops for good: the word, the cell and the table that are open end
+  // there, and finalize() lays out what came before as it does a whole chapter's end.
+  void endAtParseError();
   // Emit every cell of `row` as a sequential paragraph, releasing each cell's ParsedText as it is
   // laid out. Returns false when the heap guard stopped the parse.
   bool emitRowAsParagraphs(BufferedTableRow& row);
@@ -1854,7 +1862,7 @@ class ChapterHtmlSlimParser final : public Print {
   // after finalize() to detect a parse error mid-stream.
   bool setup(size_t totalInflatedSize);
   bool finalize();
-  [[nodiscard]] bool streamSucceeded() const { return !streamFailed; }
+  [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }
   // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
   // stop that comes at the same place every time (broken markup, a chapter past the page limit).
   [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }

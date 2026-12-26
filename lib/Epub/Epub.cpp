@@ -55,6 +55,11 @@ namespace {
 // and the largest inflate ring, with their alignment.
 size_t streamScratchBytes() { return 1024 + InflateReader::ringSizeFor(0) + 2 * alignof(std::max_align_t); }
 
+// Whether readItemContentsToStream reads through `arena`; else its buffers and the inflate ring are on the heap.
+bool hostsStreamRead(const BuildArena* arena) {
+  return arena != nullptr && arena->valid() && arena->capacity() - arena->used() >= streamScratchBytes();
+}
+
 // A spine idref table in the lent region smaller than this is not worth taking from it.
 constexpr size_t OPF_SPINE_MIN_ENTRIES = 128;
 
@@ -925,13 +930,10 @@ void Epub::discoverCssFilesFromZip() {
 }
 
 void Epub::parseCssFiles() const {
-  // Maximum CSS file size we'll attempt to parse (uncompressed)
-  // Larger files risk memory exhaustion on ESP32
-  constexpr size_t MAX_CSS_FILE_SIZE = 128 * 1024;  // 128KB
-  // Minimum heap required before attempting CSS parsing
-  // Base heap for a compile-mode CSS parse (parser state + SD buffers + reserve); the per-file
-  // gate adds the stylesheet's size on top. Replaces a flat 64 KB gate that rejected small
-  // stylesheets whenever the reader opened with a resident framebuffer and modest free heap.
+  // A longer stylesheet (uncompressed) is left out. Not for the memory: the one this was made for is a publisher's home
+  // page's, 250 KB of rules no chapter uses (crosspoint-reader PR #952), and a book has room for CssParser::MAX_RULES.
+  constexpr size_t MAX_CSS_FILE_SIZE = 128 * 1024;
+  // What has to be free to compile a stylesheet: the parser's state, the card's buffers and a reserve.
   constexpr size_t CSS_PARSE_BASE_HEAP_BYTES = 24 * 1024;
 
   if (cssFiles.empty()) {
@@ -969,15 +971,13 @@ void Epub::parseCssFiles() const {
       }
     }
 
-    // Dynamic heap gate: the compile-mode parse streams characters through fixed-size buffers and
-    // stages rules to a temp SD file, so its heap need is a small base working set plus
-    // per-selector bookkeeping that scales with the stylesheet — not the flat 64 KB the old gate
-    // demanded (observed skipping a 3.3 KB stylesheet at 63.8 KB free, silently stripping the
-    // book's styles). Base covers parser state + SD buffers + reserve; 1x file size covers what the
-    // compile holds a rule, 20 bytes with its index entry (CssParser::stagedRules_), which asks the
-    // heap itself besides. Unknown size (lookup failed) gates on the base alone.
+    // The stylesheet's size is not in it, but for the inflate ring it is read through, 32 KB at most, where no lent
+    // region takes that. The parse goes through fixed buffers and stages the rules in a file on the card, and before it
+    // takes the 20 bytes it holds a rule (CssParser::stagedRules_) it asks the heap itself. With the size added, a
+    // stylesheet of 40 KB was skipped at every open of an X3, which has 65 KB free at a first one.
+    const size_t ringOnHeap = inArchive && !hostsStreamRead(loadScratch_) ? InflateReader::ringSizeFor(cssFileSize) : 0;
     const uint32_t freeHeap = ESP.getFreeHeap();
-    const size_t neededHeap = CSS_PARSE_BASE_HEAP_BYTES + cssFileSize;
+    const size_t neededHeap = CSS_PARSE_BASE_HEAP_BYTES + ringOnHeap;
     if (freeHeap < neededHeap) {
       LOG_ERR("EBP", "Insufficient heap for CSS parsing (%u bytes free, need %zu), skipping: %s", freeHeap, neededHeap,
               cssPath.c_str());
@@ -1002,7 +1002,7 @@ void Epub::parseCssFiles() const {
       Storage.remove(tmpCssPath.c_str());
       if (!created) {
         lost = "no temp file for a stylesheet";
-      } else if (inArchive && !heapHasBlockFor(1024 + InflateReader::ringSizeFor(cssFileSize))) {
+      } else if (ringOnHeap > 0 && !heapHasBlockFor(1024 + ringOnHeap)) {
         lost = "no memory to read a stylesheet";
       }
       // Else it is damaged or missing in the book, at this open and at every other.
@@ -1021,7 +1021,7 @@ void Epub::parseCssFiles() const {
     tempCssFile.close();
     Storage.remove(tmpCssPath.c_str());
     if (!compiledOk) {
-      // Once the compile pipeline fails (I/O error or MAX_RULES hit) it stays failed for the
+      // Once the compile pipeline fails (the card, or no memory for a rule) it stays failed for the
       // rest of this session — endCacheCompile() will discard everything below — so parsing
       // further stylesheets is pure wasted SD I/O.
       LOG_ERR("EBP", "Failed to compile CSS file: %s, aborting CSS compile", cssPath.c_str());
@@ -2244,11 +2244,7 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
   // `out`, so a refusal falls through to the heap path cleanly. A missing entry fails there
   // again, at negligible cost.
   BuildArena* const arena = scratch != nullptr ? scratch : loadScratch_;
-  if (arena != nullptr && arena->valid()) {
-    if (arena->capacity() - arena->used() >= streamScratchBytes()) {
-      return readItemContentsToStreamWithArena(itemHref, out, arena, stop);
-    }
-  }
+  if (hostsStreamRead(arena)) return readItemContentsToStreamWithArena(itemHref, out, arena, stop);
 
   const std::string path = FsHelpers::normalisePath(itemHref);
   ZipFile zip(filepath);

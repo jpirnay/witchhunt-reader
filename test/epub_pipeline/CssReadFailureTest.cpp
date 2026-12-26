@@ -53,7 +53,8 @@ struct CssReadFailureTest : testing::Test {
   }
 
   // `rules`: how many more the stylesheet has, none of them used. `paragraphs`: how many more the chapter has.
-  void writeBook(const int rules = 0, const int paragraphs = 0) {
+  // `cssBytes`: how long the stylesheet is at least, by a comment at its end.
+  void writeBook(const int rules = 0, const int paragraphs = 0, const size_t cssBytes = 0) {
     test_zip::StoredZipWriter zip;
     zip.add("mimetype", "application/epub+zip");
     zip.add("META-INF/container.xml",
@@ -78,6 +79,7 @@ struct CssReadFailureTest : testing::Test {
                 body + "</body></html>\n");
     std::string css = ".note { font-style: italic; }\n";
     for (int i = 0; i < rules; ++i) css += ".x" + std::to_string(i) + " { font-weight: bold; }\n";
+    if (css.size() < cssBytes) css += "/*" + std::string(cssBytes - css.size(), ' ') + "*/\n";
     zip.add("main.css", css);
     bookPath = (work / "book.epub").string();
     zip.write(bookPath);
@@ -85,9 +87,17 @@ struct CssReadFailureTest : testing::Test {
     cssOffset = zip.payloadOffset("main.css");
   }
 
-  std::shared_ptr<Epub> open() const {
+  // `lent`: the region the load reads the book through, as a first open has the framebuffer.
+  std::shared_ptr<Epub> open(BuildArena* const lent = nullptr) const {
     auto epub = std::make_shared<Epub>(bookPath, (work / "cache").string());
-    EXPECT_TRUE(epub->load(true));
+    EXPECT_TRUE(epub->load(true, false, lent));
+    return epub;
+  }
+  std::shared_ptr<Epub> openWithFree(const uint32_t heap, BuildArena* const lent = nullptr) const {
+    const uint32_t before = ESP.getFreeHeap();
+    ESP.setFreeHeap(heap);
+    const auto epub = open(lent);
+    ESP.setFreeHeap(before);
     return epub;
   }
   static fs::path rulesCache(const Epub& epub) { return fs::path(epub.getCachePath()) / "css_rules.cache"; }
@@ -147,6 +157,17 @@ TEST_F(CssReadFailureTest, AStylesheetThereWasNoMemoryToReadIsReadAtTheNextOpen)
   }
   noFaults();
   EXPECT_TRUE(styled(open()));
+}
+
+// Read through the lent region it takes no block of the heap, so a small one is not why the read failed. Taken for the
+// reason, the one damaged stylesheet kept the rules of all others out of the book, at every open.
+TEST_F(CssReadFailureTest, ADamagedStylesheetReadThroughTheLentRegionIsLeftOutForGood) {
+  BuildArena lent(48 * 1024);
+  ASSERT_TRUE(lent.valid());
+  writeBook(0, 0, 100 * 1024);
+  failReads(cssOffset);
+  const HostLargestFreeBlock noneForARing(30 * 1024);
+  EXPECT_TRUE(fs::exists(rulesCache(*open(&lent))));
 }
 
 // The rules cache of a book opened before is gone (another firmware's, deleted): the list of stylesheets comes from
@@ -226,13 +247,7 @@ TEST_F(CssReadFailureTest, AChapterLaidOutWhenTheRulesDidNotReadIsCachedCssDegra
 // out once: they are whole as they are, and the next open, which tries again in vain, leaves them alone. It deleted
 // them, so every chapter was laid out again after every open. Once the stylesheets do compile they are laid out anew.
 TEST_F(CssReadFailureTest, ABookWhoseStylesNeverCompileKeepsItsChapters) {
-  const auto openShortOfHeap = [this] {
-    const uint32_t free = ESP.getFreeHeap();
-    ESP.setFreeHeap(20 * 1024);  // Epub::parseCssFiles asks for 24 KB and the stylesheet's size
-    const auto epub = open();
-    ESP.setFreeHeap(free);
-    return epub;
-  };
+  const auto openShortOfHeap = [this] { return openWithFree(20 * 1024); };  // Epub::parseCssFiles asks for 24 KB
   {
     const auto epub = openShortOfHeap();
     ASSERT_FALSE(fs::exists(rulesCache(*epub)));
@@ -250,6 +265,43 @@ TEST_F(CssReadFailureTest, ABookWhoseStylesNeverCompileKeepsItsChapters) {
   GfxRenderer renderer;
   EXPECT_FALSE(Section(epub, 0, renderer).loadSectionFile(params())) << "the plain chapter stayed";
   EXPECT_TRUE(styled(epub));
+}
+
+// How long a stylesheet is says nothing about the memory its rules take. It was skipped unless 24 KB and its size were
+// free, so on the X3, with 65 KB at a first open, a book with one of 40 KB or more had no styles at any open.
+TEST_F(CssReadFailureTest, ALongStylesheetCompilesOnTheHeapOfAnX3) {
+  for (const size_t kb : {40u, 72u, 127u}) {
+    SCOPED_TRACE(kb);
+    writeBook(0, 0, kb * 1024);
+    fs::remove_all(work / "cache");
+    const auto epub = openWithFree(64900);
+    EXPECT_TRUE(fs::exists(rulesCache(*epub)));
+    EXPECT_TRUE(styled(epub));
+  }
+}
+
+// What a long one does take is the inflate ring it is read through, 32 KB at most: from the lent region, or from the
+// heap, where it has to leave the 24 KB alone.
+TEST_F(CssReadFailureTest, TheInflateRingOfAStylesheetCountsWhereTheHeapHoldsIt) {
+  writeBook(0, 0, 100 * 1024);
+  EXPECT_FALSE(fs::exists(rulesCache(*openWithFree(55 * 1024))));
+  EXPECT_TRUE(fs::exists(rulesCache(*openWithFree(57 * 1024))));
+
+  fs::remove_all(work / "cache");
+  BuildArena lent(48 * 1024);
+  ASSERT_TRUE(lent.valid());
+  EXPECT_FALSE(fs::exists(rulesCache(*openWithFree(23 * 1024, &lent))));
+  EXPECT_TRUE(fs::exists(rulesCache(*openWithFree(25 * 1024, &lent))));
+
+  // One too small to read through is as none.
+  fs::remove_all(work / "cache");
+  BuildArena small(16 * 1024);
+  ASSERT_TRUE(small.valid());
+  EXPECT_FALSE(fs::exists(rulesCache(*openWithFree(55 * 1024, &small))));
+
+  // A short stylesheet has a short ring, and gone.css, which the book names but does not hold, has none.
+  writeBook();
+  EXPECT_TRUE(fs::exists(rulesCache(*openWithFree(26 * 1024))));
 }
 
 // Without a rules cache nothing is asked of the card for it but once a build. Every element looked for the file again,
