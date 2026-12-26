@@ -101,7 +101,9 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    (`LayoutPreviewPages::movesOn()`), so that no turn shows the same page again.
 7. **Left before that** (`savePlaceInText()`). The book's record then names the text the new layout is built to land on,
    beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's. For a
-   turn on to what is no text it names the text before that (`awaitedText()`), which is not on a later page.
+   turn on to what is no text it names the text before that (`awaitedText()`), which is not on a later page. Back at the
+   last whole layout (item 4), whose page can be one from before the turns made since, it names the text the page on
+   screen starts with (`readingOffset()`).
 
 Where there is no place, the chapter is laid out at each change as before: a chapter still being built when the tab
 opens, or one whose text no longer parses to the page's offset.

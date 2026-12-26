@@ -193,6 +193,27 @@ TEST(SavedPositionRestore, AChapterLeftBeforeItsNewLayoutIsDoneComesBackToItsTex
   expectOffsetOnPage(*after.section, landed, *offset);
 }
 
+// A book left right after a second change of its layout, with pages turned in between that were laid out alone
+// (EpubReaderActivity::goBackToWholeSection): the page and the paragraph in the record are from before those turns, the
+// text is that of the page on screen. The text says where the book opens, in a new layout and in the old one.
+TEST(SavedPositionRestore, TheTextWinsOverThePageAndTheParagraphOfAnotherPlace) {
+  auto before = build("other_place_before");
+  auto after = build("other_place_after", kSpine, /*viewportHeight=*/500);
+  const int pages = before.section->pageCount;
+  ASSERT_GT(pages, 2);
+  for (int page = 0; page < pages; ++page) {
+    const auto paragraph = before.section->getParagraphIndexForPage(static_cast<uint16_t>(page));
+    for (int turnedTo = 0; turnedTo < pages; ++turnedTo) {
+      SCOPED_TRACE("page " + std::to_string(page) + ", turned to " + std::to_string(turnedTo));
+      const auto offset = before.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(turnedTo));
+      ASSERT_TRUE(offset.has_value());
+      const auto target = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, paragraph.value_or(0), *offset);
+      expectOffsetOnPage(*after.section, resolve(target, *after.section), *offset);
+      expectOffsetOnPage(*before.section, resolve(target, *before.section), *offset);
+    }
+  }
+}
+
 TEST(SavedPositionRestore, OnlyATargetThatWaitsForItsTextNamesIt) {
   EXPECT_FALSE(EpubNavigationTarget::makePage(4).awaitedText(kSpine).has_value());
   EXPECT_FALSE(EpubNavigationTarget::makeParagraph(4, 2).awaitedText(kSpine).has_value());

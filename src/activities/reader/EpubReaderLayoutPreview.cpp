@@ -111,6 +111,9 @@ bool EpubReaderActivity::goBackToWholeSection() {
   layoutPreview_->page = whole.page;
   layoutPreview_->leadsTo = LayoutPreview::kNoPage;  // a page of the layout given up
   layoutPreview_->pageIsSections = whole.pageIsSections;
+  // Pages turned alone since `whole` was noted are not in its page: the reader's place is where the page on screen
+  // starts (readingOffset()), for a book left now, and for a change that lays the chapter out at once.
+  if (layoutPreview_->needed()) landedText_ = {currentSpineIndex, whole.page, layoutPreview_->place.offset};
   anchorNavTargetToCurrentPage();
   readerPhase_ = ReaderPhase::READING;
   backgroundBuildPercent_ = -1;
