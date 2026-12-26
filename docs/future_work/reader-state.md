@@ -29,13 +29,18 @@ chosen action: the menu's result applies `applyBookReaderOverrides()`, whose `re
 - Next step: take the position from `navTarget` (as `launchKOReaderSync()` does since #540), or
   run position-reading actions before the relayout.
 
-## A sync while a chapter is still building sends the chapter start
+## A sync right after a jump can send the chapter start
 
-A section dropped during an active build records no page count in `navTarget`
-(`resetSectionKeepingPosition()` sets `cachedPageCount` only when no build is live), so the no-section fallback of
-`launchKOReaderSync()` (`EpubReaderSync.cpp`) cannot use it and sends page 0/0.
+`placeForSync()` (`EpubReaderSync.cpp`) sends the text of the reader's page while its chapter is being laid out. A
+target that names no text has none to send until the build has come to it: a link's or a table-of-contents entry's
+anchor, a share of the chapter (Go to %), a page turned to before it was laid out. The sync then sends page 0/0.
 
-- Next step: record the page count the build has reached, or defer the sync until the build ends.
+- Next step: defer the sync until the build has come to the target.
+
+A remote record with a percentage and no usable XPath, applied by such a sync or by the one that runs before a book
+opens, lands on the start of its chapter: `ProgressMapper::toCrossPoint()` has no page count to take the share of.
+
+- Next step: hand the share itself to the reader, which knows the count once the chapter is laid out.
 
 ## Front matter skipped after a first-open pull
 

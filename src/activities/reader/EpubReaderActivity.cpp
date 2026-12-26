@@ -780,7 +780,7 @@ void EpubReaderActivity::onEnter() {
     navTarget = NavigationTarget::makePage(0);
   }
 
-  applyPendingSyncSession();
+  applyPendingSyncSession(hadSavedProgress);
   const bool bookmarkJumpApplied = applyPendingBookmarkJump();
 #if SERIAL_TEST_API
   applyPendingPercentJump();

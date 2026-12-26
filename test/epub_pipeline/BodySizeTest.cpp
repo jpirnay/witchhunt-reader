@@ -3,6 +3,7 @@
 // known (Section::BuildParams::measureBodySize), and the first with enough of it decides; detect() is the census on its
 // own, which styles the book's largest spine item without laying it out, and which the builds' counts are checked
 // against. The size is kept in the book's cache and forgotten when the CSS is compiled again.
+#include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -262,6 +263,21 @@ TEST_F(BodySizeTest, ALentRegionGivesTheSameAnswer) {
   EXPECT_EQ(detect(*epub).chars, found.chars);
   EXPECT_EQ(0u, lent.used()) << "the census left something in the region";
   EXPECT_GT(lent.highWater(), 0u) << "the census did not use the region";
+}
+
+// Rules there is no memory for are rules missed: the size counted without them is no answer.
+TEST_F(BodySizeTest, WithoutRoomForTheRulesItFails) {
+  std::string css = ".tx { font-size: small }\n";
+  for (int i = 0; i < 1000; ++i) css += ".x" + std::to_string(i) + " { font-weight: bold }\n";
+  auto epub = book(css, {paragraphs("tx", kProse, 40)});
+  epub->getCssParser()->clearCaches(/*evictEverything=*/true);
+  {
+    const HostLargestFreeBlock tight(4096);
+    EXPECT_TRUE(detect(*epub).failed);
+  }
+  const BodySize::Detected found = detect(*epub);
+  EXPECT_FALSE(found.failed);
+  EXPECT_EQ(89, found.pct);
 }
 
 // Decided once and kept: record() writes it, read() gives it back, a CSS compiled again forgets it.

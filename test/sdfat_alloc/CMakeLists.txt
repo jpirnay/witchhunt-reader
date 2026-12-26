@@ -52,6 +52,14 @@ target_compile_definitions(sdfat_host PUBLIC
 target_compile_options(sdfat_host PUBLIC -include "${CMAKE_CURRENT_SOURCE_DIR}/host/host_prelude.h")
 target_compile_options(sdfat_host PRIVATE -w)  # third-party code, as it ships
 
+# The same as the test builds have it, whose card reads can be made to fail (lib/hal/CardReadFault.h).
+add_library(sdfat_test_api_host STATIC ${SDFAT_HOST_SOURCES})
+foreach(property INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS
+        COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS)
+  set_target_properties(sdfat_test_api_host PROPERTIES ${property} "$<TARGET_PROPERTY:sdfat_host,${property}>")
+endforeach()
+target_compile_definitions(sdfat_test_api_host PUBLIC SERIAL_TEST_API=1)
+
 add_executable(SdFatAllocTest SdFatAllocTest.cpp)
 target_link_libraries(SdFatAllocTest PRIVATE crosspoint_test_common sdfat_host GTest::gtest_main)
 gtest_discover_tests(SdFatAllocTest)

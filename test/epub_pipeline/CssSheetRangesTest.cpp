@@ -407,7 +407,18 @@ TEST_F(CssSheetRangesTest, ASheetTableTheHeapRefusesDegradesTheChapterUntilItLoa
   EXPECT_EQ(lines.at("text.").align, CssTextAlign::Center) << "every sheet applies";
   EXPECT_TRUE(degraded) << "cached as if scoped: never rebuilt";
 
+  // Asked for again, and the card does not read it: still not this chapter's style, and the cache stays.
   cssSheetTableFaults().refuseLoads = 0;
+  const fs::path cacheFile = fs::path(epub->getCachePath()) / "css_rules.cache";
+  HalFile::failReadAt = static_cast<long>(fs::file_size(cacheFile)) - 2;
+  HalFile::failReadAtTimes = 1;
+  firstLines(epub, 0, &degraded);
+  EXPECT_EQ(HalFile::failReadAt, -1) << "the read never came";
+  HalFile::failReadAt = -1;
+  HalFile::failReadAtTimes = -1;
+  EXPECT_TRUE(degraded);
+  EXPECT_TRUE(fs::exists(cacheFile));
+
   lines = firstLines(epub, 0, &degraded);
   ASSERT_EQ(lines.count("text."), 1u);
   EXPECT_EQ(lines.at("text.").align, CssTextAlign::Justify);

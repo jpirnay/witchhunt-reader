@@ -61,17 +61,24 @@ std::string hashFor(const std::string& path, const DocumentMatchMethod method) {
 
 // The caller holds the render lock (see above).
 bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
-  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && readerPhase_ == ReaderPhase::READING;
+  // Under a page laid out alone (a change on the Layout tab) the section is of the layout before, on the page before
+  // the turns since: not the reader's place.
+  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && !sectionStale() &&
+         readerPhase_ == ReaderPhase::READING;
 }
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads
 // `epub`'s metadata cache.
-KOReaderPosition EpubReaderActivity::currentKoPosition(const int page, const int pageCount) const {
+KOReaderPosition EpubReaderActivity::currentKoPosition(const int page, const int pageCount,
+                                                       const std::optional<uint32_t> text) const {
   CrossPointPosition pos{};
   pos.spineIndex = currentSpineIndex;
   pos.pageNumber = page;
   pos.totalPages = pageCount;
-  if (section) {
+  if (text) {
+    pos.visibleTextOffset = *text;
+    pos.hasVisibleTextOffset = true;
+  } else if (section) {
     if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
       pos.visibleTextOffset = *off;
       pos.hasVisibleTextOffset = true;
@@ -435,14 +442,15 @@ void EpubReaderActivity::maybeAutoPushOnSleep() {
   if (!epub || !section) {
     return;
   }
-  const auto [page, total] = place;
-  if (page < 0 || total <= 0) {
+  if (place.page < 0 || (place.pageCount <= 0 && !place.text)) {
     return;
   }
 
-  saveProgress(currentSpineIndex, page, total);
-  const KOReaderPosition local = currentKoPosition(page, total);
-  KOReaderAutoSync::stashSleepPush(epub->getPath(), local, currentSpineIndex, page, epub->getTitle(),
+  // With the text: of a chapter being laid out anew the page number is the old layout's, and a power cut before
+  // onExit() saves would leave the book on it.
+  saveProgress(currentSpineIndex, place.page, place.pageCount, std::nullopt, std::nullopt, place.text);
+  const KOReaderPosition local = currentKoPosition(place.page, place.pageCount, place.text);
+  KOReaderAutoSync::stashSleepPush(epub->getPath(), local, currentSpineIndex, place.page, epub->getTitle(),
                                    epub->getAuthor());
 }
 
