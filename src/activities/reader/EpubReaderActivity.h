@@ -865,19 +865,19 @@ class EpubReaderActivity final : public Activity {
   // always get. No-op without a resident buffer, a queue, or while a background build holds the
   // borrow. Returns true when at least one image was resolved.
   bool resolvePendingImageHeadersFromFramebuffer();
-  // Note text for each of currentPageFootnotes, for the footnote list activity (empty strings
-  // where the store has no entry). A pure read: note text is resolved by the section build that
-  // needs it, never by opening the list.
-  // Kind, and with `withPreviews` note text, for each of currentPageFootnotes: for the footnote list, and (kind only)
-  // for the footnote sheet's notes (pageNotes). One rule for both. The preview store decides once it opens for the
-  // chapter, in one pass: a hit gives the preview AND says the link is a note, a miss says it is navigation. Without it
-  // the link's own text decides, by the test the store's scan uses (FootnoteShape::isMarkerText): "12", "*", "[3]" are
-  // notes, "Chapter 2" is not. Takes the render lock itself.
+  // Kind of each of currentPageFootnotes, and where its note text stands: for the footnote list, and (kind only) for
+  // the footnote sheet's notes (pageNotes). One rule for both. The preview store decides once it opens for the chapter,
+  // in one pass: a hit gives the text's place AND says the link is a note, a miss says it is navigation. Without it the
+  // link's own text decides, by the test the store's scan uses (FootnoteShape::isMarkerText): "12", "*", "[3]" are
+  // notes, "Chapter 2" is not. A pure read: note text is resolved by the section build that needs it, never by opening
+  // the list. Both hold Page::MAX_FOOTNOTES_PER_PAGE entries at most. Takes the render lock itself.
   struct PageLinkInfo {
-    std::vector<std::string> previews;  // empty where the store has no text, or not asked for
-    std::vector<uint8_t> isNote;        // 1 = footnote, 0 = navigation
+    std::vector<uint32_t> textAt;  // in the preview store (FootnotePreviews::TextReader); NO_TEXT where it has none
+    std::vector<uint8_t> isNote;   // 1 = footnote, 0 = navigation
   };
-  PageLinkInfo pageLinkInfoForCurrentPage(bool withPreviews = true);
+  PageLinkInfo pageLinkInfoForCurrentPage();
+  // The page's links in a list, to pick one from.
+  void openFootnoteList();
   // Clamp currentSpineIndex into [0, spineCount]. spineCount itself is the finished-book sentinel.
   void clampSpineIndex(int spineCount);
   // Compute oriented + padded margins and the derived viewport for this render.
