@@ -66,7 +66,7 @@ struct EpubNavigationTarget {
   // before it is meant.
   using PicturePage = EpubProgressRecord::PicturePage;
   PicturePage picture;
-  // Kind::Page from makeSavedPage(): a number of the layout it was saved in.
+  // Kind::Page from makeSavedPage(), or that at its text (atItsText): a number of the layout it was saved in.
   bool savedPage = false;
   // The place the book was opened at: progress.bin says it already, with more than a target can, or there is none.
   bool asOpened = false;
@@ -192,6 +192,7 @@ struct EpubNavigationTarget {
   [[nodiscard]] bool awaitsItsText() const { return kind == Kind::Page && restoreOffset != kNoOffset; }
   [[nodiscard]] EpubNavigationTarget atItsText() const {
     EpubNavigationTarget t = makeVisibleOffset(restoreOffset, page);
+    t.savedPage = true;
     t.cachedSpineIdx = cachedSpineIdx;
     t.cachedPageCount = cachedPageCount;
     t.picture = picture;

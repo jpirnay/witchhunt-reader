@@ -223,14 +223,20 @@ TEST(EpubProgressRecord, AVisibleOffsetFitsBehindTheLongestLabel) {
   EXPECT_EQ(77u, *EpubProgressRecord::decode(data, size, BookFormat::Epub)->visibleOffset);
 }
 
-// A page with nothing but a picture: which of those before the text. One torn inside it is a page of text, as before.
+// A page with nothing but a picture: which of those before the text, or that it is none of them. One torn inside it
+// does not say, nor does one from before it was written.
 TEST(EpubProgressRecord, ThePictureOfAnOffsetRoundTrips) {
   EpubProgressRecord r = sample();
   r.shown = EpubProgressRecord::Shown{12, 40, "(42)"};
   r.visibleOffset = 77;
+  using PicturePage = EpubProgressRecord::PicturePage;
   uint8_t data[EpubProgressRecord::kMaxSize];
   const size_t withoutOne = r.encode(data, BookFormat::Epub);
-  EXPECT_LT(EpubProgressRecord::decode(data, withoutOne, BookFormat::Epub)->picture.number, 0);
+  EXPECT_EQ(PicturePage::kUnknown, EpubProgressRecord::decode(data, withoutOne, BookFormat::Epub)->picture.number);
+
+  r.picture = {PicturePage::kNone, 0};
+  ASSERT_EQ(withoutOne + 4, r.encode(data, BookFormat::Epub));
+  EXPECT_EQ(PicturePage::kNone, EpubProgressRecord::decode(data, withoutOne + 4, BookFormat::Epub)->picture.number);
 
   r.picture = {0, 2};
   const size_t size = r.encode(data, BookFormat::Epub);
@@ -239,7 +245,7 @@ TEST(EpubProgressRecord, ThePictureOfAnOffsetRoundTrips) {
     const auto back = EpubProgressRecord::decode(data, cut, BookFormat::Epub);
     ASSERT_TRUE(back.has_value()) << cut;
     EXPECT_EQ(77u, back->visibleOffset.value_or(0)) << cut;
-    EXPECT_EQ(cut == size ? 0 : -1, back->picture.number) << cut;
+    EXPECT_EQ(cut == size ? 0 : PicturePage::kUnknown, back->picture.number) << cut;
     EXPECT_EQ(cut == size ? 2 : 0, back->picture.of) << cut;
   }
 }

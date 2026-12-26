@@ -53,7 +53,9 @@ struct EpubProgressRecord {
 
   // Which of the pages with nothing but pictures that start at one offset, before the page with the text there.
   struct PicturePage {
-    int number = -1;  // 0 the first; -1 none of them, the page with the text
+    static constexpr int kNone = -1;     // the page with the text
+    static constexpr int kUnknown = -2;  // nobody asked, or the record is from before this was written
+    int number = kUnknown;               // 0 the first
     int of = 0;  // how many there are; 0 not known: a build has not come to that text, or the heap ran out before it
   };
   PicturePage picture;  // with a visibleOffset only
@@ -93,8 +95,8 @@ struct EpubProgressRecord {
     const size_t end = 14 + labelLength;
     if (!visibleOffset) return end;
     put32(out + end, *visibleOffset);
-    if (picture.number < 0) return end + 4;
-    put16(out + end + 4, picture.number);
+    if (picture.number == PicturePage::kUnknown) return end + 4;
+    put16(out + end + 4, picture.number);  // kNone as 0xFFFF
     put16(out + end + 6, picture.of);
     return end + 8;
   }
@@ -125,7 +127,9 @@ struct EpubProgressRecord {
         r.shown = std::move(s);
         const uint8_t* text = data + 14 + labelLength;
         if (size >= 14 + labelLength + 4) r.visibleOffset = get32(text);
-        if (size >= 14 + labelLength + 8) r.picture = {get16(text + 4), get16(text + 6)};
+        if (size >= 14 + labelLength + 8) {
+          r.picture = {static_cast<int16_t>(get16(text + 4)), get16(text + 6)};
+        }
       }
     }
     return r;
