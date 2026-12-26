@@ -5875,11 +5875,14 @@ bool ChapterHtmlSlimParser::secondPageStart(PagePreview& preview) const {
   if (paragraphLutPerPage.size() - pageStartsAwaitingElement_ > 1) {
     preview.end = paragraphLutPerPage[1].visibleTextOffset;
     preview.endsAtText = secondPageStartsWithText_;
-    return true;
+  } else if (paragraphLutPerPage.size() == 1 && currentPageVisibleOffsetSet_) {
+    preview.end = currentPageVisibleOffset_;
+    preview.endsAtText = pageStartsWithText_;
+  } else {
+    preview.hasText = visibleTextOffset_ > preview.offset;  // all of it so far is on the first page
+    return false;
   }
-  if (paragraphLutPerPage.size() != 1 || !currentPageVisibleOffsetSet_) return false;
-  preview.end = currentPageVisibleOffset_;
-  preview.endsAtText = pageStartsWithText_;
+  preview.hasText = preview.end > preview.offset;
   return true;
 }
 

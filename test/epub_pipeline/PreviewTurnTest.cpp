@@ -565,6 +565,24 @@ TEST_F(PreviewTurn, BackToTheMarkerThatEndsThePageOfTheTextBefore) {
   EXPECT_EQ(1, turn(kBack));
 }
 
+// The chapter ends on the page, with no text on it: its first marker is like the second, which the chapter's page with
+// the same pictures has.
+TEST_F(PreviewTurn, BackFromTheChaptersLastPageWithoutText) {
+  ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 9) + "<ul><li>" + picture("a") + "</li><li>" + picture("b") + "</li></ul>",
+                               {png("a", 100, 96), png("b", 100, 96)}));
+  ASSERT_EQ(words("l", 1, 9) + " * | <a> * <b>", shape(*chapter_));
+  ASSERT_NO_FATAL_FAILURE(alone("<ul>"));
+  ASSERT_EQ("* <a> * <b>", joined(shown_));
+  ASSERT_EQ(UINT32_MAX, place_.end);
+  EXPECT_EQ(0, turn(kBack));
+
+  // With text on it, the page is known by that as any other.
+  ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 10) + picture("full") + "<p>b1</p>"));
+  ASSERT_NO_FATAL_FAILURE(alone("<p>b1</p>"));
+  ASSERT_EQ(UINT32_MAX, place_.end);
+  EXPECT_EQ(1, turn(kBack));
+}
+
 // A page with text is not looked for there first: the line it starts with ends that page too, before the picture.
 TEST_F(PreviewTurn, BackToThePictureBetweenTwoLinesAlike) {
   ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 9) + "<p>x1</p>" + picture("half") + "<p>x1</p><p>b1</p>"));

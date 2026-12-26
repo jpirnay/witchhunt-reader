@@ -33,7 +33,7 @@ void EpubNavigationTarget::turnOff(Section& shown, const PagePreview& place, con
     return;
   }
   turn = forward ? Turn::Forward : Turn::Back;
-  turnsFromText = place.end > place.offset;
+  turnsFromText = place.hasText;
   if (const auto page = readPage(shown, 0)) turnsFrom = forward ? PageLook(*page).last : PageLook(*page).first;
 }
 

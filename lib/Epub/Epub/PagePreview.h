@@ -41,6 +41,8 @@ struct PagePreview {
   // And whether that page starts with a line of the chapter's text, which can be found by its offset: not with a
   // picture, a rule or a table, nor with a line that is not in the source (a list item's marker, a picture's name).
   bool endsAtText = false;
+  // Whether any of the chapter's text is on the page: `end` does not tell where the chapter ends on it.
+  bool hasText = false;
 
   // The chapter's start: it is fed as it stands.
   bool fromStart() const { return tagCount == 0; }

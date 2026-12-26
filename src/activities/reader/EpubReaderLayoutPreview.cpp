@@ -324,7 +324,7 @@ std::optional<int> EpubReaderActivity::previewedPageInSection() const {
   }
   const auto next = sectionPageAt(place.end);
   if (!next) return std::nullopt;
-  const bool picture = place.end <= place.offset;  // no text on it
+  const bool picture = !place.hasText;
   const uint32_t lastEnd = picture ? place.offset : place.end;
   int last = -1;
   if (lastEnd > 0) {
