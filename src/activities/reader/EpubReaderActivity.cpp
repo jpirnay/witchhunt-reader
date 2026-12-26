@@ -1815,6 +1815,8 @@ void EpubReaderActivity::startActivityForResult(std::unique_ptr<Activity>&& acti
                                      {
                                        RenderLock lock(*this);
                                        dropStagedPageWork("Screen closed");
+                                       // A page or an Indexing popup a running build drew once is under that screen.
+                                       oweBuildPageAfterOverlay();
                                      }
                                      if (handler) handler(result);
                                    });
@@ -6545,6 +6547,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
   const int built = static_cast<int>(section->activeBuildPageCount());
   // Or the page laid out alone, where that is the one on screen: it needs nothing of the build.
   const bool preview = previewShown();
+  bool notDrawn = false;
   if (preview || (navTarget.kind == NavigationTarget::Kind::Page && target >= 0 && target < built)) {
     if (target == buildDisplayedPage_) {
       if (liveOverlayOpen())
@@ -6581,6 +6584,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
     // Image page or load failure: fall through to the popup until the build completes. The
     // page (and its bytes in the block) go first, then the block.
     if (drawBlock.valid()) drawArena->release(drawBlock);
+    notDrawn = true;
   }
 
   // Under the live bars the page they cover stays until the build reaches the text: the popup would land on them, and
@@ -6596,6 +6600,14 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
     // The popup covers the page, so the links under it must stop answering taps -- following a
     // marker nobody can see would be the phantom-target bug with an extra step.
     TapTargets::readerLinks().invalidate();
+    // And the page is to be drawn again should the reader turn back to it, unless it is the one that could not be.
+    if (!notDrawn) buildDisplayedPage_ = -1;
+    // A jump within the file leaves its HALF to the page that replaces the popup, as one into another file does
+    // (buildSection's halfOnContentPage).
+    if (renderer.fastRefreshNeedsHostFrame() && renderer.hasRefreshOverridePending()) {
+      renderer.clearRefreshOverride();
+      forceHalfRefreshAfterPopup_ = true;
+    }
     // Where the loop task's slices can run through the popup's refresh, it ships async and is waited for as a page the
     // build drew is (IndexingPopupGate::buildsThroughPopup): the build used to sit out its waveform behind the lock.
     const bool buildThrough = IndexingPopupGate::buildsThroughPopup(ReaderUtils::indexingPopupPanel(renderer));
