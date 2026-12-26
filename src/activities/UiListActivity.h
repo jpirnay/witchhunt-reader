@@ -130,7 +130,8 @@ class UiListActivity : public Activity, protected UiAppHost {
   void moveSelectionTo(int index);
   // A page turn: select `row` with the screen starting at `top` (ListGrammar::page() decides both).
   void showRowPage(int row, int top);
-  // The list just drawn has moved and has to be drawn again (ListViewport::moved()). For render(), a few times at most.
+  // The list just drawn has moved and has to be drawn again (ListViewport::moved()). For render(), a few times at most:
+  // asked only where another drawing can follow, as it moves the list's top itself.
   bool listMoved();
 
   freeink::ui::ListNav nav;

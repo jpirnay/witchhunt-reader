@@ -85,7 +85,7 @@ std::string MenuListActivity::getItemValueString(int index) const { return menuI
 void MenuListActivity::drawMenuList(const Rect& rect) {
   listRect = rect;
   renderUi();
-  for (int pass = 0; listMoved() && pass < 8; ++pass) {
+  for (int pass = 0; pass < 8 && listMoved(); ++pass) {
     renderer.fillRect(rect.x, rect.y, rect.width, rect.height, false);
     renderUi();
   }
