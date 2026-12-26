@@ -43,7 +43,15 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 158;  // v158: a chapter that ends at an error of its markup keeps its last
+constexpr uint8_t SECTION_FILE_VERSION = 160;  // v160: a stylesheet's `float: none` and `line-height: normal` take a
+                                               // lower rule's value off;
+                                               // v159: a book tagged "zho" is laid out as one tagged "zh" (every
+                                               // three-letter code), and by the first dc:language
+                                               // that names one; <a name> is in the anchor map; a
+                                               // chapter whose place is inside its heading starts
+                                               // its page with the heading; an id before a picture
+                                               // names the picture's page;
+                                               // v158: a chapter that ends at an error of its markup keeps its last
                                                // page up to the error, a table's rows included, and a heading file
                                                // with such an error is not laid out with the next file;
                                                // v156: a table's rows have room for larger words and, under a tight
@@ -3323,6 +3331,7 @@ void Section::warmAllImageCaches(const int xOffset, const int yOffset, const boo
 // BookMetadataCache), then streams through on-disk anchors matching only those, stopping as
 // soon as all are found.
 void Section::buildTocBoundariesFromFile(FsFile& f) {
+  tocBoundaries.clear();  // a section laid out and then loaded has them already
   const int startTocIndex = epub->getTocIndexForSpineIndex(spineIndex);
   if (startTocIndex < 0) return;
 
@@ -3719,6 +3728,7 @@ std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex)
   // Each LUT entry stores the paragraph index at page-break time — i.e. the last
   // <p> whose start tag had been seen while page i was being laid out. Paragraph
   // P therefore first appears on the smallest i where storedPIdx[i] >= P.
+  uint16_t pagePIdx = 0;
   for (uint16_t i = 0; i < count; i++) {
     const uint32_t entryOffset = paragraphLutEntryOffset(lutStart, i) + sizeof(uint32_t);
     const uint64_t requiredOffset = static_cast<uint64_t>(entryOffset) + sizeof(uint16_t);
@@ -3727,7 +3737,6 @@ std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex)
       return std::nullopt;
     }
     f.seek(entryOffset);
-    uint16_t pagePIdx;
     serialization::readPod(f, pagePIdx);
     if (pagePIdx >= pIndex) {
       f.close();
@@ -3736,6 +3745,8 @@ std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex)
   }
 
   f.close();
+  // Past the chapter's last paragraph: its last page. None counted (wrapped, see above): the number says nothing.
+  if (pagePIdx == 0) return std::nullopt;
   return static_cast<uint16_t>(count - 1);
 }
 
@@ -3790,6 +3801,7 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
   // Mirror getPageForParagraphIndex: each entry stores the running li count at page-break
   // time, so the target li first appears on the smallest i where storedLiIdx[i] >= liIndex.
   // The listItemIndex field follows visibleTextOffset + paragraphIndex within each entry.
+  uint16_t pageLiIdx = 0;
   for (uint16_t i = 0; i < count; i++) {
     const uint32_t entryOffset = paragraphLutEntryOffset(lutStart, i) + sizeof(uint32_t) + sizeof(uint16_t);
     const uint64_t requiredOffset = static_cast<uint64_t>(entryOffset) + sizeof(uint16_t);
@@ -3798,7 +3810,6 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
       return std::nullopt;
     }
     f.seek(entryOffset);
-    uint16_t pageLiIdx;
     serialization::readPod(f, pageLiIdx);
     if (pageLiIdx >= liIndex) {
       f.close();
@@ -3807,6 +3818,7 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
   }
 
   f.close();
+  if (pageLiIdx == 0) return std::nullopt;  // no list item counted, as for the paragraphs above
   return static_cast<uint16_t>(count - 1);
 }
 

@@ -165,8 +165,6 @@ void NetworkModeSelectionActivity::buildScreen(UiScreen& screen) {
   auto props = listProps(screen);
   props.items = rowItems;
   props.count = static_cast<uint16_t>(rowCount);
-  props.subtitleText = screen.theme().smallText;
-  props.subtitleText.maxLines = 2;
   addList(screen, props, /*hasSubtitle=*/true);
 }
 

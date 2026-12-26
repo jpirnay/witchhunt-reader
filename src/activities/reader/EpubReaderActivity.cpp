@@ -80,6 +80,7 @@
 #include "InPlaceBuildGate.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
+#include "LastPushFile.h"
 #include "LayoutPreview.h"
 #include "LayoutPreviewPages.h"
 #include "MappedInputManager.h"
@@ -771,13 +772,18 @@ void EpubReaderActivity::onEnter() {
     }
     f.close();
   }
+  bool placeIsOurs = hadSavedProgress;
   if (currentSpineIndex < 0 || currentSpineIndex >= epub->getSpineItemsCount()) {
     LOG_ERR("ERS", "Invalid saved spine index %d (valid 0..%d), resetting to start", currentSpineIndex,
             epub->getSpineItemsCount() > 0 ? epub->getSpineItemsCount() - 1 : 0);
     currentSpineIndex = 0;
     navTarget = NavigationTarget::makePage(0);
+    placeIsOurs = false;
   }
   navTarget.asOpened = true;
+  // The start of a book whose place is lost is not one the reader went back to: known as our last push, the server's
+  // record would be overwritten with it (keptPlace).
+  if (!placeIsOurs) LastPushFile::save(epub->getCachePath(), std::nullopt);
 
   applyPendingSyncSession(hadSavedProgress);
   const bool bookmarkJumpApplied = applyPendingBookmarkJump();
@@ -3914,11 +3920,15 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const ui
   if (!offset) {
     // Without one, the star's page while it was counted in the layout the chapter will be shown in, no parse either.
     if (expectedLayout != 0 && anchor.layout == expectedLayout) return target;
-    if (anchor.xpath.empty() || anchor.mappingFailed) return target;
-    // Else its XPath, in the secondary framebuffer, as stepStarredPages() parses. The page drawn next is the one
-    // jumped to, not one patched over the page on screen.
-    ScratchLend lend(renderer, quietLendKeeps());
-    offset = StarAnchoring::textOffset(bookmarkStore, *index, epub, lend.arena());
+    if (anchor.mappingFailed) return target;
+    if (anchor.xpath.empty()) {
+      offset = StarAnchoring::textOffset(bookmarkStore, *index, epub);  // no parse: the offset it has, or none
+    } else {
+      // Else its XPath, in the secondary framebuffer, as stepStarredPages() parses. The page drawn next is the one
+      // jumped to, not one patched over the page on screen.
+      ScratchLend lend(renderer, quietLendKeeps());
+      offset = StarAnchoring::textOffset(bookmarkStore, *index, epub, lend.arena());
+    }
     if (!offset) return target;
   }
   starsSettledFor_ = {};  // the star's text is known now: it settles without a parse

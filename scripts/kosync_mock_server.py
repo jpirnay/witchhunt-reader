@@ -130,7 +130,8 @@ DIALECTS: dict[str, dict] = {
     },
 }
 
-PROGRESS_PATH = re.compile(r"^/syncs/progress/([0-9a-fA-F]+)$")
+# The firmware asks with ?position_kinds=..., which a server that does not know it ignores.
+PROGRESS_PATH = re.compile(r"^/syncs/progress/([0-9a-fA-F]+)(?:\?.*)?$")
 
 
 class MockState:

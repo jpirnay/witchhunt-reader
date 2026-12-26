@@ -178,6 +178,35 @@ TEST(CssCascade, ClassBeatsAnElementRuleThatComesLater) {
   expectWeight(css, {"p", "a"}, CssFontWeight::Bold);
 }
 
+// An explicit `float: none` takes a lower rule's float off. The compiled cache kept the value and lost that it was
+// declared, so the picture stayed floated in every store but the in-RAM parse.
+TEST(CssCascade, FloatNoneTakesALowerRulesFloatOff) {
+  const std::vector<std::string> css = {"img { float: left; }\n.plate { float: none; }\n"};
+  resolveEverywhere(css, {"img", "plate"}, [](const Store store, const CssStyle& style) {
+    EXPECT_TRUE(style.hasCssFloat()) << storeName(store);
+    EXPECT_EQ(style.cssFloat, CssFloat::None) << storeName(store);
+  });
+  resolveEverywhere(css, {"img", ""}, [](const Store store, const CssStyle& style) {
+    EXPECT_EQ(style.cssFloat, CssFloat::Left) << storeName(store);
+  });
+}
+
+// `line-height: normal` takes a lower rule's line height off, and `initial` is the same value. The parser read both as
+// nothing declared, so the lower rule's value stayed.
+TEST(CssCascade, LineHeightNormalTakesALowerRulesValueOff) {
+  for (const char* value : {"normal", "initial"}) {
+    const std::vector<std::string> css = {std::string("p { line-height: 2; }\n.plain { line-height: ") + value +
+                                          "; }\n"};
+    resolveEverywhere(css, {"p", "plain"}, [&](const Store store, const CssStyle& style) {
+      EXPECT_TRUE(style.hasLineHeight()) << value << " " << storeName(store);
+      EXPECT_EQ(style.lineHeightEm.raw(), 0u) << value << " " << storeName(store);
+    });
+    resolveEverywhere(css, {"p", ""}, [&](const Store store, const CssStyle& style) {
+      EXPECT_EQ(style.lineHeightEm, TextScale::ratio(2, 1)) << storeName(store);
+    });
+  }
+}
+
 // An id beats any number of classes and elements, wherever it stands.
 TEST(CssCascade, IdBeatsClassesAndElements) {
   const std::vector<std::string> css = {

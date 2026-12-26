@@ -5,10 +5,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <initializer_list>
 
 #include "ReaderLayoutValues.h"
 #include "components/UiFontSlots.h"
+#include "components/UiTextRoom.h"
 
 // The reader bars' Layout tab, laid out: FreeInkUI only, like ReaderBarsLayout, which draws it above its tab bar, and
 // laid out by test/reader_bars_layout at every board's size.
@@ -267,15 +267,6 @@ inline void drawText(fui::DrawTarget& target, const fui::Rect& rect, const char*
   target.text(rect, text, style);
 }
 
-// The first of `fonts` that has `text` in `width`, the last where none has.
-inline fui::FontId fitFont(const fui::DrawTarget& target, const char* text, const fui::TextStyle& style,
-                           const int width, const std::initializer_list<fui::FontId> fonts) {
-  for (const fui::FontId font : fonts) {
-    if (!text || target.measureText(font, text, style).width <= width) return font;
-  }
-  return *(fonts.end() - 1);
-}
-
 // A label over its value, centred in `rect`; or on one line, the label left and the value right, each with the room the
 // other leaves. A text with no room goes down a face, and is cut in the smallest.
 inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& theme, const fui::Rect& rect,
@@ -312,8 +303,8 @@ inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& t
     label.align = value.align = fui::TextAlign::Center;
     // The two lines stay where they are in the cells beside this one, whatever face a text takes.
     const fui::FontId small = theme.smallText.font;
-    label.font = fitFont(target, cell.label, label, labelRect.width, {small, FONT_SLOT_FIT});
-    value.font = fitFont(target, cell.value, value, valueRect.width, {value.font, small, FONT_SLOT_FIT});
+    label.font = UiTextRoom::fitFont(target, cell.label, label, labelRect.width, {small, FONT_SLOT_FIT});
+    value.font = UiTextRoom::fitFont(target, cell.value, value, valueRect.width, {value.font, small, FONT_SLOT_FIT});
   }
   if (cell.label) target.text(labelRect, cell.label, label);
   if (cell.value) target.text(valueRect, cell.value, value);

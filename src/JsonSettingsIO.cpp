@@ -183,6 +183,8 @@ bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path, const
   sync["resultHasListItemIndex"] = s.koReaderSyncSession.resultHasListItemIndex;
   sync["resultVisibleOffset"] = s.koReaderSyncSession.resultVisibleOffset;
   sync["resultHasVisibleOffset"] = s.koReaderSyncSession.resultHasVisibleOffset;
+  sync["resultSpineShare"] = s.koReaderSyncSession.resultSpineShare;
+  sync["resultHasSpineShare"] = s.koReaderSyncSession.resultHasSpineShare;
   sync["postAction"] = static_cast<uint8_t>(s.koReaderSyncSession.postAction);
   sync["postActionTarget"] = s.koReaderSyncSession.postActionTarget;
   sync["autoPullEpubPath"] = s.koReaderSyncSession.autoPullEpubPath;
@@ -265,6 +267,8 @@ bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {
   s.koReaderSyncSession.resultHasListItemIndex = sync["resultHasListItemIndex"].as<bool>();
   s.koReaderSyncSession.resultVisibleOffset = sync["resultVisibleOffset"].as<uint32_t>();
   s.koReaderSyncSession.resultHasVisibleOffset = sync["resultHasVisibleOffset"].as<bool>();
+  s.koReaderSyncSession.resultSpineShare = sync["resultSpineShare"].as<uint32_t>();
+  s.koReaderSyncSession.resultHasSpineShare = sync["resultHasSpineShare"].as<bool>();
   s.koReaderSyncSession.postAction =
       static_cast<KOReaderSyncPostAction>(sync["postAction"] | static_cast<uint8_t>(KOReaderSyncPostAction::Reader));
   s.koReaderSyncSession.postActionTarget = sync["postActionTarget"] | std::string("");

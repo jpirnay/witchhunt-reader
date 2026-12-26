@@ -100,7 +100,7 @@ constexpr size_t MAX_SELECTOR_LENGTH = 256;
 constexpr size_t CSS_LENGTH_FIELD_COUNT = 11;
 constexpr size_t CSS_LENGTH_BYTES = sizeof(int32_t) + sizeof(uint8_t);
 // Layout: 4 enum bytes + 11 lengths + display byte + definedBits uint16 + 3 vertAlign bytes (value, defined and
-//         percent flags, the length; v35) + cssFloat byte
+//         percent flags, the length; v35) + cssFloat byte (bits 0-1 = value, bit 2 = defined; v42)
 //         + smallCaps byte (bit 2 = text-emphasis defined, bits 3-6 = its mark; v31) + fontSizeMultiplier u32 +
 //         fontSize flags byte + block flags byte (list-style-type / pageBreakBefore / pageBreakAfter value+defined
 //         pairs; the list-style-type's upper two bits are bits 6-7; v40)
@@ -109,8 +109,8 @@ constexpr size_t CSS_LENGTH_BYTES = sizeof(int32_t) + sizeof(uint8_t);
 //         + line-height in ems (u32; defined is bit 3 of the font-size flags byte; v30; text-transform is bits 4-6
 //           of that byte, v39)
 //         Lengths are 16.16 (CssLength), the multiplier and the line-height TextScale (v37; floats before)
-//         + the flow word (uint16: writing-mode, direction, text-combine-upright, text-orientation,
-//           unicode-bidi; packFlow; v30; white-space, v35)
+//         + the flow word (uint16: writing-mode, direction, text-combine-upright, unicode-bidi; packFlow; v30;
+//           white-space, v35)
 //         + the initial-letter byte (CssStyle::initialLetter; v35)
 //         + the box (CssBox's three bytes: the borders, the background and the <hr> facts; v35)
 constexpr size_t CSS_FIXED_STYLE_BYTES =
@@ -834,19 +834,6 @@ bool CssParser::interpretWritingMode(const std::string_view v, CssWritingMode& o
   return true;
 }
 
-bool CssParser::interpretTextOrientation(const std::string_view v, CssTextOrientation& out) {
-  if (v == "mixed" || v == "use-glyph-orientation" || v == "initial") {
-    out = CssTextOrientation::Mixed;
-  } else if (v == "upright") {
-    out = CssTextOrientation::Upright;
-  } else if (v == "sideways" || v == "sideways-right") {
-    out = CssTextOrientation::Sideways;
-  } else {
-    return false;
-  }
-  return true;
-}
-
 bool CssParser::interpretTextCombine(const std::string_view v, CssTextCombine& out) {
   // text-combine-upright: none | all | digits [2-4]; -webkit-text-combine and -epub-text-combine: horizontal [n];
   // -ms-text-combine-horizontal takes the unprefixed values.
@@ -973,6 +960,11 @@ bool CssParser::interpretInitialLetter(const std::string_view v, uint8_t& out) {
 bool CssParser::interpretLineHeight(const std::string_view v, TextScale& em) {
   // A multiple of the element's font size, as CSS has it. px and pt are taken at CSS's 16 px medium, so a book written
   // in pixels keeps its ratio to the text. Clamped to what a page can sensibly show; zero and below are not a value.
+  // normal, which is also the initial value, is 0: declared, so that it takes a lower rule's or a parent's value off.
+  if (v == "normal" || v == "initial") {
+    em = TextScale::fromRaw(0);
+    return true;
+  }
   CssNumber number;
   std::string_view unit;
   if (!splitLength(v, number, unit)) return false;
@@ -1429,9 +1421,6 @@ void CssParser::parseDeclarationIntoStyle(const std::string_view decl, CssStyle&
   if (propNameBuf == "writing-mode" || propNameBuf == "-webkit-writing-mode" || propNameBuf == "-epub-writing-mode" ||
       propNameBuf == "-ms-writing-mode") {
     interpretWritingMode(propValueBuf, style.writingMode);
-  } else if (propNameBuf == "text-orientation" || propNameBuf == "-webkit-text-orientation" ||
-             propNameBuf == "-epub-text-orientation") {
-    interpretTextOrientation(propValueBuf, style.textOrientation);
   } else if (propNameBuf == "text-combine-upright" || propNameBuf == "-webkit-text-combine" ||
              propNameBuf == "-epub-text-combine" || propNameBuf == "-ms-text-combine-horizontal") {
     interpretTextCombine(propValueBuf, style.textCombine);
@@ -2554,19 +2543,20 @@ void CssParser::logResolveStats(const char* context) const {
 }
 
 namespace {
-// The flow properties (CssStyle's writingMode, direction, textCombine, textOrientation, unicodeBidi) and whiteSpace,
-// packed the same way in the rule cache's payload and in the arena's records: bits 0-1, 2-3, 4-6, 7-8, 9-11 and 12-14,
-// each 0 when unset.
+// The flow properties (CssStyle's writingMode, direction, textCombine, unicodeBidi) and whiteSpace, packed the same way
+// in the rule cache's payload and in the arena's records: bits 0-1, 2-3, 4-6, 9-11 and 12-14, each 0 when unset. Bits
+// 7-8 are free: they held text-orientation, which nothing read.
 uint16_t packFlow(const CssStyle& s) {
   return static_cast<uint16_t>(
       (static_cast<unsigned>(s.writingMode) & 3u) | ((static_cast<unsigned>(s.direction) & 3u) << 2) |
-      ((static_cast<unsigned>(s.textCombine) & 7u) << 4) | ((static_cast<unsigned>(s.textOrientation) & 3u) << 7) |
-      ((static_cast<unsigned>(s.unicodeBidi) & 7u) << 9) | ((static_cast<unsigned>(s.whiteSpace) & 7u) << 12));
+      ((static_cast<unsigned>(s.textCombine) & 7u) << 4) | ((static_cast<unsigned>(s.unicodeBidi) & 7u) << 9) |
+      ((static_cast<unsigned>(s.whiteSpace) & 7u) << 12));
 }
 
 // The rule pool's vertical-align byte (compressStyle, extra bit 7): vertical-align's third bit, whether its length is
-// a percentage, whether the length's byte follows, text-transform and part of list-style-type. The flow word is full
-// (packFlow, and bit 15 for initial-letter). The rule cache's payload stores vertical-align in bytes of its own.
+// a percentage, whether the length's byte follows, text-transform and part of list-style-type. The flow word has
+// two bits left (packFlow; bit 15 is initial-letter's). The rule cache's payload stores vertical-align in bytes of its
+// own.
 constexpr uint8_t kPoolVerticalAlignBit = 0x01;
 constexpr uint8_t kPoolVerticalAlignPercent = 0x02;
 constexpr uint8_t kPoolVerticalAlignShift = 0x04;
@@ -2578,7 +2568,6 @@ void unpackFlow(const uint16_t flow, CssStyle& s) {
   s.writingMode = static_cast<CssWritingMode>(flow & 3u);
   s.direction = static_cast<CssDirection>((flow >> 2) & 3u);
   s.textCombine = static_cast<CssTextCombine>((flow >> 4) & 7u);
-  s.textOrientation = static_cast<CssTextOrientation>((flow >> 7) & 3u);
   s.unicodeBidi = static_cast<CssUnicodeBidi>((flow >> 9) & 7u);
   s.whiteSpace = static_cast<CssWhiteSpace>((flow >> 12) & 7u);
 }
@@ -2692,8 +2681,8 @@ bool CssParser::decodeCssStylePayload(const uint8_t* const bytes, CssStyle& styl
   if (!get(&cssFloatVal, 1)) {
     return false;
   }
-  style.cssFloat = static_cast<CssFloat>(cssFloatVal);
-  style.defined.cssFloat = (cssFloatVal != static_cast<uint8_t>(CssFloat::None)) ? 1 : 0;
+  style.cssFloat = static_cast<CssFloat>(cssFloatVal & 0x3);
+  style.defined.cssFloat = (cssFloatVal & 0x4) != 0 ? 1 : 0;
   uint8_t smallCapsVal = 0;
   if (!get(&smallCapsVal, 1)) {
     return false;
@@ -2813,7 +2802,8 @@ size_t CssParser::encodeCssStylePayload(const CssStyle& style, uint8_t* const pa
   // bit 0 = defined, bit 1 = its length is a percentage; the length's byte follows (v35)
   put8(static_cast<uint8_t>((style.defined.verticalAlign ? 0x1 : 0x0) | (style.verticalAlignPercent ? 0x2 : 0x0)));
   put8(static_cast<uint8_t>(style.verticalAlignShift));
-  put8(static_cast<uint8_t>(style.cssFloat));
+  // bits 0-1 = value, bit 2 = defined: an explicit "none" takes a lower rule's float off (v42)
+  put8(static_cast<uint8_t>(static_cast<uint8_t>(style.cssFloat) | (style.defined.cssFloat ? 0x4 : 0x0)));
   // bit 0 = value, bit 1 = defined (distinguishes explicit "normal" from unset), bit 2 = text-emphasis
   // defined, bits 3-6 = its mark (v31)
   uint8_t smallCapsVal = (style.smallCaps ? 0x1 : 0x0) | (style.defined.smallCaps ? 0x2 : 0x0);
@@ -3258,11 +3248,9 @@ void CssBox::cascadeFrom(const CssBox& base, const uint32_t rank, uint32_t* cons
 constexpr size_t kMaxCompressedStyle = 4 + 2 + 1 + 2 + 1 + CssBox::kBytes + 2 + 11 * 5 + 2 * 4 + 4 + 1;
 
 // Canonical "which properties are set" mask: the defined bits of the first 27 properties (0-26; the extra byte below
-// flags font-family, text-emphasis and the flow properties, which have no defined bit), then the three boolean
-// VALUES of the invisibility properties in bits 27-29 and the high bit of `display` in bit 30 --
-// the uint16 of enum values below is full. (By the CssStyle invariant a defined invisibility
-// property is currently always true, so bits 27-29 mirror bits 24-26; they are carried for
-// uniformity, not information.) Bit
+// flags font-family, text-emphasis and the flow properties, which have no defined bit), then the high bit of
+// `display` in bit 30 -- the uint16 of enum values below is full. Bits 27-29 are free. The invisibility properties
+// (bits 24-26) have no value bit: by the CssStyle invariant a defined one is always true. Bit
 // order is the pool's dedup key and must stay stable within a build (the pool is rebuilt each
 // load, so it never persists to disk).
 static uint32_t packDefinedMask(const CssPropertyFlags& d) {
@@ -3279,9 +3267,6 @@ static uint32_t packDefinedMask(const CssPropertyFlags& d) {
 static size_t compressStyle(const CssStyle& s, uint8_t* out) {
   uint8_t* p = out;
   uint32_t mask = packDefinedMask(s.defined);
-  if (s.defined.colorTransparent && s.colorTransparent) mask |= 1u << 27;
-  if (s.defined.opacityZero && s.opacityZero) mask |= 1u << 28;
-  if (s.defined.visibilityHidden && s.visibilityHidden) mask |= 1u << 29;
   if (s.defined.display && (static_cast<unsigned>(s.display) & 2u)) mask |= 1u << 30;
   // Bit 31 announces a byte of values the uint16 below has no room for, written after it: an
   // explicit `inherit` of font-weight (bit 0) and of font-style (bit 1), a font-size relative to
@@ -3438,9 +3423,9 @@ static void decompressStyle(const uint8_t* in, CssStyle& out) {
   d.visibilityHidden = isDefined(26);
   d.fontFamily = (extra & 0x08) != 0 ? 1 : 0;
   d.textEmphasis = (extra & 0x20) != 0 ? 1 : 0;
-  if (d.colorTransparent) out.colorTransparent = ((mask >> 27) & 1u) != 0;
-  if (d.opacityZero) out.opacityZero = ((mask >> 28) & 1u) != 0;
-  if (d.visibilityHidden) out.visibilityHidden = ((mask >> 29) & 1u) != 0;
+  out.colorTransparent = d.colorTransparent;  // defined is true (packDefinedMask)
+  out.opacityZero = d.opacityZero;
+  out.visibilityHidden = d.visibilityHidden;
   if (d.textAlign) out.textAlign = static_cast<CssTextAlign>(enums & 7u);
   if (d.fontStyle) {
     out.fontStyle = (extra & 0x02) ? CssFontStyle::Inherit : static_cast<CssFontStyle>((enums >> 3) & 1u);

@@ -1,6 +1,7 @@
 #include "EpubNavigationTarget.h"
 
 #include <Arduino.h>
+#include <CrossPointPosition.h>
 #include <Epub/PagePreview.h>
 #include <HeapFit.h>
 #include <Logging.h>
@@ -30,7 +31,12 @@ EpubNavigationTarget EpubNavigationTarget::makeFromRecord(const EpubProgressReco
   // A share is no page number: a build shows a page target as soon as it has a page of that number. None of the chapter
   // is its first page, which the build has at once.
   if (record.pageCount == EpubProgressRecord::kShareParts) {
-    return record.page == 0 ? makePage(0) : makePercent(ProgressPpb::of(record.page, record.pageCount));
+    const ProgressPpb share = ProgressPpb::of(record.page, record.pageCount);
+    if (!record.paragraph) return record.page == 0 ? makePage(0) : makePercent(share);
+    EpubNavigationTarget t = makeParagraph(*record.paragraph);
+    t.fallbackShare = share;
+    t.cachedSpineIdx = record.spineIndex;
+    return t;
   }
   return makeSavedPage(record.spineIndex, record.page, record.pageCount, record.paragraph.value_or(0),
                        record.visibleOffset.value_or(kNoOffset));
@@ -135,15 +141,19 @@ std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSa
   if (const auto text = awaitedText(spineIndex)) return PlaceToSave{text->page, text->pageCount, {}, text->offset};
   if (awaitsItsText()) return PlaceToSave{page, count, {}, restoreOffset};
   const int built = building && building->hasActiveBuild() ? building->activeBuildPageCount() : 0;
+  const auto partsOf = [](const ProgressPpb share) { return static_cast<int>(share.partOf(kParts)); };
   switch (kind) {
     case Kind::Percent:
-      return PlaceToSave{static_cast<int>(ProgressPpb(spineProgress).partOf(kParts)), kParts};
+      return PlaceToSave{partsOf(ProgressPpb(spineProgress)), kParts};
     case Kind::LastPage:
       return PlaceToSave{kParts - 1, kParts};
     case Kind::Paragraph:
+      if (fallbackShare) return PlaceToSave{partsOf(*fallbackShare), kParts, lutIndex};
       return PlaceToSave{fallbackPage, 0, lutIndex};
     case Kind::ListItem:
-      // The build finds it at its end only, and the record has no place for it: the page estimated for it.
+      // The build finds it at its end only, and the record has no place for it: the share the synced record names, or
+      // the page estimated for it.
+      if (fallbackShare) return PlaceToSave{partsOf(*fallbackShare), kParts};
       return PlaceToSave{fallbackPage, count};
     case Kind::Page: {
       if (ofAnotherLayout()) {
@@ -167,6 +177,25 @@ std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSa
     return PlaceToSave{known, 0};
   }
   return PlaceToSave{0, kParts};
+}
+
+EpubNavigationTarget EpubNavigationTarget::makeSynced(const CrossPointPosition& remote) {
+  EpubNavigationTarget t;
+  if (remote.hasVisibleTextOffset) {
+    t = makeVisibleOffset(remote.visibleTextOffset, remote.pageNumber);
+  } else if (remote.hasListItemIndex) {
+    t = makeListItem(remote.listItemIndex, remote.pageNumber);
+  } else if (remote.hasParagraphIndex) {
+    t = makeParagraph(remote.paragraphIndex, remote.pageNumber);
+  } else if (remote.spineShare && *remote.spineShare != ProgressPpb()) {
+    t = makePercent(*remote.spineShare);
+    t.fallbackPage = remote.pageNumber;
+  } else {
+    t = makePage(remote.pageNumber);  // the chapter's start: shown as soon as it is laid out
+  }
+  t.fallbackShare = remote.spineShare;
+  t.cachedSpineIdx = remote.spineIndex;
+  return t;
 }
 
 void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
@@ -216,11 +245,12 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
       if (const auto p = sec.getPageForListItemIndex(lutIndex)) {
         sec.currentPage = *p;
         LOG_DBG("ERS", "Resolved li[%u] -> page %d", lutIndex, *p);
-      } else if (const auto pp = sec.getPageForParagraphIndex(lutIndex)) {
+      } else if (const auto pp = fallbackShare ? std::nullopt : sec.getPageForParagraphIndex(lutIndex)) {
         // Some <li>-anchored XPaths land in books where the LI LUT is empty (no <li>
         // inside <body>'s direct children, or all <li>s skipped). Fall back to the
         // paragraph LUT — the running indices coincide often enough to help, and
-        // it's strictly better than dropping back to the estimate.
+        // it's strictly better than dropping back to the estimate. Not where the record's
+        // share of the chapter is known: that is its place, the paragraph's number a chance.
         sec.currentPage = *pp;
         LOG_DBG("ERS", "Li LUT miss for li[%u]; paragraph LUT -> page %d", lutIndex, *pp);
       } else {
@@ -279,7 +309,9 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
   // is the page count at the time the estimate was made — when it disagrees with
   // the section's current page count (reflow / different spine entirely), rescale
   // the estimate proportionally before clamping.
-  if (isEstimate && cachedPageCount > 0 && cachedSpineIdx == spineIndex && sec.pageCount != cachedPageCount) {
+  if (isEstimate && kind != Kind::Page && fallbackShare && sec.pageCount > 0) {
+    sec.currentPage = static_cast<int>(fallbackShare->partOf(sec.pageCount));
+  } else if (isEstimate && cachedPageCount > 0 && cachedSpineIdx == spineIndex && sec.pageCount != cachedPageCount) {
     sec.currentPage = static_cast<int>(static_cast<int64_t>(sec.currentPage) * sec.pageCount / cachedPageCount);
   }
 

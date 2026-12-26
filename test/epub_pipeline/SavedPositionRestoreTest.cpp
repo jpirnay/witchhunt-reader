@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "CrossPointPosition.h"
 #include "Epub.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
@@ -152,6 +153,47 @@ TEST(SavedPositionRestore, ARelaidOutChapterWithoutAParagraphRescalesThePage) {
       static_cast<int>(static_cast<float>(savedPage) / static_cast<float>(savedPageCount) * static_cast<float>(pages));
   ASSERT_NE(rescaled, savedPage);
   EXPECT_EQ(resolve(target, *built.section), rescaled);
+}
+
+// A synced record that names no text: its page was counted in another chapter, or not at all, and a chapter of 2196
+// pages opened 93 % in for a record at 70 % (Murphy, 2026-12-26). The share is the chapter's own.
+TEST(SavedPositionRestore, ASyncedShareLandsThereWhateverThePageCount) {
+  auto built = build("synced_share", kSpine, /*viewportHeight=*/200);
+  auto wrapped = build("synced_share_wrapped", kWrappedSpine, /*viewportHeight=*/200);
+  const int pages = built.section->pageCount;
+  ASSERT_GT(pages, 5);
+  for (const int guess : {0, pages - 1, pages * 2}) {
+    CrossPointPosition remote{kSpine, guess, guess * 2};
+    remote.spineShare = ProgressPpb::of(1, 2);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *built.section), pages / 2) << guess;
+
+    // A paragraph or list item where the chapter counts none: the share again, not the guess, nor the last page.
+    remote.hasParagraphIndex = true;
+    remote.paragraphIndex = 3;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2)
+        << guess;
+    CrossPointPosition item = remote;
+    item.hasListItemIndex = true;
+    item.listItemIndex = 3;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(item), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2)
+        << guess;
+
+    // Nor the paragraph of that number, in a chapter that has paragraphs and no list item.
+    ASSERT_FALSE(built.section->getPageForListItemIndex(3).has_value());
+    ASSERT_NE(*built.section->getPageForParagraphIndex(3), pages / 2);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(item), *built.section), pages / 2) << guess;
+
+    // A text goes before the share.
+    remote.hasVisibleTextOffset = true;
+    remote.visibleTextOffset = *built.section->getVisibleTextOffsetForPage(1);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *built.section), 1) << guess;
+  }
+  // The chapter's start need not wait for its last page.
+  CrossPointPosition start{kSpine, 0, 0};
+  start.spineShare = ProgressPpb();
+  EXPECT_EQ(EpubNavigationTarget::makeSynced(start).kind, EpubNavigationTarget::Kind::Page);
 }
 
 // Another font or size: the page number means nothing, the text does.
@@ -768,6 +810,46 @@ TEST(RelayoutKeepsPlace, AShareOfTheChapterIsNoPageNumber) {
     if (share != 0) reader.turnDuringBuild(/*forward=*/true);
     EXPECT_FALSE(reader.landsInNextChapter());
     EXPECT_EQ(reader.section->currentPage, reader.section->pageCount * share / EpubProgressRecord::kShareParts);
+  }
+}
+
+// The same for a synced paragraph or list item, whose record names the share too. The page beside it was counted in
+// another chapter: the book opened there, or on the chapter's last page.
+TEST(RelayoutKeepsPlace, ASyncedPlaceNotLaidOutYetKeepsItsShare) {
+  TurnedReader reader("synced_not_laid_out");
+  auto wrapped = build("synced_not_laid_out_wrapped", kWrappedSpine, /*viewportHeight=*/200);
+  const int pages = reader.section->pageCount;
+  ASSERT_FALSE(reader.section->getPageForListItemIndex(3).has_value());
+  const auto ofParagraph = reader.section->getPageForParagraphIndex(3);
+  ASSERT_TRUE(ofParagraph.has_value());
+  ASSERT_NE(*ofParagraph, pages / 2);
+  for (const bool item : {false, true}) {
+    SCOPED_TRACE(item ? "list item" : "paragraph");
+    CrossPointPosition remote{kSpine, pages * 2, 0};
+    remote.spineShare = ProgressPpb::of(1, 2);
+    remote.hasParagraphIndex = !item;
+    remote.paragraphIndex = 3;
+    remote.hasListItemIndex = item;
+    remote.listItemIndex = 3;
+    const auto target = EpubNavigationTarget::makeSynced(remote);
+
+    const auto sent = target.placeKept(kSpine);  // a sync before the chapter is laid out
+    ASSERT_TRUE(sent.has_value());
+    EXPECT_EQ(sent->page, EpubProgressRecord::kShareParts / 2);
+    EXPECT_EQ(sent->pageCount, EpubProgressRecord::kShareParts);
+
+    const auto place = target.placeToSave(kSpine, nullptr);
+    ASSERT_TRUE(place.has_value());
+    EpubProgressRecord record;
+    record.spineIndex = kSpine;
+    record.page = place->page;
+    record.pageCount = place->pageCount;
+    record.paragraph = place->paragraph;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeFromRecord(record), *reader.section), item ? pages / 2 : *ofParagraph);
+    // Where the chapter counts no paragraphs, the share.
+    record.spineIndex = kWrappedSpine;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeFromRecord(record), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2);
   }
 }
 

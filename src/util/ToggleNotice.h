@@ -26,9 +26,9 @@ enum class Stays : uint8_t {
                // clock tick, ToggleNoticeGate::Shown::untilPress)
 };
 
-// A message in words of its own, at most three lines. `onShown` runs once it is on the panel, so a message given up
-// (the screen changed, or stayed busy too long) can be asked for again at the next boot. Replaces a message not shown
-// yet, as show() does, and show() replaces it.
+// A message in words of its own, of PopupLayout::MAX_LINES lines at most. `onShown` runs once it is on the panel, so a
+// message given up (the screen changed, or stayed busy too long) can be asked for again at the next boot. Replaces a
+// message not shown yet, as show() does, and show() replaces it.
 void showMessage(const char* text, Stays stays, bool afterFrame, void (*onShown)() = nullptr);
 
 // A button press or a tap, which reads a message that stays until one. The main loop calls it on the pass that saw one,

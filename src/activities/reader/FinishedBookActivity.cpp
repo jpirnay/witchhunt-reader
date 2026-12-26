@@ -4,6 +4,7 @@
 #include <BuildArena.h>
 #include <Epub.h>
 #include <FirmwareFiles.h>
+#include <FreePath.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -55,25 +56,6 @@ std::string getFilename(const std::string& filePath) {
 static constexpr int kFinishedBookCoverHeight = CoverGridLayout::kThumbHeight;
 static constexpr int kFinishedBookCoverMaxWidth = CoverGridLayout::kThumbWidth;
 
-std::string findUniquePathWithSuffix(const std::string& basePath) {
-  if (!Storage.exists(basePath.c_str())) {
-    return basePath;
-  }
-
-  const auto dotPos = basePath.find_last_of('.');
-  const std::string base = (dotPos == std::string::npos) ? basePath : basePath.substr(0, dotPos);
-  const std::string ext = (dotPos == std::string::npos) ? std::string() : basePath.substr(dotPos);
-  for (int suffix = 1; suffix < 1000; ++suffix) {
-    const std::string candidate = base + " (" + std::to_string(suffix) + ")" + ext;
-    if (!Storage.exists(candidate.c_str())) {
-      return candidate;
-    }
-  }
-  return {};
-}
-
-std::string findUniqueCompletedSidecarPath(const std::string& basePath) { return findUniquePathWithSuffix(basePath); }
-
 std::string convertSidecarToBmp(const std::string& cacheDir, const std::string& sidecarPath, int width, int height,
                                 const std::string& fileName, BuildArena* scratch) {
   if (!Storage.exists(cacheDir.c_str())) {
@@ -123,7 +105,7 @@ bool moveSidecarFilesToCompleted(const std::string& currentBookPath, const std::
     const std::string srcSidecar = srcBase + ext;
     std::string dstSidecar = dstBase + ext;
     if (Storage.exists(dstSidecar.c_str())) {
-      dstSidecar = findUniqueCompletedSidecarPath(dstSidecar);
+      dstSidecar = FreePath::of(dstSidecar);
       if (dstSidecar.empty()) {
         LOG_ERR("FIN", "Failed to create unique sidecar target for %s", srcSidecar.c_str());
         success = false;
@@ -453,7 +435,6 @@ std::string buildCompletedTargetPath(const std::string& currentBookPath) {
   return std::string("/COMPLETED/") + fileName;
 }
 
-std::string findUniqueCompletedPath(const std::string& basePath) { return findUniquePathWithSuffix(basePath); }
 }  // namespace
 
 namespace BookFinished {
@@ -488,7 +469,7 @@ bool moveFinishedBookToCompleted(const std::string& currentBookPath, std::string
 
   std::string targetPath = buildCompletedTargetPath(currentBookPath);
   if (Storage.exists(targetPath.c_str())) {
-    targetPath = findUniqueCompletedPath(targetPath);
+    targetPath = FreePath::of(targetPath);
     if (targetPath.empty()) {
       LOG_ERR("FIN", "Cannot resolve unique /COMPLETED filename");
       return false;

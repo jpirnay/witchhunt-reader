@@ -3,6 +3,7 @@
 // out of EpubReaderActivity.cpp because this has almost no coupling to the render-pass state
 // machine that dominates that file — it only touches navigation/position state and APP_STATE's
 // koReaderSyncSession.
+#include <CrossPointPosition.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -234,6 +235,21 @@ bool EpubReaderActivity::tryAutoPushOnClose() {
   return true;
 }
 
+namespace {
+// The remote position a sync session applied (KOReaderSyncActivity::storeRemoteResult).
+CrossPointPosition remotePlaceOf(const KOReaderSyncSessionState& sync) {
+  CrossPointPosition remote{sync.resultSpineIndex, sync.resultPage, 0};
+  remote.paragraphIndex = sync.resultParagraphIndex;
+  remote.hasParagraphIndex = sync.resultHasParagraphIndex;
+  remote.listItemIndex = sync.resultListItemIndex;
+  remote.hasListItemIndex = sync.resultHasListItemIndex;
+  remote.visibleTextOffset = sync.resultVisibleOffset;
+  remote.hasVisibleTextOffset = sync.resultHasVisibleOffset;
+  if (sync.resultHasSpineShare) remote.spineShare = ProgressPpb(sync.resultSpineShare);
+  return remote;
+}
+}  // namespace
+
 void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
   auto& sync = APP_STATE.koReaderSyncSession;
   if (!sync.active || !epub || sync.epubPath != epub->getPath()) {
@@ -273,25 +289,15 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
       LOG_ERR("ERS", "Sync resultSpineIndex %d out of range [0,%d), clamping to previous %d", sync.resultSpineIndex,
               spineCount, restoreSpineIndex);
       // Keep restoreSpineIndex / restorePage from the pre-validation block above.
+      restoreTarget = NavigationTarget::makePage(restorePage);
     } else {
       restoreSpineIndex = sync.resultSpineIndex;
       restorePage = sync.resultPage;
-    }
-    if (sync.resultHasVisibleOffset) {
-      restoreTarget = NavigationTarget::makeVisibleOffset(sync.resultVisibleOffset, restorePage);
-      LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d offset=%u", restoreSpineIndex, restorePage,
-              sync.resultVisibleOffset);
-    } else if (sync.resultHasListItemIndex) {
-      restoreTarget = NavigationTarget::makeListItem(sync.resultListItemIndex, restorePage);
-      LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d li[%u]", restoreSpineIndex, restorePage,
-              sync.resultListItemIndex);
-    } else if (sync.resultHasParagraphIndex) {
-      restoreTarget = NavigationTarget::makeParagraph(sync.resultParagraphIndex, restorePage);
-      LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d p[%u]", restoreSpineIndex, restorePage,
-              sync.resultParagraphIndex);
-    } else {
-      restoreTarget = NavigationTarget::makePage(restorePage);
-      LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d (no LUT)", restoreSpineIndex, restorePage);
+      restoreTarget = NavigationTarget::makeSynced(remotePlaceOf(sync));
+      LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d li[%u]=%d p[%u]=%d offset=%u/%d share=%u/%d",
+              restoreSpineIndex, restorePage, sync.resultListItemIndex, sync.resultHasListItemIndex,
+              sync.resultParagraphIndex, sync.resultHasParagraphIndex, sync.resultVisibleOffset,
+              sync.resultHasVisibleOffset, sync.resultSpineShare, sync.resultHasSpineShare);
     }
   } else {
     restoreTarget = NavigationTarget::makePage(restorePage);
