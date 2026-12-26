@@ -5,10 +5,18 @@
 #include <Logging.h>
 #include <esp_heap_caps.h>
 
+#include <optional>
+
 #include "SdCardFontGlobals.h"
 #include "activities/Activity.h"  // and ActivityManager, which needs the complete Activity
+#include "activities/RenderLock.h"
 
 void trimMemoryForNetworkSession(const GfxRenderer& renderer, const char* logTag) {
+  // The render task draws from what goes here, and most callers have just asked it for a "Loading" screen. It takes
+  // turns with this task on every board, wherever this one waits or its time slice ends.
+  std::optional<RenderLock> lock;
+  if (!RenderLock::heldByCurrentTask()) lock.emplace();
+
   renderer.releaseGlyphCaches();
   // A standing lend (the C3's radio heap) is asked back by its holder, which stops what lives in the block first; the
   // return below never ends one (HalDisplay::lendSecondaryBufferStanding).
@@ -45,9 +53,14 @@ void releaseMemoryForDownload(const GfxRenderer& renderer, const char* logTag) {
     return;
   }
   // A loaded SD font: intervals, kern and ligature tables, up to ~60 KB. Usually already gone,
-  // since leaving the reader unloads it.
-  unloadSdFontIfLoaded();
-  const int buried = activityManager.releaseBuriedActivityState();
+  // since leaving the reader unloads it. Under the lock for the same reason as the trim above.
+  int buried = 0;
+  {
+    std::optional<RenderLock> lock;
+    if (!RenderLock::heldByCurrentTask()) lock.emplace();
+    unloadSdFontIfLoaded();
+    buried = activityManager.releaseBuriedActivityState();
+  }
   LOG_DBG(logTag, "Released for download (%d buried screen(s)): free %u -> %u B, largest block %u -> %u B", buried,
           static_cast<unsigned>(freeBefore), static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DEFAULT)),
           static_cast<unsigned>(largestBefore),
