@@ -51,7 +51,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   runs over the next cell or off the page. Header cells that stand before a table's first row are shown, and a row that
   starts inside an unfinished cell no longer hangs the reader (#1309). A cell's lines follow your line spacing; at 80 and
   90 % they ran over the row below (#1315). A word the book's stylesheet sets in bold is no longer cut in two where its
-  column could have the room (#1321).
+  column could have the room (#1321). Rows have room for larger words, and a tall row under a repeated header no longer
+  runs off the page (#1335).
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
