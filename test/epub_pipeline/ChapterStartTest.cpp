@@ -1,0 +1,274 @@
+// Where a chapter of the contents list starts in a file that holds several: its page starts with its heading, wherever
+// in the heading the book puts the place the list names. Older books put it on an <a> inside the heading.
+#include <Arduino.h>
+#include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <vector>
+
+#include "Epub.h"
+#include "Epub/Page.h"
+#include "Epub/PagePreview.h"
+#include "Epub/Section.h"
+#include "GfxRenderer.h"
+#include "StoredZipWriter.h"
+#include "SyntheticBook.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+Section::BuildParams params() {
+  Section::BuildParams p;
+  p.fontId = 0;
+  p.lineCompression = TextScale();
+  p.paragraphAlignment = 0;
+  p.viewportWidth = 480;
+  p.viewportHeight = 800;
+  p.embeddedStyle = true;
+  p.imageRendering = 0;
+  return p;
+}
+
+const std::string kBefore = "<p>Before the chapter.</p>\n";
+const std::string kText = "<p>Text of the chapter.</p>\n<p>More of it.</p>\n";
+
+struct ChapterStartTest : testing::Test {
+  fs::path work;
+  GfxRenderer renderer;
+  std::shared_ptr<Epub> epub;
+  std::unique_ptr<Section> section;
+
+  void SetUp() override {
+    work = fs::temp_directory_path() / ("chapter_start_" + std::to_string(getpid()) + "_" +
+                                        testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(work);
+    fs::create_directories(work);
+  }
+  void TearDown() override {
+    section.reset();
+    epub.reset();
+    std::error_code ec;  // Windows keeps a just-closed file busy for a moment; a leftover temp dir is harmless
+    fs::remove_all(work, ec);
+  }
+
+  // A book of one file whose contents list names the file and `places` in it.
+  void layOut(const std::string& body, const std::vector<std::string>& places = {"ch3"}) {
+    static int number = 0;
+    test_zip::StoredZipWriter zip;
+    zip.add("mimetype", "application/epub+zip");
+    zip.add("META-INF/container.xml",
+            "<?xml version=\"1.0\"?>\n<container version=\"1.0\" "
+            "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"content.opf\" "
+            "media-type=\"application/oebps-package+xml\"/></rootfiles></container>\n");
+    zip.add(
+        "content.opf",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" "
+        "unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">"
+        "start</dc:identifier><dc:title>Start</dc:title><dc:language>en</dc:language></metadata><manifest>"
+        "<item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/>"
+        "<item id=\"c\" href=\"c.xhtml\" media-type=\"application/xhtml+xml\"/>"
+        "<item id=\"small\" href=\"small.png\" media-type=\"image/png\"/>"
+        "<item id=\"full\" href=\"full.png\" media-type=\"image/png\"/></manifest>"
+        "<spine><itemref idref=\"c\"/></spine></package>\n");
+    std::string nav = "<li><a href=\"c.xhtml\">All</a></li>";
+    for (const std::string& place : places) nav += "<li><a href=\"c.xhtml#" + place + "\">" + place + "</a></li>";
+    const auto document = [](const std::string& inner) {
+      return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" "
+             "xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>C</title></head><body>" +
+             inner + "</body></html>\n";
+    };
+    zip.add("nav.xhtml", document("<nav epub:type=\"toc\"><ol>" + nav + "</ol></nav>"));
+    zip.add("c.xhtml", document(body));
+    zip.add("small.png", syntheticPngHeader(200, 100));
+    zip.add("full.png", syntheticPngHeader(480, 790));
+    const std::string path = (work / ("book" + std::to_string(++number) + ".epub")).generic_string();
+    zip.write(path);
+    epub = std::make_shared<Epub>(path, (work / "cache").string());
+    ASSERT_TRUE(epub->load(true));
+    epub->setupCacheDir();
+    section = std::make_unique<Section>(epub, 0, renderer);
+    ASSERT_TRUE(section->createSectionFile(params(), {}, /*skipEviction=*/true));
+    ASSERT_TRUE(section->loadSectionFile(params()));
+  }
+
+  // What page `n` shows: its words, and "(picture)" for one.
+  std::string shown(const int n) {
+    section->currentPage = n;
+    const auto page = section->loadPageFromSectionFile();
+    if (!page) return "no page";
+    std::string out;
+    const auto addLine = [&out](const TextBlock& block) {
+      for (uint16_t w = 0; w < block.wordCount(); ++w) out += (out.empty() ? "" : " ") + std::string(block.wordText(w));
+    };
+    for (const auto& element : page->elements) {
+      if (element->getTag() == TAG_PageLine) {
+        const auto& block = static_cast<const PageLine&>(*element).getBlock();
+        if (block && block->valid()) addLine(*block);
+      } else if (element->getTag() == TAG_PageImage) {
+        out += out.empty() ? "(picture)" : " (picture)";
+      } else if (element->getTag() == TAG_PageTable) {
+        for (const auto& row : static_cast<const PageTableFragment&>(*element).getRows()) {
+          for (const auto& cell : row.cells) {
+            for (const auto& line : cell.lines) addLine(*line);
+          }
+        }
+      }
+    }
+    return out;
+  }
+};
+
+}  // namespace
+
+TEST_F(ChapterStartTest, ItsPageStartsWithItsHeading) {
+  const char* const kHeadings[] = {
+      "<h2 id=\"ch3\">HEADING</h2>",
+      "<a id=\"ch3\"></a><h2>HEADING</h2>",
+      "<h2><a id=\"ch3\"></a>HEADING</h2>",
+      "<h2><a name=\"ch3\"></a>HEADING</h2>",
+      "<h2><a name=\"ch3\">HEADING</a></h2>",
+      "<h2><span id=\"ch3\">HEADING</span></h2>",
+      "<h2><b><a id=\"ch3\"></a>HEADING</b></h2>",
+      "<h2>HEADING<a id=\"ch3\"></a></h2>",
+      "<div><h2><a id=\"ch3\"></a>HEADING</h2></div>",
+      "<div><a id=\"ch3\"></a><h2>HEADING</h2></div>",
+      "<p><a id=\"ch3\"></a><b>HEADING</b></p>",
+      "<p><br/><a id=\"ch3\"></a><b>HEADING</b></p>",
+      "<div style=\"border: 1px solid; padding: 10px\"><h2><a id=\"ch3\"></a>HEADING</h2></div>",
+      "<h2 style=\"border: 1px solid; padding: 10px\"><a id=\"ch3\"></a>HEADING</h2>",
+      "<table><tr><td><h2><a id=\"ch3\"></a>HEADING</h2></td></tr></table>",
+      "<table><tr><td><a id=\"ch3\"></a>HEADING</td></tr></table>",
+  };
+  for (const std::string heading : kHeadings) {
+    SCOPED_TRACE(heading);
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + heading + kText));
+    ASSERT_EQ(section->pageCount, 2);
+    EXPECT_EQ(shown(0), "Before the chapter.");
+    EXPECT_EQ(shown(1), "HEADING Text of the chapter. More of it.");
+    EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+    EXPECT_EQ(section->getPageForTocIndex(1), 1);
+  }
+}
+
+// The place at the end of the paragraph before, or of a line of it: the chapter is what comes next.
+TEST_F(ChapterStartTest, APlaceBehindTheLastWordIsThatOfWhatFollows) {
+  const char* const kBodies[] = {
+      "<p>Before the chapter.<a id=\"ch3\"></a></p><h2>HEADING</h2>",
+      "<div>Before the chapter.<a id=\"ch3\"></a><h2>HEADING</h2></div>",
+      "<div>Before the chapter.<a id=\"ch3\"></a><h2 id=\"other\">HEADING</h2></div>",
+      "<p>Before the chapter.<a id=\"ch3\"></a><br/><br/><b>HEADING</b></p>",
+      "<p>Before the chapter.<br/><br/><a id=\"ch3\"></a><b>HEADING</b></p>",
+      "<p style=\"border: 1px solid\">Before the chapter.<a id=\"ch3\"></a></p><h2>HEADING</h2>",
+  };
+  for (const std::string body : kBodies) {
+    SCOPED_TRACE(body);
+    ASSERT_NO_FATAL_FAILURE(layOut(body + kText));
+    ASSERT_EQ(section->pageCount, 2);
+    EXPECT_EQ(shown(0), "Before the chapter.");
+    EXPECT_EQ(shown(1), "HEADING Text of the chapter. More of it.");
+    EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+  }
+}
+
+// A heading of two lines stays whole.
+TEST_F(ChapterStartTest, APlaceOnTheHeadingsSecondLineDoesNotCutTheHeading) {
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + "<h2>PART<br/><a id=\"ch3\"></a>HEADING</h2>" + kText));
+  ASSERT_EQ(section->pageCount, 1);
+  EXPECT_EQ(shown(0), "Before the chapter. PART HEADING Text of the chapter. More of it.");
+  EXPECT_EQ(section->getPageForAnchor("ch3"), 0);
+
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + "<h2>PART<a id=\"ch3\"></a><br/>HEADING</h2>" + kText));
+  ASSERT_EQ(section->pageCount, 2);
+  EXPECT_EQ(shown(1), "PART HEADING Text of the chapter. More of it.");
+  EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+}
+
+// Words before and after it in one paragraph: the paragraph is not cut, and the jump goes to the line.
+TEST_F(ChapterStartTest, APlaceInRunningTextIsItsLine) {
+  std::string words;
+  for (int i = 0; i < 1500; ++i) words += "word ";
+  ASSERT_NO_FATAL_FAILURE(layOut("<p>" + words + "<a id=\"ch3\"></a>HERE " + words + "</p>" + kText));
+  int page = 0;
+  while (page < section->pageCount && shown(page).find("HERE") == std::string::npos) ++page;
+  ASSERT_GT(page, 0);
+  ASSERT_LT(page, section->pageCount - 1);
+  EXPECT_EQ(section->getPageForAnchor("ch3"), page);
+  EXPECT_EQ(shown(page).rfind("word", 0), 0u) << "the page starts before it, with the text before it";
+}
+
+TEST_F(ChapterStartTest, ATitleThatIsAPicture) {
+  const char* const kTitles[] = {
+      "<h2><a id=\"ch3\"></a><img src=\"full.png\" alt=\"\"/></h2>",
+      "<h2><img id=\"ch3\" src=\"full.png\" alt=\"\"/></h2>",
+      "<p><img id=\"ch3\" src=\"full.png\" alt=\"\"/></p>",
+      "<p id=\"ch3\"><img src=\"full.png\" alt=\"\"/></p>",
+      "<div id=\"ch3\"><img src=\"full.png\" alt=\"\"/></div>",
+      "<h2><img src=\"full.png\" alt=\"\"/><a id=\"ch3\"></a></h2>",
+  };
+  for (const std::string title : kTitles) {
+    SCOPED_TRACE(title);
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + title + kText));
+    ASSERT_EQ(section->pageCount, 3);
+    EXPECT_EQ(shown(1), "(picture)");
+    EXPECT_EQ(shown(2), "Text of the chapter. More of it.");
+    EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+  }
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + "<h2><a id=\"ch3\"></a><img src=\"small.png\" alt=\"\"/></h2>" + kText));
+  ASSERT_EQ(section->pageCount, 2);
+  EXPECT_EQ(shown(1), "(picture) Text of the chapter. More of it.");
+  EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+}
+
+// A link to a figure, which is no chapter: its page, not that of the text below it.
+TEST_F(ChapterStartTest, AFiguresIdNamesItsPage) {
+  for (const std::string figure : {"<div id=\"fig\"><img src=\"full.png\" alt=\"\"/></div>",
+                                   "<p><a id=\"fig\"></a><img src=\"full.png\" alt=\"\"/></p>",
+                                   "<p>See this.<img id=\"fig\" src=\"full.png\" alt=\"\"/></p>"}) {
+    SCOPED_TRACE(figure);
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + figure + kText));
+    ASSERT_EQ(section->pageCount, 3);
+    EXPECT_EQ(shown(1), "(picture)");
+    EXPECT_EQ(section->getPageForAnchor("fig"), 1);
+  }
+}
+
+// Two entries of one heading, a part and its first chapter: one page.
+TEST_F(ChapterStartTest, TwoPlacesInOneHeadingBreakOnce) {
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + "<h2 id=\"part\"><a id=\"ch3\"></a><a id=\"ch4\"></a>HEADING</h2>" + kText,
+                                 {"part", "ch3", "ch4"}));
+  ASSERT_EQ(section->pageCount, 2);
+  for (const char* const place : {"part", "ch3", "ch4"}) EXPECT_EQ(section->getPageForAnchor(place), 1) << place;
+}
+
+// The page laid out alone, after a change of size, stands where it will stand in the whole chapter.
+TEST_F(ChapterStartTest, ThePageLaidOutAloneIsTheSame) {
+  for (const std::string heading :
+       {"<h2 style=\"margin-top: 80px\" id=\"ch3\">HEADING</h2>",
+        "<h2 style=\"margin-top: 80px\"><a id=\"ch3\"></a>HEADING</h2>",
+        "<h2 style=\"margin-top: 80px; border: 1px solid; padding: 10px\"><a id=\"ch3\"></a>HEADING</h2>"}) {
+    SCOPED_TRACE(heading);
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + heading + kText));
+    ASSERT_EQ(section->pageCount, 2);
+    section->currentPage = 1;
+    const auto page = section->loadPageFromSectionFile();
+    ASSERT_TRUE(page);
+    PagePreviewFinder finder;
+    ASSERT_TRUE(finder.begin(Section::sectionHtmlCachePath(epub->getCachePath(), 0),
+                             *section->getVisibleTextOffsetForPage(1), PagePreviewFinder::Starts::Text));
+    ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0));
+    PagePreview place = finder.found();
+    Section preview(epub, 0, renderer);
+    preview.setPagePreview(&place);
+    ASSERT_TRUE(preview.createSectionFile(params(), {}, /*skipEviction=*/false));
+    const auto alone = preview.loadPageFromSectionFile();
+    ASSERT_TRUE(alone);
+    ASSERT_EQ(alone->elements.size(), page->elements.size());
+    for (size_t i = 0; i < page->elements.size(); ++i)
+      EXPECT_EQ(alone->elements[i]->yPos, page->elements[i]->yPos) << i;
+  }
+}
