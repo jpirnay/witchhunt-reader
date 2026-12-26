@@ -57,6 +57,7 @@ constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to
                                                // its page where it stands; a page says whether the book
                                                // ended the one before it (Page::startsAtBreak);
                                                // a space that leaves no room for what stands below it gives way;
+                                               // text after a picture keeps the paragraph's indent and alignment;
                                                // v160: a stylesheet's `float: none` and `line-height: normal` take a
                                                // lower rule's value off;
                                                // v159: a book tagged "zho" is laid out as one tagged "zh" (every

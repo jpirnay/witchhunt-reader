@@ -3383,6 +3383,14 @@ void ChapterHtmlSlimParser::addAncestorInsets(BlockStyle& style, const int emSiz
   style.marginRight = static_cast<int16_t>(std::min(right, cap) - style.paddingRight);
 }
 
+void ChapterHtmlSlimParser::takeInsetsAround(BlockStyle& style, const int elementDepth) const {
+  style.marginLeft = 0;
+  style.marginRight = 0;
+  style.paddingLeft = 0;
+  style.paddingRight = 0;
+  addAncestorInsets(style, renderer.getFontAscenderSize(fontId), elementDepth);
+}
+
 void ChapterHtmlSlimParser::startNewTextBlockWithinElements(const BlockStyle& blockStyle) {
   static_assert(kMaxFlowEntries <= 8, "one bit of `live` per edge");
   uint8_t live = 0;  // bit i: edge i still had its closers to put in
@@ -4363,6 +4371,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
                 if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
                   const BlockStyle parentBlockStyle = self->currentTextBlock->getBlockStyle();
                   self->startNewTextBlock(parentBlockStyle);
+                  // Text after the image is not the paragraph's first line (placeImageWithBlockSpacing).
+                  if (self->currentTextBlock) self->currentTextBlock->getBlockStyle().fromLineFeed = true;
                 }
                 self->queuePendingAnchorsHere();
                 self->placeImageWithBlockSpacing(cachedImagePath, resolvedPath, alt, displayWidth, displayHeight,
@@ -4866,8 +4876,14 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       self->noteBoxContent(self->currentPageNextY + 1);
       self->currentPageNextY += 1 + marginV;
     }
-    BlockStyle emptyStyle;
-    self->startNewTextBlock(emptyStyle);
+    // A merge takes the new block's indents: those of the paragraph or the elements the rule stands in.
+    BlockStyle afterRule;
+    if (self->currentTextBlock) {
+      const BlockStyle& around = self->currentTextBlock->getBlockStyle();
+      afterRule.marginLeft = around.leftInset();
+      afterRule.marginRight = around.rightInset();
+    }
+    self->startNewTextBlock(afterRule);
   } else if (matches(name, BOLD_TAGS, NUM_BOLD_TAGS) || matches(name, ITALIC_TAGS, NUM_ITALIC_TAGS) ||
              matches(name, UNDERLINE_TAGS, NUM_UNDERLINE_TAGS) ||
              matches(name, STRIKETHROUGH_TAGS, NUM_STRIKETHROUGH_TAGS) || strcmp(name, "sup") == 0 ||
@@ -5579,10 +5595,12 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   }
 
   // The element that set up the current block has closed. If nothing reached that block (an empty
-  // heading, a trailing <br>), it will merge into the next sibling, which must not inherit the size.
+  // heading, a trailing <br>, a paragraph that held a picture alone), it will merge into the next sibling, which must
+  // not inherit the size, nor the first-line indent.
   if (self->depth == self->currentBlockOwnerDepth_) {
     self->currentBlockOwnerDepth_ = -1;
     self->clearSpentBlockHeadingStyle();
+    self->clearSpentFirstLineIndent();
   }
   if (self->depth == self->headingDepth_) self->headingDepth_ = INT_MAX;
   if (self->depth == self->preDepth_) self->preDepth_ = INT_MAX;
@@ -5764,6 +5782,9 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
         // The direction too: the closed element's is not the next paragraph's (a caption's, or that of a <div dir>
         // whose last child was a rule). It takes the one around the element, as clearSpentBlockStyle gives.
         style.direction = self->directionAround(self->depth);
+        // And the indents. Nor does text after it go on in a paragraph that ended with it.
+        self->takeInsetsAround(style, self->depth);
+        style.fromLineFeed = false;
         self->currentTextBlock->setBlockStyle(style);
       }
     }
@@ -6623,6 +6644,16 @@ void ChapterHtmlSlimParser::clearSpentBlockHeadingStyle() {
   spent.keepWithNext = false;
 }
 
+void ChapterHtmlSlimParser::clearSpentFirstLineIndent() {
+  if (!currentTextBlock || !currentTextBlock->isEmpty()) return;
+  BlockStyle& spent = currentTextBlock->getBlockStyle();
+  spent.textIndent = 0;
+  spent.textIndentDefined = false;
+  spent.textIndentIsDefault = false;
+  spent.textIndentYields = false;
+  spent.firstLineExtraIndent = 0;
+}
+
 void ChapterHtmlSlimParser::clearSpentBlockStyle(const int elementDepth) {
   if (!currentTextBlock || !currentTextBlock->isEmpty()) return;
   BlockStyle& spent = currentTextBlock->getBlockStyle();
@@ -6631,11 +6662,8 @@ void ChapterHtmlSlimParser::clearSpentBlockStyle(const int elementDepth) {
   takeTextAlignAround(spent, elementDepth);
   if (currentBlockOwnerDepth_ >= 0) return;
   clearSpentBlockHeadingStyle();
-  spent.textIndent = 0;
-  spent.textIndentDefined = false;
-  spent.textIndentIsDefault = false;
-  spent.textIndentYields = false;
-  spent.firstLineExtraIndent = 0;
+  clearSpentFirstLineIndent();
+  takeInsetsAround(spent, elementDepth);
 }
 
 size_t ChapterHtmlSlimParser::splitThresholdAfter(const size_t keptTokens) {
@@ -7377,19 +7405,21 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
   LOG_TRC("EHP", "Image placed: x=%d y=%d w=%d h=%d nextY=%d", xPos, yPos, displayWidth, displayHeight,
           currentPageNextY);
 
-  // Reset empty pending block style after consuming spacing around the image.
-  // This prevents figure/header wrapper margins from being applied again to the
-  // next paragraph block.
+  // The spacing around the image is spent: a figure's or a header's margins are not the next paragraph's too. Text that
+  // goes on after the image is the next line of the paragraph it stands in, in that paragraph's indent, alignment and
+  // size (it was set as a paragraph of its own, at the page's edge), or loose in the elements around it. Where the image
+  // opens the paragraph, that text is its first line, with a first line's indent.
   if (currentTextBlock && currentTextBlock->isEmpty()) {
-    BlockStyle resetStyle;
-    resetStyle.textAlignDefined = true;
-    const auto align = (paragraphAlignment == static_cast<uint8_t>(CssTextAlign::None))
-                           ? CssTextAlign::Justify
-                           : static_cast<CssTextAlign>(paragraphAlignment);
-    resetStyle.alignment = align;
-    currentTextBlock->setBlockStyle(resetStyle);
+    BlockStyle next = currentTextBlock->getBlockStyle();
+    if (next.fromBrElement || next.fromLineFeed || currentTextBlock->isContinuation()) {
+      next = lineFeedBlockStyle();
+    } else {
+      next.clearVerticalSpacing();
+      next.floatZoneCount = 0;
+    }
+    currentTextBlock->setBlockStyle(next);
+    clearSpentBlockStyle(depth);
     currentTextBlock->startParagraph();  // also where the paragraph it stands in goes on from a page before (resumeAt)
-    LOG_TRC("EHP", "Image spacing consumed; pending empty block style reset for following text");
   }
   return true;
 }

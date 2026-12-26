@@ -167,6 +167,7 @@ add_executable(EpubPipelineTest
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
   LostInChapterTest.cpp
+  AfterPictureTest.cpp
   BlockImageHeapTest.cpp
   PageHeapTest.cpp
   StackHeapTest.cpp

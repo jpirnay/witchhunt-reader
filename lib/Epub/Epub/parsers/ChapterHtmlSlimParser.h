@@ -1028,6 +1028,9 @@ class ChapterHtmlSlimParser final : public Print {
   // MAX_HORIZONTAL_INSET_EM so deep nesting cannot squeeze the text column away. Only those opened above `belowDepth`
   // (the elements around the one at that depth), when given.
   void addAncestorInsets(BlockStyle& style, int emSize, int belowDepth = INT_MAX) const;
+  // The indents of an empty block, for text that comes loose in the elements open around `elementDepth`: theirs alone,
+  // not those of the element whose text the block held last.
+  void takeInsetsAround(BlockStyle& style, int elementDepth) const;
 
   // Bottom spacing (margin-bottom, padding-bottom) of the block-level elements currently open. A
   // block element's style starts only its FIRST text block -- child blocks and <br> lines follow
@@ -1570,11 +1573,13 @@ class ChapterHtmlSlimParser final : public Print {
     lastTextCodepoint_ = 0;
   }
   void clearSpentBlockHeadingStyle();
+  void clearSpentFirstLineIndent();
   // The empty block a rule or a table drains and keeps hands the next paragraph what is around the element at
   // `elementDepth`, not what the spent paragraph had: the next paragraph merges into it (startNewTextBlock), and the
   // merge takes the parent's direction, alignment, size and first-line indent when the child sets none
   // (BlockStyle::getCombinedBlockStyle). The size and the indent stay while the element that set the block up is open
-  // (<div>text<hr/>text</div>), and in a heading all but the direction does.
+  // (<div>text<hr/>text</div>), and in a heading all but the direction does. The insets are those of the elements
+  // around (takeInsetsAround).
   void clearSpentBlockStyle(int elementDepth);
   // Depth of the header/block element whose start tag set up the current text block, or -1 once
   // that element has closed. A <br> inside it splits the element into more blocks, which keep its
