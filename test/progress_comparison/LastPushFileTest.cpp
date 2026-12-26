@@ -60,3 +60,11 @@ TEST_F(LastPushFileTest, OnlyTheLastPushIsOurs) {
   LastPushFile::save(dir_, LastPush::make(kHash, std::string(LastPush::kMaxXPath, 'x').c_str(), 1, 1, 0, false));
   EXPECT_FALSE(LastPushFile::matching(dir_, kHash, later));
 }
+
+// A book opened without a saved place stands at its start, which must not win over the server's record.
+TEST_F(LastPushFileTest, ForgottenItIsNobodysRecord) {
+  LastPushFile::save(dir_, LastPush::make(kHash, kXPath, 29, 3, 848, true));
+  LastPushFile::save(dir_, std::nullopt);
+  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, kXPath));
+  EXPECT_TRUE(fs::is_empty(dir_));
+}

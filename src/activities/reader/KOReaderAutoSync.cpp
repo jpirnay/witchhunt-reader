@@ -249,7 +249,9 @@ bool KOReaderAutoSync::finalizeSilentPush(const uint64_t seq) {
     return false;
   }
   AUTOSYNC_STATE.markSynced(job.path, job.spine, job.page);
-  // Without the page's content offset, which the job does not carry: enough to know the record again.
+  // Without the page's content offset, which the job does not carry: enough to know the record again. A push that went
+  // through with nobody left to collect it (the reader asleep before the answer) is not noted: the record then counts
+  // as another reader's, once.
   LastPushFile::save(ReaderActivity::bookCacheDir(job.path),
                      LastPush::make(job.progress.document.c_str(), job.progress.progress.c_str(), job.spine, job.page,
                                     0, /*hasOffset=*/false));

@@ -45,11 +45,11 @@ class BookCacheTest : public ::testing::Test {
     file("img/0.1bit.pxc");
     file("thumb_400.bmp");
     file("cover.img");
-    file("kosync_push.bin");
     file("koreader_docid.txt");
     file("progress.bin", "position");
     file("linkstack.bin", "back stack");
     file("bookmarks.bin", "marks");
+    file("kosync_push.bin", "own push");
     file("koreader_syncmethod.txt", "1");
     file("overrides.bin", "settings");
     file("index.bin", "old pages");
@@ -71,11 +71,12 @@ TEST_F(BookCacheTest, KeepReadingStateLeavesOnlyTheReadersFiles) {
   EXPECT_EQ("position", read("progress.bin"));
   EXPECT_EQ("back stack", read("linkstack.bin"));
   EXPECT_EQ("marks", read("bookmarks.bin"));
+  EXPECT_EQ("own push", read("kosync_push.bin")) << "or a place gone back to loses to our own older record";
   EXPECT_EQ("1", read("koreader_syncmethod.txt"));
   EXPECT_EQ("settings", read("overrides.bin"));
   EXPECT_EQ("old pages", read("index.bin")) << "the old bookmarks of a TXT are found by it";
   for (const char* derived : {"book.bin", "css_rules.cache", "fingerprint.bin", "pages.bin", "spines", "img",
-                              "thumb_400.bmp", "cover.img", "kosync_push.bin", "koreader_docid.txt"}) {
+                              "thumb_400.bmp", "cover.img", "koreader_docid.txt"}) {
     EXPECT_FALSE(has(derived)) << derived << " is derived from the book and must go";
   }
 }

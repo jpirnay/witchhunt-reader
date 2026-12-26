@@ -79,7 +79,7 @@ refuses over a `.old` instead, which may be theirs. The loaders of settings (`ov
 `Epub`, `Xtc` and `Txt` constructors; `ReaderActivity::bookCacheDir`). TXT and Markdown books share
 `txt_`. Settings → System → Clear Reading Cache (`ClearCacheActivity`, which also removes
 `fontprev/` and `aside_0/`) and a book's Delete Book Cache clear them through `BookCache` (`lib/FsHelpers/`):
-**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`,
+**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`, `kosync_push.bin`,
 `koreader_syncmethod.txt`, `overrides.bin` and an old `index.bin` (`BookCache::isReadingState`), and removes the rest;
 **Reset** removes the directory whole.
 
@@ -552,7 +552,7 @@ u32 visibleOffset       the page's visible-text offset (see the paragraph LUT ab
 u8  hasVisibleOffset
 ```
 
-The file is exactly `47 + xpathLen` bytes; anything else reads as no cached push. A push without the page's visible-text offset is recorded with `hasVisibleOffset` 0 (the silent pushes) and is no position for the sync screen; one whose XPath does not fit removes the file, so it always holds the last push or nothing. So does opening the book without a readable `progress.bin`: its start must not win over the server's record as a place gone back to.
+The file is exactly `47 + xpathLen` bytes; anything else reads as no cached push. A push without the page's visible-text offset is recorded with `hasVisibleOffset` 0 (the silent pushes) and is no position for the sync screen; one whose XPath does not fit, or names only the chapter (`/body/DocFragment[N]/body`, sent for one that could not be read), removes the file, so it always holds the last push or nothing. So does opening the book without a readable `progress.bin`: its start must not win over the server's record as a place gone back to.
 
 ## `details.bin`
 

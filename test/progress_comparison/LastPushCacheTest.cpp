@@ -63,6 +63,12 @@ TEST(LastPushCache, AnOverLongXPathIsNeverCached) {
   EXPECT_FALSE(LastPush::make("abc", kXPath, 1, 1, 1, true).has_value());
 }
 
+// What goes out for a chapter that could not be read is the same for every place in it, another reader's too.
+TEST(LastPushCache, ARecordOfNoMoreThanAChapterIsNobodys) {
+  EXPECT_FALSE(LastPush::make(kHash, "/body/DocFragment[30]/body", 29, 3, 0, false).has_value());
+  EXPECT_TRUE(LastPush::make(kHash, "/body/DocFragment[30]/body/p[1]", 29, 0, 0, false).has_value());
+}
+
 TEST(LastPushCache, ARecordRoundTripsThroughThePersistedFormat) {
   const LastPush last = pushed();
   uint8_t data[LastPush::kMaxEncoded] = {};

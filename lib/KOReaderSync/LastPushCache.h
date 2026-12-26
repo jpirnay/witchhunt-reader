@@ -32,12 +32,17 @@ struct LastPush {
   bool hasVisibleOffset = false;
 
   // The record for a push of `xpath` under `documentHash`; nullopt when it cannot be cached (an
-  // empty or over-long XPath, a document id that is not 32 characters).
+  // empty or over-long XPath, a document id that is not 32 characters) or names no place in its
+  // chapter: `/body/DocFragment[N]/body`, what goes out for a chapter that could not be read. Another
+  // reader's record from anywhere in that chapter can be the same.
   static std::optional<LastPush> make(const char* hash, const char* path, const int spine, const int pageNumber,
                                       const uint32_t offset, const bool hasOffset) {
     if (!hash || !path || std::strlen(hash) != kHashLength) return std::nullopt;
     const size_t pathLength = std::strlen(path);
     if (pathLength == 0 || pathLength >= kMaxXPath) return std::nullopt;
+    static constexpr char kChapterEnd[] = "]/body";
+    const char* chapter = std::strstr(path, kChapterEnd);
+    if (chapter && chapter[sizeof(kChapterEnd) - 1] == '\0') return std::nullopt;
     LastPush push;
     std::memcpy(push.documentHash, hash, kHashLength + 1);
     std::memcpy(push.xpath, path, pathLength + 1);
