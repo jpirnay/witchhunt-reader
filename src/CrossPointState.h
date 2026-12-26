@@ -154,7 +154,7 @@ class CrossPointState {
 
  public:
   std::string openEpubPath;
-  size_t lastSleepImage = SIZE_MAX;  // SIZE_MAX = unset sentinel
+  std::string lastSleepPicture;  // the path of the picture the last Custom sleep screen showed (SleepPictures.h)
   uint8_t readerActivityLoadCount = 0;
   bool lastSleepFromReader = false;
   // How Recent Books shows its list: a CrossPointSettings::FILE_BROWSER_VIEW, chosen there from

@@ -876,5 +876,5 @@ A file whose header or size does not match is removed and recorded again. A reco
 renamed when every row is in it; a pass that stopped early (rows past the screen's edge) has the rest decoded first,
 and a read error while recording drops it. Bump `RENDITION_VERSION` in `Bitmap.cpp` when a ditherer makes other rows
 of the same inputs. The file is named after what the sleep filter changes in the rows, the tone mapping and the levels
-(`.t<n>.rows`, `.t0m.rows`), so the two 1-bit filters share one. `collectSleepImages()` removes the caches in `/sleep` and `/.sleep` whose
-picture is gone; a book's cover caches go with its cache folder.
+(`.t<n>.rows`, `.t0m.rows`), so the two 1-bit filters share one. `SleepPictures::pick()` removes the caches in `/sleep`
+and `/.sleep` whose picture is gone, a few at each sleep; a book's cover caches go with its cache folder.
