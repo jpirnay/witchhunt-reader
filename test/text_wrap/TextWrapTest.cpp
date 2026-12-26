@@ -215,6 +215,19 @@ TEST(TextWrap, TheTextGoesOnAfterAWordWiderThanALine) {
             (Lines{"https://e\xE2\x80\xA6", "https://e\xE2\x80\xA6"}));
 }
 
+TEST(TextWrap, AWordWiderThanALineBreaksAfterItsLastHyphenWithRoom) {
+  EXPECT_EQ(wrap("Fußnoten-Inline-Vorschau an", 160, 3), (Lines{"Fußnoten-Inline-", "Vorschau an"}));
+  EXPECT_EQ(wrap("Fußnoten-Inline-Vorschau", 100, 4), (Lines{"Fußnoten-", "Inline-", "Vorschau"}));
+  EXPECT_TRUE(wrapsWhole("Fußnoten-Inline-Vorschau", 160, 2));
+  // A word with room on a line of its own stays in one piece, and a hyphen that opens or ends it is no break.
+  EXPECT_EQ(wrap("eine Inline-Vorschau", 150, 2), (Lines{"eine", "Inline-Vorschau"}));
+  EXPECT_EQ(wrap("-Vorschau", 50, 2), (Lines{"-Vor\xE2\x80\xA6"}));
+  EXPECT_EQ(wrap("Vorschau-", 80, 2), (Lines{"Vorscha\xE2\x80\xA6"}));
+  // On the last line the rest is cut as before.
+  EXPECT_EQ(wrap("Fußnoten-Inline-Vorschau", 100, 2), (Lines{"Fußnoten-", "Inline-Vo\xE2\x80\xA6"}));
+  EXPECT_FALSE(wrapsWhole("Fußnoten-Inline-Vorschau", 100, 2));
+}
+
 TEST(TextWrap, WholeHoldsWhenTheLastLineIsExactlyFull) {
   EXPECT_TRUE(wrapsWhole("abcde fghij", 50, 2));
   EXPECT_FALSE(wrapsWhole("abcde fghijk", 50, 2));

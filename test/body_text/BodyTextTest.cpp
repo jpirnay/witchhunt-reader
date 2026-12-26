@@ -236,26 +236,18 @@ TEST(BodyText, ATextDrawnOnOneLineFitsIt) {
 }
 
 // A third of the screen's height is less than any of them has: most start in the middle of the screen, over a hint.
-// Known: a single word is wider than the Murphy at the Large size, "Hintergrund-Synchronisierung", on four screens.
 TEST(BodyText, EveryBodyTextIsWholeInEveryLanguage) {
   std::set<Text> texts = textsDrawnBy("GUI.drawBodyText", UI_10_FONT_ID);
   texts.merge(textsDrawnBy("GUI.fitBodyText", UI_10_FONT_ID));
   texts.merge(textsGivenAs("hintId", SMALL_FONT_ID, FontStyle::Regular));  // SliderPickerActivity
   texts.merge(textsOfMessages());
   ASSERT_GE(texts.size(), 100u);
-  constexpr int KNOWN_CUT = 4;
-  int cut = 0;
   inEveryLanguage(texts, [&](const Board& board, const FaceRenderer& renderer, const Text& text, const std::string& s) {
     const int width = board.width - 2 * BEZEL - 2 * board.sidePadding;
     const BodyText::Fitted fitted =
         BodyText::fit(renderer, s.c_str(), text.fontId, text.style, width, board.height / 3);
-    if (text.key == "STR_KO_BG_SYNC_WAIT") {
-      cut += !fitted.whole;
-    } else {
-      EXPECT_TRUE(fitted.whole) << text.site << " " << joined(fitted);
-    }
+    EXPECT_TRUE(fitted.whole) << text.site << " " << joined(fitted);
   });
-  EXPECT_LE(cut, KNOWN_CUT);
 }
 
 // Over its line there are 15 px (HeaderLayout::OVERLAY_TITLE_TOP) and the bezel for the second one a long title takes.
