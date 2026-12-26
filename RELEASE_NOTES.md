@@ -75,8 +75,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   it landed far ahead and saved that place. Starting or stopping Auto Turn could do the same.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
   (#1311).
-- **One cause of restarts while a chapter is laid out** is gone (#1322). With little memory left, splitting a word at
-  the end of a line took a larger block without asking whether there was one.
+- **Three causes of restarts while a chapter is laid out** are gone (#1322, #1325). With little memory left, splitting a
+  word at the end of a line, Bionic Reading and the cells of a table took more without asking whether there was any. A
+  table that had to be shown as paragraphs for want of memory gets another try at a later opening.
 - **A page with only a picture stays on the screen** when you change the font or turn the reader. It went to the text
   after the picture.
 - **The reader bars over a picture page** no longer let the picture shine through.
