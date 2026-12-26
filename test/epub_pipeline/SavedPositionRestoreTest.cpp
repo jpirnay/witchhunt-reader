@@ -167,10 +167,16 @@ TEST(SavedPositionRestore, ASyncedShareLandsThereWhateverThePageCount) {
     remote.spineShare = ProgressPpb::of(1, 2);
     EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *built.section), pages / 2) << guess;
 
-    // A paragraph this chapter does not count: the share again, not the guess.
+    // A paragraph or list item where the chapter counts none: the share again, not the guess, nor the last page.
     remote.hasParagraphIndex = true;
     remote.paragraphIndex = 3;
     EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(remote), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2)
+        << guess;
+    CrossPointPosition item = remote;
+    item.hasListItemIndex = true;
+    item.listItemIndex = 3;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(item), *wrapped.section, kWrappedSpine),
               wrapped.section->pageCount / 2)
         << guess;
 

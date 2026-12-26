@@ -293,7 +293,8 @@ TEST_F(ProgressMapperFixture, APercentageAloneGivesItsShareOfTheChapter) {
 
     EXPECT_EQ(pos.spineIndex, kFlatSpine);
     ASSERT_TRUE(pos.spineShare.has_value()) << pagesInOpenSpine;
-    EXPECT_LT(distance(*pos.spineShare, ProgressPpb(700000000)), 1000u) << pagesInOpenSpine;
+    // To a byte of the book, which is what the share is worked out in.
+    EXPECT_LT(distance(*pos.spineShare, ProgressPpb(700000000)), 20000u) << pagesInOpenSpine;
   }
   EXPECT_FALSE(map("", std::nullopt).spineShare.has_value());
 }
