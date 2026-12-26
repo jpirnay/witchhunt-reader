@@ -117,9 +117,10 @@ void folderMoved(const std::string& oldDir, const std::string& newDir) {
   const auto relocate = [](const std::string& path, void* ctx) {
     const auto& m = *static_cast<const Move*>(ctx);
     bookMoved(m.oldDir + path.substr(m.newDir.size()), path);
+    return true;
   };
   if (!FolderWalk::eachFile(newDir, relocate, &move)) {
-    LOG_ERR("BKR", "Books under %s keep no state", newDir.c_str());
+    LOG_ERR("BKR", "Not every book under %s was seen; one that was not keeps no state", newDir.c_str());
   }
 }
 
