@@ -716,12 +716,7 @@ void EpubReaderActivity::onEnter() {
     return;
   }
 
-  if (!noticeAfterReopen_.text.empty()) {
-    const NoticeAfterReopen notice = std::exchange(noticeAfterReopen_, {});
-    if (notice.bookPath == epub->getPath()) {
-      ToggleNotice::showMessage(notice.text.c_str(), ToggleNotice::Stays::Briefly, /*afterFrame=*/true);
-    }
-  }
+  takeOverFromReopened();
 
   // Configure screen orientation based on settings
   // NOTE: This affects layout math and must be applied before any render calls.
@@ -1148,6 +1143,10 @@ void EpubReaderActivity::loop() {
   // Outside the lock: the render task never waits for these writes.
   openBookkeeping_.writeOnceShown();
   saveSettingsOncePageIsUp();
+  if (onceShown_ && openBookkeeping_.pageShown()) {
+    std::exchange(onceShown_, nullptr)(*this);
+    return;
+  }
 
   // Deferred by the render task (renderFinishedBookPass) because it ends in pushActivity().
   // After the progress flush and before input handling: this is the reader's LAST loop() pass —
@@ -1201,7 +1200,9 @@ void EpubReaderActivity::loop() {
 
     // Counted from when the page landed: a page that took long to build still gets its full time, and the background
     // work after it takes none. Restarting the count while the lock was busy made 8 s a 13 s page on the X3.
-    if ((millis() - std::max(lastPageTurnTime, lastPageOnScreenMs_)) >= pageTurnDuration) {
+    // From the first page on: a book opened again keeps its turn (AfterReopen), and has none up yet.
+    if (openBookkeeping_.pageShown() &&
+        (millis() - std::max(lastPageTurnTime, lastPageOnScreenMs_)) >= pageTurnDuration) {
       pageTurn(true);
       return;
     }
@@ -1820,6 +1821,7 @@ bool EpubReaderActivity::settleForScreen(const char* screen) {
   }
   // As when the bars close and then open a screen (onReaderBarsClosed). True: the book opens again, without the screen.
   if (owedLayout && applyReaderLayout(owedLayout->change, owedLayout->fontAtEntry()) == LayoutApplied::BookReopens) {
+    afterReopen_.screenGaveWay = true;
     return true;
   }
   saveOwedSettings();  // loop() does not run under the screen, which may end in a restart (a Wi-Fi session's)
@@ -4114,7 +4116,28 @@ bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
   return relayoutWithChangedSettings(stylesSwitchedOn);
 }
 
-EpubReaderActivity::NoticeAfterReopen EpubReaderActivity::noticeAfterReopen_;
+EpubReaderActivity::AfterReopen EpubReaderActivity::afterReopen_;
+
+void EpubReaderActivity::takeOverFromReopened() {
+  AfterReopen left = std::exchange(afterReopen_, {});
+  // The screens in between: the one that loads the book, and this one. More, and something else came first.
+  constexpr uint32_t kScreensToHere = 2;
+  if (left.bookPath != epub->getPath() ||
+      activityManager.activityChangeCount() - left.activityChanges > kScreensToHere) {
+    return;
+  }
+  if (!left.notice.empty()) {
+    ToggleNotice::showMessage(left.notice.c_str(), ToggleNotice::Stays::Briefly, /*afterFrame=*/true);
+  }
+  if (left.autoTurnSeconds != 0) toggleAutoPageTurn(left.autoTurnSeconds);
+  onceShown_ = std::move(left.then);
+}
+
+bool EpubReaderActivity::leavesTheBook(const EpubReaderMenuActivity::MenuAction action) {
+  using MenuAction = EpubReaderMenuActivity::MenuAction;
+  return action == MenuAction::GO_HOME || action == MenuAction::PULL_REMOTE || action == MenuAction::PUSH_LOCAL ||
+         action == MenuAction::COMPARE_REMOTE;
+}
 
 void EpubReaderActivity::pickNextProfile() {
   if (!epub) return;
@@ -4130,7 +4153,7 @@ void EpubReaderActivity::pickNextProfile() {
   snprintf(notice, sizeof(notice), "%s: %s", tr(STR_PROFILE), picked ? picked->name.c_str() : tr(STR_NONE_OPT));
   if (applyBookReaderSettings(
           bookReaderSettings(withChoice(settings_.own, choice, profiles), profiles, settings_.traits))) {
-    noticeAfterReopen_ = {epub->getPath(), notice};
+    afterReopen_.notice = notice;
     return;
   }
   requestUpdate();
@@ -4155,6 +4178,10 @@ bool EpubReaderActivity::relayoutWithChangedSettings(const bool stylesSwitchedOn
   if (sheetMissing || bookFontsPendingForPath(epub->getPath().c_str())) {
     LOG_INF("ERS", "Reopening the book: %s",
             sheetMissing ? "its stylesheet was not compiled" : "Publisher Fonts now apply and were not examined yet");
+    afterReopen_ = {};
+    afterReopen_.bookPath = epub->getPath();
+    afterReopen_.activityChanges = activityManager.activityChangeCount();
+    if (automaticPageTurnActive) afterReopen_.autoTurnSeconds = static_cast<uint8_t>(pageTurnDuration / 1000UL);
     activityManager.openBook(epub->getPath());
     return true;
   }
@@ -9580,11 +9607,18 @@ void EpubReaderActivity::openReaderMenu() {
         applyOrientation(menu.orientation);
         applyTextDarkness(menu.textDarkness);
         toggleAutoPageTurn(menu.autoTurnSeconds);
+        const auto action = static_cast<EpubReaderMenuActivity::MenuAction>(menu.action);
         if (applyBookReaderOverrides(menu.overrides, menu.profilesSaved)) {
-          return;  // the book reopens: an action picked in the same visit goes with this reader
+          if (result.isCancelled) return;
+          if (leavesTheBook(action)) {
+            onReaderMenuConfirm(action);
+          } else {
+            afterReopen_.then = [action](EpubReaderActivity& reader) { reader.onReaderMenuConfirm(action); };
+          }
+          return;
         }
         if (!result.isCancelled) {
-          onReaderMenuConfirm(static_cast<EpubReaderMenuActivity::MenuAction>(menu.action));
+          onReaderMenuConfirm(action);
         }
 
         // A deferred AA armed before the menu opened belongs to a frame that is no
@@ -9999,7 +10033,18 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
   }
   // The Layout tab's values before anything else: the book may be laid out again with them, or opened again. They come
   // only with a font that waited, and that one is stored once: there is no font of the entry to go back to.
-  if (bars && bars->layoutChanged && applyReaderLayout(bars->layout, nullptr) == LayoutApplied::BookReopens) return;
+  if (bars && bars->layoutChanged && applyReaderLayout(bars->layout, nullptr) == LayoutApplied::BookReopens) {
+    using Action = ReaderBarsResult::Action;
+    if (bars->action == Action::Exit) {
+      onReaderMenuConfirm(MenuAction::GO_HOME);
+    } else if (bars->action != Action::None) {
+      ReaderBarsResult rest;
+      rest.action = bars->action;
+      rest.orientation = bars->orientation;
+      afterReopen_.then = [rest](EpubReaderActivity& reader) { reader.onReaderBarsClosed(ActivityResult(rest)); };
+    }
+    return;
+  }
   // Every path below draws the page afresh, or puts another screen up: the bars covered parts of it and kept no copy.
   if (!bars) {
     requestUpdate();
@@ -10382,6 +10427,15 @@ void EpubReaderActivity::saveOwedSettings() {
 
 void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION action,
                                         const uint8_t pagesTurnedAhead) {
+  carryOutButtonAction(action, pagesTurnedAhead);
+  // Its screen, over the live bars, gave way to a change that opens the book again: it opens over the new page.
+  if (std::exchange(afterReopen_.screenGaveWay, false)) {
+    afterReopen_.then = [action](EpubReaderActivity& reader) { reader.onButtonAction(action, 0); };
+  }
+}
+
+void EpubReaderActivity::carryOutButtonAction(const CrossPointSettings::BUTTON_ACTION action,
+                                              const uint8_t pagesTurnedAhead) {
   using BA = CrossPointSettings::BUTTON_ACTION;
   // The sheet open: only its page turns come here (takesButtonAction), and they turn the note, not the book.
   if (liveNote_) {

@@ -1362,13 +1362,24 @@ class EpubReaderActivity final : public Activity {
   void saveOwnSettings(BookReaderSettings& settings) const;
   // The "Next profile" action: picks it and names it on the screen.
   void pickNextProfile();
-  // The profile's name, where the change opens the book again: the message would be dropped with this screen, so the
-  // next one of this book shows it (onEnter). Loop task.
-  struct NoticeAfterReopen {
-    std::string bookPath;
-    std::string text;
+  // What a change that opens the book again (relayoutWithChangedSettings) leaves to the reader that comes up for it, as
+  // this one is on its way out. Loop task.
+  struct AfterReopen {
+    std::string bookPath;          // empty: nothing is left
+    uint32_t activityChanges = 0;  // ActivityManager::activityChangeCount() when the book was asked for
+    std::string notice;            // the picked profile's name, which a message of this screen would lose
+    uint8_t autoTurnSeconds = 0;   // the automatic page turn that ran, 0 for none
+    std::function<void(EpubReaderActivity&)> then;  // what the same press or menu visit asked for, on the first page
+    bool screenGaveWay = false;                     // settleForScreen() turned a screen away: `then` is to open it
   };
-  static NoticeAfterReopen noticeAfterReopen_;
+  static AfterReopen afterReopen_;
+  // onEnter(): the notice and the automatic turn at once, `then` kept until a page is up (loop()).
+  void takeOverFromReopened();
+  std::function<void(EpubReaderActivity&)> onceShown_;
+  // onButtonAction() without what follows a reopening.
+  void carryOutButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead);
+  // An action that leaves the book: carried out in place of opening it again, which its next open makes up for.
+  static bool leavesTheBook(EpubReaderMenuActivity::MenuAction action);
   void openReaderMenu();
   // The reader bars over the page: Confirm, a centre tap and a status-bar tap open them; a key bound to the reader
   // menu still opens the full menu, which the bars reach through More. Drawn by the reader itself, which lays the page
