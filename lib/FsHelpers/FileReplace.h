@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 // Putting a file in the place of another without ever losing the one that was there.
 //
 // FAT cannot rename onto a name that is taken, so a replace has to free the name first. The
@@ -25,6 +27,13 @@ inline constexpr char kAsideSuffix[] = ".old";
 // <destPath>.old is already there: an old file that an earlier replace could not put back, or a
 // file of the user's. The log says which.
 bool replace(const char* fromPath, const char* destPath);
+
+// The same, but the old file stays: as <destPath>.bak, or as .bak2, .bak3 and so on, the first of them that is
+// free. No older copy is touched, so .bak is the first original. `kept` is the name it got.
+//
+// False leaves `destPath` and `fromPath` where they were, as above, except that a file that could not be put back
+// stays under `kept`. There must be a file at `destPath`.
+bool replaceKeeping(const char* fromPath, const char* destPath, std::string& kept);
 
 // For a file only the firmware writes, whose <path>.old can be nothing but a replace() that a reset or a
 // power cut stopped half way. Not for one the user names: theirs may have a .old of its own.

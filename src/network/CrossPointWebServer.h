@@ -253,7 +253,7 @@ class CrossPointWebServer {
   // The File Manager's Details dialog reads an EPUB's own OPF from here.
   void handleBookOpf() const;
   // POST /api/book/replace?path&keep (multipart): swaps in an optimized copy of a book, keeping the
-  // original as <book>.bak.
+  // original as <book>.bak (.bak2, .bak3, ... when there are older ones).
   void handleBookReplace();
   void handleBookReplaceData();
   void handlePluginInstallBegin() const;  // POST /api/plugins/begin?name -> fresh staging folder

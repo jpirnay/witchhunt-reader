@@ -4,6 +4,8 @@
 #include <FileReplace.h>
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include "HalStorage.h"
 
 namespace {
@@ -119,6 +121,65 @@ TEST_F(FileReplaceTest, TheSameFileNamedTwoWaysIsKept) {
 
   EXPECT_EQ(Storage.content(kBook), "the only copy");
   EXPECT_FALSE(Storage.exists(kAside));
+}
+
+// replaceKeeping(), for a book the File Manager puts back changed: what was there stays, however often.
+
+TEST_F(FileReplaceTest, TheOriginalStaysBesideTheNewBook) {
+  Storage.put(kBook, "first");
+  Storage.put(kFresh, "second");
+  std::string kept;
+
+  EXPECT_TRUE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+
+  EXPECT_EQ(kept, "/Books/Dune.epub.bak");
+  EXPECT_EQ(Storage.content(kBook), "second");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "first");
+  EXPECT_FALSE(Storage.exists(kFresh));
+}
+
+// The second time, the older original kept its .bak and the book itself was gone without a copy.
+TEST_F(FileReplaceTest, EveryLaterReplaceKeepsItsBookToo) {
+  Storage.put(kBook, "1");
+  std::string kept;
+  for (const char* next : {"2", "3", "4"}) {
+    Storage.put(kFresh, next);
+    ASSERT_TRUE(FileReplace::replaceKeeping(kFresh, kBook, kept)) << next;
+  }
+
+  EXPECT_EQ(kept, "/Books/Dune.epub.bak3");
+  EXPECT_EQ(Storage.content(kBook), "4");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "1");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak2"), "2");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak3"), "3");
+}
+
+TEST_F(FileReplaceTest, AFailedMoveInPutsTheBookBackAndLeavesTheOlderCopies) {
+  Storage.put(kBook, "now");
+  Storage.put("/Books/Dune.epub.bak", "older");
+  Storage.put(kFresh, "new");
+  failRename(kFresh);
+  std::string kept;
+
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+
+  EXPECT_EQ(Storage.content(kBook), "now");
+  EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "older");
+  EXPECT_FALSE(Storage.exists("/Books/Dune.epub.bak2"));
+  EXPECT_EQ(Storage.content(kFresh), "new");  // the caller's to remove
+}
+
+TEST_F(FileReplaceTest, ABookThatCannotBeSetAsideStays) {
+  Storage.put(kBook, "now");
+  Storage.put(kFresh, "new");
+  failRename(kBook);
+  std::string kept;
+
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+
+  EXPECT_EQ(Storage.content(kBook), "now");
+  EXPECT_EQ(Storage.content(kFresh), "new");
+  EXPECT_FALSE(Storage.exists("/Books/Dune.epub.bak"));
 }
 
 // recover() and replaceOwn(), for the files only the firmware writes.

@@ -14,6 +14,22 @@ bool isFolder(const char* path) {
   return file && file.isDirectory();
 }
 
+// Renames `destPath` to `aside`, which must be free, and `fromPath` to `destPath`. When the second fails the old
+// file goes back.
+bool swapIn(const char* fromPath, const char* destPath, const std::string& aside) {
+  if (!Storage.rename(destPath, aside.c_str())) {
+    LOG_ERR("FRP", "Not replacing %s: it could not be set aside", destPath);
+    return false;
+  }
+  if (Storage.rename(fromPath, destPath)) return true;
+  if (Storage.rename(aside.c_str(), destPath)) {
+    LOG_ERR("FRP", "Could not move %s to %s; the old file is back", fromPath, destPath);
+  } else {
+    LOG_ERR("FRP", "Could not move %s to %s; the old file stays as %s", fromPath, destPath, aside.c_str());
+  }
+  return false;
+}
+
 }  // namespace
 
 bool replace(const char* fromPath, const char* destPath) {
@@ -28,22 +44,18 @@ bool replace(const char* fromPath, const char* destPath) {
     LOG_ERR("FRP", "Not replacing %s: %s is in the way", destPath, aside.c_str());
     return false;
   }
-  if (!Storage.rename(destPath, aside.c_str())) {
-    LOG_ERR("FRP", "Not replacing %s: it could not be set aside", destPath);
-    return false;
-  }
-  if (!Storage.rename(fromPath, destPath)) {
-    if (Storage.rename(aside.c_str(), destPath)) {
-      LOG_ERR("FRP", "Could not move %s to %s; the old file is back", fromPath, destPath);
-    } else {
-      LOG_ERR("FRP", "Could not move %s to %s; the old file stays as %s", fromPath, destPath, aside.c_str());
-    }
-    return false;
-  }
+  if (!swapIn(fromPath, destPath, aside)) return false;
   if (!Storage.remove(aside.c_str())) {
     LOG_ERR("FRP", "Replaced %s; the old file stays as %s", destPath, aside.c_str());
   }
   return true;
+}
+
+bool replaceKeeping(const char* fromPath, const char* destPath, std::string& kept) {
+  const std::string first = std::string(destPath) + ".bak";
+  kept = first;
+  for (unsigned n = 2; Storage.exists(kept.c_str()); ++n) kept = first + std::to_string(n);
+  return swapIn(fromPath, destPath, kept);
 }
 
 bool recover(const char* path) {
