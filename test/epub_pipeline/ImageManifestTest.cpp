@@ -21,13 +21,17 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "BuildArena.h"
 #include "Epub.h"
 #include "Epub/EpubImageManifest.h"
+#include "Epub/HashUtils.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "Epub/converters/ImageToFramebufferDecoder.h"
@@ -272,9 +276,9 @@ TEST_F(ImageManifestFixture, AHeaderWithinTheWindowResolvesInline) {
 
 // --- a large number of images ----------------------------------------------------------------
 //
-// Nothing per image lives in memory with a cap: the queue of deferred images is a file on the
+// Nothing in memory grows with them: the queue of deferred images is a file on the
 // card (it used to be 16 in memory, past which images were laid out as alt text with no retry),
-// and a resolved image is a 12-byte record in an array that grows in steps.
+// and a resolved image is a 12-byte record in another, of which only the last few are in memory.
 
 // A minimal JPEG whose SOF sits behind `metadataBytes` of APP1: past the 4 KB probe window, so
 // the manifest must defer it. Stored (not deflated) in the archive, so its walk needs no ring
@@ -295,7 +299,7 @@ std::string jpegWithLateSof(const size_t metadataBytes, const uint16_t width, co
 }
 
 struct ManyImagesFixture : ImageManifestFixture {
-  static constexpr int kImages = 40;  // well past the old in-memory cap of 16 and the array's first growth step
+  static constexpr int kImages = 70;  // more than the added records that wait in memory at once, twice over
   std::string book;
 
   void SetUp() override {
@@ -345,6 +349,92 @@ TEST_F(ManyImagesFixture, TheQueueHasNoCapAndSurvivesAReload) {
     EXPECT_EQ(d.width, 100 + i);
     EXPECT_EQ(d.height, 50 + i);
   }
+}
+
+// An images.bin of a book of `names`, as the manifest writes it.
+void writeSizes(const std::string& path, const std::vector<std::string>& names, const int cutBytes = 0) {
+  std::map<uint64_t, int> byKey;
+  for (size_t i = 0; i < names.size(); ++i) byKey[HashUtils::fnvHash64(names[i])] = static_cast<int>(i);
+  std::string bytes(1, static_cast<char>(EpubImageManifest::VERSION));
+  const auto put = [&bytes](const auto value) { bytes.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+  put(static_cast<uint16_t>(byKey.size()));
+  for (const auto& [key, i] : byKey) {
+    put(key);
+    put(static_cast<int16_t>(i + 1));
+    put(static_cast<int16_t>(2 * i + 1));
+  }
+  bytes.resize(bytes.size() - cutBytes);
+  std::ofstream(path, std::ios::binary) << bytes;
+}
+
+TEST_F(ImageManifestFixture, ALongListIsLookedUpOnTheCard) {
+  for (const size_t count : {1u, 2u, 3u, 5000u}) {
+    SCOPED_TRACE(count);
+    std::vector<std::string> names;
+    for (size_t i = 0; i < count; ++i) names.push_back("OEBPS/images/p" + std::to_string(i) + ".jpg");
+    writeSizes(cacheDir + "/images.bin", names);
+    EpubImageManifest manifest;
+    ASSERT_TRUE(manifest.load(cacheDir));
+    ASSERT_EQ(manifest.entryCount(), count);
+    ImageDimensions d = {0, 0};
+    for (size_t i = 0; i < count; ++i) {
+      ASSERT_TRUE(manifest.find(names[i], d)) << names[i];
+      ASSERT_EQ(d.width, static_cast<int16_t>(i + 1)) << names[i];
+      ASSERT_EQ(d.height, static_cast<int16_t>(2 * i + 1)) << names[i];
+      ASSERT_FALSE(manifest.find(names[i] + "x", d)) << names[i];
+    }
+    manifest.persistIfDirty();
+  }
+}
+
+// The sizes found since come into it, wherever they stand among the others.
+TEST_F(ManyImagesFixture, NewImagesComeIntoALongList) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+  writeSizes(cacheDir + "/images.bin", names);
+  {
+    EpubImageManifest manifest;
+    ASSERT_TRUE(manifest.load(cacheDir));
+    ImageDimensions d = {0, 0};
+    for (int i = 0; i < kImages; ++i) {
+      ASSERT_EQ(manifest.resolve(book, entry(i), d), EpubImageManifest::Resolve::Deferred);
+      ASSERT_EQ(manifest.resolveDeferredNow(book, entry(i), d, 64 * 1024), EpubImageManifest::Walk::Resolved);
+      ASSERT_EQ(manifest.resolve(book, entry(i / 2), d), EpubImageManifest::Resolve::Resolved);
+      ASSERT_EQ(d.width, 100 + i / 2);
+    }
+    EXPECT_EQ(manifest.entryCount(), names.size() + kImages);
+    manifest.persistIfDirty();
+  }
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), names.size() + kImages);
+  ImageDimensions d = {0, 0};
+  for (int i = 0; i < kImages; ++i) {
+    ASSERT_TRUE(reloaded.find(entry(i), d)) << entry(i);
+    EXPECT_EQ(d.width, 100 + i);
+  }
+  for (int i = 0; i < 1000; ++i) {
+    ASSERT_TRUE(reloaded.find(names[i], d)) << names[i];
+    EXPECT_EQ(d.width, i + 1);
+  }
+  EXPECT_FALSE(fs::exists(cacheDir + "/images.bin.tmp"));
+  EXPECT_FALSE(fs::exists(cacheDir + "/images.bin.old"));
+}
+
+// A list cut short is not used, and the next save puts a whole one in its place.
+TEST_F(ImageManifestFixture, AListCutShortIsNotUsed) {
+  writeSizes(cacheDir + "/images.bin", {"a.png", "b.png", "c.png"}, /*cutBytes=*/5);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  EXPECT_EQ(manifest.entryCount(), 0u);
+  ImageDimensions d = {0, 0};
+  EXPECT_FALSE(manifest.find("a.png", d));
+  ASSERT_EQ(manifest.resolve(kPngBook, kPngEntry, d), EpubImageManifest::Resolve::Resolved);
+  manifest.persistIfDirty();
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), 1u);
+  EXPECT_TRUE(reloaded.find(kPngEntry, d));
 }
 
 TEST_F(ManyImagesFixture, AnImageResolvedInlineLeavesTheQueueAndTheCompactionDropsIt) {

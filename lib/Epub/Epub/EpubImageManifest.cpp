@@ -1,7 +1,9 @@
 #include "EpubImageManifest.h"
 
 #include <Arduino.h>
+#include <BufferedFileIO.h>
 #include <BuildArena.h>
+#include <FileReplace.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <InflateReader.h>
@@ -20,6 +22,7 @@
 
 namespace {
 constexpr const char* kImagesBinFile = "/images.bin";
+constexpr const char* kImagesTempFile = "/images.bin.tmp";
 constexpr const char* kPendingFile = "/images.pending";
 constexpr const char* kPendingTempFile = "/images.pending.tmp";
 // Enough to find any PNG IHDR chunk or GIF logical-screen header, and the SOF of a JPEG that
@@ -36,9 +39,11 @@ static_assert(kWalkChunkBytes + 32 * 1024 + 2 * alignof(std::max_align_t) <= Epu
 // Largest-free-block readings land a few bytes under the round number (allocator bookkeeping),
 // so the walk gate does not sit exactly on the ring size.
 constexpr size_t kWalkHeapSlack = 64;
-// The record array grows by at least this many records at a time (12 B each).
-constexpr uint16_t kRecordGrowth = 32;
+// images.bin: the version, the number of records, and those.
+constexpr uint32_t kStoredHeaderBytes = 1 + 2;
 constexpr size_t kRecordBytes = 12;
+// For each of the two files of a merge. The card's own buffer holds one sector for both, and would go back and forth.
+constexpr size_t kMergeBufferBytes = 512;
 
 // Parse image dimensions by detecting format and delegating to the appropriate converter.
 // needMore (JPEG only) reports a header that continues past the buffer, as distinct from one
@@ -85,10 +90,10 @@ std::string EpubImageManifest::pendingPath() const { return cachePath_ + kPendin
 
 bool EpubImageManifest::load(const std::string& cachePath) {
   loaded_ = false;
-  dirty_ = false;
-  records_.reset();
-  count_ = 0;
-  capacity_ = 0;
+  closeHandles();
+  storedCount_ = 0;
+  added_.reset();
+  addedCount_ = 0;
   pendingLive_ = 0;
   cachePath_ = cachePath;
   // Drop any ZipFile bound to a previous book; resolve() lazily recreates it.
@@ -97,12 +102,13 @@ bool EpubImageManifest::load(const std::string& cachePath) {
 
   const std::string path = cachePath + kImagesBinFile;
   FsFile f;
-  if (Storage.openFileForRead("IMF", path, f)) {
+  if (Storage.openFileForRead("IMF", path, f) ||
+      (FileReplace::recover(path.c_str()) && Storage.openFileForRead("IMF", path, f))) {
     uint8_t version = 0;
     serialization::readPod(f, version);
     uint16_t count = 0;
     if (version == VERSION) serialization::readPod(f, count);
-    // A corrupt/truncated images.bin must not steer the array into a huge allocation: a count
+    // Of a corrupt/truncated images.bin nothing is used: a count
     // that cannot fit in the bytes left in the file is garbage, and a bad header means the rest
     // is untrustworthy too. Drop the whole cache and start empty; the next persist overwrites it.
     const int remaining = f.available();
@@ -113,59 +119,67 @@ bool EpubImageManifest::load(const std::string& cachePath) {
       LOG_ERR("IMF", "images.bin count %u exceeds file capacity %u; ignoring cache", count, maxPlausible);
       count = 0;
     }
-    if (count > 0 && reserveRecords(count)) {
-      for (uint16_t i = 0; i < count; ++i) {
-        Record& r = records_[i];
-        serialization::readPod(f, r.keyLo);
-        serialization::readPod(f, r.keyHi);
-        serialization::readPod(f, r.width);
-        serialization::readPod(f, r.height);
-      }
-      count_ = count;
-    } else if (count > 0) {
-      LOG_ERR("IMF", "images.bin: no heap for %u records; starting empty", count);
-    }
+    storedCount_ = count;
     f.close();
   }
 
-  // Live queue length: records whose image is not already known (a record resolved inline stays
-  // in the file until the next compaction).
+  // The queue's length. The records resolved inline are out of it since the end of their build (resolvePending).
   FsFile pf;
   if (Storage.openFileForRead("IMF", pendingPath(), pf)) {
-    uint64_t key = 0;
-    ZipFile::FileStatSlim stat = {};
-    while (readPending(pf, key, stat)) {
-      if (!findRecord(key)) ++pendingLive_;
-    }
+    pendingLive_ = static_cast<uint16_t>(std::min<size_t>(UINT16_MAX, pf.size() / kPendingRecordBytes));
     pf.close();
   }
   loaded_ = true;
-  LOG_DBG("IMF", "Loaded image manifest: %u entries, %u pending", static_cast<unsigned>(count_),
+  LOG_DBG("IMF", "Loaded image manifest: %u entries, %u pending", static_cast<unsigned>(storedCount_),
           static_cast<unsigned>(pendingLive_));
   return true;
 }
 
-bool EpubImageManifest::reserveRecords(const uint16_t wanted) {
-  if (wanted <= capacity_) return true;
-  auto grown = makeUniqueNoThrow<Record[]>(wanted);
-  if (!grown) return false;
-  if (count_ > 0) memcpy(grown.get(), records_.get(), static_cast<size_t>(count_) * sizeof(Record));
-  records_ = std::move(grown);
-  capacity_ = wanted;
-  return true;
+std::optional<EpubImageManifest::Record> EpubImageManifest::findRecord(const uint64_t key) {
+  Record* const last = added_.get() + addedCount_;
+  const Record* const it =
+      std::lower_bound(added_.get(), last, key, [](const Record& r, const uint64_t k) { return keyOf(r) < k; });
+  if (it != last && keyOf(*it) == key) return *it;
+  return findStored(key);
 }
 
-const EpubImageManifest::Record* EpubImageManifest::findRecord(const uint64_t key) const {
-  // records_ is sorted by key (guaranteed by load() order and insertEntry).
-  const Record* first = records_.get();
-  const Record* last = first + count_;
-  const Record* it = std::lower_bound(first, last, key, [](const Record& r, const uint64_t k) { return keyOf(r) < k; });
-  if (it != last && keyOf(*it) == key) return it;
-  return nullptr;
+std::optional<EpubImageManifest::Record> EpubImageManifest::findStored(const uint64_t key) {
+  if (storedCount_ == 0) return std::nullopt;
+  if (!stored_ && !Storage.openFileForRead("IMF", cachePath_ + kImagesBinFile, stored_)) return std::nullopt;
+  static_assert(sizeof(Record) == kRecordBytes);
+  // The record is among [low, high), its key between the two beside those. The keys are hashes, spread evenly: every
+  // other step goes to where the key would stand among them. Of 1,000 records that reads five on average, in two or
+  // three sectors of the card, where halving alone reads ten.
+  uint32_t low = 0;
+  uint32_t high = storedCount_;
+  uint64_t lowKey = 0;
+  uint64_t highKey = UINT64_MAX;
+  for (bool byKey = true; low < high; byKey = !byKey) {
+    uint32_t at = low + (high - low) / 2;
+    if (byKey)
+      at = low + static_cast<uint32_t>(((key - lowKey) >> 32) * (high - low) / (((highKey - lowKey) >> 32) + 1));
+    Record r;
+    if (!stored_.seek(kStoredHeaderBytes + at * kRecordBytes) ||
+        stored_.read(&r, kRecordBytes) != static_cast<int>(kRecordBytes)) {
+      LOG_ERR("IMF", "images.bin: cannot read record %u of %u", static_cast<unsigned>(at),
+              static_cast<unsigned>(storedCount_));
+      return std::nullopt;  // the image's header is read again
+    }
+    const uint64_t found = keyOf(r);
+    if (found == key) return r;
+    if (found < key) {
+      low = at + 1;
+      lowKey = found;
+    } else {
+      high = at;
+      highKey = found;
+    }
+  }
+  return std::nullopt;
 }
 
-bool EpubImageManifest::find(const std::string& epubEntryPath, ImageDimensions& out) const {
-  const Record* r = findRecord(keyFor(epubEntryPath));
+bool EpubImageManifest::find(const std::string& epubEntryPath, ImageDimensions& out) {
+  const auto r = findRecord(keyFor(epubEntryPath));
   if (!r) return false;
   out.width = r->width;
   out.height = r->height;
@@ -173,32 +187,69 @@ bool EpubImageManifest::find(const std::string& epubEntryPath, ImageDimensions& 
 }
 
 bool EpubImageManifest::insertEntry(const uint64_t key, const ImageDimensions& dims) {
-  if (count_ == capacity_) {
-    if (capacity_ == 0xFFFF) return false;
-    const uint32_t grown = std::min<uint32_t>(0xFFFF, capacity_ + std::max<uint32_t>(kRecordGrowth, capacity_ / 2));
-    if (!reserveRecords(static_cast<uint16_t>(grown))) {
-      LOG_ERR("IMF", "No heap to remember image %u of this book (%u records); resolved for this build only",
-              static_cast<unsigned>(count_ + 1), static_cast<unsigned>(capacity_));
-      return false;
+  if (!added_) added_ = makeUniqueNoThrow<Record[]>(kAddedRecords);
+  if (!added_ || (addedCount_ == kAddedRecords && !mergeAdded())) {
+    LOG_ERR("IMF", "No room to remember image %u of this book; resolved for this build only",
+            static_cast<unsigned>(entryCount() + 1));
+    return false;
+  }
+  // Insert keeping them sorted, for findRecord() and the merge.
+  Record* const first = added_.get();
+  Record* const pos =
+      std::lower_bound(first, first + addedCount_, key, [](const Record& r, const uint64_t k) { return keyOf(r) < k; });
+  if (pos == first + addedCount_ || keyOf(*pos) != key) {  // else re-resolved: keep one record per image
+    memmove(pos + 1, pos, static_cast<size_t>((first + addedCount_) - pos) * sizeof(Record));
+    ++addedCount_;
+  }
+  *pos = {static_cast<uint32_t>(key), static_cast<uint32_t>(key >> 32), dims.width, dims.height};
+  return true;
+}
+
+bool EpubImageManifest::mergeAdded() {
+  if (addedCount_ == 0) return true;
+  if (stored_) stored_.close();
+  const std::string path = cachePath_ + kImagesBinFile;
+  const std::string temp = cachePath_ + kImagesTempFile;
+  uint32_t count = 0;
+  bool ok = false;
+  {
+    FsFile in;
+    FsFile out;
+    if (storedCount_ > 0 && (!Storage.openFileForRead("IMF", path, in) || !in.seek(kStoredHeaderBytes))) return false;
+    if (!Storage.openFileForWrite("IMF", temp, out)) return false;
+    std::optional<serialization::BufferedFileReader> reader;
+    if (in) reader.emplace(in, kMergeBufferBytes);
+    serialization::BufferedFileWriter writer(out, kMergeBufferBytes);
+    // The number of records is known at the end.
+    ok = writer.writePod(VERSION) && writer.writePod(static_cast<uint16_t>(0));
+    uint16_t left = storedCount_;
+    uint16_t next = 0;
+    Record stored;
+    const auto readStored = [&] { ok = ok && reader->read(&stored, kRecordBytes); };
+    if (left > 0) readStored();
+    while (ok && (left > 0 || next < addedCount_)) {
+      const bool takeAdded = next < addedCount_ && (left == 0 || keyOf(added_[next]) <= keyOf(stored));
+      // One that is in both was read anew after the card had failed to give it: the later one stands.
+      const bool passStored = !takeAdded || (left > 0 && keyOf(added_[next]) == keyOf(stored));
+      ok = writer.write(takeAdded ? &added_[next] : &stored, kRecordBytes);
+      ++count;
+      if (takeAdded) ++next;
+      if (passStored && --left > 0) readStored();
     }
+    const auto total = static_cast<uint16_t>(count);
+    ok = ok && count <= UINT16_MAX && writer.flush() && out.seek(sizeof(VERSION)) &&
+         out.write(&total, sizeof(total)) == sizeof(total);
+    writer.discard();
+    ok = out.close() && ok;
   }
-  // Insert keeping records_ sorted so findRecord()'s binary search stays valid.
-  Record* first = records_.get();
-  Record* pos =
-      std::lower_bound(first, first + count_, key, [](const Record& r, const uint64_t k) { return keyOf(r) < k; });
-  if (pos != first + count_ && keyOf(*pos) == key) {
-    pos->width = dims.width;  // re-resolved: keep one record per image
-    pos->height = dims.height;
-    dirty_ = true;
-    return true;
+  if (!ok || !FileReplace::replaceOwn(temp.c_str(), path.c_str())) {
+    LOG_ERR("IMF", "images.bin could not be written with %u more", static_cast<unsigned>(addedCount_));
+    Storage.remove(temp.c_str());
+    return false;
   }
-  memmove(pos + 1, pos, static_cast<size_t>((first + count_) - pos) * sizeof(Record));
-  pos->keyLo = static_cast<uint32_t>(key);
-  pos->keyHi = static_cast<uint32_t>(key >> 32);
-  pos->width = dims.width;
-  pos->height = dims.height;
-  ++count_;
-  dirty_ = true;
+  storedCount_ = static_cast<uint16_t>(count);
+  addedCount_ = 0;
+  LOG_DBG("IMF", "Persisted image manifest: %u entries", static_cast<unsigned>(storedCount_));
   return true;
 }
 
@@ -237,7 +288,7 @@ bool EpubImageManifest::openResolveZip(const std::string& epubPath) {
 EpubImageManifest::Resolve EpubImageManifest::resolve(const std::string& epubPath, const std::string& epubEntryPath,
                                                       ImageDimensions& out, BuildArena* scratch) {
   const uint64_t key = keyFor(epubEntryPath);
-  if (const Record* r = findRecord(key)) {
+  if (const auto r = findRecord(key)) {
     out.width = r->width;
     out.height = r->height;
     return Resolve::Resolved;
@@ -289,7 +340,7 @@ EpubImageManifest::Resolve EpubImageManifest::resolve(const std::string& epubPat
   if (ok && dims.width > 0 && dims.height > 0) {
     insertEntry(key, dims);
     LOG_DBG("IMF", "Resolved %s -> %dx%d (%u cached)", epubEntryPath.c_str(), dims.width, dims.height,
-            static_cast<unsigned>(count_));
+            static_cast<unsigned>(entryCount()));
     out = dims;
     return Resolve::Resolved;
   }
@@ -414,7 +465,7 @@ EpubImageManifest::Walk EpubImageManifest::resolveDeferredNow(const std::string&
   if (walk != Walk::Resolved) return walk;
   insertEntry(key, dims);
   LOG_DBG("IMF", "Resolved %s -> %dx%d by walk (%u cached)", epubEntryPath.c_str(), dims.width, dims.height,
-          static_cast<unsigned>(count_));
+          static_cast<unsigned>(entryCount()));
   out = dims;
   // Its record stays in images.pending as a dead entry until the next compaction.
   if (pendingLive_ > 0) --pendingLive_;
@@ -508,7 +559,8 @@ size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::strin
   return resolved;
 }
 
-void EpubImageManifest::closeResolveHandle() {
+void EpubImageManifest::closeHandles() {
+  if (stored_) stored_.close();
   // Release the SD descriptor the resolve loop held open across this build's images. The
   // ZipFile object itself is kept (cheap) and reused for the next build, which reopens lazily.
   if (resolveZip_) resolveZip_->close();
@@ -516,43 +568,22 @@ void EpubImageManifest::closeResolveHandle() {
 
 void EpubImageManifest::persistIfDirty() {
   // The build whose resolves just ran is finished — release the handle they kept open.
-  closeResolveHandle();
-  if (!dirty_) return;
+  closeHandles();
+  if (addedCount_ == 0) return;
 
   // Ensure img/ subdir exists (extracted images land there at render time).
   const std::string imgDir = cachePath_ + "/img";
   if (!Storage.exists(imgDir.c_str())) {
     Storage.mkdir(imgDir.c_str(), true);
   }
-
-  const std::string binPath = cachePath_ + kImagesBinFile;
-  FsFile f;
-  if (!Storage.openFileForWrite("IMF", binPath, f)) {
-    LOG_ERR("IMF", "persist: failed to open %s for write", binPath.c_str());
-    return;  // keep dirty_ so a later build retries the write
-  }
-
-  serialization::writePod(f, VERSION);
-  serialization::writePod(f, count_);
-  for (uint16_t i = 0; i < count_; ++i) {
-    const Record& r = records_[i];
-    serialization::writePod(f, r.keyLo);
-    serialization::writePod(f, r.keyHi);
-    serialization::writePod(f, r.width);
-    serialization::writePod(f, r.height);
-  }
-  f.flush();
-  f.close();
-
-  dirty_ = false;
-  LOG_DBG("IMF", "Persisted image manifest: %u entries", static_cast<unsigned>(count_));
+  (void)mergeAdded();  // what it could not write waits for the next build's end
 }
 
 void EpubImageManifest::releaseMemory() {
   persistIfDirty();
-  records_.reset();
-  count_ = 0;
-  capacity_ = 0;
+  added_.reset();
+  addedCount_ = 0;
+  storedCount_ = 0;
   resolveZip_.reset();
   std::string().swap(resolveEpubPath_);
   loaded_ = false;

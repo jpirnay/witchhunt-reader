@@ -1,10 +1,12 @@
 #pragma once
 
+#include <HalStorage.h>
 #include <ZipFile.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 class BuildArena;        // lib/Memory — optional ring storage for the deferred walk
@@ -13,16 +15,16 @@ struct ImageDimensions;  // converters/ImageToFramebufferDecoder.h — by refere
 // Incremental, persisted image-dimension cache. The book is NOT scanned up front: the
 // manifest starts from whatever images.bin holds (possibly empty) and grows one image at a
 // time via resolve() as section indexing first encounters each image. Each image's header is
-// therefore read at most once in the book's lifetime; nothing is held resident for images you
-// never reach. (Eagerly building the whole thing cost tens of seconds and shredded the heap on
-// image-heavy books — see git history.)
+// therefore read at most once in the book's lifetime. (Eagerly building the whole thing cost
+// tens of seconds and shredded the heap on image-heavy books — see git history.)
 //
-// Sized for a large number of images. Everything per image is fixed-size and small, and nothing
-// in memory has a cap that would fail silently past it:
+// Sized for any number of images: nothing in memory grows with them.
 //   - a resolved image is a 12-byte record (64-bit FNV-1a of its normalised entry path, width,
-//     height) in one sorted array; 1,000 images are 12 KB, not 1,000 path strings on the heap.
-//     The array grows nothrow: when the heap cannot grow it, the image is still answered for
-//     this build, it just is not remembered.
+//     height) in images.bin on the card, sorted by the hash, and is looked up there. All of them
+//     used to be held in one block while the book was open, 12 KB for 1,000 images.
+//   - the images resolved since images.bin was last written wait in memory, kAddedRecords at
+//     most: then, and at each build's end, they are merged into it. Where the heap or the card
+//     refuses that, the image is still answered for this build, it just is not remembered.
 //   - an image whose header lies beyond the probe window (Photoshop-style exports: 10-29 KB of
 //     Exif/IPTC/XMP/ICC before SOF) waits in images.pending on the card -- key + ZIP stat, 22 B
 //     each, unbounded -- for the streaming walk. That queue survives a reboot, which is exactly
@@ -34,7 +36,7 @@ class EpubImageManifest {
   // older caches, which then refill incrementally. (v4 dropped unused per-entry fields.)
   static constexpr uint8_t VERSION = 5;
 
-  // Load images.bin from cachePath into memory. A missing (or stale-version) file is NOT an
+  // Takes up the images.bin in cachePath. A missing (or stale-version) file is NOT an
   // error: it yields an empty but loaded manifest that resolve() fills incrementally.
   // Always remembers cachePath for later persistIfDirty().
   bool load(const std::string& cachePath);
@@ -102,16 +104,16 @@ class EpubImageManifest {
   size_t resolvePending(BuildArena* walkArena = nullptr, const std::string& epubPath = std::string());
 
   // False when the entry is not (yet) in the manifest.
-  bool find(const std::string& epubEntryPath, ImageDimensions& out) const;
-  size_t entryCount() const { return count_; }
+  bool find(const std::string& epubEntryPath, ImageDimensions& out);
+  size_t entryCount() const { return static_cast<size_t>(storedCount_) + addedCount_; }
 
-  // Rewrite images.bin if entries were added since the last persist. Cheap no-op when clean.
-  // Also releases the reused resolve handle (see closeResolveHandle): callers invoke this at
+  // Merge the entries added since the last persist into images.bin. Cheap no-op without any.
+  // Also releases the files kept open (see closeHandles): callers invoke this at
   // each build's end, which is also when the run of resolves is finished.
   void persistIfDirty();
 
-  // Persist, then give back every heap block the manifest holds (the record array, the kept
-  // resolve handle) and mark it unloaded; Epub::loadImageManifest() rebuilds it from images.bin.
+  // Persist, then give back every heap block the manifest holds (the added records, the kept
+  // files) and mark it unloaded; Epub::loadImageManifest() takes images.bin up again.
   // The pending queue lives on the card and is untouched. No build may hold the manifest across
   // this call.
   void releaseMemory();
@@ -134,28 +136,34 @@ class EpubImageManifest {
   };
   static constexpr size_t kPendingRecordBytes = 8 + 2 + 4 + 4 + 4;
 
-  // Close the SD descriptor that resolve() keeps open across a build's images. Run from
-  // persistIfDirty() regardless of dirty state, so a build that resolved nothing new (or only
-  // failed lookups) still releases the handle.
-  void closeResolveHandle();
+  // Close the SD descriptors that resolve() keeps open across a build's images. Run from
+  // persistIfDirty() whatever there is to write, so a build that resolved nothing new (or only
+  // failed lookups) still releases them.
+  void closeHandles();
 
-  // Sorted by key. Grown nothrow in steps; see insertEntry.
-  std::unique_ptr<Record[]> records_;
-  uint16_t count_ = 0;
-  uint16_t capacity_ = 0;
+  // images.bin: how many records it holds, sorted by key, and the file while a build looks up in it.
+  uint16_t storedCount_ = 0;
+  FsFile stored_;
+  // The records it does not hold yet, sorted by key as well. The block is there from the first of them on.
+  static constexpr uint16_t kAddedRecords = 32;
+  std::unique_ptr<Record[]> added_;
+  uint16_t addedCount_ = 0;
   std::string cachePath_;
   bool loaded_ = false;
-  bool dirty_ = false;
   // Queued images not yet resolved. A record resolved inline (resolveDeferredNow) stays in the
-  // file as a dead entry until resolvePending() next compacts it; this count excludes it.
+  // file as a dead entry until resolvePending() next compacts it; this count excludes it, but for
+  // one that a power cut left before that.
   uint16_t pendingLive_ = 0;
 
   std::string pendingPath() const;
-  bool reserveRecords(uint16_t wanted);
-  // Records the dimensions under the key; false when the record array could not grow (the caller
+  // Records the dimensions under the key; false when they could not be kept (the caller
   // still has the dimensions -- the image is answered, just not remembered).
   bool insertEntry(uint64_t key, const ImageDimensions& dims);
-  const Record* findRecord(uint64_t key) const;
+  std::optional<Record> findRecord(uint64_t key);
+  std::optional<Record> findStored(uint64_t key);
+  // Writes images.bin anew with the added records in it. They stay in memory where that fails, and images.bin is as it
+  // was.
+  bool mergeAdded();
 
   bool openResolveZip(const std::string& epubPath);
   // Queue the image for the walk (no-op if already queued) and report Deferred.
