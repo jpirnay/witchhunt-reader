@@ -709,13 +709,20 @@ class EpubReaderActivity final : public Activity {
   // sees a coherent snapshot when it observes pending==true via acquire. An exit that skips loop() writes it instead
   // (writeOwedPageSave), and a restart's save of the live page drops it; every one of them, loop() included, holds
   // the RenderLock, so one write per post.
-  struct PendingProgressSave {
-    std::atomic<bool> pending{false};
+  struct PageSave {
     int spineIndex = 0;
     int page = 0;
     int pageCount = 0;
+    std::optional<uint32_t> visibleOffset;  // the page's text, where its number is of a layout given up
+  };
+  struct PendingProgressSave {
+    std::atomic<bool> pending{false};
+    PageSave save;
   };
   PendingProgressSave pendingProgressSave;
+  void postPageSave(const PageSave& save);
+  // The caller has taken `pending`, under the RenderLock.
+  void writePostedPageSave();
   // state.json's last book and the recent books, owed from onEnter() until the first page is up.
   OpenBookkeeping openBookkeeping_;
   bool pendingScreenshot = false;

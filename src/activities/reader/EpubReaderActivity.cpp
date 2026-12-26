@@ -1132,7 +1132,7 @@ void EpubReaderActivity::loop() {
       !(HalCapabilities::sdUsesSpi() && renderer.isRefreshPending())) {
     RenderLock lock(RenderLock::Mode::Try);
     if (lock.ownsLock() && pendingProgressSave.pending.exchange(false, std::memory_order_acquire)) {
-      saveProgress(pendingProgressSave.spineIndex, pendingProgressSave.page, pendingProgressSave.pageCount);
+      writePostedPageSave();
     }
   }
   if (savedPlaceFound_.load(std::memory_order_acquire)) {
@@ -4599,12 +4599,9 @@ void EpubReaderActivity::anchorNavTargetToCurrentPage() {
 }
 
 void EpubReaderActivity::postPlaceDuringBuild() {
-  pendingProgressSave.spineIndex = currentSpineIndex;
-  pendingProgressSave.page = section->currentPage;
   // "Unknown until completion": the loader skips rescaling for it, and the first render after the build overwrites it
   // with the real count.
-  pendingProgressSave.pageCount = 0;
-  pendingProgressSave.pending.store(true, std::memory_order_release);
+  postPageSave({currentSpineIndex, section->currentPage, 0});
 }
 
 bool EpubReaderActivity::stepPageState(const bool isForwardTurn) {
@@ -5243,10 +5240,7 @@ bool EpubReaderActivity::renderBufferDisplayPass(const RenderLayout& layout) {
   currentPageFootnotes = std::move(p->footnotes);
   displayPreRenderedPage(*p, layout.marginTop, layout.marginRight, layout.marginBottom, layout.marginLeft);
 
-  pendingProgressSave.spineIndex = currentSpineIndex;
-  pendingProgressSave.page = section->currentPage;
-  pendingProgressSave.pageCount = section->pageCount;
-  pendingProgressSave.pending.store(true, std::memory_order_release);
+  postPageSave({currentSpineIndex, section->currentPage, section->pageCount});
 
   // Not during a build-through: the frame buffer is the only one (B holds the other), and it must
   // keep the page on screen until the buffer goes back (see BG_BUILD_THROUGH_PAGES).
@@ -6521,10 +6515,10 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
               drawn.page, currentSpineIndex, section ? section->currentPage : -1);
     }
     if (settled.recordProgress) {
-      pendingProgressSave.spineIndex = settled.progress.spine;
-      pendingProgressSave.page = settled.progress.page;
-      pendingProgressSave.pageCount = settled.progress.pageCount;
-      pendingProgressSave.pending.store(true, std::memory_order_release);
+      // A page laid out alone is up over the chapter as it was before the change: its number says nothing in the layout
+      // the book is opened with next, so the text goes with it.
+      postPageSave({settled.progress.spine, settled.progress.page, settled.progress.pageCount,
+                    !settled.superseded && sectionStale() ? readingOffset() : std::nullopt});
     }
     lastRenderStats.freeHeapAfter = esp_get_free_heap_size();
     // Avoid heap walk in the hot render path; largest free block is sampled in index lifecycle logs.
@@ -6926,7 +6920,17 @@ void EpubReaderActivity::writeOwedPageSave() {
       !pendingProgressSave.pending.exchange(false, std::memory_order_acquire)) {
     return;
   }
-  saveProgress(pendingProgressSave.spineIndex, pendingProgressSave.page, pendingProgressSave.pageCount);
+  writePostedPageSave();
+}
+
+void EpubReaderActivity::postPageSave(const PageSave& save) {
+  pendingProgressSave.save = save;
+  pendingProgressSave.pending.store(true, std::memory_order_release);
+}
+
+void EpubReaderActivity::writePostedPageSave() {
+  const PageSave& save = pendingProgressSave.save;
+  saveProgress(save.spineIndex, save.page, save.pageCount, std::nullopt, std::nullopt, save.visibleOffset);
 }
 
 bool EpubReaderActivity::savePlaceInText() {
