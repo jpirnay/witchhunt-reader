@@ -31,6 +31,8 @@ class HalPowerManager {
   bool chargerInputPower() const;
   bool _gaugeCapacityPending = true;        // serviceGaugeCapacityLoad() has steps left
   unsigned long _gaugeCapacityStartMs = 0;  // first serviceGaugeCapacityLoad() call; 0 = not yet
+  uint8_t _chargerTriesLeft = 0;            // serviceChargerSetup(): 0 = nothing owed, or given up
+  unsigned long _chargerTriedMs = 0;        // when the charger was last asked
 
   enum LockMode { None, NormalSpeed };
   std::atomic<LockMode> currentLockMode{None};
@@ -139,7 +141,9 @@ class HalPowerManager {
   static constexpr unsigned long IDLE_DOWNCLOCK_MS = 500;     // full speed -> the low clock (IdleClock::lowMhz)
   static constexpr unsigned long IDLE_LIGHT_SLEEP_MS = 1000;  // 100 Hz polling -> light sleep
 
-  static constexpr unsigned long BATTERY_POLL_MS = 1500;     // ms
+  static constexpr unsigned long BATTERY_POLL_MS = 1500;  // ms
+  static constexpr uint8_t CHARGER_TRIES = 5;             // serviceChargerSetup(), after the one at boot
+  static constexpr unsigned long CHARGER_FIRST_WAIT_MS = 10000;
   static constexpr unsigned long LIGHT_SLEEP_SLICE_MS = 50;  // ms: how late a key that only a poll sees may be seen
   // Where every input wakes the chip by itself (HalGPIO::everyInputWakesChip()), the slice only paces what the loop
   // does on time: the clock's minute, the sleep timeout, the automatic page turn, and seeing a host plugged in
@@ -255,6 +259,11 @@ class HalPowerManager {
   // ~8 s; call once per loop pass from the loop task. A no-op after the first call
   // on every board whose profile sets no design capacity.
   void serviceGaugeCapacityLoad();
+
+  // Asks again for a charger setup that begin() could not finish because the charger did not answer (BOOX Picco: one
+  // with an AW32001 does not charge until then). A few times, further and further apart, then not until the next boot.
+  // Call once per loop pass from the loop task; nothing to do on every other board.
+  void serviceChargerSetup();
 
   // The BQ27220's remaining, full-charge and design capacity in mAh. The percentage is remaining over full charge;
   // design shows whether serviceGaugeCapacityLoad() has taken. false, with `out` unchanged, on a board without a
