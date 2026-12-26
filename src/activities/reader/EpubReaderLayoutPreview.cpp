@@ -279,9 +279,16 @@ void EpubReaderActivity::dropPreview() {
 }
 
 void EpubReaderActivity::aimAtPreviewedPlace() {
+  // The section goes now. Its page of that number is the one shown, or nearly (showAlone), unless a build has not
+  // reached the page: the number is the layout's before it then, and so is the entry noted from that one.
+  if (section && section->pageCount > 0 && !(section->hasActiveBuild() && layoutPreview_->awaitsPage())) {
+    layoutPreview_->tocIndex = section->getTocIndexForPage(section->currentPage);
+  }
   if (layoutPreview_->awaitsPage()) return;  // it is the target already
   navTarget = NavigationTarget::makeVisibleOffset(layoutPreview_->place.offset, layoutPreview_->page);
-  navTarget.cachedPageCount = section && !section->hasActiveBuild() ? section->pageCount : 0;
+  // Of a build given up, its estimate. With none the status bar showed the new build's own after its first pages,
+  // "27/~21" on the X3 at the fourth size in a row.
+  navTarget.cachedPageCount = section ? section->estimatedTotalPages() : 0;
   navTarget.cachedSpineIdx = currentSpineIndex;
   landedText_ = {};
   // Both are pages of the layout that goes now.
@@ -433,6 +440,10 @@ void EpubReaderActivity::showAlone(const PagePreview& next, const int step) {
   layoutPreview_->page = LayoutPreview::kNoPage;
   layoutPreview_->leadsTo = LayoutPreview::kNoPage;
   const bool pages = section && section->pageCount > 0;
+  // Of a build given up above, or of the layout before it: the target's (aimAtPreviewedPlace).
+  const int pageCount = pages                                           ? section->pageCount
+                        : navTarget.cachedSpineIdx == currentSpineIndex ? navTarget.cachedPageCount
+                                                                        : 0;
   const int number = std::max(
       0, pages ? std::min<int>(section->currentPage + step, section->pageCount - 1) : navTarget.fallbackPage + step);
   if (section) section->currentPage = number;
@@ -441,7 +452,7 @@ void EpubReaderActivity::showAlone(const PagePreview& next, const int step) {
     layoutPreview_->whole->pageIsSections = false;
   }
   navTarget = NavigationTarget::makeVisibleOffset(next.offset, number);
-  navTarget.cachedPageCount = pages ? section->pageCount : 0;
+  navTarget.cachedPageCount = pageCount;
   navTarget.cachedSpineIdx = currentSpineIndex;
   landedText_ = {currentSpineIndex, number, next.offset};
 }

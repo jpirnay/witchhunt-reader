@@ -1141,6 +1141,8 @@ class EpubReaderActivity final : public Activity {
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
   std::string chapterTitle() const;
+  // The TOC entry of the page shown, -1 for none. Under the render lock.
+  int shownTocIndex() const;
   // The status bar's chapter page counter: the current file's page and total, widened to the
   // whole TOC chapter when that spans several spine items (#325; see ChapterPageSpan).
   ChapterPageSpan::Display chapterPageDisplay() const;

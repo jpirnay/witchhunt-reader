@@ -3577,8 +3577,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       {
         RenderLock lock(*this);
         spineIdx = currentSpineIndex;
-        tocIdx = section ? section->getTocIndexForPage(section->currentPage)
-                         : epub->getTocIndexForSpineIndex(currentSpineIndex);
+        tocIdx = shownTocIndex();
       }
       const std::string path = epub->getPath();
       startActivityForResult(
@@ -8236,9 +8235,17 @@ ProgressPpb EpubReaderActivity::statusBarBookProgress() const {
   return epub->calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, shownPageCount()));
 }
 
+int EpubReaderActivity::shownTocIndex() const {
+  if (!section) return epub->getTocIndexForSpineIndex(currentSpineIndex);
+  // The page's number is the old layout's until the build has come to its text (shownPageCount).
+  if (section->hasActiveBuild() && layoutPreview_ && layoutPreview_->awaitsPage() && layoutPreview_->tocIndex >= 0) {
+    return layoutPreview_->tocIndex;
+  }
+  return section->getTocIndexForPage(section->currentPage);
+}
+
 std::string EpubReaderActivity::chapterTitle() const {
-  const int tocIndex =
-      section ? section->getTocIndexForPage(section->currentPage) : epub->getTocIndexForSpineIndex(currentSpineIndex);
+  const int tocIndex = shownTocIndex();
   if (tocIndex == -1) return tr(STR_UNNAMED);
   return epub->getTocItem(tocIndex).title;
 }
@@ -10252,8 +10259,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
         {
           RenderLock lock(*this);
           spineIdx = currentSpineIndex;
-          tocIdx = section ? section->getTocIndexForPage(section->currentPage)
-                           : epub->getTocIndexForSpineIndex(currentSpineIndex);
+          tocIdx = shownTocIndex();
         }
         ReaderUtils::enforceExitFullRefresh(renderer);
         startActivityForResult(std::make_unique<EpubReaderChapterSelectionActivity>(renderer, mappedInput, epub,
@@ -10297,7 +10303,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       {
         RenderLock lock(*this);
         if (section && section->pageCount > 0) {
-          const int curTocIndex = section->getTocIndexForPage(section->currentPage);
+          const int curTocIndex = shownTocIndex();
           const int nextTocIndex = forward ? section->tocIndexAfter(curTocIndex) : section->tocIndexBefore(curTocIndex);
           if (curTocIndex < 0) {
             navTarget = NavigationTarget::makePage(0);

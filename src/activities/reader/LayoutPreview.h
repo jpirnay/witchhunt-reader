@@ -72,6 +72,9 @@ struct LayoutPreview {
   bool waitsForBars = false;
   // Nothing is over it on the panel as the chapter is about to be laid out anew: the build leaves it there.
   bool onGlass = false;
+  // The TOC entry of the page, by the last section that had it: the status bar's chapter while the new layout has not
+  // reached it (awaitsPage), whose page of that number is another. -1: none known.
+  int tocIndex = -1;
 
   // The section's pages are of another layout than the one the book is read with now.
   bool sectionStale() const { return ReaderLayout::laysOutDifferently(sectionValues, wanted); }
