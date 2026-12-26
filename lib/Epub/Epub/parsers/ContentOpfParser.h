@@ -124,6 +124,7 @@ class ContentOpfParser final : public Print {
   static constexpr uint8_t MAX_CREATORS = 4;
   // Longest creator name, id, role or filing name kept.
   static constexpr size_t MAX_CREATOR_FIELD = 256;
+  static constexpr size_t MAX_LANGUAGE = 128;  // with the white space around it
   std::unique_ptr<Creator[]> creators_;
   uint8_t creatorCount_ = 0;
   Creator* currentCreator_ = nullptr;    // the dc:creator being read; null past MAX_CREATORS or on OOM
@@ -179,7 +180,7 @@ class ContentOpfParser final : public Print {
   // author; `author` stays the display line. Empty when no creator qualifies.
   std::string primaryAuthor;
   std::string authorSort;
-  std::string language;
+  std::string language;                                        // the first dc:language that is not empty, trimmed
   PageProgression pageProgression = PageProgression::Default;  // the spine's page-progression-direction
   std::string description;
   std::string series;

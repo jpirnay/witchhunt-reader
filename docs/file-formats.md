@@ -102,7 +102,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `thumb_*.bmp` | all | in the name | Cover thumbnails: [below](#cover-thumbnails) |
 | `cover.bmp` | all | none | The sleep screen's cover (`cover_crop.bmp` for an EPUB's cropped one) |
 | `.cover.bmp.t<n>.rows`, `.cover.bmp.t0m.rows` | all | `BRC` and a version byte (`1`) | The sleep cover's 2-bit rows as `Bitmap::readNextRow()` makes them, one file per tone mapping `<n>` and one for the 1-bit filters' black-and-white rows (`.cover_crop.bmp.t<n>.rows` beside the cropped one): [below](#sleep-picture-row-caches-rows) |
-| `book.bin` | EPUB, TXT, Markdown | `BOOK_CACHE_VERSION` (20) | Metadata, spine and TOC: [below](#bookbin) |
+| `book.bin` | EPUB, TXT, Markdown | `BOOK_CACHE_VERSION` (21) | Metadata, spine and TOC: [below](#bookbin) |
 | `fingerprint.bin`, `toc.retry` | EPUB; TXT and Markdown `fingerprint.bin` only | none | [below](#fingerprintbin-and-tocretry) |
 | `pagelist.bin` | EPUB | none | The printed-page list: [below](#pagelistbin) |
 | `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (40), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
@@ -188,7 +188,7 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 
 ## `book.bin`
 
-Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 20 (whose layout is version 18's).
+Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 21 (whose layout is version 18's).
 
 A TXT's spine items are ranges of the file, and `href` says which: `txt/<begin>-<end>.html`, byte offsets in decimal, `end` not included, or `txt/<begin>-<end>h.html` where the first line with text is the chapter's heading (`txt_source::hrefOf()`, `lib/Epub/Epub/TxtRange.h`). Its TOC entries have the same hrefs, no anchor. `zipUncompressedSize` is the range's length and the other `zip*` fields are 0. A Markdown file's are `md/<begin>-<end>.html`, or `md/<begin>-<end>s<number>.html` where the range starts inside a code block; the number is its fence (`MdFence::state()`). Only a `#` heading, or the size cap, starts a spine item, so the TOC entry of any other heading has an anchor: `h<offset>`, the heading's place in the file, which is the `id` it gets in the HTML.
 
@@ -222,7 +222,7 @@ fn format_string(String s) {
 struct Metadata {
     String title [[comment("Book title")]];
     String author [[comment("Book author")]];
-    String language [[comment("BCP47 language tag")]];
+    String language [[comment("BCP47 language tag: the first dc:language that is not empty, trimmed")]];
     String coverItemHref [[comment("Path to cover image")]];
     String textReferenceHref [[comment("Path to guided first text reference")]];
     String series [[comment("Series name")]];

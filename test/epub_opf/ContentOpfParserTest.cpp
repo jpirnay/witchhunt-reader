@@ -540,6 +540,7 @@ namespace {
 struct CreatorResult {
   bool parsed = false;
   std::string author;
+  std::string language;
   std::string primaryAuthor;
   std::string authorSort;
   std::string series;
@@ -581,6 +582,7 @@ CreatorResult parseCreators(const std::string& metadata, const size_t chunk = 0,
   }
   result.parsed = true;
   result.author = parser.author;
+  result.language = parser.language;
   result.primaryAuthor = parser.primaryAuthor;
   result.authorSort = parser.authorSort;
   result.series = parser.series;
@@ -736,6 +738,27 @@ TEST(ContentOpfParserCreators, AWhitespaceOnlyCreatorIsSkipped) {
   ASSERT_TRUE(r.parsed);
   EXPECT_EQ(r.author, "Real Name");
   EXPECT_EQ(r.primaryAuthor, "Real Name");
+}
+
+// The first is the book's main language (EPUB 3.3, 5.5.3.1.3), and a reader trims the white space around it.
+TEST(ContentOpfParserLanguage, TheFirstOneIsTheBooks) {
+  EXPECT_EQ(parseCreators("<dc:language>en</dc:language><dc:language>fr</dc:language>").language, "en");
+  EXPECT_EQ(parseCreators("<dc:language>zh-Hant</dc:language><dc:language>en</dc:language>").language, "zh-Hant");
+  EXPECT_EQ(parseCreators("<dc:creator>A</dc:creator>").language, "");
+}
+
+TEST(ContentOpfParserLanguage, IsTrimmedHoweverTheTextArrives) {
+  const std::string padded = "<dc:language>\n    de-AT \t\r\n</dc:language><dc:language>en</dc:language>";
+  EXPECT_EQ(parseCreators(padded).language, "de-AT");
+  EXPECT_EQ(parseCreators(padded, /*chunk=*/1).language, "de-AT");
+}
+
+TEST(ContentOpfParserLanguage, AnEmptyOneLeavesThePlaceToTheNext) {
+  EXPECT_EQ(parseCreators("<dc:language/><dc:language>  </dc:language><dc:language>fr</dc:language>").language, "fr");
+}
+
+TEST(ContentOpfParserLanguage, AnOverlongOneIsCut) {
+  EXPECT_EQ(parseCreators("<dc:language>" + std::string(5000, 'x') + "</dc:language>").language.size(), 128u);
 }
 
 // ISBN and ASIN, for KOReader sync's metadata. Which dc:identifier is which follows crosspoint-reader

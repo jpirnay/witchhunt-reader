@@ -574,7 +574,9 @@ void ContentOpfParser::startElement(void* userData, const char* name, const char
   }
 
   if (self->state == IN_METADATA && strcmp(name, "dc:language") == 0) {
-    self->state = IN_BOOK_LANGUAGE;
+    // The first is the book's main language (EPUB 3.3, 5.5.3.1.3). All of them in a row were taken, and "enfr" is no
+    // language: no hyphenation, no profile.
+    if (self->language.empty()) self->state = IN_BOOK_LANGUAGE;
     return;
   }
 
@@ -900,7 +902,7 @@ void ContentOpfParser::characterData(void* userData, const char* s, const int le
   }
 
   if (self->state == IN_BOOK_LANGUAGE) {
-    self->language.append(s, len);
+    appendCapped(self->language, s, static_cast<size_t>(len), MAX_LANGUAGE);
     return;
   }
 
@@ -1003,6 +1005,7 @@ void ContentOpfParser::endElement(void* userData, const char* name) {
   }
 
   if (self->state == IN_BOOK_LANGUAGE && strcmp(name, "dc:language") == 0) {
+    self->language = trim(self->language);  // an empty one leaves the place to the next
     self->state = IN_METADATA;
     return;
   }
