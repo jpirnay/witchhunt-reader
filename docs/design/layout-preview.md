@@ -54,8 +54,10 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
 2. **The page** (`Section::setPagePreview()`). The section's build feeds its parser the document's head, the open
    elements' start tags and then the text from the place on, and stops when a second page has begun. So the CSS, the
    fonts, the hyphenation and the page breaking are the ones every build uses. What belongs above the page break is
-   left out: a paragraph's indent and space above, an item's marker, a frame's top edge. The page goes into a scratch
-   file, `spines/<n>/preview_<spine>.tmp`, removed with the section; no page count is recorded and no cached layout
+   left out: a paragraph's indent and space above, an item's marker, a frame's top edge. Where the book itself ended
+   the page before, with a page break or a chapter of the contents list, the space above and blank lines are on this one:
+   the chapter's page says so (`Page::startsAtBreak`), and a page laid out alone says it of the one after it
+   (`PagePreview::endsAtBreak`). The page goes into a scratch file, `spines/<n>/preview_<spine>.tmp`, removed with the section; no page count is recorded and no cached layout
    makes way for it. The build borrows the second framebuffer, or a block of PSRAM, as every build does
    (`ScratchLend`).
 3. **Under the bars** (`LayoutPreview`). The chapter's section stays loaded, in its old layout. `loadShownPage()`

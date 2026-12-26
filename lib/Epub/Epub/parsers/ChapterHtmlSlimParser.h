@@ -275,6 +275,7 @@ class ChapterHtmlSlimParser final : public Print {
     PageBox::Edge edges[4];
     bool shaded = false;
     bool continued = false;      // an earlier page drew part of it
+    int16_t spaceAbove = 0;      // the margin and the blank lines above the frame
     int16_t top = 0;             // the frame's y on the current page
     int16_t contentBottom = -1;  // the lowest content of the box on this page; -1: none yet
     uint16_t firstElement = 0;   // where its PageBox goes in the page's elements: before what it frames
@@ -317,7 +318,7 @@ class ChapterHtmlSlimParser final : public Print {
   void placeBoxSegment(const BoxScope& box, int top, int bottom, bool closing);
   // emitPage's two halves: the open boxes' frames on the page that ends, then their seats on the page that begins.
   void sliceBoxesAtPageEnd();
-  void seatBoxesOnNewPage();
+  void seatBoxesOnNewPage(bool atBreak = false);
   // Where the next page's content starts: 0, or under the tops of the boxes that have nothing on a page yet.
   [[nodiscard]] int nextPageTop() const;
   // The x of a picture placed as a block, `width` wide: centred on the page, or in the innermost open box.
@@ -569,6 +570,8 @@ class ChapterHtmlSlimParser final : public Print {
   const PagePreview* resume_ = nullptr;
   uint8_t resumedTags_ = 0;
   bool resumeTop_ = false;
+  bool resumedAtBreak_ = false;    // PagePreview::startsAtBreak
+  bool resumedAtLineEnd_ = false;  // PagePreview::atLineEnd, until that <br>
   // Where a page laid out alone ends early (PagePreview::breakAt, ::shorter): the bottom its lines are fitted to, and
   // whether it ends before the line that starts at `offset`. The page after it, the build's last, is like any other.
   uint32_t previewBreakAt_ = UINT32_MAX;
@@ -576,6 +579,8 @@ class ChapterHtmlSlimParser final : public Print {
   // The page being laid out: with a line of the chapter's text and no picture in it, or a drop cap.
   bool pageStartsWithText_ = false;
   bool secondPageStartsWithText_ = false;
+  bool pageStartsAtBreak_ = false;  // currentPage's flag, asked for when finalize() has dropped the page
+  bool secondPageStartsAtBreak_ = false;
   // The offset of the last picture's name set after other content of its paragraph. It starts a block, but a page is
   // looked for from the start of its paragraph or from the text after the name, never from the name.
   uint32_t nameInText_ = UINT32_MAX;
@@ -1123,6 +1128,10 @@ class ChapterHtmlSlimParser final : public Print {
   void addPendingAnchor(const std::string& id);
   // Queues them for the next line placed, behind the page break a chapter's start takes.
   void queuePendingAnchors();
+  // What comes next is no block but text or a picture straight in the body or a section, which the ids then name. Text
+  // converted line by line has its chapters start so: "...<br/><a name="c3"></a>Chapter 3<br/>...". Waiting for the
+  // next block, they named the line after the title, and the break came there.
+  void queuePendingAnchorsHere();
   // Hands each to `take`; none waits afterwards.
   template <typename Take>
   void takePendingAnchors(const Take take) {
@@ -1152,10 +1161,19 @@ class ChapterHtmlSlimParser final : public Print {
   // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on a page that
   // shows nothing yet, nor while tableRowsWait().
   void breakPageBeforeTocAnchor();
+  // Ends the page for a break of the book's own: what follows keeps the space above it (Page::startsAtBreak).
+  void emitPageAtBreak();
   // A contents entry's place on an inline element of the block in progress, <h2><a id="c3"></a>Chapter 3</h2> being the
   // usual form of older books. The chapter starts with this block, not with the next one: that put the heading on the
   // page before, and the jump on the text under it.
   void placeTocAnchorInBlock(const std::string& id);
+  // One was queued behind the word in progress, for the word after it. Text that goes on without a space is the same
+  // word ("chap<a id="c3"></a>ter"), and the place is inside it.
+  bool placeBehindPartWord_ = false;
+  void takePlaceIntoPartWord();
+  // The block's lines or pictures are all placed: a place that waits for a word it does not have goes on to what comes
+  // next, or names the page they reached (AfterBlock).
+  void settleAnchorsAfterBlock();
 
   // External printed-page labels sourced from NCX <pageList> or EPUB 3 nav page-list.
   // Keyed by HTML id (anchor fragment). When the parser encounters an element whose id

@@ -237,8 +237,8 @@ class PreviewTurn : public ::testing::Test {
     // LayoutPreview::leadsTo
     if (place_.end > 0 && chapter_->getPageForVisibleTextOffset(place_.end - 1) != at) return std::nullopt;
     PagePreviewFinder finder;
-    if (!finder.begin(html_, place_.end, Starts::Text, &place_) || finder.step(0) != PagePreviewFinder::Step::Found ||
-        finder.found().offset != place_.end) {
+    if (!finder.begin(html_, place_.end, Starts::Text, &place_, place_.endsAtBreak) ||
+        finder.step(0) != PagePreviewFinder::Step::Found || finder.found().offset != place_.end) {
       ADD_FAILURE() << "no place for the text after [" << joined(shown_) << "]";
       return std::nullopt;
     }

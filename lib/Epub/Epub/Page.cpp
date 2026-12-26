@@ -718,6 +718,7 @@ bool Page::serialize(serialization::BufferedFileWriter& out) const {
   const uint16_t count = static_cast<uint16_t>(std::min<size_t>(elements.size(), MAX_ELEMENTS));
   out.writePod(count);
   out.writePod(verticalBlockExtent);
+  out.writePod(static_cast<uint8_t>(startsAtBreak));
 
   for (uint16_t i = 0; i < count; ++i) {
     const auto& el = elements[i];
@@ -764,6 +765,12 @@ std::unique_ptr<Page> Page::deserialize(serialization::BufferedFileReader& in, B
     LOG_ERR("PGE", "Deserialization failed: missing block extent");
     return nullptr;
   }
+  uint8_t startsAtBreak = 0;
+  if (!in.read(&startsAtBreak, sizeof(startsAtBreak))) {
+    LOG_ERR("PGE", "Deserialization failed: missing page start");
+    return nullptr;
+  }
+  page->startsAtBreak = startsAtBreak != 0;
 
   page->elements.reserve(count);
   for (uint16_t i = 0; i < count; i++) {

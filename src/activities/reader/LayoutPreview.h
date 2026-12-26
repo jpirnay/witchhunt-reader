@@ -35,11 +35,15 @@ struct LayoutPreview {
   int leadsTo = kNoPage;
   // The pages laid out alone before this one, for a turn back to them: where the first of them starts, and the offset
   // each does, the last one last. The oldest go when there are more.
+  struct Behind {
+    uint32_t offset : 31;
+    uint32_t startsAtBreak : 1;  // PagePreview::startsAtBreak
+  };
   static constexpr uint8_t kMaxBehind = 16;
   PagePreview first;
   bool firstStartsWithPicture = false;
   bool firstIsBehind = false;  // false once it went: the places of the others are still read on from it
-  std::array<uint32_t, kMaxBehind> behind{};
+  std::array<Behind, kMaxBehind> behind{};
   uint8_t behindCount = 0;
   // The chapter's section has the page as it is: the layout the tab opened on, going back to which needs nothing laid
   // out.

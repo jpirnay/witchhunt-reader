@@ -2170,8 +2170,12 @@ void ChapterHtmlSlimParser::emitPage() {
   const bool awaitingElement = !currentPageVisibleOffsetSet_;
   const uint32_t start = awaitingElement ? visibleTextOffset_ : currentPageVisibleOffset_;
   currentPageVisibleOffsetSet_ = false;
-  if (completedPageCount == 1) secondPageStartsWithText_ = pageStartsWithText_;
+  if (completedPageCount == 1) {
+    secondPageStartsWithText_ = pageStartsWithText_;
+    secondPageStartsAtBreak_ = pageStartsAtBreak_;
+  }
   pageStartsWithText_ = false;
+  pageStartsAtBreak_ = false;
   // Both of these borrow elements of the page being handed off, so they must be dropped
   // before it goes -- and the deferred yPos update is moot on a fresh page anyway (a drop
   // cap stays on the emitted page).
@@ -2307,6 +2311,7 @@ void ChapterHtmlSlimParser::openBox(BoxScope box) {
   // through the border with it.
   BlockStyle& pending = currentTextBlock->getBlockStyle();
   if (!takeResumedTop()) {
+    box.spaceAbove = static_cast<int16_t>(std::max<int>(pending.marginTop, 0) + std::max<int>(pending.paddingTop, 0));
     if (pending.marginTop > 0) {
       currentPageNextY += pending.marginTop - std::min(lastBlockMarginBottom, pending.marginTop);
     }
@@ -2426,9 +2431,12 @@ void ChapterHtmlSlimParser::sliceBoxesAtPageEnd() {
   }
 }
 
-void ChapterHtmlSlimParser::seatBoxesOnNewPage() {
+void ChapterHtmlSlimParser::seatBoxesOnNewPage(const bool atBreak) {
   int y = 0;
   for (BoxScope& box : boxScopes_) {
+    // Opened on the page before with nothing in it yet: a break of the book's own leaves it the space above it, as it
+    // does a block with no frame.
+    if (atBreak && !box.continued) y += box.spaceAbove;
     box.top = static_cast<int16_t>(y);
     box.firstElement = 0;
     box.contentBottom = -1;
@@ -2540,7 +2548,15 @@ void ChapterHtmlSlimParser::stopForHeap(const char* what, const size_t bytes) {
 void ChapterHtmlSlimParser::applyPendingPageBreak() {
   if (!pageBreakPending_) return;
   pageBreakPending_ = false;
-  if (currentPage && !currentPage->elements.empty()) emitPage();
+  if (currentPage && !currentPage->elements.empty()) emitPageAtBreak();
+}
+
+void ChapterHtmlSlimParser::emitPageAtBreak() {
+  emitPage();
+  if (!currentPage) return;
+  currentPage->startsAtBreak = true;
+  pageStartsAtBreak_ = true;
+  if (!boxScopes_.empty()) seatBoxesOnNewPage(/*atBreak=*/true);
 }
 
 void ChapterHtmlSlimParser::stopOnFullPageTable() {
@@ -2762,7 +2778,7 @@ bool ChapterHtmlSlimParser::isTocAnchor(const std::string_view id) const {
 // stands, and the table starts the fresh page.
 void ChapterHtmlSlimParser::breakPageBeforeTocAnchor() {
   if (!currentPage || showsNothing(*currentPage) || tableRowsWait()) return;
-  emitPage();
+  emitPageAtBreak();
 }
 
 void ChapterHtmlSlimParser::addPendingAnchor(const std::string& id) {
@@ -2782,6 +2798,17 @@ void ChapterHtmlSlimParser::queuePendingAnchors() {
   takePendingAnchors([this](std::string id) { queueAnchorForNextLine(std::move(id)); });
 }
 
+void ChapterHtmlSlimParser::queuePendingAnchorsHere() {
+  if (pendingAnchors_.empty() || currentTable) return;  // a table's ids are its rows'
+  // In the middle of the text no page starts, nor beside a float, whose picture is on the page (placeTocAnchorInBlock).
+  const bool atStart =
+      !partWordHasText() &&
+      (!currentTextBlock || (currentTextBlock->isEmpty() && currentTextBlock->getBlockStyle().floatZoneCount == 0));
+  if (pendingTocAnchor_ && atStart) breakPageBeforeTocAnchor();
+  const int wordIndex = inlineAnchorWordIndex();
+  takePendingAnchors([&](std::string id) { queueAnchorForNextLine(std::move(id), wordIndex); });
+}
+
 void ChapterHtmlSlimParser::placeTocAnchorInBlock(const std::string& id) {
   if (currentTable) {
     // The row's page, or the next line's where the cells are laid out as paragraphs.
@@ -2791,7 +2818,9 @@ void ChapterHtmlSlimParser::placeTocAnchorInBlock(const std::string& id) {
   }
   const bool midBlock =
       partWordHasText() || (currentTextBlock && (!currentTextBlock->isEmpty() || currentTextBlock->isContinuation()));
-  if (pictureOnLine_ && !midBlock) {  // the block's picture, a chapter's title often, is on the page already
+  // The block's picture, a chapter's title often, is on the page already. It is not taken off again for a page of its
+  // own: the place opens the page that shows it.
+  if (pictureOnLine_ && !midBlock) {
     recordAnchor(id, static_cast<uint16_t>(completedPageCount));
     return;
   }
@@ -2808,6 +2837,16 @@ void ChapterHtmlSlimParser::placeTocAnchorInBlock(const std::string& id) {
   } else {
     // The next word, not one the place stands at the end of ("... the end.<a id="c3"></a>").
     queueAnchorForNextLine(id, lineTokensSoFar() + 1, AfterBlock::NewPage);
+    placeBehindPartWord_ = partWordHasText();
+  }
+}
+
+void ChapterHtmlSlimParser::takePlaceIntoPartWord() {
+  placeBehindPartWord_ = false;
+  if (!partWordHasText()) return;  // it ended with the element around it
+  const int behind = lineTokensSoFar() + 1;
+  for (auto& entry : anchorsAwaitingLine_) {
+    if (entry.afterBlock == AfterBlock::NewPage && entry.wordIndex == behind) entry.wordIndex--;
   }
 }
 
@@ -3390,7 +3429,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
         // A block of the page's own starts, with its indent. Its space above was lost to the page break before it,
         // unless the break is its own.
         currentTextBlock->startParagraph();
-        if (pageBreakPending_ || pendingTocAnchor_) resumeTop_ = false;
+        if (pageBreakPending_ || pendingTocAnchor_ || resumedAtBreak_) resumeTop_ = false;
       }
 
       // Whatever came before is laid out already: the block is empty.
@@ -4295,6 +4334,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
                   const BlockStyle parentBlockStyle = self->currentTextBlock->getBlockStyle();
                   self->startNewTextBlock(parentBlockStyle);
                 }
+                self->queuePendingAnchorsHere();
                 self->placeImageWithBlockSpacing(cachedImagePath, resolvedPath, alt, displayWidth, displayHeight,
                                                  self->visibleTextOffset_,
                                                  self->imageLinkHash(displayWidth, displayHeight));
@@ -4402,7 +4442,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     // data-xyz="{&quot;name&quot;:&quot;OPS/ch2.xhtml&quot;,&quot;frag&quot;:&quot;id46&quot;}">
     if (href && strncmp(href, "javascript:", 11) == 0) {
       isInternalLink = false;
-      // TODO: Parse data-* attributes to extract actual href
+      // Its target is in those, which nothing here reads: the words stay, without a link.
     }
 
     if (isInternalLink) {
@@ -4673,7 +4713,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       // a block's last line, and a merge that took the larger margin made a run of them one line.) A table cell lays
       // its text out apart from the page's blocks, a nested table's included: its <br> leaves the block around the
       // table alone (a run of them in a cell put a blank line under the table).
-      const bool lineHasContent = self->currentTableCell != nullptr ||
+      const bool endsLineBefore = std::exchange(self->resumedAtLineEnd_, false);
+      const bool lineHasContent = endsLineBefore || self->currentTableCell != nullptr ||
                                   (self->currentTable && self->currentTable->depth > 1) || self->pictureOnLine_ ||
                                   self->lineTokensSoFar() > self->lineStartTokens_;
       if (self->partWordBufferIndex > 0) {
@@ -5005,6 +5046,18 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
       }
     }
     return;
+  }
+
+  if (len > 0 && self->placeBehindPartWord_) {
+    if (isWhitespace(s[0])) {
+      self->placeBehindPartWord_ = false;
+    } else {
+      self->takePlaceIntoPartWord();
+    }
+  }
+  // A lambda: Arduino has a function of that name too.
+  if (!self->pendingAnchors_.empty() && !std::all_of(s, s + len, [](const char c) { return isWhitespace(c); })) {
+    self->queuePendingAnchorsHere();
   }
 
   // A quotation begins with its first letter: what comes before that goes in first, then the marks.
@@ -6035,6 +6088,8 @@ void ChapterHtmlSlimParser::resumeElement(const char* name) {
 
 void ChapterHtmlSlimParser::settleResume() {
   const bool splitsRow = resume_->splitsRow;
+  resumedAtBreak_ = resume_->startsAtBreak;
+  resumedAtLineEnd_ = resume_->atLineEnd;
   resume_ = nullptr;
   pendingListMarker_[0] = '\0';
   firstLetterDepth_ = -1;
@@ -6069,9 +6124,11 @@ bool ChapterHtmlSlimParser::secondPageStart(PagePreview& preview) const {
   if (paragraphLutPerPage.size() - pageStartsAwaitingElement_ > 1) {
     preview.end = paragraphLutPerPage[1].visibleTextOffset;
     preview.endsAtText = secondPageStartsWithText_;
+    preview.endsAtBreak = secondPageStartsAtBreak_;
   } else if (paragraphLutPerPage.size() == 1 && currentPageVisibleOffsetSet_) {
     preview.end = currentPageVisibleOffset_;
     preview.endsAtText = pageStartsWithText_;
+    preview.endsAtBreak = pageStartsAtBreak_;
   } else {
     preview.hasText = visibleTextOffset_ > preview.offset;  // all of it so far is on the first page
     return false;
@@ -6692,13 +6749,7 @@ void ChapterHtmlSlimParser::makePages() {
     pendingFootnotes.clear();
   }
 
-  for (auto& entry : anchorsAwaitingLine_) {
-    if (entry.wordIndex == 0 || entry.afterBlock == AfterBlock::LastLine) continue;
-    entry.wordIndex = 0;
-    if (entry.afterBlock == AfterBlock::NewPage) pageBreakPending_ = true;
-  }
-  // An id after the block's last word has no later line to reach: it is on the page the last line went to.
-  flushAnchorsInRange(1, INT_MAX);
+  settleAnchorsAfterBlock();
 
   // Apply bottom spacing after the paragraph (stored in pixels)
   if (blockStyle.marginBottom > 0) {
@@ -6718,6 +6769,16 @@ void ChapterHtmlSlimParser::makePages() {
     extraGap_ = static_cast<int16_t>(lineHeight / 2);
     extraGapEnd_ = currentPageNextY;
   }
+}
+
+void ChapterHtmlSlimParser::settleAnchorsAfterBlock() {
+  for (auto& entry : anchorsAwaitingLine_) {
+    if (entry.wordIndex == 0 || entry.afterBlock == AfterBlock::LastLine) continue;
+    entry.wordIndex = 0;
+    if (entry.afterBlock == AfterBlock::NewPage) pageBreakPending_ = true;
+  }
+  // An id after the block's last word has no later line to reach: it is on the page the last line went to.
+  flushAnchorsInRange(1, INT_MAX);
 }
 
 bool ChapterHtmlSlimParser::applyBlockTopSpacing() {
@@ -7346,6 +7407,7 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   // The word in progress ends at the image; glued to it unless whitespace came between.
   if (partWordHasText() && !flushPartWordGlued()) return false;
   if (!currentTextBlock) return false;  // a split the flush ran could not lay the block out
+  queuePendingAnchorsHere();
   const bool attachToPrevious = nextWordContinues;
   const int blockWidth = displayWidth;
   const int blockHeight = displayHeight;
@@ -7583,6 +7645,7 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
   }
   // The block empties and keeps its style: the spacing the first image takes, as it did when each <img> was placed the
   // moment it came.
+  const int pictures = static_cast<int>(pendingLineImages_.size());
   currentTextBlock->reset(currentTextBlock->getBlockStyle());
   for (const PendingLineImage& image : pendingLineImages_) {
     if (!placeImageWithBlockSpacing(imageCachePathFor(imageBasePath, image.entryPath), image.entryPath, image.alt,
@@ -7591,8 +7654,8 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
     }
   }
   pendingLineImages_.clear();
-  // An id after an image is on the page the images reached, as makePages records an id after a block's last word.
-  flushAnchorsInRange(1, INT_MAX);
+  flushAnchorsInRange(1, pictures);  // their own ids
+  settleAnchorsAfterBlock();
   // Links that ended inside the paragraph go to the page the images reached, as makePages hands over its leftovers.
   if (!pendingFootnotes.empty() && currentPage) {
     for (const auto& [idx, fn] : pendingFootnotes) {

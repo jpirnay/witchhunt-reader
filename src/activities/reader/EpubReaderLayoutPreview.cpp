@@ -40,9 +40,10 @@ PagePreviewFinder::Starts startOf(const Page& page) {
 }
 // The place of a later page in the chapter's file at `path`, the one that starts with the text at `offset`, read on
 // from the place of an earlier one. Null where there is none.
-std::unique_ptr<PagePreview> placeFrom(const std::string& path, const PagePreview& earlier, const uint32_t offset) {
+std::unique_ptr<PagePreview> placeFrom(const std::string& path, const PagePreview& earlier, const uint32_t offset,
+                                       const bool atBreak) {
   const auto finder = makeUniqueNoThrow<PagePreviewFinder>();
-  if (finder && finder->begin(path, offset, PagePreviewFinder::Starts::Text, &earlier) &&
+  if (finder && finder->begin(path, offset, PagePreviewFinder::Starts::Text, &earlier, atBreak) &&
       finder->step(0) == PagePreviewFinder::Step::Found && finder->found().offset == offset) {
     return makeUniqueNoThrow<PagePreview>(finder->found());
   }
@@ -72,8 +73,8 @@ bool EpubReaderActivity::beginPreview(const ReaderLayoutValues& sectionValues) {
     preview->startsWithPicture = starts == PagePreviewFinder::Starts::Other;
     if (page && offset) preview->finder = makeUniqueNoThrow<PagePreviewFinder>();
     if (!preview->finder ||
-        !preview->finder->begin(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), *offset,
-                                starts)) {
+        !preview->finder->begin(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), *offset, starts,
+                                nullptr, page->startsAtBreak)) {
       LOG_INF("ERS", "Layout preview: no place for page %d of spine %d; the chapter is laid out at each change",
               section->currentPage + 1, currentSpineIndex);
       preview->finder.reset();
@@ -379,7 +380,8 @@ bool EpubReaderActivity::turnOnAlone() {
   LayoutPreview& preview = *layoutPreview_;
   const PagePreview& shown = preview.place;
   if (!shown.endsAtText || shown.end == UINT32_MAX) return false;
-  const auto next = placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), shown, shown.end);
+  const auto next = placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), shown, shown.end,
+                              shown.endsAtBreak);
   if (!next || !LayoutPreviewPages::movesOn(shown.offset, next->offset, next->pastPicture)) return false;
   if (section && !section->hasActiveBuild() && !sectionStale()) {
     const auto at = sectionPageAt(next->offset);
@@ -401,7 +403,7 @@ bool EpubReaderActivity::turnOnAlone() {
     preview.behindCount--;
     preview.firstIsBehind = false;
   }
-  preview.behind[preview.behindCount++] = shown.offset;
+  preview.behind[preview.behindCount++] = {shown.offset, shown.startsAtBreak};
   showAlone(*next, 1);
   return true;
 }
@@ -409,12 +411,12 @@ bool EpubReaderActivity::turnOnAlone() {
 bool EpubReaderActivity::turnBackAlone() {
   LayoutPreview& preview = *layoutPreview_;
   if (preview.behindCount == 0) return false;
-  const uint32_t start = preview.behind[preview.behindCount - 1];
+  const LayoutPreview::Behind start = preview.behind[preview.behindCount - 1];
   // Not by its offset: where the first is a picture's page, the page of the text after it has the same.
   const bool toFirst = preview.behindCount == 1 && preview.firstIsBehind;
-  const auto before =
-      toFirst ? makeUniqueNoThrow<PagePreview>(preview.first)
-              : placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), preview.first, start);
+  const auto before = toFirst ? makeUniqueNoThrow<PagePreview>(preview.first)
+                              : placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex),
+                                          preview.first, start.offset, start.startsAtBreak);
   if (!before) return false;
   before->breakAt = preview.place.offset;  // the page as it was
   before->shorter = false;

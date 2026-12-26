@@ -119,7 +119,8 @@ void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& re
     PagePreview place;
     if (n > 0) {
       PagePreviewFinder finder;
-      ASSERT_TRUE(finder.begin(Section::sectionHtmlCachePath(epub->getCachePath(), spine), *offset, startsWith(*page)))
+      ASSERT_TRUE(finder.begin(Section::sectionHtmlCachePath(epub->getCachePath(), spine), *offset, startsWith(*page),
+                               nullptr, page->startsAtBreak))
           << where;
       ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0)) << where;
       place = finder.found();
@@ -154,8 +155,10 @@ void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& re
 }
 
 bool samePlace(const PagePreview& a, const PagePreview& b) {
-  if (a.offset != b.offset || a.begin != b.begin || a.tagCount != b.tagCount || a.splitsRow != b.splitsRow)
+  if (a.offset != b.offset || a.begin != b.begin || a.tagCount != b.tagCount || a.splitsRow != b.splitsRow ||
+      a.startsAtBreak != b.startsAtBreak || a.atLineEnd != b.atLineEnd) {
     return false;
+  }
   for (int i = 0; i < a.tagCount; ++i) {
     if (a.tags[i].begin != b.tags[i].begin || a.tags[i].items != b.tags[i].items) return false;
   }
@@ -234,7 +237,9 @@ void chain(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& rend
     PagePreview place;
     if (n > 0) {
       PagePreviewFinder finder;
-      ASSERT_TRUE(finder.begin(html, *old.getVisibleTextOffsetForPage(n), startsWith(*first))) << where;
+      ASSERT_TRUE(
+          finder.begin(html, *old.getVisibleTextOffsetForPage(n), startsWith(*first), nullptr, first->startsAtBreak))
+          << where;
       ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0)) << where;
       place = finder.found();
       if (place.offset != *old.getVisibleTextOffsetForPage(n)) continue;  // a table's row taken whole
@@ -271,11 +276,11 @@ void chain(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& rend
         break;
       }
       PagePreviewFinder onward;
-      ASSERT_TRUE(onward.begin(html, place.end, starts, &place)) << where;
+      ASSERT_TRUE(onward.begin(html, place.end, starts, &place, place.endsAtBreak)) << where;
       ASSERT_EQ(PagePreviewFinder::Step::Found, onward.step(0)) << where;
       PagePreviewFinder fromStart;
       const PagePreview start;
-      ASSERT_TRUE(fromStart.begin(html, place.end, starts, &start)) << where;
+      ASSERT_TRUE(fromStart.begin(html, place.end, starts, &start, place.endsAtBreak)) << where;
       ASSERT_EQ(PagePreviewFinder::Step::Found, fromStart.step(0)) << where;
       EXPECT_TRUE(samePlace(fromStart.found(), onward.found())) << where << " after " << alone;
       if (onward.found().offset != place.end ||
@@ -331,13 +336,13 @@ struct Place {
 
 Place placeOf(const std::string& html, const uint32_t offset,
               const PagePreviewFinder::Starts starts = PagePreviewFinder::Starts::Text,
-              const PagePreview* const from = nullptr) {
+              const PagePreview* const from = nullptr, const bool atBreak = false) {
   const fs::path file = fs::temp_directory_path() / ("page_preview_" + std::to_string(getpid()) + ".xhtml");
   std::ofstream(file, std::ios::binary) << html;
   Place place;
   {
     PagePreviewFinder finder;  // closes the file, which Windows does not delete open
-    if (finder.begin(file.string(), offset, starts, from)) {
+    if (finder.begin(file.string(), offset, starts, from, atBreak)) {
       place.found = finder.step(0) == PagePreviewFinder::Step::Found;
     }
     if (place.found) place.preview = finder.found();
@@ -585,6 +590,37 @@ TEST(PagePreviewFinder, StartsAtTheLineBreakBeforeALine) {
   const std::string ends = "<html><body><p>One<br/></p><p>two</p></body></html>";
   EXPECT_TRUE(begins(placeOf(ends, 3).rest, "<p>two"));
   EXPECT_EQ("body ", placeOf(ends, 3).open);
+}
+
+// Where the book itself ended the page before, the blank lines above the text are on this one: from the first <br> on,
+// which leaves none where it ends the line of the text before.
+TEST(PagePreviewFinder, TakesTheBlankLinesAfterABreakOfTheBooksOwn) {
+  const auto atBreak = [](const std::string& body) {
+    return placeOf(document(body), 3, PagePreviewFinder::Starts::Text, nullptr, /*atBreak=*/true);
+  };
+  const Place inLine = atBreak("<p>One<a id=\"x\"></a><br/><br/><b>two</b></p>");
+  EXPECT_TRUE(begins(inLine.rest, "<br/><br/><b>two"));
+  EXPECT_TRUE(inLine.preview.startsAtBreak);
+  EXPECT_TRUE(inLine.preview.atLineEnd);
+  const Place between = atBreak("<p>One</p><br/><br/><p>two</p>");
+  EXPECT_TRUE(begins(between.rest, "<br/><br/><p>two"));
+  EXPECT_FALSE(between.preview.atLineEnd);
+  // The first ended the line, inside an element that is over.
+  const Place inner = atBreak("<p>One<i><br/></i><br/>two</p>");
+  EXPECT_TRUE(begins(inner.rest, "<br/>two"));
+  EXPECT_FALSE(inner.preview.atLineEnd);
+  const Place block = atBreak("<p>One</p><p><br/>two</p>");
+  EXPECT_TRUE(begins(block.rest, "<p><br/>two"));
+  EXPECT_FALSE(block.preview.atLineEnd);
+  // A picture has content on its line, as text has; a rule is a block.
+  const Place picture = atBreak("<p>One</p><p><img src=\"a.png\"/><br/><br/>two</p>");
+  EXPECT_TRUE(begins(picture.rest, "<br/><br/>two")) << picture.rest;
+  EXPECT_TRUE(picture.preview.atLineEnd);
+  const Place rule = atBreak("<div>One<hr/><br/><br/>two</div>");
+  EXPECT_TRUE(begins(rule.rest, "<br/><br/>two")) << rule.rest;
+  EXPECT_FALSE(rule.preview.atLineEnd);
+  // A page the text before had filled: the last one, as ever.
+  EXPECT_TRUE(begins(placeOf(document("<p>One<br/><br/>two</p>"), 3).rest, "<br/>two"));
 }
 
 TEST(PagePreviewFinder, CountsTheItemsOfTheListsOpen) {
