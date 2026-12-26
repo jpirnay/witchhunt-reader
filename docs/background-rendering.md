@@ -135,7 +135,9 @@ Renders the *next* logical page into the inactive framebuffer so a forward turn 
   on screen (the earlier attempts skipped it for its uncached images). Both re-arms key on the page
   actually on screen (`lastRenderedSpineIndex_` / `lastRenderedPageIndex_`), never on `currentPage`:
   a navigation dispatched from `main.cpp` moves `currentPage` before its render runs, and arming
-  then would turn that render into a `PreRender` pass that never shows the new page.
+  then would turn that render into a `PreRender` pass that never shows the new page. For the same
+  reason neither arms while a redraw of the page on screen is asked for and not drawn (Refresh Screen,
+  the panel at rest): `PreRenderGate::mayArm()`.
 - **Runs** as the `PreRender` pass (`renderPreRenderPass`) on the render task.
 - **Gate:** free heap ≥ the floor `PreRenderGate.h` derives from what the passes cost: a 21 KB trough
   plus half again the most a pass cost in the book (13 KB until one is measured), and while the page

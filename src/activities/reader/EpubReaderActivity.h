@@ -188,6 +188,10 @@ class EpubReaderActivity final : public Activity {
   // Used by BTN_FORCE_REFRESH / BTN_FORCE_FAST_REFRESH so the user's manual refresh re-displays
   // the current page in the requested mode instead of raw-flushing a possibly pre-rendered buffer.
   int8_t forceRefreshModeNextRender_ = -1;
+  // A pass that draws the page on screen again is asked for and has not drawn it. The forced mode is asked apart: it
+  // also stands while the render task has taken the request and waits for the lock. Loop task, under the render lock.
+  bool pageRedrawAsked() const { return forceRefreshModeNextRender_ >= 0 || isUpdateSuperseded(); }
+  bool mayArmPreRender() const;
   // Refresh mode + display-mode byte of the page just shown, captured at its triggerDisplay
   // before the deferred-AA grayscale display overwrites the renderer's live last-mode. Logged
   // by the page summary so it reflects the page, not the AA pass.
