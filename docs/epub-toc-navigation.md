@@ -108,6 +108,14 @@ If no TOC entries in the spine have anchors (`unresolvedCount == 0`), both funct
 
 All are in-memory, no file I/O.
 
+### While the chapter is being laid out
+
+There are no boundaries yet, and the pages laid out so far are already on screen. `getTocIndexForPage` then asks the
+running build (`activeBuildTocIndexForPage`): the last contents-list anchor recorded up to that page
+(`ChapterHtmlSlimParser::lastTocAnchorUpTo`) names the chapter. The answer is kept per anchor, so a status bar drawn
+again does not read the contents list again. An entry whose page is not laid out yet has no page number: Next Section
+then builds the file for that entry (`NavigationTarget::makeTocIndex`).
+
 ## Chapter navigation in EpubReaderActivity
 
 ### Chapter skip (long-press)

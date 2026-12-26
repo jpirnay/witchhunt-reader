@@ -2621,15 +2621,15 @@ void ChapterHtmlSlimParser::beginExternalPageBreakAnchors() {
   topOfFilePageLabelEmitted = false;
 }
 
-bool ChapterHtmlSlimParser::isTocAnchor(const std::string_view id) const {
+int ChapterHtmlSlimParser::tocAnchorOrdinal(const std::string_view id) const {
   std::string_view rest = tocAnchorPool;
-  while (!rest.empty()) {
+  for (int ordinal = 0; !rest.empty(); ordinal++) {
     const size_t end = rest.find('\0');
     if (end == std::string_view::npos) break;  // a pool always ends in its NUL
-    if (rest.substr(0, end) == id) return true;
+    if (rest.substr(0, end) == id) return ordinal;
     rest.remove_prefix(end + 1);
   }
-  return false;
+  return -1;
 }
 
 // Not while a table's rows wait for their fragment: a block in a cell of a later row brings that row's anchor here (its
@@ -5674,16 +5674,14 @@ void ChapterHtmlSlimParser::recordSpanAnchor(const std::string& id) {
   queueAnchorForNextLine(id, inlineAnchorWordIndex());
 }
 
-bool ChapterHtmlSlimParser::lookupAnchorInActiveBuild(const std::string& id, uint16_t& page) {
-  if (id.empty() || anchorCount == 0) return false;
+template <typename Fn>
+bool ChapterHtmlSlimParser::forEachRecordedAnchor(Fn&& fn) {
+  if (anchorCount == 0) return true;
   if (!anchorSpillWriter.has_value()) {
-    for (const auto& [key, val] : anchorData) {
-      if (key == id) {
-        page = val;
-        return true;
-      }
+    for (const auto& [key, page] : anchorData) {
+      if (!fn(key, page)) break;
     }
-    return false;
+    return true;
   }
   // Commit the buffered tail so a second handle sees every record written so far. SdFat's
   // flush() is a sync (sector + directory entry), the same trick Section::loadPageFromActiveBuild
@@ -5692,20 +5690,44 @@ bool ChapterHtmlSlimParser::lookupAnchorInActiveBuild(const std::string& id, uin
   anchorSpillFile.flush();
   FsFile reader;
   if (!Storage.openFileForRead("EHP", anchorSpillPath, reader)) return false;
-  bool found = false;
+  // On the stack: this runs in the middle of a build, whose heap a longer-lived block would split.
+  uint8_t window[128];
+  serialization::BufferedFileReader in(reader, window, sizeof(window));
   std::string key;
   for (uint16_t i = 0; i < anchorCount; ++i) {
-    uint16_t recordedPage = 0;
-    if (!serialization::readString(reader, key)) break;  // short file: the tail is not there yet
-    serialization::readPod(reader, recordedPage);
-    if (key == id) {
-      page = recordedPage;
-      found = true;
-      break;
-    }
+    uint16_t page = 0;
+    if (!in.readString(key) || !in.readPod(page)) break;  // short file: the tail is not there yet
+    if (!fn(key, page)) break;
   }
-  reader.close();
+  return true;
+}
+
+bool ChapterHtmlSlimParser::lookupAnchorInActiveBuild(const std::string& id, uint16_t& page) {
+  if (id.empty()) return false;
+  bool found = false;
+  forEachRecordedAnchor([&](const std::string& key, const uint16_t recordedPage) {
+    if (key != id) return true;
+    page = recordedPage;
+    found = true;
+    return false;
+  });
   return found;
+}
+
+std::optional<uint16_t> ChapterHtmlSlimParser::lastTocAnchorUpTo(const uint16_t page) {
+  if (tocAnchorPool.empty()) return std::nullopt;
+  int last = -1;
+  uint16_t lastPage = 0;
+  forEachRecordedAnchor([&](const std::string& key, const uint16_t recordedPage) {
+    if (recordedPage > page || recordedPage < lastPage) return true;
+    const int ordinal = tocAnchorOrdinal(key);
+    if (ordinal < 0) return true;
+    // Entries that share a page count in the TOC's order, as in the finished section (buildTocBoundariesFromFile).
+    last = recordedPage > lastPage ? ordinal : std::max(last, ordinal);
+    lastPage = recordedPage;
+    return true;
+  });
+  return last < 0 ? std::nullopt : std::optional<uint16_t>(static_cast<uint16_t>(last));
 }
 
 void ChapterHtmlSlimParser::recordAnchor(std::string id, const uint16_t page) {

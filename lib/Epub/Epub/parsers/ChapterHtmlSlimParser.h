@@ -1070,8 +1070,16 @@ class ChapterHtmlSlimParser final : public Print {
   // The spine's TOC anchors, packed "id\0id\0...", owned by whoever built the parser (Section: the build arena or a
   // heap block, both outliving the parser). Empty when the spine has none.
   std::string_view tocAnchorPool;
-  // True when `id` is one of them: a chapter boundary, which starts a page. Walks the pool.
-  bool isTocAnchor(std::string_view id) const;
+  // Its place among them, -1 when it is none. Walks the pool.
+  int tocAnchorOrdinal(std::string_view id) const;
+  // False for a book whose headings share pages (Epub::tocAnchorsStartPages): the pool then only tells where they are.
+  bool tocAnchorsStartPages_ = true;
+  // True when `id` is one of them and starts a page: a chapter boundary.
+  bool isTocAnchor(const std::string_view id) const { return tocAnchorsStartPages_ && tocAnchorOrdinal(id) >= 0; }
+  // Calls fn(id, page) for each anchor recorded so far, in the order recorded, until it returns false. False when the
+  // spill could not be read.
+  template <typename Fn>
+  bool forEachRecordedAnchor(Fn&& fn);
   // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on an empty
   // page, nor while tableRowsWait().
   void breakPageBeforeTocAnchor();
@@ -1869,6 +1877,11 @@ class ChapterHtmlSlimParser final : public Print {
   // whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
   // 50 ms).
   bool lookupAnchorInActiveBuild(const std::string& id, uint16_t& page);
+  // The last of the spine's TOC anchors to start on `page` or before it, by its place among them (the TOC's order).
+  // nullopt when none of those recorded so far does.
+  std::optional<uint16_t> lastTocAnchorUpTo(uint16_t page);
+  // Before the parse: whether a TOC anchor starts a page (the default), or is an anchor like any other.
+  void setTocAnchorsStartPages(const bool startPages) { tocAnchorsStartPages_ = startPages; }
   // Total anchors recorded, spilled and resident together. This is the count the section
   // cache's anchor map is written with.
   uint16_t getAnchorCount() const { return anchorCount; }

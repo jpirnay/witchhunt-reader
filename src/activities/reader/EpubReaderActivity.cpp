@@ -10311,6 +10311,10 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
                 anchorNavTargetToCurrentPage();
                 forceLoadLargeImages = false;
                 pageHasPlaceholders = false;
+              } else if (section->hasActiveBuild()) {
+                // Its page is known once the build has reached it: as from the chapter list. The press did nothing.
+                navTarget = NavigationTarget::makeTocIndex(nextTocIndex);
+                section.reset();
               }
             } else {
               navTarget = NavigationTarget::makeTocIndex(nextTocIndex);

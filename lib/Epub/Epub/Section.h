@@ -454,8 +454,8 @@ class Section {
   // lookupAnchorInActiveBuild). nullopt while unknown or when no build is live. The answer is
   // the same one the finished cache gives (tocBoundaries / the anchor map are built from the
   // same records), so the reader can turn the target into a page target and draw it mid-build.
-  std::optional<uint16_t> activeBuildPageForTocIndex(int tocIndex);
-  std::optional<uint16_t> activeBuildPageForAnchor(const std::string& anchor);
+  std::optional<uint16_t> activeBuildPageForTocIndex(int tocIndex) const;
+  std::optional<uint16_t> activeBuildPageForAnchor(const std::string& anchor) const;
   // The page a visible-text offset falls on, as getPageForVisibleTextOffset() will answer it, once
   // the build has laid out a page past it. nullopt until then.
   std::optional<uint16_t> activeBuildPageForVisibleOffset(uint32_t offset) const;
@@ -538,7 +538,8 @@ class Section {
   // no build is live or no skips have occurred yet.
   bool activeBuildCssDegraded() const;
 
-  // Given a page in this section, return the TOC index for that page.
+  // Given a page in this section, return the TOC index for that page. While the section is being laid out, for a page
+  // it has: by the anchors recorded so far, from the card.
   int getTocIndexForPage(int page) const;
   // Given a TOC index, return the start page in this section.
   // Returns nullopt if the TOC index doesn't map to a boundary in this spine (e.g. belongs to a different spine).
@@ -546,7 +547,7 @@ class Section {
   // The TOC entry Previous Section goes to from `tocIndex`, an entry of this spine: the last one that starts on an
   // earlier page than it does, else the entry before the spine's first, negative when the TOC has none. Entries can
   // share a page (rows of one table, which take no page break), where the entry before `tocIndex` may be on its page
-  // and the step would show the same page again.
+  // and the step would show the same page again. While the section is being laid out, from the entry of a page it has.
   int tocIndexBefore(int tocIndex) const;
   // The TOC entry Next Section goes to from `tocIndex`, the entry getTocIndexForPage gave: the one after it, past those
   // that name the same file and no place in it. The TOC's size when there is none.
@@ -559,6 +560,11 @@ class Section {
   // Returns the page range [start, end) within this spine that belongs to the given TOC index.
   std::optional<TocPageRange> getPageRangeForTocIndex(int tocIndex) const;
 
+ private:
+  // getTocIndexForPage() while the build runs.
+  int activeBuildTocIndexForPage(int page) const;
+
+ public:
   // Look up the page number for an anchor id from the section cache file.
   std::optional<uint16_t> getPageForAnchor(const std::string& anchor) const;
   // Returns the printed-page label for a rendered page, wrapped in parens (e.g. "(42)"), if
