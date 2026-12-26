@@ -59,7 +59,9 @@ void SettingsActivity::rebuildRowsIfShownChanged() {
   bool changed = false;
   for (size_t i = 0; i < shownAnswerCount; ++i) changed |= shownAnswers[i].fn() != shownAnswers[i].shown;
   if (!changed) return;
-  // The rows that come and go follow the one that decides them, so the selected row keeps its index.
+  // The rows that come and go follow the one that decides them, so the selected row keeps its index. Under the lock:
+  // the render task draws from the rows this replaces.
+  RenderLock lock(*this);
   buildRows();
   enterCategory(selectedTab());
 }

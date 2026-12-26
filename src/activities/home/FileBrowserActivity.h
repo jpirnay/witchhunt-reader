@@ -132,6 +132,7 @@ class FileBrowserActivity final : public UiListActivity {
   void composeLibraryTabBar(UiScreen& screen);
   static void tabActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   void loadRows();
+  void rereadRows();
   [[nodiscard]] ReturnHint returnHint(std::string selectName) const;
   std::array<int, LIBRARY_TAB_COUNT> tabRows{};
   std::string booksPath = "/";
