@@ -1,7 +1,6 @@
 #pragma once
 
-#include <ChunkedVector.h>
-
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -28,41 +27,76 @@ class GlobalBookmarkIndex {
     bool isTxt = false;      // hint for jump dispatch
   };
 
-  // The index as a screen reads it: 8 bytes in RAM for each book, and the texts from the card when they are asked for.
-  // It is of the file as load() found it: load() again after every change. Not for two tasks at once: a screen reads
-  // under its render lock.
+  // The home screen's bookmark list as rows: each book with bookmarks gives a heading, then one row per bookmark.
+  //
+  // Of any size: what is held does not grow with the books or the bookmarks. It is where every n-th book starts, n
+  // growing with the books, and a Reader walks the file from there to the row it is asked for.
+  // It is of the file as load() found it: load() again after every change.
   class View {
    public:
-    // With an index that cannot be read, no books.
+    struct Row {
+      uint32_t book = 0;         // tells the books apart: where the book's entry starts in the file
+      bool isHeading = false;    // the book's title
+      size_t bookmarkIndex = 0;  // among that book's bookmarks (0 for a heading)
+    };
+
+    View() = default;
+    View(const View&) = delete;
+    View& operator=(const View&) = delete;
+
+    // With an index that cannot be read, no rows.
     void load();
-    [[nodiscard]] size_t bookCount() const { return places.size(); }
-    [[nodiscard]] size_t bookmarkCount(const size_t book) const { return places[book].bookmarks; }
-    // These read the card. False when it does not give what load() found, or there is no such book or bookmark.
-    // Bookmarks one after the other are read without going back to the first.
-    bool readBook(size_t book, Book& out);
-    bool readBookmark(size_t book, size_t index, Bookmark& out);
-    // The book at that path, by a walk through the file.
-    [[nodiscard]] std::optional<size_t> find(const std::string& sourcePath) const;
-    // Closes the file, which stays open from one read to the next.
-    void close();
+    void clear();
+    [[nodiscard]] int rowCount() const { return static_cast<int>(rows); }
+    // The row of one bookmark of the book at `sourcePath`, by a walk through the file; nothing when it is not listed.
+    [[nodiscard]] std::optional<int> find(const std::string& sourcePath, size_t bookmarkIndex) const;
+
+    // Reads rows from the card. It keeps its place in the file, so rows one after the other cost no walk, and a row of
+    // the book it is at no card access. One for each task that asks: they would move each other's file.
+    class Reader {
+     public:
+      explicit Reader(const View& view) : view(view) {}
+      // Nothing for a number outside the list, or when the card does not give the row.
+      std::optional<Row> at(int row);
+      // The book of a row, and the bookmark of one that is no heading. False when the card does not give it.
+      bool readBook(int row, Book& out);
+      bool readBookmark(int row, Bookmark& out);
+      // Closes the file, which stays open from one read to the next. The place is kept.
+      void close();
+
+     private:
+      struct Place {
+        uint32_t start = 0;          // the book's entry in the file
+        uint32_t firstRow = 0;       // its heading
+        uint32_t bookmarks = 0;      // how many
+        uint32_t firstBookmark = 0;  // where they start in the file
+      };
+      const View& view;
+      uint32_t loadSeen = 0;
+      FsFile file;
+      bool isOpen = false;
+      std::optional<Place> place;
+      // The bookmark that starts at `nextAt`: reading on from it skips the ones before.
+      uint32_t nextAt = 0;
+      uint32_t nextIndex = 0;
+
+      bool open();
+      bool goTo(uint32_t row);
+      bool skipTo(uint32_t bookmarkIndex);
+    };
 
    private:
-    struct Place {
-      uint32_t offset = 0;  // of the entry in the file
-      uint16_t bookmarks = 0;
+    struct Mark {
+      uint32_t offset = 0;  // of a book's entry
+      uint32_t firstRow = 0;
     };
-    // The bookmark the file stands before.
-    struct Next {
-      size_t book;
-      size_t index;
-    };
+    std::array<Mark, 64> marks;
+    size_t markCount = 0;
+    size_t booksPerMark = 1;
+    uint32_t rows = 0;
+    uint32_t loads = 0;  // tells a Reader that its place is of an older file
 
-    ChunkedVector<Place, 16, 512, UINT16_MAX> places;
-    FsFile file;
-    bool open = false;
-    std::optional<Next> next;
-
-    bool seekTo(size_t book);
+    [[nodiscard]] const Mark& markBefore(uint32_t row) const;
   };
 
   // Singleton access.

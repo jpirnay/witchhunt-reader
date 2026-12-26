@@ -48,6 +48,21 @@ ReadResult readBookHead(FsFile& f, Book& book, EntryPlace& place) {
   return ReadResult::Ok;
 }
 
+// The same without the texts.
+ReadResult skipBookHead(FsFile& f, uint32_t& bookmarks) {
+  for (int text = 0; text < 3; ++text) {
+    uint16_t length = 0;
+    if (!bookmark_file::readPod(f, length)) return bookmark_file::shortRead(f);
+    if (length > static_cast<size_t>(f.available())) return ReadResult::Damaged;
+    if (!f.seekSet(f.position() + length)) return ReadResult::Unreadable;
+  }
+  uint8_t isTxtByte = 0;
+  uint16_t count = 0;
+  if (!bookmark_file::readPod(f, isTxtByte) || !bookmark_file::readPod(f, count)) return bookmark_file::shortRead(f);
+  bookmarks = count;
+  return ReadResult::Ok;
+}
+
 ReadResult skipBookmarks(FsFile& f, const size_t count) {
   for (size_t i = 0; i < count; ++i) {
     uint16_t head[3];  // spine, page, the length of the name
@@ -145,61 +160,131 @@ bool writeEntry(FsFile& f, const Book& book, const std::vector<Bookmark>& bookma
 
 // ---- The view
 
+void GlobalBookmarkIndex::View::clear() {
+  markCount = 0;
+  booksPerMark = 1;
+  rows = 0;
+  ++loads;
+}
+
 void GlobalBookmarkIndex::View::load() {
-  close();
-  places.clear();
-  bool whole = true;
-  walkIndex([this, &whole](const Book&, const EntryPlace& place) {
-    whole = places.push_back({place.span.start, place.bookmarks});
-    return whole;
+  clear();
+  size_t books = 0;  // with bookmarks: the others have no rows
+  walkIndex([this, &books](const Book&, const EntryPlace& place) {
+    if (place.bookmarks == 0) return true;
+    if (books % booksPerMark == 0 && markCount == marks.size()) {
+      // Full: every second one goes, and from here on one is made half as often.
+      markCount /= 2;
+      for (size_t i = 0; i < markCount; ++i) marks[i] = marks[2 * i];
+      booksPerMark *= 2;
+    }
+    if (books % booksPerMark == 0) marks[markCount++] = {place.span.start, rows};
+    ++books;
+    rows += 1u + place.bookmarks;
+    return true;
   });
-  if (!whole) LOG_ERR("GBI", "Not enough memory to list more than %u books", static_cast<unsigned>(places.size()));
 }
 
-void GlobalBookmarkIndex::View::close() {
-  if (open) file.close();
-  open = false;
-  next.reset();
+const GlobalBookmarkIndex::View::Mark& GlobalBookmarkIndex::View::markBefore(const uint32_t row) const {
+  const auto* const end = marks.data() + markCount;
+  // The first book's is at row 0, so there is one before any other.
+  return *(std::upper_bound(marks.data(), end, row,
+                            [](const uint32_t wanted, const Mark& mark) { return wanted < mark.firstRow; }) -
+           1);
 }
 
-bool GlobalBookmarkIndex::View::seekTo(const size_t book) {
-  next.reset();
-  if (book >= places.size()) return false;
-  if (!open) open = Storage.openFileForRead("GBI", FILE_PATH, file);
-  return open && file.seekSet(places[book].offset);
+std::optional<int> GlobalBookmarkIndex::View::find(const std::string& sourcePath, const size_t bookmarkIndex) const {
+  std::optional<uint32_t> found;
+  uint32_t row = 0;
+  walkIndex([&](const Book& book, const EntryPlace& place) {
+    if (book.sourcePath == sourcePath) {
+      if (bookmarkIndex < place.bookmarks) found = row + 1u + static_cast<uint32_t>(bookmarkIndex);
+      return false;
+    }
+    if (place.bookmarks != 0) row += 1u + place.bookmarks;
+    return true;
+  });
+  return found && *found < rows ? std::optional<int>(static_cast<int>(*found)) : std::nullopt;
 }
 
-bool GlobalBookmarkIndex::View::readBook(const size_t book, Book& out) {
-  if (!seekTo(book)) return false;
-  EntryPlace place;
-  if (readBookHead(file, out, place) != ReadResult::Ok) return false;
-  next = Next{book, 0};
-  return true;
+bool GlobalBookmarkIndex::View::Reader::open() {
+  if (!isOpen) isOpen = Storage.openFileForRead("GBI", FILE_PATH, file);
+  return isOpen;
 }
 
-bool GlobalBookmarkIndex::View::readBookmark(const size_t book, const size_t index, Bookmark& out) {
-  if (book >= places.size() || index >= places[book].bookmarks) return false;
-  if (!open || !next || next->book != book || next->index > index) {
-    Book head;
-    if (!readBook(book, head)) return false;
+void GlobalBookmarkIndex::View::Reader::close() {
+  if (isOpen) file.close();
+  isOpen = false;
+}
+
+// The file before the bookmark with this number, or behind the last one.
+bool GlobalBookmarkIndex::View::Reader::skipTo(const uint32_t bookmarkIndex) {
+  if (bookmarkIndex < nextIndex) {
+    nextAt = place->firstBookmark;
+    nextIndex = 0;
   }
-  const size_t from = next->index;
-  next.reset();  // what is read below can fail half way
-  if (skipBookmarks(file, index - from) != ReadResult::Ok) return false;
-  if (bookmark_file::readBookmark(file, out) != ReadResult::Ok) return false;
-  next = Next{book, index + 1};
+  if (!open() || !file.seekSet(nextAt) || skipBookmarks(file, bookmarkIndex - nextIndex) != ReadResult::Ok)
+    return false;
+  nextAt = static_cast<uint32_t>(file.position());
+  nextIndex = bookmarkIndex;
   return true;
 }
 
-std::optional<size_t> GlobalBookmarkIndex::View::find(const std::string& sourcePath) const {
-  std::optional<size_t> found;
-  size_t at = 0;
-  walkIndex([&](const Book& book, const EntryPlace&) {
-    if (book.sourcePath == sourcePath) found = at;
-    ++at;
-    return !found;
-  });
-  return found && *found < places.size() ? found : std::nullopt;
+// `place` at the book this row belongs to.
+bool GlobalBookmarkIndex::View::Reader::goTo(const uint32_t row) {
+  if (loadSeen != view.loads) {
+    loadSeen = view.loads;
+    close();
+    place.reset();
+  }
+  if (place && row >= place->firstRow && row <= place->firstRow + place->bookmarks) return true;
+
+  Mark from = view.markBefore(row);
+  if (place && row > place->firstRow && place->firstRow >= from.firstRow) {
+    // On from here: the next book starts behind this one's bookmarks.
+    if (!skipTo(place->bookmarks)) return false;
+    from = {nextAt, place->firstRow + place->bookmarks + 1};
+  }
+  place.reset();
+  if (!open() || !file.seekSet(from.offset)) return false;
+  for (;;) {
+    Place at;
+    at.start = static_cast<uint32_t>(file.position());
+    at.firstRow = from.firstRow;
+    if (skipBookHead(file, at.bookmarks) != ReadResult::Ok) return false;
+    at.firstBookmark = static_cast<uint32_t>(file.position());
+    if (at.bookmarks != 0) {
+      if (row <= at.firstRow + at.bookmarks) {
+        place = at;
+        nextAt = at.firstBookmark;
+        nextIndex = 0;
+        return true;
+      }
+      from.firstRow += 1 + at.bookmarks;
+    }
+    if (skipBookmarks(file, at.bookmarks) != ReadResult::Ok) return false;
+  }
+}
+
+std::optional<GlobalBookmarkIndex::View::Row> GlobalBookmarkIndex::View::Reader::at(const int row) {
+  if (row < 0 || row >= view.rowCount() || !goTo(static_cast<uint32_t>(row))) return std::nullopt;
+  const uint32_t inBook = static_cast<uint32_t>(row) - place->firstRow;
+  return Row{place->start, inBook == 0, inBook == 0 ? 0 : inBook - 1};
+}
+
+bool GlobalBookmarkIndex::View::Reader::readBook(const int row, Book& out) {
+  const auto found = at(row);
+  EntryPlace head;
+  return found && open() && file.seekSet(found->book) && readBookHead(file, out, head) == ReadResult::Ok;
+}
+
+bool GlobalBookmarkIndex::View::Reader::readBookmark(const int row, Bookmark& out) {
+  const auto found = at(row);
+  if (!found || found->isHeading || !skipTo(static_cast<uint32_t>(found->bookmarkIndex))) return false;
+  if (bookmark_file::readBookmark(file, out) != ReadResult::Ok) return false;
+  nextAt = static_cast<uint32_t>(file.position());
+  ++nextIndex;
+  return true;
 }
 
 // ---- Changes
@@ -317,38 +402,39 @@ void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string
 }
 
 bool GlobalBookmarkIndex::reconcile() {
-  ChunkedVector<Span, 8, 256, UINT16_MAX> kept;  // runs of entries that stay
-  size_t count = 0;
-  size_t dropped = 0;
-  bool startRun = true;
-  bool noMemory = false;
-  if (!walkIndex([&](const Book& book, const EntryPlace& place) {
-        for (const std::string* path : {&book.sourcePath, &book.cacheDir}) {
-          // Not exists(): it says no for a card error too.
-          if (Storage.lookUp(path->c_str()) != HalStorage::Found::No) continue;
-          LOG_DBG("GBI", "Dropping orphan entry of %s: missing %s", book.sourcePath.c_str(), path->c_str());
-          startRun = true;
-          ++dropped;
-          return true;
-        }
-        if (startRun && !kept.push_back(place.span)) {
-          noMemory = true;
-          return false;
-        }
-        startRun = false;
-        kept.back().end = place.span.end;
-        ++count;
-        return true;
-      })) {
+  const auto isGone = [](const Book& book) {
+    for (const std::string* path : {&book.sourcePath, &book.cacheDir}) {
+      // Not exists(): it says no for a card error too.
+      if (Storage.lookUp(path->c_str()) != HalStorage::Found::No) continue;
+      LOG_DBG("GBI", "Dropping orphan entry of %s: missing %s", book.sourcePath.c_str(), path->c_str());
+      return true;
+    }
     return false;
-  }
-  if (noMemory) LOG_ERR("GBI", "Not enough memory to drop the books that are gone");
-  if (dropped == 0 || noMemory) return false;
-  if (!writeNew(count, [&kept](FsFile& from, FsFile& to) {
-        for (size_t i = 0; i < kept.size(); ++i) {
-          if (!copy(from, kept[i], to)) return false;
-        }
-        return true;
+  };
+  // Mostly none is gone, and then nothing is written.
+  size_t firstGone = 0;
+  bool anyGone = false;
+  const bool looked = walkIndex([&](const Book& book, const EntryPlace&) {
+    anyGone = isGone(book);
+    if (!anyGone) ++firstGone;
+    return !anyGone;
+  });
+  if (!looked || !anyGone) return false;
+
+  // From the first one on, each entry that stays is written as it is found. How many those are goes in front last.
+  if (!writeNew(0, [&](FsFile& from, FsFile& to) {
+        size_t seen = 0;
+        uint16_t kept = 0;
+        bool copied = true;
+        const bool walked = walkIndex([&](const Book& book, const EntryPlace& place) {
+          const size_t entry = seen++;
+          if (entry == firstGone || (entry > firstGone && isGone(book))) return true;
+          copied = copy(from, place.span, to);
+          ++kept;
+          return copied;
+        });
+        preparedCount = kept;
+        return walked && copied && to.seekSet(sizeof(FILE_VERSION)) && bookmark_file::writePod(to, preparedCount);
       })) {
     return false;
   }

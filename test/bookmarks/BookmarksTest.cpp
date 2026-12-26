@@ -14,7 +14,6 @@
 #include <string>
 #include <vector>
 
-#include "BookmarkRows.h"
 #include "BookmarkStore.h"
 #include "GlobalBookmarkIndex.h"
 #include "HalStorage.h"
@@ -114,13 +113,21 @@ struct Entry : GlobalBookmarkIndex::Book {
 };
 std::vector<Entry> entries() {
   GlobalBookmarkIndex::View view;
+  GlobalBookmarkIndex::View::Reader reader(view);
   view.load();
-  std::vector<Entry> all(view.bookCount());
-  for (size_t book = 0; book < all.size(); ++book) {
-    EXPECT_TRUE(view.readBook(book, all[book]));
-    all[book].bookmarks.resize(view.bookmarkCount(book));
-    for (size_t i = 0; i < all[book].bookmarks.size(); ++i) {
-      EXPECT_TRUE(view.readBookmark(book, i, all[book].bookmarks[i])) << book << " " << i;
+  std::vector<Entry> all;
+  for (int row = 0; row < view.rowCount(); ++row) {
+    const auto at = reader.at(row);
+    if (!at) {
+      ADD_FAILURE() << "no row " << row;
+      break;
+    }
+    if (at->isHeading) {
+      all.emplace_back();
+      EXPECT_TRUE(reader.readBook(row, all.back())) << row;
+    } else {
+      all.back().bookmarks.emplace_back();
+      EXPECT_TRUE(reader.readBookmark(row, all.back().bookmarks.back())) << row;
     }
   }
   return all;
@@ -155,7 +162,7 @@ TEST_F(Bookmarks, ACountBeyondTheFileAsksForNoMoreThanTheFileHolds) {
   Storage.put(kIndexPath, indexFile(1000, indexEntry("/a.epub", {"x"})));
   GlobalBookmarkIndex::View view;
   view.load();
-  EXPECT_EQ(view.bookCount(), 1u);
+  EXPECT_EQ(view.rowCount(), 2);
   EXPECT_LT(g_largestRequest, 4096u);
 }
 
@@ -169,7 +176,7 @@ TEST_F(Bookmarks, ABookmarkCountBeyondTheFileAsksForNoMoreThanTheFileHolds) {
   Storage.put(kIndexPath, indexFile(1, entry));
   GlobalBookmarkIndex::View view;
   view.load();
-  EXPECT_EQ(view.bookCount(), 0u);
+  EXPECT_EQ(view.rowCount(), 0);
   EXPECT_LT(g_largestRequest, 4096u);
 }
 
@@ -180,7 +187,7 @@ TEST_F(Bookmarks, AStringLengthBeyondTheFileIsDamageNotAnAllocation) {
   Storage.put(kIndexPath, indexFile(1, entry));
   GlobalBookmarkIndex::View view;
   view.load();
-  EXPECT_EQ(view.bookCount(), 0u);
+  EXPECT_EQ(view.rowCount(), 0);
   EXPECT_LT(g_largestRequest, 4096u);
 }
 
@@ -232,22 +239,55 @@ TEST_F(Bookmarks, ABookWithManyBookmarksAsksForNoBlockThatGrowsWithThem) {
   EXPECT_EQ(all[1].bookmarks[0].name, "mine");
 }
 
-// More books than the 1,000 that were read back: the list lost the rest, and the next save the file.
+// More books than the 1,000 that were read back: the list lost the rest, and the next save the file. And what the list
+// asks of the heap does not grow with them: every row of 1,500 books is read, up and down, with nothing larger than a
+// text.
 TEST_F(Bookmarks, AnIndexOfMoreThanAThousandBooksIsWhole) {
   std::string body;
-  for (int i = 0; i < 1500; ++i) body += indexEntry("/" + std::to_string(i) + ".epub", {"x", "y"});
+  for (int i = 0; i < 1500; ++i) {
+    const std::string n = std::to_string(i);
+    body += indexEntry("/" + n + ".epub", {"x" + n, "y" + n});
+  }
   Storage.put(kIndexPath, indexFile(1500, body));
   GLOBAL_BOOKMARKS.upsertFromStore("/new.epub", kCache, "New", false, oneBookmark());
   GLOBAL_BOOKMARKS.removeBySourcePath("/700.epub");
   GlobalBookmarkIndex::View view;
+  GlobalBookmarkIndex::View::Reader reader(view);
   g_largestRequest = 0;
   view.load();
-  EXPECT_LE(g_largestRequest, 4096u);
-  ASSERT_EQ(view.bookCount(), 1500u);
-  EXPECT_EQ(BookmarkRows::count(view), 1499 * 3 + 2);
-  EXPECT_FALSE(view.find("/700.epub"));
-  EXPECT_EQ(view.find("/701.epub"), 700u);
-  EXPECT_EQ(view.find("/new.epub"), 1499u);
+  const int rows = view.rowCount();
+  ASSERT_EQ(rows, 1499 * 3 + 2);
+  int wrong = 0;
+  const auto check = [&](const int row) {
+    const auto at = reader.at(row);
+    const int place = row / 3;
+    const std::string n = place == 1499 ? "new" : std::to_string(place < 700 ? place : place + 1);
+    GlobalBookmarkIndex::Book book;
+    Bookmark bookmark;
+    const std::string name = place == 1499 ? "mine" : (row % 3 == 1 ? "x" : "y") + n;
+    if (!at || at->isHeading != (row % 3 == 0) || !reader.readBook(row, book) || book.sourcePath != "/" + n + ".epub" ||
+        reader.readBookmark(row, bookmark) == at->isHeading || (!at->isHeading && bookmark.name != name)) {
+      ++wrong;
+    }
+  };
+  for (int row = 0; row < rows; ++row) check(row);
+  for (int row = rows - 1; row >= 0; row -= 7) check(row);
+  for (int i = 0; i < 200; ++i) check(i * 1009 % rows);
+  EXPECT_EQ(wrong, 0);
+  EXPECT_LT(g_largestRequest, 256u);
+  EXPECT_LE(sizeof(view), 600u);
+  // A jump to any row reads on from a book not far before it, not from the start of the file.
+  size_t mostReads = 0;
+  for (int row = 0; row < rows; row += 3) {
+    GlobalBookmarkIndex::View::Reader fresh(view);
+    const size_t before = HalFile::reads;
+    fresh.at(row);
+    mostReads = std::max(mostReads, HalFile::reads - before);
+  }
+  EXPECT_LT(mostReads, 250u);  // 32 books of 1,500
+  EXPECT_FALSE(view.find("/700.epub", 0));
+  EXPECT_EQ(view.find("/701.epub", 0), 700 * 3 + 1);
+  EXPECT_EQ(view.find("/new.epub", 0), rows - 1);
 }
 
 // As a store that cannot be opened: every book's bookmarks were at stake here.
@@ -337,6 +377,44 @@ TEST_F(Bookmarks, ReconcileDropsTheBooksThatAreGone) {
   EXPECT_TRUE(GLOBAL_BOOKMARKS.reconcile());
   EXPECT_EQ(Storage.content(kIndexPath), indexFile(2, indexEntry("/2", {"/2"}) + indexEntry("/5", {"/5"})));
   EXPECT_FALSE(GLOBAL_BOOKMARKS.reconcile());
+  EXPECT_FALSE(Storage.exists("/.crosspoint/global_bookmarks.bin.part"));
+}
+
+// However many there are, and with a stay between each two that go: a list of what stays was held for the writing.
+TEST_F(Bookmarks, ReconcileAsksForNoMoreWithMoreBooks) {
+  std::string body;
+  std::string kept;
+  Storage.putFolder(kCache);
+  for (int i = 0; i < 1200; ++i) {
+    const std::string path = "/" + std::to_string(i);
+    body += indexEntry(path, {"x"});
+    if (i % 2 == 0) continue;
+    Storage.put(path, "book");
+    kept += indexEntry(path, {"x"});
+  }
+  Storage.put(kIndexPath, indexFile(1200, body));
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.reconcile());
+  EXPECT_EQ(Storage.content(kIndexPath), indexFile(600, kept));
+}
+
+// All gone: an index without entries, which hasAny() knows without the card.
+TEST_F(Bookmarks, ReconcileOfBooksThatAreAllGoneLeavesNone) {
+  Storage.put(kIndexPath, indexFile(2, indexEntry("/1", {"x"}) + indexEntry("/2", {"y"})));
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.reconcile());
+  EXPECT_EQ(Storage.content(kIndexPath), indexFile(0, ""));
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.hasAny());
+}
+
+// A write the card refuses leaves the index as it was.
+TEST_F(Bookmarks, AFailedReconcileKeepsTheFile) {
+  const std::string file = indexFile(3, indexEntry("/1", {"x"}) + indexEntry("/2", {"y"}) + indexEntry("/3", {"z"}));
+  Storage.put(kIndexPath, file);
+  Storage.putFolder(kCache);
+  Storage.put("/3", "book");
+  Storage.writeBudget = 10;
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.reconcile());
+  EXPECT_EQ(Storage.content(kIndexPath), file);
+  EXPECT_FALSE(Storage.exists("/.crosspoint/global_bookmarks.bin.part"));
 }
 
 // exists() says no for a card error too. The book's bookmarks would be off the list until it is opened again.
@@ -375,30 +453,68 @@ TEST_F(Bookmarks, EachBookIsAHeadingAndItsBookmarks) {
   Storage.put(kIndexPath, indexFile(4, indexEntry("/none.epub", {}) + indexEntry("/two.epub", {"", ""}) +
                                            indexEntry("/gone.epub", {}) + indexEntry("/one.epub", {""})));
   GlobalBookmarkIndex::View view;
-  EXPECT_EQ(BookmarkRows::count(view), 0);
-  EXPECT_FALSE(BookmarkRows::at(view, 0));
+  GlobalBookmarkIndex::View::Reader reader(view);
+  EXPECT_EQ(view.rowCount(), 0);
+  EXPECT_FALSE(reader.at(0));
   view.load();
-  ASSERT_EQ(BookmarkRows::count(view), 5);
+  ASSERT_EQ(view.rowCount(), 5);
   const struct {
-    size_t book;
+    std::string book;
     bool heading;
     size_t bookmark;
-  } expected[] = {{1, true, 0}, {1, false, 0}, {1, false, 1}, {3, true, 0}, {3, false, 0}};
+  } expected[] = {{"/two.epub", true, 0},
+                  {"/two.epub", false, 0},
+                  {"/two.epub", false, 1},
+                  {"/one.epub", true, 0},
+                  {"/one.epub", false, 0}};
   for (int i = 0; i < 5; ++i) {
-    const auto row = BookmarkRows::at(view, i);
+    const auto row = reader.at(i);
     ASSERT_TRUE(row) << i;
-    EXPECT_EQ(row->bookIndex, expected[i].book) << i;
+    GlobalBookmarkIndex::Book book;
+    EXPECT_TRUE(reader.readBook(i, book));
+    EXPECT_EQ(book.sourcePath, expected[i].book) << i;
     EXPECT_EQ(row->isHeading, expected[i].heading) << i;
     EXPECT_EQ(row->bookmarkIndex, expected[i].bookmark) << i;
-    if (!row->isHeading) {
-      EXPECT_EQ(BookmarkRows::find(view, row->bookIndex == 1 ? "/two.epub" : "/one.epub", row->bookmarkIndex), i);
-    }
+    if (!row->isHeading) EXPECT_EQ(view.find(expected[i].book, row->bookmarkIndex), i);
   }
-  EXPECT_FALSE(BookmarkRows::at(view, -1));
-  EXPECT_FALSE(BookmarkRows::at(view, 5));
-  EXPECT_FALSE(BookmarkRows::find(view, "/two.epub", 2));
-  EXPECT_FALSE(BookmarkRows::find(view, "/none.epub", 0));
-  EXPECT_FALSE(BookmarkRows::find(view, "/unknown.epub", 0));
+  EXPECT_NE(reader.at(0)->book, reader.at(4)->book);
+  EXPECT_EQ(reader.at(0)->book, reader.at(2)->book);
+  EXPECT_FALSE(reader.at(-1));
+  EXPECT_FALSE(reader.at(5));
+  EXPECT_FALSE(view.find("/two.epub", 2));
+  EXPECT_FALSE(view.find("/none.epub", 0));
+  EXPECT_FALSE(view.find("/unknown.epub", 0));
+}
+
+// A reader keeps its place in the file from one row to the next. After a change that place is another book's.
+TEST_F(Bookmarks, AReaderStartsAnewAfterTheIndexChanged) {
+  Storage.put(kIndexPath, indexFile(3, indexEntry("/a.epub", {"a0", "a1"}) + indexEntry("/b.epub", {"b0"}) +
+                                           indexEntry("/c.epub", {"c0"})));
+  GlobalBookmarkIndex::View view;
+  GlobalBookmarkIndex::View::Reader reader(view);
+  view.load();
+  Bookmark bookmark;
+  ASSERT_TRUE(reader.readBookmark(4, bookmark));
+  EXPECT_EQ(bookmark.name, "b0");
+  reader.close();
+  GLOBAL_BOOKMARKS.removeBySourcePath("/a.epub");
+  view.load();
+  EXPECT_EQ(view.rowCount(), 4);
+  ASSERT_TRUE(reader.readBookmark(3, bookmark));
+  EXPECT_EQ(bookmark.name, "c0");
+  EXPECT_FALSE(reader.at(4));
+}
+
+// The card gives nothing for a row: no row, and the next try is a new one.
+TEST_F(Bookmarks, ARowTheCardDoesNotGiveIsNone) {
+  Storage.put(kIndexPath, indexFile(1, indexEntry("/a.epub", {"a0"})));
+  GlobalBookmarkIndex::View view;
+  GlobalBookmarkIndex::View::Reader reader(view);
+  view.load();
+  Storage.failOpen.insert(kIndexPath);
+  EXPECT_FALSE(reader.at(1));
+  Storage.failOpen.clear();
+  EXPECT_TRUE(reader.at(1));
 }
 
 // Rows are read in any order: back up the list, across books, one twice.
@@ -406,17 +522,18 @@ TEST_F(Bookmarks, ABookmarkReadsTheSameInAnyOrder) {
   Storage.put(kIndexPath,
               indexFile(2, indexEntry("/a.epub", {"a0", "a1", "a2"}) + indexEntry("/b.epub", {"b0", "b1"})));
   GlobalBookmarkIndex::View view;
+  GlobalBookmarkIndex::View::Reader reader(view);
   view.load();
-  const std::pair<size_t, size_t> order[] = {{0, 2}, {0, 0}, {0, 1}, {0, 1}, {1, 1}, {0, 2}, {1, 0}, {1, 1}};
-  for (const auto& [book, index] : order) {
+  const std::string names[] = {"", "a0", "a1", "a2", "", "b0", "b1"};
+  for (const int row : {3, 1, 2, 2, 6, 3, 5, 6}) {
     Bookmark bookmark;
-    ASSERT_TRUE(view.readBookmark(book, index, bookmark));
-    EXPECT_EQ(bookmark.name, (book == 0 ? "a" : "b") + std::to_string(index));
-    if (index == 1) view.close();
+    ASSERT_TRUE(reader.readBookmark(row, bookmark)) << row;
+    EXPECT_EQ(bookmark.name, names[row]);
+    if (row == 2) reader.close();
   }
   Bookmark bookmark;
-  EXPECT_FALSE(view.readBookmark(0, 3, bookmark));
-  EXPECT_FALSE(view.readBookmark(2, 0, bookmark));
+  EXPECT_FALSE(reader.readBookmark(0, bookmark)) << "a heading";
+  EXPECT_FALSE(reader.readBookmark(7, bookmark));
 }
 
 TEST_F(Bookmarks, HasAnyAnswersFromTheFile) {

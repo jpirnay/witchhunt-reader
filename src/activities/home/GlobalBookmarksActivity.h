@@ -21,8 +21,8 @@ struct Rect;
 // Reconciles against the filesystem on entry (drops entries whose source file
 // has disappeared).
 //
-// The rows (BookmarkRows) are a heading for each book and one for each of its bookmarks. What they show is read from
-// the index on the card as they are drawn: neither the books' texts nor their bookmarks are held here.
+// The rows (GlobalBookmarkIndex::View) are a heading for each book and one for each of its bookmarks. What they show is
+// read from the index on the card as they are drawn: neither the books' texts nor their bookmarks are held here.
 class GlobalBookmarksActivity final : public Activity {
  public:
   bool drawsBookText() const override { return true; }
@@ -58,21 +58,23 @@ class GlobalBookmarksActivity final : public Activity {
   // By row modulo the size. A page with more rows than that only reads some of them again on each frame. Fixed at
   // 1.7 KB on the C3, however many bookmarks there are.
   std::array<DrawnRow, 32> drawnRows;
-  // Which books there are, from onEnter() to onExit(). Changes under the render lock only, and what it reads from the
-  // card is read under it.
+  // The rows, from onEnter() to onExit(). Changes on the loop task and under the render lock only, as the file does.
   GlobalBookmarkIndex::View index;
+  // render() and what it calls, under the render lock; and the loop task's own, which need not wait for a frame.
+  GlobalBookmarkIndex::View::Reader drawingRows{index};
+  GlobalBookmarkIndex::View::Reader inputRows{index};
   int selectorIndex = 0;
   ReturnHint restoreHint;
 
   // The book the rows are read for, while a frame is drawn, and the cache its chapters are named from. Null for a book
   // that has none, or whose bookmarks did not ask for a chapter yet.
-  std::optional<size_t> rowBookIndex;
+  std::optional<uint32_t> rowBookAt;  // GlobalBookmarkIndex::View::Row::book
   GlobalBookmarkIndex::Book rowBook;
   std::unique_ptr<BookMetadataCache> rowBookCache;
   bool rowBookCacheTried = false;
 
   int rowCount() const;
-  bool isSeparatorRow(int index) const;
+  bool isSeparatorRow(int index);  // on the loop task
   // These read the card for a row not drawn before, and so run under the render lock; closeCard() after the last row.
   const DrawnRow& drawnRow(int row);
   std::string chapterOf(const Bookmark& bookmark);

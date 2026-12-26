@@ -40,7 +40,8 @@ class HalFile {
     if (data_ == nullptr) return 0;
     size_t put = bytes;
     if (writeBudget_ >= 0) put = std::min(put, static_cast<size_t>(writeBudget_));
-    data_->append(reinterpret_cast<const char*>(buffer), put);
+    data_->replace(position_, std::min(put, data_->size() - position_), reinterpret_cast<const char*>(buffer), put);
+    position_ += put;
     if (writeBudget_ >= 0) writeBudget_ -= static_cast<long>(put);
     return put;
   }
