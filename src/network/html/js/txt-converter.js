@@ -71,12 +71,14 @@
   function utf16Of(head) {
     if (head[0] === 0xFF && head[1] === 0xFE) return 'utf-16le';
     if (head[0] === 0xFE && head[1] === 0xFF) return 'utf-16be';
-    // Those after the last text only pad a broken download, and the reader does not count them either.
+    // Those after the last text only pad a broken download, and the reader does not count them either: up to 0x20 all
+    // is blank to it. With no text at all they count.
     let end = head.length;
-    while (end > 0 && head[end - 1] === 0) end--;
+    while (end > 0 && head[end - 1] <= 0x20) end--;
+    const text = end > 0 ? head.subarray(0, end) : head;
     const nuls = [0, 0];
-    head.subarray(0, end).forEach((b, i) => { if (b === 0) nuls[i & 1]++; });
-    if (nuls[0] + nuls[1] <= head.length * MAX_NUL_SHARE) return null;
+    text.forEach((b, i) => { if (b === 0) nuls[i & 1]++; });
+    if (nuls[0] + nuls[1] <= text.length * MAX_NUL_SHARE) return null;
     return nuls[1] >= nuls[0] ? 'utf-16le' : 'utf-16be';
   }
 
