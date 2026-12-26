@@ -4,6 +4,7 @@
 //   2. A row's text ends in the row, at a tight spacing too. It once ran over the row below.
 //   3. Its letters stay clear of the line under the row, the descenders of its last line too, with larger words in it.
 //   4. The rows fill the box around them. The last one was a pixel taller for each row above it.
+//   5. A row is on its page to the last line, the repeated header above it or not.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -141,6 +142,62 @@ TEST_P(TableLineSpacing, KeepsTheTextOffTheRowsLine) {
   EXPECT_EQ(5, rows);
   EXPECT_EQ(3, largerLines);
   EXPECT_EQ(1, pictures);
+}
+
+// A row nearly as tall as the page: with the header repeated above it, its last lines were below the page's edge. The
+// page heights are those around which the row just fits alone, in a box and with the header (298, 308 and 333 px and
+// its lines), and the same for the row of two lines more.
+TEST(TableRowOnItsPage, EndsAbovePagesEdge) {
+  const fs::path work = fs::temp_directory_path() / ("epub_table_tall_row_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  std::string tall;
+  for (int i = 0; i < 12; ++i) tall += "word" + std::to_string(i) + " ";
+  const std::string rows = "<thead><tr><th>Head</th></tr></thead><tbody><tr><td>short</td></tr><tr><td>" + tall +
+                           "</td></tr><tr><td>end</td></tr></tbody></table>";
+  const std::string boxed = "<div style=\"border:3px solid black;padding:7px\"><table>";
+  int book = 0;
+  int alone = 0;       // tall rows on a page without the header, for want of room
+  int withHeader = 0;  // and with it
+  const std::string first = "<table><tr><td>short " + tall + "end</td></tr></table>";  // nothing above the row
+  for (const std::string& body : {"<table>" + rows, "<table border=\"0\">" + rows, boxed + rows + "</div>",
+                                  boxed.substr(0, boxed.size() - 7) + first + "</div>"}) {
+    const std::string epub = syntheticBook(work, book, body)->getPath();
+    for (const uint16_t height : {290, 298, 299, 300, 310, 320, 333, 334, 335, 346, 348, 350, 357, 358}) {
+      pipeline_harness::Profile profile;
+      profile.viewportWidth = 100;  // a word a line
+      profile.viewportHeight = height;
+      std::string text;
+      ASSERT_TRUE(pipeline_harness::forEachPage(
+          epub, (work / ("cache" + std::to_string(book) + "_" + std::to_string(height))).string(), profile,
+          [&](int, const Section&, const Page& page, GfxRenderer&) {
+            for (const auto& element : page.elements) {
+              if (element->getTag() == TAG_PageLine) {
+                const auto& line = static_cast<const PageLine&>(*element).getBlock();
+                for (uint16_t w = 0; w < line->wordCount(); ++w) text += std::string(line->wordText(w)) + " ";
+              }
+              if (element->getTag() != TAG_PageTable) continue;
+              const auto& table = static_cast<const PageTableFragment&>(*element);
+              EXPECT_LE(table.yPos + table.getTotalHeight(), height) << "book " << book << ", page height " << height;
+              for (size_t r = 0; r < table.getRows().size(); ++r) {
+                const TableRow& row = table.getRows()[r];
+                for (const auto& line : row.cells.front().lines) {
+                  for (uint16_t w = 0; w < line->wordCount(); ++w) {
+                    if (!row.isHeaderRow) text += std::string(line->wordText(w)) + " ";
+                  }
+                }
+                if (book < 3 && row.cells.front().lines.size() > 5) ++(r > 0 ? withHeader : alone);
+              }
+            }
+          }));
+      EXPECT_NE(std::string::npos, text.find("short " + tall + "end"))
+          << "book " << book << ", " << height << ": " << text;
+    }
+    ++book;
+  }
+  EXPECT_GT(alone, 0);
+  EXPECT_GT(withHeader, 0);
+  fs::remove_all(work);
 }
 
 // Larger words in a cell: its lines are drawn as far apart as they are counted for the row.

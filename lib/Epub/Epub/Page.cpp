@@ -142,8 +142,8 @@ std::unique_ptr<PageHR> PageHR::deserialize(serialization::BufferedFileReader& i
 }
 
 namespace {
-// Where a cell's lines end: where the next one would stand, and how far down the last one's letters reach, which is
-// further under a tight spacing. The cell's graphic goes below both.
+// Where a cell's lines end: where the next one would stand, and how far down their letters reach, which is further
+// under a tight spacing. The cell's graphic goes below both.
 struct CellTextEnd {
   int nextLine;
   int letters;
@@ -158,7 +158,7 @@ CellTextEnd walkCellLines(const GfxRenderer& renderer, const TableCell& cell, co
   CellTextEnd end{y, y};
   for (const auto& line : cell.lines) {
     onLine(*line, end.nextLine);
-    end.letters = end.nextLine + line->textHeight(renderer, fontId);
+    end.letters = std::max(end.letters, end.nextLine + line->textHeight(renderer, fontId));
     end.nextLine += lineHeight * line->maxSizePct() / 100 + line->annotationBand(renderer, fontId);
   }
   return end;
