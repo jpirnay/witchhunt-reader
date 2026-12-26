@@ -244,7 +244,7 @@ FileBrowserActivity::CoverGrid FileBrowserActivity::coverGrid() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   CoverGrid g;
   g.content = UITheme::getContentRect(renderer, true, true);
-  const Rect body = UITheme::getBodyRect(renderer, true, true, indexingSubtitle());
+  const Rect body = UITheme::getBodyRect(renderer, true, true, headerStatus().c_str());
   const CoverGridLayout::Placement placed =
       CoverGridLayout::place({.contentWidth = g.content.width,
                               .contentBottom = body.y + body.height,
@@ -258,9 +258,16 @@ FileBrowserActivity::CoverGrid FileBrowserActivity::coverGrid() const {
   return g;
 }
 
-const char* FileBrowserActivity::indexingSubtitle() const {
+std::string FileBrowserActivity::headerStatus() const {
   const Mode mode = model.getMode();
-  return indexing && (mode == Mode::Added || mode == Mode::Authors) ? tr(STR_INDEXING) : nullptr;
+  if (indexing && (mode == Mode::Added || mode == Mode::Authors)) {  // their rows are still arriving
+    std::string status = tr(STR_INDEXING);
+    const uint16_t total = indexTotal;
+    if (total > 0) status += " " + std::to_string(indexResolved.load()) + "/" + std::to_string(total);
+    return status;
+  }
+  const std::optional<size_t> cutOffAt = model.cutOffAt();
+  return cutOffAt ? std::to_string(*cutOffAt) + "+" : std::string();
 }
 
 void FileBrowserActivity::afterUiRender() {
@@ -994,11 +1001,11 @@ void FileBrowserActivity::materializeListWindow() {
 
 void FileBrowserActivity::buildScreen(UiScreen& screen) {
   if (libraryTabs()) {
-    layoutListArea(screen, 0, 0, /*spacer=*/false, indexingSubtitle());
+    layoutListArea(screen, 0, 0, /*spacer=*/false, headerStatus().c_str());
     composeLibraryTabBar(screen);
     screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
   } else {
-    layoutListArea(screen, 0, 0, /*spacer=*/true, indexingSubtitle());
+    layoutListArea(screen, 0, 0, /*spacer=*/true, headerStatus().c_str());
   }
 
   if (listCount() == 0) {
@@ -1065,15 +1072,7 @@ void FileBrowserActivity::drawChrome() {
   if (model.isFiltered()) {
     folderName += ": \"" + model.filter() + "\"";
   }
-  // While New and Authors are being indexed the header says so: their rows are still arriving.
-  std::string status;
-  if (indexingSubtitle()) {
-    status = tr(STR_INDEXING);
-    const uint16_t total = indexTotal;
-    if (total > 0) status += " " + std::to_string(indexResolved.load()) + "/" + std::to_string(total);
-  }
-  GUI.drawHeader(renderer, UITheme::getHeaderRect(renderer), folderName.c_str(),
-                 status.empty() ? nullptr : status.c_str());
+  GUI.drawHeader(renderer, UITheme::getHeaderRect(renderer), folderName.c_str(), headerStatus().c_str());
 }
 
 void FileBrowserActivity::drawFooter() {

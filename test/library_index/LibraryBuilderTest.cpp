@@ -291,6 +291,19 @@ TEST_F(LibraryBuilderTest, TheCapStopsTheWalkAndMarksTheIndexPartial) {
   EXPECT_TRUE(index.partial());
 }
 
+TEST_F(LibraryBuilderTest, AsManyBooksAsTheIndexHoldsAreAllOfThem) {
+  file("Books/a.epub");
+  file("Books/b.epub");
+  file("Books/no book.txt.bak");
+  auto capped = config();
+  capped.maxBooks = 2;
+  ASSERT_EQ(build(capped), LibraryBuilder::Phase::Done);
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_EQ(index.header().bookCount, 2);
+  EXPECT_FALSE(index.partial());
+}
+
 TEST_F(LibraryBuilderTest, AuthorsArePublishedAsTheyAreResolved) {
   file("Books/a.epub");
   file("Books/b.epub");

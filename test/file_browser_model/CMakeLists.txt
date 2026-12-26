@@ -11,6 +11,9 @@ add_executable(FileBrowserModelTest
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
 )
 
+# Relative: a test that reads the book index runs in a temp folder of its own.
+target_compile_definitions(FileBrowserModelTest PRIVATE LIBRARY_INDEX_DIR=".crosspoint/library")
+
 target_include_directories(FileBrowserModelTest PRIVATE
   # The fake FileIndex.h, ahead of everything: the real one keeps its index under /.crosspoint.
   ${CMAKE_CURRENT_SOURCE_DIR}

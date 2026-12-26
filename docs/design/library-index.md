@@ -80,7 +80,8 @@ the walk needs the lent secondary framebuffer, one phase at a time. Working file
    `crash_report.txt` (`FirmwareFiles`). Each folder is listed twice: first
    its `.opf` sidecars into a table of 128 per folder, then its books, staged with identity, date,
    sidecar signature and path.
-   At most 2,000 books (`library::MAX_BOOKS`); past that the index is marked partial.
+   At most 2,000 books (`library::MAX_BOOKS`); past that the index is marked partial, and the headers of New
+   and Authors say so with "2000+" (`FileBrowserModel::cutOffAt`).
 2. **Join** (`LibraryJoin`). The staged books are sorted by identity in the framebuffer (16 B each) and
    merged in one pass with the previous index, which is in identity order: same identity and
    signature carry the author and `firstSeen`; same identity, new signature keep `firstSeen` and wait

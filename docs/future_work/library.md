@@ -35,15 +35,6 @@ not repeat it.
   light-sleeps about 50 ms between build steps. If the first build is slow, hold the loop awake while
   New or Authors builds.
 
-## "Library too large"
-
-The index's partial flag (`library::FLAG_PARTIAL`, more than 2,000 books) is set and tested, but nothing
-on screen uses it: past 2,000 books, the books the walk did not reach never appear in New, and nothing
-says so. `LibraryIndexReader::partial()` exists and has no caller in `src/`; only
-`LibraryFreshness::checkListedEntry` reads the flag.
-
-- Next step: a notice on Authors when the header is partial ("Library too large").
-
 ## Changes made in a computer's card reader
 
 The index is kept across boots and rebuilt for a reason (design record, "When it rebuilds"). A card

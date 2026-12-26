@@ -145,6 +145,7 @@ void FileBrowserModel::load() {
     fileDateTimes.clear();
   }
   fileIndex = nullptr;
+  listingCut = false;
   slowLoadNoticed = false;
   if (mode == Mode::Recents) {
     loadRecents();
@@ -190,6 +191,7 @@ void FileBrowserModel::load() {
     // No index (an SD write error): the folder is listed from RAM, as far as the heap has room.
     const size_t listed = readDirectory(ramListingRoom(SIZE_MAX), RAM_LISTING_HEAP_FLOOR);
     if (files.size() < listed) {
+      listingCut = true;
       LOG_ERR("FBR", "Low heap: listing %u of %u entries in %s", static_cast<unsigned>(files.size()),
               static_cast<unsigned>(listed), basepath.c_str());
     }
@@ -506,6 +508,16 @@ bool FileBrowserModel::openIndex() {
   return true;
 }
 
+std::optional<size_t> FileBrowserModel::cutOffAt() const {
+  if (mode == Mode::Added || atAuthorList()) {
+    if (!bookIndex.partial()) return std::nullopt;
+    return bookIndex.header().bookCount;
+  }
+  const bool cut = deepSearch ? deepTruncated : listingCut || (isFiltered() && matchesCut);
+  if (!cut) return std::nullopt;
+  return entryCount();
+}
+
 size_t FileBrowserModel::unfilteredEntryCount() const { return fileIndex ? fileIndex->totalCount() : files.size(); }
 
 size_t FileBrowserModel::entryCount() const {
@@ -609,13 +621,19 @@ void FileBrowserModel::rebuildMatches() {
   std::string needle = filterQuery;
   utf8SearchFold(needle);
 
+  matchesCut = false;
   const size_t total = unfilteredEntryCount();
-  for (size_t i = 0; i < total && matches.size() < MAX_MATCHES; i++) {
+  for (size_t i = 0; i < total; i++) {
     std::string name = backendEntryName(i);
     if (name.empty()) continue;
     if (name.back() == '/') name.pop_back();  // match on the name, not the marker
     utf8SearchFold(name);
-    if (name.find(needle) != std::string::npos) matches.push_back(static_cast<uint32_t>(i));
+    if (name.find(needle) == std::string::npos) continue;
+    if (matches.size() >= MAX_MATCHES) {
+      matchesCut = true;
+      return;
+    }
+    matches.push_back(static_cast<uint32_t>(i));
   }
 }
 
@@ -692,7 +710,7 @@ void FileBrowserModel::searchEverywhere(const std::string& query) {
     return;
   }
   char* const name = nameBuffer.get();
-  while (!levels.empty() && deepResults.size() < MAX_DEEP_RESULTS) {
+  while (!levels.empty()) {
     Level& level = levels.back();
     auto entry = level.dir.openNextFile();
     if (!entry) {
@@ -721,11 +739,13 @@ void FileBrowserModel::searchEverywhere(const std::string& query) {
     std::string folded = name;
     utf8SearchFold(folded);
     if (folded.find(needle) == std::string::npos) continue;
+    if (deepResults.size() >= MAX_DEEP_RESULTS) {
+      deepTruncated = true;
+      return;
+    }
     // Stored relative to the root, so the row shows which folder it came from.
     deepResults.push_back(child.substr(deepRoot.size() + (deepRoot.back() == '/' ? 0 : 1)));
   }
-  // Stopped at the cap with folders still unread: there may be more.
-  if (!levels.empty()) deepTruncated = true;
 }
 
 void FileBrowserModel::resort() {
