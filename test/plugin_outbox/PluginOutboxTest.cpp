@@ -15,6 +15,7 @@ namespace {
 
 constexpr const char* PATH = "/plugins/kosync/events.jsonl";
 constexpr const char* TMP = "/plugins/kosync/events.jsonl.tmp";
+constexpr const char* ASIDE = "/plugins/kosync/events.jsonl.old";
 
 // A whole line of `bytes` bytes that can be told from the others.
 std::string line(const int number, const size_t bytes = 200) {
@@ -98,5 +99,39 @@ TEST_F(PluginOutbox, AFullQueueThatCannotBeReadStartsAnew) {
   EXPECT_TRUE(appendToOutbox(PATH, line(22)));
   EXPECT_EQ(Storage.content(PATH), line(22));
 }
+
+// Most card errors are gone at the next try.
+TEST_F(PluginOutbox, OneFailedReadCostsNoEvents) {
+  Storage.put(PATH, lines(1, 21));
+  HalFile::failReadsFrom = 2000;
+  HalFile::failReadsAtMost = 1;
+  EXPECT_TRUE(appendToOutbox(PATH, line(22)));
+  EXPECT_EQ(Storage.content(PATH), lines(3, 22));
+}
+
+// A power cut between the two renames of FileReplace leaves the queue set aside, alone.
+TEST_F(PluginOutbox, AQueueSetAsideByAPowerCutComesBack) {
+  Storage.put(ASIDE, lines(1, 5));
+  EXPECT_TRUE(outboxExists(PATH));
+  EXPECT_EQ(Storage.content(PATH), lines(1, 5));
+  EXPECT_FALSE(Storage.exists(ASIDE));
+}
+
+TEST_F(PluginOutbox, AnEventGoesBehindAQueueSetAside) {
+  Storage.put(ASIDE, lines(1, 5));
+  EXPECT_TRUE(appendToOutbox(PATH, line(6)));
+  EXPECT_EQ(Storage.content(PATH), lines(1, 6));
+}
+
+// A new queue beside it would make the next replace remove it.
+TEST_F(PluginOutbox, AQueueSetAsideThatCannotComeBackIsNotReplaced) {
+  Storage.put(ASIDE, lines(1, 5));
+  Storage.failRenameFrom.insert(HalStorage::key(ASIDE));
+  EXPECT_FALSE(appendToOutbox(PATH, line(6)));
+  EXPECT_FALSE(Storage.exists(PATH));
+  EXPECT_EQ(Storage.content(ASIDE), lines(1, 5));
+}
+
+TEST_F(PluginOutbox, NoQueueIsNone) { EXPECT_FALSE(outboxExists(PATH)); }
 
 }  // namespace

@@ -29,7 +29,7 @@ class HalFile {
   int read(void* buffer, const size_t bytes) {
     ++reads;
     if (data_ == nullptr) return -1;
-    if (failReadsFrom >= 0 && position_ >= static_cast<size_t>(failReadsFrom)) {
+    if (failReadsFrom >= 0 && position_ >= static_cast<size_t>(failReadsFrom) && failedReads < failReadsAtMost) {
       ++failedReads;
       return -1;
     }
@@ -60,6 +60,8 @@ class HalFile {
   // Every read that starts here in its file or past it fails, as a bad sector does; -1: none.
   static inline long failReadsFrom = -1;
   static inline size_t failedReads = 0;
+  // So many of them, then the card reads again.
+  static inline size_t failReadsAtMost = SIZE_MAX;
 
  private:
   bool open_ = false;
@@ -95,6 +97,7 @@ class HalStorage {
     failLookup.clear();
     HalFile::failReadsFrom = -1;
     HalFile::failedReads = 0;
+    HalFile::failReadsAtMost = SIZE_MAX;
     writeBudget = -1;
     freeBytes = 0;
   }

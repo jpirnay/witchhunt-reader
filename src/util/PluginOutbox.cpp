@@ -47,7 +47,16 @@ bool writeLine(HalFile& file, const std::string& line) {
 
 }  // namespace
 
+bool outboxExists(const std::string& path) {
+  return Storage.exists(path.c_str()) || FileReplace::recover(path.c_str());
+}
+
 bool appendToOutbox(const std::string& path, const std::string& line) {
+  // A new queue beside one set aside would make the next replaceOwn() remove that one.
+  if (!outboxExists(path) && !FileReplace::isMissing(path.c_str())) {
+    LOG_ERR("PEVT", "%s may be there and cannot be had", path.c_str());
+    return false;
+  }
   {
     HalFile file = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND);
     if (!file) {
@@ -67,11 +76,15 @@ bool appendToOutbox(const std::string& path, const std::string& line) {
 
   // Into a sibling first, so a failed write leaves the queue as it was.
   const std::string tmp = path + ".tmp";
-  HalFile from;
   HalFile to;
-  if (!Storage.openFileForRead("PEVT", path, from) || !Storage.openFileForWrite("PEVT", tmp, to)) return false;
-  Copied copied = copyNewestLines(from, kMaxOutboxBytes - line.size(), to);
-  from.close();
+  Copied copied = Copied::Unreadable;
+  for (int attempt = 0; attempt < 2 && copied == Copied::Unreadable; attempt++) {  // an error is often gone at the next
+    if (to) to.close();
+    HalFile from;
+    if (!Storage.openFileForRead("PEVT", path, from) || !Storage.openFileForWrite("PEVT", tmp, to)) return false;
+    copied = copyNewestLines(from, kMaxOutboxBytes - line.size(), to);
+    from.close();
+  }
   if (copied == Copied::Unreadable) {
     // The drain reads the queue whole, so this one is never sent; kept, it would take in no event either.
     LOG_ERR("PEVT", "%s cannot be read: started anew", path.c_str());

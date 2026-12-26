@@ -62,7 +62,7 @@ bool readSmallFile(const std::string& path, std::string& out) {
 // outbox is rewritten without them and with `line` at its end. False when none was queued, or when the outbox cannot
 // be read or rewritten, or is over the limit: the caller then appends, as for any event (appendToOutbox()).
 bool replaceQueuedSleepEnter(const Subscriber& s, const std::string& path, const std::string& line, const char* book) {
-  if (!Storage.exists(path.c_str()) || !heapHasBlockFor(kMaxOutboxBytes + kMaxEventLine)) return false;
+  if (!outboxExists(path) || !heapHasBlockFor(kMaxOutboxBytes + kMaxEventLine)) return false;
   std::string raw;
   if (!Storage.readFileToString("PEVT", path, kMaxOutboxBytes + kMaxEventLine, raw)) return false;
   const size_t dropped = dropQueuedSleepEnter(raw, book);
@@ -212,7 +212,9 @@ bool wantsConnectAny() {
     if (s.sub.connectMask == 0) continue;
     std::string raw;
     if (!heapHasBlockFor(kMaxOutboxBytes + kMaxEventLine)) return false;
-    if (!Storage.readFileToString("PEVT", outboxPath(s), kMaxOutboxBytes + kMaxEventLine, raw)) continue;
+    const std::string path = outboxPath(s);
+    if (!outboxExists(path)) continue;
+    if (!Storage.readFileToString("PEVT", path, kMaxOutboxBytes + kMaxEventLine, raw)) continue;
     if (outboxWantsConnect(raw, s.sub.connectMask)) return true;
   }
   return false;
@@ -462,7 +464,7 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
   for (size_t i = 0; i < subscriberCount && budget > 0; i++) {
     const Subscriber& s = subscribers[i];
     const std::string path = outboxPath(s);
-    if (!Storage.exists(path.c_str())) continue;
+    if (!outboxExists(path)) continue;
     if (!heapHasBlockFor(kMaxOutboxBytes + kMaxEventLine) || !heapHasBlockFor(kMaxManifestBytes)) {
       LOG_ERR("PEVT", "no room to drain %s", s.name);
       return result;
