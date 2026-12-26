@@ -7563,7 +7563,7 @@ void ChapterHtmlSlimParser::measureTable() {
     tableRowDegradedAny_ = true;
     return false;
   };
-  // Without a stylesheet, or the room to read attributes, the tags alone tell which words are bold.
+  // In a build that reads no CSS, or without the room to read attributes, the tags alone tell which words are bold.
   const bool styled = cssParser != nullptr && claim(true);
   if (styled || claim(false)) {
     // The table's elements before the layout comes to them: the ancestors they leave in the slots below the table's are
