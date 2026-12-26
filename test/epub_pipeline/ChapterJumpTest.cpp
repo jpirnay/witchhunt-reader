@@ -456,11 +456,10 @@ TEST_F(ChapterJumpTest, WithoutRoomForTheChaptersOnlyTheListLeadsToOne) {
   const auto third = section->getPageForTocIndex(kFirst + 3);
   ASSERT_TRUE(third);
   section = std::make_unique<Section>(epub, spine, renderer);
-  const auto contig = ESP.getMaxAllocHeap();
-  ESP.setMaxAllocHeap(16);
-  const bool loaded = section->loadSectionFile(params());
-  ESP.setMaxAllocHeap(contig);
-  ASSERT_TRUE(loaded);
+  {
+    const HostLargestFreeBlock small(16);
+    ASSERT_TRUE(section->loadSectionFile(params()));
+  }
   ASSERT_FALSE(section->getPageForTocIndex(kFirst + 3)) << "fixture: there was room";
   EXPECT_FALSE(press(true));
   go(ChapterJump::toEntry(*epub, spine, section.get(), kFirst + 3));
@@ -484,11 +483,10 @@ TEST_F(ChapterJumpTest, AFileOfManyHundredChapters) {
   layOut();
   ASSERT_EQ(section->pageCount, kMany);
   Section loaded(epub, spine, renderer);
-  const auto contig = ESP.getMaxAllocHeap();
-  ESP.setMaxAllocHeap(kMany * 8 + 64);
-  const bool ok = loaded.loadSectionFile(params());
-  ESP.setMaxAllocHeap(contig);
-  ASSERT_TRUE(ok);
+  {
+    const HostLargestFreeBlock small(kMany * 8 + 64);
+    ASSERT_TRUE(loaded.loadSectionFile(params()));
+  }
   for (int i = 0; i < kMany; ++i) {
     ASSERT_EQ(section->getTocIndexForPage(i), i);
     ASSERT_EQ(loaded.getTocIndexForPage(i), i);
