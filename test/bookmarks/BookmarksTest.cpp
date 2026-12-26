@@ -847,10 +847,10 @@ std::string threeStars() {
   }
   return storeFile(3, body, '\x04');
 }
-// A block of picture pages that says `count`: star, picture and pictures of each.
+// A block of picture pages that says it has `count` of them: star, picture and pictures of each.
 std::string pictureBlock(const uint16_t count, const std::vector<std::vector<uint16_t>>& stars) {
   std::string out(1, '\x01');
-  put16(out, count);
+  put16(out, static_cast<uint16_t>(count * 6));
   for (const auto& star : stars) {
     for (const uint16_t v : star) put16(out, v);
   }
@@ -909,6 +909,11 @@ TEST_F(Bookmarks, ADamagedPictureBlockCostsNoBookmark) {
   cut.pop_back();
   std::string unknown = pictureBlock(1, {{0, 1, 3}});
   unknown[0] = '\x02';
+  std::string unknownCut = unknown;
+  unknownCut.pop_back();
+  // A later firmware's block of 6 bytes and one byte this one does not know.
+  std::string odd = pictureBlock(1, {{0, 1, 3}}) + "?";
+  odd[1] = '\x07';
   const struct {
     const char* what;
     std::string block;
@@ -918,6 +923,11 @@ TEST_F(Bookmarks, ADamagedPictureBlockCostsNoBookmark) {
       {"more stars than it holds", pictureBlock(500, {{0, 1, 3}}), 1},
       {"a star that is not there", pictureBlock(2, {{3, 1, 3}, {0, 1, 3}}), 1},
       {"another kind of block", unknown, StarAnchor::kPictureNotSaid},
+      {"another kind before it", unknown + pictureBlock(1, {{0, 1, 3}}), 1},
+      {"another kind, cut off", unknownCut, StarAnchor::kPictureNotSaid},
+      {"another kind behind it", pictureBlock(1, {{0, 1, 3}}) + unknown, 1},
+      {"a byte more than its stars, and a block behind it", odd + pictureBlock(1, {{0, 2, 3}}), 2},
+      {"zeros behind it", pictureBlock(1, {{0, 1, 3}}) + std::string(5000, '\0'), 1},
       {"one byte", std::string(1, '\x01'), StarAnchor::kPictureNotSaid},
   };
   for (const auto& c : cases) {
@@ -930,6 +940,29 @@ TEST_F(Bookmarks, ADamagedPictureBlockCostsNoBookmark) {
     EXPECT_EQ(store.getAnchors()[0].picture, c.first);
     EXPECT_EQ(store.getAnchors()[2].picture, StarAnchor::kPictureNotSaid);
   }
+}
+
+// What a card does not give there is not a file that ends there: the next save would leave the pictures out for good.
+TEST_F(Bookmarks, APictureBlockTheCardDoesNotGiveIsNotSavedOver) {
+  std::string unknown = pictureBlock(2, {{0, 1, 3}, {1, 2, 3}});
+  unknown[0] = '\x02';
+  const std::string file = threeStars() + unknown + pictureBlock(2, {{0, 1, 3}, {2, 2, 3}});
+  size_t refusals = 0;
+  for (size_t from = threeStars().size();; from++) {
+    Storage.put(kStorePath, file);
+    BookmarkStore store;
+    HalFile::failedReads = 0;
+    HalFile::failReadsFrom = static_cast<long>(from);
+    store.load(kCache);
+    HalFile::failReadsFrom = -1;
+    if (HalFile::failedReads == 0) break;  // past the start of the last read
+    refusals++;
+    EXPECT_FALSE(store.isWritable()) << "reads failed from byte " << from;
+    store.toggle(9, 9);
+    store.save();
+    EXPECT_EQ(Storage.content(kStorePath), file) << "reads failed from byte " << from;
+  }
+  EXPECT_GT(refusals, unknown.size());
 }
 
 TEST_F(Bookmarks, SettingTheSameOffsetAgainSavesNothing) {

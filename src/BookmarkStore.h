@@ -111,8 +111,11 @@ class BookmarkStore {
       bookmarks.push_back(std::move(bm));
       anchors.push_back(std::move(anchor));
     }
-    // Behind a file cut off or damaged before it there is none.
-    if (withOffset && bookmarks.size() == count) bookmark_file::readPicturePages(f, anchors);
+    // Behind a file cut off or damaged before them there are none.
+    if (withOffset && bookmarks.size() == count && bookmark_file::readBlocks(f, anchors) == ReadResult::Unreadable) {
+      LOG_ERR("BKM", "Card error behind the bookmarks");
+      return refuse();
+    }
 
     f.close();
     LOG_DBG("BKM", "Loaded %u bookmarks", static_cast<unsigned>(bookmarks.size()));
