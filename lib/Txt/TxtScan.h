@@ -72,9 +72,9 @@ class TxtScan final : public TextScan {
   TxtScanResult result_;
   bool stopped_ = false;
   bool afterCr_ = false;
-  uint32_t offset_ = 0;    // of the codepoint after the last one read
-  uint32_t textEnd_ = 0;   // after the last one that is not blank
-  uint32_t nulsHeld_ = 0;  // since then
+  uint32_t offset_ = 0;   // of the codepoint after the last one read
+  uint32_t textEnd_ = 0;  // after the last one that is not blank
+  TextExtent extent_;
   Utf16Bom bom_;
 
   // The line being read, from its first character that is not blank.

@@ -24,8 +24,8 @@ class TextBook {
 
   // The file name without its folder and extension: a text names itself no other way.
   static std::string titleOf(const std::string& path);
-  // Whether what a scan counted over `bytes` of a file says that it is not UTF-8.
-  static bool isNotUtf8(const TextScanResult& counted, uint32_t bytes);
+  // Whether what a scan has counted so far says that the file is not UTF-8.
+  static bool isNotUtf8(const TextScanResult& counted);
   // Whether `file` holds a document SpineWriter finished: one cut short lacks the end. How long the whole one is, is
   // known only once it is written. Leaves the file at its start.
   static bool isWholeDocument(FsFile& file);

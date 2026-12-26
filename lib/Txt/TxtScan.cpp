@@ -34,7 +34,6 @@ bool TxtScan::finish() {
   // What follows the last text is nobody's: a download that broke off can be padded with megabytes of NUL.
   if (spineHasText_) emitUpTo(textEnd_);
   if (stopped_) return false;
-  if (textEnd_ == 0) result_.nulBytes = nulsHeld_;
   result_.utf16Bom = bom_.isFound();
   settleShape();
   result_.formatByte = static_cast<uint8_t>(result_.shape);
@@ -63,7 +62,7 @@ void TxtScan::onCodepoint(const uint32_t cp, const uint8_t bytes) {
     return;
   }
   if (cp == 0) {  // left out of the HTML too
-    nulsHeld_++;
+    extent_.onNul(result_, offset_);
     return;
   }
   if (cp == TxtUtf8::kBad) result_.badSequences++;
@@ -86,8 +85,7 @@ void TxtScan::onText(const uint32_t cp, const uint32_t start) {
     lineHasText_ = true;
     columnsToText_ = columns_;
     textEnd_ = offset_;
-    result_.nulBytes += nulsHeld_;
-    nulsHeld_ = 0;
+    extent_.onText(result_, offset_);
     if (spine_.begin > lineBegin_) spineHasText_ = true;  // the line was cut, and this is of its rest
   }
   char encoded[4];
