@@ -426,9 +426,6 @@ static bool leadsFirstLetter(const uint32_t cp) {
   return (cp < 0x80 && std::ispunct(static_cast<int>(cp)) != 0) || (cp >= 0x2018 && cp <= 0x201F);
 }
 
-// Quotation marks. In CJK text they are CJK punctuation, so a source line break between one and
-// unspaced CJK text vanishes as one between two CJK characters does (cjkSegmentBreakPending_). With a
-// quote on both sides, or Latin on either, the line break stays a space.
 // Whether a text that starts with `cp` starts with a quotation mark of any language: not the apostrophe's ' and U+2019,
 // which start words.
 static bool opensQuotation(const uint32_t cp) {
@@ -457,6 +454,9 @@ static bool closesQuotation(const uint32_t cp) {
   return cp == 0x2019 || cp == 0x300D || cp == 0x300F || (opensQuotation(cp) && cp != 0x300C && cp != 0x300E);
 }
 
+// Quotation marks. In CJK text they are CJK punctuation, so a source line break between one and
+// unspaced CJK text vanishes as one between two CJK characters does (cjkSegmentBreakPending_). With a
+// quote on both sides, or Latin on either, the line break stays a space.
 static bool isQuotationMark(const uint32_t cp) {
   switch (cp) {
     case '"':
