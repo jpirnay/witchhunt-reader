@@ -269,11 +269,12 @@ struct EpubNavigationTarget {
   // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter that share, as
   // in the record. nullopt for a target that says none of these.
   [[nodiscard]] std::optional<SyncPlace> placeKept(const int spineIndex) const {
-    if (kind == Kind::Percent) {
-      constexpr int kParts = EpubProgressRecord::kShareParts;
-      return SyncPlace{static_cast<int>(ProgressPpb(spineProgress).partOf(kParts)), kParts};
-    }
     const std::optional<uint32_t> text = textKept(spineIndex);
+    const std::optional<ProgressPpb> share = kind == Kind::Percent ? ProgressPpb(spineProgress) : fallbackShare;
+    if (share && !text && kind != Kind::Page) {
+      constexpr int kParts = EpubProgressRecord::kShareParts;
+      return SyncPlace{static_cast<int>(share->partOf(kParts)), kParts};
+    }
     const bool counted = cachedPageCount > 0 && cachedSpineIdx == spineIndex;
     if (!counted && !text) return std::nullopt;
     const int shown = kind == Kind::Page ? page : fallbackPage;

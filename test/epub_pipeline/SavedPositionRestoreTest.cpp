@@ -813,6 +813,46 @@ TEST(RelayoutKeepsPlace, AShareOfTheChapterIsNoPageNumber) {
   }
 }
 
+// The same for a synced paragraph or list item, whose record names the share too. The page beside it was counted in
+// another chapter: the book opened there, or on the chapter's last page.
+TEST(RelayoutKeepsPlace, ASyncedPlaceNotLaidOutYetKeepsItsShare) {
+  TurnedReader reader("synced_not_laid_out");
+  auto wrapped = build("synced_not_laid_out_wrapped", kWrappedSpine, /*viewportHeight=*/200);
+  const int pages = reader.section->pageCount;
+  ASSERT_FALSE(reader.section->getPageForListItemIndex(3).has_value());
+  const auto ofParagraph = reader.section->getPageForParagraphIndex(3);
+  ASSERT_TRUE(ofParagraph.has_value());
+  ASSERT_NE(*ofParagraph, pages / 2);
+  for (const bool item : {false, true}) {
+    SCOPED_TRACE(item ? "list item" : "paragraph");
+    CrossPointPosition remote{kSpine, pages * 2, 0};
+    remote.spineShare = ProgressPpb::of(1, 2);
+    remote.hasParagraphIndex = !item;
+    remote.paragraphIndex = 3;
+    remote.hasListItemIndex = item;
+    remote.listItemIndex = 3;
+    const auto target = EpubNavigationTarget::makeSynced(remote);
+
+    const auto sent = target.placeKept(kSpine);  // a sync before the chapter is laid out
+    ASSERT_TRUE(sent.has_value());
+    EXPECT_EQ(sent->page, EpubProgressRecord::kShareParts / 2);
+    EXPECT_EQ(sent->pageCount, EpubProgressRecord::kShareParts);
+
+    const auto place = target.placeToSave(kSpine, nullptr);
+    ASSERT_TRUE(place.has_value());
+    EpubProgressRecord record;
+    record.spineIndex = kSpine;
+    record.page = place->page;
+    record.pageCount = place->pageCount;
+    record.paragraph = place->paragraph;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeFromRecord(record), *reader.section), item ? pages / 2 : *ofParagraph);
+    // Where the chapter counts no paragraphs, the share.
+    record.spineIndex = kWrappedSpine;
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeFromRecord(record), *wrapped.section, kWrappedSpine),
+              wrapped.section->pageCount / 2);
+  }
+}
+
 // A star or a link's Back entry with no text, past the end of the chapter as it is laid out now: it opened the next
 // chapter, and in the last one the finished-book screen. So did Next, pressed while its page did not come.
 TEST(RelayoutKeepsPlace, ASavedPagePastTheEndStaysInItsChapter) {
