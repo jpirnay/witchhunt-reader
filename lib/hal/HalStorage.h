@@ -270,6 +270,9 @@ class HalFile : public Print {
   // long time, as an SD-mode font is.
   bool detectContiguous();
   HalFile openNextFile();
+  // Whether openNextFile() found nothing for another reason than the end of this folder: the card gave an error, or
+  // there was no heap for the entry's handle. Whoever takes what the listing did not name for missing has to ask.
+  bool listingCut() const;
   bool isOpen() const;
   operator bool() const;
 };

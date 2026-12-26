@@ -5,19 +5,31 @@
 #include <Arduino.h>
 #include <gtest/gtest.h>
 
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "BookRelocation.h"
 #include "HalStorage.h"
 #include "RecentBooksStore.h"
 #include "SerialTransferDevice.h"
 
-// The recent list, which only the book listing reads.
+// The recent list, which only the book listing reads: the books in it, and how often it was asked.
+namespace {
+std::map<std::string, RecentBook> recentBooks;
+int recentAsked = 0;
+}  // namespace
 struct RecentBooksStore::Lookup::Impl {};
 RecentBooksStore::Lookup::Lookup() = default;
 RecentBooksStore::Lookup::~Lookup() = default;
-bool RecentBooksStore::Lookup::find(const std::string&, RecentBook&) { return false; }
+bool RecentBooksStore::Lookup::find(const std::string& path, RecentBook& out) {
+  ++recentAsked;
+  const auto found = recentBooks.find(path);
+  if (found == recentBooks.end()) return false;
+  out = found->second;
+  return true;
+}
 
 namespace {
 
@@ -27,6 +39,36 @@ class SerialTransferDeviceTest : public ::testing::Test {
     Storage.reset();
     Storage.putFolder("/.crosspoint");
     Storage.putFolder("/Books");
+    recentBooks.clear();
+    recentAsked = 0;
+    Serial.sent.clear();
+    Serial.keepSent = true;
+  }
+  void TearDown() override {
+    Serial.keepSent = false;
+    Serial.hostGone = false;
+  }
+
+  // What the reader answers to a command of the host's, line by line.
+  std::vector<std::string> answer(const std::string& command) {
+    Serial.sent.clear();
+    Serial.input += command;
+    EXPECT_TRUE(device_.poll());
+    std::vector<std::string> lines;
+    for (size_t at = 0; at < Serial.sent.size();) {
+      const size_t end = Serial.sent.find('\n', at);
+      if (end == std::string::npos) {
+        ADD_FAILURE() << "no line end after: " << Serial.sent.substr(at);
+        break;
+      }
+      lines.push_back(Serial.sent.substr(at, end - at));
+      at = end + 1;
+    }
+    return lines;
+  }
+  std::vector<std::string> bookList() { return answer("CMNDL"); }
+  std::vector<std::string> folderList(const std::string& path) {
+    return answer(std::string("CMNDA") + static_cast<char>(path.size()) + '\0' + path);
   }
 
   // A book with what a reader keeps for it: position and bookmarks, a layout, a cover and a thumbnail.
@@ -145,6 +187,102 @@ TEST_F(SerialTransferDeviceTest, WhatWasSetAsideGoesInSlices) {
   EXPECT_FALSE(Storage.exists(kSetAside));
   EXPECT_GT(slices, 5);
   EXPECT_TRUE(has(dir, "progress.bin"));
+}
+
+// The list used to stop at 500 books, and a program like Calibre takes the rest for books that are not on the reader.
+TEST_F(SerialTransferDeviceTest, EveryBookIsListedHoweverMany) {
+  std::vector<std::string> expected = {"BOOKS:"};
+  for (int i = 0; i < 700; ++i) {
+    const std::string path = "/Books/Author " + std::to_string(i / 100) + "/" + std::to_string(i) + ".epub";
+    Storage.put(path, "x");
+    expected.push_back(path + "||");
+  }
+  expected.push_back("END");
+  EXPECT_EQ(bookList(), expected);
+}
+
+TEST_F(SerialTransferDeviceTest, TheListHasTheBooksAnywhereOnTheCardButHiddenOnes) {
+  std::string deep = "/Deep";
+  for (int i = 0; i < 40; ++i) deep += "/" + std::to_string(i);
+  Storage.put("/root.epub", "x");
+  Storage.put("/Books/a.epub", "x");
+  Storage.put("/Books/notes.txt", "x");
+  Storage.put("/Books/.b.epub", "x");
+  Storage.put("/Books/.trash/c.epub", "x");
+  Storage.put("/.crosspoint/epub_1/d.epub", "x");
+  Storage.put(deep + "/e.epub", "x");
+  EXPECT_EQ(bookList(),
+            (std::vector<std::string>{"BOOKS:", "/Books/a.epub||", "/root.epub||", deep + "/e.epub||", "END"}));
+}
+
+TEST_F(SerialTransferDeviceTest, TitleAndAuthorComeFromTheRecentList) {
+  Storage.put("/Books/a.epub", "x");
+  Storage.put("/Books/b.epub", "x");
+  recentBooks["/Books/b.epub"] = RecentBook{"/Books/b.epub", "Beta", "Author B"};
+  EXPECT_EQ(bookList(), (std::vector<std::string>{"BOOKS:", "/Books/a.epub||", "/Books/b.epub|Beta|Author B", "END"}));
+}
+
+// 255 characters are up to 765 bytes. Read into 256, a longer name came back empty, and the walk went into the folder
+// it was in again, and again.
+TEST_F(SerialTransferDeviceTest, AFolderWithAVeryLongNameIsWalkedLikeAnother) {
+  std::string name;
+  for (int i = 0; i < 100; ++i) name += "\xE4\xB9\xA6";
+  Storage.put("/Books/" + name + "/a.epub", "x");
+  Storage.put("/Books/" + name + ".epub", "x");
+  Storage.put("/Books/z.epub", "x");
+  EXPECT_EQ(bookList(), (std::vector<std::string>{"BOOKS:", "/Books/" + name + "/a.epub||",
+                                                  "/Books/" + name + ".epub||", "/Books/z.epub||", "END"}));
+}
+
+TEST_F(SerialTransferDeviceTest, AFolderListingHasVeryLongNamesToo) {
+  std::string name;
+  for (int i = 0; i < 100; ++i) name += "\xE4\xB9\xA6";
+  Storage.put("/Books/" + name + ".epub", "x");
+  Storage.put("/Books/" + std::string(800, 'n') + ".epub", "x");  // longer than a card can name it: no name at all
+  Storage.put("/Books/z.epub", "x");
+  EXPECT_EQ(folderList("/Books"),
+            (std::vector<std::string>{"DIR:/Books", "f|" + name + ".epub|1|0", "f|z.epub|1|0", "END"}));
+}
+
+TEST_F(SerialTransferDeviceTest, AListTheCardCutShortSaysSo) {
+  for (const char* path : {"/Books/A/1.epub", "/Books/A/2.epub", "/Books/A/3.epub", "/Books/z.epub"})
+    Storage.put(path, "x");
+  Storage.failListing("/Books/A", 2);
+  EXPECT_EQ(bookList(), (std::vector<std::string>{"BOOKS:", "/Books/A/1.epub||", "/Books/A/2.epub||", "/Books/z.epub||",
+                                                  "ERR:list"}));
+}
+
+TEST_F(SerialTransferDeviceTest, AFolderListingTheCardCutShortSaysSo) {
+  for (const char* path : {"/Books/1.epub", "/Books/2.epub"}) Storage.put(path, "x");
+  Storage.failListing("/Books", 1);
+  EXPECT_EQ(folderList("/Books"), (std::vector<std::string>{"DIR:/Books", "f|1.epub|1|0", "ERR:list"}));
+}
+
+// MicroReader's Calibre plugin takes 5 s without a byte for the end of the list, and strips the blanks around a line.
+TEST_F(SerialTransferDeviceTest, TheHostHearsFromTheReaderWhileItLooks) {
+  for (int i = 0; i < 1000; ++i) Storage.put("/Pictures/" + std::to_string(i) + ".jpg", "x");
+  Storage.put("/Shelf/a.epub", "x");
+  const host_clock::Ticking ticking(10);  // 10 s and more for the pictures
+  const std::vector<std::string> lines = bookList();
+  ASSERT_EQ(lines.size(), 3u);
+  const size_t blanks = lines[1].find_first_not_of(' ');
+  EXPECT_GE(blanks, 4u);
+  EXPECT_LE(blanks, 20u);
+  EXPECT_EQ(lines[1].substr(blanks), "/Shelf/a.epub||");
+  EXPECT_EQ(lines[2], "END");
+}
+
+// Every write waits 15 s for a host that has stopped reading; one a book would hold the reader for hours.
+TEST_F(SerialTransferDeviceTest, AHostThatIsGoneEndsTheList) {
+  for (int i = 0; i < 50; ++i) Storage.put("/Books/" + std::to_string(i) + ".epub", "x");
+  Serial.hostGone = true;
+  Serial.input += "CMNDL";
+  const host_clock::Ticking ticking(1000);
+  EXPECT_TRUE(device_.poll());
+  EXPECT_LE(recentAsked, 1);
+  Storage.put("/Books/later.epub", "x");
+  Serial.hostGone = false;
+  EXPECT_EQ(bookList().back(), "END") << "a host that is back gets its list";
 }
 
 // A session cut off in the middle (opening the port restarts an X3) leaves some; the next one finishes it.

@@ -236,6 +236,31 @@ HeapAndArena buildBothWays(const fs::path& work, const std::string& bookPath, co
 
 }  // namespace
 
+// A markup error after a table that spans pages: the chapter ends there, and its pages are those of the same table
+// with nothing after it.
+TEST(GridTablePageFlow, ATableTheMarkupBreaksOffInKeepsItsRows) {
+  const fs::path work = freshWorkDir("broken_markup");
+  std::string rows = "<table><tr><th>Head</th><th>Other</th></tr>";
+  for (int r = 0; r < 40; ++r) rows += "<tr><td>" + mark(r, 'a') + "</td><td>" + mark(r, 'b') + "</td></tr>";
+  const auto bookOf = [&](const int book, const std::string& body) {
+    return syntheticBook(work, book, body)->getPath();
+  };
+  const std::string whole = bookOf(0, rows + "</table>");
+  const std::string broken = bookOf(1, rows + "</oops></table><p>lost</p>");
+  const int height = *std::begin(kViewportHeights);
+  for (const bool inArena : {false, true}) {
+    const std::string tag = inArena ? "arena" : "heap";
+    const Built expected = buildAndRead(whole, work / ("whole_" + tag), height, inArena, {});
+    const Built built = buildAndRead(broken, work / ("broken_" + tag), height, inArena, {});
+    EXPECT_TRUE(expected.complete) << tag;
+    EXPECT_FALSE(built.complete) << tag << ": the chapter is cut off and must say so";
+    EXPECT_GT(expected.pages.size(), 1u) << "the fixture must span pages";
+    EXPECT_EQ(expected.pages, built.pages) << tag;
+  }
+  std::error_code ec;  // Windows keeps a just-closed file busy for a moment; a leftover temp dir is harmless
+  fs::remove_all(work, ec);
+}
+
 // TOC anchors in later rows of a table that spans pages, reaching the parser each way a row can carry one: the <tr>'s
 // id with a <p> in a cell, a <td>'s id with a <p> in it, a <p>'s own id, a heading's id, and the <tr>'s id with a <br>
 // in a cell. None breaks the page under the rows packed above it; each names the page its row is laid out on.

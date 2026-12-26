@@ -4,6 +4,7 @@
 // The file remembers the try, so a chapter the heap can never hold opens at once from then on. A chapter cut off by a
 // fault of its own (broken markup) is left as it is: it would end at the same place every time.
 #include <Arduino.h>
+#include <HalStorage.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -168,6 +169,44 @@ TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
   EXPECT_FALSE(section->isCutForHeap());
   ChapterRebuilds rebuilds;
   EXPECT_FALSE(rebuilds.due(*section, 0));
+}
+
+// A read the card fails once ended the chapter there for good. It is built again as one the heap cut is.
+TEST(CutChapterRebuild, AChapterNotReadToItsEndIsBuiltAgain) {
+  Book book("unread", paragraphs("lead", 400));
+  uint16_t wholePages = 0;
+  {
+    // Leaves the chapter's text on the card too, which the next build reads 1 KB at a time.
+    const auto whole = book.section();
+    ASSERT_TRUE(whole->createSectionFile(pages(), {}, /*skipEviction=*/true));
+    ASSERT_FALSE(whole->isTruncatedCache());
+    wholePages = whole->pageCount;
+    ASSERT_TRUE(whole->clearCache());
+  }
+  {
+    const auto cut = book.section();
+    HalFile::failReadAt = 3 * 1024;
+    HalFile::failReadAtTimes = 1;
+    const bool built = cut->createSectionFile(pages(), {}, /*skipEviction=*/true);
+    const bool failed = HalFile::failReadAt == -1;
+    HalFile::failReadAt = -1;
+    HalFile::failReadAtTimes = -1;
+    ASSERT_TRUE(failed) << "the read never came";
+    ASSERT_TRUE(built);
+  }
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_TRUE(section->isTruncatedCache());
+  EXPECT_LT(section->pageCount, wholePages);
+  EXPECT_GT(section->pageCount, 2);
+  ChapterRebuilds rebuilds;
+  EXPECT_TRUE(rebuilds.due(*section, 0));
+  ASSERT_TRUE(section->rebuildBesideCut());
+  const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
+  ASSERT_TRUE(section->settleRebuild(built));
+  EXPECT_FALSE(section->isTruncatedCache());
+  EXPECT_EQ(section->pageCount, wholePages);
+  EXPECT_EQ(lastWord(*section), "lead399");
 }
 
 TEST(CutChapterRebuild, ACutChapterIsDueOncePerSession) {
