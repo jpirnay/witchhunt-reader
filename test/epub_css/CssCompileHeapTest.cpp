@@ -392,14 +392,23 @@ TEST(CssCompileHeap, ACacheThatComesLaterIsFound) {
   }
 }
 
+// Made without a place for a cache, for inline styles alone.
+TEST(CssCompileHeap, AParserWithoutACacheMissesNothing) {
+  CssParser parser{std::string()};
+  EXPECT_FALSE(parser.resolveStyle("p", longName(3)).hasMarginTop());
+  EXPECT_EQ(0u, parser.getResolveStats().lowHeapSkips);
+}
+
 // Which lookups count as ones that may have missed a rule (lowHeapSkips), above the resolver's heap floor and below it.
 // A chapter built with one is degraded, and the measurements of the body size and of the book's font are void. A book
 // without rules misses none; one whose rules did not load does, whatever kept them.
 TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
   enum class Case { NoFile, NoRules, Refused, NotRead, NotOpened };
   for (const Case what : {Case::NoFile, Case::NoRules, Case::Refused, Case::NotRead, Case::NotOpened}) {
-    for (const uint32_t freeHeap : {200u * 1024, 20u * 1024}) {
-      SCOPED_TRACE(std::to_string(static_cast<int>(what)) + " at " + std::to_string(freeHeap));
+    for (const auto& [freeHeap, lends] : {std::pair{200u * 1024, false}, std::pair{20u * 1024, false},
+                                          std::pair{200u * 1024, true}, std::pair{20u * 1024, true}}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(what)) + " at " + std::to_string(freeHeap) +
+                   (lends ? ", lent" : ""));
       const Folder folder;
       if (what != Case::NoFile) {
         CssParser compiler(folder.path());
@@ -407,6 +416,8 @@ TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
       }
       CssParser parser(folder.path());
       parser.setLeanResolve(true);  // as every build does
+      BuildArena region(what == Case::Refused ? 1024 : 52272);
+      if (lends) parser.setIndexArena(&region);
       const uint32_t before = ESP.getFreeHeap();
       {
         const HostLargestFreeBlock largest(what == Case::Refused ? 4096 : g_hostLargestFreeBlock);
@@ -416,7 +427,7 @@ TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
         EXPECT_EQ(what == Case::Refused, parser.rulesRefused());
         parser.resetResolveStats();
         ESP.setFreeHeap(freeHeap);
-        parser.resolveStyle("p", longName(3));
+        EXPECT_FALSE(parser.resolveStyle("p", longName(3)).hasMarginTop());
       }
       ESP.setFreeHeap(before);
       HalFile::failReadAt = -1;

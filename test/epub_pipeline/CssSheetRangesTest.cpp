@@ -352,6 +352,17 @@ TEST_F(CssSheetRangesTest, ACarriedHeadingFileBringsItsSheets) {
   EXPECT_TRUE(lines.at("opens").italic);
 }
 
+namespace {
+
+// Where a rules cache holds the end of its last sheet's rules, the last two bytes of the range: the table is the counts
+// of the sheets and the imports, a byte each, 8 B a sheet and 5 B an import, and its size behind it.
+size_t lastRangeEnd(const std::string& cache) {
+  const size_t table = cache.size() - 2 - u16At(cache, cache.size() - 2);
+  return table + 2 + static_cast<uint8_t>(cache[table]) * 8 - 2;
+}
+
+}  // namespace
+
 // A rules cache of this version always ends in its sheet table, written last, so one that does not is damaged (a write
 // cut off, a bad card): the open deletes it and compiles the stylesheets again, rather than resolve every chapter
 // against every sheet for as long as the file lasts.
@@ -362,13 +373,22 @@ TEST_F(CssSheetRangesTest, ARulesCacheWithoutAValidSheetTableIsCompiledAgain) {
   ASSERT_GT(compiled.size(), 2u);
   const size_t table = u16At(compiled, compiled.size() - 2) + 2u;
   ASSERT_LT(table, compiled.size());
-  for (const bool cut : {true, false}) {
-    SCOPED_TRACE(cut ? "the table cut off" : "a table that does not add up");
+  enum class Damage { CutOff, Size, Ranges };
+  for (const Damage damage : {Damage::CutOff, Damage::Size, Damage::Ranges}) {
+    SCOPED_TRACE(static_cast<int>(damage));
     std::string damaged = compiled;
-    if (cut) {
+    if (damage == Damage::CutOff) {
       damaged.resize(compiled.size() - table);
     } else {
-      damaged[damaged.size() - 2] = static_cast<char>(damaged[damaged.size() - 2] ^ 0x10);
+      // The size of the table, or where the rules of its last sheet end: before they begin.
+      const size_t at = damage == Damage::Size ? damaged.size() - 2 : lastRangeEnd(compiled);
+      damaged[at] = static_cast<char>(damage == Damage::Size ? damaged[at] ^ 0x10 : 0);
+    }
+    std::ofstream(cacheFile, std::ios::binary | std::ios::trunc) << damaged;
+    {
+      CssParser parser(epub->getCachePath());
+      EXPECT_FALSE(parser.loadFromCache());
+      EXPECT_FALSE(parser.hasCache()) << "kept as one that only did not read";
     }
     std::ofstream(cacheFile, std::ios::binary | std::ios::trunc) << damaged;
     auto reopened = std::make_shared<Epub>(epub->getPath(), (work / "cache").string());
@@ -407,17 +427,24 @@ TEST_F(CssSheetRangesTest, ASheetTableTheHeapRefusesDegradesTheChapterUntilItLoa
   EXPECT_EQ(lines.at("text.").align, CssTextAlign::Center) << "every sheet applies";
   EXPECT_TRUE(degraded) << "cached as if scoped: never rebuilt";
 
-  // Asked for again, and the card does not read it: still not this chapter's style, and the cache stays.
+  // Asked for again, and the card does not read it, neither its size nor its counts nor its ranges: still not this
+  // chapter's style, and the cache stays.
   cssSheetTableFaults().refuseLoads = 0;
   const fs::path cacheFile = fs::path(epub->getCachePath()) / "css_rules.cache";
-  HalFile::failReadAt = static_cast<long>(fs::file_size(cacheFile)) - 2;
-  HalFile::failReadAtTimes = 1;
-  firstLines(epub, 0, &degraded);
-  EXPECT_EQ(HalFile::failReadAt, -1) << "the read never came";
-  HalFile::failReadAt = -1;
-  HalFile::failReadAtTimes = -1;
-  EXPECT_TRUE(degraded);
-  EXPECT_TRUE(fs::exists(cacheFile));
+  const std::string cache = readFile(cacheFile);
+  const size_t table = cache.size() - 2 - u16At(cache, cache.size() - 2);
+  for (const size_t offset : {cache.size() - 2, table, table + 2}) {
+    SCOPED_TRACE(offset);
+    HalFile::failReadAt = static_cast<long>(offset);
+    HalFile::failReadAtTimes = 1;
+    firstLines(epub, 0, &degraded);
+    EXPECT_EQ(HalFile::failReadAt, -1) << "the read never came";
+    HalFile::failReadAt = -1;
+    HalFile::failReadAtTimes = -1;
+    EXPECT_TRUE(degraded);
+    EXPECT_TRUE(epub->getCssParser()->sheetTableRefused());
+    EXPECT_TRUE(fs::exists(cacheFile));
+  }
 
   lines = firstLines(epub, 0, &degraded);
   ASSERT_EQ(lines.count("text."), 1u);
