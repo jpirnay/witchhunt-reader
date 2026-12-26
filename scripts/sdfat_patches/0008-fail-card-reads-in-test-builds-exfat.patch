@@ -1,0 +1,17 @@
+Subject: [PATCH] ExFatPartition: let test builds make reads of the card fail
+
+Not from upstream SdFat: the exFAT half of 0007, for the partition's own
+readSector().
+
+---
+--- a/src/ExFatLib/ExFatPartition.h
++++ b/src/ExFatLib/ExFatPartition.h
+@@ -218,7 +218,7 @@ class ExFatPartition {
+   Cluster_t m_rootDirectoryCluster;
+   uint32_t m_clusterMask;
+   uint32_t m_bytesPerCluster;
+-  FsBlockDevice* m_blockDev;
++  FsReadDevice m_blockDev;
+   uint8_t m_fatType = 0;
+   uint8_t m_sectorsPerClusterShift;
+ };

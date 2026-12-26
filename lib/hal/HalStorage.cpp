@@ -24,6 +24,7 @@
 #include <new>
 #include <optional>
 
+#include "CardReadFault.h"
 #include "HalI2cBus.h"
 #include "HalSpiBus.h"
 
@@ -394,6 +395,9 @@ bool HalStorage::begin() {
     const auto spiLock = sdSharesDisplaySpiBus() ? std::optional<HalSpiBus::Lock>(std::in_place) : std::nullopt;
     heldFolder.forget();  // a folder of the card mounted before, if any, closed while that is still mounted
     if (!SDCard.begin()) return false;
+#if defined(SERIAL_TEST_API) && SERIAL_TEST_API
+    CardReadFault::onMount();
+#endif
   }
   FsDateTime::setCallback([](uint16_t* date, uint16_t* time) {
     if (!HalClock::isSynced()) {

@@ -111,6 +111,7 @@ void cmdImu(std::string_view arg);
 void cmdBle(std::string_view arg);  // built with FREEINK_CAP_BLE_HID_HOST only
 void cmdCpu(std::string_view arg);
 void cmdLend(std::string_view arg);
+void cmdCardFault(std::string_view arg);
 #endif
 
 }  // namespace SerialTestApi

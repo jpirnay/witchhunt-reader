@@ -41,6 +41,13 @@ Two more are ours (see their headers):
   0006  ExFatFile: the same for exFAT, whose 128 KB clusters made a new folder
         256 single-sector writes (X4 Pro: 298 and 636 ms for a first open's two).
 
+And two are ours for the serial test API (CMD:CARDFAULT, lib/hal/CardReadFault.h):
+
+  0007  FsCache: a build with SERIAL_TEST_API=1 asks CardReadFault before each read
+        of the card, so a test can make reads fail. Every other build compiles the
+        same code as without the patch.
+  0008  ExFatPartition: the same for exFAT.
+
 Their safety gates come along too: SdFat must be exactly the release the patches were
 reviewed against, and every file a patch touches must hash to that release's bytes or
 to the reviewed patched bytes. Everything is checked before anything is written, and
@@ -125,6 +132,18 @@ PATCHES = (
         "src/ExFatLib/ExFatFileWrite.cpp",
         "439e1fe566bc04c8e53962eeb8bdd91c89d5358cfff20bcf8be90c742e683ea4",
         "ad7adea85952502927ac62c1674a6e5f499efd9ae2b95000be433f231ceb0a4b",
+    ),
+    (
+        "0007-fail-card-reads-in-test-builds.patch",
+        "src/common/FsCache.h",
+        "8bfdfac0ce212fb0db0353acf8974aa79b30bb20e66e2c324d00acf6b327f19c",
+        "190f513bf084b2f39848cf1d9c813719c9558229830ccbaab45623fa5dbbff00",
+    ),
+    (
+        "0008-fail-card-reads-in-test-builds-exfat.patch",
+        "src/ExFatLib/ExFatPartition.h",
+        "7d542a80c4e68c52ec1c53b349e72d3fa8a271c18a02d28332a3d75aff9fef04",
+        "f3ac0cdd7240ae00ceae3609eea92c8f748c82bb761e263d75baef5d34d13373",
     ),
 )
 

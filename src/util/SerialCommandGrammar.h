@@ -66,6 +66,10 @@ bool parseHeapHold(std::string_view arg, int& bytes, int& blocks, int maxBlocks)
 // CMD:HEAP's refusals: "REFUSE=<decodes>" or "REFUSE=<decodes>,<reloads>", each 0..255.
 bool parseHeapRefuse(std::string_view arg, int& decodes, int& reloads);
 
+// CMD:CARDFAULT's "<skip>,<fail>", with "BOOT:" before it for the reads after the next start: `skip` card reads (0 or
+// more) go through, then `fail` of them fail (1 or more, or -1 for every one until CARDFAULT:OFF).
+bool parseCardFault(std::string_view arg, bool& atNextStart, int& skip, int& fail);
+
 // The log levels of lib/Logging (0 = ERR .. 3 = TRC), by their tag or its long name:
 // ERR|ERROR, INF|INFO, DBG|DEBUG, TRC|TRACE. Case-insensitive.
 bool parseLogLevel(std::string_view text, uint8_t& level);
