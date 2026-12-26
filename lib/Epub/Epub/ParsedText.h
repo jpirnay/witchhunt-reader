@@ -823,7 +823,8 @@ class ParsedText {
     defaultIndentEms_ = defaultEms;
   }
   // Whether the next pass lays out a cell of a table grid, which takes no default first-line indent
-  // (ParagraphIndent.h). Set per pass, as the same text is laid out again as a paragraph when its row falls back.
+  // (ParagraphIndent.h) and the whole of its column's width, no whole-em grid. Set per pass, as the same text is laid
+  // out again as a paragraph when its row falls back.
   void setGridCell(const bool gridCell) { gridCell_ = gridCell; }
   // Whether the line breaker may split this block's words at hyphenation points. Per block, not per book: a heading
   // never hyphenates. Survives reset(); the parser sets it for every block it starts (ChapterHtmlSlimParser::

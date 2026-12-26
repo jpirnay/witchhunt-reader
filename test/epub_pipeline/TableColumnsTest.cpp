@@ -562,6 +562,28 @@ TEST_F(TableColumnsLayout, GivesTheRoomToTheColumnWithTheText) {
   EXPECT_EQ("Dehydrated potatoes and onions", tables[0].rows[0][0]);
 }
 
+// A column is given the width of its widest word. The whole-em grid of a Chinese or Japanese book's lines took up to a
+// character off that, and the number went over two lines. The table is notoriouslab's (discussion #1304).
+TEST_F(TableColumnsLayout, DoesNotCutANumberInAChineseOrJapaneseBook) {
+  const std::string table =
+      "<table>\n<tr><td>項目</td><td>人物</td><td>數量</td></tr>\n"
+      "<tr><td>甲</td><td>孫悟空與須菩提祖師</td><td>1234</td></tr>\n"
+      "<tr><td>乙</td><td>孫悟空與須菩提祖師</td><td>56789</td></tr>\n</table>";
+  for (const char* const of : {"zh-TW", "ja", "en"}) {
+    language = of;
+    for (uint16_t width = 240; width <= 460; width += 5) {
+      SCOPED_TRACE(std::string(of) + ", " + std::to_string(width) + " px");
+      params.viewportWidth = width;
+      const std::vector<Table> tables = layout(table);
+      ASSERT_EQ(1u, tables.size());
+      ASSERT_EQ(3u, tables[0].rows.size());
+      ASSERT_EQ(3u, tables[0].rows[1].size());
+      EXPECT_EQ("1234", tables[0].rows[1][2]);
+      EXPECT_EQ("56789", tables[0].rows[2][2]);
+    }
+  }
+}
+
 TEST_F(TableColumnsLayout, IsTheSameHoweverTheChapterIsBuilt) {
   // The first table starts far enough in that its tag is not in the first piece fed, and some tag spans two.
   std::string body;

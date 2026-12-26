@@ -51,8 +51,9 @@ constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to
                                                // below the one before; a table and a rule start below a
                                                // float; <q> has its marks; a table's cells take Bionic
                                                // Reading; a block is split by its bytes too; a chapter
-                                               // keeps 32,767 ids; a chapter's place behind an ornament,
-                                               // before text outside any paragraph, or inside a word starts
+                                               // keeps 32,767 ids; a table's cell in a Chinese or Japanese
+                                               // book has all of its column's width; a chapter's place behind an
+                                               // ornament, before text outside any paragraph, or inside a word starts
                                                // its page where it stands; a page says whether the book
                                                // ended the one before it (Page::startsAtBreak);
                                                // v160: a stylesheet's `float: none` and `line-height: normal` take a
