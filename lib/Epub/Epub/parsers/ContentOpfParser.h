@@ -180,7 +180,7 @@ class ContentOpfParser final : public Print {
   // author; `author` stays the display line. Empty when no creator qualifies.
   std::string primaryAuthor;
   std::string authorSort;
-  std::string language;                                        // the first dc:language that is not empty, trimmed
+  std::string language;                                        // the first dc:language that names one (firstLanguageIn)
   PageProgression pageProgression = PageProgression::Default;  // the spine's page-progression-direction
   std::string description;
   std::string series;

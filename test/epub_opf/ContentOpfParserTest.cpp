@@ -757,6 +757,25 @@ TEST(ContentOpfParserLanguage, AnEmptyOneLeavesThePlaceToTheNext) {
   EXPECT_EQ(parseCreators("<dc:language/><dc:language>  </dc:language><dc:language>fr</dc:language>").language, "fr");
 }
 
+// "Undetermined", "several", "uncoded" and "no language" are codes of the standard, and no language to lay a book out
+// by.
+TEST(ContentOpfParserLanguage, OneThatNamesNoLanguageLeavesThePlaceToTheNext) {
+  for (const std::string none : {"und", "mul", "mis", "zxx", "UND", "und-Latn"}) {
+    SCOPED_TRACE(none);
+    const std::string first = "<dc:language>" + none + "</dc:language>";
+    EXPECT_EQ(parseCreators(first + "<dc:language>en</dc:language>").language, "en");
+    EXPECT_EQ(parseCreators(first).language, "");
+  }
+}
+
+TEST(ContentOpfParserLanguage, OfSeveralInOneElementTheFirstIsTaken) {
+  for (const std::string list : {"en, fr", "en;de", "en fr", "en/fr", " en,fr ", ",en", "mul, en", "en\n    fr"}) {
+    SCOPED_TRACE(list);
+    EXPECT_EQ(parseCreators("<dc:language>" + list + "</dc:language>").language, "en");
+  }
+  EXPECT_EQ(parseCreators("<dc:language>zh_Hant, en</dc:language>").language, "zh_Hant");
+}
+
 TEST(ContentOpfParserLanguage, AnOverlongOneIsCut) {
   EXPECT_EQ(parseCreators("<dc:language>" + std::string(5000, 'x') + "</dc:language>").language.size(), 128u);
 }

@@ -259,6 +259,25 @@ std::string trim(const std::string& in) {
   return in.substr(start, end - start);
 }
 
+// ISO 639-2's codes for an undetermined language, several, one without a code, and none.
+bool namesNoLanguage(const std::string& tag) {
+  if (std::min(tag.find_first_of("-_"), tag.size()) != 3) return false;
+  const auto is = [&tag](const char* code) { return strncasecmp(tag.c_str(), code, 3) == 0; };
+  return is("und") || is("mul") || is("mis") || is("zxx");
+}
+
+// The first language a dc:language names: some books list several in one ("en, fr"). "" when it names none.
+std::string firstLanguageIn(const std::string& text) {
+  constexpr char kBetween[] = " \t\r\n,;/";
+  for (size_t at = text.find_first_not_of(kBetween); at != std::string::npos;) {
+    const size_t end = std::min(text.find_first_of(kBetween, at), text.size());
+    std::string tag = text.substr(at, end - at);
+    if (!namesNoLanguage(tag)) return tag;
+    at = text.find_first_not_of(kBetween, end);
+  }
+  return {};
+}
+
 // Whether `s` holds `lowerWord` at `at`, whatever its case.
 bool hasWordAt(const std::string& s, const size_t at, const char* lowerWord) {
   const size_t n = strlen(lowerWord);
@@ -1005,7 +1024,7 @@ void ContentOpfParser::endElement(void* userData, const char* name) {
   }
 
   if (self->state == IN_BOOK_LANGUAGE && strcmp(name, "dc:language") == 0) {
-    self->language = trim(self->language);  // an empty one leaves the place to the next
+    self->language = firstLanguageIn(self->language);  // one that names none leaves the place to the next
     self->state = IN_METADATA;
     return;
   }
