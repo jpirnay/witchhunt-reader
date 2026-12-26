@@ -45,6 +45,7 @@ inline constexpr char kSetAsideFolder[] = "aside_0";
 // None of them needs what a clear removes. A position and a bookmark name a page of the book's layout, and
 // the next open lays the book out again the same way from the same book and settings; a position
 // also carries its page's paragraph, which finds it in a layout that did change.
+// The same files set aside (".old", ".unread"): after a save cut short that is the only copy.
 bool isReadingState(std::string_view name);
 
 // Covers and thumbnails. They are derived from the book, but slow to make again (an inflate and an
