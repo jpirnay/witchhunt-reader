@@ -241,6 +241,31 @@ TEST_F(RecentBooksStoreTest, RecentJsonWaitsWhenThereIsNoMemoryToReadIt) {
   EXPECT_EQ((std::vector<std::string>{"kept"}), homeNames());
 }
 
+// A lookup that failed was taken for "no list yet": a new one was begun over it, and the books were gone.
+TEST_F(RecentBooksStoreTest, ACardErrorDoesNotStartTheListAnew) {
+  open("a");
+  open("b");
+  HalStorage::failLookups = -1;
+  EXPECT_TRUE(homeNames().empty());
+  open("c");
+  HalStorage::failLookups = 0;
+  EXPECT_EQ((std::vector<std::string>{"b", "a"}), homeNames());
+}
+
+TEST_F(RecentBooksStoreTest, RecentJsonWaitsForACardThatDoesNotAnswer) {
+  std::ofstream(jsonPath) << R"({"books":[]})";
+  LegacyRecentBook row;
+  row.book.path = bookAt("kept");
+  row.book.title = "T kept";
+  g_legacy = {row};
+  HalStorage::failLookupsOf = jsonPath;
+  EXPECT_TRUE(homeNames().empty());
+  HalStorage::failLookupsOf.clear();
+  EXPECT_TRUE(std::filesystem::exists(jsonPath));
+  EXPECT_FALSE(std::filesystem::exists(binPath)) << "no empty list over the one still to move";
+  EXPECT_EQ((std::vector<std::string>{"kept"}), homeNames());
+}
+
 // The book is then read with the settings of all books, and the first change made to it was saved as all it has.
 TEST_F(RecentBooksStoreTest, AChangeToABookWhoseSettingsWereNotReadKeepsThem) {
   const std::string book = bookAt("own");

@@ -164,7 +164,12 @@ bool openList(File& file, const char* const binPathSet, const char* const jsonPa
       break;
   }
   std::vector<LegacyRecentBook> legacy;
-  if (Storage.exists(jsonPath)) {
+  const HalStorage::Found json = Storage.lookUp(jsonPath);
+  if (json == HalStorage::Found::Unknown) {
+    LOG_ERR("RBS", "Could not look for %s: its move waits", jsonPath);
+    return false;
+  }
+  if (json == HalStorage::Found::Yes) {
     size_t size = 0;
     {
       HalFile probe;
@@ -197,7 +202,7 @@ bool openList(File& file, const char* const binPathSet, const char* const jsonPa
     file.writeEntry(slot, Entry{pathHash(row.book.path), static_cast<uint32_t>(legacy.size() - i)});
     ++slot;
   }
-  if (Storage.exists(jsonPath)) Storage.remove(jsonPath);
+  if (json == HalStorage::Found::Yes) Storage.remove(jsonPath);
   if (!legacy.empty()) LOG_INF("RBS", "Recent books moved from recent.json (%u)", static_cast<unsigned>(slot));
   return true;
 }

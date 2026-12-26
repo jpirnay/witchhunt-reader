@@ -57,7 +57,14 @@ uint32_t pathHash(const std::string_view path) {
 }
 
 File::Open File::open(const char* const path) {
-  if (!Storage.exists(path)) return Open::Missing;
+  switch (Storage.lookUp(path)) {
+    case HalStorage::Found::Yes:
+      break;
+    case HalStorage::Found::No:
+      return Open::Missing;
+    case HalStorage::Found::Unknown:
+      return Open::Unreadable;  // taken for missing, the list was started anew over the one there
+  }
   if (!Storage.openFileForUpdate("RCB", path, file_)) return Open::Unreadable;
   if (file_.fileSize() < kSlotsOffset) {
     file_.close();

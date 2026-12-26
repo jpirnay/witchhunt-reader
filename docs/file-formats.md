@@ -74,7 +74,7 @@ refuses over a `.old` instead, which may be theirs. The loaders of settings (`ov
 `ble-remotes.bin`, `profiles.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
 A store that starts its file anew when there is none must not take a card error for that: `Storage.exists()` is false for
-both, `Storage.lookUp()` tells them apart. `overrides.bin` goes by
+both, `Storage.lookUp()` tells them apart. `overrides.bin`, `recent-books.bin`, the bookmarks and `ble-remotes.bin` go by
 it: what could not be read is not written over. A change to a book whose `overrides.bin` could not be read at its opening
 goes into the file as soon as it can be, value by value (`RecentBooksStore::setReaderOverrides()`).
 
