@@ -216,20 +216,24 @@ class PageTableFragment final : public PageElement {
   TableColumnWidths columnWidths{};  // add up to totalWidth
   uint16_t totalWidth = 0;
   uint16_t totalHeight = 0;
+  uint16_t lineHeight = 0;  // from a cell's line to the next, as the rows' heights count it
   std::vector<TableRow> rows;
 
   // Each column's left edge, and the table's right edge last, for the table drawn at drawX.
   std::array<int, MAX_TABLE_COLS + 1> columnEdges(int drawX) const;
+  // A cell's lines from (x, lineY) down, drawn when `draw`; returns where its graphic goes, below them.
+  int layOutCellLines(GfxRenderer& renderer, const TableCell& cell, int fontId, int x, int lineY, bool draw) const;
   bool hasBorder = true;
 
  public:
   PageTableFragment(uint8_t colCount, const TableColumnWidths& columnWidths, uint16_t totalWidth, uint16_t totalHeight,
-                    std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true)
+                    uint16_t lineHeight, std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true)
       : PageElement(xPos, yPos),
         columnCount(colCount),
         columnWidths(columnWidths),
         totalWidth(totalWidth),
         totalHeight(totalHeight),
+        lineHeight(lineHeight),
         rows(std::move(rows)),
         hasBorder(hasBorder) {}
 

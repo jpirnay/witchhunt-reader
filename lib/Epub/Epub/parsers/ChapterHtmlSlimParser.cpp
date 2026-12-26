@@ -7571,7 +7571,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // paragraph fallback and drop the image).
   const uint16_t cellImageMaxHeight = static_cast<uint16_t>(
       std::min<int>(MAX_CELL_IMAGE_HEIGHT, std::max<int>(1, viewportHeight - 2 * TABLE_CELL_PADDING)));
-  const int lineHeight = lineCompression.apply(renderer.getLineHeight(fontId));
+  const int lineHeight = cellLineHeight();
 
   out.cells.clear();
   out.isHeaderRow = bufRow.isHeaderRow;
@@ -7743,6 +7743,10 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   return true;
 }
 
+uint16_t ChapterHtmlSlimParser::cellLineHeight() const {
+  return static_cast<uint16_t>(lineCompression.apply(renderer.getLineHeight(fontId)));
+}
+
 void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
   if (packer.rows.empty()) return;
 
@@ -7770,7 +7774,7 @@ void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
 #endif
   {
     fragment = makeUniqueNoThrow<PageTableFragment>(packer.cols, packer.widths, packer.totalWidth, fragTotalHeight,
-                                                    std::move(packer.rows),
+                                                    cellLineHeight(), std::move(packer.rows),
                                                     /*xPos=*/packer.xInset,
                                                     /*yPos=*/static_cast<int16_t>(currentPageNextY), packer.hasBorder);
   }

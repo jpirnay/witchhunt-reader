@@ -1535,6 +1535,8 @@ class ChapterHtmlSlimParser final : public Print {
   // untouched, so the caller can still emit it as paragraphs. The caller chooses how far to fall
   // back; nothing is written to a page from here.
   bool layoutTableRow(BufferedTableRow& bufRow, uint8_t columnCount, LayoutRow& out);
+  // From a line of a cell to the next: a row is as high as its lines at it, and the page draws them so.
+  uint16_t cellLineHeight() const;
   // At a <table>'s start tag: what its columns need, from its rows read ahead. Without the memory for that the columns
   // are even, and the layout counts as one the heap chose (tableRowDegraded).
   void measureTable();
