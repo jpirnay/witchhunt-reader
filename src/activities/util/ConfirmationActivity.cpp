@@ -6,6 +6,7 @@
 
 #include "../../components/ConfirmDialog.h"
 #include "../../components/UITheme.h"
+#include "../../components/themes/ButtonHintStrip.h"
 #include "HalDisplay.h"
 #include "MappedInputManager.h"
 
@@ -113,6 +114,10 @@ void ConfirmationActivity::loop() {
     }
     return;
   }
+
+  // An answer's tap area is a finger high and can reach over the hints below a tall question, where the hint under the
+  // accepting answer is Cancel: a tap on a hint is the hint's.
+  if (ButtonHintStrip::takesTap(mappedInput)) return;
 
   // Touch first: a tap that lands on a dialog button is answered by that button, and must not also
   // reach the button-release tests below.

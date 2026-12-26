@@ -128,13 +128,11 @@ FootnoteSheet::Event FootnoteSheet::previousPage() {
 #if CP_TOUCH_UI
 FootnoteSheet::Event FootnoteSheet::handleTap() {
   if (!mappedInput.hasTouch()) return Event::None;
-  int x = 0;
-  int y = 0;
   // A tap on the hint strip is the strip's (ActivityManager::dispatchHintStripTap, after the reader's loop): Back and
   // Go to note are there.
-  if (mappedInput.peekScreenTapIn(touchtransform::Portrait, x, y) && ButtonHintStrip::hitTest(x, y) >= 0) {
-    return Event::None;
-  }
+  if (ButtonHintStrip::takesTap(mappedInput)) return Event::None;
+  int x = 0;
+  int y = 0;
   if (!mappedInput.wasScreenTapped(x, y)) return Event::None;
   // On the page beside the sheet: closed, as a tap beside a drawer closes it.
   const bool inArea = x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height;

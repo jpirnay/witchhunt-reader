@@ -1277,11 +1277,7 @@ void EpubReaderActivity::loop() {
   // A tap on the search's strip is the strip's (ActivityManager::dispatchHintStripTap, after this loop), not the page
   // turn or the link beneath it. Not compiled without touch, where the strip records nothing to hit.
 #if CP_TOUCH_UI
-  if (bookSearchShown() && mappedInput.hasTouch()) {
-    int x = 0;
-    int y = 0;
-    if (mappedInput.peekScreenTapIn(touchtransform::Portrait, x, y) && ButtonHintStrip::hitTest(x, y) >= 0) return;
-  }
+  if (bookSearchShown() && ButtonHintStrip::takesTap(mappedInput)) return;
 #endif  // CP_TOUCH_UI
 
 #if CP_TOUCH_UI
