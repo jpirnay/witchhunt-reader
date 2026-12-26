@@ -31,6 +31,7 @@ the commands do, how to use them, and how to add one.
   - [Motion sensor: `IMU`](#motion-sensor-imu)
   - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
   - [A standing lend: `LEND`](#a-standing-lend-lend)
+  - [Card errors: `CARDFAULT`](#card-errors-cardfault)
   - [Heap ballast: `HEAP`](#heap-ballast-heap)
   - [TrueType fonts: `TTF`](#truetype-fonts-ttf)
   - [Files on the card: `FS`](#files-on-the-card-fs)
@@ -929,6 +930,48 @@ something that drew or allocated in a block it had not been lent; it should stay
 `hasSecondaryBuffer()`. Errors: `LEND_ERROR:held already`, `LEND_ERROR:none held`, `LEND_ERROR:refused` (a lend is out
 already, or the board keeps its secondary: the S3 boards). Development builds only.
 
+### Card errors: `CARDFAULT`
+
+> **This can destroy what is saved on the card. Use a test card, never a reader somebody uses.** Firmware that takes a
+> file it could not read for one that is not there starts it anew, and the next save writes the empty one over it. In a
+> build without the fixes for this (#1334 for a book's settings, bookmarks, the recent books and the taught remotes; the
+> settings and the accounts get theirs after it) one failed read at the wrong moment is enough.
+
+```
+CMD:CARDFAULT
+CMD:CARDFAULT:<skip>,<fail>
+CMD:CARDFAULT:BOOT:<skip>,<fail>
+CMD:CARDFAULT:OFF
+```
+
+Makes reads of the card fail, to see what the firmware does after a card error. The next `<skip>` reads go through, the
+`<fail>` after them fail (`-1`: every one until `OFF`), and then reads work again. A read is one call of SdFat's for one
+or more sectors: of a folder, of the FAT, or of a file's data. What SdFat still has in its caches is not read again and
+cannot fail. Writes always work.
+
+`BOOT` keeps the two numbers for the next start and counts from the first read after the card is mounted, because the
+settings and the accounts load before a command can come. One start uses them up, so a start that crashes on the error
+does not meet it again. They survive a restart and a crash, but not a power-off.
+
+Each form answers with
+
+`CARDFAULT:reads=<n> failed=<n> skip=<n> fail=<n> restart=<skip>,<fail>|none`
+
+`reads` counts all reads since the card was mounted, `failed` those that failed since the last `<skip>,<fail>` or start,
+`skip` and `fail` what is still to come, and `restart` what is kept for the next start. The first 20 reads that fail are
+logged (`CARDFAULT: read <n> since the mount fails (sector <n>, <count>)`). Error: `CARDFAULT_ERROR:...` with the forms.
+Development builds only: a release build has neither the command nor the test in SdFat's read
+(`scripts/sdfat_patches/0007` and `0008`).
+
+To find the read to fail, compare `reads` before and after the step in question, then repeat the step with a `<skip>`
+below the difference:
+
+```sh
+python3 tools/devctl.py cmd:CARDFAULT cmd:ACT:READER:/test/book.epub idle:60000 cmd:CARDFAULT
+python3 tools/devctl.py cmd:ACT:HOME idle:30000 cmd:CARDFAULT:12,1 cmd:ACT:READER:/test/book.epub idle:60000 \
+  cmd:CARDFAULT cmd:CARDFAULT:OFF
+```
+
 ### Heap ballast: `HEAP`
 
 ```
@@ -1285,6 +1328,7 @@ The commands act on a real device with a real user's books and settings:
 - **Presses do what the user configured.** A double press of Power may be bound to sleep, a long
   Confirm to a sync. Check the binding with `GET` first, or bind it to something harmless for the
   test and restore it.
+- **`CARDFAULT` can cost what is saved on the card.** Only with a test card, see its [warning](#card-errors-cardfault).
 - **Navigate closed-loop.** Menus change length (a "Bookmarked pages" row appears only with
   bookmarks); take a screenshot or a `STATE` before every `CONFIRM`, rather than counting presses.
 - **`SLEEP` and `BTN:POWER:LONG` end the session** until someone presses a button.
@@ -1393,7 +1437,7 @@ The code is in four sources that share `src/SerialTestApiInternal.h`:
 | `src/SerialTestApi.cpp` | `STATE`, `IDLE`, `EVENTS`, `SCREENSHOT`, `VERSION`, `HELP`; the reply helpers, the command table, `service()` |
 | `src/SerialTestApiDevice.cpp` | `BTN`, `ACT`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, `LIGHT`, `SLEEP`, `REBOOT`, `GET`, `SET`, `LOG`, `BOOTLOG`, `WEB` |
 | `src/SerialTestApiFiles.cpp` | `PAGE`, `FS` |
-| `src/SerialTestApiLab.cpp` | `LSLEEP`, `HEAP`, `TTF`, `LAB`, `IMU`, `BLE`, `CPU`, `LEND` |
+| `src/SerialTestApiLab.cpp` | `LSLEEP`, `HEAP`, `TTF`, `LAB`, `IMU`, `BLE`, `CPU`, `LEND`, `CARDFAULT` |
 
 The argument grammar is in `src/util/SerialCommandGrammar.*` so it can be tested on the host
 (`test/serial_command_grammar`).
