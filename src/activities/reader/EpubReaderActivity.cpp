@@ -9366,6 +9366,10 @@ bool EpubReaderActivity::pushLinkOrigin() {
       saved.hasParagraph = true;
     }
   }
+  if (const auto place = readingPlace()) {
+    saved.visibleOffset = place->offset;
+    saved.picture = place->picture;
+  }
   EpubLinkBackStack::push(savedPositions, footnoteDepth, sessionLinkDepth_, saved);
   noteLinkBackStackChanged();
   LOG_DBG("ERS", "Saved position [%d]: spine %d, page %d, paragraph %d", footnoteDepth, saved.spineIndex,
@@ -9406,7 +9410,8 @@ void EpubReaderActivity::restoreSavedPosition() {
     // The saved page, not its paragraph: the chapter is normally still laid out as it was when the
     // link was followed, and then the page is exact (makeSavedPage, issue #604).
     navTarget = NavigationTarget::makeSavedPage(pos.spineIndex, pos.pageNumber, pos.pageCount,
-                                                pos.hasParagraph ? pos.paragraphIndex : 0);
+                                                pos.hasParagraph ? pos.paragraphIndex : 0,
+                                                pos.visibleOffset.value_or(NavigationTarget::kNoOffset), pos.picture);
     section.reset();
   }
   requestUpdate();
