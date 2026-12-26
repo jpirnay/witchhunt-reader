@@ -11,6 +11,7 @@
 #include <BookDetails.h>
 #include <CooperativeAbort.h>
 #include <FileBrowserModel.h>
+#include <FsHelpers.h>
 #include <HalStorage.h>
 #include <LibraryFreshness.h>
 #include <LibraryOrder.h>
@@ -601,7 +602,9 @@ TEST_F(FileBrowserModelTest, AResultThatWasMovedIsListedWhereItIsNow) {
   model.searchEverywhere("match");
   ASSERT_EQ(model.entryCount(), 2u);
   const std::string from = model.entryFullPath(0);
-  const std::string to = root + "/Read/" + from.substr(from.rfind('/') + 1);
+  // As the screen makes it. The row's name is a path below the searched folder, and was put behind the new one whole.
+  const std::string to = FsHelpers::pathInFolder(root + "/Read", from);
+  EXPECT_EQ(to, root + "/Read/" + from.substr(from.rfind('/') + 1));
 
   model.resultMoved(from, to);
 

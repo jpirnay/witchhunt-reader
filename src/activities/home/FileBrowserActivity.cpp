@@ -924,9 +924,12 @@ void FileBrowserActivity::pageSelection(const int direction) {
   const int total = listCount();
   if (total <= 0) return;
   const int target = nav.selected + direction * listPageSize();
-  nav.selected = std::max(0, std::min(total - 1, target));
-  nav.top = nav.selected;
-  nav.followPending = false;
+  {
+    RenderLock lock(*this);  // the window is the render task's: see UiListActivity::showRowPage
+    nav.selected = std::max(0, std::min(total - 1, target));
+    nav.top = nav.selected;
+    nav.followPending = false;
+  }
   requestUpdate();
 }
 
@@ -1255,20 +1258,17 @@ void FileBrowserActivity::createFolderHere() {
 // The book browser does not list a book's sidecars, so a book moved from there takes them along:
 // left behind, its cover and metadata corrections would be lost to it and invisible where they
 // stayed. All files lists them as files of their own, and moves exactly the one selected.
-void FileBrowserActivity::moveToFolder(const std::string& fullPath, const std::string& entry) {
+void FileBrowserActivity::moveToFolder(const std::string& fullPath) {
   const bool withSidecars = model.getMode() == Mode::Books;
   startActivityForResult(
       std::make_unique<FileBrowserActivity>(renderer, mappedInput, "/", std::string{}, Mode::PickFolder),
-      [this, fullPath, entry, withSidecars](const ActivityResult& res) {
+      [this, fullPath, withSidecars](const ActivityResult& res) {
         const auto* picked = res.isCancelled ? nullptr : std::get_if<FilePathResult>(&res.data);
         if (picked == nullptr) {
           requestUpdate();
           return;
         }
-        std::string target = picked->path;
-        if (target.empty()) target = "/";
-        if (target.back() != '/') target += "/";
-        target += entry;
+        const std::string target = FsHelpers::pathInFolder(picked->path, fullPath);
 
         const char* message = nullptr;
         if (target == fullPath) {
@@ -1520,7 +1520,7 @@ void FileBrowserActivity::handleContextMenuAction(int action, const std::string&
     return;
   }
   if (actionEnum == Action::MoveTo) {
-    moveToFolder(fullPath, entry);
+    moveToFolder(fullPath);
     return;
   }
 

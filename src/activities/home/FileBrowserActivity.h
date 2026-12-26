@@ -150,7 +150,7 @@ class FileBrowserActivity final : public UiListActivity {
   void pageSelection(int direction);
   bool moveInCoverGrid(MappedInputManager::Button button);
   void createFolderHere();
-  void moveToFolder(const std::string& fullPath, const std::string& entry);
+  void moveToFolder(const std::string& fullPath);
   bool confirmOpensOptions() const;
   bool managesFiles() const;
   ReturnTo returnTarget() const;
