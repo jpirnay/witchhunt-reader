@@ -180,6 +180,21 @@ bool findIndexRow(FsFile& file, const uint32_t indexOffset, const uint16_t count
   return false;
 }
 
+// A pass writes its texts where the index stands, and before the first of them it parks the index beside the store
+// (Store::beginAppend). From then to the pass's end the parked one is the index, for whoever looks up a note in between
+// and after a power cut: the store's own is written over in part then, in a file whose length still fits its header.
+std::string parkedIndexPath(const std::string& storePath) { return storePath + ".idx"; }
+
+// Opens the parked index of a store with `count` notes. False when there is none, or one of another length: that was
+// cut off while it was written, or is left from a pass that did end, and in both cases the store's own is good.
+bool openParkedIndex(const std::string& storePath, const uint16_t count, FsFile& file) {
+  const std::string path = parkedIndexPath(storePath);
+  if (count == 0 || !Storage.exists(path.c_str()) || !Storage.openFileForRead("FNP", path, file)) return false;
+  if (file.size() == static_cast<uint32_t>(count) * INDEX_ROW_BYTES) return true;
+  file.close();
+  return false;
+}
+
 // The text whose record stands at `place` in the store. False where none does.
 bool readTextAt(FsFile& file, const uint32_t place, std::string& outText) {
   uint16_t len = 0;
@@ -812,12 +827,19 @@ class Store {
 
   // Where the pre-pass index is parked while the pass writes over it. Keyed on the store rather
   // than the spine: only one resolve runs at a time, stepped from the build that owns it.
-  std::string spillPath() const { return path_ + ".idx"; }
+  std::string spillPath() const { return parkedIndexPath(path_); }
 
   // HalFile::close() on a handle that was never opened aborts on device, and this class has
   // several paths that reach a close without knowing whether the last one opened anything.
   void closeIfOpen() {
     if (file_) file_.close();
+  }
+
+  // An empty store, and nothing beside it that could be taken for its index later.
+  void startAnew() {
+    if (Storage.exists(spillPath().c_str())) Storage.remove(spillPath().c_str());
+    indexOffset_ = blobEnd_ = BLOB_START;
+    existing_ = 0;
   }
 
   // Writes header + bitmap at the current position. The caller positions and closes.
@@ -840,8 +862,7 @@ class Store {
     newRows_.clear();
     spilled_ = false;
     if (!Storage.exists(path.c_str())) {
-      indexOffset_ = blobEnd_ = BLOB_START;
-      existing_ = 0;
+      startAnew();
       return true;
     }
     if (!Storage.openFileForRead("FNP", path, file_)) {
@@ -853,15 +874,20 @@ class Store {
     serialization::readPod(file_, version);
     serialization::readPod(file_, count);
     serialization::readPod(file_, indexOffset);
-    const uint32_t expectedEnd = indexOffset + static_cast<uint32_t>(count) * INDEX_ROW_BYTES;
+    const uint32_t indexBytes = static_cast<uint32_t>(count) * INDEX_ROW_BYTES;
+    const uint32_t expectedEnd = indexOffset + indexBytes;
+    const uint32_t size = file_.size();
+    // No other pass runs, so a parked index is from one that a restart ended half way.
+    FsFile parked;
+    const bool cutOff = openParkedIndex(path, count, parked);
+    if (cutOff) parked.close();
     if (magic != CACHE_MAGIC || version != CACHE_VERSION || count > FootnotePreviews::MAX_ENTRIES ||
-        expectedEnd != file_.size() || indexOffset < BLOB_START) {
+        (cutOff ? size < expectedEnd : size != expectedEnd) || indexOffset < BLOB_START) {
       LOG_ERR("FNP", "Store is not usable (magic=%08lx version=%u count=%u); starting a new one",
               static_cast<unsigned long>(magic), version, count);
       file_.close();
       Storage.remove(path.c_str());
-      indexOffset_ = blobEnd_ = BLOB_START;
-      existing_ = 0;
+      startAnew();
       return true;
     }
     if (file_.read(resolved_, RESOLVED_BITMAP_BYTES) != static_cast<int>(RESOLVED_BITMAP_BYTES)) {
@@ -871,6 +897,16 @@ class Store {
     existing_ = count;
     indexOffset_ = indexOffset;
     blobEnd_ = indexOffset;
+    if (cutOff) {
+      LOG_INF("FNP", "A restart cut a pass off; putting the index of %u notes back", count);
+      // Its last row ends the file, whatever the file's length was when the power went.
+      blobEnd_ = size - indexBytes;
+      file_.close();
+      if (!Storage.openFileForUpdate("FNP", path_, file_)) return false;
+      spilled_ = true;
+      abandon();
+      return !spilled_ && Storage.openFileForRead("FNP", path_, file_);
+    }
     return true;
   }
 
@@ -1046,10 +1082,11 @@ class Store {
       writeHeader(existing_, blobEnd_);
       indexOffset_ = blobEnd_;
     } else {
-      LOG_ERR("FNP", "Could not restore the parked index; the store will be rebuilt on next open");
+      ok = false;
+      LOG_ERR("FNP", "Could not put the parked index back; it waits for the next open");
     }
     file_.close();
-    if (spilled_) {
+    if (ok && spilled_) {
       Storage.remove(spillPath().c_str());
       spilled_ = false;
     }
@@ -1466,6 +1503,7 @@ bool captureNote(Epub& epub, const int fromSpineIndex, const char* href, std::st
 
 bool Lookup::open(const std::string& bookCachePath, const Epub* epub, const int currentSpineIndex) {
   entryCount_ = 0;
+  if (parkedIndex_) parkedIndex_.close();
   epub_ = epub;
   currentSpineIndex_ = currentSpineIndex;
   if (!Storage.openFileForRead("FNP", bookCachePath + CACHE_FILENAME, file_)) {
@@ -1480,10 +1518,14 @@ bool Lookup::open(const std::string& bookCachePath, const Epub* epub, const int 
   serialization::readPod(file_, count);
   serialization::readPod(file_, indexOffset);
   const uint32_t expectedEnd = indexOffset + static_cast<uint32_t>(count) * INDEX_ENTRY_BYTES;
-  if (magic != CACHE_MAGIC || version != CACHE_VERSION || count > MAX_ENTRIES || expectedEnd != file_.size()) {
+  // In the middle of a pass, or after one that was cut off, the file is as long as what the pass wrote.
+  const bool parked = openParkedIndex(bookCachePath + CACHE_FILENAME, count, parkedIndex_);
+  if (magic != CACHE_MAGIC || version != CACHE_VERSION || count > MAX_ENTRIES ||
+      (parked ? file_.size() < expectedEnd : file_.size() != expectedEnd)) {
     LOG_ERR("FNP", "Invalid footnotes.bin (magic=%08lx version=%u count=%u); previews skipped",
             static_cast<unsigned long>(magic), version, count);
     file_.close();
+    if (parked) parkedIndex_.close();
     return false;
   }
   if (count == 0) {
@@ -1546,7 +1588,9 @@ uint32_t Lookup::locate(const char* href) {
   // Searched where it lies, by the same helper the Store uses to ask whether it already holds a
   // note -- one implementation of the format for both sides.
   uint32_t blobOffset = NO_TEXT;
-  return findIndexRow(file_, indexOffset_, entryCount_, keyHash, blobOffset) ? blobOffset : NO_TEXT;
+  const bool found = parkedIndex_ ? findIndexRow(parkedIndex_, 0, entryCount_, keyHash, blobOffset)
+                                  : findIndexRow(file_, indexOffset_, entryCount_, keyHash, blobOffset);
+  return found ? blobOffset : NO_TEXT;
 }
 
 bool TextReader::read(const uint32_t place, std::string& outText) {

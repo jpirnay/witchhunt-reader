@@ -205,6 +205,7 @@ class Lookup {
   uint32_t indexOffset_ = 0;
   uint16_t entryCount_ = 0;
   FsFile file_;
+  FsFile parkedIndex_;  // open while the index is not in the store itself: a resolve pass is writing there
   const Epub* epub_ = nullptr;
   int currentSpineIndex_ = -1;
 };

@@ -391,6 +391,103 @@ TEST(FootnotePreviewStore, ATextIsReadByItsPlaceAlsoAfterMoreWereAdded) {
   EXPECT_EQ(wrongTexts(), 0) << "a text moved when more were added";
 }
 
+// While a pass adds a chapter's notes, their texts stand where the index was, and the index waits beside the store. The
+// footnote list asks for the notes of the chapter on screen at that moment, when the next chapter is being built; and a
+// power cut leaves the card like that.
+namespace {
+std::string storeBytes(const Epub& epub) {
+  std::ifstream in(epub.getCachePath() + FootnotePreviews::CACHE_FILENAME, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+fs::path parkedIndex(const Epub& epub) { return epub.getCachePath() + FootnotePreviews::CACHE_FILENAME + ".idx"; }
+
+// Runs `pass` until its texts stand on the store's index. False when it ended before.
+bool stepOntoTheIndex(FootnotePreviews::Resolver& pass, const Epub& epub) {
+  const std::string before = storeBytes(epub);
+  uint32_t indexOffset = 0;
+  memcpy(&indexOffset, before.data() + 8, sizeof(indexOffset));
+  const std::string row = before.substr(indexOffset, 8);
+  while (pass.step() == FootnotePreviews::Resolver::Step::More) {
+    if (storeBytes(epub).compare(indexOffset, 8, row) != 0) return true;
+  }
+  return false;
+}
+
+// How many of the notes 1 to `last` a lookup does not give, or gives another's text for.
+int notesLost(const std::shared_ptr<Epub>& epub, const int last) {
+  FootnotePreviews::Lookup lookup;
+  if (!lookup.open(epub->getCachePath(), epub.get(), /*currentSpineIndex=*/0)) return last;
+  int lost = 0;
+  for (int id = 1; id <= last; ++id) {
+    std::string text;
+    if (!lookup.find(("notes.xhtml#ft_" + std::to_string(id)).c_str(), text) || text != noteTextFor(id)) ++lost;
+  }
+  return lost;
+}
+}  // namespace
+
+TEST(FootnotePreviewStore, ALookupInTheMiddleOfAPassFindsTheNotesFromBefore) {
+  constexpr int kPerChapter = 140;
+  const std::string dir = freshDir("lookup_in_pass");
+  auto epub = openBook(makeManyNotesBook(dir, /*chapters=*/2, kPerChapter), dir + "/cache");
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 0));
+
+  FootnotePreviews::Resolver pass;
+  ASSERT_TRUE(pass.begin(*epub, 1));
+  ASSERT_TRUE(stepOntoTheIndex(pass, *epub)) << "the pass ended before anything stood on the index";
+  EXPECT_EQ(notesLost(epub, kPerChapter), 0);
+
+  auto step = FootnotePreviews::Resolver::Step::More;
+  while (step == FootnotePreviews::Resolver::Step::More) step = pass.step();
+  EXPECT_EQ(step, FootnotePreviews::Resolver::Step::Done);
+  EXPECT_EQ(notesLost(epub, 2 * kPerChapter), 0);
+  EXPECT_FALSE(fs::exists(parkedIndex(*epub)));
+}
+
+TEST(FootnotePreviewStore, APowerCutInTheMiddleOfAPassLosesNoNote) {
+  constexpr int kPerChapter = 140;
+  const std::string dir = freshDir("cut_in_pass");
+  const std::string book = makeManyNotesBook(dir, /*chapters=*/2, kPerChapter);
+  auto epub = openBook(book, dir + "/cache");
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 0));
+  const auto sizeBefore = storeSize(*epub);
+
+  FootnotePreviews::Resolver pass;
+  ASSERT_TRUE(pass.begin(*epub, 1));
+  ASSERT_TRUE(stepOntoTheIndex(pass, *epub)) << "the pass ended before anything stood on the index";
+
+  // FAT writes a file's new length when the file is closed: the cut leaves the old one as a rule.
+  for (const bool lengthWritten : {false, true}) {
+    SCOPED_TRACE(lengthWritten ? "with the new length" : "with the old length");
+    const std::string cutDir = dir + (lengthWritten ? "/cut_new" : "/cut_old");
+    fs::copy(dir + "/cache", cutDir, fs::copy_options::recursive);
+    auto after = openBook(book, cutDir);
+    ASSERT_TRUE(fs::exists(parkedIndex(*after)));
+    if (!lengthWritten) fs::resize_file(after->getCachePath() + FootnotePreviews::CACHE_FILENAME, sizeBefore);
+
+    EXPECT_EQ(notesLost(after, kPerChapter), 0) << "before the next pass";
+    ASSERT_TRUE(FootnotePreviews::resolveSpine(*after, 1));
+    EXPECT_EQ(notesLost(after, 2 * kPerChapter), 0) << "after the next pass";
+    EXPECT_EQ(readIndex(*after).count, 2 * kPerChapter);
+    EXPECT_FALSE(fs::exists(parkedIndex(*after)));
+  }
+}
+
+// Cut while the index was being parked: the store itself was not touched yet.
+TEST(FootnotePreviewStore, AnIndexParkedInPartIsNotUsed) {
+  constexpr int kPerChapter = 20;
+  const std::string dir = freshDir("parked_in_part");
+  auto epub = openBook(makeManyNotesBook(dir, /*chapters=*/2, kPerChapter), dir + "/cache");
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 0));
+  std::ofstream(parkedIndex(*epub), std::ios::binary) << std::string(kPerChapter * 8 - 3, 'x');
+
+  EXPECT_EQ(notesLost(epub, kPerChapter), 0);
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 1));
+  EXPECT_EQ(notesLost(epub, 2 * kPerChapter), 0);
+  EXPECT_FALSE(fs::exists(parkedIndex(*epub)));
+}
+
 TEST(FootnotePreviewStore, NoTextWhereThereIsNone) {
   const std::string dir = freshDir("no_text");
   const std::string book = makeManyNotesBook(dir, /*chapters=*/1, /*notesPerChapter=*/3);

@@ -493,7 +493,7 @@ blob                    count x { u16 textLen, text }, at most 240 bytes of text
 index (at indexOffset)  count x { u32 keyHash, u32 blobOffset }, sorted by keyHash
 ```
 
-The key is FNV-1a (32-bit) of `"<targetSpineIndex>#<fragment>"`. Each pass writes its notes over the old index and a merged index after them; while it runs, the old index is parked in `footnotes.bin.idx`. A store with another magic or version, or whose index does not end the file, is deleted and started again. Version 3 trims Unicode spaces at a note's edges and stores no note made of nothing else; version 4 resolves a caller's href against its chapter's folder.
+The key is FNV-1a (32-bit) of `"<targetSpineIndex>#<fragment>"`. Each pass writes its notes over the old index and a merged index after them; while it runs, the old index is parked in `footnotes.bin.idx`. While that file is there and holds `count` rows, it is the index: a lookup during a pass reads it, and the pass after a power cut puts it back into the store first. A store with another magic or version, or whose index does not end the file, is deleted and started again. Version 3 trims Unicode spaces at a note's edges and stores no note made of nothing else; version 4 resolves a caller's href against its chapter's folder.
 
 ## `progress.bin`
 
