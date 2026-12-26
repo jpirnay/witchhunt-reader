@@ -298,3 +298,11 @@ browsers' in places: its Big5 takes a lone 0xFF for a character.
 
 - The size cap and the shape rule: first guesses, to set on real files.
 - The converter's limits were set and tried on the same files, few of them novels.
+- **A text with more than 8,000 chapters** (`kMaxSpines` in `TextBook.cpp`, a Markdown file's sections of 64 KB
+  included) has no contents entries after number 8,000: the rest of the file is that one chapter. It is laid out in one
+  piece, stops at 10,000 pages (`Page::MAX_PAGES_PER_SECTION`), and nothing tells the reader. Read from the code; no
+  such file is known, the longest here has 1,732 chapters. The limit stands for the heap of the C3 boards, where
+  `BookMetadataCache::buildBookBin()` keeps an entry a chapter. Next step: once the file has more chapters than that,
+  several of them share a spine item, as a Markdown file's headings do (`TextFormat::headingsShareItems`), so that the
+  number of items stays under the limit and every chapter has its entry. Until then the book could at least say that its
+  contents list is cut.
