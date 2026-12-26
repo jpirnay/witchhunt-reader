@@ -303,6 +303,62 @@ TEST_F(ChapterStartTest, ATableRowsIdNamesItsPage) {
   }
 }
 
+// An error in the markup ends the chapter, and the table that is open there with the rows it still holds: their ids
+// name the pages those rows come to, and one that waits for what is lost names the last page there is.
+TEST_F(ChapterStartTest, TheIdsOfATableTheMarkupBreaksOffIn) {
+  const auto rows = [](const int count) {
+    std::string out = "<table>";
+    for (int i = 0; i < count; ++i) {
+      const std::string n = std::to_string(i);
+      out += "<tr id=\"row" + n + "\"><td id=\"cell" + n + "\">R" + n + "x</td><td>beside it</td></tr>";
+    }
+    return out;
+  };
+  const auto pageWith = [this](const std::string& text) {
+    int page = 0;
+    while (page < section->pageCount && shown(page).find(text) == std::string::npos) ++page;
+    return page;
+  };
+  const std::string lost = "</oops></td></tr></table><p>lost</p>";
+  // Few enough for one page, and as many as leave the last page's rows waiting nearly none, some and many.
+  for (const int count : {1, 20, 40, 41, 42, 43, 44, 45, 70}) {
+    for (const std::vector<std::string>& places : {std::vector<std::string>{}, {"last"}}) {
+      SCOPED_TRACE(std::to_string(count) + (places.empty() ? "" : ", the last row in the contents list"));
+      ASSERT_NO_FATAL_FAILURE(layOut(kBefore + rows(count) + "<tr id=\"last\"><td id=\"in\">LASTx" + lost, places));
+      ASSERT_EQ(section->pageCount - 1, pageWith("LASTx"));
+      EXPECT_EQ(section->pageCount, pageWith("lost"));
+      for (int i = 0; i < count; ++i) {
+        const std::string n = std::to_string(i);
+        const int page = pageWith("R" + n + "x");
+        ASSERT_LT(page, section->pageCount) << n;
+        EXPECT_EQ(section->getPageForAnchor("row" + n), page) << n;
+        EXPECT_EQ(section->getPageForAnchor("cell" + n), page) << n;
+      }
+      EXPECT_EQ(section->getPageForAnchor("last"), section->pageCount - 1);
+      EXPECT_EQ(section->getPageForAnchor("in"), section->pageCount - 1);
+    }
+    // The row's cell is lost, and what stood in the row above is not.
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + rows(count) + "<tr id=\"last\"><td>" + lost, {"last"}));
+    EXPECT_LT(pageWith("R" + std::to_string(count - 1) + "x"), section->pageCount) << count;
+    const auto page = section->getPageForAnchor("last");
+    ASSERT_TRUE(page) << count;
+    EXPECT_EQ(*page, section->pageCount - 1) << count;
+  }
+}
+
+// So does an id outside a table that waits for a block the error takes away. (SaxParser reports a start tag with what
+// follows it, so one the error follows at once is not seen at all.)
+TEST_F(ChapterStartTest, AnIdBeforeAMarkupErrorNamesTheLastPage) {
+  for (const std::string end : {"<a id=\"ch3\"></a></oops>", "<h2 id=\"ch3\"> </oops></h2>",
+                                "<h2 id=\"ch3\"><b></oops></b></h2>", "<div id=\"ch3\"><p></oops>"}) {
+    SCOPED_TRACE(end);
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + kText + end + "<p>lost</p>"));
+    ASSERT_EQ(section->pageCount, 1);
+    EXPECT_NE(shown(0).find("More of it."), std::string::npos);
+    EXPECT_EQ(section->getPageForAnchor("ch3"), 0);
+  }
+}
+
 // Word processors set an empty line above a heading. Alone on its page it is not left behind as a blank one.
 TEST_F(ChapterStartTest, ABlankLineAloneIsNoPage) {
   for (const std::string heading :
