@@ -785,9 +785,7 @@ void EpubReaderActivity::onEnter() {
     placeIsOurs = false;
   }
   navTarget.asOpened = true;
-  // The start of a book whose place is lost is not one the reader went back to: known as our last push, the server's
-  // record would be overwritten with it (keptPlace).
-  if (!placeIsOurs) LastPushFile::save(epub->getCachePath(), std::nullopt);
+  if (!placeIsOurs && !unreadPlace_.waiting()) forgetLastPush();
 
   // A place that could not be read is one all the same: a session that applied nothing leaves it.
   applyPendingSyncSession(hadSavedProgress || unreadPlace_.waiting());
@@ -7027,12 +7025,20 @@ void EpubReaderActivity::goToSavedPlace(const EpubProgressRecord& record) {
           record.paragraph ? *record.paragraph : -1);
 }
 
+// The start of a book whose place is lost is not one the reader went back to: known as our last push, the server's
+// record would be overwritten with it (keptPlace). A place only waited for is not lost: come back without the record,
+// the reader would be thrown forward to an old push of theirs.
+void EpubReaderActivity::forgetLastPush() { LastPushFile::save(epub->getCachePath(), std::nullopt); }
+
 bool EpubReaderActivity::maySavePlace() {
   if (savedPlaceFound_.load(std::memory_order_acquire)) return false;  // loop() is about to go there
   uint8_t data[EpubProgressRecord::kMaxSize];
   size_t size = 0;
   switch (unreadPlace_.beforeSave("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size)) {
     case UnreadPlace::Save::Write:
+      return true;
+    case UnreadPlace::Save::Lost:
+      forgetLastPush();
       return true;
     case UnreadPlace::Save::PutOff:
       return false;
@@ -7042,7 +7048,10 @@ bool EpubReaderActivity::maySavePlace() {
   savedPlace_ = savedPlaceIn(data, size);
   // No place, as at the open. A text's may be of the old form, which loop() moves first: the move needs that task's
   // stack.
-  if (!savedPlace_ && !isTextFile(epub->format())) return true;
+  if (!savedPlace_ && !isTextFile(epub->format())) {
+    forgetLastPush();
+    return true;
+  }
   savedPlaceFound_.store(true, std::memory_order_release);
   return false;
 }

@@ -1227,6 +1227,8 @@ class EpubReaderActivity final : public Activity {
   // Whether the place shown may be saved: not over one that is on the card and has not been read yet (UnreadPlace).
   // Found at last, loop() goes there.
   bool maySavePlace();
+  // The place on the card is lost, or there never was one.
+  void forgetLastPush();
   // The place a record names, none for a torn one, one of the old form or a chapter the book does not have.
   std::optional<EpubProgressRecord> savedPlaceIn(const uint8_t* data, size_t size) const;
   // What the old readers of text files left (TxtStateMigration), at the open, or from loop() where it could not be read
