@@ -2611,6 +2611,13 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     Storage.remove(filePath.c_str());
     if (st.cssParser) st.cssParser->clear();
   };
+  if (visitor.anchorsLost()) {
+    // Kept, the file would say for good that the chapter has no ids: every link into it, and every contents entry
+    // inside it, would lead to its first page.
+    LOG_ERR("SCT", "The card did not take the ids of spine %d", spineIndex);
+    dropFile();
+    return BuildPhaseResult::Failed;
+  }
   const bool parseComplete = st.streamOk && st.finalizeOk && st.parserStreamOk;
   bool success = parseComplete;
   const bool hasParsedPages = pageCount > 0;

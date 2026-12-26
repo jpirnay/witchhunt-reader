@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -103,6 +104,44 @@ TEST_F(SectionTables, AFileTheCardDidNotTakeWholeIsNotKept) {
   // The card takes writes again: the same file as at first.
   ASSERT_TRUE(build());
   EXPECT_EQ(files(), whole);
+}
+
+// The ids go to a file of their own while the chapter is laid out. When the card refuses a part of it and takes writes
+// again before the end, only that file is short: the chapter used to be kept with no ids at all, and every link into it
+// led to its first page.
+TEST_F(SectionTables, AChapterWhoseIdsWereRefusedIsNotKept) {
+  // All ids on the first page, which goes to the card after them: up to then only their file grows.
+  std::string body = "<p>";
+  for (int i = 0; i < 100; ++i) {
+    body += "<a id=\"" + std::string(200, 'x') + std::to_string(i) + "\"/>w ";
+  }
+  body += "</p>\n";
+  for (int i = 0; i < 400; ++i) body += "<p>The text after them.</p>\n";
+  const auto epub = syntheticBook(work_, 1, body);
+  auto params = pages();
+  params.viewportHeight = 800;
+
+  const host_clock::Ticking tick(1);
+  Section section(epub, 0, renderer_);
+  Section::BuildStep step = Section::BuildStep::More;
+  int steps = 0;
+  bool refused = false;
+  while (step == Section::BuildStep::More && steps < 10000) {
+    step = section.stepSectionBuild(params, /*budgetMs=*/1, {}, /*skipEviction=*/true);
+    ++steps;
+    const int percent = section.activeBuildPercent();
+    // 100 ids are about two thirds of the chapter.
+    const bool cut = section.hasActiveBuild() && percent > 10 && percent < 40;
+    refused = refused || cut;
+    HalFile::failWritesFrom = cut ? 1024 : -1;
+  }
+  ASSERT_TRUE(refused) << "the build was not cut into enough steps: " << steps;
+  EXPECT_EQ(step, Section::BuildStep::Failed);
+  EXPECT_TRUE(files().empty());
+
+  Section again(epub, 0, renderer_);
+  ASSERT_TRUE(again.createSectionFile(params, {}, /*skipEviction=*/true));
+  EXPECT_EQ(again.getPageForAnchor(std::string(200, 'x') + "99"), std::optional<uint16_t>(0));
 }
 
 }  // namespace
