@@ -236,10 +236,11 @@ void ReadingProfileActivity::askDelete() {
   const ReadingProfile* profile = profiles_.find(id_);
   if (profile == nullptr) return;
   startActivityForResult(
-      std::make_unique<ConfirmationActivity>(
-          renderer, mappedInput,
-          ConfirmationActivity::Question{
-              .headline = profile->name, .message = tr(STR_DELETE_PROFILE), .acceptLabel = StrId::STR_DELETE}),
+      std::make_unique<ConfirmationActivity>(renderer, mappedInput,
+                                             ConfirmationActivity::Question{.headline = profile->name,
+                                                                            .message = tr(STR_DELETE_PROFILE),
+                                                                            .acceptLabel = StrId::STR_DELETE,
+                                                                            .messageMaxLines = 8}),
       [this](const ActivityResult& result) {
         if (!result.isCancelled) deleteProfile();
       });
