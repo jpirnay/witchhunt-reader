@@ -145,7 +145,20 @@ std::optional<EpubImageManifest::Record> EpubImageManifest::findRecord(const uin
 
 std::optional<EpubImageManifest::Record> EpubImageManifest::findStored(const uint64_t key) {
   if (storedCount_ == 0) return std::nullopt;
-  if (!stored_ && !Storage.openFileForRead("IMF", cachePath_ + kImagesBinFile, stored_)) return std::nullopt;
+  // A card that failed for a moment is asked once more. Given up, the picture's header is read anew from the EPUB, and
+  // where the card fails that as well, the chapter is laid out with the alt text in its place.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    if (!stored_ && !Storage.openFileForRead("IMF", cachePath_ + kImagesBinFile, stored_)) continue;
+    bool cardError = false;
+    const auto found = searchStored(key, cardError);
+    if (!cardError) return found;
+    stored_.close();
+  }
+  LOG_ERR("IMF", "images.bin: a record cannot be read, card error");
+  return std::nullopt;
+}
+
+std::optional<EpubImageManifest::Record> EpubImageManifest::searchStored(const uint64_t key, bool& cardError) {
   static_assert(sizeof(Record) == kRecordBytes);
   // The record is among [low, high), its key between the two beside those. The keys are hashes, spread evenly: every
   // other step goes to where the key would stand among them. Of 1,000 records that reads five on average, in two or
@@ -161,9 +174,8 @@ std::optional<EpubImageManifest::Record> EpubImageManifest::findStored(const uin
     Record r;
     if (!stored_.seek(kStoredHeaderBytes + at * kRecordBytes) ||
         stored_.read(&r, kRecordBytes) != static_cast<int>(kRecordBytes)) {
-      LOG_ERR("IMF", "images.bin: cannot read record %u of %u", static_cast<unsigned>(at),
-              static_cast<unsigned>(storedCount_));
-      return std::nullopt;  // the image's header is read again
+      cardError = true;
+      return std::nullopt;
     }
     const uint64_t found = keyOf(r);
     if (found == key) return r;

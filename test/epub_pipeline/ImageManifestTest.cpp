@@ -387,6 +387,29 @@ TEST_F(ImageManifestFixture, ALongListIsLookedUpOnTheCard) {
   }
 }
 
+// One failed read does not lose a size that is known, and a card that goes on failing does not make it one that is not.
+TEST_F(ImageManifestFixture, AFailedReadOfTheListIsTriedAgain) {
+  const std::string name = "OEBPS/images/p.jpg";
+  writeSizes(cacheDir + "/images.bin", {name});
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  constexpr long kFirstRecord = 3;  // after the version and the count
+  ImageDimensions d = {0, 0};
+
+  HalFile::failReadAt = kFirstRecord;
+  HalFile::failReadAtTimes = 1;
+  EXPECT_TRUE(manifest.find(name, d));
+  EXPECT_EQ(d.width, 1);
+
+  HalFile::failReadAt = kFirstRecord;
+  HalFile::failReadAtTimes = -1;
+  EXPECT_FALSE(manifest.find(name, d));
+  HalFile::failReadAt = -1;
+  EXPECT_TRUE(manifest.find(name, d));
+  EXPECT_EQ(manifest.entryCount(), 1u);
+  manifest.persistIfDirty();
+}
+
 // The sizes found since come into it, wherever they stand among the others.
 TEST_F(ManyImagesFixture, NewImagesComeIntoALongList) {
   std::vector<std::string> names;

@@ -160,7 +160,9 @@ class EpubImageManifest {
   // still has the dimensions -- the image is answered, just not remembered).
   bool insertEntry(uint64_t key, const ImageDimensions& dims);
   std::optional<Record> findRecord(uint64_t key);
+  // In images.bin. None as well where the card fails twice: the image's header is read again then.
   std::optional<Record> findStored(uint64_t key);
+  std::optional<Record> searchStored(uint64_t key, bool& cardError);
   // Writes images.bin anew with the added records in it. They stay in memory where that fails, and images.bin is as it
   // was.
   bool mergeAdded();
