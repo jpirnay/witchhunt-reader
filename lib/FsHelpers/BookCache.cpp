@@ -61,10 +61,10 @@ Sweep sweepFolder(const std::string& path, const unsigned long startMs, const un
 
 }  // namespace
 
-// Not kosync_push.bin: our last push, kept only to spare the sync screen a chapter inflate, and it
-// names its place by page number in the layout that is being cleared.
+// kosync_push.bin says which record on the sync server is this reader's own: without it, a reader who went back in the
+// book is thrown forward to that record at the next sync.
 bool isReadingState(const std::string_view name) {
-  return name == "progress.bin" || name == "linkstack.bin" || name == "bookmarks.bin" ||
+  return name == "progress.bin" || name == "linkstack.bin" || name == "bookmarks.bin" || name == "kosync_push.bin" ||
          name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin";
 }
 

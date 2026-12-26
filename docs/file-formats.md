@@ -85,7 +85,7 @@ on.
 `Epub`, `Xtc` and `Txt` constructors; `ReaderActivity::bookCacheDir`). TXT and Markdown books share
 `txt_`. Settings → System → Clear Reading Cache (`ClearCacheActivity`, which also removes
 `fontprev/` and `aside_0/`) and a book's Delete Book Cache clear them through `BookCache` (`lib/FsHelpers/`):
-**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`,
+**Keep** leaves the reading state, `progress.bin`, `linkstack.bin`, `bookmarks.bin`, `kosync_push.bin`,
 `koreader_syncmethod.txt`, `overrides.bin` and an old `index.bin` (`BookCache::isReadingState`), and removes the rest;
 **Reset** removes the directory whole.
 
@@ -122,7 +122,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (1) | The link Back stack: [below](#linkstackbin) |
 | `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (7) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
 | `bodysize.bin` | EPUB, TXT, Markdown | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
-| `kosync_push.bin` | EPUB | `LastPush::kVersion` (1) | Our last KOReader push: [below](#kosync_pushbin) |
+| `kosync_push.bin` | EPUB | `LastPush::kVersion` (2) | Our last KOReader push: [below](#kosync_pushbin) |
 | `koreader_docid.txt`, `koreader_syncmethod.txt` | EPUB | none | The KOReader document id, after the file size and fingerprint it was computed for, and the match method learned for the book |
 | `index.bin` | TXT, Markdown | `TXT_VERSION` (2, magic `TXTI`), `MD_VERSION` (12, `MKDI`), `LineIndexHeader.h` | The page offsets of the reader these files had before the EPUB reader took them. The first open finds the old progress and a TXT's old bookmarks by it and removes it (`TxtStateMigration`) |
 | `page_<n>.bw1`, `page_<n>.gr2` | XTC | none | Up to four pages' planes, transposed for drawing (`Xtc::kPageCacheMax`) |
@@ -548,10 +548,10 @@ The body family's files sit in `fonts/`, accent family n's in `fonts/accent<n>/`
 
 ## `kosync_push.bin`
 
-Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written by `KOReaderSyncActivity::saveOwnLastPush`). A server record with the same document id and XPath is this push, so the sync screen takes its position from here instead of mapping the XPath back through the chapter.
+Our own last successful KOReader push of the book (`LastPush` in `lib/KOReaderSync/LastPushCache.h`, written through `LastPushFile` by the sync screen and by the silent pushes). A server record with the same document id and XPath is this push: the sync screen takes its position from here instead of mapping the XPath back through the chapter, and it never moves the reader on (`keptPlace`).
 
 ```text
-u8  version             LastPush::kVersion (1)
+u8  version             LastPush::kVersion (2); 1 (up to 2.60.0-rc.1) ends before the percentage
     documentId          32 ASCII hex characters, no terminator
 u8  xpathLen            1..191
     xpath               no terminator
@@ -559,9 +559,10 @@ s32 spine
 s32 page
 u32 visibleOffset       the page's visible-text offset (see the paragraph LUT above)
 u8  hasVisibleOffset
+u32 percentage          of the whole book, in billionths; 0xFFFFFFFF: none sent
 ```
 
-The file is exactly `47 + xpathLen` bytes; anything else reads as no cached push. Only a push that carried the page's visible-text offset is recorded; any other push removes the file, so it always holds the last push or nothing.
+The file is exactly `51 + xpathLen` bytes (version 1: `47 + xpathLen`); anything else reads as no cached push. A push without the page's visible-text offset is recorded with `hasVisibleOffset` 0 (the silent pushes) and is no position for the sync screen; one whose XPath does not fit removes the file, so it always holds the last push or nothing. So does opening the book without a readable `progress.bin`: its start must not win over the server's record as a place gone back to. An XPath that names only the chapter (`/body/DocFragment[N]/body`, sent for a chapter without text, as a page of a comic, and for one that could not be read) is the same for every place in it: such a record is this push only when its percentage is the same too, to 0.001 %, and it carries no offset.
 
 ## `details.bin`
 

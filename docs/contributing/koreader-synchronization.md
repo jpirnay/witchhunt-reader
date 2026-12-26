@@ -87,7 +87,9 @@ The synchronization strategy therefore combines:
 - [lib/KOReaderSync/LastPushCache.h](../../lib/KOReaderSync/LastPushCache.h)
   - Our own last successful push of a book (`kosync_push.bin` in its cache directory): document
     id, XPath, spine, page and content offset. A server record that is exactly that push needs
-    no mapping. Host-tested in `test/progress_comparison/LastPushCacheTest.cpp`.
+    no mapping, and does not move the reader on (`keptPlace`, below). Host-tested in
+    `test/progress_comparison/LastPushCacheTest.cpp`; read and written by `LastPushFile`
+    (`src/activities/reader/LastPushFile.h`).
 
 ### XPath indexing facade
 
@@ -206,6 +208,15 @@ end of the previous chapter (#268's family).
 5. **Unknown**: neither percentage is usable. The sync screen asks, in smart mode too, and the
    wake pull hands off to it. The auto-push on close uploads: it skips only when the server is
    ahead or already at this page.
+
+**Our own older record does not win.** Where a sync settles it without asking, `keptPlace()` says which
+place stands: the one further along, unless the record is exactly our own last push. The reader has moved
+since that push, so a place before it is one the user went back to: it is kept and uploaded, by the wake pull,
+the sync screen in smart mode and the auto-push on close. A record of another device that is further along
+wins as before. The two are told apart by document id and XPath, because every reader of ours sends the same
+device id; where the XPath names a chapter alone (one without text, such as a page of a comic), by the
+percentage too. The menu's pull always applies the record. A book opened without a saved place forgets its last
+push, so that the start of the book is not taken for a place gone back to.
 
 The remote side of a comparison is `ProgressMapper::peekRemote()` (string-only) wherever the
 chapter has not been inflated yet: the wake pull and the auto-push preflight decide without an

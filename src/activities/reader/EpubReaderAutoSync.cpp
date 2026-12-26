@@ -10,6 +10,7 @@
 #include "CrossPointState.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
+#include "LastPushFile.h"
 #include "ProgressComparison.h"
 #include "activities/ActivityManager.h"
 
@@ -183,6 +184,7 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
 
   KOReaderSyncClient::Error result = job.result;
   KOReaderProgress remote = std::move(job.remote);
+  std::string remoteHash = std::move(job.primaryHash);
   if (smart && job.altResult == KOReaderSyncClient::OK && !job.altHash.empty() &&
       (result == KOReaderSyncClient::NOT_FOUND ||
        selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage) ==
@@ -191,6 +193,7 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
     LOG_INF("AutoSync", "Wake pull: found remote progress under the alternate id; adopting it");
     KOReaderDocumentId::saveLearnedMatchMethod(path, altMethod);
     remote = std::move(job.altRemote);
+    remoteHash = std::move(job.altHash);
     result = KOReaderSyncClient::OK;
   }
 
@@ -215,27 +218,30 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   const ProgressPpb localPercentage = ProgressMapper::percentageFor(epub, currentSpineIndex, page, total);
   const ProgressComparison comparison = compareProgress(localReadingPosition(*section, currentSpineIndex, page),
                                                         localPercentage, peek(remote), remote.percentage);
-  switch (comparison) {
-    case ProgressComparison::Synchronized:
+  const bool ownRecord =
+      LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress, remote.percentage).has_value();
+  switch (keptPlace(comparison, ownRecord)) {
+    case SyncKeeps::Both:
       AUTOSYNC_STATE.markSynced(path, currentSpineIndex, page);
       LOG_DBG("AutoSync", "Wake pull: remote matches local (%lu ppb at %s); nothing to do",
               static_cast<unsigned long>(remote.percentage ? remote.percentage->ppb() : 0), remote.progress.c_str());
       return false;
-    case ProgressComparison::LocalAhead:
+    case SyncKeeps::Local:
       if (smart) {
-        LOG_DBG("AutoSync", "Wake pull: local ahead, uploading silently");
+        LOG_DBG("AutoSync", "Wake pull: %s, uploading silently",
+                ownRecord ? "the record is our own last push" : "local ahead");
         silentUploadCurrentPosition();
         return false;
       }
       break;
-    case ProgressComparison::RemoteAhead:
+    case SyncKeeps::Remote:
       if (smart) {
         LOG_DBG("AutoSync", "Wake pull: remote ahead, applying silently");
         silentApplyRemote(remote);
         return false;
       }
       break;
-    case ProgressComparison::Unknown:
+    case SyncKeeps::Unknown:
       LOG_DBG("AutoSync", "Wake pull: cannot tell which side is further; asking");
       break;
   }
