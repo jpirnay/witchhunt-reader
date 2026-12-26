@@ -42,6 +42,14 @@ bool replaceKeeping(const char* fromPath, const char* destPath, std::string& kep
 // removing. True when the file went back, so a loader that found none can read it now.
 bool recover(const char* path);
 
+// For the same files: whether there is neither one at `path` nor one set aside. False too when the card gives an error
+// for either: nothing is then to be made anew over what may be there.
+bool isMissing(const char* path);
+
+// For the same files: removes the one at `path` and one set aside, which a loader would take for it. False when either
+// may still be there.
+bool removeOwn(const char* path);
+
 // recover(), then replace(), for the same files. A left-over .old made replace() refuse every later
 // save of the file, for good.
 bool replaceOwn(const char* fromPath, const char* destPath);

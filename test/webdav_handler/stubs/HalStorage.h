@@ -171,6 +171,8 @@ class HalStorage {
   }
 
   bool exists(const char* path) { return find(path).has_value(); }
+  enum class Found : uint8_t { Yes, No, Unknown };
+  Found lookUp(const char* path) { return exists(path) ? Found::Yes : Found::No; }
   HalFile open(const char* path, int = 0) {
     HalFile file;
     file.key_ = "?";  // tried, like the HAL's handle on a failed open: close() is legal on it

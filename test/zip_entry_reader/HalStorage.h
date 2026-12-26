@@ -540,12 +540,19 @@ class HalStorage {
   // Test fault injection: this many exists() calls report nothing there, as the device's does when it cannot read the
   // directory (it opens the path). -1: all of them, until reset to 0.
   static inline int failLookups = 0;
+  static inline std::string failLookupsOf;  // and every one of this path
   bool exists(const char* path) {
+    if (failLookupsOf == path) return false;
     if (failLookups != 0) {
       if (failLookups > 0) --failLookups;
       return false;
     }
     return std::filesystem::exists(path);
+  }
+  enum class Found : uint8_t { Yes, No, Unknown };
+  Found lookUp(const char* path) {
+    const bool cardError = failLookups != 0 || failLookupsOf == path;
+    return exists(path) ? Found::Yes : cardError ? Found::Unknown : Found::No;
   }
   // The device counts the firmware's own writes, for caches keyed on the card's contents; a host
   // test changes its tree between runs, not under a cache. Only a change found by looking

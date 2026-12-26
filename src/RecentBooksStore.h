@@ -101,15 +101,30 @@ class RecentBooksStore {
   static bool isMissing(const RecentBook& book);
 
   // The EPUB's own reader settings, from its folder (BookReaderOverridesFile); none for another book or one without.
-  BookReaderOverrides readerOverrides(const std::string& path) const;
-  // Saves the EPUB's own reader settings in its folder. False when the save failed.
-  bool setReaderOverrides(const std::string& path, const BookReaderOverrides& overrides);
+  // None too when they could not be read (logged).
+  BookReaderOverrides readerOverrides(const std::string& path);
+  // The EPUB at `path` is open in the reader, with `overrides` for its own settings: what readerOverrides() gave it.
+  // setReaderOverrides() goes by them.
+  void holdReaderOverrides(const std::string& path, const BookReaderOverrides& overrides);
+  // Saves the EPUB's own reader settings in its folder. Of the book open in the reader only what `overrides` has
+  // otherwise than the set it held, or saved, last goes into those on the card, and `overrides` comes back as the card
+  // then has them: where the reader opened the book without its settings, as they could not be read, they are not lost,
+  // and the reader has them from here on. False when they could not be saved, or still not be read: `overrides` is as
+  // it was, and the next save brings its changes too.
+  bool setReaderOverrides(const std::string& path, BookReaderOverrides& overrides);
 
   // Where the list lives, for a test: recent-books.bin and the recent.json it moves from; nullptr for the card's. The
   // strings must outlive their use.
   void useFilesForTest(const char* binPath, const char* legacyJsonPath);
 
  private:
+  // The book open in the reader, and its own settings as the reader last read or saved them.
+  struct Held {
+    std::string path;
+    BookReaderOverrides overrides;
+  };
+
+  Held held_;
   const char* binPath_ = nullptr;
   const char* legacyJsonPath_ = nullptr;
 };

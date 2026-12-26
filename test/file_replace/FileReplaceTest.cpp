@@ -214,6 +214,38 @@ TEST_F(FileReplaceTest, RecoverKeepsACopyThatCannotBePutBack) {
 }
 
 // Cut before the old copy was removed: every later replace() refused over it.
+// Neither the file nor the one set aside: what a store begun anew needs to know, and a card error does not tell.
+TEST_F(FileReplaceTest, AFileIsMissingOnlyWithoutItsCopyAndWithoutACardError) {
+  EXPECT_TRUE(FileReplace::isMissing("/a.bin"));
+  Storage.put("/a.bin.old", "old");
+  EXPECT_FALSE(FileReplace::isMissing("/a.bin"));
+  Storage.remove("/a.bin.old");
+  for (const char* const path : {"/a.bin", "/a.bin.old"}) {
+    SCOPED_TRACE(path);
+    Storage.failLookup = {HalStorage::key(path)};
+    EXPECT_FALSE(FileReplace::isMissing("/a.bin"));
+    Storage.failLookup.clear();
+  }
+}
+
+TEST_F(FileReplaceTest, AnOwnFileIsRemovedWithItsCopy) {
+  EXPECT_TRUE(FileReplace::removeOwn("/a.bin")) << "nothing there is as good as removed";
+  Storage.put("/a.bin", "new");
+  Storage.put("/a.bin.old", "old");
+  EXPECT_TRUE(FileReplace::removeOwn("/a.bin"));
+  EXPECT_TRUE(FileReplace::isMissing("/a.bin"));
+}
+
+TEST_F(FileReplaceTest, AnOwnFileTheCardGaveAnErrorForIsNotTakenForRemoved) {
+  Storage.put("/a.bin", "new");
+  Storage.failLookup = {HalStorage::key("/a.bin")};
+  EXPECT_FALSE(FileReplace::removeOwn("/a.bin"));
+  Storage.failLookup = {HalStorage::key("/a.bin.old")};
+  EXPECT_FALSE(FileReplace::removeOwn("/a.bin"));
+  Storage.failLookup.clear();
+  EXPECT_FALSE(FileReplace::isMissing("/a.bin"));
+}
+
 TEST_F(FileReplaceTest, AReplaceOfAnOwnFileIsNotRefusedOverALeftOver) {
   Storage.put(kBook, "old");
   Storage.put(kAside, "older");

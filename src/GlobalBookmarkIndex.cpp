@@ -100,7 +100,7 @@ void GlobalBookmarkIndex::load() {
 
   FsFile f;
   if (!Storage.openFileForRead("GBI", FILE_PATH, f)) {
-    if (Storage.exists(FILE_PATH)) {
+    if (!FileReplace::isMissing(FILE_PATH)) {
       // Not loaded, as without memory below: every book's bookmarks are in there.
       LOG_ERR("GBI", "Cannot open the global bookmarks file");
       return;
@@ -177,7 +177,7 @@ bool GlobalBookmarkIndex::hasAny() const {
   FsFile f;
   if (!Storage.openFileForRead("GBI", FILE_PATH, f)) {
     // One that is there and does not open is asked again, not remembered as empty.
-    if (!Storage.exists(FILE_PATH)) noteFileHolds(false);
+    if (FileReplace::isMissing(FILE_PATH)) noteFileHolds(false);
     return false;
   }
   uint8_t version = 0;

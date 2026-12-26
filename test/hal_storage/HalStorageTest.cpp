@@ -74,7 +74,7 @@ class RamCard final : public FsBlockDeviceInterface {
 
   bool isBusy() override { return false; }
   bool readSector(const Sector_t sector, uint8_t* dst) override {
-    if (sector >= sectors_) return false;
+    if (sector >= sectors_ || failReads) return false;
     ++reads_;
     const auto it = data_.find(sector);
     if (it == data_.end()) {
@@ -92,6 +92,7 @@ class RamCard final : public FsBlockDeviceInterface {
   }
   Sector_t sectorCount() override { return sectors_; }
   size_t reads() const { return reads_; }  // sectors read from the card so far
+  bool failReads = false;                  // every read answers with an error
 
   using Sector = std::array<uint8_t, 512>;
   bool logWrites = false;  // keep every sector written from here on, in order
@@ -761,6 +762,43 @@ TEST_P(HeldFolderTest, AFirstOpenWalksSlashCrosspointTwice) {
   EXPECT_GT(walk, 30u) << "too few book folders to tell a walk of /.crosspoint";
   EXPECT_LE(reads, 2 * walk + 8) << "a walk of /.crosspoint reads " << walk;
   EXPECT_EQ(contents((folder + "/spine.bin.tmp").c_str()), "spine");
+}
+
+// exists() answers false for a file that is not there and for a card that gave an error. A store that took the second
+// for the first started its file anew, over the one it had. The error passes: the next lookup finds the file.
+TEST_P(HeldFolderTest, ALookupTellsAMissingFileFromACardThatGaveAnError) {
+  using Found = HalStorage::Found;
+  makeBookFolders(200);
+  write("/other.txt", "elsewhere");
+  for (const std::string& path : {in(0, "overrides.bin"), in(1, "spines/0/1.bin"), bookFolder(2) + "/deep.bin",
+                                  std::string("/.crosspoint/ble-remotes.bin"), std::string("/book.txt")}) {
+    SCOPED_TRACE(path);
+    if (path.find("/spines/") != std::string::npos) ASSERT_TRUE(Storage.mkdir(in(1, "spines/0").c_str()));
+    write(path.c_str(), "kept");
+    for (const bool held : {true, false}) {
+      SCOPED_TRACE(held ? "its folder held" : "no folder held");
+      if (held) {
+        EXPECT_TRUE(Storage.exists(path.c_str()));
+      } else {
+        Storage.prepareForSleep();
+      }
+      EXPECT_EQ(contents("/other.txt"), "elsewhere");  // the sector SdFat keeps is none of the lookup's
+
+      card_.failReads = true;
+      EXPECT_FALSE(Storage.exists(path.c_str()));
+      EXPECT_EQ(Storage.lookUp(path.c_str()), Found::Unknown);
+      card_.failReads = false;
+
+      EXPECT_EQ(Storage.lookUp(path.c_str()), Found::Yes);
+      EXPECT_TRUE(Storage.exists(path.c_str()));
+      EXPECT_EQ(Storage.lookUp((path + ".none").c_str()), Found::No);
+      EXPECT_EQ(contents(path.c_str()), "kept");
+    }
+  }
+  EXPECT_EQ(Storage.lookUp(bookFolder(3).c_str()), Found::Yes);
+  EXPECT_EQ(Storage.lookUp("/.crosspoint/epub_42/overrides.bin"), Found::No);
+  EXPECT_EQ(Storage.lookUp("/no-folder/book.txt"), Found::No);
+  EXPECT_EQ(Storage.lookUp(("/" + std::string(300, 'n')).c_str()), Found::Unknown) << "too long to be looked for";
 }
 
 // Whatever may make the folder lets go of what was found: each of these makes it after it was found missing, and what

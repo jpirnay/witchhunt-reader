@@ -150,7 +150,8 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
 
 - SD access goes through `Storage` / `HalFile`. `FsFile` is an alias of `HalFile` outside the HAL. Never
   use SdFat, `SDCardManager`, `EInkDisplay` or `InputManager` directly outside `lib/hal`. A `HalFile`
-  closes in its destructor. `close()` on a handle that was never opened asserts.
+  closes in its destructor. `close()` on a handle that was never opened asserts. `exists()` is false for a card error
+  too: a store that starts its file anew when there is none asks `lookUp()`.
 - `HalStorage` keeps the last `/.crosspoint/<folder>` it found open and finds paths inside it from there
   (`HeldFolder`, `lib/hal/HalStorage.cpp`): finding a book folder among hundreds took up to 24 ms a lookup on
   the X3. It also remembers the one it last found missing, which a first open asks after a dozen times. Inside

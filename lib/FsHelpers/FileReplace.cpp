@@ -73,6 +73,21 @@ bool recover(const char* path) {
   return true;
 }
 
+bool isMissing(const char* path) {
+  using Found = HalStorage::Found;
+  return Storage.lookUp(path) == Found::No && Storage.lookUp((std::string(path) + kAsideSuffix).c_str()) == Found::No;
+}
+
+bool removeOwn(const char* path) {
+  using Found = HalStorage::Found;
+  const auto gone = [](const char* file) {
+    const Found found = Storage.lookUp(file);
+    return found == Found::No || (found == Found::Yes && Storage.remove(file));
+  };
+  // The one set aside first: removed last, it would come back after a cut between the two.
+  return gone((std::string(path) + kAsideSuffix).c_str()) && gone(path);
+}
+
 bool replaceOwn(const char* fromPath, const char* destPath) {
   recover(destPath);
   return replace(fromPath, destPath);

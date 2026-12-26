@@ -824,6 +824,7 @@ void EpubReaderActivity::onEnter() {
   }
   openBookkeeping_.owe(epub->getPath(), epub->getTitle(), epub->getAuthor(), std::move(series));
   settings_ = bookReaderSettings(epub->getPath());
+  RECENT_BOOKS.holdReaderOverrides(epub->getPath(), settings_.own);
   renderer.setTextDarkness(getEffectiveTextDarkness());
   // Found by the builds (adoptBuiltBodySize); taken into account with Normalize Font Size and the book's style on
   // (makeSectionBuildParams).
@@ -4040,10 +4041,26 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next, cons
   return applyBookReaderSettings(std::move(after));
 }
 
+void EpubReaderActivity::saveOwnSettings(BookReaderSettings& settings) const {
+  BookReaderOverrides own = settings.own;
+  if (!RECENT_BOOKS.setReaderOverrides(epub->getPath(), own)) {
+    LOG_ERR("ERS", "The book's own settings could not be saved");
+    return;
+  }
+  if (own == settings.own) return;
+  LOG_INF("ERS", "The book's own settings are read now");
+  if (own.profileOverride == settings.own.profileOverride) {
+    settings.own = std::move(own);
+  } else {
+    settings = bookReaderSettings(std::move(own), settings.traits);
+  }
+}
+
 bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
   if (!epub) {
     return false;
   }
+  saveOwnSettings(after);
 
   // What is only drawn (guide dots, darkness, images in black and white) must not fall through to the section
   // relayout below.
@@ -4057,7 +4074,6 @@ bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
     RenderLock lock(*this);
     settings_ = std::move(after);
   }
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
   if (darknessChanged) renderer.setTextDarkness(textDarkness);
 
   if (layoutUnchanged) {
@@ -10160,6 +10176,7 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optio
 
   BookReaderSettings next = change.scope == LayoutScope::AllBooks ? withoutProfile(settings_) : profiled;
   next.own = std::move(stores.own);
+  saveOwnSettings(next);
   static constexpr const char* kScope[] = {"this book", "all books", "profile"};
   LOG_INF("ERS", "Layout tab: %s, pressed 0x%x, size %u, line step %u, margin %u",
           kScope[static_cast<uint8_t>(change.scope)], static_cast<unsigned>(change.pressed),
@@ -10173,7 +10190,6 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optio
     settings_ = std::move(next);
   }
   if (stores.writeGlobals) settingsSaveOwed_ = true;
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
   return profileKept;
 }
 

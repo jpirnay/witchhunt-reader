@@ -198,6 +198,17 @@ TEST_F(Bookmarks, AnIndexThatCannotBeOpenedIsNotSavedOver) {
   EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());  // and what the failure said is not remembered
 }
 
+// Nor is one the card gave an error for remembered as "no bookmarks".
+TEST_F(Bookmarks, AnIndexTheCardDoesNotFindForAnErrorIsLookedForAgain) {
+  Storage.put(kIndexPath, indexFile(1, indexEntry("/a.epub", {"mine"})));
+  Storage.failOpen.insert(kIndexPath);
+  Storage.failLookup.insert(kIndexPath);
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.hasAny());
+  Storage.failOpen.clear();
+  Storage.failLookup.clear();
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
+}
+
 TEST_F(Bookmarks, AFailedIndexSaveKeepsTheFileItWouldHaveReplaced) {
   const std::string file = indexFile(1, indexEntry("/a.epub", {"x"}));
   Storage.put(kIndexPath, file);
@@ -404,6 +415,22 @@ TEST_F(Bookmarks, AStoreThatCannotBeOpenedIsNotSavedOver) {
   Storage.failOpen.insert(kStorePath);
   store.load(kCache);
   Storage.failOpen.clear();
+  store.toggle(9, 9);
+  store.save();
+  EXPECT_EQ(Storage.content(kStorePath), file);
+}
+
+TEST_F(Bookmarks, AStoreTheCardDoesNotFindForAnErrorIsNotSavedOver) {
+  std::string body;
+  putBookmark(body, 1, 2, "mine");
+  const std::string file = storeFile(1, body);
+  Storage.put(kStorePath, file);
+  BookmarkStore store;
+  Storage.failOpen.insert(kStorePath);
+  Storage.failLookup.insert(kStorePath);
+  store.load(kCache);
+  Storage.failOpen.clear();
+  Storage.failLookup.clear();
   store.toggle(9, 9);
   store.save();
   EXPECT_EQ(Storage.content(kStorePath), file);
