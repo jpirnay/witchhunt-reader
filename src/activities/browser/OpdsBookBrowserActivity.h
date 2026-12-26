@@ -13,6 +13,7 @@
 #include "OpdsServerStore.h"
 #include "network/HttpDownloader.h"
 #include "network/LcpClient.h"
+#include "util/OpdsLoan.h"
 
 /**
  * Activity for browsing and downloading books from an OPDS server, OPDS 1.x (Atom) or 2.0 (JSON).
@@ -104,16 +105,18 @@ class OpdsBookBrowserActivity final : public Activity {
 
   // A library loan between its download and its unlock (network/LcpClient.h).
   struct PendingLoan {
-    std::string license;   // as the catalog sent it: the unlock passes it on whole
-    std::string provider;  // the library, whose passphrase LcpStore remembers
-    std::string hint;      // the library's prompt for that passphrase
-    std::string bookPath;
+    OpdsLoan file;          // the encrypted EPUB, and the earlier loan of it that stays until this one opens
+    std::string license;    // as the catalog sent it: the unlock passes it on whole
+    std::string provider;   // the library, whose passphrase LcpStore remembers
+    std::string hint;       // the library's prompt for that passphrase
     std::string imageHref;  // the cover, fetched once the loan opens
   };
   PendingLoan pendingLoan;
   // The license at licenseUrl, fulfilled by the LCP service into the encrypted EPUB at bookPath.
   HttpDownloader::DownloadError fulfilLoan(const std::string& licenseUrl, const std::string& bookPath);
   void unlockLoan();
+  // The loan was not unlocked: what stays of it (dropOpdsLoan()). False when there was none or it went.
+  bool dropPendingLoan(bool neverOpens);
   LcpClient::Unlock requestUnlock(const std::string& userKeyHex);
   void promptLoanPassphrase(bool retry);
   void finishLoan(LcpClient::Unlock result);
