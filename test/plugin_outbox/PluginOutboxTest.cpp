@@ -1,0 +1,102 @@
+// A plugin's event queue on the card (src/util/PluginOutbox.h): what a full one loses, and what a card error does to
+// it.
+
+#include <HalStorage.h>
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include "util/PluginEventCore.h"
+#include "util/PluginOutbox.h"
+
+using namespace plugin_events;
+
+namespace {
+
+constexpr const char* PATH = "/plugins/kosync/events.jsonl";
+constexpr const char* TMP = "/plugins/kosync/events.jsonl.tmp";
+
+// A whole line of `bytes` bytes that can be told from the others.
+std::string line(const int number, const size_t bytes = 200) {
+  std::string l = "{\"id\":\"" + std::to_string(number) + "\",\"pad\":\"";
+  l.append(bytes - l.size() - 3, 'x');
+  return l + "\"}\n";
+}
+
+std::string lines(const int from, const int to) {
+  std::string all;
+  for (int i = from; i <= to; i++) all += line(i);
+  return all;
+}
+
+class PluginOutbox : public testing::Test {
+ protected:
+  void SetUp() override { Storage.reset(); }
+};
+
+TEST_F(PluginOutbox, AnEventGoesToTheEnd) {
+  EXPECT_TRUE(appendToOutbox(PATH, line(1)));
+  EXPECT_TRUE(appendToOutbox(PATH, line(2)));
+  EXPECT_EQ(Storage.content(PATH), lines(1, 2));
+}
+
+// It was removed whole: a reader that had been away from its network for some days lost all it had queued.
+TEST_F(PluginOutbox, AFullQueueLosesItsOldestEventsOnly) {
+  Storage.put(PATH, lines(1, 21));  // 4200 bytes
+  EXPECT_TRUE(appendToOutbox(PATH, line(22)));
+  EXPECT_EQ(Storage.content(PATH), lines(3, 22));
+  EXPECT_LE(Storage.content(PATH).size(), kMaxOutboxBytes);
+  EXPECT_FALSE(Storage.exists(TMP));
+}
+
+TEST_F(PluginOutbox, ManyEventsLeaveTheNewestWhole) {
+  for (int i = 1; i <= 500; i++) {
+    ASSERT_TRUE(appendToOutbox(PATH, line(i)));
+    ASSERT_LE(Storage.content(PATH).size(), kMaxOutboxBytes + kMaxEventLine);  // what a drain reads
+  }
+  const std::string queue = Storage.content(PATH);
+  const int kept = static_cast<int>(queue.size() / line(1).size());
+  EXPECT_GE(kept, 19);
+  EXPECT_EQ(queue, lines(501 - kept, 500));
+}
+
+// Longer than a drain reads, as a file copied to the card or an older firmware may leave it: it would never be sent.
+TEST_F(PluginOutbox, AQueueOfAnyLengthComesBackUnderTheLimit) {
+  Storage.put(PATH, lines(1, 5000));
+  HalFile::reads = 0;
+  EXPECT_TRUE(appendToOutbox(PATH, line(5001)));
+  EXPECT_EQ(Storage.content(PATH), lines(4982, 5001));
+  EXPECT_LE(HalFile::reads, 40u);  // its end only, not the megabyte before it
+}
+
+TEST_F(PluginOutbox, ALineThatNeverEndsGoes) {
+  Storage.put(PATH, std::string(10000, 'x'));
+  EXPECT_TRUE(appendToOutbox(PATH, line(1)));
+  EXPECT_EQ(Storage.content(PATH), line(1));
+}
+
+TEST_F(PluginOutbox, ACardThatTakesNoMoreKeepsTheQueue) {
+  Storage.put(PATH, lines(1, 21));
+  Storage.writeBudget = 1000;
+  EXPECT_FALSE(appendToOutbox(PATH, line(22)));
+  EXPECT_EQ(Storage.content(PATH), lines(1, 21));
+  EXPECT_FALSE(Storage.exists(TMP));
+}
+
+TEST_F(PluginOutbox, AQueueThatCannotBeReplacedStays) {
+  Storage.put(PATH, lines(1, 21));
+  Storage.failRenameFrom.insert(HalStorage::key(TMP));
+  EXPECT_FALSE(appendToOutbox(PATH, line(22)));
+  EXPECT_EQ(Storage.content(PATH), lines(1, 21));
+  EXPECT_FALSE(Storage.exists(TMP));
+}
+
+// A drain reads the queue whole, so one with a bad sector is never sent, and kept it would take in no event either.
+TEST_F(PluginOutbox, AFullQueueThatCannotBeReadStartsAnew) {
+  Storage.put(PATH, lines(1, 21));
+  HalFile::failReadsFrom = 2000;
+  EXPECT_TRUE(appendToOutbox(PATH, line(22)));
+  EXPECT_EQ(Storage.content(PATH), line(22));
+}
+
+}  // namespace

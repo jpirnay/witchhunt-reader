@@ -18,6 +18,7 @@
 #include <string>
 
 #include "PluginLocations.h"
+#include "PluginOutbox.h"
 #include "components/UITheme.h"
 #include "network/HttpDownloader.h"
 #include "network/PluginHosts.h"
@@ -59,8 +60,7 @@ bool readSmallFile(const std::string& path, std::string& out) {
 
 // Queues a sleep.enter in the place of the plugin's queued ones about the same book (dropQueuedSleepEnter()): the
 // outbox is rewritten without them and with `line` at its end. False when none was queued, or when the outbox cannot
-// be read or rewritten, or is over the limit: the caller then appends, as for any event (and drops a queue over the
-// limit).
+// be read or rewritten, or is over the limit: the caller then appends, as for any event (appendToOutbox()).
 bool replaceQueuedSleepEnter(const Subscriber& s, const std::string& path, const std::string& line, const char* book) {
   if (!Storage.exists(path.c_str()) || !heapHasBlockFor(kMaxOutboxBytes + kMaxEventLine)) return false;
   std::string raw;
@@ -255,24 +255,7 @@ void emit(const Event e, const Var* vars, const size_t count) {
     }
     const std::string path = outboxPath(s);
     if (e == Event::SleepEnter && replaceQueuedSleepEnter(s, path, line, book)) continue;
-    HalFile file = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND);
-    if (!file) {
-      LOG_ERR("PEVT", "%s: cannot open the outbox", s.name);
-      continue;
-    }
-    if (file.fileSize() > kMaxOutboxBytes) {
-      // Never drained (no network for a long time): drop the stale queue whole rather than grow it.
-      file.close();
-      Storage.remove(path.c_str());
-      file = Storage.open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND);
-      if (!file) continue;
-      LOG_INF("PEVT", "%s: outbox over %u bytes, dropped", s.name, static_cast<unsigned>(kMaxOutboxBytes));
-    }
-    // A short write leaves a torn line, which the drain drops as corrupt together with the next: no wedged queue.
-    if (file.write(reinterpret_cast<const uint8_t*>(line.data()), line.size()) != line.size()) {
-      LOG_ERR("PEVT", "%s: short outbox write", s.name);
-    }
-    file.close();
+    if (!appendToOutbox(path, line)) continue;
     LOG_DBG("PEVT", "%s: queued %s", s.name, eventName(e));
   }
 }

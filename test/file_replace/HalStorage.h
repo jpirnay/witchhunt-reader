@@ -4,6 +4,8 @@
 // rename onto a taken name fails, as SdFat's does (it creates the new entry with O_EXCL); and any
 // rename or remove can be made to fail.
 
+#include <fcntl.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -109,7 +111,14 @@ class HalStorage {
   Found lookUp(const char* path) {
     return exists(path) ? Found::Yes : failLookup.count(key(path)) != 0 ? Found::Unknown : Found::No;
   }
-  HalFile open(const char* path, int = 0) {
+  // Whether something is there, or with O_APPEND a file to write on at its end, made if O_CREAT asks for it.
+  HalFile open(const char* path, const int flags = 0) {
+    if ((flags & O_APPEND) != 0) {
+      if (!exists(path) && (flags & O_CREAT) != 0) put(path, "");
+      const auto file = entries.find(key(path));
+      if (file == entries.end() || file->second.folder) return {};
+      return HalFile(true, false, &file->second.content, writeBudget);
+    }
     const auto it = entries.find(key(path));
     return it == entries.end() ? HalFile() : HalFile(true, it->second.folder);
   }
