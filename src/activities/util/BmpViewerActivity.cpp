@@ -213,7 +213,7 @@ bool BmpViewerActivity::drawBmpImage(const bool showControls) {
   return true;
 }
 
-bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
+bool BmpViewerActivity::drawDecodedImage(bool* const savedForSleep) {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
@@ -248,7 +248,6 @@ bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
   // Helper to draw the on-screen control hints. The btn3 label shows the *other* mode
   // (i.e. what pressing it would switch to).
   const auto drawHints = [&]() {
-    if (!showControls) return;
     const char* modeLabel = grayscaleDisplay ? tr(STR_IMAGE_DISPLAY_BW) : tr(STR_IMAGE_DISPLAY_GRAYSCALE);
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
     const char* btn3Label = grayscaleDisplay ? I18N.get(getCurrentDitherModeLabel()) : "";
@@ -266,7 +265,7 @@ bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
     return decoder->decodeToFramebuffer(filePath, renderer, config) &&
            image_scratch::decodeFailedCount() == failedBefore;
   };
-  if (!grayscaleDisplay) {
+  if (!grayscaleDisplay || savedForSleep) {
     // Pure black-and-white path: single decode with 1-bit Atkinson dither.
     config.monochromeOutput = true;
     renderer.setRenderMode(GfxRenderer::BW);
@@ -274,7 +273,12 @@ bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
     if (!decodeChecked()) {
       return false;
     }
-    drawHints();
+    if (savedForSleep) {
+      // Before the refresh: after it the write buffer holds an older frame.
+      *savedForSleep = ScreenshotUtil::saveFramebufferAsBmp(SleepBmp::kTempPath, renderer, GfxRenderer::Portrait);
+    } else {
+      drawHints();
+    }
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     return true;
   }
@@ -401,18 +405,15 @@ void BmpViewerActivity::setAsSleepScreen() {
   sleepScreenOutcome = success ? SleepScreenOutcome::Set : SleepScreenOutcome::Failed;
 }
 
-// A JPG or PNG: the picture as the panel shows it, without the button hints.
+// A JPG or PNG becomes a black-and-white BMP. The passes of the grayscale view are no source for one: its first draws
+// every gray black, the others hold one gray plane each.
 bool BmpViewerActivity::captureAsSleepScreen() {
   bool success = false;
   {
     RenderLock lock(*this);
-    pictureOnPanel = drawDecodedImage(false);
-    if (pictureOnPanel) {
-      Storage.remove(SleepBmp::kTempPath);
-      if (ScreenshotUtil::saveFramebufferAsBmp(SleepBmp::kTempPath, renderer, GfxRenderer::Portrait)) {
-        success = SleepBmp::replaceFromTemp();
-      }
-    }
+    bool saved = false;
+    pictureOnPanel = drawDecodedImage(&saved);
+    success = saved && SleepBmp::replaceFromTemp();
   }
 
   if (!success && Storage.exists(SleepBmp::kTempPath)) {
