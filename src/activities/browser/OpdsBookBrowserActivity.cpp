@@ -1175,8 +1175,13 @@ void OpdsBookBrowserActivity::checkAndConnectWifi() {
 
 void OpdsBookBrowserActivity::loadFeed() {
   setStatus(BrowserState::LOADING, tr(STR_LOADING));
-  // At once: the fetch holds this task for seconds, and the page before it stood there as if nothing had been pressed.
-  requestUpdate(true);
+  // Now: the fetch holds this task for seconds, and the page before it stood there as if nothing had been pressed. The
+  // first one also gives the fonts' caches and the second framebuffer away, which this frame is drawn with.
+  if (memoryTrimmed) {
+    requestUpdate(true);
+  } else {
+    requestUpdateAndWait();
+  }
   fetchFeed(currentPath);
 }
 
