@@ -2331,6 +2331,16 @@ void ChapterHtmlSlimParser::seatBoxesOnNewPage() {
   currentPageNextY = static_cast<int16_t>(y);
 }
 
+int ChapterHtmlSlimParser::nextPageTop() const {
+  // Rows that wait for their page are the boxes' content on it.
+  if (currentTable && !currentTable->packer.rows.empty()) return 0;
+  int y = 0;
+  for (const BoxScope& box : boxScopes_) {
+    if (!box.continued && box.contentBottom < 0) y += box.padTop;
+  }
+  return y;
+}
+
 int16_t ChapterHtmlSlimParser::blockPictureX(const int width) const {
   if (boxScopes_.empty()) return static_cast<int16_t>((viewportWidth - width) / 2);
   const BoxScope& box = boxScopes_.back();
@@ -6673,13 +6683,6 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // which an arena build could not do, its bytes being in this page's block.
   const uint16_t closingBorder = t.packer.hasBorder ? 1 : 0;
 
-  // Height the repeated header adds when this row is the one that opens a continuation fragment.
-  // Zero for the header row itself, which would otherwise be emitted twice at the top of the table.
-  const bool repeatHeaderHere = t.repeatHeader && !lr.isHeaderRow && t.repeatHeaderHeight > 0;
-  const uint16_t headerContrib =
-      repeatHeaderHere ? (t.packer.hasBorder ? static_cast<uint16_t>(t.repeatHeaderHeight + 1) : t.repeatHeaderHeight)
-                       : 0;
-
   // MAX_TABLE_ROWS used to bound the whole table, which is what kept PageTableFragment::deserialize
   // from ever seeing an over-long fragment (Page.cpp rejects rowCount > MAX_TABLE_ROWS). Tables are
   // no longer bounded, so the cap has to live here, on the fragment that actually has to satisfy
@@ -6695,6 +6698,14 @@ void ChapterHtmlSlimParser::commitPendingRow() {
     flushFragmentBeforeRow();
     t.openFragment();
   }
+
+  // Height the repeated header adds when this row is the one that opens a continuation fragment.
+  // Zero for the header row itself, which would otherwise be emitted twice at the top of the table, and for a row a
+  // page has no room for under it: the row's last lines would lie below the page's edge.
+  const auto headerHeight = static_cast<uint16_t>(t.repeatHeaderHeight + (t.packer.hasBorder ? 1 : 0));
+  const bool repeatHeaderHere = t.repeatHeader && !lr.isHeaderRow && t.repeatHeaderHeight > 0 &&
+                                nextPageTop() + headerHeight + rowContrib + closingBorder <= viewportHeight;
+  const uint16_t headerContrib = repeatHeaderHere ? headerHeight : 0;
 
   // The fragment's row list takes this row and, when this row opens a continuation fragment, the repeated header ahead
   // of it. Asked here, after every flush above: flushTableFragment moves the list into the fragment, which leaves it
@@ -6720,8 +6731,15 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // it, and the table arrives on the next page split into a one-row box followed by the rest --
   // two bordered boxes where the reader should see one continuous table. Only reachable now that
   // tables span pages as grids rather than flattening at 48 rows.
-  if (t.packer.rows.empty() && currentPageNextY > 0 &&
-      currentPageNextY + headerContrib + rowContrib + closingBorder > viewportHeight) {
+  const bool breakBeforeRow = t.packer.rows.empty() && currentPageNextY > 0 &&
+                              currentPageNextY + headerContrib + rowContrib + closingBorder > viewportHeight;
+  if (breakBeforeRow && currentPage && currentPage->elements.empty()) {
+    // Only space on the page so far (the margin above the table's box): that goes, as at every page break, and the row
+    // stays. The page would be an empty one.
+    currentPageNextY = 0;
+    lastBlockMarginBottom = 0;
+    if (!boxScopes_.empty()) seatBoxesOnNewPage();
+  } else if (breakBeforeRow) {
     dropRowLayout();  // its bytes were in the page about to be emitted
     emitPage();
     if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
@@ -7659,7 +7677,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // paragraph fallback and drop the image).
   const uint16_t cellImageMaxHeight = static_cast<uint16_t>(
       std::min<int>(MAX_CELL_IMAGE_HEIGHT, std::max<int>(1, viewportHeight - 2 * TABLE_CELL_PADDING)));
-  const int lineHeight = cellLineHeight();
+  const uint16_t lineHeight = cellLineHeight();
 
   out.cells.clear();
   out.isHeaderRow = bufRow.isHeaderRow;
@@ -7802,25 +7820,23 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
       cell.image = buildCellImage(bufCell.imageSrc, bufCell.imageAlt, cellImageMaxWidth, cellImageMaxHeight);
     }
 
-    int cellTextHeight = 0;
     for (const auto& cellLine : cell.lines) {
       // A column of a vertical page's table. Set here, not in the layout callback above: one more capture would take
       // that std::function past its in-place storage, a heap block per cell.
       cellLine->setVertical(vertical_);
       cellLine->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
-      cellTextHeight += lineHeight + cellLine->annotationBand(renderer, fontId);
     }
-    uint16_t contentHeight = static_cast<uint16_t>(cellTextHeight);
-    if (cell.image) contentHeight = static_cast<uint16_t>(contentHeight + cell.image->getRenderedHeight());
+    const int contentHeight = PageTableFragment::cellContentHeight(renderer, cell, fontId, lineHeight);
     // A cell taller than the whole viewport can never be a grid row on any device, so the
     // fragment packer would emit a row that cannot be displayed. Adopted from CrossInk,
-    // which guards this case and we did not.
-    if (contentHeight + 2 * TABLE_CELL_PADDING > viewportHeight) {
+    // which guards this case and we did not. A bordered table has a line above the row and one below it.
+    const int borderLines = currentTable->packer.hasBorder ? 2 : 0;
+    if (nextPageTop() + contentHeight + 2 * TABLE_CELL_PADDING + borderLines > viewportHeight) {
       LOG_DBG("EHP", "Table cell is %u px, taller than the %u px viewport — falling back to paragraphs",
               static_cast<unsigned>(contentHeight), static_cast<unsigned>(viewportHeight));
       return false;
     }
-    if (contentHeight > maxContentHeight) maxContentHeight = contentHeight;
+    if (contentHeight > maxContentHeight) maxContentHeight = static_cast<uint16_t>(contentHeight);
     out.cells.push_back(std::move(cell));
   }
 
@@ -7833,7 +7849,7 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
   // follow the last, land on the left).
   if (currentTable->rtl) std::reverse(out.cells.begin(), out.cells.end());
 
-  if (maxContentHeight == 0) maxContentHeight = static_cast<uint16_t>(lineHeight);
+  if (maxContentHeight == 0) maxContentHeight = lineHeight;
   out.height = static_cast<uint16_t>(maxContentHeight + 2 * TABLE_CELL_PADDING);
   return true;
 }
