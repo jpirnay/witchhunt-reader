@@ -189,6 +189,7 @@ add_executable(EpubPipelineTest
   TxtHtmlTest.cpp
   TxtBookTest.cpp
   MdBookTest.cpp
+  ChapterJumpTest.cpp
   TxtStateMigrationTest.cpp
   BlockEmphasisTest.cpp
   InlineTagStyleTest.cpp
@@ -273,6 +274,7 @@ add_executable(EpubPipelineTest
   # The reader's navigation target: resolves a saved position, or a turn off a page laid out alone, against a built
   # Section.
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
+  ${REPO_ROOT}/src/activities/reader/ChapterJump.cpp
   ${REPO_ROOT}/src/activities/reader/PageElementKey.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp

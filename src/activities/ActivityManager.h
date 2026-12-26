@@ -324,6 +324,12 @@ class ActivityManager {
   // the render lock.
   bool ensureWriteBufferShowsPanel(const char* what);
 
+  // The current activity's Activity::canDrawMessage(), drawMessageInNextFrame() and owePanelFrame(): a toggle notice
+  // that the screen draws itself, and one that is to come off.
+  bool canDrawMessage() const;
+  bool drawMessageInNextFrame(const char* text);
+  void owePanelFrame();
+
   // The current activity's ScreenshotInfo (Activity::screenshotInfo); empty with no activity.
   ScreenshotInfo screenshotInfo() const;
 
@@ -347,7 +353,7 @@ class ActivityManager {
   // queued, drawing or still refreshing, or Activity::hasPendingScreenWork()), "background"
   // (Activity::hasPendingBackgroundWork()). `includeBackground` false asks only whether the screen
   // has settled. Loop task only.
-  const char* busyReason(bool includeBackground);
+  const char* busyReason(bool includeBackground, bool withPictures = true);
 #if SERIAL_TEST_API
   // For the serial CMD:PAGE: Activity::sendPageOnScreen() of the activity on top. Loop task, under
   // RenderLock(ExclusiveActivityAccess).

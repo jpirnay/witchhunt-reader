@@ -13,7 +13,9 @@
 
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "Epub.h"
 #include "Epub/Section.h"
@@ -92,4 +94,41 @@ TEST(TocBoundariesAfterBuild, ABuiltSectionNamesTheSameChapterPerPageAsALoadedOn
   for (int page = 0; page < loaded.pageCount; ++page) {
     EXPECT_EQ(built.getTocIndexForPage(page), loaded.getTocIndexForPage(page)) << "page " << page;
   }
+}
+
+// The page drawn while the chapter is laid out has its status bar too, and stays on the panel once the build is done.
+// It named the file's first entry on every page of it.
+TEST(TocBoundariesAfterBuild, ASectionBeingLaidOutNamesTheChapterOfEachPageItHas) {
+  auto epub = std::make_shared<Epub>(kFixture, freshCacheDir());
+  ASSERT_TRUE(epub->load(true));
+  epub->setupCacheDir();
+
+  GfxRenderer renderer;
+  const auto p = params();
+  Section live(epub, kChapter3Spine, renderer);
+  std::vector<std::vector<int>> namedAt;  // the pages laid out by each slice
+  auto step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);  // or the budget never runs out, and there is no mid-build to ask in
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = live.stepSectionBuild(p, /*budgetMs=*/1, {}, /*skipEviction=*/true);
+      if (!live.hasActiveBuild()) continue;
+      std::vector<int> named;
+      for (int page = 0; page < live.activeBuildPageCount(); ++page) named.push_back(live.getTocIndexForPage(page));
+      namedAt.push_back(std::move(named));
+    }
+  }
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  ASSERT_GT(namedAt.size(), 1u);
+
+  Section loaded(epub, kChapter3Spine, renderer);
+  ASSERT_TRUE(loaded.loadSectionFile(p));
+  std::set<int> chapters;
+  for (const auto& named : namedAt) {
+    for (size_t page = 0; page < named.size(); ++page) {
+      EXPECT_EQ(named[page], loaded.getTocIndexForPage(static_cast<int>(page))) << "page " << page;
+      chapters.insert(named[page]);
+    }
+  }
+  EXPECT_GT(chapters.size(), 2u) << "fixture: the build must be asked past the file's first chapter";
 }
