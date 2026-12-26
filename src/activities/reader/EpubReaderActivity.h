@@ -39,6 +39,7 @@
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
 #include "ReadingProfileChoice.h"
+#include "SavedPercent.h"
 #include "TxtStateMigration.h"
 #include "UnreadPlace.h"
 #include "activities/Activity.h"
@@ -723,6 +724,7 @@ class EpubReaderActivity final : public Activity {
   void postPageSave(const PageSave& save);
   // The caller has taken `pending`, under the RenderLock.
   void writePostedPageSave();
+  SavedPercent savedPercent_;
   // state.json's last book and the recent books, owed from onEnter() until the first page is up.
   OpenBookkeeping openBookkeeping_;
   bool pendingScreenshot = false;
@@ -1270,6 +1272,9 @@ class EpubReaderActivity final : public Activity {
                                        std::optional<uint16_t> paragraphIndex = std::nullopt,
                                        const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
                                        std::optional<uint32_t> visibleOffset = std::nullopt);
+  // The percent saved with a place that a sync gives: where its share of the chapter falls in the book, or without one
+  // where the chapter begins. Never 100, the finished book's mark.
+  uint8_t percentOfShare(int spineIndex, const std::optional<ProgressPpb>& share) const;
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
   void jumpToPercent(int percent);
   // The spine and the position within it that `percent` (0-100) of the book falls on. False

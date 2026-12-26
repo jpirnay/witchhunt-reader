@@ -612,14 +612,10 @@ inline void noteHeapWatermark(const char*) {}
 #endif
 
 // Computes the [0..100] EPUB progress percent: where the page's top falls in the book, rounded half
-// up, and 100 on the book's last page only (BookEnd). Returns 0 when pageCount is unknown
-// (sync/bookmark pre-render writes), in which case the next saveProgress() will overwrite
-// progress.bin with the real value before the user can leave the reader.
+// up, and 100 on the book's last page only (BookEnd). With no pageCount, where the chapter begins.
 uint8_t epubProgressPercentByte(const Epub& epub, const int spineIndex, const int currentPage, const int pageCount) {
-  if (pageCount <= 0) {
-    return 0;
-  }
-  const ProgressPpb top = epub.calculateProgress(spineIndex, ProgressPpb::of(currentPage, pageCount));
+  const ProgressPpb top =
+      epub.calculateProgress(spineIndex, pageCount > 0 ? ProgressPpb::of(currentPage, pageCount) : ProgressPpb());
   return static_cast<uint8_t>(
       BookEnd::pagePercent(top.percentHalfUp(), spineIndex, epub.getSpineItemsCount(), currentPage, pageCount));
 }
@@ -3902,7 +3898,8 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   // saveProgress() on the next render overwrites with the real percent.
   currentSpineIndex = jump.spineIndex;
   navTarget = NavigationTarget::makeSavedPage(jump.spineIndex, jump.pageNumber, /*pageCount=*/0, /*paragraph=*/0);
-  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0,
+                                epubProgressPercentByte(*epub, jump.spineIndex, jump.pageNumber, 0))) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
   placeWasAskedFor();
@@ -6999,12 +6996,18 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
+uint8_t EpubReaderActivity::percentOfShare(const int spineIndex, const std::optional<ProgressPpb>& share) const {
+  const int percent = epub->calculateProgress(spineIndex, share.value_or(ProgressPpb())).percentHalfUp();
+  return static_cast<uint8_t>(BookEnd::pagePercent(percent, spineIndex, epub->getSpineItemsCount(), 0, 0));
+}
+
 void EpubReaderActivity::goToSavedPlace(const EpubProgressRecord& record) {
   currentSpineIndex = record.spineIndex;
   // A Page target even when the text is known: it stands while the layout has not moved, and
   // only a rebuilt chapter needs the offset or the paragraph.
   navTarget = NavigationTarget::makeFromRecord(record);
   navTarget.asOpened = true;
+  if (record.pageCount > 0) savedPercent_.note(record.spineIndex, record.percent);
   LOG_DBG("ERS", "Loaded cache: %d, %d (paragraph %d)", currentSpineIndex, record.page,
           record.paragraph ? *record.paragraph : -1);
 }
@@ -7061,15 +7064,19 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                                       const std::optional<EpubProgressRecord::Shown>& shown,
                                       const std::optional<uint32_t> visibleOffset) {
   if (!maySavePlace()) return;
-  const uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount);
+  uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount);
+  if (pageCount > 0) {
+    savedPercent_.note(spineIndex, percent);
+  } else {
+    percent = static_cast<uint8_t>(savedPercent_.withoutCount(spineIndex, percent));
+  }
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), spineIndex, currentPage, pageCount, percent,
                                 paragraphIndex, shown, visibleOffset)) {
     LOG_ERR("ERS", "Could not save progress!");
     return;
   }
-  // pageCount 0 means the percent is the "unknown" placeholder (see epubProgressPercentByte),
-  // e.g. a mid-build page turn. Don't push it into the session tracker: recordSession()
-  // overwrites the stored per-book progress, so an unknown 0 at session end would regress it.
+  // Without a pageCount the percent is only near (SavedPercent), e.g. of a mid-build page turn. Don't push it into the
+  // session tracker: recordSession() overwrites the stored per-book progress, so it could regress that at session end.
   if (pageCount > 0) {
     globalReadingSessionTracker().updateProgress(percent);
     // The plugin events' view of the page: byte-weighted whole-book progress at its top and its bottom (100 only on the
