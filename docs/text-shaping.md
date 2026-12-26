@@ -203,26 +203,29 @@ shapes all 40 Indic files through the font's `CPac` and HarfBuzz and diffs them 
 `oracle_arabic.py` does the same for the four Arabic files, 6,338 corpus lines at two sizes in ten languages
 (measurements, "PR 4b: the shipped Arabic families against HarfBuzz").
 
-**The reader's automatic choice.** `language_tag::indicScriptOf` (`lib/Epub/Epub/LanguageTag.h`) maps a book's language
-tag to its script, and the tag's script subtag may veto it ("sa-Latn" is not Indic). `language_tag::isArabicScript`
-does the same for the Arabic script: ar, fa, prs, ur, ps, sd, ug, ckb, ks, pnb, azb, bal, skr, glk, mzn, lrc, bqi and
-ota, and any language whose first script subtag is Arab ("ku-Arab"); bare "ku" is Latin in most books, and any other
-first script subtag vetoes ("ur-Deva", "sd-Latn"). `language_tag::isMyanmarScript` covers Burmese (`my`, `mya`, `bur`),
-Mon (`mnw`), Shan (`shn`), the Karen languages (`ksw`, `kjp`, `pwo`, `blk`), Palaung/Rakhine/Tavoyan/Intha and any
-`*-Mymr` tag (vetoed by another script subtag such as `"shn-Latn"`). Hebrew books (`he`, `iw`, `yi`, etc.) use the
-same lookup with alef (`U+05D0`) as the probe. When the reader font has no letter of that script (for Arabic: no beh,
-`arabic::kProbe`; for Myanmar: no ka, `myanmar::kProbe = 0x1000`; for Hebrew: no alef, `U+05D0`),
-`SdCardFontSystem::selectLanguageFamily` takes an installed `NotoSans<Script>` or `NotoSerif<Script>` (for Arabic,
-`NotoSansArabic` or `NotoNaskhArabic`; for Hebrew, `NotoSansHebrew` or `NotoSerifHebrew`; for Myanmar,
-`NotoSansMyanmar` or `NotoSerifMyanmar`). Sans first when the reader font's name contains "Sans", else Serif (Naskh)
-first, the other as the fallback, as for a CJK book. A reader font that has the script is kept. While the book's
-language is not yet known, and any Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed (`isIndicFamily`,
-`isArabicFamily`, `isHebrewFamily`, `isMyanmarFamily`), the book's font waits for it
-(`SdCardFontSystem::waitsForReaderLanguage`), so a book opened from a cold cache goes straight to the family rather than
-installing the reader font first. It waits in the same way while the language could decide the book's reading profile
-(`BookReaderSettings::profileAwaitsLanguage`), which may have another font. With no family of the script installed the
-reader font stays, and the script draws as replacement glyphs. `TypographyProfile` sets an Arabic-script or Hebrew book
-right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
+**The reader's automatic choice.** Every rule of `lib/Epub/Epub/LanguageTag.h` reads a tag as `normalised()` gives it:
+in lower case, with the language's two-letter code for a three-letter one (`kLanguageCodes`: `hin` is `hi`, `urd` is
+`ur`, `mya` and `bur` are `my`, `heb` and the old `iw` are `he`). A language added to a rule by its two-letter code goes
+into that table by its others. `language_tag::indicScriptOf` maps a book's language tag to its script, and the tag's
+script subtag may veto it ("sa-Latn" is not Indic). `language_tag::isArabicScript` does the same for the Arabic script:
+ar, fa, prs, ur, ps, sd, ug, ckb, ks, pnb, azb, bal, skr, glk, mzn, lrc, bqi and ota, and any language whose first
+script subtag is Arab ("ku-Arab"); bare "ku" is Latin in most books, and any other first script subtag vetoes
+("ur-Deva", "sd-Latn"). `language_tag::isMyanmarScript` covers Burmese (`my`), Mon (`mnw`), Shan (`shn`), the Karen
+languages (`ksw`, `kjp`, `pwo`, `blk`), Palaung/Rakhine/Tavoyan/Intha and any `*-Mymr` tag (vetoed by another script
+subtag such as `"shn-Latn"`). Hebrew books (`he`, `yi`, etc.) use the same lookup with alef (`U+05D0`) as the probe.
+When the reader font has no letter of that script (for Arabic: no beh, `arabic::kProbe`; for Myanmar: no ka,
+`myanmar::kProbe = 0x1000`; for Hebrew: no alef, `U+05D0`), `SdCardFontSystem::selectLanguageFamily` takes an installed
+`NotoSans<Script>` or `NotoSerif<Script>` (for Arabic, `NotoSansArabic` or `NotoNaskhArabic`; for Hebrew,
+`NotoSansHebrew` or `NotoSerifHebrew`; for Myanmar, `NotoSansMyanmar` or `NotoSerifMyanmar`). Sans first when the reader
+font's name contains "Sans", else Serif (Naskh) first, the other as the fallback, as for a CJK book. A reader font that
+has the script is kept. While the book's language is not yet known, and any Noto CJK, Indic, Arabic, Hebrew or Myanmar
+family is installed (`isIndicFamily`, `isArabicFamily`, `isHebrewFamily`, `isMyanmarFamily`), the book's font waits for
+it (`SdCardFontSystem::waitsForReaderLanguage`), so a book opened from a cold cache goes straight to the family rather
+than installing the reader font first. It waits in the same way while the language could decide the book's reading
+profile (`BookReaderSettings::profileAwaitsLanguage`), which may have another font. With no family of the script
+installed the reader font stays, and the script draws as replacement glyphs. `TypographyProfile` sets an Arabic-script
+or Hebrew book right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`shapedScript`) for the X4's
+in-place gate.
 
 ## The face and its plans
 

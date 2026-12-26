@@ -133,7 +133,8 @@ TEST(LanguageTag, PrimaryOfIsTheLanguageAlone) {
     std::vector<const char*> tags;
     const char* primary;
   } rows[] = {
-      {{"zh", "zh-Hant-TW", "ZH_cn", "zh_x_private", "chi", "zho", "ZHO-TW", "cn", "CN", "lzh", "lzh-Hant"}, "zh"},
+      {{"zh", "zh-Hant-TW", "ZH_cn", "zh_x_private", "chi", "zho", "ZHO-TW", "cmn", "cn", "CN", "lzh", "lzh-Hant"},
+       "zh"},
       {{"de", "de-AT", "DE_ch", "ger", "GER", "deu-1996"}, "de"},
       {{"ja-JP", "jpn"}, "ja"},
       {{"ko_KR", "kor"}, "ko"},
@@ -156,16 +157,63 @@ TEST(LanguageTag, PrimaryOfIsTheLanguageAlone) {
   EXPECT_EQ(primaryOf("zh-" + std::string(200, 'x')), "zh");
 }
 
-// The hyphenator reads a tag with primaryOf() too. A code it learned there gives a book patterns it had none of, and
-// with them another layout, so the codes that are there for the reading profiles name languages without patterns; and
-// "hun", whose language has some, is not among them.
-TEST(LanguageTag, TheCodesReadingProfilesAddedHyphenateNoBook) {
-  for (const char* tag :
-       {"chi", "zho", "cn", "lzh", "jpn", "kor", "ara", "fas", "per", "heb", "iw", "kaz", "ron", "rum", "vie", "hun"}) {
-    EXPECT_EQ(Hyphenator::languageCode(tag), nullptr) << tag;
-  }
+// The hyphenator reads a tag with primaryOf() too.
+TEST(LanguageTag, AThreeLetterCodeHyphenatesAsItsTwoLetterOne) {
   for (const char* tag : {"ger", "GER-AT", "deu", "de_CH"}) EXPECT_STREQ(Hyphenator::languageCode(tag), "de") << tag;
-  EXPECT_STREQ(Hyphenator::languageCode("hu"), "hu");
+  for (const char* tag : {"hu", "hun", "HUN-hu"}) EXPECT_STREQ(Hyphenator::languageCode(tag), "hu") << tag;
+  for (const char* tag : {"jpn", "ara", "heb", "vie"}) EXPECT_EQ(Hyphenator::languageCode(tag), nullptr) << tag;
+}
+
+// Every rule that reads a tag, asked with each three-letter code and with its two-letter one, alone and with a region
+// or a script behind it. "zho" was a Latin book to the layout and a Chinese one to the reading profiles.
+TEST(LanguageTag, AThreeLetterCodeIsReadAsItsTwoLetterOneByEveryRule) {
+  for (const auto& row : language_tag::detail::kLanguageCodes) {
+    for (const char* rest : {"", "-TW", "-Hans", "-Latn", "-Arab"}) {
+      const std::string three = std::string(row.code) + rest;
+      const std::string two = std::string(row.primary) + rest;
+      SCOPED_TRACE(three + " as " + two);
+      EXPECT_EQ(language_tag::primaryOf(three), language_tag::primaryOf(two));
+      EXPECT_EQ(language_tag::cjkRegionOf(three), language_tag::cjkRegionOf(two));
+      EXPECT_EQ(language_tag::indicScriptOf(three), language_tag::indicScriptOf(two));
+      EXPECT_EQ(language_tag::isArabicScript(three), language_tag::isArabicScript(two));
+      EXPECT_EQ(language_tag::isHebrewScript(three), language_tag::isHebrewScript(two));
+      EXPECT_EQ(language_tag::isMyanmarScript(three), language_tag::isMyanmarScript(two));
+      const TypographyProfile a = TypographyProfile::forLanguage(three);
+      const TypographyProfile b = TypographyProfile::forLanguage(two);
+      EXPECT_EQ(a.hyphenator, b.hyphenator);
+      EXPECT_EQ(a.shapingLanguage, b.shapingLanguage);
+      EXPECT_EQ(a.dottedI, b.dottedI);
+      EXPECT_EQ(a.shapedScript, b.shapedScript);
+      EXPECT_EQ(a.direction, b.direction);
+      EXPECT_EQ(a.breaking, b.breaking);
+      EXPECT_EQ(a.justify, b.justify);
+      EXPECT_EQ(a.punctuation, b.punctuation);
+      EXPECT_EQ(a.columnMarks, b.columnMarks);
+      EXPECT_EQ(a.untaggedChinese, b.untaggedChinese);
+      EXPECT_EQ(a.cjkLatinGap, b.cjkLatinGap);
+      EXPECT_EQ(a.wholeEmGrid, b.wholeEmGrid);
+      EXPECT_EQ(a.verticalAllowed, b.verticalAllowed);
+      EXPECT_EQ(a.cjkRepertoire, b.cjkRepertoire);
+      EXPECT_EQ(a.defaultIndentEms, b.defaultIndentEms);
+    }
+  }
+}
+
+// What the table is for, by what a reader sees: a code that is missing there leaves such a book to the Latin rules.
+TEST(TypographyProfile, ABookTaggedWithAThreeLetterCodeIsLaidOutByItsLanguage) {
+  using Region = language_tag::CjkRegion;
+  EXPECT_EQ(TypographyProfile::forLanguage("jpn").punctuation, Table::Japanese);
+  EXPECT_EQ(TypographyProfile::forLanguage("zho-Hant").punctuation, Table::TraditionalChinese);
+  EXPECT_EQ(TypographyProfile::forLanguage("chi").punctuation, Table::SimplifiedChinese);
+  EXPECT_EQ(language_tag::cjkRegionOf("kor"), Region::Korean);
+  EXPECT_EQ(language_tag::cjkRegionOf("lzh"), Region::TraditionalChinese) << "not as \"zh\"";
+  for (const char* tag : {"heb", "yid", "ara", "fas", "per", "urd"}) {
+    EXPECT_EQ(TypographyProfile::forLanguage(tag).direction, TypographyProfile::Direction::RightToLeft) << tag;
+  }
+  for (const char* tag : {"hin", "ben", "nep", "sin", "mya", "ara"}) {
+    EXPECT_TRUE(TypographyProfile::forLanguage(tag).shapedScript) << tag;
+  }
+  EXPECT_TRUE(TypographyProfile::forLanguage("aze").dottedI);
 }
 
 TEST(LanguageTag, IndicScriptOfMapsEachLanguageToItsScript) {
@@ -210,7 +258,7 @@ TEST(LanguageTag, IsArabicScriptCoversEveryArabicScriptLanguage) {
     EXPECT_TRUE(isArabicScript(tag)) << tag;
   }
   for (const char* tag :
-       {"ku", "sd-Deva", "ks-Deva", "pa-Latn", "pa", "en", "he", "hi", "", "ara", "ar-Latn", "ku-x-arab"}) {
+       {"ku", "sd-Deva", "ks-Deva", "pa-Latn", "pa", "en", "he", "hi", "", "arc", "ar-Latn", "ara-Latn", "ku-x-arab"}) {
     EXPECT_FALSE(isArabicScript(tag)) << tag;
   }
 }
@@ -222,7 +270,7 @@ TEST(LanguageTag, IsHebrewScriptCoversHebrewYiddishLadinoAndAHebrScriptSubtag) {
        {"he", "iw", "yi", "lad", "jrb", "he-IL", "HE_il", "yi-Hebr", "ar-Hebr", "he-u-nu-latn", "he-x-latn"}) {
     EXPECT_TRUE(isHebrewScript(tag)) << tag;
   }
-  for (const char* tag : {"lad-Latn", "yi-Latn", "en", "ar", "", "heb", "hi", "en-x-hebr"}) {
+  for (const char* tag : {"lad-Latn", "yi-Latn", "heb-Latn", "en", "ar", "", "hbo", "hi", "en-x-hebr"}) {
     EXPECT_FALSE(isHebrewScript(tag)) << tag;
   }
 }
@@ -310,14 +358,14 @@ TEST(TypographyProfile, KoreanKeepsWholeWordsWithoutGridOrGap) {
 }
 
 TEST(TypographyProfile, HebrewArabicPersianUrduAndYiddishRunRightToLeft) {
-  for (const char* tag : {"he", "he-IL", "HE", "iw", "yi", "ar", "ar-EG", "fa", "ur"}) {
+  for (const char* tag : {"he", "he-IL", "HE", "iw", "yi", "lad", "jrb", "ar", "ar-EG", "fa", "ur"}) {
     const TypographyProfile p = TypographyProfile::forLanguage(tag);
     EXPECT_EQ(TypographyProfile::Direction::RightToLeft, p.direction) << tag;
     EXPECT_EQ(nullptr, p.hyphenator) << tag;
     EXPECT_FALSE(p.verticalAllowed) << tag;
     EXPECT_FALSE(p.cjkRepertoire) << tag;
   }
-  for (const char* tag : {"en", "de", "ja", "hy"}) {
+  for (const char* tag : {"en", "de", "ja", "hy", "yi-Latn", "lad-Latn"}) {
     EXPECT_EQ(TypographyProfile::Direction::LeftToRight, TypographyProfile::forLanguage(tag).direction) << tag;
   }
 }
@@ -350,7 +398,7 @@ TEST(TypographyProfile, TheIndicLanguagesAreShapedScripts) {
     EXPECT_TRUE(TypographyProfile::forLanguage(tag).shapedScript) << tag;
   }
   // Hebrew is not shaped; the Arabic script is (AnArabicScriptLanguageIsRtlAndShaped).
-  for (const char* tag : {"", "en", "he", "ja", "hin", "kok1"}) {
+  for (const char* tag : {"", "en", "he", "ja", "hin-Latn", "kok1"}) {
     EXPECT_FALSE(TypographyProfile::forLanguage(tag).shapedScript) << tag;
   }
 }
