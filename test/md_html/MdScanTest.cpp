@@ -218,6 +218,23 @@ TEST(MdScan, WhatIsNotText) {
                   .result.utf16Bom);
 }
 
+// A download that broke off can end in them. They say nothing about the text before.
+TEST(MdScan, NulsAfterTheLastTextAreNotCounted) {
+  const std::string padding(5000, '\0');
+  EXPECT_EQ(scan("Rain.\n" + padding).result.nulBytes, 0u);
+  EXPECT_EQ(scan("Rain.\n" + padding + "\n \n" + padding).result.nulBytes, 0u);
+  EXPECT_EQ(scan("Rain.\n" + padding + "Snow.\n" + padding).result.nulBytes, 5000u);
+  EXPECT_EQ(scan(padding + "\n").result.nulBytes, 5000u) << "no text at all";
+}
+
+// What the bad bytes are measured against: with the padding in it, a text in another encoding would pass.
+TEST(MdScan, TheTextEndsBeforeThePadding) {
+  const std::string padding(5000, '\0');
+  EXPECT_EQ(scan("Rain.\n" + padding + "\n \n").result.textBytes, 5u);
+  EXPECT_EQ(scan(padding + "Rain." + padding).result.textBytes, 5005u);
+  EXPECT_EQ(scan(padding + "\n").result.textBytes, 5000u) << "no text at all";
+}
+
 // --- a range written alone ------------------------------------------------------------------------------------------
 
 std::string withoutTags(const std::string& document) { return md_test::visibleText(document); }

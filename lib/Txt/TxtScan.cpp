@@ -62,7 +62,7 @@ void TxtScan::onCodepoint(const uint32_t cp, const uint8_t bytes) {
     return;
   }
   if (cp == 0) {  // left out of the HTML too
-    result_.nulBytes++;
+    extent_.onNul(result_, offset_);
     return;
   }
   if (cp == TxtUtf8::kBad) result_.badSequences++;
@@ -85,6 +85,7 @@ void TxtScan::onText(const uint32_t cp, const uint32_t start) {
     lineHasText_ = true;
     columnsToText_ = columns_;
     textEnd_ = offset_;
+    extent_.onText(result_, offset_);
     if (spine_.begin > lineBegin_) spineHasText_ = true;  // the line was cut, and this is of its rest
   }
   char encoded[4];

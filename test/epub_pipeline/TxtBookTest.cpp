@@ -242,6 +242,36 @@ TEST_F(TxtBookTest, AnotherEncodingIsRefusedWithoutReadingItAll) {
   EXPECT_FALSE(fs::exists(epub.getCachePath() + "/toc.txt.tmp"));
 }
 
+// A download that broke off, padded to its full length. Both where the first 64 KB are asked and at the end.
+TEST_F(TxtBookTest, ATextPaddedWithNulsOpens) {
+  const std::string rain = repeat("Rain fell on the town.\n", 200);
+  for (const size_t padding : {size_t{3000}, size_t{300000}}) {
+    write(rain + std::string(padding, '\0'));
+    Epub epub = book();
+    ASSERT_TRUE(epub.load(true, false)) << padding;
+    EXPECT_EQ(epub.getSpineItemsCount(), 1);
+  }
+  write(std::string(300000, '\0'));
+  Epub nothing = book();
+  EXPECT_FALSE(nothing.load(true, false));
+  EXPECT_TRUE(nothing.txtBook()->refused());
+}
+
+// However long the padding is: at 64 KB and at the end the bad bytes are measured against the text alone.
+TEST_F(TxtBookTest, AnotherEncodingPaddedWithNulsIsRefused) {
+  const std::string gbk = repeat("\xD3\xEA\xCF\xC2\xC1\xCB\xA1\xA3", 2500);
+  std::string utf16;
+  for (const char c : repeat("Rain fell on the town.\n", 13)) utf16 += std::string{c, '\0'};
+  for (const std::string& text : {gbk, utf16}) {
+    for (const size_t padding : {size_t{30000}, size_t{44000}, size_t{200000}}) {
+      write(text + std::string(padding, '\0'));
+      Epub epub = book();
+      EXPECT_FALSE(epub.load(true, false)) << text.size() << " and " << padding;
+      EXPECT_TRUE(epub.txtBook()->refused());
+    }
+  }
+}
+
 TEST_F(TxtBookTest, AFewLostAccentsAreNoOtherEncoding) {
   write(repeat("La pluie tombait sur la ville, \xE0 l'\xE9glise et au caf\xE9.\n", 300));
   Epub epub = book();
