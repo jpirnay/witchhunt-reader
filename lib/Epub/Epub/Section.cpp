@@ -33,6 +33,7 @@
 #include "BidiLine.h"
 #include "Epub/css/CssParser.h"
 #include "FootnotePreviews.h"
+#include "HashUtils.h"
 #include "HeadingCarry.h"
 #include "Page.h"
 #include "PagePreview.h"
@@ -3357,32 +3358,24 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
   // so there's nothing to resolve and no value in storing boundaries.
   if (totalEntries == 0 || unresolvedCount == 0) return;
 
-  // Cache TOC anchor strings before scanning disk, since getTocItem() does file I/O
-  struct TocAnchorEntry {
-    int tocIndex;
-    std::string anchor;
-  };
-  // A handful of entries for a chapter, hundreds for an anthology or a Bible that is one XHTML
-  // file. Without the blocks the status bar names the spine's first TOC entry on every page (the
-  // empty-boundaries fallback in getTocIndexForPage) instead of aborting the device. The anchor
-  // strings themselves are small and not checked.
-  if (!heapHasBlockFor(unresolvedCount * sizeof(TocAnchorEntry)) ||
-      !heapHasBlockFor(totalEntries * sizeof(TocBoundary))) {
+  // The entries' anchors before the scan of the file, since getTocItem() does file I/O. A handful for a chapter,
+  // hundreds for an anthology or a Bible that is one XHTML file: as hashes, 8 bytes each in one block. As strings they
+  // took 28, and a block of its own each where the id is over 15 characters, which nothing asked the heap for: without
+  // it, an abort. Each block is taken before the heap is asked for the next one. Without them the status bar names the
+  // spine's first TOC entry on every page (the empty-boundaries fallback in getTocIndexForPage).
+  const auto placeHashes = makeUniqueNoThrow<uint64_t[]>(totalEntries);  // 0: none, or found by now
+  if (!placeHashes || !heapHasBlockFor(totalEntries * sizeof(TocBoundary))) {
     LOG_ERR("SCT", "No block for %u TOC boundaries; chapter titles fall back to the spine's first", totalEntries);
     return;
   }
-  std::vector<TocAnchorEntry> tocAnchorsToResolve;
-  tocAnchorsToResolve.reserve(unresolvedCount);
   tocBoundaries.reserve(totalEntries);
   for (int i = startTocIndex; i < startTocIndex + totalEntries; i++) {
     const auto entry = epub->getTocItem(i);
     tocBoundaries.push_back({i, 0});
-    if (!entry.anchor.empty()) {
-      tocAnchorsToResolve.push_back({i, std::move(entry.anchor)});
-    }
+    if (!entry.anchor.empty()) placeHashes[i - startTocIndex] = HashUtils::fnvHash64(entry.anchor);
   }
 
-  // Single pass through on-disk anchors, matching against cached TOC anchors.
+  // Single pass through on-disk anchors, matching against those.
   // Stop early once all TOC anchors are resolved.
   f.seek(header::kAnchorMap);
   uint32_t anchorMapOffset;
@@ -3397,12 +3390,14 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
       uint16_t page;
       serialization::readString(f, key);
       serialization::readPod(f, page);
-      for (auto& tocAnchor : tocAnchorsToResolve) {
-        if (!tocAnchor.anchor.empty() && key == tocAnchor.anchor) {
+      if (key.empty()) continue;
+      const uint64_t hash = HashUtils::fnvHash64(key);
+      for (uint16_t n = 0; n < totalEntries; n++) {
+        if (placeHashes[n] == hash) {
           // And the next one of that id: a part and its first chapter can name the same one. Left at page 0, the
           // chapter led to the start of the file.
-          tocBoundaries[tocAnchor.tocIndex - startTocIndex].startPage = page;
-          tocAnchor.anchor.clear();  // mark resolved
+          tocBoundaries[n].startPage = page;
+          placeHashes[n] = 0;
           unresolvedCount--;
         }
       }
@@ -3413,10 +3408,8 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
   // One whose place the file does not have (a wrong link, or the build stopped before it) starts nowhere. Kept at page
   // 0, it gave the file's first pages its name, and a step from there passed the chapters before it. Only the file's
   // first entry stays there: what comes before the others' places needs a name.
-  for (const TocAnchorEntry& lost : tocAnchorsToResolve) {
-    if (!lost.anchor.empty() && lost.tocIndex != startTocIndex) {
-      tocBoundaries[lost.tocIndex - startTocIndex].tocIndex = -1;
-    }
+  for (uint16_t n = 1; n < totalEntries; n++) {
+    if (placeHashes[n] != 0) tocBoundaries[n].tocIndex = -1;
   }
   std::erase_if(tocBoundaries, [](const TocBoundary& boundary) { return boundary.tocIndex < 0; });
 

@@ -74,7 +74,7 @@ struct ChapterJumpTest : testing::Test {
     fs::remove_all(work, ec);
   }
 
-  void open(const std::vector<std::pair<std::string, std::string>>& contents) {
+  void open(const std::vector<std::pair<std::string, std::string>>& contents, std::string all = "") {
     test_zip::StoredZipWriter zip;
     zip.add("mimetype", "application/epub+zip");
     zip.add("META-INF/container.xml",
@@ -95,8 +95,9 @@ struct ChapterJumpTest : testing::Test {
     for (const auto& [href, title] : contents) nav += "<li><a href=\"" + href + "\">" + title + "</a></li>";
     zip.add("nav.xhtml",
             document("<nav epub:type=\"toc\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><ol>" + nav + "</ol></nav>"));
-    std::string all;
-    for (int i = 0; i < kChapters; ++i) all += chapter(i);
+    if (all.empty()) {
+      for (int i = 0; i < kChapters; ++i) all += chapter(i);
+    }
     zip.add("front.xhtml", document("<p>Front.</p>"));
     zip.add("all.xhtml", document(all));
     zip.add("end.xhtml", document("<p>End.</p>"));
@@ -464,4 +465,32 @@ TEST_F(ChapterJumpTest, WithoutRoomForTheChaptersOnlyTheListLeadsToOne) {
   EXPECT_FALSE(press(true));
   go(ChapterJump::toEntry(*epub, spine, section.get(), kFirst + 3));
   EXPECT_EQ(section->currentPage, *third);
+}
+
+// A Bible or a dictionary in one file. A heap whose largest block is eight bytes an entry has room for all of them; it
+// took five times that, and more for ids of this length.
+TEST_F(ChapterJumpTest, AFileOfManyHundredChapters) {
+  constexpr int kMany = 900;
+  std::vector<std::pair<std::string, std::string>> contents;
+  std::string all;
+  for (int i = 0; i < kMany; ++i) {
+    const std::string id = "the-chapter-with-the-number-" + std::to_string(i);
+    contents.push_back({"all.xhtml#" + id, "Chapter " + std::to_string(i)});
+    all += "<h2 id=\"" + id + "\">" + std::to_string(i) + "</h2><p>Text.</p>";
+  }
+  open(contents, all);
+  spine = kAll;
+  target = EpubNavigationTarget::makePage(0);
+  layOut();
+  ASSERT_EQ(section->pageCount, kMany);
+  Section loaded(epub, spine, renderer);
+  const auto contig = ESP.getMaxAllocHeap();
+  ESP.setMaxAllocHeap(kMany * 8 + 64);
+  const bool ok = loaded.loadSectionFile(params());
+  ESP.setMaxAllocHeap(contig);
+  ASSERT_TRUE(ok);
+  for (int i = 0; i < kMany; ++i) {
+    ASSERT_EQ(section->getTocIndexForPage(i), i);
+    ASSERT_EQ(loaded.getTocIndexForPage(i), i);
+  }
 }
