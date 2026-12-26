@@ -14,6 +14,7 @@
 class GfxRenderer;
 class MappedInputManager;
 class Page;
+struct OfferedProfile;
 
 // The reader bars: a top bar (back out of the book, its title, the page's star, the reading light where the board has
 // one) and a tab bar
@@ -79,7 +80,9 @@ class ReaderBarsController final : private UiAppHost {
   // what was pressed before is applied, or the bars gone, result() saying what the reader does next.
   enum class Event : uint8_t { None, Redraw, LayoutChanged, ScopePressed, Closed };
 
-  ReaderBarsController(GfxRenderer& renderer, Info info);
+  // `offered`: the reader's, which outlives the bars and changes with what is applied. Read on the loop task, for the
+  // font behind the books' own (baseCardFont()).
+  ReaderBarsController(GfxRenderer& renderer, Info info, const OfferedProfile& offered);
 
   // `touch`: the cursor waits for a key. A Layout change is reported at once (Event::LayoutChanged); with `fontWaits`
   // a new font is not, but carried in the result, for the reader to lay the book out with once the bars close
@@ -183,6 +186,7 @@ class ReaderBarsController final : private UiAppHost {
   static std::string fontOptionLabel(uint8_t font);
 
   GfxRenderer& renderer;
+  const OfferedProfile& offered;
   // What the last input pass did, for loop() to report; and the result once the bars closed.
   bool redraw_ = false;
   // Part of the page came out from under them (takePageOwed).

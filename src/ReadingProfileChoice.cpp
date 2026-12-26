@@ -194,6 +194,10 @@ LayoutScope firstScope(const BookReaderSettings& book) {
   return book.profileId != 0 ? LayoutScope::Profile : LayoutScope::AllBooks;
 }
 
+const char* baseCardFont(const LayoutScope scope, const OfferedProfile& offered) {
+  return scope == LayoutScope::AllBooks ? SETTINGS.sdFontFamilyName : offered.settings.baseSdFontFamily();
+}
+
 LayoutStores storesFor(const ReaderLayoutChange& change, const LayoutFont& font, const BookReaderSettings& before,
                        const OfferedProfile& offered, const ReadingProfile* const onCard,
                        const bool languageFontStandsIn) {

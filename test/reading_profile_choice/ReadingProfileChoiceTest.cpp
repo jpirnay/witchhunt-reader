@@ -1299,6 +1299,39 @@ TEST_F(LayoutTabTest, ThisBookTakesWhatTheScopeBeforeGaveIt) {
   }
 }
 
+// The text size under "Book Fonts" steps through the sizes of the font the book then has behind them.
+TEST_F(LayoutTabTest, TheFontBehindTheBooksOwnIsTheOneOfTheScope) {
+  const int8_t card = add("Card", cardFont("Theirs"));
+  const int8_t builtIn = add("Built in", only(Field::FontFamily));
+  const int8_t noFont = add("No font", only(Field::LineSpacing));
+  const struct {
+    int8_t profile;
+    LayoutScope scope;
+    const char* font;
+  } cases[] = {
+      {card, LayoutScope::ThisBook, "Theirs"},  {card, LayoutScope::AllBooks, "Global"},
+      {card, LayoutScope::Profile, "Theirs"},   {builtIn, LayoutScope::ThisBook, ""},
+      {builtIn, LayoutScope::Profile, ""},      {noFont, LayoutScope::ThisBook, "Global"},
+      {noFont, LayoutScope::Profile, "Global"}, {0, LayoutScope::ThisBook, "Global"},
+      {0, LayoutScope::AllBooks, "Global"},
+  };
+  for (const bool waits : {false, true}) {
+    for (const auto& c : cases) {
+      SCOPED_TRACE("profile " + std::to_string(c.profile) + ", scope " + std::to_string(static_cast<int>(c.scope)));
+      setGlobalCardFont("Global");
+      SETTINGS.publisherFonts = CrossPointSettings::PUBLISHER_FONTS_OFF;
+      open({}, c.profile);
+      openBars(waits);
+      while (tab.change.scope != c.scope) pressScope();
+      pressFontTo("", kQuick);
+      EXPECT_STREQ(baseCardFont(tab.change.scope, offered), c.font);
+      close();
+      EXPECT_EQ(shown().font, 0);
+      EXPECT_STREQ(book.baseSdFontFamily(), c.font);
+    }
+  }
+}
+
 // A font passed by while the bars showing the new scope were painted: the scope went in with the page's font held.
 TEST_F(LayoutTabTest, TheScopeIsSettledAtTheCloseAfterAFontPassedBy) {
   setGlobalCardFont("Theirs");

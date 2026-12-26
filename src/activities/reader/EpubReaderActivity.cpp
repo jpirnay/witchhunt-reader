@@ -9526,7 +9526,7 @@ void EpubReaderActivity::openReaderBars() {
 
   // Drawn by the reader, which keeps running under them. The first pass paints them over the frame on the panel
   // (paintLiveOverlay): the page under them stays as it is until a change asks for it again.
-  auto bars = makeUniqueNoThrow<ReaderBarsController>(renderer, std::move(info));
+  auto bars = makeUniqueNoThrow<ReaderBarsController>(renderer, std::move(info), offeredProfile_);
   if (!bars) {
     LOG_ERR("ERS", "Reader bars: no memory for them");
     return;

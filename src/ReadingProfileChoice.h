@@ -73,6 +73,10 @@ struct OfferedProfile {
   int8_t choice = -1;
 };
 
+// The card font behind the books' own fonts in `scope`: the one a book has there with no font of its own, "" for a
+// built-in family. The tab's text size steps through what it offers. Points into `offered` or SETTINGS.
+const char* baseCardFont(LayoutScope scope, const OfferedProfile& offered);
+
 struct LayoutStores {
   // The book's own values from here on.
   BookReaderOverrides own;

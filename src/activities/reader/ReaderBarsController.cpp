@@ -11,6 +11,7 @@
 #include "MappedInputManager.h"
 #include "PageLineCover.h"
 #include "ReaderLayoutControls.h"
+#include "ReadingProfileChoice.h"
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
 #include "activities/ListTabBar.h"
@@ -42,8 +43,8 @@ const char* onOff(const bool on) { return text(on ? StrId::STR_ON : StrId::STR_O
 
 }  // namespace
 
-ReaderBarsController::ReaderBarsController(GfxRenderer& renderer, Info info)
-    : UiAppHost(renderer), renderer(renderer), info(std::move(info)) {}
+ReaderBarsController::ReaderBarsController(GfxRenderer& renderer, Info info, const OfferedProfile& offered)
+    : UiAppHost(renderer), renderer(renderer), info(std::move(info)), offered(offered) {}
 
 void ReaderBarsController::begin(const bool touch, const bool fontWaits) {
   starred = info.starred;
@@ -510,13 +511,16 @@ void ReaderBarsController::nextFont() {
 
 void ReaderBarsController::showLayout(const ReaderLayout::TabState& next) {
   const uint8_t font = next.change.values.font;
-  if (font == layout.change.values.font) {
+  // The books' own fonts can have another font behind them in another scope. resync() brings its sizes, but not while
+  // the font waits.
+  const bool otherBase = next.fontOwed() && next.change.scope != layout.change.scope;
+  if (font == layout.change.values.font && !otherBase) {
     RenderLock lock;
     layout = next;
     return;
   }
   const ReaderSizeList sizes = sdFontSystem.sizeListFor(
-      font == 0 ? SETTINGS.sdFontFamilyName : fontFamilyOptionSdName(static_cast<uint8_t>(font - 1)));
+      font == 0 ? baseCardFont(next.change.scope, offered) : fontFamilyOptionSdName(static_cast<uint8_t>(font - 1)));
   std::string label = fontOptionLabel(font);
   RenderLock lock;
   layout = next;
