@@ -372,32 +372,25 @@ void BaseTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   ButtonHintLayout::positions(renderer.getScreenWidth(), buttonWidth, x4ButtonPositions, x3ButtonPositions,
                               buttonPositions);
   const char* labels[] = {btn1, btn2, btn3, btn4};
-  // A box grows when its label needs it, and the strip makes room around it.
-  int boxX[4];
-  int boxWidth[4];
-  layOutButtonHints(renderer, UI_10_FONT_ID, buttonWidth, buttonPositions, labels, boxX, boxWidth);
+  // A box grows when its label needs it, and the strip makes room around it. Laid out into what touch is matched
+  // against and drawn from there, so the tap target cannot drift from the painted box.
+  ButtonHintStrip::Strip strip;
+  strip.y = pageHeight - buttonY;
+  strip.height = buttonHeight;
+  layOutButtonHints(renderer, UI_10_FONT_ID, buttonWidth, buttonPositions, labels, strip.x, strip.width);
   // Inverted flips both axes, so the strip's panel-bottom band becomes the top one and each slot
   // mirrors across the width. Labels keep their hardware index — the mirroring is what carries
   // each box back to its own button.
   const int stripY = inverted ? 0 : pageHeight - buttonY;
 
-  // Publish the geometry for touch. Recorded from the same values the draw uses, so the
-  // tap target cannot drift from the painted box.
-  ButtonHintStrip::Strip strip;
-  strip.y = pageHeight - buttonY;
-  strip.height = buttonHeight;
-  for (int i = 0; i < 4; i++) {
-    strip.x[i] = boxX[i];
-    strip.width[i] = boxWidth[i];
-    strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
-  }
+  for (int i = 0; i < 4; i++) strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
   ButtonHintStrip::record(strip);
 
   for (int i = 0; i < 4; i++) {
     // Only draw if the label is non-empty
     if (labels[i] != nullptr && labels[i][0] != '\0') {
-      const int width = boxWidth[i];
-      const int x = inverted ? pageWidth - boxX[i] - width : boxX[i];
+      const int width = strip.width[i];
+      const int x = inverted ? pageWidth - strip.x[i] - width : strip.x[i];
       renderer.fillRect(x, stripY, width, buttonHeight, false);
       const FittedHintLabel label =
           fitHintLabel(renderer, UI_10_FONT_ID, labels[i], width - HintLayout::BOTTOM_LABEL_PADDING);

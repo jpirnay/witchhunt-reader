@@ -1,5 +1,6 @@
 // Whether the button hints show their labels whole. Every call that labels the four front buttons is taken from the
 // sources and measured as the themes lay the strip out, in every translation and the faces of each kind of board.
+// Whether a finger finds each box where it is drawn, too.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "components/themes/ButtonHintStrip.h"
 #include "components/themes/HintLayout.h"
 #include "ui_faces/UiFaces.h"
 
@@ -178,10 +180,25 @@ TEST(HintLabels, AreWholeInEveryLanguage) {
         int widths[HintLayout::BOTTOM_COUNT], x[HintLayout::BOTTOM_COUNT];
         HintLayout::fitBottom(strip.width, strip.base, strip.tuned, strip.overKeys, labelWidth, widths);
         HintLayout::placeBottom(strip.width, strip.base, strip.tuned, widths, x);
+        ButtonHintStrip::Strip touch;
+        touch.height = 1;
+        for (int i = 0; i < HintLayout::BOTTOM_COUNT; ++i) {
+          touch.x[i] = x[i];
+          touch.width[i] = widths[i];
+          touch.active[i] = !texts[i].empty();
+        }
         bool whole = true;
         for (int i = 0; i < HintLayout::BOTTOM_COUNT; ++i) {
           whole = whole &&
                   (texts[i].empty() || labelWidth(i, LabelForm::Bare) + HintLayout::BOTTOM_LABEL_PADDING <= widths[i]);
+          // The themes draw from the strip that taps are matched against. A box that gave room away is still two
+          // thirds of its size, and takes a tap from edge to edge.
+          if (!texts[i].empty()) {
+            EXPECT_GE(widths[i], strip.base * 2 / 3) << language.name << ": " << texts[i];
+            EXPECT_EQ(ButtonHintStrip::hitTestIn(touch, x[i] + 1, 0), i) << language.name << ": " << texts[i];
+            EXPECT_EQ(ButtonHintStrip::hitTestIn(touch, x[i] + widths[i] / 2, 0), i);
+            EXPECT_EQ(ButtonHintStrip::hitTestIn(touch, x[i] + widths[i] - 1, 0), i);
+          }
           const int end = i + 1 < HintLayout::BOTTOM_COUNT ? x[i + 1] : strip.width;
           EXPECT_LE(x[i] + widths[i], end + 1) << language.name << ": " << texts[i];  // Classic's boxes share a border
           // Over the keys a label names the one it is nearest to.

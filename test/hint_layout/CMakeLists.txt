@@ -20,6 +20,7 @@ add_executable(HintLabelsTest
 
 target_include_directories(HintLabelsTest PRIVATE
   ${REPO_ROOT}/src
+  ${REPO_ROOT}/lib/GfxRenderer
 )
 
 target_compile_definitions(HintLabelsTest PRIVATE SRC_DIR="${REPO_ROOT}/src")
