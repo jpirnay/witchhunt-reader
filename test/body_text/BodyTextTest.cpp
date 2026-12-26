@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "components/themes/BodyText.h"
+#include "components/themes/PopupLayout.h"
 #include "ui_faces/UiFaces.h"
 
 using namespace uifaces;
@@ -33,6 +34,11 @@ struct FaceRenderer {
     std::string text;
   };
   mutable std::vector<Line> drawn;
+  int width = 0;
+  int height = 0;
+
+  int getScreenWidth() const { return width; }
+  int getScreenHeight() const { return height; }
 
   const Face& face(const int fontId) const {
     return fontId == SMALL_FONT_ID ? faces.small : fontId == UI_12_FONT_ID ? faces.title : faces.body;
@@ -196,7 +202,7 @@ void inEveryLanguage(const std::set<Text>& texts, const Check& check) {
   const std::vector<Language> all = languages();
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
-    const FaceRenderer renderer{board.faces, {}};
+    const FaceRenderer renderer{board.faces, {}, board.width, board.height};
     int measured = 0;
     for (const Language& language : all) {
       SCOPED_TRACE(language.name);
@@ -341,21 +347,50 @@ TEST(BodyText, ALineInASmallerFaceStandsOnTheFullOnesBaseline) {
   EXPECT_EQ(renderer.drawn.size(), 3u);  // nothing to draw
 }
 
-// A popup has the room of four lines (BaseTheme::fitPopup), Classic's in bold.
-TEST(BodyText, EveryPopupIsWholeInEveryLanguage) {
+// Upright, and held sideways, where the box starts as far down and the Murphy's screen ends at 240.
+TEST(BodyText, EveryPopupIsWholeAndOnTheScreenInEveryLanguage) {
   std::set<Text> texts;
   for (const char* shows : {"drawPopup", "ToggleNotice::showMessage", "showMessage", "message_.show"}) {
     texts.merge(textsDrawnBy(shows, UI_12_FONT_ID));
   }
   ASSERT_GE(texts.size(), 15u);
   inEveryLanguage(texts, [](const Board& board, const FaceRenderer& renderer, const Text& text, const std::string& s) {
-    for (const FontStyle style : {FontStyle::Regular, FontStyle::Bold}) {
-      const BodyText::Fitted fitted =
-          BodyText::fit(renderer, s.c_str(), UI_12_FONT_ID, style, board.width - 2 * (16 + 2),
-                        4 * renderer.getLineHeight(UI_12_FONT_ID));
-      EXPECT_TRUE(fitted.whole) << text.site << " " << joined(fitted);
+    const FaceRenderer sideways{board.faces, {}, board.height, board.width};
+    for (const PopupLayout::Look& look : {PopupLayout::CLASSIC, PopupLayout::LYRA}) {
+      for (const FaceRenderer* held : {&renderer, &sideways}) {
+        for (const FontStyle style : {FontStyle::Regular, FontStyle::Bold}) {
+          const PopupLayout::Box box = PopupLayout::layOut(*held, s.c_str(), look, style);
+          EXPECT_TRUE(box.text.whole) << text.site << " " << joined(box.text);
+          EXPECT_GE(box.x, look.frame) << text.site;
+          EXPECT_LE(box.y + box.height + look.frame, held->height) << text.site << " " << joined(box.text);
+        }
+      }
     }
   });
+}
+
+// A message with a name in it can be any length.
+TEST(BodyText, APopupStaysOnTheScreenHoweverLongItsMessage) {
+  std::string text = "Saved to /Books/";
+  for (int i = 0; i < 40; ++i) text += "a long name ";
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    for (const PopupLayout::Look& look : {PopupLayout::CLASSIC, PopupLayout::LYRA}) {
+      for (const FaceRenderer& held : {FaceRenderer{board.faces, {}, board.width, board.height},
+                                       FaceRenderer{board.faces, {}, board.height, board.width}}) {
+        const PopupLayout::Box box = PopupLayout::layOut(held, text.c_str(), look, FontStyle::Bold);
+        EXPECT_LE(box.y + box.height + look.frame, held.height) << joined(box.text);
+        EXPECT_FALSE(box.text.whole);
+      }
+    }
+  }
+}
+
+TEST(BodyText, AnEmptyPopupKeepsItsOneLine) {
+  const FaceRenderer renderer{NORMAL, {}, 480, 800};
+  const PopupLayout::Box box = PopupLayout::layOut(renderer, "", PopupLayout::LYRA, FontStyle::Regular);
+  EXPECT_EQ(box.width, 2 * PopupLayout::LYRA.marginX);
+  EXPECT_EQ(box.height, 2 * PopupLayout::LYRA.marginY + renderer.getLineHeight(UI_12_FONT_ID));
 }
 
 // The longest values a row of System Information shows, beside every label it has.

@@ -38,6 +38,7 @@
 #include "components/themes/CardTextFit.h"
 #include "components/themes/HeaderLayout.h"
 #include "components/themes/ListTouchBand.h"
+#include "components/themes/PopupLayout.h"
 #include "components/themes/TapTargets.h"
 #include "fontIds.h"
 
@@ -46,8 +47,6 @@ namespace {
 constexpr int hPaddingInSelection = 8;
 constexpr int cornerRadius = 6;
 constexpr int topHintButtonY = 345;
-constexpr int popupMarginX = 16;
-constexpr int popupMarginY = 12;
 constexpr int maxListValueWidth = 200;
 constexpr int mainMenuIconSize = 32;
 constexpr int listIconSize = 24;
@@ -891,34 +890,28 @@ Rect LyraTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   // See BaseTheme::drawPopup: overlay the box on the displayed frame unless the caller composed its
   // own full frame into the write buffer.
   if (overlayDisplayedFrame) overlayOnDisplayedFrame(renderer, "Popup");
-  constexpr int y = 132;
-  constexpr int outline = 2;
-  int textWidth = 0;
-  const BodyText::Fitted text = fitPopup(renderer, message, renderer.getScreenWidth() - (popupMarginX + outline) * 2,
-                                         /*bold=*/false, textWidth);
-  const int w = textWidth + popupMarginX * 2;
-  const int h = BodyText::heightOf(renderer, text) + popupMarginY * 2;
-  const int x = (renderer.getScreenWidth() - w) / 2;
+  constexpr PopupLayout::Look look = PopupLayout::LYRA;
+  const PopupLayout::Box box = PopupLayout::layOut(renderer, message, look, EpdFontFamily::REGULAR);
 
-  renderer.fillRoundedRect(x - outline, y - outline, w + outline * 2, h + outline * 2, cornerRadius + outline,
-                           Color::White);
-  renderer.fillRoundedRect(x, y, w, h, cornerRadius, Color::Black);
+  renderer.fillRoundedRect(box.x - look.frame, box.y - look.frame, box.width + 2 * look.frame,
+                           box.height + 2 * look.frame, cornerRadius + look.frame, Color::White);
+  renderer.fillRoundedRect(box.x, box.y, box.width, box.height, cornerRadius, Color::Black);
 
-  BodyText::draw(renderer, text, EpdFontFamily::REGULAR, /*centered=*/true, x, w, y + popupMarginY - 2,
-                 /*black=*/false);
+  BodyText::draw(renderer, box.text, EpdFontFamily::REGULAR, /*centered=*/true, box.x, box.width,
+                 box.y + look.marginY - 2, /*black=*/false);
   shipPopup(renderer, ship);
 
-  return Rect{x, y, w, h};
+  return Rect{box.x, box.y, box.width, box.height};
 }
 
 void LyraTheme::fillPopupProgress(const GfxRenderer& renderer, const Rect& layout, const int progress) const {
   constexpr int barHeight = 4;
 
   // Twice the margin in drawPopup to match text width
-  const int barWidth = layout.width - popupMarginX * 2;
+  const int barWidth = layout.width - PopupLayout::LYRA.marginX * 2;
   const int barX = layout.x + (layout.width - barWidth) / 2;
   // Center inside the margin of drawPopup. The - 1 is added to account for the - 2 in drawPopup.
-  const int barY = layout.y + layout.height - popupMarginY / 2 - barHeight / 2 - 1;
+  const int barY = layout.y + layout.height - PopupLayout::LYRA.marginY / 2 - barHeight / 2 - 1;
 
   int fillWidth = barWidth * progress / 100;
 

@@ -23,6 +23,7 @@
 #include "components/themes/CardTextFit.h"
 #include "components/themes/HeaderLayout.h"
 #include "components/themes/ListTouchBand.h"
+#include "components/themes/PopupLayout.h"
 #include "components/themes/TapTargets.h"
 #include "fontIds.h"
 
@@ -1177,34 +1178,17 @@ Rect BaseTheme::drawPopup(const GfxRenderer& renderer, const char* message, cons
   // Re-seed the write buffer from the frame on screen so the box overlays current content, not the
   // stale two-refreshes-ago frame left by the last buffer swap. Compose-then-popup callers skip this.
   if (overlayDisplayedFrame) overlayOnDisplayedFrame(renderer, "Popup");
-  constexpr int margin = 15;
-  constexpr int y = 60;
-  int textWidth = 0;
-  const BodyText::Fitted text =
-      fitPopup(renderer, message, renderer.getScreenWidth() - (margin + 2) * 2, /*bold=*/true, textWidth);
-  const int w = textWidth + margin * 2;
-  const int h = BodyText::heightOf(renderer, text) + margin * 2;
-  const int x = (renderer.getScreenWidth() - w) / 2;
+  constexpr PopupLayout::Look look = PopupLayout::CLASSIC;
+  const PopupLayout::Box box = PopupLayout::layOut(renderer, message, look, EpdFontFamily::BOLD);
 
-  renderer.fillRect(x - 2, y - 2, w + 4, h + 4, true);  // frame thickness 2
-  renderer.fillRect(x, y, w, h, false);
+  renderer.fillRect(box.x - look.frame, box.y - look.frame, box.width + 2 * look.frame, box.height + 2 * look.frame,
+                    true);
+  renderer.fillRect(box.x, box.y, box.width, box.height, false);
 
-  BodyText::draw(renderer, text, EpdFontFamily::BOLD, /*centered=*/true, x, w, y + margin - 2);
+  BodyText::draw(renderer, box.text, EpdFontFamily::BOLD, /*centered=*/true, box.x, box.width,
+                 box.y + look.marginY - 2);
   shipPopup(renderer, ship);
-  return Rect{x, y, w, h};
-}
-
-BodyText::Fitted BaseTheme::fitPopup(const GfxRenderer& renderer, const char* message, const int maxWidth,
-                                     const bool bold, int& widest) {
-  const EpdFontFamily::Style style = fontStyle(bold);
-  BodyText::Fitted text = BodyText::fit(renderer, message, UI_12_FONT_ID, style, maxWidth,
-                                        POPUP_MAX_LINES * renderer.getLineHeight(UI_12_FONT_ID));
-  if (text.lines.empty()) text = {UI_12_FONT_ID, {std::string()}};  // an empty message: the box keeps its one line
-  widest = 0;
-  for (const std::string& line : text.lines) {
-    widest = std::max(widest, renderer.getTextWidth(text.fontId, line.c_str(), style));
-  }
-  return text;
+  return Rect{box.x, box.y, box.width, box.height};
 }
 
 // Lucide's "hourglass" on its native 24x24 grid, drawn as STROKES rather than blitted from a
