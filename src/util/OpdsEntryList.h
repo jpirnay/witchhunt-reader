@@ -25,6 +25,8 @@ class OpdsEntryList {
   // Forgets the entries and takes new ones. False when the card has no file for them.
   bool begin();
   void add(const OpdsEntry& entry);
+  // The card did not take something of the page being written, so finish() will say no: no use in sending more of it.
+  bool failed() const { return failed_; }
   // In front of all others: the link to the previous page, which a feed may name last. One at most.
   void addInFront(const OpdsEntry& entry);
   // The page is complete; `searchTemplate` is kept in the file with it. False, and an empty list, when the card did not

@@ -137,6 +137,22 @@ TEST_F(OpdsEntryListTest, AFullCardLeavesNoHalfList) {
   EXPECT_EQ(Storage.entries.size(), 0u);
 }
 
+// The download is to end there: what is left of the page may be megabytes.
+TEST_F(OpdsEntryListTest, SaysAtOnceWhenTheCardTakesNoMore) {
+  OpdsEntryList list;
+  Storage.writeBudget = 200;
+  ASSERT_TRUE(list.begin());
+  EXPECT_FALSE(list.failed());
+  list.add(folder("a"));
+  EXPECT_FALSE(list.failed());
+  for (int i = 0; i < 10; i++) list.add(folder("b"));
+  EXPECT_TRUE(list.failed());
+
+  Storage.writeBudget = -1;
+  ASSERT_TRUE(list.begin());
+  EXPECT_FALSE(list.failed());
+}
+
 TEST_F(OpdsEntryListTest, ClearedItLeavesNothingOnTheCard) {
   OpdsEntryList list;
   ASSERT_TRUE(fill(list, 40));

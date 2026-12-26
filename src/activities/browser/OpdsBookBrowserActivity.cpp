@@ -36,6 +36,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
+#include "components/themes/ButtonHintStrip.h"
 #include "components/themes/ListTouchBand.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
@@ -98,6 +99,7 @@ void OpdsBookBrowserActivity::onEnter() {
   entries.clear();
   OpdsScratch::prepare();
   wayBack.clear();
+  backFromLoading = false;
   currentPath = "";  // Root path - user provides full URL in settings
   searchTemplate.clear();
   selectorIndex = 0;
@@ -150,6 +152,11 @@ void OpdsBookBrowserActivity::loop() {
     return;
   }
 
+  if (std::exchange(backFromLoading, false)) {
+    navigateBack();
+    return;
+  }
+
   if (initialSearchReady()) {
     // Taken out first: the page of results names a template too, and would start the search anew.
     const std::string query = std::exchange(initialQuery_, {});
@@ -190,7 +197,7 @@ void OpdsBookBrowserActivity::loop() {
         return;
       }
       if (button == MappedInputManager::Button::Back) {
-        navigateBack();
+        errorOverList ? showList() : navigateBack();
         return;
       }
     } else if (state == BrowserState::CHECK_WIFI || state == BrowserState::LOADING) {
@@ -262,7 +269,8 @@ void OpdsBookBrowserActivity::showList() {
   requestUpdate();
 }
 
-void OpdsBookBrowserActivity::showError(const char* message) {
+void OpdsBookBrowserActivity::showError(const char* message, const bool overList) {
+  errorOverList = overList;
   {
     RenderLock lock(*this);
     state = BrowserState::ERROR;
@@ -307,7 +315,7 @@ void OpdsBookBrowserActivity::CatalogHost::onListActivate(const int row, bool /*
   if (row < 0 || row >= listCount()) return;
   const auto entry = browser.entries.at(row);
   if (entry.href.empty()) {  // every entry leads somewhere: the card did not give this one
-    browser.showError(tr(STR_SD_CARD_ERROR));
+    browser.showError(tr(STR_SD_CARD_ERROR), /*overList=*/true);
     return;
   }
   entry.type == OpdsEntryType::BOOK ? browser.chooseBookFormat(entry) : browser.navigateTo(entry.href);
@@ -347,7 +355,7 @@ void OpdsBookBrowserActivity::FormatHost::onListActivate(const int row, bool /*l
   const auto entry = browser.entries.at(browser.selectedBookIndex);
   if (row < 0) return;
   if (row >= static_cast<int>(entry.acquisitionLinks.size())) {  // the card did not give the entry
-    browser.showError(tr(STR_SD_CARD_ERROR));
+    browser.showError(tr(STR_SD_CARD_ERROR), /*overList=*/true);
     return;
   }
   browser.downloadBook(entry, entry.acquisitionLinks[row]);
@@ -652,10 +660,24 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   };
 
   {
-    OpdsParserStream stream{parser};
+    // A page may be megabytes long: it is left on Back, and not loaded to its end for a card that takes no more of it.
+    OpdsParserStream stream{parser, [this] {
+                              backFromLoading = backFromLoading || backAsked();
+                              return !backFromLoading && !entries.failed();
+                            }};
     const CatalogLogin login = loginFor(url);
     const HttpDownloader::DownloadError fetched =
         HttpDownloader::fetchUrl(url, stream, login.username, login.password, catalogTlsPolicy());
+    if (backFromLoading) {
+      // loop() goes back, under "Loading" as it stands. The press is answered with that.
+      buttonEvents.drain();
+      entries.clear();
+      return;
+    }
+    if (entries.failed()) {
+      fail(tr(STR_SD_CARD_ERROR));
+      return;
+    }
     if (fetched != HttpDownloader::OK) {
       fail(fetched == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_FETCH_FEED_FAILED));
       return;
@@ -711,7 +733,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
 
 void OpdsBookBrowserActivity::navigateTo(const std::string& address) {
   if (!wayBack.push(currentPath)) {
-    showError(tr(STR_SD_CARD_ERROR));
+    showError(tr(STR_SD_CARD_ERROR), /*overList=*/true);
     return;
   }
   currentPath = address;
@@ -725,6 +747,17 @@ void OpdsBookBrowserActivity::navigateBack() {
   }
   wayBack.pop(currentPath);  // the catalog's first page where the card does not give the one before
   checkAndConnectWifi();
+}
+
+bool OpdsBookBrowserActivity::backAsked() {
+  // Keys keep their events through this (ButtonEventManager reads the sampler's edges). A tap is seen for one update()
+  // only, and it becomes a key press in ActivityManager, which does not run meanwhile.
+  mappedInput.update();
+  if (mappedInput.wasPressed(MappedInputManager::Button::Back)) return true;
+  int x = 0;
+  int y = 0;
+  return mappedInput.peekScreenTapIn(touchtransform::Portrait, x, y) &&
+         ButtonHintStrip::hitTest(x, y) == mappedInput.rawIndex(MappedInputManager::Button::Back);
 }
 
 void OpdsBookBrowserActivity::leave() {
@@ -772,7 +805,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   const bool loan = acquisition.formatKey == "lcp";
   if (loan && !LcpClient::officialBuild()) {
     // Said before anything is fetched: the LCP service enrols no reader whose build carries no release key.
-    showError(tr(STR_LCP_OFFICIAL_BUILD));
+    showError(tr(STR_LCP_OFFICIAL_BUILD), /*overList=*/true);
     return;
   }
 
@@ -804,7 +837,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   std::string filename = FreePath::of(wantedName);
   if (filename.empty()) {
     LOG_ERR("OPDS", "No free name for %s", wantedName.c_str());
-    showError(tr(STR_DOWNLOAD_FAILED));
+    showError(tr(STR_DOWNLOAD_FAILED), /*overList=*/true);
     return;
   }
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
@@ -829,7 +862,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
         downloadedFile.close();
       }
       Storage.remove(filename.c_str());
-      showError(tr(STR_DOWNLOAD_FAILED));
+      showError(tr(STR_DOWNLOAD_FAILED), /*overList=*/true);
       return;
     }
     downloadedFile.close();
@@ -865,7 +898,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   } else if (result == HttpDownloader::ABORTED) {
     showList();
   } else {
-    showError(result == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_DOWNLOAD_FAILED));
+    showError(result == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_DOWNLOAD_FAILED), /*overList=*/true);
   }
 }
 
@@ -873,7 +906,6 @@ HttpDownloader::ProgressCallback OpdsBookBrowserActivity::downloadProgressCallba
   downloadProgress = 0;
   downloadTotal = 0;
   return [this, lastUpdateMs = uint32_t{0}](const unsigned int downloaded, const unsigned int total) mutable {
-    mappedInput.update();
     downloadProgress = downloaded;
     downloadTotal = total;
     const uint32_t now = millis();
@@ -881,7 +913,7 @@ HttpDownloader::ProgressCallback OpdsBookBrowserActivity::downloadProgressCallba
       lastUpdateMs = now;
       requestUpdate(true);
     }
-    return !mappedInput.wasPressed(MappedInputManager::Button::Back);
+    return !backAsked();
   };
 }
 
@@ -1071,7 +1103,7 @@ void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
       error = dropPendingLoan(false) ? tr(STR_LCP_NOT_UNLOCKED) : tr(STR_DOWNLOAD_FAILED);
       break;
   }
-  error ? showError(error) : showList();
+  error ? showError(error, /*overList=*/true) : showList();
 }
 
 void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {

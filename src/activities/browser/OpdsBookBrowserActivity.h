@@ -58,6 +58,8 @@ class OpdsBookBrowserActivity final : public Activity {
   OpdsEntryList entries;  // the page on screen
   OpdsWayBack wayBack;    // to the pages before it
   std::string currentPath;
+  bool backFromLoading = false;  // Back came while a page arrived: loop() goes back
+  bool errorOverList = false;    // the error on screen stands over `entries`: Back returns to them
   std::string searchTemplate;
   bool memoryTrimmed = false;
   bool coverAvailable = false;
@@ -103,6 +105,8 @@ class OpdsBookBrowserActivity final : public Activity {
   void navigateBack();
   // Back from the top of the catalog: to backTo.
   void leave();
+  // For work that holds loop(): whether Back was pressed, or its label tapped, since the last look.
+  bool backAsked();
   void downloadBook(const OpdsEntry& book, const OpdsAcquisitionLink& acquisition);
   // A download's progress callback: zeroes the bar, redraws it every 3 s, and stops the download when Back is
   // pressed.
@@ -145,7 +149,7 @@ class OpdsBookBrowserActivity final : public Activity {
   // What render() reads changes under the RenderLock, a state together with what it draws: the render task takes turns
   // with this one, and a frame on its way would draw from a text or a list being changed.
   void showList();  // the page of the catalog, the format picker closed
-  void showError(const char* message);
+  void showError(const char* message, bool overList = false);
   // The caller asks for the frame: at once, or waiting for it.
   void setStatus(BrowserState next, const std::string& message);
 
