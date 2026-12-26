@@ -17,22 +17,37 @@ class UnreadPlace {
   static constexpr int kPatience = 10;
 
   void begin() {
-    waiting_ = true;
+    state_ = State::Waiting;
     putOff_ = 0;
   }
-  // The reader goes to a place it was asked for, a bookmark or a synced position, and saves that one.
-  void settle() { waiting_ = false; }
-  [[nodiscard]] bool waiting() const { return waiting_; }
+  // After Save::GoBack: the record could be read, and led to no place. The next save asks again, and this one counts
+  // as put off.
+  void again() {
+    state_ = State::Waiting;
+    ++putOff_;
+  }
+  // The reader goes to a place it was asked for, a bookmark, a chapter or a synced position, and saves that one: moved
+  // from there to the old one, whoever asked would not know why. A link followed in the text is no such place: it is
+  // part of reading on.
+  void settle() {
+    if (state_ == State::Waiting) state_ = State::Settled;
+  }
+  [[nodiscard]] bool waiting() const { return state_ == State::Waiting; }
 
   enum class Save : uint8_t {
     Write,   // nothing to wait for (any more)
-    PutOff,  // the record still cannot be read
+    PutOff,  // the record still cannot be read, or not be moved out of the way
     GoBack,  // `record` holds it now
   };
   // Before the place shown is saved in `path`.
   Save beforeSave(const char* moduleName, const std::string& path, uint8_t* record, size_t capacity, size_t& size);
 
  private:
-  bool waiting_ = false;
+  enum class State : uint8_t {
+    Known,    // the record was read, or there was none, or it has been given up
+    Waiting,  // it could not be read
+    Settled,  // the same, and another place is to be saved
+  };
+  State state_ = State::Known;
   int putOff_ = 0;
 };

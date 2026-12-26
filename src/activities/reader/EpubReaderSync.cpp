@@ -200,7 +200,7 @@ bool EpubReaderActivity::tryAutoPushOnClose() {
   if (!SETTINGS.koSyncOnBookClose) {
     return false;
   }
-  if (unreadPlace_.waiting()) {
+  if (savedPlaceAwaited()) {
     LOG_INF("ERS", "Skipping AUTO_PUSH: the saved place could not be read, and this is not it");
     return false;
   }
@@ -326,7 +326,7 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
     LOG_DBG("ERS", "Prepared progress.bin for sync restore: spine=%d page=%d/%d", restoreSpineIndex, restorePage,
             sync.totalPagesInSpine);
   }
-  unreadPlace_.settle();
+  placeWasAskedFor();
 
   sync.clear();
   APP_STATE.saveToFile();

@@ -38,6 +38,7 @@
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
 #include "ReadingProfileChoice.h"
+#include "TxtStateMigration.h"
 #include "UnreadPlace.h"
 #include "activities/Activity.h"
 #include "components/themes/BaseTheme.h"
@@ -1213,8 +1214,26 @@ class EpubReaderActivity final : public Activity {
   // Whether the place shown may be saved: not over one that is on the card and has not been read yet (UnreadPlace).
   // Found at last, loop() goes there.
   bool maySavePlace();
+  // The place a record names, none for a torn one, one of the old form or a chapter the book does not have.
+  std::optional<EpubProgressRecord> savedPlaceIn(const uint8_t* data, size_t size) const;
+  // What the old readers of text files left (TxtStateMigration), at the open, or from loop() where it could not be read
+  // then and can be now. False: it still cannot.
+  bool moveOldTextState(TxtStateMigration::Jump* jump);
+  void moveOldTextStateLate();
+  // The page shown is not where the reader left off: that place could not be read, or loop() is about to go there. It
+  // is neither sent to a sync server nor compared with what one has.
+  [[nodiscard]] bool savedPlaceAwaited() const {
+    return unreadPlace_.waiting() || savedPlaceFound_.load(std::memory_order_acquire);
+  }
+  // The reader goes to a place it was asked for (UnreadPlace::settle()), also where loop() was about to go to the
+  // saved one. With the render lock held.
+  void placeWasAskedFor() {
+    unreadPlace_.settle();
+    savedPlaceFound_.store(false, std::memory_order_relaxed);
+  }
   UnreadPlace unreadPlace_;
-  EpubProgressRecord savedPlace_;
+  // Written before savedPlaceFound_ is set and read after. None: a text's record, of the old form or no record at all.
+  std::optional<EpubProgressRecord> savedPlace_;
   std::atomic<bool> savedPlaceFound_{false};
   void saveProgress(int spineIndex, int currentPage, int pageCount,
                     std::optional<uint16_t> paragraphIndex = std::nullopt,

@@ -62,8 +62,10 @@ is loaded, and removes one whose file is there.
 
 A file that is there and cannot be read (`JsonFile::load()`: a card error, or no memory for it) is not taken for a
 missing one. A save of its store is refused while the file can be read again or cannot be looked for, and the next start
-loads it. One that still cannot be read at the save goes to `<file>.unread` (the first of a name stays, a later one is
-replaced by the save), and a new file is written. A file that is read whole but holds no JSON is started anew.
+loads it. One whose content still cannot be read at the save, twice, goes to `<file>.unread` (later ones to `.unread2`
+and `.unread3`; a fourth is removed), and a new file is written. A file that is read whole but holds no JSON is started
+anew. `lcp.json` and `plugin-hosts.json`, which no store holds in RAM, are asked the same way before each change
+(`JsonFile::readToChange()`).
 
 `state.json` is streamed to its file and checked against `measureJson()` the same way.
 It is rewritten in place, as `FileReplace` would have to create names in a `/.crosspoint` that holds a folder per
@@ -514,7 +516,7 @@ u32 visibleOffset       where the page starts in the chapter's text (VisibleText
 
 Everything after `percent` is optional. The reader writes the first 7 bytes as pages turn, and the paragraph and the status-bar tail when it closes the book (`EpubReaderActivity::onExit`); the tail is for the sleep screen, which cannot lay the book out to count pages itself. `EpubProgressRecord::decode` accepts 4, 6, 7, 9 and 14 or more bytes: a 5-byte file is a torn write and is rejected, and a record torn inside the tail keeps what came before it. Ten bytes are a CrossPoint record (`u16 spine`, `u16 page`, `u16 pageCount`, `u32` text offset), from a card that was in a reader with CrossPoint 1.5 to 2.0: only its page is taken. Every format's record is written over the old one (`RecordFile`, `lib/FsHelpers/RecordFile.h`), so a save cut short leaves one of the two, never an empty file. The progress badge in book lists reads only the percent byte (`BookProgressPresentation`).
 
-A record that is there and cannot be read (`RecordFile::read()`) is not taken for a missing one: the book opens at its start, but that place is neither saved nor synced. Each save asks for the old record again and goes to its place once it can be read; after ten it is moved to `progress.bin.unread` and the place shown is saved (`UnreadPlace`).
+A record that is there and cannot be read (`RecordFile::read()`) is not taken for a missing one: the book opens at its start, but that place is neither saved nor synced. Each save asks for the old record again and goes to its place once it can be read; after ten, or once the reader has gone to a bookmark, a chapter, a percentage or a search hit, it is moved to `progress.bin.unread` and the place shown is saved (`UnreadPlace`). A text file's old record (below) that can be read again is turned into the new one first.
 
 **TXT and Markdown**: the EPUB record, always 9 bytes or more: the paragraph is written as 0 where there is none. A shorter one is that of the reader these files had before, or the file browser's **Mark as read**: `u16 page`, `u32` byte offset of the page, `u8 percent`, or in older ones the page alone. The next open turns it into the EPUB record (`TxtStateMigration`), at the text the offset names; without an offset, or with one past the end of the file, at the one `index.bin` has for the page.
 

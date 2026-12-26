@@ -1212,6 +1212,70 @@ TEST_P(RecordFileTest, APlaceThatCanNeverBeReadIsGivenUp) {
   EXPECT_EQ(read(kPath), "7654321");
 }
 
+// The record can be read, and what goes with it cannot (the index of a text from an old reader): asked for again at
+// each save, and not for ever.
+TEST_P(RecordFileTest, ARecordThatLeadsNowhereIsGivenUpToo) {
+  makeBookFolders(1);
+  ASSERT_TRUE(writeRecord(kPath, "1234567"));
+  uint8_t bytes[8] = {};
+  size_t size = 0;
+  UnreadPlace place;
+  place.begin();
+  for (int save = 1; save <= UnreadPlace::kPatience; ++save) {
+    ASSERT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::GoBack) << save;
+    place.again();
+    ASSERT_TRUE(place.waiting());
+  }
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_FALSE(place.waiting());
+  EXPECT_EQ(read((std::string(kPath) + ".unread").c_str()), "1234567");
+}
+
+// A chapter picked from the contents list: the place is that one, read or not. A record that still cannot be read goes
+// aside at once, as the save could not go over it.
+TEST_P(RecordFileTest, APlaceThatWasAskedForIsSavedOverAnUnreadOne) {
+  makeBookFolders(1);
+  ASSERT_TRUE(writeRecord(kPath, "1234567"));
+  uint8_t bytes[8] = {};
+  size_t size = 0;
+  UnreadPlace place;
+  place.begin();
+  place.settle();
+  EXPECT_FALSE(place.waiting());
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_FALSE(Storage.exists((std::string(kPath) + ".unread").c_str()));
+
+  card_.badSector = card_.sectorHolding("1234567");
+  ASSERT_NE(card_.badSector, RamCard::kNone);
+  write("/other.txt", "elsewhere");
+  place.begin();
+  place.settle();
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_TRUE(Storage.exists((std::string(kPath) + ".unread").c_str()));
+  ASSERT_TRUE(writeRecord(kPath, "7654321"));
+  EXPECT_EQ(read(kPath), "7654321");
+}
+
+// Each file put aside keeps its name; the fourth is one too many. A card that cannot say which are there changes none.
+TEST_P(RecordFileTest, FilesPutAsideDoNotReplaceEachOther) {
+  makeBookFolders(1);
+  for (const char* const bytes : {"first", "second", "third", "fourth"}) {
+    ASSERT_TRUE(writeRecord(kPath, bytes));
+    EXPECT_TRUE(RecordFile::setAside("TEST", kPath));
+    EXPECT_FALSE(Storage.exists(kPath));
+  }
+  EXPECT_EQ(read((std::string(kPath) + ".unread").c_str()), "first");
+  EXPECT_EQ(read((std::string(kPath) + ".unread2").c_str()), "second");
+  EXPECT_EQ(read((std::string(kPath) + ".unread3").c_str()), "third");
+  ASSERT_TRUE(writeRecord(kPath, "fifth"));
+  write("/other.txt", "elsewhere");  // the folder's sector is not the one in the cache
+  EXPECT_EQ(contents("/other.txt"), "elsewhere");
+  card_.failReads = true;
+  EXPECT_FALSE(RecordFile::setAside("TEST", kPath));
+  card_.failReads = false;
+  EXPECT_EQ(read(kPath), "fifth");
+}
+
 INSTANTIATE_TEST_SUITE_P(Formats, RecordFileTest, testing::Values(CardFormat::Fat, CardFormat::ExFat),
                          [](const auto& info) { return info.param == CardFormat::Fat ? "Fat" : "ExFat"; });
 

@@ -740,9 +740,7 @@ void EpubReaderActivity::onEnter() {
     auto& asked = APP_STATE.pendingBookmarkJump;
     TxtStateMigration::Jump jump{asked.spineIndex, asked.pageNumber};
     const bool ours = asked.active && asked.bookPath == epub->getPath();
-    stateMoved = TxtStateMigration::run(*epub, ours ? &jump : nullptr, [this](const BookmarkStore& moved) {
-      GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
-    });
+    stateMoved = moveOldTextState(ours ? &jump : nullptr);
     if (ours) {
       asked.spineIndex = jump.spineIndex;
       asked.pageNumber = jump.pageNumber;
@@ -1125,10 +1123,13 @@ void EpubReaderActivity::loop() {
   }
   if (savedPlaceFound_.load(std::memory_order_acquire)) {
     RenderLock lock(*this);
-    savedPlaceFound_.store(false, std::memory_order_relaxed);
-    goToSavedPlace(savedPlace_);
-    section.reset();
-    requestUpdate();
+    if (!savedPlace_) moveOldTextStateLate();
+    if (savedPlace_) {
+      goToSavedPlace(*savedPlace_);
+      section.reset();
+      requestUpdate();
+    }
+    savedPlaceFound_.store(false, std::memory_order_release);
   }
   // Outside the lock: the render task never waits for these writes.
   openBookkeeping_.writeOnceShown();
@@ -3479,6 +3480,7 @@ void EpubReaderActivity::jumpToPercent(const int percent) {
     currentSpineIndex = targetSpineIndex;
     navTarget = NavigationTarget::makePercent(spineProgress);
     section.reset();
+    placeWasAskedFor();
   }
 }
 
@@ -3598,6 +3600,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             // that still holds the chapter list's last frame.
             ReaderUtils::enforceExitFullRefresh(renderer);
             RenderLock lock(*this);
+            placeWasAskedFor();
             const auto& chapter = std::get<ChapterResult>(result.data);
             auto resolvedPage = (chapter.tocIndex && chapter.spineIndex == currentSpineIndex && section)
                                     ? section->getPageForTocIndex(*chapter.tocIndex)
@@ -3753,6 +3756,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             if (!result.isCancelled) {
               const auto& starred = std::get<StarredPageResult>(result.data);
               RenderLock lock(*this);
+              placeWasAskedFor();
               if (currentSpineIndex != starred.spineIndex || !section || section->currentPage != starred.pageNumber) {
                 navTarget =
                     starJumpTarget(static_cast<uint16_t>(starred.spineIndex), static_cast<uint16_t>(starred.pageNumber),
@@ -3890,7 +3894,7 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
-  unreadPlace_.settle();
+  placeWasAskedFor();
   jump.clear();
   APP_STATE.saveToFile();
   return true;
@@ -6971,17 +6975,39 @@ bool EpubReaderActivity::maySavePlace() {
     case UnreadPlace::Save::GoBack:
       break;
   }
-  const auto record = EpubProgressRecord::decode(data, size, epub->format());
-  if (record && record->spineIndex < epub->getSpineItemsCount()) {
-    savedPlace_ = *record;
-    savedPlaceFound_.store(true, std::memory_order_release);
-    return false;
-  }
-  // No place, as at the open. A text's may be of the old form: that one waits for the next open, which moves it
-  // (TxtStateMigration).
-  if (!isTextFile(epub->format())) return true;
-  unreadPlace_.begin();
+  savedPlace_ = savedPlaceIn(data, size);
+  // No place, as at the open. A text's may be of the old form, which loop() moves first: the move needs that task's
+  // stack.
+  if (!savedPlace_ && !isTextFile(epub->format())) return true;
+  savedPlaceFound_.store(true, std::memory_order_release);
   return false;
+}
+
+std::optional<EpubProgressRecord> EpubReaderActivity::savedPlaceIn(const uint8_t* const data, const size_t size) const {
+  auto record = EpubProgressRecord::decode(data, size, epub->format());
+  if (record && record->spineIndex >= epub->getSpineItemsCount()) record.reset();
+  return record;
+}
+
+bool EpubReaderActivity::moveOldTextState(TxtStateMigration::Jump* const jump) {
+  return TxtStateMigration::run(*epub, jump, [this](const BookmarkStore& moved) {
+    GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
+  });
+}
+
+void EpubReaderActivity::moveOldTextStateLate() {
+  bookmarkStore.save();  // the bookmarks made since the open go along
+  if (moveOldTextState(nullptr)) {
+    bookmarkStore.load(epub->getCachePath());
+    StarAnchoring::oweNames(bookmarkStore);
+    uint8_t data[EpubProgressRecord::kMaxSize];
+    size_t size = 0;
+    if (RecordFile::read("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size) ==
+        RecordFile::Read::Whole) {
+      savedPlace_ = savedPlaceIn(data, size);
+    }
+  }
+  if (!savedPlace_) unreadPlace_.again();
 }
 
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
@@ -9992,6 +10018,7 @@ void EpubReaderActivity::showSearchHit(const int index) {
     // Back from the search returns to where the reader was before its first hit.
     if (!search_->originSaved) search_->originSaved = pushLinkOrigin();
     search_->current = index;
+    placeWasAskedFor();
     navTarget = NavigationTarget::makeVisibleOffset(hit.offset, 0);
     currentSpineIndex = hit.spine;
     section.reset();
@@ -10319,6 +10346,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
                                  // the chapter list's own paint, so arm a fresh one for the resumed page.
                                  ReaderUtils::enforceExitFullRefresh(renderer);
                                  RenderLock lock(*this);
+                                 placeWasAskedFor();
                                  const auto& chapter = std::get<ChapterResult>(result.data);
                                  auto resolvedPage =
                                      (chapter.tocIndex && chapter.spineIndex == currentSpineIndex && section)
@@ -10350,6 +10378,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
       ReaderUtils::enforceExitFullRefresh(renderer);
       {
         RenderLock lock(*this);
+        placeWasAskedFor();
         if (section && section->pageCount > 0) {
           const int curTocIndex = section->getTocIndexForPage(section->currentPage);
           const int nextTocIndex = forward ? section->tocIndexAfter(curTocIndex) : section->tocIndexBefore(curTocIndex);

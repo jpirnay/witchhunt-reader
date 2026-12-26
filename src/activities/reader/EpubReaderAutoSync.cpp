@@ -63,8 +63,10 @@ std::string hashFor(const std::string& path, const DocumentMatchMethod method) {
 bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
   // Under a page laid out alone (a change on the Layout tab) the section is of the layout before, on the page before
   // the turns since: not the reader's place.
+  // Nor is the page shown while the saved place is awaited: compared with it, a server's older place counts as the
+  // further one, and would be written over the reader's.
   return epub != nullptr && section != nullptr && !section->hasActiveBuild() && !sectionStale() &&
-         readerPhase_ == ReaderPhase::READING;
+         !savedPlaceAwaited() && readerPhase_ == ReaderPhase::READING;
 }
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads
@@ -258,7 +260,7 @@ void EpubReaderActivity::silentUploadCurrentPosition() {
     LOG_DBG("AutoSync", "Wake upload deferred: another push in flight");
     return;
   }
-  if (!epub || !section || unreadPlace_.waiting()) {
+  if (!epub || !section || savedPlaceAwaited()) {
     return;
   }
   const int page = section->currentPage;
@@ -305,7 +307,7 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
                                 0)) {
     LOG_ERR("AutoSync", "Wake apply: failed to persist remote position; live state still seeded");
   }
-  unreadPlace_.settle();
+  placeWasAskedFor();
   AUTOSYNC_STATE.markSynced(epub->getPath(), remotePos.spineIndex, remotePos.pageNumber);
   requestUpdate();
   LOG_DBG("AutoSync", "Wake apply: jumped to spine %d page %d (%lu ppb)", remotePos.spineIndex, remotePos.pageNumber,
@@ -396,7 +398,7 @@ void EpubReaderActivity::serviceAutoSync() {
     if (!lock.ownsLock()) {
       return;
     }
-    if (epub == nullptr || section == nullptr || unreadPlace_.waiting()) {
+    if (epub == nullptr || section == nullptr || savedPlaceAwaited()) {
       return;
     }
     spine = currentSpineIndex;
@@ -424,7 +426,7 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
   if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
-  if (unreadPlace_.waiting()) return;             // the page shown is not where the reader left off
+  if (savedPlaceAwaited()) return;                // the page shown is not where the reader left off
   const SyncPlace place = placeForSync();
   if (epub != nullptr && section != nullptr) {
     AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, place.page);

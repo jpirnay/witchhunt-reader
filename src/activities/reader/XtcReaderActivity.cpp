@@ -104,6 +104,7 @@ bool XtcReaderActivity::openChapterSelection() {
                          [this](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              currentPage = std::get<PageResult>(result.data).page;
+                             unreadPlace_.settle();
                            }
                          });
   return true;
@@ -554,6 +555,7 @@ void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
                                      [this](const auto& ch) { return ch.startPage > currentPage; });
         if (it != chapters.end()) {
           currentPage = it->startPage;
+          unreadPlace_.settle();
           globalReadingSessionTracker().onPageTurn();
           ReaderUtils::powerPanelForTurn();
           requestUpdate();
@@ -568,6 +570,7 @@ void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
 
         if (prevChapter != chapters.rend()) {
           currentPage = prevChapter->startPage;
+          unreadPlace_.settle();
           globalReadingSessionTracker().onPageTurn();
           ReaderUtils::powerPanelForTurn();
           requestUpdate();
