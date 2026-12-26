@@ -111,6 +111,7 @@ StopReason pendingStop = StopReason::None;
 uint32_t stopStartedMs = 0;
 BleRemoteKeys::Router router;  // routeInput()
 bool routerLinked = false;     // the link state the router was last told about
+bool pressesOnly = false;      // the linked remote's kind as last kept (keepRemoteKind())
 // catchKeys(): the Remote Keys screen takes the linked remote's next press.
 BleRemoteKeys::Catcher catcher;
 bool catching = false;
@@ -366,11 +367,26 @@ bool saveKeys(const char* addr, const BleRemoteKeys::KeyTable& keys) {
 }
 
 // The linked remote's new table: on the card first, then in the router.
-bool setTaughtKeys(const BleRemoteKeys::KeyTable& keys) {
+bool setTaughtKeys(BleRemoteKeys::KeyTable keys) {
   if (!state.on || !routerLinked) return false;
+  keys.pressesOnly = pressesOnly;
   if (!saveKeys(BleHid.connectedAddr(), keys)) return false;
   router.setKeys(keys);
   return true;
+}
+
+// Whether the linked remote reports presses only, on the card once the SDK's answer changes: at its second press, and
+// back at the first release frame if that was a slow repeat. A save that fails waits for the next link.
+void keepRemoteKind() {
+  char addr[BleRemoteKeyFile::kAddrBytes + 1];
+  snprintf(addr, sizeof(addr), "%s", BleHid.connectedAddr());
+  const bool now = BleHid.reportsPressesOnly();
+  // Asked last: the SDK forgets the answer and the address when the link drops, on a task of its own.
+  if (now == pressesOnly || !BleHid.isConnected()) return;
+  pressesOnly = now;
+  BleRemoteKeys::KeyTable keys = router.keys();
+  keys.pressesOnly = now;
+  if (saveKeys(addr, keys)) LOG_INF("BLE", "%s: %s", addr, now ? "reports presses only" : "reports its releases");
 }
 
 MappedInputManager::Button buttonFor(const BleRemoteKeys::Target target) {
@@ -395,6 +411,8 @@ void routeInput(const bool linked) {
   if (linked != routerLinked) {
     router.setRemote(linked ? BleHid.connectedName() : nullptr);
     router.setKeys(linked ? loadKeys(BleHid.connectedAddr()) : BleRemoteKeys::KeyTable{});
+    pressesOnly = router.keys().pressesOnly;
+    if (pressesOnly) BleHid.setReportsPressesOnly();
   }
   routerLinked = linked;
   // Swap Remote Keys: for a remote whose two keys turn the wrong way (the Free2 on its Kobo/PC firmware sends Left
@@ -420,6 +438,7 @@ void routeInput(const bool linked) {
     mappedInputManager.injectRawPress(mappedInputManager.rawIndex(button), press.hold, press.atMs);
     LOG_DBG("BLE", "remote presses button %d%s", static_cast<int>(button), press.hold ? " (hold)" : "");
   }
+  if (linked) keepRemoteKind();
 }
 
 StartResult startRadio() {
@@ -829,7 +848,10 @@ bool takeCaughtKey(BleRemoteKeys::CaughtKey& out) {
 
 BleRemoteKeys::KeyTable taughtKeys() {
   RadioGuard guard;
-  return state.on && routerLinked ? router.keys() : BleRemoteKeys::KeyTable{};
+  if (!state.on || !routerLinked) return {};
+  BleRemoteKeys::KeyTable keys = router.keys();
+  keys.pressesOnly = pressesOnly;
+  return keys;
 }
 
 bool teachKey(const BleRemoteKeys::Slot slot, const BleRemoteKeys::CaughtKey& key) {

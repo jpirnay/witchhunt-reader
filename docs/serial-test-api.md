@@ -903,7 +903,7 @@ the block back (a chapter build, a book opened again, sleep, the Wi-Fi trim) and
 raw code (`freeink::RawButtonEvent::code()`: report id, byte, value) and the key the SDK read from it, `000000/00` for a
 slot nothing was taught to; all of them with no remote linked:
 
-`BLE_KEYS:linked=0|1 fwd=<code>/<key> back=<code>/<key> fwd_hold=<code>/<key> back_hold=<code>/<key>
+`BLE_KEYS:linked=0|1 presses_only=0|1 fwd=<code>/<key> back=<code>/<key> fwd_hold=<code>/<key> back_hold=<code>/<key>
 confirm=<code>/<key> back_button=<code>/<key>`
 
 ### A standing lend: `LEND`

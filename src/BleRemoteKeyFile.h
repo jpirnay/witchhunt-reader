@@ -8,9 +8,13 @@
 // On the card, not in NVS beside the SDK's bonds: the firmware's own files live under /.crosspoint/, where a backup
 // finds them. Only the linked remote's table is ever in RAM (the router's), so the C3 boards pay nothing per remote.
 //
-// Version 1: "BRK" 0x01, a record count, then per record the address ("aa:bb:cc:dd:ee:ff", NUL-padded to 18 bytes) and
-// per slot (Slot's order) the code in three bytes, little-endian, and the keycode. A record with nothing taught is not
-// kept.
+// Version 1: "BRK" 0x01, a record count, then per record the address ("aa:bb:cc:dd:ee:ff", 17 bytes), a byte that is 1
+// for a remote that reports presses only (KeyTable::pressesOnly), and per slot (Slot's order) the code in three bytes,
+// little-endian, and the keycode. A record with nothing taught and no such mark is not kept.
+//
+// Up to 2.58 that byte was the address's NUL, always 0, so its files read as they are. The other way round, 2.58 does
+// not find a marked record: that remote has its built-in keys there, and teaching it adds a second record. The last one
+// counts, and the next save here drops the other.
 
 #include <strings.h>
 
@@ -27,9 +31,10 @@ inline constexpr char kPath[] = "/.crosspoint/ble-remotes.bin";
 inline constexpr char kMagic[3] = {'B', 'R', 'K'};
 inline constexpr uint8_t kVersion = 1;
 inline constexpr size_t kHeaderBytes = 5;
-inline constexpr size_t kAddrBytes = 18;
+inline constexpr size_t kAddrBytes = 17;
+inline constexpr size_t kMarkBytes = 1;
 inline constexpr size_t kSlotBytes = 4;
-inline constexpr size_t kRecordBytes = kAddrBytes + kSlotBytes * BleRemoteKeys::kSlotCount;
+inline constexpr size_t kRecordBytes = kAddrBytes + kMarkBytes + kSlotBytes * BleRemoteKeys::kSlotCount;
 // The SDK keeps four bonds. Room for more, for records whose bond went without a forget (an erased NVS): when it is
 // full the oldest record goes.
 inline constexpr uint8_t kMaxRecords = 8;
@@ -43,10 +48,10 @@ inline int recordCount(const uint8_t* data, const size_t len) {
   return count;
 }
 
-// The offset of `addr`'s record, -1 when there is none. Addresses compare without case.
+// The offset of `addr`'s last record, -1 when there is none. Addresses compare without case.
 inline int findRecord(const uint8_t* data, const size_t len, const char* addr) {
   const int count = recordCount(data, len);
-  for (int i = 0; i < count; ++i) {
+  for (int i = count - 1; i >= 0; --i) {
     const size_t at = kHeaderBytes + static_cast<size_t>(i) * kRecordBytes;
     char stored[kAddrBytes + 1] = {};
     std::memcpy(stored, data + at, kAddrBytes);
@@ -60,7 +65,8 @@ inline BleRemoteKeys::KeyTable load(const uint8_t* data, const size_t len, const
   BleRemoteKeys::KeyTable keys;
   const int at = findRecord(data, len, addr);
   if (at < 0) return keys;
-  const uint8_t* slot = data + at + kAddrBytes;
+  keys.pressesOnly = data[at + kAddrBytes] == 1;
+  const uint8_t* slot = data + at + kAddrBytes + kMarkBytes;
   for (BleRemoteKeys::LearnedKey& key : keys.slots) {
     key.code =
         static_cast<uint32_t>(slot[0]) | static_cast<uint32_t>(slot[1]) << 8 | static_cast<uint32_t>(slot[2]) << 16;
@@ -72,7 +78,7 @@ inline BleRemoteKeys::KeyTable load(const uint8_t* data, const size_t len, const
 
 // Puts `addr`'s keys in the file held in `data` (room for kMaxBytes; `len` bytes of it in use, anything not well formed
 // is started over) and returns the new length: the record replaced, added at the end, or dropped when `keys` holds
-// nothing. A file left with no records is just its header.
+// nothing and no mark. A file left with no records is just its header.
 inline size_t put(uint8_t* data, size_t len, const char* addr, const BleRemoteKeys::KeyTable& keys) {
   int count = recordCount(data, len);
   if (count < 0) {
@@ -82,13 +88,12 @@ inline size_t put(uint8_t* data, size_t len, const char* addr, const BleRemoteKe
     len = kHeaderBytes;
     count = 0;
   }
-  const int found = findRecord(data, len, addr);
-  if (found >= 0) {
+  for (int found = findRecord(data, len, addr); found >= 0; found = findRecord(data, len, addr)) {
     std::memmove(data + found, data + found + kRecordBytes, len - (static_cast<size_t>(found) + kRecordBytes));
     len -= kRecordBytes;
-    --count;
+    data[4] = static_cast<uint8_t>(--count);
   }
-  if (keys.any()) {
+  if (keys.any() || keys.pressesOnly) {
     if (count == kMaxRecords) {
       std::memmove(data + kHeaderBytes, data + kHeaderBytes + kRecordBytes, len - kHeaderBytes - kRecordBytes);
       len -= kRecordBytes;
@@ -96,9 +101,9 @@ inline size_t put(uint8_t* data, size_t len, const char* addr, const BleRemoteKe
     }
     uint8_t* record = data + len;
     std::memset(record, 0, kAddrBytes);
-    const size_t addrLen = std::min(std::strlen(addr), kAddrBytes - 1);
-    std::memcpy(record, addr, addrLen);
-    uint8_t* slot = record + kAddrBytes;
+    std::memcpy(record, addr, std::min(std::strlen(addr), kAddrBytes));
+    record[kAddrBytes] = keys.pressesOnly ? 1 : 0;
+    uint8_t* slot = record + kAddrBytes + kMarkBytes;
     for (const BleRemoteKeys::LearnedKey& key : keys.slots) {
       slot[0] = static_cast<uint8_t>(key.code);
       slot[1] = static_cast<uint8_t>(key.code >> 8);
