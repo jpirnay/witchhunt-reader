@@ -7,6 +7,7 @@
 #include <Logging.h>
 #include <WiFi.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -176,22 +177,20 @@ void SyncTimeActivity::render(RenderLock&&) {
                  tr(STR_SYNC_TIME));
 
   if (state == WAITING_FOR_SYNC) {
-    renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2, tr(STR_KO_BG_SYNC_WAIT), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, bodyRect, bodyRect.y + bodyRect.height / 2, tr(STR_KO_BG_SYNC_WAIT), {.bold = true});
     renderer.displayBuffer();
     return;
   }
 
   if (state == SYNCING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2, tr(STR_SYNCING_CLOCK), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, bodyRect, bodyRect.y + bodyRect.height / 2, tr(STR_SYNCING_CLOCK), {.bold = true});
     renderer.displayBuffer();
     return;
   }
 
   if (state == SUCCESS) {
     int y = bodyRect.y + bodyRect.height / 2 - 40;
-    renderer.drawCenteredText(UI_10_FONT_ID, y, tr(STR_TIME_SYNCED), true, EpdFontFamily::BOLD);
+    int below = GUI.drawBodyText(renderer, bodyRect, y, tr(STR_TIME_SYNCED), {.bold = true});
 
     time_t now = HalClock::now();
     struct tm timeinfo;
@@ -201,8 +200,8 @@ void SyncTimeActivity::render(RenderLock&&) {
     char timeStr[32];
     snprintf(timeStr, sizeof(timeStr), "%s  %04d-%02d-%02d", timePart, timeinfo.tm_year + 1900, timeinfo.tm_mon + 1,
              timeinfo.tm_mday);
-    y += 30;
-    renderer.drawCenteredText(UI_10_FONT_ID, y, timeStr);
+    y = std::max(y + 30, below);
+    below = GUI.drawBodyText(renderer, bodyRect, y, timeStr);
 
     int32_t elapsedSinceSync = -1;
     if (prevSyncTime > 0) {
@@ -229,8 +228,8 @@ void SyncTimeActivity::render(RenderLock&&) {
     } else {
       snprintf(driftStr, sizeof(driftStr), tr(STR_CLOCK_DRIFT), tr(STR_READING_STATS_UNKNOWN));
     }
-    y += 30;
-    renderer.drawCenteredText(UI_10_FONT_ID, y, driftStr);
+    y = std::max(y + 30, below);
+    below = GUI.drawBodyText(renderer, bodyRect, y, driftStr);
 
     if (elapsedSinceSync > 0) {
       char elapsedFmt[24];
@@ -238,8 +237,8 @@ void SyncTimeActivity::render(RenderLock&&) {
       char lastSyncStr[80];  // a Cyrillic or Greek letter is two bytes
       snprintf(lastSyncStr, sizeof(lastSyncStr), tr(STR_LAST_NTP_SYNC),
                BookProgressPresentation::formatTimeAgo(elapsedFmt).c_str());
-      y += 25;
-      renderer.drawCenteredText(UI_10_FONT_ID, y, lastSyncStr);
+      y = std::max(y + 25, below);
+      GUI.drawBodyText(renderer, bodyRect, y, lastSyncStr);
     }
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
@@ -249,14 +248,11 @@ void SyncTimeActivity::render(RenderLock&&) {
   }
 
   if (state == FAILED) {
-    int y = bodyRect.y + bodyRect.height / 2 - 10;
-    renderer.drawCenteredText(UI_10_FONT_ID, y, tr(STR_TIME_SYNC_FAILED), true, EpdFontFamily::BOLD);
+    const int y = bodyRect.y + bodyRect.height / 2 - 10;
+    const int below = GUI.drawBodyText(renderer, bodyRect, y, tr(STR_TIME_SYNC_FAILED), {.bold = true});
 
     if (syncErrorMsg[0] != '\0') {
-      y += 25;
-      const std::string errorText =
-          renderer.truncatedText(UI_10_FONT_ID, syncErrorMsg, bodyRect.width, EpdFontFamily::REGULAR);
-      renderer.drawCenteredText(UI_10_FONT_ID, y, errorText.c_str(), true, EpdFontFamily::REGULAR);
+      GUI.drawBodyText(renderer, bodyRect, std::max(y + 25, below), syncErrorMsg);
     }
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_RETRY), "", "");

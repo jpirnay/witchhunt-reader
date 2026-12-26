@@ -11,6 +11,7 @@
 #include <esp_system.h>
 #include <esp_wifi.h>
 
+#include <algorithm>
 #include <new>
 
 #include "CrossPointSettings.h"
@@ -875,13 +876,14 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   const Rect contentRect = UITheme::getContentRect(renderer, true, false);
 
   renderer.clearScreen();
-  renderer.drawCenteredText(UI_12_FONT_ID, 15 + contentRect.y, tr(STR_KOREADER_SYNC), true, EpdFontFamily::BOLD);
+  GUI.drawOverlayTitle(renderer, contentRect, tr(STR_KOREADER_SYNC));
 
   if (state == NO_CREDENTIALS) {
     const int messageY = ReaderUtils::messageY(renderer);
-    renderer.drawCenteredText(UI_10_FONT_ID, PanelMetrics::capped(280, messageY - 20), tr(STR_NO_CREDENTIALS_MSG), true,
-                              EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, PanelMetrics::capped(320, messageY + 20), tr(STR_KOREADER_SETUP_HINT));
+    const int below = GUI.drawBodyText(renderer, contentRect, PanelMetrics::capped(280, messageY - 20),
+                                       tr(STR_NO_CREDENTIALS_MSG), {.bold = true});
+    GUI.drawBodyText(renderer, contentRect, std::max(PanelMetrics::capped(320, messageY + 20), below),
+                     tr(STR_KOREADER_SETUP_HINT));
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -908,12 +910,15 @@ void KOReaderSyncActivity::render(RenderLock&&) {
     // On a compact panel held sideways the chapter names give way to the three options.
     const bool shortPanel = PanelMetrics::isShort(contentRect.height);
     const auto drawRow = [&](const int rowY, const char* text, const bool black = true) {
-      renderer.drawText(UI_10_FONT_ID, textX, rowY, renderer.truncatedText(UI_10_FONT_ID, text, textWidth).c_str(),
-                        black);
+      const auto row = BodyText::fitLine(renderer, text, UI_10_FONT_ID, EpdFontFamily::REGULAR, textWidth);
+      if (!row.lines.empty()) renderer.drawText(row.fontId, textX, rowY, row.lines.front().c_str(), black);
     };
 
     int y = PanelMetrics::capped(120, contentRect.y + 45);
-    renderer.drawCenteredText(UI_10_FONT_ID, y, tr(STR_PROGRESS_FOUND), true, EpdFontFamily::BOLD);
+    // One line: the rows below have no room to give.
+    const BodyText::Style foundStyle{.bold = true};
+    GUI.drawFittedText(renderer, contentRect, y,
+                       GUI.fitBodyText(renderer, contentRect, tr(STR_PROGRESS_FOUND), rowStep, foundStyle), foundStyle);
     y += PanelMetrics::capped(40, rowStep + 4);
 
     // Get chapter names from TOC
@@ -998,8 +1003,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   }
 
   if (state == UPLOAD_COMPLETE) {
-    renderer.drawCenteredText(UI_10_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_UPLOAD_SUCCESS), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, contentRect, ReaderUtils::messageY(renderer), tr(STR_UPLOAD_SUCCESS), {.bold = true});
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -1008,8 +1012,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   }
 
   if (state == APPLY_COMPLETE) {
-    renderer.drawCenteredText(UI_10_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_PULL_SUCCESS), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, contentRect, ReaderUtils::messageY(renderer), tr(STR_PULL_SUCCESS), {.bold = true});
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -1018,8 +1021,7 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   }
 
   if (state == SYNC_COMPLETE) {
-    renderer.drawCenteredText(UI_10_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_ALREADY_IN_SYNC), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, contentRect, ReaderUtils::messageY(renderer), tr(STR_ALREADY_IN_SYNC), {.bold = true});
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -1028,16 +1030,11 @@ void KOReaderSyncActivity::render(RenderLock&&) {
   }
 
   if (state == SYNC_FAILED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, 280, tr(STR_SYNC_FAILED_MSG), true, EpdFontFamily::BOLD);
-
-    // Word-wrap the detail message so long TLS/network diagnostics aren't clipped.
-    const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
-    const auto lines = renderer.wrappedText(UI_10_FONT_ID, statusMessage.c_str(), contentRect.width - 20, 4);
-    int y = 320;
-    for (const auto& line : lines) {
-      renderer.drawCenteredText(UI_10_FONT_ID, y, line.c_str());
-      y += lineHeight;
-    }
+    const int messageY = ReaderUtils::messageY(renderer);
+    const int below = GUI.drawBodyText(renderer, contentRect, PanelMetrics::capped(280, messageY - 20),
+                                       tr(STR_SYNC_FAILED_MSG), {.bold = true});
+    GUI.drawBodyText(renderer, contentRect, std::max(PanelMetrics::capped(320, messageY + 20), below),
+                     statusMessage.c_str());
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

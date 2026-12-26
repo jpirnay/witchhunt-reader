@@ -8,6 +8,7 @@
 #include <Logging.h>
 #include <WiFi.h>
 
+#include <algorithm>
 #include <string>
 
 #include "CrossPointSettings.h"
@@ -235,33 +236,30 @@ void DetectTimezoneActivity::render(RenderLock&&) {
                  tr(STR_DETECT_TIMEZONE));
 
   if (state == WAITING_FOR_SYNC) {
-    renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2, tr(STR_KO_BG_SYNC_WAIT), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, bodyRect, bodyRect.y + bodyRect.height / 2, tr(STR_KO_BG_SYNC_WAIT), {.bold = true});
     renderer.displayBuffer();
     return;
   }
 
   if (state == CONNECTING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2, tr(STR_CONNECTING), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, bodyRect, bodyRect.y + bodyRect.height / 2, tr(STR_CONNECTING), {.bold = true});
     renderer.displayBuffer();
     return;
   }
 
   if (state == DETECTING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2, tr(STR_DETECTING_TIMEZONE), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, bodyRect, bodyRect.y + bodyRect.height / 2, tr(STR_DETECTING_TIMEZONE), {.bold = true});
     renderer.displayBuffer();
     return;
   }
 
   if (state == SUCCESS) {
-    renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2 - 20, tr(STR_TIMEZONE_DETECTED), true,
-                              EpdFontFamily::BOLD);
+    const int y = bodyRect.y + bodyRect.height / 2 - 20;
+    int below = GUI.drawBodyText(renderer, bodyRect, y, tr(STR_TIMEZONE_DETECTED), {.bold = true});
 
     if (!detectedTimezone.empty()) {
-      renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2 + 5, detectedTimezone.c_str());
-      renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2 + 25, dstStatusLabel());
+      below = GUI.drawBodyText(renderer, bodyRect, std::max(y + 25, below), detectedTimezone.c_str());
+      GUI.drawBodyText(renderer, bodyRect, below, dstStatusLabel());
     }
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
@@ -271,8 +269,8 @@ void DetectTimezoneActivity::render(RenderLock&&) {
   }
 
   if (state == FAILED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, bodyRect.y + bodyRect.height / 2, tr(STR_TIMEZONE_DETECT_FAILED), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, bodyRect, bodyRect.y + bodyRect.height / 2, tr(STR_TIMEZONE_DETECT_FAILED),
+                     {.bold = true});
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

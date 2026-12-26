@@ -92,12 +92,12 @@ void ScreenRepairActivity::render(RenderLock&&) {
   const int midY = contentRect.y + contentRect.height / 2;
 
   if (state == REPAIRING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, midY, tr(STR_SCREEN_REPAIR_RUNNING));
+    GUI.drawBodyText(renderer, contentRect, midY, tr(STR_SCREEN_REPAIR_RUNNING));
     renderer.displayBuffer();
     return;
   }
 
-  renderer.drawCenteredText(UI_10_FONT_ID, midY, tr(STR_SCREEN_REPAIR_DONE), true, EpdFontFamily::BOLD);
+  GUI.drawBodyText(renderer, contentRect, midY, tr(STR_SCREEN_REPAIR_DONE), {.bold = true});
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   // FULL, so the screen the reader is left looking at is itself a clean one rather than a

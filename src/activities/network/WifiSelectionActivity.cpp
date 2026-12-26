@@ -1203,8 +1203,8 @@ void WifiSelectionActivity::renderNetworkList(const char* headerSubtitle) const 
     // No networks found or scan failed
     const auto height = renderer.getLineHeight(UI_10_FONT_ID);
     const auto top = (contentRect.y + contentRect.height - height) / 2;
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_NO_NETWORKS));
-    renderer.drawCenteredText(SMALL_FONT_ID, top + height + 10, tr(STR_PRESS_OK_SCAN));
+    const int below = GUI.drawBodyText(renderer, body, top, tr(STR_NO_NETWORKS));
+    GUI.drawBodyText(renderer, body, below + 10, tr(STR_PRESS_OK_SCAN), {.fontId = SMALL_FONT_ID});
   } else {
     const int contentTop = body.y + metrics.tabBarHeight;
     const int contentHeight = bodyBottom - contentTop - metrics.verticalSpacing * 2;
@@ -1242,36 +1242,24 @@ void WifiSelectionActivity::renderNetworkList(const char* headerSubtitle) const 
 }
 
 void WifiSelectionActivity::renderConnecting() const {
-  // The saved-network strings run long in some languages (German, Catalan, Ukrainian), so the
-  // status wraps onto a second line instead of running off the screen.
-  constexpr int MAX_STATUS_LINES = 2;
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int statusWidth = renderer.getScreenWidth() - metrics.contentSidePadding * 2;
   const auto pageHeight = renderer.getScreenHeight();
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = (pageHeight - height) / 2;
   const bool autoConnect = isAutoConnectInProgress();
+  const Rect body = UITheme::getBodyRect(renderer, true, false);
 
   if (state == WifiSelectionState::SCANNING) {
-    const auto lines = renderer.wrappedText(UI_10_FONT_ID, autoConnect ? tr(STR_FINDING_SAVED_WIFI) : tr(STR_SCANNING),
-                                            statusWidth, MAX_STATUS_LINES);
-    int y = top;
-    for (const auto& line : lines) {
-      renderer.drawCenteredText(UI_10_FONT_ID, y, line.c_str());
-      y += height;
-    }
+    GUI.drawBodyText(renderer, body, top, autoConnect ? tr(STR_FINDING_SAVED_WIFI) : tr(STR_SCANNING));
   } else {
     // Bottom-aligned on the line the single-line title used to sit on, so a wrapped title grows
     // upwards and never runs into the SSID below it.
-    const int titleHeight = renderer.getLineHeight(UI_12_FONT_ID);
-    const auto lines =
-        renderer.wrappedText(UI_12_FONT_ID, autoConnect ? tr(STR_CONNECTING_SAVED_WIFI) : tr(STR_CONNECTING),
-                             statusWidth, MAX_STATUS_LINES, EpdFontFamily::BOLD);
-    int y = top - 40 - (static_cast<int>(lines.size()) - 1) * titleHeight;
-    for (const auto& line : lines) {
-      renderer.drawCenteredText(UI_12_FONT_ID, y, line.c_str(), true, EpdFontFamily::BOLD);
-      y += titleHeight;
-    }
+    const BodyText::Style titleStyle{.fontId = UI_12_FONT_ID, .bold = true};
+    const int titleBottom = top - 40 + renderer.getLineHeight(UI_12_FONT_ID);
+    const auto title = GUI.fitBodyText(renderer, body, autoConnect ? tr(STR_CONNECTING_SAVED_WIFI) : tr(STR_CONNECTING),
+                                       titleBottom - body.y, titleStyle);
+    GUI.drawFittedText(renderer, body, titleBottom - BodyText::heightOf(renderer, title), title, titleStyle);
 
     // Cut to the width it is drawn in, not to a byte count: the prefix is translated, and a byte
     // count could split a multi-byte character of the SSID. Ported from crosspoint-reader PR #4079
@@ -1314,8 +1302,10 @@ void WifiSelectionActivity::renderConnectionFailed() const {
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = (pageHeight - height * 2) / 2;
 
-  renderer.drawCenteredText(UI_12_FONT_ID, top - 20, tr(STR_CONNECTION_FAILED), true, EpdFontFamily::BOLD);
-  renderer.drawCenteredText(UI_10_FONT_ID, top + 20, connectionError.c_str());
+  const Rect body = UITheme::getBodyRect(renderer, true, false);
+  const int below =
+      GUI.drawBodyText(renderer, body, top - 20, tr(STR_CONNECTION_FAILED), {.fontId = UI_12_FONT_ID, .bold = true});
+  GUI.drawBodyText(renderer, body, std::max(top + 20, below), connectionError.c_str());
 
   // Use centralized button hints
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_DONE), "", "");
@@ -1328,22 +1318,27 @@ void WifiSelectionActivity::renderCaptivePortal() const {
 
   const int pageWidth = renderer.getScreenWidth();
   const int maxWidth = pageWidth - metrics.contentSidePadding * 2;
-  const int lh12 = renderer.getLineHeight(UI_12_FONT_ID);
-  const int lh10 = renderer.getLineHeight(UI_10_FONT_ID);
-  const int lhSmall = renderer.getLineHeight(SMALL_FONT_ID);
   constexpr bool compact = PanelMetrics::COMPACT;
   const int sp = compact ? QrUtils::compactSpacing() : metrics.verticalSpacing;
   constexpr int QR_SIZE = 320;
 
-  // Pre-compute wrapped hint and URL lines so we can vertically centre everything
+  // The texts are fitted first, so that everything can be centred and the code gets the room they leave.
+  const BodyText::Style titleStyle{.fontId = UI_12_FONT_ID, .bold = true};
+  const BodyText::Style urlStyle{.fontId = SMALL_FONT_ID};
+  constexpr int MAX_TITLE_LINES = 3;
+  constexpr int MAX_HINT_LINES = 6;
+  constexpr int MAX_URL_LINES = 10;
   const std::string hintText = std::string(tr(STR_CAPTIVE_PORTAL_HINT_1)) + " " + tr(STR_CAPTIVE_PORTAL_HINT_2);
-  const auto hintLines = renderer.wrappedText(UI_10_FONT_ID, hintText.c_str(), maxWidth, 4);
-  const auto urlLines = renderer.wrappedText(SMALL_FONT_ID, captivePortalUrl.c_str(), maxWidth, 10);
+  const auto title = GUI.fitBodyText(renderer, contentRect, tr(STR_CAPTIVE_PORTAL_DETECTED),
+                                     MAX_TITLE_LINES * renderer.getLineHeight(UI_12_FONT_ID), titleStyle);
+  const auto hint =
+      GUI.fitBodyText(renderer, contentRect, hintText.c_str(), MAX_HINT_LINES * renderer.getLineHeight(UI_10_FONT_ID));
+  const auto url = GUI.fitBodyText(renderer, contentRect, captivePortalUrl.c_str(),
+                                   MAX_URL_LINES * renderer.getLineHeight(SMALL_FONT_ID), urlStyle);
 
-  const int textHeight = lh12 + sp                                         // title
-                         + static_cast<int>(hintLines.size()) * lh10 + sp  // hint
-                         + sp                                              // under the QR code
-                         + static_cast<int>(urlLines.size()) * lhSmall;
+  const int textHeight = BodyText::heightOf(renderer, title) + sp + BodyText::heightOf(renderer, hint) + sp +
+                         sp  // under the QR code
+                         + BodyText::heightOf(renderer, url);
 
   // Centred under the header and the sub-header that render() always draws above us. The code gives
   // way when the room is short -- landscape (from the weather screen, or over the reader), or a long
@@ -1355,22 +1350,14 @@ void WifiSelectionActivity::renderCaptivePortal() const {
   const int qrSize = std::max(0, std::min({QR_SIZE, maxWidth, room - textHeight}));
   int y = contentTop + std::max(0, (room - textHeight - qrSize) / 2);
 
-  renderer.drawCenteredText(UI_12_FONT_ID, y, tr(STR_CAPTIVE_PORTAL_DETECTED), true, EpdFontFamily::BOLD);
-  y += lh12 + sp;
-  for (const auto& line : hintLines) {
-    renderer.drawCenteredText(UI_10_FONT_ID, y, line.c_str());
-    y += lh10;
-  }
-  y += sp;
+  y = GUI.drawFittedText(renderer, contentRect, y, title, titleStyle) + sp;
+  y = GUI.drawFittedText(renderer, contentRect, y, hint) + sp;
 
   const int qrX = contentRect.x + (contentRect.width - qrSize) / 2;
   QrUtils::drawQrCode(renderer, Rect{qrX, y, qrSize, qrSize}, captivePortalUrl);
   y += qrSize + sp;
 
-  for (const auto& line : urlLines) {
-    renderer.drawCenteredText(SMALL_FONT_ID, y, line.c_str());
-    y += lhSmall;
-  }
+  GUI.drawFittedText(renderer, contentRect, y, url, urlStyle);
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_CAPTIVE_PORTAL_DONE), "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -1405,7 +1392,6 @@ void WifiSelectionActivity::promptNetworkOptions() {
   question.headline = selectedSSID;
   question.message =
       std::string(tr(STR_RESET_INFO_BUTTON)) + ": " + tr(STR_RESET_INFO_DESC) + "\n" + tr(STR_FORGET_AND_REMOVE);
-  question.messageMaxLines = 6;
   question.alternateLabel = StrId::STR_RESET_INFO_BUTTON;
   question.acceptLabel = StrId::STR_FORGET_BUTTON;
   startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, std::move(question)),

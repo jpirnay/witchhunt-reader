@@ -146,8 +146,7 @@ void EpubReaderPrintedPageInputActivity::render(RenderLock&&) {
   // measured from the top of the content area the hint strips leave, which the bottom strip holds
   // in PortraitInverted and the side boxes in landscape on boards whose side keys sit on that edge.
   const Rect contentRect = UITheme::getContentRect(renderer, true, true);
-  renderer.drawCenteredText(UI_12_FONT_ID, HeaderLayout::overlayTitleY(contentRect), tr(STR_GO_TO_PRINTED_PAGE), true,
-                            EpdFontFamily::BOLD);
+  GUI.drawOverlayTitle(renderer, contentRect, tr(STR_GO_TO_PRINTED_PAGE));
 
   // Big centred numeric value with an underline under the active digit position.
   // When the cursor sits over a digit position past the current value (e.g. cursor at the
@@ -180,7 +179,7 @@ void EpubReaderPrintedPageInputActivity::render(RenderLock&&) {
   renderer.drawCenteredText(SMALL_FONT_ID, underlineY + 25, rangeBuf, true);
 
   // Step hint.
-  renderer.drawCenteredText(SMALL_FONT_ID, underlineY + 50, tr(STR_GO_TO_PRINTED_PAGE_HINT), true);
+  GUI.drawBodyText(renderer, contentRect, underlineY + 50, tr(STR_GO_TO_PRINTED_PAGE_HINT), {.fontId = SMALL_FONT_ID});
 
   // Button hints. The cursor buttons carry the labels and ride logical Left/Right, so they move to
   // whichever pair lies across the screen; the digit buttons are described by the step hint above.

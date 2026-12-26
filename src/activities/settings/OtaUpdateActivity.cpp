@@ -257,7 +257,7 @@ void OtaUpdateActivity::render(RenderLock&&) {
   }
 
   if (state == CHECKING_FOR_UPDATE) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_CHECKING_UPDATE));
+    GUI.drawBodyText(renderer, contentRect, top, tr(STR_CHECKING_UPDATE));
   } else if (state == UPDATE_IN_PROGRESS) {
     renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_UPDATING));
 
@@ -271,24 +271,17 @@ void OtaUpdateActivity::render(RenderLock&&) {
         UI_10_FONT_ID, y,
         (std::to_string(updater.getProcessedSize()) + " / " + std::to_string(updater.getTotalSize())).c_str());
   } else if (state == NO_UPDATE) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, firmwareDeclined ? tr(STR_NEW_UPDATE) : tr(STR_NO_UPDATE), true,
-                              EpdFontFamily::BOLD);
-    const int textWidth = contentRect.width - metrics.contentSidePadding * 2;
+    const BodyText::Style lineStyle{.centered = false};
+    int y = GUI.drawBodyText(renderer, contentRect, top, firmwareDeclined ? tr(STR_NEW_UPDATE) : tr(STR_NO_UPDATE),
+                             {.bold = true});
     const std::string current = std::string(tr(STR_CURRENT_VERSION)) + CROSSPOINT_VERSION;
     const std::string latest = std::string(tr(STR_NEW_VERSION)) + updater.getLatestVersion();
-    renderer.drawText(UI_10_FONT_ID, contentRect.x + metrics.contentSidePadding, top + height + metrics.verticalSpacing,
-                      renderer.truncatedText(UI_10_FONT_ID, current.c_str(), textWidth).c_str());
-    renderer.drawText(UI_10_FONT_ID, contentRect.x + metrics.contentSidePadding,
-                      top + height * 2 + metrics.verticalSpacing * 2,
-                      renderer.truncatedText(UI_10_FONT_ID, latest.c_str(), textWidth).c_str());
-    // The packs' line, below a gap; a translation may take two lines.
+    y = GUI.drawBodyText(renderer, contentRect, y + metrics.verticalSpacing, current.c_str(), lineStyle);
+    y = GUI.drawBodyText(renderer, contentRect, y + metrics.verticalSpacing, latest.c_str(), lineStyle);
+    // The packs' line, below a gap.
     char line[128];
     if (const char* packs = packLine(line, sizeof(line))) {
-      int y = top + height * 3 + metrics.verticalSpacing * 4;
-      for (const auto& wrapped : renderer.wrappedText(UI_10_FONT_ID, packs, textWidth, 2)) {
-        renderer.drawText(UI_10_FONT_ID, contentRect.x + metrics.contentSidePadding, y, wrapped.c_str());
-        y += height;
-      }
+      GUI.drawBodyText(renderer, contentRect, y + metrics.verticalSpacing * 2, packs, lineStyle);
     }
     // Nothing to press while the packs are checked: the check holds the loop.
     if (packCheck != PackCheck::Checking) {
@@ -296,7 +289,7 @@ void OtaUpdateActivity::render(RenderLock&&) {
       GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     }
   } else if (state == FAILED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_UPDATE_FAILED), true, EpdFontFamily::BOLD);
+    const int below = GUI.drawBodyText(renderer, contentRect, top, tr(STR_UPDATE_FAILED), {.bold = true});
     const char* reason = "";
     switch (failureReason) {
       case OtaUpdater::HTTP_ERROR:
@@ -336,25 +329,13 @@ void OtaUpdateActivity::render(RenderLock&&) {
         break;
     }
     if (reason[0] != '\0') {
-      // Wrapped: the longer translations do not fit one line of a narrow panel.
-      const int reasonWidth = contentRect.width - 2 * metrics.contentSidePadding;
-      int y = top + height + metrics.verticalSpacing;
-      for (const auto& line : renderer.wrappedText(SMALL_FONT_ID, reason, reasonWidth, 3)) {
-        renderer.drawCenteredText(SMALL_FONT_ID, y, line.c_str());
-        y += renderer.getLineHeight(SMALL_FONT_ID);
-      }
+      GUI.drawBodyText(renderer, contentRect, below + metrics.verticalSpacing, reason, {.fontId = SMALL_FONT_ID});
     }
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state == FINISHED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_UPDATE_COMPLETE), true, EpdFontFamily::BOLD);
-    const int hintWidth = contentRect.width - 2 * metrics.contentSidePadding;
-    const auto hintLines = renderer.wrappedText(UI_10_FONT_ID, tr(STR_POWER_ON_HINT), hintWidth, 4);
-    int hintY = top + height + metrics.verticalSpacing;
-    for (const auto& line : hintLines) {
-      renderer.drawCenteredText(UI_10_FONT_ID, hintY, line.c_str());
-      hintY += height;
-    }
+    const int below = GUI.drawBodyText(renderer, contentRect, top, tr(STR_UPDATE_COMPLETE), {.bold = true});
+    GUI.drawBodyText(renderer, contentRect, below + metrics.verticalSpacing, tr(STR_POWER_ON_HINT));
   }
 
   renderer.displayBuffer();

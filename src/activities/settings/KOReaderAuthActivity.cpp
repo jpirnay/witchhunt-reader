@@ -156,22 +156,17 @@ void KOReaderAuthActivity::render(RenderLock&&) {
   const auto top = contentRect.y + (contentRect.height - height) / 2;
 
   if (state == AUTHENTICATING || state == REGISTERING) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, statusMessage.c_str());
+    GUI.drawBodyText(renderer, contentRect, top, statusMessage.c_str());
   } else if (state == SUCCESS) {
     const char* successMsg = (mode == Mode::REGISTER) ? tr(STR_REGISTER_SUCCESS) : tr(STR_AUTH_SUCCESS);
-    renderer.drawCenteredText(UI_10_FONT_ID, top, successMsg, true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, top + height + 10, tr(STR_SYNC_READY));
+    const int below = GUI.drawBodyText(renderer, contentRect, top, successMsg, {.bold = true});
+    GUI.drawBodyText(renderer, contentRect, below + 10, tr(STR_SYNC_READY));
   } else if (state == USER_EXISTS) {
-    renderer.drawCenteredText(UI_10_FONT_ID, top, tr(STR_USERNAME_TAKEN), true, EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, contentRect, top, tr(STR_USERNAME_TAKEN), {.bold = true});
   } else if (state == FAILED) {
     const char* failedMsg = (mode == Mode::REGISTER) ? tr(STR_REGISTER_FAILED) : tr(STR_AUTH_FAILED);
-    renderer.drawCenteredText(UI_10_FONT_ID, top, failedMsg, true, EpdFontFamily::BOLD);
-    const auto lines = renderer.wrappedText(UI_10_FONT_ID, errorMessage.c_str(), contentRect.width - 20, 4);
-    int y = top + height + 10;
-    for (const auto& line : lines) {
-      renderer.drawCenteredText(UI_10_FONT_ID, y, line.c_str());
-      y += height;
-    }
+    const int below = GUI.drawBodyText(renderer, contentRect, top, failedMsg, {.bold = true});
+    GUI.drawBodyText(renderer, contentRect, below + 10, errorMessage.c_str());
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");

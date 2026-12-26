@@ -233,6 +233,61 @@ BaseTheme::FittedMessage BaseTheme::fitMessage(const GfxRenderer& renderer, cons
   return {fitted, renderer.wrappedText(fitted, text, width, maxLines, style)};
 }
 
+namespace {
+
+EpdFontFamily::Style fontStyle(const bool bold) { return bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR; }
+
+// The column a body text takes in `area`, inside the margins a screen keeps its texts to. A centred one stands in the
+// middle of the screen, as drawCenteredText() has it, and is clear of a hint column on both sides then.
+Rect textColumn(const GfxRenderer& renderer, const Rect& area, const bool centered) {
+  const int margin = UITheme::getInstance().getMetrics().contentSidePadding;
+  int left = area.x;
+  int right = renderer.getScreenWidth() - area.x - area.width;
+  if (centered) left = right = std::max(left, right);
+  return Rect{left + margin, area.y, std::max(1, renderer.getScreenWidth() - left - right - margin * 2), area.height};
+}
+
+}  // namespace
+
+BodyText::Fitted BaseTheme::fitBodyText(const GfxRenderer& renderer, const Rect& area, const char* text,
+                                        const int height, const BodyText::Style& style) {
+  const int width = textColumn(renderer, area, style.centered).width;
+  return BodyText::fit(renderer, text, style.fontId, fontStyle(style.bold), width, height);
+}
+
+int BaseTheme::drawFittedText(const GfxRenderer& renderer, const Rect& area, const int y, const BodyText::Fitted& text,
+                              const BodyText::Style& style) {
+  const Rect column = textColumn(renderer, area, style.centered);
+  return BodyText::draw(renderer, text, fontStyle(style.bold), style.centered, column.x, column.width, y);
+}
+
+int BaseTheme::drawBodyText(const GfxRenderer& renderer, const Rect& area, const int y, const char* text,
+                            const BodyText::Style& style) {
+  return drawFittedText(renderer, area, y, fitBodyText(renderer, area, text, area.y + area.height - y, style), style);
+}
+
+void BaseTheme::drawOverlayTitle(const GfxRenderer& renderer, const Rect& content, const char* title) {
+  // As wide as the theme header (UITheme::getHeaderRect): the side boxes sit below it.
+  const Rect wide = UITheme::getContentRect(renderer, /*hasBottomHints=*/true, /*hasSideHints=*/false);
+  const BodyText::Fitted fitted = BodyText::fitTitle(renderer, title, UI_12_FONT_ID, EpdFontFamily::BOLD, wide.width);
+  // Two lines grow up into the space above the title; the body starts right below it.
+  const int titleY = HeaderLayout::overlayTitleY(content);
+  const int bottom = HeaderLayout::overlayTitleBottom(content, renderer.getLineHeight(UI_12_FONT_ID));
+  BodyText::draw(renderer, fitted, EpdFontFamily::BOLD, /*centered=*/true, wide.x, wide.width,
+                 std::min(titleY, bottom - BodyText::heightOf(renderer, fitted)));
+}
+
+BodyText::Row BaseTheme::fitBodyRow(const GfxRenderer& renderer, const Rect& area, const int valueX, const char* label,
+                                    const char* value) {
+  return BodyText::fitRow(renderer, label, value, UI_10_FONT_ID, EpdFontFamily::BOLD, EpdFontFamily::REGULAR,
+                          valueX - area.x, area.width);
+}
+
+void BaseTheme::drawBodyRow(const GfxRenderer& renderer, const Rect& area, const int valueX, const int y,
+                            const BodyText::Row& row) {
+  BodyText::drawRow(renderer, row, EpdFontFamily::BOLD, EpdFontFamily::REGULAR, area.x, valueX, y);
+}
+
 BaseTheme::CoverThumb BaseTheme::withCoverThumb(const std::string& thumbPath,
                                                 const std::function<void(Bitmap&)>& draw) {
   if (thumbPath.empty()) return CoverThumb::Absent;
@@ -1413,9 +1468,9 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
 
 void BaseTheme::drawHelpText(const GfxRenderer& renderer, Rect rect, const char* label) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  auto truncatedLabel =
-      renderer.truncatedText(SMALL_FONT_ID, label, rect.width - metrics.contentSidePadding * 2, EpdFontFamily::REGULAR);
-  renderer.drawCenteredText(SMALL_FONT_ID, rect.y, truncatedLabel.c_str());
+  const FittedHintLabel fitted =
+      fitHintLabel(renderer, SMALL_FONT_ID, label, rect.width - metrics.contentSidePadding * 2);
+  renderer.drawCenteredText(fitted.fontId, rect.y, fitted.text.c_str());
 }
 
 void BaseTheme::drawTextField(const GfxRenderer& renderer, Rect rect, const int textWidth, bool cursorMode,
