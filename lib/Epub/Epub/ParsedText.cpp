@@ -3239,6 +3239,28 @@ bool ParsedText::chooseMyanmarBreak(const GfxRenderer& renderer, const int fontI
   return true;
 }
 
+bool ParsedText::reserveSplitRemainder(std::vector<uint16_t>& wordWidths) {
+  // Doubled while they are short, then 16 entries at a time, as reserveWords grows past the parser's split: a long
+  // block is laid out when its lists are full, so its first split is what grows them. An insert doubles, unasked:
+  // 4,656 B for the words of a 97-word block, refused in a build that goes on down to a largest free block of 3,584 B,
+  // and the reader restarted (X3, 2026-12-26). Each list asks for itself, right before it grows: the sum of all of them
+  // is 5.3 KB, which no one block has to hold.
+  const auto grow = [](auto& list) {
+    if (list.empty() || list.size() < list.capacity()) return true;
+    const size_t entries = list.size() + std::min<size_t>(list.size(), 16);
+    if (!heapAllows(growthBytes(list, entries))) return false;
+    list.reserve(entries);
+    return true;
+  };
+  const auto growAll = [&](auto&... list) { return (grow(list) && ...); };
+  LayoutScratch& s = *scratch_;
+  // The words first: theirs is the largest, and the block they leave is there for the others.
+  return growAll(words, wordStyles, wordSizes, wordVisibleOffsets, wordBoundaries, wordWidths, s.plainForm_,
+                 s.markClass_, s.edgeTrim_, s.shrink_, s.edgeShrink_, s.combined_, s.rubyEdge_) &&
+         // The hyphenating breakers' alone: in computeLineBreaks it still holds an earlier block's gaps.
+         (s.interWordGaps_.size() != words.size() || grow(s.interWordGaps_));
+}
+
 // Splits words[wordIndex] into prefix (adding a hyphen only when needed) and remainder when a legal breakpoint fits the
 // available width.
 bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availableWidth, const GfxRenderer& renderer,
@@ -3388,6 +3410,13 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
     // No break produced a prefix that fits in the remaining space.
     return false;
   }
+  // The room for the remainder comes before anything is cut. Refused, the word stays whole and starts the next line,
+  // or, wider than its line, runs past the edge: latched, so the chapter is laid out again with more memory.
+  if (!reserveSplitRemainder(wordWidths)) {
+    LOG_ERR("PTX", "No room to split a word in a block of %u: not split", static_cast<unsigned>(words.size()));
+    latchShapingDegraded();
+    return false;
+  }
   // The remainder's entry comes first, so the store stays in step with the words, for a split word that is not shaped
   // too (the retry that joins the parts again erases the entry): out of step, each token after it would look up its
   // neighbour's entry, and be laid out as its code points at its shaped width. Refused, the word is not split.
@@ -3397,7 +3426,7 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   }
 
   // Split the word at the selected breakpoint and append a hyphen if required.
-  std::string remainder = word.substr(chosenOffset);
+  std::string remainder = words[wordIndex].substr(chosenOffset);  // not `word`: the list may have moved just above
   words[wordIndex].resize(chosenOffset);
   if (chosenNeedsHyphen) {
     words[wordIndex].push_back('-');

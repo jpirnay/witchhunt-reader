@@ -151,9 +151,10 @@ static_assert(heap_growth::kShapedFreeFloor > EHP_TEXT_LAYOUT_HARD_MIN_FREE_HEAP
 #endif
 
 // The hard contiguous floor for a build whose line bytes live in the build arena (setBuildArena):
-// there the largest heap request phase (b) still makes is the word vector of a 97-word block
-// (the long-block split bound) at its 128-entry capacity, 128 * sizeof(std::string) = 3,072 B,
-// and everything else per paragraph is smaller. The 6 KB floor above was sized when every
+// there the largest heap request phase (b) makes of every paragraph is the word vector of a 97-word
+// block (the long-block split bound), 97 * sizeof(std::string) = 2,328 B, or 2,712 B once a split
+// word has grown it by 16 entries. A longer block's asks first (ParsedText::reserveWords,
+// reserveSplitRemainder). The 6 KB floor above was sized when every
 // line's TextBlock bytes came from the heap too; keeping it for arena builds aborted Strange
 // Pictures' Chapter 3 at page 146 with 3,956 B contiguous and 14 KB free (device run 10), and
 // the released rebuild that followed is what fragments the heap for the rest of the session.
