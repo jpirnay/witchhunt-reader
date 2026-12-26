@@ -40,7 +40,7 @@ void MdScan::onCodepoint(const uint32_t cp, const uint8_t bytes) {
       scripts_.add(txtShown(cp));
     }
   }
-  lines_.push(cp, bytes, [this](const MdLines::Piece& piece) { onPiece(piece); });
+  lines_.push(cp, bytes, fence_.isOpen(), [this](const MdLines::Piece& piece) { onPiece(piece); });
   if (cp != 0 && !txtIsBlank(txtShown(cp))) {
     textEnd_ = offset_;
     extent_.onText(result_, offset_);
@@ -85,7 +85,7 @@ void MdScan::startLine(const MdLines::Piece& piece) {
   if (line.inToc()) onHeading(line, piece.begin);
   int quotes = 0;
   const MdLine innermost = line.innermost(&quotes);
-  if (innermost.block == MdBlock::Fence) fence_ = MdFence(innermost, quotes);
+  if (innermost.opensFence(piece.last)) fence_ = MdFence(innermost, quotes);
   afterBlank_ = false;
   spineHasText_ = true;
 }

@@ -2,6 +2,7 @@
 // apart into lines (MdLines).
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -176,14 +177,14 @@ struct Piece {
   bool operator==(const Piece&) const = default;
 };
 
-std::vector<Piece> pieces(const std::string& text, const uint32_t begin = 0) {
+std::vector<Piece> pieces(const std::string& text, const uint32_t begin = 0, const bool inCode = false) {
   std::vector<Piece> out;
   const auto lines = std::make_unique<MdLines>(begin);
   const auto take = [&out](const MdLines::Piece& piece) {
     out.push_back({std::string(piece.text), piece.begin, piece.first, piece.last});
   };
   TxtUtf8 utf8;
-  const auto push = [&](const uint32_t cp, const uint8_t bytes) { lines->push(cp, bytes, take); };
+  const auto push = [&](const uint32_t cp, const uint8_t bytes) { lines->push(cp, bytes, inCode, take); };
   for (const char c : text) utf8.push(static_cast<uint8_t>(c), push);
   utf8.finish(push);
   lines->finish(take);
@@ -222,6 +223,58 @@ TEST(MdLines, AWordLongerThanTheBufferIsCutBetweenCharacters) {
   EXPECT_EQ(got[0].text.size(), MdLines::kBytes / 3 * 3);
   EXPECT_EQ(got[1].begin, got[0].text.size());
   EXPECT_EQ(got[0].text + got[1].text, word);
+}
+
+// How much of it goes depends on where the buffer was full. A piece's offset is where its text is in the file.
+TEST(MdLines, PaddingGoesFromALineLongerThanTheBuffer) {
+  const auto withoutRuns = [](std::string text) {
+    text.erase(std::unique(text.begin(), text.end(),
+                           [](const char a, const char b) { return a == b && (a == ' ' || a == '-'); }),
+               text.end());
+    return text;
+  };
+  const std::string pad(1500, ' ');
+  const std::string marks(1500, '-');
+  const auto expectOnePiece = [&](const std::string& line, const std::string& without) {
+    const Pieces got = pieces(line + "\nc");
+    ASSERT_EQ(got.size(), 2u) << without;
+    EXPECT_TRUE(got[0].first && got[0].last);
+    EXPECT_EQ(withoutRuns(got[0].text), without);
+    EXPECT_EQ(got[1], (Piece{"c", static_cast<uint32_t>(line.size() + 1), true, true}));
+  };
+  expectOnePiece("| a" + pad + "| b" + pad + "|", "| a | b |");
+  expectOnePiece("a" + pad + pad + "b", "a b");
+  expectOnePiece("|" + marks + "|" + marks + ":|", "|-|-:|");
+  EXPECT_TRUE(pieces("\t" + pad + "a" + pad + "b")[0].text.starts_with("\t" + pad + "a    "))
+      << "what it is set in by stays";
+  std::string dashes;
+  for (const Piece& piece : pieces("| a" + marks + marks + marks)) dashes += piece.text;
+  EXPECT_EQ(dashes, "| a" + marks + marks + marks) << "in a cell they are its text";
+
+  const std::string word(1000, 'a');
+  const std::string line = "|" + pad + word + pad + word + " " + word;
+  const Pieces got = pieces(line);
+  ASSERT_EQ(got.size(), 2u);
+  EXPECT_EQ(withoutRuns(got[0].text), "| " + word + " " + word + " ");
+  EXPECT_EQ(got[1], (Piece{word, static_cast<uint32_t>(line.size() - word.size()), false, true}));
+}
+
+TEST(MdLines, PaddingThatGivesNoRoomStays) {
+  const std::string word(1000, 'a');
+  const std::string line = word + std::string(20, ' ') + word;
+  const Pieces short_ = pieces(line);
+  ASSERT_EQ(short_.size(), 1u);
+  EXPECT_EQ(short_[0].text, line);
+  const Pieces got = pieces(line + word);
+  ASSERT_EQ(got.size(), 2u);
+  EXPECT_FALSE(got[0].last);
+}
+
+TEST(MdLines, SpaceInCodeIsNoPadding) {
+  const std::string line = "| a" + std::string(3000, ' ') + "|";
+  std::string all;
+  for (const Piece& piece : pieces(line, 0, true)) all += piece.text;
+  EXPECT_EQ(all, line);
 }
 
 // "# " and a page of Chinese: the first piece has to hold some of the heading.
