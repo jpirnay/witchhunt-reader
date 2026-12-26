@@ -29,6 +29,9 @@ O_CREAT made a second file by the same one. It now fails.
 test/sdfat_alloc/SdFatPowerCutTest.cpp cuts the power at every write, and
 refuses every read and every write.
 
+remove() leaves the clusters alone that another name may have (0012), and
+open() with O_UNNAMED makes an entry that rename() (0005) turns into a file.
+
 ---
 --- a/src/FatLib/FatFileLFN.cpp
 +++ b/src/FatLib/FatFileLFN.cpp
@@ -83,7 +86,29 @@ refuses every read and every write.
        }
        if (!memcmp(dir->name, fname->sfn, sizeof(fname->sfn))) {
          if (!(fname->flags & FNAME_FLAG_LOST_CHARS)) {
-@@ -508,6 +518,7 @@ fail:
+@@ -370,7 +380,8 @@ found:
+ 
+ create:
+   // don't create unless O_CREAT and write mode
+-  if (!(oflag & O_CREAT) || !isWriteMode(oflag)) {
++  if (!(oflag & O_CREAT) ||
++      (!isWriteMode(oflag) && (oflag & O_ACCMODE) != O_UNNAMED)) {
+     DBG_WARN_MACRO;
+     goto fail;
+   }
+@@ -439,6 +450,11 @@ create:
+       setLe16(dir->modifyTime, FS_DEFAULT_TIME);
+     }
+   }
++  if ((oflag & O_ACCMODE) == O_UNNAMED) {
++    // The first byte of the name waits where rename() copies a time to.
++    dir->createTimeMs = dir->name[0];
++    dir->name[0] = FAT_NAME_DELETED;
++  }
+   // Force write of entry to device.
+   vol->cacheDirty();
+ 
+@@ -508,6 +524,7 @@ fail:
  bool FatFile::remove() {
    bool last;
    uint8_t checksum;
@@ -91,7 +116,7 @@ refuses every read and every write.
    FatFile dirFile;
    DirFat_t* dir;
    DirLfn_t* ldir;
-@@ -517,11 +528,6 @@ bool FatFile::remove() {
+@@ -517,11 +534,6 @@ bool FatFile::remove() {
      DBG_FAIL_MACRO;
      goto fail;
    }
@@ -103,15 +128,18 @@ refuses every read and every write.
    // Cache directory entry.
    dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
    if (!dir) {
-@@ -529,6 +535,7 @@ bool FatFile::remove() {
+@@ -529,6 +541,10 @@ bool FatFile::remove() {
      goto fail;
    }
    checksum = lfnChecksum(dir->name);
 +  name0 = dir->name[0];
++  if (dir->caseFlags & FAT_CASE_SHARED) {
++    m_firstCluster = 0;
++  }
  
    // Mark entry deleted.
    dir->name[0] = FAT_NAME_DELETED;
-@@ -538,42 +545,52 @@ bool FatFile::remove() {
+@@ -538,42 +554,52 @@ bool FatFile::remove() {
    m_flags = 0;
  
    // Write entry to device.

@@ -48,7 +48,7 @@ And two are ours for the serial test API (CMD:CARDFAULT, lib/hal/CardReadFault.h
         same code as without the patch.
   0008  ExFatPartition: the same for exFAT.
 
-And three are ours for what a power cut or a refused access leaves in a folder; 0004, 0005
+And four are ours for what a power cut or a refused access leaves in a folder; 0004, 0005
 and 0006 hold the rest of it, since one patch owns each file
 (test/sdfat_alloc/SdFatPowerCutTest.cpp):
 
@@ -59,6 +59,8 @@ and 0006 hold the rest of it, since one patch owns each file
         free one ends on a full card.
   0011  ExFatFile: an entry left without its others is not taken for a file, nor
         for the start of the next one.
+  0012  FsStructs: a mark for an entry whose clusters another name may have, too.
+        rename() (0005, 0006) sets it while both names can be on the card.
 
 Their safety gates come along too: SdFat must be exactly the release the patches were
 reviewed against, and every file a patch touches must hash to that release's bytes or
@@ -137,13 +139,13 @@ PATCHES = (
         "0005-zero-new-folder-cluster-fat.patch",
         "src/FatLib/FatFile.cpp",
         "c1757a57ea134df2aab650d2db109b7d731f66cf309e5a070a9b50667c258948",
-        "2bdedee269c8cd149541007efd9a3d63aef6885ffd2be466b1dc2391daca05e3",
+        "5dd2f3ce64fa4e6d73cede74ea045c1ea17c457dd561038493a6f9c1893db21c",
     ),
     (
         "0006-zero-new-folder-cluster-exfat.patch",
         "src/ExFatLib/ExFatFileWrite.cpp",
         "439e1fe566bc04c8e53962eeb8bdd91c89d5358cfff20bcf8be90c742e683ea4",
-        "2b26de23b3d11b88ad314b5427756bdec4aa0ccc699b7959527ec9074aa68002",
+        "4c29e0f31c41e09a2c521eab7c7e5cbe3ba7ed89fedcf5af46da4eed7f901e67",
     ),
     (
         "0007-fail-card-reads-in-test-builds.patch",
@@ -161,7 +163,7 @@ PATCHES = (
         "0009-keep-a-folder-usable-after-a-power-cut-fat.patch",
         "src/FatLib/FatFileLFN.cpp",
         "e7a13328625505c5f2c18279087a36d90b308bc7c97513371a6ce14884026be2",
-        "fc96efc9ad3f8861d95233b67ba918c010a8558662013068f9759aef9b80f53c",
+        "5234156bd93468ac49f84f5eb7ad6efb06c9e3b35b0615af73fc702a97b188cb",
     ),
     (
         "0010-free-clusters-that-are-free-exfat.patch",
@@ -173,7 +175,13 @@ PATCHES = (
         "0011-keep-a-folder-usable-after-a-power-cut-exfat.patch",
         "src/ExFatLib/ExFatFile.cpp",
         "ebcdb4c15e9200caf15a93095a37428d987e96da0f85733104550373ce6f0aa0",
-        "001a3e32a0e8872412555b77578b6f1f38e7494ecd086a2ba054d47aa049789c",
+        "8c23e5064af7f6d08d74dce2993a9fa95a4c8a74dc1a7a646dc3e0fc38ff1087",
+    ),
+    (
+        "0012-an-entry-can-share-its-clusters.patch",
+        "src/common/FsStructs.h",
+        "e7f2f85ce6dfdc915fdb7cf558b6a404c20437d0475bc4a9f9f56d263011d1e4",
+        "eb6ac39ee8b9f048ee3963d33c8075d9c407ca7ab85c7b910583ab291ef1b2dd",
     ),
 )
 
