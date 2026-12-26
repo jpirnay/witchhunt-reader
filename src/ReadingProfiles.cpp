@@ -20,8 +20,11 @@ constexpr char kPath[] = READING_PROFILES_DIR "/profiles.bin";
 
 // The magic, the format version, the next id and the count, then per profile a u16 length and that many bytes: id, file
 // type, right-to-left flag, language and name (each a u8 length and the bytes) and the settings as
-// BookReaderOverridesCodec has them. A later firmware appends to a record, which the length lets this one skip;
-// kFormatVersion changes only for a layout that reading cannot follow.
+// BookReaderOverridesCodec has them. A later firmware appends to a record, which the length lets this one skip.
+// It raises kFormatVersion for a layout that reading cannot follow, and for a new file type, a new condition of a
+// default or an id above kMaxId. This one would read such a type as no default and a default without its new condition,
+// skip a profile with such an id, and write the file back so at the next change. A file of another version it leaves
+// alone.
 constexpr char kMagic[2] = {'R', 'P'};
 constexpr uint8_t kFormatVersion = 1;
 constexpr size_t kHeaderBytes = 5;
@@ -95,7 +98,8 @@ bool readRecord(std::string_view bytes, ReadingProfile& out) {
   }
   out.id = id;
   out.name = name;
-  // A file type of a later firmware: as a default for any type the profile would reach more books than its owner chose.
+  // An unknown file type is a damaged byte: as a default for any type the profile would reach more books than its owner
+  // chose.
   if (fileType <= static_cast<uint8_t>(ReadingProfile::DefaultFor::FileType::Markdown)) {
     out.defaultFor.fileType = static_cast<ReadingProfile::DefaultFor::FileType>(fileType);
     out.defaultFor.language = language;

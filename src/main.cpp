@@ -1492,7 +1492,7 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
     BookFonts::setAccentLimit(Epub::cachePathFor(path, "/.crosspoint"), 0, BookFonts::kMaxAccents);
   }
 
-  // The book's language picks the font below (SdCardFontSystem): a first open waits for it.
+  // The book's language picks the font below (SdCardFontSystem): an open that does not know it yet waits for it.
   if (wait && sdFontSystem.waitsForReaderLanguage()) return false;
   // No family override: the base's SD font (if any), at the effective size.
   const char* family = book.baseSdFontFamily();

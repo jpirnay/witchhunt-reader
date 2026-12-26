@@ -74,7 +74,9 @@ class ReadingProfiles {
   // one for a file type before one for a language alone, then the one that says more.
   const ReadingProfile* defaultFor(const BookTraits& traits) const;
   // Whether the language of a book of `format` with the values `own` could decide which profile it takes: none is
-  // picked for it, and one is the default for a language, for books of any type or of this one.
+  // picked for it, and one is the default for a language, for books of any type or of this one. Yes too often: a
+  // default for the type alone comes before one for a language alone. The book's font is then loaded later than it
+  // could be, but it is never a wrong one.
   bool languageCouldDecide(const BookReaderOverrides& own, BookFormat format) const;
 
   // Each change writes the file, and is Ok only when it is on the card; otherwise the object stays as it was. A name

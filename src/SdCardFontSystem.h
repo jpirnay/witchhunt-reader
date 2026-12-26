@@ -66,11 +66,12 @@ class SdCardFontSystem {
   /// than one can be, and its direction; "" and false after the other two.
   const std::string& readerLanguage() const { return readerLanguage_; }
   bool readerRightToLeft() const { return readerRightToLeft_; }
-  /// The open book's language is not known yet: a first open learns it from the load that builds book.bin. While a
-  /// Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed, which the language may pick
-  /// (effectiveReaderFamily, selectLanguageFamily), the book's font waits for it (waitsForReaderLanguage) rather than
-  /// install one face and then another. It waits too while the language could decide the book's reading profile
-  /// (BookReaderSettings::profileAwaitsLanguage).
+  /// The open book's language is not known yet: a first open learns it from the load that builds book.bin, and a later
+  /// one of a book with a metadata sidecar from the load that reads that, where a reading profile is the default for a
+  /// language (setReaderLanguageBeforeLoad). While a Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed,
+  /// which the language may pick (effectiveReaderFamily, selectLanguageFamily), the book's font waits for it
+  /// (waitsForReaderLanguage) rather than install one face and then another. It waits too while the language could
+  /// decide the book's reading profile (BookReaderSettings::profileAwaitsLanguage).
   void setReaderLanguagePending();
   bool readerLanguagePending() const { return readerCjkRegion_ == ReaderCjkRegion::Pending; }
   bool waitsForReaderLanguage() const;
@@ -239,7 +240,7 @@ class SdCardFontSystem {
 
   enum class ReaderCjkRegion {
     None,
-    Pending,  // a first open, before the load that reads the language
+    Pending,  // an open, before the load that reads the language (setReaderLanguagePending)
     Japanese,
     SimplifiedChinese,
     TraditionalChinese,
