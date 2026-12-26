@@ -1,8 +1,10 @@
 add_executable(OpdsEntryListTest
   OpdsEntryListTest.cpp
   OpdsScratchTest.cpp
+  OpdsWayBackTest.cpp
   ${REPO_ROOT}/src/util/OpdsEntryList.cpp
   ${REPO_ROOT}/src/util/OpdsScratch.cpp
+  ${REPO_ROOT}/src/util/OpdsWayBack.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
 )
 

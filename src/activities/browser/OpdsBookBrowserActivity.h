@@ -15,6 +15,7 @@
 #include "network/LcpClient.h"
 #include "util/OpdsEntryList.h"
 #include "util/OpdsLoan.h"
+#include "util/OpdsWayBack.h"
 
 /**
  * Activity for browsing and downloading books from an OPDS server, OPDS 1.x (Atom) or 2.0 (JSON).
@@ -55,7 +56,7 @@ class OpdsBookBrowserActivity final : public Activity {
  private:
   BrowserState state = BrowserState::LOADING;
   OpdsEntryList entries;  // the page on screen
-  std::vector<std::string> navigationHistory;
+  OpdsWayBack wayBack;    // to the pages before it
   std::string currentPath;
   std::string searchTemplate;
   bool memoryTrimmed = false;
@@ -98,7 +99,7 @@ class OpdsBookBrowserActivity final : public Activity {
   // The page at currentPath, under "Loading".
   void loadFeed();
   void fetchFeed(const std::string& path);
-  void navigateToEntry(const OpdsEntry& entry);
+  void navigateTo(const std::string& address);
   void navigateBack();
   // Back from the top of the catalog: to backTo.
   void leave();

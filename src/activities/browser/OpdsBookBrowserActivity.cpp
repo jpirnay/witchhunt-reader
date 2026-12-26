@@ -97,7 +97,7 @@ void OpdsBookBrowserActivity::onEnter() {
   state = BrowserState::CHECK_WIFI;
   entries.clear();
   OpdsScratch::prepare();
-  navigationHistory.clear();
+  wayBack.clear();
   currentPath = "";  // Root path - user provides full URL in settings
   searchTemplate.clear();
   selectorIndex = 0;
@@ -126,7 +126,6 @@ void OpdsBookBrowserActivity::onExit() {
   Activity::onExit();
 
   entries.clear();
-  navigationHistory.clear();
   formatSelectionLabels.clear();
   // Before the restart below, which does not return where it happens. Every way out ends here: Back
   // to the server list or File Transfer, Home, sleep, and a browser buried under a child when the
@@ -311,7 +310,7 @@ void OpdsBookBrowserActivity::CatalogHost::onListActivate(const int row, bool /*
     browser.showError(tr(STR_SD_CARD_ERROR));
     return;
   }
-  entry.type == OpdsEntryType::BOOK ? browser.chooseBookFormat(entry) : browser.navigateToEntry(entry);
+  entry.type == OpdsEntryType::BOOK ? browser.chooseBookFormat(entry) : browser.navigateTo(entry.href);
 }
 
 void OpdsBookBrowserActivity::CatalogHost::onListBack() { browser.navigateBack(); }
@@ -710,20 +709,22 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   showList();
 }
 
-void OpdsBookBrowserActivity::navigateToEntry(const OpdsEntry& entry) {
-  navigationHistory.push_back(currentPath);
-  currentPath = entry.href;
+void OpdsBookBrowserActivity::navigateTo(const std::string& address) {
+  if (!wayBack.push(currentPath)) {
+    showError(tr(STR_SD_CARD_ERROR));
+    return;
+  }
+  currentPath = address;
   checkAndConnectWifi();
 }
 
 void OpdsBookBrowserActivity::navigateBack() {
-  if (navigationHistory.empty()) {
+  if (wayBack.empty()) {
     leave();
-  } else {
-    currentPath = navigationHistory.back();
-    navigationHistory.pop_back();
-    checkAndConnectWifi();
+    return;
   }
+  wayBack.pop(currentPath);  // the catalog's first page where the card does not give the one before
+  checkAndConnectWifi();
 }
 
 void OpdsBookBrowserActivity::leave() {
@@ -1147,9 +1148,7 @@ void OpdsBookBrowserActivity::performSearch(const std::string& query) {
   }
 
   // An OpenSearch template from an Atom feed or its description, or an OPDS 2.0 URI template.
-  navigationHistory.push_back(currentPath);
-  currentPath = OpdsSearchTemplate::expand(searchTemplate, OpdsSearchTemplate::percentEncode(query));
-  checkAndConnectWifi();
+  navigateTo(OpdsSearchTemplate::expand(searchTemplate, OpdsSearchTemplate::percentEncode(query)));
 }
 
 void OpdsBookBrowserActivity::checkAndConnectWifi() {

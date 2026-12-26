@@ -6,6 +6,7 @@
 #include "HalStorage.h"
 #include "util/OpdsEntryList.h"
 #include "util/OpdsScratch.h"
+#include "util/OpdsWayBack.h"
 
 namespace {
 
@@ -23,6 +24,8 @@ TEST_F(OpdsScratchTest, EveryScratchFileIsInTheCacheFolder) {
   OpdsEntryList list;
   ASSERT_TRUE(list.begin());
   list.add(OpdsEntry{});
+  OpdsWayBack way;
+  ASSERT_TRUE(way.push(""));
   for (const auto& [key, entry] : Storage.entries) {
     EXPECT_EQ(entry.name.rfind("/.crosspoint/opds_0/", 0), 0u) << entry.name;
   }

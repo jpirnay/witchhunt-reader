@@ -40,7 +40,8 @@ class HalFile {
     if (data_ == nullptr) return 0;
     size_t put = bytes;
     if (writeBudget_ >= 0) put = std::min(put, static_cast<size_t>(writeBudget_));
-    data_->append(reinterpret_cast<const char*>(buffer), put);
+    data_->replace(position_, std::min(put, data_->size() - position_), reinterpret_cast<const char*>(buffer), put);
+    position_ += put;
     if (writeBudget_ >= 0) writeBudget_ -= static_cast<long>(put);
     return put;
   }
@@ -132,6 +133,12 @@ class HalStorage {
   }
   bool openFileForWrite(const char* module, const std::string& path, HalFile& file) {
     return openFileForWrite(module, path.c_str(), file);
+  }
+  bool openFileForUpdate(const char*, const char* path, HalFile& file) {
+    const auto it = entries.find(key(path));
+    if (it == entries.end() || it->second.folder || failOpen.count(key(path)) != 0) return false;
+    file = HalFile(true, false, &it->second.content, writeBudget);
+    return true;
   }
   bool mkdir(const char*) { return true; }
   bool rename(const char* from, const char* to) {
