@@ -1,4 +1,6 @@
 #pragma once
+#include <ArduinoJson.h>
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -28,7 +30,7 @@ struct WifiCredential {
 class WifiCredentialStore;
 namespace JsonSettingsIO {
 bool saveWifi(const WifiCredentialStore& store, const char* path);
-bool loadWifi(WifiCredentialStore& store, const char* json, bool* needsResave);
+void loadWifi(WifiCredentialStore& store, const JsonDocument& doc, bool* needsResave);
 }  // namespace JsonSettingsIO
 
 /**
@@ -54,7 +56,7 @@ class WifiCredentialStore {
   WifiCredentialStore() = default;
 
   friend bool JsonSettingsIO::saveWifi(const WifiCredentialStore&, const char*);
-  friend bool JsonSettingsIO::loadWifi(WifiCredentialStore&, const char*, bool*);
+  friend void JsonSettingsIO::loadWifi(WifiCredentialStore&, const JsonDocument&, bool*);
 
  public:
   static constexpr char FILE_PATH[] = "/.crosspoint/wifi.json";
