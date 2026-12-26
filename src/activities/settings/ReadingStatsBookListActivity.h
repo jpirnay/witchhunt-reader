@@ -1,5 +1,7 @@
 #pragma once
 
+#include <I18n.h>
+
 #include <cstdint>
 #include <vector>
 
@@ -58,13 +60,20 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   char labelBuf_[128] = {};
   char valueBuf_[24] = {};
 
-  // A tab's order, read by prepareTab() for onTabSelected(). Loop task only.
-  ReadingStatsStore::Summary prepared_;
+  // What the list says while it has no books.
+  StrId emptyText_ = StrId::STR_READING_STATS_NO_DATA;
 
   // The history in a tab's order, without books if it cannot be read.
-  ReadingStatsStore::Summary readOrder(int slot) const;
-  // `summary` is the list from now on, and no row of it is decoded. Under the render lock.
-  void showOrder(ReadingStatsStore::Summary&& summary);
+  struct Order {
+    ReadingStatsStore::Summary summary;
+    ReadingStatsStore::ReadResult result = ReadingStatsStore::ReadResult::Ok;
+  };
+  // Read by prepareTab() for onTabSelected(). Loop task only.
+  Order prepared_;
+
+  static Order readOrder(int slot);
+  // `order` is the list from now on, and no row of it is decoded. Under the render lock.
+  void showOrder(Order&& order);
   // Reads the selected tab's order afresh and drops the decoded rows.
   void rebuildIndex();
   // Decodes the rows the next render draws, and a window either side, unless they are held.

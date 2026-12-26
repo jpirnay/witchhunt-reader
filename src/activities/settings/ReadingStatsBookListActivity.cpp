@@ -9,6 +9,7 @@
 #include <iterator>
 
 #include "ReadingStatsBookDetailActivity.h"
+#include "ReadingStatsText.h"
 #include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
 #include "util/ListRowCache.h"
@@ -54,18 +55,17 @@ void ReadingStatsBookListActivity::onTabSelected(const int slot) {
   showOrder(std::move(prepared_));
 }
 
-ReadingStatsStore::Summary ReadingStatsBookListActivity::readOrder(const int slot) const {
-  ReadingStatsStore::Summary summary;
-  const auto order = kTabOrders[static_cast<size_t>(slot)];
-  if (READING_STATS.querySummary(summary, /*withIndex=*/true, order) != ReadingStatsStore::ReadResult::Ok) {
-    summary.index.clear();
-  }
-  return summary;
+ReadingStatsBookListActivity::Order ReadingStatsBookListActivity::readOrder(const int slot) {
+  Order order;
+  order.result = READING_STATS.querySummary(order.summary, /*withIndex=*/true, kTabOrders[static_cast<size_t>(slot)]);
+  if (order.result != ReadingStatsStore::ReadResult::Ok) order.summary.index.clear();
+  return order;
 }
 
-void ReadingStatsBookListActivity::showOrder(ReadingStatsStore::Summary&& summary) {
-  index_ = std::move(summary.index);
-  indexSeq_ = summary.seq;
+void ReadingStatsBookListActivity::showOrder(Order&& order) {
+  index_ = std::move(order.summary.index);
+  indexSeq_ = order.summary.seq;
+  emptyText_ = noStatsText(order.result);
   rows_.clear();
   rowsFirst_ = 0;
   // Keep the selection on a row that still exists: the detail screen may have removed the last
@@ -77,10 +77,10 @@ void ReadingStatsBookListActivity::showOrder(ReadingStatsStore::Summary&& summar
 }
 
 void ReadingStatsBookListActivity::rebuildIndex() {
-  ReadingStatsStore::Summary summary = readOrder(selectedTab());
+  Order order = readOrder(selectedTab());
   {
     RenderLock lock(*this);
-    showOrder(std::move(summary));
+    showOrder(std::move(order));
   }
   requestUpdate();
 }
@@ -213,7 +213,7 @@ void ReadingStatsBookListActivity::buildScreen(UiScreen& screen) {
   screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
 
   if (index_.empty()) {
-    screen.centeredText(tr(STR_READING_STATS_NO_DATA), screen.theme().bodyText);
+    screen.centeredText(I18N.get(emptyText_), screen.theme().bodyText);
     return;
   }
 

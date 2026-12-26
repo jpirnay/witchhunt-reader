@@ -15,6 +15,7 @@
 #include "MappedInputManager.h"
 #include "ReadingSessionTracker.h"
 #include "ReadingStats.h"
+#include "ReadingStatsText.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/BookProgressPresentation.h"
 #include "components/CardLayout.h"
@@ -48,10 +49,12 @@ uint32_t secondsForDayIn(const std::vector<DayBucket>& days, uint16_t dayIndex) 
 void ReadingStatsBookDetailActivity::onEnter() {
   Activity::onEnter();
   ReadingStatsStore::BookQuery query;
-  if (READING_STATS.queryBook(docId, query) != ReadingStatsStore::ReadResult::Ok) query = {};
+  const auto result = READING_STATS.queryBook(docId, query);
+  if (result != ReadingStatsStore::ReadResult::Ok) query = {};
   {
     RenderLock lock(*this);
     query_ = std::move(query);
+    emptyText_ = noStatsText(result);
   }
   requestUpdate();
 }
@@ -135,7 +138,7 @@ void ReadingStatsBookDetailActivity::render(RenderLock&&) {
     // No history for this book: opened from the reader's menu before its
     // first session has been recorded, or the history failed to load.
     // Show a placeholder rather than crash on a null deref.
-    layout.card(nullptr, [](CardLayout::Body& b) { b.centeredMessage(tr(STR_READING_STATS_NO_DATA)); });
+    layout.card(nullptr, [this](CardLayout::Body& b) { b.centeredMessage(I18N.get(emptyText_)); });
   } else {
     // ---- Summary card: 4-cell grid (sessions / pages / avg / progress) ----
     const std::string avgValue = book->sessions > 0 ? formatReadingDuration(book->totalSeconds / book->sessions)
