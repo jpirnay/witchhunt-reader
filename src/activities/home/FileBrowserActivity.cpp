@@ -157,14 +157,16 @@ void FileBrowserActivity::onEnter() {
 // Reads the rows of the list showing.
 void FileBrowserActivity::loadRows() { model.load(); }
 
-// The rows read again after a book was moved, deleted or marked as read; the selection stays where it was. New and
-// Authors list what the index has, so they catch up with the card by a build. Every change of the rows is made under
-// the render lock: the render task draws from the same names, the same open index file and the same resolved rows.
-void FileBrowserActivity::rereadRows() {
+// The rows read again after the book at `from` was moved to `to` or deleted (""), or only what its row says has changed
+// (`to` = `from`); the selection stays where it was. New and Authors list what the index has, so they catch up with the
+// card by a build. Every change of the rows is made under the render lock: the render task draws from the same names,
+// the same open index file and the same resolved rows.
+void FileBrowserActivity::rereadRows(const std::string& from, const std::string& to) {
   lendForAuthorOrder(model.getMode() == Mode::Authors);
   {
     RenderLock lock(*this);
     bookRows.clear();
+    model.resultMoved(from, to);
     model.load();
     resetNavigation(nav.selected);
   }
@@ -1289,7 +1291,7 @@ void FileBrowserActivity::moveToFolder(const std::string& fullPath, const std::s
         } else {
           // The book keeps its reading position, bookmarks and history under the new path.
           BookRelocation::moved(fullPath, target);
-          rereadRows();
+          rereadRows(fullPath, target);
         }
         requestUpdate();
       });
@@ -1333,7 +1335,7 @@ void FileBrowserActivity::removeFromRecents(const std::string& bookPath) {
       [this, bookPath](const ActivityResult& res) {
         if (!res.isCancelled) {
           RECENT_BOOKS.removeBook(bookPath);
-          rereadRows();
+          rereadRows(bookPath, bookPath);
         }
         requestUpdate();
       });
@@ -1677,8 +1679,7 @@ void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
                              return;
                            }
                            // Stay — apply side effects then reload the list (file may have moved to /COMPLETED).
-                           BookFinished::applyFinishedBookSettings(fullPath, false);
-                           rereadRows();
+                           rereadRows(fullPath, BookFinished::applyFinishedBookSettings(fullPath, false));
                            requestUpdate(true);
                          });
 }
@@ -1768,7 +1769,7 @@ void FileBrowserActivity::doRemove(const std::string& fullPath, const std::strin
                              }
                              if (deleted) {
                                LOG_DBG("FBR", "Deleted successfully");
-                               rereadRows();
+                               rereadRows(fullPath, "");
                                requestUpdate(true);
                              } else {
                                // Said on screen too: the list as it was is all the user would see.

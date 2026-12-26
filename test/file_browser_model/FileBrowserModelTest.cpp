@@ -573,6 +573,57 @@ TEST_F(FileBrowserModelTest, SearchingEverywhereLooksEightFoldersDown) {
   EXPECT_EQ(model.entryName(0), "1/2/3/4/5/6/7/8/match eight.epub");
 }
 
+// The results are the paths the search found: a book deleted or moved from them stayed in the list, and opening its row
+// opened nothing.
+TEST_F(FileBrowserModelTest, AResultThatWasDeletedLeavesTheList) {
+  file("A/match one.epub");
+  file("B/match two.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 2u);
+  const std::string gone = model.entryFullPath(0);
+  const std::string stays = model.entryFullPath(1);
+
+  model.resultMoved(gone, "");
+
+  ASSERT_EQ(model.entryCount(), 1u);
+  EXPECT_EQ(model.entryFullPath(0), stays);
+  model.resultMoved(gone, "");  // not in the list any more
+  EXPECT_EQ(model.entryCount(), 1u);
+}
+
+TEST_F(FileBrowserModelTest, AResultThatWasMovedIsListedWhereItIsNow) {
+  file("A/match one.epub");
+  file("B/match two.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 2u);
+  const std::string from = model.entryFullPath(0);
+  const std::string to = root + "/Read/" + from.substr(from.rfind('/') + 1);
+
+  model.resultMoved(from, to);
+
+  ASSERT_EQ(model.entryCount(), 2u);
+  EXPECT_EQ(model.entryFullPath(0), to);
+  EXPECT_EQ(model.resultFolder(0), root + "/Read");
+}
+
+// The search was run in a folder: a book moved out of it is not among what the search finds there.
+TEST_F(FileBrowserModelTest, AResultMovedOutOfTheSearchedFolderLeavesTheList) {
+  file("A/match one.epub");
+  file("AB/other.epub");
+  FileBrowserModel model;
+  model.setPath(root + "/A");
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 1u);
+
+  model.resultMoved(root + "/A/match one.epub", root + "/AB/match one.epub");
+
+  EXPECT_EQ(model.entryCount(), 0u);
+}
+
 TEST_F(FileBrowserModelTest, SearchingEverywhereStopsAtItsCap) {
   char name[64];
   for (int i = 0; i < 80; ++i) {
