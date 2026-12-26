@@ -46,7 +46,7 @@ Under **Settings → Controls → Button Actions** (one submenu per logical butt
 Available actions include:
 
 - **Navigation & reading:** page forward/back, skip 10 pages, next/previous chapter, open TOC, open bookmarks, toggle bookmark, footnotes, dictionary, open reader bars (what a short **Confirm** opens in a book), open reader menu, quick overrides, exit reader, go home, back, confirm.
-- **Display & typography:** force refresh, force fast refresh, toggle bionic reading, cycle font size, larger/smaller text, cycle orientation (either direction), toggle Dark Mode.
+- **Display & typography:** force refresh, force fast refresh, toggle bionic reading, cycle font size, larger/smaller text, next profile (see [Reading Profiles](reading.md#reading-profiles)), cycle orientation (either direction), toggle Dark Mode.
 - **Sync, hardware & tools:** KOReader sync, Sync Time (sets the clock over Wi-Fi from any screen; **Back** then returns to the book you were in, or to Home), toggle touch navigation, toggle touch lock, toggle Bluetooth remote (on a device with Bluetooth; switching it on with no remote paired opens the pairing search), toggle auto page turn (an EPUB book turns its pages by itself every **Auto Turn (Seconds)**, set in the reader menu; the same action, **Confirm** or **Back** stops it), take screenshot, sleep, ignore.
 - **Reading light** *(devices with a light)*: toggle reading light, light brighter, light dimmer, open the light panel — plus light warmer and light cooler on a device with a warm/cool light.
 

@@ -2,6 +2,8 @@
 
 #include <I18n.h>
 
+#include <cstdint>
+
 class GfxRenderer;
 
 // A short message over the screen after a key or a gesture switched something on or off that the screen does not
@@ -17,14 +19,19 @@ namespace ToggleNotice {
 // would draw over it. A newer message replaces one not shown yet.
 void show(StrId name, bool on, bool afterFrame);
 
-// A message to be read rather than glanced at, at most three lines (the sleep join's notice): it stays until a press
-// or a tap, and a frame the screen draws without one (the reader's clock tick) gets it painted again
-// (ToggleNoticeGate::Shown::untilPress). `onShown` runs once it is on the panel, so a message given up (the screen
-// changed, or stayed busy too long) can be asked for again at the next boot. Replaces a message not shown yet, as
-// show() does, and show() replaces it.
-void showMessage(const char* text, bool afterFrame, void (*onShown)() = nullptr);
+// How long a message in words of its own is up.
+enum class Stays : uint8_t {
+  Briefly,     // as long as a switch's: it says what a press chose, at a glance (the name of a reading profile)
+  UntilPress,  // to be read: until a press or a tap, and painted again over a frame drawn without one (the reader's
+               // clock tick, ToggleNoticeGate::Shown::untilPress)
+};
 
-// A button press or a tap, which reads a message showMessage() put up. The main loop calls it on the pass that saw one,
+// A message in words of its own, at most three lines. `onShown` runs once it is on the panel, so a message given up
+// (the screen changed, or stayed busy too long) can be asked for again at the next boot. Replaces a message not shown
+// yet, as show() does, and show() replaces it.
+void showMessage(const char* text, Stays stays, bool afterFrame, void (*onShown)() = nullptr);
+
+// A button press or a tap, which reads a message that stays until one. The main loop calls it on the pass that saw one,
 // before anything can end the pass early.
 void notePress();
 

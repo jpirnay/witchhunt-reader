@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "ReaderLayoutValues.h"
+
 // The reader bars' Layout tab, laid out: FreeInkUI only, like ReaderBarsLayout, which draws it above its tab bar, and
 // laid out by test/reader_bars_layout at every board's size.
 //
 // A grid of cells, each a label over its value:
-//  - first a row of two: the font, which hands over to the font list, and "This book only";
+//  - first a row of two: the font, one press a family, and what the values apply to (LayoutScope);
 //  - then the four steppers (size, line spacing, margin, darkness), each [-] label/value [+];
 //  - then the four that change with one press (paragraph spacing, alignment, hyphenation, the book's style).
 // As many cells a row as the width takes: two steppers and four of the others on a portrait X4, one stepper a row on
@@ -18,9 +20,6 @@
 
 namespace ReaderLayout {
 
-// The controls, steppers first. The values behind them are ReaderLayoutValues (ReaderLayoutValues.h).
-enum class Control : uint8_t { Size, Line, Margin, Darkness, Paragraph, Align, Hyphenation, BookStyle, Count };
-constexpr uint8_t kControlCount = static_cast<uint8_t>(Control::Count);
 constexpr uint8_t kStepperCount = 4;
 constexpr bool isStepper(const Control control) { return static_cast<uint8_t>(control) < kStepperCount; }
 
@@ -35,9 +34,9 @@ using ReaderLayout::kStepperCount;
 // One action for the whole sheet, its value naming the target: FreeInkApp keeps 8 handlers a screen and drops any past
 // that without a sign, so the bars and the sheet share three (ReaderBarsLayout).
 constexpr fui::ActionId ACTION_SHEET = 4;
-// The font cell (the next family) and "This book only".
+// The font cell (the next family) and the scope's (the next LayoutScope).
 constexpr int16_t kFontValue = 0x40;
-constexpr int16_t kThisBookValue = 0x41;
+constexpr int16_t kScopeValue = 0x41;
 // A control: its number, with kUpFlag for a step up. A one-press control fires its step up.
 constexpr int16_t kUpFlag = 0x20;
 constexpr int16_t stepValue(const Control control, const bool up) {
@@ -52,7 +51,7 @@ struct Cell {
 // What the sheet shows. The strings are the caller's, translated and formatted, alive until build() returns.
 struct Model {
   Cell font;
-  Cell thisBook;
+  Cell scope;
   Cell controls[kControlCount];
   // The key target (targets()) the cursor is on, -1 for none.
   int16_t focus = -1;
@@ -127,7 +126,7 @@ inline int16_t rowTop(const fui::Rect& sheet, const Metrics& m, const uint8_t ro
   return static_cast<int16_t>(sheet.y + m.gap + row * (m.row + m.gap));
 }
 
-// The cells: 0 the font, 1 "This book only", then 2 + each Control.
+// The cells: 0 the font, 1 the scope, then 2 + each Control.
 constexpr uint8_t kCellCount = 2 + kControlCount;
 
 inline fui::Rect cellRect(const fui::Rect& sheet, const Metrics& m, const uint8_t cell) {
@@ -177,7 +176,7 @@ inline uint8_t targets(const fui::Rect& sheet, const Metrics& m, Target (&out)[k
     target.centre = static_cast<int16_t>((rect.x + rect.width / 2 - sheet.x) * 1000 / std::max<int>(sheet.width, 1));
   };
   add(ACTION_SHEET, kFontValue, cellRect(sheet, m, 0));
-  add(ACTION_SHEET, kThisBookValue, cellRect(sheet, m, 1));
+  add(ACTION_SHEET, kScopeValue, cellRect(sheet, m, 1));
   for (uint8_t control = 0; control < kControlCount; ++control) {
     const fui::Rect cell = cellRect(sheet, m, static_cast<uint8_t>(2 + control));
     const auto c = static_cast<Control>(control);
@@ -314,7 +313,7 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
   uint8_t index = 0;
   for (uint8_t cell = 0; cell < kCellCount; ++cell) {
     const fui::Rect rect = cellRect(sheet, m, cell);
-    const Cell& content = cell == 0 ? model.font : cell == 1 ? model.thisBook : model.controls[cell - 2];
+    const Cell& content = cell == 0 ? model.font : cell == 1 ? model.scope : model.controls[cell - 2];
     const bool stepper = cell >= 2 && ReaderLayout::isStepper(static_cast<Control>(cell - 2));
     if (onlyRow != kAllRows && all[index].row != onlyRow) {
       index = static_cast<uint8_t>(index + (stepper ? 2 : 1));

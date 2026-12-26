@@ -21,7 +21,13 @@ namespace rb = ReaderBarsLayout;
 
 namespace {
 
-// Line heights are all the layout reads from the faces.
+struct DrawnText {
+  std::string text;
+  fui::Rect rect;
+};
+
+// Line heights are all the layout reads from the faces. What it writes is kept, with the box it is to stay in: the
+// panel's target cuts a longer text to an ellipsis there.
 class LineTarget final : public fui::DrawTarget {
  public:
   LineTarget(int16_t small, int16_t body, int16_t title) : lines{small, body, title} {}
@@ -33,8 +39,10 @@ class LineTarget final : public fui::DrawTarget {
   void stroke(fui::Rect, fui::Paint, uint8_t, uint8_t, uint8_t) override {}
   void line(fui::Point, fui::Point, uint8_t, fui::Paint) override {}
   void triangle(fui::Point, fui::Point, fui::Point, fui::Paint) override {}
-  void text(fui::Rect, const char*, fui::TextStyle) override {}
+  void text(const fui::Rect rect, const char* text, fui::TextStyle) override { written.push_back({text, rect}); }
   void bitmap(fui::Rect, fui::BitmapRef, fui::BitmapMode, fui::Paint, fui::Rotation) override {}
+
+  std::vector<DrawnText> written;
 
  private:
   int16_t lines[3];
@@ -67,6 +75,10 @@ constexpr Board BOARDS[] = {
     {"Murphy Large", 240, 416, true, 34, 23, 25, 30, MURPHY_COVERED},
 };
 
+// The longest name a reading profile can have (ReadingProfiles::kMaxNameBytes).
+constexpr char kLongProfileName[] = "Large type for the evening train";
+static_assert(sizeof(kLongProfileName) - 1 == 32);
+
 struct Laid {
   fui::Rect screen;
   fui::Rect area;  // what the bars are drawn in: the screen less what the case covers
@@ -74,6 +86,7 @@ struct Laid {
   ReaderLayoutSheet::Model sheet;
   rb::Metrics metrics;
   std::vector<fui::Interaction> hits;
+  std::vector<DrawnText> texts;
   bool overflowed = false;
 };
 
@@ -127,7 +140,7 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
     laid.model.listCount = 5;
   }
   laid.sheet.font = {"Font", "Literata"};
-  laid.sheet.thisBook = {"This book only", "On"};
+  laid.sheet.scope = {"Applies to", kLongProfileName};
   const char* controlLabels[ReaderLayout::kControlCount] = {"Size",       "Lines",     "Margin",  "Darkness",
                                                             "Paragraphs", "Alignment", "Hyphens", "Book style"};
   for (uint8_t i = 0; i < ReaderLayout::kControlCount; ++i) laid.sheet.controls[i] = {controlLabels[i], "Maximum"};
@@ -148,6 +161,7 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
   rb::build(screen, laid.model, laid.metrics, props);
   laid.hits.assign(interactions.data(), interactions.data() + interactions.count());
   laid.overflowed = interactions.overflowed();
+  laid.texts = target.written;
   return laid;
 }
 
@@ -291,7 +305,7 @@ TEST(ReaderBarsLayout, TheLayoutSheetHasEachControlOnce) {
     if (laid.model.panel != rb::Panel::Layout) return;
     using ReaderLayoutSheet::ACTION_SHEET;
     EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::kFontValue), 1u);
-    EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::kThisBookValue), 1u);
+    EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::kScopeValue), 1u);
     for (uint8_t c = 0; c < ReaderLayout::kControlCount; ++c) {
       const auto control = static_cast<ReaderLayout::Control>(c);
       EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::stepValue(control, true)), 1u) << "control " << int{c};
@@ -306,6 +320,31 @@ TEST(ReaderBarsLayout, TheLayoutSheetHasEachControlOnce) {
       EXPECT_GE(hit.rect.height, minTouch) << "action " << hit.action;
       EXPECT_GE(hit.rect.width, minTouch * 3 / 4) << "action " << hit.action;
     }
+  });
+}
+
+// The scope's cell has a profile's name in it, which can be longer than the cell is wide: it keeps to a box inside the
+// cell, clear of the label and as high as its line.
+TEST(ReaderBarsLayout, AProfilesNameStaysInItsCell) {
+  forEveryLayout([](const Board& board, const Laid& laid) {
+    if (laid.model.panel != rb::Panel::Layout) return;
+    const ReaderLayoutSheet::Metrics& m = laid.metrics.sheet;
+    const fui::Rect cell = ReaderLayoutSheet::cellRect(rb::sheetRect(laid.area, laid.model, laid.metrics), m, 1);
+    const auto written = [&laid](const char* text) {
+      return std::find_if(laid.texts.begin(), laid.texts.end(), [text](const DrawnText& t) { return t.text == text; });
+    };
+    const auto label = written("Applies to");
+    const auto name = written(kLongProfileName);
+    ASSERT_NE(label, laid.texts.end());
+    ASSERT_NE(name, laid.texts.end());
+    for (const fui::Rect& rect : {label->rect, name->rect}) {
+      EXPECT_GE(rect.x, cell.x);
+      EXPECT_LE(rect.right(), cell.right());
+      EXPECT_GE(rect.y, cell.y);
+      EXPECT_LE(rect.bottom(), cell.bottom());
+    }
+    EXPECT_GE(name->rect.height, board.body);
+    EXPECT_TRUE(m.singleLine ? label->rect.right() <= name->rect.x : label->rect.bottom() <= name->rect.y);
   });
 }
 

@@ -46,7 +46,11 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    SAX parser with the layout parser's count of visible text, up to the offset the page starts at
    (`Section::getVisibleTextOffsetForPage()`). What comes out is a position in the file and the start tags of the
    elements open there, each ordered list with the items it has counted. It is looked for once, when the tab opens, in
-   idle steps of 15 ms; a press before it is found reads on to the end. No layout, no card writes.
+   idle steps of 15 ms; a press before it is found reads on to the end. No layout, no card writes. A page that starts
+   with text begins with the outermost element opened since the text before it. A picture or a rule that stands before
+   that text as a block of its own is on a page before, and so is the start of every element open around it; a picture
+   in the text's own paragraph (a drop cap) stays with it. So does one that starts a list item, for the page can start
+   with the item's marker; not where the place is read on from a page before (item 6).
 2. **The page** (`Section::setPagePreview()`). The section's build feeds its parser the document's head, the open
    elements' start tags and then the text from the place on, and stops when a second page has begun. So the CSS, the
    fonts, the hyphenation and the page breaking are the ones every build uses. What belongs above the page break is
@@ -68,20 +72,38 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    failed under the bars, and a glyph store that has to make room first, 1.6 s behind a popup for a wipe. The store's
    table holds 32 faces, and every size of every style takes one.
 5. **Landing** (`previewedPageInSection()`, `LayoutPreviewPages`). The new layout's pages start elsewhere, so the page
-   on screen lies across two of them. It stands for the page *before* the one that holds the next word, for its number
-   and for a page that starts with a picture, a rule or a table: a turn to one goes to the chapter's page that holds
-   it, at the cost of lines read twice. A turn back from the first such page goes to the page holding the word before.
-   No text is passed over in either direction (`test/layout_preview_pages`).
-6. **Turning on** (`turnOnAlone()`). The place of the next page is read on from this one's (`PagePreviewFinder::begin()`
-   with `from`), a page of text and not the chapter from its start. Every such page holds one start of a chapter's page.
-   It ends there (`PagePreview::breakAt`) if that leaves it three quarters full, and the chapter's pages go on
-   (`LayoutPreview::leadsTo`). If not, its text ends an eighth of the page early (`PagePreview::shorter`), which brings
-   the next start that much nearer (`LayoutPreviewPages::endingFrom()`): at most six such pages before the last one,
-   where the pages are alike. While the chapter is still being laid out, that is given up for the page and begun again;
-   where its pages start is not known then, and the page is a full one. The offsets of the pages behind are kept for a
-   turn back (`turnBackAlone()`), 16 of them.
+   on screen lies across two of them. It is numbered as the page *before* the one that holds the next word.
+   A turn goes by what comes next. The chapter's text has an offset, and is on the page of that offset. A picture, a
+   rule, a table, an item's marker or a picture's name has none of its own: a run of pages can share the one of the text
+   after it. It comes right after the last element of the page on screen, so the turn looks for that one on the
+   chapter's pages from there on (`EpubNavigationTarget::pageIn()`, `PageElementKey`: a line by its words, a picture by
+   its path, a table by its rows), and goes to the page with what follows it. Not found on three pages, or a page not
+   read, it goes to the first of them: lines are read twice, and nothing is passed over. A turn back looks for the first
+   element of the page on screen in the same way, and goes to the page with what is before it; not found, to the page
+   of its first word. A page without text has none, and the page of its offset can be past it: not found, the turn back
+   goes to the page of the text before. Such a page starts with an item's marker as a rule, which is like any other, so
+   the turn first asks whether the page of the text before ends with one, and goes there. The pages are read once a
+   turn, one at a time, and none without 21 KB of free heap. While the chapter is still being laid out, the turn waits
+   for the page of the offset.
+6. **Turning on** (`turnOnAlone()`). Only where the next page starts with a line of the chapter's text
+   (`PagePreview::endsAtText`): every picture before that text is then on this page or before it. A line in the middle of
+   a paragraph that starts with a picture's name, or with a footnote's text shown in the line, is not one: the text after
+   those words has their offset, and a page begun at that text would leave them out. The place of the next page is read
+   on from this one's (`PagePreviewFinder::begin()` with `from`), a page of text and not the chapter from its start.
+   Every such page holds one start of a chapter's page. It ends there (`PagePreview::breakAt`) if that leaves it three
+   quarters full, and the chapter's pages go on (`LayoutPreview::leadsTo`). If not, its text ends an eighth of the page
+   early (`PagePreview::shorter`), which brings the next start that much nearer (`LayoutPreviewPages::endingFrom()`): at
+   most six such pages before the last one, where the pages are alike. While the chapter is still being laid out, that is
+   given up for the page and begun again; where its pages start is not known then, and the page is a full one. The
+   offsets of the pages behind are kept for a turn back (`turnBackAlone()`), 16 of them. A page that holds only a
+   picture has no text, so the next one has its offset, and is known by its place, which comes after the picture
+   (`PagePreview::pastPicture`). Where it does not, the turn goes to the chapter's own page instead
+   (`LayoutPreviewPages::movesOn()`), so that no turn shows the same page again.
 7. **Left before that** (`savePlaceInText()`). The book's record then names the text the new layout is built to land on,
-   beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's.
+   beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's. For a
+   turn on to what is no text it names the text before that (`awaitedText()`), which is not on a later page. Back at the
+   last whole layout (item 4), whose page can be one from before the turns made since, it names the text the page on
+   screen starts with (`readingOffset()`).
 
 Where there is no place, the chapter is laid out at each change as before: a chapter still being built when the tab
 opens, or one whose text no longer parses to the page's offset.
@@ -136,6 +158,20 @@ puts the pages' words together: 1,908 of 1,913 runs give the chapter's text, not
 others are a table's header row, which the chapter repeats above a page's rows, and markup the count of visible text does
 not follow. Of the runs that came to a page of the chapter's own, the chapter's end apart, it took 1.5 pages on average,
 14 at most, on pages of 9 lines.
+
+The names of the elements do not tell everything about a picture before a page's first text. Where the picture was set
+as the line that names it (the placeholder setting, a picture that cannot be read), a change on the page that starts
+with that line leaves it out. A picture at the end of a page is shown again on the next one where its own paragraph goes
+on with text there.
+
+A turn back can pass over a picture in three cases, and the next turn on shows it: where the same picture, or the same
+table row of pictures, stands twice with no text between the two; where a picture in a line of text starts that line in
+the middle of a paragraph, for the page laid out alone starts with the text after it; and from a page without text, where
+more than three pages lie between the text before it and the text after, or pages cannot be read.
+
+In one case a turn on does not show it either, for the turn back lands past the page on screen: where that starts with an
+item's marker that has a picture after it on the page of the text before, and another marker stands on its own on one of
+the next pages.
 
 After the bars close, the page on screen starts with the word it always did and the chapter's pages do not. Laying the
 chapter out so that a page starts there would have made the two the same, but every page after it would then depend on

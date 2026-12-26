@@ -20,12 +20,14 @@ Asked asked(const bool afterFrame) {
   return a;
 }
 
+// Every pass put a frame on the panel.
 Now now(const unsigned long ms, const uint32_t renderPasses = 20, const bool busy = false,
         const uint32_t activityChanges = 7) {
   Now n;
   n.ms = ms;
   n.activityChanges = activityChanges;
   n.renderPasses = renderPasses;
+  n.framePasses = renderPasses;
   n.busy = busy;
   return n;
 }
@@ -72,7 +74,7 @@ Shown shown() {
   Shown s;
   s.atMs = 1000;
   s.activityChanges = 7;
-  s.renderPasses = 20;
+  s.framePasses = 20;
   return s;
 }
 
@@ -160,6 +162,27 @@ TEST(ToggleNoticeGate, AMessageUntilAPressIsGoneOnAnotherScreen) {
 TEST(ToggleNoticeGate, AToggleMessageIgnoresThePresses) {
   EXPECT_EQ(clear(shown(), pressed(1200, /*renderPasses=*/21)), Clear::Gone);
   EXPECT_EQ(clear(shown(), pressed(1200, 20)), Clear::Keep);
+}
+
+// In a book the message costs the next page drawn ahead its place in the write buffer, and the reader draws it there
+// again at once: a pass that puts nothing on the panel. The message is still up after it.
+Now drewAhead(const unsigned long ms) {
+  Now n = now(ms);
+  n.renderPasses = 21;
+  n.presses = 4;
+  return n;
+}
+
+TEST(ToggleNoticeGate, IsStillUpAfterAPassThatPutNothingOnThePanel) {
+  EXPECT_EQ(clear(shown(), drewAhead(1200)), Clear::Keep);
+  EXPECT_EQ(clear(shown(), drewAhead(1000 + kShowMs)), Clear::Redraw);
+}
+
+TEST(ToggleNoticeGate, AMessageUntilAPressIsNotPaintedAgainAfterAPassThatPutNothingOnThePanel) {
+  EXPECT_EQ(clear(untilPress(), drewAhead(1000 + 5000)), Clear::Keep);
+  Now read = drewAhead(1000 + 5000);
+  read.presses = 5;
+  EXPECT_EQ(clear(untilPress(), read), Clear::Redraw);
 }
 
 }  // namespace

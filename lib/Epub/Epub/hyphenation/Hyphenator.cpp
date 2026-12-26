@@ -9,46 +9,18 @@
 #include <cassert>
 #include <vector>
 
+#include "../LanguageTag.h"
 #include "HyphenationCommon.h"
 #include "LanguageHyphenator.h"
 #include "LanguageRegistry.h"
-
-struct Iso639Mapping {
-  const char* iso639_2;
-  const char* iso639_1;
-};
-static constexpr Iso639Mapping kIso639Mappings[] = {
-    {"eng", "en"}, {"fra", "fr"}, {"fre", "fr"}, {"deu", "de"}, {"ger", "de"}, {"rus", "ru"}, {"spa", "es"},
-    {"ita", "it"}, {"ukr", "uk"}, {"swe", "sv"}, {"pol", "pl"}, {"por", "pt"}, {"nld", "nl"}, {"dut", "nl"},
-    {"ces", "cs"}, {"cze", "cs"}, {"dan", "da"}, {"slv", "sl"}, {"lit", "lt"}, {"cat", "ca"}, {"bel", "be"},
-    {"fin", "fi"}, {"tur", "tr"}, {"ell", "el"}, {"gre", "el"}, {"asm", "as"}, {"ben", "bn"}, {"guj", "gu"},
-    {"hin", "hi"}, {"kan", "kn"}, {"mal", "ml"}, {"mar", "mr"}, {"ori", "or"}, {"ory", "or"}, {"pan", "pa"},
-    {"san", "sa"}, {"tam", "ta"}, {"tel", "te"}};
 
 const LanguageHyphenator* Hyphenator::cachedHyphenator_ = nullptr;
 
 namespace {
 
-// The registry's entry for a language tag: its primary subtag, lowered, with ISO 639-2 codes mapped to 639-1.
+// The registry's entry for a language tag, null for a language it does not know.
 const LanguageEntry* languageEntryFor(const std::string& langTag) {
-  if (langTag.empty()) return nullptr;
-
-  std::string primary;
-  primary.reserve(langTag.size());
-  for (char c : langTag) {
-    if (c == '-' || c == '_') break;
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    primary.push_back(c);
-  }
-  if (primary.empty()) return nullptr;
-
-  for (const auto& mapping : kIso639Mappings) {
-    if (primary == mapping.iso639_2) {
-      return findLanguageEntry(mapping.iso639_1);
-    }
-  }
-
-  return findLanguageEntry(primary.c_str());
+  return findLanguageEntry(language_tag::primaryOf(langTag).c_str());
 }
 
 const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {

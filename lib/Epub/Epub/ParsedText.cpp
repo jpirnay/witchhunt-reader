@@ -4180,6 +4180,9 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   const size_t lineBreak = lineBreakIndices[breakIndex];
   const size_t lastBreakAt = breakIndex > 0 ? lineBreakIndices[breakIndex - 1] : 0;
   lastLineVisibleOffset_ = lastBreakAt < wordVisibleOffsets.size() ? wordVisibleOffsets[lastBreakAt] : 0;
+  size_t next = linePlace_.paragraphStart ? lineBreak : lastBreakAt + 1;
+  while (next < boundaries.size() && boundaries[next].splitPart) ++next;  // a piece of the word before it
+  lastLineNextOffset_ = next < wordVisibleOffsets.size() ? wordVisibleOffsets[next] : UINT32_MAX;
   const size_t lineWordCount = lineBreak - lastBreakAt;
   // The parser's tokens: a merged token counts as its parts, a split one on the line its first piece is on.
   uint32_t lineTokens = 0;

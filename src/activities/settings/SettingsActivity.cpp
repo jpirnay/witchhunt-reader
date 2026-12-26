@@ -196,6 +196,7 @@ void SettingsActivity::buildRows() {
 #endif  // CP_TOUCH_UI
 
   addToMoved(readerSettings, SettingInfo::Action(StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar));
+  addToMoved(readerSettings, SettingInfo::Action(StrId::STR_READING_PROFILES, SettingAction::ReadingProfiles));
 
   addToMoved(systemSettings, SettingInfo::Action(StrId::STR_LANGUAGE, SettingAction::Language));
   addToMoved(systemSettings, SettingInfo::Action(StrId::STR_KEYBOARD_LAYOUTS, SettingAction::KeyboardLayouts));

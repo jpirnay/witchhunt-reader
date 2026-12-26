@@ -49,13 +49,31 @@ class SdCardFontSystem {
   /// cleared where a book open loads them (ReaderActivity), and kept past the reader's exit, whose last draw
   /// (restoreCurrentPageToBufferIfPreRendered) still resolves the book's family: cleared first, a Chinese book's
   /// page was redrawn in a built-in face, a box per character (X3, 2026-10-27).
-  void setReaderLanguage(const std::string& language);
+  /// `rightToLeft`: the book's spine says its pages run that way. No font asks; it is kept with the language because
+  /// the two decide which reading profile is the book's default (bookReaderSettings()), and that has the book's font.
+  ///
+  /// Nothing here is guarded, so who may call this, clearReaderLanguage() and setReaderLanguagePending() is fixed:
+  /// - the loop task, for a book it opens (ReaderActivity::onEnter(), without the RenderLock) or draws once more for
+  ///   the sleep screen (EpubReaderActivity::drawCurrentPageToBuffer()), both through setReaderLanguageBeforeLoad()
+  ///   (BookReaderSettings.h) first;
+  /// - openUiBookFonts() (main.cpp), under the RenderLock and mostly on the render task, but only while a screen
+  ///   outside the reader that draws book text is current: syncUiBookFonts() ends that before the next screen's
+  ///   onEnter(), under the lock ActivityManager changes screens with.
+  /// A caller outside these could change the string while the other task reads it.
+  void setReaderLanguage(const std::string& language, bool rightToLeft);
   void clearReaderLanguage();
-  /// The open book's language is not known yet: a first open learns it from the load that builds book.bin. While a
-  /// Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed, which the language may pick
-  /// (effectiveReaderFamily, selectLanguageFamily), the book's font waits for it (waitsForReaderLanguage) rather than
-  /// install one face and then another.
+  /// The main part of the language setReaderLanguage() was given (language_tag::primaryOf()), "" where that is longer
+  /// than one can be, and its direction; "" and false after the other two.
+  const std::string& readerLanguage() const { return readerLanguage_; }
+  bool readerRightToLeft() const { return readerRightToLeft_; }
+  /// The open book's language is not known yet: a first open learns it from the load that builds book.bin, and a later
+  /// one of a book with a metadata sidecar from the load that reads that, where a reading profile is the default for a
+  /// language (setReaderLanguageBeforeLoad). While a Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed,
+  /// which the language may pick (effectiveReaderFamily, selectLanguageFamily), the book's font waits for it
+  /// (waitsForReaderLanguage) rather than install one face and then another. It waits too while the language could
+  /// decide the book's reading profile (BookReaderSettings::profileAwaitsLanguage).
   void setReaderLanguagePending();
+  bool readerLanguagePending() const { return readerCjkRegion_ == ReaderCjkRegion::Pending; }
   bool waitsForReaderLanguage() const;
 
   /// A Chinese, Japanese, Korean, Indic, Arabic-script, Hebrew-script or Myanmar-script book (by its language) whose
@@ -67,6 +85,8 @@ class SdCardFontSystem {
   /// none of these scripts, or no such family is installed.
   void selectLanguageFamily(const char* family);
   const char* languageFamily() const { return languageFamily_.c_str(); }
+  // Whether selectLanguageFamily(family) would choose one for the open book. Selects nothing; reads that font's file.
+  bool languageFamilyStandsInFor(const char* family) const { return !languageFamilyFor(family).chosen.empty(); }
   // The family selectLanguageFamily() would have taken for the open book's script and found no install of: the one it
   // tries first ("NotoSansDevanagari", "NotoNaskhArabic", "NotoSerifSC"); "" when the book needs none, the reader's
   // font draws its script, a family of it is installed, or the book's own body family (selectBookFamilies) draws it.
@@ -220,7 +240,7 @@ class SdCardFontSystem {
 
   enum class ReaderCjkRegion {
     None,
-    Pending,  // a first open, before the load that reads the language
+    Pending,  // an open, before the load that reads the language (setReaderLanguagePending)
     Japanese,
     SimplifiedChinese,
     TraditionalChinese,
@@ -238,9 +258,18 @@ class SdCardFontSystem {
   static bool isHebrewFamily(const std::string& family);
   // Whether `family` is "NotoSansMyanmar" or "NotoSerifMyanmar".
   static bool isMyanmarFamily(const std::string& family);
+  struct LanguageFamily {
+    std::string chosen;   // languageFamily()
+    std::string missing;  // missingLanguageFamily(), before what else may draw the script
+    uint32_t probe = 0;   // a character of the script
+  };
+  // selectLanguageFamily()'s choice.
+  LanguageFamily languageFamilyFor(const char* family) const;
   // Whether `family`'s regular file maps `codepoint`; true too when the file cannot be read, which keeps the font.
   static bool familyMapsCodepoint(const SdCardFontFamilyInfo& family, uint32_t codepoint);
 
+  std::string readerLanguage_;
+  bool readerRightToLeft_ = false;
   ReaderCjkRegion readerCjkRegion_ = ReaderCjkRegion::None;
   const indic::ScriptInfo* readerIndicScript_ = nullptr;  // the open book's Indic script, else null
   bool readerArabicScript_ = false;                       // the open book is in an Arabic-script language

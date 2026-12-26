@@ -11,6 +11,7 @@
 #include "MappedInputManager.h"
 #include "PageLineCover.h"
 #include "ReaderLayoutControls.h"
+#include "ReadingProfileChoice.h"
 #include "SdCardFontGlobals.h"
 #include "SerialTestApi.h"
 #include "activities/ListTabBar.h"
@@ -42,16 +43,15 @@ const char* onOff(const bool on) { return text(on ? StrId::STR_ON : StrId::STR_O
 
 }  // namespace
 
-ReaderBarsController::ReaderBarsController(GfxRenderer& renderer, Info info)
-    : UiAppHost(renderer), renderer(renderer), info(std::move(info)) {}
+ReaderBarsController::ReaderBarsController(GfxRenderer& renderer, Info info, const OfferedProfile& offered)
+    : UiAppHost(renderer), renderer(renderer), info(std::move(info)), offered(offered) {}
 
-void ReaderBarsController::begin(const bool touch, const bool fontWaits) {
-  fontWaits_ = fontWaits;
+void ReaderBarsController::begin(const bool touch, const bool fontWaits, const BookReaderOverrides& own) {
   starred = info.starred;
   autoRotate = info.autoRotate;
   formatAutoRotateLabel();
-  thisBookOnly = info.thisBookOnly;
-  layout = thisBookOnly ? info.bookValues : info.globalValues;
+  layout.open(info.scope, info.scope == LayoutScope::AllBooks ? info.globalValues : info.bookValues,
+              info.bookValues.font, fontWaits, own);
   // Keys show their cursor from the start where they are the only way in; a touch board waits for a key.
   focus = touch ? Focus::None : Focus::Tabs;
   unfoldHint = touch ? StrId::STR_LAYOUT_UNFOLD_TAP : StrId::STR_LAYOUT_UNFOLD_KEYS;
@@ -61,7 +61,7 @@ void ReaderBarsController::begin(const bool touch, const bool fontWaits) {
   area = uiTarget.deviceContext().safeRect();
   metrics = ReaderBarsLayout::metricsFor(uiTarget, uiThemeTokens(uiTarget), ListTabBar::HEIGHT, touch, area.width,
                                          area.height);
-  fontLabel = fontOptionLabel(layout.font);
+  fontLabel = fontOptionLabel(layout.change.values.font);
   // Three actions, one handler: FreeInkApp keeps 8 a screen and drops any past that without a sign.
   app.on(ACTION_BAR, &ReaderBarsController::onAction, this);
   app.on(ACTION_TAB, &ReaderBarsController::onAction, this);
@@ -87,15 +87,18 @@ void ReaderBarsController::appendDebugState(std::string& out) const {
     SerialCommandGrammar::appendField(out, "folded", static_cast<long>(foldedRow));
   }
   SerialCommandGrammar::appendField(out, "target", static_cast<long>(layoutFocus));
-  SerialCommandGrammar::appendField(out, "own", thisBookOnly ? 1L : 0L);
-  SerialCommandGrammar::appendField(out, "size", static_cast<long>(layout.fontSize));
-  SerialCommandGrammar::appendField(out, "lines", static_cast<long>(layout.lineSpacing));
-  SerialCommandGrammar::appendField(out, "margin", static_cast<long>(layout.marginHorizontal));
-  SerialCommandGrammar::appendField(out, "darkness", static_cast<long>(layout.textDarkness));
-  SerialCommandGrammar::appendField(out, "paragraphs", layout.extraParagraphSpacing ? 1L : 0L);
-  SerialCommandGrammar::appendField(out, "align", static_cast<long>(layout.paragraphAlignment));
-  SerialCommandGrammar::appendField(out, "hyphens", layout.hyphenation ? 1L : 0L);
-  SerialCommandGrammar::appendField(out, "bookstyle", layout.embeddedStyle ? 1L : 0L);
+  static constexpr const char* kScope[] = {"book", "all", "profile"};
+  SerialCommandGrammar::appendField(out, "own", layout.change.scope == LayoutScope::ThisBook ? 1L : 0L);
+  SerialCommandGrammar::appendField(out, "scope", kScope[static_cast<uint8_t>(layout.change.scope)]);
+  const ReaderLayoutValues& values = layout.change.values;
+  SerialCommandGrammar::appendField(out, "size", static_cast<long>(values.fontSize));
+  SerialCommandGrammar::appendField(out, "lines", static_cast<long>(values.lineSpacing));
+  SerialCommandGrammar::appendField(out, "margin", static_cast<long>(values.marginHorizontal));
+  SerialCommandGrammar::appendField(out, "darkness", static_cast<long>(values.textDarkness));
+  SerialCommandGrammar::appendField(out, "paragraphs", values.extraParagraphSpacing ? 1L : 0L);
+  SerialCommandGrammar::appendField(out, "align", static_cast<long>(values.paragraphAlignment));
+  SerialCommandGrammar::appendField(out, "hyphens", values.hyphenation ? 1L : 0L);
+  SerialCommandGrammar::appendField(out, "bookstyle", values.embeddedStyle ? 1L : 0L);
 #endif
 }
 
@@ -167,12 +170,12 @@ ReaderLayoutSheet::Model ReaderBarsController::sheetModel() {
   // A font that waits for the bars to close is marked, as an unsaved change is: the page keeps the one it has until
   // then.
   const char* fontName = text(StrId::STR_LAYOUT_FONT);
-  if (fontOwed()) {
+  if (layout.fontOwed()) {
     snprintf(fontCellLabel, sizeof(fontCellLabel), "%s *", fontName);
     fontName = fontCellLabel;
   }
   sheet.font = {fontName, fontLabel.c_str()};
-  sheet.thisBook = {text(StrId::STR_THIS_BOOK_ONLY), onOff(thisBookOnly)};
+  sheet.scope = {text(StrId::STR_LAYOUT_SCOPE), scopeName()};
   sheet.focus = focus == Focus::Layout ? layoutFocus : int16_t{-1};
   for (uint8_t c = 0; c < ReaderLayout::kControlCount; ++c) {
     sheet.controls[c] = {text(kControlLabels[c]), cellValue(static_cast<Control>(c))};
@@ -180,33 +183,46 @@ ReaderLayoutSheet::Model ReaderBarsController::sheetModel() {
   return sheet;
 }
 
+const char* ReaderBarsController::scopeName() const {
+  switch (layout.change.scope) {
+    case LayoutScope::ThisBook:
+      return text(StrId::STR_LAYOUT_SCOPE_BOOK);
+    case LayoutScope::AllBooks:
+      return text(StrId::STR_LAYOUT_SCOPE_ALL);
+    case LayoutScope::Profile:
+      break;
+  }
+  return info.profileName.c_str();
+}
+
 // A control's value as its cell shows it. Numbers go into cellValues, kept for the pass that draws them.
 const char* ReaderBarsController::cellValue(const Control control) {
+  const ReaderLayoutValues& values = layout.change.values;
   char* number = cellValues[static_cast<uint8_t>(control)];
   switch (control) {
     case Control::Size:
-      snprintf(number, sizeof(cellValues[0]), "%u", static_cast<unsigned>(info.sizes.snap(layout.fontSize)));
+      snprintf(number, sizeof(cellValues[0]), "%u", static_cast<unsigned>(info.sizes.snap(values.fontSize)));
       return number;
     case Control::Line: {
-      const char* percent = lineSpacingStepLabel(layout.lineSpacing);
+      const char* percent = lineSpacingStepLabel(values.lineSpacing);
       return percent ? percent : text(StrId::STR_BOOK_S_STYLE);
     }
     case Control::Margin:
-      snprintf(number, sizeof(cellValues[0]), "%u", static_cast<unsigned>(layout.marginHorizontal));
+      snprintf(number, sizeof(cellValues[0]), "%u", static_cast<unsigned>(values.marginHorizontal));
       return number;
     case Control::Darkness:
       return text(
-          kDarknessLabels[layout.textDarkness < CrossPointSettings::TEXT_DARKNESS_COUNT ? layout.textDarkness : 0]);
+          kDarknessLabels[values.textDarkness < CrossPointSettings::TEXT_DARKNESS_COUNT ? values.textDarkness : 0]);
     case Control::Paragraph:
-      return onOff(layout.extraParagraphSpacing);
+      return onOff(values.extraParagraphSpacing);
     case Control::Align:
-      return text(kAlignmentLabels[layout.paragraphAlignment < CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT
-                                       ? layout.paragraphAlignment
+      return text(kAlignmentLabels[values.paragraphAlignment < CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT
+                                       ? values.paragraphAlignment
                                        : 0]);
     case Control::Hyphenation:
-      return onOff(layout.hyphenation);
+      return onOff(values.hyphenation);
     case Control::BookStyle:
-      return onOff(layout.embeddedStyle);
+      return onOff(values.embeddedStyle);
     case Control::Count:
       break;
   }
@@ -258,9 +274,8 @@ void ReaderBarsController::close(const ReaderBarsResult::Action action) {
   closing.starToggled = starToggled;
   closing.autoRotateToggled = autoRotateToggled;
   // The reader applied every change as it was made: nothing is left to apply but a font that waited.
-  closing.layoutChanged = fontOwed();
-  closing.thisBookOnly = thisBookOnly;
-  closing.layout = layout;
+  closing.layoutChanged = layout.owedAtClose();
+  closing.layout = layout.change;
   result_ = closing;
   closed_ = true;
 }
@@ -346,22 +361,21 @@ bool ReaderBarsController::fits(const Panel wanted) const {
 void ReaderBarsController::pressControl(const Control control, const int delta) {
   {
     RenderLock lock;
-    if (!ReaderLayout::press(layout, control, delta, info.sizes)) return;  // a stepper at its end
+    if (!layout.press(control, delta, info.sizes)) return;  // a stepper at its end
   }
   redraw_ = true;
   layoutChanged_ = true;
 }
 
-// Off: the book follows the global settings, which the sheet shows from then on and changes for every book. On: the
-// values on show become the book's own.
-void ReaderBarsController::flipThisBookOnly() {
-  {
-    RenderLock lock;
-    thisBookOnly = !thisBookOnly;
-    if (!thisBookOnly) layout = info.globalValues;
-  }
+ReaderBarsController::Event ReaderBarsController::enterNextScope() {
+  const ReaderLayoutValues before = liveLayoutChange().values;
+  ReaderLayout::TabState next = layout;
+  next.enterNextScope(info.hasProfile, info.globalValues, info.profileValues);
+  showLayout(next);
   redraw_ = true;
   layoutChanged_ = true;
+  if (ReaderLayout::laysOutDifferently(before, liveLayoutChange().values)) fold(ReaderLayoutSheet::kScopeValue);
+  return takeEvent();
 }
 
 void ReaderBarsController::onAction(const fui::ActionEvent& event, void* user) {
@@ -439,18 +453,20 @@ void ReaderBarsController::pressButton(const Button button) {
 }
 
 void ReaderBarsController::pressSheet(const int16_t value) {
-  const ReaderLayoutValues before = liveLayoutValues();
+  if (value == ReaderLayoutSheet::kScopeValue) {
+    scopePressed_ = true;  // the reader goes on with enterNextScope()
+    return;
+  }
+  const ReaderLayoutValues before = liveLayoutChange().values;
   if (value == ReaderLayoutSheet::kFontValue) {
     nextFont();
-  } else if (value == ReaderLayoutSheet::kThisBookValue) {
-    flipThisBookOnly();
   } else {
     const int16_t control = static_cast<int16_t>(value & ~ReaderLayoutSheet::kUpFlag);
     if (control < 0 || control >= ReaderLayout::kControlCount) return;
     pressControl(static_cast<Control>(control), (value & ReaderLayoutSheet::kUpFlag) != 0 ? +1 : -1);
   }
   // Not for the darkness, which the page under the bars does not show, nor for a font that waits for them to close.
-  if (ReaderLayout::laysOutDifferently(before, liveLayoutValues())) fold(value);
+  if (ReaderLayout::laysOutDifferently(before, liveLayoutChange().values)) fold(value);
 }
 
 void ReaderBarsController::fold(const int16_t value) {
@@ -486,19 +502,30 @@ std::string ReaderBarsController::fontOptionLabel(const uint8_t font) {
 // steps through what the new family offers.
 void ReaderBarsController::nextFont() {
   const uint8_t options = static_cast<uint8_t>(1 + fontFamilyOptionCount());
-  const uint8_t next = static_cast<uint8_t>((layout.font + 1) % options);
-  const ReaderSizeList sizes = sdFontSystem.sizeListFor(
-      next == 0 ? SETTINGS.sdFontFamilyName : fontFamilyOptionSdName(static_cast<uint8_t>(next - 1)));
-  std::string label = fontOptionLabel(next);
-  {
-    RenderLock lock;
-    layout.font = next;
-    info.sizes = sizes;
-    fontLabel = std::move(label);
-  }
-  redraw_ = true;
+  ReaderLayout::TabState next = layout;
   // A font that waits for the bars to close changes only the cell.
-  layoutChanged_ = !fontWaits_;
+  if (next.pressFont(static_cast<uint8_t>((layout.change.values.font + 1) % options))) layoutChanged_ = true;
+  showLayout(next);
+  redraw_ = true;
+}
+
+void ReaderBarsController::showLayout(const ReaderLayout::TabState& next) {
+  const uint8_t font = next.change.values.font;
+  // The books' own fonts can have another font behind them in another scope. resync() brings its sizes, but not while
+  // the font waits.
+  const bool otherBase = next.fontOwed() && next.change.scope != layout.change.scope;
+  if (font == layout.change.values.font && !otherBase) {
+    RenderLock lock;
+    layout = next;
+    return;
+  }
+  const ReaderSizeList sizes = sdFontSystem.sizeListFor(
+      font == 0 ? baseCardFont(next.change.scope, offered) : fontFamilyOptionSdName(static_cast<uint8_t>(font - 1)));
+  std::string label = fontOptionLabel(font);
+  RenderLock lock;
+  layout = next;
+  info.sizes = sizes;
+  fontLabel = std::move(label);
 }
 
 uint8_t ReaderBarsController::layoutTargets(ReaderLayoutSheet::Target (&out)[ReaderLayoutSheet::kMaxTargets]) const {
@@ -753,23 +780,26 @@ void ReaderBarsController::handleInput(MappedInputManager& mappedInput) {
 ReaderBarsController::Event ReaderBarsController::loop(MappedInputManager& mappedInput) {
   handleInput(mappedInput);
   if (closed_) return Event::Closed;
+  if (std::exchange(scopePressed_, false)) return Event::ScopePressed;
+  return takeEvent();
+}
+
+ReaderBarsController::Event ReaderBarsController::takeEvent() {
   const Event event = layoutChanged_ ? Event::LayoutChanged : redraw_ ? Event::Redraw : Event::None;
   layoutChanged_ = false;
   redraw_ = false;
   return event;
 }
 
-void ReaderBarsController::resync(const ReaderLayoutValues& book, const ReaderLayoutValues& global,
-                                  const ReaderSizeList& sizes) {
+void ReaderBarsController::resync(const uint8_t bookFont, const ReaderSizeList& sizes, const ReaderLayoutValues& global,
+                                  const ReaderLayoutValues& profile, const bool stored) {
+  ReaderLayout::TabState next = layout;
+  next.applied(bookFont);
+  if (!stored) next.refused(profile);
+  showLayout(next);
   RenderLock lock;
-  info.bookValues = book;
   info.globalValues = global;
+  info.profileValues = profile;
   // A font that waits keeps the sizes it offers: the Size cell steps along them.
-  if (!fontOwed()) info.sizes = sizes;
-}
-
-ReaderLayoutValues ReaderBarsController::liveLayoutValues() const {
-  ReaderLayoutValues values = layout;
-  if (fontWaits_) values.font = info.bookValues.font;
-  return values;
+  if (!layout.fontOwed()) info.sizes = sizes;
 }

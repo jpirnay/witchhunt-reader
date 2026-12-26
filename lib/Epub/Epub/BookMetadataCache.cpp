@@ -790,26 +790,34 @@ bool BookMetadataCache::cacheIsCurrent(const std::string& cachePath) {
   return cache_version::isCurrent(cachePath + bookBinFile, BOOK_CACHE_VERSION);
 }
 
-bool BookMetadataCache::readLanguage(const std::string& cachePath, std::string& language) {
+bool BookMetadataCache::readLanguage(const std::string& cachePath, std::string& language, bool& rightToLeft) {
   FsFile file;
   if (!Storage.openFileForRead("BMC", cachePath + bookBinFile, file)) return false;
-  // The header as load() reads it, up to the language.
+  const uint32_t size = static_cast<uint32_t>(file.size());
+  // On the stack and small: the UI's fonts ask inside a render pass (openUiBookFonts()). The strings between are passed
+  // over, whatever their length.
+  uint8_t window[128];
+  serialization::BufferedFileReader in(file, window, sizeof(window));
+  const auto skipStrings = [&in, size](const int count) {
+    for (int i = 0; i < count; i++) {
+      uint32_t length = 0;
+      if (!in.readPod(length) || length > size - in.position()) return false;
+      in.seek(in.position() + length);
+    }
+    return true;
+  };
+  // The header and the metadata, as load() reads them.
   uint8_t version = 0;
-  uint32_t lutOffset = 0;
-  uint16_t spineCount = 0;
-  uint16_t tocCount = 0;
-  uint8_t tocReliable = 0;
-  serialization::readPod(file, version);
-  serialization::readPod(file, lutOffset);
-  serialization::readPod(file, spineCount);
-  serialization::readPod(file, tocCount);
-  serialization::readPod(file, tocReliable);
-  std::string skipped;
-  const bool ok = version == BOOK_CACHE_VERSION && serialization::readString(file, skipped) &&  // title
-                  serialization::readString(file, skipped) &&                                   // author
-                  serialization::readString(file, language);
-  file.close();
-  return ok;
+  if (!in.readPod(version) || version != BOOK_CACHE_VERSION) return false;
+  in.seek(in.position() + sizeof(lutOffset) + sizeof(spineCount) + sizeof(tocCount) +
+          sizeof(uint8_t) /* tocReliable */);
+  if (!skipStrings(2)) return false;  // title, author
+  if (!in.readString(language)) return false;
+  if (!skipStrings(5)) return false;  // cover, text reference, series, series index, description
+  uint8_t direction = 0;
+  if (!in.readPod(direction)) return false;
+  rightToLeft = direction == static_cast<uint8_t>(PageProgression::Rtl);
+  return true;
 }
 
 bool BookMetadataCache::endsWithItsLastRecord() {

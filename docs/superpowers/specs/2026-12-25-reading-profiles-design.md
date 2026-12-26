@@ -118,14 +118,20 @@ books.
 says. A wrong choice there is put right after `load()`, but on the X3 and X4 it copies a font into flash for nothing,
 which takes seconds. So for a language default:
 
-- **First open:** the language is known only once the book is indexed.
-  `SdCardFontSystem::waitsForReaderLanguage()` must also wait when a language default could apply to this file.
-- **First open, Publisher Fonts:** `bookFontsPendingForPath()` is asked before the book is loaded. It must be asked
-  again once the language is known, while the framebuffer is still lent, in case the profile turns Publisher Fonts on.
-- **Later opens:** `BookMetadataCache::readLanguage()` stops at the language. It must read on to the page direction,
-  five fields later, for the right-to-left defaults.
-- **A metadata sidecar** can change the language, and `book.bin` does not know it (`Epub::applyMetadataSidecar()`). With
-  language defaults set, a book that has a sidecar waits for `load()`, as a first open does.
+- **First open:** the language is known only once the book is indexed. While it is pending and a language default could
+  apply to the book, its settings say so (`BookReaderSettings::profileAwaitsLanguage`): `chooseEpubFonts()` loads no
+  font yet, and `ReaderActivity::loadEpub()` does not skip the style sheet, which the profile may ask for.
+- **First open, Publisher Fonts:** `bookFontsPendingForPath()` is asked before the book is loaded, and again once the
+  language is known, while the framebuffer is still lent, in case the profile turns Publisher Fonts on.
+- **Later opens:** `BookMetadataCache::readLanguage()` reads on from the language to the page direction, five fields
+  later, for the right-to-left defaults.
+- **A metadata sidecar** can change the language, and `book.bin` does not know it (`Epub::applyMetadataSidecar()`). When
+  a language default could apply, a book that has a sidecar waits for `load()`, as a first open does
+  (`setReaderLanguageBeforeLoad()`).
+- **The sleep screen's page** learns the language in the same two steps, so it is read with the reader's settings and
+  finds the chapter as the reader laid it out.
+- **Titles on Home and in the Library** use what `book.bin` says. With a sidecar that names another language, they may
+  be drawn in another profile's font than the book.
 
 ## What the reader sees
 

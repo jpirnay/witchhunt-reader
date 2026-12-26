@@ -269,9 +269,6 @@ Japanese deinflection from its table is under [Dictionary on CJK pages](#diction
 - **Furigana on and off** (named Pinyin/Zhuyin for Chinese), with tighter line spacing when off (matcha #64, #391).
   Ruby is always drawn here (`TextBlock::render`, the ruby loop), and there is no setting. A layout input, so a
   section-header field and a `SECTION_FILE_VERSION` bump. Size S-M.
-- **Text settings per script** (matcha #428, #608): separate Latin and CJK profiles. We pick typography by the book's
-  language (`lib/Epub/Epub/TypographyProfile.h`); there are no per-script user settings. Next step: list which
-  settings a profile would split and how a book picks its profile, then size it.
 - **Manga** (#659, #733 and matcha's converter): `.matcha` volumes, Mokuro import, an offline CBZ/webtoon-to-EPUB
   converter, panel zoom. We have no comic reader or CBZ; the converter's output, EPUBs of image pages, opens already.
   [SCOPE.md](../../SCOPE.md) names no comics: a scope question first.
