@@ -3,6 +3,7 @@
 # support, off on a host by default, is what the firmware serialises through.
 add_executable(JsonFileTest
   JsonFileTest.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/lib/Serialization/FixedDecimal.cpp
   ${REPO_ROOT}/lib/Serialization/JsonFile.cpp
   ${REPO_ROOT}/lib/Serialization/JsonFileRecovery.cpp
@@ -15,12 +16,14 @@ target_include_directories(JsonFileTest PRIVATE
   # The in-memory HalStorage.h; shadows the test/shims stub.
   ${CMAKE_CURRENT_SOURCE_DIR}/stubs
   ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Weather
 )
 
-target_compile_definitions(JsonFileTest PRIVATE ARDUINOJSON_ENABLE_ARDUINO_STRING=1 ARDUINOJSON_ENABLE_ARDUINO_PRINT=1)
+target_compile_definitions(JsonFileTest PRIVATE ARDUINOJSON_ENABLE_ARDUINO_STRING=1 ARDUINOJSON_ENABLE_ARDUINO_PRINT=1
+  JSON_FILE_GUARDS=32)
 
 target_link_libraries(JsonFileTest PRIVATE
   crosspoint_test_common

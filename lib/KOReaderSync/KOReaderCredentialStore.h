@@ -1,4 +1,6 @@
 #pragma once
+#include <ArduinoJson.h>
+
 #include <cstdint>
 #include <string>
 
@@ -17,7 +19,7 @@ enum class KOReaderSyncBehavior : uint8_t {
 class KOReaderCredentialStore;
 namespace JsonSettingsIO {
 bool saveKOReader(const KOReaderCredentialStore& store, const char* path);
-bool loadKOReader(KOReaderCredentialStore& store, const char* json, bool* needsResave);
+void loadKOReader(KOReaderCredentialStore& store, const JsonDocument& doc, bool* needsResave);
 }  // namespace JsonSettingsIO
 
 /**
@@ -52,7 +54,7 @@ class KOReaderCredentialStore {
   KOReaderCredentialStore() = default;
 
   friend bool JsonSettingsIO::saveKOReader(const KOReaderCredentialStore&, const char*);
-  friend bool JsonSettingsIO::loadKOReader(KOReaderCredentialStore&, const char*, bool*);
+  friend void JsonSettingsIO::loadKOReader(KOReaderCredentialStore&, const JsonDocument&, bool*);
 
  public:
   // Delete copy constructor and assignment

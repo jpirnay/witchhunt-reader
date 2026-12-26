@@ -32,7 +32,19 @@ class OldPages {
     const bool isMarkdown = format == BookFormat::Markdown;
     const uint32_t magic = isMarkdown ? LineIndexHeader::MD_MAGIC : LineIndexHeader::TXT_MAGIC;
     const uint8_t version = isMarkdown ? LineIndexHeader::MD_VERSION : LineIndexHeader::TXT_VERSION;
-    if (!Storage.exists(indexPath.c_str()) || !Storage.openFileForRead("TXM", indexPath, index_)) return;
+    switch (Storage.lookUp(indexPath.c_str())) {
+      case HalStorage::Found::No:
+        return;
+      case HalStorage::Found::Unknown:
+        unread_ = true;
+        return;
+      case HalStorage::Found::Yes:
+        break;
+    }
+    if (!Storage.openFileForRead("TXM", indexPath, index_)) {
+      unread_ = true;
+      return;
+    }
     uint32_t pages = 0;
     uint32_t indexedSize = 0;
     if (LineIndexHeader::readPageCount(index_, magic, version, pages) && index_.seek(kFileSizeOffset) &&
@@ -40,6 +52,8 @@ class OldPages {
       pages_ = pages;
     }
   }
+  // The index is there and cannot be read.
+  [[nodiscard]] bool unread() const { return unread_; }
   void known(const uint32_t page, const uint32_t offset) {
     knownPage_ = page;
     knownOffset_ = offset;
@@ -69,6 +83,7 @@ class OldPages {
   const size_t recordBytes_;
   FsFile index_;
   uint32_t pages_ = 0;
+  bool unread_ = false;
   uint32_t knownPage_ = 0;
   uint32_t knownOffset_ = 0;
 };
@@ -110,16 +125,11 @@ struct OldProgress {
   uint8_t percent = 0;
 };
 
-std::optional<OldProgress> readOldProgress(const std::string& path, const uint32_t fileSize) {
-  FsFile file;
-  if (!Storage.exists(path.c_str()) || !Storage.openFileForRead("TXM", path, file)) return std::nullopt;
-  uint8_t data[kOldProgressBytes + 1];
-  const int got = file.read(data, sizeof(data));
-  file.close();
-  if (got < 2 || got > static_cast<int>(kOldProgressBytes)) return std::nullopt;
+std::optional<OldProgress> oldProgress(const uint8_t* data, const size_t got, const uint32_t fileSize) {
+  if (got < 2 || got > kOldProgressBytes) return std::nullopt;
   OldProgress old;
   old.page = static_cast<uint32_t>(data[0]) | (static_cast<uint32_t>(data[1]) << 8);
-  if (got == static_cast<int>(kOldProgressBytes)) {
+  if (got == kOldProgressBytes) {
     uint32_t offset = 0;
     memcpy(&offset, data + 2, sizeof(offset));  // little-endian on every target
     if (offset < fileSize || offset == 0) old.offset = offset;
@@ -183,19 +193,25 @@ bool moveProgress(const Epub& epub, OldPages& pages, const OldProgress& old, con
 
 }  // namespace
 
-void run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkStore&)>& moving) {
+bool run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkStore&)>& moving) {
   const std::string progressPath = epub.getCachePath() + "/progress.bin";
   const std::string indexPath = epub.getCachePath() + "/index.bin";
-  if (epub.txtBook() == nullptr) return;
+  if (epub.txtBook() == nullptr) return true;
   const uint32_t fileSize = epub.txtBook()->fileSize();
   // A text that could not be opened: every place would come out as its start, written over the old one.
-  if (fileSize == 0) return;
+  if (fileSize == 0) return true;
   FileReplace::recover(progressPath.c_str());
 
   bool done = true;
   {
     OldPages pages(indexPath, fileSize, epub.format());
-    const auto progress = readOldProgress(progressPath, fileSize);
+    uint8_t data[kOldProgressBytes + 1];
+    size_t size = 0;
+    if (RecordFile::read("TXM", progressPath, data, sizeof(data), size) == RecordFile::Read::Unread || pages.unread()) {
+      LOG_ERR("TXM", "The reading state cannot be read now: left as it is");
+      return false;
+    }
+    const auto progress = oldProgress(data, size, fileSize);
     if (progress && progress->offset) pages.known(progress->page, *progress->offset);
     done = moveBookmarks(epub, pages, jump, moving);
     // Bookmarks that could not be saved go by index.bin at the next open. With none they lose what they went by here,
@@ -207,6 +223,7 @@ void run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkSt
   } else if (Storage.exists(indexPath.c_str())) {
     Storage.remove(indexPath.c_str());
   }
+  return true;
 }
 
 }  // namespace TxtStateMigration

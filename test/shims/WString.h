@@ -41,6 +41,12 @@ class String {
     _buf += s ? s : "";
     return *this;
   }
+  // Arduino's reserve(): false when the heap has no block of that size.
+  bool reserve(const unsigned int size) {
+    if (size > growLimit()) return false;
+    _buf.reserve(size);
+    return true;
+  }
   // Arduino's concat(): false, and the String as it was, when it cannot grow. ArduinoJson's String
   // writer appends through it. growLimit() stands in for a heap with no block big enough.
   bool concat(const char* s) {
