@@ -1705,7 +1705,9 @@ void Section::finishInlineFootnotePreviewResolve(BuildState& st) {
   if (st.footnotePreviewLookup && st.footnotePreviewLookup->open(epub->getCachePath(), epub.get(), spineIndex)) {
     st.visitor->setInlineFootnotePreviews(st.footnotePreviewLookup.get());
   } else {
-    st.footnotePreviewLookup.reset();  // no notes anywhere in this book yet, or store unreadable
+    // No notes anywhere in this book yet, else this build's markers stay plain, as after a failed pass.
+    if (!st.footnotePreviewLookup || st.footnotePreviewLookup->unreadable()) footnotePreviewsUnresolved_ = true;
+    st.footnotePreviewLookup.reset();
   }
   if (st.previewResolveMs > 0) {
     // Both numbers, because they answer different questions: the total is what the resolve costs
