@@ -277,6 +277,13 @@ void SettingsActivity::onExit() {
   applyUiLook();
 }
 
+void SettingsActivity::onTabSelected(const int slot) {
+  // The render task may be drawing the tab before: its rows and their count change together, or it reads past the end
+  // of the shorter list.
+  RenderLock lock(*this);
+  enterCategory(slot);
+}
+
 void SettingsActivity::enterCategory(const int categoryIndex) {
   switch (categoryIndex) {
     case 0:
