@@ -218,6 +218,39 @@ TEST(CssCompileHeap, KeepsAllRulesOrNoCacheWhateverIsFree) {
   EXPECT_GT(refused, 0u);
 }
 
+// The longest stylesheet a book's open reads, with all a compile keeps besides its rules: pictures, fonts, selectors
+// with a combinator, @import. Epub::parseCssFiles starts it at 24 KB free, whatever its length is.
+TEST(CssCompileHeap, TheLongestStylesheetNeverRestartsTheReader) {
+  std::string css;
+  for (size_t i = 0; i < 40; ++i) css += "@import url(\"styles/of/the/publisher/part-" + number(i) + ".css\");\n";
+  for (size_t i = 0; i < 60; ++i) {
+    css += "@font-face { font-family: \"A Family With A Long Name " + number(i) +
+           "\"; src: url(../fonts/a-folder-of-its-own/font-file-" + number(i) + ".ttf); }\n";
+  }
+  for (size_t i = 0; css.size() < 127 * 1024; ++i) {
+    css += "." + longName(i) + " { background-image: url(../images/ornaments/a-picture-behind-the-text-" + number(i) +
+           ".png); }\ndiv." + longName(i) + " > p.first { text-indent: 1em; font-family: \"A Family " + number(i) +
+           "\"; }\n";
+  }
+  const Folder folder;
+  const std::string path = folder.sheet(css);
+  size_t kept = 0;
+  for (size_t free = 24 * 1024; free <= kFirstOpen; free += 4 * 1024) {
+    SCOPED_TRACE(std::to_string(free) + " B free");
+    CssParser parser(folder.path());
+    std::filesystem::remove(folder.path() + "/css_rules.cache");
+    {
+      const Heap heap(free);
+      kept += compile(parser, path) ? 1 : 0;
+      parser.clear();
+    }
+    std::printf("[ css      ] %zu B free: lowest %zu, %s\n", free, model.lowest,
+                parser.hasCache() ? "kept" : "no cache");
+    EXPECT_EQ(0u, model.restarts) << "the first over " << model.firstRefused << " B";
+  }
+  EXPECT_GT(kept, 0u);
+}
+
 // The cache's index is one block, 8 B a rule. Enough is free in all, but not in one piece.
 TEST(CssCompileHeap, WritesNoCacheWithoutABlockForItsIndex) {
   constexpr size_t kRules = 700;
@@ -392,14 +425,23 @@ TEST(CssCompileHeap, ACacheThatComesLaterIsFound) {
   }
 }
 
+// Made without a place for a cache, for inline styles alone.
+TEST(CssCompileHeap, AParserWithoutACacheMissesNothing) {
+  CssParser parser{std::string()};
+  EXPECT_FALSE(parser.resolveStyle("p", longName(3)).hasMarginTop());
+  EXPECT_EQ(0u, parser.getResolveStats().lowHeapSkips);
+}
+
 // Which lookups count as ones that may have missed a rule (lowHeapSkips), above the resolver's heap floor and below it.
 // A chapter built with one is degraded, and the measurements of the body size and of the book's font are void. A book
 // without rules misses none; one whose rules did not load does, whatever kept them.
 TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
   enum class Case { NoFile, NoRules, Refused, NotRead, NotOpened };
   for (const Case what : {Case::NoFile, Case::NoRules, Case::Refused, Case::NotRead, Case::NotOpened}) {
-    for (const uint32_t freeHeap : {200u * 1024, 20u * 1024}) {
-      SCOPED_TRACE(std::to_string(static_cast<int>(what)) + " at " + std::to_string(freeHeap));
+    for (const auto& [freeHeap, lends] : {std::pair{200u * 1024, false}, std::pair{20u * 1024, false},
+                                          std::pair{200u * 1024, true}, std::pair{20u * 1024, true}}) {
+      SCOPED_TRACE(std::to_string(static_cast<int>(what)) + " at " + std::to_string(freeHeap) +
+                   (lends ? ", lent" : ""));
       const Folder folder;
       if (what != Case::NoFile) {
         CssParser compiler(folder.path());
@@ -407,6 +449,8 @@ TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
       }
       CssParser parser(folder.path());
       parser.setLeanResolve(true);  // as every build does
+      BuildArena region(what == Case::Refused ? 1024 : 52272);
+      if (lends) parser.setIndexArena(&region);
       const uint32_t before = ESP.getFreeHeap();
       {
         const HostLargestFreeBlock largest(what == Case::Refused ? 4096 : g_hostLargestFreeBlock);
@@ -416,7 +460,7 @@ TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
         EXPECT_EQ(what == Case::Refused, parser.rulesRefused());
         parser.resetResolveStats();
         ESP.setFreeHeap(freeHeap);
-        parser.resolveStyle("p", longName(3));
+        EXPECT_FALSE(parser.resolveStyle("p", longName(3)).hasMarginTop());
       }
       ESP.setFreeHeap(before);
       HalFile::failReadAt = -1;
