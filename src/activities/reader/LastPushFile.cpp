@@ -32,6 +32,18 @@ std::optional<LastPush> matching(const std::string& bookCachePath, const std::st
   return last;
 }
 
+RemoteRecordChoice liveRecord(const std::string& bookCachePath, const RemoteRecordChoice further,
+                              const ServerRecord& primary, const ServerRecord& alternate) {
+  const bool takesAlternate = further == RemoteRecordChoice::Alternate;
+  const ServerRecord& taken = takesAlternate ? alternate : primary;
+  const ServerRecord& other = takesAlternate ? primary : alternate;
+  if (taken.timestamp <= 0 || other.timestamp <= taken.timestamp ||
+      !matching(bookCachePath, taken.documentHash, taken.xpath, taken.percentage)) {
+    return further;
+  }
+  return takesAlternate ? RemoteRecordChoice::Primary : RemoteRecordChoice::Alternate;
+}
+
 void save(const std::string& bookCachePath, const std::optional<LastPush>& push) {
   if (bookCachePath.empty()) return;
   const std::string path = pathIn(bookCachePath);

@@ -224,7 +224,8 @@ inflate, and only an upload or an apply pays for one. A record that is exactly o
 (same document id and XPath) is read from `kosync_push.bin` instead, by the auto-push preflight and
 the sync screen, and compares at the offset tier. `selectRemoteRecord()` chooses between the two
 document ids' records by spine, then paragraph, then percentage; the alternate wins only when
-strictly ahead.
+strictly ahead. Where the one chosen is our own last push, `LastPushFile::liveRecord()` takes the other if its
+server time is later: another reader went on under that id since.
 
 ## Background auto-sync
 

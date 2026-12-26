@@ -260,15 +260,22 @@ bool KOReaderSyncActivity::probeAlternateDocumentId(const bool havePrimaryRecord
   // which-one-is-live question. Only move if the other device is genuinely further along;
   // otherwise ours stands and we keep writing where we already were. Judged by spine and
   // paragraph from the two XPaths before the two percentages, which are in different units.
-  if (havePrimaryRecord &&
-      selectRemoteRecord(ProgressMapper::peekRemote({remoteProgress.progress, remoteProgress.percentage}, spineCount),
-                         remoteProgress.percentage,
-                         ProgressMapper::peekRemote({altProgress.progress, altProgress.percentage}, spineCount),
-                         altProgress.percentage) == RemoteRecordChoice::Primary) {
-    LOG_DBG("KOSync", "Alternate %s id is not ahead (%lu ppb at %s vs %lu ppb at %s); keeping the %s id",
-            matchMethodName(altMethod), logPpb(altProgress.percentage), altProgress.progress.c_str(),
-            logPpb(remoteProgress.percentage), remoteProgress.progress.c_str(), matchMethodName(effectiveMatchMethod));
-    return false;
+  if (havePrimaryRecord) {
+    const auto further = selectRemoteRecord(
+        ProgressMapper::peekRemote({remoteProgress.progress, remoteProgress.percentage}, spineCount),
+        remoteProgress.percentage,
+        ProgressMapper::peekRemote({altProgress.progress, altProgress.percentage}, spineCount), altProgress.percentage);
+    if (LastPushFile::liveRecord(
+            bookCachePath, further,
+            {documentHash, remoteProgress.progress, remoteProgress.percentage, remoteProgress.timestamp},
+            {altHash, altProgress.progress, altProgress.percentage, altProgress.timestamp}) ==
+        RemoteRecordChoice::Primary) {
+      LOG_DBG("KOSync", "Alternate %s id is not the live one (%lu ppb at %s vs %lu ppb at %s); keeping the %s id",
+              matchMethodName(altMethod), logPpb(altProgress.percentage), altProgress.progress.c_str(),
+              logPpb(remoteProgress.percentage), remoteProgress.progress.c_str(),
+              matchMethodName(effectiveMatchMethod));
+      return false;
+    }
   }
 
   // Proof of which id the server holds this book under. Adopt it for this session and

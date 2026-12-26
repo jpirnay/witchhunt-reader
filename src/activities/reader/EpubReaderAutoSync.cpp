@@ -187,10 +187,16 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   KOReaderSyncClient::Error result = job.result;
   KOReaderProgress remote = std::move(job.remote);
   std::string remoteHash = std::move(job.primaryHash);
+  const auto alternateIsLive = [&] {
+    const auto further =
+        selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage);
+    return LastPushFile::liveRecord(
+               epub->getCachePath(), further, {remoteHash, remote.progress, remote.percentage, remote.timestamp},
+               {job.altHash, job.altRemote.progress, job.altRemote.percentage, job.altRemote.timestamp}) ==
+           RemoteRecordChoice::Alternate;
+  };
   if (smart && job.altResult == KOReaderSyncClient::OK && !job.altHash.empty() &&
-      (result == KOReaderSyncClient::NOT_FOUND ||
-       selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage) ==
-           RemoteRecordChoice::Alternate)) {
+      (result == KOReaderSyncClient::NOT_FOUND || alternateIsLive())) {
     const DocumentMatchMethod altMethod = otherMethod(KOReaderAutoSync::effectiveMatchMethod(path));
     LOG_INF("AutoSync", "Wake pull: found remote progress under the alternate id; adopting it");
     KOReaderDocumentId::saveLearnedMatchMethod(path, altMethod);
