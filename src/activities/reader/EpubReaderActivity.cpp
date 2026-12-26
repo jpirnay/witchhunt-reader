@@ -734,13 +734,6 @@ void EpubReaderActivity::onEnter() {
   epub->setupCacheDir();
   logReaderMemSnapshot("onEnter_after_setupCacheDir");
 
-  if (getEffectiveImageRendering() != CrossPointSettings::IMAGES_SUPPRESS) {
-    // Just loads images.bin (or starts an empty cache) — no whole-ZIP scan. Image
-    // dimensions are resolved + cached lazily as section indexing first hits each image.
-    epub->loadImageManifest();
-    logReaderMemSnapshot("onEnter_after_image_manifest");
-  }
-
   // What the old readers of text files left, before anything here reads it. The jump the user asked for names one of
   // those bookmarks.
   bool stateMoved = true;
@@ -841,6 +834,8 @@ void EpubReaderActivity::onEnter() {
   settings_ = bookReaderSettings(epub->getPath());
   RECENT_BOOKS.holdReaderOverrides(epub->getPath(), settings_.own);
   renderer.setTextDarkness(getEffectiveTextDarkness());
+  loadImageManifestIfShown(getEffectiveImageRendering());
+  logReaderMemSnapshot("onEnter_after_image_manifest");
   // Found by the builds (adoptBuiltBodySize); taken into account with Normalize Font Size and the book's style on
   // (makeSectionBuildParams).
   const uint8_t bodySize = BodySize::read(epub->getCachePath());
@@ -5786,6 +5781,12 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   return outcome;
 }
 
+void EpubReaderActivity::loadImageManifestIfShown(const uint8_t imageRendering) {
+  // Just loads images.bin (or starts an empty cache) — no whole-ZIP scan. Image
+  // dimensions are resolved + cached lazily as section indexing first hits each image.
+  if (imageRendering != CrossPointSettings::IMAGES_SUPPRESS) epub->loadImageManifest();
+}
+
 bool EpubReaderActivity::resolvePendingImageHeadersFromFramebuffer() {
   EpubImageManifest* manifest = epub ? epub->getImageManifest() : nullptr;
   if (!manifest || !manifest->hasPending() || secondaryBorrowed_ || !renderer.hasSecondaryBuffer()) return false;
@@ -5842,6 +5843,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   const uint16_t viewportHeight = layout.viewportHeight;
   const bool embeddedStyle = lastRenderStats.embeddedStyle;
   const uint8_t imageRendering = lastRenderStats.imageRendering;
+  loadImageManifestIfShown(imageRendering);  // the book may show its images only since it is open
   const auto filepath = epub->getSpineItem(currentSpineIndex).href;
   LOG_DBG("ERS", "Loading file: %s, index: %d", filepath.c_str(), currentSpineIndex);
   // Adopt the Background-B Section when entering exactly the spine it was working on: a
