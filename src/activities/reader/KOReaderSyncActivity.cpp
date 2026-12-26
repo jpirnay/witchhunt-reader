@@ -228,8 +228,7 @@ LocalReadingPosition KOReaderSyncActivity::localReadingPosition() const {
 SyncKeeps KOReaderSyncActivity::keptOfTheTwo() const {
   return keptPlace(
       compareProgress(localReadingPosition(), localProgress.percentage, remotePosition, remoteProgress.percentage),
-      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage)
-          .has_value());
+      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage).owner);
 }
 
 bool KOReaderSyncActivity::smartSyncEnabled() const {
@@ -318,9 +317,11 @@ bool KOReaderSyncActivity::handleAutoPushPreflight() {
   // a higher percentage than our byte count gives the next ten pages of that chapter. Our own last push is known to the
   // byte (spine, page, content offset), so it compares at the offset tier. Any other record is judged from its XPath
   // string as before: auto-push never inflates the chapter, so it never needs the radio down.
+  // A further record that may be our own (its note cannot be read) stands as another reader's does: nobody can be
+  // asked.
   SyncKeeps kept = SyncKeeps::Unknown;
   if (warmupResult == KOReaderSyncClient::OK) {
-    const auto own =
+    const auto [owner, own] =
         LastPushFile::matching(bookCachePath, documentHash, warmupProgress.progress, warmupProgress.percentage);
     if (own) {
       LOG_DBG("KOSync", "AUTO_PUSH: the server holds our last push; comparing from the cache");
@@ -331,7 +332,8 @@ bool KOReaderSyncActivity::handleAutoPushPreflight() {
             ? own->position()
             : ProgressMapper::peekRemote({warmupProgress.progress, warmupProgress.percentage}, spineCount),
         warmupProgress.percentage);
-    kept = keptPlace(againstServer, own.has_value());
+    kept = keptPlace(againstServer, owner);
+    if (kept == SyncKeeps::Unknown && owner == RecordOwner::NotKnown) kept = SyncKeeps::Remote;
   }
   if (syncIntent == KOReaderSyncIntentState::AUTO_PUSH && (kept == SyncKeeps::Remote || kept == SyncKeeps::Both)) {
     LOG_DBG("KOSync", "AUTO_PUSH skipped: server is %s (remote %lu ppb at %s, local %lu ppb spine=%d page=%d)",
@@ -1117,7 +1119,7 @@ void KOReaderSyncActivity::dropRadioForRemoteMapping() {
 
 bool KOReaderSyncActivity::useOwnLastPush() {
   const auto own =
-      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage);
+      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage).push;
   // Without its page's content offset it is no position known to the byte: mapped like any other record.
   if (!own || !own->hasVisibleOffset) {
     return false;

@@ -1,4 +1,5 @@
 // Our last push of a book on the card (src/activities/reader/LastPushFile): what the next sync knows our own record by.
+#include <HalStorage.h>
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -30,24 +31,27 @@ class LastPushFileTest : public ::testing::Test {
 }  // namespace
 
 TEST_F(LastPushFileTest, TheRecordOfThePushIsKnownAgain) {
-  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, kXPath, kShare)) << "nothing pushed yet";
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::AnotherReader)
+      << "nothing pushed yet";
   LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
-  const auto own = LastPushFile::matching(dir_, kHash, kXPath, kShare);
+  const auto own = LastPushFile::matching(dir_, kHash, kXPath, kShare).push;
   ASSERT_TRUE(own);
   EXPECT_EQ(own->spineIndex, 29);
   EXPECT_EQ(own->page, 3);
   EXPECT_EQ(own->visibleOffset, 848u);
   EXPECT_TRUE(own->hasVisibleOffset);
-  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, "/body/DocFragment[31]/body/p[1]/text().0", kShare))
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, "/body/DocFragment[31]/body/p[1]/text().0", kShare).owner,
+            RecordOwner::AnotherReader)
       << "another device's";
-  EXPECT_FALSE(LastPushFile::matching(dir_, "fedcba9876543210fedcba9876543210", kXPath, kShare))
+  EXPECT_EQ(LastPushFile::matching(dir_, "fedcba9876543210fedcba9876543210", kXPath, kShare).owner,
+            RecordOwner::AnotherReader)
       << "another document id";
 }
 
 // A silent push knows no content offset, and its record is ours all the same.
 TEST_F(LastPushFileTest, APushWithoutAnOffsetIsKnownToo) {
   LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 0, false));
-  const auto own = LastPushFile::matching(dir_, kHash, kXPath, kShare);
+  const auto own = LastPushFile::matching(dir_, kHash, kXPath, kShare).push;
   ASSERT_TRUE(own);
   EXPECT_FALSE(own->hasVisibleOffset);
 }
@@ -56,22 +60,23 @@ TEST_F(LastPushFileTest, APushWithoutAnOffsetIsKnownToo) {
 TEST_F(LastPushFileTest, APushFromAChapterWithoutTextIsKnownByItsPercentage) {
   const char* const chapter = "/body/DocFragment[30]/body";
   LastPushFile::save(dir_, LastPush::make(kHash, chapter, kShare, 29, 3, 0, true));
-  EXPECT_TRUE(LastPushFile::matching(dir_, kHash, chapter, kShare));
-  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, chapter, ProgressPpb(430000000))) << "another reader, further on";
-  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, chapter, std::nullopt));
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, chapter, kShare).owner, RecordOwner::Us);
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, chapter, ProgressPpb(430000000)).owner, RecordOwner::AnotherReader)
+      << "another reader, further on";
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, chapter, std::nullopt).owner, RecordOwner::AnotherReader);
 }
 
 TEST_F(LastPushFileTest, OnlyTheLastPushIsOurs) {
   LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
   const char* const later = "/body/DocFragment[31]/body/p[1]/text().0";
   LastPushFile::save(dir_, LastPush::make(kHash, later, kShare, 30, 0, 0, false));
-  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, kXPath, kShare));
-  EXPECT_TRUE(LastPushFile::matching(dir_, kHash, later, kShare));
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::AnotherReader);
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, later, kShare).owner, RecordOwner::Us);
 
   // One that cannot be kept leaves none, rather than the one before it.
   LastPushFile::save(dir_,
                      LastPush::make(kHash, std::string(LastPush::kMaxXPath, 'x').c_str(), kShare, 1, 1, 0, false));
-  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, later, kShare));
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, later, kShare).owner, RecordOwner::AnotherReader);
 }
 
 // A book with a record under each of its two document ids: ours, further on, and another reader's from after that push.
@@ -104,6 +109,46 @@ TEST_F(LastPushFileTest, AnotherReadersLaterRecordCountsBesideOurOwn) {
 TEST_F(LastPushFileTest, ForgottenItIsNobodysRecord) {
   LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
   LastPushFile::save(dir_, std::nullopt);
-  EXPECT_FALSE(LastPushFile::matching(dir_, kHash, kXPath, kShare));
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::AnotherReader);
   EXPECT_TRUE(fs::is_empty(dir_));
+}
+
+// One error of the card, and our own record was another reader's: a reader who had gone back was moved to it.
+TEST_F(LastPushFileTest, AfterACardErrorItIsNotKnownWhoseTheRecordIs) {
+  LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
+  Storage.failReadOpens = true;
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::NotKnown);
+  Storage.failReadOpens = false;
+  Storage.failLookups = -1;
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::NotKnown);
+  Storage.failLookups = 1;
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::Us) << "asked a second time";
+  Storage.failLookups = 0;
+}
+
+TEST_F(LastPushFileTest, AFileThatIsNoRecordSaysNothingOfTheServers) {
+  LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
+  const fs::path file = fs::path(dir_) / "kosync_push.bin";
+  fs::resize_file(file, fs::file_size(file) - 1);
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::NotKnown);
+  // A push that went through puts it right.
+  LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::Us);
+}
+
+// The next push has a shorter XPath: nothing of the one before may stay behind it.
+TEST_F(LastPushFileTest, AShorterRecordGoesOverALongerOne) {
+  LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
+  constexpr const char* shorter = "/body/DocFragment[2]/body/p[1]/text().0";
+  LastPushFile::save(dir_, LastPush::make(kHash, shorter, kShare, 1, 0, 0, true));
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, shorter, kShare).owner, RecordOwner::Us);
+}
+
+// exists() says no after a card error, and the push before stayed for the last one.
+TEST_F(LastPushFileTest, ARecordTheCardDidNotShowIsRemovedAllTheSame) {
+  LastPushFile::save(dir_, LastPush::make(kHash, kXPath, kShare, 29, 3, 848, true));
+  Storage.failLookups = 1;
+  LastPushFile::save(dir_, std::nullopt);
+  Storage.failLookups = 0;
+  EXPECT_EQ(LastPushFile::matching(dir_, kHash, kXPath, kShare).owner, RecordOwner::AnotherReader);
 }

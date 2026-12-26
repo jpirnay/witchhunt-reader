@@ -97,7 +97,7 @@ struct LastPush {
   }
 
   // nullopt for another version, a truncated or overlong file, or a malformed record: the caller
-  // then has no cached push and maps the record like any other.
+  // then has no cached push, and maps the server's record like any other.
   static std::optional<LastPush> decode(const uint8_t* data, const size_t size) {
     if (!data || size < 1 + kHashLength + 1) return std::nullopt;
     const bool withPercentage = data[0] == kVersion;
