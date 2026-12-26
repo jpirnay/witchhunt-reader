@@ -713,6 +713,17 @@ std::unique_ptr<PngDecodeSession> beginPngThumbSessionImpl(const std::string& bo
           width, height);
   return session;
 }
+
+// Whether loadEpub() leaves the book's stylesheets alone: only when Publisher Styles are off for all books and for this
+// one. A book read with styles needs its sheet compiled. Not left alone either while the language that load learns
+// could give the book a profile with styles. For a book with a metadata sidecar that is so at every open. The first
+// open with styles after opens without finds no rules cache, makes it, and drops the book's laid-out chapters, once
+// (Epub::load).
+bool opensWithoutStyles(const std::string& path) {
+  if (SETTINGS.embeddedStyle != 0) return false;
+  const BookReaderSettings book = bookReaderSettings(path);
+  return book.value(BookReaderOverrides::Field::EmbeddedStyle) == 0 && !book.profileAwaitsLanguage;
+}
 }  // namespace
 
 std::unique_ptr<PngDecodeSession> ReaderActivity::beginPngThumbSession(const std::string& bookPath, int width,
@@ -744,17 +755,7 @@ std::unique_ptr<Epub> ReaderActivity::loadEpub(const std::string& path, BuildAre
   // reports a due retry, so a TOC an earlier build lost is retried here and nowhere else.
   epub->setLostTocRetryEnabled(true);
   epub->setBuildProgress(progress, progressCtx);
-  // Skipped only when both are off. A book read with styles needs its sheet compiled. And with the setting on, a book
-  // whose own value is Off would show the indexing popup at every open, because needsFirstOpenIndexing() counts a
-  // missing rules cache. Not skipped either while the language this load learns could give the book a profile with
-  // styles. For a book with a metadata sidecar that is so at every open. The first of them after opens that skipped the
-  // styles finds no rules cache, makes it, and drops the book's laid-out chapters, once (Epub::load).
-  bool skipCss = false;
-  if (SETTINGS.embeddedStyle == 0) {
-    const BookReaderSettings book = bookReaderSettings(path);
-    skipCss = book.value(BookReaderOverrides::Field::EmbeddedStyle) == 0 && !book.profileAwaitsLanguage;
-  }
-  const bool loaded = epub->load(true, skipCss, scratch);
+  const bool loaded = epub->load(true, opensWithoutStyles(path), scratch);
   epub->setBuildProgress(nullptr, nullptr);
   if (loaded) {
     return epub;
@@ -874,7 +875,6 @@ void ReaderActivity::onEnter() {
   if (FsHelpers::hasEpubExtension(initialBookPath) || FsHelpers::hasTextBookExtension(initialBookPath)) {
     probedEpub.reset(new Epub(initialBookPath, "/.crosspoint"));
     probedEpub->clearCacheIfContentChanged();
-    firstOpenIndexing = probedEpub->needsFirstOpenIndexing();
   }
   // The book's language picks the regional sibling of a Noto CJK reader font (SdCardFontSystem) and, with the direction
   // of its spine, the reading profile that is its default (bookReaderSettings()). book.bin holds both from the second
@@ -885,6 +885,8 @@ void ReaderActivity::onEnter() {
   bool languagePending = false;
   if (probedEpub) {
     languagePending = !setReaderLanguageBeforeLoad(*probedEpub, cachedLanguage, cachedRightToLeft);
+    // With the language known: loadEpub() asks opensWithoutStyles() once more, and is to get the same answer.
+    firstOpenIndexing = probedEpub->needsFirstOpenIndexing(opensWithoutStyles(initialBookPath));
   } else {
     sdFontSystem.clearReaderLanguage();
   }

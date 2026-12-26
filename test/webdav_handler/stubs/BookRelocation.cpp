@@ -8,7 +8,8 @@
 #include <utility>
 #include <vector>
 
-std::vector<std::pair<std::string, std::string>> bookMoves;  // each moved(), old path and new
+std::vector<std::pair<std::string, std::string>> bookMoves;        // each moved(), old path and new
+std::vector<std::pair<std::string, std::string>> singleBookMoves;  // each bookMoved()
 
 namespace BookRelocation {
 
@@ -25,5 +26,8 @@ std::string cacheDirFor(const std::string& path) {
 }
 
 void moved(const std::string& oldPath, const std::string& newPath) { bookMoves.emplace_back(oldPath, newPath); }
+void bookMoved(const std::string& oldPath, const std::string& newPath) {
+  singleBookMoves.emplace_back(oldPath, newPath);
+}
 
 }  // namespace BookRelocation

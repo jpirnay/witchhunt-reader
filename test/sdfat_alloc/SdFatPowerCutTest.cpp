@@ -350,18 +350,13 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
         const char* target = operation == Operation::Rename ? kRenamed : kMoved;
         EXPECT_TRUE(there(kObject) || there(target)) << "by neither name";
         EXPECT_TRUE(!there(kObject) || m.get(kObject) == m.first()) << "by its old name";
-        // Its new name is on the card before its clusters are.
-        EXPECT_TRUE(!there(target) || m.get(target) == m.first() || (there(kObject) && m.get(target).empty()))
-            << "by its new name";
+        EXPECT_TRUE(!there(target) || m.get(target) == m.first()) << "by its new name";
         break;
       }
       case Operation::MoveFolder:
         EXPECT_TRUE(there(kObject) || there(kMoved)) << "by neither name";
         EXPECT_TRUE(!there(kObject) || m.get(kInObject) == m.first()) << "in it by its old name";
-        // The new name is a file first, and on FAT a folder of its own then.
-        EXPECT_TRUE(!there(kMoved) || m.get(kInMoved) == m.first() ||
-                    (there(kObject) && (isFolder(m, kMoved) ? list(m, kMoved).empty() : m.get(kMoved).empty())))
-            << "in it by its new name";
+        EXPECT_TRUE(!there(kMoved) || m.get(kInMoved) == m.first()) << "in it by its new name";
         break;
       case Operation::MakeFolder:
       case Operation::RemoveFolder:
@@ -445,7 +440,7 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
       case Operation::Rename:
       case Operation::Move:
       case Operation::MoveFolder:
-        // By both names it is one file: which one goes is for the caller to say.
+        // By both names it is one file: EitherNameOfACutRenameCanGo.
         break;
       case Operation::MakeFolder:
         if (m.vol.exists(kObject)) EXPECT_TRUE(removeWhateverItIs(m, kObject));
@@ -583,6 +578,176 @@ TEST_P(SdFatPowerCut, AFolderGoesOnWhateverTheCutLeft) {
     }
   }
   EXPECT_GT(cutsTried, 500u);
+}
+
+// A file or a folder by both names, after a cut in the middle of a rename. The firmware finds such pairs without
+// knowing it: it removes the copy that a save had set aside, writes a temporary file anew, or the user removes what
+// looks like a second copy of a book, or of a folder of books. Whichever name goes, the file stays whole by the other,
+// and the folder keeps its files.
+TEST_P(SdFatPowerCut, EitherNameOfACutRenameCanGo) {
+  enum class Way : uint8_t { Remove, Rewrite, Shorten, RenameAndRemove };
+  constexpr char kThird[] = "/box/the file by a third name.bin";
+  size_t pairs = 0;
+  for (const Operation operation : {Operation::Rename, Operation::Move, Operation::MoveFolder}) {
+    const char* target = operation == Operation::Rename ? kRenamed : kMoved;
+    for (int padding = 0; padding < 16; ++padding) {
+      Image image = prepare(operation, padding);
+      Mounted recorded(sectors_, image);
+      recorded.card.recording = true;
+      ASSERT_TRUE(run(recorded, operation)) << nameOf(operation);
+      const std::vector<std::pair<Sector_t, Sector>>& writes = recorded.card.writes;
+      size_t written = 0;
+      for (const size_t cut : recorded.card.cuts) {
+        for (; written < cut; ++written) store(image, writes[written].first, writes[written].second);
+        {
+          Mounted m(sectors_, image);
+          if (!m.vol.exists(kObject) || !m.vol.exists(target)) continue;
+        }
+        ++pairs;
+        for (const bool oldGoes : {true, false}) {
+          const char* goes = oldGoes ? kObject : target;
+          const char* stays = oldGoes ? target : kObject;
+          for (const Way way : {Way::Remove, Way::Rewrite, Way::Shorten, Way::RenameAndRemove}) {
+            if (operation == Operation::MoveFolder && way == Way::Shorten) continue;
+            SCOPED_TRACE(std::string(nameOf(operation)) + ", " + std::to_string(padding) +
+                         " files before it, the power gone after " + std::to_string(cut) + " of " +
+                         std::to_string(writes.size()) + " writes, " + goes + " goes, way " +
+                         std::to_string(static_cast<int>(way)));
+            Mounted m(sectors_, image);
+            if (operation == Operation::MoveFolder) {
+              const std::string inIt = std::string(stays) + (kInObject + strlen(kObject));
+              if (way == Way::Rewrite) {
+                // Emptied file by file, it is empty by both names: they are one folder. It holds new files.
+                for (const std::string& file : list(m, goes)) EXPECT_TRUE(m.vol.remove(file.c_str()));
+                EXPECT_TRUE(list(m, stays).empty());
+                EXPECT_TRUE(m.put(inIt.c_str(), m.first()));
+                EXPECT_TRUE(m.vol.rmdir(goes));
+              } else if (way == Way::Remove) {
+                EXPECT_TRUE(m.vol.rmdir(goes)) << "the name alone, with a file in the folder";
+              } else {
+                EXPECT_TRUE(m.vol.rename(goes, kThird));
+                EXPECT_TRUE(m.vol.rmdir(kThird));
+              }
+              newFilesAreTheirOwn(m);
+              EXPECT_FALSE(m.vol.exists(goes));
+              EXPECT_EQ(list(m, stays).size(), 1u);
+              EXPECT_TRUE(m.get(inIt.c_str()) == m.first()) << "by the name that stays";
+              EXPECT_TRUE(removeWhateverItIs(m, stays));
+              newFilesAreWhole(m);
+            } else {
+              switch (way) {
+                case Way::Remove:
+                  EXPECT_TRUE(m.vol.remove(goes));
+                  break;
+                case Way::Rewrite:
+                  EXPECT_TRUE(m.put(goes, m.second()));
+                  break;
+                case Way::Shorten: {
+                  FsFile file = m.vol.open(goes, O_RDWR);
+                  EXPECT_TRUE(file && file.truncate(m.shortened().size()) && file.close());
+                  break;
+                }
+                case Way::RenameAndRemove:
+                  EXPECT_TRUE(m.vol.rename(goes, kThird));
+                  EXPECT_TRUE(m.get(kThird) == m.first());
+                  EXPECT_TRUE(m.vol.remove(kThird));
+                  break;
+              }
+              newFilesAreTheirOwn(m);
+              EXPECT_TRUE(m.get(stays) == m.first()) << "by the name that stays";
+              if (way == Way::Rewrite) EXPECT_TRUE(m.get(goes) == m.second());
+              if (way == Way::Shorten) EXPECT_TRUE(m.get(goes) == m.shortened());
+              // What was written anew is a file of its own again: its clusters go with it.
+              if (way == Way::Rewrite) {
+                const int32_t free = m.vol.freeClusterCount();
+                EXPECT_TRUE(m.vol.remove(goes));
+                EXPECT_EQ(m.vol.freeClusterCount(), free + 2);
+              }
+              EXPECT_TRUE(m.vol.remove(stays));
+              newFilesAreWhole(m);
+            }
+            othersAreWhole(m, padding);
+            if (HasFailure()) return;
+          }
+        }
+      }
+    }
+  }
+  EXPECT_GT(pairs, 0u);
+}
+
+// Only a folder that may have another name goes with files in it.
+TEST_P(SdFatPowerCut, AFolderWithAFileInItIsNotRemoved) {
+  Mounted m(sectors_, prepare(Operation::MoveFolder, 0));
+  EXPECT_FALSE(m.vol.rmdir(kObject));
+  ASSERT_TRUE(run(m, Operation::MoveFolder));
+  EXPECT_FALSE(m.vol.rmdir(kMoved)) << "renamed without a cut, it has one name";
+  EXPECT_EQ(list(m, kMoved).size(), 1u);
+}
+
+// A rename that was not cut leaves an entry like any other: removed, it gives its clusters back.
+TEST_P(SdFatPowerCut, ARenamedFileGivesItsClustersBack) {
+  for (const Operation operation : {Operation::Rename, Operation::Move, Operation::MoveFolder}) {
+    const char* target = operation == Operation::Rename ? kRenamed : kMoved;
+    for (int padding = 0; padding < 16; ++padding) {
+      SCOPED_TRACE(std::string(nameOf(operation)) + ", " + std::to_string(padding) + " files before it");
+      Mounted m(sectors_, prepare(operation, padding));
+      const int32_t free = m.vol.freeClusterCount();
+      ASSERT_TRUE(run(m, operation));
+      EXPECT_EQ(m.vol.freeClusterCount(), free);
+      Mounted restarted(sectors_, m.card.image);
+      for (Mounted* reader : {&m, &restarted}) {
+        EXPECT_TRUE(removeWhateverItIs(*reader, target));
+        EXPECT_EQ(reader->vol.freeClusterCount(), free + (operation == Operation::MoveFolder ? 3 : 2));
+      }
+      // A name that is taken: nothing happens, to neither of the two.
+      Mounted taken(sectors_, prepare(operation, padding));
+      EXPECT_FALSE(taken.vol.rename(kObject, kBefore));
+      othersAreWhole(taken, padding);
+      EXPECT_TRUE(removeWhateverItIs(taken, kObject));
+      EXPECT_EQ(taken.vol.freeClusterCount(), free + (operation == Operation::MoveFolder ? 3 : 2));
+      if (HasFailure()) return;
+    }
+  }
+}
+
+// An exFAT entry has a checksum. SdFat does not ask for it, but a PC does not show a file whose checksum is wrong.
+TEST_P(SdFatPowerCut, EveryEntryHasItsChecksum) {
+  if (GetParam() != CardFormat::ExFat) return;
+  for (const Operation operation : kOperations) {
+    for (int padding = 0; padding < 16; ++padding) {
+      SCOPED_TRACE(std::string(nameOf(operation)) + ", " + std::to_string(padding) + " files before it");
+      Mounted m(sectors_, prepare(operation, padding));
+      ASSERT_TRUE(run(m, operation));
+      ASSERT_TRUE(m.put("/box/an empty file is written once.bin", ""));
+      int files = 0;
+      for (const char* path : {kBox, kOther}) {
+        FsFile dir = m.vol.open(path, O_RDONLY);
+        uint8_t entry[32];
+        int left = 0;
+        uint16_t sum = 0;
+        uint16_t expected = 0;
+        while (dir.read(entry, sizeof(entry)) == static_cast<int>(sizeof(entry)) && entry[0] != 0) {
+          const bool first = entry[0] == EXFAT_TYPE_FILE;
+          if (first) {
+            EXPECT_EQ(left, 0);
+            left = entry[1] + 1;
+            sum = 0;
+            expected = static_cast<uint16_t>(entry[2] | entry[3] << 8);
+          }
+          if (left == 0) continue;
+          for (int i = 0; i < 32; ++i) {
+            if (first && (i == 2 || i == 3)) continue;
+            sum = static_cast<uint16_t>((sum << 15 | sum >> 1) + entry[i]);
+          }
+          if (--left > 0) continue;
+          EXPECT_EQ(sum, expected) << path << ", file " << files;
+          ++files;
+        }
+      }
+      EXPECT_GE(files, padding + 3);
+    }
+  }
 }
 
 // What SdFat left before our patches when the power went, or a read was refused, between the clusters and the entry: a

@@ -133,7 +133,7 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
       String tempPath = _putPath + ".davtmp";
       // The file being replaced steps aside until the upload is in its place, and comes back if
       // it cannot be. It used to be removed first, and a failed rename then removed the upload too.
-      _putOk = FileReplace::replace(tempPath.c_str(), _putPath.c_str());
+      _putOk = replaceBookFile(tempPath.c_str(), _putPath.c_str());
       if (!_putOk) Storage.remove(tempPath.c_str());
     }
     LOG_DBG("DAV", "PUT END: %u bytes, ok=%d", raw.totalSize, _putOk);
@@ -647,7 +647,7 @@ void WebDAVHandler::handleMove(WebServer& s) {
 
   // The file being replaced steps aside until the source is in its place, and comes back if the
   // move fails. It used to be removed first, so a failed move lost it.
-  const bool success = FileReplace::replace(srcPath.c_str(), dstPath.c_str());
+  const bool success = replaceBookFile(srcPath.c_str(), dstPath.c_str());
 
   if (success) {
     // The reading state of the book replaced stays for the one that takes its place...
@@ -766,7 +766,7 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   srcFile.close();
   if (!dstFile.close()) copyOk = false;
 
-  if (copyOk && FileReplace::replace(tempPath.c_str(), dstPath.c_str())) {
+  if (copyOk && replaceBookFile(tempPath.c_str(), dstPath.c_str())) {
     // As after a PUT: the laid-out chapters and the covers kept for a book at this path are not
     // about these bytes. A book copied over another used to keep the other's.
     // Ported from crosspoint-reader PR #4472 by Justin Mitchell (@itsthisjustin).

@@ -365,6 +365,18 @@ EpubNavigationTarget::PicturePage EpubNavigationTarget::picturePageOf(const Sect
   return {page - *first, text ? *text - *first : 0};
 }
 
+bool EpubNavigationTarget::isFirstAfterText(Section& section) {
+  const int before = section.currentPage - 1;
+  if (before < 0) return true;
+  // The pages of a run of pictures all start at the same text.
+  const auto start = startOfPage(section, before + 1);
+  if (!start || startOfPage(section, before) == start) return false;
+  const auto page = readPage(section, before);
+  if (!page) return false;
+  const uint8_t last = PageLook(*page).last.kind;
+  return last == TAG_PageLine || (last == TAG_PageTable && !page->hasImages());
+}
+
 std::optional<int> EpubNavigationTarget::placeIn(const Section& section) const {
   // Pages can share a start, pictures and the text after them, and the lookup answers the last of them. Of a saved
   // place that does not say which it was, the page of its number is, if it still starts there: the layout has not moved
