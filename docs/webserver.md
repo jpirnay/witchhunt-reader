@@ -260,9 +260,9 @@ Tick the EPUBs in the list and click **Optimize** at the top:
 
 Each book is downloaded to your browser, optimized with the options from the upload dialog (click
 **Stop** to abort mid-batch), and put back in its place. The original is kept beside it as
-`name.epub.bak` (if there already is one, that older copy stays). When no chapter had to be split or
-removed, the book keeps its reading position and bookmarks; otherwise it starts over, like a newly
-uploaded book. Reading stats always stay.
+`name.epub.bak`; if there already is one, as `name.epub.bak2`, then `name.epub.bak3`. Delete the copies you no
+longer need. When no chapter had to be split or removed, the book keeps its reading position and bookmarks; otherwise
+it starts over, like a newly uploaded book. Reading stats always stay.
 
 ### Book details
 
