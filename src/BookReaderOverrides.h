@@ -101,6 +101,9 @@ struct BookReaderOverrides {
   // wins, as the reader resolves it.
   void setSdFontFamilyFromStored(std::string name);
 
+  // Takes each value `after` has otherwise than `before`: a change made to other settings than these.
+  void takeChanges(const BookReaderOverrides& before, const BookReaderOverrides& after);
+
   // True when the book has a setting of its own.
   bool any() const;
   bool operator==(const BookReaderOverrides& other) const = default;
@@ -132,9 +135,14 @@ namespace BookReaderOverridesFile {
 
 inline constexpr char kName[] = "overrides.bin";
 
-// Reads the book's settings into `out`. False, leaving `out` as it was, when there is no file or it is not one this
-// firmware can read; a value in it that a field cannot have follows the setting (BookReaderOverrides::setFromStored).
-bool load(const std::string& cacheDir, BookReaderOverrides& out);
+enum class Loaded : uint8_t {
+  Yes,
+  None,    // no file, or not one this firmware can read (logged): a save may write over it
+  Failed,  // the card gave an error or the heap had no room (logged): the book may have settings
+};
+// Reads the book's settings into `out`, which stays as it was unless the answer is Yes. A value in the file that a
+// field cannot have follows the setting (BookReaderOverrides::setFromStored).
+Loaded load(const std::string& cacheDir, BookReaderOverrides& out);
 
 // Writes `overrides`, replacing the file whole so a cut write never leaves a torn one, or removes the file when the
 // book has no setting of its own. False when that failed, logged.
