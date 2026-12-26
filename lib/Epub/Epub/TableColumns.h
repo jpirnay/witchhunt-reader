@@ -10,6 +10,7 @@
 
 #include "Page.h"
 #include "blocks/TextBlock.h"
+#include "css/CssStyle.h"
 
 class GfxRenderer;
 
@@ -68,23 +69,45 @@ class SourceAhead {
   virtual bool resume() = 0;
 };
 
+// The weight the book's CSS gives the elements in a table.
+class CellStyles {
+ public:
+  virtual ~CellStyles() = default;
+  // Every element below the <table> comes to one of the two as it opens; `level`: how far below, 1 for one right in it.
+  // Nothing where the CSS gives the element none.
+  virtual std::optional<CssFontWeight> weightOf(const char* name, const char** atts, int level) = 0;
+  // A row or a cell, whose own weight is not drawn: no lookup, but rules for what stands in it may name it.
+  virtual void goesInto(const char* name, const char** atts, int level) = 0;
+};
+
 // Reads a table's XHTML from its start tag and measures its cells, in the body font: the size and the face the layout
 // sets a cell's words in, but for sizes the book gives them. In the memory the caller has for it, stateBytes().
 //
-// Only a row with a cell for every column counts: one with fewer has a cell that spans several, and which is not known
-// (the parser runs without attributes, for their table is as large as the rest of its state).
+// Only a row with a cell for every column counts: one with fewer has a cell that spans several, and which is not read.
 class TableColumnReader {
  public:
   // A longer table is measured by its first rows.
   static constexpr uint32_t kMaxBytes = 16 * 1024;
 
   // `marks`: the columns of a vertical page. `codePad`: what a frame around inline code adds at either end. `total`:
-  // the table's width; a cell's line is not measured past it.
+  // the table's width; a cell's line is not measured past it. `bold`: the text around the table is. `styles`: null
+  // where only the tags are to tell what is bold; the parser then runs without attributes, whose table is as large as
+  // the rest of its state.
   TableColumnReader(const GfxRenderer& renderer, int fontId, std::optional<ColumnMarks> marks, uint8_t codePad,
-                    uint16_t total)
-      : renderer_(renderer), fontId_(fontId), marks_(marks), codePad_(codePad), total_(total) {}
+                    uint16_t total, bool bold = false, CellStyles* styles = nullptr)
+      : renderer_(renderer),
+        fontId_(fontId),
+        marks_(marks),
+        codePad_(codePad),
+        total_(total),
+        styles_(styles),
+        bold_(bold ? 1 : 0) {}
 
-  static size_t stateBytes() { return parserBytes() + sizeof(Kept); }
+  // Whether an element holds bold text by a weight the CSS gives it, which the reader does not see without `styles`.
+  static bool isBoldByCssOnly(const char* name, CssFontWeight weight);
+
+  // `styled`: with `styles`.
+  static size_t stateBytes(const bool styled = false) { return parserBytes(styled) + sizeof(Kept); }
   // `state`: the memory, aligned as any object, and the reader's until it is gone. False when it does not start.
   bool begin(void* state);
   // The next bytes of the source, the first at the '<' of the <table>. False when no more are wanted: the table's end,
@@ -98,8 +121,11 @@ class TableColumnReader {
     TableColumnNeeds needs;
     TableColumnNeeds row;  // the open row's; its `columns` counts the cells so far
   };
-  static size_t parserBytes() {
-    return (SaxParser::stateBytes(SaxParser::Profile::Lean) + alignof(Kept) - 1) / alignof(Kept) * alignof(Kept);
+  static SaxParser::Profile profile(const bool styled) {
+    return styled ? SaxParser::Profile::Full : SaxParser::Profile::Lean;
+  }
+  static size_t parserBytes(const bool styled) {
+    return (SaxParser::stateBytes(profile(styled)) + alignof(Kept) - 1) / alignof(Kept) * alignof(Kept);
   }
 
   static void onStart(void* self, const char* name, const char** atts);
@@ -110,7 +136,10 @@ class TableColumnReader {
   void character(uint32_t codepoint, const char* bytes, size_t size);
   // Measures what word_ holds into wordWidth_ and empties it.
   void measurePiece();
-  void setBold(int open);
+  // An element opens or closes, and its text's weight with it.
+  void open(const char* name, const char** atts);
+  void close();
+  bool isBoldNow() const { return (bold_ & 1) != 0; }
   void endWord();
   void endCell();
   // Ends the open row, with the cell still open in it, and leaves an empty one.
@@ -122,6 +151,7 @@ class TableColumnReader {
   const std::optional<ColumnMarks> marks_;
   const uint8_t codePad_;
   const uint16_t total_;
+  CellStyles* const styles_;
 
   SaxParser parser_;
   uint32_t fed_ = 0;
@@ -129,7 +159,10 @@ class TableColumnReader {
 
   Kept* kept_ = nullptr;
   bool inCell_ = false;
-  int bold_ = 0;  // open <b>, <strong> and headings
+  int level_ = 0;  // open elements, the <table> among them
+  // Which of them hold bold text, the innermost in the lowest bit, above them the text around the table. The parser
+  // reports no more than 64.
+  uint64_t bold_;
 
   // The open cell.
   uint32_t line_ = 0;

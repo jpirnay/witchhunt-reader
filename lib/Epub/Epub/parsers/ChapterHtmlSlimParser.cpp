@@ -151,9 +151,10 @@ static_assert(heap_growth::kShapedFreeFloor > EHP_TEXT_LAYOUT_HARD_MIN_FREE_HEAP
 #endif
 
 // The hard contiguous floor for a build whose line bytes live in the build arena (setBuildArena):
-// there the largest heap request phase (b) still makes is the word vector of a 97-word block
-// (the long-block split bound) at its 128-entry capacity, 128 * sizeof(std::string) = 3,072 B,
-// and everything else per paragraph is smaller. The 6 KB floor above was sized when every
+// there the largest heap request phase (b) makes of every paragraph is the word vector of a 97-word
+// block (the long-block split bound), 97 * sizeof(std::string) = 2,328 B, or 2,712 B once a split
+// word has grown it by 16 entries. A longer block's asks first (ParsedText::reserveWords,
+// reserveSplitRemainder). The 6 KB floor above was sized when every
 // line's TextBlock bytes came from the heap too; keeping it for arena builds aborted Strange
 // Pictures' Chapter 3 at page 146 with 3,956 B contiguous and 14 KB free (device run 10), and
 // the released rebuild that followed is what fragments the heap for the rest of the session.
@@ -1149,7 +1150,7 @@ CssStyle ChapterHtmlSlimParser::resolvedImgStyle(const std::string& classAttr) {
   const auto it = cssStyleCache_.find(key);
   if (it != cssStyleCache_.end()) return it->second;
   // `figure img`, `div.illustration > img`: the image is the element opening at `depth`.
-  const CssParser::Ancestry ancestry = cssAncestry("img", classAttr, {});
+  const CssParser::Ancestry ancestry = cssAncestry("img", classAttr, {}, depth);
   bool dependsOnAncestors = false;
   CssStyle resolved = cssParser->resolveStyle("img", classAttr, {}, &ancestry, &dependsOnAncestors);
   if (!dependsOnAncestors && styleMemoHasRoom(cssStyleCache_)) cssStyleCache_.emplace(std::move(key), resolved);
@@ -1220,15 +1221,67 @@ void ChapterHtmlSlimParser::decideFrame(const CssWritingMode rootMode) {
 }
 
 CssParser::Ancestry ChapterHtmlSlimParser::cssAncestry(const std::string& tagName, const std::string& classAttr,
-                                                       const std::string& idAttr) const {
+                                                       const std::string& idAttr, const int atDepth) const {
   CssParser::Ancestry ancestry;
   if (!cssParser->hasComplexRules()) return ancestry;
   ancestry.self = cssParser->compoundMask(tagName, classAttr, idAttr);
-  if (depth >= 0 && static_cast<size_t>(depth) <= kMaxCssAncestors) {
+  if (atDepth >= 0 && static_cast<size_t>(atDepth) <= kMaxCssAncestors) {
     ancestry.masks = cssAncestorMasks_;
-    ancestry.depth = static_cast<size_t>(depth);
+    ancestry.depth = static_cast<size_t>(atDepth);
   }
   return ancestry;
+}
+
+CssStyle ChapterHtmlSlimParser::elementStyle(const std::string& name, const std::string& classAttr,
+                                             const std::string& idAttr, const std::string& styleAttr,
+                                             const int atDepth) {
+  CssStyle cssStyle;
+  // Descendant and child selectors: what this element matches is kept for its descendants.
+  const CssParser::Ancestry ancestry = cssAncestry(name, classAttr, idAttr, atDepth);
+  if (static_cast<size_t>(atDepth) < kMaxCssAncestors) cssAncestorMasks_[atDepth] = ancestry.self;
+  // An element with an id is resolved but NOT cached. The key would have to carry the id --
+  // the style can legitimately differ per id, that is what a #id selector is for -- and an id
+  // is unique in a document, so such an entry can never be hit again. It is pure cost.
+  //
+  // "ID-bearing elements are uncommon" was the assumption here, and it is wrong of exactly
+  // the documents that can least afford it. A converted book's endnotes chapter carries one
+  // generated id per note: 349 of them in the chapter this was measured on, each adding a
+  // ~40-char key plus a 116-byte CssStyle plus a map node to a cache that is unbounded and
+  // never evicted. That is ~70 KB held for the whole build, with a zero percent hit rate,
+  // and it was the single largest thing in a build that then ran out of heap and truncated
+  // the chapter at page 31 of 90 -- which silently cost the anchor map, and with it every
+  // footnote jump into the second half of the chapter.
+  //
+  // Skipping the cache costs nothing it was buying: unique keys never hit. Elements without
+  // an id are unaffected and still share entries by tag|class, which is where the hits are.
+  // An id only affects the answer when some rule matches on one. When none does -- neither of
+  // this book's stylesheets has a single # selector, nor the other edition's -- the id is
+  // dropped from the key entirely and the element shares the tag|class entry, so a chapter of
+  // uniquely-id'd notes gets cache HITS instead of a re-resolve (and its SD reads) per note.
+  if (!idAttr.empty() && cssParser->hasIdSelectors()) {
+    cssStyle = cssParser->resolveStyle(name, classAttr, idAttr, &ancestry);
+  } else {
+    std::string cacheKey(name);
+    cacheKey += '|';
+    cacheKey += classAttr;
+    auto it = cssStyleCache_.find(cacheKey);
+    if (it != cssStyleCache_.end()) {
+      cssStyle = it->second;
+    } else {
+      bool dependsOnAncestors = false;
+      CssStyle resolved = cssParser->resolveStyle(name, classAttr, idAttr, &ancestry, &dependsOnAncestors);
+      // An empty result stays out so future calls can re-resolve; anything else is memoised
+      // while the memo has room (kStyleMemoMaxEntries). Either way the element uses `resolved`.
+      // A style a descendant or child rule could reach is not memoised at all: the next
+      // element with this tag and class may stand elsewhere. Whether that can happen depends
+      // on the tag and class alone, so such a key is never in the memo and never hit.
+      if (resolved.anyDefined() && !dependsOnAncestors && styleMemoHasRoom(cssStyleCache_))
+        cssStyleCache_.emplace(std::move(cacheKey), resolved);
+      cssStyle = resolved;
+    }
+  }
+  if (!styleAttr.empty()) cssStyle.applyOver(inlineStyleFor(styleAttr));
+  return cssStyle;
 }
 
 bool ChapterHtmlSlimParser::ensureHeapForTextLayout(const char* phase, const ParsedText* block) {
@@ -2727,7 +2780,7 @@ bool ChapterHtmlSlimParser::tryStartDropCapCapture(const CssStyle& cssStyle) {
 void ChapterHtmlSlimParser::armFirstLetter(const char* name, const std::string& classAttr, const std::string& idAttr) {
   if (!cssParser || !cssParser->hasFirstLetterRules()) return;
   // Matched where it stands, as its own style is: `div.chapter > p::first-letter`.
-  const CssParser::Ancestry ancestry = cssAncestry(name, classAttr, idAttr);
+  const CssParser::Ancestry ancestry = cssAncestry(name, classAttr, idAttr, depth);
   CssStyle letter = cssParser->resolveFirstLetterStyle(name, classAttr, idAttr, &ancestry);
   if (!dropCapStyleAsks(letter)) return;
   if (!firstLetterStyle_) {
@@ -3359,53 +3412,13 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // before tag-specific branches emit any content or metadata.
   CssStyle cssStyle;
   if (self->cssParser) {
-    // Descendant and child selectors: what this element matches is kept for its descendants.
-    const CssParser::Ancestry ancestry = self->cssAncestry(name, classAttr, idAttr);
-    if (static_cast<size_t>(self->depth) < kMaxCssAncestors) self->cssAncestorMasks_[self->depth] = ancestry.self;
-    {
-      // An element with an id is resolved but NOT cached. The key would have to carry the id --
-      // the style can legitimately differ per id, that is what a #id selector is for -- and an id
-      // is unique in a document, so such an entry can never be hit again. It is pure cost.
-      //
-      // "ID-bearing elements are uncommon" was the assumption here, and it is wrong of exactly
-      // the documents that can least afford it. A converted book's endnotes chapter carries one
-      // generated id per note: 349 of them in the chapter this was measured on, each adding a
-      // ~40-char key plus a 116-byte CssStyle plus a map node to a cache that is unbounded and
-      // never evicted. That is ~70 KB held for the whole build, with a zero percent hit rate,
-      // and it was the single largest thing in a build that then ran out of heap and truncated
-      // the chapter at page 31 of 90 -- which silently cost the anchor map, and with it every
-      // footnote jump into the second half of the chapter.
-      //
-      // Skipping the cache costs nothing it was buying: unique keys never hit. Elements without
-      // an id are unaffected and still share entries by tag|class, which is where the hits are.
-      // An id only affects the answer when some rule matches on one. When none does -- neither of
-      // this book's stylesheets has a single # selector, nor the other edition's -- the id is
-      // dropped from the key entirely and the element shares the tag|class entry, so a chapter of
-      // uniquely-id'd notes gets cache HITS instead of a re-resolve (and its SD reads) per note.
-      if (!idAttr.empty() && self->cssParser->hasIdSelectors()) {
-        cssStyle = self->cssParser->resolveStyle(name, classAttr, idAttr, &ancestry);
-      } else {
-        std::string cacheKey(name);
-        cacheKey += '|';
-        cacheKey += classAttr;
-        auto it = self->cssStyleCache_.find(cacheKey);
-        if (it != self->cssStyleCache_.end()) {
-          cssStyle = it->second;
-        } else {
-          bool dependsOnAncestors = false;
-          CssStyle resolved = self->cssParser->resolveStyle(name, classAttr, idAttr, &ancestry, &dependsOnAncestors);
-          // An empty result stays out so future calls can re-resolve; anything else is memoised
-          // while the memo has room (kStyleMemoMaxEntries). Either way the element uses `resolved`.
-          // A style a descendant or child rule could reach is not memoised at all: the next
-          // element with this tag and class may stand elsewhere. Whether that can happen depends
-          // on the tag and class alone, so such a key is never in the memo and never hit.
-          if (resolved.anyDefined() && !dependsOnAncestors && self->styleMemoHasRoom(self->cssStyleCache_))
-            self->cssStyleCache_.emplace(std::move(cacheKey), resolved);
-          cssStyle = resolved;
-        }
-      }
+    cssStyle = self->elementStyle(name, classAttr, idAttr, styleAttr, self->depth);
+    // Its column may be too narrow for the word (measureTable). A mark for every table measured so would have the
+    // reader lay out each such chapter twice.
+    if (self->currentTable && self->currentTable->measuredByTags && cssStyle.hasFontWeight() &&
+        TableColumnReader::isBoldByCssOnly(name, cssStyle.fontWeight)) {
+      self->tableRowDegradedAny_ = true;
     }
-    if (!styleAttr.empty()) cssStyle.applyOver(self->inlineStyleFor(styleAttr));
   }
   // A <fieldset> is outlined, as a browser draws it, under whatever the book's CSS says of it: a 1 px line (a groove
   // reads as one on a 1-bit page) and the browser's padding. Browser styling, like a heading's size, so it stays with
@@ -7533,30 +7546,78 @@ void ChapterHtmlSlimParser::emitRowImagesAsBlocks(BufferedTableRow& row) {
   }
 }
 
+namespace {
+// "" for an attribute the element does not have.
+const char* attributeOf(const char** atts, const char* name) {
+  for (int i = 0; atts != nullptr && atts[i] != nullptr; i += 2) {
+    if (strcmp(atts[i], name) == 0) return atts[i + 1];
+  }
+  return "";
+}
+}  // namespace
+
+std::optional<CssFontWeight> ChapterHtmlSlimParser::cssWeightBelow(const char* name, const char** atts,
+                                                                   const int level) {
+  const CssStyle style = elementStyle(name, attributeOf(atts, "class"), attributeOf(atts, "id"),
+                                      attributeOf(atts, "style"), depth + level);
+  return style.defined.fontWeight ? std::optional(style.fontWeight) : std::nullopt;
+}
+
+void ChapterHtmlSlimParser::cssAncestorBelow(const char* name, const char** atts, const int level) {
+  const int at = depth + level;
+  if (static_cast<size_t>(at) >= kMaxCssAncestors || !cssParser->hasComplexRules()) return;
+  cssAncestorMasks_[at] = cssAncestry(name, attributeOf(atts, "class"), attributeOf(atts, "id"), at).self;
+}
+
 void ChapterHtmlSlimParser::measureTable() {
   if (sourceAhead_ == nullptr) return;
   constexpr size_t kPiece = 512;
-  const size_t bytes = TableColumnReader::stateBytes() + kPiece;
   // Gone again at the end: the build's lent region where it has the room, else the heap.
   std::unique_ptr<uint8_t[]> onHeap;
   uint8_t* memory = nullptr;
   BuildArena::Block block;
-  if (buildArena_ != nullptr) {
-    block = buildArena_->reserveBlock();
-    memory = static_cast<uint8_t*>(buildArena_->alloc(bytes));
-  }
-  if (memory == nullptr && heapHasBlockFor(bytes)) {
-    onHeap = makeUniqueNoThrow<uint8_t[]>(bytes);
-    memory = onHeap.get();
-  }
-  if (memory == nullptr) {
-    LOG_ERR("EHP", "No %u bytes to measure a table's columns: they are even", static_cast<unsigned>(bytes));
-    tableRowDegradedAny_ = true;
-  } else {
+  if (buildArena_ != nullptr) block = buildArena_->reserveBlock();
+  const auto claim = [&](const bool styled) {
+    const size_t bytes = TableColumnReader::stateBytes(styled) + kPiece;
+    // Styles are resolved while the memory is held: below its floor the resolver skips rules, and the chapter would be
+    // one without its styles. On top the strings of a lookup and the few styles a lent build keeps (elementStyle).
+    const size_t left = styled ? cssParser->resolveHeapFloor() + 2048 : 0;
+    if (buildArena_ != nullptr) memory = static_cast<uint8_t*>(buildArena_->alloc(bytes));
+    if (memory == nullptr && heapHasBlockFor(bytes) && heapHasFree(bytes + left)) {
+      onHeap = makeUniqueNoThrow<uint8_t[]>(bytes);
+      memory = onHeap.get();
+    }
+    if (memory != nullptr) return true;
+    if (styled) {
+      LOG_INF("EHP", "No %u bytes to measure a table's columns by the book's CSS: by its tags",
+              static_cast<unsigned>(bytes));
+      currentTable->measuredByTags = true;
+    } else {
+      LOG_ERR("EHP", "No %u bytes to measure a table's columns: they are even", static_cast<unsigned>(bytes));
+      tableRowDegradedAny_ = true;
+    }
+    return false;
+  };
+  // In a build that reads no CSS, or without the room to read attributes, the tags alone tell which words are bold.
+  const bool styled = cssParser != nullptr && claim(true);
+  if (styled || claim(false)) {
+    // The table's elements before the layout comes to them: the ancestors they leave in the slots below the table's are
+    // written over as it does.
+    struct Styles final : CellStyles {
+      ChapterHtmlSlimParser& parser;
+      explicit Styles(ChapterHtmlSlimParser& parser) : parser(parser) {}
+      std::optional<CssFontWeight> weightOf(const char* name, const char** atts, const int level) override {
+        return parser.cssWeightBelow(name, atts, level);
+      }
+      void goesInto(const char* name, const char** atts, const int level) override {
+        parser.cssAncestorBelow(name, atts, level);
+      }
+    } styles(*this);
     const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;
     const uint8_t codePad = codeStyle_ && !vertical_ ? ParsedText::kCodePad : 0;
-    TableColumnReader reader(renderer, fontId, marks, codePad, currentTable->contentWidth);
-    uint8_t* const piece = memory + TableColumnReader::stateBytes();
+    TableColumnReader reader(renderer, fontId, marks, codePad, currentTable->contentWidth, effectiveBold,
+                             styled ? &styles : nullptr);
+    uint8_t* const piece = memory + TableColumnReader::stateBytes(styled);
     [[maybe_unused]] const uint32_t startedMs = millis();
     const uint32_t from = saxParser_.elementStart();
     uint32_t at = from;
@@ -7571,8 +7632,9 @@ void ChapterHtmlSlimParser::measureTable() {
       currentTable->measured = divideTableWidth(reader.needs(), currentTable->contentWidth);
       currentTable->measuredCols = reader.needs().columns;
     }
-    LOG_DBG("EHP", "Table of %u columns measured: %u bytes read ahead in %u ms", currentTable->measuredCols,
-            static_cast<unsigned>(at - from), static_cast<unsigned>(millis() - startedMs));
+    LOG_DBG("EHP", "Table of %u columns measured%s: %u bytes read ahead in %u ms", currentTable->measuredCols,
+            styled ? " by the book's CSS" : "", static_cast<unsigned>(at - from),
+            static_cast<unsigned>(millis() - startedMs));
     if (!sourceAhead_->resume()) {
       LOG_ERR("EHP", "The chapter cannot be read on after a table's columns were measured");
       streamFailed = true;

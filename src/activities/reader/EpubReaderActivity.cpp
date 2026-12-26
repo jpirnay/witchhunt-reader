@@ -5925,7 +5925,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             section->isCutForHeap()            ? "cut off where the heap ran out"
             : section->isImageHeaderDegraded() ? "without images the heap could not size"
             : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
-            : section->isShapingDegraded()     ? "with a shaped-script run laid out unshaped"
+            : section->isShapingDegraded()     ? "with a run laid out unshaped or a word not split"
                                                : "with CSS lookups skipped");
     if (section->isCutForHeap()) {
       if (navTarget.pinToText(*section, currentSpineIndex)) {
