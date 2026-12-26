@@ -3023,11 +3023,10 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
       if (const auto page = previewedPageInSection()) landOnPreviewedPage(*page);
     } else if (navTarget.kind == NavigationTarget::Kind::TocIndex || navTarget.kind == NavigationTarget::Kind::Anchor ||
                navTarget.kind == NavigationTarget::Kind::VisibleOffset) {
-      const std::optional<uint16_t> landed = navTarget.kind == NavigationTarget::Kind::TocIndex
-                                                 ? section->activeBuildPageForTocIndex(navTarget.tocIndex)
-                                             : navTarget.kind == NavigationTarget::Kind::VisibleOffset
-                                                 ? section->activeBuildPageForVisibleOffset(navTarget.visibleOffset)
-                                                 : section->activeBuildPageForAnchor(navTarget.anchorStr);
+      const auto landed = navTarget.kind == NavigationTarget::Kind::VisibleOffset ? navTarget.placeIn(*section)
+                          : navTarget.kind == NavigationTarget::Kind::TocIndex
+                              ? std::optional<int>(section->activeBuildPageForTocIndex(navTarget.tocIndex))
+                              : std::optional<int>(section->activeBuildPageForAnchor(navTarget.anchorStr));
       if (landed) {
         LOG_INF("ERS", "Background-C spine=%d: target resolved mid-build to page %u", currentSpineIndex,
                 static_cast<unsigned>(*landed));
@@ -3626,7 +3625,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
         RenderLock lock(*this);
         if (epub && epub->getBookSize() > 0 && section && section->pageCount > 0) {
           bookProgress =
-              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, section->pageCount));
+              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, shownPageCount()));
         }
       }
       const int initialPercent = clampPercent(bookProgress.percentHalfUp());
@@ -3942,14 +3941,8 @@ void EpubReaderActivity::applyOrientation(const uint8_t orientation) {
     return;
   }
 
-  // Preserve current reading position so we can restore after reflow.
   {
     RenderLock lock(*this);
-    if (section) {
-      navTarget = NavigationTarget::makePage(section->currentPage);
-      navTarget.cachedPageCount = section->pageCount;
-      navTarget.cachedSpineIdx = currentSpineIndex;
-    }
 
     // Persist the selection so the reader keeps the new orientation on next launch.
     SETTINGS.orientation = orientation;
@@ -3958,8 +3951,9 @@ void EpubReaderActivity::applyOrientation(const uint8_t orientation) {
     // Update renderer orientation to match the new logical coordinate system.
     ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
 
-    // Reset section to force re-layout in the new orientation.
-    section.reset();
+    // Lay the chapter out again in the new orientation, at the text on screen.
+    layoutPreview_.reset();
+    resetSectionKeepingPosition();
   }
 }
 
@@ -3985,19 +3979,14 @@ void EpubReaderActivity::stopAutomaticPageTurn() {
     return;
   }
 
-  // Preserve current reading position so we can restore after reflow.
   RenderLock lock(*this);
-  if (section) {
-    navTarget = NavigationTarget::makePage(section->currentPage);
-    navTarget.cachedPageCount = section->pageCount;
-    navTarget.cachedSpineIdx = currentSpineIndex;
-  }
   pendingPreRender = false;
   usePreRenderedBuffer = false;
   preRenderedPage.ready = false;
   preRenderedPlanesStaged_ = false;
   pendingGrayscale_ = {};
-  section.reset();
+  layoutPreview_.reset();
+  resetSectionKeepingPosition();
 }
 
 void EpubReaderActivity::toggleAutoPageTurn(const uint8_t seconds) {
@@ -4012,14 +4001,9 @@ void EpubReaderActivity::toggleAutoPageTurn(const uint8_t seconds) {
 
   // Reset cached section when automatic page turn adds a forced status item band.
   if (UITheme::getStatusBarHeight(true) != UITheme::getStatusBarHeight()) {
-    // Preserve current reading position so we can restore after reflow.
     RenderLock lock(*this);
-    if (section) {
-      navTarget = NavigationTarget::makePage(section->currentPage);
-      navTarget.cachedPageCount = section->pageCount;
-      navTarget.cachedSpineIdx = currentSpineIndex;
-    }
-    section.reset();
+    layoutPreview_.reset();
+    resetSectionKeepingPosition();
   }
 }
 
@@ -4121,34 +4105,7 @@ bool EpubReaderActivity::relayoutWithChangedSettings(const bool stylesSwitchedOn
 }
 
 void EpubReaderActivity::resetSectionKeepingPosition() {
-  if (section) {
-    const int currentPage = section->currentPage;
-    if (!section->hasActiveBuild()) {
-      // The text the page starts on, which outlives the layout. The paragraph is for a cache too old
-      // to have it: it lands where the paragraph starts, and a Calibre book has none to land on.
-      if (const auto offset = readingOffset()) {
-        navTarget = NavigationTarget::makeVisibleOffset(*offset, currentPage);
-      } else if (const auto paragraphIndex = section->getParagraphIndexForPage(currentPage)) {
-        navTarget = NavigationTarget::makeParagraph(*paragraphIndex, currentPage);
-      } else {
-        navTarget = NavigationTarget::makePage(currentPage);
-      }
-      navTarget.cachedPageCount = section->pageCount;
-    } else if (navTarget.kind != NavigationTarget::Kind::Page || navTarget.awaitsItsText()) {
-      // The build has not reached the text it was started for: the next layout waits for the same text. The page shown
-      // meanwhile has a number from the layout given up.
-      LOG_DBG("ERS", "Keeping the target the build was waiting for across a relayout (page %d shown)", currentPage);
-    } else if (landedText_.spine == currentSpineIndex && landedText_.page == currentPage) {
-      // The text the build landed on (noteLandedText): the next layout lands on it too, not on this page's number.
-      navTarget = NavigationTarget::makeVisibleOffset(landedText_.offset, currentPage);
-    } else {
-      // pageCount is only the number of pages produced so far. Treating it as a
-      // completed layout count would proportionally jump forward after relayout.
-      navTarget = NavigationTarget::makePage(currentPage);
-      LOG_DBG("ERS", "Preserving page %d without rescale during active section build", currentPage);
-    }
-    navTarget.cachedSpineIdx = currentSpineIndex;
-  }
+  if (section) navTarget = navTarget.acrossRelayout(*section, currentSpineIndex, landedPlace(), readingOffset());
   section.reset();
 }
 
@@ -4513,13 +4470,23 @@ static void buildBackupFonts(BackupFontSet& backups, const int bodyFontId, const
 void EpubReaderActivity::noteLandedText(const NavigationTarget& target) {
   const bool offsetTarget = target.kind == NavigationTarget::Kind::VisibleOffset;
   if (!section || (!offsetTarget && !target.awaitsItsText())) return;
-  landedText_ = {currentSpineIndex, section->currentPage, offsetTarget ? target.visibleOffset : target.restoreOffset};
+  landedText_ = {currentSpineIndex, section->currentPage, offsetTarget ? target.visibleOffset : target.restoreOffset,
+                 target.picture};
+}
+
+std::optional<EpubNavigationTarget::TextPlace> EpubReaderActivity::landedPlace() const {
+  if (!section || landedText_.spine != currentSpineIndex || landedText_.page != section->currentPage) {
+    return std::nullopt;
+  }
+  return NavigationTarget::TextPlace{landedText_.offset, landedText_.picture};
 }
 
 std::optional<uint32_t> EpubReaderActivity::readingOffset() const {
   if (!section) return std::nullopt;
-  if (landedText_.spine == currentSpineIndex && landedText_.page == section->currentPage) return landedText_.offset;
-  return section->getVisibleTextOffsetForPage(static_cast<uint16_t>(section->currentPage));
+  if (const auto landed = landedPlace()) return landed->offset;
+  const auto page = static_cast<uint16_t>(section->currentPage);
+  return section->hasActiveBuild() ? section->activeBuildVisibleOffsetForPage(page)
+                                   : section->getVisibleTextOffsetForPage(page);
 }
 
 void EpubReaderActivity::anchorNavTargetToCurrentPage() {
@@ -6273,6 +6240,10 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
 
   // Section is ready (cache hit, blocking build, or a tiny C build that finished in one slice):
   // the Background-C fallback latches for this spine have served their purpose.
+  // A cache hit can follow a build dropped half-way (the orientation turned and turned back, a jump, a turn back into
+  // the chapter before): left in its phase, the reader took itself for building until another chapter was built, with
+  // no look-ahead, no background sync and no links or words under a finger.
+  readerPhase_ = ReaderPhase::READING;
   if (needBuild) SerialTestApi::noteBuildDone(currentSpineIndex, section->pageCount);
   forceBlockingBuildSpine_ = -1;
   forceReleasedBuildSpine_ = -1;
@@ -9332,10 +9303,9 @@ void EpubReaderActivity::openReaderMenu() {
     RenderLock lock(*this);
     menuChapter = chapterTitle();
     currentPage = section ? section->currentPage + 1 : 0;
-    totalPages = section ? section->pageCount : 0;
+    totalPages = section ? shownPageCount() : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
-      bookProgress =
-          epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, section->pageCount));
+      bookProgress = epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, totalPages));
     }
     isCurrentPageStarred = pageStarred();
   }

@@ -416,8 +416,9 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
   if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
+  const SyncPlace place = placeForSync();
   if (epub != nullptr && section != nullptr) {
-    AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, section->currentPage);
+    AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, place.page);
   }
   AUTOSYNC_STATE.flush();
 
@@ -434,8 +435,7 @@ void EpubReaderActivity::maybeAutoPushOnSleep() {
   if (!epub || !section) {
     return;
   }
-  const int page = section->currentPage;
-  const int total = section->estimatedTotalPages();
+  const auto [page, total] = place;
   if (page < 0 || total <= 0) {
     return;
   }
