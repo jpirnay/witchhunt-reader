@@ -39,7 +39,6 @@
 #include <HalClock.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
-#include <HeapFit.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <RecordFile.h>
@@ -3635,22 +3634,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
     case EpubReaderMenuActivity::MenuAction::DICTIONARY:
       openDictionary();
       break;
-    case EpubReaderMenuActivity::MenuAction::FOOTNOTES: {
-      // Show each entry's note text when the book-level cache can supply it — see
-      // footnotePreviewsForCurrentPage() for when opening the list may gather it.
-      auto linkInfo = pageLinkInfoForCurrentPage();
-      startActivityForResult(
-          std::make_unique<EpubReaderFootnotesActivity>(renderer, mappedInput, currentPageFootnotes,
-                                                        std::move(linkInfo.previews), std::move(linkInfo.isNote)),
-          [this](const ActivityResult& result) {
-            if (!result.isCancelled) {
-              const auto& footnoteResult = std::get<FootnoteResult>(result.data);
-              followListedLink(footnoteResult);
-            }
-            requestUpdate();
-          });
+    case EpubReaderMenuActivity::MenuAction::FOOTNOTES:
+      openFootnoteList();
       break;
-    }
     case EpubReaderMenuActivity::MenuAction::GO_TO_PERCENT: {
       ProgressPpb bookProgress;
       {
@@ -4907,7 +4893,7 @@ bool EpubReaderActivity::reallocSecondaryEvictingCaches() {
   return false;
 }
 
-EpubReaderActivity::PageLinkInfo EpubReaderActivity::pageLinkInfoForCurrentPage(const bool withPreviews) {
+EpubReaderActivity::PageLinkInfo EpubReaderActivity::pageLinkInfoForCurrentPage() {
   PageLinkInfo info;
   // Under the render lock because resolving a cross-file note href walks the spine through
   // BookMetadataCache, which seeks and reads a book.bin handle whose position is SHARED with
@@ -4922,11 +4908,7 @@ EpubReaderActivity::PageLinkInfo EpubReaderActivity::pageLinkInfoForCurrentPage(
   RenderLock lock(*this);
   const size_t count = currentPageFootnotes.size();
   info.isNote.resize(count);
-  // A page's notes come to 17 KB at most (Page::MAX_FOOTNOTES_PER_PAGE texts of FootnotePreviews::MAX_TEXT_BYTES), and
-  // an allocation that fails restarts the reader. They are an extra: a list opened on a short heap shows the markers
-  // alone.
-  constexpr size_t kKeptFree = 8 * 1024;
-  if (withPreviews && heapHasBlockFor(kKeptFree)) info.previews.resize(count);
+  info.textAt.resize(count, FootnotePreviews::NO_TEXT);
   if (!epub) return info;
   // Purely a read. Whatever the reader has walked through has already resolved its notes at
   // build time, so the entries for this page are in the store; a link the store does not know
@@ -4934,22 +4916,31 @@ EpubReaderActivity::PageLinkInfo EpubReaderActivity::pageLinkInfoForCurrentPage(
   // opening, so a book with no store logs no failed open.
   //
   // The same lookup answers both questions, because they are the same question: the store holds
-  // a note's text keyed by its caller's href, so a hit IS "this is a note" and the text is the
-  // preview. A miss on a spine the store HAS scanned means the link is navigation -- a contents
+  // a note's text keyed by its caller's href, so a hit IS "this is a note" and says where the
+  // text is. A miss on a spine the store HAS scanned means the link is navigation -- a contents
   // link, a cross-reference -- and the list groups it separately.
   FootnotePreviews::Lookup lookup;
   const bool storeDecides = FootnotePreviews::cacheExists(epub->getCachePath()) &&
                             FootnotePreviews::spineResolved(epub->getCachePath(), currentSpineIndex) &&
                             lookup.open(epub->getCachePath(), epub.get(), currentSpineIndex);
-  std::string text;
   for (size_t i = 0; i < count; ++i) {
     const FootnoteEntry& entry = currentPageFootnotes[i];
-    const bool withText = i < info.previews.size() && heapHasBlockFor(kKeptFree);
-    const bool note = storeDecides ? lookup.find(entry.href, withText ? info.previews[i] : text)
+    if (storeDecides) info.textAt[i] = lookup.locate(entry.href);
+    const bool note = storeDecides ? info.textAt[i] != FootnotePreviews::NO_TEXT
                                    : FootnoteShape::isMarkerText(entry.number, strlen(entry.number));
     info.isNote[i] = note ? 1 : 0;
   }
   return info;
+}
+
+void EpubReaderActivity::openFootnoteList() {
+  PageLinkInfo links = pageLinkInfoForCurrentPage();
+  startActivityForResult(std::make_unique<EpubReaderFootnotesActivity>(
+                             renderer, mappedInput, currentPageFootnotes, epub ? epub->getCachePath() : std::string{},
+                             std::move(links.textAt), std::move(links.isNote)),
+                         [this](const ActivityResult& result) {
+                           if (!result.isCancelled) followListedLink(std::get<FootnoteResult>(result.data));
+                         });
 }
 
 bool EpubReaderActivity::nearChapterEndForBuildThrough() const {
@@ -9065,7 +9056,7 @@ EpubReaderActivity::PageNotes EpubReaderActivity::pageNotes() {
                 "PageNotes holds one entry for each link a page can carry");
   static_assert(Page::MAX_FOOTNOTES_PER_PAGE <= 256, "PageNotes indexes links in a uint8_t");
   PageNotes notes;
-  const PageLinkInfo info = pageLinkInfoForCurrentPage(/*withPreviews=*/false);
+  const PageLinkInfo info = pageLinkInfoForCurrentPage();
   for (size_t i = 0; i < info.isNote.size() && notes.count < PageNotes::kMaxLinks; ++i) {
     if (info.isNote[i]) notes.link[notes.count++] = static_cast<uint8_t>(i);
   }
@@ -10418,16 +10409,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
         if (currentPageFootnotes.size() == 1) {
           followLink(0);
         } else {
-          auto linkInfo = pageLinkInfoForCurrentPage();
-          startActivityForResult(
-              std::make_unique<EpubReaderFootnotesActivity>(renderer, mappedInput, currentPageFootnotes,
-                                                            std::move(linkInfo.previews), std::move(linkInfo.isNote)),
-              [this](const ActivityResult& result) {
-                if (!result.isCancelled) {
-                  const auto& footnoteResult = std::get<FootnoteResult>(result.data);
-                  followListedLink(footnoteResult);
-                }
-              });
+          openFootnoteList();
         }
       }
       break;
