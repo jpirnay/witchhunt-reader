@@ -553,12 +553,15 @@ class EpubReaderActivity final : public Activity {
     int marginLeft = 0;
     int contentTop = 0;
     BuildPageGray::Gray gray = BuildPageGray::Gray::None;
+    bool message = false;  // with a toggle notice over it (messageForPage_): in black and white, and not to stay
     // framesShipped() right after its push. While unchanged, the panel and the framebuffer still hold the page: a gray
     // pass or a popup ships a frame, a draw happens only in a pass that pushes, and the build's slices run under the
     // render lock in the lent block.
     uint32_t frame = 0;
   };
   BuildPageOnScreen buildPageOnScreen_;
+  // What displayBuildPage() is to draw over its next page, once (drawMessageInNextFrame).
+  std::string messageForPage_;
   // The page a build-through sent out in black and white, its gray owed once the buffer is back
   // (serviceBuildThroughGray, BuildThroughGate::owedGray). frame: framesShipped() after its
   // refresh; while unchanged, the panel still shows that page. shown.spine -1: nothing owed.
@@ -1323,6 +1326,13 @@ class EpubReaderActivity final : public Activity {
   bool applyBookReaderSettings(BookReaderSettings after);
   // The "Next profile" action: picks it and names it on the screen.
   void pickNextProfile();
+  // The profile's name, where the change opens the book again: the message would be dropped with this screen, so the
+  // next one of this book shows it (onEnter). Loop task.
+  struct NoticeAfterReopen {
+    std::string bookPath;
+    std::string text;
+  };
+  static NoticeAfterReopen noticeAfterReopen_;
   void openReaderMenu();
   // The reader bars over the page: Confirm, a centre tap and a status-bar tap open them; a key bound to the reader
   // menu still opens the full menu, which the bars reach through More. Drawn by the reader itself, which lays the page
@@ -1798,14 +1808,18 @@ class EpubReaderActivity final : public Activity {
   // A pending pre-render leaves the *next* page in the frame buffer; redraw the current page
   // so a screenshot (or any raw frame-buffer capture) matches what the user sees.
   bool redrawVisibleFrame() override;
+  // With the page a running build drew on the panel, which this can draw again with the text over it.
+  bool canDrawMessage() const override;
+  bool drawMessageInNextFrame(const char* text) override;
+  // The build's page is drawn once (buildDisplayedPage_), so a pass that finds nothing new drew nothing, and a notice
+  // over it stayed until the chapter was laid out (Murphy, 12 to 14 s).
+  void owePanelFrame() override;
   ScreenshotInfo screenshotInfo() const override;
   // " book=<path> spine=<i>/<count> page=<n>/<count> font=<family> font_pt=<size>", then with a
   // section loaded " chapter=<toc title> chapter_page=<n>/<total>[~] percent=<book %>" (1-based;
   // 0/0 while no section is loaded; ~ = the total is an estimate).
   void appendDebugState(std::string& out) const override;
-#if CP_SCREEN_WORK_QUERY
-  bool hasPendingScreenWork() override;
-#endif
+  bool hasPendingScreenWork(bool withPictures) override;
 #if SERIAL_TEST_API
   bool hasPendingBackgroundWork() override;
   const char* sendPageOnScreen() override;

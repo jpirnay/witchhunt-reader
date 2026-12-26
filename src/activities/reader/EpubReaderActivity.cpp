@@ -715,6 +715,13 @@ void EpubReaderActivity::onEnter() {
     return;
   }
 
+  if (!noticeAfterReopen_.text.empty()) {
+    const NoticeAfterReopen notice = std::exchange(noticeAfterReopen_, {});
+    if (notice.bookPath == epub->getPath()) {
+      ToggleNotice::showMessage(notice.text.c_str(), ToggleNotice::Stays::Briefly, /*afterFrame=*/true);
+    }
+  }
+
   // Configure screen orientation based on settings
   // NOTE: This affects layout math and must be applied before any render calls.
   {
@@ -3163,7 +3170,8 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
   // their placeholders and is drawn again.
   const BuildPageOnScreen shown = buildPageOnScreen_;
   buildPageOnScreen_ = {};
-  if (!section || shown.spine != currentSpineIndex || shown.page != section->currentPage || shown.hasImages) {
+  if (!section || shown.spine != currentSpineIndex || shown.page != section->currentPage || shown.hasImages ||
+      shown.message) {
     return false;
   }
   if (previewShown()) noteWholeSection();
@@ -3320,7 +3328,8 @@ bool EpubReaderActivity::askBuildPageGray() {
   const BuildPageGray::Pass pass = buildPageGrayPass();
   if (!section || !section->hasActiveBuild() || shown.spine != currentSpineIndex ||
       shown.page != section->currentPage ||
-      !BuildPageGray::whileBuilding(pass, getEffectiveTextAntiAliasing(), shown.hasImages, uiOverPage()) ||
+      !BuildPageGray::whileBuilding(pass, getEffectiveTextAntiAliasing(), shown.hasImages,
+                                    uiOverPage() || shown.message) ||
       shown.gray != BuildPageGray::Gray::None) {
     buildPageGrayDue_.store(false, std::memory_order_release);  // the page it was set for has gone, or has its gray
     return false;
@@ -4072,6 +4081,8 @@ bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
   return relayoutWithChangedSettings(stylesSwitchedOn);
 }
 
+EpubReaderActivity::NoticeAfterReopen EpubReaderActivity::noticeAfterReopen_;
+
 void EpubReaderActivity::pickNextProfile() {
   if (!epub) return;
   const ReadingProfiles profiles = ReadingProfiles::load();
@@ -4086,7 +4097,8 @@ void EpubReaderActivity::pickNextProfile() {
   snprintf(notice, sizeof(notice), "%s: %s", tr(STR_PROFILE), picked ? picked->name.c_str() : tr(STR_NONE_OPT));
   if (applyBookReaderSettings(
           bookReaderSettings(withChoice(settings_.own, choice, profiles), profiles, settings_.traits))) {
-    return;  // the book reopens: the message would be dropped with this screen
+    noticeAfterReopen_ = {epub->getPath(), notice};
+    return;
   }
   requestUpdate();
   ToggleNotice::showMessage(notice, ToggleNotice::Stays::Briefly, /*afterFrame=*/true);
@@ -6329,6 +6341,7 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
   const int orientedMarginRight = layout.marginRight;
   const int orientedMarginBottom = layout.marginBottom;
   const int orientedMarginLeft = layout.marginLeft;
+  std::string().swap(messageForPage_);  // the build whose page it was for has ended
 
   renderer.clearScreen();
 
@@ -7656,8 +7669,13 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
   // (askBuildPageGray()): the deferred one, or the Redraw pass where the build holds the secondary buffer (the C3s),
   // whose page goes out in black and white.
   const BuildPageGray::Pass grayPass = buildPageGrayPass();
+  const bool message = !messageForPage_.empty();
+  // The page as it is on the panel, with a message over it now, or to take one off: no turn for the ghosting budget.
+  const bool drawnForMessage =
+      message || (buildPageOnScreen_.message && buildPageOnScreen_.spine == currentSpineIndex &&
+                  buildPageOnScreen_.page == section->currentPage);
   const bool grayWhileBuilding =
-      BuildPageGray::whileBuilding(grayPass, getEffectiveTextAntiAliasing(), page.hasImages(), uiOverPage());
+      BuildPageGray::whileBuilding(grayPass, getEffectiveTextAntiAliasing(), page.hasImages(), uiOverPage() || message);
   const bool grayWithPush = grayWhileBuilding && grayPass == BuildPageGray::Pass::Restore;
   std::optional<ReaderUtils::OnePassTextScope> onePassText;
   if (grayWithPush) onePassText.emplace(onePassTextFor(page));
@@ -7699,9 +7717,16 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     // A page with pictures is drawn again once the build is done, with them; a page of text would come out the same.
     drawLiveOverlayOverPage(page, contentTop, /*redrawWhenBuilt=*/page.hasImages());
     if (capLsb) renderer.endGrayCapture();
+    if (message) {
+      GUI.drawPopup(renderer, messageForPage_.c_str(), /*overlayDisplayedFrame=*/false, PopupShip::Caller);
+      std::string().swap(messageForPage_);
+    }
     buildPageOnScreen_ = {currentSpineIndex, section->currentPage, page.hasImages(), layout.marginLeft, contentTop};
+    buildPageOnScreen_.message = message;
     HalDisplay::RefreshMode refreshMode;
-    if (forceHalfRefreshAfterPopup_) {
+    if (drawnForMessage && !forceHalfRefreshAfterPopup_) {
+      refreshMode = HalDisplay::FAST_REFRESH;
+    } else if (forceHalfRefreshAfterPopup_) {
       // First real page after the indexing popup: establish a clean baseline (see
       // forceHalfRefreshAfterPopup_) instead of compounding onto the popup's FAST refresh.
       forceHalfRefreshAfterPopup_ = false;
@@ -8076,8 +8101,7 @@ void EpubReaderActivity::appendDebugState(std::string& out) const {
 #endif
 }
 
-#if CP_SCREEN_WORK_QUERY
-bool EpubReaderActivity::hasPendingScreenWork() {
+bool EpubReaderActivity::hasPendingScreenWork(const bool withPictures) {
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return true;  // a render pass or a build slice has it: busy by definition
   // The page asked for not on the panel yet, a page turn handed to the render task, the page's gray still to come. A
@@ -8091,14 +8115,14 @@ bool EpubReaderActivity::hasPendingScreenWork() {
   if (reader.buildLive) {
     const BuildPageOnScreen& shown = buildPageOnScreen_;
     reader.buildPage.shown = shown.spine == currentSpineIndex && shown.page == section->currentPage;
-    reader.buildPage.hasImages = shown.hasImages;
-    // As keepBuildPageOnScreen() decides at the build's end; under the bars or a search's strip the page stays B/W.
-    reader.buildPage.grayOwed =
-        getEffectiveTextAntiAliasing() && !uiOverPage() && BuildPageGray::owedAtBuildEnd(shown.gray);
+    reader.buildPage.hasImages = shown.hasImages && withPictures;
+    // As keepBuildPageOnScreen() decides at the build's end; under the bars, a search's strip or a message the page
+    // stays B/W.
+    reader.buildPage.grayOwed = getEffectiveTextAntiAliasing() && !uiOverPage() && !shown.message && !shown.hasImages &&
+                                BuildPageGray::owedAtBuildEnd(shown.gray);
   }
   return PageComplete::screenWorkPending(reader);
 }
-#endif  // CP_SCREEN_WORK_QUERY
 
 #if SERIAL_TEST_API
 bool EpubReaderActivity::hasPendingBackgroundWork() {
@@ -8164,6 +8188,25 @@ const char* EpubReaderActivity::sendPageOnScreen() {
   return SerialTestApi::sendPage(onScreen) ? nullptr : "no memory";
 }
 #endif  // SERIAL_TEST_API
+
+bool EpubReaderActivity::canDrawMessage() const {
+  return section && section->hasActiveBuild() && !uiOverPage() && buildPageOnScreen_.spine == currentSpineIndex &&
+         buildPageOnScreen_.page == section->currentPage;
+}
+
+bool EpubReaderActivity::drawMessageInNextFrame(const char* text) {
+  if (!canDrawMessage()) return false;
+  messageForPage_ = text;
+  owePanelFrame();
+  requestUpdate();
+  return true;
+}
+
+void EpubReaderActivity::owePanelFrame() {
+  // Not oweBuildPageAfterOverlay(): the caller asks for the pass, which the build's next slice need not do again, and
+  // where the page is still to come its Indexing popup stays as it is.
+  buildDisplayedPage_ = -1;
+}
 
 bool EpubReaderActivity::redrawVisibleFrame() {
   // The display's own copy, where it knows the frame on the panel: no page to lay out and no picture to decode. It

@@ -96,18 +96,6 @@ the X3 and X4 only: the other boards have PSRAM.
   and the lowest free heap of that open was 50 KB.
 - Next step: only if a larger book fails there, lend the framebuffer for this call too.
 
-## Next Profile's name in a book of one very large chapter
-
-The name of the profile picked with Next Profile shows for two seconds (`ToggleNotice`). In a book with 369 KB in one
-chapter, both seen on 2026-12-26 with #1314:
-
-- On the X3 it never shows. The framebuffer is lent to the chapter's build, `ToggleNotice::service()` waits for it, and
-  after `kMaxWaitMs` (5 s) it drops the message.
-- On the Murphy it stays 12 to 14 s. `takeDownWhenDue()` asks for a frame, but the reader does not draw its page again
-  while that chapter is laid out.
-- Next step: for the second, a screen hook that owes the build's page (`EpubReaderActivity::oweBuildPageAfterOverlay()`)
-  in place of the bare `requestUpdate()`. For the first, show the name before the build borrows the buffer.
-
 ## Several layout changes in a row, before the chapter is laid out
 
 What is left for a book whose size or spacing changes again while the chapter is still being laid out for the change

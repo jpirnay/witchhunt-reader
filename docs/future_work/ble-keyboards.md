@@ -237,8 +237,7 @@ One concern per PR; each on X4 Pro, T5S3 and Picco (Murphy, X4 Classic, EEGO A4 
       reader's page complete as `CMD:IDLE:SCREEN` counts it, its frame and its gray), not 3 s after it came home. The
       3 s stays as the fallback for a screen that never settles. A book's open starts that wait again, so the radio no
       longer starts on a block that has been home since Home only to stop for the first section's build.
-      `Activity::hasPendingScreenWork()` is compiled with the pool (`-DCP_BLE_FRAMEBUFFER_POOL=1`, now linked by C3
-      release envs via `[ble_c3]` since #1036) as well as with the serial test API. The look-ahead the old settle let in gets nothing while the lend stands anyway. X3 with the Free2,
+      The look-ahead the old settle let in gets nothing while the lend stands anyway. X3 with the Free2,
       2026-11-30, a Page Back press into an unbuilt chapter (two runs): reclaim at +0.4 s (24 ms), the chapter built
       by +4.0-4.1 s, the radio on at +5.1-5.2 s (7.3 s before), the link by +8.6-9.0 s (10.5 s before); the presses in
       between were lost, every one after the link arrived. The 1.1 s from the block's return to the start is the
