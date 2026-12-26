@@ -43,7 +43,9 @@ measure every translation at every size. Still cut:
 - The longest titles at the Large size ("Netzwerknamen eingeben (SSID)"): 63 across all languages. Two small lines have
   no room in the 52 px header. In Classic, where the title stands between the clock and the battery, more of them, at
   Normal too.
-- The labels of the button hints ("Zurücksetzen", "Abbrechen"): a quarter of the width each, in the smallest face.
+- The labels of the button hints, where all four are long: a box takes the room its neighbours leave, and the arrow
+  before a word goes ("« Zurück") before a letter is cut. Left on the Murphy: 134 of 7,256 strips over all languages
+  (`HintLabelsTest`).
 - A list row's label beside its value, switch or arrow ("HTTPS-Prüfung", at Large "WLAN-Netzwerke"), the settings
   tabs ("Bedienung"), a section heading at Large ("Alternative Firmware-Updates"), and the Wi-Fi list's subtitle
   beside its title.

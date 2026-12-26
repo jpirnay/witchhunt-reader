@@ -109,10 +109,8 @@ not depend on authors.
   (`FileBrowserModel::orderAuthorBooks`, `MAX_ORDERED`). Cheap fallback: order by `pathOff`, which
   groups by folder.
 - **Remove inside an opened author** deletes the book, but its row stays until the rebuild the removal
-  starts finishes (`FileBrowserModel::openAuthor` does not check each book exists). Mark as read's
-  move to `/COMPLETED` marks the card changed, so the next visit to New or Authors rebuilds, but the
-  Stay branch of `FileBrowserActivity::doMarkAsRead` starts no build: the opened author keeps the
-  book's old path until then.
+  starts finishes (`FileBrowserModel::openAuthor` does not check each book exists). The same after Mark
+  as read has moved a book to `/COMPLETED`: until then its row has the old path.
 - **Move to folder and New folder** are not offered on New and Authors
   (`FileContextMenuActivity`: a fixed-order list returns before them): `moveToFolder` appends the
   row's entry, which is a path on those lists. Offer them once it appends the file's name.

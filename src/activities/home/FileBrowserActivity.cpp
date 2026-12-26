@@ -52,10 +52,17 @@
 #include "components/UITheme.h"
 #include "components/icons/folder.h"
 #include "fontIds.h"
+#include "util/ToggleNotice.h"
 
 namespace fui = freeink::ui;
 
 namespace {
+// Over the list once it is on the panel again. Drawn by the handler of a closed screen itself, a message was painted
+// over by the frame that follows every such handler, before it could be read.
+void sayOverList(const char* text, const ToggleNotice::Stays stays = ToggleNotice::Stays::UntilPress) {
+  ToggleNotice::showMessage(text, stays, /*afterFrame=*/true);
+}
+
 // The builder's resolver: the author the book lists already show, from details.bin when it is there
 // and from the book (and its sidecar) when not. False -- try again next build -- when that parse
 // could not run just now.
@@ -121,6 +128,8 @@ std::string getFileName(std::string filename);
 
 void FileBrowserActivity::onEnter() {
   lendForAuthorOrder(model.getMode() == Mode::Authors);
+  // A pass the screen before asked for may still run, on this one: not among rows that are being read.
+  RenderLock lock(*this);
   loadRows();
   // A tab switch or a folder opened inside the Library reads in place, with nothing new on screen until the rows are
   // there: a large folder whose index has to be built shows the busy indicator meanwhile (#1123). Not for the load
@@ -147,7 +156,6 @@ void FileBrowserActivity::onEnter() {
   const std::pair<int, int> gridThumb{cells.thumbWidth, cells.thumbHeight};
   coverLoader->configure(&gridThumb, 1, CoverGridLayout::kThumbCrop);
 
-  RenderLock lock(*this);
   UiListActivity::onEnter();
   if (libraryTabs()) app.on(ACTION_USER, &FileBrowserActivity::tabActionTrampoline, this);
   resetNavigation(selectedIndex);
@@ -155,6 +163,22 @@ void FileBrowserActivity::onEnter() {
 
 // Reads the rows of the list showing.
 void FileBrowserActivity::loadRows() { model.load(); }
+
+// The rows read again after the book at `from` was moved to `to` or deleted (""), or only what its row says has changed
+// (`to` = `from`); the selection stays where it was. New and Authors list what the index has, so they catch up with the
+// card by a build. Every change of the rows is made under the render lock: the render task draws from the same names,
+// the same open index file and the same resolved rows.
+void FileBrowserActivity::rereadRows(const std::string& from, const std::string& to) {
+  lendForAuthorOrder(model.getMode() == Mode::Authors);
+  {
+    RenderLock lock(*this);
+    bookRows.clear();
+    model.resultMoved(from, to);
+    model.load();
+    resetNavigation(nav.selected);
+  }
+  startLibraryBuildIfStale();
+}
 
 void FileBrowserActivity::onExit() {
   UiListActivity::onExit();
@@ -674,12 +698,14 @@ bool FileBrowserActivity::handleCustomInput() {
           // The rows are about to be replaced. Any contact still queued was aimed at the folder
           // we are leaving, and the list it would land in is a different one.
           mappedInput.flushTouchEvents();
-          model.setPath(std::move(parent));  // empty -> "/"
-          model.load();
-          const auto pos = oldPath.find_last_of('/');
-          const std::string dirName = oldPath.substr(pos + 1) + "/";
-          const size_t idx = model.findEntry(dirName);
-          resetNavigation((idx < model.entryCount()) ? static_cast<int>(idx) : 0);
+          const std::string dirName = oldPath.substr(oldPath.find_last_of('/') + 1) + "/";
+          {
+            RenderLock lock(*this);
+            model.setPath(std::move(parent));  // empty -> "/"
+            model.load();
+            const size_t idx = model.findEntry(dirName);
+            resetNavigation((idx < model.entryCount()) ? static_cast<int>(idx) : 0);
+          }
           requestUpdate();
         } else if (model.getMode() != Mode::Books) {
           // At root in a picker: cancel back to caller.
@@ -829,9 +855,12 @@ void FileBrowserActivity::activateSelected(const bool longPress) {
     child += entry.substr(0, entry.length() - 1);
     // As in the Back branch: drop contacts aimed at the folder we are leaving.
     mappedInput.flushTouchEvents();
-    model.setPath(std::move(child));
-    model.load();
-    resetNavigation();
+    {
+      RenderLock lock(*this);
+      model.setPath(std::move(child));
+      model.load();
+      resetNavigation();
+    }
     requestUpdate();
     return;
   }
@@ -910,9 +939,12 @@ void FileBrowserActivity::pageSelection(const int direction) {
   const int total = listCount();
   if (total <= 0) return;
   const int target = nav.selected + direction * listPageSize();
-  nav.selected = std::max(0, std::min(total - 1, target));
-  nav.top = nav.selected;
-  nav.followPending = false;
+  {
+    RenderLock lock(*this);  // the window is the render task's: see UiListActivity::showRowPage
+    nav.selected = std::max(0, std::min(total - 1, target));
+    nav.top = nav.selected;
+    nav.followPending = false;
+  }
   requestUpdate();
 }
 
@@ -1203,17 +1235,17 @@ void FileBrowserActivity::createFolderHere() {
 
         const bool made = Storage.mkdir(target.c_str(), /*pFlag=*/false);
         if (!made) {
-          RenderLock lock(*this);
-          renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-          GUI.drawPopup(renderer, tr(STR_NEW_FOLDER_FAILED));
+          sayOverList(tr(STR_NEW_FOLDER_FAILED));
         } else if (model.getMode() == Mode::Books) {
           // Books lists no folder without a book in it, so the new one is opened instead: that is
           // where its books go next.
           mappedInput.flushTouchEvents();
+          RenderLock lock(*this);
           model.setPath(target);
           model.load();
           resetNavigation();
         } else {
+          RenderLock lock(*this);
           model.load();
           const size_t idx = model.findEntry(std::string(safe) + "/");
           resetNavigation((idx < model.entryCount()) ? static_cast<int>(idx) : 0);
@@ -1231,20 +1263,17 @@ void FileBrowserActivity::createFolderHere() {
 // The book browser does not list a book's sidecars, so a book moved from there takes them along:
 // left behind, its cover and metadata corrections would be lost to it and invisible where they
 // stayed. All files lists them as files of their own, and moves exactly the one selected.
-void FileBrowserActivity::moveToFolder(const std::string& fullPath, const std::string& entry) {
+void FileBrowserActivity::moveToFolder(const std::string& fullPath) {
   const bool withSidecars = model.getMode() == Mode::Books;
   startActivityForResult(
       std::make_unique<FileBrowserActivity>(renderer, mappedInput, "/", std::string{}, Mode::PickFolder),
-      [this, fullPath, entry, withSidecars](const ActivityResult& res) {
+      [this, fullPath, withSidecars](const ActivityResult& res) {
         const auto* picked = res.isCancelled ? nullptr : std::get_if<FilePathResult>(&res.data);
         if (picked == nullptr) {
           requestUpdate();
           return;
         }
-        std::string target = picked->path;
-        if (target.empty()) target = "/";
-        if (target.back() != '/') target += "/";
-        target += entry;
+        const std::string target = FsHelpers::pathInFolder(picked->path, fullPath);
 
         const char* message = nullptr;
         if (target == fullPath) {
@@ -1261,15 +1290,11 @@ void FileBrowserActivity::moveToFolder(const std::string& fullPath, const std::s
         }
 
         if (message != nullptr) {
-          RenderLock lock(*this);
-          renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-          GUI.drawPopup(renderer, message);
+          sayOverList(message);
         } else {
           // The book keeps its reading position, bookmarks and history under the new path.
           BookRelocation::moved(fullPath, target);
-          bookRows.clear();
-          model.load();
-          resetNavigation(nav.selected);
+          rereadRows(fullPath, target);
         }
         requestUpdate();
       });
@@ -1313,10 +1338,7 @@ void FileBrowserActivity::removeFromRecents(const std::string& bookPath) {
       [this, bookPath](const ActivityResult& res) {
         if (!res.isCancelled) {
           RECENT_BOOKS.removeBook(bookPath);
-          RenderLock lock(*this);
-          bookRows.clear();
-          model.load();
-          resetNavigation(nav.selected);
+          rereadRows(bookPath, bookPath);
         }
         requestUpdate();
       });
@@ -1501,7 +1523,7 @@ void FileBrowserActivity::handleContextMenuAction(int action, const std::string&
     return;
   }
   if (actionEnum == Action::MoveTo) {
-    moveToFolder(fullPath, entry);
+    moveToFolder(fullPath);
     return;
   }
 
@@ -1518,40 +1540,46 @@ void FileBrowserActivity::handleContextMenuAction(int action, const std::string&
       uint8_t& view = mode == Mode::Recents ? APP_STATE.recentBooksView
                       : mode == Mode::Added ? APP_STATE.addedBooksView
                                             : APP_STATE.authorsView;
-      view = menuRes->browserView;
+      {
+        RenderLock lock(*this);
+        view = menuRes->browserView;
+        SETTINGS.showFileExtensions = menuRes->showFileExtensions;
+        bookRows.clear();
+        resetNavigation(nav.selected);
+      }
       APP_STATE.saveToFile();
-      SETTINGS.showFileExtensions = menuRes->showFileExtensions;
       SETTINGS.saveToFile();
-      bookRows.clear();
-      resetNavigation(nav.selected);
       requestUpdate();
       return;
     }
-    model.setSort(static_cast<CrossPointSettings::FILE_SORT_MODE>(menuRes->sortMode),
-                  static_cast<CrossPointSettings::FILE_SORT_DIRECTION>(menuRes->sortDirection));
+    {
+      RenderLock lock(*this);
+      model.setSort(static_cast<CrossPointSettings::FILE_SORT_MODE>(menuRes->sortMode),
+                    static_cast<CrossPointSettings::FILE_SORT_DIRECTION>(menuRes->sortDirection));
 
-    // Hidden-files visibility changes the set of entries, so reload from disk.
-    const bool hiddenChanged = (SETTINGS.showHiddenFiles != menuRes->showHiddenFiles);
-    SETTINGS.showHiddenFiles = menuRes->showHiddenFiles;
-    SETTINGS.showFileExtensions = menuRes->showFileExtensions;
-    // Only Browse Files offers the view; the other browsers hand back what they were given.
-    if (model.getMode() == Mode::Books) SETTINGS.fileBrowserView = menuRes->browserView;
-    SETTINGS.saveToFile();
-    // A row with no title of its own is titled by its filename, whose extension just may have
-    // changed.
-    bookRows.clear();
+      // Hidden-files visibility changes the set of entries, so reload from disk.
+      const bool hiddenChanged = (SETTINGS.showHiddenFiles != menuRes->showHiddenFiles);
+      SETTINGS.showHiddenFiles = menuRes->showHiddenFiles;
+      SETTINGS.showFileExtensions = menuRes->showFileExtensions;
+      // Only Browse Files offers the view; the other browsers hand back what they were given.
+      if (model.getMode() == Mode::Books) SETTINGS.fileBrowserView = menuRes->browserView;
+      // A row with no title of its own is titled by its filename, whose extension just may have
+      // changed.
+      bookRows.clear();
 
-    // Re-apply ordering. The SD index is built for a specific sort mode, so when it's
-    // active any sort change must re-open it (open() rebuilds on a mode mismatch);
-    // loadFiles() does that. Hidden-files visibility changes the entry set, so it also
-    // needs a full reload. Only the in-RAM small-folder case can re-sort in place.
-    if (hiddenChanged || model.usesIndex()) {
-      model.load();  // re-enumerate + (for the index) rebuild/reopen with the new mode
-    } else {
-      model.resort();
+      // Re-apply ordering. The SD index is built for a specific sort mode, so when it's
+      // active any sort change must re-open it (open() rebuilds on a mode mismatch);
+      // loadFiles() does that. Hidden-files visibility changes the entry set, so it also
+      // needs a full reload. Only the in-RAM small-folder case can re-sort in place.
+      if (hiddenChanged || model.usesIndex()) {
+        model.load();  // re-enumerate + (for the index) rebuild/reopen with the new mode
+      } else {
+        model.resort();
+      }
+      // Keep the selection in range after a reorder/reload.
+      resetNavigation(nav.selected);
     }
-    // Keep the selection in range after a reorder/reload.
-    resetNavigation(nav.selected);
+    SETTINGS.saveToFile();
     requestUpdate();
     return;
   }
@@ -1654,10 +1682,7 @@ void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
                              return;
                            }
                            // Stay — apply side effects then reload the list (file may have moved to /COMPLETED).
-                           BookFinished::applyFinishedBookSettings(fullPath, false);
-                           bookRows.clear();  // its row now says Finished
-                           model.load();
-                           resetNavigation(nav.selected);
+                           rereadRows(fullPath, BookFinished::applyFinishedBookSettings(fullPath, false));
                            requestUpdate(true);
                          });
 }
@@ -1678,12 +1703,10 @@ void FileBrowserActivity::doSetAsSleepCover(const std::string& fullPath) {
         return;
       }
       const bool success = BmpViewerActivity::setBmpFileAsSleepScreen(fullPath);
-      {
-        RenderLock lock(*this);
-        const char* msg = success ? tr(STR_SLEEP_SCREEN_SET) : tr(STR_FAILED_TO_SET_SLEEP_SCREEN);
-        // drawPopup ships the frame; preseed its refresh mode to HALF instead of shipping twice.
-        renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-        GUI.drawPopup(renderer, msg);
+      if (success) {
+        sayOverList(tr(STR_SLEEP_SCREEN_SET), ToggleNotice::Stays::Briefly);
+      } else {
+        sayOverList(tr(STR_FAILED_TO_SET_SLEEP_SCREEN));
       }
       requestUpdate();
     });
@@ -1711,6 +1734,7 @@ void FileBrowserActivity::doDeleteCache(const std::string& fullPath, const std::
       clearBookCacheIfNeeded(fullPath, keep);
       // The bookmarks went with the cache: the Bookmarks list forgets them now, not at its next open.
       if (keep == BookCache::Keep::Nothing) GLOBAL_BOOKMARKS.removeBySourcePath(fullPath);
+      RenderLock lock(*this);
       bookRows.clear();  // its cover went with the cache, and its progress unless it was kept
       LOG_INF("FBR", "Cache deleted for: %s", fullPath.c_str());
     }
@@ -1746,20 +1770,12 @@ void FileBrowserActivity::doRemove(const std::string& fullPath, const std::strin
                              }
                              if (deleted) {
                                LOG_DBG("FBR", "Deleted successfully");
-                               bookRows.clear();
-                               lendForAuthorOrder(model.getMode() == Mode::Authors);
-                               model.load();
-                               resetNavigation(nav.selected);
-                               startLibraryBuildIfStale();  // New and Authors catch up with the card
+                               rereadRows(fullPath, "");
                                requestUpdate(true);
                              } else {
                                // Said on screen too: the list as it was is all the user would see.
                                LOG_ERR("FBR", "Failed to delete: %s", fullPath.c_str());
-                               {
-                                 RenderLock lock(*this);
-                                 renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
-                                 GUI.drawPopup(renderer, tr(STR_DELETE_FAILED));
-                               }
+                               sayOverList(tr(STR_DELETE_FAILED));
                                requestUpdate();
                              }
                            } else {

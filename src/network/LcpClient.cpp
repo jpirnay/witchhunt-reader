@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "LcpStore.h"
+#include "network/BoundedText.h"
 #include "network/HttpDownloader.h"
 
 // Official release builds get the key from the release workflow; any other build carries none.
@@ -31,9 +32,7 @@ int postJson(const char* url, const std::string& body, std::string& response) {
   return HttpDownloader::request(
       "POST", url, HEADERS, body, nullptr,
       [&response](int /*status*/, const uint8_t* data, const size_t len) {
-        if (response.size() + len > MAX_RESPONSE) return false;
-        response.append(reinterpret_cast<const char*>(data), len);
-        return true;
+        return BoundedText::append(response, data, len, MAX_RESPONSE);
       },
       crosspoint::TlsPolicy::Strict);
 }

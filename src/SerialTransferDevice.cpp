@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <FileReplace.h>
 #include <FileRespell.h>
+#include <FolderWalk.h>
 #include <FsHelpers.h>
 #include <HalSystem.h>  // feedWatchdog()
 #include <Logging.h>
@@ -58,43 +59,16 @@ std::string uploadPartPath(const std::string& path) { return path + ".part"; }
 // `path` as the reader spells it, which is what it names a book's cache folder after.
 std::string cardPath(const std::string& path) { return "/" + FsHelpers::normalisePath(path); }
 
-// Recursively collect .epub paths, capped to keep RAM bounded on huge cards.
-constexpr size_t kMaxListed = 500;
-
-void collectEpubs(const std::string& dir, std::vector<std::string>& out) {
-  if (out.size() >= kMaxListed) return;
-  auto d = Storage.open(dir.c_str());
-  if (!d || !d.isDirectory()) {
-    if (d) d.close();
-    return;
-  }
-  d.rewindDirectory();
-  char name[256];
-  for (auto entry = d.openNextFile(); entry; entry = d.openNextFile()) {
-    entry.getName(name, sizeof(name));
-    if (name[0] == '.') {
-      entry.close();
-      continue;
-    }
-    std::string child = dir;
-    if (child.empty() || child.back() != '/') child += '/';
-    child += name;
-    const bool isDir = entry.isDirectory();
-    entry.close();
-    if (isDir) {
-      collectEpubs(child, out);
-    } else if (FsHelpers::hasEpubExtension(std::string_view{name})) {
-      out.push_back(child);
-      if (out.size() >= kMaxListed) break;
-    }
-  }
-  d.close();
-}
+// How long the host hears nothing while no book is found. MicroReader's Calibre plugin gives up after 5 s.
+constexpr unsigned long kListQuietMs = 2000;
 }  // namespace
 
 SerialTransferDevice::SerialTransferDevice() : protocol_(*this) {}
 
-bool SerialTransferDevice::poll() { return protocol_.poll(); }
+bool SerialTransferDevice::poll() {
+  hostGone_ = false;
+  return protocol_.poll();
+}
 
 void SerialTransferDevice::dropByte() {
   if (!lookahead_.empty()) {
@@ -158,13 +132,13 @@ void SerialTransferDevice::writeBytes(const uint8_t* data, size_t len) {
   // over the remainder so we never drop; bail only if the host appears gone.
   size_t sent = 0;
   unsigned long lastProgressMs = millis();
-  while (sent < len) {
+  while (sent < len && !hostGone_) {
     const size_t n = logSerial.write(data + sent, len - sent);
     if (n > 0) {
       sent += n;
       lastProgressMs = millis();
     } else {
-      if (millis() - lastProgressMs > kWriteStallAbortMs) break;  // host vanished
+      hostGone_ = millis() - lastProgressMs > kWriteStallAbortMs;
       HalSystem::feedWatchdog();
       vTaskDelay(1);
     }
@@ -295,10 +269,10 @@ bool SerialTransferDevice::listDirBegin(const std::string& path) {
 }
 
 bool SerialTransferDevice::listDirNext(serialtransfer::DirEntry& out) {
+  char name[FsHelpers::MAX_FILE_NAME_BYTES];
   HalFile entry = dirHandle_.openNextFile();
+  while (entry && entry.getName(name, sizeof(name)) == 0) entry = dirHandle_.openNextFile();
   if (!entry) return false;  // end of directory
-  char name[256];
-  entry.getName(name, sizeof(name));
   out.name = name;
   out.isDir = entry.isDirectory();
   out.size = out.isDir ? 0 : static_cast<uint32_t>(entry.size());
@@ -309,8 +283,10 @@ bool SerialTransferDevice::listDirNext(serialtransfer::DirEntry& out) {
   return true;
 }
 
-void SerialTransferDevice::listDirEnd() {
+bool SerialTransferDevice::listDirEnd() {
+  const bool whole = dirHandle_ && !dirHandle_.listingCut();
   if (dirHandle_) dirHandle_.close();
+  return whole;
 }
 
 bool SerialTransferDevice::renameFile(const std::string& src, const std::string& dst) {
@@ -329,29 +305,57 @@ bool SerialTransferDevice::makeDir(const std::string& path) {
   return ok;
 }
 
-std::vector<serialtransfer::BookEntry> SerialTransferDevice::listBooks() {
-  emitStatus("Listing books...");
-  RecentBooksStore::Lookup recents;  // the list's table read once for every book's lookup below
-  std::vector<std::string> paths;
-  collectEpubs("/", paths);
+struct SerialTransferDevice::BookWalk {
+  SerialTransferDevice& device;
+  const serialtransfer::BookSink found;
+  void* const foundCtx;
+  RecentBooksStore::Lookup recents{};  // the list's table read once for every book's lookup
+  unsigned long lastSentMs = millis();
+  unsigned books = 0;
 
-  std::vector<serialtransfer::BookEntry> out;
-  out.reserve(paths.size());
-  for (const auto& p : paths) {
-    serialtransfer::BookEntry e;
-    e.path = p;
-    // Use cached metadata if this book has been opened before; otherwise leave
-    // title/author empty (the host falls back to the filename). No metadata
-    // opens here — that would risk OOM on large folders.
-    RecentBook cached;
-    if (recents.find(p, cached)) {
-      e.title = cached.title;
-      e.author = cached.author;
+  // Asked at each file and folder: keeps the host waiting, and says whether there still is one.
+  bool goOn() {
+    if (millis() - lastSentMs >= kListQuietMs) {
+      const uint8_t blank = ' ';
+      device.writeBytes(&blank, 1);
+      lastSentMs = millis();
     }
-    out.push_back(std::move(e));
+    return !device.hostGone_;
   }
-  emitStatus("Listed %u book(s)", static_cast<unsigned>(out.size()));
-  return out;
+
+  static bool hidden(const std::string& path) { return path[path.rfind('/') + 1] == '.'; }
+
+  static bool enter(const std::string& path, void* ctx) {
+    static_cast<BookWalk*>(ctx)->goOn();
+    return !hidden(path);
+  }
+
+  static bool visit(const std::string& path, void* ctx) {
+    auto& walk = *static_cast<BookWalk*>(ctx);
+    if (!walk.goOn()) return false;
+    if (hidden(path) || !FsHelpers::hasEpubExtension(path)) return true;
+    serialtransfer::BookEntry book;
+    book.path = path;
+    // Title and author of a book that has been opened before; otherwise they stay empty, and the host falls back to the
+    // file name. No book is opened for them.
+    RecentBook recent;
+    if (walk.recents.find(path, recent)) {
+      book.title = std::move(recent.title);
+      book.author = std::move(recent.author);
+    }
+    walk.found(walk.foundCtx, book);
+    walk.lastSentMs = millis();
+    ++walk.books;
+    return !walk.device.hostGone_;
+  }
+};
+
+bool SerialTransferDevice::listBooks(const serialtransfer::BookSink found, void* ctx) {
+  emitStatus("Listing books...");
+  BookWalk walk{*this, found, ctx};
+  const bool whole = FolderWalk::eachFile("/", BookWalk::visit, &walk, BookWalk::enter);
+  emitStatus(whole ? "Listed %u book(s)" : "Listed %u book(s), not all", walk.books);
+  return whole;
 }
 
 bool SerialTransferDevice::removeFile(const std::string& path) {

@@ -6,7 +6,9 @@
 #include <atomic>
 
 #include "MappedInputManager.h"
+#include "UiFontScale.h"
 #include "components/UIThemeTokens.h"
+#include "components/UiFontSlots.h"
 #include "fontIds.h"
 
 inline freeink::ui::GfxRendererTarget makeUiTarget(const GfxRenderer& renderer) {
@@ -14,6 +16,7 @@ inline freeink::ui::GfxRendererTarget makeUiTarget(const GfxRenderer& renderer) 
   target.setFont(freeink::ui::GfxRendererTarget::FONT_SMALL, SMALL_FONT_ID);
   target.setFont(freeink::ui::GfxRendererTarget::FONT_BODY, UI_10_FONT_ID);
   target.setFont(freeink::ui::GfxRendererTarget::FONT_TITLE, UI_12_FONT_ID);
+  target.setFont(FONT_SLOT_FIT, FIT_SMALL_FONT_ID);
   return target;
 }
 

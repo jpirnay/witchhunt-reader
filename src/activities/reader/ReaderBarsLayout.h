@@ -335,11 +335,11 @@ inline fui::Rect sheetRect(const fui::Rect& area, const Model& model, const Metr
 // The band of a folded sheet: its row where the whole sheet has it, the line that says how to unfold it, and a gap and
 // a rule above and below. The whole sheet has room for both rules and the line: its own rule, and the tab bar.
 inline fui::Rect foldRect(const fui::Rect& area, const Model& model, const Metrics& metrics) {
-  const int16_t row =
-      ReaderLayoutSheet::rowTop(sheetRect(area, model, metrics), metrics.sheet, static_cast<uint8_t>(model.foldedRow));
+  const auto row = static_cast<uint8_t>(model.foldedRow);
+  const int16_t top = ReaderLayoutSheet::rowTop(sheetRect(area, model, metrics), metrics.sheet, row);
   const int edge = metrics.sheet.gap + metrics.rule;
-  return fui::Rect{area.x, static_cast<int16_t>(row - edge), area.width,
-                   static_cast<int16_t>(metrics.sheet.row + metrics.hint + 2 * edge)};
+  return fui::Rect{area.x, static_cast<int16_t>(top - edge), area.width,
+                   static_cast<int16_t>(ReaderLayoutSheet::rowHeight(metrics.sheet, row) + metrics.hint + 2 * edge)};
 }
 
 // The line under the row in `band`, half the gap clear of the row and of the rule.

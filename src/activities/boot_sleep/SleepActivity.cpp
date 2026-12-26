@@ -877,7 +877,12 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
           const int currentSpineIndex = record->spineIndex;
           const int currentPage = record->page;
           const int pageCount = record->pageCount;
-          if (pageCount > 0) {
+          if (pageCount == EpubProgressRecord::kShareParts) {
+            // Left before the chapter was laid out: no page of it has a number yet.
+            const int tocIndex = epub.getTocIndexForSpineIndex(currentSpineIndex);
+            if (tocIndex != -1) info.chapterName = epub.getTocItem(tocIndex).title;
+            info.progressText = info.chapterName;
+          } else if (pageCount > 0) {
             // Rounded as the "%.0f" of the translated strings below rounded the float it was; 100 on the book's last
             // page only, as Home has it (BookEnd).
             const int shownPercent = BookEnd::pagePercent(

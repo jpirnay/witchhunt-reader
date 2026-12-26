@@ -132,6 +132,7 @@ class FileBrowserActivity final : public UiListActivity {
   void composeLibraryTabBar(UiScreen& screen);
   static void tabActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   void loadRows();
+  void rereadRows(const std::string& from, const std::string& to);
   [[nodiscard]] ReturnHint returnHint(std::string selectName) const;
   std::array<int, LIBRARY_TAB_COUNT> tabRows{};
   std::string booksPath = "/";
@@ -149,7 +150,7 @@ class FileBrowserActivity final : public UiListActivity {
   void pageSelection(int direction);
   bool moveInCoverGrid(MappedInputManager::Button button);
   void createFolderHere();
-  void moveToFolder(const std::string& fullPath, const std::string& entry);
+  void moveToFolder(const std::string& fullPath);
   bool confirmOpensOptions() const;
   bool managesFiles() const;
   ReturnTo returnTarget() const;
