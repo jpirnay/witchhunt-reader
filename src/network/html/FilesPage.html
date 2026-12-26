@@ -2197,8 +2197,9 @@
   <script>
 <!--#include file="shared/FileNames.js.inc" -->
 
-    // get current path from query parameter
-    const currentPath = decodeURIComponent(new URLSearchParams(window.location.search).get('path') || '/');
+    // The folder this page lists. URLSearchParams has decoded it: decoding it again threw on a folder named "100%"
+    // and took "a%20b" for "a b".
+    const currentPath = new URLSearchParams(window.location.search).get('path') || '/';
     if (currentPath !== '/') {
       const leaf = currentPath.split('/').filter(Boolean).pop();
       if (leaf) document.title = leaf + ' - Files - %%CROSSPOINT%%';
