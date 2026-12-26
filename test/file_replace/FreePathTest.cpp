@@ -31,6 +31,17 @@ TEST_F(FreePathTest, ANameInOtherCaseIsTheSameOneOnTheCard) {
   EXPECT_EQ(FreePath::of("/Poems.epub"), "/Poems (1).epub");
 }
 
+// A name the card gave an error for may be another book's: exists() answers false for it.
+TEST_F(FreePathTest, NoNameWhenTheCardCannotSay) {
+  Storage.put("/Poems.epub", "one");
+  Storage.failLookup.insert(HalStorage::key("/Poems.epub"));
+  EXPECT_EQ(FreePath::of("/Poems.epub"), "");
+  Storage.failLookup.clear();
+  Storage.put("/Poems (1).epub", "two");
+  Storage.failLookup.insert(HalStorage::key("/Poems (1).epub"));
+  EXPECT_EQ(FreePath::of("/Poems.epub"), "");
+}
+
 // The dot in a folder's name is no extension.
 TEST_F(FreePathTest, TheNumberGoesBeforeTheExtensionOfTheFileOnly) {
   Storage.put("/Vol. 2/README", "one");
