@@ -185,7 +185,7 @@ void HalPowerManager::ensureFullSpeed() {
   const bool wasWaveformLow = waveformLowPower_;
   isLowPower = false;
   waveformLowPower_ = false;
-  // The change is made under the mutex too: on a dual-core board the render task may be lowering the clock right now.
+  // The change is made under the mutex too: the render task may be lowering the clock right now.
   const int current = getCpuFrequencyMhz();
   const bool raised = current < normalFreq && changeClock(normalFreq);
   xSemaphoreGive(modeMutex);
