@@ -81,6 +81,20 @@ TEST_F(BookCacheTest, KeepReadingStateLeavesOnlyTheReadersFiles) {
   }
 }
 
+// Copies of the reader's files an enciphering cut short left (book_protection::encipherCache()).
+TEST_F(BookCacheTest, TheCopiesOfACutEncipheringAreKept) {
+  file("book.bin");
+  file("plain/progress.bin", "position");
+  file("plain/whole", "");
+  EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::ReadingState));
+  EXPECT_EQ("position", read("plain/progress.bin"));
+  EXPECT_TRUE(has("plain/whole"));
+  EXPECT_FALSE(has("book.bin"));
+
+  EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::Nothing));
+  EXPECT_FALSE(fs::exists(dir_));
+}
+
 TEST_F(BookCacheTest, KeepCoversLeavesTheImagesAndNothingElse) {
   fillLikeAReadBook();
   EXPECT_TRUE(BookCache::clear(dir_, BookCache::Keep::Nothing, /*keepCovers=*/true));

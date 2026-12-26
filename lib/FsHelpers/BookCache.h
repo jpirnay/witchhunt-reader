@@ -35,6 +35,11 @@ enum class Removal : uint8_t {
 // (HeldFolder): beside 300 book folders on the X3 a file goes in 20 ms instead of 50.
 inline constexpr char kSetAsideFolder[] = "aside_0";
 
+// A folder in a protected book's cache folder, there only while an older one is being enciphered: copies of the
+// reader's own files in the clear (book_protection::encipherCache()). After a cut they can be the only ones, so a clear
+// that keeps the reading state keeps it too.
+inline constexpr char kPlainStateFolder[] = "plain";
+
 // The reader's own files: where the book was left (progress.bin) and the link Back stack that
 // leads back from there (linkstack.bin), its bookmarks (bookmarks.bin), which document id the
 // KOReader sync server keeps it under (koreader_syncmethod.txt), learned from the server, and the

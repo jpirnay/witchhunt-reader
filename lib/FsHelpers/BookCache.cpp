@@ -65,7 +65,8 @@ Sweep sweepFolder(const std::string& path, const unsigned long startMs, const un
 // book is thrown forward to that record at the next sync.
 bool isReadingState(const std::string_view name) {
   return name == "progress.bin" || name == "linkstack.bin" || name == "bookmarks.bin" || name == "kosync_push.bin" ||
-         name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin";
+         name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin" ||
+         name == kPlainStateFolder;
 }
 
 bool isCoverImage(const std::string_view name) {
