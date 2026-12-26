@@ -1,5 +1,6 @@
 #include "SecureHttpClient.h"
 
+#include <HeapFit.h>
 #include <Logging.h>
 #include <UrlTarget.h>
 #include <WiFi.h>
@@ -341,8 +342,8 @@ int SecureHttpClient::transact(const char* method, const Url& u, const uint8_t* 
 
 SecureHttpClient::LineRead SecureHttpClient::readLine(std::string& line, uint32_t deadline) {
   line.clear();
-  // Past MAX_LINE the bytes are read and dropped up to the line end, so the line costs no more memory
-  // and the response stays in step for the lines after it.
+  // Past MAX_LINE, or what the heap has a block for, the bytes are read and dropped up to the line
+  // end, so the line costs no more memory and the response stays in step for the lines after it.
   bool overlong = false;
   while (static_cast<int32_t>(millis() - deadline) < 0) {
     while (_client->available() > 0) {
@@ -359,7 +360,7 @@ SecureHttpClient::LineRead SecureHttpClient::readLine(std::string& line, uint32_
         if (!line.empty() && line.back() == '\r') line.pop_back();
         return LineRead::Complete;
       }
-      if (line.size() >= MAX_LINE) {
+      if (overlong || line.size() >= MAX_LINE || !heapReserveFor(line, 1)) {
         overlong = true;
         continue;
       }
@@ -405,22 +406,28 @@ bool SecureHttpClient::readResponseHead(ResponseMeta& meta, const uint32_t deadl
     if (lineRead == LineRead::Failed) return false;
     if (line.empty()) return true;  // end of headers
     const size_t colon = line.find(':');
-    if (colon == std::string::npos) continue;
+    if (colon == std::string::npos) {
+      // Cut for want of heap before its name was over, a line may be any header, one this client acts on included.
+      if (lineRead == LineRead::Overlong && line.size() < MAX_LINE) return false;
+      continue;
+    }
     std::string name = toLowerAscii(line.substr(0, colon));
     if (lineRead == LineRead::Overlong) {
-      // Only its first MAX_LINE bytes arrived. Harmless for a header this client ignores; one it acts
+      // Only its start was kept. Harmless for a header this client ignores; one it acts
       // on would be acted on cut short (a Location sending the request somewhere else), so the
       // response is refused.
       if (isUsedHeader(name)) {
-        LOG_ERR("HTTP", "%s header longer than %u B, response refused", name.c_str(), static_cast<unsigned>(MAX_LINE));
+        LOG_ERR("HTTP", "%s header cut at %u B, response refused", name.c_str(), static_cast<unsigned>(line.size()));
         return false;
       }
-      LOG_DBG("HTTP", "%s header longer than %u B, skipped", name.c_str(), static_cast<unsigned>(MAX_LINE));
+      LOG_DBG("HTTP", "%s header cut at %u B, skipped", name.c_str(), static_cast<unsigned>(line.size()));
       continue;
     }
-    std::string value = line.substr(colon + 1);
-    while (!value.empty() && value.front() == ' ') value.erase(value.begin());
-    if (deliverHeaders) _headerSink(line.substr(0, colon), value);
+    const std::string sentName = deliverHeaders ? line.substr(0, colon) : std::string();
+    // In place: a copy needs a second block of the line's size.
+    line.erase(0, std::min(line.find_first_not_of(' ', colon + 1), line.size()));
+    const std::string& value = line;
+    if (deliverHeaders) _headerSink(sentName, value);
     if (name == "content-length") {
       contentLength = strtol(value.c_str(), nullptr, 10);
     } else if (name == "transfer-encoding") {
@@ -583,15 +590,28 @@ int SecureHttpClient::get(const std::string& url, const BodySink& sink, const Pr
 int SecureHttpClient::request(const char* method, const std::string& url, const std::string& body) {
   _body.clear();
   _bodyTruncated = false;
-  const auto sink = [this](const uint8_t* d, size_t n) {
+  bool refusedByHeap = false;
+  const auto sink = [this, &refusedByHeap](const uint8_t* d, size_t n) {
+    // Nothing is added after a cut, or a later piece that fits would close the gap unseen.
+    if (_bodyTruncated) return true;
     if (_maxBufferedBody > 0 && _body.size() + n > _maxBufferedBody) {
       n = _maxBufferedBody - _body.size();
       _bodyTruncated = true;
     }
+    // The server decides how long the answer is, and a string that cannot grow restarts the C3 (-fno-exceptions).
+    if (!heapReserveFor(_body, n)) {
+      _bodyTruncated = true;
+      refusedByHeap = true;
+      return true;
+    }
     _body.append(reinterpret_cast<const char*>(d), n);
     return true;
   };
-  return request(method, url, body, sink);
+  const int status = request(method, url, body, sink);
+  if (!refusedByHeap) return status;
+  LOG_ERR("HTTP", "No room for the whole answer; kept %u B", static_cast<unsigned>(_body.size()));
+  // An empty body means something to a caller: a sync server with nothing stored sends one.
+  return status >= 200 && status < 300 && _body.empty() ? static_cast<int>(ERR_NO_MEMORY) : status;
 }
 
 int SecureHttpClient::request(const char* method, const std::string& url, const std::string_view body,

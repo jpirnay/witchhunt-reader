@@ -99,8 +99,9 @@ class SecureHttpClient {
   // Leave out the per-request trace line for requests that got a response (failures still log it),
   // for a transfer made of many small requests that logs one summary instead.
   void setQuietRequests(bool quiet) { _quietRequests = quiet; }
-  // request() keeps at most this many body bytes (0: no limit) and reads the rest off the
-  // connection without storing it, so the status and the start of the body still arrive.
+  // request() keeps at most this many body bytes (0: no limit), and never more than the heap has a
+  // block for. It reads the rest off the connection without storing it, so the status and the start
+  // of the body still arrive.
   // bodyTruncated() says whether anything was dropped. For callers that expect a small reply but
   // may be pointed at a server that sends a large page instead.
   void setMaxBufferedBody(size_t bytes) { _maxBufferedBody = bytes; }
@@ -134,6 +135,8 @@ class SecureHttpClient {
   int PUT(const std::string& url, const std::string& body) { return request("PUT", url, body); }
 
   const std::string& getBody() const { return _body; }
+  // Moves the body out: a copy needs a second block of its size.
+  std::string takeBody() { return std::move(_body); }
   bool bodyTruncated() const { return _bodyTruncated; }
   // The current (inside a body sink) or last response: status, Content-Length (-1 when absent),
   // Content-Range, and the URL it came from after redirects. All set before the first body byte.
@@ -179,6 +182,7 @@ class SecureHttpClient {
     ERR_TOO_MANY_REDIRECTS = -5,
     ERR_ABORTED = -6,
     ERR_TRUNCATED = -7,
+    ERR_NO_MEMORY = -8,  // buffered request() only: the heap had no room for any of a 2xx answer's body
   };
 
  private:
@@ -318,7 +322,8 @@ class SecureHttpClient {
   std::string _lastUrl;
   bool _lastInsecure = false;
 
-  // What a header or chunk-size line keeps (readLine()). A longer line is read past, not refused:
+  // The most a header or chunk-size line keeps (readLine()), less where the heap has no block for
+  // it. A longer line is read past, not refused:
   // GitHub's release-download 302 carries a 4174 B Content-Security-Policy line (2026-11-11).
   static constexpr size_t MAX_LINE = 4096;
   // Body read buffer. 2 KB (was 512) so we drain wolfSSL's decrypted TLS records
