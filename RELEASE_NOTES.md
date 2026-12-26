@@ -49,7 +49,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Tables:** columns are as wide as their text needs, cells stand where the book aligns them, and a long word no longer
   runs over the next cell or off the page. Header cells that stand before a table's first row are shown, and a row that
   starts inside an unfinished cell no longer hangs the reader (#1309). A cell's lines follow your line spacing; at 80 and
-  90 % they ran over the row below (#1315).
+  90 % they ran over the row below (#1315). A word the book's stylesheet sets in bold is no longer cut in two where its
+  column could have the room (#1321).
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
@@ -74,6 +75,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   it landed far ahead and saved that place. Starting or stopping Auto Turn could do the same.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
   (#1311).
+- **One cause of restarts while a chapter is laid out** is gone (#1322). With little memory left, splitting a word at
+  the end of a line took a larger block without asking whether there was one.
 - **A page with only a picture stays on the screen** when you change the font or turn the reader. It went to the text
   after the picture.
 - **The reader bars over a picture page** no longer let the picture shine through.
