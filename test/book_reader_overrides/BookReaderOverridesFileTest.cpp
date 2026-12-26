@@ -138,9 +138,24 @@ TEST_F(BookReaderOverridesFileTest, AFileOfAnotherKindIsNotRead) {
   EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::None);
 
   bytes = fileWith(BookReaderOverrides::kFieldCount, 1);
-  bytes[2] = 2;  // a format version this firmware does not know
+  bytes[2] = 0;  // no version there ever was
   writeBytes(bytes);
   EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::None);
+  EXPECT_TRUE(BookReaderOverridesFile::save(dir_, someSettings())) << "and may be written over";
+}
+
+// After going back to an older firmware: the file is not read, and not lost.
+TEST_F(BookReaderOverridesFileTest, AFileInTheFormatOfANewerFirmwareIsLeftAsItIs) {
+  std::string bytes = fileWith(BookReaderOverrides::kFieldCount, 1);
+  bytes[2] = 2;
+  writeBytes(bytes);
+  BookReaderOverrides read;
+  EXPECT_EQ(BookReaderOverridesFile::load(dir_, read), Loaded::Failed);
+  EXPECT_EQ(read, BookReaderOverrides{});
+  EXPECT_FALSE(BookReaderOverridesFile::save(dir_, someSettings()));
+  EXPECT_FALSE(BookReaderOverridesFile::save(dir_, BookReaderOverrides{})) << "nor removed";
+  std::ifstream file(path(), std::ios::binary);
+  EXPECT_EQ(std::string(std::istreambuf_iterator<char>(file), {}), bytes);
 }
 
 TEST_F(BookReaderOverridesFileTest, AFileFromAnOlderFirmwareLeavesTheLaterFieldsFollowingTheSettings) {
