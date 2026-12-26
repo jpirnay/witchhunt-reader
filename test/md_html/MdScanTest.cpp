@@ -356,6 +356,21 @@ TEST(MdScan, EveryRangeOfALongFileToo) {
   }
 }
 
+// Lines longer than the buffer that are not what their first piece looks like.
+TEST(MdScan, HeadingsBehindLongLines) {
+  const std::string code = "```{ " + repeat("\"key\": 1, ", 5000) + "}```\n";
+  const std::string pad(3000, ' ');
+  const std::string table = "| a" + pad + "|\n|" + std::string(3000, '-') + "|\n| b" + pad + "|\n";
+  for (const std::string& before :
+       {code, "text\n" + code, "> " + code, table, std::string(5000, '-') + " text\n", "```\n" + table + "```\n"}) {
+    const std::string text = before + "\n# One\n\n" + before + "\n# Two\n";
+    const Scanned scanned = scan(text);
+    ASSERT_EQ(scanned.headings.size(), 2u) << before.substr(0, 20);
+    EXPECT_EQ(scanned.headings[0], (Heading{static_cast<uint32_t>(before.size() + 1), 0, "One"}));
+    expectRangesToMakeTheFile(text, true);
+  }
+}
+
 // Whatever the bytes, the HTML is well-formed and its text is what the writer counted.
 TEST(MdScan, RandomBytes) {
   const std::string kMarks = "#*_`~[]()!<>|-+\\ \t\n\n\n1.:&ax";
@@ -365,6 +380,7 @@ TEST(MdScan, RandomBytes) {
     const size_t size = seed % 50 == 0 ? 6000 : 1 + random() % 300;
     while (text.size() < size) {
       text += random() % 16 == 0 ? static_cast<char>(random()) : kMarks[random() % kMarks.size()];
+      if (seed % 50 == 0 && random() % 100 == 0) text += std::string(random() % 3000, kMarks[random() % kMarks.size()]);
     }
     SCOPED_TRACE("seed " + std::to_string(seed));
     md_test::StringPrint out;

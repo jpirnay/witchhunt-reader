@@ -298,16 +298,33 @@ TEST(MdHtmlWriter, MarksUnderAHeaderLongerThanTheBuffer) {
   for (const size_t each : {500, 1100, 2100, 5000}) {
     const std::string marks = std::string(each, '-');
     EXPECT_EQ(html("| a | b |\n| " + marks + " | " + marks + " |\n| c | d |\n\nAfter."), header + body) << each;
-    // Without pipes at its sides the header is a paragraph until the marks come, and stays one where the first piece of
-    // them has no pipe.
-    EXPECT_EQ(html("a | b\n" + marks + " | " + marks + "\nc | d\n\nAfter."),
-              each < MdLines::kBytes ? header + body : "<p>a | b</p>\n<hr/>\n<p>c | d</p>\n<p>After.</p>\n")
-        << each;
-    // The header is padded as they are, and one longer than the buffer is written before they are seen.
+    EXPECT_EQ(html("a | b\n" + marks + " | " + marks + "\nc | d\n\nAfter."), header + body) << each;
+    // The header is padded as they are, and its rows.
     const std::string pad(each, ' ');
-    const std::string table = html("| a" + pad + "| b" + pad + "|\n|" + marks + "|" + marks + "|\n| c | d |\n\nAfter.");
-    EXPECT_TRUE(table.ends_with("</tr>\n" + body)) << each << ": " << table;
+    EXPECT_EQ(
+        html("| a" + pad + "| b" + pad + "|\n|" + marks + "|" + marks + "|\n| c" + pad + "| d" + pad + "|\n\nAfter."),
+        header + body)
+        << each;
+    EXPECT_EQ(html("a" + pad + "| b\n" + marks + "|" + marks + "\nc" + pad + "| d\n\nAfter."), header + body) << each;
   }
+}
+
+// The columns behind the first pieces' worth of marks have their alignment too.
+TEST(MdHtmlWriter, APaddedTablesColumnsAreAligned) {
+  const std::string pad(1500, ' ');
+  const std::string marks(1500, '-');
+  EXPECT_EQ(html("| a" + pad + "| b" + pad + "| c" + pad + "|\n| :" + marks + " | :" + marks + ": | " + marks +
+                 ": |\n| d | e | f |"),
+            "<table>\n<tr><th align=\"left\"><b>a</b></th><th align=\"center\"><b>b</b></th>"
+            "<th align=\"right\"><b>c</b></th></tr>\n"
+            "<tr><td align=\"left\">d</td><td align=\"center\">e</td><td align=\"right\">f</td></tr>\n</table>\n");
+}
+
+// Not padding: a table drawn in a block of code.
+TEST(MdHtmlWriter, SpacesInCodeStay) {
+  const std::string line = "| a" + std::string(3000, ' ') + "| b |";
+  EXPECT_EQ(html("```\n" + line + "\n```"), "<pre>" + line + "</pre>\n");
+  EXPECT_EQ(html("> ```\n> " + line + "\n> ```"), "<blockquote>\n<pre>" + line + "</pre>\n</blockquote>\n");
 }
 
 TEST(MdHtmlWriter, ARuleLongerThanTheBuffer) {
@@ -318,6 +335,35 @@ TEST(MdHtmlWriter, FencesLongerThanTheBuffer) {
   const std::string fence(5000, '`');
   EXPECT_EQ(html(fence + "\ncode\n" + fence + "\ntext"), "<pre>code</pre>\n<p>text</p>\n");
   EXPECT_EQ(html("~~~ " + std::string(5000, 'x') + "\ncode\n~~~\ntext"), "<pre>code</pre>\n<p>text</p>\n");
+}
+
+// The first piece of the line is nothing but marks; the text comes in a later one.
+TEST(MdHtmlWriter, TextBehindMarksLongerThanTheBufferStays) {
+  std::string spaced;
+  for (int i = 0; i < 1500; ++i) spaced += "- ";
+  EXPECT_EQ(html(spaced + "Chapter *one*\nb"), "<hr/>\n<p>Chapter <i>one</i>\nb</p>\n");
+  EXPECT_EQ(html(std::string(5000, '*') + " *Chapter* one"), "<hr/>\n<p><i>Chapter</i> one</p>\n");
+  const std::string fence(5000, '`');
+  EXPECT_EQ(html(fence + "\ncode\n" + fence + " text"), "<pre>code</pre>\n<p>text</p>\n");
+  const std::string row = html("| a |\n|" + spaced + "| b | c |\n| d |");
+  EXPECT_EQ(row, "<table>\n<tr><th><b>a</b></th></tr>\n<tr><td>b</td><td>c</td></tr>\n<tr><td>d</td></tr>\n</table>\n");
+}
+
+// Data of a web service, say, pasted as ```{...}``` without a line end. Taken for the start of a block, its text went,
+// and what followed it was code up to the next fence.
+TEST(MdHtmlWriter, CodeInOneLineLongerThanTheBufferIsNoFence) {
+  for (const char* before : {"", "a\n\n", "> ", "- "}) {
+    for (const std::string& code : {std::string(5000, 'x'), "{ " + std::string(5000, 'x'),
+                                    "js " + std::string(1500, 'x') + " " + std::string(1500, 'y')}) {
+      const std::string text = before + ("```" + code + "```\n\n# b\n");
+      const std::string got = html(text);
+      EXPECT_EQ(got.find("<pre>"), std::string::npos) << before;
+      EXPECT_NE(got.find("<h1 id="), std::string::npos) << before << ": what follows is no code";
+      EXPECT_EQ(std::count(got.begin(), got.end(), 'x'), std::count(code.begin(), code.end(), 'x')) << before;
+    }
+  }
+  const std::string code = "```" + std::string(3000, 'x') + "```";
+  EXPECT_EQ(html("a\n" + code + "\nb"), "<p>a\n" + code + "\nb</p>\n") << "a line of its paragraph";
 }
 
 TEST(MdHtmlWriter, CountsWhatALayoutCounts) {
