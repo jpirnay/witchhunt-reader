@@ -68,8 +68,10 @@ class BookSearchActivity final : public UiListActivity {
   void startSearch();
   void searchStep();
   void stopSearch();
-  // Ends the search's writing: the file closed, what it holds counted.
+  // Ends the search's writing: the file closed, what it holds counted. endSearchLocked() is for a caller that holds the
+  // render lock.
   void endSearch();
+  void endSearchLocked();
   // Hit `index` from the window, read anew when it is outside; null when it cannot be read.
   const BookSearch::Hit* windowHit(size_t index);
   // How far through the search is, in percent.

@@ -143,6 +143,25 @@ TEST_F(SpanAnchorTest, ASpanWrappingTheWholeNoteNamesThePageItOpensOn) {
   expectEveryNoteOnItsPage(body, "NOTE");
 }
 
+// <p><a name="n5"></a>5. Note text</p>: how books from before XHTML name their places.
+TEST_F(SpanAnchorTest, ANamedLinkNamesItsPage) {
+  std::string body;
+  for (int i = 1; i <= kNotes; ++i) {
+    body += "<p><a name=\"n" + std::to_string(i) + "\"></a>MARK" + std::to_string(i) + filler(i) + "</p>\n";
+  }
+  expectEveryNoteOnItsPage(body, "MARK");
+}
+
+// Of an id and a name on one link the id counts, and a name on any other element is no place: a form field has one.
+TEST_F(SpanAnchorTest, OnlyALinksNameIsAPlaceAndItsIdComesFirst) {
+  auto epub =
+      syntheticBook(work, 0, "<p><a id=\"by-id\" name=\"by-name\"></a>One</p>\n<p name=\"of-a-paragraph\">Two</p>\n");
+  const auto section = build(epub);
+  EXPECT_TRUE(section->getPageForAnchor("by-id").has_value());
+  EXPECT_FALSE(section->getPageForAnchor("by-name").has_value());
+  EXPECT_FALSE(section->getPageForAnchor("of-a-paragraph").has_value());
+}
+
 // Kobo's per-sentence ids are bookkeeping, not targets, and stay out of the map.
 TEST_F(SpanAnchorTest, KoboSentenceSpansAreNotRecorded) {
   std::string body;

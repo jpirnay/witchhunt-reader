@@ -236,26 +236,18 @@ TEST(BodyText, ATextDrawnOnOneLineFitsIt) {
 }
 
 // A third of the screen's height is less than any of them has: most start in the middle of the screen, over a hint.
-// Known: a single word is wider than the Murphy at the Large size, "Hintergrund-Synchronisierung", on four screens.
 TEST(BodyText, EveryBodyTextIsWholeInEveryLanguage) {
   std::set<Text> texts = textsDrawnBy("GUI.drawBodyText", UI_10_FONT_ID);
   texts.merge(textsDrawnBy("GUI.fitBodyText", UI_10_FONT_ID));
   texts.merge(textsGivenAs("hintId", SMALL_FONT_ID, FontStyle::Regular));  // SliderPickerActivity
   texts.merge(textsOfMessages());
   ASSERT_GE(texts.size(), 100u);
-  constexpr int KNOWN_CUT = 4;
-  int cut = 0;
   inEveryLanguage(texts, [&](const Board& board, const FaceRenderer& renderer, const Text& text, const std::string& s) {
     const int width = board.width - 2 * BEZEL - 2 * board.sidePadding;
     const BodyText::Fitted fitted =
         BodyText::fit(renderer, s.c_str(), text.fontId, text.style, width, board.height / 3);
-    if (text.key == "STR_KO_BG_SYNC_WAIT") {
-      cut += !fitted.whole;
-    } else {
-      EXPECT_TRUE(fitted.whole) << text.site << " " << joined(fitted);
-    }
+    EXPECT_TRUE(fitted.whole) << text.site << " " << joined(fitted);
   });
-  EXPECT_LE(cut, KNOWN_CUT);
 }
 
 // Over its line there are 15 px (HeaderLayout::OVERLAY_TITLE_TOP) and the bezel for the second one a long title takes.
@@ -477,4 +469,38 @@ TEST(BodyText, AValueTooWideForItsColumnGoesBelowItsLabel) {
   EXPECT_EQ(renderer.drawn[0].x, 12);
   EXPECT_EQ(renderer.drawn[1].x, 12);
   EXPECT_EQ(renderer.drawn[1].y, 50 + renderer.getLineHeight(UI_10_FONT_ID));
+}
+
+TEST(BodyText, ARowsValueHasTheRoomItsTitleLeaves) {
+  // The keys on the screen that remaps them, in Lyra's rows on a 480 px panel. "Confirm (2nd button)" was cut at 200
+  // px.
+  constexpr int WIDTH = 419, GAP = 8;
+  for (const Faces& faces : {NORMAL, LARGE}) {
+    const FaceRenderer renderer{faces, {}};
+    for (const Language& language : languages()) {
+      for (const char* titleKey : {"STR_BACK", "STR_CONFIRM", "STR_DIR_LEFT", "STR_DIR_RIGHT"}) {
+        for (const char* valueKey : {"STR_HW_BACK_LABEL", "STR_HW_CONFIRM_LABEL", "STR_HW_LEFT_LABEL",
+                                     "STR_HW_RIGHT_LABEL", "STR_UNASSIGNED"}) {
+          const auto title = language.strings.find(titleKey), value = language.strings.find(valueKey);
+          if (title == language.strings.end() || value == language.strings.end() ||
+              !inBuiltInFaces(title->second + value->second))
+            continue;
+          const int titleWidth = renderer.getTextWidth(UI_10_FONT_ID, title->second.c_str(), FontStyle::Regular);
+          const BodyText::Fitted fitted = BodyText::fitRowValue(renderer, value->second.c_str(), UI_10_FONT_ID,
+                                                                FontStyle::Regular, titleWidth, GAP, WIDTH);
+          EXPECT_TRUE(fitted.whole) << language.name << ": " << title->second << " / " << value->second;
+          EXPECT_LE(
+              titleWidth + GAP + renderer.getTextWidth(fitted.fontId, fitted.lines.front().c_str(), FontStyle::Regular),
+              WIDTH)
+              << language.name << ": " << title->second << " / " << value->second;
+        }
+      }
+    }
+  }
+  // Beside a long title it keeps half the row.
+  const FaceRenderer renderer{NORMAL, {}};
+  const BodyText::Fitted fitted =
+      BodyText::fitRowValue(renderer, "Page 1234 of 5678", UI_10_FONT_ID, FontStyle::Regular, 1000, GAP, WIDTH);
+  EXPECT_TRUE(fitted.whole);
+  EXPECT_EQ(fitted.fontId, UI_10_FONT_ID);
 }

@@ -6,6 +6,8 @@ add_library(ui_faces STATIC
   ${BIDI_MARK_SOURCES}
   ${REPO_ROOT}/lib/EpdFont/GlyphFallback.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/CjkLineBreak.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/hyphenation/HyphenationCommon.cpp
 )
 
 target_include_directories(ui_faces PUBLIC
@@ -13,6 +15,8 @@ target_include_directories(ui_faces PUBLIC
   ${BIDI_MARK_INCLUDES}
   ${REPO_ROOT}/lib/EpdFont
   ${REPO_ROOT}/lib/Utf8
+  ${REPO_ROOT}/lib/Epub
+  ${REPO_ROOT}/lib/GfxRenderer
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/test/shims
 )

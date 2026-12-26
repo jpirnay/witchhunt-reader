@@ -1,4 +1,4 @@
-book.bin 1457 20491491
+book.bin 1457 32412e0a
 css_rules.cache 229 db151ecd
 fingerprint.bin 31 4ce61fea
 footnotes.bin 76 95368cd3

@@ -47,7 +47,6 @@ namespace {
 constexpr int hPaddingInSelection = 8;
 constexpr int cornerRadius = 6;
 constexpr int topHintButtonY = 345;
-constexpr int maxListValueWidth = 200;
 constexpr int mainMenuIconSize = 32;
 constexpr int listIconSize = 24;
 constexpr int mainMenuColumns = 2;
@@ -315,15 +314,18 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
 
     // Draw name
     int valueWidth = 0;
-    std::string valueText = "";
+    BodyText::Fitted value;
+    auto itemName = rowTitle(i);
     if (rowValue != nullptr) {
-      valueText = rowValue(i);
-      valueText = renderer.truncatedText(UI_10_FONT_ID, valueText.c_str(), maxListValueWidth);
-      valueWidth = renderer.getTextWidth(UI_10_FONT_ID, valueText.c_str()) + hPaddingInSelection;
+      const std::string valueText = rowValue(i);
+      value =
+          BodyText::fitRowValue(renderer, valueText.c_str(), UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                                renderer.getTextWidth(UI_10_FONT_ID, itemName.c_str()), hPaddingInSelection, textWidth);
+      if (!value.lines.empty()) valueWidth = renderer.getTextWidth(value.fontId, value.lines.front().c_str());
+      valueWidth += hPaddingInSelection;
       rowTextWidth -= valueWidth;
     }
 
-    auto itemName = rowTitle(i);
     if (i == selectedIndex) SerialTestApi::noteSelection(i, itemName.c_str());  // CMD:STATE sel=, label=
     const bool isSeparator = UITheme::isSeparatorTitle(itemName);
     touchBand.addRow(itemY, rowHeight, !isSeparator);
@@ -336,8 +338,9 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
       continue;
     }
 
-    auto item = renderer.truncatedText(UI_10_FONT_ID, itemName.c_str(), rowTextWidth);
-    renderer.drawText(UI_10_FONT_ID, textX, itemY + 7, item.c_str(), ink);
+    const auto title =
+        BodyText::fitLine(renderer, itemName.c_str(), UI_10_FONT_ID, EpdFontFamily::REGULAR, rowTextWidth);
+    BodyText::drawLine(renderer, title, UI_10_FONT_ID, EpdFontFamily::REGULAR, textX, itemY + 7, ink);
 
     if (rowIcon != nullptr) {
       UIIcon icon = rowIcon(i);
@@ -376,15 +379,16 @@ void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
     }
 
     // Draw value
-    if (!valueText.empty()) {
+    if (!value.lines.empty()) {
       if (selected && highlightValue) {
         renderer.fillRoundedRect(
             rect.x + contentWidth - LyraMetrics::values.contentSidePadding - hPaddingInSelection - valueWidth, itemY,
             valueWidth + hPaddingInSelection, rowHeight, cornerRadius, Color::Black);
       }
 
-      renderer.drawText(UI_10_FONT_ID, rect.x + contentWidth - LyraMetrics::values.contentSidePadding - valueWidth,
-                        itemY + 6, valueText.c_str(), ink && !(selected && highlightValue));
+      BodyText::drawLine(renderer, value, UI_10_FONT_ID, EpdFontFamily::REGULAR,
+                         rect.x + contentWidth - LyraMetrics::values.contentSidePadding - valueWidth, itemY + 6,
+                         ink && !(selected && highlightValue));
     }
   }
 
@@ -415,10 +419,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   ButtonHintLayout::positions(renderer.getScreenWidth(), buttonWidth, x4ButtonPositions, x3ButtonPositions,
                               buttonPositions);
   const char* labels[] = {btn1, btn2, btn3, btn4};
-  // A box grows when its label needs it, and the strip makes room around it.
-  int boxX[4];
-  int boxWidth[4];
-  layOutButtonHints(renderer, SMALL_FONT_ID, buttonWidth, buttonPositions, labels, boxX, boxWidth);
+  // A box grows when its label needs it, and the strip makes room around it. Laid out into what touch is matched
+  // against and drawn from there, so the tap target cannot drift from the painted box.
+  ButtonHintStrip::Strip strip;
+  strip.y = pageHeight - buttonY;
+  strip.height = buttonHeight;
+  layOutButtonHints(renderer, SMALL_FONT_ID, buttonWidth, buttonPositions, labels, strip.x, strip.width);
 
   // Inverted flips both axes: the strip's panel-bottom band becomes the top one and each slot
   // mirrors across the width, which is what carries every box back to its own button.
@@ -441,19 +447,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   // Only the full-size boxes are tappable: an empty label still paints here, but as a
   // decorative stub of smallButtonHeight with no meaning behind it, so a finger landing on
   // one must do nothing.
-  ButtonHintStrip::Strip strip;
-  strip.y = pageHeight - buttonY;
-  strip.height = buttonHeight;
-  for (int i = 0; i < 4; i++) {
-    strip.x[i] = boxX[i];
-    strip.width[i] = boxWidth[i];
-    strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
-  }
+  for (int i = 0; i < 4; i++) strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
   ButtonHintStrip::record(strip);
 
   for (int i = 0; i < 4; i++) {
-    const int width = boxWidth[i];
-    const int x = inverted ? pageWidth - boxX[i] - width : boxX[i];
+    const int width = strip.width[i];
+    const int x = inverted ? pageWidth - strip.x[i] - width : strip.x[i];
     if (labels[i] != nullptr && labels[i][0] != '\0') {
       // Draw the filled background and border for a FULL-sized button
       renderer.fillRoundedRect(x, fullY, width, buttonHeight, cornerRadius, Color::White);

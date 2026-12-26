@@ -100,7 +100,9 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    (`PagePreview::pastPicture`). Where it does not, the turn goes to the chapter's own page instead
    (`LayoutPreviewPages::movesOn()`), so that no turn shows the same page again.
 7. **Left before that** (`savePlaceInText()`). The book's record then names the text the new layout is built to land on,
-   beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's. For a
+   beside the page number of the old one. This holds for any chapter being laid out anew, not only for this one's, and a
+   jump into a chapter with no layout yet is saved there too, as a share of it where nothing more is known
+   (`EpubNavigationTarget::placeToSave()`). For a
    turn on to what is no text it names the text before that (`awaitedText()`), which is not on a later page. Back at the
    last whole layout (item 4), whose page can be one from before the turns made since, it names the text the page on
    screen starts with (`readingOffset()`).

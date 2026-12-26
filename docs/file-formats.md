@@ -27,7 +27,7 @@ truncates the file in place.
 | `weather_settings.json`, `weather_cache.json` | `WeatherSettingsStore`, `WeatherClient::saveCache` | cache: `layout=2` in `requestSignature` | Weather settings, the location in millionths of a degree (`latitudeE6`, `longitudeE6`) and as the decimal `latitude` and `longitude` that older firmware reads (a file with only those is read as that firmware held them); and the last forecast, its numbers in `lib/Weather/WeatherUnits.h`'s integer units (dropped when its `requestSignature`, which names the layout, no longer matches the settings) |
 | `autosync.json` | `AutoSyncState::saveToFile` | none | KOReader auto-sync state |
 | `language.bin` | `I18n::saveSettings` | `SETTINGS_VERSION` (2) | `u8` version, then the UI language's code; version 1 (an enum index) is migrated. See [i18n.md](i18n.md) |
-| `global_bookmarks.bin` | `GlobalBookmarkIndex::save` | `FILE_VERSION` (1) | Every book's bookmarks, updated from its `bookmarks.bin` as that saves |
+| `global_bookmarks.bin` | `GlobalBookmarkIndex::save` | `FILE_VERSION` (1) | Every book's bookmarks, updated as a book closes; its own `bookmarks.bin` is saved while it is read |
 | `reading-stats.bin` | `ReadingStatsStore` | `ReadingStatsSlotFile::kVersion` (1) | Reading history in fixed slots, magic `RSTB`: [design/reading-stats-slot-file.md](design/reading-stats-slot-file.md). A `reading-stats.json` from older firmware is imported once and renamed `reading-stats.json.imported` |
 | `ble-remotes.bin` | `BleRadio` (`src/BleRemoteKeyFile.h`) | `kVersion` (1) | The keys taught to each Bluetooth remote, by its address: `BRK`, version, a record count (at most 8; when full the oldest goes), then per record the address (18 bytes, NUL-padded) and per slot (`BleRemoteKeys::Slot`'s order: Page Forward, Page Back, each held, Confirm, Back) the raw code in 3 bytes little-endian and the key the SDK read. A record with nothing taught is dropped, the file with its last record. Read when a remote links; replaced whole through `FileReplace`. Another version reads as none |
 | `bootdiag.bin` | `BootDiagnostics` | `kRingVersion` (2) in `src/BootDiagRing.h` | A ring of the last 16 sleep and wake events, magic `WBD1` |
@@ -73,6 +73,12 @@ goes back, or goes away beside its file, before the next save. `FileReplace::rep
 refuses over a `.old` instead, which may be theirs. The loaders of settings (`overrides.bin`, the bookmarks,
 `ble-remotes.bin`, `profiles.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
+A store that starts its file anew when there is none must not take a card error for that: `Storage.exists()` is false for
+both, `Storage.lookUp()` tells them apart. `overrides.bin`, `recent-books.bin`, the bookmarks and `ble-remotes.bin` go by
+it: what could not be read is not written over. The reader puts each change to a book's own settings into what `overrides.bin`
+holds, value by value (`RecentBooksStore::setReaderOverrides()`), and has those of a book it opened without them from then
+on.
+
 ### Per book
 
 `<hash>` is `std::hash` of the book's path, so a book moved or renamed gets a new directory (the
@@ -96,13 +102,13 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `cipher.bin` | EPUB | `WCF1` | Only in a protected book's directory, which it marks enciphered: [below](#enciphered-cache-folders-cipherbin) |
 | `protect.bin` | EPUB | in its header | A protected book's manifest: which archive entries are encrypted, and how (`lib/BookProtection/ProtectionManifest.cpp`) |
 | `progress.bin` | all | none (told apart by length) | Where the book was left: [below](#progressbin) |
-| `bookmarks.bin` | all | `BookmarkStore::FILE_VERSION` (4) | `u8` version, `u16` count, then per bookmark `u16` spine, `u16` page, `u16` name length, the name, and what finds an EPUB page's text again after a relayout (`StarAnchor`): `u32` layout (`Section::layoutFingerprint()` of the layout the page was counted in; 0 = not known: a bookmark from older firmware, which the reader anchors when its chapter is first shown complete, its page taken as counted in that layout; 1 = a bookmark of the old TXT reader, whose text is known and whose page is not until its chapter is laid out), `u16` that layout's page count for the chapter, `u16` XPath length, the KOReader XPath of the page's first text (at most 512 bytes; longer is written as none), `u8` the section format the offset was counted under (`Section::formatVersion()`; 0 = none) and `u32` the visible-text offset of that text in the chapter. The offset finds the text with no parse while that format stands; the XPath is what the text is, resolved again under another format. Versions 3 (no offset; it never left test devices), 2 (no anchor) and 1 (no names either) still read. Replaced whole through `FileReplace`. The anchors stay out of `global_bookmarks.bin` |
+| `bookmarks.bin` | all | `BookmarkStore::FILE_VERSION` (4) | `u8` version, `u16` count, then per bookmark `u16` spine, `u16` page, `u16` name length, the name, and what finds an EPUB page's text again after a relayout (`StarAnchor`): `u32` layout (`Section::layoutFingerprint()` of the layout the page was counted in; 0 = not known: a bookmark from older firmware, which the reader anchors when its chapter is first shown complete, its page taken as counted in that layout; 1 = a bookmark of the old TXT reader, whose text is known and whose page is not until its chapter is laid out), `u16` that layout's page count for the chapter, `u16` XPath length, the KOReader XPath of the page's first text (at most 512 bytes; longer is written as none), `u8` the section format the offset was counted under (`Section::formatVersion()`; 0 = none) and `u32` the visible-text offset of that text in the chapter. The offset finds the text with no parse while that format stands; the XPath is what the text is, resolved again under another format, where the offset serves only a bookmark without an XPath. Versions 3 (no offset; it never left test devices), 2 (no anchor) and 1 (no names either) still read. Replaced whole through `FileReplace`. The anchors stay out of `global_bookmarks.bin` |
 | `overrides.bin` | EPUB, TXT, Markdown | `kFormatVersion` (1) in `src/BookReaderOverrides.cpp` | The settings chosen for this book alone (`BookReaderOverridesFile`): `BO`, `u8` format version, `u8` font-size numbering (`FONT_SIZE_ORDER_VERSION`), `u8` line-spacing numbering (`LINE_SPACING_ORDER_VERSION`), `u8` count, then `count` `i8` values in `BookReaderOverrides::Field` order (-1 follows the global setting), `u8` length and the SD font family's name. The 18th value, `Field::Profile`, is the reading profile picked for the book: -1 nothing picked (the profile that is the default for the book, if there is one), 0 "None", 1 to 126 the profile's id; an id no profile has counts as -1. Fields are only appended: a reader takes the ones it knows. No file while the book follows every setting and has picked no profile ("None" keeps it). Replaced whole through `FileReplace`; a left-over `overrides.bin.old` is read when the file is missing |
 | `details.bin` | all | `BookDetailsCache` `VERSION` (3) | What the Library's lists show: [below](#detailsbin) |
 | `thumb_*.bmp` | all | in the name | Cover thumbnails: [below](#cover-thumbnails) |
 | `cover.bmp` | all | none | The sleep screen's cover (`cover_crop.bmp` for an EPUB's cropped one) |
 | `.cover.bmp.t<n>.rows`, `.cover.bmp.t0m.rows` | all | `BRC` and a version byte (`1`) | The sleep cover's 2-bit rows as `Bitmap::readNextRow()` makes them, one file per tone mapping `<n>` and one for the 1-bit filters' black-and-white rows (`.cover_crop.bmp.t<n>.rows` beside the cropped one): [below](#sleep-picture-row-caches-rows) |
-| `book.bin` | EPUB, TXT, Markdown | `BOOK_CACHE_VERSION` (20) | Metadata, spine and TOC: [below](#bookbin) |
+| `book.bin` | EPUB, TXT, Markdown | `BOOK_CACHE_VERSION` (21) | Metadata, spine and TOC: [below](#bookbin) |
 | `fingerprint.bin`, `toc.retry` | EPUB; TXT and Markdown `fingerprint.bin` only | none | [below](#fingerprintbin-and-tocretry) |
 | `pagelist.bin` | EPUB | none | The printed-page list: [below](#pagelistbin) |
 | `css_rules.cache`, `css_bg.bin`, `css_fonts.bin` | EPUB | `CSS_CACHE_VERSION` (42), `BACKGROUND_IMAGES_FILE_VERSION` (1) | [below](#css_rulescache-css_bgbin-and-css_fontsbin) |
@@ -188,7 +194,7 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 
 ## `book.bin`
 
-Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 20 (whose layout is version 18's).
+Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 21 (whose layout is version 18's).
 
 A TXT's spine items are ranges of the file, and `href` says which: `txt/<begin>-<end>.html`, byte offsets in decimal, `end` not included, or `txt/<begin>-<end>h.html` where the first line with text is the chapter's heading (`txt_source::hrefOf()`, `lib/Epub/Epub/TxtRange.h`). Its TOC entries have the same hrefs, no anchor. `zipUncompressedSize` is the range's length and the other `zip*` fields are 0. A Markdown file's are `md/<begin>-<end>.html`, or `md/<begin>-<end>s<number>.html` where the range starts inside a code block; the number is its fence (`MdFence::state()`). Only a `#` heading, or the size cap, starts a spine item, so the TOC entry of any other heading has an anchor: `h<offset>`, the heading's place in the file, which is the `id` it gets in the HTML.
 
@@ -222,7 +228,7 @@ fn format_string(String s) {
 struct Metadata {
     String title [[comment("Book title")]];
     String author [[comment("Book author")]];
-    String language [[comment("BCP47 language tag")]];
+    String language [[comment("BCP47 language tag: the first dc:language that is not empty, trimmed")]];
     String coverItemHref [[comment("Path to cover image")]];
     String textReferenceHref [[comment("Path to guided first text reference")]];
     String series [[comment("Series name")]];
@@ -490,7 +496,10 @@ Where the book was left, in its cache directory. The layout depends on the forma
 ```text
 u16 spine
 u16 page
-u16 pageCount           0: unknown (written mid-build or by a sync restore)
+u16 pageCount           0: unknown (written mid-build or by a sync restore); 10000: no count, `page` is the place in
+                        ten-thousandths of the chapter (left before the chapter jumped to was laid out)
+                        2.58 and older take it for a page of 10000: a chapter they have to lay out
+                        anew opens at the next one
 u8  percent
 u16 paragraph           the page's paragraph LUT entry; 0: none
 u16 chapterPage         1-based page within the TOC chapter, as the status bar showed it

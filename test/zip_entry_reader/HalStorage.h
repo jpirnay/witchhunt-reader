@@ -392,18 +392,27 @@ class HalFile : public Print {
   // reads, and no open stream.
   HalFile openNextFile() {
     HalFile f;
+    if (const auto cut = cutListings.find(dirPath_); cut != cutListings.end() && next_ >= cut->second) {
+      listingCut_ = true;
+      return f;
+    }
     if (next_ >= entries_.size()) return f;
     const DirEntry& e = entries_[next_++];
     if (e.isDir) f.openDir(dirPath_ + "/" + e.name);
     f.hasImpl_ = true;
     f.hasName_ = true;
-    f.name_ = e.name;
+    f.name_ = e.name == namelessEntry ? "" : e.name;
     f.isDir_ = e.isDir;
     f.entrySize_ = e.size;
     f.entryDate_ = e.fatDate;
     f.entryTime_ = e.fatTime;
     return f;
   }
+  bool listingCut() const { return listingCut_; }
+  // Test fault injection: folders whose listing breaks off before this entry, as a card error does, and an entry whose
+  // name cannot be read (SdFat gives an empty one).
+  static inline std::map<std::string, size_t> cutListings;
+  static inline std::string namelessEntry = "?";
 
  private:
   // A file's last write as FAT date and time, in UTC: the stamp SdFat reads from a directory entry.
@@ -454,6 +463,7 @@ class HalFile : public Print {
   uint16_t entryTime_ = 0;
   bool openStamp_ = false;  // a file opened for reading by path has its stamp in the two above
   std::vector<DirEntry> entries_;
+  bool listingCut_ = false;
   size_t next_ = 0;
   std::string dirPath_;
   std::unique_ptr<cache_cipher::CipherStream> cipher_;
@@ -540,12 +550,19 @@ class HalStorage {
   // Test fault injection: this many exists() calls report nothing there, as the device's does when it cannot read the
   // directory (it opens the path). -1: all of them, until reset to 0.
   static inline int failLookups = 0;
+  static inline std::string failLookupsOf;  // and every one of this path
   bool exists(const char* path) {
+    if (failLookupsOf == path) return false;
     if (failLookups != 0) {
       if (failLookups > 0) --failLookups;
       return false;
     }
     return std::filesystem::exists(path);
+  }
+  enum class Found : uint8_t { Yes, No, Unknown };
+  Found lookUp(const char* path) {
+    const bool cardError = failLookups != 0 || failLookupsOf == path;
+    return exists(path) ? Found::Yes : cardError ? Found::Unknown : Found::No;
   }
   // The device counts the firmware's own writes, for caches keyed on the card's contents; a host
   // test changes its tree between runs, not under a cache. Only a change found by looking

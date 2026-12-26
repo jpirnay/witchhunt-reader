@@ -62,7 +62,7 @@ class SettingsActivity final : public TabbedUiListActivity {
   int tabCount() const override { return categoryCount; }
   const char* tabLabel(int slot) const override { return I18N.get(categoryNames[slot]); }
   [[nodiscard]] int16_t tabBarHeight() const override;
-  void onTabSelected(int slot) override { enterCategory(slot); }
+  void onTabSelected(int slot) override;
   void onBackFromTabs() override;
   void homeFromList() override { onBackFromTabs(); }
   [[nodiscard]] bool isRowSelectable(int index) const override;
