@@ -1055,7 +1055,7 @@ static void loadDeferredStores() {
 // The sleep join's notice (plugin_events::sleepJoinNoticePending()): asked for once a boot, when the first screen has
 // begun its first frame, which the notice waits out (ToggleNotice's busy screen) rather than waiting for one after it:
 // in a book none comes until a page turn. Left pending in NVS until it is on the panel, so one given up (the screen
-// changed, or stayed busy 5 s) comes at the next boot.
+// changed first) comes at the next boot.
 static bool sleepJoinNoticeAsked = false;
 
 static void askForSleepJoinNotice() {

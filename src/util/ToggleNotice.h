@@ -29,7 +29,7 @@ enum class Stays : uint8_t {
 };
 
 // A message in words of its own, of PopupLayout::MAX_LINES lines at most. `onShown` runs once it is on the panel, so a
-// message given up (the screen changed, or stayed busy too long) can be asked for again at the next boot. Replaces a
+// message given up (ToggleNoticeGate::step()) can be asked for again at the next boot. Replaces a
 // message not shown yet, as show() does, and show() replaces it.
 void showMessage(const char* text, Stays stays, bool afterFrame, void (*onShown)() = nullptr);
 
@@ -42,8 +42,8 @@ void notePress();
 // either task, under the RenderLock.
 bool onFrame();
 
-// Paints the message once the screen is idle, or drops it when the screen changed or it waited too long, and takes it
-// down again (ToggleNoticeGate). The main loop calls it on every pass, after the activity's.
+// Paints the message once the screen is idle, or drops it when it is about another screen or old news by then, and
+// takes it down again (ToggleNoticeGate). The main loop calls it on every pass, after the activity's.
 void service(GfxRenderer& renderer);
 
 }  // namespace ToggleNotice
