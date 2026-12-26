@@ -167,7 +167,7 @@ void visitPageLinkBoxes(const GfxRenderer& renderer, const Page& page, const std
       [](void* w, const ImageBlock& picture, const int x, const int y) {
         static_cast<const LinkWalk*>(w)->picture(picture, x, y);
       },
-      [](void* w) { static_cast<LinkWalk*>(w)->endCell(); }};
+      [](void* w, bool) { static_cast<LinkWalk*>(w)->endCell(); }};
 
   for (const auto& element : page.elements) {
     switch (element->getTag()) {

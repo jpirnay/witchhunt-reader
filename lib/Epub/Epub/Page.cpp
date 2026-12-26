@@ -304,7 +304,8 @@ void PageTableFragment::walkCells(const int drawX, const int drawY, OnCell&& onC
     }
     for (size_t k = 0; k < count; ++k) {
       const size_t c = rtl ? count - 1 - k : k;
-      onCell(row.cells[c], colX[firstCol[c]] + TABLE_CELL_PADDING, rowY + rowLine() + TABLE_CELL_PADDING);
+      onCell(row.cells[c], colX[firstCol[c]] + TABLE_CELL_PADDING, rowY + rowLine() + TABLE_CELL_PADDING,
+             k + 1 == count);
     }
     rowY += rowLine() + row.height;
   }
@@ -312,7 +313,7 @@ void PageTableFragment::walkCells(const int drawX, const int drawY, OnCell&& onC
 
 void PageTableFragment::visitContents(const GfxRenderer& renderer, const int fontId, const int xOffset,
                                       const int yOffset, const ContentVisitor& visitor) const {
-  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y) {
+  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y, const bool lastOfRow) {
     int imageY = walkCellLines(renderer, cell, fontId, lineHeight, y, [&](const TextBlock& line, const int lineY) {
                    visitor.line(visitor.ctx, line, x, lineY);
                  }).graphic();
@@ -320,8 +321,53 @@ void PageTableFragment::visitContents(const GfxRenderer& renderer, const int fon
       visitor.picture(visitor.ctx, *image, x, imageY);
       imageY += image->getRenderedHeight();
     }
-    visitor.cellEnd(visitor.ctx);
+    visitor.cellEnd(visitor.ctx, lastOfRow);
   });
+}
+
+void Page::visitTextLines(const GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
+                          void* const ctx, const TextLineVisitor visit) const {
+  using Start = PageTextLine::Start;
+  struct Walk {
+    void* ctx;
+    TextLineVisitor visit;
+    Start next;
+    void line(const TextBlock& block, const int x, const int y) {
+      if (!block.valid()) return;
+      visit(ctx, {block, x, y, next});
+      next = Start::Follows;
+    }
+  } walk{ctx, visit, Start::Follows};
+  const PageTableFragment::ContentVisitor cells{
+      &walk, [](void* w, const TextBlock& line, const int x, const int y) { static_cast<Walk*>(w)->line(line, x, y); },
+      [](void*, const ImageBlock&, int, int) {},
+      [](void* w, const bool lastOfRow) {
+        // A cell without text leaves the row's start to the next one.
+        Start& next = static_cast<Walk*>(w)->next;
+        if (lastOfRow) {
+          next = Start::TableRow;
+        } else if (next == Start::Follows) {
+          next = Start::Cell;
+        }
+      }};
+  for (const auto& element : elements) {
+    switch (element->getTag()) {
+      case TAG_PageLine: {
+        const auto& line = static_cast<const PageLine&>(*element);
+        if (line.getBlock()) walk.line(*line.getBlock(), line.xPos + xOffset, line.yPos + yOffset);
+        break;
+      }
+      case TAG_PageTable:
+        walk.next = Start::TableRow;
+        static_cast<const PageTableFragment&>(*element).visitContents(renderer, fontId, xOffset, yOffset, cells);
+        walk.next = Start::Below;
+        break;
+      case TAG_PageImage:
+      case TAG_PageHR:
+      case TAG_PageBox:
+        break;
+    }
+  }
 }
 
 void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
@@ -332,7 +378,7 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
     renderer.drawRect(drawX, drawY, totalWidth, totalHeight, true);
   }
 
-  walkCells(drawX, drawY, [&](const TableCell& cell, const int x, const int y) {
+  walkCells(drawX, drawY, [&](const TableCell& cell, const int x, const int y, bool) {
     const CellTextEnd textEnd =
         walkCellLines(renderer, cell, fontId, lineHeight, y,
                       [&](const TextBlock& line, const int lineY) { line.render(renderer, fontId, x, lineY); });
@@ -374,7 +420,7 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
 void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
                                           uint8_t* canvas, const uint16_t stride, Gray8Pictures& count) const {
   if (!HalDisplay::kMayLendGray8Canvas) return;  // no canvas in this build
-  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y) {
+  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y, bool) {
     if (cell.images.empty()) return;
     int imageY = walkCellLines(renderer, cell, fontId, lineHeight, y, [](const TextBlock&, int) {}).graphic();
     for (const auto& image : cell.images) {

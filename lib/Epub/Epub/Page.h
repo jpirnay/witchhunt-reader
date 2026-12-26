@@ -224,8 +224,8 @@ class PageTableFragment final : public PageElement {
 
   // Each column's left edge, and the table's right edge last, for the table drawn at drawX.
   std::array<int, MAX_TABLE_COLS + 1> columnEdges(int drawX) const;
-  // The one walk over the cells, for the drawing and for what asks where they stand: `onCell(cell, x, y)` for each in
-  // the order they are read, with the place of its first line in the table drawn at (drawX, drawY).
+  // The one walk over the cells, for the drawing and for what asks where they stand: `onCell(cell, x, y, lastOfRow)`
+  // for each in the order they are read, with the place of its first line in the table drawn at (drawX, drawY).
   template <typename OnCell>
   void walkCells(int drawX, int drawY, OnCell&& onCell) const;
   // In a bordered table each row stands under a line of its own, the first under the box's.
@@ -273,7 +273,7 @@ class PageTableFragment final : public PageElement {
     void* ctx;
     void (*line)(void* ctx, const TextBlock& line, int x, int y);
     void (*picture)(void* ctx, const ImageBlock& picture, int x, int y);
-    void (*cellEnd)(void* ctx);
+    void (*cellEnd)(void* ctx, bool lastOfRow);
   };
   void visitContents(const GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
                      const ContentVisitor& visitor) const;
@@ -291,6 +291,21 @@ class PageTableFragment final : public PageElement {
   // Page::renderImagesGray8 for the in-cell graphics, each where render() draws it.
   void renderImagesGray8(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t* canvas, uint16_t stride,
                          Gray8Pictures& count) const;
+};
+
+// A line of a page's text, where the page draws it (Page::forEachTextLine).
+struct PageTextLine {
+  // Whether the text before the line can run on into it: a word split at the line's end, or a phrase.
+  enum class Start : uint8_t {
+    Follows,   // it may; the page does not tell a paragraph's next line from the first line of another
+    TableRow,  // no: the first line of a table's row
+    Cell,      // no: the first line of a cell further on in the row, which stands beside the one before
+    Below,     // no: the first line under a table
+  };
+  const TextBlock& block;
+  int x;
+  int y;
+  Start start;
 };
 
 class Page {
@@ -426,6 +441,19 @@ class Page {
     if (!isImageOnly() || !getImageBoundingBox(imgX, imgY, imgW, imgH) || imgH >= extent) return 0;
     return std::max(0, (extent - imgH) / 2 - imgY);
   }
+
+  // Every line of the page's text in the order it is read, those in the cells of its tables too, where render() draws
+  // them for the same offsets (a vertical page's in the turned frame): onLine(const PageTextLine&). What looks for the
+  // page's words asks here: a walk over the elements passes the tables by.
+  template <typename OnLine>
+  void forEachTextLine(const GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
+                       OnLine onLine) const {
+    visitTextLines(renderer, fontId, xOffset, yOffset, &onLine,
+                   [](void* ctx, const PageTextLine& line) { (*static_cast<OnLine*>(ctx))(line); });
+  }
+  using TextLineVisitor = void (*)(void* ctx, const PageTextLine& line);
+  void visitTextLines(const GfxRenderer& renderer, int fontId, int xOffset, int yOffset, void* ctx,
+                      TextLineVisitor visit) const;
 
   // Get bounding box of all images on the page (union of image rects)
   // Returns false if no images. Coordinates are relative to page origin.
