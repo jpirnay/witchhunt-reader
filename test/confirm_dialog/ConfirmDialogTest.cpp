@@ -6,6 +6,7 @@
 // screen and off the button hints, no two answers taking a tap at one place. The Murphy showed the first two going
 // wrong: "Delete this folder and everything in...", "Confi...". What does not hold yet is named and counted at its
 // test.
+#include <Utf8.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -71,6 +72,23 @@ const Board X4_INVERTED = {"X4 inverted", 480, 800, fui::Orientation::PortraitIn
 const Board BOARDS[] = {MURPHY, MURPHY_LARGE, MURPHY_LANDSCAPE,   MURPHY_LANDSCAPE_LARGE,
                         X4,     X4_LARGE,     X4_LANDSCAPE_LARGE, X4_INVERTED};
 
+// The width of `text` in a font from the card, which Chinese and Japanese need: each of their characters is a square as
+// wide as the face is high, here five sixths of its line. What is left is measured in the built-in face.
+int cardTextWidth(const Face& face, const char* text, const bool bold) {
+  int squares = 0;
+  std::string rest;
+  const auto* p = reinterpret_cast<const unsigned char*>(text);
+  while (*p) {
+    const auto* start = p;
+    if (utf8IsUnspacedCjk(utf8NextCodepoint(&p))) {
+      ++squares;
+    } else {
+      rest.append(reinterpret_cast<const char*>(start), p - start);
+    }
+  }
+  return squares * (face.lineHeight() * 5 / 6) + face.textWidth(rest.c_str(), bold);
+}
+
 // Measures in the board's faces and records the lines it is asked to draw, wrapped by the SDK's layoutText(). The
 // device draws a message with GfxRenderer::wrappedText(), which breaks a line at spaces only: a long name without any
 // is one line with an ellipsis there, and several here.
@@ -79,7 +97,7 @@ class FaceTarget final : public fui::DrawTarget {
   explicit FaceTarget(const Faces& faces) : faces(faces) {}
 
   fui::Size measureText(const fui::FontId font, const char* text, const fui::TextStyle style) const override {
-    return fui::Size{static_cast<int16_t>(face(font).textWidth(text, style.bold)), lineHeight(font)};
+    return fui::Size{static_cast<int16_t>(cardTextWidth(face(font), text, style.bold)), lineHeight(font)};
   }
   int16_t lineHeight(const fui::FontId font) const override { return static_cast<int16_t>(face(font).lineHeight()); }
   void fill(const fui::Rect rect, fui::Paint, uint8_t, uint8_t) override {
@@ -89,12 +107,16 @@ class FaceTarget final : public fui::DrawTarget {
   void line(fui::Point, fui::Point, uint8_t, fui::Paint) override {}
   void triangle(fui::Point, fui::Point, fui::Point, fui::Paint) override {}
   void text(const fui::Rect rect, const char* text, const fui::TextStyle style) override {
-    fui::layoutText(*this, rect, text, style, [&](const char* line, fui::Rect) { lines.emplace_back(line); });
+    fui::layoutText(*this, rect, text, style, [&](const char* line, fui::Rect) {
+      lines.emplace_back(line);
+      fonts.push_back(style.font);
+    });
   }
   void bitmap(fui::Rect, fui::BitmapRef, fui::BitmapMode, fui::Paint, fui::Rotation) override {}
 
   fui::Rect panel{};
   std::vector<std::string> lines;
+  std::vector<fui::FontId> fonts;  // each line's
 
  private:
   const Face& face(const fui::FontId font) const {
@@ -110,6 +132,7 @@ constexpr fui::ActionId ALTERNATE = 3;
 struct Drawn {
   fui::Rect panel{};
   std::vector<std::string> lines;
+  std::vector<fui::FontId> fonts;
   std::map<fui::ActionId, fui::Rect> answers;
 
   bool shows(const std::string& line) const { return std::find(lines.begin(), lines.end(), line) != lines.end(); }
@@ -162,6 +185,7 @@ Drawn draw(const Board& board, ConfirmDialog::Spec spec) {
   Drawn drawn;
   drawn.panel = target.panel;
   drawn.lines = target.lines;
+  drawn.fonts = target.fonts;
   for (uint16_t i = 0; i < interactions.count(); ++i) {
     const auto& hit = interactions.data()[i];
     drawn.answers[hit.action] = hit.rect;
@@ -257,6 +281,18 @@ const Question QUESTIONS[] = {
      "STR_NETWORK_OPTIONS"},
 };
 
+// A text of a question in `language`, "" where it has none.
+std::string textOf(const Language& language, const char* key) {
+  if (!key) return "";
+  if (std::string(key).compare(0, 4, "STR_") != 0) return key;
+  const auto found = language.strings.find(key);
+  if (found == language.strings.end()) return "";
+  std::string text = found->second;
+  for (size_t at; (at = text.find("%s")) != std::string::npos;) text.replace(at, 2, "Deutsch");
+  for (size_t at; (at = text.find("%d")) != std::string::npos;) text.replace(at, 2, "12");
+  return text;
+}
+
 TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
   const std::vector<Language> all = languages();
   for (const Board& board : BOARDS) {
@@ -264,24 +300,14 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
     int measured = 0;
     for (const Language& language : all) {
       SCOPED_TRACE(language.name);
-      const auto textOf = [&](const char* key) -> std::string {
-        if (!key) return "";
-        if (std::string(key).compare(0, 4, "STR_") != 0) return key;
-        const auto found = language.strings.find(key);
-        if (found == language.strings.end()) return "";
-        std::string text = found->second;
-        for (size_t at; (at = text.find("%s")) != std::string::npos;) text.replace(at, 2, "Deutsch");
-        for (size_t at; (at = text.find("%d")) != std::string::npos;) text.replace(at, 2, "12");
-        return text;
-      };
       for (const Question& question : QUESTIONS) {
-        const std::string headline = textOf(question.headline);
-        const std::string title = textOf(question.title);
-        const std::string cancel = textOf(question.cancel);
-        const std::string accept = textOf(question.accept);
-        const std::string alternate = textOf(question.alternate);
+        const std::string headline = textOf(language, question.headline);
+        const std::string title = textOf(language, question.title);
+        const std::string cancel = textOf(language, question.cancel);
+        const std::string accept = textOf(language, question.accept);
+        const std::string alternate = textOf(language, question.alternate);
         std::string message;
-        for (const char* part : question.message) message += (message.empty() ? "" : " ") + textOf(part);
+        for (const char* part : question.message) message += (message.empty() ? "" : " ") + textOf(language, part);
         if (headline.empty() || !inBuiltInFaces(headline + title + message + cancel + accept + alternate)) continue;
         ConfirmDialog::Spec spec = ask(headline.c_str(), message.c_str(), cancel.c_str(), accept.c_str());
         if (question.title) spec.title = title.c_str();
@@ -302,6 +328,37 @@ TEST(ConfirmDialog, EveryQuestionIsReadWholeInEveryLanguage) {
     }
     EXPECT_GE(measured, 25 * 25);
   }
+}
+
+// Chinese and Japanese write no spaces, and a line of theirs may end nearly anywhere: a sentence is not one word that
+// asks for a wider panel or a smaller face.
+TEST(ConfirmDialog, ALongSentenceWithoutSpacesWrapsInItsOwnFace) {
+  int measured = 0, wrapped = 0;
+  for (const Language& language : languages()) {
+    if (language.name != "chinese_simplified" && language.name != "chinese_traditional" && language.name != "japanese")
+      continue;
+    SCOPED_TRACE(language.name);
+    for (const Board& board : {X4, X4_LARGE, X4_INVERTED}) {
+      SCOPED_TRACE(board.name);
+      const fui::Insets bezel = board.bezel();
+      const int panelWidth = (board.width - bezel.left - bezel.right) * 4 / 5;  // Screen::dialog()'s
+      for (const Question& question : QUESTIONS) {
+        std::string message;
+        for (const char* part : question.message) message += (message.empty() ? "" : " ") + textOf(language, part);
+        const std::string headline = textOf(language, question.headline);
+        const std::string cancel = textOf(language, question.cancel), accept = textOf(language, question.accept);
+        if (headline.empty() || message.empty()) continue;
+        const Drawn drawn = draw(board, ask(headline.c_str(), message.c_str(), cancel.c_str(), accept.c_str()));
+        EXPECT_EQ(drawn.panel.width, panelWidth) << drawn.all();
+        EXPECT_EQ(drawn.fonts.front(), fui::FONT_SLOT_TITLE) << drawn.all();
+        EXPECT_EQ(std::count(drawn.fonts.begin(), drawn.fonts.end(), fui::FONT_SLOT_SMALL), 0) << drawn.all();
+        ++measured;
+        wrapped += drawn.lines.size() > 4 ? 1 : 0;  // more than the headline, the message and the two answers
+      }
+    }
+  }
+  EXPECT_GE(measured, 3 * 3 * 20);
+  EXPECT_GE(wrapped, 3 * 3 * 10);
 }
 
 // The offer of an update, as OtaUpdateActivity::askToUpdate() words it: the release's name, both versions, and the

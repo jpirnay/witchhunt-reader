@@ -1,9 +1,9 @@
 #pragma once
 
 #include <FreeInkApp.h>
+#include <Utf8.h>
 
 #include <algorithm>
-#include <cstring>
 #include <initializer_list>
 #include <string>
 
@@ -51,17 +51,27 @@ inline int answerWidth(const freeink::ui::DrawTarget& target, const freeink::ui:
   return target.measureText(props.buttonText.font, label, props.buttonText).width + inset.left + inset.right;
 }
 
-// The width of the widest word of `text`, which no line may break.
+// The width of the widest word of `text`, which no line may break. Chinese and Japanese are written without spaces and
+// a line of theirs ends nearly anywhere (CjkLineBreak), so their characters are in no word: taken for one, a sentence
+// asked for a panel as wide as the screen, or for a smaller face.
 inline int widestWord(const freeink::ui::DrawTarget& target, const char* text, const freeink::ui::TextStyle& style) {
   int widest = 0;
   std::string word;
-  while (text && *text) {
-    const size_t length = strcspn(text, " \n");
-    word.assign(text, length);
-    widest = std::max<int>(widest, target.measureText(style.font, word.c_str(), style).width);
-    text += length;
-    text += strspn(text, " \n");
+  const auto measure = [&] {
+    if (!word.empty()) widest = std::max<int>(widest, target.measureText(style.font, word.c_str(), style).width);
+    word.clear();
+  };
+  const auto* next = reinterpret_cast<const unsigned char*>(text ? text : "");
+  while (*next) {
+    const auto* const start = next;
+    const uint32_t cp = utf8NextCodepoint(&next);
+    if (cp == ' ' || cp == '\n' || utf8IsUnspacedCjk(cp)) {
+      measure();
+    } else {
+      word.append(reinterpret_cast<const char*>(start), next - start);
+    }
   }
+  measure();
   return widest;
 }
 
