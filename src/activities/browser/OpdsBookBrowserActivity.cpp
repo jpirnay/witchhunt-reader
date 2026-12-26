@@ -122,8 +122,8 @@ void OpdsBookBrowserActivity::onEnter() {
   requestUpdate();
 
   // The root page of an earlier visit opens at once, without a network round-trip: Wi-Fi connects at the first step
-  // from it.
-  if (OpdsRootPage::open(server.url, entries, searchTemplate)) {
+  // from it. Not where a search waits and the kept page names none: its description may have failed to load that day.
+  if (OpdsRootPage::open(server.url, entries, searchTemplate) && (initialQuery_.empty() || initialSearchReady())) {
     LOG_DBG("OPDS", "Root page from the card: %u entries", static_cast<unsigned>(entries.size()));
     if (initialSearchReady()) return;  // loop() starts it
     state = BrowserState::BROWSING;
@@ -693,6 +693,7 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   if (isRootFeed) OpdsRootPage::keep(server.url, entries);
 
   if (initialSearchReady()) return;  // loop() starts it: from here it would run inside this page's own fetch
+  initialQuery_.clear();             // the catalog offers no search: not on a later page either, one opened by hand
 
   selectorIndex = 0;
   state = entries.empty() ? BrowserState::ERROR : BrowserState::BROWSING;
