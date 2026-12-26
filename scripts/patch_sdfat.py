@@ -54,7 +54,8 @@ rest of it, since one patch owns each file (test/sdfat_alloc/SdFatPowerCutTest.c
   0009  FatFileLFN: a long name whose entry was never written no longer hides the
         files after it, and the entry of a removed or emptied file goes before its clusters.
   0010  ExFatPartition: freeing clusters that are free already is no error, so a
-        file whose removal was cut short can be removed.
+        file whose removal was cut short can be removed, and the search for a
+        free one ends on a full card.
   0011  ExFatFile: an entry left without its others is not taken for a file, nor
         for the start of the next one.
 
@@ -165,7 +166,7 @@ PATCHES = (
         "0010-free-clusters-that-are-free-exfat.patch",
         "src/ExFatLib/ExFatPartition.cpp",
         "50f5d03be0f0f6c282bbbecd5b1d20c76c1ee095850c057394e977689f77aa3b",
-        "15301ff5d45c37f5eacf32c4c9ac96a038e0241fcc03501f9d7a450bdf7f1a63",
+        "6c844626b59fff2dd971bfbbda3f57228f13c76b9468e23aabefdfb732e796f9",
     ),
     (
         "0011-keep-a-folder-usable-after-a-power-cut-exfat.patch",

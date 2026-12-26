@@ -351,6 +351,14 @@ class SdFatPowerCut : public ::testing::TestWithParam<CardFormat> {
     }
   }
 
+  // Takes every cluster that is free, the last one with a file of its own.
+  static bool fill(Mounted& m) {
+    FsFile big = m.vol.open("/big.bin", O_RDWR | O_CREAT);
+    const uint64_t length = static_cast<uint64_t>(m.vol.freeClusterCount() - 1) * m.vol.bytesPerCluster();
+    return big.preAllocate(length) && big.close() && m.put("/last.bin", "the last cluster") &&
+           m.vol.freeClusterCount() == 0;
+  }
+
   // Whether the operation has been done, by what is on the card.
   static bool isDone(Mounted& m, const Operation operation) {
     const auto there = [&](const char* path) { return m.vol.exists(path); };
@@ -566,6 +574,17 @@ TEST_P(SdFatPowerCut, AFileOnFreeClustersCanBeWrittenAnewAndRemoved) {
       othersAreWhole(m, padding);
     }
   }
+}
+
+// SdFat's search for a free cluster went on for good on exFAT.
+TEST_P(SdFatPowerCut, AFullCardRefusesAFile) {
+  Mounted m(sectors_, prepare(Operation::Create, 0));
+  ASSERT_TRUE(fill(m));
+  EXPECT_FALSE(run(m, Operation::Create));
+  EXPECT_TRUE(m.vol.remove("/last.bin") && m.vol.remove("/big.bin"));
+  EXPECT_TRUE(run(m, Operation::Create));
+  EXPECT_TRUE(isDone(m, Operation::Create));
+  othersAreWhole(m, 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(Formats, SdFatPowerCut,
