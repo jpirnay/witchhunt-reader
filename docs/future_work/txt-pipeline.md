@@ -247,7 +247,9 @@ right one. So every candidate decodes leniently and the share of common characte
 1. A UTF-16 BOM, or NULs above 1% (as `TxtBook` has it), little or big endian by where they are.
 2. No byte outside ASCII: UTF-8, unless there is an ISO-2022-JP escape.
 3. The sample is 64 KB from the line with the first such byte, which can be far in, behind a licence in English.
-4. UTF-8, if under half of its non-ASCII characters are errors.
+4. UTF-8, if under half of its non-ASCII characters are errors; if not, the same question for the whole file. An English
+   book with one damaged byte and its first accent behind the sample has nothing but the error in it, and converting it as
+   `windows-1252` would garble every accent.
 5. The best of `gb18030`, `big5`, `shift_jis`, `euc-jp`, `euc-kr`, if its share of common characters is above 0.15.
 6. `windows-1252`, if under 10% of the bytes are outside ASCII. Otherwise no suggestion.
 
@@ -277,7 +279,8 @@ Hebrew and Arabic. Polish, Croatian, Romanian or Turkish prose has few enough by
 chosen in place of a suggestion and uses it wherever that suggestion comes again. A French text among the Polish ones is then
 converted as Polish: nothing in the bytes tells them apart.
 
-A 19.7 MB file in GBK took 0.15 s in Chrome and 0.12 s in Safari on a Mac.
+A 19.7 MB file in GBK took 0.15 s in Chrome and 0.12 s in Safari on a Mac. The look at the whole file came later: in Node on a
+PC it adds 0.2 to 0.5 s to 20 MB in another encoding, and nothing to an intact file in UTF-8.
 
 ## Tests
 

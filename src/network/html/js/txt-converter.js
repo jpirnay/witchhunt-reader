@@ -57,18 +57,17 @@
   const decodeSample = (label, bytes) => new TextDecoder(label).decode(bytes, { stream: true });
 
   // Of the characters outside ASCII, the share `test` holds for; 0 with none.
-  function shareOf(text, test) {
-    let all = 0, hits = 0;
+  function shareOf(text, test, count = { all: 0, hits: 0 }) {
     for (const ch of text) {
       const c = ch.codePointAt(0);
       if (c < 0x80) continue;
-      all++;
-      if (test(ch, c)) hits++;
+      count.all++;
+      if (test(ch, c)) count.hits++;
     }
-    return all ? hits / all : 0;
+    return count.all ? count.hits / count.all : 0;
   }
 
-  const errorShare = (text) => shareOf(text, (ch, c) => c === 0xFFFD);
+  const isError = (ch, c) => c === 0xFFFD;
 
   const score = (text) => shareOf(text, (ch, c) =>
     COMMON.has(ch) || HANGUL.has(ch) || (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3000 && c <= 0x303F) ||
@@ -103,6 +102,18 @@
     return null;
   }
 
+  // Whether the reader can open the file as UTF-8. The sample answers for nearly all that are; a book with few accents
+  // can have none in it, only a damaged byte, so the whole file is asked before it is called foreign.
+  async function isUtf8(file, sample) {
+    if (shareOf(decodeSample('utf-8', sample), isError) < NOT_UTF8) return true;
+    const decoder = new TextDecoder('utf-8');
+    const count = { all: 0, hits: 0 };
+    for (let at = 0; at < file.size; at += CHUNK_BYTES) {
+      shareOf(decoder.decode(await read(file.slice(at, at + CHUNK_BYTES)), { stream: true }), isError, count);
+    }
+    return shareOf(decoder.decode(), isError, count) < NOT_UTF8;
+  }
+
   // { utf8, suggestion, sample }: whether the reader can open the file as it is; if not, the likely encoding (null
   // when nothing stands out) and the bytes it was judged by.
   async function detect(file) {
@@ -114,7 +125,7 @@
     if (!found) return { utf8: true };
     const sample = found.bytes;
     if (found.escape) return { utf8: false, suggestion: 'iso-2022-jp', sample };
-    if (errorShare(decodeSample('utf-8', sample)) < NOT_UTF8) return { utf8: true };
+    if (await isUtf8(file, sample)) return { utf8: true };
 
     let suggestion = null, best = MIN_SCORE;
     for (const label of CANDIDATES) {

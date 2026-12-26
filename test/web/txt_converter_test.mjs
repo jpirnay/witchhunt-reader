@@ -264,6 +264,15 @@ console.log('- the converter');
   check(T.preview(found.sample, 'big5').startsWith('話說山東登州府'), 'and the preview starts with it');
   check(await isUtf8(Buffer.concat([preface, utf8Of('laocan-trad')])), 'UTF-8 behind it needs nothing');
 
+  // One damaged byte near the start, and the first accent far behind the sample.
+  const stray = Buffer.concat([Buffer.from('Don'), Buffer.from([0x92]), Buffer.from('t panic.\n'), preface]);
+  check(await isUtf8(Buffer.concat([stray, utf8Of('candide')])), 'UTF-8 with a stray byte long before its first accent needs nothing');
+  const strayBook = Buffer.concat([stray, ...Array(16).fill(preface), Buffer.from('x'), utf8Of('laocan-trad')]);
+  check(strayBook.length > 1024 * 1024, 'nor where the accents come');
+  check(await isUtf8(strayBook), 'more than a chunk later');
+  same(await suggestion(Buffer.concat([stray, fixture('candide.windows-1252')])), 'windows-1252', 'nor does the look at the whole file hide Windows-1252');
+  same(await suggestion(stray), 'windows-1252', 'nor one byte alone');
+
   // The sample ends inside a character, and so do the chunks the conversion reads.
   const long = Buffer.concat([Buffer.from('x'), ...Array(700).fill(fixture('laocan-simp.gb18030'))]);
   check(long.length > 1024 * 1024, 'a book longer than one chunk');
