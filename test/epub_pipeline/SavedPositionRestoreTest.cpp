@@ -180,6 +180,11 @@ TEST(SavedPositionRestore, ASyncedShareLandsThereWhateverThePageCount) {
               wrapped.section->pageCount / 2)
         << guess;
 
+    // Nor the paragraph of that number, in a chapter that has paragraphs and no list item.
+    ASSERT_FALSE(built.section->getPageForListItemIndex(3).has_value());
+    ASSERT_NE(*built.section->getPageForParagraphIndex(3), pages / 2);
+    EXPECT_EQ(resolve(EpubNavigationTarget::makeSynced(item), *built.section), pages / 2) << guess;
+
     // A text goes before the share.
     remote.hasVisibleTextOffset = true;
     remote.visibleTextOffset = *built.section->getVisibleTextOffsetForPage(1);

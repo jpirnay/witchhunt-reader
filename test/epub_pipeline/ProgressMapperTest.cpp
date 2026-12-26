@@ -299,6 +299,17 @@ TEST_F(ProgressMapperFixture, APercentageAloneGivesItsShareOfTheChapter) {
   EXPECT_FALSE(map("", std::nullopt).spineShare.has_value());
 }
 
+// Sent as a percentage and taken back in the same layout, no page drifts. From the second on: a chapter's first page is
+// the end of the one before (PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpine).
+TEST_F(ProgressMapperFixture, APagesPercentageComesBackToThatPage) {
+  for (int page = 1; page < kPagesInSpine; ++page) {
+    const auto pos = map("", ProgressMapper::percentageFor(epub, kSectionSpine, page, kPagesInSpine));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << page;
+    ASSERT_TRUE(pos.spineShare.has_value()) << page;
+    EXPECT_EQ(std::min(static_cast<int>(pos.spineShare->partOf(kPagesInSpine)), kPagesInSpine - 1), page);
+  }
+}
+
 TEST_F(ProgressMapperFixture, PercentageZeroIsTheStartOfTheBook) {
   const auto pos = map("", ProgressPpb());
 
@@ -320,6 +331,7 @@ TEST_F(ProgressMapperFixture, PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpin
 
   EXPECT_EQ(pos.spineIndex, kFlatSpine);
   EXPECT_EQ(pos.pageNumber, kPagesInSpine - 1);
+  EXPECT_EQ(pos.spineShare, ProgressPpb(ProgressPpb::kWhole)) << "the last page, whatever the number of pages";
 }
 
 TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveTheStartOfTheBook) {

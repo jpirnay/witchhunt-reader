@@ -184,11 +184,12 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
       if (const auto p = sec.getPageForListItemIndex(lutIndex)) {
         sec.currentPage = *p;
         LOG_DBG("ERS", "Resolved li[%u] -> page %d", lutIndex, *p);
-      } else if (const auto pp = sec.getPageForParagraphIndex(lutIndex)) {
+      } else if (const auto pp = fallbackShare ? std::nullopt : sec.getPageForParagraphIndex(lutIndex)) {
         // Some <li>-anchored XPaths land in books where the LI LUT is empty (no <li>
         // inside <body>'s direct children, or all <li>s skipped). Fall back to the
         // paragraph LUT — the running indices coincide often enough to help, and
-        // it's strictly better than dropping back to the estimate.
+        // it's strictly better than dropping back to the estimate. Not where the record's
+        // share of the chapter is known: that is its place, the paragraph's number a chance.
         sec.currentPage = *pp;
         LOG_DBG("ERS", "Li LUT miss for li[%u]; paragraph LUT -> page %d", lutIndex, *pp);
       } else {
