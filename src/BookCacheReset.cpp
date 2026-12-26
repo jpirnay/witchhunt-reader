@@ -10,7 +10,6 @@
 
 #include <cstring>
 #include <string_view>
-#include <vector>
 
 #include "BookRelocation.h"
 
@@ -39,19 +38,24 @@ void dropThumbnailsForCover(const std::string& imagePath) {
       if (dir) dir.close();
       continue;
     }
-    std::vector<std::string> stale;
+    [[maybe_unused]] unsigned dropped = 0;
     char name[64];
+    // Removed as they are listed, as BookCache::clear() does it: no list of them, and one that stays holds up no other.
     for (FsFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
       entry.getName(name, sizeof(name));
       entry.close();
       const size_t len = strlen(name);
       const bool thumb = strncmp(name, "thumb_", 6) == 0 && len > 4 && strcmp(name + len - 4, ".bmp") == 0;
-      if (thumb || strcmp(name, "cover.bmp") == 0) stale.emplace_back(cacheDir + "/" + name);
+      if (!thumb && strcmp(name, "cover.bmp") != 0) continue;
+      const std::string file = cacheDir + "/" + name;
+      if (Storage.remove(file.c_str())) {
+        dropped++;
+      } else {
+        LOG_ERR("BCR", "Failed to remove %s", file.c_str());
+      }
     }
     dir.close();
-    for (const std::string& file : stale) Storage.remove(file.c_str());
-    LOG_DBG("BCR", "New cover for %s: dropped %u cached cover images", bookPath.c_str(),
-            static_cast<unsigned>(stale.size()));
+    LOG_DBG("BCR", "New cover for %s: dropped %u cached cover images", bookPath.c_str(), dropped);
   }
 }
 
