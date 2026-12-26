@@ -43,7 +43,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 159;  // v159: a book tagged "zho" is laid out as one tagged "zh" (every
+constexpr uint8_t SECTION_FILE_VERSION = 160;  // v160: a stylesheet's `float: none` and `line-height: normal` take a
+                                               // lower rule's value off;
+                                               // v159: a book tagged "zho" is laid out as one tagged "zh" (every
                                                // three-letter code), and by the first dc:language
                                                // that names one; <a name> is in the anchor map; a
                                                // chapter whose place is inside its heading starts

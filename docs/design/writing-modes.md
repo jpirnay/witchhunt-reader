@@ -38,7 +38,7 @@ Step 0 parses, caches and tests every trigger; each waited for the step that fir
 
 | What | Kept in | Read by |
 |---|---|---|
-| `text-orientation` | `CssStyle::textOrientation` | nothing: parsed and cached only; every character takes its UAX #50 class (CSS `mixed`) |
+| `text-orientation` | no longer kept | nothing ever read it, so the parser skips it; every character takes its UAX #50 class (CSS `mixed`) |
 | `text-combine-upright` | `CssStyle::textCombine` | step 4 PR 3: tate-chu-yoko, as a per-word flag |
 | `direction`, `dir` (beyond `start`/`end`) | `CssStyle::direction` | step 1: a paragraph's base direction |
 | `unicode-bidi`, `<bdo>`, `<bdi>` | `CssStyle::unicodeBidi` | step 1: embeddings and isolates |
@@ -120,8 +120,7 @@ Vertical text is a horizontal layout in the turned frame (step 3, #577); step 4 
   lacking, to no less than one em along the column (`ParsedText::yieldEdgeObjects`).
 - **Line spacing:** the column pitch is the line pitch in the turned frame, so the same steps set it.
 - **Limits** that shipped with it. None has a next step; each waits for a request.
-  - `text-orientation` is parsed and cached (`CssStyle::textOrientation`, section 2) and never read: every character
-    takes its UAX #50 class (CSS `mixed`).
+  - `text-orientation` is skipped (section 2): every character takes its UAX #50 class (CSS `mixed`).
   - `vertical-lr` books are set horizontally under Automatic; only `vertical-rl` has a turned frame (`FlowContext`).
   - Drop caps are off in a vertical section (`ChapterHtmlSlimParser::dropCapPositionAllows`): their ink metrics are
     horizontal.

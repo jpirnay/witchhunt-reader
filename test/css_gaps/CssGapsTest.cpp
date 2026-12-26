@@ -26,7 +26,7 @@ TEST(CssGapsListStyle, TypeDiscIsNotNone) {
 // ============================================================================
 
 // line-height is a multiple of the element's font size, as CSS has it: unitless and em as given, rem as em, % over 100,
-// px and pt at CSS's 16 px medium. normal and the keywords leave it unset (the font's own line height).
+// px and pt at CSS's 16 px medium.
 TEST(CssGapsLineHeight, IsAMultipleOfTheFontSize) {
   const auto em = [](const char* decl) {
     const CssStyle s = CssParser::parseInlineStyle(decl);
@@ -47,9 +47,18 @@ TEST(CssGapsLineHeight, IsClamped) {
   EXPECT_EQ(TextScale::ratio(4, 1), em("line-height: 9"));
 }
 
-TEST(CssGapsLineHeight, KeywordsAndNonsenseLeaveItUnset) {
-  for (const char* decl : {"line-height: normal", "line-height: inherit", "line-height: initial", "line-height: unset",
-                           "line-height: tall", "line-height: 0", "line-height: -1.5", "line-height: 1.5vh"}) {
+// normal, and initial, which is the same: declared, with 0 for the font's own line height.
+TEST(CssGapsLineHeight, NormalIsDeclared) {
+  for (const char* decl : {"line-height: normal", "line-height: initial", "line-height: NORMAL !important"}) {
+    const CssStyle s = CssParser::parseInlineStyle(decl);
+    EXPECT_TRUE(s.hasLineHeight()) << decl;
+    EXPECT_EQ(0u, s.lineHeightEm.raw()) << decl;
+  }
+}
+
+TEST(CssGapsLineHeight, InheritAndNonsenseLeaveItUnset) {
+  for (const char* decl : {"line-height: inherit", "line-height: unset", "line-height: tall", "line-height: 0",
+                           "line-height: -1.5", "line-height: 1.5vh"}) {
     EXPECT_FALSE(CssParser::parseInlineStyle(decl).hasLineHeight()) << decl;
   }
 }
