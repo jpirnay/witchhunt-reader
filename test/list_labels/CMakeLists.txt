@@ -1,6 +1,7 @@
 # The rows of the settings lists, label beside value, measured in every translation in the built-in UI faces.
 add_executable(ListLabelsTest
   ListLabelsTest.cpp
+  ${REPO_ROOT}/src/util/ListGrammar.cpp
   ${REPO_ROOT}/freeink-sdk/libs/ui/FreeInkUI/src/FreeInkUI.cpp
 )
 

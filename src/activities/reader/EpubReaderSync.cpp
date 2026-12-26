@@ -114,6 +114,7 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   sync.visibleOffsetAtPage = 0;
   sync.visibleOffsetAtNextPage = UINT32_MAX;
   sync.hasVisibleOffset = false;
+  sync.savedPlaceUnread = !positionOverride && savedPlaceAwaited();
   if (place.text) {
     // Not from the section's tables: they are of another layout than the page, or not there yet. Its end is not known,
     // so only its first character is the same place to a comparison.

@@ -24,6 +24,8 @@ enum class Stays : uint8_t {
   Briefly,     // as long as a switch's: it says what a press chose, at a glance (the name of a reading profile)
   UntilPress,  // to be read: until a press or a tap, and painted again over a frame drawn without one (the reader's
                // clock tick, ToggleNoticeGate::Shown::untilPress)
+  MustBeSeen,  // the same for what was lost and nothing else shows (a profile that was not saved): it waits as long as
+               // it takes, over another screen too, and only its like replaces it
 };
 
 // A message in words of its own, of PopupLayout::MAX_LINES lines at most. `onShown` runs once it is on the panel, so a

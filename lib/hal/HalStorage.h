@@ -85,6 +85,9 @@ class HalStorage {
   bool ensureDirectoryExists(const char* path);
 
   HalFile open(const char* path, const oflag_t oflag = O_RDONLY);
+  // False also when the folder is there already. Inside /.crosspoint an empty file where the folder, or one above it,
+  // goes makes way for it: what a power cut inside a mkdir() leaves. exists() and lookUp() say of such a file by the
+  // name of a book's folder that there is none.
   bool mkdir(const char* path, const bool pFlag = true);
   bool exists(const char* path);
   // What exists() cannot say: it answers false for a file that is not there and for a card that gave an error, and
