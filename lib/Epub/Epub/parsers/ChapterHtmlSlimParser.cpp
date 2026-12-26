@@ -319,8 +319,8 @@ const char* const INLINE_FORMATTING_TAGS[] = {
     "acronym", "code",  "mark", "dfn",    "kbd", "samp", "var", "tt",  "bdi",  "bdo", "time",   "data"};
 constexpr int NUM_INLINE_FORMATTING_TAGS = sizeof(INLINE_FORMATTING_TAGS) / sizeof(INLINE_FORMATTING_TAGS[0]);
 
-const char* const SKIP_TAGS[] = {"head", "rp"};
-constexpr int NUM_SKIP_TAGS = sizeof(SKIP_TAGS) / sizeof(SKIP_TAGS[0]);
+// Elements whose text is not shown: a style sheet or a script too, which some books have in the text.
+bool isSkippedTag(const char* const name) { return VisibleText::isNonVisibleTag(name) || strcmp(name, "rp") == 0; }
 
 bool isWhitespace(const char c) { return c == ' ' || c == '\r' || c == '\n' || c == '\t'; }
 
@@ -4502,7 +4502,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->xpathListItemIndex++;
   }
 
-  if (matches(name, SKIP_TAGS, NUM_SKIP_TAGS)) {
+  if (isSkippedTag(name)) {
     // start skip
     self->skipUntilDepth = self->depth;
     self->depth += 1;

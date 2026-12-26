@@ -821,46 +821,21 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=79 s=1 z=100 t=vertical-
    W x=225 s=1 z=100 t=align
    W x=321 s=1 z=100 t=CSS
-  LINE y=38 x=0 align=2 mult=1.600 hfid=0 words=4
-   W x=2 s=1 z=100 t=Superscript
-   W x=177 s=1 z=100 t=and
-   W x=241 s=1 z=100 t=Subscript
-   W x=385 s=0 z=100 t=.sup-
-  LINE y=76 x=0 align=2 mult=1.600 hfid=0 words=6
-   W x=20 s=0 z=100 t=css
-   W x=70 s=0 z=100 t={
-   W x=96 s=0 z=100 t=vertical-
-   W x=227 s=0 z=100 t=align:
-   W x=328 s=0 z=100 t=super;
-   W x=421 s=0 z=100 t=}
-  LINE y=114 x=0 align=2 mult=1.600 hfid=0 words=6
-   W x=12 s=0 z=100 t=.sub-
-   W x=84 s=0 z=100 t=css
-   W x=134 s=0 z=100 t={
-   W x=160 s=0 z=100 t=vertical-
-   W x=291 s=0 z=100 t=align:
-   W x=392 s=0 z=100 t=sub;
-  LINE y=152 x=0 align=2 mult=1.600 hfid=0 words=5
-   W x=24 s=0 z=100 t=}
-   W x=53 s=0 z=100 t=.baseline-
-   W x=197 s=0 z=100 t=reset
-   W x=279 s=0 z=100 t={
-   W x=305 s=0 z=100 t=vertical-
-  LINE y=190 x=0 align=2 mult=1.600 hfid=0 words=3
-   W x=101 s=0 z=100 t=align:
-   W x=202 s=0 z=100 t=baseline;
-   W x=340 s=0 z=100 t=}
-  LINE y=228 x=0 align=2 mult=1.400 hfid=0 words=5
+  LINE y=38 x=0 align=2 mult=1.600 hfid=0 words=3
+   W x=43 s=1 z=100 t=Superscript
+   W x=218 s=1 z=100 t=and
+   W x=282 s=1 z=100 t=Subscript
+  LINE y=76 x=0 align=2 mult=1.400 hfid=0 words=5
    W x=-1 s=1 z=100 t=Inline
    W x=92 s=1 z=100 t=style:
    W x=183 s=1 z=100 t=vertical-
    W x=310 s=1 z=100 t=align
    W x=394 s=1 z=100 t=super
-  LINE y=262 x=0 align=2 mult=1.400 hfid=0 words=3
+  LINE y=110 x=0 align=2 mult=1.400 hfid=0 words=3
    W x=81 s=1 z=100 t=(should
    W x=200 s=1 z=100 t=match
    W x=286 s=1 z=100 t=<sup>)
-  LINE y=296 x=0 align=0 mult=1.000 hfid=0 words=7
+  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=18 s=0 z=100 t=E
    W x=36 s=0 z=100 t==
    W x=53 s=0 z=100 t=mc
@@ -868,12 +843,12 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=77 s=0 z=100 t=(inline
    W x=146 s=0 z=100 t=style
    W x=197 s=0 z=100 t=super)
-  LINE y=320 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=2
    W x=25 s=16 z=50 t=10
    W x=37 s=0 z=100 t==
    W x=54 s=0 z=100 t=1024
-  LINE y=344 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=x
    W x=25 s=16 z=50 t=n
    W x=34 s=0 z=100 t=+
@@ -882,17 +857,17 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=64 s=0 z=100 t==
    W x=81 s=0 z=100 t=z
    W x=90 s=16 z=50 t=n
-  LINE y=368 x=0 align=2 mult=1.400 hfid=0 words=5
+  LINE y=216 x=0 align=2 mult=1.400 hfid=0 words=5
    W x=12 s=1 z=100 t=Inline
    W x=105 s=1 z=100 t=style:
    W x=196 s=1 z=100 t=vertical-
    W x=323 s=1 z=100 t=align
    W x=407 s=1 z=100 t=sub
-  LINE y=402 x=0 align=2 mult=1.400 hfid=0 words=3
+  LINE y=250 x=0 align=2 mult=1.400 hfid=0 words=3
    W x=81 s=1 z=100 t=(should
    W x=200 s=1 z=100 t=match
    W x=286 s=1 z=100 t=<sub>)
-  LINE y=436 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=284 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=Water
    W x=72 s=0 z=100 t=is
    W x=93 s=0 z=100 t=H
@@ -901,12 +876,12 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=119 s=0 z=100 t=(inline
    W x=188 s=0 z=100 t=style
    W x=239 s=0 z=100 t=sub)
-  LINE y=460 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=308 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=CO
    W x=36 s=32 z=50 t=2
    W x=43 s=0 z=100 t=carbon
    W x=105 s=0 z=100 t=dioxide
-  LINE y=484 x=0 align=0 mult=1.000 hfid=0 words=7
+  LINE y=332 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=18 s=0 z=100 t=C
    W x=28 s=32 z=50 t=6
    W x=34 s=0 z=100 t=H
@@ -914,43 +889,42 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=49 s=0 z=100 t=O
    W x=57 s=32 z=50 t=6
    W x=66 s=0 z=100 t=glucose
-  LINE y=508 x=0 align=2 mult=1.400 hfid=0 words=4
+  LINE y=356 x=0 align=2 mult=1.400 hfid=0 words=4
    W x=3 s=1 z=100 t=Stylesheet
    W x=161 s=1 z=100 t=class:
    W x=253 s=1 z=100 t=vertical-
    W x=380 s=1 z=100 t=align
-  LINE y=542 x=0 align=2 mult=1.400 hfid=0 words=1
+  LINE y=390 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=196 s=1 z=100 t=super
-  LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=424 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=18 s=0 z=100 t=E
    W x=36 s=0 z=100 t==
    W x=53 s=0 z=100 t=mc2
    W x=83 s=0 z=100 t=(class-
    W x=149 s=0 z=100 t=based
    W x=199 s=0 z=100 t=super)
-  LINE y=600 x=0 align=0 mult=1.000 hfid=0 words=3
+  LINE y=448 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=18 s=0 z=100 t=Footnote1
    W x=112 s=0 z=100 t=and
    W x=149 s=0 z=100 t=another2
-  LINE y=624 x=0 align=2 mult=1.400 hfid=0 words=4
+  LINE y=472 x=0 align=2 mult=1.400 hfid=0 words=4
    W x=3 s=1 z=100 t=Stylesheet
    W x=161 s=1 z=100 t=class:
    W x=253 s=1 z=100 t=vertical-
    W x=380 s=1 z=100 t=align
-  LINE y=658 x=0 align=2 mult=1.400 hfid=0 words=1
+  LINE y=506 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=209 s=1 z=100 t=sub
-  LINE y=692 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=540 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=H2O
    W x=47 s=0 z=100 t=(class-
    W x=113 s=0 z=100 t=based
    W x=163 s=0 z=100 t=sub)
-  LINE y=716 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=564 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=a1,
    W x=50 s=0 z=100 t=a2,
    W x=83 s=0 z=100 t=...,
    W x=127 s=0 z=100 t=an
- PAGE 1 elements=15 footnotes=0
-  LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=7
+  LINE y=588 x=0 align=2 mult=1.400 hfid=0 words=7
    W x=4 s=1 z=100 t=Mixed:
    W x=82 s=1 z=100 t=tag-
    W x=146 s=1 z=100 t=based
@@ -958,10 +932,10 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=263 s=1 z=100 t=CSS-
    W x=329 s=1 z=100 t=based
    W x=406 s=1 z=100 t=side
-  LINE y=34 x=0 align=2 mult=1.400 hfid=0 words=2
+  LINE y=622 x=0 align=2 mult=1.400 hfid=0 words=2
    W x=190 s=1 z=100 t=by
    W x=220 s=1 z=100 t=side
-  LINE y=68 x=0 align=0 mult=1.000 hfid=0 words=12
+  LINE y=656 x=0 align=0 mult=1.000 hfid=0 words=12
    W x=18 s=0 z=100 t=Tag:
    W x=61 s=0 z=100 t=H
    W x=69 s=32 z=50 t=2
@@ -974,7 +948,7 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=174 s=0 z=100 t=(should
    W x=252 s=0 z=100 t=look
    W x=299 s=0 z=100 t=identical)
-  LINE y=92 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=680 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=Tag:
    W x=61 s=0 z=100 t=mc
    W x=78 s=16 z=50 t=2
@@ -985,27 +959,28 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=170 s=0 z=100 t=(should
    W x=248 s=0 z=100 t=look
    W x=295 s=0 z=100 t=identical)
-  LINE y=116 x=0 align=2 mult=1.400 hfid=0 words=4
+ PAGE 1 elements=11 footnotes=0
+  LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=4
    W x=16 s=1 z=100 t=baseline
    W x=135 s=1 z=100 t=reset
    W x=213 s=1 z=100 t=cancels
    W x=320 s=1 z=100 t=inherited
-  LINE y=150 x=0 align=2 mult=1.400 hfid=0 words=1
+  LINE y=34 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=196 s=1 z=100 t=super
-  LINE y=184 x=0 align=0 mult=1.000 hfid=0 words=3
+  LINE y=68 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=18 s=0 z=100 t=Outer
    W x=64 s=16 z=50 t=raisednormalraised
    W x=147 s=0 z=100 t=outer
-  LINE y=208 x=0 align=2 mult=1.400 hfid=0 words=6
+  LINE y=92 x=0 align=2 mult=1.400 hfid=0 words=6
    W x=1 s=1 z=100 t=vertical-
    W x=128 s=1 z=100 t=align
    W x=212 s=1 z=100 t=super
    W x=287 s=1 z=100 t=with
    W x=348 s=1 z=100 t=bold
    W x=411 s=1 z=100 t=and
-  LINE y=242 x=0 align=2 mult=1.400 hfid=0 words=1
+  LINE y=126 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=191 s=1 z=100 t=italic
-  LINE y=276 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=160 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=18 s=0 z=100 t=Bold
    W x=62 s=0 z=100 t=super:
    W x=119 s=0 z=100 t=x
@@ -1015,12 +990,12 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=226 s=0 z=100 t=sub:
    W x=266 s=0 z=100 t=H
    W x=274 s=34 z=50 t=n
-  LINE y=300 x=0 align=2 mult=1.400 hfid=0 words=4
+  LINE y=184 x=0 align=2 mult=1.400 hfid=0 words=4
    W x=111 s=1 z=100 t=Long
    W x=189 s=1 z=100 t=run
    W x=243 s=1 z=100 t=via
    W x=297 s=1 z=100 t=CSS
-  LINE y=334 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=218 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=This
    W x=69 s=0 z=100 t=word
    W x=103 s=16 z=50 t=has
@@ -1031,9 +1006,9 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=298 s=16 z=50 t=via
    W x=328 s=16 z=50 t=CSS
    W x=360 s=0 z=100 t=continuing
-  LINE y=358 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=242 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=normally.
-  LINE y=382 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=266 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=This
    W x=70 s=0 z=100 t=word
    W x=104 s=32 z=50 t=has
@@ -1044,5 +1019,5 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=295 s=32 z=50 t=via
    W x=326 s=32 z=50 t=CSS
    W x=359 s=0 z=100 t=continuing
-  LINE y=406 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=290 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=normally.
