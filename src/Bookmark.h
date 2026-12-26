@@ -7,6 +7,13 @@ struct Bookmark {
   uint16_t spineIndex;
   uint16_t pageNumber;
   std::string name;  // optional user-provided label (empty = use default)
+
+  // From here on a number is no page, only the name of a bookmark in a chapter that is not laid out yet
+  // (BookmarkStore::moveUnlaid): as many as a book can have bookmarks, above any chapter's last page. In the number
+  // itself, for the global index keeps nothing else about a bookmark.
+  static constexpr uint16_t kFirstUnlaid = UINT16_MAX - 1023;
+  static constexpr bool isPage(const uint16_t number) { return number < kFirstUnlaid; }
+  [[nodiscard]] bool hasPage() const { return isPage(pageNumber); }
 };
 
 // What finds a starred page's text again once the chapter is laid out anew (another font, size, margin, spacing):

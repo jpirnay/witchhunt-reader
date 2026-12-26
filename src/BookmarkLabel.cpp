@@ -22,10 +22,14 @@ std::string chapter(const std::string& chapterTitle, const Bookmark& bookmark) {
   return tr(STR_SECTION_PREFIX) + std::to_string(bookmark.spineIndex + 1);
 }
 
-std::string page(const Bookmark& bookmark) { return tr(STR_PAGE_PREFIX) + std::to_string(bookmark.pageNumber + 1); }
+std::string page(const Bookmark& bookmark) {
+  if (!bookmark.hasPage()) return {};
+  return tr(STR_PAGE_PREFIX) + std::to_string(bookmark.pageNumber + 1);
+}
 
 std::string asName(std::string chapter, const Bookmark& bookmark) {
-  const std::string suffix = " - " + page(bookmark);
+  std::string suffix = page(bookmark);
+  if (!suffix.empty()) suffix.insert(0, " - ");
   const size_t room = bookmark_file::kMaxNameBytes - suffix.size();
   if (chapter.size() > room) chapter.resize(utf8SafeTruncateBuffer(chapter.data(), static_cast<int>(room)));
   return chapter + suffix;
