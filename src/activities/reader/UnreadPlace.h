@@ -35,7 +35,8 @@ class UnreadPlace {
   [[nodiscard]] bool waiting() const { return state_ == State::Waiting; }
 
   enum class Save : uint8_t {
-    Write,   // nothing to wait for (any more)
+    Write,   // nothing to wait for, or the place shown was asked for (settle()): it is the reader's, as any other
+    Lost,    // no more: there is no record after all, or it is given up. The place shown is saved as in a new book
     PutOff,  // the record still cannot be read, or not be moved out of the way
     GoBack,  // `record` holds it now
   };

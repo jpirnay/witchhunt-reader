@@ -120,7 +120,9 @@ Rules:
 - **R3 — Page is a screenful.** The render publishes the window it drew: its top row and how
   many rows it drew. A page turn moves the screen by the window the last render drew (forward:
   the new screen starts with the first row below it; back: one window above it), never past the
-  ends of the list, and the selection keeps its line on the screen. Where the screen cannot move
+  ends of the list, and the selection keeps its line on the screen. Where the rows above are taller
+  and fewer of them fit, the render moves the screen down until it reaches the row above the old one
+  (`ListViewport::moved()`), and a selection left above it goes to the first row. Where the screen cannot move
   any further, the selection goes to the first / last row. From a selection outside the window
   (the window is a render old) the page is measured from the selection, which lands on the new
   top row. A header the selection lands on is passed over to the next selectable row, else the

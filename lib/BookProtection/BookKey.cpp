@@ -81,14 +81,14 @@ bool write(const std::string& bookPath, const uint8_t* key, const size_t keyLen,
   // Stage and swap: a torn write must not replace a working key with garbage.
   const std::string path = keyPath(bookPath);
   const std::string tmp = path + ".tmp";
+  bool written = false;
   {
     HalFile f;
-    if (!Storage.openFileForWrite("BKEY", tmp, f) || f.write(file, fileLen) != fileLen) {
-      LOG_ERR("BKEY", "Write failed: %s", tmp.c_str());
-      return false;
-    }
+    // The key is still in the card's cache after the write: only the close says whether it reached the card.
+    if (Storage.openFileForWrite("BKEY", tmp, f)) written = f.write(file, fileLen) == fileLen && f.close();
   }
-  if (!FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
+  if (!written) LOG_ERR("BKEY", "Write failed: %s", tmp.c_str());
+  if (!written || !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
     Storage.remove(tmp.c_str());
     return false;
   }

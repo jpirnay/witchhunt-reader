@@ -77,6 +77,8 @@ struct Screen {
   int headerHeight = 0;
   int verticalSpacing = 0;
   int tabBarHeight = 0;  // 0: no tab bar
+  int subtitleLine = 0;  // the line above the button hints where the theme draws a header's subtitle; 0: elsewhere
+  bool hasSubtitle = false;
 };
 
 struct Placement {

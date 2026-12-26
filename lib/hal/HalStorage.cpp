@@ -161,6 +161,9 @@ class HeldFolder {
   // Whether `path` names the folder last found missing, spelled as it was looked for.
   bool isMissing(const char* path) const { return missingLen_ != 0 && strncmp(path, missing_, missingLen_ + 1) == 0; }
 
+  // Whether `path` names a book's cache folder itself.
+  static bool isBookFolder(const char* path) { return folderItselfLength(path) != 0; }
+
   // Whether `path` lies inside the held folder, and the path below it. Opens nothing.
   bool holds(const char* path, const char*& rest) const {
     const size_t len = folderLength(path);
@@ -296,6 +299,11 @@ class HeldFolder {
 
 HeldFolder heldFolder;
 
+// An empty file. By the name of a folder of ours it is one that was never finished: SdFat's mkdir() makes a file first,
+// and a power cut leaves that there, as a full card did before our patches (scripts/sdfat_patches/0005 and 0006). It
+// was taken for the folder, which could then neither be made nor written into.
+bool isEmptyFile(FsFile& entry) { return entry.isOpen() && !entry.isDirectory() && entry.fileSize() == 0; }
+
 // SdFat's calls by path, each found from the held folder when the path lies inside one. Under the storage lock.
 FsFile cardOpen(const char* path, const oflag_t oflag) {
   FsFile* folder = nullptr;
@@ -316,9 +324,17 @@ FsFile cardOpen(const char* path, const oflag_t oflag) {
   return SDCard.open(path, oflag);
 }
 
+// A book's folder, which an empty file by its name is not: whoever is told that there is none makes it.
+Found lookUpBookFolder(const char* path) {
+  FsFile entry;
+  const Found found = openFromRoot(path, entry);
+  return found == Found::Yes && isEmptyFile(entry) ? Found::No : found;
+}
+
 bool cardExists(const char* path) {
   if (heldFolder.isHeld(path)) return true;      // its handle is open: it is there
   if (heldFolder.isMissing(path)) return false;  // looked for, not found, and nothing has made it since
+  if (HeldFolder::isBookFolder(path)) return lookUpBookFolder(path) == Found::Yes;
   FsFile* folder = nullptr;
   const char* rest = nullptr;
   switch (heldFolder.find(path, folder, rest)) {
@@ -336,6 +352,7 @@ bool cardExists(const char* path) {
 Found cardLookUp(const char* path) {
   if (heldFolder.isHeld(path)) return Found::Yes;
   if (heldFolder.isMissing(path)) return Found::No;
+  if (HeldFolder::isBookFolder(path)) return lookUpBookFolder(path);
   FsFile* folder = nullptr;
   const char* rest = nullptr;
   FsFile file;
@@ -401,6 +418,39 @@ bool cardMkdir(const char* path, const bool pFlag) {
   // From the root, which makes the folders above it too when pFlag asks for them.
   heldFolder.forgetIfInside(path);
   return SDCard.mkdir(path, pFlag);
+}
+
+// Removes the empty file that stands where the folder `path`, or one above it, goes. Only for /.crosspoint and what is
+// in it, where nobody but the firmware names anything, and only one the card has shown to be empty: a name that does
+// not open is left alone, whether it is not there or the card gave an error.
+bool clearWayForFolder(const char* path) {
+  constexpr char kOurs[] = "/.crosspoint";
+  constexpr size_t kOursLength = sizeof(kOurs) - 1;
+  char at[160];
+  const size_t length = strlen(path);
+  if (strncmp(path, kOurs, kOursLength) != 0 || length >= sizeof(at)) return false;
+  if (path[kOursLength] != '\0' && path[kOursLength] != '/') return false;
+  // The folder itself first. Mostly it is there already, and nothing above it needs to be looked for.
+  size_t end = length;
+  while (true) {
+    memcpy(at, path, end);
+    at[end] = '\0';
+    FsFile entry = cardOpen(at, O_RDONLY);
+    if (isEmptyFile(entry)) {
+      entry.close();
+      LOG_INF("SD", "Removing the empty file where the folder %s goes", at);
+      return cardRemove(at);
+    }
+    if (entry.isOpen()) return false;
+    if (end <= kOursLength) return false;
+    do {
+      --end;
+    } while (path[end] != '/');
+  }
+}
+
+bool cardMakeFolder(const char* path, const bool pFlag) {
+  return cardMkdir(path, pFlag) || (clearWayForFolder(path) && cardMkdir(path, pFlag));
 }
 
 }  // namespace
@@ -789,8 +839,14 @@ bool HalStorage::writeFile(const char* path, const String& content) {
 bool HalStorage::ensureDirectoryExists(const char* path) {
   noteContentChange(path);
   StorageLock lock;
-  heldFolder.forgetIfInside(path);
-  return SDCard.ensureDirectoryExists(path);
+  if (heldFolder.isHeld(path)) return true;
+  {
+    FsFile entry = cardOpen(path, O_RDONLY);
+    if (entry.isOpen() && entry.isDirectory()) return true;
+  }
+  if (cardMakeFolder(path, true)) return true;
+  LOG_ERR("SD", "Could not make the folder %s", path);
+  return false;
 }
 
 uint64_t HalStorage::sdTotalBytes() const {
@@ -927,9 +983,11 @@ void HalStorage::setCacheKeySource(const cache_cipher::KeySource source) {
 cache_cipher::FolderState HalStorage::cacheFolderState(const char* path, const size_t folderLen,
                                                        uint8_t (&key)[cache_cipher::kKeyBytes]) {
   const auto readMarker = [](const char* markerPath, uint8_t* bytes, const size_t cap) -> int {
-    if (!cardExists(markerPath)) return 0;
+    if (cardLookUp(markerPath) == Found::No) return 0;
+    // There, or the card gave an error, and not readable: refuse the folder rather than take it as plain, which wrote
+    // the book's text on the card in the clear and lost what was there enciphered.
     FsFile marker = cardOpen(markerPath, O_RDONLY);
-    if (!marker) return -1;  // there and not readable: refuse the folder rather than take it as plain
+    if (!marker) return -1;
     const int got = marker.read(bytes, cap);
     marker.close();
     return got > 0 ? got : -1;
@@ -1011,7 +1069,7 @@ bool HalStorage::cacheFolderRefuses(const char* path) {
   uint8_t key[cache_cipher::kKeyBytes];
   const bool refused = cacheFolderState(path, folderLen, key) == cache_cipher::FolderState::Unreadable;
   memset(key, 0, sizeof(key));
-  if (refused) LOG_ERR("SD", "%s: its folder is enciphered under a key this device does not have", path);
+  if (refused) LOG_ERR("SD", "%s: its folder's marker cannot be read, or its key is another device's", path);
   return refused;
 }
 
@@ -1028,7 +1086,7 @@ bool HalStorage::insideEncipheredFolder(const char* path) {
 bool HalStorage::mkdir(const char* path, const bool pFlag) {
   noteContentChange(path);
   StorageLock lock;
-  return cardMkdir(path, pFlag);
+  return cardMakeFolder(path, pFlag);
 }
 
 bool HalStorage::exists(const char* path) {

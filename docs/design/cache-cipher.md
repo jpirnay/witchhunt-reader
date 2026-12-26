@@ -100,6 +100,14 @@ library looks at it (`book_protection::encipherCache`). The reader's state (`Boo
 manifest `protect.bin`, which takes an Adobe book seconds to build again, are written back enciphered; everything else
 is made again by the next open. Freed sectors keep what they held until they are written over.
 
+The kept files are on the card at every step, so a power cut or a card error loses none of them: they are copied into
+`plain/` in the folder, an empty file `plain/whole` says the copies are complete, then everything else goes, the folder
+is marked, the copies are written back enciphered, `whole` goes, and `plain/` after it. A call that finds `plain/` goes on
+where the last one stopped. The first version held the files in RAM while it emptied the folder: a cut there lost the
+position and the bookmarks, and so did one read error, or a bookmark file over 64 KB. The card's own errors are told
+apart from a file that is not there (`HalStorage::lookUp`), here and at the marker: a marker that could not be looked up
+read as "no marker", and the book's text was written in the clear.
+
 ## A clear that keeps files
 
 Clear Cache in Settings and Delete Book Cache (answered Keep) keep the reading state, and the reader's Delete Book

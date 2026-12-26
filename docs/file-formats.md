@@ -147,7 +147,7 @@ alone for a change on the Layout tab, `Section::setPagePreview()`), `footnotes.b
 | `/fonts_families.bin` | Font Manager | The family list, parked during a download: [below](#fonts_familiesbin) |
 | `/fonts_manifest.tmp`, `/fonts_manifest_web.tmp` | Font Manager, web UI | The downloaded font manifest; removed once parsed |
 | `/.tmp_opds_cache.dat`, `/.tmp_opds_cover.*` | `OpdsBookBrowserActivity` | The OPDS browser's entries and the cover being shown; removed when it closes, and the cover files also when it opens (a power cut or a crash leaves them) |
-| `/sleep.bmp` | `BmpViewerActivity` | An image set as the sleep screen. A rendered one goes through `/sleep.bmp.tmp`, the old file kept as `/sleep.bmp.bak` until the swap is done |
+| `/sleep.bmp` | `BmpViewerActivity` | An image set as the sleep screen. A rendered one goes through `/sleep.bmp.tmp`, the old file kept as `/.sleep.bmp.old` until the swap is done; a power cut can leave it there, and the next sleep puts it back |
 | `/sleep/weather.bmp` | `WeatherActivity` | The last fetched forecast as a custom sleep image, the panel's pixels in portrait as `ScreenshotUtil` writes them. Goes through `/sleep/weather.bmp.tmp` and `FileReplace` |
 | `.<image>.png.f<filter>.pxc` beside a sleep PNG | `SleepActivity` | The PNG's dithered pixels under one sleep filter: the `.pxc` layout of the book caches above, then a 12-byte stamp of the PNG it was decoded from (`SPS3`, `u32` size, `u16` FAT modify date, `u16` time; `SleepPixelCacheStamp.h`). A cache with no stamp, with another file's, or with an earlier version's is deleted and the PNG decoded again |
 | `/sleep/.<image>.t<n>.rows`, `/.sleep/.<image>.t<n>.rows`, `/.sleep.bmp.t<n>.rows` | `SleepActivity` | A BMP sleep picture's 2-bit rows, beside it, for tone mapping `<n>` (`BitmapToneMapping`: 0 none, 1 adaptive, 2 equalize), and `t0m` for the 1-bit filters' black-and-white rows: [below](#sleep-picture-row-caches-rows). Removed when the picture is gone from `/sleep` or `/.sleep` |
@@ -199,6 +199,9 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 - A protected book's directory made before (by an older firmware) is emptied on the book's next open or the next look
   at it (Home, the library): the reading state and `protect.bin` are written back enciphered, everything else is made
   again. Freed sectors keep what they held until written over.
+- `plain/`, a folder in the directory only while that is done: copies of those files in the clear, and `whole`, an empty
+  file that says all of them are there. A power cut can leave it. With `whole` the copies are the reading state, beside a
+  marker or not; without it the files in the directory itself are. The next open goes on from there and removes it.
 
 ## `book.bin`
 
@@ -890,5 +893,5 @@ A file whose header or size does not match is removed and recorded again. A reco
 renamed when every row is in it; a pass that stopped early (rows past the screen's edge) has the rest decoded first,
 and a read error while recording drops it. Bump `RENDITION_VERSION` in `Bitmap.cpp` when a ditherer makes other rows
 of the same inputs. The file is named after what the sleep filter changes in the rows, the tone mapping and the levels
-(`.t<n>.rows`, `.t0m.rows`), so the two 1-bit filters share one. `collectSleepImages()` removes the caches in `/sleep` and `/.sleep` whose
-picture is gone; a book's cover caches go with its cache folder.
+(`.t<n>.rows`, `.t0m.rows`), so the two 1-bit filters share one. `SleepPictures::pick()` removes the caches in `/sleep`
+and `/.sleep` whose picture is gone, a few at each sleep; a book's cover caches go with its cache folder.

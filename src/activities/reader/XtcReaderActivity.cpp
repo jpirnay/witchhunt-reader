@@ -393,6 +393,7 @@ void XtcReaderActivity::saveProgress(const uint32_t page) {
   size_t oldSize = 0;
   switch (unreadPlace_.beforeSave("XTR", xtc->getCachePath() + "/progress.bin", old, sizeof(old), oldSize)) {
     case UnreadPlace::Save::Write:
+    case UnreadPlace::Save::Lost:
       break;
     case UnreadPlace::Save::PutOff:
       return;

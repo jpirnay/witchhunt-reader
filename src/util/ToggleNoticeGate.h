@@ -15,6 +15,8 @@ struct Asked {
   uint32_t activityChanges = 0;  // ActivityManager::activityChangeCount()
   uint32_t renderPasses = 0;     // ActivityManager::renderPassCount()
   bool afterFrame = false;       // the switch asked for a frame of its own as well
+  // Something was lost and only this message says so: it is not about the screen it was asked on, and never old news.
+  bool mustBeSeen = false;
 };
 
 // The loop pass that decides.
@@ -39,9 +41,11 @@ constexpr bool outOfReach(const Now& now) { return now.frameLent && !now.screenD
 constexpr unsigned long kMaxWaitMs = 5000;
 
 constexpr Step step(const Asked& asked, const Now& now) {
-  // About the screen it was asked on, not the one that has replaced it.
-  if (now.activityChanges != asked.activityChanges) return Step::Drop;
-  if (now.ms - asked.atMs > kMaxWaitMs) return Step::Drop;
+  if (!asked.mustBeSeen) {
+    // About the screen it was asked on, not the one that has replaced it.
+    if (now.activityChanges != asked.activityChanges) return Step::Drop;
+    if (now.ms - asked.atMs > kMaxWaitMs) return Step::Drop;
+  }
   if (now.busy || outOfReach(now)) return Step::Wait;
   // Painted before the frame the switch asked for (a page laid out again), it would be drawn over at once.
   if (asked.afterFrame && now.renderPasses == asked.renderPasses) return Step::Wait;

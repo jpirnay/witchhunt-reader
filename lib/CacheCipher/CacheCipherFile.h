@@ -124,7 +124,7 @@ inline bool parseHeader(const uint8_t (&in)[kHeaderFieldBytes], uint8_t (&nonce)
 
 // The state of `path`'s folder (`folderLen` from folderLength()), from the table or else from its marker, with the
 // folder's key in `key` when it is Enciphered. `readMarker(markerPath, bytes, cap)` returns the marker's length, 0
-// when there is none, -1 when one is there and cannot be read.
+// when there is none, -1 when one cannot be read, or the card does not say whether there is one.
 template <class ReadMarker>
 FolderState resolve(FolderTable& table, const char* path, const size_t folderLen, KeySource keySource,
                     ReadMarker&& readMarker, uint8_t (&key)[kKeyBytes]) {
@@ -142,10 +142,12 @@ FolderState resolve(FolderTable& table, const char* path, const size_t folderLen
   FolderTable::Info info;
   uint8_t bytes[kMarkerBytes];
   const int got = readMarker(static_cast<const char*>(markerPath), bytes, sizeof(bytes));
-  if (got != 0) {
+  // A card error, perhaps: refused now, and asked again at the next open.
+  if (got < 0) return FolderState::Unreadable;
+  if (got > 0) {
     uint8_t salt[kSaltBytes];
-    const bool keyed = got > 0 && parseMarker(bytes, static_cast<size_t>(got), salt) && keySource != nullptr &&
-                       keySource(salt, info.key);
+    const bool keyed =
+        parseMarker(bytes, static_cast<size_t>(got), salt) && keySource != nullptr && keySource(salt, info.key);
     info.state = keyed ? FolderState::Enciphered : FolderState::Unreadable;
     memset(salt, 0, sizeof(salt));
   }
