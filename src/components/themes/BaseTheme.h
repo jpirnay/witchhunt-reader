@@ -471,9 +471,9 @@ class BaseTheme {
 
   // Width of `label` in `fontId`; 0 for a null or empty label, which needs no room.
   static int hintLabelWidth(const GfxRenderer& renderer, int fontId, const char* label);
-  // `label` fitted to `maxWidth`: in `fontId` if it fits, else the default-size face, clipped
-  // only if even that will not fit. A whole word a size smaller is still the word, where
-  // "Down..." is a guess at which of Down and Download the button means.
+  // `label` fitted to `maxWidth`: in `fontId` if it fits, else the default-size face, there without
+  // its arrow if need be, clipped only if even that will not fit. A whole word a size smaller is still
+  // the word, where "Down..." is a guess at which of Down and Download the button means.
   struct FittedHintLabel {
     int fontId;
     std::string text;
@@ -490,8 +490,9 @@ class BaseTheme {
   static FittedMessage fitMessage(const GfxRenderer& renderer, const char* text, int fontId, int smallerFontId,
                                   int maxWidth, int maxLines, bool bold = false);
 
-  // Where each bottom box goes and how wide it is: as wide as its label needs in `fontId`, up to
-  // a fair quarter of the panel, laid out around the `tuned` positions. Empty labels keep `base`.
+  // Where each bottom box goes and how wide it is: as wide as its label needs in `fontId`, beyond a
+  // fair quarter of the panel with what the other boxes can spare, laid out around the `tuned`
+  // positions (HintLayout::fitBottom).
   static void layOutButtonHints(const GfxRenderer& renderer, int fontId, int base, const int (&tuned)[4],
                                 const char* const (&labels)[4], int (&x)[4], int (&width)[4]);
 

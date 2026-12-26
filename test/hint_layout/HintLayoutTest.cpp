@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <vector>
+
 #include "components/themes/HintLayout.h"
 
 namespace {
@@ -230,6 +233,41 @@ TEST(HintLayoutBottom, AllFourAtTheCapStillFit) {
       EXPECT_GE(out[i + 1], out[i] + max + HintLayout::BOTTOM_MIN_GAP) << panel << " box " << i;
     }
   }
+}
+
+// While each label fits a fair quarter the widths are what grow() makes them, whatever the neighbours need.
+TEST(HintLayoutBottom, LabelsWithinAQuarterShareNothing) {
+  const int needed[HintLayout::BOTTOM_COUNT] = {60, 113, 0, 90};
+  int widths[HintLayout::BOTTOM_COUNT];
+  EXPECT_TRUE(HintLayout::shareBottom(480, 80, kLyraX4, needed, widths));
+  EXPECT_EQ(std::vector<int>(widths, widths + 4), (std::vector<int>{80, 113, 80, 90}));
+}
+
+// "Abbrechen" and "Löschen" on the Murphy, beside the two empty boxes of a question.
+TEST(HintLayoutBottom, ALongLabelTakesWhatTheOthersDoNotNeed) {
+  constexpr int murphy[HintLayout::BOTTOM_COUNT] = {0, 60, 120, 180};
+  const int needed[HintLayout::BOTTOM_COUNT] = {0, 0, 72, 58};
+  int widths[HintLayout::BOTTOM_COUNT];
+  EXPECT_TRUE(HintLayout::shareBottom(240, 60, murphy, needed, widths));
+  EXPECT_GE(widths[2], 72);
+  EXPECT_GE(widths[3], 58);
+  EXPECT_GE(std::min(widths[0], widths[1]), 20);
+
+  int out[HintLayout::BOTTOM_COUNT];
+  HintLayout::placeBottom(240, 60, murphy, widths, out);
+  EXPECT_GE(out[0], 0);
+  EXPECT_LE(out[3] + widths[3], 240);
+  for (int i = 0; i + 1 < HintLayout::BOTTOM_COUNT; ++i) EXPECT_GE(out[i + 1], out[i] + widths[i]) << "box " << i;
+}
+
+// A label shorter than its box keeps enough of it for a finger, and where the labels are too long for the strip
+// together the longest are cut, the short ones whole.
+TEST(HintLayoutBottom, WhereNotAllFitTheLongestAreCut) {
+  constexpr int murphy[HintLayout::BOTTOM_COUNT] = {0, 60, 120, 180};
+  const int needed[HintLayout::BOTTOM_COUNT] = {20, 110, 100, 50};
+  int widths[HintLayout::BOTTOM_COUNT];
+  EXPECT_FALSE(HintLayout::shareBottom(240, 60, murphy, needed, widths));
+  EXPECT_EQ(std::vector<int>(widths, widths + 4), (std::vector<int>{40, 75, 75, 50}));
 }
 
 // An outer box grows towards the panel edge it has room at rather than into its pair.
