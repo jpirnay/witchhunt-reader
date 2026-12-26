@@ -253,8 +253,8 @@ bool KOReaderAutoSync::finalizeSilentPush(const uint64_t seq) {
   // through with nobody left to collect it (the reader asleep before the answer) is not noted: the record then counts
   // as another reader's, once.
   LastPushFile::save(ReaderActivity::bookCacheDir(job.path),
-                     LastPush::make(job.progress.document.c_str(), job.progress.progress.c_str(), job.spine, job.page,
-                                    0, /*hasOffset=*/false));
+                     LastPush::make(job.progress.document.c_str(), job.progress.progress.c_str(),
+                                    job.progress.percentage, job.spine, job.page, 0, /*hasOffset=*/false));
   LOG_DBG("AutoSync", "Silent push OK: %s (%lu ppb)", job.path.c_str(),
           static_cast<unsigned long>(job.progress.percentage ? job.progress.percentage->ppb() : 0));
   return true;

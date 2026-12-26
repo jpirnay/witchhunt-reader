@@ -17,7 +17,7 @@ struct Encoded {
 }  // namespace
 
 std::optional<LastPush> matching(const std::string& bookCachePath, const std::string& documentHash,
-                                 const std::string& remoteXPath) {
+                                 const std::string& remoteXPath, const std::optional<ProgressPpb> remotePercentage) {
   if (bookCachePath.empty() || documentHash.empty()) return std::nullopt;
   const std::string path = pathIn(bookCachePath);
   if (!Storage.exists(path.c_str())) return std::nullopt;
@@ -28,7 +28,7 @@ std::optional<LastPush> matching(const std::string& bookCachePath, const std::st
   const int size = f.read(buffer->bytes, sizeof(buffer->bytes));
   f.close();
   auto last = LastPush::decode(buffer->bytes, size > 0 ? static_cast<size_t>(size) : 0);
-  if (last && !remoteIsOurLastPush(*last, documentHash.c_str(), remoteXPath.c_str())) last.reset();
+  if (last && !remoteIsOurLastPush(*last, documentHash.c_str(), remoteXPath.c_str(), remotePercentage)) last.reset();
   return last;
 }
 

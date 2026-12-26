@@ -222,7 +222,8 @@ LocalReadingPosition KOReaderSyncActivity::localReadingPosition() const {
 SyncKeeps KOReaderSyncActivity::keptOfTheTwo() const {
   return keptPlace(
       compareProgress(localReadingPosition(), localProgress.percentage, remotePosition, remoteProgress.percentage),
-      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress).has_value());
+      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage)
+          .has_value());
 }
 
 bool KOReaderSyncActivity::smartSyncEnabled() const {
@@ -306,7 +307,8 @@ bool KOReaderSyncActivity::handleAutoPushPreflight() {
   // string as before: auto-push never inflates the chapter, so it never needs the radio down.
   SyncKeeps kept = SyncKeeps::Unknown;
   if (warmupResult == KOReaderSyncClient::OK) {
-    const auto own = LastPushFile::matching(bookCachePath, documentHash, warmupProgress.progress);
+    const auto own =
+        LastPushFile::matching(bookCachePath, documentHash, warmupProgress.progress, warmupProgress.percentage);
     if (own) {
       LOG_DBG("KOSync", "AUTO_PUSH: the server holds our last push; comparing from the cache");
     }
@@ -1112,7 +1114,8 @@ void KOReaderSyncActivity::dropRadioForRemoteMapping() {
 }
 
 bool KOReaderSyncActivity::useOwnLastPush() {
-  const auto own = LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress);
+  const auto own =
+      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage);
   // Without its page's content offset it is no position known to the byte: mapped like any other record.
   if (!own || !own->hasVisibleOffset) {
     return false;
@@ -1135,9 +1138,10 @@ bool KOReaderSyncActivity::useOwnLastPush() {
 }
 
 void KOReaderSyncActivity::saveOwnLastPush() const {
-  LastPushFile::save(bookCachePath,
-                     LastPush::make(documentHash.c_str(), localProgress.xpath.c_str(), currentSpineIndex, currentPage,
-                                    hasLocalVisibleOffset ? localVisibleOffsetAtPage : 0, hasLocalVisibleOffset));
+  LastPushFile::save(
+      bookCachePath,
+      LastPush::make(documentHash.c_str(), localProgress.xpath.c_str(), localProgress.percentage, currentSpineIndex,
+                     currentPage, hasLocalVisibleOffset ? localVisibleOffsetAtPage : 0, hasLocalVisibleOffset));
 }
 
 // The server has nothing for this book: offer to put our position there. The session is still

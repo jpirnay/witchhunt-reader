@@ -214,8 +214,9 @@ place stands: the one further along, unless the record is exactly our own last p
 since that push, so a place before it is one the user went back to: it is kept and uploaded, by the wake pull,
 the sync screen in smart mode and the auto-push on close. A record of another device that is further along
 wins as before. The two are told apart by document id and XPath, because every reader of ours sends the same
-device id. The menu's pull always applies the record. A book opened without a saved place forgets its last push, so
-that the start of the book is not taken for a place gone back to.
+device id; where the XPath names a chapter alone (one without text, such as a page of a comic), by the
+percentage too. The menu's pull always applies the record. A book opened without a saved place forgets its last
+push, so that the start of the book is not taken for a place gone back to.
 
 The remote side of a comparison is `ProgressMapper::peekRemote()` (string-only) wherever the
 chapter has not been inflated yet: the wake pull and the auto-push preflight decide without an

@@ -218,7 +218,8 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   const ProgressPpb localPercentage = ProgressMapper::percentageFor(epub, currentSpineIndex, page, total);
   const ProgressComparison comparison = compareProgress(localReadingPosition(*section, currentSpineIndex, page),
                                                         localPercentage, peek(remote), remote.percentage);
-  const bool ownRecord = LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress).has_value();
+  const bool ownRecord =
+      LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress, remote.percentage).has_value();
   switch (keptPlace(comparison, ownRecord)) {
     case SyncKeeps::Both:
       AUTOSYNC_STATE.markSynced(path, currentSpineIndex, page);
