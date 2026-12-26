@@ -1255,8 +1255,9 @@ TEST_P(RecordFileTest, WithoutAPlaceToKeepTheSaveGoesOn) {
   size_t size = 0;
   UnreadPlace place;
   place.begin();
-  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Lost);
   EXPECT_FALSE(place.waiting());
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write) << "said once";
   ASSERT_TRUE(writeRecord(kPath, "1234567"));
   place.begin();
   place.settle();
@@ -1278,7 +1279,7 @@ TEST_P(RecordFileTest, APlaceThatCanNeverBeReadIsGivenUp) {
   for (int save = 1; save < UnreadPlace::kPatience; ++save) {
     ASSERT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::PutOff) << save;
   }
-  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Lost);
   EXPECT_FALSE(place.waiting());
   EXPECT_TRUE(Storage.exists((std::string(kPath) + ".unread").c_str()));
   ASSERT_TRUE(writeRecord(kPath, "7654321"));
@@ -1299,7 +1300,7 @@ TEST_P(RecordFileTest, ARecordThatLeadsNowhereIsGivenUpToo) {
     place.again();
     ASSERT_TRUE(place.waiting());
   }
-  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Lost);
   EXPECT_FALSE(place.waiting());
   EXPECT_EQ(read((std::string(kPath) + ".unread").c_str()), "1234567");
 }
@@ -1323,8 +1324,13 @@ TEST_P(RecordFileTest, APlaceThatWasAskedForIsSavedOverAnUnreadOne) {
   write("/other.txt", "elsewhere");
   place.begin();
   place.settle();
+  // Not Lost: it is where the reader went, back too, and a sync has to know it from the start of a book.
   EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
   EXPECT_TRUE(Storage.exists((std::string(kPath) + ".unread").c_str()));
+  // Nor where there is no record after all.
+  place.begin();
+  place.settle();
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
   ASSERT_TRUE(writeRecord(kPath, "7654321"));
   EXPECT_EQ(read(kPath), "7654321");
 }

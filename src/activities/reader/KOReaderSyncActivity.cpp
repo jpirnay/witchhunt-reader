@@ -483,7 +483,9 @@ void KOReaderSyncActivity::performFetchAndCompare() {
 
   const SyncKeeps kept = keptOfTheTwo();
 
-  if (smartSyncEnabled()) {
+  // Not with the saved place unread: the page on screen is behind it as a rule, and what the server has went over a
+  // place that may be further on than both.
+  if (smartSyncEnabled() && !savedPlaceUnread) {
     // Resolve it rather than asking. The chooser only ever had one sensible answer in these
     // cases, and it was already preselected — this just stops making the user confirm it.
     // Unknown (neither side has a usable percentage and the XPath settles nothing) is the one
@@ -518,8 +520,7 @@ void KOReaderSyncActivity::performFetchAndCompare() {
   {
     RenderLock lock(*this);
     state = SHOWING_RESULT;
-    // Default to the option "Use furthest" would take.
-    selectedOption = kept == SyncKeeps::Local ? 1 /* Upload local */ : 0 /* Apply remote */;
+    selectedOption = preselected(kept);
   }
   requestUpdate(true);
 }
@@ -1302,7 +1303,7 @@ void KOReaderSyncActivity::loop() {
         // back and shows what "use furthest" actually resolves to for this book.
         {
           RenderLock lock(*this);
-          selectedOption = keptOfTheTwo() == SyncKeeps::Local ? 1 : 0;
+          selectedOption = preselected(keptOfTheTwo());
         }
         requestUpdate();
         return;

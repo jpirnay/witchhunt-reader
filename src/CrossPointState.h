@@ -79,6 +79,9 @@ struct KOReaderSyncSessionState {
   uint32_t visibleOffsetAtPage = 0;
   uint32_t visibleOffsetAtNextPage = UINT32_MAX;
   bool hasVisibleOffset = false;
+  // `page` is only what is on screen: where the reader left off is on the card and could not be read. Not in
+  // state.json, as the sync screen follows at once.
+  bool savedPlaceUnread = false;
   KOReaderSyncIntentState intent = KOReaderSyncIntentState::COMPARE;
   KOReaderSyncOutcomeState outcome = KOReaderSyncOutcomeState::NONE;
   int resultSpineIndex = 0;
@@ -144,6 +147,7 @@ struct KOReaderSyncSessionState {
     visibleOffsetAtPage = 0;
     visibleOffsetAtNextPage = UINT32_MAX;
     hasVisibleOffset = false;
+    savedPlaceUnread = false;
     intent = KOReaderSyncIntentState::COMPARE;
     outcome = KOReaderSyncOutcomeState::NONE;
     clearResult();

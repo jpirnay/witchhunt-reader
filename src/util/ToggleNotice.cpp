@@ -27,8 +27,11 @@ struct Pending {
 };
 Pending pending;
 
+bool keepsItsPlace() { return pending.armed && pending.stays == ToggleNotice::Stays::MustBeSeen; }
+
 void ask(const bool afterFrame) {
   pending.armed = true;
+  pending.asked.mustBeSeen = pending.stays == ToggleNotice::Stays::MustBeSeen;
   pending.asked.atMs = millis();
   pending.asked.activityChanges = activityManager.activityChangeCount();
   pending.asked.renderPasses = activityManager.renderPassCount();
@@ -37,6 +40,7 @@ void ask(const bool afterFrame) {
 
 void forgetMessage() {
   std::string().swap(pending.message);
+  pending.stays = ToggleNotice::Stays::Briefly;
   pending.onShown = nullptr;
 }
 
@@ -113,6 +117,7 @@ void takeDownWhenDue(GfxRenderer& renderer, const ToggleNoticeGate::Now& now) {
 namespace ToggleNotice {
 
 void show(const StrId name, const bool on, const bool afterFrame) {
+  if (keepsItsPlace()) return;
   forgetMessage();
   pending.name = name;
   pending.on = on;
@@ -127,6 +132,7 @@ bool onFrame() {
 }
 
 void showMessage(const char* text, const Stays stays, const bool afterFrame, void (*onShown)()) {
+  if (keepsItsPlace() && stays != Stays::MustBeSeen) return;
   pending.message = text;
   pending.stays = stays;
   pending.onShown = onShown;
@@ -189,7 +195,7 @@ void service(GfxRenderer& renderer) {
     shown.atMs = millis();
     shown.activityChanges = now.activityChanges;
     shown.framePasses = now.framePasses;
-    shown.untilPress = message && pending.stays == Stays::UntilPress;
+    shown.untilPress = message && pending.stays != Stays::Briefly;
     shown.presses = now.presses;
     shown.awaitsFrame = handed;
     onShown = pending.onShown;
