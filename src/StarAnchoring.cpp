@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "ChapterXPathIndexer.h"
+#include "activities/reader/EpubNavigationTarget.h"
 
 namespace StarAnchoring {
 
@@ -42,11 +43,32 @@ std::optional<uint32_t> offsetOfAnotherFormat(const StarAnchor& anchor) {
   return anchor.offset;
 }
 
-// The page `offset` is on: the star's own page while that still starts there (a page that shares its start with the
-// next, an image before the text, stays itself), else the one the table finds.
-std::optional<uint16_t> pageHolding(const Section& section, const uint16_t page, const uint32_t offset) {
-  if (section.getVisibleTextOffsetForPage(page) == offset) return page;
-  return section.getPageForVisibleTextOffset(offset);
+// The page `offset` is on, by the rule for a saved place (EpubNavigationTarget::placeIn()): the page with that text, or
+// the star's one of the pictures before it; for a star that does not say which, its own page while that starts there.
+std::optional<uint16_t> pageHolding(const Section& section, const uint16_t page, const StarAnchor& anchor,
+                                    const uint32_t offset) {
+  EpubNavigationTarget target = EpubNavigationTarget::makeVisibleOffset(offset, page);
+  target.savedPage = true;
+  target.picture = pictureOf(anchor);
+  const auto found = target.placeIn(section);
+  return found ? std::optional<uint16_t>(static_cast<uint16_t>(*found)) : std::nullopt;
+}
+
+// Which page of pictures `page`, which starts at `offset`, is, if any: for a star counted in `section`.
+void notePicture(StarAnchor& anchor, const Section& section, const uint32_t offset, const uint16_t page) {
+  const auto picture = EpubNavigationTarget::picturePageOf(section, offset, page);
+  // Not known, after a failed read: not said, and the star keeps its own page while that still starts there.
+  if (picture.number == EpubNavigationTarget::PicturePage::kUnknown) return;
+  anchor.picture = picture.number < 0 ? StarAnchor::kOnText : static_cast<uint16_t>(picture.number);
+  anchor.pictures = static_cast<uint16_t>(picture.of);
+}
+
+// The text of star `index` starts at `offset`, where its page does in `section`, the layout it is counted in.
+void noteOffset(BookmarkStore& store, const size_t index, const Section& section, const uint32_t offset) {
+  StarAnchor anchor;
+  notePicture(anchor, section, offset, store.getAll()[index].pageNumber);
+  store.setOffset(index, offset, Section::formatVersion());
+  store.setPicture(index, anchor.picture, anchor.pictures);
 }
 
 // A section whose page numbers are final: loaded, or built to the end.
@@ -61,7 +83,7 @@ bool standsIn(const StarAnchor& anchor, const Section& section) {
 void settle(BookmarkStore& store, const size_t index, const Section& section, const int spineIndex,
             const uint32_t offset) {
   const Bookmark& star = store.getAll()[index];
-  const auto page = pageHolding(section, star.pageNumber, offset);
+  const auto page = pageHolding(section, star.pageNumber, store.getAnchors()[index], offset);
   if (!page) {
     LOG_ERR("STAR", "Spine %d: no page holds offset %u", spineIndex, static_cast<unsigned>(offset));
     store.noteMappingFailed(index);
@@ -86,7 +108,7 @@ bool anchorOlder(BookmarkStore& store, const size_t index, const Section& sectio
     store.noteMappingFailed(index);
     return true;
   }
-  store.setOffset(index, *offset, Section::formatVersion());
+  noteOffset(store, index, section, *offset);
   store.movePage(index, page, section.layoutFingerprint(), section.pageCount);
   store.noteNameOwed(index);
   LOG_INF("STAR", "Spine %d: older bookmark on page %u anchored at offset %u", spineIndex, static_cast<unsigned>(page),
@@ -99,6 +121,13 @@ bool anchorOlder(BookmarkStore& store, const size_t index, const Section& sectio
 std::optional<uint32_t> knownOffset(const StarAnchor& anchor) {
   if (anchor.offset == StarAnchor::kNoOffset || anchor.offsetFormat != Section::formatVersion()) return std::nullopt;
   return anchor.offset;
+}
+
+EpubProgressRecord::PicturePage pictureOf(const StarAnchor& anchor) {
+  using PicturePage = EpubProgressRecord::PicturePage;
+  if (!bookmark_file::saysPicture(anchor)) return {PicturePage::kUnknown, 0};
+  if (anchor.picture == StarAnchor::kOnText) return {PicturePage::kNone, 0};
+  return {anchor.picture, anchor.pictures};
 }
 
 void oweNames(BookmarkStore& store) {
@@ -136,6 +165,7 @@ StarAnchor forPage(const Section& section, const int page) {
   if (const auto offset = section.getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
     anchor.offset = *offset;
     anchor.offsetFormat = Section::formatVersion();
+    notePicture(anchor, section, *offset, static_cast<uint16_t>(page));
   }
   return anchor;
 }
@@ -164,7 +194,7 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
         continue;  // nothing says where its text is
       } else if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
         // Starred while this layout was still being built, before the page had an offset in the table.
-        store.setOffset(i, *offset, Section::formatVersion());
+        noteOffset(store, i, section, *offset);
       } else {
         store.noteMappingFailed(i);
         changed = true;

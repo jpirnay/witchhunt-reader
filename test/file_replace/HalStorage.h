@@ -51,6 +51,7 @@ class HalFile {
     position_ = position;
     return true;
   }
+  bool seekCur(const int64_t offset) { return seekSet(static_cast<size_t>(static_cast<int64_t>(position_) + offset)); }
 
   // read() calls on every file, for a test that counts how a file is read.
   static inline size_t reads = 0;
