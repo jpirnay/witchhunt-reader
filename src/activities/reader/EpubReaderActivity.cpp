@@ -1500,6 +1500,7 @@ bool EpubReaderActivity::saveChangedStars() {
   if (!bookmarkStore.isSaveDue() || !lookAheadMayRun()) return false;
   // A restart out of a render pass saves the stars too (saveStateForRestart), by way of the same new file.
   RenderLock lock(RenderLock::Mode::Try);
+  // cppcheck-suppress knownConditionTrueFalse ; the render task may have changed it before the lock was taken
   if (!lock.ownsLock() || !lookAheadMayRun()) return false;
   bookmarkStore.save();
   return true;
