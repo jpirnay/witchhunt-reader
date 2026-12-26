@@ -194,6 +194,20 @@ TEST_F(TxtBookTest, AReopenedBookNeedsNoScan) {
   EXPECT_NE(html.text.find("the sea,\nThe rain"), std::string::npos) << "the lines are no longer joined";
 }
 
+TEST_F(TxtBookTest, OneFailedReadOfTheRecordKeepsTheCache) {
+  write("第一章 雨\n雨。\n");
+  {
+    Epub first = book();
+    ASSERT_TRUE(first.load(true, false));
+  }
+  Epub again = book();
+  TextBook record(*TextFormat::of(BookFormat::Txt), path, again.getCachePath());
+  HalFile::failOneReadFrom = 0;
+  EXPECT_TRUE(record.cacheIsCurrent());
+  EXPECT_EQ(HalFile::failOneReadFrom, -1) << "the failing read happened";
+  HalFile::failOneReadFrom = -1;
+}
+
 TEST_F(TxtBookTest, AnotherFileOnThePathIsIndexedAnew) {
   write("第一章 雨\n雨。\n");
   std::string cache;
