@@ -10292,15 +10292,16 @@ EpubReaderActivity::LayoutApplied EpubReaderActivity::applyReaderLayout(const Re
   const Relayout relayout = relayoutAfter(before, settings_, after);
   // Only a page laid out alone under the bars goes up before its settings are saved (relayoutWithChangedSettings).
   if (relayout == Relayout::None || !liveBarsOpen()) saveOwedSettings();
-  if (relayout != Relayout::None &&
-      relayoutWithChangedSettings(!before.values.embeddedStyle && after.embeddedStyle,
-                                  relayout == Relayout::PageFirst ? &before.values : nullptr)) {
-    return LayoutApplied::BookReopens;
+  const bool reopens = relayout != Relayout::None &&
+                       relayoutWithChangedSettings(!before.values.embeddedStyle && after.embeddedStyle,
+                                                   relayout == Relayout::PageFirst ? &before.values : nullptr);
+  if (!reopens) requestUpdate();
+  // Over whatever comes next: the bars may be closing to open another screen, or the book again.
+  if (!stored) {
+    ToggleNotice::showMessage(tr(STR_PROFILE_SAVE_FAILED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
   }
-  requestUpdate();
-  if (stored) return LayoutApplied::Done;
-  ToggleNotice::showMessage(tr(STR_PROFILE_SAVE_FAILED), ToggleNotice::Stays::UntilPress, /*afterFrame=*/true);
-  return LayoutApplied::NotStored;
+  if (reopens) return LayoutApplied::BookReopens;
+  return stored ? LayoutApplied::Done : LayoutApplied::NotStored;
 }
 
 bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optional<ScopeFont>* const fontAtEntry) {
