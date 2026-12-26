@@ -16,7 +16,7 @@
 // no authentication, so that was every client on the network while File Transfer ran.
 //
 // The rules, applied to every segment:
-//  - The credential stores are never reachable, whatever the settings.
+//  - The credential stores and the firmware's rename note are never reachable, whatever the settings.
 //  - The system folders the file manager never lists are never reachable.
 //  - Dot-prefixed names are refused everywhere unless the user has turned on hidden
 //    files; then a dot FOLDER may be walked through (to clear caches under
@@ -50,6 +50,10 @@ inline constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTC
 // KOReaderCredentialStore and LcpStore (library passphrases, as the keys they make).
 inline constexpr const char* CREDENTIAL_FILES[] = {"/.crosspoint/wifi.json", "/.crosspoint/opds.json",
                                                    "/.crosspoint/koreader.json", "/.crosspoint/lcp.json"};
+
+// Files only the firmware may touch, refused to every request like the credential stores: the note of an unfinished
+// rename (FileRespell::kNotePath). The next boot renames what it names, wherever that is.
+inline constexpr const char* FIRMWARE_ONLY_FILES[] = {"/.crosspoint/renaming"};
 
 // What fences the plugins in: the hosts the user approved for each (PluginReach::kApprovalsPath). A
 // plugin may keep a token or config file at any path its device.json names, but not this one: reading
@@ -145,6 +149,13 @@ inline bool isCredentialPath(const std::string_view canonical) {
   return false;
 }
 
+inline bool isFirmwareOnlyPath(const std::string_view canonical) {
+  for (const char* file : FIRMWARE_ONLY_FILES) {
+    if (startsWithIgnoreCase(canonical, file)) return true;
+  }
+  return false;
+}
+
 inline bool isPluginFencePath(const std::string_view canonical) {
   for (const char* file : PLUGIN_FENCE_FILES) {
     if (startsWithIgnoreCase(canonical, file)) return true;
@@ -204,7 +215,7 @@ bool isProtectedPath(const std::string_view path, const Target target, const boo
   std::string_view lastName;
   if (detail::refusedSegment(path, allowHidden, spelledByAlias, canonical, lastName)) return true;
   if (target == Target::Item && isDotName(lastName)) return true;
-  return isCredentialPath(canonical);
+  return isCredentialPath(canonical) || isFirmwareOnlyPath(canonical);
 }
 
 // True when a plugin may not read or write `path` as a file of its own (a device.json's
@@ -216,7 +227,7 @@ bool isProtectedPluginPath(const std::string_view path, SpelledByAlias&& spelled
   std::string canonical;
   std::string_view lastName;
   if (detail::refusedSegment(path, true, spelledByAlias, canonical, lastName)) return true;
-  return isCredentialPath(canonical) || isPluginFencePath(canonical);
+  return isCredentialPath(canonical) || isFirmwareOnlyPath(canonical) || isPluginFencePath(canonical);
 }
 
 }  // namespace ProtectedPaths

@@ -64,4 +64,75 @@ TEST_F(FileRespellTest, ANameBetweenThatIsTakenIsLeftAlone) {
   EXPECT_EQ(Storage.content(kBetween), "the user's");
 }
 
+// The power goes between the two renames. The card then holds what it holds when neither the second rename nor the way
+// back works: the file under the name between, and the note.
+TEST_F(FileRespellTest, ARenameCutShortIsUndoneAtTheNextStart) {
+  Storage.failRenameFrom.insert(HalStorage::key(kBetween));
+  EXPECT_FALSE(FileRespell::respell(kBook, kCapital));
+  Storage.failRenameFrom.clear();
+
+  FileRespell::recoverCutRename();
+  EXPECT_EQ(Storage.spelling(kBook), kBook);
+  EXPECT_EQ(Storage.content(kBook), "the only copy");
+  EXPECT_FALSE(Storage.exists(kBetween));
+  EXPECT_FALSE(Storage.exists(FileRespell::kNotePath));
+}
+
+TEST_F(FileRespellTest, AFileWithANameOfItsOwnNeedsNoNote) {
+  EXPECT_TRUE(FileRespell::respell(kBook, kCapital));
+  EXPECT_FALSE(Storage.exists(FileRespell::kNotePath));
+
+  Storage.failRenameTo.insert(kBook);
+  EXPECT_FALSE(FileRespell::respell(kCapital, kBook));  // and gets its old name back
+  EXPECT_EQ(Storage.spelling(kBook), kCapital);
+  EXPECT_FALSE(Storage.exists(FileRespell::kNotePath));
+}
+
+// The power goes after the second rename, before the note is removed.
+TEST_F(FileRespellTest, ARenameThatWasDoneStays) {
+  Storage.failRemove.insert(HalStorage::key(FileRespell::kNotePath));
+  EXPECT_TRUE(FileRespell::respell(kBook, kCapital));
+  Storage.failRemove.clear();
+  ASSERT_TRUE(Storage.exists(FileRespell::kNotePath));
+
+  FileRespell::recoverCutRename();
+  EXPECT_EQ(Storage.spelling(kBook), kCapital);
+  EXPECT_FALSE(Storage.exists(FileRespell::kNotePath));
+}
+
+// The power goes while the note is written: nothing has been renamed yet.
+TEST_F(FileRespellTest, ANoteCutShortMovesNothing) {
+  Storage.put(FileRespell::kNotePath, "/Books/old.epub\n/Books/Dune.epub");  // the last line has no end
+  Storage.put(kBetween, "the user's");
+  FileRespell::recoverCutRename();
+  EXPECT_EQ(Storage.content(kBetween), "the user's");
+  EXPECT_FALSE(Storage.exists("/Books/old.epub"));
+  EXPECT_FALSE(Storage.exists(FileRespell::kNotePath));
+}
+
+// The note only guards against a cut: a full card is no reason to refuse the rename.
+TEST_F(FileRespellTest, WithoutRoomForTheNoteTheRenameIsDoneAllTheSame) {
+  Storage.writeBudget = 3;
+  EXPECT_TRUE(FileRespell::respell(kBook, kCapital));
+  EXPECT_EQ(Storage.spelling(kBook), kCapital);
+  EXPECT_FALSE(Storage.exists(FileRespell::kNotePath));
+}
+
+// Someone put another file under the old name before the next start.
+TEST_F(FileRespellTest, AnOldNameThatIsTakenIsLeftAlone) {
+  Storage.failRenameFrom.insert(HalStorage::key(kBetween));
+  EXPECT_FALSE(FileRespell::respell(kBook, kCapital));
+  Storage.failRenameFrom.clear();
+  Storage.put(kBook, "another copy");
+
+  FileRespell::recoverCutRename();
+  EXPECT_EQ(Storage.content(kBook), "another copy");
+  EXPECT_EQ(Storage.content(kBetween), "the only copy");
+}
+
+TEST_F(FileRespellTest, WithoutANoteNothingHappens) {
+  FileRespell::recoverCutRename();
+  EXPECT_EQ(Storage.spelling(kBook), kBook);
+}
+
 }  // namespace
