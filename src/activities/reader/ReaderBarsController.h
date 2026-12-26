@@ -136,7 +136,7 @@ class ReaderBarsController final : private UiAppHost {
   bool autoRotate = false;
   bool autoRotateToggled = false;
   // The Auto-Rotate row's label with its state ("Auto-Rotate: On"), written under the render lock.
-  char autoRotateLabel[48]{};
+  std::string autoRotateLabel;
   Panel panel = Panel::None;
   Focus focus = Focus::None;
   Tab focusedTab = Tab::Navigation;
@@ -160,7 +160,7 @@ class ReaderBarsController final : private UiAppHost {
   // name, set where the font changes.
   char cellValues[ReaderLayout::kControlCount][24]{};
   // The Font cell's label with the mark of a font that waits for the bars to close.
-  char fontCellLabel[40]{};
+  std::string fontCellLabel;
   std::string fontLabel;
 
   ReaderBarsLayout::Model model() const;

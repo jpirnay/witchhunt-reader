@@ -13,13 +13,16 @@
 // not change while it runs. `visit` may change the card anywhere else.
 namespace FolderWalk {
 
-// Takes each file's path, "<dir>/<folder>/.../<name>", and the `ctx` eachFile() was given.
-using FileVisitor = void (*)(const std::string& path, void* ctx);
+// Takes each file's path, "<dir>/<folder>/.../<name>", and the `ctx` eachFile() was given. False ends the walk.
+using FileVisitor = bool (*)(const std::string& path, void* ctx);
+// Takes each folder's path before it is walked. False leaves it out, with what is below it.
+using FolderFilter = bool (*)(const std::string& path, void* ctx);
 
-// Hands `visit` every file below `dir`, depth first in listing order; folders are not handed over.
-// A folder that will not open, or not seek back, is left out with what is below it. False when
-// nothing could be walked: `dir` is no folder, or the buffer for long names was not to be had.
-bool eachFile(const std::string& dir, FileVisitor visit, void* ctx);
+// Hands `visit` every file below `dir`, depth first in listing order; folders are not handed over, only shown to
+// `enter`. True when that was every file. False when `visit` ended the walk, and when something was left out: `dir` is
+// no folder, a folder below it would not open or not seek back, the card cut a listing short or did not give a name, or
+// the buffer for names was not to be had. The walk goes on past what it leaves out.
+bool eachFile(const std::string& dir, FileVisitor visit, void* ctx, FolderFilter enter = nullptr);
 
 enum class Removal : uint8_t {
   Done,    // the folder is gone

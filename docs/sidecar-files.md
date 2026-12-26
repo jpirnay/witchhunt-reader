@@ -63,7 +63,7 @@ Fields taken from the sidecar, when non-empty:
 | title | `<dc:title>` |
 | author | `<dc:creator>` (every creator, joined for display) |
 | primary author and its filing name | the first `<dc:creator>` with `opf:role="aut"` or no role, and its `opf:file-as` (EPUB 3: `<meta refines="#id" property="role">` / `property="file-as"`) |
-| language | `<dc:language>` |
+| language | the first `<dc:language>` that is not empty |
 | series | `<meta name="calibre:series">` or `belongs-to-collection` |
 | series index | `<meta name="calibre:series_index">` or `group-position` |
 | description | `<dc:description>` |

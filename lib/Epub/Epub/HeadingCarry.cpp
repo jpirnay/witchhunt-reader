@@ -5,6 +5,7 @@
 #include <InflateReader.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <SaxParser/SaxParser.h>
 #include <ZipFile.h>
 
 #include <cstddef>
@@ -49,14 +50,52 @@ const char* localName(const char* name) {
   return colon ? colon + 1 : name;
 }
 
+// The shape of spine item `spine`, Other too for one the layout's parser would stop in. The scanner alone follows the
+// tags and not their names, and no reference: it took "<h2>Chapter 1 & more</h2>" for a heading, and the build that
+// laid it out with the next file ended at the '&', without a word of the chapter. False when it could not be read or
+// checked.
+bool shapeOf(const Epub& epub, const int spine, const size_t inflatedSize, BuildArena* scratch, Shape& shape) {
+  constexpr auto kProfile = SaxParser::Profile::Lean;  // the same parse, the attributes not kept
+  const size_t stateBytes = SaxParser::stateBytes(kProfile);
+  BuildArena::Block block;
+  bool ok = false;
+  {
+    SaxParser parser;
+    if (scratch && scratch->capacity() - scratch->used() >= stateBytes + alignof(std::max_align_t)) {
+      block = scratch->reserveBlock();
+      parser.setExternalState(scratch->alloc(stateBytes), stateBytes);
+    }
+    // As ChapterHtmlSlimParser reads it: void tags repaired, and a named entity is the caller's to resolve.
+    ok = parser.init(
+        nullptr, [](void*, const char*, const char**) {}, [](void*, const char*) {}, nullptr,
+        [](void*, const char*, int) {}, /*htmlVoidTagRepair=*/true, kProfile);
+    if (!ok) LOG_INF("HCA", "Spine %d: no %u B to check it", spine, static_cast<unsigned>(stateBytes));
+    constexpr char kRoot[] = "<body>";
+    ok = ok && parser.feed(reinterpret_cast<const uint8_t*>(kRoot), sizeof(kRoot) - 1);
+    if (ok) {
+      Scanner scan;
+      scan.setBodyParser(&parser);
+      ok = scanSpine(epub, spine, inflatedSize, scan, scratch);
+      shape = scan.finish();
+    }
+  }
+  if (block.valid()) scratch->release(block);
+  return ok;
+}
+
 }  // namespace
 
 void Scanner::feed(const uint8_t* data, const size_t len) {
+  size_t body = inBody_ ? 0 : len;  // where the body's bytes start in these
   for (size_t i = 0; i < len; ++i) {
     step(static_cast<char>(data[i]));
     ++pos_;
+    if (body == len && inBody_) body = i + 1;
   }
   if (pos_ > kMaxFileBytes) rejected_ = true;
+  // Past </body> the parser has its root closed and reads no further; <body/> has nothing to read.
+  if (bodyParser_ == nullptr || rejected_ || body >= len || (afterBody_ && bodyEnd_ == bodyBegin_)) return;
+  if (!bodyParser_->feed(data + body, len - body)) rejected_ = true;
 }
 
 size_t Scanner::feedThroughBodyStart(const uint8_t* data, const size_t len) {
@@ -377,16 +416,15 @@ Verdict decide(const Epub& epub, const int spine, BuildArena* scratch) {
   }
   if (!oneChapter) return Verdict::No;
 
-  Scanner headScan;
-  if (!scanSpine(epub, spine, headBytes, headScan, scratch)) return Verdict::Unknown;
-  if (headScan.finish() == Shape::Other) return Verdict::No;
+  Shape shape = Shape::Other;
+  if (!shapeOf(epub, spine, headBytes, scratch, shape)) return Verdict::Unknown;
+  if (shape == Shape::Other) return Verdict::No;
 
   const size_t nextBytes = next.zipUncompressedSize;
   if (nextBytes == 0) return Verdict::No;
   if (nextBytes <= kMaxFileBytes) {
-    Scanner nextScan;
-    if (!scanSpine(epub, spine + 1, nextBytes, nextScan, scratch)) return Verdict::Unknown;
-    if (nextScan.finish() != Shape::Other) return Verdict::No;  // of two heading files only the last is carried
+    if (!shapeOf(epub, spine + 1, nextBytes, scratch, shape)) return Verdict::Unknown;
+    if (shape != Shape::Other) return Verdict::No;  // of two heading files only the last is carried
   }
   return Verdict::Yes;
 }

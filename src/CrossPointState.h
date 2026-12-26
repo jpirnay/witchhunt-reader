@@ -95,6 +95,9 @@ struct KOReaderSyncSessionState {
   // Section::getPageForVisibleTextOffset. Preferred over both LUT indices above.
   uint32_t resultVisibleOffset = 0;
   bool resultHasVisibleOffset = false;
+  // The remote position as a share of resultSpineIndex, in a ProgressPpb's billionths: where a record names no text.
+  uint32_t resultSpineShare = 0;
+  bool resultHasSpineShare = false;
   // Where to land once this sync (and its reboot) completes. Defaults to Reader so auto-push-on-
   // close and reader-menu-triggered syncs keep their existing behavior without every call site
   // having to set it explicitly; AUTO_PUSH's caller sets it to Home, the finished-book flow sets
@@ -125,6 +128,8 @@ struct KOReaderSyncSessionState {
     resultHasListItemIndex = false;
     resultVisibleOffset = 0;
     resultHasVisibleOffset = false;
+    resultSpineShare = 0;
+    resultHasSpineShare = false;
   }
 
   void clear() {

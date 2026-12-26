@@ -17,9 +17,11 @@ namespace ChapterXPathIndexerInternal {
 // the codepoint: the one case where outVisibleOffset is a position. An element match, exact or
 // not, is anchored at its first direct text or, lacking any, at its END tag.
 // scratch: see PassScratch.
+// outSearched (when non-null) is false when the chapter could not be read to its end.
 bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, int spineIndex, const std::string& xpath,
                                   ProgressPpb& outIntraSpineProgress, bool& outExactMatch,
                                   uint16_t* outListItemIndex = nullptr, uint32_t* outVisibleOffset = nullptr,
-                                  bool* outIsTextPoint = nullptr, BuildArena* scratch = nullptr);
+                                  bool* outIsTextPoint = nullptr, BuildArena* scratch = nullptr,
+                                  bool* outSearched = nullptr);
 
 }  // namespace ChapterXPathIndexerInternal

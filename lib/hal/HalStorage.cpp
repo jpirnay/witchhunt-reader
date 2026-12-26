@@ -812,6 +812,7 @@ class HalFile::Impl {
   // Set for a file of an enciphered cache folder (HalStorage::attachCacheCipher): its bytes on the card start with
   // the cache_cipher header, which every size, position and seek below leaves out.
   std::unique_ptr<cache_cipher::CipherStream> cipher;
+  bool entryRefused = false;  // openNextFile() found an entry of this folder and had no heap for its handle
 
   // The Impl for what an open returned, taken under the StorageLock. An open file gets one of its
   // own. A failed open gets `failed`, which costs no heap: a missing file or the end of a folder's
@@ -1321,8 +1322,18 @@ HalFile HalFile::openNextFile() {
   HalStorage::StorageLock lock;
   assert(impl != nullptr);
   // A falsy handle ends a listing, so one whose Impl could not be had ends it early: logged by
-  // adopt(), and no worse than the abort it replaces.
-  return HalFile(Impl::adopt(impl->file.openNextFile()));
+  // adopt(), said by listingCut(), and no worse than the abort it replaces.
+  FsFile next = impl->file.openNextFile();
+  const bool found = next.isOpen();
+  HalFile entry(Impl::adopt(std::move(next)));
+  if (found && !entry.impl->file.isOpen()) impl->entryRefused = true;
+  return entry;
+}
+bool HalFile::listingCut() const {
+  HalStorage::StorageLock lock;
+  assert(impl != nullptr);
+  // SdFat ends a folder at a sector it cannot read as it does at the last entry, and keeps the error with the folder.
+  return impl->entryRefused || impl->file.getError() != 0;
 }
 bool HalFile::isOpen() const { return impl != nullptr && impl->file.isOpen(); }  // already thread-safe, no need to wrap
 HalFile::operator bool() const { return isOpen(); }

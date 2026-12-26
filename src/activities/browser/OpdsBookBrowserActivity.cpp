@@ -2,6 +2,9 @@
 
 #include <ArduinoJson.h>
 #include <BookKey.h>
+#include <Epub.h>
+#include <FileReplace.h>
+#include <FreePath.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -44,6 +47,7 @@
 #include "network/WifiSessionEnd.h"
 #include "util/OpdsFilename.h"
 #include "util/OpdsLoginScope.h"
+#include "util/OpdsOlderCopy.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
 
@@ -1001,12 +1005,21 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   // downloadToFile() needs a std::string, and titles are unbounded (a fixed
   // char[] would truncate). Cold path (a multi-second download follows), so one
   // reserve'd, in-place-appended owning string is the right call.
-  std::string filename;
-  filename.reserve(96);
-  if (haveFolder) filename += folder;
-  filename += '/';
-  filename += opdsBookFilename(book.author, book.title, static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat),
-                               acquisition.fileExtension);
+  std::string wantedName;
+  wantedName.reserve(96);
+  if (haveFolder) wantedName += folder;
+  wantedName += '/';
+  wantedName += opdsBookFilename(book.author, book.title, static_cast<OpdsFilenameFormat>(SETTINGS.opdsFilenameFormat),
+                                 acquisition.fileExtension);
+  // Beside a file of that name first: only the book itself tells whether it is the same one.
+  std::string filename = FreePath::of(wantedName);
+  if (filename.empty()) {
+    LOG_ERR("OPDS", "No free name for %s", wantedName.c_str());
+    state = BrowserState::ERROR;
+    errorMessage = tr(STR_DOWNLOAD_FAILED);
+    requestUpdate();
+    return;
+  }
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
 
   HttpDownloader::DownloadError result;
@@ -1036,17 +1049,28 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     }
     downloadedFile.close();
 
+    // The package documents are read off the heap with the Wi-Fi up: without a block for them both copies stay.
+    LOG_DBG("OPDS", "Before the look for an older copy: largest free block %u",
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    const std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
+    const bool replaced = !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
+    if (replaced) filename = olderCopy;
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
     if (loan) {
+      // The key of an earlier loan of this book opens nothing of the new file.
+      const std::string oldKey = bookkey::keyPath(filename);
+      if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
+      pendingLoan.bookPath = filename;
       // Its cover once it is unlocked: a loan the service cannot open is deleted again.
       pendingLoan.imageHref = book.imageHref;
     } else if (acquisition.mimeType == "application/epub+zip") {
       downloadCoverSidecar(book.imageHref, filename);
     }
-    // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. The
-    // shared helper clears every format's cache folder.
-    clearBookCacheIfNeeded(filename, BookCache::Keep::ReadingState);
+    // A redownload replaces a book that may have been opened: its layout and covers were about the old bytes. What is
+    // kept for a name that was free is of a file that is gone. The shared helper clears every format's cache folder.
+    clearBookCacheIfNeeded(
+        filename, replaced || filename == wantedName ? BookCache::Keep::ReadingState : BookCache::Keep::Nothing);
     if (loan) {
       unlockLoan();
       return;
@@ -1176,14 +1200,10 @@ HttpDownloader::DownloadError OpdsBookBrowserActivity::fulfilLoan(const std::str
     Storage.remove(bookPath.c_str());
     return HttpDownloader::HTTP_ERROR;
   }
-  // The key of an earlier loan of this book opens nothing of the new file.
-  const std::string oldKey = bookkey::keyPath(bookPath);
-  if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
 
   pendingLoan.license = std::move(license);
   pendingLoan.provider = std::move(parsed.provider);
   pendingLoan.hint = std::move(parsed.hint);
-  pendingLoan.bookPath = bookPath;
   return HttpDownloader::OK;
 }
 

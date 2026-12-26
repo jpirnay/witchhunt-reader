@@ -1029,9 +1029,16 @@ class ChapterHtmlSlimParser final : public Print {
   // records it, not the block's first line. A block's own id, an inline id before the block's
   // first word and an id in a table cell, carry 0: the block's first line (a table's, the row's page).
   // Queued by word index after crosspoint-reader #4328 (Mikalai Kryvusha, @MikalaiKryvusha).
+  // Where an anchor belongs when its block ends before the word it waits for.
+  enum class AfterBlock : uint8_t {
+    LastLine,   // the block's last line
+    WhatComes,  // the next thing placed: an <img>'s id, its picture
+    NewPage,  // that, on a page of its own: a contents entry's place at the end of a paragraph (placeTocAnchorInBlock)
+  };
   struct AnchorAwaitingLine {
     std::string id;
     int wordIndex;
+    AfterBlock afterBlock = AfterBlock::LastLine;
   };
   std::vector<AnchorAwaitingLine> anchorsAwaitingLine_;
   // Records the queued anchors whose index lies in [firstIndex, lastIndex] at `completedPageCount`, the rest wait.
@@ -1043,7 +1050,7 @@ class ChapterHtmlSlimParser final : public Print {
   // never got a line (the last page).
   void flushAnchorsAwaitingLine(int page);
   // Holds an anchor until the line that reaches word `wordIndex` of the block settles its page.
-  void queueAnchorForNextLine(std::string id, int wordIndex = 0);
+  void queueAnchorForNextLine(std::string id, int wordIndex = 0, AfterBlock afterBlock = AfterBlock::LastLine);
   // The index to queue an inline element's id with: that of the next word of the block in progress, or 0 when the
   // block has no word yet or the id is not in a plain block (a table cell lays out apart).
   int inlineAnchorWordIndex() const;
@@ -1068,15 +1075,38 @@ class ChapterHtmlSlimParser final : public Print {
   // How many anchors this chapter may still record: the spilled cap when the spill is open, the
   // much smaller resident one when it is not. Defined in the .cpp beside the two constants.
   size_t anchorLimit() const;
-  std::string pendingAnchorId;  // deferred until after previous text block is flushed
+  // The ids that wait for the next block (or table row) to start, once the block before it is laid out, packed
+  // "id\0id\0...". Several often stand in a row: <section id="c3"><h2 id="t3">, a page marker between the two. With
+  // room for one, the last was kept, and a contents entry that named another opened the file's first page.
+  std::string pendingAnchors_;
+  bool pendingTocAnchor_ = false;  // one of them starts a chapter
+  void addPendingAnchor(const std::string& id);
+  // Queues them for the next line placed, behind the page break a chapter's start takes.
+  void queuePendingAnchors();
+  // Hands each to `take`; none waits afterwards.
+  template <typename Take>
+  void takePendingAnchors(const Take take) {
+    std::string ids;
+    ids.swap(pendingAnchors_);  // the memory goes with it
+    pendingTocAnchor_ = false;
+    for (size_t at = 0; at < ids.size();) {
+      std::string id = ids.substr(at, ids.find('\0', at) - at);
+      at += id.size() + 1;
+      take(std::move(id));
+    }
+  }
   // The spine's TOC anchors, packed "id\0id\0...", owned by whoever built the parser (Section: the build arena or a
   // heap block, both outliving the parser). Empty when the spine has none.
   std::string_view tocAnchorPool;
   // True when `id` is one of them: a chapter boundary, which starts a page. Walks the pool.
   bool isTocAnchor(std::string_view id) const;
-  // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on an empty
-  // page, nor while tableRowsWait().
+  // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on a page that
+  // shows nothing yet, nor while tableRowsWait().
   void breakPageBeforeTocAnchor();
+  // A contents entry's place on an inline element of the block in progress, <h2><a id="c3"></a>Chapter 3</h2> being the
+  // usual form of older books. The chapter starts with this block, not with the next one: that put the heading on the
+  // page before, and the jump on the text under it.
+  void placeTocAnchorInBlock(const std::string& id);
 
   // External printed-page labels sourced from NCX <pageList> or EPUB 3 nav page-list.
   // Keyed by HTML id (anchor fragment). When the parser encounters an element whose id
@@ -1161,6 +1191,9 @@ class ChapterHtmlSlimParser final : public Print {
   int progressStepPercent = 0;
   bool progressUiEnabled = true;
   bool streamFailed = false;
+  // The markup has an error and no more of it is read (endAtParseError). Not streamFailed, after which nothing is laid
+  // out: the text before the error is the chapter's.
+  bool parseError_ = false;
   bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
@@ -1499,6 +1532,12 @@ class ChapterHtmlSlimParser final : public Print {
   // heading text and takes both (applyHeadingScope): otherwise only the first such block got them,
   // by merging into the heading's still-empty block. INT_MAX when no heading is open.
   int headingDepth_ = INT_MAX;
+  // The page the open heading began on and what that held then: the same still, nothing of the heading is placed.
+  int headingPage_ = 0;
+  size_t headingPageElements_ = 0;
+  bool headingPlacedInPart() const {
+    return completedPageCount != headingPage_ || (currentPage && currentPage->elements.size() != headingPageElements_);
+  }
   // Whether the block starting now may hyphenate: the reader's setting, and never inside a heading, where a title
   // split mid-word reads badly. Ported from crosspoint-reader PR #4442 by kanavnet.
   bool blockHyphenates() const { return hyphenationEnabled && headingDepth_ == INT_MAX; }
@@ -1561,6 +1600,11 @@ class ChapterHtmlSlimParser final : public Print {
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
   // reset the packer. No-op when nothing is packed.
   void flushTableFragment(TableFragmentPacker& packer);
+  // What the table still holds goes out, and the table is gone: a row without its end tag, then the packed rows.
+  void endTable();
+  // At an error of the markup, where the XML parser stops for good: the word, the cell and the table that are open end
+  // there, and finalize() lays out what came before as it does a whole chapter's end.
+  void endAtParseError();
   // Emit every cell of `row` as a sequential paragraph, releasing each cell's ParsedText as it is
   // laid out. Returns false when the heap guard stopped the parse.
   bool emitRowAsParagraphs(BufferedTableRow& row);
@@ -1818,7 +1862,7 @@ class ChapterHtmlSlimParser final : public Print {
   // after finalize() to detect a parse error mid-stream.
   bool setup(size_t totalInflatedSize);
   bool finalize();
-  [[nodiscard]] bool streamSucceeded() const { return !streamFailed; }
+  [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }
   // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
   // stop that comes at the same place every time (broken markup, a chapter past the page limit).
   [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }

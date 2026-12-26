@@ -19,7 +19,6 @@
 #include "../Epub.h"
 #include "VisibleText.h"
 #include "css/CssParser.h"
-#include "parsers/ContentOpfParser.h"
 
 namespace BookFonts {
 namespace {
@@ -396,22 +395,12 @@ struct Keys {
 
 bool loadKeys(const Epub& epub, BuildArena* scratch, Keys& keys) {
   keys.loaded = true;
-  std::string opfPath;
-  size_t opfSize = 0;
-  if (!epub.contentOpfPath(&opfPath) || !epub.getItemSize(opfPath, &opfSize)) return false;
   // Released before the face is extracted, whose inflate ring needs the room; after the parser, which uses it.
   const ParserState state(scratch);
-  // The package parser with no cache, as for a metadata sidecar: the metadata alone. About 1 KB, so on the heap
-  // rather than in prepare()'s frame, under the probe and the copies. It holds the paths by reference.
-  const std::string none;
-  auto opf = makeUniqueNoThrow<ContentOpfParser>(none, none, opfSize, nullptr);
-  if (opf && state.get()) opf->setParserState(state.get());
-  if (!opf || !opf->setup() || !epub.readItemContentsToStream(opfPath, *opf, 1024, opf->metadataRead(), scratch)) {
-    LOG_ERR("BKF", "Cannot read %s", opfPath.c_str());  // or no heap for the parser
-    return false;
-  }
-  keys.hasIdpf = idpfKey(std::move(opf->uniqueIdentifier), keys.idpf);
-  keys.hasAdobe = adobeKey(opf->uuidIdentifier, keys.adobe);
+  PackageMetadata package;
+  if (!epub.readPackageMetadata(package, scratch, state.get())) return false;
+  keys.hasIdpf = idpfKey(std::move(package.uniqueIdentifier), keys.idpf);
+  keys.hasAdobe = adobeKey(package.uuidIdentifier, keys.adobe);
   return true;
 }
 

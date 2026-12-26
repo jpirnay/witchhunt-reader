@@ -90,6 +90,13 @@ bool hasControlByte(const std::string& path) {
   return false;
 }
 
+// A field after the first of a listing's line. Titles come from the books: one with a line break or a bar in it would
+// end the line or shift the fields after it.
+void appendField(std::string& line, const std::string& field) {
+  line += '|';
+  for (const char c : field) line += static_cast<uint8_t>(c) < 0x20 || c == '|' ? ' ' : c;
+}
+
 }  // namespace
 
 bool SerialTransferProtocol::refuseBadPath(const std::string& path) {
@@ -97,6 +104,8 @@ bool SerialTransferProtocol::refuseBadPath(const std::string& path) {
   host_.writeLine("ERR:badpath");
   return true;
 }
+
+void SerialTransferProtocol::writeListEnd(const bool whole) { host_.writeLine(whole ? "END" : "ERR:list"); }
 
 // --- dispatch ---------------------------------------------------------------
 bool SerialTransferProtocol::poll() {
@@ -129,11 +138,15 @@ bool SerialTransferProtocol::handleCommand() {
   switch (op) {
     case 'L': {  // list books
       host_.writeLine("BOOKS:");
-      for (const auto& e : host_.listBooks()) {
-        std::string line = e.path + "|" + e.title + "|" + e.author;
-        host_.writeLine(line.c_str());
-      }
-      host_.writeLine("END");
+      const bool whole = host_.listBooks(
+          [](void* host, const BookEntry& book) {
+            std::string line = book.path;
+            appendField(line, book.title);
+            appendField(line, book.author);
+            static_cast<SerialTransferHost*>(host)->writeLine(line.c_str());
+          },
+          &host_);
+      writeListEnd(whole);
       return true;
     }
     case 'R': {  // remove file
@@ -264,8 +277,7 @@ bool SerialTransferProtocol::handleListDir() {
     }
     host_.writeLine(line.c_str());
   }
-  host_.listDirEnd();
-  host_.writeLine("END");
+  writeListEnd(host_.listDirEnd());
   return true;
 }
 

@@ -143,10 +143,18 @@ int draw(const Renderer& renderer, const Fitted& text, const FontStyle fontStyle
 // Draws one line where a line in `fontId` belongs: on that one's baseline, if it went down a face.
 template <typename Renderer, typename FontStyle>
 void drawLine(const Renderer& renderer, const Fitted& line, const int fontId, const FontStyle fontStyle, const int x,
-              const int y) {
+              const int y, const bool black = true) {
   if (line.lines.empty()) return;
   const int down = renderer.getFontAscenderSize(fontId) - renderer.getFontAscenderSize(line.fontId);
-  renderer.drawText(line.fontId, x, y + down, line.lines.front().c_str(), true, fontStyle);
+  renderer.drawText(line.fontId, x, y + down, line.lines.front().c_str(), black, fontStyle);
+}
+
+// The value at the end of a list row, `gap` from a title `titleWidth` wide, in `width` for both: it has what the title
+// leaves, or half the row where that is less.
+template <typename Renderer, typename FontStyle>
+Fitted fitRowValue(const Renderer& renderer, const char* value, const int fontId, const FontStyle fontStyle,
+                   const int titleWidth, const int gap, const int width) {
+  return fitLine(renderer, value, fontId, fontStyle, std::max(width / 2, width - gap - titleWidth));
 }
 
 // A label and its value: side by side, or the value below.

@@ -49,8 +49,9 @@ void BookSearchActivity::onEnter() {
 }
 
 void BookSearchActivity::onExit() {
-  // Closed while it read: what it found stands, and the file is complete up to it.
-  if (searching) endSearch();
+  // Closed while it read (sleep, a restart): what it found stands, and the file is complete up to it. The caller holds
+  // the render lock (ActivityManager::exitActivity), and a second take would wait on itself for ever.
+  if (searching) endSearchLocked();
   UiListActivity::onExit();
 }
 
@@ -103,6 +104,10 @@ void BookSearchActivity::stopSearch() {
 
 void BookSearchActivity::endSearch() {
   RenderLock lock(*this);
+  endSearchLocked();
+}
+
+void BookSearchActivity::endSearchLocked() {
   searching = false;
   // A write that failed lost the hits from it on: the list holds those before.
   if (!hitFile.close()) session.count = std::min(session.count, hitFile.written());

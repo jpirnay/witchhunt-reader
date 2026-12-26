@@ -13,10 +13,24 @@ namespace textWrap {
 /// write no spaces, so without them a sentence is one word. See GfxRenderer::setWordBreaker().
 using WordBreaker = std::vector<size_t> (*)(const std::string& word);
 
+/// Where a `word` wider than a line breaks: behind its last hyphen that leaves the first part whole, 0 for nowhere.
+/// FreeInkUI's layoutText() breaks there too, and a list measures its rows with that.
+template <typename Fits>
+size_t hyphenBreak(const std::string& word, const Fits& fits) {
+  size_t end = word.size();
+  while (end > 2) {
+    const size_t hyphen = word.rfind('-', end - 2);
+    if (hyphen == std::string::npos || hyphen == 0) return 0;
+    if (fits(word.substr(0, hyphen + 1))) return hyphen + 1;
+    end = hyphen + 1;
+  }
+  return 0;
+}
+
 /// Word-wrap `text` into at most `maxLines` lines no wider than `maxWidth`, breaking at spaces and at
-/// `breaker`'s offsets (none when null). `width(s)` measures a candidate line; `truncate(s)` fits one
-/// with an ellipsis, for a word wider than a line and for the last line when text remains. `whole`,
-/// when given, says whether all of `text` made it into the lines.
+/// `breaker`'s offsets (none when null), and in a word wider than a line behind a hyphen. `width(s)` measures a
+/// candidate line; `truncate(s)` fits one with an ellipsis, for a word wider than a line and for the last line when
+/// text remains. `whole`, when given, says whether all of `text` made it into the lines.
 template <typename Width, typename Truncate>
 std::vector<std::string> wrapLines(const char* text, const int maxWidth, const int maxLines, const WordBreaker breaker,
                                    const Width& width, const Truncate& truncate, bool* whole = nullptr) {
@@ -61,7 +75,7 @@ std::vector<std::string> wrapLines(const char* text, const int maxWidth, const i
       }
 
       const size_t to = b < breaks.size() ? breaks[b] : wordText.size();
-      const std::string piece = wordText.substr(from, to - from);
+      std::string piece = wordText.substr(from, to - from);
       from = to;
       std::string testLine = currentLine.empty() ? piece : currentLine + (firstPiece ? " " : "") + piece;
 
@@ -69,6 +83,12 @@ std::vector<std::string> wrapLines(const char* text, const int maxWidth, const i
         currentLine = testLine;
       } else {
         if (!currentLine.empty()) lines.push_back(currentLine);
+        while (static_cast<int>(lines.size()) < maxLines - 1 && width(piece) > maxWidth) {
+          const size_t end = hyphenBreak(piece, [&](const std::string& part) { return width(part) <= maxWidth; });
+          if (end == 0) break;
+          lines.push_back(piece.substr(0, end));
+          piece.erase(0, end);
+        }
         // If the piece itself exceeds maxWidth, truncate it (splitting rules differ between languages)
         // and push it as a complete line immediately — storing it in currentLine would allow a
         // subsequent short word to be appended after the ellipsis. The text goes on below it.

@@ -271,6 +271,7 @@ TEST_F(HalStorageTest, TheEndOfAListingTakesNoHeap) {
 
   EXPECT_EQ(listed, 2);
   EXPECT_EQ(heapNews, 2u);  // the entries; the end of the listing took none
+  EXPECT_FALSE(folder.listingCut());
 }
 
 // What used to abort the device: std::make_unique under -fno-exceptions.
@@ -291,6 +292,7 @@ TEST_F(HalStorageTest, AnOpenWhoseImplCannotBeHadFailsAndMayBeClosed) {
   EXPECT_FALSE(Storage.openFileForWrite("TEST", "/new.txt", written));
   EXPECT_FALSE(written);
   EXPECT_FALSE(folder.openNextFile());  // ends the listing
+  EXPECT_TRUE(folder.listingCut());     // with an entry left
   EXPECT_EQ(written.write("x", 1), 0u);
   opened.close();
   read.close();

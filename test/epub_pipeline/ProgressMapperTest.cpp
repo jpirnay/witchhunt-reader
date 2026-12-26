@@ -284,6 +284,32 @@ TEST_F(ProgressMapperFixture, NoDocFragmentFallsBackToThePercentageSpine) {
   EXPECT_FALSE(pos.hasParagraphIndex);
 }
 
+// A record from a web reader or a Kobo has no XPath of ours. Its page is a guess from the open chapter's count, and
+// there is none before a book is open; the share of the chapter needs no count.
+TEST_F(ProgressMapperFixture, APercentageAloneGivesItsShareOfTheChapter) {
+  for (const int pagesInOpenSpine : {0, 1, kPagesInSpine}) {
+    const auto pos =
+        ProgressMapper::toCrossPoint(epub, {"", percentageInto(kFlatSpine, 0.7)}, kSectionSpine, pagesInOpenSpine);
+
+    EXPECT_EQ(pos.spineIndex, kFlatSpine);
+    ASSERT_TRUE(pos.spineShare.has_value()) << pagesInOpenSpine;
+    // To a byte of the book, which is what the share is worked out in.
+    EXPECT_LT(distance(*pos.spineShare, ProgressPpb(700000000)), 20000u) << pagesInOpenSpine;
+  }
+  EXPECT_FALSE(map("", std::nullopt).spineShare.has_value());
+}
+
+// Sent as a percentage and taken back in the same layout, no page drifts. From the second on: a chapter's first page is
+// the end of the one before (PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpine).
+TEST_F(ProgressMapperFixture, APagesPercentageComesBackToThatPage) {
+  for (int page = 1; page < kPagesInSpine; ++page) {
+    const auto pos = map("", ProgressMapper::percentageFor(epub, kSectionSpine, page, kPagesInSpine));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << page;
+    ASSERT_TRUE(pos.spineShare.has_value()) << page;
+    EXPECT_EQ(std::min(static_cast<int>(pos.spineShare->partOf(kPagesInSpine)), kPagesInSpine - 1), page);
+  }
+}
+
 TEST_F(ProgressMapperFixture, PercentageZeroIsTheStartOfTheBook) {
   const auto pos = map("", ProgressPpb());
 
@@ -305,6 +331,11 @@ TEST_F(ProgressMapperFixture, PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpin
 
   EXPECT_EQ(pos.spineIndex, kFlatSpine);
   EXPECT_EQ(pos.pageNumber, kPagesInSpine - 1);
+  // Worked out in whole bytes of the book, so it can be one short of the end: the last page all the same.
+  ASSERT_TRUE(pos.spineShare.has_value());
+  for (const uint32_t pages : {1u, 40u, 2000u}) {
+    EXPECT_EQ(std::min(pos.spineShare->partOf(pages), pages - 1), pages - 1) << pages;
+  }
 }
 
 TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveTheStartOfTheBook) {

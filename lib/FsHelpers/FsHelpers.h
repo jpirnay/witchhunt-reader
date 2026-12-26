@@ -89,6 +89,9 @@ inline bool hasCssExtension(const String& fileName) {
 
 std::string extractFolderPath(const std::string& filePath);
 
+// Where the file at `filePath` is once it has been moved to `folder`: under its own name, whatever folders it was in.
+std::string pathInFolder(const std::string& folder, const std::string& filePath);
+
 /**
  * Sanitize a filename/path component for FAT32 in a caller-provided buffer.
  * Replaces invalid path characters, spaces, and control characters with '-'.
