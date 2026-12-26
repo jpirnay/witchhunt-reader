@@ -961,6 +961,9 @@ class EpubReaderActivity final : public Activity {
   // One step of making room in the TrueType glyph store (a segment reclaimed or the index rebuilt), under a Try
   // RenderLock. True when it did work; the tick then yields to the loop.
   bool stepGlyphStoreRoom();
+  // Writes the stars changed since the last save, at the first idle moment, under a Try RenderLock. True when it did;
+  // the tick then yields to the loop.
+  bool saveChangedStars();
   // One step of the starred pages' upkeep (StarAnchoring): the chapter on screen's stars counted in another layout
   // moved onto their text, or a new star's text named. At most one chapter parse, in the lent secondary framebuffer,
   // under a Try RenderLock, at the glyph-store step's moments. True when it did work; the tick then yields to the loop.

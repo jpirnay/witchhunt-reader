@@ -33,6 +33,7 @@ class BookmarkStore {
     bookmarks.clear();
     anchors.clear();
     dirty = false;
+    refused = false;
     writable = true;
 
     const std::string path = getFilePath();
@@ -125,6 +126,7 @@ class BookmarkStore {
 
     if (bookmarks.size() > MAX_BOOKMARKS) {
       LOG_ERR("BKM", "Too many bookmarks to save: %u", static_cast<unsigned>(bookmarks.size()));
+      refused = true;
       return;
     }
 
@@ -136,6 +138,7 @@ class BookmarkStore {
       }
       return ok;
     });
+    refused = !saved;
     if (!saved) {
       LOG_ERR("BKM", "Failed to save bookmarks");
       return;
@@ -150,14 +153,20 @@ class BookmarkStore {
 
   // An EPUB page: a new star keeps `anchor`, what finds its text after a relayout (StarAnchoring::forPage).
   // Unstarring takes every star on the page: stars made under other layouts can come to rest on one page.
-  // Returns true if the page is now starred; false when it was unstarred, or the heap had no room for one more.
+  // Returns true if the page is now starred; false when it was unstarred, or there was no room for one more, on the
+  // heap or in the file (MAX_BOOKMARKS).
   bool toggle(uint16_t spineIndex, uint16_t pageNumber, StarAnchor anchor) {
     const size_t before = bookmarks.size();
     for (size_t i = before; i-- > 0;) {
       if (isOnPage(i, spineIndex, pageNumber)) eraseAt(i);
     }
     if (bookmarks.size() != before) {
-      dirty = true;
+      markDirty();
+      return false;
+    }
+    // One more than a file holds, and every save would be refused from then on.
+    if (before >= MAX_BOOKMARKS) {
+      LOG_ERR("BKM", "No room for bookmark %u", static_cast<unsigned>(before + 1));
       return false;
     }
     // The count is the reader's own doing, but the growth asks through the throwing operator new.
@@ -167,7 +176,7 @@ class BookmarkStore {
     }
     bookmarks.push_back(Bookmark{spineIndex, pageNumber, {}});
     anchors.push_back(std::move(anchor));
-    dirty = true;
+    markDirty();
     return true;
   }
 
@@ -193,9 +202,15 @@ class BookmarkStore {
   [[nodiscard]] bool isEmpty() const { return bookmarks.empty(); }
   // False when load() could not read a file that is there: the list says nothing about the book, and save() is refused.
   [[nodiscard]] bool wasRead() const { return writable; }
-  void markDirty() { dirty = true; }
+  void markDirty() {
+    dirty = true;
+    refused = false;
+  }
   // Changes not on the card: after save(), it failed.
   [[nodiscard]] bool isDirty() const { return dirty; }
+  // A save would put something on the card: what an idle reader asks, pass after pass. So not a change the card has
+  // refused already: it is due again with the next change, and save() itself still tries it.
+  [[nodiscard]] bool isSaveDue() const { return dirty && writable && !refused; }
   // False when load() had too little heap for the file, and so shows none of it.
   [[nodiscard]] bool isWritable() const { return writable; }
 
@@ -205,7 +220,7 @@ class BookmarkStore {
     bookmarks[index].pageNumber = pageNumber;
     anchors[index].layout = layout;
     anchors[index].pageCount = pageCount;
-    dirty = true;
+    markDirty();
   }
 
   // The star's text is known, in a chapter not laid out yet: a page of the old TXT reader (TxtStateMigration). It gets
@@ -228,7 +243,7 @@ class BookmarkStore {
   void setXPath(size_t index, std::string xpath) {
     if (index >= anchors.size()) return;
     anchors[index].xpath = std::move(xpath);
-    dirty = true;
+    markDirty();
   }
 
   // Where the star's text starts, counted under section format `format` (StarAnchor::offset).
@@ -238,7 +253,7 @@ class BookmarkStore {
     if (anchor.offset == offset && anchor.offsetFormat == format) return;
     anchor.offset = offset;
     anchor.offsetFormat = format;
-    dirty = true;
+    markDirty();
   }
   // Session-only state (StarAnchor): nothing to save.
   void noteNameOwed(size_t index) {
@@ -256,13 +271,13 @@ class BookmarkStore {
     if (index >= bookmarks.size()) return;
     if (name.size() > MAX_NAME_LENGTH) name.resize(MAX_NAME_LENGTH);
     bookmarks[index].name = std::move(name);
-    dirty = true;
+    markDirty();
   }
 
   void removeAt(size_t index) {
     if (index >= bookmarks.size()) return;
     eraseAt(index);
-    dirty = true;
+    markDirty();
   }
 
   static constexpr uint16_t MAX_NAME_LENGTH = bookmark_file::kMaxNameBytes;
@@ -277,6 +292,7 @@ class BookmarkStore {
   std::vector<StarAnchor> anchors;
   std::string basePath;
   bool dirty = false;
+  bool refused = false;  // the last save failed, and nothing has changed since
   bool writable = true;
 
   [[nodiscard]] std::string getFilePath() const { return basePath + "/bookmarks.bin"; }

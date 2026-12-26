@@ -8,8 +8,8 @@
 #include "BookmarkStore.h"
 
 // Aggregates bookmarks from every indexed book into a single queryable catalog.
-// Persisted as /.crosspoint/global_bookmarks.bin; updated incrementally when
-// per-book BookmarkStore instances save, and reconciled against the filesystem
+// Persisted as /.crosspoint/global_bookmarks.bin; updated from a book's
+// BookmarkStore as the book closes, and reconciled against the filesystem
 // when GlobalBookmarksActivity opens.
 //
 // Held in RAM only while a screen or a call needs it (Hold), as RecentBooksStore is: an index of
