@@ -8,16 +8,16 @@
 #include <cstdint>
 #include <string>
 
-// The entries of the catalog page on screen, on the card. How many there are is the server's to say (one that does not
-// split its lists sends them all on one page), so neither the entries nor where each starts are held in memory.
+#include "OpdsScratch.h"
+
+// The entries of the catalog page on screen, on the card (OpdsScratch::kPage). How many there are is the server's to
+// say (one that does not split its lists sends them all on one page), so neither the entries nor where each starts are
+// held in memory.
 //
 // Written once, on the loop task, while the page arrives: begin(), add() for each entry, finish(). Empty until then,
 // whatever the render task asks of it meanwhile. Read afterwards row by row.
 class OpdsEntryList {
  public:
-  // The file the list is in, a scratch file of the catalog browser at the card's root.
-  static constexpr char kPath[] = "/.tmp_opds_cache.dat";
-
   OpdsEntryList() = default;
   OpdsEntryList(const OpdsEntryList&) = delete;
   OpdsEntryList& operator=(const OpdsEntryList&) = delete;

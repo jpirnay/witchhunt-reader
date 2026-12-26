@@ -102,7 +102,7 @@ TEST_F(OpdsEntryListTest, APageIsReadThroughOneOpenFile) {
   ASSERT_TRUE(fill(list, 40));
   OpdsEntryList::Reader page(list);
   // Gone from the card: what is read now comes through the file already open.
-  Storage.failOpen.insert(HalStorage::key(OpdsEntryList::kPath));
+  Storage.failOpen.insert(HalStorage::key(OpdsScratch::kPage));
   EXPECT_EQ(page.at(7).title, "folder 7");
   EXPECT_EQ(page.at(39).title, "folder 39");
   EXPECT_EQ(page.at(3).title, "folder 3");
@@ -246,7 +246,7 @@ TEST_F(OpdsEntryListTest, TheRootPageOfAnEarlierFirmwareGoes) {
   OpdsRootPage::keep(kServer, list);
   std::string kept;
   for (const auto& [key, entry] : Storage.entries) {
-    if (key != OpdsEntryList::kPath) kept = entry.name;
+    if (key != OpdsScratch::kPage) kept = entry.name;
   }
   ASSERT_FALSE(kept.empty());
   const std::string old = kept.substr(0, kept.rfind('.')) + ".json";
@@ -262,7 +262,7 @@ TEST_F(OpdsEntryListTest, ADamagedRootPageIsNotOpened) {
   OpdsRootPage::keep(kServer, list);
   std::string kept;
   for (const auto& [key, entry] : Storage.entries) {
-    if (key != OpdsEntryList::kPath) kept = key;
+    if (key != OpdsScratch::kPage) kept = key;
   }
   const std::string whole = Storage.entries[kept].content;
   std::string searchTemplate;
@@ -281,7 +281,7 @@ TEST_F(OpdsEntryListTest, ARootPageSetAsideComesBack) {
   OpdsRootPage::keep(kServer, list);
   std::string kept;
   for (const auto& [key, entry] : Storage.entries) {
-    if (key != OpdsEntryList::kPath) kept = entry.name;
+    if (key != OpdsScratch::kPage) kept = entry.name;
   }
   ASSERT_TRUE(Storage.rename(kept.c_str(), (kept + ".old").c_str()));
   OpdsEntryList next;

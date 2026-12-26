@@ -44,6 +44,7 @@
 #include "util/OpdsFilename.h"
 #include "util/OpdsLoginScope.h"
 #include "util/OpdsOlderCopy.h"
+#include "util/OpdsScratch.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
 
@@ -55,19 +56,6 @@ constexpr int CATALOG_ROW_HEIGHT = 30;
 constexpr int FORMAT_ITEM_HEIGHT = 30;
 constexpr int FORMAT_LIST_TOP_OFFSET = 20;
 constexpr int FORMAT_LIST_BOTTOM_PADDING = 20;
-
-// The cover the book detail shows: downloaded as a JPEG, converted to the BMP its render draws.
-// Scratch files of this browser alone, at the card root, so removed when it closes, and when it
-// opens: a power cut or a crash mid-session leaves them.
-constexpr char OPDS_COVER_JPG[] = "/.tmp_opds_cover.jpg";
-constexpr char OPDS_COVER_BMP[] = "/.tmp_opds_cover.bmp";
-
-// Only what is there: a remove outside /.crosspoint notes a change to the card's content (HalStorage)
-// even when it finds nothing.
-void removeCoverFiles() {
-  if (Storage.exists(OPDS_COVER_JPG)) Storage.remove(OPDS_COVER_JPG);
-  if (Storage.exists(OPDS_COVER_BMP)) Storage.remove(OPDS_COVER_BMP);
-}
 
 int formatItemsPerPage(const Rect& body) {
   const int midY = body.y + body.height / 2;
@@ -105,10 +93,10 @@ void resolveEntryLinks(OpdsEntry& entry, const std::string& feedUrl) {
 
 void OpdsBookBrowserActivity::onEnter() {
   Activity::onEnter();
-  removeCoverFiles();  // left by a session that ended without onExit()
 
   state = BrowserState::CHECK_WIFI;
   entries.clear();
+  OpdsScratch::prepare();
   navigationHistory.clear();
   currentPath = "";  // Root path - user provides full URL in settings
   searchTemplate.clear();
@@ -143,7 +131,7 @@ void OpdsBookBrowserActivity::onExit() {
   // Before the restart below, which does not return where it happens. Every way out ends here: Back
   // to the server list or File Transfer, Home, sleep, and a browser buried under a child when the
   // stack is replaced (ActivityManager calls onExit() on those too).
-  removeCoverFiles();
+  OpdsScratch::clear();
   // Left at the passphrase, by sleep for one: as cancelled there.
   dropPendingLoan(false);
 
@@ -473,7 +461,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
     int coverColW = 0;
     if (coverAvailable) {
       HalFile bmpFile;
-      if (Storage.openFileForRead("OPDS", OPDS_COVER_BMP, bmpFile)) {
+      if (Storage.openFileForRead("OPDS", OpdsScratch::kCoverBmp, bmpFile)) {
         Bitmap bmp(bmpFile);
         if (bmp.parseHeaders() == BmpReaderError::Ok && bmp.getWidth() > 0 && bmp.getHeight() > 0) {
           const int coverAreaH = fmtY - body.y - 4;
@@ -1113,7 +1101,7 @@ void OpdsBookBrowserActivity::launchSearch() {
 
 void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   coverAvailable = false;
-  Storage.remove(OPDS_COVER_BMP);
+  Storage.remove(OpdsScratch::kCoverBmp);
   if (entry.imageHref.empty()) return;
 
   const std::string coverUrl =
@@ -1121,7 +1109,7 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   LOG_DBG("OPDS", "Fetching cover: %s", coverUrl.c_str());
 
   const CatalogLogin login = loginFor(coverUrl);
-  if (HttpDownloader::downloadToFile(coverUrl, OPDS_COVER_JPG, nullptr, login.username, login.password,
+  if (HttpDownloader::downloadToFile(coverUrl, OpdsScratch::kCoverJpg, nullptr, login.username, login.password,
                                      catalogTlsPolicy()) != HttpDownloader::OK) {
     LOG_DBG("OPDS", "Cover download failed");
     return;
@@ -1131,9 +1119,9 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   const int coverMaxH = coverMaxW * 4 / 3;
 
   HalFile src;
-  if (!Storage.openFileForRead("OPDS", OPDS_COVER_JPG, src)) return;
+  if (!Storage.openFileForRead("OPDS", OpdsScratch::kCoverJpg, src)) return;
   HalFile dst;
-  if (!Storage.openFileForWrite("OPDS", OPDS_COVER_BMP, dst)) {
+  if (!Storage.openFileForWrite("OPDS", OpdsScratch::kCoverBmp, dst)) {
     src.close();
     return;
   }
@@ -1141,13 +1129,13 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   const bool ok = JpegToBmpConverter::jpegFileToBmpStreamWithSize(src, dst, coverMaxW, coverMaxH);
   src.close();
   dst.close();
-  Storage.remove(OPDS_COVER_JPG);
+  Storage.remove(OpdsScratch::kCoverJpg);
 
   if (ok) {
     coverAvailable = true;
     LOG_DBG("OPDS", "Cover ready");
   } else {
-    Storage.remove(OPDS_COVER_BMP);
+    Storage.remove(OpdsScratch::kCoverBmp);
     LOG_INF("OPDS", "Cover JPEG conversion failed (progressive JPEG unsupported; see JPG log for details)");
   }
 }

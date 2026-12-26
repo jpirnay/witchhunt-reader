@@ -17,7 +17,8 @@
 namespace {
 
 constexpr char kTag[] = "OPDS";
-constexpr char kIndexPath[] = "/.tmp_opds_cache.idx";
+constexpr const char* kPath = OpdsScratch::kPage;
+constexpr const char* kIndexPath = OpdsScratch::kPageIndex;
 constexpr uint32_t kMagic = 0x4C44504F;  // "OPDL"
 // Raise it when the layout changes: a kept root page of another version is fetched anew.
 // Versions 1 and 2 were the JSON files <...>_disc.json.
