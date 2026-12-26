@@ -145,6 +145,44 @@ TEST_P(CardReadFaultTest, AReadOfAnOpenFilesDataMeetsTheError) {
   file.close();
 }
 
+// openNextFile() ends a listing the card failed in as it ends a whole one; listingCut() tells them apart. The folder
+// spans several clusters, so reads of it come at the start, in the middle and at the end.
+TEST_P(CardReadFaultTest, AListingAReadFailsInIsKnownForCut) {
+  constexpr int kFiles = 700;
+  ASSERT_TRUE(vol_.mkdir("/many"));
+  for (int i = 0; i < kFiles; ++i) {
+    char path[48];
+    snprintf(path, sizeof(path), "/many/a book with a long name %04d.epub", i);
+    FsFile file = vol_.open(path, O_RDWR | O_CREAT);
+    ASSERT_TRUE(file.close());
+  }
+  const auto list = [](int32_t skip, int32_t fail, int& listed, bool& cut) {
+    HalFile folder = Storage.open("/many");
+    ASSERT_TRUE(folder);
+    if (fail != 0) CardReadFault::arm(skip, fail);
+    listed = 0;
+    for (HalFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) ++listed;
+    cut = folder.listingCut();
+  };
+  int listed = 0;
+  bool cut = true;
+  restart();
+  list(0, 0, listed, cut);
+  EXPECT_EQ(listed, kFiles);
+  EXPECT_FALSE(cut);
+  const auto reads = static_cast<int32_t>(CardReadFault::status().reads);
+
+  int cuts = 0;
+  for (int32_t skip = 0; skip < reads; skip += 7) {
+    restart();
+    list(skip, 1, listed, cut);
+    if (CardReadFault::status().failed == 0) break;  // past the listing's last read
+    EXPECT_EQ(cut, listed < kFiles) << "after " << skip << " reads, " << listed << " files";
+    cuts += cut ? 1 : 0;
+  }
+  EXPECT_GT(cuts, 2);
+}
+
 // Every read of an open in turn, as a test on the device goes through them.
 TEST_P(CardReadFaultTest, TheReadsLetThroughDecideWhichOneFails) {
   restart();

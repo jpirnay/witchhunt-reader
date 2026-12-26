@@ -25,6 +25,10 @@
 //   'T' download, 'A' list dir (DIR:/d|/f|name|size|mtime/END), 'W' write file
 //   to an arbitrary path (same framing as EPUB upload), 'N' rename/move
 //   (<u16>src + <u16>dst), 'K' mkdir. Replies are "OK"/"ERR:..." unless noted.
+//   'L' replies "BOOKS:", a line path|title|author for each book, then "END". The lines come as the books are found, so
+//   there is no count, and blanks may stand before a line: a reader that finds nothing for a while sends one now and
+//   then, because MicroReader's Calibre plugin takes 5 s without a byte for the end of the list (it strips the blanks).
+//   A listing ('L' or 'A') the card cut short ends with "ERR:list" instead of "END": what it lacks is not missing.
 //   A path or upload name holding a NUL or another control byte (< 0x20) is refused with "ERR:badpath" (an upload's
 //   after its <u32 dataLen>, before "READY").
 
@@ -41,6 +45,9 @@ struct BookEntry {
   std::string title;
   std::string author;
 };
+
+// Takes each book listBooks() finds, with the `ctx` it was given.
+using BookSink = void (*)(void* ctx, const BookEntry& book);
 
 // One entry of a directory listing (CMND 'A'). Files are sent as
 // "f|name|size|mtime", directories as "d|name".
@@ -97,8 +104,8 @@ class SerialTransferHost {
   virtual bool listDirBegin(const std::string& path) = 0;
   // Fill `out` with the next entry; returns false when iteration is done.
   virtual bool listDirNext(DirEntry& out) = 0;
-  // End iteration (close the directory).
-  virtual void listDirEnd() = 0;
+  // End iteration (close the directory). False when entries are missing from it: the card gave an error.
+  virtual bool listDirEnd() = 0;
 
   // --- Other file ops ---
   // Rename / move src -> dst. Returns false on failure (CMND 'N').
@@ -107,7 +114,9 @@ class SerialTransferHost {
   virtual bool makeDir(const std::string& path) = 0;
 
   // --- Misc device queries used by simple opcodes ---
-  virtual std::vector<BookEntry> listBooks() = 0;
+  // Hands every book to `found` as it is come across, holding no list. False when not all of the card could be looked
+  // at. May write blanks between two books; see the wire format above.
+  virtual bool listBooks(BookSink found, void* ctx) = 0;
   virtual bool removeFile(const std::string& path) = 0;
   virtual std::string statusLine() = 0;  // payload after "STATUS:"
   // Maps an upload name to its destination path on storage (e.g. books root).
@@ -156,6 +165,8 @@ class SerialTransferProtocol {
   // True, after replying "ERR:badpath", when `path` holds a NUL or another control byte: such a path is refused,
   // not acted on. Callers read the command's every field first, so nothing is left on the wire.
   bool refuseBadPath(const std::string& path);
+  // Ends a listing: "END", or "ERR:list" for one that lacks entries.
+  void writeListEnd(bool whole);
 
   SerialTransferHost& host_;
 };

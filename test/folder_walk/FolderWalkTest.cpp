@@ -2,6 +2,7 @@
 // the way down and seeks back into its listing on the way up. Runs over a real directory tree
 // through the stdio storage shim, whose folder positions stand in for SdFat's.
 #include <FolderWalk.h>
+#include <HalStorage.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -26,7 +27,11 @@ class FolderWalkTest : public ::testing::Test {
     fs::remove_all(root_);
     fs::create_directories(root_);
   }
-  void TearDown() override { fs::remove_all(root_); }
+  void TearDown() override {
+    HalFile::cutListings.clear();
+    HalFile::namelessEntry = "?";
+    fs::remove_all(root_);
+  }
 
   // Makes the file `rel` below the root and returns the path the walk should hand over.
   std::string file(const std::string& rel) {
@@ -41,7 +46,11 @@ class FolderWalkTest : public ::testing::Test {
   std::map<std::string, int> walk(const std::string& dir, bool* ok = nullptr) {
     std::map<std::string, int> seen;
     const bool walked = FolderWalk::eachFile(
-        dir, [](const std::string& path, void* ctx) { ++(*static_cast<std::map<std::string, int>*>(ctx))[path]; },
+        dir,
+        [](const std::string& path, void* ctx) {
+          ++(*static_cast<std::map<std::string, int>*>(ctx))[path];
+          return true;
+        },
         &seen);
     if (ok != nullptr) *ok = walked;
     return seen;
@@ -110,6 +119,51 @@ TEST_F(FolderWalkTest, AnythingButAFolderIsNotWalked) {
   EXPECT_TRUE(walk(book, &ok).empty());
   EXPECT_FALSE(ok);
   EXPECT_TRUE(walk(root_ + "/missing", &ok).empty());
+  EXPECT_FALSE(ok);
+}
+
+TEST_F(FolderWalkTest, AFolderTheCallerDoesNotWantIsLeftOut) {
+  const std::vector<std::string> expected = {file("a.epub"), file("b/1.epub"), file("z.epub")};
+  file(".hidden/2.epub");
+  file("b/.hidden/deep/3.epub");
+  std::map<std::string, int> seen;
+  EXPECT_TRUE(FolderWalk::eachFile(
+      root_,
+      [](const std::string& path, void* ctx) {
+        ++(*static_cast<std::map<std::string, int>*>(ctx))[path];
+        return true;
+      },
+      &seen, [](const std::string& path, void*) { return path[path.rfind('/') + 1] != '.'; }));
+  EXPECT_EQ(seen, once(expected));
+}
+
+TEST_F(FolderWalkTest, AVisitorCanEndTheWalk) {
+  for (const char* rel : {"a.epub", "b/1.epub", "b/c/2.epub", "z.epub"}) file(rel);
+  int seen = 0;
+  EXPECT_FALSE(
+      FolderWalk::eachFile(root_, [](const std::string&, void* ctx) { return ++*static_cast<int*>(ctx) < 2; }, &seen));
+  EXPECT_EQ(seen, 2);
+}
+
+// A card error ends a listing like its last entry does. What is behind it is lost to the walk, and the caller has to
+// know: it takes a book it was not handed for one that is not there.
+TEST_F(FolderWalkTest, AListingTheCardCutsShortIsSaid) {
+  const std::vector<std::string> expected = {file("a.epub"), file("b/1.epub"), file("z.epub")};
+  file("b/2.epub");
+  file("b/3/4.epub");
+  HalFile::cutListings[root_ + "/b"] = 1;
+  bool ok = true;
+  EXPECT_EQ(walk(root_, &ok), once(expected));
+  EXPECT_FALSE(ok);
+}
+
+// The empty name of a folder made the path of the folder it lies in, and the walk went round in it for good.
+TEST_F(FolderWalkTest, AnEntryWithoutANameIsLeftOutAndSaid) {
+  const std::vector<std::string> expected = {file("a.epub"), file("z.epub")};
+  file("nameless/1.epub");
+  HalFile::namelessEntry = "nameless";
+  bool ok = true;
+  EXPECT_EQ(walk(root_, &ok), once(expected));
   EXPECT_FALSE(ok);
 }
 

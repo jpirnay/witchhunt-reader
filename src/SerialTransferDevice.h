@@ -65,10 +65,10 @@ class SerialTransferDevice : public serialtransfer::SerialTransferHost {
   void fileReadEnd() override;
   bool listDirBegin(const std::string& path) override;
   bool listDirNext(serialtransfer::DirEntry& out) override;
-  void listDirEnd() override;
+  bool listDirEnd() override;
   bool renameFile(const std::string& src, const std::string& dst) override;
   bool makeDir(const std::string& path) override;
-  std::vector<serialtransfer::BookEntry> listBooks() override;
+  bool listBooks(serialtransfer::BookSink found, void* ctx) override;
   bool removeFile(const std::string& path) override;
   std::string statusLine() override;
   std::string uploadDestination(const std::string& name) override;
@@ -79,6 +79,8 @@ class SerialTransferDevice : public serialtransfer::SerialTransferHost {
   static constexpr unsigned long kTidySliceMs = 100;
   bool tidyDue_ = true;  // set-aside folders may be there; at first, an earlier session's
 
+  struct BookWalk;  // listBooks()'s walk over the card
+
   bool flushCoalesceBuffer();
   void emitStatus(const char* fmt, ...);
 
@@ -87,6 +89,9 @@ class SerialTransferDevice : public serialtransfer::SerialTransferHost {
   // Holds bytes peek() pulled from serial while probing the 4-byte magic.
   // readByte()/available() serve these before touching the live serial.
   std::deque<uint8_t> lookahead_;
+
+  // The host has stopped reading: nothing more of this answer is sent, or every write would wait for it again.
+  bool hostGone_ = false;
 
   // In-progress upload state.
   HalFile uploadFile_;
