@@ -236,7 +236,7 @@ TEST(SavedPositionRestore, AnUnchangedChapterKeepsEveryPageWithAnOffset) {
 // A chapter that was cut off for want of memory and is whole now has its first pages where they were, and more after
 // them: a page that still starts on the saved text is the saved page, whatever the count says.
 TEST(SavedPositionRestore, AChapterThatGotLongerKeepsItsPages) {
-  auto built = build("got_longer");
+  auto built = build("got_longer", kSpine, /*viewportHeight=*/160);
   const int pages = built.section->pageCount;
   ASSERT_GT(pages, 4);
   const int cutAt = pages / 2;
