@@ -1,0 +1,86 @@
+Subject: [PATCH] FatFile: keep a folder usable after a power cut
+
+Not from upstream SdFat: written for witchhunt-reader.
+
+A file with a long name has several entries in its folder, the long name's
+first and the file's own last. They can lie in two sectors, which are
+written one after the other. A power cut between the two leaves a long name
+without its entry, and the next file with a short name takes the place
+right after it. open() then failed for every name looked for past that
+place, and openNext() (0005) ended the listing there.
+
+open() now passes over a long name that is not the entry's, and takes the
+one that follows at once for the start of the next.
+
+remove() freed the clusters first and marked the entry deleted after that.
+Cut in between, the file was still there with clusters that the next file
+written was given: it showed the other file's content, and removing it
+freed the other's clusters. Now the entry goes first, and a cut in between
+leaves clusters that nothing uses. The number of writes is the same.
+
+test/sdfat_alloc/SdFatPowerCutTest.cpp cuts the power at every write.
+
+---
+--- a/src/FatLib/FatFileLFN.cpp
++++ b/src/FatLib/FatFileLFN.cpp
+@@ -324,6 +324,12 @@ bool FatFile::open(FatFile* dirFile, FatLfn_t* fname, oflag_t oflag) {
+       lfnOrd = 0;
+     } else if (isFatLongName(dir)) {
+       ldir = reinterpret_cast<DirLfn_t*>(dir);
++      if (lfnOrd &&
++          (ldir->order != --order || checksum != ldir->checksum)) {
++        // Not of the long name before it, which a power cut left without its
++        // entry: the start of the next one, perhaps.
++        lfnOrd = 0;
++      }
+       if (!lfnOrd) {
+         order = ldir->order & 0X1F;
+         if (order != nameOrd ||
+@@ -332,9 +338,6 @@ bool FatFile::open(FatFile* dirFile, FatLfn_t* fname, oflag_t oflag) {
+         }
+         lfnOrd = nameOrd;
+         checksum = ldir->checksum;
+-      } else if (ldir->order != --order || checksum != ldir->checksum) {
+-        lfnOrd = 0;
+-        continue;
+       }
+       if (order == 1) {
+         if (!dirFile->cmpName(curIndex + 1, fname, lfnOrd)) {
+@@ -346,8 +349,9 @@ bool FatFile::open(FatFile* dirFile, FatLfn_t* fname, oflag_t oflag) {
+         if (1 == order && lfnChecksum(dir->name) == checksum) {
+           goto found;
+         }
+-        DBG_FAIL_MACRO;
+-        goto fail;
++        // This long name is not the entry's: its own was never written, or was
++        // removed first, when a power cut ended either.
++        lfnOrd = 0;
+       }
+       if (!memcmp(dir->name, fname->sfn, sizeof(fname->sfn))) {
+         if (!(fname->flags & FNAME_FLAG_LOST_CHARS)) {
+@@ -517,11 +521,6 @@ bool FatFile::remove() {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
+-  // Free any clusters.
+-  if (m_firstCluster && !m_vol->freeChain(m_firstCluster)) {
+-    DBG_FAIL_MACRO;
+-    goto fail;
+-  }
+   // Cache directory entry.
+   dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
+   if (!dir) {
+@@ -542,6 +541,13 @@ bool FatFile::remove() {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  // Free any clusters, now that no entry names them: a power cut in between
++  // leaves them unused, not a file whose clusters the next one written gets.
++  if (m_firstCluster &&
++      (!m_vol->freeChain(m_firstCluster) || !m_vol->cacheSync())) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
+   if (!isLFN()) {
+     // Done, no LFN entries.
+     return true;

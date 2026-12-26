@@ -1,0 +1,42 @@
+Subject: [PATCH] ExFatPartition: freeing a free cluster is no error
+
+Not from upstream SdFat: the exFAT half of what 0004 does in freeChain().
+
+A removal that a power cut had ended between the bitmap and the entry left
+a file whose clusters were free, and freeing them again failed: the file
+could never be removed or rewritten. bitmapModify() still refuses to take
+a cluster that is taken.
+
+---
+--- a/src/ExFatLib/ExFatPartition.cpp
++++ b/src/ExFatLib/ExFatPartition.cpp
+@@ -108,10 +108,15 @@ bool ExFatPartition::bitmapModify(Cluster_t cluster, uint32_t count,
+     for (; i < m_bytesPerSector; i++) {
+       for (; mask; mask <<= 1) {
+         if (value == static_cast<bool>(cache[i] & mask)) {
+-          DBG_FAIL_MACRO;
+-          goto fail;
++          // A cluster to be freed that is free already: a removal that a power
++          // cut ended before the entry. One to be taken must be free.
++          if (value) {
++            DBG_FAIL_MACRO;
++            goto fail;
++          }
++        } else {
++          cache[i] ^= mask;
+         }
+-        cache[i] ^= mask;
+         if (--count == 0) {
+           return true;
+         }
+@@ -216,6 +221,10 @@ bool ExFatPartition::freeChain(Cluster_t cluster) {
+       DBG_FAIL_MACRO;
+       goto fail;
+     }
++    if (status && next == 0) {
++      // Free already: a removal that a power cut ended before the entry.
++      status = 0;
++    }
+     if (!fatPut(cluster, 0)) {
+       DBG_FAIL_MACRO;
+       goto fail;

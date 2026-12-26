@@ -17,6 +17,14 @@ in ascending order.
 
 0006 does the same for exFAT.
 
+The other hunks are for a folder after a power cut (see 0009). openNext()
+ended the listing, as if the folder ended there, at an entry that follows
+a long name which is not its own: every file after it was there and never
+listed. It now goes on, and shows that entry by its short name. An open
+that empties the file (O_TRUNC) and truncate() to nothing write the entry
+before they free the clusters, as remove() does. Such an open writes one
+sector more than before.
+
 ---
 --- a/src/FatLib/FatFile.cpp
 +++ b/src/FatLib/FatFile.cpp
@@ -29,7 +37,7 @@ in ascending order.
  #include "../common/DebugMacros.h"
  #include "FatLib.h"
  //------------------------------------------------------------------------------
-@@ -71,13 +73,32 @@
+@@ -71,13 +73,32 @@ bool FatFile::addDirCluster() {
      goto fail;
    }
    sector = m_vol->clusterStartSector(m_curCluster);
@@ -68,3 +76,52 @@ in ascending order.
    }
    // Set position to EOF to avoid inconsistent curCluster/curPosition.
    m_curPosition += m_vol->bytesPerCluster();
+@@ -594,12 +615,14 @@ bool FatFile::openCachedEntry(FatFile* dirFile, uint16_t dirIndex,
+                  getLe16(dir->firstClusterLow);
+ 
+   if (oflag & O_TRUNC) {
+-    if (firstCluster && !m_vol->freeChain(firstCluster)) {
++    // need to update directory entry
++    m_flags |= FILE_FLAG_DIR_DIRTY;
++    // The entry lets go of the clusters before they are free for the next file:
++    // see remove().
++    if (firstCluster && (!sync() || !m_vol->freeChain(firstCluster))) {
+       DBG_FAIL_MACRO;
+       goto fail;
+     }
+-    // need to update directory entry
+-    m_flags |= FILE_FLAG_DIR_DIRTY;
+   } else {
+     m_firstCluster = firstCluster;
+     m_fileSize = getLe32(dir->fileSize);
+@@ -671,8 +694,10 @@ bool FatFile::openNext(FatFile* dirFile, oflag_t oflag) {
+       lfnOrd = 0;
+     } else if (isFatFileOrSubdir(dir)) {
+       if (lfnOrd && checksum != lfnChecksum(dir->name)) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
++        // This long name is not the entry's: its own was never written, or was
++        // removed first, when a power cut ended either. The entry goes by its
++        // short name, and the folder does not end here.
++        lfnOrd = 0;
+       }
+       if (!openCachedEntry(dirFile, index, oflag, lfnOrd)) {
+         DBG_FAIL_MACRO;
+@@ -1339,8 +1364,17 @@ bool FatFile::truncate() {
+       }
+     }
+   } else {
++    // The whole file. The entry lets go of the clusters before they are free
++    // for the next file: see remove().
+     toFree = m_firstCluster;
+     m_firstCluster = 0;
++    m_fileSize = 0;
++    m_flags |= FILE_FLAG_DIR_DIRTY;
++    if (!sync() || !m_vol->freeChain(toFree)) {
++      DBG_FAIL_MACRO;
++      goto fail;
++    }
++    return m_vol->cacheSync();
+   }
+   if (toFree) {
+     if (!m_vol->freeChain(toFree)) {

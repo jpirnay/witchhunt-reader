@@ -15,6 +15,20 @@ cached copy of any sector in the run. Without the block (calloc fails)
 it zeroes the cluster as before. The order of the writes on the card is
 unchanged.
 
+The other hunks are for a folder after a power cut (see 0009 and 0011):
+
+remove() and truncate() to nothing write the entry before they free the
+clusters. A contiguous file without a length, which the FAT says nothing
+about, frees its one cluster.
+
+addDirCluster() puts a new folder's first cluster into its entry with the
+folder's length. The first of the two writes had the length only: cut
+there, the folder could be neither listed nor removed.
+
+rmdir() takes a folder for empty when no file in it can be opened, and
+removes one that has no cluster yet. Entries that a cut left without their
+others belong to no file and cannot be removed first.
+
 ---
 --- a/src/ExFatLib/ExFatFileWrite.cpp
 +++ b/src/ExFatLib/ExFatFileWrite.cpp
@@ -27,7 +41,7 @@ unchanged.
  #include "../common/DebugMacros.h"
  #include "ExFatLib.h"
  //==============================================================================
-@@ -128,14 +130,33 @@
+@@ -128,16 +130,40 @@ bool ExFatFile::addDirCluster() {
      goto fail;
    }
    sector = m_vol->clusterStartSector(m_curCluster);
@@ -67,4 +81,144 @@ unchanged.
 -    memset(cache, 0, m_vol->bytesPerSector());
    }
    if (!isRoot()) {
++    // A new folder's first: its entry is never on the card with a length and no
++    // cluster, which could be neither listed nor removed.
++    if (m_firstCluster == 0) {
++      m_firstCluster = m_curCluster;
++    }
      m_flags |= FILE_FLAG_DIR_DIRTY;
+     m_dataLength += m_vol->bytesPerCluster();
+     m_validLength += m_vol->bytesPerCluster();
+@@ -251,26 +277,11 @@ fail:
+ //------------------------------------------------------------------------------
+ bool ExFatFile::remove() {
+   uint8_t* cache;
++  const bool contiguous = isContiguous();
+   if (!isWritable()) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
+-  // Free any clusters.
+-  if (m_firstCluster) {
+-    if (isContiguous()) {
+-      uint32_t nc = 1 + ((m_dataLength - 1) >> m_vol->bytesPerClusterShift());
+-      if (!m_vol->bitmapModify(m_firstCluster, nc, 0)) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
+-      }
+-    } else {
+-      if (!m_vol->freeChain(m_firstCluster)) {
+-        DBG_FAIL_MACRO;
+-        goto fail;
+-      }
+-    }
+-  }
+-
+   for (uint8_t is = 0; is <= m_setCount; is++) {
+     cache = dirCache(is, FsCache::CACHE_FOR_WRITE);
+     if (!cache) {
+@@ -285,6 +296,29 @@ bool ExFatFile::remove() {
+   m_flags = 0;
+ 
+   // Write entry to device.
++  if (!m_vol->cacheSync()) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
++  if (!m_firstCluster) {
++    return true;
++  }
++  // Free any clusters, now that no entry names them: a power cut in between
++  // leaves them unused, not a file whose clusters the next one written gets.
++  if (contiguous) {
++    // The FAT says nothing about a contiguous file's clusters.
++    uint32_t nc = 1;
++    if (m_dataLength) {
++      nc += (m_dataLength - 1) >> m_vol->bytesPerClusterShift();
++    }
++    if (!m_vol->bitmapModify(m_firstCluster, nc, 0)) {
++      DBG_FAIL_MACRO;
++      goto fail;
++    }
++  } else if (!m_vol->freeChain(m_firstCluster)) {
++    DBG_FAIL_MACRO;
++    goto fail;
++  }
+   return m_vol->cacheSync();
+ 
+ fail:
+@@ -332,28 +366,25 @@ fail:
+ }
+ //------------------------------------------------------------------------------
+ bool ExFatFile::rmdir() {
+-  int n;
+-  uint8_t dir[FS_DIR_SIZE];
++  ExFatFile file;
+   // must be open subdirectory
+   if (!isSubDir()) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  if (m_firstCluster == 0) {
++    // Cut short as it was made, before addDirCluster() set it first: empty.
++    m_attributes = FILE_ATTR_FILE;
++    m_flags = FILE_FLAG_WRITE;
++    return remove();
++  }
+   rewind();
+ 
+-  // make sure directory is empty
+-  while (1) {
+-    n = read(dir, FS_DIR_SIZE);
+-    if (n == 0) {
+-      break;
+-    }
+-    if (n != FS_DIR_SIZE || dir[0] & 0X80) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
+-    }
+-    if (dir[0] == 0) {
+-      break;
+-    }
++  // make sure directory is empty: of files that can be opened. An entry that a
++  // power cut left without its others is nobody's, and cannot be removed first.
++  if (file.openNext(this, O_RDONLY) || getError()) {
++    DBG_FAIL_MACRO;
++    goto fail;
+   }
+   // convert empty directory to normal file for remove
+   m_attributes = FILE_ATTR_FILE;
+@@ -553,8 +584,18 @@ bool ExFatFile::truncate() {
+       toFree = m_curCluster + 1;
+       nc -= 1 + m_curCluster - m_firstCluster;
+     } else {
++      // The whole file. The entry lets go of the clusters before they are free
++      // for the next file: see remove().
+       toFree = m_firstCluster;
+       m_firstCluster = 0;
++      m_validLength = 0;
++      m_dataLength = 0;
++      m_flags |= FILE_FLAG_DIR_DIRTY;
++      if (!sync() || !m_vol->bitmapModify(toFree, nc, 0)) {
++        DBG_FAIL_MACRO;
++        goto fail;
++      }
++      return m_vol->cacheSync();
+     }
+     if (nc && !m_vol->bitmapModify(toFree, nc, 0)) {
+       DBG_FAIL_MACRO;
+@@ -579,6 +620,14 @@ bool ExFatFile::truncate() {
+     } else {
+       toFree = m_firstCluster;
+       m_firstCluster = 0;
++      m_validLength = 0;
++      m_dataLength = 0;
++      m_flags |= FILE_FLAG_DIR_DIRTY;
++      if (!sync() || !m_vol->freeChain(toFree)) {
++        DBG_FAIL_MACRO;
++        goto fail;
++      }
++      return m_vol->cacheSync();
+     }
+     if (toFree) {
+       if (!m_vol->freeChain(toFree)) {
