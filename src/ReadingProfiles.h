@@ -67,6 +67,10 @@ class ReadingProfiles {
   // Back to not knowing, as after a start. For host tests, which share one process.
   static void forgetDefaults() { knownDefaults_.store(0, std::memory_order_relaxed); }
 
+  // Whether there is a file, or may be one, that could not be read: the list is empty for that reason, and every change
+  // fails. Not for a damaged file: what can still be read of it is in the list.
+  bool unreadable() const { return locked_; }
+
   // What all() and find() give is good until the next change.
   std::span<const ReadingProfile> all() const { return profiles_; }
   const ReadingProfile* find(uint8_t id) const;

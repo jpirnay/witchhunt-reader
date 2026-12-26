@@ -1,5 +1,6 @@
 #include "BookRelocation.h"
 
+#include <BookCache.h>
 #include <Epub.h>
 #include <FolderWalk.h>
 #include <FsHelpers.h>
@@ -30,9 +31,34 @@ std::string cacheKind(const std::string& cacheDir) {
 }
 
 // A .txt and a .md share a kind of folder, but one is cut into chapters differently from the other, so a place in the
-// one means nothing in the other: the cache and the bookmarks go, the reading history stays.
+// one means nothing in the other: the new one starts afresh, the reading history goes along.
 bool becomesAnotherText(const std::string& oldPath, const std::string& newPath) {
   return Epub::formatOf(oldPath) != Epub::formatOf(newPath);
+}
+
+// The reader's own files stay under the name that is gone, for the book to come back to: a sync tool or its owner may
+// have set it aside. What was made from the book goes: another copy of it may come back. (Owner's decision 2026-12-26.)
+void keepReadingStateOnly(const std::string& cacheDir) {
+  if (!BookCache::clear(cacheDir, BookCache::Keep::ReadingState)) {
+    LOG_ERR("BKR", "Could not clear %s", cacheDir.c_str());
+  }
+}
+
+// A folder is not there only where the card says so. Taken for gone after a lookup that failed, the book's place and
+// bookmarks were left behind: the move is tried then, and finds out itself.
+bool mayBeThere(const std::string& cacheDir) { return Storage.lookUp(cacheDir.c_str()) != HalStorage::Found::No; }
+
+// Whether the book was ever opened. Its folder alone does not say so: the library makes one for each book it lists. A
+// folder the card does not show whole counts as holding something, since what is taken for a book never opened goes.
+bool holdsReadingState(const std::string& cacheDir) {
+  HalFile dir = Storage.open(cacheDir.c_str());
+  if (!dir || !dir.isDirectory()) return mayBeThere(cacheDir);
+  char name[128];
+  for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+    entry.getName(name, sizeof(name));
+    if (BookCache::isReadingState(name)) return true;
+  }
+  return dir.listingCut();
 }
 
 // One move at a time: the reader that has the book open closes it right after the move.
@@ -58,11 +84,10 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
   const std::string newCache = cacheDirFor(newPath);
 
   if (newCache.empty() || cacheKind(newCache) != cacheKind(oldCache)) {
-    // A new extension makes it another kind of book: nothing cached carries over.
-    if (Storage.exists(oldCache.c_str())) Storage.removeDir(oldCache.c_str());
-    RECENT_BOOKS.removeBook(oldPath);
-    GLOBAL_BOOKMARKS.removeBySourcePath(oldPath);
-    LOG_DBG("BKR", "%s became another kind of file; its cache is dropped", oldPath.c_str());
+    // A new extension makes it another kind of book, or none: nothing cached carries over. The recent list and the
+    // Bookmarks list pass over a book that is not there, so its rows can stay too.
+    keepReadingStateOnly(oldCache);
+    LOG_DBG("BKR", "%s became another kind of file; its place stays under the old name", oldPath.c_str());
     return;
   }
 
@@ -72,16 +97,23 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
     LOG_ERR("BKR", "The key or licence of %s did not follow it to %s", oldPath.c_str(), newPath.c_str());
   }
 
-  const bool cacheIsOfNoUse = becomesAnotherText(oldPath, newPath);
-  if (cacheIsOfNoUse) GLOBAL_BOOKMARKS.removeBySourcePath(oldPath);
-  // A folder is not there only where the card says so. Left behind for a lookup that failed, the book's place and
-  // bookmarks were lost with it: the move is tried, and finds out itself.
-  if (Storage.lookUp(oldCache.c_str()) != HalStorage::Found::No) {
-    // Whatever sits under the new path's key belonged to a book deleted from that path, or replaced there by this one.
-    if (Storage.lookUp(newCache.c_str()) != HalStorage::Found::No) Storage.removeDir(newCache.c_str());
-    if (cacheIsOfNoUse) {
-      Storage.removeDir(oldCache.c_str());
-    } else if (!Storage.rename(oldCache.c_str(), newCache.c_str())) {
+  if (becomesAnotherText(oldPath, newPath)) {
+    GLOBAL_BOOKMARKS.removeBySourcePath(oldPath);
+    keepReadingStateOnly(oldCache);
+    keepReadingStateOnly(newCache);  // a place from when it had this name before
+  } else {
+    // What sits under the new path's key is from a book that is no longer there. One that was opened brings its own
+    // place. For one that never was, the place that waits there stays: mostly it is a newer copy of the same book.
+    const bool opened = holdsReadingState(oldCache);
+    if (opened) {
+      if (mayBeThere(newCache)) Storage.removeDir(newCache.c_str());
+      GLOBAL_BOOKMARKS.removeBySourcePath(newPath);
+    } else {
+      keepReadingStateOnly(newCache);
+    }
+    if (!opened && mayBeThere(newCache)) {
+      if (mayBeThere(oldCache)) Storage.removeDir(oldCache.c_str());
+    } else if (mayBeThere(oldCache) && !Storage.rename(oldCache.c_str(), newCache.c_str())) {
       LOG_ERR("BKR", "Could not move %s to %s; %s starts afresh", oldCache.c_str(), newCache.c_str(), newPath.c_str());
     }
   }

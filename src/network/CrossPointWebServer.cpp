@@ -191,7 +191,7 @@ bool finishUploadPart(FsFile& file, const String& filePath) {
   // upload cut short.
   if (!file.close()) return false;
   const String partPath = filePath + UPLOAD_PART_SUFFIX;
-  return FileReplace::replace(partPath.c_str(), filePath.c_str());
+  return replaceBookFile(partPath.c_str(), filePath.c_str());
 }
 
 String normalizeWebPath(const String& inputPath) {
@@ -4184,7 +4184,7 @@ void CrossPointWebServer::fetchToSd(const String& plugin, const std::string& url
         },
         HttpDownloader::TlsPolicy::VerifiedThenUnverified);
     const bool closed = file.close();
-    ok = !writeFailed && closed && status >= 200 && status < 300 && FileReplace::replace(temp.c_str(), dest.c_str());
+    ok = !writeFailed && closed && status >= 200 && status < 300 && replaceBookFile(temp.c_str(), dest.c_str());
     if (!ok) Storage.remove(temp.c_str());
   }
 
@@ -4345,7 +4345,7 @@ void CrossPointWebServer::StagedUpload::feed(const HTTPUpload& up) {
       // comes back if it cannot be; it used to be removed first.
       if (!file.close()) {
         fail(500, "could not finish writing file");
-      } else if (!FileReplace::replace(temp.c_str(), path.c_str())) {
+      } else if (!replaceBookFile(temp.c_str(), path.c_str())) {
         fail(500, "could not replace file");
       }
       return;

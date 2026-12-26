@@ -77,6 +77,17 @@ TEST_F(BookCacheReset, ACoverSidecarDropsOnlyTheThumbnails) {
   EXPECT_TRUE(has(dir, "book.bin"));
 }
 
+// The pictures are removed while the folder is listed. One the card does not let go holds up neither the ones after it
+// nor the walk.
+TEST_F(BookCacheReset, AThumbnailThatCannotGoLeavesNoOtherBehind) {
+  const std::string dir = book("/Books/novel.epub");  // lists cover.bmp and thumb_240.bmp after what is to stay
+  for (const char* name : {"thumb_136x204.bmp", "toc.bin", "thumb_400.bmp"}) Storage.put(dir + "/" + name, name);
+  Storage.failRemove(dir + "/thumb_240.bmp");
+  clearBookCacheIfNeeded(std::string("/Books/novel.jpg"), BookCache::Keep::ReadingState);
+  for (const char* name : {"cover.bmp", "thumb_136x204.bmp", "thumb_400.bmp"}) EXPECT_FALSE(has(dir, name)) << name;
+  for (const char* name : {"thumb_240.bmp", "toc.bin", "progress.bin", "book.bin"}) EXPECT_TRUE(has(dir, name)) << name;
+}
+
 // The protection a protected book registers holds the manifest in its cache folder. Epub::clearCache() closes it
 // first; this clear, which the web file manager, WebDAV and the OPDS download go through, did not.
 TEST_F(BookCacheReset, ABookIsClosedBeforeItsCacheGoes) {
