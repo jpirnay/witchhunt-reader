@@ -2,7 +2,6 @@
 // every value it can show, the rows with an explanation, and the tab bars, in every translation, at each board's size,
 // in the faces and by the line breaking the device draws them with.
 #include <FreeInkApp.h>
-#include <TextWrap.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -135,14 +134,7 @@ struct ListTarget final : FaceTarget {
   using FaceTarget::FaceTarget;
   std::vector<std::string> cut;
   void text(const fui::Rect rect, const char* text, const fui::TextStyle style) override {
-    const auto width = [&](const std::string& s) { return measureText(style.font, s.c_str(), style).width; };
-    bool whole = width(text) <= rect.width;
-    if (!whole && style.maxLines > 1) {
-      const auto truncate = [&](const std::string& s) { return width(s) <= rect.width ? s : s.substr(0, 1); };
-      const auto lines = textWrap::wrapLines(text, rect.width, style.maxLines, nullptr, width, truncate, &whole);
-      whole = whole && static_cast<int>(lines.size()) * lineHeight(style.font) <= rect.height + 1;
-    }
-    if (!whole) cut.push_back(text);
+    if (!drawnWhole(*this, rect, text, style)) cut.push_back(text);
   }
 };
 
@@ -188,7 +180,7 @@ TEST(ListLabels, AreWholeInEveryLanguage) {
         const std::string label = textOf(language, row.label), value = textOf(language, row.value),
                           subtitle = textOf(language, row.subtitle);
         if (label.empty() || (value.empty() && !row.value.empty()) || (subtitle.empty() && !row.subtitle.empty()) ||
-            !inBuiltInFaces(label + value + subtitle))
+            !measurable(label + value + subtitle))
           continue;
         const auto cut = cutOn(board, [&](fui::Screen<8>& screen) {
           static const uint8_t PIXELS[32 * 32 / 8] = {};
@@ -228,7 +220,7 @@ TEST(TabLabels, AreWholeInEveryLanguage) {
         bool known = true;
         for (size_t i = 0; i < bar.size(); ++i) {
           labels[i] = textOf(language, bar[i]);
-          known = known && !labels[i].empty() && inBuiltInFaces(labels[i]);
+          known = known && !labels[i].empty() && measurable(labels[i]);
           tabs[i].label = labels[i].c_str();
           joined += " [" + labels[i] + "]";
         }
