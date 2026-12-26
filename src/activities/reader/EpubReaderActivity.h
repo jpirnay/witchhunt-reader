@@ -860,6 +860,9 @@ class EpubReaderActivity final : public Activity {
   // retrying once before reporting failure. Shared by the post-build and opportunistic
   // recovery paths.
   bool reallocSecondaryEvictingCaches();
+  // The sizes of the book's images (images.bin), once `imageRendering`, its own or its profile's, shows any. Without
+  // them a build reads each header through a ring of up to 32 KB, and on a small heap sets the alt text instead.
+  void loadImageManifestIfShown(uint8_t imageRendering);
   // Walk the image headers the manifest still has queued (walks that were short of memory) from
   // the borrowed secondary framebuffer, the one region of full-ring size a reader session can
   // always get. No-op without a resident buffer, a queue, or while a background build holds the
