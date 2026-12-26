@@ -7613,8 +7613,13 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     // The settings by the names their rows have, so they can be found.
     char advice[192];
     snprintf(advice, sizeof(advice), tr(STR_TURN_OFF_HINT), tr(STR_EMBEDDED_STYLE), tr(STR_IMAGES), tr(STR_TEXT_AA));
-    const auto what = renderer.wrappedText(UI_10_FONT_ID, tr(STR_CHAPTER_CUT_SHORT), maxWidth, 2, EpdFontFamily::BOLD);
-    const auto remedy = renderer.wrappedText(UI_10_FONT_ID, advice, maxWidth, 2);
+    const bool byMarkup = section && section->isCutByMarkup();
+    const auto what =
+        renderer.wrappedText(UI_10_FONT_ID, byMarkup ? tr(STR_CHAPTER_CUT_BY_ERROR) : tr(STR_CHAPTER_CUT_SHORT),
+                             maxWidth, 2, EpdFontFamily::BOLD);
+    // No setting mends the book's own markup.
+    const auto remedy =
+        byMarkup ? std::vector<std::string>{} : renderer.wrappedText(UI_10_FONT_ID, advice, maxWidth, 2);
     const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
     // Clear a dedicated band so the hint stays readable over any page content.
     const int boxX = hintX - 2;

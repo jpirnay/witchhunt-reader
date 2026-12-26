@@ -79,6 +79,7 @@ class Section {
   // The pages end where the heap ran out, or where the chapter's text could not be read on (isCutForHeap). Persisted in
   // the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
+  bool triedAgain_ = false;  // so it was, and the chapter has been built again since (noteCutTry)
   bool cardRefused_ = false;  // see cardRefused()
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
@@ -525,6 +526,9 @@ class Section {
   void warmAllImageCaches(int xOffset, int yOffset, bool forceLoad, bool monochromeOutput = true,
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
+  // Truncated by its own markup (or, in theory, by the page limit). Any other ran out of memory or could not be read
+  // on, also one that has been built again to no avail, for which isCutForHeap() is false.
+  bool isCutByMarkup() const { return truncatedCache && !cutForHeap_ && !triedAgain_; }
   // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
   // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
   // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
