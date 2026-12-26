@@ -248,6 +248,7 @@ add_executable(EpubPipelineTest
   CoverPipelineTest.cpp
   CoverWrapperTest.cpp
   CoverFallbackTest.cpp
+  SameBookTest.cpp
   ProgressMapperTest.cpp
   ProgressMapperRoundTripTest.cpp
   XPathExtractionTest.cpp
