@@ -959,8 +959,13 @@ void KOReaderSyncActivity::render(RenderLock&&) {
       drawRow(y, localChapterStr);
     }
     char localPageStr[64];
-    snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_TOTAL_OVERALL_FORMAT), currentPage + 1, totalPagesInSpine,
-             overallPercentArg(localProgress.percentage));
+    if (totalPagesInSpine > 0) {
+      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_TOTAL_OVERALL_FORMAT), currentPage + 1,
+               totalPagesInSpine, overallPercentArg(localProgress.percentage));
+    } else {  // synced right after a jump: the chapter is not laid out yet
+      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_OVERALL_FORMAT), currentPage + 1,
+               overallPercentArg(localProgress.percentage));
+    }
     y += rowStep;
     drawRow(y, localPageStr);
 
