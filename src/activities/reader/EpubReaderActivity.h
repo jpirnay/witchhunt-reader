@@ -38,6 +38,7 @@
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
 #include "ReadingProfileChoice.h"
+#include "UnreadPlace.h"
 #include "activities/Activity.h"
 #include "components/themes/BaseTheme.h"
 #include "components/themes/TapTargets.h"
@@ -1207,6 +1208,14 @@ class EpubReaderActivity final : public Activity {
   // A layout change mid-session (a per-book override, the orientation, a status bar of another height, the memory
   // ladder's fewer families): the section goes, and the next render builds it again at the text on screen.
   void resetSectionKeepingPosition();
+  // The place in the book's record becomes the one to open at.
+  void goToSavedPlace(const EpubProgressRecord& record);
+  // Whether the place shown may be saved: not over one that is on the card and has not been read yet (UnreadPlace).
+  // Found at last, loop() goes there.
+  bool maySavePlace();
+  UnreadPlace unreadPlace_;
+  EpubProgressRecord savedPlace_;
+  std::atomic<bool> savedPlaceFound_{false};
   void saveProgress(int spineIndex, int currentPage, int pageCount,
                     std::optional<uint16_t> paragraphIndex = std::nullopt,
                     const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,

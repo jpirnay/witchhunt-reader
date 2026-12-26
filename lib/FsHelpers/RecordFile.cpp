@@ -3,6 +3,8 @@
 #include <HalStorage.h>
 #include <Logging.h>
 
+#include <algorithm>
+
 namespace RecordFile {
 
 bool write(const char* moduleName, const std::string& path, const uint8_t* record, const size_t size) {
@@ -18,6 +20,32 @@ bool write(const char* moduleName, const std::string& path, const uint8_t* recor
   ok = file.close() && ok;
   if (!ok) LOG_ERR(moduleName, "Failed to write %s", path.c_str());
   return ok;
+}
+
+Read read(const char* moduleName, const std::string& path, uint8_t* record, const size_t capacity, size_t& size) {
+  size = 0;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const HalStorage::Found found = Storage.lookUp(path.c_str());
+    if (found == HalStorage::Found::No) return Read::None;
+    HalFile file;
+    if (found == HalStorage::Found::Unknown || !Storage.openFileForRead(moduleName, path, file)) continue;
+    const auto want = static_cast<size_t>(std::min<uint64_t>(file.fileSize64(), capacity));
+    if (want == 0) return Read::None;
+    if (file.read(record, want) != static_cast<int>(want)) continue;
+    size = want;
+    return Read::Whole;
+  }
+  LOG_ERR(moduleName, "%s cannot be read: card error", path.c_str());
+  return Read::Unread;
+}
+
+bool setAside(const char* moduleName, const std::string& path) {
+  const std::string aside = path + ".unread";
+  const bool moved = Storage.lookUp(aside.c_str()) == HalStorage::Found::No
+                         ? Storage.rename(path.c_str(), aside.c_str())
+                         : Storage.remove(path.c_str());
+  LOG_ERR(moduleName, "%s cannot be read%s", path.c_str(), moved ? ": a new one is started" : ", nor moved");
+  return moved;
 }
 
 }  // namespace RecordFile

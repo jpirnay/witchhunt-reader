@@ -387,7 +387,22 @@ ScreenshotInfo XtcReaderActivity::screenshotInfo() const {
   return info;
 }
 
-void XtcReaderActivity::saveProgress(const uint32_t page) const {
+void XtcReaderActivity::saveProgress(const uint32_t page) {
+  uint8_t old[RECORD_PAGE_BYTES];
+  size_t oldSize = 0;
+  switch (unreadPlace_.beforeSave("XTR", xtc->getCachePath() + "/progress.bin", old, sizeof(old), oldSize)) {
+    case UnreadPlace::Save::Write:
+      break;
+    case UnreadPlace::Save::PutOff:
+      return;
+    case UnreadPlace::Save::GoBack:
+      if (const auto saved = pageInRecord(old, oldSize)) {
+        currentPage = *saved;
+        requestUpdate();
+        return;
+      }
+      break;
+  }
   const uint8_t percent =
       ReaderUtils::pageProgressPercentByte(static_cast<int>(page), static_cast<int>(xtc->getPageCount()));
   uint8_t data[5];
@@ -405,20 +420,30 @@ void XtcReaderActivity::saveProgress(const uint32_t page) const {
   }
 }
 
-void XtcReaderActivity::loadProgress() {
-  FsFile f;
-  if (Storage.openFileForRead("XTR", xtc->getCachePath() + "/progress.bin", f)) {
-    uint8_t data[4];
-    if (f.read(data, 4) == 4) {
-      currentPage = data[0] | (data[1] << 8) | (data[2] << 16) | (data[3] << 24);
-      LOG_DBG("XTR", "Loaded progress: page %lu", currentPage);
+// The page a progress.bin names, none for a torn one or a page the book does not have.
+std::optional<uint32_t> XtcReaderActivity::pageInRecord(const uint8_t* data, const size_t size) const {
+  if (size < RECORD_PAGE_BYTES) return std::nullopt;
+  const uint32_t page = static_cast<uint32_t>(data[0]) | (static_cast<uint32_t>(data[1]) << 8) |
+                        (static_cast<uint32_t>(data[2]) << 16) | (static_cast<uint32_t>(data[3]) << 24);
+  if (page >= xtc->getPageCount()) return std::nullopt;
+  return page;
+}
 
-      // Validate page number
-      if (currentPage >= xtc->getPageCount()) {
-        currentPage = 0;
+void XtcReaderActivity::loadProgress() {
+  uint8_t data[RECORD_PAGE_BYTES];
+  size_t size = 0;
+  switch (RecordFile::read("XTR", xtc->getCachePath() + "/progress.bin", data, sizeof(data), size)) {
+    case RecordFile::Read::Whole:
+      if (const auto page = pageInRecord(data, size)) {
+        currentPage = *page;
+        LOG_DBG("XTR", "Loaded progress: page %lu", static_cast<unsigned long>(currentPage));
       }
-    }
-    f.close();
+      break;
+    case RecordFile::Read::None:
+      break;
+    case RecordFile::Read::Unread:
+      unreadPlace_.begin();
+      break;
   }
 }
 

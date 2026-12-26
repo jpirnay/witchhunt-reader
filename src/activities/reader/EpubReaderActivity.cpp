@@ -735,11 +735,12 @@ void EpubReaderActivity::onEnter() {
 
   // What the old readers of text files left, before anything here reads it. The jump the user asked for names one of
   // those bookmarks.
+  bool stateMoved = true;
   if (isTextFile(epub->format())) {
     auto& asked = APP_STATE.pendingBookmarkJump;
     TxtStateMigration::Jump jump{asked.spineIndex, asked.pageNumber};
     const bool ours = asked.active && asked.bookPath == epub->getPath();
-    TxtStateMigration::run(*epub, ours ? &jump : nullptr, [this](const BookmarkStore& moved) {
+    stateMoved = TxtStateMigration::run(*epub, ours ? &jump : nullptr, [this](const BookmarkStore& moved) {
       GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
     });
     if (ours) {
@@ -754,24 +755,25 @@ void EpubReaderActivity::onEnter() {
   // applyPendingSyncSession survive into render(). The previous order (apply then load)
   // clobbered the LUT target with Kind::Page from progress.bin, which is why XPath-precision
   // sync silently degraded to the rough page estimate.
-  FsFile f;
   bool hadSavedProgress = false;
-  if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
+  if (!stateMoved) {
+    unreadPlace_.begin();
+  } else {
     uint8_t data[EpubProgressRecord::kMaxSize];
-    const int dataSize = f.read(data, sizeof(data));
-    const size_t size = dataSize > 0 ? static_cast<size_t>(dataSize) : 0;
-    if (const auto record = EpubProgressRecord::decode(data, size, epub->format())) {
-      currentSpineIndex = record->spineIndex;
-      // A Page target even when the text is known: it stands while the layout has not moved, and
-      // only a rebuilt chapter needs the offset or the paragraph.
-      navTarget = NavigationTarget::makeSavedPage(currentSpineIndex, record->page, record->pageCount,
-                                                  record->paragraph.value_or(0),
-                                                  record->visibleOffset.value_or(NavigationTarget::kNoOffset));
-      hadSavedProgress = true;
-      LOG_DBG("ERS", "Loaded cache: %d, %d (paragraph %d)", currentSpineIndex, record->page,
-              record->paragraph ? *record->paragraph : -1);
+    size_t size = 0;
+    switch (RecordFile::read("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size)) {
+      case RecordFile::Read::Whole:
+        if (const auto record = EpubProgressRecord::decode(data, size, epub->format())) {
+          goToSavedPlace(*record);
+          hadSavedProgress = true;
+        }
+        break;
+      case RecordFile::Read::None:
+        break;
+      case RecordFile::Read::Unread:
+        unreadPlace_.begin();
+        break;
     }
-    f.close();
   }
   if (currentSpineIndex < 0 || currentSpineIndex >= epub->getSpineItemsCount()) {
     LOG_ERR("ERS", "Invalid saved spine index %d (valid 0..%d), resetting to start", currentSpineIndex,
@@ -780,7 +782,8 @@ void EpubReaderActivity::onEnter() {
     navTarget = NavigationTarget::makePage(0);
   }
 
-  applyPendingSyncSession(hadSavedProgress);
+  // A place that could not be read is one all the same: a session that applied nothing leaves it.
+  applyPendingSyncSession(hadSavedProgress || unreadPlace_.waiting());
   const bool bookmarkJumpApplied = applyPendingBookmarkJump();
 #if SERIAL_TEST_API
   applyPendingPercentJump();
@@ -1118,6 +1121,13 @@ void EpubReaderActivity::loop() {
     if (lock.ownsLock() && pendingProgressSave.pending.exchange(false, std::memory_order_acquire)) {
       saveProgress(pendingProgressSave.spineIndex, pendingProgressSave.page, pendingProgressSave.pageCount);
     }
+  }
+  if (savedPlaceFound_.load(std::memory_order_acquire)) {
+    RenderLock lock(*this);
+    savedPlaceFound_.store(false, std::memory_order_relaxed);
+    goToSavedPlace(savedPlace_);
+    section.reset();
+    requestUpdate();
   }
   // Outside the lock: the render task never waits for these writes.
   openBookkeeping_.writeOnceShown();
@@ -3879,6 +3889,7 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
+  unreadPlace_.settle();
   jump.clear();
   APP_STATE.saveToFile();
   return true;
@@ -6921,10 +6932,47 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
+void EpubReaderActivity::goToSavedPlace(const EpubProgressRecord& record) {
+  currentSpineIndex = record.spineIndex;
+  // A Page target even when the text is known: it stands while the layout has not moved, and
+  // only a rebuilt chapter needs the offset or the paragraph.
+  navTarget =
+      NavigationTarget::makeSavedPage(currentSpineIndex, record.page, record.pageCount, record.paragraph.value_or(0),
+                                      record.visibleOffset.value_or(NavigationTarget::kNoOffset));
+  LOG_DBG("ERS", "Loaded cache: %d, %d (paragraph %d)", currentSpineIndex, record.page,
+          record.paragraph ? *record.paragraph : -1);
+}
+
+bool EpubReaderActivity::maySavePlace() {
+  if (savedPlaceFound_.load(std::memory_order_acquire)) return false;  // loop() is about to go there
+  uint8_t data[EpubProgressRecord::kMaxSize];
+  size_t size = 0;
+  switch (unreadPlace_.beforeSave("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size)) {
+    case UnreadPlace::Save::Write:
+      return true;
+    case UnreadPlace::Save::PutOff:
+      return false;
+    case UnreadPlace::Save::GoBack:
+      break;
+  }
+  const auto record = EpubProgressRecord::decode(data, size, epub->format());
+  if (record && record->spineIndex < epub->getSpineItemsCount()) {
+    savedPlace_ = *record;
+    savedPlaceFound_.store(true, std::memory_order_release);
+    return false;
+  }
+  // No place, as at the open. A text's may be of the old form: that one waits for the next open, which moves it
+  // (TxtStateMigration).
+  if (!isTextFile(epub->format())) return true;
+  unreadPlace_.begin();
+  return false;
+}
+
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
                                       const std::optional<uint16_t> paragraphIndex,
                                       const std::optional<EpubProgressRecord::Shown>& shown,
                                       const std::optional<uint32_t> visibleOffset) {
+  if (!maySavePlace()) return;
   const uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount);
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), spineIndex, currentPage, pageCount, percent,
                                 paragraphIndex, shown, visibleOffset)) {
@@ -9148,23 +9196,16 @@ void EpubReaderActivity::restoreSavedPosition() {
 
 void EpubReaderActivity::loadLinkBackStack() {
   const std::string path = epub->getCachePath() + LINK_STACK_FILE;
-  // Absent is the normal case; asking first keeps the open from logging a failed read for it.
-  if (!Storage.exists(path.c_str())) return;
   // One byte more than the largest stack, so an over-long file reads as over-long, not as a stack.
   uint8_t data[EpubLinkBackStack::kMaxSize + 1];
-  int size = 0;
-  {
-    FsFile f;
-    if (!Storage.openFileForRead("ERS", path, f)) return;
-    size = f.read(data, sizeof(data));
-    f.close();
-  }
-  const int depth = EpubLinkBackStack::decode(data, size > 0 ? static_cast<size_t>(size) : 0,
-                                              epub->getSpineItemsCount(), savedPositions);
+  size_t size = 0;
+  // Absent is the normal case. One that could not be read is no torn one: it stays for the next open.
+  if (RecordFile::read("ERS", path, data, sizeof(data), size) != RecordFile::Read::Whole) return;
+  const int depth = EpubLinkBackStack::decode(data, size, epub->getSpineItemsCount(), savedPositions);
   if (depth == 0) {
     // Torn, from another version, or for a spine the book no longer has: no Back stack at all is
     // the safe reading, and removing the file stops it being read again on every open.
-    LOG_ERR("ERS", "Ignoring unusable link stack (%d bytes)", size);
+    LOG_ERR("ERS", "Ignoring unusable link stack (%u bytes)", static_cast<unsigned>(size));
     Storage.remove(path.c_str());
     return;
   }

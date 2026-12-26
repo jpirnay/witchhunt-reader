@@ -14,6 +14,7 @@
 #include <RecordFile.h>
 #include <SDCardManager.h>
 #include <SdFat.h>
+#include <UnreadPlace.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -1124,6 +1125,90 @@ TEST_P(RecordFileTest, ASaveThatCannotOpenItsFileFailsAndKeepsTheOld) {
   EXPECT_FALSE(writeRecord(kPath, record('b', 7)));
   refuseNothrowNew = false;
   EXPECT_EQ(read(kPath), record('a', 7));
+}
+
+// What a read says of a record: read, never made, empty, or there and out of reach.
+TEST_P(RecordFileTest, AReadTellsAMissingRecordFromACardError) {
+  makeBookFolders(1);
+  write("/other.txt", "elsewhere");
+  uint8_t bytes[8] = {};
+  size_t size = 9;
+  EXPECT_EQ(RecordFile::read("TEST", kPath, bytes, sizeof(bytes), size), RecordFile::Read::None);
+  EXPECT_EQ(size, 0u);
+  write(kPath, "");
+  EXPECT_EQ(RecordFile::read("TEST", kPath, bytes, sizeof(bytes), size), RecordFile::Read::None);
+  ASSERT_TRUE(writeRecord(kPath, "1234567"));
+  EXPECT_EQ(RecordFile::read("TEST", kPath, bytes, sizeof(bytes), size), RecordFile::Read::Whole);
+  EXPECT_EQ(std::string(reinterpret_cast<char*>(bytes), size), "1234567");
+  EXPECT_EQ(RecordFile::read("TEST", kPath, bytes, 4, size), RecordFile::Read::Whole)
+      << "no more than there is room for";
+  EXPECT_EQ(size, 4u);
+
+  EXPECT_EQ(contents("/other.txt"), "elsewhere");
+  card_.failReads = true;
+  EXPECT_EQ(RecordFile::read("TEST", kPath, bytes, sizeof(bytes), size), RecordFile::Read::Unread);
+  EXPECT_EQ(size, 0u);
+  card_.failReads = false;
+  EXPECT_EQ(RecordFile::read("TEST", kPath, bytes, sizeof(bytes), size), RecordFile::Read::Whole);
+}
+
+// A book opened while its place could not be read (UnreadPlace): the place is kept, and found by the next save.
+TEST_P(RecordFileTest, APlaceThatCouldNotBeReadIsNotSavedOver) {
+  makeBookFolders(1);
+  write("/other.txt", "elsewhere");
+  ASSERT_TRUE(writeRecord(kPath, "1234567"));
+  uint8_t bytes[8] = {};
+  size_t size = 0;
+  UnreadPlace place;
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write) << "nothing waits";
+  place.begin();
+  EXPECT_EQ(contents("/other.txt"), "elsewhere");
+  card_.failReads = true;
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::PutOff);
+  card_.failReads = false;
+  EXPECT_TRUE(place.waiting());
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::GoBack);
+  EXPECT_EQ(std::string(reinterpret_cast<char*>(bytes), size), "1234567");
+  EXPECT_FALSE(place.waiting());
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_EQ(read(kPath), "1234567");
+}
+
+// Not there after all, or gone to a place that was asked for: saved as ever.
+TEST_P(RecordFileTest, WithoutAPlaceToKeepTheSaveGoesOn) {
+  makeBookFolders(1);
+  uint8_t bytes[8] = {};
+  size_t size = 0;
+  UnreadPlace place;
+  place.begin();
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_FALSE(place.waiting());
+  ASSERT_TRUE(writeRecord(kPath, "1234567"));
+  place.begin();
+  place.settle();
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+}
+
+// A record that can never be read again: read on for ten pages, the place is where the reader is, and the old file goes
+// aside. Only its own sector is bad here, so the folder can still be changed.
+TEST_P(RecordFileTest, APlaceThatCanNeverBeReadIsGivenUp) {
+  makeBookFolders(1);
+  ASSERT_TRUE(writeRecord(kPath, "1234567"));
+  card_.badSector = card_.sectorHolding("1234567");
+  ASSERT_NE(card_.badSector, RamCard::kNone);
+  write("/other.txt", "elsewhere");
+  uint8_t bytes[8] = {};
+  size_t size = 0;
+  UnreadPlace place;
+  place.begin();
+  for (int save = 1; save < UnreadPlace::kPatience; ++save) {
+    ASSERT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::PutOff) << save;
+  }
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_FALSE(place.waiting());
+  EXPECT_TRUE(Storage.exists((std::string(kPath) + ".unread").c_str()));
+  ASSERT_TRUE(writeRecord(kPath, "7654321"));
+  EXPECT_EQ(read(kPath), "7654321");
 }
 
 INSTANTIATE_TEST_SUITE_P(Formats, RecordFileTest, testing::Values(CardFormat::Fat, CardFormat::ExFat),

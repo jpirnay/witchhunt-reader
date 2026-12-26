@@ -258,7 +258,7 @@ void EpubReaderActivity::silentUploadCurrentPosition() {
     LOG_DBG("AutoSync", "Wake upload deferred: another push in flight");
     return;
   }
-  if (!epub || !section) {
+  if (!epub || !section || unreadPlace_.waiting()) {
     return;
   }
   const int page = section->currentPage;
@@ -305,6 +305,7 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
                                 0)) {
     LOG_ERR("AutoSync", "Wake apply: failed to persist remote position; live state still seeded");
   }
+  unreadPlace_.settle();
   AUTOSYNC_STATE.markSynced(epub->getPath(), remotePos.spineIndex, remotePos.pageNumber);
   requestUpdate();
   LOG_DBG("AutoSync", "Wake apply: jumped to spine %d page %d (%lu ppb)", remotePos.spineIndex, remotePos.pageNumber,
@@ -395,7 +396,7 @@ void EpubReaderActivity::serviceAutoSync() {
     if (!lock.ownsLock()) {
       return;
     }
-    if (epub == nullptr || section == nullptr) {
+    if (epub == nullptr || section == nullptr || unreadPlace_.waiting()) {
       return;
     }
     spine = currentSpineIndex;
@@ -423,6 +424,7 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
   if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
+  if (unreadPlace_.waiting()) return;             // the page shown is not where the reader left off
   const SyncPlace place = placeForSync();
   if (epub != nullptr && section != nullptr) {
     AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, place.page);
