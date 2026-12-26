@@ -100,7 +100,8 @@ class EpubImageManifest {
   // Returns how many were resolved. Meant for a build's end, with the build's now-idle arena
   // (the borrowed secondary framebuffer) as ring storage when the caller has one — on the C3 the
   // heap alone rarely holds a full ring while reading. An image whose walk was short of memory
-  // stays queued (hasPending) for a caller with a bigger region; an unreadable one is dropped.
+  // stays queued (hasPending) for a caller with a bigger region, and so does one that could not be kept; an unreadable
+  // one is dropped.
   // epubPath: the book the queue belongs to, needed when no resolve() has bound one yet (a
   // manifest reloaded from the card); empty keeps the one already open.
   size_t resolvePending(BuildArena* walkArena = nullptr, const std::string& epubPath = std::string());
@@ -155,6 +156,7 @@ class EpubImageManifest {
   std::unique_ptr<Record[]> added_;
   uint16_t addedRoom_ = 0;
   uint16_t addedCount_ = 0;
+  bool mergeRefused_ = false;  // in this build; its end tries once more
   // The records found there last, for as long as a build runs: a sign set as a picture comes hundreds of times in a
   // chapter, and each time is asked for.
   static constexpr uint8_t kRecentRecords = 32;

@@ -75,6 +75,7 @@ struct ImageManifestFixture : testing::Test {
     savedContig = ESP.getMaxAllocHeap();
   }
   void TearDown() override {
+    HalFile::failWritesFrom = -1;
     ESP.setFreeHeap(savedFree);
     ESP.setMaxAllocHeap(savedContig);
     fs::remove_all(work);
@@ -554,6 +555,142 @@ TEST_F(ImageManifestFixture, AShortHeapWritesTheListInSmallPieces) {
 }
 
 // A list cut short is not used, and the next save puts a whole one in its place.
+std::string bytesOf(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// A card without room for the list written anew: the old one stands, and the new sizes wait for the next build's end.
+TEST_F(ManyImagesFixture, ARefusedMergeLosesNeitherTheListNorTheNewSizes) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+  const std::string list = cacheDir + "/images.bin";
+  writeSizes(list, names);
+  const std::string before = bytesOf(list);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  const auto resolveFrom = [&](const int first, const int end) {
+    for (int i = first; i < end; ++i) {
+      ASSERT_EQ(manifest.resolve(book, entry(i), d), EpubImageManifest::Resolve::Deferred) << entry(i);
+      ASSERT_EQ(manifest.resolveDeferredNow(book, entry(i), d, 64 * 1024), EpubImageManifest::Walk::Resolved);
+      ASSERT_EQ(d.width, 100 + i);
+    }
+  };
+
+  HalFile::failWritesFrom = 8000;  // the list has 12 KB, the queue less than 6
+  resolveFrom(0, 10);
+  manifest.persistIfDirty();
+  EXPECT_EQ(bytesOf(list), before);
+  EXPECT_FALSE(fs::exists(list + ".tmp"));
+  EXPECT_EQ(manifest.entryCount(), 1010u);
+  ASSERT_TRUE(manifest.find(entry(3), d));
+  EXPECT_EQ(d.width, 103);
+
+  // With the added records full, one merge a build is tried: the list is not read again for each further image.
+  manifest.persistIfDirty();
+  resolveFrom(10, 128);
+  EXPECT_EQ(manifest.entryCount(), 1128u);
+  const auto readFor = [&](const int i) {
+    const size_t already = HalFile::bytesRead;
+    resolveFrom(i, i + 1);
+    return HalFile::bytesRead - already;
+  };
+  const size_t withMerge = readFor(128);
+  EXPECT_LT(readFor(129) + 6000, withMerge);
+  EXPECT_EQ(bytesOf(list), before);
+
+  HalFile::failWritesFrom = -1;
+  manifest.persistIfDirty();
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), 1128u);
+  for (int i = 0; i < 128; ++i) {
+    ASSERT_TRUE(reloaded.find(entry(i), d)) << entry(i);
+    EXPECT_EQ(d.width, 100 + i);
+  }
+  ASSERT_TRUE(reloaded.find(names[999], d));
+  EXPECT_EQ(d.width, 1000);
+}
+
+// Resolved is one the next build finds: its chapter is laid out again for it.
+TEST_F(ManyImagesFixture, AnImageThatCouldNotBeKeptStaysInTheQueue) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+  writeSizes(cacheDir + "/images.bin", names);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  for (int i = 0; i < kImages; ++i) {
+    ASSERT_EQ(manifest.resolve(book, entry(i), d), EpubImageManifest::Resolve::Deferred) << entry(i);
+  }
+  HalFile::failWritesFrom = 8000;
+  EXPECT_EQ(manifest.resolvePending(nullptr, book), 128u) << "as many as wait in memory";
+  EXPECT_TRUE(manifest.hasPending());
+  manifest.persistIfDirty();
+  EXPECT_EQ(manifest.resolvePending(nullptr, book), 0u);
+  EXPECT_TRUE(manifest.hasPending());
+
+  HalFile::failWritesFrom = -1;
+  manifest.persistIfDirty();
+  EXPECT_EQ(manifest.resolvePending(nullptr, book), static_cast<size_t>(kImages) - 128u);
+  EXPECT_FALSE(manifest.hasPending());
+  manifest.persistIfDirty();
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), names.size() + kImages);
+  for (int i = 0; i < kImages; ++i) ASSERT_TRUE(reloaded.find(entry(i), d)) << entry(i);
+}
+
+TEST_F(ManyImagesFixture, AQueueThatCannotBeWrittenAnewStaysWhole) {
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  for (int i = 0; i < kImages; ++i) {
+    ASSERT_EQ(manifest.resolve(book, entry(i), d), EpubImageManifest::Resolve::Deferred) << entry(i);
+  }
+  const std::string queue = cacheDir + "/images.pending";
+  const std::string before = bytesOf(queue);
+  ESP.setMaxAllocHeap(512);  // no walk has room: all of them stay
+  HalFile::failWritesFrom = 1000;
+  EXPECT_EQ(manifest.resolvePending(nullptr, book), 0u);
+  EXPECT_EQ(bytesOf(queue), before);
+  EXPECT_TRUE(manifest.hasPending());
+  EXPECT_FALSE(fs::exists(queue + ".tmp"));
+
+  // One that a full card cut short does not shift those after it.
+  HalFile::failWritesFrom = static_cast<long>(before.size()) - 5;
+  fs::resize_file(queue, before.size() - 22);
+  EXPECT_EQ(manifest.resolve(book, entry(kImages - 1), d), EpubImageManifest::Resolve::Deferred);
+  HalFile::failWritesFrom = -1;
+  EXPECT_EQ(manifest.resolve(book, entry(kImages - 1), d), EpubImageManifest::Resolve::Deferred);
+  EXPECT_EQ(bytesOf(queue), before);
+
+  ESP.setMaxAllocHeap(savedContig);
+  EXPECT_EQ(manifest.resolvePending(nullptr, book), static_cast<size_t>(kImages));
+  EXPECT_FALSE(manifest.hasPending());
+}
+
+// What a power cut between the two renames of a replaced file leaves.
+TEST_F(ManyImagesFixture, AListAndAQueueSetAsideArePutBack) {
+  writeSizes(cacheDir + "/images.bin.old", {"OEBPS/images/a.jpg", "OEBPS/images/b.jpg"});
+  {
+    EpubImageManifest manifest;
+    ASSERT_TRUE(manifest.load(cacheDir));
+    EXPECT_EQ(manifest.entryCount(), 2u);
+    ImageDimensions d = {0, 0};
+    ASSERT_EQ(manifest.resolve(book, entry(0), d), EpubImageManifest::Resolve::Deferred);
+    manifest.releaseMemory();
+  }
+  fs::rename(cacheDir + "/images.pending", cacheDir + "/images.pending.old");
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_TRUE(reloaded.hasPending());
+  EXPECT_EQ(reloaded.resolvePending(nullptr, book), 1u);
+  EXPECT_FALSE(fs::exists(cacheDir + "/images.bin.old"));
+  EXPECT_FALSE(fs::exists(cacheDir + "/images.pending.old"));
+}
+
 TEST_F(ImageManifestFixture, AListCutShortIsNotUsed) {
   writeSizes(cacheDir + "/images.bin", {"a.png", "b.png", "c.png"}, /*cutBytes=*/5);
   EpubImageManifest manifest;

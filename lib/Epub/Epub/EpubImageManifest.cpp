@@ -105,12 +105,10 @@ bool parseImageDimensions(const uint8_t* buf, size_t n, ImageDimensions& dims, b
 }
 
 // Pending-file record I/O. Fixed layout, little-endian pods, no strings.
-void writePending(FsFile& f, const uint64_t key, const ZipFile::FileStatSlim& stat) {
-  serialization::writePod(f, key);
-  serialization::writePod(f, stat.method);
-  serialization::writePod(f, stat.compressedSize);
-  serialization::writePod(f, stat.uncompressedSize);
-  serialization::writePod(f, stat.localHeaderOffset);
+bool writePending(FsFile& f, const uint64_t key, const ZipFile::FileStatSlim& stat) {
+  const auto put = [&f](const auto& value) { return f.write(&value, sizeof(value)) == sizeof(value); };
+  return put(key) && put(stat.method) && put(stat.compressedSize) && put(stat.uncompressedSize) &&
+         put(stat.localHeaderOffset);
 }
 
 bool readPending(FsFile& f, uint64_t& key, ZipFile::FileStatSlim& stat) {
@@ -135,6 +133,7 @@ bool EpubImageManifest::load(const std::string& cachePath) {
   added_.reset();
   addedRoom_ = 0;
   addedCount_ = 0;
+  mergeRefused_ = false;
   pendingLive_ = 0;
   cachePath_ = cachePath;
   // Drop any ZipFile bound to a previous book; resolve() lazily recreates it.
@@ -172,8 +171,10 @@ bool EpubImageManifest::load(const std::string& cachePath) {
   }
 
   // The queue's length. The records resolved inline are out of it since the end of their build (resolvePending).
+  const std::string queue = pendingPath();
   FsFile pf;
-  if (Storage.openFileForRead("IMF", pendingPath(), pf)) {
+  if (Storage.openFileForRead("IMF", queue, pf) ||
+      (FileReplace::recover(queue.c_str()) && Storage.openFileForRead("IMF", queue, pf))) {
     pendingLive_ = static_cast<uint16_t>(std::min<size_t>(UINT16_MAX, pf.size() / kPendingRecordBytes));
     pf.close();
   }
@@ -267,7 +268,9 @@ bool EpubImageManifest::insertEntry(const uint64_t key, const ImageDimensions& d
     added_ = makeUniqueNoThrow<Record[]>(room);
     addedRoom_ = room;
   }
-  if (!added_ || (addedCount_ == addedRoom_ && !mergeAdded(scratch))) {
+  // A merge the card refused is not tried again for every further image of the build: each reads the list anew.
+  if (added_ && addedCount_ == addedRoom_ && !mergeRefused_) mergeRefused_ = !mergeAdded(scratch);
+  if (!added_ || addedCount_ == addedRoom_) {
     LOG_ERR("IMF", "No room to remember image %u of this book; resolved for this build only",
             static_cast<unsigned>(entryCount() + 1));
     return false;
@@ -447,20 +450,18 @@ EpubImageManifest::Resolve EpubImageManifest::deferFor(const uint64_t key, const
   // Append to the queue on the card: no per-image memory, no cap, and it outlives the session.
   FsFile f;
   const std::string path = pendingPath();
-  bool opened = Storage.exists(path.c_str()) && Storage.openFileForUpdate("IMF", path, f);
-  if (opened && !f.seek(f.size())) {
-    f.close();
-    opened = false;
+  // Made anew only where there is none for certain: a card error must not empty the queue.
+  const bool opened = Storage.lookUp(path.c_str()) == HalStorage::Found::No ? Storage.openFileForWrite("IMF", path, f)
+                                                                            : Storage.openFileForUpdate("IMF", path, f);
+  // Behind the last whole record: one that a full card cut short would shift all that follow.
+  bool queued = opened && f.seek(f.size() / kPendingRecordBytes * kPendingRecordBytes) && writePending(f, key, stat);
+  if (opened) queued = f.close() && queued;
+  if (queued) {
+    ++pendingLive_;
+  } else {
+    LOG_ERR("IMF", "defer: cannot write %s; image stays unqueued for this build", path.c_str());
   }
-  if (!opened && !Storage.openFileForWrite("IMF", path, f)) {
-    LOG_ERR("IMF", "defer: cannot open %s; image stays unqueued for this build", path.c_str());
-    return Resolve::Deferred;  // still deferred for the caller; the next build's miss retries
-  }
-  writePending(f, key, stat);
-  f.flush();
-  f.close();
-  ++pendingLive_;
-  return Resolve::Deferred;
+  return Resolve::Deferred;  // for the caller in any case; the next build's miss retries one that is not queued
 }
 
 bool EpubImageManifest::findPending(const uint64_t key, ZipFile::FileStatSlim* stat) const {
@@ -556,7 +557,7 @@ EpubImageManifest::Walk EpubImageManifest::resolveDeferredNow(const std::string&
 
 size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::string& epubPath) {
   const std::string path = pendingPath();
-  if (!Storage.exists(path.c_str())) {
+  if (Storage.lookUp(path.c_str()) == HalStorage::Found::No) {
     pendingLive_ = 0;
     return 0;
   }
@@ -568,14 +569,19 @@ size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::strin
   FsFile in;
   if (!Storage.openFileForRead("IMF", path, in)) return 0;
   // Walks short of memory are kept -- written to a temp file as we go, so the working set is one
-  // record whatever the queue's length -- and copied back over the queue afterwards.
+  // record whatever the queue's length -- which then replaces the queue.
   const std::string tempPath = cachePath_ + kPendingTempFile;
   FsFile keep;
-  bool keeping = Storage.openFileForWrite("IMF", tempPath, keep);
+  const bool keeping = Storage.openFileForWrite("IMF", tempPath, keep);
+  bool allKept = keeping;
   size_t resolved = 0;
   uint16_t kept = 0;
   uint64_t key = 0;
   ZipFile::FileStatSlim stat = {};
+  const auto keepQueued = [&] {
+    allKept = allKept && writePending(keep, key, stat);
+    ++kept;
+  };
   while (readPending(in, key, stat)) {
     bool cardError = false;
     if (findRecord(key, cardError)) continue;  // resolved inline earlier: dead record
@@ -586,8 +592,12 @@ size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::strin
     ImageDimensions dims = {0, 0};
     switch (walkEntry(stat, dims, walkArena, heapBudget)) {
       case Walk::Resolved:
-        insertEntry(key, dims, walkArena);
-        ++resolved;
+        // One that could not be kept is not resolved: its chapter would be laid out again and not find it.
+        if (insertEntry(key, dims, walkArena)) {
+          ++resolved;
+        } else {
+          keepQueued();
+        }
         break;
       case Walk::NeedsHeap:
         LOG_DBG("IMF", "resolvePending: no room for a walk (have %u contiguous); still pending",
@@ -595,10 +605,7 @@ size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::strin
         // An image only memory stood in the way of stays queued: the reader retries it from the
         // borrowed framebuffer (the one region of full-ring size it can always get), so a walk is
         // never quietly dropped between builds.
-        if (keeping) {
-          writePending(keep, key, stat);
-          ++kept;
-        }
+        keepQueued();
         break;
       case Walk::Unreadable:
         // Dropped; the next build's miss re-probes it and decides again.
@@ -607,37 +614,20 @@ size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::strin
     }
   }
   in.close();
-  if (keeping) {
-    keep.flush();
-    keep.close();
-  }
+  if (keeping) allKept = keep.close() && allKept;
 
-  // Compact: the queue becomes exactly the kept records. Without a rename on this storage the
-  // temp is streamed back over a truncated queue file.
-  if (!keeping) {
-    // Could not write the temp: leave the queue as it was (dead and unresolved records both stay,
+  // Compact: the queue becomes exactly the kept records.
+  if (!allKept || (kept > 0 && !FileReplace::replaceOwn(tempPath.c_str(), path.c_str()))) {
+    // The card took no whole copy: leave the queue as it was (dead and unresolved records both stay,
     // and the count still excludes the dead ones).
-    LOG_ERR("IMF", "resolvePending: cannot write %s; queue left uncompacted", tempPath.c_str());
+    LOG_ERR("IMF", "resolvePending: cannot rewrite %s; queue left uncompacted", path.c_str());
+    if (keeping) Storage.remove(tempPath.c_str());
     return resolved;
   }
   if (kept == 0) {
     Storage.remove(path.c_str());
-  } else {
-    FsFile src;
-    FsFile dst;
-    if (Storage.openFileForRead("IMF", tempPath, src) && Storage.openFileForWrite("IMF", path, dst)) {
-      uint8_t buf[128];
-      int n = 0;
-      while ((n = src.read(buf, sizeof(buf))) > 0) dst.write(buf, static_cast<size_t>(n));
-      dst.flush();
-      dst.close();
-      src.close();
-    } else {
-      LOG_ERR("IMF", "resolvePending: cannot rewrite %s", path.c_str());
-      if (src) src.close();
-    }
+    Storage.remove(tempPath.c_str());
   }
-  Storage.remove(tempPath.c_str());
   pendingLive_ = kept;
   return resolved;
 }
@@ -655,6 +645,7 @@ void EpubImageManifest::persistIfDirty(BuildArena* const scratch) {
   recent_.reset();
   recentCount_ = 0;
   recentNext_ = 0;
+  mergeRefused_ = false;
   if (addedCount_ == 0) return;
 
   // Ensure img/ subdir exists (extracted images land there at render time).
