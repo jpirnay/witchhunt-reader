@@ -99,6 +99,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   after the picture.
 - **The reader bars over a picture page** no longer let the picture shine through.
 - **A font picked on the Layout tab** is kept when the reader goes to sleep or Home with the bars still open.
+- **A bookmark is saved as soon as you set it** (#1348). It went to the card when the book was closed, and a restart, a
+  crash or an empty battery before that lost every bookmark of the session. A book holds up to 1,000 bookmarks.
 - **Bookmarks on Home** are named after their chapter instead of "Section 3".
 - **Dictionary:** *dell'acqua*, *un'altra* and *lorsqu'il* find the word after the apostrophe, *they're* the word
   before it.
@@ -158,6 +160,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Book Info** shows the picture that lies beside a book, as Home does.
 - **New and Authors** in the Library notice books you copied onto the card on a computer even when the copy kept its old
   file date, as copies on a Mac do. Until now only **Refresh library** found them.
+- **Search all folders:** a book moved from the results goes into the folder you pick, also from a subfolder (#1354). It
+  stayed where it was, and the message about it was painted over at once. A moved book keeps its row under the new path,
+  a deleted one leaves the list, and such messages stay until you press a key.
 - **The settings are called Font Family and Font Size** now, since they count for text files too.
 - **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
   long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
