@@ -458,15 +458,22 @@ struct Command {
   Handler run;
 };
 constexpr Command kCommands[] = {
-    {"BTN", &cmdButton},      {"ACT", &cmdActivity},  {"STATE", &cmdState}, {"SCREENSHOT", &cmdScreenshot},
-    {"BOOTLOG", &cmdBootLog}, {"WEB", &cmdWeb},       {"HELP", &cmdHelp},   {"VERSION", &cmdVersion},
+    {"BTN", &cmdButton},      {"ACT", &cmdActivity},
+    {"STATE", &cmdState},     {"SCREENSHOT", &cmdScreenshot},
+    {"BOOTLOG", &cmdBootLog}, {"WEB", &cmdWeb},
+    {"HELP", &cmdHelp},       {"VERSION", &cmdVersion},
 #if SERIAL_TEST_API
-    {"IDLE", &cmdIdle},       {"EVENTS", &cmdEvents}, {"GET", &cmdGet},     {"SET", &cmdSet},
-    {"LOG", &cmdLog},         {"TOUCH", &cmdTouch},   {"SWIPE", &cmdSwipe}, {"SLEEP", &cmdSleep},
-    {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},     {"TTF", &cmdTtf},     {"FS", &cmdFs},
-    {"PAGE", &cmdPage},       {"LAB", &cmdLab},       {"IMU", &cmdImu},     {"LEND", &cmdLend},
-    {"KEY", &cmdKey},         {"TAP", &cmdTap},       {"LIGHT", &cmdLight}, {"LSLEEP", &cmdLightSleep},
-    {"CPU", &cmdCpu},
+    {"IDLE", &cmdIdle},       {"EVENTS", &cmdEvents},
+    {"GET", &cmdGet},         {"SET", &cmdSet},
+    {"LOG", &cmdLog},         {"TOUCH", &cmdTouch},
+    {"SWIPE", &cmdSwipe},     {"SLEEP", &cmdSleep},
+    {"REBOOT", &cmdReboot},   {"HEAP", &cmdHeap},
+    {"TTF", &cmdTtf},         {"FS", &cmdFs},
+    {"PAGE", &cmdPage},       {"LAB", &cmdLab},
+    {"IMU", &cmdImu},         {"LEND", &cmdLend},
+    {"KEY", &cmdKey},         {"TAP", &cmdTap},
+    {"LIGHT", &cmdLight},     {"LSLEEP", &cmdLightSleep},
+    {"CPU", &cmdCpu},         {"CARDFAULT", &cmdCardFault},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif

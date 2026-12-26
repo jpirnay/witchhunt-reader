@@ -8,8 +8,12 @@
 #include <cstring>
 #include <string_view>
 
+#include "MdLine.h"
+
 // A Markdown file, or a range of it, as lines. One longer than the buffer comes in pieces, the first of which says what
 // block it is. The scan and the writer read through this both, so that they cut a long line in the same places.
+// Where a line's start fills the buffer its padding goes (mdWithoutPadding): the header of a table is as wide as the
+// widest cells below it, and has to come whole.
 // 2 KB: a member of what is allocated.
 class MdLines {
  public:
@@ -26,13 +30,17 @@ class MdLines {
   explicit MdLines(const uint32_t begin) : begin_(begin), offset_(begin) {}
 
   // A codepoint as TxtUtf8 hands it out, and the bytes it took. Calls onPiece(const Piece&) for what it completes.
+  // `inCode`: in a block of code no space is padding.
   template <typename OnPiece>
-  void push(uint32_t cp, uint8_t bytes, OnPiece&& onPiece);
+  void push(uint32_t cp, uint8_t bytes, bool inCode, OnPiece&& onPiece);
   // The text ends here, with or without a line end.
   template <typename OnPiece>
   void finish(OnPiece&& onPiece);
 
  private:
+  // Less room than this is not worth going on for: each time the whole buffer is looked through.
+  static constexpr size_t kMinRoom = kBytes / 8;
+
   void restart(const uint32_t begin) {
     begin_ = begin;
     length_ = 0;
@@ -53,7 +61,7 @@ class MdLines {
 };
 
 template <typename OnPiece>
-void MdLines::push(uint32_t cp, const uint8_t bytes, OnPiece&& onPiece) {
+void MdLines::push(uint32_t cp, const uint8_t bytes, const bool inCode, OnPiece&& onPiece) {
   const uint32_t start = offset_;
   offset_ += bytes;
   // A line ends at LF, CR or CR LF.
@@ -74,7 +82,12 @@ void MdLines::push(uint32_t cp, const uint8_t bytes, OnPiece&& onPiece) {
   cp = txtShown(cp);
   char encoded[4];
   const size_t length = txtEncode(cp, encoded);
-  if (length_ + length > kBytes) {
+  bool isFull = length_ + length > kBytes;
+  if (isFull && first_ && !inCode) {
+    length_ = mdWithoutPadding(buffer_.data(), length_, space_);
+    isFull = length_ + kMinRoom > kBytes;
+  }
+  if (isFull) {
     // After a space, but not one near the start: the first piece says what the line is, and has to hold some of it.
     const bool atSpace = space_ > kBytes / 2;
     const size_t cut = atSpace ? space_ : length_;
