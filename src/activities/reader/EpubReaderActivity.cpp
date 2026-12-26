@@ -379,8 +379,6 @@ constexpr uint32_t AA_SETTLE_POLL_MS = 5;
 // The link Back stack's file in the book's cache directory, beside progress.bin (EpubLinkBackStack).
 constexpr const char* LINK_STACK_FILE = "/linkstack.bin";
 
-constexpr uint8_t TRUNCATED_SECTION_HINT_RENDER_COUNT = 2;
-
 // --- Heap-gate instrumentation (temporary; heap/gate-rederivation branch) --------------------
 // The reader path has ~8 free/contig floors (PRE_RENDER_, BG_BUILD_*, IN_PLACE_BUILD_*,
 // RESIDENT_BUILD_ABORT_*) that predate the build arena. Several of them REJECT SILENTLY, so a
@@ -2418,21 +2416,21 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
 
       backgroundBuildPercent_ = -1;
       if (step == Section::BuildStep::Done) {
-        if (backgroundSection_->isTruncatedCache() || backgroundSection_->isCssLowHeapDegraded() ||
-            backgroundSection_->isFootnotePreviewsUnresolved() || backgroundSection_->isImageHeaderDegraded() ||
-            backgroundSection_->isTableRowDegraded() || backgroundSection_->isShapingDegraded()) {
-          // Memory ran short mid-parse: pages are missing (truncated), CSS lookups were skipped
+        if (ChapterRebuilds::canComeOutBetter(*backgroundSection_) ||
+            backgroundSection_->isFootnotePreviewsUnresolved()) {
+          // Memory ran short mid-parse: pages are missing (cut short), CSS lookups were skipped
           // (styles silently absent from the cached pages), the footnote resolve could not
           // complete (markers left plain in a cache keyed "previews on"), an image was dropped
           // to alt text because its header read was refused, or a table row was demoted. Or a
           // shaped-script run was laid out unshaped (no memory for it, or the font could not
           // shape it; only the first is the heap's doing). Don't hand any of them to the
           // foreground: its blocking path runs with the secondary buffer released (~52 KB more
-          // headroom) and will likely build it clean.
+          // headroom) and will likely build it clean. A chapter that its own markup cuts short is
+          // kept: every build ends it at the same place.
           //
           // B is the caller most exposed to the last two: it builds with the framebuffer
           // borrowed, which is exactly when the largest free block is small.
-          const char* reason = backgroundSection_->isTruncatedCache()               ? "truncated"
+          const char* reason = backgroundSection_->isCutForHeap()                   ? "cut short"
                                : backgroundSection_->isCssLowHeapDegraded()         ? "css-degraded"
                                : backgroundSection_->isFootnotePreviewsUnresolved() ? "footnotes unresolved"
                                : backgroundSection_->isImageHeaderDegraded()        ? "image degraded"
@@ -3126,7 +3124,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
 
   backgroundBuildPercent_ = -1;
 
-  // Failed, or finished but truncated / CSS-degraded / with a table row demoted to paragraphs:
+  // Failed, or finished but cut short for want of memory / CSS-degraded / with a table row demoted to paragraphs:
   // discard and retry on the released path. The latch (set inside the helper) stops buildSection
   // from re-entering Background-C for this spine.
   //
@@ -3136,7 +3134,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   // when even the row's few KB of heap objects are refused (docs/memory-allocation-strategy.md
   // §8.4a). Before that, the X3 demoted every row of the Roosevelt appendix-b at 11-18 KB free
   // (2026-09-26); the released rebuild, with ~95 KB free, lays the table out.
-  if (step == Section::BuildStep::Failed || section->isTruncatedCache() || section->isCssLowHeapDegraded() ||
+  if (step == Section::BuildStep::Failed || section->isCutForHeap() || section->isCssLowHeapDegraded() ||
       section->isTableRowDegraded() || section->isShapingDegraded()) {
     fallbackToReleasedRebuild(step == Section::BuildStep::Failed ? "failed"
                               : section->isTableRowDegraded()    ? "table row demoted"
@@ -3171,6 +3169,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   const bool bodySizeChanged = adoptBuiltBodySize(*section);
   noteLiveLayoutBuilt();
   SerialTestApi::noteBuildDone(currentSpineIndex, section->pageCount);
+  noteIfCutShort();
   readerPhase_ = ReaderPhase::READING;
 
   // Resolve the display position. A page counted in this build is where the reader is, through any
@@ -3213,6 +3212,12 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
     return;
   }
   requestUpdate();  // -> Normal pass renders the resolved page (with AA)
+}
+
+void EpubReaderActivity::noteIfCutShort() {
+  if (section->isTruncatedCache() && cutChapterNote_.arm(currentSpineIndex)) {
+    LOG_INF("ERS", "Section %d is truncated; showing mitigation hint", currentSpineIndex);
+  }
 }
 
 bool EpubReaderActivity::keepBuildPageOnScreen() {
@@ -6462,11 +6467,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   // Built just now with what memory there is: coming back to it this session would only cost the same build again.
   if (section->isCutForHeap() || section->isEmbeddedStyleFallback()) chapterRebuilds_.note(currentSpineIndex);
 
-  if (section->isTruncatedCache() && currentSpineIndex != lastWarnedTruncatedSpineIndex) {
-    lastWarnedTruncatedSpineIndex = currentSpineIndex;
-    truncatedSectionHintRendersRemaining = TRUNCATED_SECTION_HINT_RENDER_COUNT;
-    LOG_INF("ERS", "Section %d is truncated; showing mitigation hint", currentSpineIndex);
-  }
+  noteIfCutShort();
 
   // Section is ready (cache hit, blocking build, or a tiny C build that finished in one slice):
   // the Background-C fallback latches for this spine have served their purpose.
@@ -6608,7 +6609,7 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
     lastRenderStats.spineIndex = currentSpineIndex;
     lastRenderStats.pageIndex = section->currentPage;
     lastRenderStats.pageCount = section->pageCount;
-    showTruncatedSectionHintThisRender = truncatedSectionHintRendersRemaining > 0;
+    showTruncatedSectionHintThisRender = cutChapterNote_.take(currentSpineIndex);
 
     const auto start = millis();
     renderContents(lock, std::move(p), orientedMarginTop, orientedMarginRight, orientedMarginBottom,
@@ -6616,9 +6617,6 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
     lastRenderStats.requestRenderMs = millis() - start;
     // A page is now on screen, however it got there. Background-B's quiet period runs from here.
     lastPageOnScreenMs_ = millis();
-    if (truncatedSectionHintRendersRemaining > 0) {
-      truncatedSectionHintRendersRemaining--;
-    }
     LOG_DBG("ERS", "Rendered page in %dms", lastRenderStats.requestRenderMs);
     checkHeapIntegrity("after_page_render");
   }

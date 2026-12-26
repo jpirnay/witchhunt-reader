@@ -365,9 +365,11 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
   LRU it gives up cannot hit during a build anyway: the parser memoises on `tag|class|id`, so the
   resolver only sees first occurrences.
 - **Discards and pauses:** B aborts as soon as a slice starts skipping CSS lookups or goes without the book's style
-  (`Section::activeBuildCssDegraded()`), and discards a finished build that came out truncated,
-  CSS-degraded, with footnote previews unresolved, with an image header refused or with a table row
-  demoted (`clearCache()`). After such a discard, or a failed build, it pauses until the reader
+  (`Section::activeBuildCssDegraded()`), and discards a finished build that another one can better
+  (`ChapterRebuilds::canComeOutBetter()`: cut short for want of memory or by a failed read, CSS-degraded,
+  with an image header refused, with a table row demoted or a script unshaped) or whose footnote previews
+  are unresolved (`clearCache()`). A chapter that its own markup cuts short is kept, by C too: every build
+  ends it at the same place. After such a discard, or a failed build, it pauses until the reader
   enters the next chapter (`backgroundPausedForChapter_`); the foreground or C rebuilds that section
   with more headroom.
 - **Adoption:** when you cross into a B section, `buildSection()` adopts `backgroundSection_` — a
@@ -503,7 +505,7 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   build's "~" estimate, until the next turn (`keepBuildPageOnScreen()`): its AA comes as the deferred gray pass, which
   then asks for the next page's pre-render; a page that got its gray during the build (above) asks for the pre-render
   at once. A page with pictures is drawn again, with them.
-- **Failure (failed / truncated / css-degraded):** latch `forceBlockingBuildSpine_`, owe the chapter a build
+- **Failure (failed / cut short for want of memory / css-degraded):** latch `forceBlockingBuildSpine_`, owe the chapter a build
   (`ChapterRebuilds::owe()`), and fall back to the **blocking** path (which builds with the buffer released for ~52 KB
   headroom). A build that goes without the book's style (`Section::activeBuildLeavesStyleOut()`) is known for
   it before its first page: it is given up there, in the kickoff slices too, and none of it is

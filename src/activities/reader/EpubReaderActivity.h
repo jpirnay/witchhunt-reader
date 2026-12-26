@@ -23,6 +23,7 @@
 #include "ChapterPageSpan.h"
 #include "ChapterRebuilds.h"
 #include "CrossPointState.h"
+#include "CutChapterNote.h"
 #include "DiagnosticScreens.h"  // ENABLE_BENCHMARKS: the reader menu's Render Benchmark
 #include "EpubLinkBackStack.h"
 #include "EpubNavigationTarget.h"
@@ -271,8 +272,9 @@ class EpubReaderActivity final : public Activity {
   // next page (shouldSkipPeriodicUpdate). Under RenderLock.
   bool grayCanvasOnScreen_ = false;
   bool showTruncatedSectionHintThisRender = false;
-  uint8_t truncatedSectionHintRendersRemaining = 0;
-  int lastWarnedTruncatedSpineIndex = -1;
+  CutChapterNote cutChapterNote_;
+  // `section` is complete, on whichever path: says so once when it is cut short.
+  void noteIfCutShort();
   // The chapters built again this session because their cached layout is less than the book's (see the cache probe in
   // buildSection): one retry each, not one per entry.
   ChapterRebuilds chapterRebuilds_;

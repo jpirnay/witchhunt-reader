@@ -91,6 +91,7 @@ struct Book {
     tableCellTextsLeft() = 0;
     EXPECT_TRUE(cut->createSectionFile(p, {}, /*skipEviction=*/true));
     tableCellTextsLeft() = SIZE_MAX;
+    EXPECT_TRUE(ChapterRebuilds::canComeOutBetter(*cut)) << "the look-ahead throws it away";
     EXPECT_TRUE(cut->isTruncatedCache());
     EXPECT_GT(cut->pageCount, 2);
     return cut->pageCount;
@@ -173,6 +174,7 @@ TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
   const auto section = book.section();
   ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   ASSERT_TRUE(section->isTruncatedCache()) << "the fixture must be cut off by its markup";
+  EXPECT_FALSE(ChapterRebuilds::canComeOutBetter(*section)) << "the look-ahead keeps it";
   ASSERT_TRUE(section->loadSectionFile(pages()));
   EXPECT_TRUE(section->isTruncatedCache());
   EXPECT_FALSE(section->isCutForHeap());

@@ -17,12 +17,18 @@
 // The decision alone, apart from the reader, so the host can test it.
 class ChapterRebuilds {
  public:
+  // Whether another build of `section`, just built or loaded, can come out better: with more memory, or when the card
+  // reads. A chapter that its own markup or the page limit ends comes out the same every time.
+  static bool canComeOutBetter(const Section& section) {
+    return section.isCutForHeap() || section.isImageHeaderDegraded() || section.isTableRowDegraded() ||
+           section.isShapingDegraded() || section.isCssLowHeapDegraded();
+  }
+
   // True when the loaded `section` wants a build and has not had one yet; the chapter counts as built from then on.
   bool due(const Section& section, const int spine) {
     const bool owed = owed_ == spine;
     if (owed) owed_ = kNone;
-    const bool lacks = section.isCutForHeap() || section.isImageHeaderDegraded() || section.isTableRowDegraded() ||
-                       section.isShapingDegraded() || section.isCssLowHeapDegraded();
+    const bool lacks = canComeOutBetter(section);
     const bool first = lacks && note(spine);
     return first || (owed && (lacks || section.isTruncatedCache()));
   }
