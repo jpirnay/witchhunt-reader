@@ -41,6 +41,37 @@ freeink::UsbMassStorage usbMassStorage;
 
 namespace {
 
+using Found = HalStorage::Found;
+
+// Opens `path` from the open folder `from`, name by name as SdFat does, and says whether it is not there or the card
+// gave an error on the way: SdFat keeps that error with the folder it was reading, which its own open by path does not
+// hand out.
+Found openFrom(FsFile& from, const char* path, FsFile& out) {
+  FsFile folder;
+  FsFile* at = &from;
+  while (true) {
+    while (*path == '/') ++path;
+    if (*path == '\0') break;
+    const size_t n = strcspn(path, "/");
+    char name[256];                                // the longest name a card has is 255
+    if (n >= sizeof(name)) return Found::Unknown;  // not looked for
+    memcpy(name, path, n);
+    name[n] = '\0';
+    FsFile next;
+    if (!next.open(at, name, O_RDONLY)) return at->getError() != 0 ? Found::Unknown : Found::No;
+    folder = std::move(next);
+    at = &folder;
+    path += n;
+  }
+  out = std::move(folder);
+  return Found::Yes;
+}
+
+Found openFromRoot(const char* path, FsFile& out) {
+  FsFile root = SDCard.open("/", O_RDONLY);
+  return root.isOpen() ? openFrom(root, path, out) : Found::Unknown;
+}
+
 // A book's cache folder held open, so that a path inside it is found from there rather than from the root.
 //
 // SdFat finds a path one name at a time, reading each folder's entries in order until the name turns up, and
@@ -55,7 +86,8 @@ namespace {
 //
 // A book's folder found missing is remembered as missing, until something may have made it: a first open asks after the
 // folder a dozen times before load() makes it (its caches, the cipher marker in front of each open, its language), and
-// each ask walked all of /.crosspoint, about 100 ms on an X3 whose /.crosspoint held 299 entries. Whatever makes
+// each ask walked all of /.crosspoint, about 100 ms on an X3 whose /.crosspoint held 299 entries. Not so one the card
+// gave an error for: it may be there, and the next ask looks again. Whatever makes
 // something from the root at or above the folder, or inside it, forgets it (forgetIfInside), as do forget() and with it
 // a mount, sleep and a USB Drive session. A folder made by mkdir is held at once, through the handle the mkdir leaves
 // open: found again from the root, the newest of /.crosspoint's entries cost a walk of all of them.
@@ -76,22 +108,30 @@ class HeldFolder {
     Root,     // not inside a folder below /.crosspoint: found from the root, as without a held folder
     Held,     // inside the held folder: `folder` is its handle and `rest` the path below it
     Missing,  // inside a folder below /.crosspoint that is not there, or is a file: nothing in it is found or made
+    Unknown,  // inside one the card gave an error for: as Missing, but it may be there
   };
 
   // Holds the folder `path` lies in, unless it is held already.
   Lookup find(const char* path, FsFile*& folder, const char*& rest) {
     const size_t len = folderLength(path);
     if (len == 0) return Lookup::Root;
+    // A handle keeps the error a read through it met, and SdFat then takes the end of the folder for one.
+    if (len_ != 0 && handle_.getError() != 0) letGo();
     if (len != len_ || memcmp(path, path_, len) != 0) {
       if (len == missingLen_ && memcmp(path, missing_, len) == 0) return Lookup::Missing;
       char name[kMaxPath + 1];
       memcpy(name, path, len);
       name[len] = '\0';
-      FsFile opened = SDCard.open(name, O_RDONLY);
-      if (!opened.isOpen()) {
-        memcpy(missing_, name, len + 1);
-        missingLen_ = static_cast<uint8_t>(len);
-        return Lookup::Missing;
+      FsFile opened;
+      switch (openFromRoot(name, opened)) {
+        case Found::Yes:
+          break;
+        case Found::No:
+          memcpy(missing_, name, len + 1);
+          missingLen_ = static_cast<uint8_t>(len);
+          return Lookup::Missing;
+        case Found::Unknown:
+          return Lookup::Unknown;
       }
       if (!opened.isDirectory()) return Lookup::Missing;  // a file: there, and asked for, exists() says so
       hold(std::move(opened), name, len);
@@ -267,6 +307,7 @@ FsFile cardOpen(const char* path, const oflag_t oflag) {
       return file;
     }
     case HeldFolder::Lookup::Missing:
+    case HeldFolder::Lookup::Unknown:
       return FsFile();
     case HeldFolder::Lookup::Root:
       break;
@@ -284,11 +325,31 @@ bool cardExists(const char* path) {
     case HeldFolder::Lookup::Held:
       return folder->exists(rest);
     case HeldFolder::Lookup::Missing:
+    case HeldFolder::Lookup::Unknown:
       return false;
     case HeldFolder::Lookup::Root:
       break;
   }
   return SDCard.exists(path);
+}
+
+Found cardLookUp(const char* path) {
+  if (heldFolder.isHeld(path)) return Found::Yes;
+  if (heldFolder.isMissing(path)) return Found::No;
+  FsFile* folder = nullptr;
+  const char* rest = nullptr;
+  FsFile file;
+  switch (heldFolder.find(path, folder, rest)) {
+    case HeldFolder::Lookup::Held:
+      return openFrom(*folder, rest, file);
+    case HeldFolder::Lookup::Missing:
+      return Found::No;
+    case HeldFolder::Lookup::Unknown:
+      return Found::Unknown;
+    case HeldFolder::Lookup::Root:
+      break;
+  }
+  return openFromRoot(path, file);
 }
 
 bool cardRemove(const char* path) {
@@ -298,6 +359,7 @@ bool cardRemove(const char* path) {
     case HeldFolder::Lookup::Held:
       return folder->remove(rest);
     case HeldFolder::Lookup::Missing:
+    case HeldFolder::Lookup::Unknown:
       return false;
     case HeldFolder::Lookup::Root:
       break;
@@ -318,6 +380,7 @@ bool cardRename(const char* oldPath, const char* newPath) {
       }
       break;
     case HeldFolder::Lookup::Missing:
+    case HeldFolder::Lookup::Unknown:
       return false;
     case HeldFolder::Lookup::Root:
       break;
@@ -749,6 +812,7 @@ class HalFile::Impl {
   // Set for a file of an enciphered cache folder (HalStorage::attachCacheCipher): its bytes on the card start with
   // the cache_cipher header, which every size, position and seek below leaves out.
   std::unique_ptr<cache_cipher::CipherStream> cipher;
+  bool entryRefused = false;  // openNextFile() found an entry of this folder and had no heap for its handle
 
   // The Impl for what an open returned, taken under the StorageLock. An open file gets one of its
   // own. A failed open gets `failed`, which costs no heap: a missing file or the end of a folder's
@@ -964,6 +1028,11 @@ bool HalStorage::mkdir(const char* path, const bool pFlag) {
 bool HalStorage::exists(const char* path) {
   StorageLock lock;
   return cardExists(path);
+}
+
+HalStorage::Found HalStorage::lookUp(const char* path) {
+  StorageLock lock;
+  return cardLookUp(path);
 }
 
 bool HalStorage::savedFileExists(const char* path) {
@@ -1253,8 +1322,18 @@ HalFile HalFile::openNextFile() {
   HalStorage::StorageLock lock;
   assert(impl != nullptr);
   // A falsy handle ends a listing, so one whose Impl could not be had ends it early: logged by
-  // adopt(), and no worse than the abort it replaces.
-  return HalFile(Impl::adopt(impl->file.openNextFile()));
+  // adopt(), said by listingCut(), and no worse than the abort it replaces.
+  FsFile next = impl->file.openNextFile();
+  const bool found = next.isOpen();
+  HalFile entry(Impl::adopt(std::move(next)));
+  if (found && !entry.impl->file.isOpen()) impl->entryRefused = true;
+  return entry;
+}
+bool HalFile::listingCut() const {
+  HalStorage::StorageLock lock;
+  assert(impl != nullptr);
+  // SdFat ends a folder at a sector it cannot read as it does at the last entry, and keeps the error with the folder.
+  return impl->entryRefused || impl->file.getError() != 0;
 }
 bool HalFile::isOpen() const { return impl != nullptr && impl->file.isOpen(); }  // already thread-safe, no need to wrap
 HalFile::operator bool() const { return isOpen(); }

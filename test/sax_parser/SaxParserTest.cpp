@@ -763,6 +763,20 @@ TEST(SaxParser, MalformedMarkupBeforeRootCloseStillFails) {
   EXPECT_STRNE(p.errorString(), "");
 }
 
+// The text between the last tag and the error is good, and nothing else reports it: the parser has stopped.
+TEST(SaxParser, TextBeforeAnErrorIsReported) {
+  const char* xml = "<html><p>one</p><p>two words</oops> three</p></html>";
+
+  Collector c;
+  SaxParser p;
+  ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/true));
+
+  EXPECT_FALSE(p.feed(reinterpret_cast<const uint8_t*>(xml), strlen(xml)));
+  std::string text;
+  for (const Event& e : c.events) text += e.text;
+  EXPECT_EQ("onetwo words", text);
+}
+
 TEST(SaxParser, SiblingAfterRootCloseIsIgnoredNotParsed) {
   // A well-formed-looking second root is still past the end of the document.
   // yxml rejects it; we stop there rather than failing the whole parse.
@@ -1202,14 +1216,14 @@ TEST(SaxParser, AnHtmlDocumentsNamesComeInSmallLetters) {
 
 TEST(SaxParser, AnHtmlEndTagClosesItsElementInEitherCase) {
   EXPECT_EQ(namesOf("<html><P>a</p><p>b</P><Div>c</dIV></HTML>", true), "<html><p>a</p><p>b</p><div>c</div></html>");
-  EXPECT_EQ(namesOf("<html><P>a</Q></html>", true), "<html><p>!error");
+  EXPECT_EQ(namesOf("<html><P>a</Q></html>", true), "<html><p>a!error");
 }
 
 // XML names are case-sensitive, and the strict parsers' documents (OPF, NCX, OPDS) hold camelCase ones.
 TEST(SaxParser, AStrictDocumentsNamesKeepTheirCase) {
   EXPECT_EQ(namesOf("<ncx><navPoint playOrder=\"1\">x</navPoint></ncx>", false),
             "<ncx><navPoint playOrder=1>x</navPoint></ncx>");
-  EXPECT_EQ(namesOf("<ncx><navPoint>x</navpoint></ncx>", false), "<ncx><navPoint>!error");
+  EXPECT_EQ(namesOf("<ncx><navPoint>x</navpoint></ncx>", false), "<ncx><navPoint>x!error");
 }
 
 TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {

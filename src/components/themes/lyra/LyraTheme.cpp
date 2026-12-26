@@ -415,10 +415,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   ButtonHintLayout::positions(renderer.getScreenWidth(), buttonWidth, x4ButtonPositions, x3ButtonPositions,
                               buttonPositions);
   const char* labels[] = {btn1, btn2, btn3, btn4};
-  // A box grows when its label needs it, and the strip makes room around it.
-  int boxX[4];
-  int boxWidth[4];
-  layOutButtonHints(renderer, SMALL_FONT_ID, buttonWidth, buttonPositions, labels, boxX, boxWidth);
+  // A box grows when its label needs it, and the strip makes room around it. Laid out into what touch is matched
+  // against and drawn from there, so the tap target cannot drift from the painted box.
+  ButtonHintStrip::Strip strip;
+  strip.y = pageHeight - buttonY;
+  strip.height = buttonHeight;
+  layOutButtonHints(renderer, SMALL_FONT_ID, buttonWidth, buttonPositions, labels, strip.x, strip.width);
 
   // Inverted flips both axes: the strip's panel-bottom band becomes the top one and each slot
   // mirrors across the width, which is what carries every box back to its own button.
@@ -441,19 +443,12 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   // Only the full-size boxes are tappable: an empty label still paints here, but as a
   // decorative stub of smallButtonHeight with no meaning behind it, so a finger landing on
   // one must do nothing.
-  ButtonHintStrip::Strip strip;
-  strip.y = pageHeight - buttonY;
-  strip.height = buttonHeight;
-  for (int i = 0; i < 4; i++) {
-    strip.x[i] = boxX[i];
-    strip.width[i] = boxWidth[i];
-    strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
-  }
+  for (int i = 0; i < 4; i++) strip.active[i] = labels[i] != nullptr && labels[i][0] != '\0';
   ButtonHintStrip::record(strip);
 
   for (int i = 0; i < 4; i++) {
-    const int width = boxWidth[i];
-    const int x = inverted ? pageWidth - boxX[i] - width : boxX[i];
+    const int width = strip.width[i];
+    const int x = inverted ? pageWidth - strip.x[i] - width : strip.x[i];
     if (labels[i] != nullptr && labels[i][0] != '\0') {
       // Draw the filled background and border for a FULL-sized button
       renderer.fillRoundedRect(x, fullY, width, buttonHeight, cornerRadius, Color::White);

@@ -22,7 +22,7 @@ void append(std::string& path, const char* name) {
 
 }  // namespace
 
-bool eachFile(const std::string& dir, const FileVisitor visit, void* ctx) {
+bool eachFile(const std::string& dir, const FileVisitor visit, void* ctx, const FolderFilter enter) {
   {
     HalFile root = Storage.open(dir.c_str());
     if (!root || !root.isDirectory()) return false;
@@ -39,33 +39,50 @@ bool eachFile(const std::string& dir, const FileVisitor visit, void* ctx) {
   std::vector<uint32_t> resumeAt;  // for each folder above it, where its listing goes on
   resumeAt.reserve(RESERVED_LEVELS);
   uint32_t position = 0;  // where the listing of `path` starts
+  bool whole = true;      // nothing left out so far
   while (true) {
     bool descended = false;
     HalFile folder = Storage.open(path.c_str());
     if (!folder || !folder.isDirectory() || !folder.seekSet(position)) {
       LOG_ERR("FWK", "Cannot list %s; what is below it is left out", path.c_str());
+      whole = false;
     } else {
       for (HalFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) {
         HalSystem::feedWatchdog();
         entry.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES);
         const bool isFolder = entry.isDirectory();
         entry.close();
+        // A name the card does not give comes back empty, and "<folder>/" would be this folder again, for good.
+        if (name[0] == '\0') {
+          LOG_ERR("FWK", "Cannot name an entry of %s; it is left out", path.c_str());
+          whole = false;
+          continue;
+        }
         if (isFolder) {
+          const size_t folderEnd = path.size();
+          append(path, name.get());
+          if (enter != nullptr && !enter(path, ctx)) {
+            path.resize(folderEnd);
+            continue;
+          }
           // This folder is closed below, and reopened here once the subfolder is done.
           resumeAt.push_back(static_cast<uint32_t>(folder.position()));
-          append(path, name.get());
           position = 0;
           descended = true;
           break;
         }
         std::string file = path;
         append(file, name.get());
-        visit(file, ctx);
+        if (!visit(file, ctx)) return false;
+      }
+      if (!descended && folder.listingCut()) {
+        LOG_ERR("FWK", "The listing of %s broke off; the rest of it is left out", path.c_str());
+        whole = false;
       }
     }
     if (folder) folder.close();
     if (descended) continue;
-    if (resumeAt.empty()) return true;
+    if (resumeAt.empty()) return whole;
     const size_t parentEnd = path.rfind('/');
     path.resize(parentEnd == 0 ? 1 : parentEnd);  // a folder in "/" goes back to "/"
     position = resumeAt.back();

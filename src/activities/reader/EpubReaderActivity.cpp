@@ -765,9 +765,7 @@ void EpubReaderActivity::onEnter() {
       currentSpineIndex = record->spineIndex;
       // A Page target even when the text is known: it stands while the layout has not moved, and
       // only a rebuilt chapter needs the offset or the paragraph.
-      navTarget = NavigationTarget::makeSavedPage(currentSpineIndex, record->page, record->pageCount,
-                                                  record->paragraph.value_or(0),
-                                                  record->visibleOffset.value_or(NavigationTarget::kNoOffset));
+      navTarget = NavigationTarget::makeFromRecord(*record);
       hadSavedProgress = true;
       LOG_DBG("ERS", "Loaded cache: %d, %d (paragraph %d)", currentSpineIndex, record->page,
               record->paragraph ? *record->paragraph : -1);
@@ -782,6 +780,7 @@ void EpubReaderActivity::onEnter() {
     navTarget = NavigationTarget::makePage(0);
     placeIsOurs = false;
   }
+  navTarget.asOpened = true;
   // The start of a book whose place is lost is not one the reader went back to: known as our last push, the server's
   // record would be overwritten with it (keptPlace).
   if (!placeIsOurs) LastPushFile::save(epub->getCachePath(), std::nullopt);
@@ -830,6 +829,7 @@ void EpubReaderActivity::onEnter() {
   }
   openBookkeeping_.owe(epub->getPath(), epub->getTitle(), epub->getAuthor(), std::move(series));
   settings_ = bookReaderSettings(epub->getPath());
+  RECENT_BOOKS.holdReaderOverrides(epub->getPath(), settings_.own);
   renderer.setTextDarkness(getEffectiveTextDarkness());
   // Found by the builds (adoptBuiltBodySize); taken into account with Normalize Font Size and the book's style on
   // (makeSectionBuildParams).
@@ -3028,7 +3028,6 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
     // build where the target lands; once known it becomes a page target, which the draw below
     // and the completion path both understand -- and the answer is the one the finished cache
     // would give.
-    if (navTarget.awaitsItsText()) navTarget = navTarget.atItsText();
     if (previewShown() && layoutPreview_->awaitsPage()) {
       // The page on screen is laid out already: the build only says which of its own it stands for.
       if (const auto page = previewedPageInSection()) landOnPreviewedPage(*page);
@@ -3110,18 +3109,12 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   SerialTestApi::noteBuildDone(currentSpineIndex, section->pageCount);
   readerPhase_ = ReaderPhase::READING;
 
-  // Resolve the display position. For a Page target, section->currentPage already tracked the
-  // user's position through any mid-build page turns, so DON'T resolveInto (it would reset to the
-  // original page). Clamp it; if they ran past the end while building, cross into the next spine.
+  // Resolve the display position. A page counted in this build is where the reader is, through any
+  // mid-build turns: clamp it, and if they ran past the end while building, cross into the next spine.
+  // A saved page they have not turned from is of another layout, and is placed like any other target:
+  // past the end of the new one it opened the next chapter.
   const int spineCount = epub->getSpineItemsCount();
-  if (navTarget.kind == NavigationTarget::Kind::Page) {
-    // A restored position whose chapter this build laid out anew lands on its paragraph, unless the
-    // reader has already turned away from the page shown while it built.
-    if (section->currentPage == navTarget.page) {
-      if (const auto p = navTarget.relaidOutRestorePage(*section, currentSpineIndex)) {
-        section->currentPage = *p;
-      }
-    }
+  if (navTarget.kind == NavigationTarget::Kind::Page && !navTarget.ofAnotherLayout()) {
     if (section->currentPage >= section->pageCount) {
       if (currentSpineIndex + 1 < spineCount) {
         navTarget = NavigationTarget::makePage(0);
@@ -3880,8 +3873,7 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   // Seed live state directly; the persistent write is for crash recovery only.
   // saveProgress() on the next render overwrites with the real percent.
   currentSpineIndex = jump.spineIndex;
-  navTarget = NavigationTarget::makePage(jump.pageNumber);
-  navTarget.cachedSpineIdx = jump.spineIndex;
+  navTarget = NavigationTarget::makeSavedPage(jump.spineIndex, jump.pageNumber, /*pageCount=*/0, /*paragraph=*/0);
   if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0, 0)) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
@@ -3904,8 +3896,7 @@ void EpubReaderActivity::toggleStarOnCurrentPage() {
 
 EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const uint16_t spine, const uint16_t page,
                                                                         const uint32_t expectedLayout) {
-  NavigationTarget target = NavigationTarget::makePage(page);
-  target.cachedSpineIdx = spine;
+  const NavigationTarget target = NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0);
   const auto index = bookmarkStore.indexOf(spine, page);
   if (!index) return target;
   const StarAnchor& anchor = bookmarkStore.getAnchors()[*index];
@@ -4046,10 +4037,26 @@ bool EpubReaderActivity::applyBookReaderOverrides(BookReaderOverrides next, cons
   return applyBookReaderSettings(std::move(after));
 }
 
+void EpubReaderActivity::saveOwnSettings(BookReaderSettings& settings) const {
+  BookReaderOverrides own = settings.own;
+  if (!RECENT_BOOKS.setReaderOverrides(epub->getPath(), own)) {
+    LOG_ERR("ERS", "The book's own settings could not be saved");
+    return;
+  }
+  if (own == settings.own) return;
+  LOG_INF("ERS", "The book's own settings are read now");
+  if (own.profileOverride == settings.own.profileOverride) {
+    settings.own = std::move(own);
+  } else {
+    settings = bookReaderSettings(std::move(own), settings.traits);
+  }
+}
+
 bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
   if (!epub) {
     return false;
   }
+  saveOwnSettings(after);
 
   // What is only drawn (guide dots, darkness, images in black and white) must not fall through to the section
   // relayout below.
@@ -4063,7 +4070,6 @@ bool EpubReaderActivity::applyBookReaderSettings(BookReaderSettings after) {
     RenderLock lock(*this);
     settings_ = std::move(after);
   }
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
   if (darknessChanged) renderer.setTextDarkness(textDarkness);
 
   if (layoutUnchanged) {
@@ -4568,15 +4574,13 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
   if (const auto turned = turnFromPreview(isForwardTurn)) return *turned;
 
   // Background-C in progress: the final page count isn't known yet, so navigate optimistically.
-  // Only an explicit Page target has a meaningful position before completion (other targets are
-  // resolved when the build finishes); for those, swallow the turn. Forward advances the display
+  // Only a page the reader has seen has a meaningful position before completion (turnsDuringBuild; other
+  // targets are resolved when the build finishes); for those, swallow the turn. Forward advances the display
   // cursor (the SectionBuilding pass shows the page once C builds it, or the popup until then);
   // running past the real end is reconciled at completion (clamp / cross to the next spine). Back
   // past page 0 leaves the chapter, aborting the in-flight build via ~Section.
   if (section->hasActiveBuild()) {
-    if (navTarget.kind != NavigationTarget::Kind::Page) {
-      return false;
-    }
+    if (!navTarget.turnsDuringBuild(section->activeBuildPageCount())) return false;
     if (isForwardTurn) {
       section->currentPage++;
     } else if (section->currentPage > 0) {
@@ -5908,7 +5912,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   }
 
   // A cache that is less than the book's chapter, because its build ran short of memory:
-  //   - the chapter ends where the heap ran out;
+  //   - the chapter ends where the heap ran out, or where its text could not be read on;
   //   - images are left out that the heap could not size right then (the header walk needs ~33 KB
   //     contiguous; X3 2026-09-25: a rebuild on a fragmented heap left all 27 images of a chapter
   //     out, and the heap-recovery reboot that followed would have had room for every one);
@@ -5925,7 +5929,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   bool cutRebuild = false;
   if (cacheHit && chapterRebuilds_.due(*section, currentSpineIndex)) {
     LOG_INF("ERS", "Section %d: cached %s; rebuilding once", currentSpineIndex,
-            section->isCutForHeap()            ? "cut off where the heap ran out"
+            section->isCutForHeap()            ? "cut off where the heap or a read failed"
             : section->isImageHeaderDegraded() ? "without images the heap could not size"
             : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
             : section->isShapingDegraded()     ? "with a run laid out unshaped, or words not split or not bolded"
@@ -6213,6 +6217,10 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
                 static_cast<unsigned>(section->activeBuildPageCount()), millis() - kickoffMs - builtMs);
       }
       if (step == Section::BuildStep::More) {
+        // A saved place waits for its text from here on, not for a page of its number, which is of the layout before.
+        // Done by the loop's first slice, it came after a press of Next that was waiting: the turn counted from that
+        // number, dropped the text and saved the result, up to tens of pages off.
+        if (navTarget.awaitsItsText()) navTarget = navTarget.atItsText();
         // The deferred case, now resolved: the build needs more slices, so a popup IS warranted.
         // renderSectionBuildingPass() paints it on the next pass (its `if (!buildingPopupShown_)`
         // branch), which is also where the reader would otherwise sit with no feedback. Arm the
@@ -6868,13 +6876,14 @@ bool EpubReaderActivity::savePlaceInText() {
   // layout given up, and a book opened on that number is pages off. EEGO A4, 2026-12-16: left at page 181 of 323 right
   // after a change from 17 to 15 pt, opened at page 181 of 256, some 40 pages on. The text is the same in both.
   if (!epub || currentSpineIndex >= epub->getSpineItemsCount() || (section && !section->hasActiveBuild())) return false;
-  std::optional<NavigationTarget::AwaitedText> text = navTarget.awaitedText(currentSpineIndex);
-  if (!text && section && landedText_.spine == currentSpineIndex && landedText_.page == section->currentPage) {
-    text = {landedText_.offset, section->currentPage, shownPageCount()};  // the build has come to it
+  // And a jump whose chapter is not laid out yet is on no card: the book opened again at the place before it.
+  std::optional<NavigationTarget::PlaceToSave> place = navTarget.placeToSave(currentSpineIndex, section.get());
+  if (navTarget.kind == NavigationTarget::Kind::Page && landedPlace()) {
+    place = {section->currentPage, shownPageCount(), std::nullopt, landedText_.offset};  // the build has come to it
   }
-  if (!text) return false;
+  if (!place) return false;
   pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // a page drawn before
-  saveProgress(currentSpineIndex, text->page, text->pageCount, std::nullopt, std::nullopt, text->offset);
+  saveProgress(currentSpineIndex, place->page, place->pageCount, place->paragraph, std::nullopt, place->offset);
   return true;
 }
 
@@ -10166,6 +10175,7 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optio
 
   BookReaderSettings next = change.scope == LayoutScope::AllBooks ? withoutProfile(settings_) : profiled;
   next.own = std::move(stores.own);
+  saveOwnSettings(next);
   static constexpr const char* kScope[] = {"this book", "all books", "profile"};
   LOG_INF("ERS", "Layout tab: %s, pressed 0x%x, size %u, line step %u, margin %u",
           kScope[static_cast<uint8_t>(change.scope)], static_cast<unsigned>(change.pressed),
@@ -10179,7 +10189,6 @@ bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optio
     settings_ = std::move(next);
   }
   if (stores.writeGlobals) settingsSaveOwed_ = true;
-  RECENT_BOOKS.setReaderOverrides(epub->getPath(), settings_.own);
   return profileKept;
 }
 

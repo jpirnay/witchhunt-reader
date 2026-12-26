@@ -76,7 +76,8 @@ class Section {
   // See layoutFingerprint(). 0 until a load or a build names the variant, and again once the cache is cleared.
   uint32_t layoutFingerprint_ = 0;
   bool truncatedCache = false;
-  // The pages end where the heap ran out (isCutForHeap). Persisted in the status byte (kStatusCutForHeap).
+  // The pages end where the heap ran out, or where the chapter's text could not be read on (isCutForHeap). Persisted in
+  // the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
@@ -495,8 +496,8 @@ class Section {
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
   // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
-  // out, and no rebuild of that file was tried: another build can get further. A chapter cut by its own markup, or by
-  // the page limit, is not one of these.
+  // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
+  // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
   bool isEmbeddedStyleFallback() const { return embeddedStyleFallback; }
   // True when the last build's CSS resolution hit low-heap skips (styles silently

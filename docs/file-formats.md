@@ -73,6 +73,12 @@ goes back, or goes away beside its file, before the next save. `FileReplace::rep
 refuses over a `.old` instead, which may be theirs. The loaders of settings (`overrides.bin`, the bookmarks,
 `ble-remotes.bin`, `profiles.bin`, `plugin-hosts.json`, `home.json`) also look for it when the file is missing.
 
+A store that starts its file anew when there is none must not take a card error for that: `Storage.exists()` is false for
+both, `Storage.lookUp()` tells them apart. `overrides.bin`, `recent-books.bin`, the bookmarks and `ble-remotes.bin` go by
+it: what could not be read is not written over. The reader puts each change to a book's own settings into what `overrides.bin`
+holds, value by value (`RecentBooksStore::setReaderOverrides()`), and has those of a book it opened without them from then
+on.
+
 ### Per book
 
 `<hash>` is `std::hash` of the book's path, so a book moved or renamed gets a new directory (the
@@ -490,7 +496,10 @@ Where the book was left, in its cache directory. The layout depends on the forma
 ```text
 u16 spine
 u16 page
-u16 pageCount           0: unknown (written mid-build or by a sync restore)
+u16 pageCount           0: unknown (written mid-build or by a sync restore); 10000: no count, `page` is the place in
+                        ten-thousandths of the chapter (left before the chapter jumped to was laid out)
+                        2.58 and older take it for a page of 10000: a chapter they have to lay out
+                        anew opens at the next one
 u8  percent
 u16 paragraph           the page's paragraph LUT entry; 0: none
 u16 chapterPage         1-based page within the TOC chapter, as the status bar showed it

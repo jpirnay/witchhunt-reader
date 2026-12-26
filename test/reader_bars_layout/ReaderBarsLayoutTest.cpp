@@ -344,7 +344,7 @@ TEST(ReaderBarsLayout, AProfilesNameStaysInItsCell) {
       EXPECT_LE(rect.bottom(), cell.bottom());
     }
     EXPECT_GE(name->rect.height, board.body);
-    EXPECT_TRUE(m.singleLine ? label->rect.right() <= name->rect.x : label->rect.bottom() <= name->rect.y);
+    EXPECT_LE(label->rect.bottom(), name->rect.y);
   });
 }
 
@@ -719,7 +719,8 @@ TEST(ReaderBarsLayout, AFoldedSheetSaysUnderItsRowHowToUnfold) {
     const fui::Rect band = rb::foldRect(folded.area, folded.model, folded.metrics);
     const fui::Rect hint = rb::hintRect(band, folded.metrics);
     const fui::Rect sheet = rb::sheetRect(whole.area, whole.model, whole.metrics);
-    const int rowEnd = ReaderLayoutSheet::rowTop(sheet, whole.metrics.sheet, row) + whole.metrics.sheet.row;
+    const int rowEnd = ReaderLayoutSheet::rowTop(sheet, whole.metrics.sheet, row) +
+                       ReaderLayoutSheet::rowHeight(whole.metrics.sheet, row);
     EXPECT_GT(hint.y, rowEnd);
     EXPECT_LT(hint.bottom(), band.bottom() - folded.metrics.rule);
     EXPECT_EQ(hint.height, folded.metrics.hint);

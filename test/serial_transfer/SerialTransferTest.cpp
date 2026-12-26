@@ -20,9 +20,11 @@ namespace {
 // logSerial + HalStorage, but with no hardware.
 class FakeHost : public SerialTransferHost {
  public:
-  std::deque<uint8_t> in;        // bytes the device "receives"
-  std::vector<uint8_t> out;      // bytes the device "sends"
-  std::vector<BookEntry> books;  // what listBooks() returns
+  std::deque<uint8_t> in;          // bytes the device "receives"
+  std::vector<uint8_t> out;        // bytes the device "sends"
+  std::vector<BookEntry> books;    // what listBooks() finds
+  bool booksCut = false;           // it could not look everywhere
+  std::vector<size_t> sentByBook;  // how much was sent once each book was handed over
 
   // Captured upload state.
   std::string lastPath;
@@ -107,7 +109,8 @@ class FakeHost : public SerialTransferHost {
     out = dirEntries[dirPos++];
     return true;
   }
-  void listDirEnd() override {}
+  bool listDirEnd() override { return !dirCut; }
+  bool dirCut = false;
   bool renameFile(const std::string& src, const std::string& dst) override {
     renSrc = src;
     renDst = dst;
@@ -119,7 +122,13 @@ class FakeHost : public SerialTransferHost {
   }
 
   // -- queries --
-  std::vector<BookEntry> listBooks() override { return books; }
+  bool listBooks(serialtransfer::BookSink found, void* ctx) override {
+    for (const BookEntry& book : books) {
+      found(ctx, book);
+      sentByBook.push_back(out.size());
+    }
+    return !booksCut;
+  }
   bool removeFile(const std::string& path) override {
     removed.push_back(path);
     return removeResult;
@@ -227,6 +236,37 @@ TEST(SerialTransferDispatch, ListBooks) {
   SerialTransferProtocol proto(h);
   EXPECT_TRUE(proto.poll());
   EXPECT_EQ(h.outStr(), "BOOKS:\n/books/a.epub|Alpha|AuthA\n/books/b.epub|Beta|AuthB\nEND\n");
+}
+
+// Held in memory first, the list of a large library restarted the reader.
+TEST(SerialTransferDispatch, EachBookIsSentBeforeTheNextIsLookedFor) {
+  FakeHost h;
+  h.books = {{"/a.epub", "", ""}, {"/b.epub", "", ""}};
+  h.push("CMNDL");
+  SerialTransferProtocol proto(h);
+  EXPECT_TRUE(proto.poll());
+  EXPECT_EQ(h.sentByBook, (std::vector<size_t>{std::string("BOOKS:\n/a.epub||\n").size(),
+                                               std::string("BOOKS:\n/a.epub||\n/b.epub||\n").size()}));
+}
+
+// A host takes the books that are not in the list for missing, so a list with a gap must not end like a whole one.
+TEST(SerialTransferDispatch, AListWithAGapEndsWithAnError) {
+  FakeHost h;
+  h.books = {{"/a.epub", "Alpha", "AuthA"}};
+  h.booksCut = true;
+  h.push("CMNDL");
+  SerialTransferProtocol proto(h);
+  EXPECT_TRUE(proto.poll());
+  EXPECT_EQ(h.outStr(), "BOOKS:\n/a.epub|Alpha|AuthA\nERR:list\n");
+}
+
+TEST(SerialTransferDispatch, ATitleCannotBreakItsLine) {
+  FakeHost h;
+  h.books = {{"/a.epub", "One\nTwo|Three\r", "A\tB"}};
+  h.push("CMNDL");
+  SerialTransferProtocol proto(h);
+  EXPECT_TRUE(proto.poll());
+  EXPECT_EQ(h.outStr(), "BOOKS:\n/a.epub|One Two Three |A B\nEND\n");
 }
 
 TEST(SerialTransferDispatch, RemoveFile) {
@@ -437,6 +477,20 @@ TEST(SerialTransferDispatch, ListDir) {
   EXPECT_TRUE(proto.poll());
   EXPECT_EQ(h.lastListPath, path);
   EXPECT_EQ(h.outStr(), "DIR:/books\nd|sub\nf|a.epub|1234|1700000000\nf|b.txt|7|0\nEND\n");
+}
+
+// A folder whose listing the card cut short is not told as a whole one.
+TEST(SerialTransferDispatch, AFolderListingWithAGapEndsInAnError) {
+  FakeHost h;
+  h.dirEntries = {{false, "a.epub", 1234, 0}};
+  h.dirCut = true;
+  const std::string path = "/books";
+  h.push("CMNDA");
+  h.pushU16(static_cast<uint16_t>(path.size()));
+  h.push(path);
+  SerialTransferProtocol proto(h);
+  EXPECT_TRUE(proto.poll());
+  EXPECT_EQ(std::string(h.out.begin(), h.out.end()), "DIR:/books\nf|a.epub|1234|0\nERR:list\n");
 }
 
 TEST(SerialTransferDispatch, ListDirOpenFailure) {

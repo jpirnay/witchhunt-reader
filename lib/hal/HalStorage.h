@@ -87,6 +87,14 @@ class HalStorage {
   HalFile open(const char* path, const oflag_t oflag = O_RDONLY);
   bool mkdir(const char* path, const bool pFlag = true);
   bool exists(const char* path);
+  // What exists() cannot say: it answers false for a file that is not there and for a card that gave an error, and
+  // whoever then starts the file anew writes over what it holds. A store that does asks this.
+  enum class Found : uint8_t {
+    Yes,
+    No,
+    Unknown,  // the card gave an error on the way: it may be there
+  };
+  Found lookUp(const char* path);
   // exists() for a file that writeFile() saves (settings.json, the credential stores). writeFile() moves the old copy
   // to <path>.bak before it moves the new one in, so a power cut between the two leaves only the .bak, and a load
   // that asked exists() fell back to defaults that the next save then wrote over it. When `path` is missing, this
@@ -260,6 +268,9 @@ class HalFile : public Print {
   // long time, as an SD-mode font is.
   bool detectContiguous();
   HalFile openNextFile();
+  // Whether openNextFile() found nothing for another reason than the end of this folder: the card gave an error, or
+  // there was no heap for the entry's handle. Whoever takes what the listing did not name for missing has to ask.
+  bool listingCut() const;
   bool isOpen() const;
   operator bool() const;
 };

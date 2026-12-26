@@ -5483,12 +5483,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
     if (self->partWordBufferIndex > 0) {
       if (!self->flushPartWordBuffer()) return;
     }
-    self->currentTableCell = nullptr;
-    // A table whose last row had no </tr> (or no <tr> at all) still has cells pending.
-    self->commitPendingRow();
-    self->flushTableFragment(self->currentTable->packer);
-    self->currentTable.reset();
-    std::vector<std::unique_ptr<TextBlock>>().swap(self->cellLineScratch_);
+    self->endTable();
     self->nextWordContinues = false;
     // The block a caption drained holds the table's direction: what follows the table takes the one around it.
     self->clearSpentBlockStyle(self->depth);
@@ -5800,6 +5795,7 @@ bool ChapterHtmlSlimParser::setup(const size_t totalInflatedSize) {
   bytesStreamed = 0;
   lastReportedProgress = -1;
   streamFailed = false;
+  parseError_ = false;
   layoutFailed = false;
   streamStartTimeMs = millis();
 
@@ -5936,18 +5932,36 @@ void ChapterHtmlSlimParser::endCarried() {
   carriedTop_ = true;
 }
 
+void ChapterHtmlSlimParser::endTable() {
+  currentTableCell = nullptr;
+  // A table whose last row had no </tr> (or no <tr> at all) still has cells pending.
+  commitPendingRow();
+  flushTableFragment(currentTable->packer);
+  currentTable.reset();
+  std::vector<std::unique_ptr<TextBlock>>().swap(cellLineScratch_);
+}
+
+void ChapterHtmlSlimParser::endAtParseError() {
+  parseError_ = true;
+  if (streamFailed) return;  // stopped already, for want of memory or at a cap
+  if (partWordBufferIndex > 0 && !flushPartWordBuffer()) return;
+  if (!currentTable) return;
+  if (currentTableCell && !closeTableCell()) return;
+  endTable();
+}
+
 size_t ChapterHtmlSlimParser::write(const uint8_t data) { return write(&data, 1); }
 
 size_t ChapterHtmlSlimParser::write(const uint8_t* buffer, const size_t size) {
   if (size == 0) return 0;
-  if (!saxParser_.isActive() || streamFailed) return 0;
+  if (!saxParser_.isActive() || streamFailed || parseError_) return 0;
 
   bytesStreamed += size;
   // The streaming source doesn't know "this was the last chunk" — pass isFinal=false
   // here and let finalize() emit the terminating empty parse with isFinal=true.
   if (!saxParser_.feed(buffer, size)) {
     LOG_ERR("EHP", "Parse error at line %d:\n%s", saxParser_.errorLine(), saxParser_.errorString());
-    streamFailed = true;
+    endAtParseError();
     return 0;
   }
 
@@ -5966,13 +5980,13 @@ size_t ChapterHtmlSlimParser::write(const uint8_t* buffer, const size_t size) {
 }
 
 bool ChapterHtmlSlimParser::finalize() {
-  bool success = !streamFailed;
+  bool success = streamSucceeded();
   if (saxParser_.isActive()) {
     // Emit terminating empty parse so the parser finalizes any pending tokens.
     if (success && !saxParser_.finalize()) {
       LOG_ERR("EHP", "Parse error at line %d (finalize):\n%s", saxParser_.errorLine(), saxParser_.errorString());
+      endAtParseError();
       success = false;
-      streamFailed = true;
     }
   }
 
@@ -6005,7 +6019,7 @@ bool ChapterHtmlSlimParser::finalize() {
     makePages();
     // A box whose element never closed closes with the chapter; a parse that stopped early leaves its boxes to the last
     // page's slice, open below.
-    while (!boxScopes_.empty() && !layoutFailed && !streamFailed) closeBox();
+    while (!boxScopes_.empty() && !layoutFailed && streamSucceeded()) closeBox();
     if (!layoutFailed) {
       const bool hasFinalPageContent = currentPage && !currentPage->elements.empty();
       // Avoid mapping trailing anchors to a non-existent blank page when the
