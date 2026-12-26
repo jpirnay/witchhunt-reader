@@ -43,8 +43,7 @@ struct MenuResult {
 };
 
 struct ChapterResult {
-  int spineIndex = 0;
-  std::optional<int> tocIndex;
+  int tocIndex = 0;
 };
 
 struct PercentResult {

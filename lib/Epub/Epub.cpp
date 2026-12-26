@@ -2612,29 +2612,23 @@ int Epub::getTocItemsCount() const {
 int Epub::getSpineIndexForTocIndex(const int tocIndex) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
     LOG_ERR("EBP", "getSpineIndexForTocIndex called but cache not loaded");
-    return 0;
+    return -1;
   }
 
   if (syntheticTocFallbackEnabled && !hasReliableToc()) {
     if (tocIndex < 0 || tocIndex >= bookMetadataCache->getSpineCount()) {
       LOG_ERR("EBP", "getSpineIndexForTocIndex synthetic tocIndex %d out of range", tocIndex);
-      return 0;
+      return -1;
     }
     return tocIndex;
   }
 
   if (tocIndex < 0 || tocIndex >= bookMetadataCache->getTocCount()) {
     LOG_ERR("EBP", "getSpineIndexForTocIndex: tocIndex %d out of range", tocIndex);
-    return 0;
+    return -1;
   }
 
-  const int spineIndex = bookMetadataCache->getTocEntry(tocIndex).spineIndex;
-  if (spineIndex < 0) {
-    LOG_DBG("EBP", "Section not found for TOC index %d", tocIndex);
-    return 0;
-  }
-
-  return spineIndex;
+  return bookMetadataCache->getTocEntry(tocIndex).spineIndex;
 }
 
 bool Epub::hasReliableToc() const {

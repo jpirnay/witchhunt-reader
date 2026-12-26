@@ -19,6 +19,7 @@
 #include "BookmarkStore.h"
 #include "BuildPageGray.h"
 #include "BuildThroughGate.h"
+#include "ChapterJump.h"
 #include "ChapterPageSpan.h"
 #include "ChapterRebuilds.h"
 #include "CrossPointState.h"
@@ -1146,6 +1147,10 @@ class EpubReaderActivity final : public Activity {
   std::string chapterTitle() const;
   // The TOC entry of the page shown, -1 for none. Under the render lock.
   int shownTocIndex() const;
+  // The one the reader is in: that of a jump whose page the build has not come to, while the page before it is still
+  // shown. nullopt while it is not known (ChapterJump::entryAt). Under the render lock.
+  std::optional<int> chapterAtReader() const;
+  void jumpToChapter(const ChapterJump& jump);
   // The status bar's chapter page counter: the current file's page and total, widened to the
   // whole TOC chapter when that spans several spine items (#325; see ChapterPageSpan).
   ChapterPageSpan::Display chapterPageDisplay() const;
@@ -1619,6 +1624,9 @@ class EpubReaderActivity final : public Activity {
   // Re-point navTarget at the page currently displayed. Must be called after every move of
   // section->currentPage that stays inside the loaded section — see the definition for why.
   void anchorNavTargetToCurrentPage();
+  // The page the reader moved to while its chapter is being laid out, for loop() to save: the passes of a build post
+  // none, and without it a sleep or a power cut then opened the book where the build began (issue #75).
+  void postPlaceDuringBuild();
   // Records the text `target` landed on, for readingOffset().
   void noteLandedText(const NavigationTarget& target);
   // That text while the reader has not turned from its page.

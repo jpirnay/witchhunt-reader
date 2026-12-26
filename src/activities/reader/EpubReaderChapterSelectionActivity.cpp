@@ -72,7 +72,7 @@ void EpubReaderChapterSelectionActivity::activateIndex(const int index) {
     onBackButton();
     return;
   }
-  setResult(ChapterResult{spineIndex, index});
+  setResult(ChapterResult{index});
   finish();
 }
 

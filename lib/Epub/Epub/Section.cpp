@@ -3508,6 +3508,8 @@ int Section::tocIndexBefore(const int tocIndex) const {
       const auto earlier = activeBuildPageForTocIndex(i);
       if (earlier && *earlier < *page) return i;
     }
+  } else if (buildState_ && epub->getSpineIndexForTocIndex(tocIndex) == spineIndex) {
+    return tocIndexBefore(*epub, tocIndex);  // one the build has not come to
   }
   if (const auto page = getPageForTocIndex(tocIndex)) {
     // The first entry on its page; the one before it is the last on an earlier page.
@@ -3518,17 +3520,26 @@ int Section::tocIndexBefore(const int tocIndex) const {
   return epub->getTocIndexForSpineIndex(spineIndex) - 1;
 }
 
+int Section::tocIndexBefore(const Epub& epub, const int tocIndex) {
+  const auto entry = epub.getTocItem(tocIndex);
+  // One without an anchor is the whole file, as those before it in the file are.
+  return (entry.anchor.empty() ? epub.getTocIndexForSpineIndex(entry.spineIndex) : tocIndex) - 1;
+}
+
 int Section::tocIndexAfter(const int tocIndex) const {
-  int next = tocIndex + 1;
   // In the boundaries' order `tocIndex` is the last entry on its page.
-  if (!tocBoundaries.empty()) return next;
+  return tocBoundaries.empty() ? tocIndexAfter(*epub, tocIndex) : tocIndex + 1;
+}
+
+int Section::tocIndexAfter(const Epub& epub, const int tocIndex) {
+  int next = tocIndex + 1;
   // Without boundaries it is the first entry of its file, and those after it that have no anchor ("Part One" and
   // "Chapter 1", both the whole file) start at page 0 with it: a step to one of them moves nothing. An anchored entry
   // here is one whose page is not known, as while the section builds. It is not passed: that would skip its text.
-  const int tocCount = epub->getTocItemsCount();
-  const int fileOfEntry = epub->getTocItem(tocIndex).spineIndex;
+  const int tocCount = epub.getTocItemsCount();
+  const int fileOfEntry = epub.getTocItem(tocIndex).spineIndex;
   for (; next < tocCount; ++next) {
-    const auto entry = epub->getTocItem(next);
+    const auto entry = epub.getTocItem(next);
     if (entry.spineIndex != fileOfEntry || !entry.anchor.empty()) break;
   }
   return next;

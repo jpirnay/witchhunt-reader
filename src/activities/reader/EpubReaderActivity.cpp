@@ -3051,6 +3051,8 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
                 section->currentPage);
         settleFollowedLink(section->currentPage);
         noteLandedText(navTarget);
+        // A target in the text is saved as that text (savePlaceInText).
+        if (navTarget.kind != NavigationTarget::Kind::VisibleOffset) postPlaceDuringBuild();
         navTarget = NavigationTarget::makePage(section->currentPage);
       }
     }
@@ -3588,7 +3590,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       {
         RenderLock lock(*this);
         spineIdx = currentSpineIndex;
-        tocIdx = shownTocIndex();
+        tocIdx = chapterAtReader().value_or(shownTocIndex());
       }
       const std::string path = epub->getPath();
       startActivityForResult(
@@ -3601,21 +3603,8 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
             // that still holds the chapter list's last frame.
             ReaderUtils::enforceExitFullRefresh(renderer);
             RenderLock lock(*this);
-            const auto& chapter = std::get<ChapterResult>(result.data);
-            auto resolvedPage = (chapter.tocIndex && chapter.spineIndex == currentSpineIndex && section)
-                                    ? section->getPageForTocIndex(*chapter.tocIndex)
-                                    : std::nullopt;
-            if (resolvedPage) {
-              section->currentPage = *resolvedPage;
-              anchorNavTargetToCurrentPage();
-              forceLoadLargeImages = false;
-              pageHasPlaceholders = false;
-            } else {
-              navTarget =
-                  chapter.tocIndex ? NavigationTarget::makeTocIndex(*chapter.tocIndex) : NavigationTarget::makePage(0);
-              currentSpineIndex = chapter.spineIndex;
-              section.reset();
-            }
+            const int entry = std::get<ChapterResult>(result.data).tocIndex;
+            jumpToChapter(ChapterJump::toEntry(*epub, currentSpineIndex, section.get(), entry));
           });
       break;
     }
@@ -4567,6 +4556,15 @@ void EpubReaderActivity::anchorNavTargetToCurrentPage() {
   }
 }
 
+void EpubReaderActivity::postPlaceDuringBuild() {
+  pendingProgressSave.spineIndex = currentSpineIndex;
+  pendingProgressSave.page = section->currentPage;
+  // "Unknown until completion": the loader skips rescaling for it, and the first render after the build overwrites it
+  // with the real count.
+  pendingProgressSave.pageCount = 0;
+  pendingProgressSave.pending.store(true, std::memory_order_release);
+}
+
 bool EpubReaderActivity::stepPageState(const bool isForwardTurn) {
   RenderLock lock(*this);
   return stepPageStateLocked(isForwardTurn);
@@ -4599,19 +4597,13 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
     } else {
       return false;
     }
-    // Persist mid-build turns too: the SectionBuilding pass never arms pendingProgressSave, so
-    // without this a sleep/power-off during a long build resumes at the build-entry page (issue
-    // #75). pageCount 0 = "unknown until completion" — the loader skips rescaling for it and the
-    // first post-build render overwrites with the real count. Skipped when the back-cross branch
-    // reset the section (position resolves when the previous spine loads).
+    // Persist mid-build turns too. Skipped when the back-cross branch reset the section (position
+    // resolves when the previous spine loads).
     if (section) {
       // Mid-build turns are exactly the case the anchor was losing: a build that then falls
       // back to the released path restarts this chapter from navTarget.
       anchorNavTargetToCurrentPage();
-      pendingProgressSave.spineIndex = currentSpineIndex;
-      pendingProgressSave.page = section->currentPage;
-      pendingProgressSave.pageCount = 0;
-      pendingProgressSave.pending.store(true, std::memory_order_release);
+      postPlaceDuringBuild();
     }
     lastPageTurnTime = millis();
     forceLoadLargeImages = false;
@@ -8299,6 +8291,31 @@ int EpubReaderActivity::shownTocIndex() const {
   return section->getTocIndexForPage(section->currentPage);
 }
 
+std::optional<int> EpubReaderActivity::chapterAtReader() const {
+  // Laid out again for another size: noted from the page the reader is at, in the layout before (aimAtPreviewedPlace).
+  if (atPreviewedPlace() && layoutPreview_->awaitsPage() && layoutPreview_->tocIndex >= 0) {
+    return layoutPreview_->tocIndex;
+  }
+  return ChapterJump::entryAt(*epub, currentSpineIndex, section.get(), navTarget);
+}
+
+void EpubReaderActivity::jumpToChapter(const ChapterJump& jump) {
+  navTarget = jump.target;
+  if (!jump.staysInSection) {
+    currentSpineIndex = jump.spine;
+    section.reset();
+    return;
+  }
+  // Without a page the build goes on to it (stepCurrentSectionBuild): begun again, it had to lay out the file up to
+  // there a second time.
+  if (!jump.page) return;
+  section->currentPage = *jump.page;
+  anchorNavTargetToCurrentPage();
+  if (section->hasActiveBuild()) postPlaceDuringBuild();
+  forceLoadLargeImages = false;
+  pageHasPlaceholders = false;
+}
+
 std::string EpubReaderActivity::chapterTitle() const {
   const int tocIndex = shownTocIndex();
   if (tocIndex == -1) return tr(STR_UNNAMED);
@@ -10314,7 +10331,7 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
         {
           RenderLock lock(*this);
           spineIdx = currentSpineIndex;
-          tocIdx = shownTocIndex();
+          tocIdx = chapterAtReader().value_or(shownTocIndex());
         }
         ReaderUtils::enforceExitFullRefresh(renderer);
         startActivityForResult(std::make_unique<EpubReaderChapterSelectionActivity>(renderer, mappedInput, epub,
@@ -10326,76 +10343,32 @@ void EpubReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION 
                                  // the chapter list's own paint, so arm a fresh one for the resumed page.
                                  ReaderUtils::enforceExitFullRefresh(renderer);
                                  RenderLock lock(*this);
-                                 const auto& chapter = std::get<ChapterResult>(result.data);
-                                 auto resolvedPage =
-                                     (chapter.tocIndex && chapter.spineIndex == currentSpineIndex && section)
-                                         ? section->getPageForTocIndex(*chapter.tocIndex)
-                                         : std::nullopt;
-                                 if (resolvedPage) {
-                                   section->currentPage = *resolvedPage;
-                                   anchorNavTargetToCurrentPage();
-                                   forceLoadLargeImages = false;
-                                   pageHasPlaceholders = false;
-                                 } else {
-                                   navTarget = chapter.tocIndex ? NavigationTarget::makeTocIndex(*chapter.tocIndex)
-                                                                : NavigationTarget::makePage(0);
-                                   currentSpineIndex = chapter.spineIndex;
-                                   section.reset();
-                                 }
+                                 const int entry = std::get<ChapterResult>(result.data).tocIndex;
+                                 jumpToChapter(ChapterJump::toEntry(*epub, currentSpineIndex, section.get(), entry));
                                });
       }
       break;
     case BA::BTN_NEXT_SECTION:
     case BA::BTN_PREV_SECTION: {
       const bool forward = (action == BA::BTN_NEXT_SECTION);
-      // Deliberate chapter jump: arm a HALF refresh for the next displayed screen, exactly like the
-      // other deliberate jumps (percent / TOC / footnote / reader exit). The indexing popup consumes
-      // this override so hasRefreshOverridePending() reads true there, which arms
-      // forceHalfRefreshAfterPopup_; the first page of the target chapter then paints HALF instead of
-      // a FAST differential. Without it, the dramatic previous-chapter -> new-chapter transition
-      // under-drives on X4 and the previous chapter's text ghosts through the new page.
-      ReaderUtils::enforceExitFullRefresh(renderer);
       {
         RenderLock lock(*this);
-        if (section && section->pageCount > 0) {
-          const int curTocIndex = shownTocIndex();
-          const int nextTocIndex = forward ? section->tocIndexAfter(curTocIndex) : section->tocIndexBefore(curTocIndex);
-          if (curTocIndex < 0) {
-            navTarget = NavigationTarget::makePage(0);
-            currentSpineIndex = forward ? currentSpineIndex + 1 : currentSpineIndex - 1;
-            section.reset();
-          } else if (nextTocIndex >= 0 && nextTocIndex < epub->getTocItemsCount()) {
-            const int newSpineIndex = epub->getSpineIndexForTocIndex(nextTocIndex);
-            if (newSpineIndex == currentSpineIndex) {
-              if (const auto resolvedPage = section->getPageForTocIndex(nextTocIndex)) {
-                section->currentPage = *resolvedPage;
-                anchorNavTargetToCurrentPage();
-                forceLoadLargeImages = false;
-                pageHasPlaceholders = false;
-              } else if (section->hasActiveBuild()) {
-                // Its page is known once the build has reached it: as from the chapter list. The press did nothing.
-                navTarget = NavigationTarget::makeTocIndex(nextTocIndex);
-                section.reset();
-              }
-            } else {
-              navTarget = NavigationTarget::makeTocIndex(nextTocIndex);
-              currentSpineIndex = newSpineIndex;
-              section.reset();
-            }
-          } else if (forward) {
-            navTarget = NavigationTarget::makePage(0);
-            currentSpineIndex = epub->getSpineItemsCount();
-            section.reset();
-          } else {
-            navTarget = NavigationTarget::makePage(0);
-            currentSpineIndex = epub->getTocItem(curTocIndex).spineIndex - 1;
-            section.reset();
-          }
-        } else {
-          navTarget = NavigationTarget::makePage(0);
-          currentSpineIndex = forward ? currentSpineIndex + 1 : currentSpineIndex - 1;
-          section.reset();
+        const auto entry = chapterAtReader();
+        const auto jump =
+            entry ? ChapterJump::toNeighbour(*epub, currentSpineIndex, section.get(), *entry, forward) : std::nullopt;
+        if (!jump) {
+          // As a page turn then (stepPageStateLocked): from a chapter that is not the reader's it led to a wrong one.
+          LOG_DBG("ERS", "Section step ignored: the reader's chapter in spine %d is not known", currentSpineIndex);
+          break;
         }
+        // Deliberate chapter jump: arm a HALF refresh for the next displayed screen, exactly like the
+        // other deliberate jumps (percent / TOC / footnote / reader exit). The indexing popup consumes
+        // this override so hasRefreshOverridePending() reads true there, which arms
+        // forceHalfRefreshAfterPopup_; the first page of the target chapter then paints HALF instead of
+        // a FAST differential. Without it, the dramatic previous-chapter -> new-chapter transition
+        // under-drives on X4 and the previous chapter's text ghosts through the new page.
+        ReaderUtils::enforceExitFullRefresh(renderer);
+        jumpToChapter(*jump);
       }
       requestUpdate();
       break;

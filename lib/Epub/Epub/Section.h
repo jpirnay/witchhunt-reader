@@ -552,6 +552,9 @@ class Section {
   // The TOC entry Next Section goes to from `tocIndex`, the entry getTocIndexForPage gave: the one after it, past those
   // that name the same file and no place in it. The TOC's size when there is none.
   int tocIndexAfter(int tocIndex) const;
+  // The same two by the TOC alone, for a file that is not loaded or whose build has not come to `tocIndex`.
+  static int tocIndexBefore(const Epub& epub, int tocIndex);
+  static int tocIndexAfter(const Epub& epub, int tocIndex);
 
   struct TocPageRange {
     int startPage;  // inclusive
