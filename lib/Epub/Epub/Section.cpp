@@ -60,7 +60,8 @@ constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to
                                                // text after a picture keeps the paragraph's indent and alignment;
                                                // the space above and below a table, a rule and a picture is the
                                                // book's, and collapses with the one beside it;
-                                               // a picture's own margins count;
+                                               // a picture's own margins count; Extra Paragraph Spacing is
+                                               // below a table and a picture too;
                                                // v160: a stylesheet's `float: none` and `line-height: normal` take a
                                                // lower rule's value off;
                                                // v159: a book tagged "zho" is laid out as one tagged "zh" (every

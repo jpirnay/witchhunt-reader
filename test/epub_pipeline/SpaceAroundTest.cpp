@@ -102,6 +102,74 @@ TEST_F(SpaceAround, ARuleKeepsHalfALine) {
   }
 }
 
+// The reader's extra paragraph spacing is below a table and a picture too, as it is between two paragraphs: besides
+// what the book sets there.
+TEST_F(SpaceAround, TheReadersSpacingIsBelowItToo) {
+  profile.extraParagraphSpacing = true;
+  shown(p("A", "0") + p("B", "0"));
+  ASSERT_EQ(line("A").y + kLine + kHalfLine, line("B").y);
+  for (const std::string& what : {kTable, kPicture, "<div>" + kPicture + "</div>", "<p>" + kPicture + "</p>",
+                                  std::string("<p><img src=\"a.png\" alt=\"P\"/></p>")}) {
+    SCOPED_TRACE(what);
+    shown(p("A", "0") + what + p("B", "0"));
+    EXPECT_EQ(kHalfLine, above());
+    EXPECT_EQ(kHalfLine, below());
+    shown(p("A", "20px 0") + what + p("B", "20px 0"));
+    EXPECT_EQ(20 + kHalfLine, above());
+    EXPECT_EQ(20 + kHalfLine, below());
+  }
+  // The text of its own paragraph, on the next line or after a <br>.
+  for (const std::string between : {"", "<br/>"}) {
+    SCOPED_TRACE(between);
+    shown(p("A " + kPicture + between + "B", "0"));
+    EXPECT_EQ(kHalfLine, above());
+    EXPECT_EQ(kHalfLine, below());
+  }
+  // Rows set as paragraphs have theirs once.
+  shown(p("A", "0") + "<table><tr><td rowspan=\"2\">first</td><td>x</td></tr><tr><td>last</td></tr></table>" +
+        p("B", "0"));
+  EXPECT_TRUE(blocks.empty());
+  EXPECT_EQ(line("last").y + kLine + kHalfLine, line("B").y);
+  // A table with nothing in it adds none.
+  shown(p("A", "0") + "<table></table>" + p("B", "0"));
+  EXPECT_EQ(line("A").y + kLine + kHalfLine, line("B").y);
+}
+
+// One picture may be cut into strips.
+TEST_F(SpaceAround, PicturesInARowStayTogether) {
+  profile.extraParagraphSpacing = true;
+  const auto strip = [](const std::string& file) { return "<img src=\"" + file + "\" alt=\"P\"/>"; };
+  for (const std::string file : {"tall.png", "a.png"}) {
+    const std::string one = strip(file);
+    for (const std::string& strips : {p(one + one, "0"), p(one, "0") + p(one, "0"),
+                                      "<div>" + one + "</div><div>" + one + "</div>", p(one + "<br/>" + one, "0")}) {
+      SCOPED_TRACE(strips);
+      shown(p("A", "0") + strips + p("B", "0"));
+      ASSERT_EQ(2u, pictures.size());
+      if (pictures[1].x == pictures[0].x) {
+        EXPECT_EQ(pictures[0].y + pictures[0].height, pictures[1].y);
+      }
+      EXPECT_EQ(pictures[1].y + pictures[1].height + kHalfLine, line("B").y);
+    }
+  }
+}
+
+// A frame ends with what stands in it; the reader's spacing is under the frame.
+TEST_F(SpaceAround, TheReadersSpacingIsNotInTheFrame) {
+  const auto height = [this](const std::string& what, const bool spacing) {
+    profile.extraParagraphSpacing = spacing;
+    shown(p("A", "0") + styled("div", "border:1px solid", what) + p("B", "0"));
+    EXPECT_EQ(1u, frames.size());
+    if (frames.empty()) return 0;
+    EXPECT_EQ(frames[0].y + frames[0].height + (spacing ? kHalfLine : 0), line("B").y);
+    return frames[0].height;
+  };
+  for (const std::string& what : {kTable, kPicture}) {
+    SCOPED_TRACE(what);
+    EXPECT_EQ(height(what, false), height(what, true));
+  }
+}
+
 TEST_F(SpaceAround, BlankLinesStayAboveIt) {
   for (const std::string& what : {kTable, kPicture, kRule}) {
     SCOPED_TRACE(what);

@@ -293,12 +293,14 @@ class ChapterHtmlSlimParser final : public Print {
   // The glyphs of the last line placed on this page reach down to here: under a tight line spacing below the line's
   // advance. A box opening under it starts its frame below them. 0 on a fresh page.
   int16_t lastGlyphBottom_ = 0;
-  // The extra paragraph spacing (setting) the last laid-out block added, and where it ended: a box closing right there
-  // keeps it out of its frame, which its top does not have either. Only a block laid out inside the box marks it:
-  // openBox clears what the block above it left.
-  // The line after a <br> takes it back (applyBlockTopSpacing).
+  // The extra paragraph spacing (setting) under what was placed last, and where it ended: a box closing right there
+  // keeps it out of its frame, which its top does not have either. Only what stands inside the box marks it: openBox
+  // clears what the block above it left.
+  // The line after a <br> takes a paragraph's back (applyBlockTopSpacing), a picture takes back one under a picture.
+  enum class GapUnder : uint8_t { Paragraph, Picture, Table };
   int16_t extraGap_ = 0;
   int16_t extraGapEnd_ = -1;
+  GapUnder extraGapUnder_ = GapUnder::Paragraph;
   // Whether `name`, with this style, is drawn as a box, and its plan: the pads, and `style`'s padding with the border
   // in it (its vertical padding goes to the frame, out of the block's style).
   BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, BlockStyle& style) const;
@@ -1844,6 +1846,12 @@ class ChapterHtmlSlimParser final : public Print {
   [[nodiscard]] bool placeSpaceAbove(int ownMargin = 0);
   // And what is below a block, a table or a picture.
   void placeSpaceBelow(const BlockStyle& style);
+  // The reader's extra paragraph spacing, below the book's own space: half a line of `lineHeight`, or of the body's.
+  void placeExtraGap(GapUnder under, int lineHeight);
+  void placeExtraGap(GapUnder under);
+  // Two pictures the book sets with nothing between them stay together: one picture may be cut into strips. Whether
+  // there was such a gap right above.
+  bool takeBackGapUnderPicture();
   // Moves the place of what comes next down the page. A book's CSS can name any space: the sum stays an int16_t.
   void goDown(int by);
   // The page the next element goes on: the current one, else a new one at y 0. False when the heap holds no Page: the

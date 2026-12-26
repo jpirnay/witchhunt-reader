@@ -2214,6 +2214,26 @@ void ChapterHtmlSlimParser::placeSpaceBelow(const BlockStyle& style) {
   lastBlockMarginBottom = std::max(lastBlockMarginBottom, margin);
 }
 
+void ChapterHtmlSlimParser::placeExtraGap(const GapUnder under, const int lineHeight) {
+  if (!extraParagraphSpacing) return;
+  const int16_t from = currentPageNextY;
+  goDown(lineHeight / 2);
+  extraGap_ = static_cast<int16_t>(currentPageNextY - from);
+  extraGapEnd_ = currentPageNextY;
+  extraGapUnder_ = under;
+}
+
+void ChapterHtmlSlimParser::placeExtraGap(const GapUnder under) {
+  placeExtraGap(under, lineCompression.apply(renderer.getLineHeight(fontId)));
+}
+
+bool ChapterHtmlSlimParser::takeBackGapUnderPicture() {
+  if (extraGapUnder_ != GapUnder::Picture || extraGapEnd_ != currentPageNextY) return false;
+  currentPageNextY = static_cast<int16_t>(currentPageNextY - extraGap_);
+  extraGapEnd_ = -1;
+  return true;
+}
+
 // Emit the current page, keeping paragraphLutPerPage and completedPageCount in lockstep.
 // Callers must ensure currentPage is non-null and carries content; the helper resets
 // currentPage to a fresh Page and zeroes currentPageNextY so the caller can keep building.
@@ -6236,7 +6256,11 @@ void ChapterHtmlSlimParser::endTable() {
   // The page's block sat idle through the table, and the blocks in its cells left it their margins and paddings, summed
   // up over all the cells: none of that is below the table.
   if (currentTextBlock && currentTextBlock->isEmpty()) currentTextBlock->getBlockStyle().clearVerticalSpacing();
-  if (!census_ && !layoutFailed) placeSpaceBelow(below);
+  if (census_ || layoutFailed) return;
+  // Rows set as paragraphs, and pictures under them, have the extra spacing already.
+  const bool hasGap = extraGapEnd_ == currentPageNextY;
+  placeSpaceBelow(below);
+  if (currentPage && !hasGap) placeExtraGap(GapUnder::Table);
 }
 
 void ChapterHtmlSlimParser::endAtParseError() {
@@ -6841,11 +6865,7 @@ void ChapterHtmlSlimParser::makePages() {
 
   // Extra paragraph spacing if enabled (default behavior). Not between the lines a kept line feed parts (a <pre>'s):
   // preformatted text is not double-spaced. Its last line, which no line feed ends, still takes it.
-  if (extraParagraphSpacing && !blockEndsAtLineFeed_) {
-    currentPageNextY += lineHeight / 2;
-    extraGap_ = static_cast<int16_t>(lineHeight / 2);
-    extraGapEnd_ = currentPageNextY;
-  }
+  if (!blockEndsAtLineFeed_) placeExtraGap(GapUnder::Paragraph, lineHeight);
   // The empty block stays for the next paragraph to merge into, or a table, a rule or a box to come after: its space is
   // on the page.
   if (currentTextBlock) currentTextBlock->getBlockStyle().clearVerticalSpacing();
@@ -6897,8 +6917,9 @@ bool ChapterHtmlSlimParser::applyBlockTopSpacing() {
     // The line before a <br> was laid out as a paragraph, the extra paragraph spacing under it: the next line of the
     // same paragraph takes it back. Here, and not left out at the <br>, for a paragraph may end in one: what follows
     // that (a <p>, whose merge clears fromBrElement, a table, a rule) keeps the spacing. The bug and the rule are
-    // CrossInk's (30773b89, Julia Nguyen / @uxjulia), which leaves the spacing out at the <br>.
-    if (blockStyle.fromBrElement && extraGapEnd_ == currentPageNextY) {
+    // CrossInk's (30773b89, Julia Nguyen / @uxjulia), which leaves the spacing out at the <br>. Under a picture or a
+    // table it stays: a line that follows with a <br> is as far from it as one without.
+    if (blockStyle.fromBrElement && extraGapEnd_ == currentPageNextY && extraGapUnder_ == GapUnder::Paragraph) {
       currentPageNextY = static_cast<int16_t>(currentPageNextY - extraGap_);
       extraGapEnd_ = -1;
     }
@@ -7360,6 +7381,7 @@ void ChapterHtmlSlimParser::placeBackgroundImage(const std::string& resolvedPath
   }
   LOG_DBG("EHP", "Background picture placed after its block: %s (%dx%d)", resolvedPath.c_str(), picture.size.width,
           picture.size.height);
+  takeBackGapUnderPicture();
   if (!placeSpaceAbove()) return;
   placeImageBlockAsBlock(buildImage(picture, viewportWidth, viewportHeight));
 }
@@ -7373,6 +7395,7 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
 
   // Below the space the empty block holds (a figure's, a heading's): a page that has no room for the image after it
   // ends, and the space with it.
+  takeBackGapUnderPicture();
   if (!placeSpaceAbove(margins.top) || !makeRoomFor(displayHeight)) return false;
   LOG_DBG("EHP", "Image layout: src=%s display=%dx%d y=%d", entryPath.c_str(), displayWidth, displayHeight,
           currentPageNextY);
@@ -7433,6 +7456,7 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
   }
   below.marginBottom = std::max(below.marginBottom, margins.bottom);
   placeSpaceBelow(below);
+  placeExtraGap(GapUnder::Picture);
   return true;
 }
 
@@ -7715,7 +7739,9 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
     }
   }
   pendingLineImages_.clear();
+  const bool hasGap = takeBackGapUnderPicture();
   placeSpaceBelow(paragraph);
+  if (hasGap) placeExtraGap(GapUnder::Picture);
   flushAnchorsInRange(1, pictures);  // their own ids
   settleAnchorsAfterBlock();
   placeLeftoverFootnotes();  // links that ended inside the paragraph: on the page the images reached
@@ -7727,6 +7753,7 @@ void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> i
   const int displayWidth = image->getWidth();
   const int displayHeight = image->getRenderedHeight();
 
+  takeBackGapUnderPicture();
   if (!makeRoomFor(displayHeight)) return;
 
   flushAnchorsInRange(0, 0);  // as in placeImageWithBlockSpacing
@@ -7745,6 +7772,7 @@ void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> i
     currentPageNextY += displayHeight;
     lastBlockMarginBottom = 0;
     noteBoxContent(currentPageNextY);
+    placeExtraGap(GapUnder::Picture);
     LOG_TRC("EHP", "Image placed as block: %dx%d", displayWidth, displayHeight);
     return;
   }
@@ -7787,6 +7815,7 @@ void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> i
       emitPage();
     }
   }
+  placeExtraGap(GapUnder::Picture);
 }
 
 bool ChapterHtmlSlimParser::reserveRowCell(BufferedTableRow& row) {
