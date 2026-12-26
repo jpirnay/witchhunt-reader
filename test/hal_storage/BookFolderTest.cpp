@@ -95,6 +95,7 @@ const std::vector<std::pair<std::string, std::string>> kState = {
     {"bookmarks.bin", std::string(9000, 'b') + "the last bookmark"},
     {"overrides.bin", "the settings of this book"},
     {"linkstack.bin", "the way back"},
+    {"bookmarks.bin.old", "bookmarks a cut save set aside"},
 };
 
 enum class CardFormat : uint8_t { Fat, ExFat };
