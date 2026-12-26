@@ -249,7 +249,8 @@ void SystemInformationActivity::render(RenderLock&&) {
     y += subHeaderHeight + 2;
   };
   auto drawRow = [&](const char* label, const std::string& value) {
-    const Rect area{leftX, pageTop, contentRect.x + contentRect.width - leftX, pageBottom - pageTop};
+    const int rightX = contentRect.x + contentRect.width - metrics.contentSidePadding;
+    const Rect area{leftX, pageTop, rightX - leftX, pageBottom - pageTop};
     const BodyText::Row row = GUI.fitBodyRow(renderer, area, valueX, label, value.c_str());
     breakIfShort(row.height + 2);
     if (layoutPage == page_) GUI.drawBodyRow(renderer, area, valueX, y, row);

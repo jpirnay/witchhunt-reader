@@ -6345,8 +6345,8 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->currentPage < 0 || section->currentPage >= section->pageCount) {
     LOG_DBG("ERS", "Page out of bounds: %d (max %d)", section->currentPage, section->pageCount);
-    renderer.drawCenteredText(UI_12_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_OUT_OF_BOUNDS), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, /*hasBottomHints=*/false, /*hasSideHints=*/false),
+                     ReaderUtils::messageY(renderer), tr(STR_OUT_OF_BOUNDS), {.fontId = UI_12_FONT_ID, .bold = true});
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
