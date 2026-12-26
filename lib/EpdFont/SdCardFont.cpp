@@ -124,21 +124,23 @@ void SdCardFont::freeStyleMiniData(PerStyle& s) {
   s.epdFont.data = &s.stubData;
 }
 
-void SdCardFont::freeStyleKernLigatureData(PerStyle& s) {
-  if (metadataOwned_) {
-    // Kern class tables: heap-owned only for pure SD fonts (mmapDataBase_ == nullptr).
-    // For mmap fonts they alias flash (EpdKernClassEntry is fully packed — safe).
-    if (!mmapDataBase_) {
-      freeArray(s.kernLeftClasses);
-      freeArray(s.kernRightClasses);
-    }
-    // Ligature pairs are always heap-owned when metadataOwned_ is true
-    // (EpdLigaturePair contains uint32_t, copied to heap in loadFromMmap).
-    freeArray(s.ligaturePairs);
+void SdCardFont::freeStyleKernClasses(PerStyle& s) {
+  // Heap-owned only for pure SD fonts (mmapDataBase_ == nullptr).
+  // For mmap fonts they alias flash (EpdKernClassEntry is fully packed — safe).
+  if (metadataOwned_ && !mmapDataBase_) {
+    freeArray(s.kernLeftClasses);
+    freeArray(s.kernRightClasses);
   }
   s.kernLeftClasses = nullptr;
-  s.kernClassesLoaded = false;
   s.kernRightClasses = nullptr;
+  s.kernClassesLoaded = false;
+}
+
+void SdCardFont::freeStyleKernLigatureData(PerStyle& s) {
+  freeStyleKernClasses(s);
+  // Ligature pairs are always heap-owned when metadataOwned_ is true
+  // (EpdLigaturePair contains uint32_t, copied to heap in loadFromMmap).
+  if (metadataOwned_) freeArray(s.ligaturePairs);
   s.ligaturePairs = nullptr;
   s.ligLoaded = false;
   // Clear dangling pointers in EpdFontData structs
@@ -187,83 +189,17 @@ void SdCardFont::freeAll() {
   mmapDataBase_ = nullptr;
 }
 
-void SdCardFont::unloadMetadata() {
-  if (!loaded_) return;
-  // For mmap-sourced fonts the heap copies can be dropped (they will be re-copied
-  // from flash by reloadMetadata) — but since the mmap data is always accessible
-  // and re-copying is cheap, keep the no-op behaviour: the heap copies stay live
-  // and there is nothing to reload. Phase lifecycle overhead is zero.
-  if (mmapDataBase_) {
-    LOG_DBG("SDCF", "unloadMetadata: mmap font — no-op (%s)", filePath_);
-    return;
+size_t SdCardFont::releaseKernClasses() {
+  // Classes read from flash cost no heap, and an arena takes no single array back.
+  if (!loaded_ || mmapDataBase_ || arena_) return 0;
+  size_t bytes = 0;
+  for (auto& s : styles_) {
+    if (!s.present || !s.kernClassesLoaded) continue;
+    bytes +=
+        (static_cast<size_t>(s.header.kernLeftEntryCount) + s.header.kernRightEntryCount) * sizeof(EpdKernClassEntry);
+    freeStyleKernClasses(s);
   }
-  for (uint8_t i = 0; i < MAX_STYLES; i++) {
-    auto& s = styles_[i];
-    if (!s.present) continue;
-    // Free fullIntervals and kern/lig tables — keeps file offsets and header counts intact.
-    // A borrowed table is the owner's to free; the borrower keeps intervalsOwner for the reload.
-    if (s.intervalsOwner < 0) {
-      freeArray(s.fullIntervals);
-    }
-    s.fullIntervals = nullptr;
-    freeStyleKernLigatureData(s);
-    // Mini data is NOT freed — it is managed per-section and is already empty at the
-    // chapter boundary where this is called.
-  }
-  LOG_DBG("SDCF", "Metadata unloaded: %s", filePath_);
-}
-
-bool SdCardFont::reloadMetadata() {
-  if (!loaded_) return false;
-  if (mmapDataBase_) {
-    LOG_DBG("SDCF", "reloadMetadata: mmap font — no-op (%s)", filePath_);
-    return true;
-  }
-
-  FsFile file;
-  if (!Storage.openFileForRead("SDCF", filePath_, file)) {
-    LOG_ERR("SDCF", "reloadMetadata: failed to open %s", filePath_);
-    return false;
-  }
-
-  for (uint8_t i = 0; i < MAX_STYLES; i++) {
-    auto& s = styles_[i];
-    if (!s.present) continue;
-
-    // A borrower re-points at its owner, which has a lower index and so was reloaded first.
-    if (s.intervalsOwner >= 0) {
-      s.fullIntervals = styles_[s.intervalsOwner].fullIntervals;
-      continue;
-    }
-
-    // Re-read fullIntervals using stored file offset
-    if (!s.fullIntervals) {
-      s.fullIntervals = allocArray<EpdUnicodeInterval>(s.header.intervalCount);
-      if (!s.fullIntervals) {
-        LOG_ERR("SDCF", "reloadMetadata: failed to alloc intervals for style %u", i);
-        file.close();
-        return false;
-      }
-      if (!file.seekSet(s.intervalsFileOffset)) {
-        LOG_ERR("SDCF", "reloadMetadata: failed to seek intervals for style %u", i);
-        file.close();
-        return false;
-      }
-      const size_t sz = s.header.intervalCount * sizeof(EpdUnicodeInterval);
-      if (file.read(reinterpret_cast<uint8_t*>(s.fullIntervals), sz) != static_cast<int>(sz)) {
-        LOG_ERR("SDCF", "reloadMetadata: failed to read intervals for style %u", i);
-        file.close();
-        return false;
-      }
-    }
-  }
-
-  file.close();
-
-  // Kern/lig tables are lazy-loaded on the next prewarm call — no need to reload eagerly.
-  // The existing loadStyleKernLigatureData() path handles this transparently.
-  LOG_DBG("SDCF", "Metadata reloaded: %s", filePath_);
-  return true;
+  return bytes;
 }
 
 void SdCardFont::clearOverflow() {

@@ -150,8 +150,6 @@ class GfxRenderer {
     if (letters != nullptr && letters->ready.count(cp) == 0) letters->unready.insert(cp);
   }
   void clearFontAccumulation() const {}
-  void dropFontMetadata() const {}
-  bool restoreFontMetadata() const { return true; }
 
   // --- Deterministic text metrics ---
   int getTextWidth(int fontId, const char* text, EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {

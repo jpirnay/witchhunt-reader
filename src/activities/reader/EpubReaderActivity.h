@@ -93,8 +93,8 @@ class EpubReaderActivity final : public Activity {
   using NavigationTarget = EpubNavigationTarget;
 
   // Phase lifecycle for memory management at chapter boundaries.
-  // READING:      normal state — section loaded, SD font metadata resident
-  // PRECOMPILING: createSectionFile running — SD font metadata temporarily dropped
+  // READING:      normal state — section loaded
+  // PRECOMPILING: a section build is running
   enum class ReaderPhase : uint8_t { READING, PRECOMPILING };
   ReaderPhase readerPhase_ = ReaderPhase::READING;
 

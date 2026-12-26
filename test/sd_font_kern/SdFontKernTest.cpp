@@ -180,3 +180,43 @@ TEST(SdFontKern, AllTwoHundredFiftyFiveClassesOnOnePage) {
     }
   }
 }
+
+// A blocking section build gives the kern classes back before it starts (EpubReaderActivity::compileSectionCache) and
+// then measures every word of the chapter with this font. What it gave back once included the interval table, which the
+// first word looks its letters up in: a crash with every font read from the card.
+TEST(SdFontKern, WordsAreMeasuredAfterTheKernClassesAreGivenBack) {
+  const std::string path = writeTemp(buildFont({{'A', 1}, {'B', 2}}, {{'B', 1}, {'C', 2}}, 2, 2));
+  SdCardFont font;
+  ASSERT_TRUE(font.load(path.c_str()));
+  EXPECT_EQ(0u, font.releaseKernClasses()) << "nothing has been drawn, so nothing is loaded";
+
+  // A page is drawn.
+  ASSERT_EQ(0, font.prewarm("ABCD", 0x01, /*metadataOnly=*/false, /*loadKernLigatureData=*/true));
+  ASSERT_EQ(kernValue(1, 1), font.getEpdFont(0)->getKerning('A', 'B'));
+
+  font.clearAccumulation();
+  EXPECT_EQ(4 * sizeof(EpdKernClassEntry), font.releaseKernClasses());
+  EXPECT_EQ(0u, font.releaseKernClasses());
+
+  // The build measures.
+  EXPECT_EQ(0, font.prewarm("ABCD", 0x01, /*metadataOnly=*/true, /*loadKernLigatureData=*/true));
+  const EpdGlyphRef a = font.getEpdFont(0)->findGlyph('A');
+  ASSERT_TRUE(static_cast<bool>(a));
+  EXPECT_EQ(0u, font.releaseKernClasses()) << "measuring loaded the kern classes";
+
+  // The next page has its kerning again.
+  ASSERT_EQ(0, font.prewarm("ABCD", 0x01, /*metadataOnly=*/false, /*loadKernLigatureData=*/true));
+  EXPECT_EQ(kernValue(1, 1), font.getEpdFont(0)->getKerning('A', 'B'));
+  EXPECT_EQ(kernValue(2, 2), font.getEpdFont(0)->getKerning('B', 'C'));
+}
+
+// A font mapped from flash reads its classes there: nothing to give back, and they must stay.
+TEST(SdFontKern, AMappedFontKeepsItsKernClasses) {
+  const std::vector<uint8_t> bytes = buildFont({{'A', 1}, {'B', 2}}, {{'B', 1}, {'C', 2}}, 2, 2);
+  const std::string path = writeTemp(bytes);
+  SdCardFont font;
+  ASSERT_TRUE(font.loadFromMmap(bytes.data(), bytes.size(), path.c_str()));
+  EXPECT_EQ(0u, font.releaseKernClasses());
+  ASSERT_EQ(0, font.prewarm("ABCD", 0x01, /*metadataOnly=*/false, /*loadKernLigatureData=*/true));
+  EXPECT_EQ(kernValue(1, 1), font.getEpdFont(0)->getKerning('A', 'B'));
+}

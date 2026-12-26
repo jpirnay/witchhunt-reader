@@ -40,8 +40,7 @@ class SdCardFont {
   // Load from a flash partition mmap pointer (e.g. from FlashFontPartition::mmap()).
   // fullIntervals and kern/lig tables are read directly from the mmap region — no
   // heap allocation for metadata.  The mmap pointer must remain valid for the
-  // lifetime of this SdCardFont.  unloadMetadata() and reloadMetadata() are no-ops
-  // for mmap-loaded fonts (metadata is always present in the flash mapping).
+  // lifetime of this SdCardFont.
   // sdPath must be the SD path of the same .cpfont — it is used by the bitmap
   // overflow handler to load glyph bitmaps from SD at draw time.
   // Returns true on success.
@@ -89,17 +88,12 @@ class SdCardFont {
   // cumulative cp set growth across pagination.
   void clearAccumulation();
 
-  // Phase lifecycle: drop all layout-phase metadata (fullIntervals + kern/lig tables)
-  // to free ~40–50 KB before createSectionFile(). File offsets are preserved so
-  // reloadMetadata() can restore everything without re-reading the file header.
-  // Mini buffers are NOT affected — those are already managed per-section.
-  // No-op if not loaded.
-  void unloadMetadata();
-
-  // Restore layout-phase metadata after createSectionFile() completes.
-  // Re-reads fullIntervals and kern/lig tables from SD using stored file offsets.
-  // Returns true on success; false leaves the font in a degraded (stub-only) state.
-  bool reloadMetadata();
+  // Give the kern-class tables back to the heap ahead of work that measures text but draws none (a
+  // section build): measuring never kerns, and the next full prewarm() reads them from the card again.
+  // The interval tables and ligature pairs stay, because the first word measured needs them.
+  // Returns the bytes freed: 0 when none were loaded, and for a font mapped from flash, which reads
+  // its classes there.
+  size_t releaseKernClasses();
 
   // Returns pointer to the managed EpdFont for a given style.
   // Returns nullptr if the style is not present.
@@ -166,8 +160,7 @@ class SdCardFont {
     // Index of the earlier style whose fullIntervals this style borrows, or -1 when the
     // table is this style's own allocation. Regular/bold/italic weights of one family
     // almost always cover the same codepoints, so the tables are byte-identical -- on a
-    // CJK font that is up to 48 KB per style. Only the owner frees; a borrower survives
-    // unloadMetadata() so reloadMetadata() can point it at the owner's new table.
+    // CJK font that is up to 48 KB per style. Only the owner frees.
     int8_t intervalsOwner = -1;
 
     // Persistent kern-class + ligature tables (lazy-loaded on first prewarm).
@@ -339,6 +332,7 @@ class SdCardFont {
   static bool allCpsCovered(const PerStyle& s, const uint32_t* codepoints, uint32_t cpCount);
   void freeStyleMiniData(PerStyle& s);
   void freeStyleAll(PerStyle& s);
+  void freeStyleKernClasses(PerStyle& s);
   void freeStyleKernLigatureData(PerStyle& s);
   void freeStyleMiniKern(PerStyle& s);
   bool loadStyleKernLigatureData(PerStyle& s, bool ligatureOnly = false);
