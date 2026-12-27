@@ -7977,6 +7977,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
                                           BuildArena::Block* drawBlock) {
   const Page& page = *ownedPage;  // freed below, before the lock is released: not read past that point
   previewIsNew_ = false;          // a page drawn here counts as a turn anyway (renderContents)
+  cutChapterNote_.drawnWithout();
   const ReaderUtils::ReaderRefreshScope readerRefresh;
   pinPageProgression();
   grayCanvasOnScreen_ = false;

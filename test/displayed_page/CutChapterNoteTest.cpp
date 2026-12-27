@@ -57,6 +57,18 @@ TEST(CutChapterNote, ALastPageThatAlreadyBearsItHoldsNoTurn) {
   EXPECT_FALSE(note.holdTurn(4, 9));
 }
 
+// The layout is changed and the chapter built anew: its pages are drawn without the note, and it is cut at the same
+// page.
+TEST(CutChapterNote, APageDrawnByABuildDoesNotBearIt) {
+  CutChapterNote note;
+  EXPECT_TRUE(note.arm(4));
+  EXPECT_TRUE(note.take(4, 9));
+  note.drawnWithout();
+  EXPECT_TRUE(note.holdTurn(4, 9)) << "the page on screen says nothing: the turn waits for it";
+  EXPECT_TRUE(note.take(4, 9));
+  EXPECT_FALSE(note.holdTurn(4, 9));
+}
+
 // The page after it can come up without a drawing of its own (a pre-rendered one), so nobody told the note.
 TEST(CutChapterNote, TheNoteOfAnotherPageDoesNotCount) {
   CutChapterNote note;

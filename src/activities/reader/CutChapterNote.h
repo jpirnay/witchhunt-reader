@@ -26,6 +26,9 @@ class CutChapterNote {
     return true;
   }
 
+  // A page is drawn that take() is not asked about, as those of a chapter being built are: none of them bears the note.
+  void drawnWithout() { page_ = -1; }
+
   // A turn on from `page`, the last one of `spine`, which is cut short. True when the note is not on that page: the
   // turn waits, and the page is drawn again with it. Not over the page from the start, whose first lines it covers.
   bool holdTurn(const int spine, const int page) {
