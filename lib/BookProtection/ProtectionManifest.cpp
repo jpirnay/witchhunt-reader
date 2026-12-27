@@ -157,14 +157,14 @@ struct RunWalk {
 void noteEntry(void* ctx, const std::string_view name, const ZipFile::FileStatSlim& stat) {
   using NameMatch = ZipFile::NameMatch;
   const auto* walk = static_cast<const RunWalk*>(ctx);
-  const auto note = [&](const bool unescape) {
-    const auto key = ZipFile::NameKey::of(name, unescape);
+  const auto note = [&](const size_t escapesFrom) {
+    const auto key = ZipFile::NameKey::of(name, escapesFrom);
     Pending* it = std::lower_bound(walk->begin, walk->end, key.folded,
                                    [](const Pending& p, const uint64_t folded) { return p.folded < folded; });
     for (; it != walk->end && it->folded == key.folded; ++it) {
-      const NameMatch match = unescape                 ? NameMatch::Escaped
-                              : it->exact == key.exact ? NameMatch::Exact
-                                                       : NameMatch::IgnoringCase;
+      const NameMatch match = escapesFrom != ZipFile::NO_ESCAPES ? NameMatch::Escaped
+                              : it->exact == key.exact           ? NameMatch::Exact
+                                                                 : NameMatch::IgnoringCase;
       if (it->match >= match) continue;
       it->match = match;
       // A zip entry stored in another way (deflated by the archive) cannot be decrypted: ZipFile
@@ -173,8 +173,11 @@ void noteEntry(void* ctx, const std::string_view name, const ZipFile::FileStatSl
       it->compressedSize = stat.method == 0 ? stat.compressedSize : 0;
     }
   };
-  note(false);
-  if (name.find('%') != std::string_view::npos) note(true);
+  note(ZipFile::NO_ESCAPES);
+  ZipFile::anyEscapesFrom(name, [&](const size_t from) {
+    note(from);
+    return false;
+  });
 }
 
 // A protection holding only the key: lets the build decrypt the stats it makes itself.

@@ -319,10 +319,50 @@ TEST_F(BookProtectionTest, OfSeveralSpellingsTheNearestIsListed) {
                 static_cast<int>(targets.size()));
       for (const std::string& name : order) {
         const auto* t = ZipFile::StatTarget::find(targets.data(), targets.data() + targets.size(), name);
-        if (t != nullptr) EXPECT_EQ(ZipFile::isEncrypted(t->stat()), name == nearest) << name;
+        if (t != nullptr) {
+          EXPECT_EQ(ZipFile::isEncrypted(t->stat()), name == nearest) << name;
+        }
       }
     }
   } while (std::next_permutation(order.begin(), order.end()));
+}
+
+// The package document's folder may be asked for as the archive has it, the names in it decoded.
+TEST_F(BookProtectionTest, AnEncryptedEntryIsKnownBehindAFolderWithEscapes) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"My%2520Book/a%20b.xhtml", kAes128}})},
+             {"My%20Book/a%20b.xhtml", encryptAes(small_.stream, key_)}});
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  EXPECT_EQ(readAll(zip, "My%20Book/a b.xhtml"), small_.plain);
+}
+
+// An archive can hold a name twice. The list, the stats of all chapters at once and a lookup mean the same one.
+TEST_F(BookProtectionTest, OfTwoEntriesOfOneNameTheFirstCounts) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a.xhtml", kAes128}, {"OEBPS/b.xhtml", kAes128}})},
+             {"OEBPS/a.xhtml", encryptAes(small_.stream, key_)},
+             {"OEBPS/a.xhtml", encryptAes(other_.stream, key_)},
+             {"OEBPS/b.xhtml", encryptAes(css_.stream, key_)}});
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  ZipFile::FileStatSlim stat{};
+  ASSERT_TRUE(zip.loadFileStatSlim("OEBPS/a.xhtml", &stat));
+  EXPECT_TRUE(ZipFile::isEncrypted(stat));
+  ZipFile::StatTarget targets[2] = {ZipFile::StatTarget::named("OEBPS/a.xhtml"),
+                                    ZipFile::StatTarget::named("OEBPS/b.xhtml")};
+  std::sort(targets, targets + 2, ZipFile::StatTarget::before);
+  std::vector<uint8_t> window(1024);
+  EXPECT_EQ(zip.fillFileStats(targets, 2, window.data(), window.size()), 2);
+  const auto* a = ZipFile::StatTarget::find(targets, targets + 2, "OEBPS/a.xhtml");
+  const auto* b = ZipFile::StatTarget::find(targets, targets + 2, "OEBPS/b.xhtml");
+  ASSERT_TRUE(a && b);
+  EXPECT_EQ(a->localHeaderOffset, stat.localHeaderOffset);
+  EXPECT_TRUE(ZipFile::isEncrypted(a->stat()));
+  EXPECT_TRUE(b->found()) << "the second of one name ended the walk";
+  EXPECT_TRUE(ZipFile::isEncrypted(b->stat()));
 }
 
 // Passed over, an encrypted entry would be shown as its ciphertext.

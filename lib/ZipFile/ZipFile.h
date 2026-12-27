@@ -81,15 +81,32 @@ class ZipFile {
   // How an entry's name fits the path asked for, the better the higher.
   enum class NameMatch : uint8_t { None, Escaped, IgnoringCase, Exact };
 
+  // From where on "%20" in a name stands for a space: nowhere.
+  static constexpr size_t NO_ESCAPES = std::string_view::npos;
+
   // A name as lookUp() compares it, for a caller that knows the names it looks for only by a table of these: whoever
   // tells apart what an entry is has to know it under every name that lookUp() finds it by. `folded` is the same for
-  // two names that match but for their case, `exact` tells whether their case is the same too. With `unescape` of what
-  // the escapes of an entry's name stand for.
+  // two names that match but for their case, `exact` tells whether their case is the same too. Escapes stand for
+  // something from `escapesFrom` on, see anyEscapesFrom().
   struct NameKey {
     uint64_t folded = 0;
     uint16_t exact = 0;
-    static NameKey of(std::string_view name, bool unescape = false);
+    static NameKey of(std::string_view name, size_t escapesFrom = NO_ESCAPES);
   };
+
+  // The places from which on the escapes of an entry's name may count: its start, or behind a folder, because the one
+  // of the package document may be asked for as the archive has it, where the names in it are decoded. Until `visit`
+  // returns true, and then returns true.
+  template <typename Visit>
+  static bool anyEscapesFrom(const std::string_view entry, Visit&& visit) {
+    for (size_t from = 0; entry.find('%', from) != std::string_view::npos;) {
+      if (visit(from)) return true;
+      const size_t slash = entry.find_first_of("/\\", from);
+      if (slash == std::string_view::npos) break;
+      from = slash + 1;
+    }
+    return false;
+  }
 
   // What a lookup by name found out. Unreadable: the card, or the memory, did not let it look, twice over. That says
   // nothing about the archive, so nobody keeps an answer made from it.
@@ -284,7 +301,8 @@ class ZipFile {
   // StatTarget::before; a caller with more names than it has table for walks once per table-full.
   // The walk reads through `window` (null: straight from the file, a dozen card calls per entry),
   // which the caller owns so that several walks share one. Returns the number of targets matched;
-  // the walk stops once that reaches `count`.
+  // the walk stops once that reaches `count`. Those not matched are looked for once more among the names
+  // with escapes, if there are any (isEscapedName).
   int fillFileStats(StatTarget* targets, size_t count, uint8_t* window, size_t windowBytes);
   // Due to the memory required to run each of these, it is recommended to not preopen the zip file for multiple
   // These functions will open and close the zip as needed

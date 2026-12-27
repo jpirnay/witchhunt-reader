@@ -134,7 +134,7 @@ TEST_F(ZipEscapedNames, ANameThatIsThereCostsNoSecondWalk) {
   EXPECT_EQ(cost("OEBPS/Kapitel 1700.xhtml").entries, 2u * 1701u);
 }
 
-// The stats of many names at once (a long book's chapters), in one walk.
+// The stats of many names at once (a long book's chapters).
 class ZipEscapedNamesAtOnce : public ZipEscapedNames {
  protected:
   // The entries found for `wanted`, by their data's size; 0 for none.
@@ -160,7 +160,7 @@ class ZipEscapedNamesAtOnce : public ZipEscapedNames {
   int count_ = 0;
 };
 
-TEST_F(ZipEscapedNamesAtOnce, AreFoundInOneWalk) {
+TEST_F(ZipEscapedNamesAtOnce, AreFoundInASecondWalk) {
   std::vector<std::string> names, wanted;
   std::vector<uint32_t> right;
   for (int i = 0; i < 300; i++) {
@@ -171,7 +171,15 @@ TEST_F(ZipEscapedNamesAtOnce, AreFoundInOneWalk) {
   write(names);
   EXPECT_EQ(sizes(wanted), right);
   EXPECT_EQ(count_, 300);
+  EXPECT_EQ(zipScanStats().walks, 2u);
+  // Names that are right, and one that is missing: none for them.
+  EXPECT_EQ(sizes(names), right);
   EXPECT_EQ(zipScanStats().walks, 1u);
+  write(wanted);
+  wanted.push_back("My Book/none.xhtml");
+  sizes(wanted);
+  EXPECT_EQ(count_, 300);
+  EXPECT_EQ(zipScanStats().walks, 1u) << "no entry has an escape";
 }
 
 TEST_F(ZipEscapedNamesAtOnce, TheEntryOfThatVeryNameComesFirst) {
