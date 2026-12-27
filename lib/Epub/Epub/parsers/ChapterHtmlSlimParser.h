@@ -168,6 +168,17 @@ inline size_t& pagesLeft() {
   static size_t left = SIZE_MAX;
   return left;
 }
+// The same for the page's text block (startNewTextBlock), which one build makes once and uses again for each paragraph.
+inline size_t& textBlocksLeft() {
+  static size_t left = SIZE_MAX;
+  return left;
+}
+inline bool textBlockFault() {
+  size_t& left = textBlocksLeft();
+  if (left == 0) return true;
+  if (left != SIZE_MAX) --left;
+  return false;
+}
 // How many page breaks the fit tests that run before a line or a grid row is laid out (beforeLineHook, the row
 // packer's) take before they skip one, as if it had found room. SIZE_MAX (the default): they never do. Drives the
 // arena build's stop when the later fit test disagrees (stopOnLinesPastTheirPage).
@@ -2005,8 +2016,8 @@ class ChapterHtmlSlimParser final : public Print {
   //   parser.setup(totalInflatedSize);
   //   epub->readItemContentsToStream(href, parser, ...);
   //   parser.finalize();
-  // Returns false from setup() on parser allocation failure; check streamSucceeded()
-  // after finalize() to detect a parse error mid-stream.
+  // Returns false from setup() when the heap has no room for the SAX parser or the first
+  // text block; check streamSucceeded() after finalize() to detect a parse error mid-stream.
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }

@@ -3534,8 +3534,8 @@ void ChapterHtmlSlimParser::holdBottomSpacing(BlockStyle& style, const bool floa
 }
 
 void ChapterHtmlSlimParser::applyHeldBottomSpacing(const HeldBottomSpacing& held) {
-  if (!currentTextBlock) return;
   if (partWordBufferIndex > 0) flushPartWordBuffer();
+  if (!currentTextBlock) return;
   BlockStyle style = currentTextBlock->getBlockStyle();
   if (currentTextBlock->isEmpty()) {
     // Nothing of the element is left to lay out (it was empty, or ended in an image or a table):
@@ -3710,19 +3710,24 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
   if (currentTextBlock) {
     currentTextBlock->reset(blockStyleWithIndent);
   } else {
-    currentTextBlock.reset(new (std::nothrow) ParsedText(extraParagraphSpacing, blockHyphenates(), blockStyleWithIndent,
-                                                         bionicReadingEnabled));
-    if (currentTextBlock) currentTextBlock->lendLayoutScratch(&layoutScratch_);
+#ifdef PAGE_FAULT_INJECTION
+    if (!textBlockFault())
+#endif
+      currentTextBlock.reset(new (std::nothrow) ParsedText(extraParagraphSpacing, blockHyphenates(),
+                                                           blockStyleWithIndent, bionicReadingEnabled));
+    if (!currentTextBlock) {
+      stopForHeap("the text block", sizeof(ParsedText));
+      return;
+    }
+    currentTextBlock->lendLayoutScratch(&layoutScratch_);
   }
-  if (currentTextBlock) {
-    currentTextBlock->setHyphenationEnabled(blockHyphenates());  // the reused block's, too
-    currentTextBlock->setTypography(typography_);
-    currentTextBlock->setShapingLatch(&shapingDegradedAny_);
-    currentTextBlock->setVertical(vertical_);
-    currentTextBlock->setBackupFont(backupFont_.get());
-    currentTextBlock->setCodeHang(codeStyle_);
-    currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
-  }
+  currentTextBlock->setHyphenationEnabled(blockHyphenates());  // the reused block's, too
+  currentTextBlock->setTypography(typography_);
+  currentTextBlock->setShapingLatch(&shapingDegradedAny_);
+  currentTextBlock->setVertical(vertical_);
+  currentTextBlock->setBackupFont(backupFont_.get());
+  currentTextBlock->setCodeHang(codeStyle_);
+  currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
   splitKeptTokens_ = 0;  // a new block has had no split
   splitTextBytes_ = 0;
   applySplitCapacity();
@@ -5415,6 +5420,7 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
         self->startNewTextBlockWithinElements(self->lineFeedBlockStyle());
         self->blockEndsAtLineFeed_ = false;
         self->nextWordContinues = false;
+        if (self->streamFailed) return;  // and with the build its text block may be gone
         continue;
       }
       // Spaces and tabs the text keeps (pre, pre-wrap, break-spaces): the run up to the next other character is one
@@ -6148,6 +6154,7 @@ bool ChapterHtmlSlimParser::setup(const size_t totalInflatedSize) {
                          : static_cast<CssTextAlign>(this->paragraphAlignment);
   paragraphAlignmentBlockStyle.alignment = align;
   startNewTextBlock(paragraphAlignmentBlockStyle);
+  if (!currentTextBlock) return false;
 
   // Handle HTML entities (like &nbsp;) that aren't in XML spec or DTD.
   // Using DefaultHandlerExpand preserves normal entity expansion from DOCTYPE.

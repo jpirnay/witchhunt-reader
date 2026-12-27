@@ -4,6 +4,7 @@
 // rest made it with nothrow new and carried on with no page, to dereference it a few lines on. PAGE_FAULT_INJECTION
 // refuses the n-th page (ChapterHtmlSlimParser::ensurePage). ELEMENT_FAULT_INJECTION does the same for the n-th element
 // a page takes (ChapterHtmlSlimParser::addPageElement): `Page::elements` grew with a bare push_back, which aborts too.
+// The page's text block came from a nothrow new whose refusal nothing took note of: textBlocksLeft().
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -62,6 +63,20 @@ struct PagesLeft {
   ~PagesLeft() { pagesLeft() = SIZE_MAX; }
   PagesLeft(const PagesLeft&) = delete;
   PagesLeft& operator=(const PagesLeft&) = delete;
+};
+
+// Restores "never refuse" however the test ends.
+struct TextBlocksLeft {
+  explicit TextBlocksLeft(const size_t blocks, const size_t lines = SIZE_MAX) {
+    textBlocksLeft() = blocks;
+    textLinesLeft() = lines;
+  }
+  ~TextBlocksLeft() {
+    textBlocksLeft() = SIZE_MAX;
+    textLinesLeft() = SIZE_MAX;
+  }
+  TextBlocksLeft(const TextBlocksLeft&) = delete;
+  TextBlocksLeft& operator=(const TextBlocksLeft&) = delete;
 };
 
 // Restores "never refuse" however the test ends.
@@ -207,6 +222,40 @@ TEST_F(PageHeap, ARefusedPageNeverAborts) {
           if (allowed > 0 && !(cut.ok && cut.truncated)) std::exit(1);
         }
         std::exit(0);
+      },
+      testing::ExitedWithCode(0), "");
+}
+
+// The block the page's text is gathered in, made once before the chapter is read. Refused, the build went on without
+// it: every word was dropped, and the next <br> or kept line feed read the block that was not there, which restarts the
+// reader.
+TEST_F(PageHeap, ARefusedTextBlockDoesNotStartTheBuild) {
+  const std::string chapters[] = {"<p>one<br/>two</p>", "<pre>one\ntwo\nthree</pre>", "<p>one</p><p>two</p>", body()};
+  for (const std::string& chapter : chapters) {
+    SCOPED_TRACE(chapter.substr(0, 40));
+    ASSERT_TRUE(build(SIZE_MAX, chapter).ok);
+    EXPECT_EXIT(
+        {
+          const TextBlocksLeft guard(0);
+          std::exit(build(SIZE_MAX, chapter).ok ? 1 : 0);
+        },
+        testing::ExitedWithCode(0), "");
+  }
+}
+
+// A line the heap refuses ends the build and its text block with it. The rest of the text the SAX parser had in hand
+// went on, asked for a new block, and read it where that was refused as well.
+TEST_F(PageHeap, ARefusedLineEndsTheTextInHandToo) {
+  std::string chapter = "<pre>";
+  for (int i = 0; i < 40; ++i) chapter += word(i) + "\n";
+  chapter += "</pre>";
+  ASSERT_TRUE(build(SIZE_MAX, chapter).ok);
+  EXPECT_EXIT(
+      {
+        const TextBlocksLeft guard(1, 20);
+        const Built cut = build(SIZE_MAX, chapter);
+        const bool prefix = cut.words.size() <= 20 && (cut.words.empty() || cut.words.front() == word(0));
+        std::exit(cut.ok && cut.truncated && prefix ? 0 : 1);
       },
       testing::ExitedWithCode(0), "");
 }
