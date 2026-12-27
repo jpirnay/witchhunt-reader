@@ -113,6 +113,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A chapter with an error in its markup** is shown up to the error (#1340). The last page before it was lost, with the
   rows of a table still open there, and a chapter with the error on its first page did not open. The text after the error
   stays missing.
+- **A plain "&" or a character written as `&eacute;` no longer ends anything** (#1397). At "AT&T" the chapter ended, at
+  "Q&A" the table of contents, and a book titled "Tom & Jerry" did not open. A picture whose description held such a
+  character was missing.
 - **A chapter keeps its pages until a better layout is on the card** (#1398). When laying it out again failed, or the
   power went, the pages were gone. A chapter without its book's style for want of memory was laid out anew at every
   entry.
@@ -142,6 +145,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   to 15 KB on a page with many notes.
 - **Footnote texts survive a power cut** while the reader collects them (#1388). The book had lost them until its cache
   was cleared.
+- **Note texts in the page** (**Inline Footnote Previews**) come back when the card or the memory failed while the chapter
+  was laid out (#1418). It kept its bare markers for good.
 - **XTC books list all their chapters** (#1389). The list and Next Section ended at the 200th.
 - **Go to printed page works in EPUB 2 books too** (#1380), and the status bar shows their printed page numbers. Both
   came from EPUB 3 books only.
@@ -153,6 +158,12 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A font picked on the Layout tab** is kept when the reader goes to sleep or Home with the bars still open.
 - **A bookmark is saved as soon as you set it** (#1348). It went to the card when the book was closed, and a restart, a
   crash or an empty battery before that lost every bookmark of the session. A book holds up to 1,000 bookmarks.
+- **A bookmark set while its chapter is still being laid out** stays with its text (#1404). When you closed the book or
+  changed the text size before that was done, it could end up on another page.
+- **The list of all bookmarks** has room for any number of books and bookmarks (#1390). From 1,000 books with bookmarks on
+  it was empty, and by calculation, closing a book with several hundred bookmarks could restart the X3 and X4.
+- **One percentage for the place in a book** (#1405): the sleep screen and the reader menu show the number of the status
+  bar. The same page could say 15 % in one and 11 % in the other. 100 % no longer comes before the last page.
 - **Bookmarks on Home** are named after their chapter instead of "Section 3".
 - **Dictionary:** *dell'acqua*, *un'altra* and *lorsqu'il* find the word after the apostrophe, *they're* the word
   before it.
@@ -223,14 +234,22 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   stayed where it was, and the message about it was painted over at once. A moved book keeps its row under the new path,
   a deleted one leaves the list, and such messages stay until you press a key.
 - **The settings are called Font Family and Font Size** now, since they count for text files too.
-- **The Library says when a list is not complete** (#1345): `64+` for **Search all folders**, `1024+` for **Search**, and
-  `2000+` for **New** and **Authors** on a card with more books. Such a list looked like all there is.
+- **Both searches in the file browser list every match** (#1395). **Search** ended at 1,024 and **Search all folders** at
+  64. **Back** stops a search and shows what it has found so far, with a plus sign after the number.
+- **The Library says when a list is not complete** (#1345, #1395): `2000+` for **New** and **Authors** on a card with more
+  books, and a plus sign when a folder could not be read. Such a list looked like all there is.
 - **More than 128 font families on the card:** the font list says that it is not whole (#1391). By calculation, about
   110 families could restart the X3; the reader now reads them one by one.
 - **Paging back in a list shows every row** (#1360). In the Settings, the row before nearly every heading was passed over.
 - **Sleep pictures of your own** are picked from a folder of any size, **Random** or **Sequential** (#1353). Several
   hundred of them could restart the X3 and X4 at every sleep. **Set Sleep** saves the picture you see, and when that fails
   you keep the one you had. **Sequential** starts once from the first picture after the update.
+- **The book's details on the sleep screen** stand in their white, gray or black band on PNG pictures too (#1405). Black
+  text lay straight on the picture and could not be read on dark parts.
+- **"Connecting to saved Wi-Fi" no longer stays in the sleep picture** or on the page after waking (#1408), when a plugin
+  uses Wi-Fi as the reader goes to sleep.
+- **The statistics say when the card failed** (#1422) instead of "no data", which looked as if your reading times were
+  gone.
 - **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
   long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
   its name stands below it. Held sideways, a question on the Murphy could lose its last answer.
@@ -247,10 +266,11 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **An update that does not start gives way to the version before it**, and the reader says so once. This works from the
   first update made with 2.60 on.
 - **Settings and passwords survive a power cut** in the middle of a save.
-- **A power cut or a card error no longer damages other files** (#1363, #1379). When it came while a file was saved, renamed
-  or deleted, another file could lose its content later, or the books behind it in the folder were gone from every list. On
-  a full card, a new book could keep neither its place nor its bookmarks, and with exFAT the reader could hang at its next
-  save. This does not repair a card that is damaged already: have a computer check it (on Windows `chkdsk /f`).
+- **A power cut or a card error no longer damages other files** (#1363, #1379, #1402). When it came while a file was
+  saved, renamed or deleted, another file could lose its content later, or the books behind it in the folder were gone
+  from every list. On a full card, a new book could keep neither its place nor its bookmarks, and with exFAT the reader
+  could hang at its next save. This does not repair a card that is damaged already: have a computer check it (on Windows
+  `chkdsk /f`).
 - **A book's place, bookmarks and settings stay** when the power goes or the card fails while the reader tidies that book's
   cache (#1364, #1370). For a copy-protected book, one failed read could delete them all.
 - **A book sent again with other capital letters in its name**, such as `Dune.epub` over `dune.epub`, keeps its place,
@@ -264,6 +284,14 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Every book that Optimize or the text converter replaces is kept** (#1327), with `.bak` behind its name, the next one
   with `.bak2` and so on. From the second time on, the replaced book was lost. The copies take room on the card: delete
   the ones you no longer need.
+- **A power cut while Optimize or the text converter replaces a book** no longer makes it vanish from the lists (#1409). It
+  was on the card only as `.bak`; now the next start gives it its name back.
+- **An upload never replaces a file without asking** (#1395). When the reader could not list the folder, the web page sent
+  the file over the one on the card.
+- **A list of files that breaks off** is reported as an error, on the web page and over WebDAV (#1395). It looked complete,
+  and a program that syncs could take the missing files for deleted ones.
+- **The web page finds the files inside a book as the reader does** (#1414). With a space or a special character in their
+  names, the Font Manager missed fonts, and the image picker did not know the cover and mixed up the order.
 - **Downloads go on where they broke off** instead of starting over.
 - **Before sleep, the reader tries your other saved networks** when the last one is out of range (#1205), and a press of
   Power interrupts it and the KOReader sync.
@@ -272,6 +300,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   takes the old one's place and keeps yours.
 - **Find more by this author**, on the screen after a book's last page, no longer restarts the reader (#1362). It did
   with catalogs whose first page the reader had not kept from an earlier visit.
+- **Catalogs with long lists open whole** (#1378), such as the author list of calibre-web. They ended after 2,000
+  entries and, by calculation, could restart the X3 and X4. **Back** ends a page that is still loading.
 - **Borrowing a library book again** keeps the earlier loan until the new one is unlocked (#1361). After a wrong or
   cancelled passphrase, no loan was left that opened.
 - **Phone hotspots on some mobile networks** let the reader through: every connection timed out there.
