@@ -309,6 +309,10 @@ TEST(SaxParser, ANumberIsReadHoweverItIsWritten) {
     // No characters: U+FFFD, as in a browser.
     EXPECT_EQ(lineOf("<p>&#0;-&#xD83D;-&#x110000;-&#99999999999999999;</p>", resolves),
               "<p>\xEF\xBF\xBD-\xEF\xBF\xBD-\xEF\xBF\xBD-\xEF\xBF\xBD</p>");
+    // Numbers of a Windows PC's characters, as HTML reads them. 129 is none there.
+    EXPECT_EQ(lineOf("<p>&#147;It&#146;s&#x94; &#151; &#128;5&#133; &#0159;&#160;&#129;</p>", resolves),
+              "<p>\xE2\x80\x9CIt\xE2\x80\x99s\xE2\x80\x9D \xE2\x80\x94 \xE2\x82\xAC"
+              "5\xE2\x80\xA6 \xC5\xB8\xC2\xA0\xC2\x81</p>");
     // No numbers.
     EXPECT_EQ(lineOf("<p>&#; &#x; &#12a; &#xyz; &#5</p>", resolves), "<p>&#; &#x; &#12a; &#xyz; &#5</p>");
   }
