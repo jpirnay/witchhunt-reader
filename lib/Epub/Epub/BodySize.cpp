@@ -133,7 +133,7 @@ Detected detect(const Epub& epub, GfxRenderer& renderer, const int fontId, Build
   if (resident) {
     rules = scratch->reserveBlock();
     css->setIndexArena(scratch);
-    const size_t room = css->loadFromCache() ? scratch->capacity() - scratch->used() : 0;
+    const size_t room = css->loadFromCache() && !css->missedRules() ? scratch->capacity() - scratch->used() : 0;
     while (cap > kMinReadBytes && parseBytes(cap) > room) cap = std::max(cap / 2, kMinReadBytes);
     if (parseBytes(cap) > room) {
       css->setIndexArena(nullptr);
@@ -176,7 +176,7 @@ Detected detect(const Epub& epub, GfxRenderer& renderer, const int fontId, Build
   }
 
   // Short of heap, the resolver skips the rules it would read from the card: the sizes counted would be wrong.
-  const bool missedRules = css->getResolveStats().lowHeapSkips != 0 && !css->isArenaResident();
+  const bool missedRules = css->missedRules();
   if (resident) css->setIndexArena(nullptr);
   css->clearCaches(/*evictEverything=*/true);  // the resolver's caches go back to the heap, the views into the region
   if (resident) scratch->release(rules);

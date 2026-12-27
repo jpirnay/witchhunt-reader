@@ -469,7 +469,8 @@ the reader, three ways to add one, and the language packs, which are no fonts an
 their own.
 
 **Installed fonts** lists the font families on the card, with their sizes (a TrueType or OpenType
-family shows "all sizes"), and deletes the ones you no longer use.
+family shows "all sizes"), and deletes the ones you no longer use. The reader lists up to 128 families, the
+first ones by name; with more on the card the count ends in "+" and a line below the list says so.
 
 **Download fonts** lists the reading fonts in the online catalog. **Download** installs one, **Update**
 appears when a newer version is available (the number beside the menu entry counts them), and

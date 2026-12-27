@@ -185,6 +185,30 @@ TEST_F(UpdateTrial, AConfirmedUpdateLeavesNoHandlerBehind) {
   EXPECT_EQ(boot_model::shutdownHandlers(), 0);
 }
 
+// On a C3 the app, the UI language and the reader's font share the flash MMU's 128 pages, and a font laid out under the
+// firmware before can hold the last one from Home on: ESP-IDF's own confirmation, which maps the record, then fails.
+TEST_F(UpdateTrial, AnUpdateIsConfirmedWithoutAFreeMapPage) {
+  update();
+  ASSERT_EQ(startAfter(boot_model::plannedRestart), kUpdate);
+  fake_flash::chip().freeMapPages = 0;
+  update_trial::confirm();
+  EXPECT_FALSE(update_trial::running());
+  EXPECT_EQ(startAfter(boot_model::crash), kUpdate) << "the reset undid an update that ran";
+}
+
+// Unconfirmed, each sleep of a reader in use counted as one more start without a first screen.
+TEST_F(UpdateTrial, AnUpdateInUseIsNotUndoneByItsSleeps) {
+  update();
+  fake_flash::chip().freeMapPages = 0;
+  int slot = startAfter(boot_model::plannedRestart);
+  for (int day = 0; day < 3 * update_trial::kForgivenStops; ++day) {
+    ASSERT_EQ(slot, kUpdate) << "after " << day << " sleeps";
+    update_trial::confirm();
+    update_trial::beforeSleep();
+    slot = startAfter(boot_model::coldStart);
+  }
+}
+
 // Not tried again and again in the same start, where every pass of the loop would erase flash.
 TEST_F(UpdateTrial, AConfirmationThatCouldNotBeWrittenIsMadeAtTheNextStart) {
   update();

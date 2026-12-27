@@ -31,7 +31,6 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnoteShape.cpp
   ${REPO_ROOT}/lib/Epub/Epub/EpubImageManifest.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearch.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearchHitFile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/css/CssParser.cpp
@@ -166,6 +165,7 @@ add_executable(EpubPipelineTest
   ParsedTextOffsetTest.cpp
   LowHeapLoadTest.cpp
   LongChapterPageTablesTest.cpp
+  LongNamesTest.cpp
   TableCellTextHeapTest.cpp
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
@@ -209,6 +209,7 @@ add_executable(EpubPipelineTest
   PrefixedPackageTest.cpp
   BlockElementsTest.cpp
   CapitalTagsTest.cpp
+  EntityTest.cpp
   CellAlignmentLayoutTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
@@ -276,6 +277,7 @@ add_executable(EpubPipelineTest
   LentTableLayoutTest.cpp
   GridTablePageFlowTest.cpp
   TableColumnsTest.cpp
+  StyleMemoLayoutTest.cpp
   PageLineArenaTest.cpp
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.

@@ -35,6 +35,7 @@
 #include "network/WifiJoinTally.h"
 #include "util/PluginEvents.h"
 #include "util/QrUtils.h"
+#include "util/ToggleNotice.h"
 
 namespace {
 
@@ -1371,8 +1372,14 @@ void WifiSelectionActivity::renderCaptivePortal() const {
 }
 
 // A network the reader just typed a password for: ask whether to keep it. Either answer finishes
-// the selection connected; Back answers No.
+// the selection connected; Back answers No. With the list full there is nothing to ask: Yes kept
+// nothing and said nothing, and the password was asked for again the next time.
 void WifiSelectionActivity::askToSavePassword() {
+  if (!WIFI_STORE.hasRoomFor(selectedSSID)) {
+    ToggleNotice::showMessage(tr(STR_WIFI_LIST_FULL), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
+    onComplete(true);
+    return;
+  }
   state = WifiSelectionState::SAVE_PROMPT;
   ConfirmationActivity::Question question;
   question.title = tr(STR_CONNECTED);
@@ -1384,7 +1391,10 @@ void WifiSelectionActivity::askToSavePassword() {
                          [this](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              RenderLock lock(*this);
-                             WIFI_STORE.addCredential(selectedSSID, enteredPassword);
+                             if (!WIFI_STORE.addCredential(selectedSSID, enteredPassword)) {
+                               ToggleNotice::showMessage(tr(STR_SD_CARD_ERROR), ToggleNotice::Stays::MustBeSeen,
+                                                         /*afterFrame=*/true);
+                             }
                            }
                            onComplete(true);
                          });
