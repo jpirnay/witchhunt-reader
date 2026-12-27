@@ -246,7 +246,7 @@ class Section {
   // ChapterHtmlSlimParser::setAnchorSpillPath for why.
   std::string getAnchorSpillPath() const;
   // Appends the anchor spill at `spillPath` to the open section file `out`, verbatim.
-  static bool copyAnchorSpill(FsFile& out, const std::string& spillPath);
+  static bool copyAnchorSpill(serialization::BufferedFileWriter& out, const std::string& spillPath);
   // Computes the image base path for extract images related to this specific section variant
   // Directory prefix for extracted source images. Content-keyed by the caller (see
   // ChapterHtmlSlimParser), so one extraction serves every layout variant.

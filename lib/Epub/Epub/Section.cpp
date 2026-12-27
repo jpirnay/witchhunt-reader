@@ -778,7 +778,7 @@ std::string Section::getAnchorSpillPath() const {
 //
 // serialization::copyBytes is shared with the footnote preview store, which parks and splices its
 // hash index the same way and for the same reason.
-bool Section::copyAnchorSpill(FsFile& out, const std::string& spillPath) {
+bool Section::copyAnchorSpill(serialization::BufferedFileWriter& out, const std::string& spillPath) {
   FsFile in;
   if (!Storage.openFileForRead("SCT", spillPath, in)) {
     return false;
@@ -1654,8 +1654,9 @@ struct Section::BuildState {
   // The pages on their way to `file`. A page is some 150 fields of a few bytes; this gathers them and sends them to
   // the card in whole sectors (BufferedFileWriter::writeWholeSectors). Made when the parse starts (runBuildParse, after
   // the note-preview resolve); until then the file holds only its header, and no page can be loaded. A page loaded
-  // mid-build is sent first (loadPageFromActiveBuild), and runBuildFinalize sends the rest before it reads or patches
-  // the file. A build that never reaches finalize leaves a file nothing reads, so what is still here then is dropped.
+  // mid-build is sent first (loadPageFromActiveBuild), and runBuildFinalize sends the rest, with the tables behind the
+  // pages, before it reads or patches the file. A build that never reaches finalize leaves a file nothing reads, so
+  // what is still here then is dropped.
   std::optional<serialization::BufferedFileWriter> pageWriter;
   // Parse-result flags, set by runBuildParse and consumed by runBuildFinalize.
   bool streamOk = false;
@@ -2621,16 +2622,20 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 
 Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   ChapterHtmlSlimParser& visitor = *st.visitor;
-  // The pages still in the writer go out before anything below reads or patches the file.
-  const bool pagesWritten = !st.pageWriter || st.pageWriter->flush();
-  st.pageWriter.reset();
-  if (!pagesWritten) {
-    LOG_ERR("SCT", "createSectionFile spine=%d: writing the last pages failed", spineIndex);
+  // A build that ends here without success leaves no file: one short of its pages or tables would be read as the
+  // chapter.
+  const auto dropFile = [&] {
+    if (st.pageWriter) st.pageWriter->discard();
+    st.pageWriter.reset();
     file.close();
     Storage.remove(filePath.c_str());
-    if (st.cssParser) {
-      st.cssParser->clear();
-    }
+    if (st.cssParser) st.cssParser->clear();
+  };
+  if (visitor.anchorsLost()) {
+    // Kept, the file would say for good that the chapter has no ids: every link into it, and every contents entry
+    // inside it, would lead to its first page.
+    LOG_ERR("SCT", "The card did not take the ids of spine %d", spineIndex);
+    dropFile();
     return BuildPhaseResult::Failed;
   }
   const bool parseComplete = st.streamOk && st.finalizeOk && st.parserStreamOk;
@@ -2653,27 +2658,21 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
               "Parse failed with embedded CSS enabled; retrying section creation with embeddedStyle=0 "
               "(stream=%d finalize=%d parser=%d)",
               st.streamOk ? 1 : 0, st.finalizeOk ? 1 : 0, st.parserStreamOk ? 1 : 0);
-      file.close();
-      Storage.remove(filePath.c_str());
-      if (st.cssParser) {
-        st.cssParser->clear();
-      }
+      dropFile();
       // Ask the entry function to restart the whole build with embeddedStyle disabled.
       return BuildPhaseResult::RetryNoCss;
     } else {
       LOG_ERR("SCT", "Failed to parse XML and build pages (stream=%d finalize=%d parser=%d)", st.streamOk ? 1 : 0,
               st.finalizeOk ? 1 : 0, st.parserStreamOk ? 1 : 0);
-      file.close();
-      Storage.remove(filePath.c_str());
-      if (st.cssParser) {
-        st.cssParser->clear();
-      }
+      dropFile();
       return BuildPhaseResult::Failed;
     }
   }
   const uint32_t fileSize = static_cast<uint32_t>(st.inflatedSize);
 
-  const uint32_t lutOffset = file.position();
+  // Made when the parse starts, so a chapter with a page, or a whole parse, has it.
+  serialization::BufferedFileWriter& out = *st.pageWriter;
+  const uint32_t lutOffset = out.position();
   bool hasFailedLutRecords = false;
   // Write LUT. 0 marks a failed onPageComplete; 0xFFFFFFFF is what FsFile::position()
   // degenerates to on a broken handle — neither must ever reach the cache file, where
@@ -2683,18 +2682,17 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       hasFailedLutRecords = true;
       break;
     }
-    serialization::writePod(file, pos);
+    out.writePod(pos);
   }
 
   if (hasFailedLutRecords) {
     LOG_ERR("SCT", "Failed to write LUT due to invalid page positions");
-    file.close();
-    Storage.remove(filePath.c_str());
+    dropFile();
     return BuildPhaseResult::Failed;
   }
 
   // Write anchor-to-page map for fragment navigation (TOC + footnote targets)
-  const uint32_t anchorMapOffset = file.position();
+  const uint32_t anchorMapOffset = out.position();
   const auto& anchors = visitor.getAnchors();
 
 #if SCT_HEAP_TRACE
@@ -2723,55 +2721,60 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // recorded in. Normally one of the two is empty -- everything spills, or (if the spill would
   // not open) everything is resident -- but writing both unconditionally means the map is right
   // even if a build ever splits between them, rather than silently dropping one side.
-  serialization::writePod(file, visitor.getAnchorCount());
+  out.writePod(visitor.getAnchorCount());
   const uint16_t spilled = static_cast<uint16_t>(visitor.getAnchorCount() - anchors.size());
-  if (spilled > 0 && !copyAnchorSpill(file, visitor.getAnchorSpillPath())) {
+  if (spilled > 0 && !copyAnchorSpill(out, visitor.getAnchorSpillPath())) {
     // The records the count promises are not there. Anything downstream would read the printed
     // page map that follows as anchor entries, so fail the build rather than cache a file whose
     // anchor map runs off its own end.
     LOG_ERR("SCT", "Failed to copy anchor spill into the section cache");
-    file.close();
-    Storage.remove(filePath.c_str());
+    dropFile();
     return BuildPhaseResult::Failed;
   }
   for (const auto& [anchor, page] : anchors) {
-    serialization::writeString(file, anchor);
-    serialization::writePod(file, page);
+    out.writeString(anchor);
+    out.writePod(page);
   }
 
   // Write printed page label map for EPUB pagebreak markers.
-  const uint32_t pageBreakMapOffset = file.position();
-  serialization::writePod(file, static_cast<uint16_t>(visitor.pageBreakLabelCount()));
-  visitor.forEachPageBreakLabel([this](const uint16_t page, const char* label, const size_t len) {
+  const uint32_t pageBreakMapOffset = out.position();
+  out.writePod(static_cast<uint16_t>(visitor.pageBreakLabelCount()));
+  visitor.forEachPageBreakLabel([&out](const uint16_t page, const char* label, const size_t len) {
     // Byte-for-byte what serialization::writeString writes: u32 length, then the bytes.
-    serialization::writePod(file, page);
-    serialization::writePod(file, static_cast<uint32_t>(len));
-    file.write(reinterpret_cast<const uint8_t*>(label), len);
+    out.writePod(page);
+    out.writePod(static_cast<uint32_t>(len));
+    out.write(label, len);
   });
 
   // Write per-page paragraph LUT: count + array of {visibleTextOffset(u32), paragraphIndex(u16), listItemIndex(u16)}.
-  const uint32_t paragraphLutOffset = file.position();
+  const uint32_t paragraphLutOffset = out.position();
   const auto& paragraphLut = visitor.getParagraphLutPerPage();
   if (paragraphLut.size() != static_cast<size_t>(pageCount)) {
     LOG_ERR("SCT", "Paragraph LUT size mismatch: lut=%u pageCount=%u", static_cast<uint32_t>(paragraphLut.size()),
             static_cast<uint32_t>(pageCount));
-    file.close();
-    Storage.remove(filePath.c_str());
+    dropFile();
     return BuildPhaseResult::Failed;
   }
-  serialization::writePod(file, static_cast<uint16_t>(paragraphLut.size()));
+  out.writePod(static_cast<uint16_t>(paragraphLut.size()));
   for (const auto& entry : paragraphLut) {
-    serialization::writePod(file, entry.visibleTextOffset);
-    serialization::writePod(file, entry.paragraphIndex);
-    serialization::writePod(file, entry.listItemIndex);
+    out.writePod(entry.visibleTextOffset);
+    out.writePod(entry.paragraphIndex);
+    out.writePod(entry.listItemIndex);
   }
+
+  // Asked once for all of it, the last pages too: the writer remembers what the card refused.
+  if (!out.flush()) {
+    LOG_ERR("SCT", "createSectionFile spine=%d: writing the last pages and the tables failed", spineIndex);
+    dropFile();
+    return BuildPhaseResult::Failed;
+  }
+  st.pageWriter.reset();
 
   // Patch header with final parseComplete/pageCount and offsets.
   const size_t headerPatchStart = header::kParseComplete;
   if (!file.seek(headerPatchStart)) {
     LOG_ERR("SCT", "Failed to seek to section header patch offset %u", header::kParseComplete);
-    file.close();
-    Storage.remove(filePath.c_str());
+    dropFile();
     return BuildPhaseResult::Failed;
   }
   const uint8_t status =
@@ -2793,8 +2796,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   if (file.position() != expectedHeaderPatchEnd) {
     LOG_ERR("SCT", "Section header patch write failed: wrote %u bytes at offset %u",
             static_cast<unsigned>(file.position() - headerPatchStart), static_cast<unsigned>(headerPatchStart));
-    file.close();
-    Storage.remove(filePath.c_str());
+    dropFile();
     return BuildPhaseResult::Failed;
   }
 
@@ -2808,13 +2810,18 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // is read/write, so this opens no second handle (see the LUT note below for why that matters).
   buildTocBoundariesFromFile(file);
 
+  // The last sectors and the file's length go to the card here at the latest.
+  if (!file.close()) {
+    LOG_ERR("SCT", "createSectionFile spine=%d: closing the file failed", spineIndex);
+    dropFile();
+    return BuildPhaseResult::Failed;
+  }
+
   // The labels were just written to the cache; the first query reads them back from there
   // (see pageBreakLabelsPending_ for why they are not copied from the parser here). Swap, not
   // clear(), so a rebuilt section also gives back the previous build's block.
   std::vector<std::pair<uint16_t, std::string>>().swap(this->pageBreakLabels);
   pageBreakLabelsPending_ = visitor.pageBreakLabelCount() > 0;
-
-  file.close();
 
   // The spill has been copied into the cache; it is scratch and nothing reads it again.
   Storage.remove(getAnchorSpillPath().c_str());
