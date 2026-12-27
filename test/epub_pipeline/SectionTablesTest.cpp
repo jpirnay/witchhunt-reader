@@ -58,12 +58,33 @@ class SectionTables : public ::testing::Test {
   }
   void TearDown() override {
     HalFile::failWritesFrom = -1;
+    section_.reset();
     epub_.reset();
     std::error_code ignored;
     fs::remove_all(work_, ignored);
   }
 
-  bool build() { return Section(epub_, 0, renderer_).createSectionFile(pages(), {}, /*skipEviction=*/true); }
+  // The chapter in a section of its own, which stays in section_ however the build ends.
+  bool build() {
+    section_.emplace(epub_, 0, renderer_);
+    return section_->createSectionFile(pages(), {}, /*skipEviction=*/true);
+  }
+
+  // What the reader has of a build the card refused: no page, and the reason. With a page count it would look for a
+  // page of the removed file, and lay the chapter out again for each way it has to get at one.
+  static void expectRefused(const Section& section) {
+    EXPECT_EQ(section.pageCount, 0);
+    EXPECT_TRUE(section.cardRefused());
+  }
+
+  // The build's file of ids, which it is done with however it ends.
+  int idFiles() const {
+    int count = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(work_)) {
+      if (entry.path().filename().string().rfind("anchors_", 0) == 0) ++count;
+    }
+    return count;
+  }
 
   // The bytes of the chapter's section files, which are named 0_<layout>.bin.
   std::vector<std::string> files() const {
@@ -80,10 +101,12 @@ class SectionTables : public ::testing::Test {
   fs::path work_;
   std::shared_ptr<Epub> epub_;
   GfxRenderer renderer_;
+  std::optional<Section> section_;
 };
 
 TEST_F(SectionTables, AFileTheCardDidNotTakeWholeIsNotKept) {
   ASSERT_TRUE(build());
+  EXPECT_FALSE(section_->cardRefused());
   const std::vector<std::string> whole = files();
   ASSERT_EQ(whole.size(), 1u);
   const long size = static_cast<long>(whole[0].size());
@@ -98,12 +121,38 @@ TEST_F(SectionTables, AFileTheCardDidNotTakeWholeIsNotKept) {
     EXPECT_FALSE(build());
     HalFile::failWritesFrom = -1;
     EXPECT_TRUE(files().empty());
+    expectRefused(*section_);
+    EXPECT_EQ(idFiles(), 0);
     if (HasFailure()) return;  // one offset tells it
   }
 
   // The card takes writes again: the same file as at first.
   ASSERT_TRUE(build());
   EXPECT_EQ(files(), whole);
+  EXPECT_FALSE(section_->cardRefused());
+}
+
+// A full card takes nothing from the first byte on, or stops in the build's copy of the chapter's text. A chapter with
+// nothing in it ends without a page as well, and the reader has to say which of the two it was.
+TEST_F(SectionTables, ACardThatTakesNothingIsToldFromAnEmptyChapter) {
+  for (const long room : {0L, 700L}) {
+    SCOPED_TRACE("room for " + std::to_string(room) + " bytes");
+    HalFile::failWritesFrom = room;
+    EXPECT_FALSE(build());
+    HalFile::failWritesFrom = -1;
+    expectRefused(*section_);
+    EXPECT_TRUE(files().empty());
+  }
+  // The same section builds as soon as the card takes writes again.
+  EXPECT_TRUE(section_->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  EXPECT_GT(section_->pageCount, 0);
+  EXPECT_FALSE(section_->cardRefused());
+
+  section_.reset();
+  epub_ = syntheticBook(work_, 2, "");
+  build();
+  EXPECT_EQ(section_->pageCount, 0);
+  EXPECT_FALSE(section_->cardRefused());
 }
 
 // The ids go to a file of their own while the chapter is laid out. When the card refuses a part of it and takes writes
@@ -138,6 +187,8 @@ TEST_F(SectionTables, AChapterWhoseIdsWereRefusedIsNotKept) {
   ASSERT_TRUE(refused) << "the build was not cut into enough steps: " << steps;
   EXPECT_EQ(step, Section::BuildStep::Failed);
   EXPECT_TRUE(files().empty());
+  expectRefused(section);
+  EXPECT_EQ(idFiles(), 0);
 
   Section again(epub, 0, renderer_);
   ASSERT_TRUE(again.createSectionFile(params, {}, /*skipEviction=*/true));

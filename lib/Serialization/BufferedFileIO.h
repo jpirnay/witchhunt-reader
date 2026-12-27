@@ -212,6 +212,9 @@ class BufferedFileWriter {
     return !refused_;
   }
 
+  // As flush() would answer, without writing: for a file that is given up.
+  bool refused() const { return refused_; }
+
   // Drops what is buffered, for a file about to be removed: the destructor's flush would write it
   // into a handle that is closed by then.
   void discard() { fill_ = 0; }

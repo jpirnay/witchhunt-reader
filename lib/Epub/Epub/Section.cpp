@@ -1853,6 +1853,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   vertical_ = false;
 
   if (!Storage.openFileForWrite("SCT", filePath, file)) {
+    cardRefused_ = true;
     return BuildPhaseResult::Failed;
   }
   writeSectionFileHeader(p.fontId, p.lineCompression, p.extraParagraphSpacing, p.paragraphAlignment, p.viewportWidth,
@@ -2211,6 +2212,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
       if (!streamFailed) {
         st.tempPath = htmlCachePath;
         if (!Storage.openFileForWrite("SCT", st.tempPath, st.tempFile)) {
+          cardRefused_ = true;
           streamFailed = true;
         }
       }
@@ -2228,6 +2230,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #endif
     while (st.txtWriter && !done) {
       if (!st.txtWriter->step(st.chunkBuf, st.extractCap, &done)) {
+        cardRefused_ = true;  // it reads the text from the card and writes the HTML to it, and nothing else can fail
         streamFailed = true;
         break;
       }
@@ -2251,6 +2254,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 #endif
       if (produced > 0 && st.tempFile.write(st.chunkBuf, produced) != produced) {
         LOG_ERR("SCT", "Failed to write extracted XHTML to %s", st.tempPath.c_str());
+        cardRefused_ = true;
         streamFailed = true;
         break;
       }
@@ -2623,19 +2627,28 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
 Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   ChapterHtmlSlimParser& visitor = *st.visitor;
   // A build that ends here without success leaves no file: one short of its pages or tables would be read as the
-  // chapter.
+  // chapter. Nor does it leave a page count: the reader takes one for a chapter to draw, finds no page and builds
+  // again.
   const auto dropFile = [&] {
-    if (st.pageWriter) st.pageWriter->discard();
+    if (st.pageWriter) {
+      cardRefused_ = cardRefused_ || st.pageWriter->refused();
+      st.pageWriter->discard();
+    }
     st.pageWriter.reset();
     file.close();
     Storage.remove(filePath.c_str());
+    pageCount = 0;
     if (st.cssParser) st.cssParser->clear();
+  };
+  const auto dropRefusedFile = [&] {
+    cardRefused_ = true;
+    dropFile();
   };
   if (visitor.anchorsLost()) {
     // Kept, the file would say for good that the chapter has no ids: every link into it, and every contents entry
     // inside it, would lead to its first page.
     LOG_ERR("SCT", "The card did not take the ids of spine %d", spineIndex);
-    dropFile();
+    dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
   const bool parseComplete = st.streamOk && st.finalizeOk && st.parserStreamOk;
@@ -2728,7 +2741,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     // page map that follows as anchor entries, so fail the build rather than cache a file whose
     // anchor map runs off its own end.
     LOG_ERR("SCT", "Failed to copy anchor spill into the section cache");
-    dropFile();
+    dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
   for (const auto& [anchor, page] : anchors) {
@@ -2765,7 +2778,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // Asked once for all of it, the last pages too: the writer remembers what the card refused.
   if (!out.flush()) {
     LOG_ERR("SCT", "createSectionFile spine=%d: writing the last pages and the tables failed", spineIndex);
-    dropFile();
+    dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
   st.pageWriter.reset();
@@ -2774,7 +2787,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   const size_t headerPatchStart = header::kParseComplete;
   if (!file.seek(headerPatchStart)) {
     LOG_ERR("SCT", "Failed to seek to section header patch offset %u", header::kParseComplete);
-    dropFile();
+    dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
   const uint8_t status =
@@ -2796,7 +2809,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   if (file.position() != expectedHeaderPatchEnd) {
     LOG_ERR("SCT", "Section header patch write failed: wrote %u bytes at offset %u",
             static_cast<unsigned>(file.position() - headerPatchStart), static_cast<unsigned>(headerPatchStart));
-    dropFile();
+    dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
 
@@ -2813,7 +2826,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // The last sectors and the file's length go to the card here at the latest.
   if (!file.close()) {
     LOG_ERR("SCT", "createSectionFile spine=%d: closing the file failed", spineIndex);
-    dropFile();
+    dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
 
@@ -2953,6 +2966,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
                          const uint32_t requestedHash) {
   BuildParams p = params;
   bodySizeSample_ = {};
+  cardRefused_ = false;
   const CssParser* css = epub->getCssParser();
   // Same predicate runBuildSetup() uses to decide setIndexArena(): an external scratch region
   // (the borrowed framebuffer) means the ruleset lands in the arena, not the heap.
@@ -3057,6 +3071,7 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
     LOG_ERR("SCT", "stepSectionBuild spine=%d: a glyph found no memory to be drawn in; the build is not kept",
             spineIndex);
     abortSectionBuild();
+    pageCount = 0;  // as after a refused file (runBuildFinalize)
     return true;
   };
 
@@ -3087,7 +3102,11 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
     }
 
     buildState_.reset();
-    if (fin != BuildPhaseResult::Done) return BuildStep::Failed;
+    if (fin != BuildPhaseResult::Done) {
+      // After the parser, whose destructor writes what it still holds of them (abortSectionBuild()).
+      Storage.remove(getAnchorSpillPath().c_str());
+      return BuildStep::Failed;
+    }
     // Recorded under the variant the reader asked for (requestedHash), also when the no-CSS
     // restart above produced it. A degraded build is left out: Background-B discards those for a
     // clean rebuild, and one the reader keeps is recorded when it is next loaded.
