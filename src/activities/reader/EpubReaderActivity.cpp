@@ -5992,6 +5992,9 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   }
   chapterSpanSpine_ = -1;  // new spine or new settings: the siblings' caches must be looked up again
   resetBackgroundBuild();
+  // Its cursor went with that. Entered again in the same chapter, as after a change of the font, the look-ahead stood
+  // still until the next chapter.
+  backgroundBuildBaseSpine_ = -1;
   const unsigned long sectionStart = millis();
 
   // The gather is NOT run here any more. It is a whole-book two-pass scan (measured 2822 ms on
