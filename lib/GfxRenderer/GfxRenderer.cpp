@@ -2874,6 +2874,7 @@ HalDisplay::RefreshMode GfxRenderer::consumeRefreshOverride(const HalDisplay::Re
 
 HalDisplay::RefreshMode GfxRenderer::applyHygiene(const HalDisplay::RefreshMode effective,
                                                   const bool overridden) const {
+  if (fastRefreshesCounted_) refreshesCounted_.fetch_add(1, std::memory_order_relaxed);
   if (effective != HalDisplay::FAST_REFRESH) {
     refreshDebt_.onClean();
     pictureTrail_.onShipped(true);

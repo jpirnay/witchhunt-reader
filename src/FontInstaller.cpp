@@ -207,11 +207,13 @@ FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
 void FontInstaller::refreshRegistry() { registry_.discover(); }
 
 bool FontInstaller::isFamilyInstalled(const char* familyName) const {
-  return registry_.findFamily(familyName) != nullptr;
+  if (registry_.nameIndex(familyName) >= 0) return true;
+  SdCardFontFamilyInfo family;
+  return registry_.leavesOut() && registry_.findOnCard(familyName, family);
 }
 
 bool FontInstaller::isFamilyOnCard(const char* familyName) const {
-  if (isFamilyInstalled(familyName)) return true;
+  if (registry_.nameIndex(familyName) >= 0) return true;
   if (!isValidFamilyName(familyName)) return false;
   char dirPath[128];
   snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);

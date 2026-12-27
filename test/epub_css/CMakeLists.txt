@@ -105,6 +105,27 @@ target_link_libraries(EpubCssCompileHeapTest PRIVATE
 
 gtest_discover_tests(EpubCssCompileHeapTest)
 
+# What a chapter build remembers of its elements' styles. Its own binary: it replaces operator new.
+add_executable(EpubStyleMemoTest
+  StyleMemoTest.cpp
+)
+
+target_include_directories(EpubStyleMemoTest PRIVATE
+  ${REPO_ROOT}
+  ${REPO_ROOT}/lib
+  ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Memory
+  ${REPO_ROOT}/test/shims
+  ${REPO_ROOT}/test/epub_pipeline  # last: only for its esp_heap_caps.h stub (HeapFit.h)
+)
+
+target_link_libraries(EpubStyleMemoTest PRIVATE
+  crosspoint_test_common
+  GTest::gtest_main
+)
+
+gtest_discover_tests(EpubStyleMemoTest)
+
 # The cascade (which matching rule wins), resolved through every store the resolver serves from:
 # an in-RAM parse, the compiled cache through the heap index, and both arena layouts.
 add_executable(EpubCssCascadeTest

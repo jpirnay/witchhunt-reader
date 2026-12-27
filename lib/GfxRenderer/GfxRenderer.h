@@ -220,6 +220,8 @@ class GfxRenderer {
   mutable refresh::RefreshDebt refreshDebt_;
   // Off while a render pass draws only the minute tick (countFastRefreshes()).
   mutable bool fastRefreshesCounted_ = true;
+  // See refreshesCounted(). Counted under RenderLock by whichever task ships the frame, read by the loop task.
+  mutable std::atomic<uint32_t> refreshesCounted_{0};
   // Off in the readers, whose pages weigh one page each (weighFrames()). Set on the loop task.
   mutable std::atomic<bool> weighFrames_{true};
   // CheckpointHolds alive. Popups ship from either task, always under RenderLock.
@@ -535,6 +537,9 @@ class GfxRenderer {
   // minute tick and nothing else (MinuteTick::ClockOnlyFrame), on the render task, and back on once that pass is
   // done: such a frame adds nothing and pays nothing. A HALF or FULL pays the debt off either way.
   void countFastRefreshes(const bool counted) const { fastRefreshesCounted_ = counted; }
+  // B/W frames shipped since boot in any mode, without those that draw only the minute tick: how much the panel has
+  // been used (PanelRest.h). A page and the gray pass over it are one.
+  uint32_t refreshesCounted() const { return refreshesCounted_.load(std::memory_order_relaxed); }
   // Make the write framebuffer match the currently displayed frame. Call before
   // a partial repaint that patches a few regions and re-displays without
   // re-rendering the full frame: displayBuffer() ends with swapBuffers(), so
@@ -549,8 +554,9 @@ class GfxRenderer {
   // itself first. See HalDisplay::restoreDisplayedFrame.
   bool restoreDisplayedFrame() const { return display.restoreDisplayedFrame(); }
   // The next displayBuffer() runs the X3's full sync instead of its plain mode; no-op on other panels. For screens
-  // that stay up for hours and must start from a fully driven panel: sleep screens and Screen Repair. Call it
-  // directly before that displayBuffer(), which consumes the request.
+  // that stay up for hours and must start from a fully driven panel: sleep screens and Screen Repair, and the screen
+  // on top when the panel has come to rest (PanelRest.h). Call it directly before that displayBuffer(), which consumes
+  // the request; so does a reader's page, through triggerDisplay(), triggerDisplayAsync() or displayOnePassFrame().
   void requestPanelSync() const { display.requestResync(1); }
 
   // Temporarily free the secondary (previous-frame) buffer (~52 KB) during
