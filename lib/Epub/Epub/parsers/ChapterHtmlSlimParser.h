@@ -1700,8 +1700,8 @@ class ChapterHtmlSlimParser final : public Print {
   // are even, and the layout counts as one the heap chose (tableRowDegraded). With too little to ask the book's CSS for
   // a word's weight it counts as one only when the CSS sets a word of the table in bold (startElement).
   void measureTable();
-  // The font-weight the book's CSS gives an element of a table read ahead, `level` below the element opening now.
-  std::optional<CssFontWeight> cssWeightBelow(const char* name, const char** atts, int level);
+  // What the book's CSS says of an element of a table read ahead, `level` below the element opening now.
+  CellStyles::Style cellStyleBelow(const char* name, const char** atts, int level);
   // For an element whose weight is not asked: its slot in cssAncestorMasks_ alone, for the rules that name it.
   void cssAncestorBelow(const char* name, const char** atts, int level);
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and

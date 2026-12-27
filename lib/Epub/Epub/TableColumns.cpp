@@ -251,6 +251,19 @@ bool TableColumnReader::feed(const uint8_t* data, const size_t size) {
 void TableColumnReader::onStart(void* self, const char* name, const char** atts) {
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_) return;
+  CellStyles::Style style;
+  if (r.skippedAt_ == 0 && r.styles_ != nullptr && r.level_ > 0) {
+    if (weighsText(name)) {
+      style = r.styles_->styleOf(name, atts, r.level_);
+    } else {
+      r.styles_->goesInto(name, atts, r.level_);
+    }
+  }
+  if (r.skippedAt_ != 0 || style.hidden) {  // as if it were not there: it does not even end a word
+    r.nest(r.isBoldNow());
+    if (r.skippedAt_ == 0) r.skippedAt_ = r.level_;
+    return;
+  }
   if (strcmp(name, "table") == 0) {
     if (r.parser_.elementStart() != 0) {  // one inside it: from here the layout sets paragraphs
       r.done_ = true;
@@ -278,12 +291,18 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
   } else if (strcmp(name, "code") == 0) {
     r.wordWidth_ += r.codePad_;  // of the word it opens before
   }
-  r.open(name, atts);
+  r.open(name, style.weight);
+  if (style.wordsHidden && r.wordsSkippedAt_ == 0) r.wordsSkippedAt_ = r.level_;
 }
 
 void TableColumnReader::onEnd(void* self, const char* name) {
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_) return;
+  if (r.skippedAt_ != 0) {
+    r.close();
+    if (r.level_ < r.skippedAt_) r.skippedAt_ = 0;
+    return;
+  }
   if (isOneOf(name, {"td", "th"})) {
     r.endCell();
   } else if (strcmp(name, "tr") == 0) {
@@ -298,6 +317,7 @@ void TableColumnReader::onEnd(void* self, const char* name) {
     r.wordWidth_ += r.codePad_;
   }
   r.close();
+  if (r.level_ < r.wordsSkippedAt_) r.wordsSkippedAt_ = 0;
 }
 
 void TableColumnReader::onEntity(void* self, const char* text, const int size) {
@@ -313,6 +333,7 @@ void TableColumnReader::onEntity(void* self, const char* text, const int size) {
 void TableColumnReader::onText(void* self, const char* text, const int size) {
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_ || !r.inCell_ || r.kept_->row.columns > MAX_TABLE_COLS) return;
+  if (r.skippedAt_ != 0 || r.wordsSkippedAt_ != 0) return;
   for (int i = 0; i < size; ++i) {
     const auto byte = static_cast<unsigned char>(text[i]);
     if (byte < 0x80) {
@@ -362,25 +383,27 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   digit_ = digit_ || (codepoint >= '0' && codepoint <= '9');
 }
 
+bool TableColumnReader::looksUp(const char* name) { return weighsText(name); }
+
 bool TableColumnReader::isBoldByCssOnly(const char* name, const CssFontWeight weight) {
   return weight == CssFontWeight::Bold && weighsText(name) && !isBold(name);
 }
 
-void TableColumnReader::open(const char* name, const char** atts) {
+void TableColumnReader::open(const char* name, const std::optional<CssFontWeight> weight) {
   bool bold = isBoldNow();
   if (level_ > 0 && weighsText(name)) {
-    const std::optional<CssFontWeight> weight =
-        styles_ != nullptr ? styles_->weightOf(name, atts, level_) : std::nullopt;
     if (weight.value_or(CssFontWeight::Inherit) != CssFontWeight::Inherit) {
       bold = *weight == CssFontWeight::Bold;
     } else if (!weight && isBold(name)) {
       bold = true;
     }
-  } else if (level_ > 0 && styles_ != nullptr) {
-    styles_->goesInto(name, atts, level_);
   }
   // The letters before the tag are in the weight they were read in: a word is still open where its </b> stands.
   if (bold != isBoldNow()) measurePiece();
+  nest(bold);
+}
+
+void TableColumnReader::nest(const bool bold) {
   bold_ = bold_ << 1 | (bold ? 1 : 0);
   ++level_;
 }

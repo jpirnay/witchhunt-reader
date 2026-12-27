@@ -69,13 +69,18 @@ class SourceAhead {
   virtual bool resume() = 0;
 };
 
-// The weight the book's CSS gives the elements in a table.
+// What the book's CSS says of the elements in a table.
 class CellStyles {
  public:
+  struct Style {
+    std::optional<CssFontWeight> weight = std::nullopt;  // nothing where the CSS gives the element none
+    bool hidden = false;                                 // the layout leaves it out, with all that is in it
+    bool wordsHidden = false;                            // only its words
+  };
   virtual ~CellStyles() = default;
-  // Every element below the <table> comes to one of the two as it opens; `level`: how far below, 1 for one right in it.
-  // Nothing where the CSS gives the element none.
-  virtual std::optional<CssFontWeight> weightOf(const char* name, const char** atts, int level) = 0;
+  // Every element below the <table> comes to one of the two as it opens, but for those in a hidden one; `level`: how
+  // far below, 1 for one right in it.
+  virtual Style styleOf(const char* name, const char** atts, int level) = 0;
   // A row or a cell, whose own weight is not drawn: no lookup, but rules for what stands in it may name it.
   virtual void goesInto(const char* name, const char** atts, int level) = 0;
 };
@@ -109,6 +114,8 @@ class TableColumnReader {
 
   // Whether an element holds bold text by a weight the CSS gives it, which the reader does not see without `styles`.
   static bool isBoldByCssOnly(const char* name, CssFontWeight weight);
+  // Whether the CSS is asked for its style: not for a row or a cell (CellStyles).
+  static bool looksUp(const char* name);
 
   // `styled`: with `styles`.
   static size_t stateBytes(const bool styled = false) { return parserBytes(styled) + sizeof(Kept); }
@@ -142,8 +149,9 @@ class TableColumnReader {
   void measurePiece();
   int advanceOf(const char* text, bool bold) const;
   // An element opens or closes, and its text's weight with it.
-  void open(const char* name, const char** atts);
+  void open(const char* name, std::optional<CssFontWeight> weight);
   void close();
+  void nest(bool bold);
   bool isBoldNow() const { return (bold_ & 1) != 0; }
   void endWord();
   void endCell();
@@ -170,6 +178,9 @@ class TableColumnReader {
   // Which of them hold bold text, the innermost in the lowest bit, above them the text around the table. The parser
   // reports no more than 64.
   uint64_t bold_;
+  // level_ in the outermost open element that is left out, and in the one whose words are; 0: none is open.
+  int skippedAt_ = 0;
+  int wordsSkippedAt_ = 0;
 
   // The open cell.
   uint32_t line_ = 0;

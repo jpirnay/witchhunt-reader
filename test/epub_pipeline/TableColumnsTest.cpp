@@ -426,9 +426,9 @@ TEST(TableColumnReaderTest, AsksForNoWeightThatIsNotDrawn) {
   struct Styles final : CellStyles {
     std::string asked;
     std::string around;
-    std::optional<CssFontWeight> weightOf(const char* name, const char** atts, const int level) override {
+    Style styleOf(const char* name, const char** atts, const int level) override {
       asked += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
-      return std::nullopt;
+      return {};
     }
     void goesInto(const char* name, const char** atts, const int level) override {
       around += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
@@ -790,6 +790,64 @@ TEST_F(TableColumnsLayout, HasRoomForAWordTheStylesheetSetsInBold) {
   }
 }
 
+// Tables taken from Wikipedia carry the key they are sorted by in front of a cell's text, hidden.
+TEST_F(TableColumnsLayout, GivesNoRoomToTextThatIsNotShown) {
+  params.viewportWidth = 300;
+  const auto only = [this](const std::string& hidden, const Build build) {
+    const std::vector<Table> tables =
+        layout("<table><tr><td>" + hidden + "7</td><td>Boiled with salt every second evening at the camp</td></tr>" +
+                   "<tr><td>16</td><td>Rice</td></tr></table>",
+               build);
+    EXPECT_EQ(1u, tables.size());
+    return tables.empty() ? Table{} : tables[0];
+  };
+  css =
+      ".key { display: none } .unseen { visibility: hidden } .clear { opacity: 0 } td > i { display: none } "
+      ".glass { color: transparent } .mark { font-size: 1px }";
+  const Table none = only("", Build::Heap);
+  ASSERT_NE(none.widths, only("<span>00000000007</span> ", Build::Heap).widths) << "a key that needs no room";
+  ASSERT_EQ("7", none.rows[0][0]);
+
+  const std::string key = "00000000007";
+  const std::vector<std::string> all = {
+      "<span style=\"display:none\">" + key + "</span>",
+      "<span class=\"key\">" + key + "</span>",
+      "<span class=\"unseen\">" + key + "</span>",
+      "<span class=\"clear\">" + key + "</span>",
+      "<i>" + key + "</i>",
+      "<span hidden=\"hidden\">" + key + "</span>",
+      "<p class=\"key\">" + key + "</p>",
+      "<span class=\"glass\">" + key + "</span>",
+      "<span class=\"mark\"><b>" + key + "</b></span>",
+      // What stands in it is hidden with it, and its end shows no more than its start.
+      "<span class=\"key\"><b>" + key + "</b> " + key + "</span>",
+      "<span class=\"key\"><img src=\"x.png\"/></span>",
+      "<p style=\"margin:0; border:0; height:0\">" + key + "</p>",
+  };
+  for (const std::string& hidden : all) {
+    for (const Build build : {Build::Heap, Build::Arena, Build::Slices}) {
+      const Table got = only(hidden, build);
+      EXPECT_EQ(none.rows, got.rows) << hidden << ": what is drawn";
+      EXPECT_EQ(none.widths, got.widths) << hidden;
+      EXPECT_FALSE(degraded) << hidden;
+    }
+  }
+
+  // The words around it keep their room, whole where it stands inside one.
+  const auto with = [&](const std::string& cell) { return only(cell + "<br/>", Build::Heap); };
+  const Table shown = with("Ingredients of it");
+  ASSERT_NE(none.widths, shown.widths);
+  for (const char* const by : {"<span class=\"key\">", "<span class=\"glass\">", "<span hidden=\"\">"}) {
+    const std::string hidden = by + key + "</span>";
+    for (const std::string& cell : {hidden + "Ingredients of it", "Ingredients of it" + hidden,
+                                    "Ingredients " + hidden + "of it", "Ingre" + hidden + "dients of it"}) {
+      const Table got = with(cell);
+      EXPECT_EQ(shown.rows, got.rows) << cell << ": what is drawn";
+      EXPECT_EQ(shown.widths, got.widths) << cell;
+    }
+  }
+}
+
 // On the heap a build without the room for it reads no CSS at all. In a lent region the CSS can have its place and the
 // attributes none.
 TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysSoWithoutTheMemoryToReadAttributes) {
@@ -849,7 +907,7 @@ TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysNothingWhereTheyTellAll) {
   params.viewportWidth = 300;
   css =
       ".hd, b, strong, h4 { font-weight: bold } .cell { font-weight: bold } .thin { font-weight: normal } "
-      ".room { padding: 0 }";
+      ".room { padding: 0 } .key { display: none } .glass { color: transparent }";
   struct Kind {
     BoldBy by;
     bool told;
@@ -862,7 +920,9 @@ TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysNothingWhereTheyTellAll) {
                            Kind{{"a cell", "", "<td class=\"cell\">", "", ""}, true},
                            Kind{{"a class", "", "<td>", "<span class=\"hd\">", "</span>"}, false},
                            Kind{{"a paragraph", "", "<td>", "<p class=\"hd\">", "</p>"}, false},
-                           Kind{{"a style", "", "<td>", "<i style=\"font-weight: bold\">", "</i>"}, false}}) {
+                           Kind{{"a style", "", "<td>", "<i style=\"font-weight: bold\">", "</i>"}, false},
+                           Kind{{"a hidden key", "", "<td>", "<i class=\"key\">0000000</i>", ""}, false},
+                           Kind{{"clear text", "", "<td>", "<i class=\"glass\">0000000</i>", ""}, false}}) {
     SCOPED_TRACE(kind.by.name);
     const std::string body = headed(kind.by);
     const std::vector<Table> styled = layout(body);

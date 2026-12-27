@@ -1072,6 +1072,16 @@ void ChapterHtmlSlimParser::applyVerticalAlignToEntry(StyleStackEntry& entry, co
 
 namespace {
 bool isRootFontSizeElement(const char* tagName) { return strcmp(tagName, "html") == 0 || strcmp(tagName, "body") == 0; }
+// What the page leaves out, asked by the layout (startElement) and by the measuring of a table's columns ahead of it
+// (cellStyleBelow): an element with all that is in it, or only its words. The HTML `hidden` attribute means
+// display:none, and outranks the CSS. EPUBs use it to carry notes, answers and alternate-language blocks that must not
+// be shown. Ported from crosspoint-reader PR #3390 (Joe Harpham / @jjharpham).
+bool isLeftOut(const CssStyle& style, const bool hiddenAttr) {
+  return hiddenAttr || (style.hasDisplay() && style.display == CssDisplay::None) || style.isElementHidden();
+}
+bool hidesWords(const CssStyle& style, const char* tagName) {
+  return style.isTextTransparent() || (style.isFontSizeInvisible() && !isRootFontSizeElement(tagName));
+}
 
 TextScale saneFontSizeBaseline(const TextScale value) {
   if (value < TextScale::percent(25) || value > TextScale::ratio(4, 1)) return TextScale();
@@ -3795,13 +3805,18 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // Compute CSS style for this element early so display:none can short-circuit
   // before tag-specific branches emit any content or metadata.
   CssStyle cssStyle;
+  // For a style that makes its table's columns wrong where the tags alone told their widths (measureTable): too narrow
+  // for a bold word, too wide for a hidden one. A mark for every table measured so would have the reader lay out each
+  // such chapter twice.
+  const auto noteUnmeasuredStyle = [self, name] {
+    if (self->currentTable && self->currentTable->measuredByTags && TableColumnReader::looksUp(name)) {
+      self->tableRowDegradedAny_ = true;
+    }
+  };
   if (self->cssParser) {
     cssStyle = self->elementStyle(name, classAttr, idAttr, styleAttr, self->depth);
-    // Its column may be too narrow for the word (measureTable). A mark for every table measured so would have the
-    // reader lay out each such chapter twice.
-    if (self->currentTable && self->currentTable->measuredByTags && cssStyle.hasFontWeight() &&
-        TableColumnReader::isBoldByCssOnly(name, cssStyle.fontWeight)) {
-      self->tableRowDegradedAny_ = true;
+    if (cssStyle.hasFontWeight() && TableColumnReader::isBoldByCssOnly(name, cssStyle.fontWeight)) {
+      noteUnmeasuredStyle();
     }
   }
   // A <fieldset> is outlined, as a browser draws it, under whatever the book's CSS says of it: a 1 px line (a groove
@@ -3860,20 +3875,12 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   cssStyle.defined.lineHeight = self->elementFlow_.lineHeightEm.raw() > 0;
   cssStyle.whiteSpace = self->elementFlow_.whiteSpace;
 
-  // The HTML `hidden` attribute means display:none, and outranks the CSS that got
-  // us here -- it is applied after the cascade above for that reason. EPUBs use it
-  // to carry notes, answers and alternate-language blocks that must not be shown.
-  // Ported from crosspoint-reader PR #3390 (Joe Harpham / @jjharpham).
-  if (hasHiddenAttr) {
-    cssStyle.display = CssDisplay::None;
-    cssStyle.defined.display = 1;
-  }
-
   // Skip elements with display:none before all fast paths (tables, links, etc.). `opacity: 0`
   // and `visibility: hidden` take the same exit: the element and everything in it -- images
   // included -- is invisible, and an invisible block that still took its space would be a
   // blank page on an e-reader, not fidelity.
-  if ((cssStyle.hasDisplay() && cssStyle.display == CssDisplay::None) || cssStyle.isElementHidden()) {
+  if (isLeftOut(cssStyle, hasHiddenAttr)) {
+    noteUnmeasuredStyle();
     self->skipUntilDepth = self->depth;
     self->depth += 1;
     return;
@@ -3901,8 +3908,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // is why `font-size: 0`, the zero-size container idiom whose children do exactly that, is left
   // alone: it is not parsed as a size at all.
   // Based on crosspoint-reader PR #2326 (Maciej, @mchuck), reworked to hide the text only.
-  const bool unreadablySmall = cssStyle.isFontSizeInvisible() && !isRootFontSizeElement(name);
-  if ((cssStyle.isTextTransparent() || unreadablySmall) && self->depth < self->skipTextUntilDepth) {
+  if (hidesWords(cssStyle, name) && self->depth < self->skipTextUntilDepth) {
+    noteUnmeasuredStyle();
     self->skipTextUntilDepth = self->depth;
   }
 
@@ -8122,13 +8129,23 @@ const char* attributeOf(const char** atts, const char* name) {
   }
   return "";
 }
+bool hasAttribute(const char** atts, const char* name) {
+  for (int i = 0; atts != nullptr && atts[i] != nullptr; i += 2) {
+    if (strcmp(atts[i], name) == 0) return true;
+  }
+  return false;
+}
 }  // namespace
 
-std::optional<CssFontWeight> ChapterHtmlSlimParser::cssWeightBelow(const char* name, const char** atts,
-                                                                   const int level) {
-  const CssStyle style = elementStyle(name, attributeOf(atts, "class"), attributeOf(atts, "id"),
-                                      attributeOf(atts, "style"), depth + level);
-  return style.defined.fontWeight ? std::optional(style.fontWeight) : std::nullopt;
+CellStyles::Style ChapterHtmlSlimParser::cellStyleBelow(const char* name, const char** atts, const int level) {
+  const std::string inlineStyle = attributeOf(atts, "style");
+  const CssStyle style =
+      elementStyle(name, attributeOf(atts, "class"), attributeOf(atts, "id"), inlineStyle, depth + level);
+  CellStyles::Style out;
+  if (style.defined.fontWeight) out.weight = style.fontWeight;
+  out.hidden = isLeftOut(style, hasAttribute(atts, "hidden"));
+  out.wordsHidden = hidesWords(style, name) || isZeroHeightSpacerParagraph(name, inlineStyle);
+  return out;
 }
 
 void ChapterHtmlSlimParser::cssAncestorBelow(const char* name, const char** atts, const int level) {
@@ -8174,8 +8191,8 @@ void ChapterHtmlSlimParser::measureTable() {
     struct Styles final : CellStyles {
       ChapterHtmlSlimParser& parser;
       explicit Styles(ChapterHtmlSlimParser& parser) : parser(parser) {}
-      std::optional<CssFontWeight> weightOf(const char* name, const char** atts, const int level) override {
-        return parser.cssWeightBelow(name, atts, level);
+      Style styleOf(const char* name, const char** atts, const int level) override {
+        return parser.cellStyleBelow(name, atts, level);
       }
       void goesInto(const char* name, const char** atts, const int level) override {
         parser.cssAncestorBelow(name, atts, level);
