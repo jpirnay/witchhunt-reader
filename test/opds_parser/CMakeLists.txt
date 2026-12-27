@@ -8,6 +8,7 @@ add_executable(OpdsParserTest
   ${REPO_ROOT}/lib/OpdsParser/Opds2Parser.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpdsAcquisition.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpdsFeedParser.cpp
+  ${REPO_ROOT}/lib/OpdsParser/OpdsStream.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpdsSearchTemplate.cpp
   ${REPO_ROOT}/lib/OpdsParser/OpenSearchDescription.cpp
   ${REPO_ROOT}/lib/JsonParser/StreamingJsonParser.cpp

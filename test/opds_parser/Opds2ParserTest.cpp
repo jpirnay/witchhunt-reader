@@ -1,4 +1,5 @@
 #include <Opds2Parser.h>
+#include <OpdsAcquisition.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -234,6 +235,22 @@ TEST(Opds2Parser, AFormatTheReaderOpensReplacesAnEarlierOneItCannot) {
   ASSERT_EQ(p.entries.size(), 1u);
   EXPECT_EQ(p.entries[0].href, "/b/1.epub");
   EXPECT_EQ(p.entries[0].acquisitionLinks.size(), 1u);
+}
+
+// How many downloads one entry names is the server's to say; the entry is held in memory while it is read and drawn.
+TEST(Opds2Parser, AnEntryKeepsItsFirstDownloadsOnly) {
+  std::string links;
+  for (int i = 0; i < 200; ++i) {
+    links += R"({"rel":"http://opds-spec.org/acquisition","href":"/b/)" + std::to_string(i) +
+             R"(.epub","type":"application/epub+zip"},)";
+  }
+  links.pop_back();
+  const Parsed p = parse(publicationFeed(links));
+  ASSERT_FALSE(p.error);
+  ASSERT_EQ(p.entries.size(), 1u);
+  ASSERT_EQ(p.entries[0].acquisitionLinks.size(), OpdsAcquisition::MAX_LINKS);
+  EXPECT_EQ(p.entries[0].href, "/b/0.epub");
+  EXPECT_EQ(p.entries[0].acquisitionLinks.back().href, "/b/15.epub");
 }
 
 TEST(Opds2Parser, ATypelessDownloadIsJudgedByItsName) {
