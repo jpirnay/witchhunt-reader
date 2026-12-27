@@ -5545,10 +5545,19 @@ EpubReaderActivity::RenderLayout EpubReaderActivity::computeRenderLayout() const
 }
 
 bool EpubReaderActivity::dropStagedWorkIfPositionMoved(const char* where) {
-  if (!pendingGrayscale_.active && !pendingPreRender) return false;
   // pageTurn()'s pre-rendered fast path moves the position on purpose and made the hand-off
-  // itself; the buffer it hands over is the new page.
-  if (usePreRenderedBuffer) return false;
+  // itself; the buffer it hands over is the new page. Unless a second turn or a jump came before this render, out of
+  // the same loop pass: then it is the page between, which was shown under the number of the one landed on.
+  if (usePreRenderedBuffer) {
+    if (section && preRenderedPage.spineIndex == currentSpineIndex &&
+        preRenderedPage.pageIndex == section->currentPage) {
+      return false;
+    }
+    LOG_DBG("ERS", "%s: the pre-rendered page %d is not the one to show", where, preRenderedPage.pageIndex);
+    usePreRenderedBuffer = false;
+    preRenderedPlanesStaged_ = false;
+  }
+  if (!pendingGrayscale_.active && !pendingPreRender) return false;
   const int page = section ? section->currentPage : -1;
   if (currentSpineIndex == stagedForSpine_ && page == stagedForPage_) return false;
   LOG_DBG("ERS", "%s: position moved (spine %d page %d -> spine %d page %d); dropping the%s%s of the page left", where,
@@ -5571,6 +5580,11 @@ EpubReaderActivity::RenderPass EpubReaderActivity::classifyRenderPass() const {
   if (section && section->hasActiveBuild()) {
     return RenderPass::SectionBuilding;
   }
+  // Whatever was staged for a section that has gone: the passes below draw from one, and Normal, where BufferDisplay
+  // ends when it cannot show its page, does so without asking.
+  if (!section) {
+    return RenderPass::BuildSection;
+  }
   // BufferDisplay is checked before PreRender to preserve the former in-line order
   // (the buffer-display block ran ahead of the pre-render block). It applies only when
   // the prior waveform + post-waveform SPI work has settled; otherwise we fall through
@@ -5581,9 +5595,6 @@ EpubReaderActivity::RenderPass EpubReaderActivity::classifyRenderPass() const {
   }
   if (pendingPreRender) {
     return RenderPass::PreRender;
-  }
-  if (!section) {
-    return RenderPass::BuildSection;
   }
   return RenderPass::Normal;
 }
@@ -5910,6 +5921,7 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // would set frameBuffer = null and crash subsequent rendering. Drawing it here also makes the
   // popup the fast-refresh baseline on the in-place path — the panel shows the popup, and the
   // first page diffs popup → page cleanly with no ghosting.
+  dropPageLinks();
   GUI.drawPopup(renderer, tr(STR_INDEXING));
 
   // Reset cumulative SD font metadata cache so this section starts fresh.
@@ -6578,6 +6590,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
                   previewStays ? "the page laid out alone" : "the first open's Indexing popup");
         } else {
           // Immediate feedback before the first page lands.
+          dropPageLinks();
           GUI.drawPopup(renderer, tr(STR_INDEXING), /*overlayDisplayedFrame=*/true,
                         lend != Lend::Blocking ? PopupShip::Async : PopupShip::Blocking);
         }
@@ -6852,7 +6865,15 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   return true;
 }
 
+// A message or the Indexing popup takes the page's place. A tap still opened the links of the page before, and the
+// Footnotes key and the menu still had its notes, to be looked for in the chapter that comes.
+void EpubReaderActivity::dropPageLinks() {
+  currentPageFootnotes.clear();
+  TapTargets::readerLinks().invalidate();
+}
+
 void EpubReaderActivity::drawChapterMessage(const char* text) {
+  dropPageLinks();
   GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, /*hasBottomHints=*/false, /*hasSideHints=*/false),
                    ReaderUtils::messageY(renderer), text, {.fontId = UI_12_FONT_ID, .bold = true});
 }
@@ -6951,7 +6972,6 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
       // pages around it, with the section left intact.
       LOG_ERR("ERS", "Page %d unreadable after rebuild (spine %d); giving up on this page", section->currentPage,
               currentSpineIndex);
-      TapTargets::readerLinks().invalidate();
       drawChapterMessage(tr(STR_DICT_LOW_MEMORY));
       renderStatusBar();
       renderer.displayBuffer();
@@ -7114,9 +7134,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
   // Requested page not built yet (or it's an image page / non-Page target): show the indexing
   // popup once, leaving any already-displayed page underneath it.
   if (!buildingPopupShown_) {
-    // The popup covers the page, so the links under it must stop answering taps -- following a
-    // marker nobody can see would be the phantom-target bug with an extra step.
-    TapTargets::readerLinks().invalidate();
+    dropPageLinks();
     // And the page is to be drawn again should the reader turn back to it, unless it is the one that could not be.
     if (!notDrawn) buildDisplayedPage_ = -1;
     // A jump within the file leaves its HALF to the page that replaces the popup, as one into another file does
@@ -9915,6 +9933,11 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.widowOrphanControl = SETTINGS.widowOrphanControl != 0;
   p.fontSizeNormalization = effectiveFontSizeNormalization;
   p.embeddedStyle = effectiveEmbeddedStyle;
+  // As makeSectionBuildParams() takes it: without it the chapter was laid out again on the way to sleep, in other sizes
+  // than the page the reader left. Not decided yet (0), nothing is measured here.
+  if (p.fontSizeNormalization && p.embeddedStyle) {
+    if (const uint8_t bodySize = BodySize::read(epub->getCachePath())) p.bodySizePct = bodySize;
+  }
   p.bionicReadingEnabled = effectiveBionicReading;
   p.inlineFootnotePreviews = effectiveInlineFootnotePreviews;
   const auto baseVerticalText = static_cast<uint8_t>(settings.base(Field::VerticalText));

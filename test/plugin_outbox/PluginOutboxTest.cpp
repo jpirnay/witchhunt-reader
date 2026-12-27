@@ -151,6 +151,35 @@ TEST_F(PluginOutbox, AnErrorThatPassesCostsNoEvent) {
   EXPECT_EQ(Storage.content(PATH), lines(1, 6));
 }
 
+// A drain that stops part of the way keeps what it has not sent.
+TEST_F(PluginOutbox, TheRestOfAQueueTakesItsPlace) {
+  Storage.put(PATH, lines(1, 5));
+  EXPECT_TRUE(rewriteOutbox(PATH, lines(3, 5)));
+  EXPECT_EQ(Storage.content(PATH), lines(3, 5));
+  EXPECT_FALSE(Storage.exists(TMP));
+}
+
+TEST_F(PluginOutbox, ARewrittenQueueTakesANewEventAtItsEnd) {
+  Storage.put(PATH, lines(1, 5));
+  EXPECT_TRUE(rewriteOutbox(PATH, lines(3, 5), line(6)));
+  EXPECT_EQ(Storage.content(PATH), lines(3, 6));
+}
+
+TEST_F(PluginOutbox, ARewriteTheCardDoesNotTakeKeepsTheQueue) {
+  Storage.put(PATH, lines(1, 5));
+  for (const int budget : {0, 100, 700}) {
+    Storage.writeBudget = budget;
+    EXPECT_FALSE(rewriteOutbox(PATH, lines(3, 5), line(6))) << budget;
+    EXPECT_EQ(Storage.content(PATH), lines(1, 5)) << budget;
+    EXPECT_FALSE(Storage.exists(TMP)) << budget;
+  }
+  Storage.writeBudget = -1;
+  Storage.failRenameFrom.insert(HalStorage::key(TMP));
+  EXPECT_FALSE(rewriteOutbox(PATH, lines(3, 5)));
+  EXPECT_EQ(Storage.content(PATH), lines(1, 5));
+  EXPECT_FALSE(Storage.exists(TMP));
+}
+
 TEST_F(PluginOutbox, NoQueueIsNone) { EXPECT_FALSE(outboxExists(PATH)); }
 
 }  // namespace

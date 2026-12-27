@@ -41,8 +41,8 @@ Copied copyNewestLines(HalFile& from, const size_t keep, HalFile& to) {
   return Copied::Yes;
 }
 
-bool writeLine(HalFile& file, const std::string& line) {
-  return file.write(reinterpret_cast<const uint8_t*>(line.data()), line.size()) == line.size();
+bool writeLines(HalFile& file, const std::string_view lines) {
+  return file.write(reinterpret_cast<const uint8_t*>(lines.data()), lines.size()) == lines.size();
 }
 
 }  // namespace
@@ -73,7 +73,7 @@ bool appendToOutbox(const std::string& path, const std::string& line) {
     }
     if (file.fileSize() <= kMaxOutboxBytes) {
       // A short write leaves a torn line, which the drain drops as corrupt together with the next: no wedged queue.
-      const bool written = writeLine(file, line);
+      const bool written = writeLines(file, line);
       if (!written) {
         LOG_ERR("PEVT", "short write to %s", path.c_str());
       }
@@ -99,7 +99,7 @@ bool appendToOutbox(const std::string& path, const std::string& line) {
     to.close();
     if (Storage.openFileForWrite("PEVT", tmp, to)) copied = Copied::Yes;
   }
-  bool written = copied == Copied::Yes && writeLine(to, line);
+  bool written = copied == Copied::Yes && writeLines(to, line);
   if (to) written = to.close() && written;
   if (!written || !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
     Storage.remove(tmp.c_str());
@@ -107,6 +107,20 @@ bool appendToOutbox(const std::string& path, const std::string& line) {
     return false;
   }
   LOG_INF("PEVT", "%s was over %u bytes: its oldest events went", path.c_str(), static_cast<unsigned>(kMaxOutboxBytes));
+  return true;
+}
+
+bool rewriteOutbox(const std::string& path, const std::string_view kept, const std::string_view added) {
+  const std::string tmp = path + ".tmp";
+  HalFile file;
+  bool written = Storage.openFileForWrite("PEVT", tmp, file);
+  written = written && writeLines(file, kept) && writeLines(file, added);
+  if (file) written = file.close() && written;
+  if (!written || !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
+    Storage.remove(tmp.c_str());
+    LOG_ERR("PEVT", "%s: rewrite failed", path.c_str());
+    return false;
+  }
   return true;
 }
 

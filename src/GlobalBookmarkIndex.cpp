@@ -368,23 +368,26 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book
   return written ? Prepared::Ready : Prepared::Unwritten;
 }
 
-bool GlobalBookmarkIndex::putIfNeeded(const Prepared prepared) {
+bool GlobalBookmarkIndex::putPrepared(const Prepared prepared) {
   switch (prepared) {
     case Prepared::NothingToPut:
       return true;
-    case Prepared::Unread:
-      return false;
     case Prepared::Ready:
-      if (put()) return true;
-      break;
+      return put();
+    case Prepared::Unread:
     case Prepared::Unwritten:
       break;
   }
-  FailedSaves::note();
   return false;
 }
 
-GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Book& book) {
+bool GlobalBookmarkIndex::putIfNeeded(const Prepared prepared) {
+  if (putPrepared(prepared)) return true;
+  if (prepared != Prepared::Unread) FailedSaves::note();
+  return false;
+}
+
+GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareFromCard(const Book& book) {
   const std::string path = bookmark_file::starsPath(book.cacheDir);
   size_t count = 0;
   const auto countOne = [&count](size_t, const Bookmark&) {
@@ -403,14 +406,8 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Bo
   });
 }
 
-bool GlobalBookmarkIndex::prepareFromCard(const Book& book) { return prepareEntryFromCard(book) == Prepared::Ready; }
-
-GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareNoEntry(const std::string& sourcePath) {
+GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareRemoval(const std::string& sourcePath) {
   return prepareEntry({sourcePath, {}, {}}, 0, [](CardOut&) { return true; });
-}
-
-bool GlobalBookmarkIndex::prepareRemoval(const std::string& sourcePath) {
-  return prepareNoEntry(sourcePath) == Prepared::Ready;
 }
 
 void GlobalBookmarkIndex::noteChange(const Book& book) {
@@ -453,7 +450,7 @@ void GlobalBookmarkIndex::listNotedBook() {
   switch (result) {
     case ReadResult::Ok:
       LOG_INF("GBI", "A book with changed bookmarks was not closed: listing them");
-      if (!putIfNeeded(prepareEntryFromCard(book))) return;
+      if (!putIfNeeded(prepareFromCard(book))) return;
       break;
     case ReadResult::Damaged:
     case ReadResult::Newer:
@@ -469,7 +466,7 @@ void GlobalBookmarkIndex::listNotedBook() {
 void GlobalBookmarkIndex::removeNote() { note = Storage.remove(NOTE_PATH) ? Note::None : Note::Unknown; }
 
 void GlobalBookmarkIndex::listOpenBook(const Book& book) {
-  const bool isListed = putIfNeeded(prepareEntryFromCard(book));
+  const bool isListed = putIfNeeded(prepareFromCard(book));
   if (note != Note::OfOpenBook) return;
   if (isListed) {
     removeNote();
@@ -478,7 +475,7 @@ void GlobalBookmarkIndex::listOpenBook(const Book& book) {
   }
 }
 
-void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) { putIfNeeded(prepareNoEntry(sourcePath)); }
+void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) { putIfNeeded(prepareRemoval(sourcePath)); }
 
 void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string& newPath,
                                    const std::string& newCacheDir) {

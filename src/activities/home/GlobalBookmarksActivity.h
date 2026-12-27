@@ -91,8 +91,8 @@ class GlobalBookmarksActivity final : public Activity {
   void renameSelected();
 
   // Puts the index `prepared` (GlobalBookmarkIndex::prepareFromCard()) in place, and the rows and the selection with
-  // it: one step under the render lock, because render() reads the index from the card. Says so when there is none.
-  void changeIndex(bool prepared);
+  // it: one step under the render lock, because render() reads the index from the card. Says so when the card failed.
+  void changeIndex(GlobalBookmarkIndex::Prepared prepared);
 
   // After a bookmark was changed in its book's file (BookmarkEdit.h): brings the index up to date, also where the book
   // had other bookmarks than listed and nothing was done, which the reader is told. `failed` is what they are told when

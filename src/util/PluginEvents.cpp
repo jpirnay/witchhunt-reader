@@ -66,19 +66,7 @@ bool replaceQueuedSleepEnter(const Subscriber& s, const std::string& path, const
   std::string raw;
   if (!Storage.readFileToString("PEVT", path, kMaxOutboxBytes + kMaxEventLine, raw)) return false;
   const size_t dropped = dropQueuedSleepEnter(raw, book);
-  if (dropped == 0 || raw.size() > kMaxOutboxBytes) return false;
-  // Into a sibling first, so a failed write leaves the queue as it was (sending one again beats losing one).
-  const std::string tmp = path + ".tmp";
-  HalFile file;
-  bool written = Storage.openFileForWrite("PEVT", tmp, file);
-  written = written && file.write(raw.data(), raw.size()) == raw.size();
-  written = written && file.write(line.data(), line.size()) == line.size();
-  if (file) written = file.close() && written;
-  if (!written || !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
-    Storage.remove(tmp.c_str());
-    LOG_ERR("PEVT", "%s: outbox rewrite failed", s.name);
-    return false;
-  }
+  if (dropped == 0 || raw.size() > kMaxOutboxBytes || !rewriteOutbox(path, raw, line)) return false;
   LOG_DBG("PEVT", "%s: queued %s in the place of %u", s.name, eventName(Event::SleepEnter),
           static_cast<unsigned>(dropped));
   return true;
@@ -549,14 +537,8 @@ DrainResult drain(GfxRenderer* renderer, const size_t maxEvents, bool (*stop)())
     if (pos >= raw.size() && !stalled) {
       removeOutbox(path);
     } else if (pos > 0) {
-      // The rest, so a delivered event is not sent again; on a failed rewrite the old queue stays (sending one again
-      // beats losing one).
-      const std::string tmp = path + ".tmp";
-      if (!Storage.writeFile(tmp.c_str(), String(raw.c_str() + pos)) ||
-          !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
-        Storage.remove(tmp.c_str());
-        LOG_ERR("PEVT", "%s: outbox rewrite failed", s.name);
-      }
+      // The rest, so a delivered event is not sent again.
+      rewriteOutbox(path, std::string_view(raw).substr(pos));
     }
     LOG_DBG("PEVT", "%s: drained%s", s.name, result.stopped ? ", stopped" : stalled ? ", stalled" : "");
     if (result.stopped) return result;
