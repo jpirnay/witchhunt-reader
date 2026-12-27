@@ -291,9 +291,13 @@ struct EpubNavigationTarget {
     return AwaitedText{offset, fallbackPage, cachedSpineIdx == spineIndex ? cachedPageCount : 0};
   }
 
-  // What progress.bin says of a book left while its chapter is laid out, or before that began: this target as a place
-  // that a later open finds. `building` is the chapter if its build has begun. nullopt for the place the book was
-  // opened at, which the record has already.
+  // Whether the reader is on a page of `section`. Not in a chapter that is still being laid out, nor in one without a
+  // page, because no build of it came to anything or because it is empty: its currentPage is 0 then, wherever the
+  // reader was going, and this target says where (placeToSave).
+  [[nodiscard]] static bool isLaidOut(const Section* section);
+  // What progress.bin says of a book left while its chapter is not laid out: this target as a place that a later open
+  // finds. `building` is the chapter if its build has begun. nullopt for the place the book was opened at, which the
+  // record has already.
   struct PlaceToSave {
     int page = 0;
     int pageCount = 0;  // 0 = unknown; EpubProgressRecord::kShareParts = `page` is a share

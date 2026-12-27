@@ -246,6 +246,10 @@ bool EpubNavigationTarget::pinToText(const Section& sec, const int spineIndex) {
   return true;
 }
 
+bool EpubNavigationTarget::isLaidOut(const Section* section) {
+  return section && !section->hasActiveBuild() && section->pageCount > 0;
+}
+
 std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSave(const int spineIndex,
                                                                                    const Section* building) const {
   constexpr int kParts = EpubProgressRecord::kShareParts;

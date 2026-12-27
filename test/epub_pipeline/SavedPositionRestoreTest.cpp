@@ -514,6 +514,9 @@ class TurnedReader {
     section.reset();
   }
 
+  // The section a build that came to nothing leaves (EpubReaderActivity::buildSection()).
+  void failToLayOut() { section = std::make_unique<Section>(epub_, spine_, renderer_); }
+
   // Lays the chapter out until `reached` says so, the build still under way.
   template <class Reached>
   void buildSidewaysUntil(Reached&& reached) {
@@ -1094,6 +1097,46 @@ TEST(RelayoutKeepsPlace, ABookLeftDuringTheBuildComesBackToTheTextItHadReached) 
     ASSERT_GE(landed, 0);
     expectOffsetOnPage(*reader.section, landed, *offset);
   }
+}
+
+// A build that comes to nothing leaves a section without a page, on page 0. A restart for the memory it wanted saved
+// that page: X3 and X4, by reading, 2026-12-27. What the reader was going to is saved, as before a build has begun.
+TEST(RelayoutKeepsPlace, AChapterThatCouldNotBeLaidOutKeepsThePlace) {
+  TurnedReader reader("not_laid_out");
+  const int pages = reader.section->pageCount;
+  const auto reopenedAfterFailure = [&] {
+    reader.failToLayOut();
+    EXPECT_FALSE(EpubNavigationTarget::isLaidOut(reader.section.get()));
+    return reader.reopenedUpright();
+  };
+
+  // Laid out anew, as after a change of the font.
+  const int page = pages * 2 / 3;
+  reader.goTo(page);
+  EXPECT_TRUE(EpubNavigationTarget::isLaidOut(reader.section.get()));
+  reader.giveUpLayout();
+  EXPECT_EQ(reopenedAfterFailure(), page);
+
+  // Gone to by a jump or a turn.
+  reader.target = EpubNavigationTarget::makePercent(ProgressPpb::of(3, 4));
+  EXPECT_EQ(reopenedAfterFailure(), pages * 3 / 4);
+  reader.target = EpubNavigationTarget::makeLastPage();
+  EXPECT_EQ(reopenedAfterFailure(), pages - 1);
+  // The chapter's start, which is a place: the turn into it was saved nowhere. The target of an empty chapter, too.
+  reader.target = EpubNavigationTarget::makePage(0);
+  EXPECT_EQ(reopenedAfterFailure(), 0);
+
+  // The place the book was opened at stays as the card has it.
+  reader.target = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, /*paragraph=*/0, 500);
+  reader.target.asOpened = true;
+  EXPECT_EQ(reopenedAfterFailure(), -1);
+
+  reader.section.reset();
+  EXPECT_FALSE(EpubNavigationTarget::isLaidOut(reader.section.get()));
+  reader.target = EpubNavigationTarget::makePage(0);
+  reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildPageCount() > 2; });
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_FALSE(EpubNavigationTarget::isLaidOut(reader.section.get())) << "its pages so far are not the chapter's";
 }
 
 // Saved with its paragraph and no text (the Back entry of a link), and left while the build was past a page of that
