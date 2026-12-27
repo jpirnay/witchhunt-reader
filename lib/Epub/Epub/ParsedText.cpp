@@ -2366,6 +2366,7 @@ void ParsedText::calculateWordWidths(const GfxRenderer& renderer, const int font
       const int font = wordFontId(i, fontId);
       uint16_t shapedWidth = 0;
       bool plainToken = false;  // set by tokenForm when it is asked: a width the placed line can take as it is
+      if (TokenBoundary::startsLine(wordBoundaries[i])) open = {};  // as stepOpenControls
       if (isObject(i)) {
         // The object's own width, at any word size; its token is drawn as nothing of its text.
         out.push_back(object < objects_.size() ? objects_[object].width : 0);
@@ -4217,6 +4218,8 @@ bool ParsedText::viewShapedPieces(const GfxRenderer& renderer, const int fontId,
 void ParsedText::stepOpenControls(const size_t first, const size_t end) {
   if (!bidi_) return;
   for (size_t i = first; i < end && i < words.size(); ++i) bidiState_->openControls.advance(words[i]);
+  // A line the book starts is a paragraph of its own to UAX #9 (P1): nothing stays open over its start.
+  if (end < wordBoundaries.size() && TokenBoundary::startsLine(wordBoundaries[end])) bidiState_->openControls = {};
 }
 
 ParsedText::LineProcessResult ParsedText::extractLine(

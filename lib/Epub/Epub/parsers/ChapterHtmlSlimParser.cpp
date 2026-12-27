@@ -5657,7 +5657,11 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
     const bool inCell = self->currentTable->nestedInCell();
     self->currentTable->depth -= 1;
     self->depth -= 1;
-    if (inCell) self->openStreamedCell(self->directionAround(self->depth), false);
+    if (inCell) {
+      self->openStreamedCell(self->directionAround(self->depth), false);
+      self->dropHeldBidiControls();
+      self->reopenBidiEdges();
+    }
     LOG_DBG("EHP", "nested table end, depth now %d", self->currentTable->depth);
     return;
   }
@@ -8546,6 +8550,7 @@ void ChapterHtmlSlimParser::breakCellLine(const TokenBoundary::LineStart start) 
   nextWordContinues = false;
   if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // a base stands over no two lines
   currentTableCell->text->breakLine(start);
+  reopenBidiEdges();
 }
 
 bool ChapterHtmlSlimParser::endCellParagraph() {

@@ -7,7 +7,9 @@
 //   4. A row too long for the grid is set as paragraphs, with the same lines and every word: a block's first line has
 //      its paragraph's indent there, whether the words were still held for the grid or not.
 //   5. Where the row's limit falls inside a line, the line goes on, and so it does where a long cell's parts meet.
-//   6. A build that is lent an arena gives the same.
+//   6. An element open over a line's end goes on in the next line with the direction it forces, but not in a block in
+//      it, and it ends where it closes.
+//   7. A build that is lent an arena gives the same.
 // What a preview makes of it is in PagePreviewTest.cpp, the width of the columns in TableColumnsTest.cpp.
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -15,6 +17,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -84,6 +87,28 @@ struct CellLines : testing::Test {
       if (element.getTag() != TAG_PageLine) return;
       const TextBlock& line = *static_cast<const PageLine&>(element).getBlock();
       if (line.wordCount() != 0) out.push_back({textOf(line), element.xPos + line.wordXpos(0)});
+    });
+    return out;
+  }
+
+  // What is drawn of each line, from left to right, the lines parted by '|': a grid's cells' and the page's own.
+  std::string drawn(const std::string& body) {
+    std::string out;
+    const auto add = [&out](const TextBlock& line) {
+      if (line.wordCount() == 0) return;
+      std::vector<std::pair<int, std::string>> words;
+      for (uint16_t w = 0; w < line.wordCount(); ++w) words.emplace_back(line.wordXpos(w), line.wordDrawText(w));
+      std::sort(words.begin(), words.end());
+      for (size_t w = 0; w < words.size(); ++w) out += (w != 0 ? " " : out.empty() ? "" : "|") + words[w].second;
+    };
+    eachElement(body, [&add](const PageElement& element, GfxRenderer&) {
+      if (element.getTag() == TAG_PageLine) add(*static_cast<const PageLine&>(element).getBlock());
+      if (element.getTag() != TAG_PageTable) return;
+      for (const auto& row : static_cast<const PageTableFragment&>(element).getRows()) {
+        for (const auto& cell : row.cells) {
+          for (const auto& line : cell.lines) add(*line);
+        }
+      }
     });
     return out;
   }
@@ -317,6 +342,51 @@ TEST_F(CellLines, StandInATableInACell) {
   std::vector<std::string> words;
   for (const PageText& line : lines) words.push_back(line.text);
   EXPECT_EQ(words, (std::vector<std::string>{"outer", "one", "two", "three", "four", "five", "rest", "end"}));
+}
+
+// A forced direction (<bdo>) opens and closes in the text. Its closer was lost where a line of the cell ended inside
+// the element, and the rest of the cell stood in it.
+TEST_F(CellLines, GoOnInAForcedDirectionAsFarAsItsElementGoes) {
+  const std::string rtl = "<bdo dir=\"rtl\">";
+  const std::pair<std::string, std::string> cases[] = {
+      {rtl + "abc</bdo> def<br/>ghi", "cba def|ghi"},
+      {rtl + "abc<br/>def</bdo> ghi", "cba|fed ghi"},
+      {rtl + "one two<br/>three four</bdo> five<br/>six", "owt eno|ruof eerht five|six"},
+      {"<span style=\"white-space: pre-line\">" + rtl + "abc\ndef</bdo> ghi</span>", "cba|fed ghi"},
+      {rtl + "abc<p>def</p>ghi</bdo> jkl", "cba|def|ihg jkl"},
+      {rtl + "abc<p>def</p></bdo> jkl", "cba|def|jkl"},
+      {rtl + "<p>abc</p>def<br/>ghi</bdo> jkl", "abc|fed|ihg jkl"},
+      {rtl + "abc<div>def<p>ghi</p>jkl<br/>mno</div>pqr</bdo> stu", "cba|def|ghi|jkl|mno|rqp stu"},
+      {"<div style=\"unicode-bidi: bidi-override; direction: rtl\">abc<p>def</p>ghi</div>jkl", "cba|def|ihg|jkl"},
+      {rtl + "abc" + rtl + "def<br/>ghi</bdo>jkl</bdo> mno", "fedcba|lkjihg mno"},
+  };
+  for (const auto& [content, want] : cases) {
+    SCOPED_TRACE(content);
+    EXPECT_EQ(drawn("<table><tr><td>" + content + "</td></tr></table>"), want);
+    // The words of a table in a cell are set as the page's paragraphs.
+    EXPECT_EQ(drawn("<table><tr><td><table><tr><td>" + content + "</td></tr></table></td></tr></table>"), want);
+  }
+  EXPECT_EQ(drawn("<table><tr><td>" + rtl + "abc<table><tr><td>def</td></tr></table>ghi</bdo></td></tr></table>"),
+            "cba|def|ihg");
+  // Not into the cells of a table in the element.
+  EXPECT_EQ(drawn(rtl + "<table><tr><td>abc<p>def</p>ghi<br/>jkl</td></tr></table></bdo>"), "abc|def|ghi|jkl");
+}
+
+// The element's text goes out by the part in a cell set as paragraphs: it goes on over the parts, and not further.
+TEST_F(CellLines, GoOnInAForcedDirectionOverThePartsOfALongCell) {
+  const auto times = [](const int count, const std::string& word) {
+    std::string out;
+    for (int i = 0; i < count; ++i) out += word + " ";
+    return out;
+  };
+  const std::string content =
+      "<bdo dir=\"rtl\">" + times(500, "abc") + "<br/>" + times(500, "def") + "</bdo> " + times(500, "ghi");
+  std::string all = drawn("<table><tr><td>" + content + "</td></tr></table>");
+  std::replace(all.begin(), all.end(), '|', ' ');
+  std::istringstream words(all);
+  std::map<std::string, int> counts;
+  for (std::string word; words >> word;) ++counts[word];
+  EXPECT_EQ(counts, (std::map<std::string, int>{{"cba", 500}, {"fed", 500}, {"ghi", 500}}));
 }
 
 TEST_F(CellLines, AreTheSameInABuildThatIsLentAnArena) {
