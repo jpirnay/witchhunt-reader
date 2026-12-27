@@ -1,6 +1,7 @@
 #include "BookReaderOverrides.h"
 
 #include <Epub/LineSpacing.h>
+#include <FailedSaves.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <Logging.h>
@@ -286,6 +287,7 @@ bool save(const std::string& cacheDir, const BookReaderOverrides& overrides) {
   if (!overrides.any()) {
     if (FileReplace::removeOwn(path.c_str())) return true;
     LOG_ERR("BKO", "Could not remove %s", path.c_str());
+    FailedSaves::note();
     return false;
   }
 
@@ -304,6 +306,7 @@ bool save(const std::string& cacheDir, const BookReaderOverrides& overrides) {
   }
   if (!written || !FileReplace::replaceOwn(tmp.c_str(), path.c_str())) {
     LOG_ERR("BKO", "Could not save %s", path.c_str());
+    FailedSaves::note();
     if (Storage.exists(tmp.c_str())) Storage.remove(tmp.c_str());
     return false;
   }

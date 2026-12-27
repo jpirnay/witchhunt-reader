@@ -1,5 +1,6 @@
 #include "I18n.h"
 
+#include <FailedSaves.h>
 #include <FileReplace.h>
 #include <FlashLangPartition.h>
 #include <HalStorage.h>
@@ -351,13 +352,14 @@ void I18n::saveSettings() {
   FsFile file;
   if (!Storage.openFileForWrite("I18N", SETTINGS_FILE, file)) {
     LOG_ERR("I18N", "Failed to save settings");
+    FailedSaves::note();
     return;
   }
 
   serialization::writePod(file, SETTINGS_VERSION);
   serialization::writeString(file, getLanguageCode(_language));
 
-  file.close();
+  if (!file.close()) FailedSaves::note();
   LOG_INF("I18N", "Settings saved: language=%d code=%s", static_cast<int>(_language), getLanguageCode(_language));
 }
 

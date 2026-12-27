@@ -40,9 +40,8 @@ ends it adds nothing either:
  15. text, <br>, picture, <br>,     no gap above or below the picture
      caption
  16. text in a <section>, <br>      no gap, though no paragraph element is open
- 17. text after a closed            no gap: the <br> ends the loose text's line
-     paragraph, <br>                (which the parser still sets on the
-                                    paragraph's last line)
+ 17. text after a closed            no gap: the <br> ends the loose text's line,
+     paragraph, <br>                which starts below the paragraph
 
 Where the line ends, and what it is drawn after:
 

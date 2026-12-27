@@ -26,6 +26,12 @@ std::string ChapterXPathIndexer::findXPathForVisibleOffset(const std::shared_ptr
   return findXPathForVisibleOffsetInternal(epub, spineIndex, visibleOffset, scratch);
 }
 
+std::optional<ProgressPpb> ChapterXPathIndexer::shareOfVisibleOffset(const std::shared_ptr<Epub>& epub,
+                                                                     const int spineIndex,
+                                                                     const uint32_t visibleOffset) {
+  return shareOfVisibleOffsetInternal(epub, spineIndex, visibleOffset);
+}
+
 bool ChapterXPathIndexer::findProgressForXPath(const std::shared_ptr<Epub>& epub, const int spineIndex,
                                                const std::string& xpath, ProgressPpb& outIntraSpineProgress,
                                                bool& outExactMatch, uint16_t* outListItemIndex,

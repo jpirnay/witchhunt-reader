@@ -707,6 +707,7 @@ void ActivityManager::goToKOReaderSync() {
   local.visibleOffsetAtNextPage = sync.visibleOffsetAtNextPage;
   local.hasVisibleOffset = sync.hasVisibleOffset;
   local.savedPlaceUnread = sync.savedPlaceUnread;
+  local.pagesEndEarly = sync.pagesEndEarly;
   replaceActivity(std::make_unique<KOReaderSyncActivity>(renderer, mappedInput, sync.epubPath, local, sync.intent));
 }
 

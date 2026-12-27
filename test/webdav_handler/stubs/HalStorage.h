@@ -151,7 +151,8 @@ class HalStorage {
   }
   void failOpen(const std::string& path) { failedOpens.insert(key(path)); }
   void failRemove(const std::string& path) { failedRemoves.insert(key(path)); }
-  // The card gives an error where it is asked for `path`: neither there nor not there, and it does not open.
+  // The card gives an error where it is asked for `path`: neither there nor not there (exists() says no), and it does
+  // not open.
   void failLookUp(const std::string& path) {
     failedLookUps.insert(key(path));
     failOpen(path);
@@ -199,7 +200,7 @@ class HalStorage {
     return at;
   }
 
-  bool exists(const char* path) { return find(path).has_value(); }
+  bool exists(const char* path) { return failedLookUps.count(key(path)) == 0 && find(path).has_value(); }
   enum class Found : uint8_t { Yes, No, Unknown };
   Found lookUp(const char* path) {
     if (failedLookUps.count(key(path)) != 0) return Found::Unknown;

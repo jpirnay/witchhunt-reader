@@ -380,8 +380,6 @@ constexpr uint32_t AA_SETTLE_POLL_MS = 5;
 // The link Back stack's file in the book's cache directory, beside progress.bin (EpubLinkBackStack).
 constexpr const char* LINK_STACK_FILE = "/linkstack.bin";
 
-constexpr uint8_t TRUNCATED_SECTION_HINT_RENDER_COUNT = 2;
-
 // --- Heap-gate instrumentation (temporary; heap/gate-rederivation branch) --------------------
 // The reader path has ~8 free/contig floors (PRE_RENDER_, BG_BUILD_*, IN_PLACE_BUILD_*,
 // RESIDENT_BUILD_ABORT_*) that predate the build arena. Several of them REJECT SILENTLY, so a
@@ -614,11 +612,12 @@ inline void noteHeapWatermark(const char*) {}
 
 // Computes the [0..100] EPUB progress percent: where the page's top falls in the book, rounded half
 // up, and 100 on the book's last page only (BookEnd). With no pageCount, where the chapter begins.
-uint8_t epubProgressPercentByte(const Epub& epub, const int spineIndex, const int currentPage, const int pageCount) {
+uint8_t epubProgressPercentByte(const Epub& epub, const int spineIndex, const int currentPage, const int pageCount,
+                                const bool textGoesOn = false) {
   const ProgressPpb top =
       epub.calculateProgress(spineIndex, pageCount > 0 ? ProgressPpb::of(currentPage, pageCount) : ProgressPpb());
-  return static_cast<uint8_t>(
-      BookEnd::pagePercent(top.percentHalfUp(), spineIndex, epub.getSpineItemsCount(), currentPage, pageCount));
+  return static_cast<uint8_t>(BookEnd::pagePercent(top.percentHalfUp(), spineIndex, epub.getSpineItemsCount(),
+                                                   currentPage, pageCount, textGoesOn));
 }
 
 int clampPercent(int percent) {
@@ -1199,7 +1198,13 @@ void EpubReaderActivity::loop() {
     // From the first page on: a book opened again keeps its turn (AfterReopen), and has none up yet.
     if (openBookkeeping_.pageShown() &&
         (millis() - std::max(lastPageTurnTime, lastPageOnScreenMs_)) >= pageTurnDuration) {
+      const bool noPageLeft = atCutOfBook();
       pageTurn(true);
+      if (noPageLeft) {
+        // Left on, it asked again at every interval and kept the reader awake for good.
+        stopAutomaticPageTurn();
+        requestUpdate();
+      }
       return;
     }
   }
@@ -2427,21 +2432,21 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
 
       backgroundBuildPercent_ = -1;
       if (step == Section::BuildStep::Done) {
-        if (backgroundSection_->isTruncatedCache() || backgroundSection_->isCssLowHeapDegraded() ||
-            backgroundSection_->isFootnotePreviewsUnresolved() || backgroundSection_->isImageHeaderDegraded() ||
-            backgroundSection_->isTableRowDegraded() || backgroundSection_->isShapingDegraded()) {
-          // Memory ran short mid-parse: pages are missing (truncated), CSS lookups were skipped
+        if (ChapterRebuilds::canComeOutBetter(*backgroundSection_) ||
+            backgroundSection_->isFootnotePreviewsUnresolved()) {
+          // Memory ran short mid-parse: pages are missing (cut short), CSS lookups were skipped
           // (styles silently absent from the cached pages), the footnote resolve could not
           // complete (markers left plain in a cache keyed "previews on"), an image was dropped
           // to alt text because its header read was refused, or a table row was demoted. Or a
           // shaped-script run was laid out unshaped (no memory for it, or the font could not
           // shape it; only the first is the heap's doing). Don't hand any of them to the
           // foreground: its blocking path runs with the secondary buffer released (~52 KB more
-          // headroom) and will likely build it clean.
+          // headroom) and will likely build it clean. A chapter that its own markup cuts short is
+          // kept: every build ends it at the same place.
           //
           // B is the caller most exposed to the last two: it builds with the framebuffer
           // borrowed, which is exactly when the largest free block is small.
-          const char* reason = backgroundSection_->isTruncatedCache()               ? "truncated"
+          const char* reason = backgroundSection_->isCutForHeap()                   ? "cut short"
                                : backgroundSection_->isCssLowHeapDegraded()         ? "css-degraded"
                                : backgroundSection_->isFootnotePreviewsUnresolved() ? "footnotes unresolved"
                                : backgroundSection_->isImageHeaderDegraded()        ? "image degraded"
@@ -3135,7 +3140,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
 
   backgroundBuildPercent_ = -1;
 
-  // Failed, or finished but truncated / CSS-degraded / with a table row demoted to paragraphs:
+  // Failed, or finished but cut short for want of memory / CSS-degraded / with a table row demoted to paragraphs:
   // discard and retry on the released path. The latch (set inside the helper) stops buildSection
   // from re-entering Background-C for this spine.
   //
@@ -3145,7 +3150,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   // when even the row's few KB of heap objects are refused (docs/memory-allocation-strategy.md
   // §8.4a). Before that, the X3 demoted every row of the Roosevelt appendix-b at 11-18 KB free
   // (2026-09-26); the released rebuild, with ~95 KB free, lays the table out.
-  if (step == Section::BuildStep::Failed || section->isTruncatedCache() || section->isCssLowHeapDegraded() ||
+  if (step == Section::BuildStep::Failed || section->isCutForHeap() || section->isCssLowHeapDegraded() ||
       section->isTableRowDegraded() || section->isShapingDegraded()) {
     fallbackToReleasedRebuild(step == Section::BuildStep::Failed ? "failed"
                               : section->isTableRowDegraded()    ? "table row demoted"
@@ -3180,6 +3185,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   const bool bodySizeChanged = adoptBuiltBodySize(*section);
   noteLiveLayoutBuilt();
   SerialTestApi::noteBuildDone(currentSpineIndex, section->pageCount);
+  noteIfCutShort();
   readerPhase_ = ReaderPhase::READING;
 
   // Resolve the display position. A page counted in this build is where the reader is, through any
@@ -3187,18 +3193,28 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   // A saved page they have not turned from is of another layout, and is placed like any other target:
   // past the end of the new one it opened the next chapter.
   const int spineCount = epub->getSpineItemsCount();
+  bool noteOwed = false;
   if (navTarget.kind == NavigationTarget::Kind::Page && !navTarget.ofAnotherLayout()) {
     if (section->currentPage >= section->pageCount) {
-      if (currentSpineIndex + 1 < spineCount) {
-        navTarget = NavigationTarget::makePage(0);
-        currentSpineIndex++;
-        section.reset();
-      } else if (currentSpineIndex + 1 == spineCount) {
-        navTarget = NavigationTarget::makeLastPage();
-        currentSpineIndex++;
-        section.reset();
-      } else {
-        section->currentPage = std::max(0, section->pageCount - 1);
+      auto past = BookEnd::pastLastPage(currentSpineIndex, spineCount, section->endsBeforeItsText());
+      if (section->isTruncatedCache() && section->pageCount > 0) {
+        past = BookEnd::PastLastPage::Stay;  // where the text stops, with the note
+        noteOwed = cutChapterNote_.holdTurn(currentSpineIndex, section->pageCount - 1);
+      }
+      switch (past) {
+        case BookEnd::PastLastPage::NextChapter:
+          navTarget = NavigationTarget::makePage(0);
+          currentSpineIndex++;
+          section.reset();
+          break;
+        case BookEnd::PastLastPage::BookFinished:
+          navTarget = NavigationTarget::makeLastPage();
+          currentSpineIndex++;
+          section.reset();
+          break;
+        case BookEnd::PastLastPage::Stay:
+          section->currentPage = std::max(0, section->pageCount - 1);
+          break;
       }
     } else if (section->currentPage < 0) {
       section->currentPage = 0;
@@ -3218,10 +3234,35 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
     // This build found the book's body size, and it is not the one the chapter was laid out at: laid out again.
     relayoutPending_ = true;
     preRenderedPage = {};
-  } else if (builtPageOnScreen && keepBuildPageOnScreen()) {
+  } else if (builtPageOnScreen && !noteOwed && keepBuildPageOnScreen()) {
     return;
   }
   requestUpdate();  // -> Normal pass renders the resolved page (with AA)
+}
+
+void EpubReaderActivity::noteIfCutShort() {
+  if (currentSpineIndex + 1 == epub->getSpineItemsCount()) bookGoesOn_ = section->endsBeforeItsText();
+  if (section->isTruncatedCache() && cutChapterNote_.arm(currentSpineIndex)) {
+    LOG_INF("ERS", "Section %d is truncated; showing mitigation hint", currentSpineIndex);
+  }
+}
+
+bool EpubReaderActivity::holdTurnAtCut() {
+  if (!section->isTruncatedCache() || !cutChapterNote_.holdTurn(currentSpineIndex, section->currentPage)) return false;
+  LOG_DBG("ERS", "Turn held at page %d of spine %d, where its pages stop", section->currentPage + 1, currentSpineIndex);
+  preRenderedPage.ready = false;
+  preRenderedPlanesStaged_ = false;
+  pendingPreRender = false;
+  lastPageTurnTime = millis();
+  ReaderUtils::powerPanelForTurn();
+  requestUpdate();
+  return true;
+}
+
+bool EpubReaderActivity::atCutOfBook() {
+  RenderLock lock(*this);
+  return epub && section && !section->hasActiveBuild() && section->endsBeforeItsText() &&
+         section->currentPage + 1 >= section->pageCount && currentSpineIndex + 1 == epub->getSpineItemsCount();
 }
 
 bool EpubReaderActivity::keepBuildPageOnScreen() {
@@ -3678,8 +3719,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       {
         RenderLock lock(*this);
         if (epub && epub->getBookSize() > 0 && section && section->pageCount > 0) {
-          bookProgress =
-              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, shownPageCount()));
+          bookProgress = BookEnd::shownProgress(
+              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, shownPageCount())),
+              section->endsBeforeItsText());
         }
       }
       const int initialPercent = clampPercent(bookProgress.percentHalfUp());
@@ -4728,16 +4770,23 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
   if (isForwardTurn) {
     if (hasPages && section->currentPage < section->pageCount - 1) {
       section->currentPage++;
-    } else if (currentSpineIndex + 1 < epub->getSpineItemsCount()) {
-      navTarget = NavigationTarget::makePage(0);
-      currentSpineIndex++;
-      section.reset();
-    } else if (currentSpineIndex + 1 == epub->getSpineItemsCount()) {
-      navTarget = NavigationTarget::makeLastPage();
-      currentSpineIndex++;
-      section.reset();
-    } else {
+    } else if (hasPages && holdTurnAtCut()) {
       return false;
+    } else {
+      switch (BookEnd::pastLastPage(currentSpineIndex, epub->getSpineItemsCount(), section->endsBeforeItsText())) {
+        case BookEnd::PastLastPage::NextChapter:
+          navTarget = NavigationTarget::makePage(0);
+          currentSpineIndex++;
+          section.reset();
+          break;
+        case BookEnd::PastLastPage::BookFinished:
+          navTarget = NavigationTarget::makeLastPage();
+          currentSpineIndex++;
+          section.reset();
+          break;
+        case BookEnd::PastLastPage::Stay:
+          return false;
+      }
     }
   } else {
     if (hasPages && section->currentPage > 0) {
@@ -6473,11 +6522,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   // Built just now with what memory there is: coming back to it this session would only cost the same build again.
   if (section->isCutForHeap() || section->isEmbeddedStyleFallback()) chapterRebuilds_.note(currentSpineIndex);
 
-  if (section->isTruncatedCache() && currentSpineIndex != lastWarnedTruncatedSpineIndex) {
-    lastWarnedTruncatedSpineIndex = currentSpineIndex;
-    truncatedSectionHintRendersRemaining = TRUNCATED_SECTION_HINT_RENDER_COUNT;
-    LOG_INF("ERS", "Section %d is truncated; showing mitigation hint", currentSpineIndex);
-  }
+  noteIfCutShort();
 
   // Section is ready (cache hit, blocking build, or a tiny C build that finished in one slice):
   // the Background-C fallback latches for this spine have served their purpose.
@@ -6619,7 +6664,7 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
     lastRenderStats.spineIndex = currentSpineIndex;
     lastRenderStats.pageIndex = section->currentPage;
     lastRenderStats.pageCount = section->pageCount;
-    showTruncatedSectionHintThisRender = truncatedSectionHintRendersRemaining > 0;
+    showTruncatedSectionHintThisRender = cutChapterNote_.take(currentSpineIndex, section->currentPage);
 
     const auto start = millis();
     renderContents(lock, std::move(p), orientedMarginTop, orientedMarginRight, orientedMarginBottom,
@@ -6627,9 +6672,6 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
     lastRenderStats.requestRenderMs = millis() - start;
     // A page is now on screen, however it got there. Background-B's quiet period runs from here.
     lastPageOnScreenMs_ = millis();
-    if (truncatedSectionHintRendersRemaining > 0) {
-      truncatedSectionHintRendersRemaining--;
-    }
     LOG_DBG("ERS", "Rendered page in %dms", lastRenderStats.requestRenderMs);
     checkHeapIntegrity("after_page_render");
   }
@@ -7219,7 +7261,7 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                                       const std::optional<EpubProgressRecord::Shown>& shown,
                                       const std::optional<NavigationTarget::TextPlace>& text) {
   if (!maySavePlace()) return;
-  uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount);
+  uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount, bookGoesOn_);
   if (pageCount > 0) {
     savedPercent_.note(spineIndex, percent);
   } else {
@@ -7239,10 +7281,10 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
     if (plugin_events::reader::tracking()) {
       const ProgressPpb top = epub->calculateProgress(spineIndex, ProgressPpb::of(currentPage, pageCount));
       const ProgressPpb bottom = epub->calculateProgress(spineIndex, ProgressPpb::of(currentPage + 1, pageCount));
-      plugin_events::reader::shown(
-          (static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage),
-          static_cast<int>(top.basisPoints()),
-          BookEnd::pagePercent(bottom.percentFloor(), spineIndex, epub->getSpineItemsCount(), currentPage, pageCount));
+      plugin_events::reader::shown((static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage),
+                                   static_cast<int>(top.basisPoints()),
+                                   BookEnd::pagePercent(bottom.percentFloor(), spineIndex, epub->getSpineItemsCount(),
+                                                        currentPage, pageCount, bookGoesOn_));
     }
   }
   LOG_DBG("ERS", "Progress saved: Chapter %d, Page %d (%d%%)", spineIndex, currentPage, percent);
@@ -7623,11 +7665,26 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
     const int hintX = orientedMarginLeft + 4;
     const int hintY = contentTop + 4;
     const int maxWidth = std::max(0, renderer.getScreenWidth() - orientedMarginLeft - orientedMarginRight - 8);
-    // The settings by the names their rows have, so they can be found.
-    char advice[192];
-    snprintf(advice, sizeof(advice), tr(STR_TURN_OFF_HINT), tr(STR_EMBEDDED_STYLE), tr(STR_IMAGES), tr(STR_TEXT_AA));
-    const auto what = renderer.wrappedText(UI_10_FONT_ID, tr(STR_CHAPTER_CUT_SHORT), maxWidth, 2, EpdFontFamily::BOLD);
-    const auto remedy = renderer.wrappedText(UI_10_FONT_ID, advice, maxWidth, 2);
+    char reason[160];
+    char advice[192] = "";  // no setting mends the book's own markup, and for a long chapter the text says it all
+    switch (section ? section->cut() : Section::Cut::None) {
+      case Section::Cut::PageLimit:
+        snprintf(reason, sizeof(reason), tr(STR_CHAPTER_CUT_BY_LENGTH), static_cast<unsigned>(section->pageCount));
+        break;
+      case Section::Cut::Markup:
+        snprintf(reason, sizeof(reason), "%s", tr(STR_CHAPTER_CUT_BY_ERROR));
+        break;
+      case Section::Cut::Memory:
+      case Section::Cut::None:
+        snprintf(reason, sizeof(reason), "%s", tr(STR_CHAPTER_CUT_SHORT));
+        // The settings by the names their rows have, so they can be found.
+        snprintf(advice, sizeof(advice), tr(STR_TURN_OFF_HINT), tr(STR_EMBEDDED_STYLE), tr(STR_IMAGES),
+                 tr(STR_TEXT_AA));
+        break;
+    }
+    const auto what = renderer.wrappedText(UI_10_FONT_ID, reason, maxWidth, 3, EpdFontFamily::BOLD);
+    const auto remedy =
+        advice[0] == '\0' ? std::vector<std::string>{} : renderer.wrappedText(UI_10_FONT_ID, advice, maxWidth, 2);
     const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
     // Clear a dedicated band so the hint stays readable over any page content.
     const int boxX = hintX - 2;
@@ -7933,6 +7990,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
                                           BuildArena::Block* drawBlock) {
   const Page& page = *ownedPage;  // freed below, before the lock is released: not read past that point
   previewIsNew_ = false;          // a page drawn here counts as a turn anyway (renderContents)
+  cutChapterNote_.drawnWithout();
   const ReaderUtils::ReaderRefreshScope readerRefresh;
   pinPageProgression();
   grayCanvasOnScreen_ = false;
@@ -8561,7 +8619,8 @@ ScreenshotInfo EpubReaderActivity::screenshotInfo() const {
 ProgressPpb EpubReaderActivity::statusBarBookProgress() const {
   // While the chapter is laid out its pageCount is the pages so far, so the count is an estimate then ("page X of ~Y").
   // With no page yet it is 0, and the book's progress is where the chapter starts.
-  return BookEnd::atPageEnd(*epub, currentSpineIndex, section->currentPage, shownPageCount());
+  return BookEnd::atPageEnd(*epub, currentSpineIndex, section->currentPage, shownPageCount(),
+                            section->endsBeforeItsText());
 }
 
 int EpubReaderActivity::shownTocIndex() const {

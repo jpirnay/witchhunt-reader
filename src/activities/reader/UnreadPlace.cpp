@@ -1,5 +1,6 @@
 #include "UnreadPlace.h"
 
+#include <FailedSaves.h>
 #include <Logging.h>
 #include <RecordFile.h>
 
@@ -26,7 +27,10 @@ UnreadPlace::Save UnreadPlace::beforeSave(const char* moduleName, const std::str
       break;
   }
   // Written over, the record would be read first, with its sector: it goes aside, and a new file begins.
-  if (!RecordFile::setAside(moduleName, path)) return Save::PutOff;
+  if (!RecordFile::setAside(moduleName, path)) {
+    FailedSaves::note();
+    return Save::PutOff;
+  }
   state_ = State::Known;
   return settled ? Save::Write : Save::Lost;
 }

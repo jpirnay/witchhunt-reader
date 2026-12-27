@@ -1,4 +1,5 @@
 add_executable(DisplayedPageTest
+  CutChapterNoteTest.cpp
   DisplayedPageTest.cpp
 )
 

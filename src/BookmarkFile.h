@@ -1,5 +1,6 @@
 #pragma once
 
+#include <FailedSaves.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -154,11 +155,15 @@ template <typename Write>
 bool writeNewFile(const char* module, const std::string& path, Write&& write) {
   const std::string part = path + ".part";
   FsFile f;
-  if (!Storage.openFileForWrite(module, part.c_str(), f)) return false;
+  if (!Storage.openFileForWrite(module, part.c_str(), f)) {
+    FailedSaves::note();
+    return false;
+  }
   const bool written = std::forward<Write>(write)(f);
   const bool closed = f.close();
   if (written && closed) return true;
   Storage.remove(part.c_str());
+  FailedSaves::note();
   return false;
 }
 
