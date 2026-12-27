@@ -1028,7 +1028,7 @@ component.
 | --- | --- |
 | `POST /api/plugins/begin?name=` | Starts an install: an empty staging folder `<name>.new` |
 | `POST /api/plugins/file?name=&file=` | One file into the staging folder; the file is sent as `multipart/form-data` (binary-safe, at most 512 KB) |
-| `POST /api/plugins/commit?name=` | Replaces the installed plugin with the staging folder in one rename; `400` without a `plugin.js` or a `device.json` |
+| `POST /api/plugins/commit?name=` | Puts the staging folder in the place of the installed plugin, whose saved files move into it ([sd-plugins.md](sd-plugins.md)); `400` without a `plugin.js` or a `device.json`, `500` with the installed plugin still there when the card refuses |
 | `POST /api/plugins/remove?name=` | Removes the plugin from every plugins folder; `404` if there is none |
 | `POST /api/plugins/enable?name=&on=0` | Switches the plugin off (a `disabled` file in its folder); `on=1` switches it back on |
 

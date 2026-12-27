@@ -536,7 +536,8 @@ it is sent:
   page says how many: plugin folders here are flat.
 
   An entry sharing a folder name with one of ours (`organize-by-author`) says
-  so: installing one replaces the other. A community install asks once, naming
+  so: installing one replaces the other, and takes over the files it had saved
+  (below). A community install asks once, naming
   the author, and the plugin then reaches the internet only through hosts you
   approve when it asks (see
   [Reaching the internet](#reaching-the-internet-allowedhosts-and-approvals)).
@@ -547,8 +548,19 @@ it is sent:
 Installs go to `/.crosspoint/plugins/<name>`, through endpoints of their own
 (`/api/plugins/begin`, `/file`, `/commit`; see
 [webserver-endpoints.md](webserver-endpoints.md)): files are staged in
-`<name>.new` and switched in with one rename, so a plugin cut off half-way never
-runs. A folder copied by hand into `/plugins` or `/.plugins` still works and is
+`<name>.new`, so a plugin cut off half-way never runs. An update sets the
+installed folder aside as `<name>.replaced` until the new one is in its place;
+after a power cut in between, the next listing of the plugins puts it back.
+
+**An update keeps what the plugin has saved in its own folder** (settings,
+token, waiting events), and a plugin that is switched off stays off. A file the
+new version brings itself wins. `plugin.js`, `device.json` and `manifest.json`
+always come from the new version: one it no longer has is gone. Plugins are told
+apart by their folder name alone, so one of another author under the same name
+gets the saved files too, and the hosts you approved stay approved: remove the
+old plugin first if that must not be. **Remove** deletes everything.
+
+A folder copied by hand into `/plugins` or `/.plugins` still works and is
 listed and managed the same way.
 
 **Switch off** puts a `disabled` file in the plugin's folder: pages skip
