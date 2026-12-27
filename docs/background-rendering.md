@@ -510,15 +510,17 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   bars the reader goes back to the layout before instead, whether a slice or the kickoff failed, and
   the chapter waits for the bars to close. Only where that layout is no longer on the card does the
   blocking build start there.
-- **A build costs no pages:** while the chapter has a file under the name a build is to write, the build writes beside
-  it (`.new`), and takes its place when it is done and no worse (`Section::keepBuild()`): a whole chapter before one cut
-  short, one cut further on before one cut earlier, and never one without pictures, a table or styles the file has. A
-  build that fails, is given up, comes out worse or loses its power leaves the file as it was, and the caller loads it
-  again. Between the layout with the book's style and the one without it only the longer is kept, as the one with it is
-  always loaded first; where the style does not fit and the file without it lacks nothing else, no build is begun. A
-  chapter without any file writes straight to its name: the look through its folder before the build
-  (`evictOldVariants()`) has said that there is none. That look also puts back a file a power cut left set aside
-  (`.old`) and removes a `.new`.
+- **A build costs no pages:** while the chapter has a file under the name a build is to write, the build writes
+  beside it (`.new`), and takes its place when it is done and no worse (`Section::keepBuild()`): a whole chapter
+  before one cut short, one cut further on before one cut earlier, and never one without pictures, a table or styles
+  the file has. A build that fails, is given up, comes out worse or loses its power leaves the file as it was, and
+  the caller loads it again. Between the layout with the book's style and the one without it only the one with more
+  text is kept, as the one with it is always loaded first; where the style does not fit and the file without it
+  lacks nothing else, no build is begun. A file the card does not give stays too, for `loadSectionFile()` as for a
+  build: only a whole chapter takes its place, and what a lesser build has is read from beside it, as is a file the
+  card does not move. A chapter without any file writes straight to its name: the look through its folder before the
+  build (`evictOldVariants()`) has said that there is none. That look also puts back a file a power cut left set
+  aside (`.old`) and removes a `.new`.
 - **A cache that is less than the chapter:** what the blocking path still had to cut short or lay out plainer is kept,
   with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
   spine while the book is open (`ChapterRebuilds`), and once more after a build that was walked out of or came to
@@ -526,8 +528,9 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   the heap ran out. That build takes no input, so it is tried once per cut file, not per session: the file is marked
   before the build starts (`Section::noteCutTry()`), and one that gets no further, crashes or is cut by a power loss
   leaves a chapter that opens at once. A page that twice does not load marks its file too (`noteUnreadablePage()`).
-- **No build and no file:** only then the page area says that there is not enough memory. A page turn leaves the
-  chapter, and it is built again when the reader comes back. "Empty chapter" is for one the book has nothing in.
+- **No build and no file:** only then the page area says that there is not enough memory, or that the card refused
+  the file (`Section::cardRefused()`). A page turn leaves the chapter, and it is built again when the reader comes
+  back. "Empty chapter" is for one the book has nothing in.
 
 ### Build mode — `chooseSectionBuildMode()`
 
