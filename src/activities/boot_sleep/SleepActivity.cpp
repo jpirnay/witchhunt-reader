@@ -305,6 +305,14 @@ bool renderSleepLevelPlanes(const GfxRenderer& renderer, const gray_levels::Plan
   return ok;
 }
 
+// The overlay's last line. The chapter's name gives way before the pages behind it, and the whole stays within `width`.
+std::string fittedProgress(const GfxRenderer& renderer, const BookOverlayInfo& info, const int width) {
+  if (info.chapterName.empty()) return renderer.truncatedText(UI_10_FONT_ID, info.progressText.c_str(), width);
+  const int room = width - renderer.getTextWidth(UI_10_FONT_ID, info.progressSuffix.c_str());
+  if (room <= 0) return renderer.truncatedText(UI_10_FONT_ID, info.progressSuffix.c_str(), width);
+  return renderer.truncatedText(UI_10_FONT_ID, info.chapterName.c_str(), room) + info.progressSuffix;
+}
+
 bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, const BookOverlayInfo& overlayInfo) {
   constexpr size_t MIN_FREE_HEAP = 60 * 1024;  // PNG decoder ~42 KB + overhead
   if (ESP.getFreeHeap() < MIN_FREE_HEAP) {
@@ -419,7 +427,7 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
       renderer.drawText(UI_10_FONT_ID, 10, y, author.c_str(), true);
       y += lineHeight10 + sectionSpacing;
     }
-    const std::string progress = renderer.truncatedText(UI_10_FONT_ID, overlayInfo.progressText.c_str(), maxTextWidth);
+    const std::string progress = fittedProgress(renderer, overlayInfo, maxTextWidth);
     renderer.drawText(UI_10_FONT_ID, 10, y, progress.c_str(), true);
   };
 
@@ -833,7 +841,8 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
             if (shown) {
               if (!shown->printedPage.empty()) printedPagePrefix = shown->printedPage + " ";
             } else if (const auto label = Section::getPrintedPageLabelFromCache(epub.getCachePath(), currentSpineIndex,
-                                                                                static_cast<uint16_t>(currentPage))) {
+                                                                                static_cast<uint16_t>(currentPage));
+                       label && label->size() <= EpubProgressRecord::kMaxPrintedPage) {
               printedPagePrefix = *label + " ";
             }
 
@@ -998,17 +1007,7 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
       currentY += lineHeight10 + sectionSpacing;
     }
 
-    std::string progressStr;
-    if (!overlayInfo.chapterName.empty()) {
-      const int suffixWidth = renderer.getTextWidth(UI_10_FONT_ID, overlayInfo.progressSuffix.c_str());
-      const int maxChapterWidth = availableWidth - suffixWidth;
-      const std::string truncatedChapter =
-          maxChapterWidth > 0 ? renderer.truncatedText(UI_10_FONT_ID, overlayInfo.chapterName.c_str(), maxChapterWidth)
-                              : "";
-      progressStr = truncatedChapter + overlayInfo.progressSuffix;
-    } else {
-      progressStr = renderer.truncatedText(UI_10_FONT_ID, overlayInfo.progressText.c_str(), availableWidth);
-    }
+    const std::string progressStr = fittedProgress(renderer, overlayInfo, availableWidth);
     renderer.drawCenteredText(UI_10_FONT_ID, currentY, progressStr.c_str(), textBlack);
   };
 

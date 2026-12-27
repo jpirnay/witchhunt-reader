@@ -114,8 +114,20 @@ console.log('- the installed list');
   ] }) : undefined);
   await until(() => w.document.querySelectorAll('.family-meta').length === 2);
   const metas = [...w.document.querySelectorAll('#families .family-meta')].map((e) => e.textContent);
-  same(metas[0], 'all sizes - 1.6 MB', 'an outline family shows "all sizes"');
-  same(metas[1], '10, 12pt - 266 KB + 333 KB', 'a bitmap family shows its sizes');
+  same(metas[0], '10, 12pt - 266 KB + 333 KB', 'a bitmap family shows its sizes, by name before the other');
+  same(metas[1], 'all sizes - 1.6 MB', 'an outline family shows "all sizes"');
+  same(w.document.getElementById('installedCount').textContent, '2', 'the count is of all on the card');
+  dom.window.close();
+}
+
+console.log('- more families on the card than the reader lists');
+{
+  const { w, dom } = loadPage((u) => u === '/api/fonts' ? response(200, { maxFamilies: 1, leftOut: true, families: [
+    { name: 'Abel', outline: true, sizes: [], files: [] },
+  ] }) : undefined);
+  await until(() => w.document.querySelector('#families .empty') && w.document.querySelector('#families .family'));
+  same(w.document.getElementById('installedCount').textContent, '1+', 'the count says that there are more');
+  check(/holds more font families than the reader lists/.test(w.document.querySelector('#families .empty').textContent), 'a line below the list says so');
   dom.window.close();
 }
 

@@ -129,7 +129,7 @@ What follows from the first:
 - **Not a section header field.** It is a constant of the book's format, and the format is in the path the cache folder
   is named by. Changing the answer for a format means raising that format's `version`, which indexes the book again and
   removes its sections (`removeSpineCaches`).
-- **The ids lose a TOC anchor's exemption from the caps:** `MAX_ANCHORS_PER_CHAPTER` (1,024), and 256 when the anchor
+- **The ids lose a TOC anchor's exemption from the caps:** `MAX_ANCHORS_PER_CHAPTER` (32,767; 1,024 when this was written), and 256 when the anchor
   spill file cannot be opened. Rule 5's 128 stays under both, as a Markdown spine has no other ids.
 - **RAM, from the code:** `tocBoundaries` keeps 8 bytes an entry of the open spine. Building it takes about 28 bytes an
   anchored entry for the pass (an `int` and a `std::string`; `h<offset>` fits the string's own buffer), compares every

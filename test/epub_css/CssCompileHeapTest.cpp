@@ -102,8 +102,8 @@ class Folder {
     std::filesystem::remove_all(path_, ec);
   }
   std::string path() const { return path_.string(); }
-  std::string sheet(const std::string& css) const {
-    const std::string path = (path_ / "sheet.css").string();
+  std::string sheet(const std::string& css, const char* const name = "sheet.css") const {
+    const std::string path = (path_ / name).string();
     std::ofstream(path, std::ios::binary) << css;
     return path;
   }
@@ -120,6 +120,21 @@ bool compile(CssParser& parser, const std::string& sheet, BuildArena* const lent
     if (Storage.openFileForRead("CSS", sheet.c_str(), file)) parser.appendCompiledFromStream(file);
   }
   return parser.endCacheCompile(lent);
+}
+
+// The book's own sheet, and one that stands before it and is read after it (Epub::parseCssFiles, a sheet over 128 KB).
+bool compileWithLongSheet(CssParser& parser, const std::string& longSheet, const std::string& own) {
+  if (!parser.beginCacheCompile()) return false;
+  const CssParser::SheetPlace place = parser.keepPlaceForStylesheet("long.css");
+  const auto read = [&parser](const std::string& path) {
+    FsFile file;
+    if (Storage.openFileForRead("CSS", path.c_str(), file)) parser.appendCompiledFromStream(file);
+  };
+  parser.setStylesheetPath("own.css");
+  read(own);
+  parser.setStylesheetPath("long.css", &place);
+  read(longSheet);
+  return parser.endCacheCompile();
 }
 
 std::string number(const size_t i) {
@@ -468,5 +483,74 @@ TEST(CssCompileHeap, OnlyRulesOnTheCardAreMissed) {
       const bool missed = what != Case::NoFile && what != Case::NoRules;
       EXPECT_EQ(missed, parser.getResolveStats().lowHeapSkips > 0);
     }
+  }
+}
+
+// A long sheet that is read last is the one that goes without when memory is short: the book keeps the styles of its
+// other sheets wherever it would have them without the long one.
+TEST(CssCompileHeap, ALongSheetReadLastNeverCostsTheOthersTheirRules) {
+  constexpr size_t kOwn = 100;
+  const Folder folder;
+  const std::string own = folder.sheet(sheetOf(kOwn, shortName), "own.css");
+  const std::string home = folder.sheet(sheetOf(1500, longName), "long.css");
+  size_t whole = 0;
+  size_t cut = 0;
+  // The block for the index is one of its own: a heap in pieces has the bytes and not the block.
+  for (const size_t largest : {SIZE_MAX, size_t{9 * 1024}}) {
+    for (size_t free = 6 * 1024; free <= kFirstOpen; free += 2 * 1024) {
+      SCOPED_TRACE(std::to_string(free) + " B free, " + std::to_string(largest) + " in one block");
+      CssParser alone(folder.path());
+      bool ownOnly = false;
+      {
+        const Heap heap(free, largest);
+        ownOnly = compile(alone, own);
+      }
+      alone.deleteCache();
+      CssParser parser(folder.path());
+      bool compiled = false;
+      {
+        const Heap heap(free, largest);
+        compiled = compileWithLongSheet(parser, home, own);
+      }
+      EXPECT_EQ(0u, model.restarts) << "the first over " << model.firstRefused << " B";
+      if (ownOnly) {
+        CssParser reader(folder.path());
+        EXPECT_TRUE(reader.loadFromCache());
+        for (size_t i = 0; i < kOwn; ++i) EXPECT_TRUE(reader.resolveStyle("p", shortName(i)).hasMarginTop()) << i;
+        const bool all = reader.resolveStyle("p", longName(1399)).hasMarginTop();
+        EXPECT_EQ(all, !reader.lateSheetCut());
+        EXPECT_EQ(all, !reader.lateSheetToRetry()) << "a later open may have the memory";
+        ++(all ? whole : cut);
+      }
+      if (HasFailure()) return;
+    }
+  }
+  EXPECT_GT(whole, 0u);
+  EXPECT_GT(cut, 0u);
+}
+
+// The open that has the memory compiles once more (Epub::load), which lays the book's chapters out again: whatever
+// comes of it, that was the last time.
+TEST(CssCompileHeap, ALongSheetThatWasCutIsReadOnceMore) {
+  const Folder folder;
+  const std::string own = folder.sheet(sheetOf(100, shortName), "own.css");
+  const std::string home = folder.sheet(sheetOf(1500, longName), "long.css");
+  for (const bool retried : {false, true}) {
+    CssParser parser(folder.path());
+    if (retried) {
+      ASSERT_TRUE(parser.loadFromCache());
+      ASSERT_TRUE(parser.lateSheetToRetry());
+      parser.deleteCache();
+      parser.retryLateSheet();
+    }
+    {
+      const Heap heap(24 * 1024);
+      ASSERT_TRUE(compileWithLongSheet(parser, home, own));
+    }
+    CssParser reader(folder.path());
+    ASSERT_TRUE(reader.loadFromCache());
+    EXPECT_TRUE(reader.lateSheetCut());
+    EXPECT_EQ(!retried, reader.lateSheetToRetry());
+    EXPECT_TRUE(reader.resolveStyle("p", shortName(99)).hasMarginTop());
   }
 }
