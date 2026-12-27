@@ -6992,17 +6992,27 @@
     }
 
     // The names already in `folder` by clash key, each as the card has it, fetched once per upload and
-    // kept up to date as this upload adds to it.
+    // kept up to date as this upload adds to it. Throws where the reader does not list them (a card error, or its
+    // memory is short for a moment): the file then counts as failed. Sent anyway it could overwrite one nobody was
+    // asked about.
     async function namesInFolder(folder) {
       if (!uploadClash.folders.has(folder)) {
-        const names = new Map();
-        try {
+        const list = async () => {
           const response = await fetch('/api/files?path=' + encodeURIComponent(folder) + '&_=' + Date.now());
-          if (response.ok) (await response.json()).forEach(f => names.set(clashKey(f.name), f.name));
+          if (!response.ok) throw new Error('the reader answered ' + response.status);
+          return response.json();
+        };
+        let files;
+        try {
+          files = await list().catch(async () => {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            return list();
+          });
         } catch (e) {
           console.warn('[Upload] Could not list ' + folder + ' for name clashes:', e);
+          throw new Error('The files already in ' + folder + ' could not be listed, so this one was not sent.');
         }
-        uploadClash.folders.set(folder, names);
+        uploadClash.folders.set(folder, new Map(files.map(f => [clashKey(f.name), f.name])));
       }
       return uploadClash.folders.get(folder);
     }

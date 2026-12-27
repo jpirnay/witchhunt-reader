@@ -15,6 +15,7 @@
 #include "BookCacheReset.h"
 #include "BookRelocation.h"
 #include "ChunkedResponse.h"
+#include "FolderListing.h"
 #include "HttpFileStreamer.h"
 #include "UploadStallTolerance.h"
 #include "WebPathGuard.h"
@@ -41,11 +42,33 @@ bool answeredAsSameFile(WebServer& s, const String& srcPath, const String& dstPa
 }
 
 // The path a request line or a Destination header spells. WebServer::urlDecode() is for form fields, where '+' is a
-// space; in a path it is a plus, and a listing sends it as one (urlEncodePath()). Found through matcha-reader PR #1140
-// (eszter007).
+// space; in a path it is a plus, and a listing sends it as one (appendUrlEncoded()). Found through matcha-reader PR
+// #1140 (eszter007).
 String decodePath(String encoded) {
   encoded.replace("+", "%2B");
   return WebServer::urlDecode(encoded);
+}
+
+bool standsInUrl(const char c) {
+  return static_cast<uint8_t>(c) <= 127 && c != ' ' && c != '%' && c != '#' && c != '?' && c != '&';
+}
+
+// `text` as it stands in an href, with no copy of it on the heap. Returns its last character, 0 for none.
+char appendUrlEncoded(ChunkedResponse& out, const char* text) {
+  char last = '\0';
+  while (*text != '\0') {
+    size_t plain = 0;
+    while (text[plain] != '\0' && standsInUrl(text[plain])) ++plain;
+    if (plain > 0) out.append(text, plain);
+    text += plain;
+    if (plain > 0) last = text[-1];
+    if (*text == '\0') break;
+    char hex[4];
+    snprintf(hex, sizeof(hex), "%%%02X", static_cast<uint8_t>(*text));
+    out.append(hex, 3);
+    last = *text++;
+  }
+  return last;
 }
 }  // namespace
 
@@ -263,32 +286,28 @@ void WebDAVHandler::handlePropfind(WebServer& s) {
     return;
   }
 
-  // Check if path exists
-  if (!Storage.exists(path.c_str()) && path != "/") {
+  // A card error is neither "not there" nor an empty card: a client that syncs would take the books for deleted.
+  if (path != "/" && Storage.lookUp(path.c_str()) == HalStorage::Found::No) {
     s.send(404, "text/plain", "Not Found");
     return;
   }
 
   FsFile root = Storage.open(path.c_str());
   if (!root) {
-    if (path == "/") {
-      // Root should always work — send minimal response
-      s.setContentLength(CONTENT_LENGTH_UNKNOWN);
-      s.send(207, "application/xml; charset=\"utf-8\"", "");
-      ChunkedResponse out(&s);
-      out.append(
-          "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-          "<D:multistatus xmlns:D=\"DAV:\">\n");
-      sendPropEntry(out, "/", true, 0, FIXED_DATE);
-      out.append("</D:multistatus>\n");
-      out.finish();
-      return;
-    }
     s.send(500, "text/plain", "Failed to open");
     return;
   }
 
-  bool isDir = root.isDirectory();
+  const bool isDir = root.isDirectory();
+  std::unique_ptr<char[]> name;
+  if (isDir && depth > 0) {
+    name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
+    if (!name) {
+      LOG_ERR("DAV", "OOM: name buffer for %s", path.c_str());
+      s.send(500, "text/plain", "Out of memory");
+      return;
+    }
+  }
 
   s.setContentLength(CONTENT_LENGTH_UNKNOWN);
   s.send(207, "application/xml; charset=\"utf-8\"", "");
@@ -299,9 +318,9 @@ void WebDAVHandler::handlePropfind(WebServer& s) {
 
   // Entry for the resource itself
   if (isDir) {
-    sendPropEntry(out, path, true, 0, FIXED_DATE);
+    sendPropEntry(out, path.c_str(), "", true, 0);
   } else {
-    sendPropEntry(out, path, false, root.size(), FIXED_DATE);
+    sendPropEntry(out, path.c_str(), "", false, root.size());
     root.close();
     out.append("</D:multistatus>\n");
     out.finish();
@@ -310,31 +329,16 @@ void WebDAVHandler::handlePropfind(WebServer& s) {
 
   // If depth > 0 and it's a directory, list children
   if (depth > 0) {
-    auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
-    FsFile file = name ? root.openNextFile() : FsFile();
-    while (file) {
-      file.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES);
-      String fileName(name.get());
-
-      // Skip hidden/protected items
-      const bool shouldHide = ProtectedPaths::isProtectedName(std::string_view(fileName.c_str(), fileName.length()));
-
-      if (!shouldHide) {
-        String childPath = path;
-        if (!childPath.endsWith("/")) childPath += "/";
-        childPath += fileName;
-
-        if (file.isDirectory()) {
-          sendPropEntry(out, childPath, true, 0, FIXED_DATE);
-        } else {
-          sendPropEntry(out, childPath, false, file.size(), FIXED_DATE);
-        }
-      }
-
-      file.close();
-      yield();
-      HalSystem::feedWatchdog();
-      file = root.openNextFile();
+    const bool whole = readWholeFolder(root, name.get(), [&](FsFile& entry, const char* entryName) {
+      if (ProtectedPaths::isProtectedName(entryName)) return;
+      const bool isFolder = entry.isDirectory();
+      sendPropEntry(out, path.c_str(), entryName, isFolder, isFolder ? 0 : entry.size());
+    });
+    if (!whole) {
+      LOG_ERR("DAV", "The listing of %s broke off", path.c_str());
+      root.close();
+      out.fail();
+      return;
     }
   }
 
@@ -343,18 +347,21 @@ void WebDAVHandler::handlePropfind(WebServer& s) {
   out.finish();
 }
 
-void WebDAVHandler::sendPropEntry(ChunkedResponse& out, const String& path, bool isDir, size_t size,
-                                  const String& lastModified) const {
-  String href;
-  urlEncodePath(path, href);
-  // Ensure directory hrefs end with /
-  if (isDir && !href.endsWith("/")) href += "/";
-
+void WebDAVHandler::sendPropEntry(ChunkedResponse& out, const char* path, const char* name, const bool isDir,
+                                  const size_t size) const {
   // Append the pieces straight into the batch buffer. Assembling an
   // intermediate String here would add a realloc-and-copy chain plus a
   // temporary for every directory entry, and the buffer already coalesces.
+  // And a String the heap has no room for is cut, without a word: the entry
+  // then named another file, or none.
   out.append("<D:response><D:href>");
-  out.append(href.c_str(), href.length());
+  char last = appendUrlEncoded(out, path);
+  if (*name != '\0') {
+    if (last != '/') out.append("/");
+    last = appendUrlEncoded(out, name);
+  }
+  // Ensure directory hrefs end with /
+  if (isDir && last != '/') out.append("/");
   out.append("</D:href><D:propstat><D:prop>");
 
   if (isDir) {
@@ -362,16 +369,15 @@ void WebDAVHandler::sendPropEntry(ChunkedResponse& out, const String& path, bool
   } else {
     char sizeBuf[24];
     const int written = snprintf(sizeBuf, sizeof(sizeBuf), "%lu", (unsigned long)size);
-    const String mime = getMimeType(path);
     out.append("<D:resourcetype/><D:getcontentlength>");
     out.append(sizeBuf, written < 0 ? 0 : (size_t)written);
     out.append("</D:getcontentlength><D:getcontenttype>");
-    out.append(mime.c_str(), mime.length());
+    out.append(getMimeType(*name != '\0' ? name : path));
     out.append("</D:getcontenttype>");
   }
 
   out.append("<D:getlastmodified>");
-  out.append(lastModified.c_str(), lastModified.length());
+  out.append(FIXED_DATE);
   out.append("</D:getlastmodified>");
   out.append("</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>\n");
 }
@@ -404,9 +410,8 @@ void WebDAVHandler::handleGet(WebServer& s) {
     return;
   }
 
-  String contentType = getMimeType(path);
   s.setContentLength(file.size());
-  s.send(200, contentType.c_str(), "");
+  s.send(200, getMimeType(path.c_str()), "");
 
   NetworkClient client = s.client();
   bool downloadOk = HttpFileStreamer::streamFileToClient(file, client);
@@ -445,9 +450,8 @@ void WebDAVHandler::handleHead(WebServer& s) {
     return;
   }
 
-  String contentType = getMimeType(path);
   s.setContentLength(file.size());
-  s.send(200, contentType.c_str(), "");
+  s.send(200, getMimeType(path.c_str()), "");
   file.close();
 }
 
@@ -859,33 +863,6 @@ String WebDAVHandler::getDestinationPath(WebServer& s) const {
   return result;
 }
 
-void WebDAVHandler::urlEncodePath(const String& path, String& out) const {
-  out = "";
-  for (unsigned int i = 0; i < path.length(); i++) {
-    char c = path.charAt(i);
-    if (c == '/') {
-      out += '/';
-    } else if (c == ' ') {
-      out += "%20";
-    } else if (c == '%') {
-      out += "%25";
-    } else if (c == '#') {
-      out += "%23";
-    } else if (c == '?') {
-      out += "%3F";
-    } else if (c == '&') {
-      out += "%26";
-    } else if ((uint8_t)c > 127) {
-      // Encode non-ASCII bytes
-      char hex[4];
-      snprintf(hex, sizeof(hex), "%%%02X", (uint8_t)c);
-      out += hex;
-    } else {
-      out += c;
-    }
-  }
-}
-
 bool WebDAVHandler::isProtectedPath(const String& path) const {
   // Every segment, as SdFat will open it, with 8.3 alias spellings resolved: see
   // ProtectedPaths. WebDAV never reaches into dot-folders, whatever the file
@@ -908,7 +885,7 @@ bool WebDAVHandler::getOverwrite(WebServer& s) const {
   return true;  // Default is T
 }
 
-String WebDAVHandler::getMimeType(const String& path) const {
+const char* WebDAVHandler::getMimeType(const std::string_view path) const {
   if (FsHelpers::hasEpubExtension(path)) return "application/epub+zip";
   if (FsHelpers::checkFileExtension(path, ".pdf")) return "application/pdf";
   if (FsHelpers::hasTxtExtension(path)) return "text/plain";
