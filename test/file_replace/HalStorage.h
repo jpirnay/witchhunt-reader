@@ -40,7 +40,8 @@ class HalFile {
   }
   size_t write(const uint8_t* buffer, const size_t bytes) {
     if (data_ == nullptr) return 0;
-    size_t put = bytes;
+    size_t put = mayChange() ? bytes : 0;
+    if (put != 0 && !mayChange()) put = bytes / 2;
     if (writeBudget_ >= 0) put = std::min(put, static_cast<size_t>(writeBudget_));
     data_->append(reinterpret_cast<const char*>(buffer), put);
     if (writeBudget_ >= 0) writeBudget_ -= static_cast<long>(put);
@@ -60,6 +61,16 @@ class HalFile {
   // Every read that starts here in its file or past it fails, as a bad sector does; -1: none.
   static inline long failReadsFrom = -1;
   static inline size_t failedReads = 0;
+  // The power goes after this many changes to the card, and nothing changes on it any more; -1: it stays. A rename, a
+  // remove and opening a file to write are one each, a write is two, its first half and the rest.
+  static inline int changesLeft = -1;
+  static bool mayChange() {
+    if (changesLeft > 0)
+      --changesLeft;
+    else if (changesLeft == 0)
+      return false;
+    return true;
+  }
   // So many of them, then the card reads again.
   static inline size_t failReadsAtMost = SIZE_MAX;
 
@@ -99,6 +110,7 @@ class HalStorage {
     failLookupsAtMost = SIZE_MAX;
     HalFile::failReadsFrom = -1;
     HalFile::failedReads = 0;
+    HalFile::changesLeft = -1;
     HalFile::failReadsAtMost = SIZE_MAX;
     writeBudget = -1;
     freeBytes = 0;
@@ -124,7 +136,7 @@ class HalStorage {
   // Whether something is there, or with O_APPEND a file to write on at its end, made if O_CREAT asks for it.
   HalFile open(const char* path, const int flags = 0) {
     if ((flags & O_APPEND) != 0) {
-      if (!exists(path) && (flags & O_CREAT) != 0) put(path, "");
+      if (!exists(path) && (flags & O_CREAT) != 0 && HalFile::mayChange()) put(path, "");
       const auto file = entries.find(key(path));
       if (file == entries.end() || file->second.folder) return {};
       return HalFile(true, false, &file->second.content, writeBudget);
@@ -143,6 +155,7 @@ class HalStorage {
   }
   // Truncates, as the real one does.
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
+    if (!HalFile::mayChange()) return false;
     Entry& entry = entries[key(path)];
     entry = {path, "", false};
     file = HalFile(true, false, &entry.content, writeBudget);
@@ -155,7 +168,7 @@ class HalStorage {
   bool rename(const char* from, const char* to) {
     if (failRenameFrom.count(key(from)) != 0 || failRenameTo.count(to) != 0) return false;
     const auto it = entries.find(key(from));
-    if (it == entries.end() || entries.count(key(to)) != 0) return false;
+    if (it == entries.end() || entries.count(key(to)) != 0 || !HalFile::mayChange()) return false;
     Entry moved = it->second;
     moved.name = to;
     entries.erase(it);
@@ -174,7 +187,7 @@ class HalStorage {
   bool remove(const char* path) {
     if (failRemove.count(key(path)) != 0) return false;
     const auto it = entries.find(key(path));
-    if (it == entries.end() || it->second.folder) return false;
+    if (it == entries.end() || it->second.folder || !HalFile::mayChange()) return false;
     entries.erase(it);
     return true;
   }
