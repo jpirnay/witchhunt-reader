@@ -52,7 +52,9 @@ a filter on `order`. The rule records do not change, and neither does the index.
   not the compile, and the cache says so (`CssParser::lateSheetCut`): `Epub::load` compiles once more when an open finds
   the memory, once, because that lays the book's chapters out again. A build loads its rules after the chapter's links
   are read and only when one names it (`CssParser::lateRulesNeeded`), as a second run beside the others' that nothing
-  else moves for; refused, the section is cached CSS-degraded and has the styles of the other sheets.
+  else moves for; refused, the section is cached CSS-degraded and has the styles of the other sheets. What reads the
+  whole book, for its body size and its fonts, asks for them too and keeps no answer without them
+  (`CssParser::missedRules`).
 - **Limits.** `MAX_SHEETS` (64): a book with more folds its 64th sheet and every later one into one last range with no
   path, which applies to every chapter. Past `MAX_SHEET_IMPORTS` (128) imports, or when the orders run out, the table
   is written empty, and every sheet applies to every chapter. A compile whose heap refuses the table's growth keeps no

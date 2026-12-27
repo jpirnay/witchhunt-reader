@@ -3210,6 +3210,8 @@ bool CssParser::ensureCacheIndexLoaded() const {
     return false;  // from a lent region the caller falls back to a released build
   }
   cacheIndexLoaded_ = true;
+  // Counted, as the next lookup that reads the index again may find the memory (missedRules).
+  if (indexArena_ == nullptr && lateRulesMissing()) resolveStats_.lowHeapSkips++;
   return true;
 }
 
@@ -3256,13 +3258,6 @@ bool CssParser::loadRun(FsFile& file, RuleRun& run) const {
           indexArena_ != nullptr ? "arena" : "heap", static_cast<unsigned>(count),
           static_cast<unsigned long>(unsupportedSelectorSkips_), static_cast<unsigned long>(totalSelectorCandidates_));
   return true;
-}
-
-void CssParser::clearSheetScope() {
-  scopedSheets_ = 0;
-  lateRulesWanted_ = true;
-  // The next lookup loads the late rules with the others (on the heap only: a region's rules go with the build).
-  if (indexArena_ == nullptr && late_.count < lateRuleCount_) dropIndex();
 }
 
 bool CssParser::loadLateRules() {

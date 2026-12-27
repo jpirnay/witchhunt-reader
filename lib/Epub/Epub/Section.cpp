@@ -2598,8 +2598,7 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     // failure that ends the session.
     // A stylesheet table the heap refused is lost whatever holds the rules: the chapter was not scoped. So are rules
     // that did not load at setup.
-    cssLowHeapDegraded_ =
-        st.cssUnscoped || (!st.cssParser->isArenaResident() && st.cssParser->getResolveStats().lowHeapSkips > 0);
+    cssLowHeapDegraded_ = st.cssUnscoped || st.cssParser->missedRules();
   }
   st.parseMs += millis() - sliceStart;
   if (st.arena) st.laneParse = static_cast<uint32_t>(st.arena->laneHighWater());
@@ -3257,8 +3256,7 @@ bool Section::activeBuildCssDegraded() const {
   // the whole build the first time it returns true.
   if (!buildState_ || !buildState_->cssParser) return false;
   if (buildState_->cssUnscoped) return true;  // no rules or no sheet table: degraded from its first slice
-  if (buildState_->cssParser->isArenaResident()) return false;
-  return buildState_->cssParser->getResolveStats().lowHeapSkips > 0;
+  return buildState_->cssParser->missedRules();
 }
 
 std::unique_ptr<Page> Section::loadPageFromActiveBuild(const uint16_t pageIndex, BuildArena* scratch) {

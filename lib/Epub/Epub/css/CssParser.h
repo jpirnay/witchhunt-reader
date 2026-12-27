@@ -341,6 +341,13 @@ class CssParser {
            (scopedSheets_ == 0 || (scopedSheets_ & lateSheets_) != 0);
   }
   bool loadLateRules();
+  // They were asked for, and the index that is loaded has them not: there was no memory for them.
+  [[nodiscard]] bool lateRulesMissing() const { return lateRulesWanted_ && lateRulesNeeded(); }
+  // What was resolved since resetResolveStats() may lack styles for want of memory: nothing to keep as the book's.
+  // Skipped lookups say nothing where the rules are resident in the build's region (isArenaResident()).
+  [[nodiscard]] bool missedRules() const {
+    return lateRulesMissing() || (resolveStats_.lowHeapSkips != 0 && !isArenaResident());
+  }
   // The last load found the rules cache whole and had no memory for its rules: no block on the heap, or no room in the
   // region lent to the build. That is no cache to compile again (Epub::load): the next load may well have the room.
   [[nodiscard]] bool rulesRefused() const { return rulesRefused_; }
@@ -535,9 +542,12 @@ class CssParser {
   // sheets in scope, or 0 when every sheet applies, as before: a chapter that links none, or one the table does not
   // know (an odd path, a sheet the compile skipped), a book with no table, or a chapter that links them all.
   uint8_t scopeToSheets(const SheetLinks& links);
-  // Every sheet applies again; also what clear() and loadFromCache() do, so that a scope ends with its build.
-  // And the late rules are loaded again with the others.
-  void clearSheetScope();
+  // Every sheet applies again; also what clear() and loadFromCache() do, so that a scope ends with its build. An index
+  // without the late rules stays, for the next chapter: whoever needs all of them asks loadFromCache() first.
+  void clearSheetScope() {
+    scopedSheets_ = 0;
+    lateRulesWanted_ = true;
+  }
 
  private:
   // The faces recorded so far, as the side file stores them (see fontFacesFile), and their count.
