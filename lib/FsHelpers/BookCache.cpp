@@ -37,8 +37,11 @@ bool removeFolder(const std::string& cacheRoot, const std::string& path, const R
 }
 
 Sweep sweepFolder(const std::string& path, const unsigned long startMs, const unsigned long budgetMs) {
-  // Before the files in it are touched: see HalStorage::removeDir().
-  if (Storage.rmdir(path.c_str())) return Sweep::Done;
+  // Before the files in it are touched: another name may have them.
+  const HalStorage::FolderRemoval removal = Storage.removeFolder(path.c_str());
+  if (removal != HalStorage::FolderRemoval::NotEmpty) {
+    return removal == HalStorage::FolderRemoval::Removed ? Sweep::Done : Sweep::Failed;
+  }
   HalFile folder = Storage.open(path.c_str());
   if (!folder || !folder.isDirectory()) return Sweep::Failed;
   char name[128];
@@ -161,7 +164,7 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
 
 Sweep sweepSetAside(const std::string& cacheRoot, const unsigned long budgetMs) {
   const std::string folder = cacheRoot + "/" + kSetAsideFolder;
-  if (!Storage.exists(folder.c_str())) return Sweep::Done;
+  if (Storage.lookUp(folder.c_str()) == HalStorage::Found::No) return Sweep::Done;
   return sweepFolder(folder, millis(), budgetMs);
 }
 

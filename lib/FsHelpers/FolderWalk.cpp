@@ -105,14 +105,20 @@ Removal removeTree(const std::string& dir, const RemovedVisitor removed, void* c
 
   bool entered = true;  // for the first time, not back from a subfolder
   while (true) {
-    // Before the files in it are touched: see HalStorage::removeDir().
-    if (entered && Storage.rmdir(path.c_str())) {
-      if (path.size() == top) return Removal::Done;
-      path.resize(path.rfind('/'));
+    if (entered) {
       entered = false;
-      continue;
+      // Before the files in it are touched: another name may have them.
+      const HalStorage::FolderRemoval removal = Storage.removeFolder(path.c_str());
+      if (removal == HalStorage::FolderRemoval::Failed) {
+        LOG_ERR("FWK", "Cannot tell whose the files in %s are", path.c_str());
+        return Removal::Failed;
+      }
+      if (removal == HalStorage::FolderRemoval::Removed) {
+        if (path.size() == top) return Removal::Done;
+        path.resize(path.rfind('/'));
+        continue;
+      }
     }
-    entered = false;
     {
       HalFile folder = Storage.open(path.c_str());
       if (!folder || !folder.isDirectory()) {

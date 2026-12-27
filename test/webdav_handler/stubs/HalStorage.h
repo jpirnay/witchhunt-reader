@@ -265,6 +265,12 @@ class HalStorage {
     entries.erase(*found);
     return true;
   }
+  enum class FolderRemoval : uint8_t { Removed, NotEmpty, Failed };
+  FolderRemoval removeFolder(const char* path) {
+    if (rmdir(path)) return FolderRemoval::Removed;
+    const auto found = find(path);
+    return found && entries[*found].folder ? FolderRemoval::NotEmpty : FolderRemoval::Failed;
+  }
   bool removeDir(const char* path) {
     const auto found = find(path);
     if (!found || !entries[*found].folder) return false;
