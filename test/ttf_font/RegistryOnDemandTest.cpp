@@ -72,7 +72,7 @@ void fill(const Card& card) {
   card.add(0, "Empty", "");
   card.add(0, "NoFonts", "readme.txt");
   card.add(0, "Foo__staging", "Foo_10.cpfont");
-  card.add(0, "Foo__backup", "Foo_10.cpfont");
+  card.add(1, "Foo__backup", "Foo_10.cpfont");  // in the primary it would be put back
   card.add(0, ".Hidden", "Hidden_10.cpfont");
   card.add(0, "_Mac", "Mac_10.cpfont");
   card.add(0, "ChineseUI", "ChineseUI_14.cpfont");  // a CJK UI pack: no reading font
@@ -127,6 +127,40 @@ TEST(RegistryOnDemand, ANameTheListLeavesOutIsNotReadAlone) {
   }
   EXPECT_FALSE(registry.listed()) << "findOnCard() is a read of one folder, not of the list";
   for (const char* name : leftOut) EXPECT_EQ(nullptr, registry.findFamily(name)) << name;
+}
+
+// An install moves the family there aside before the new one takes its place. After a power cut between the two that is
+// the only copy.
+TEST(RegistryOnDemand, AFamilyThatACutInstallSetAsideIsFoundAgain) {
+  for (const bool alone : {false, true}) {
+    SCOPED_TRACE(alone ? "read alone" : "with the list");
+    const Card card;
+    fill(card);
+    card.add(0, "Cut__backup", "Cut_10.cpfont");
+    const SdCardFontRegistry registry(card.roots, 3);
+    SdCardFontFamilyInfo family;
+    if (alone) {
+      EXPECT_TRUE(registry.findOnCard("Cut", family));
+    } else if (const auto* listed = registry.findFamily("Cut")) {
+      family = *listed;
+    }
+    EXPECT_EQ("Cut", family.name);
+    EXPECT_EQ(1u, family.files.size());
+    EXPECT_TRUE(fs::exists(fs::path(card.rootPaths[0]) / "Cut" / "Cut_10.cpfont"));
+    EXPECT_FALSE(fs::exists(fs::path(card.rootPaths[0]) / "Cut__backup"));
+  }
+}
+
+TEST(RegistryOnDemand, WhatAnInstallLeftBesideTheNewFamilyGoes) {
+  const Card card;
+  card.add(0, "Done", "Done_12.cpfont");
+  card.add(0, "Done__backup", "Done_10.cpfont");
+  card.add(1, "Theirs__backup", "Theirs_10.cpfont");  // the other roots are only read
+  const SdCardFontRegistry registry(card.roots, 3);
+  ASSERT_EQ(1, registry.getFamilyCount());
+  EXPECT_EQ(12, registry.getFamilies().front().files.front().pointSize);
+  EXPECT_FALSE(fs::exists(fs::path(card.rootPaths[0]) / "Done__backup"));
+  EXPECT_TRUE(fs::exists(fs::path(card.rootPaths[1]) / "Theirs__backup"));
 }
 
 TEST(RegistryOnDemand, TheListIsReadWhenFirstAskedForAndAgainAfterARelease) {

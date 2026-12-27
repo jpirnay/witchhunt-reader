@@ -1,5 +1,7 @@
 #include "FontInstaller.h"
 
+#include <FileReplace.h>
+#include <FolderReplace.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -54,6 +56,14 @@ bool FontInstaller::isValidFontFileName(const char* name) {
   return true;
 }
 
+bool FontInstaller::recoverFamily(const char* familyName) {
+  char live[128];
+  char backup[128];
+  snprintf(live, sizeof(live), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
+  buildBackupDirPath(familyName, backup, sizeof(backup));
+  return FolderReplace::recover(live, backup);
+}
+
 bool FontInstaller::ensureFamilyDir(const char* familyName) {
   if (!isValidFamilyName(familyName)) {
     LOG_ERR("FONT", "Invalid family name: %s", familyName ? familyName : "<null>");
@@ -78,7 +88,14 @@ bool FontInstaller::ensureFamilyDir(const char* familyName) {
   char dirPath[128];
   snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
 
+  recoverFamily(familyName);
   if (!Storage.exists(dirPath)) {
+    char backupPath[128];
+    buildBackupDirPath(familyName, backupPath, sizeof(backupPath));
+    if (Storage.lookUp(backupPath) != HalStorage::Found::No) {
+      LOG_ERR("FONT", "Not making %s: the family set aside could not be put back", dirPath);
+      return false;
+    }
     if (!Storage.mkdir(dirPath)) {
       LOG_ERR("FONT", "Failed to create family dir: %s", dirPath);
       return false;
@@ -142,7 +159,7 @@ void FontInstaller::buildStagingDirPath(const char* family, char* outBuf, size_t
 }
 
 void FontInstaller::buildBackupDirPath(const char* family, char* outBuf, size_t outBufSize) {
-  snprintf(outBuf, outBufSize, "%s/%s__backup", SdCardFontRegistry::FONTS_DIR, family);
+  snprintf(outBuf, outBufSize, "%s/%s%s", SdCardFontRegistry::FONTS_DIR, family, SdCardFontRegistry::BACKUP_SUFFIX);
 }
 
 bool FontInstaller::computeFileCrc32(const char* path, uint32_t& outCrc) {
@@ -179,6 +196,14 @@ FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
 
   char dirPath[128];
   snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
+
+  // First what its last update could not clear away: the next read of the list would bring the family back from it.
+  char backupPath[128];
+  buildBackupDirPath(familyName, backupPath, sizeof(backupPath));
+  if (Storage.exists(backupPath) && !Storage.removeDir(backupPath)) {
+    LOG_ERR("FONT", "Failed to remove %s", backupPath);
+    return Error::SD_WRITE_ERROR;
+  }
 
   if (!Storage.exists(dirPath)) {
     LOG_DBG("FONT", "Family dir does not exist: %s", dirPath);
@@ -281,26 +306,24 @@ bool FontInstaller::installStagedPack(const FontCatalog& families, const size_t 
     const char* localName = families.fileLocalName(family, j);
     char staged[128];
     char live[128];
-    char backup[136];
     snprintf(staged, sizeof(staged), "%s/%s", stagingDir, localName);
     buildPackPath(families, family, localName, live, sizeof(live));
-    snprintf(backup, sizeof(backup), "%s.old", live);
-    if (Storage.exists(backup)) Storage.remove(backup);
-    const bool hadLive = Storage.exists(live);
-    if (hadLive && !Storage.rename(live, backup)) {
-      LOG_ERR("FONT", "Failed to move %s aside", live);
-      return false;
-    }
-    if (!Storage.rename(staged, live)) {
+    if (!FileReplace::replaceOwn(staged, live)) {
       LOG_ERR("FONT", "Failed to move %s into place", staged);
-      if (hadLive) Storage.rename(backup, live);
       return false;
     }
-    if (hadLive) Storage.remove(backup);
   }
   Storage.removeDir(stagingDir);
   tellPacks(families, family, true);
   return true;
+}
+
+bool FontInstaller::installStagedFamily(const char* family, const char* stagingDir) {
+  char live[128];
+  char backup[128];
+  snprintf(live, sizeof(live), "%s/%s", SdCardFontRegistry::FONTS_DIR, family);
+  buildBackupDirPath(family, backup, sizeof(backup));
+  return FolderReplace::replace(stagingDir, live, backup);
 }
 
 FontInstaller::Error FontInstaller::deletePack(const FontCatalog& families, const size_t family) {

@@ -60,6 +60,9 @@ class SdCardFontRegistry {
   static constexpr int MAX_SD_FAMILIES = 128;
   // Primary (writable) location. All installs/downloads/deletes target this root.
   static constexpr const char* FONTS_DIR = "/.crosspoint/fonts";
+  // "<family>__backup" in FONTS_DIR: the installed family while an update takes its place (FontInstaller). After a
+  // power cut in between it is the only copy, and a read of the list or of that family puts it back.
+  static constexpr const char* BACKUP_SUFFIX = "__backup";
   // Read-only fallback roots for upstream crosspoint-reader compatibility.
   // Upstream uses "/.fonts" (preferred, hidden) and "/fonts" (visible). Both are
   // scanned after the primary; primary wins on family-name conflicts.

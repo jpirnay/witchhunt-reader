@@ -1,5 +1,6 @@
 #include "SdCardFontRegistry.h"
 
+#include <FolderReplace.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
 #include <Logging.h>
@@ -240,6 +241,12 @@ bool SdCardFontRegistry::drawsOutlineFile(const char* path) {
 
 namespace {
 
+bool endsWith(const char* name, const char* suffix) {
+  const size_t length = strlen(name);
+  const size_t suffixLength = strlen(suffix);
+  return length > suffixLength && strcmp(name + length - suffixLength, suffix) == 0;
+}
+
 // Whether the folder `name` in a fonts root is read as a family.
 bool readsAsFamilyFolder(const char* name) {
   // Hidden and system folders (macOS ._*, .Trashes, ...).
@@ -248,18 +255,14 @@ bool readsAsFamilyFolder(const char* name) {
   if (cjk_ui_pack::isFamily(name)) return false;
   // In-flight install and rollback folders (Bookerly__staging, Bookerly__backup, ...) may hold valid-looking .cpfont
   // files during a resumable download, but must not be offered as families.
-  const size_t nameLen = strlen(name);
-  for (const char* suffix : {"__staging", "__backup"}) {
-    const size_t suffixLen = strlen(suffix);
-    if (nameLen > suffixLen && strcmp(name + nameLen - suffixLen, suffix) == 0) return false;
-  }
-  return true;
+  return !endsWith(name, "__staging") && !endsWith(name, SdCardFontRegistry::BACKUP_SUFFIX);
 }
 
 // Calls `visit(ctx, name)` for each folder of the root `rootPath` read as a family, until it returns false; false then.
-// A missing root is logged by the read of the list only: a book's lookups would log it at every open.
+// A missing root is logged by the read of the list only: a book's lookups would log it at every open. `metAside` is set
+// when one of the folders passed over is a family that an update set aside.
 bool forEachFolderIn(const char* rootPath, bool (*visit)(void* ctx, const char* name), void* ctx,
-                     const bool logMissing = false) {
+                     const bool logMissing = false, bool* metAside = nullptr) {
   FsFile root = Storage.open(rootPath);
   if (!root) {
     if (logMissing) {
@@ -280,7 +283,12 @@ bool forEachFolderIn(const char* rootPath, bool (*visit)(void* ctx, const char* 
     const bool isDirectory = entry.isDirectory();
     if (isDirectory) entry.getName(nameBuffer, sizeof(nameBuffer));
     entry.close();
-    if (isDirectory && readsAsFamilyFolder(nameBuffer)) more = visit(ctx, nameBuffer);
+    if (!isDirectory) continue;
+    if (readsAsFamilyFolder(nameBuffer)) {
+      more = visit(ctx, nameBuffer);
+    } else if (metAside && endsWith(nameBuffer, SdCardFontRegistry::BACKUP_SUFFIX)) {
+      *metAside = true;
+    }
   }
   root.close();
   return more;
@@ -404,19 +412,32 @@ void SdCardFontRegistry::readList(const bool keep, const bool rename) const {
   Names names;
   const bool wantNames = rename || !named_.load(std::memory_order_relaxed);
   Reading reading{*this, keep, wantNames ? &names : nullptr};
-
-  // Primary first so it wins on family-name conflicts; the upstream roots are
-  // read-only fallbacks — installers/deleters always target only the primary.
-  for (uint8_t r = 0; r < rootCount_; ++r) {
-    reading.rootPath = roots_[r];
+  // True when it met a family that an update set aside.
+  const auto readRoot = [&reading](const char* const rootPath) {
+    reading.rootPath = rootPath;
+    bool metAside = false;
     forEachFolderIn(
-        roots_[r],
+        rootPath,
         [](void* ctx, const char* name) {
           auto& reading = *static_cast<Reading*>(ctx);
           reading.registry.readFamily(reading, name);
           return true;
         },
-        &reading, /*logMissing=*/true);
+        &reading, /*logMissing=*/true, &metAside);
+    return metAside;
+  };
+
+  // Primary first so it wins on family-name conflicts; the upstream roots are
+  // read-only fallbacks — installers/deleters always target only the primary.
+  for (uint8_t r = 0; r < rootCount_; ++r) {
+    if (!readRoot(roots_[r]) || r != 0) continue;
+    // A power cut stopped an update: its family goes back, or, with the new one in place, goes. Then all is read anew.
+    FolderReplace::recoverAll(roots_[r], BACKUP_SUFFIX);
+    families_.clear();
+    names = {};
+    reading.leavesOut = false;
+    reading.recordLimit = MAX_SD_FAMILIES;
+    readRoot(roots_[r]);
   }
 
   // Kept otherwise: a name() handed out stays valid across a read on first use. Written in place, into the room
@@ -484,8 +505,9 @@ bool SdCardFontRegistry::findOnCard(const char* name, SdCardFontFamilyInfo& fami
           return !find.found;
         },
         &find);
-    if (!find.found) continue;
     const std::string dir = std::string(roots_[r]) + "/" + name;
+    if (!find.found && r == 0) find.found = FolderReplace::recover(dir.c_str(), (dir + BACKUP_SUFFIX).c_str());
+    if (!find.found) continue;
     scanDirectory(dir.c_str(), family);
     if (!family.files.empty()) {
       family.name = name;

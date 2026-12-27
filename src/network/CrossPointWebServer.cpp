@@ -2534,22 +2534,9 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
     }
   }
 
-  char liveDir[128];
   char stagingDir[128];
-  char backupDir[128];
-  int n;
-  n = snprintf(liveDir, sizeof(liveDir), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
-  if (n < 0 || static_cast<size_t>(n) >= sizeof(liveDir)) {
-    outError = "Family path too long";
-    return false;
-  }
-  n = snprintf(stagingDir, sizeof(stagingDir), "%s/%s__staging", SdCardFontRegistry::FONTS_DIR, familyName);
+  const int n = snprintf(stagingDir, sizeof(stagingDir), "%s/%s__staging", SdCardFontRegistry::FONTS_DIR, familyName);
   if (n < 0 || static_cast<size_t>(n) >= sizeof(stagingDir)) {
-    outError = "Family path too long";
-    return false;
-  }
-  n = snprintf(backupDir, sizeof(backupDir), "%s/%s__backup", SdCardFontRegistry::FONTS_DIR, familyName);
-  if (n < 0 || static_cast<size_t>(n) >= sizeof(backupDir)) {
     outError = "Family path too long";
     return false;
   }
@@ -2664,27 +2651,10 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
     return true;
   }
 
-  const bool hadLiveDir = Storage.exists(liveDir);
-  if (Storage.exists(backupDir) && !Storage.removeDir(backupDir)) {
-    Storage.removeDir(stagingDir);
-    outError = "Failed to prepare backup area";
-    return false;
-  }
-  if (hadLiveDir && !Storage.rename(liveDir, backupDir)) {
-    Storage.removeDir(stagingDir);
-    outError = "Failed to replace installed font";
-    return false;
-  }
-  if (!Storage.rename(stagingDir, liveDir)) {
-    if (hadLiveDir && Storage.exists(backupDir)) {
-      Storage.rename(backupDir, liveDir);
-    }
+  if (!FontInstaller::installStagedFamily(familyName, stagingDir)) {
     Storage.removeDir(stagingDir);
     outError = "Failed to finalize font install";
     return false;
-  }
-  if (Storage.exists(backupDir)) {
-    Storage.removeDir(backupDir);
   }
 
   return true;
@@ -2976,6 +2946,7 @@ void CrossPointWebServer::handleFontUploadData() {
       // A .ttf beside a .cpfont family would never be drawn, and a .cpfont beside .ttf files would hide them.
       char dirPath[128];
       snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, family.c_str());
+      FontInstaller::recoverFamily(family.c_str());
       const SdCardFontRegistry::FolderFonts held = SdCardFontRegistry::folderFonts(dirPath);
       if (!FontDownloadRules::joinsFolder(fontUpload.kind, held.cpfont, held.outline)) {
         LOG_ERR("WEB", "%s does not join the family %s", filename.c_str(), family.c_str());
@@ -4352,19 +4323,13 @@ void CrossPointWebServer::handlePluginFsData() {
 //
 // The browser does the fetching and unpacking (from a .zip the user picked, or from the catalog on
 // GitHub, which allows cross-origin reads); the device only stores what it is sent. An install goes
-// into a staging folder file by file and replaces the plugin in one rename, so a half-sent plugin
-// never runs.
+// into a staging folder file by file and takes the plugin's place whole, so a half-sent plugin never
+// runs (PluginLocations::installStaged()).
 
 namespace {
 
 constexpr size_t PLUGIN_FILE_MAX_BYTES = 512u * 1024u;
 constexpr char PLUGIN_DISABLED_MARKER[] = "disabled";
-
-std::string pluginInstallDir(const String& name) {
-  return std::string(PluginLocations::kInstallRoot) + "/" + name.c_str();
-}
-
-std::string pluginStagingDir(const String& name) { return pluginInstallDir(name) + ".new"; }
 
 }  // namespace
 
@@ -4492,7 +4457,7 @@ void CrossPointWebServer::handlePluginInstallBegin() const {
     server->send(400, "application/json", "{\"error\":\"invalid plugin name\"}");
     return;
   }
-  const std::string staging = pluginStagingDir(name);
+  const std::string staging = PluginLocations::stagingDir(name.c_str());
   Storage.mkdir(PluginLocations::kInstallRoot);
   if (Storage.exists(staging.c_str())) Storage.removeDir(staging.c_str());  // left by a cut install
   if (!Storage.mkdir(staging.c_str())) {
@@ -4515,7 +4480,7 @@ void CrossPointWebServer::handlePluginInstallFileData() {
     // Flat files only: /plugin serves single path components, so a nested one could never load.
     const String name = server->arg("name");
     const String fileName = server->arg("file");
-    const std::string staging = pluginStagingDir(name);
+    const std::string staging = PluginLocations::stagingDir(name.c_str());
     const bool valid = isSafePathComponent(name) && isSafePathComponent(fileName) && Storage.exists(staging.c_str());
     stagedUpload.start(valid ? String((staging + "/" + fileName.c_str()).c_str()) : String(), PLUGIN_FILE_MAX_BYTES);
     return;
@@ -4529,15 +4494,13 @@ void CrossPointWebServer::handlePluginInstallCommit() const {
     server->send(400, "application/json", "{\"error\":\"invalid plugin name\"}");
     return;
   }
-  const std::string staging = pluginStagingDir(name);
+  const std::string staging = PluginLocations::stagingDir(name.c_str());
   // A plugin is a web part (plugin.js), upstream's catalog manifest (device.json), or both.
   if (!Storage.exists((staging + "/plugin.js").c_str()) && !Storage.exists((staging + "/device.json").c_str())) {
     server->send(400, "application/json", "{\"error\":\"no plugin.js or device.json was sent\"}");
     return;
   }
-  const std::string live = pluginInstallDir(name);
-  if ((Storage.exists(live.c_str()) && !Storage.removeDir(live.c_str())) ||
-      !Storage.rename(staging.c_str(), live.c_str())) {
+  if (!PluginLocations::installStaged(name.c_str())) {
     server->send(500, "application/json", "{\"error\":\"could not replace the plugin\"}");
     return;
   }
@@ -4552,7 +4515,13 @@ void CrossPointWebServer::handlePluginRemove() const {
     server->send(400, "application/json", "{\"error\":\"invalid plugin name\"}");
     return;
   }
-  bool removed = false;
+  // First what an update could not clear away: the next listing would bring the plugin back from it.
+  const std::string aside = PluginLocations::asideDir(name.c_str());
+  bool removed = Storage.exists(aside.c_str());
+  if (removed && !Storage.removeDir(aside.c_str())) {
+    server->send(500, "application/json", "{\"error\":\"could not remove the plugin\"}");
+    return;
+  }
   for (const char* root : PluginLocations::kRoots) {
     const std::string dir = std::string(root) + "/" + name.c_str();
     if (!Storage.exists(dir.c_str())) continue;

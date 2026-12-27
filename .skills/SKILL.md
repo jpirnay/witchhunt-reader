@@ -169,7 +169,8 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   each folder first and deletes files only after `NotEmpty`: after a card error another name may still need them.
 - To replace a file, use `FileReplace::replace()` (`lib/FsHelpers/FileReplace.h`), or `replaceOwn()` for one only the
   firmware writes. It never leaves the card with neither copy, but a cut can leave the old one set aside, alone: a
-  loader asks `FileReplace::recover()` when the file is missing. JSON goes through `JsonFile::save()`; what a cut save
+  loader asks `FileReplace::recover()` when the file is missing. `FolderReplace` does the same for a folder the firmware
+  installs (a plugin, a font family). JSON goes through `JsonFile::save()`; what a cut save
   of it left is put back at the next boot (`JsonFile::recoverCutSaves()`). A small record saved over and over
   (`progress.bin`) goes through
   `RecordFile::write()`: `openFileForWrite()` empties the file first, and a cut then loses it. When firmware code moves or renames a book, call `BookRelocation`

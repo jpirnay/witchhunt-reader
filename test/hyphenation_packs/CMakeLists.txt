@@ -19,6 +19,7 @@ add_executable(HyphenationPacksTest
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/LanguageRegistry.cpp
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/LiangHyphenation.cpp
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/HyphenationCommon.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
 )
 # This directory first: its HalStorage.h stands in for the shims' one. flash_lang_partition: sdkconfig.h (no PSRAM)
@@ -31,6 +32,7 @@ target_include_directories(HyphenationPacksTest PRIVATE
   ${REPO_ROOT}/test/shims
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/hal
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Epub
