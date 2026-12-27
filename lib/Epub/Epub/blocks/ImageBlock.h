@@ -166,6 +166,10 @@ class ImageBlock final : public Block {
   int16_t drawnWidth() const { return width; }
   int16_t drawnHeight() const { return height; }
   const std::string& getAltText() const { return altText; }
+  // The internal link the image is inside (linkHrefHash of its href), 0: none. The page element that holds the block
+  // stores it (PageImage, PageTableFragment).
+  uint32_t linkHash() const { return linkHash_; }
+  void setLinkHash(const uint32_t link) { linkHash_ = link; }
 
   bool imageExists() const;
 
@@ -253,7 +257,8 @@ class ImageBlock final : public Block {
   // Cached isLargeImage() answer: -1 not yet resolved, 0 no, 1 yes. Mutable because the query is
   // const and the answer cannot change for the life of the block.
   mutable int8_t largeImageCached_ = -1;
-  bool turned_ = false;        // setTurned(): width and height are the upright size, not the box
+  bool turned_ = false;  // setTurned(): width and height are the upright size, not the box
+  uint32_t linkHash_ = 0;
   std::string epubFilePath_;   // source EPUB on SD (empty if already extracted)
   std::string epubEntryPath_;  // internal EPUB entry path (e.g. "OEBPS/images/foo.jpg")
 

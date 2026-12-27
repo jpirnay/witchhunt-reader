@@ -868,6 +868,7 @@ class ChapterHtmlSlimParser final : public Print {
     std::string path;  // its entry in the EPUB
     std::string alt;
     ImageDimensions size = {0, 0};  // the picture's own
+    uint32_t linkHash = 0;          // the internal link it is inside (linkOpenAtImage), 0: none
   };
   struct BufferedTableCell {
     std::unique_ptr<ParsedText> text;
@@ -878,6 +879,7 @@ class ChapterHtmlSlimParser final : public Print {
     bool streamed = false;
     // Tokens its text kept after the last part of it went out (layOutParagraphCell): the next part's threshold.
     uint16_t splitKept = 0;
+    uint16_t links = 0;           // how many of pendingFootnotes are the cell's; they stand there cell by cell
     uint32_t splitTextBytes = 0;  // splitTextBytes_ for the cell
   };
   struct BufferedTableRow {
@@ -902,6 +904,7 @@ class ChapterHtmlSlimParser final : public Print {
     uint16_t totalWidth = 0;
     int16_t xInset = 0;  // left edge of the table box; non-zero when the <table> carries a left inset
     bool hasBorder = true;
+    bool rtl = false;                          // as the table's
     uint32_t firstVisibleOffset = UINT32_MAX;  // first word of the fragment's first row with words
     // Empty for the next fragment, once the rows are placed or dropped.
     void reset() {
@@ -1188,8 +1191,12 @@ class ChapterHtmlSlimParser final : public Print {
   // The block's lines or pictures are all placed: a place that waits for a word it does not have goes on to what comes
   // next, or names the page they reached (AfterBlock).
   void settleAnchorsAfterBlock();
+  // Puts the links that wait for a token up to `reached` on the current page, those of later cells excepted.
+  void placeFootnotes(int reached);
   // The links of the block just laid out that no line took go to the current page.
   void placeLeftoverFootnotes();
+  // The token a link that ends here waits for: the last one read, of the paragraph or of the table cell.
+  int tokenOfLink() const;
 
   // External printed-page labels sourced from NCX <pageList> or EPUB 3 nav page-list.
   // Keyed by HTML id (anchor fragment). When the parser encounters an element whose id
@@ -1315,10 +1322,13 @@ class ChapterHtmlSlimParser final : public Print {
   // A fragment of the document it is in, or a document of the spine (an XHTML file by its name, found in the spine):
   // not an image, media or any other file, which a reader has nowhere to go to.
   bool linkLeadsToDocument(const char* href) const;
-  // The link an image of this size placed now is inside, as its page image names it (linkHrefHash): its tap target.
-  // 0 outside an internal link, for a link that leads to no document (a Project Gutenberg picture linked to its
-  // full-size file), which is not listed either, and for an image over half the page, which a tap target would cover
-  // the page-turn zones with: its link is listed all the same.
+  // The link an image placed now is inside (linkHrefHash), which is listed for it: 0 outside an internal link, and for
+  // a link that leads to no document (a Project Gutenberg picture linked to its full-size file).
+  uint32_t linkOpenAtImage();
+  // Whether an image of this size may be the tap target of its link: over half the page, it would cover the page-turn
+  // zones.
+  bool leavesRoomToTurn(int width, int height) const;
+  // The link an image of this size placed now is the tap target of, 0: none.
   uint32_t imageLinkHash(int width, int height);
   // Non-owning; the Section's BuildState keeps the lookup alive across build slices.
   // Membership in the book's preview store is the sole expansion gate: it already encodes
@@ -1327,6 +1337,10 @@ class ChapterHtmlSlimParser final : public Print {
   FootnotePreviews::Lookup* inlineFootnotePreviews = nullptr;
   std::string pendingInlineFootnotePreview;
   std::vector<std::pair<int, FootnoteEntry>> pendingFootnotes;  // <wordIndex, entry>
+  // What a link around a picture alone waits for in a cell: the picture, which comes after the cell's text.
+  static constexpr int kLinkOfPicture = INT_MAX;
+  // Of these the last so many belong to later cells of the row being set as paragraphs: no line takes them yet.
+  size_t laterCellsLinks_ = 0;
   int wordsExtractedInBlock = 0;
   bool bionicReadingEnabled = false;
   bool layoutFailed = false;
@@ -1778,7 +1792,7 @@ class ChapterHtmlSlimParser final : public Print {
   // An image of the flow on a line of its own, centred, under the space the empty block it stands in holds (a figure's
   // or a paragraph's margins; placeSpaceAbove). A page break pending goes first, and a page that has no room for it
   // ends. False when no page or image could be had.
-  // linkHash: the link the image is inside (PageImage::linkHash).
+  // linkHash: the link the image is inside (ImageBlock::linkHash).
   bool placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
                                   const std::string& alt, int displayWidth, int displayHeight, ImageMargins margins,
                                   uint32_t visibleOffset, uint32_t linkHash = 0);

@@ -124,18 +124,19 @@ class PageImage final : public PageElement {
   std::unique_ptr<ImageBlock> imageBlock;
   // Set in a line of text (an inline image), not a block of its own.
   bool inLine_ = false;
-  // The internal link the image is inside (linkHrefHash of its href); 0: none.
-  uint32_t linkHash_ = 0;
   // The serialized flags byte.
   static constexpr uint8_t kInLine = 0x01;
   static constexpr uint8_t kLinked = 0x02;
 
  public:
+  // linkHash: the link it is inside, where the block does not have it yet.
   PageImage(std::unique_ptr<ImageBlock> block, const int16_t xPos, const int16_t yPos, const bool inLine = false,
             const uint32_t linkHash = 0)
-      : PageElement(xPos, yPos), imageBlock(std::move(block)), inLine_(inLine), linkHash_(linkHash) {}
+      : PageElement(xPos, yPos), imageBlock(std::move(block)), inLine_(inLine) {
+    if (linkHash != 0) imageBlock->setLinkHash(linkHash);
+  }
   bool isInLine() const { return inLine_; }
-  uint32_t linkHash() const { return linkHash_; }
+  uint32_t linkHash() const { return imageBlock->linkHash(); }
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   void renderWithForceLoad(GfxRenderer& renderer, int xOffset, int yOffset, bool forceLoad,
                            bool monochromeOutput = true, bool alsoCacheOtherVariant = false);
@@ -223,13 +224,22 @@ class PageTableFragment final : public PageElement {
 
   // Each column's left edge, and the table's right edge last, for the table drawn at drawX.
   std::array<int, MAX_TABLE_COLS + 1> columnEdges(int drawX) const;
+  // The one walk over the cells, for the drawing and for what asks where they stand: `onCell(cell, x, y)` for each in
+  // the order they are read, with the place of its first line in the table drawn at (drawX, drawY).
+  template <typename OnCell>
+  void walkCells(int drawX, int drawY, OnCell&& onCell) const;
   // In a bordered table each row stands under a line of its own, the first under the box's.
   int rowLine() const { return hasBorder ? 1 : 0; }
   bool hasBorder = true;
+  bool rtl = false;  // each row's cells stand here from left to right, and are read from the right
+  // The serialized flags byte.
+  static constexpr uint8_t kBorder = 0x01;
+  static constexpr uint8_t kRtl = 0x02;
 
  public:
   PageTableFragment(uint8_t colCount, const TableColumnWidths& columnWidths, uint16_t totalWidth, uint16_t totalHeight,
-                    uint16_t lineHeight, std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true)
+                    uint16_t lineHeight, std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true,
+                    bool rtl = false)
       : PageElement(xPos, yPos),
         columnCount(colCount),
         columnWidths(columnWidths),
@@ -237,7 +247,8 @@ class PageTableFragment final : public PageElement {
         totalHeight(totalHeight),
         lineHeight(lineHeight),
         rows(std::move(rows)),
-        hasBorder(hasBorder) {}
+        hasBorder(hasBorder),
+        rtl(rtl) {}
 
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   // The height a cell's lines and its graphics take between its paddings, as render() places them: what its row's
@@ -255,6 +266,17 @@ class PageTableFragment final : public PageElement {
   // Read-only view of the laid-out cells. Exists for the pipeline dump: without it no golden can
   // see table text, which is how a cell-truncation bug once survived a full corpus of goldens.
   const std::vector<TableRow>& getRows() const { return rows; }
+
+  // What the cells hold, where render() draws it for the same offsets: cell by cell as they are read, the lines of each
+  // and then its pictures, and cellEnd after them.
+  struct ContentVisitor {
+    void* ctx;
+    void (*line)(void* ctx, const TextBlock& line, int x, int y);
+    void (*picture)(void* ctx, const ImageBlock& picture, int x, int y);
+    void (*cellEnd)(void* ctx);
+  };
+  void visitContents(const GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
+                     const ContentVisitor& visitor) const;
 
   // In-cell graphics participate in the Page-level image passes below.
   bool hasImages() const;
