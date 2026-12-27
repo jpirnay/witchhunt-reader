@@ -31,6 +31,7 @@ bool keepsItsPlace() { return pending.armed && pending.stays == ToggleNotice::St
 
 void ask(const bool afterFrame) {
   pending.armed = true;
+  pending.asked.untilPress = pending.stays != ToggleNotice::Stays::Briefly;
   pending.asked.mustBeSeen = pending.stays == ToggleNotice::Stays::MustBeSeen;
   pending.asked.atMs = millis();
   pending.asked.activityChanges = activityManager.activityChangeCount();
@@ -195,7 +196,7 @@ void service(GfxRenderer& renderer) {
     shown.atMs = millis();
     shown.activityChanges = now.activityChanges;
     shown.framePasses = now.framePasses;
-    shown.untilPress = message && pending.stays != Stays::Briefly;
+    shown.untilPress = pending.asked.untilPress;
     shown.presses = now.presses;
     shown.awaitsFrame = handed;
     onShown = pending.onShown;

@@ -647,7 +647,9 @@ The build is still released in two cases:
 - **The Background-C failure latch** (`forceBlockingBuildSpine_`). C already ran borrowed and
   failed on the heap, so borrowing again would repeat it; the extra framebuffer of general heap is
   the cure. `fallbackToReleasedRebuild` also escalates on purpose when a borrowed build came out
-  truncated, CSS-degraded or with a table row demoted, so that layout is not cached.
+  truncated, CSS-degraded or with a table row demoted, so that layout is not cached. A blocking
+  build that ran in the lent buffer goes on to the released one for the same reason where it had to
+  leave out the book's style.
 - **Nothing to lend**: no secondary buffer, or one already lent elsewhere.
 
 A released build on the owned arena claims its inflate ring first, before the arena and before
@@ -839,14 +841,13 @@ chapter was kept without it.
 
 What would otherwise grow without bound is not held in memory: anchors stream to a spill file
 during the parse (`Section::getAnchorSpillPath`) and are copied into the section file at the end,
-and the page-list anchors are packed into one pool reserved at setup
-(`ChapterHtmlSlimParser::addExternalPageBreakAnchor`).
+the printed-page labels likewise (`Section::getPageLabelSpillPath`), and the book's page list is
+looked up on the card (`ChapterPageList`).
 
-The tables a chapter can lose entries from without losing the chapter stay `std` containers and
-grow only when the heap holds the block (`heapReserveFor`, `HeapFit.h`): the page-list pool, the
-printed-page label record and the resident anchors used when the spill will not open. Past that
-their entries are dropped, the section is marked simplified (`kCapPageLabels`,
-`kCapAnchorsPerChapter`), and the chapter builds whole.
+The table a chapter can lose entries from without losing the chapter stays a `std` container and
+grows only when the heap holds the block (`heapReserveFor`, `HeapFit.h`): the resident anchors used
+when the spill will not open. Past that their entries are dropped, the section is marked simplified
+(`kCapAnchorsPerChapter`), and the chapter builds whole.
 
 ### 9.7 TrueType miss memory
 

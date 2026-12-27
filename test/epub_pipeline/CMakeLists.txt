@@ -31,13 +31,14 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnoteShape.cpp
   ${REPO_ROOT}/lib/Epub/Epub/EpubImageManifest.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearch.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearchHitFile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/css/CssParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ChapterHtmlSlimParser.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/ChapterPageList.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContainerParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContentOpfParser.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/DescriptionText.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageListSink.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageMapParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/TocNavParser.cpp
@@ -140,6 +141,7 @@ add_executable(EpubPipelineTest
   TocSourceTest.cpp
   LinkTargetTest.cpp
   PageListSinkTest.cpp
+  PrintedPagesTest.cpp
   MetadataSidecarTest.cpp
   SidecarFilesTest.cpp
   SectionAbortTest.cpp
@@ -163,6 +165,7 @@ add_executable(EpubPipelineTest
   ParsedTextOffsetTest.cpp
   LowHeapLoadTest.cpp
   LongChapterPageTablesTest.cpp
+  LongNamesTest.cpp
   TableCellTextHeapTest.cpp
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
@@ -207,6 +210,7 @@ add_executable(EpubPipelineTest
   PrefixedPackageTest.cpp
   BlockElementsTest.cpp
   CapitalTagsTest.cpp
+  EntityTest.cpp
   CellAlignmentLayoutTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
@@ -274,6 +278,7 @@ add_executable(EpubPipelineTest
   LentTableLayoutTest.cpp
   GridTablePageFlowTest.cpp
   TableColumnsTest.cpp
+  StyleMemoLayoutTest.cpp
   PageLineArenaTest.cpp
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.
