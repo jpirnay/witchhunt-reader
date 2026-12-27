@@ -1279,9 +1279,9 @@ class EpubReaderActivity final : public Activity {
                                        std::optional<uint16_t> paragraphIndex = std::nullopt,
                                        const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
                                        const std::optional<NavigationTarget::TextPlace>& text = std::nullopt);
-  // The percent saved with a place that a sync gives: where its share of the chapter falls in the book, or without one
-  // where the chapter begins. Never 100, the finished book's mark.
-  uint8_t percentOfShare(int spineIndex, const std::optional<ProgressPpb>& share) const;
+  // The place a sync has just set in navTarget, written before its chapter is laid out: a restart until then finds it,
+  // and Home shows its percent.
+  bool writeSyncedPlace() const;
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
   void jumpToPercent(int percent);
   // The spine and the position within it that `percent` (0-100) of the book falls on. False
