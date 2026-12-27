@@ -9772,6 +9772,12 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   LOG_DBG("ERS", "Navigated to spine %d for href: %s", targetSpineIndex, hrefStr.c_str());
 }
 
+EpubReaderActivity::NavigationTarget EpubReaderActivity::savedPositionTarget(const SavedPosition& saved) {
+  return NavigationTarget::makeSavedPage(saved.spineIndex, saved.pageNumber, saved.pageCount,
+                                         saved.hasParagraph ? saved.paragraphIndex : 0,
+                                         saved.visibleOffset.value_or(NavigationTarget::kNoOffset), saved.picture);
+}
+
 bool EpubReaderActivity::pushLinkOrigin() {
   if (!section) return false;
   SavedPosition saved;
@@ -9785,6 +9791,10 @@ bool EpubReaderActivity::pushLinkOrigin() {
       saved.paragraphIndex = *paragraphIndex;
       saved.hasParagraph = true;
     }
+  }
+  if (const auto place = readingPlace()) {
+    saved.visibleOffset = place->offset;
+    saved.picture = place->picture;
   }
   EpubLinkBackStack::push(savedPositions, footnoteDepth, sessionLinkDepth_, saved);
   noteLinkBackStackChanged();
@@ -9802,6 +9812,15 @@ bool EpubReaderActivity::pushLinkOrigin() {
 void EpubReaderActivity::settleFollowedLink(const int page) {
   if (!navTarget.followedLink) return;
   navTarget.followedLink = false;
+  // An origin from before the chapter was laid out anew has a page of that layout: the one its text is on now.
+  for (int i = 0; i < footnoteDepth; i++) {
+    SavedPosition& origin = savedPositions[i];
+    if (origin.spineIndex != currentSpineIndex || !origin.visibleOffset) continue;
+    const auto now = savedPositionTarget(origin).atItsText().placeIn(*section);
+    if (!now || *now == origin.pageNumber) continue;
+    origin.pageNumber = *now;
+    origin.pageCount = section->hasActiveBuild() ? 0 : section->pageCount;
+  }
   const int depth = EpubLinkBackStack::returnDepth(savedPositions, footnoteDepth, currentSpineIndex, page);
   if (depth < 0) return;
   LOG_DBG("ERS", "Link returned to saved position [%d] (spine %d, page %d); Back stack %d -> %d", depth,
@@ -9825,8 +9844,7 @@ void EpubReaderActivity::restoreSavedPosition() {
     currentSpineIndex = pos.spineIndex;
     // The saved page, not its paragraph: the chapter is normally still laid out as it was when the
     // link was followed, and then the page is exact (makeSavedPage, issue #604).
-    navTarget = NavigationTarget::makeSavedPage(pos.spineIndex, pos.pageNumber, pos.pageCount,
-                                                pos.hasParagraph ? pos.paragraphIndex : 0);
+    navTarget = savedPositionTarget(pos);
     section.reset();
   }
   requestUpdate();
