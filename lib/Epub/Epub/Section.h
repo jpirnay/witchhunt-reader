@@ -332,6 +332,9 @@ class Section {
     // the build also counts its running text by size, for bodySizeSample(). Not hashed: it changes no layout.
     bool measureBodySize = false;
     bool embeddedStyle = false;
+    // Where the style does not fit, the build fails instead of going without it, and a file laid out without it stays
+    // as it is: for a caller that has one. Not hashed: it changes no layout.
+    bool styleRequired = false;
     bool bionicReadingEnabled = false;
     bool inlineFootnotePreviews = false;
     // Code is set apart (ChapterHtmlSlimParser::setCodeStyle): a bar beside a <pre>, its wrapped lines hung in, a frame

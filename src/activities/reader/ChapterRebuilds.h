@@ -19,10 +19,7 @@ class ChapterRebuilds {
  public:
   // True when the loaded `section` wants a build and has not had one yet; the chapter counts as built from then on.
   bool due(const Section& section, const int spine) {
-    const bool lessThanTheBook = section.isCutForHeap() || section.isImageHeaderDegraded() ||
-                                 section.isTableRowDegraded() || section.isShapingDegraded() ||
-                                 section.isCssLowHeapDegraded();
-    return lessThanTheBook && note(spine);
+    return (lacksMoreThanStyle(section) || section.isCssLowHeapDegraded()) && note(spine);
   }
 
   // Whether the loaded `section`, laid out without the book's style, is built again with it. At once where the reader
@@ -30,6 +27,12 @@ class ChapterRebuilds {
   // (`isDue`, what due() said of it): with a style that never fits the reader waited at every entry.
   static bool wantsStyle(const Section& section, const bool isDue) {
     return section.isEmbeddedStyleFallback() && (isDue || !section.isCssLowHeapDegraded());
+  }
+
+  // Whether the book's style is all that `section`, loaded or just built, is short of. Laid out without it again the
+  // chapter would come out the same, so only a build with it is worth having (Section::BuildParams::styleRequired).
+  static bool lacksOnlyStyle(const Section& section) {
+    return section.isEmbeddedStyleFallback() && section.pageCount > 0 && !lacksMoreThanStyle(section);
   }
 
   // The chapter has had its build. False when it had one before, or the list is full.
@@ -41,6 +44,11 @@ class ChapterRebuilds {
   }
 
  private:
+  static bool lacksMoreThanStyle(const Section& section) {
+    return section.isCutForHeap() || section.isImageHeaderDegraded() || section.isTableRowDegraded() ||
+           section.isShapingDegraded();
+  }
+
   // Far more than a sitting meets. Past it nothing is built again, rather than anything twice.
   std::array<uint16_t, 64> spines_{};
   uint8_t count_ = 0;

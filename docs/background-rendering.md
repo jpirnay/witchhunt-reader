@@ -506,14 +506,18 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   A build that goes without the book's style (`Section::activeBuildLeavesStyleOut()`) is known for
   it before its first page: it is given up there, in the kickoff slices too, and none of it is
   shown. Of any other the reader may have read pages, and the second layout can break them
-  elsewhere: the target becomes the text of the page they are on (`acrossRebuild()`).
+  elsewhere: the target becomes the text of the page they are on (`acrossRebuild()`). Under the open
+  bars no blocking build starts, whether a slice or the kickoff failed: the reader goes back to the
+  layout before, and the chapter waits for the bars to close.
 - **A cache that is less than the chapter:** what the blocking path still had to cut short or lay out plainer is kept,
   with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
   spine while the book is open (`ChapterRebuilds`). One whose style did not fit goes straight to the released blocking
-  build. So does a chapter cut off where the heap ran out, and into a file beside the one it has (`Section::rebuildBesideCut()`), which it replaces
-  only when it got further (`settleRebuild()`): a rebuild that fails leaves the pages there were. That build takes no
-  input, so it is tried once per cut file, not per session: the file is marked before the build starts, and one that
-  gets no further, crashes or is cut by a power loss leaves a chapter that opens at once.
+  build, which is one with the style or none (`BuildParams::styleRequired`): where the style does not fit again, the
+  file without it stays as it is. A chapter cut off where the heap ran out goes to the released blocking build too, and
+  into a file beside the one it has (`Section::rebuildBesideCut()`), which it replaces only when it got further
+  (`settleRebuild()`): a rebuild that fails leaves the pages there were. That build takes no input, so it is tried once
+  per cut file, not per session: the file is marked before the build starts, and one that gets no further, crashes or is
+  cut by a power loss leaves a chapter that opens at once.
 
 ### Build mode — `chooseSectionBuildMode()`
 

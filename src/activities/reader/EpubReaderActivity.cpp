@@ -5653,7 +5653,11 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // CSS-fallback rebuild). Background-C owns the responsive, build-while-you-read case; here we
   // just build to completion. A resumed partial build continues via the same stepSectionBuild
   // state inside createSectionFile.
-  const auto runCreate = [&]() { return section->createSectionFile(buildParams, nullptr, /*skipEviction=*/false); };
+  const auto runCreate = [&]() {
+    // Laid out without the book's style already, by an earlier build or the try before: that file stays.
+    buildParams.styleRequired = ChapterRebuilds::lacksOnlyStyle(*section);
+    return section->createSectionFile(buildParams, nullptr, /*skipEviction=*/false);
+  };
 
   // A layout that had to go without the book's style is no more kept than a failed one while there is memory to gain.
   const auto fellShort = [&](const bool ok) { return !ok || section->isEmbeddedStyleFallback(); };
@@ -6037,7 +6041,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       cutRebuild = section->rebuildBesideCut();
       if (cutRebuild) forceBlockingBuildSpine_ = currentSpineIndex;
       cacheHit = !cutRebuild;
-    } else if (!section->isEmbeddedStyleFallback()) {  // that one is another file, and stays until the build is through
+    } else if (!section->isEmbeddedStyleFallback()) {  // the build with style is another file; this one stays
       section->clearCache();
       cacheHit = false;
     }
@@ -6343,6 +6347,16 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       // the page lands on the normal refresh cadence, or on the launch HALF, still pending.
       readerPhase_ = ReaderPhase::READING;
       if (step == Section::BuildStep::Failed) {
+        // The build that follows blocks: not under the bars, as in afterCurrentSectionSlice().
+        if (previewStays && liveBarsOpen()) {
+          if (goBackToWholeSection()) {
+            LOG_INF("ERS", "Background-C kickoff failed for spine %d; waiting for the bars to close",
+                    currentSpineIndex);
+            layoutPreview_->waitsForBars = true;
+            return false;
+          }
+          if (!section) section = std::make_unique<Section>(epub, currentSpineIndex, renderer);  // it was given up
+        }
         LOG_ERR("ERS", "Background-C kickoff failed for spine %d; using blocking path", currentSpineIndex);
         // The failed kickoff tore its build state down (releasing into the arena). If we borrowed
         // the secondary buffer above, hand it back before the blocking path: compileSectionCache
@@ -6385,12 +6399,11 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       }
       readerPhase_ = ReaderPhase::READING;
       if (outcome == BuildOutcome::Failed) {
-        if (cssFallbackRebuild) {
-          LOG_ERR("ERS", "Failed to rebuild CSS section cache; keeping fallback");
-          section->loadSectionFile(probeParams);
-        } else if (cutRebuild && section->loadSectionFile(probeParams)) {
-          LOG_INF("ERS", "Section %d: still cut off; reading on with the %u pages it has", currentSpineIndex,
-                  section->pageCount);
+        // The file it had, or one a try before the last left: cut off, or without the book's style.
+        if (section->loadSectionFile(probeParams) && section->pageCount > 0) {
+          LOG_INF("ERS", "Section %d: not built; reading on with the %u pages there are (cut=%d styled=%d)",
+                  currentSpineIndex, section->pageCount, section->isTruncatedCache() ? 1 : 0,
+                  section->isEmbeddedStyleFallback() ? 0 : 1);
         } else {
           LOG_ERR("ERS", "Failed to build section; showing empty chapter");
           // Do NOT reset section: leave it alive with pageCount=0 so getRenderPass()

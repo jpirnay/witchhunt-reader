@@ -2957,13 +2957,13 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
     const uint32_t requiredContig = std::max<uint32_t>(
         EMBEDDED_STYLE_MIN_CONTIG_HEAP_BYTES,
         static_cast<uint32_t>((css ? css->ruleCount() : 0) * CssParser::CSS_INDEX_BYTES_PER_RULE) + 8 * 1024);
-    LOG_INF("SCT",
-            "Low heap for embedded CSS (free=%lu(floor=%lu) contig=%lu(floor=%lu) rules=%u); building no-CSS section "
-            "cache",
+    LOG_INF("SCT", "Low heap for embedded CSS (free=%lu(floor=%lu) contig=%lu(floor=%lu) rules=%u); %s",
             static_cast<unsigned long>(esp_get_free_heap_size()),
             static_cast<unsigned long>(EMBEDDED_STYLE_MIN_FREE_HEAP_BYTES),
             static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)),
-            static_cast<unsigned long>(requiredContig), static_cast<unsigned>(css ? css->ruleCount() : 0));
+            static_cast<unsigned long>(requiredContig), static_cast<unsigned>(css ? css->ruleCount() : 0),
+            p.styleRequired ? "not building" : "building no-CSS section cache");
+    if (p.styleRequired) return false;
     p.embeddedStyle = false;
   }
 
@@ -3034,7 +3034,8 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
       becomeCarried(params);
       return BuildStep::Done;
     }
-    if (!skipEviction && preview_ == nullptr) {
+    // The file a build that needs the style falls back on can be the oldest.
+    if (!skipEviction && !params.styleRequired && preview_ == nullptr) {
       evictOldVariants();
     }
     if (!startBuild(params, progressFn, requestedHash)) {
@@ -3064,6 +3065,10 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
 
     const BuildPhaseResult fin = runBuildFinalize(*buildState_);
     if (fin == BuildPhaseResult::RetryNoCss) {
+      if (params.styleRequired) {
+        buildState_.reset();
+        return BuildStep::Failed;
+      }
       BuildParams retryParams = params;
       retryParams.embeddedStyle = false;
       const std::function<void(int)> keepProgress = std::move(buildState_->progressFn);

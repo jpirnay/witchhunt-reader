@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -543,6 +545,11 @@ bool entered(Book& book, ChapterRebuilds& session, const Section::BuildParams& p
   return ChapterRebuilds::wantsStyle(*section, session.due(*section, 0));
 }
 
+std::string bytesOf(const fs::path& file) {
+  std::ifstream in(file, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
 }  // namespace
 
 TEST(ChapterWithoutStyle, OneTheHeapHadNoRoomForIsBuiltOnceASession) {
@@ -691,4 +698,65 @@ TEST(ChapterWithoutStyle, ABuildBegunAnewWithoutItIsOneItDidNotFit) {
   ChapterRebuilds rebuilds;
   EXPECT_TRUE(entered(book, rebuilds, withStyle()));
   EXPECT_FALSE(entered(book, rebuilds, withStyle()));
+}
+
+// A chapter that is there without the style is built again only with it. Where that comes to nothing, at the heap gate
+// or once it has begun, its file is what it was: it is not written anew, which a power cut would leave with no pages.
+TEST(ChapterWithoutStyle, ABuildThatNeedsTheStyleLeavesTheFileWithoutItAlone) {
+  Book book("style_required", kTable + paragraphs("tail", kTailParagraphs));
+  buildShortOfMemory(book, withStyle());
+  const auto files = book.sectionFiles();
+  ASSERT_EQ(files.size(), 1u);
+  const fs::path path = book.sectionPath(files.front());
+  const std::string before = bytesOf(path);
+  ASSERT_FALSE(before.empty());
+  Section::BuildParams needed = withStyle();
+  needed.styleRequired = true;
+  enum class Refused { AtTheGate, WithNoPage };
+  for (const Refused refused : {Refused::AtTheGate, Refused::WithNoPage}) {
+    SCOPED_TRACE(static_cast<int>(refused));
+    const auto section = book.section();
+    ASSERT_TRUE(section->loadSectionFile(withStyle()));
+    EXPECT_TRUE(ChapterRebuilds::lacksOnlyStyle(*section));
+    if (refused == Refused::AtTheGate) {
+      const HostLargestFreeBlock tight(12 * 1024 - 64);
+      EXPECT_FALSE(section->createSectionFile(needed, {}, /*skipEviction=*/false));
+    } else {
+      tableCellTextsLeft() = 0;
+      EXPECT_FALSE(section->createSectionFile(needed, {}, /*skipEviction=*/false));
+      tableCellTextsLeft() = SIZE_MAX;
+    }
+    EXPECT_EQ(book.sectionFiles(), files);
+    EXPECT_TRUE(bytesOf(path) == before);
+    ASSERT_TRUE(section->loadSectionFile(withStyle()));
+    EXPECT_GT(section->pageCount, 0);
+    EXPECT_TRUE(section->isEmbeddedStyleFallback());
+  }
+  // With room for it, it is the build it would be without the word.
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(withStyle()));
+  ASSERT_TRUE(section->createSectionFile(needed, {}, /*skipEviction=*/false));
+  EXPECT_FALSE(section->isEmbeddedStyleFallback());
+  EXPECT_FALSE(ChapterRebuilds::lacksOnlyStyle(*section));
+  EXPECT_FALSE(section->isTruncatedCache());
+}
+
+// One that is cut off as well can come out longer without the style: any build is worth having.
+TEST(ChapterWithoutStyle, OneThatIsCutOffAsWellLacksMore) {
+  Book book("style_and_cut");
+  {
+    const HostLargestFreeBlock tight(12 * 1024 - 64);
+    book.buildCut(withStyle());
+  }
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(withStyle()));
+  EXPECT_TRUE(section->isEmbeddedStyleFallback());
+  EXPECT_TRUE(section->isCutForHeap());
+  EXPECT_FALSE(ChapterRebuilds::lacksOnlyStyle(*section));
+  // And one whose file is gone has nothing to keep.
+  buildShortOfMemory(book, withStyle());
+  ASSERT_TRUE(section->loadSectionFile(withStyle()));
+  EXPECT_TRUE(ChapterRebuilds::lacksOnlyStyle(*section));
+  section->clearCache();
+  EXPECT_FALSE(ChapterRebuilds::lacksOnlyStyle(*section));
 }
