@@ -338,11 +338,17 @@ TEST_F(ProgressMapperFixture, PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpin
   }
 }
 
-TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveTheStartOfTheBook) {
-  const auto pos = map("", std::nullopt);
-
-  EXPECT_EQ(pos.spineIndex, 0);
-  EXPECT_EQ(pos.pageNumber, 0);
+TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveNoPlace) {
+  for (const char* const xpath : {"", "/body/p[3]", "/body/DocFragment[99]/body/p[1]"}) {
+    const auto pos = map(xpath, std::nullopt);
+    // Not the start of the book, which these say.
+    EXPECT_EQ(pos.spineIndex, 0) << xpath;
+    EXPECT_EQ(pos.pageNumber, 0) << xpath;
+    EXPECT_FALSE(pos.isPlaced()) << xpath;
+  }
+  EXPECT_TRUE(map("", ProgressPpb()).isPlaced()) << "0 % is a place";
+  EXPECT_TRUE(map("/body/DocFragment[1]/body/p[3]", std::nullopt).isPlaced());
+  EXPECT_TRUE(map("/body/DocFragment[3]/body/p[30]", std::nullopt, kBrokenSpine).isPlaced());
 }
 
 // --- The forward direction's edges --------------------------------------------------------------

@@ -1106,6 +1106,11 @@ bool KOReaderSyncActivity::ensureRemotePositionMapped(const bool closeSessionBef
   }
   remotePosition =
       ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, EpubProgressRecord::pagesCounted(totalPagesInSpine));
+  if (!remotePosition.isPlaced()) {
+    LOG_ERR("KOSync", "The record names no place in this book: no percentage, and '%s'", koPos.xpath.c_str());
+    releaseEpubForMapping();
+    return false;
+  }
   computeRemoteChapter();
   releaseEpubForMapping();
   hasRemoteProgress = true;

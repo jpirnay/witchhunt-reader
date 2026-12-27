@@ -179,6 +179,9 @@ When XPath mapping fails or is ambiguous:
 
 This guarantees user progress continuity even for malformed or sparse content.
 
+A record without a percentage is not one at 0 %. When its XPath names no chapter of the book either, it has no place
+(`CrossPointPosition::isPlaced()`), and the sync fails instead of opening the book at its start.
+
 ## Which side is further
 
 Smart sync, the auto-push on book close, the wake pull and the choice between the two document

@@ -108,6 +108,31 @@ TEST(KOReaderProgressReply, PercentageBecomesBillionthsOnce) {
   }
 }
 
+// An XPath alone. Its missing percentage is not 0 %: the comparison takes that for a place behind ours, and a pull
+// whose XPath finds nothing took it for the start of the book. A number sent as a string is one.
+TEST(KOReaderProgressReply, AMissingPercentageIsNotZero) {
+  const struct {
+    const char* field;
+    std::optional<ProgressPpb> percentage;
+  } cases[] = {
+      {"", std::nullopt},
+      {R"(,"percentage":null)", std::nullopt},
+      {R"(,"percentage":"")", std::nullopt},
+      {R"(,"percentage":"none")", std::nullopt},
+      {R"(,"percentage":{})", std::nullopt},
+      {R"(,"percentage":0)", ProgressPpb()},
+      {R"(,"percentage":"0.25")", ProgressPpb(250000000)},
+  };
+  for (const auto& c : cases) {
+    KOReaderProgress out;
+    out.percentage = ProgressPpb(1);
+    const std::string body = std::string(R"({"progress":"/body/DocFragment[4]/body/p[2]/text().0")") + c.field + "}";
+    ASSERT_EQ(parse(body, out), KOReaderSyncClient::OK) << body;
+    EXPECT_EQ(out.progress, "/body/DocFragment[4]/body/p[2]/text().0") << body;
+    EXPECT_EQ(out.percentage, c.percentage) << body;
+  }
+}
+
 // Calibre-Web NextGen's answer to a client that did not ask for the kind of position it holds:
 // nothing to apply, so no record, and never a position at 0 %.
 TEST(KOReaderProgressReply, WithheldPositionIsNotFound) {
