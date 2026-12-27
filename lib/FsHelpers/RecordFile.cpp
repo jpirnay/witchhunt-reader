@@ -48,7 +48,7 @@ Read read(const char* moduleName, const std::string& path, uint8_t* record, cons
 bool setAside(const char* moduleName, const std::string& path) {
   bool moved = false;
   bool taken = true;
-  for (const char* const suffix : {".unread", ".unread2", ".unread3"}) {
+  for (const char* const suffix : kUnreadSuffixes) {
     const std::string aside = path + suffix;
     const HalStorage::Found found = Storage.lookUp(aside.c_str());
     if (found == HalStorage::Found::Yes) continue;

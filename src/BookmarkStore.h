@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -32,14 +34,19 @@ class BookmarkStore {
   };
 
   // The bookmarks of that cache folder (e.g. .crosspoint/epub_<hash>/). What a damaged file holds before the damage
-  // stands. With a card that does not give the file, or a file of a newer firmware, there are none, and nothing is
-  // saved: the file may be fine, and is not to be written over from a part of it.
+  // stands, and is due to be saved, for the next load() to find a whole file; the damaged one is kept beside it
+  // (bookmark_file::keepDamaged()). With a card that does not give the file, or a file of a newer firmware, there are
+  // none, and nothing is saved: the file may be fine, and is not to be written over from a part of it.
   void load(const std::string& cachePath);
 
   [[nodiscard]] size_t count() const;
   [[nodiscard]] bool isEmpty() const { return count() == 0; }
   // False when load() could not read a file that is there: that there are none says nothing about the book.
   [[nodiscard]] bool wasRead() const { return readable; }
+
+  // True once after a load(), of any store, found a damaged file: to be told, for bookmarks are missing. Not for the
+  // caller of load() to ask, which need not have a screen (TxtStateMigration).
+  static bool takeDamage() { return damageUntold.load() && damageUntold.exchange(false); }
 
   // ---- The page on screen
 
@@ -54,8 +61,8 @@ class BookmarkStore {
 
   // Puts that change on the card. False when it is still not there.
   bool save();
-  // There is a change that is not on the card.
-  [[nodiscard]] bool isDirty() const { return added.has_value() || removed.has_value(); }
+  // There is a change that is not on the card, or a damaged file there.
+  [[nodiscard]] bool isDirty() const { return hasChange() || isDamaged; }
   // save() would put something on the card: what an idle reader asks, pass after pass. So not a change the card has
   // refused already: it is due again with the next one, and save() itself still tries it.
   [[nodiscard]] bool isSaveDue() const { return isDirty() && !refused; }
@@ -89,7 +96,7 @@ class BookmarkStore {
   bool rename(size_t index, const std::string& name);
   bool removeAt(size_t index);
 
-  // Called before the file changes. For the open book: the list of all books' bookmarks hears of it.
+  // Called right before the file changes. For the open book: the list of all books' bookmarks hears of it.
   void beforeWriting(std::function<void()> callback) { onWriting = std::move(callback); }
 
   // ---- Names
@@ -163,6 +170,7 @@ class BookmarkStore {
 
   std::string path;
   bool readable = true;
+  bool isDamaged = false;  // the file at `path` holds more than could be read of it
   size_t inFile = 0;
   uint32_t picturesAt = 0;  // bookmark_file::StarReader::end()
   Marks marks;
@@ -179,8 +187,10 @@ class BookmarkStore {
   std::optional<Removed> removed;
   bool refused = false;  // the last save failed, and nothing has changed since
   bool failureUntold = false;
+  static inline std::atomic<bool> damageUntold{false};
 
   void clear();
+  [[nodiscard]] bool hasChange() const { return added.has_value() || removed.has_value(); }
   // A star is on the page of its number, but for one whose number only stands in for a page: the page that has the
   // number is not its own, and unstarring it there lost the star.
   static std::optional<uint32_t> pageOf(const Bookmark& bookmark, const StarAnchor& anchor) {

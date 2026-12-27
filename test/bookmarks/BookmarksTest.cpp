@@ -143,6 +143,7 @@ class Bookmarks : public ::testing::Test {
   void SetUp() override {
     Storage.reset();
     GLOBAL_BOOKMARKS.forgetFileState();  // the singleton outlives each test's card
+    BookmarkStore::takeDamage();         // as do the two notes of what is to be told
     g_largestRequest = 0;
   }
   void TearDown() override { Storage.reset(); }
@@ -2251,6 +2252,166 @@ TEST_F(Bookmarks, AChangeIsAnnouncedBeforeTheFileChanges) {
   const std::string second = Storage.content(kStorePath);
   store.removeAt(0);
   EXPECT_EQ(seen, (std::vector<std::string>{first, second}));
+
+  // Not where it does not change: nothing to write, or a card that does not take the new file.
+  seen.clear();
+  store.change([](size_t, Bookmark&, StarAnchor&) { return BookmarkStore::Edit::None; });
+  Storage.writeBudget = 0;
+  EXPECT_FALSE(store.removeAt(0));
+  EXPECT_TRUE(seen.empty());
+}
+
+// ---- A damaged file
+
+namespace {
+constexpr char kUnreadPath[] = "/.crosspoint/epub_1/bookmarks.bin.unread";
+
+struct DamagedFile {
+  const char* what;
+  std::string content;
+  size_t stand;  // so many bookmarks
+};
+std::vector<DamagedFile> damagedFiles() {
+  std::string three;
+  for (uint16_t i = 0; i < 3; ++i) putBookmark(three, 1, i, "star");
+  std::string longName = three;
+  putBookmark(longName, 1, 4, std::string(5000, 'n'));
+  return {{"cut off in the last one", storeFile(3, three.substr(0, three.size() - 1)), 2},
+          {"cut off between two", storeFile(3, three.substr(0, three.size() / 3 * 2)), 2},
+          {"more bookmarks said than there can be", storeFile(900, three), 3},
+          {"a name of 5,000 bytes", storeFile(4, longName), 3},
+          {"zeros", std::string(300, '\0'), 0},
+          {"cut off in the header", std::string("\x02\x01", 2), 0},
+          {"empty", "", 0}};
+}
+}  // namespace
+
+// What is behind the damage is not read, and the next save writes what is before it. That was all without a word, and
+// the bytes it left out were gone.
+TEST_F(Bookmarks, ADamagedFileIsToldOnceAndKeptBesideTheNewOne) {
+  for (const auto& [what, damaged, stand] : damagedFiles()) {
+    SCOPED_TRACE(what);
+    Storage.reset();
+    Storage.put(kStorePath, damaged);
+    std::vector<Bookmark> left;
+    {
+      BookmarkStore store;
+      store.load(kCache);
+      EXPECT_TRUE(store.wasRead());
+      EXPECT_TRUE(BookmarkStore::takeDamage());
+      EXPECT_FALSE(BookmarkStore::takeDamage());
+      EXPECT_EQ(store.count(), stand);
+      left = allOf(store);
+      EXPECT_EQ(Storage.content(kStorePath), damaged) << "reading alone changes nothing";
+      ASSERT_TRUE(store.isSaveDue()) << "or it is told again at every open";
+      EXPECT_TRUE(store.save());
+      EXPECT_FALSE(store.isDirty());
+      EXPECT_EQ(allOf(store), left);
+    }
+    EXPECT_EQ(Storage.content(kUnreadPath), damaged.empty() ? "<none>" : damaged);
+    EXPECT_EQ(Storage.entries.size(), damaged.empty() ? 1u : 2u);
+    BookmarkStore again;
+    again.load(kCache);
+    EXPECT_FALSE(BookmarkStore::takeDamage());
+    EXPECT_FALSE(again.isDirty());
+    EXPECT_EQ(allOf(again), left);
+  }
+}
+
+TEST_F(Bookmarks, AWholeFileIsNoDamage) {
+  for (const char version : {'\x01', '\x02', '\x03', '\x04'}) {
+    Storage.put(kStorePath, version == '\x01' ? storeFile(1, std::string(4, '\1'), version) : starsOfVersion(version));
+    BookmarkStore store;
+    store.load(kCache);
+    EXPECT_FALSE(BookmarkStore::takeDamage());
+    EXPECT_FALSE(store.isDirty());
+  }
+  Storage.remove(kStorePath);
+  BookmarkStore store;
+  store.load(kCache);
+  EXPECT_FALSE(BookmarkStore::takeDamage());
+  EXPECT_FALSE(store.isDirty());
+}
+
+// Whoever saves it: the list of all books' bookmarks too, whose screen does not know of the damage.
+TEST_F(Bookmarks, ADamagedFileChangedFromTheListIsKeptAndTold) {
+  const DamagedFile file = damagedFiles()[0];
+  Storage.put(kStorePath, file.content);
+  const std::vector<Bookmark> all = storedBookmarks();
+  ASSERT_EQ(all.size(), 2u);
+  EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {0, 2, all[0]}), bookmark_file::EditResult::Done);
+  EXPECT_EQ(storedBookmarks().size(), 1u);
+  EXPECT_EQ(Storage.content(kUnreadPath), file.content);
+  EXPECT_TRUE(BookmarkStore::takeDamage());
+}
+
+// The names of files set aside (RecordFile::setAside()): three, and an earlier one is not touched.
+TEST_F(Bookmarks, NoMoreThanThreeDamagedFilesAreKept) {
+  for (const std::string name : {"1", "2", "3", "4"}) {
+    std::string body;
+    putBookmark(body, 1, 2, name);
+    Storage.put(kStorePath, storeFile(2, body));
+    BookmarkStore store;
+    store.load(kCache);
+    EXPECT_TRUE(store.save()) << name;
+  }
+  const std::string path = kUnreadPath;
+  EXPECT_NE(Storage.content(path).find('1'), std::string::npos);
+  EXPECT_NE(Storage.content(path + "2").find('2'), std::string::npos);
+  EXPECT_NE(Storage.content(path + "3").find('3'), std::string::npos);
+  EXPECT_EQ(Storage.entries.size(), 4u);
+}
+
+// A card with no room for the copy: the damaged file stays as it is, and with it all that may still be got from it.
+TEST_F(Bookmarks, ADamagedFileThatCannotBeKeptIsNotSavedOver) {
+  const DamagedFile file = damagedFiles()[3];
+  Storage.put(kStorePath, file.content);
+  BookmarkStore store;
+  store.load(kCache);
+  Storage.writeBudget = 1000;  // enough for the bookmarks that stand
+  EXPECT_FALSE(store.save());
+  EXPECT_FALSE(store.takeSaveFailure()) << "no star of the reader's was lost with it";
+  EXPECT_FALSE(store.isSaveDue()) << "not at every idle moment";
+  EXPECT_EQ(store.count(), file.stand);
+  EXPECT_FALSE(store.toggle(9, 9)) << "a star that could not be saved";
+  EXPECT_TRUE(store.takeSaveFailure());
+  EXPECT_EQ(Storage.content(kStorePath), file.content);
+  EXPECT_EQ(Storage.entries.size(), 1u);
+  Storage.writeBudget = -1;
+  EXPECT_TRUE(store.toggle(9, 9));
+  EXPECT_TRUE(store.save());
+  EXPECT_EQ(Storage.content(kUnreadPath), file.content);
+}
+
+TEST_F(Bookmarks, ACutWhileADamagedFileIsReplacedLosesNothing) {
+  const NoBuffers unbuffered;
+  constexpr int kPlenty = 1'000'000;
+  for (const auto& [what, damaged, stand] : damagedFiles()) {
+    SCOPED_TRACE(what);
+    if (damaged.empty()) continue;
+    bool isDone = false;
+    for (int cut = 0; !isDone; ++cut) {
+      ASSERT_LT(cut, 2000);
+      Storage.reset();
+      Storage.put(kStorePath, damaged);
+      {
+        BookmarkStore store;
+        store.load(kCache);
+        HalFile::changesLeft = cut;
+        store.save();
+        isDone = HalFile::changesLeft > 0;
+      }
+      HalFile::changesLeft = kPlenty;
+      BookmarkStore store;
+      store.load(kCache);
+      EXPECT_EQ(store.count(), stand) << "cut after " << cut;
+      EXPECT_TRUE(Storage.content(kStorePath) == damaged || Storage.content(kUnreadPath) == damaged)
+          << "cut after " << cut;
+      EXPECT_TRUE(store.save());
+      EXPECT_TRUE(Storage.content(kUnreadPath) == damaged || Storage.content(std::string(kUnreadPath) + "2") == damaged)
+          << "cut after " << cut;
+    }
+  }
 }
 
 // ---- Whose text is still to be named

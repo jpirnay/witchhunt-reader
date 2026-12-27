@@ -99,6 +99,9 @@ class CardOut {
   std::optional<serialization::BufferedFileWriter> out;
 };
 
+// The next `count` bytes of one in the other.
+bool copyBytes(CardIn& from, CardOut& to, size_t count);
+
 // ---- Records
 
 template <typename In, typename T>
@@ -167,11 +170,13 @@ bool writeNewFile(const char* module, const std::string& path, Write&& write) {
   return false;
 }
 
-// Gives the file writeNewFile() wrote the place of the old one.
+// The file writeNewFile() wrote is not wanted after all.
+inline void dropNewFile(const std::string& path) { Storage.remove((path + ".part").c_str()); }
+
+// Gives it the place of the old one.
 inline bool putNewFile(const std::string& path) {
-  const std::string part = path + ".part";
-  if (FileReplace::replaceOwn(part.c_str(), path.c_str())) return true;
-  Storage.remove(part.c_str());
+  if (FileReplace::replaceOwn((path + ".part").c_str(), path.c_str())) return true;
+  dropNewFile(path);
   return false;
 }
 
@@ -179,6 +184,11 @@ template <typename Write>
 bool replaceFile(const char* module, const std::string& path, Write&& write) {
   return writeNewFile(module, path, std::forward<Write>(write)) && putNewFile(path);
 }
+
+// Keeps a copy of a damaged file that is about to be replaced by what could be read of it, under the first of the names
+// RecordFile::setAside() gives that is free; past those none. A copy, for with the file itself out of the way a power
+// cut before the new one is there would leave no bookmarks. False when the card did not give the file or take the copy.
+bool keepDamaged(const std::string& path);
 
 // ---- A book's own file, in its cache folder
 
@@ -239,6 +249,8 @@ class StarReader {
 
   // How many there are, if none of them is damaged.
   [[nodiscard]] size_t count() const { return stars; }
+  // The file says more than count(), which is all it has room for: it is damaged.
+  [[nodiscard]] bool saysMore() const { return !isWhole; }
   // The next of count() bookmarks. Both may be those of the call before. Damaged: the ones before it stand.
   ReadResult next(Bookmark& bookmark, StarAnchor& anchor);
 
@@ -257,7 +269,7 @@ class StarReader {
   std::optional<PictureReader> pictures;
   uint8_t version = 0;
   size_t stars = 0;
-  bool isWhole = false;
+  bool isWhole = true;  // it has room for as many as it says
   size_t given = 0;
 };
 

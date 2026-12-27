@@ -13,6 +13,7 @@ GlobalBookmarkIndex GlobalBookmarkIndex::instance;
 namespace {
 using bookmark_file::CardIn;
 using bookmark_file::CardOut;
+using bookmark_file::copyBytes;
 using bookmark_file::ReadResult;
 using Book = GlobalBookmarkIndex::Book;
 
@@ -139,15 +140,7 @@ bool walkIndex(OnEntry&& onEntry) {
 }
 
 bool copy(CardIn& from, const Span span, CardOut& to) {
-  if (span.start >= span.end) return true;
-  if (!from.seekSet(span.start)) return false;
-  uint8_t buffer[256];
-  for (uint32_t at = span.start; at < span.end;) {
-    const size_t bytes = std::min<size_t>(sizeof(buffer), span.end - at);
-    if (from.read(buffer, bytes) != static_cast<int>(bytes) || to.write(buffer, bytes) != bytes) return false;
-    at += bytes;
-  }
-  return true;
+  return span.start >= span.end || (from.seekSet(span.start) && copyBytes(from, to, span.end - span.start));
 }
 
 template <typename Out>

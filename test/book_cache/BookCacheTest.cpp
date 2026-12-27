@@ -115,6 +115,7 @@ TEST_F(BookCacheTest, KeepReadingStateLeavesFilesThatWaitSetAside) {
   EXPECT_FALSE(has("book.bin.old"));
   EXPECT_FALSE(BookCache::isReadingState(".old"));
   EXPECT_FALSE(BookCache::isReadingState(".unread"));
+  EXPECT_TRUE(BookCache::isReadingState("bookmarks.bin.unread3"));
 }
 
 TEST_F(BookCacheTest, KeepCoversLeavesTheImagesAndNothingElse) {

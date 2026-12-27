@@ -1,5 +1,7 @@
 #include "BookmarkFile.h"
 
+#include <RecordFile.h>
+
 namespace bookmark_file {
 
 namespace {
@@ -31,6 +33,41 @@ bool writeStarAnchor(CardOut& f, const StarAnchor& anchor) {
 }
 
 }  // namespace
+
+// ---- Files
+
+bool copyBytes(CardIn& from, CardOut& to, size_t count) {
+  uint8_t buffer[256];
+  while (count > 0) {
+    const size_t bytes = std::min(sizeof(buffer), count);
+    if (from.read(buffer, bytes) != static_cast<int>(bytes) || to.write(buffer, bytes) != bytes) return false;
+    count -= bytes;
+  }
+  return true;
+}
+
+bool keepDamaged(const std::string& path) {
+  CardIn from;
+  if (!from.open(path)) return false;
+  const size_t bytes = from.available();
+  if (bytes == 0) return true;
+  for (const char* const suffix : RecordFile::kUnreadSuffixes) {
+    const std::string copy = path + suffix;
+    switch (Storage.lookUp(copy.c_str())) {
+      case HalStorage::Found::Yes:
+        continue;
+      case HalStorage::Found::Unknown:
+        return false;
+      case HalStorage::Found::No:
+        break;
+    }
+    const bool isKept = replaceFile("BKM", copy, [&from, bytes](CardOut& to) { return copyBytes(from, to, bytes); });
+    LOG_ERR("BKM", "The damaged file %s %s", isKept ? "is kept as" : "could not be kept as", copy.c_str());
+    return isKept;
+  }
+  LOG_ERR("BKM", "Three damaged files are kept already: %s is not", path.c_str());
+  return true;
+}
 
 // ---- The pictures
 
@@ -117,6 +154,10 @@ ReadResult StarReader::open(const std::string& path, const uint32_t picturesAt) 
                                                                                 : 0);
   stars = std::min<size_t>(said, f.available() / recordBytes);
   isWhole = stars == said;
+  if (!isWhole) {
+    LOG_ERR("BKM", "Damaged bookmarks file: %u said, room for %u", static_cast<unsigned>(said),
+            static_cast<unsigned>(stars));
+  }
   if (picturesAt == 0) return ReadResult::Ok;
   const ReadResult result = pictures.emplace().open(path, picturesAt, stars);
   if (result != ReadResult::Ok) {

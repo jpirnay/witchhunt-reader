@@ -70,6 +70,7 @@ void BookmarkStore::Marks::add(const size_t star, const uint32_t position) {
 
 void BookmarkStore::clear() {
   readable = true;
+  isDamaged = false;
   inFile = 0;
   picturesAt = 0;
   marks.clear();
@@ -108,8 +109,10 @@ void BookmarkStore::load(const std::string& cachePath) {
   switch (result) {
     case ReadResult::Ok:
       picturesAt = file.end();
+      isDamaged = file.saysMore();
       break;
     case ReadResult::Damaged:
+      isDamaged = true;
       break;
     case ReadResult::NoMemory:
     case ReadResult::Unreadable:
@@ -118,6 +121,7 @@ void BookmarkStore::load(const std::string& cachePath) {
       readable = false;
       return;
   }
+  if (isDamaged) damageUntold = true;
   owedFrom = firstOwed.value_or(inFile);
   LOG_DBG("BKM", "%u bookmarks", static_cast<unsigned>(inFile));
 }
@@ -273,10 +277,9 @@ bool BookmarkStore::save() {
 
 BookmarkStore::Written BookmarkStore::change(const OnEdit edit) {
   if (!readable) return Written::No;
-  if (onWriting) onWriting();
-  const bool hadChange = isDirty();
+  const bool hadChange = hasChange();
   const size_t before = count();
-  bool isChanged = hadChange;
+  bool isChanged = isDirty();
   size_t owed = owedFrom;
   Marks newMarks;
   size_t stars = 0;
@@ -307,7 +310,14 @@ BookmarkStore::Written BookmarkStore::change(const OnEdit edit) {
     return true;
   });
   if (isWhole && !isChanged) return Written::NothingToWrite;
-  if (!written || !bookmark_file::putNewFile(path)) {
+  bool isPut = written && (!isDamaged || bookmark_file::keepDamaged(path));
+  if (isPut) {
+    if (onWriting) onWriting();
+    isPut = bookmark_file::putNewFile(path);
+  } else if (written) {
+    bookmark_file::dropNewFile(path);
+  }
+  if (!isPut) {
     LOG_ERR("BKM", "Failed to save the bookmarks");
     window.forget();
     refused = true;
@@ -315,6 +325,7 @@ BookmarkStore::Written BookmarkStore::change(const OnEdit edit) {
     return Written::No;
   }
   discardChange();
+  isDamaged = false;
   inFile = stars;
   picturesAt = end;
   marks = newMarks;
