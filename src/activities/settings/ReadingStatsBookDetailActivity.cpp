@@ -146,7 +146,14 @@ void ReadingStatsBookDetailActivity::render(RenderLock&&) {
     char pctBuf[8];
     snprintf(pctBuf, sizeof(pctBuf), "%u%%", book->progress);
     const std::string pctStr(pctBuf);
+    // Without the book's own record only the time, the progress and the last date are known: 0 sessions would read as
+    // if the rest were gone.
+    const bool whole = query_.record == ReadingStatsStore::ReadResult::Ok;
     layout.card(nullptr, [&](CardLayout::Body& b) {
+      if (!whole) {
+        b.centeredMessage(I18N.get(noStatsText(query_.record)));
+        return;
+      }
       b.statGrid({{{std::to_string(book->sessions), tr(STR_READING_STATS_SESSIONS)},
                    {std::to_string(book->pagesTurned), tr(STR_READING_STATS_PAGES)},
                    {avgValue, tr(STR_READING_STATS_AVG_SESSION)},
@@ -156,7 +163,9 @@ void ReadingStatsBookDetailActivity::render(RenderLock&&) {
     // ---- Time card ----
     layout.card(tr(STR_READING_STATS_TOTAL_TIME), [&](CardLayout::Body& b) {
       b.rowLR(tr(STR_READING_STATS_TOTAL_TIME), formatReadingDuration(book->totalSeconds));
-      b.rowLR(tr(STR_READING_STATS_PAGES_PER_MIN), formatPagesPerMinute(book->pagesTurned, book->totalSeconds));
+      if (whole) {
+        b.rowLR(tr(STR_READING_STATS_PAGES_PER_MIN), formatPagesPerMinute(book->pagesTurned, book->totalSeconds));
+      }
       // Time-to-finish estimate based on the user's pace. We display it on the
       // detail screen so the reader sees the projection even when not actively
       // reading the book; the reader's status bar can pick this up live.
@@ -172,7 +181,7 @@ void ReadingStatsBookDetailActivity::render(RenderLock&&) {
 
     // ---- History card ----
     layout.card(tr(STR_READING_STATS_HISTORY), [&](CardLayout::Body& b) {
-      b.rowLR(tr(STR_READING_STATS_FIRST_READ), formatDateOrRelative(book->firstReadEpoch));
+      if (whole) b.rowLR(tr(STR_READING_STATS_FIRST_READ), formatDateOrRelative(book->firstReadEpoch));
       b.rowLR(tr(STR_READING_STATS_LAST_READ), formatDateOrRelative(book->lastReadEpoch));
       if (book->finishedCount > 0) {
         // Pretty-print as just the date for a single finish, or "Nx — date"

@@ -52,6 +52,7 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   std::vector<ReadingStatsStore::IndexEntry> index_;
   uint32_t indexSeq_ = 0;  // the history's generation index_ was taken at
   std::vector<BookReadingStats> rows_;
+  ReadingStatsStore::ReadResult rowsResult_ = ReadingStatsStore::ReadResult::Ok;  // not Ok: rows_ has only the times
   int rowsFirst_ = 0;
   // The top row a page turn in progress has set, for the onSelectionChanged() it calls; -1 otherwise.
   int pageTop_ = -1;
@@ -81,7 +82,8 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   void ensureRowsFor(int selected, int windowTop);
   // The rows the last render drew, or kOpeningRows before any render has published.
   int windowRows() const;
-  // Rows [first, first + page) of the index; false when the history changed since it was taken.
-  bool readRows(int first, int page, std::vector<BookReadingStats>& rows) const;
+  // Rows [first, first + page) of the index. Stale: the history changed since it was taken. Whatever the result, `rows`
+  // has one for each; without an Ok they hold the time alone.
+  ReadingStatsStore::ReadResult readRows(int first, int page, std::vector<BookReadingStats>& rows) const;
   const BookReadingStats* rowAt(int index) const;
 };
