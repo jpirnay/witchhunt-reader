@@ -22,7 +22,7 @@ constexpr const char* ENCRYPTION_XML = "META-INF/encryption.xml";
 constexpr uint32_t MANIFEST_MAGIC = 0x31525057;  // "WPR1"
 // Version 1 is taken for missing, and the book asked again. One that says the book is plain was also written when the
 // card did not give the archive's directory, and the book was then laid out from its ciphertext for good. One of a
-// protected book lacks the entries whose names have their escapes in the archive.
+// protected book lacks the entries whose names differ from encryption.xml's in case, slashes or escapes.
 constexpr uint16_t MANIFEST_VERSION = 2;
 constexpr uint16_t OLDER_MANIFEST_VERSION = 1;
 constexpr uint32_t MAX_RUNS = 16;
@@ -56,10 +56,11 @@ static_assert(sizeof(Record) == 12, "protect.bin record layout");
 
 // An entry while a run is built.
 struct Pending {
-  uint64_t hash;  // ZipFile::StatTarget's, of the entry's name
-  uint16_t len;
+  uint64_t folded;  // ZipFile::NameKey's, of the name in encryption.xml
+  uint16_t exact;   // likewise
   uint8_t flags;
-  uint8_t raster;
+  bool raster : 1;
+  ZipFile::NameMatch match : 2;  // of the entry found for it
   uint32_t plainSize;
   uint32_t localHeaderOffset;  // 0 until the walk finds the entry (0 is the mimetype's)
   uint32_t compressedSize;
@@ -129,19 +130,20 @@ bool collectItem(void* ctx, const EncryptionXmlParser::Item& item) {
   const uint32_t index = run->seen++;
   if (index < run->first || index >= run->end) return true;
   const std::string_view name(item.uri, item.uriLen);
-  const auto target = ZipFile::StatTarget::named(name);
   Pending& p = run->table[run->filled++];
-  p.hash = target.hash;
-  p.len = target.len;
+  const auto key = ZipFile::NameKey::of(name);
+  p.folded = key.folded;
+  p.exact = key.exact;
+  p.match = ZipFile::NameMatch::None;
   p.flags = static_cast<uint8_t>((item.deflated ? FLAG_DEFLATED : 0) | (item.sizeKnown ? FLAG_SIZE_KNOWN : 0));
-  p.raster = isRaster(name) ? 1 : 0;
+  p.raster = isRaster(name);
   p.plainSize = item.plainSize;
   p.localHeaderOffset = 0;
   p.compressedSize = 0;
   return true;
 }
 
-bool byName(const Pending& a, const Pending& b) { return a.hash < b.hash || (a.hash == b.hash && a.len < b.len); }
+bool byName(const Pending& a, const Pending& b) { return a.folded < b.folded; }
 bool byOffset(const Pending& a, const Pending& b) { return a.localHeaderOffset < b.localHeaderOffset; }
 
 // The central-directory walk's visitor: finds each entry of the run, sorted byName, by name.
@@ -150,28 +152,29 @@ struct RunWalk {
   Pending* end;
 };
 
+// Whatever name ZipFile::lookUp() finds an entry by, it has to be known as encrypted under it, or its ciphertext is
+// shown as text. So the names are compared as they are there.
 void noteEntry(void* ctx, const std::string_view name, const ZipFile::FileStatSlim& stat) {
-  auto* walk = static_cast<RunWalk*>(ctx);
-  const auto note = [&](const ZipFile::StatTarget& target, const bool veryName) {
-    Pending key{};
-    key.hash = target.hash;
-    key.len = target.len;
-    bool listed = false;
-    for (Pending* it = std::lower_bound(walk->begin, walk->end, key, byName);
-         it != walk->end && it->hash == key.hash && it->len == key.len; ++it) {
-      listed = true;
-      if (!veryName && it->localHeaderOffset != 0) continue;
+  using NameMatch = ZipFile::NameMatch;
+  const auto* walk = static_cast<const RunWalk*>(ctx);
+  const auto note = [&](const bool unescape) {
+    const auto key = ZipFile::NameKey::of(name, unescape);
+    Pending* it = std::lower_bound(walk->begin, walk->end, key.folded,
+                                   [](const Pending& p, const uint64_t folded) { return p.folded < folded; });
+    for (; it != walk->end && it->folded == key.folded; ++it) {
+      const NameMatch match = unescape                 ? NameMatch::Escaped
+                              : it->exact == key.exact ? NameMatch::Exact
+                                                       : NameMatch::IgnoringCase;
+      if (it->match >= match) continue;
+      it->match = match;
       // A zip entry stored in another way (deflated by the archive) cannot be decrypted: ZipFile
       // refuses it when read (ENCRYPTED_UNREADABLE), so it is kept, never measured.
       it->localHeaderOffset = stat.localHeaderOffset;
       it->compressedSize = stat.method == 0 ? stat.compressedSize : 0;
     }
-    return listed;
   };
-  if (note(ZipFile::StatTarget::named(name), true)) return;
-  // ZipFile finds an entry by what its escapes stand for when none has the very name. One not known as encrypted would
-  // be shown as its ciphertext.
-  if (const auto unescaped = ZipFile::StatTarget::unescaped(name)) note(*unescaped, false);
+  note(false);
+  if (name.find('%') != std::string_view::npos) note(true);
 }
 
 // A protection holding only the key: lets the build decrypt the stats it makes itself.
@@ -299,7 +302,7 @@ int buildRun(ZipFile& zip, const ZipFile::FileStatSlim& xmlStat, Pending* table,
   }
 
   for (Pending* p = table; p != kept; ++p) {
-    if ((p->flags & FLAG_SIZE_KNOWN) != 0 || p->raster != 0 || p->compressedSize == 0) continue;
+    if ((p->flags & FLAG_SIZE_KNOWN) != 0 || p->raster || p->compressedSize == 0) continue;
     uint32_t size = 0;
     if (!measure(zip, *p, scratch, &size)) {
       LOG_ERR("PRT", "Could not decrypt the entry at %lu: a wrong key?",

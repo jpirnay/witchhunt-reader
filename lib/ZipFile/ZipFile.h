@@ -78,6 +78,19 @@ class ZipFile {
     FileStatSlim stat() const { return {method, compressedSize, uncompressedSize, localHeaderOffset}; }
   };
 
+  // How an entry's name fits the path asked for, the better the higher.
+  enum class NameMatch : uint8_t { None, Escaped, IgnoringCase, Exact };
+
+  // A name as lookUp() compares it, for a caller that knows the names it looks for only by a table of these: whoever
+  // tells apart what an entry is has to know it under every name that lookUp() finds it by. `folded` is the same for
+  // two names that match but for their case, `exact` tells whether their case is the same too. With `unescape` of what
+  // the escapes of an entry's name stand for.
+  struct NameKey {
+    uint64_t folded = 0;
+    uint16_t exact = 0;
+    static NameKey of(std::string_view name, bool unescape = false);
+  };
+
   // What a lookup by name found out. Unreadable: the card, or the memory, did not let it look, twice over. That says
   // nothing about the archive, so nobody keeps an answer made from it.
   enum class Lookup : uint8_t { Found, NotThere, Unreadable };
@@ -233,9 +246,7 @@ class ZipFile {
     return lookUp(filename, fileStat) == Lookup::Found;
   }
   // Whether an entry's name is `path` written with escapes: "das%20Bild.png" for "das Bild.png", case ignored. By the
-  // standard a name has none in the archive, only in the addresses of the book, but some books have them in both. Each
-  // folder, and the file, is the same without its escapes or as it stands: the package document's folder may be asked
-  // for as the archive has it, where the names in it are decoded.
+  // standard a name has none in the archive, only in the addresses of the book, but some books have them in both.
   static bool isEscapedName(std::string_view entry, std::string_view path);
   // A region lookups by name may take their window from, a block at a time, released before
   // they return. For a caller holding a lent region (first-open indexing); null by default.

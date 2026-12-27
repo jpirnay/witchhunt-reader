@@ -4,6 +4,7 @@
 #include <openssl/evp.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -242,6 +243,86 @@ TEST_F(BookProtectionTest, OnlyTheEntryOfTheVeryNameIsEncryptedThen) {
     EXPECT_EQ(readAll(zip, "OEBPS/a b.xhtml"), small_.plain);
     EXPECT_EQ(readAll(zip, "OEBPS/a%20b.xhtml"), "not encrypted");
   }
+}
+
+// Each spelling of a name in the archive: when a lookup of the name finds the entry, it has to be known as encrypted,
+// or its ciphertext is shown as text. And no other entry may be taken for it.
+TEST_F(BookProtectionTest, WhatALookupFindsIsKnownAsEncrypted) {
+  const struct {
+    const char* entry;
+    bool found;
+  } spellings[] = {
+      {"OEBPS/Text/a b~c.xhtml", true},
+      {"OEBPS/text/A B~c.XHTML", true},
+      {"OEBPS\\Text\\a b~c.xhtml", true},
+      {"/OEBPS/Text/a b~c.xhtml", true},
+      {"OEBPS/Text/a%20b~c.xhtml", true},
+      {"oebps/Text/A%20b%7ec.xhtml", true},
+      {"\\OEBPS\\Text\\a%20b~c.xhtml", true},
+      {"OEBPS%2FText%2fa%20b~c.xhtml", true},
+      {"%4fEBPS/Te%78t/a b%7Ec.xhtml", true},
+      {"OEBPS/Text/a%2520b~c.xhtml", false},
+      {"OEBPS/Text/a+b~c.xhtml", false},
+      {"OEBPS/Text/ab~c.xhtml", false},
+      {"OEBPS/Text/a%2 b~c.xhtml", false},
+      {"OEBPS/Text/a b~c.xhtm", false},
+      {"Text/a b~c.xhtml", false},
+      {"OEBPS/Text/a b~c.xhtml/", false},
+  };
+  for (const auto& [entry, found] : spellings) {
+    SCOPED_TRACE(entry);
+    ZipFile::unprotect(book_);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml",
+                encryptionXml({{"OEBPS/Text/a%20b~c.xhtml", kAes128}, {"OEBPS/style.css", kAes128}})},
+               {"OEBPS/style.css", encryptAes(css_.stream, key_)},
+               {entry, encryptAes(small_.stream, key_)}});
+    ASSERT_EQ(build(key_), ManifestStatus::Protected);
+    attach(key_);
+    ZipFile zip(book_);
+    ZipFile::FileStatSlim stat{};
+    ASSERT_EQ(zip.loadFileStatSlim("OEBPS/Text/a b~c.xhtml", &stat), found);
+    if (found) {
+      EXPECT_TRUE(ZipFile::isEncrypted(stat));
+      EXPECT_EQ(readAll(zip, "OEBPS/Text/a b~c.xhtml"), small_.plain);
+    } else {
+      ASSERT_TRUE(zip.loadFileStatSlim(entry, &stat));
+      EXPECT_FALSE(ZipFile::isEncrypted(stat)) << "taken for the one that is listed";
+    }
+    EXPECT_EQ(readAll(zip, "OEBPS/style.css"), css_.plain);
+  }
+}
+
+// Of several spellings in one archive the one listed is that very name, else the one in another case, else the one in
+// escapes, wherever they stand.
+TEST_F(BookProtectionTest, OfSeveralSpellingsTheNearestIsListed) {
+  std::vector<std::string> order = {"OEBPS/A b.xhtml", "OEBPS/a b.xhtml", "OEBPS/a%20b.xhtml"};
+  do {
+    for (const std::string& nearest : {std::string("OEBPS/a b.xhtml"), std::string("OEBPS/A b.xhtml")}) {
+      SCOPED_TRACE(order[0] + ", " + order[1] + ", " + order[2] + ": " + nearest);
+      ZipFile::unprotect(book_);
+      std::vector<EntrySpec> entries = {{"mimetype", "application/epub+zip"},
+                                        {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a%20b.xhtml", kAes128}})}};
+      std::vector<ZipFile::StatTarget> targets;
+      for (const std::string& name : order) {
+        if (nearest != "OEBPS/a b.xhtml" && name == "OEBPS/a b.xhtml") continue;  // the very name is not there
+        entries.push_back({name, name == nearest ? encryptAes(small_.stream, key_) : std::string("plain")});
+        targets.push_back(ZipFile::StatTarget::named(name));
+      }
+      writeBook(entries);
+      ASSERT_EQ(build(key_), ManifestStatus::Protected);
+      attach(key_);
+      ZipFile zip(book_);
+      std::sort(targets.begin(), targets.end(), ZipFile::StatTarget::before);
+      std::vector<uint8_t> window(1024);
+      ASSERT_EQ(zip.fillFileStats(targets.data(), targets.size(), window.data(), window.size()),
+                static_cast<int>(targets.size()));
+      for (const std::string& name : order) {
+        const auto* t = ZipFile::StatTarget::find(targets.data(), targets.data() + targets.size(), name);
+        if (t != nullptr) EXPECT_EQ(ZipFile::isEncrypted(t->stat()), name == nearest) << name;
+      }
+    }
+  } while (std::next_permutation(order.begin(), order.end()));
 }
 
 // Passed over, an encrypted entry would be shown as its ciphertext.

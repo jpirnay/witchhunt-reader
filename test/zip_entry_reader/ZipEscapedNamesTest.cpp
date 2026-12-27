@@ -65,7 +65,7 @@ class ZipEscapedNames : public ::testing::Test {
 
 TEST_F(ZipEscapedNames, AnEntryIsFoundByTheNameItsEscapesStandFor) {
   write({"OEBPS/das%20Kapitel.xhtml", "OEBPS/Gr%C3%B6%c3%9Fe.png", "OEBPS/100%25.png", "OEBPS/a%26b.css",
-         "OEBPS/Meine%20Bilder/x%201.png", "OEBPS/no%5b1%5D.ttf", "OEBPS/Teil%7E1.xhtml"});
+         "OEBPS/Meine%20Bilder/x%201.png", "OEBPS/no%5b1%5D.ttf", "OEBPS/Teil%7E1.xhtml", "OEBPS/deep%2Fx%202.png"});
   EXPECT_EQ(found("OEBPS/das Kapitel.xhtml"), "OEBPS/das%20Kapitel.xhtml");
   EXPECT_EQ(found("OEBPS/Größe.png"), "OEBPS/Gr%C3%B6%c3%9Fe.png");
   EXPECT_EQ(found("OEBPS/100%.png"), "OEBPS/100%25.png");
@@ -73,6 +73,7 @@ TEST_F(ZipEscapedNames, AnEntryIsFoundByTheNameItsEscapesStandFor) {
   EXPECT_EQ(found("OEBPS/Meine Bilder/x 1.png"), "OEBPS/Meine%20Bilder/x%201.png");
   EXPECT_EQ(found("OEBPS/no[1].ttf"), "OEBPS/no%5b1%5D.ttf");
   EXPECT_EQ(found("OEBPS/Teil~1.xhtml"), "OEBPS/Teil%7E1.xhtml") << "older encoders escape it";
+  EXPECT_EQ(found("OEBPS/deep/x 2.png"), "OEBPS/deep%2Fx%202.png") << "the book's address of it is decoded as well";
   // In another case too, as a name without escapes is.
   EXPECT_EQ(found("oebps/Das kapitel.XHTML"), "OEBPS/das%20Kapitel.xhtml");
 }
@@ -102,7 +103,7 @@ TEST_F(ZipEscapedNames, TheEntryOfThatVeryNameComesFirst) {
 }
 
 TEST_F(ZipEscapedNames, NothingElseIsTakenForIt) {
-  write({"das%20Bild.png", "100%.png", "50%4.png", "x%2Fy.png", "deep/das%20Blatt.css"});
+  write({"das%20Bild.png", "100%.png", "50%4.png", "deep/das%20Blatt.css"});
   EXPECT_EQ(found("das Bild.pn"), "");
   EXPECT_EQ(found("das Bild.png2"), "");
   EXPECT_EQ(found("as Bild.png"), "");
@@ -112,7 +113,6 @@ TEST_F(ZipEscapedNames, NothingElseIsTakenForIt) {
   EXPECT_EQ(found("das%2520Bild.png"), "") << "escaped once more names another file";
   EXPECT_EQ(found("100%.png"), "100%.png") << "a % that starts no escape";
   EXPECT_EQ(found("50%4.png"), "50%4.png");
-  EXPECT_EQ(found("x/y.png"), "") << "an escaped slash ends no folder";
 }
 
 TEST_F(ZipEscapedNames, ANameThatIsThereCostsNoSecondWalk) {
