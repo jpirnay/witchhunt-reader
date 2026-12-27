@@ -647,7 +647,9 @@ The build is still released in two cases:
 - **The Background-C failure latch** (`forceBlockingBuildSpine_`). C already ran borrowed and
   failed on the heap, so borrowing again would repeat it; the extra framebuffer of general heap is
   the cure. `fallbackToReleasedRebuild` also escalates on purpose when a borrowed build came out
-  truncated, CSS-degraded or with a table row demoted, so that layout is not cached.
+  truncated, CSS-degraded or with a table row demoted, so that layout is not cached. A blocking
+  build that ran in the lent buffer goes on to the released one for the same reason where it had to
+  leave out the book's style.
 - **Nothing to lend**: no secondary buffer, or one already lent elsewhere.
 
 A released build on the owned arena claims its inflate ring first, before the arena and before

@@ -232,6 +232,13 @@ struct EpubNavigationTarget {
                                                     const std::optional<TextPlace>& landed,
                                                     std::optional<uint32_t> pageStart) const;
 
+  // This target once the build of `given` is given up, under way or at its end, and the chapter is laid out again with
+  // more memory. Lines can break elsewhere in the second layout, so a page counted in the first stands for its text, as
+  // in acrossRelayout(). Any other target was not reached in the first build, and is looked for in the second.
+  [[nodiscard]] EpubNavigationTarget acrossRebuild(const Section& given, int spineIndex,
+                                                   const std::optional<TextPlace>& landed,
+                                                   std::optional<uint32_t> pageStart) const;
+
   // The text a target waits for while its chapter is being laid out, with the page that text was on last: what
   // progress.bin says of a book left meanwhile. The page is of the layout given up, and the next open would go by its
   // number in the new one. nullopt for any other target, one that still awaitsItsText() included: it came from such a

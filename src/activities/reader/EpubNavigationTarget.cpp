@@ -414,6 +414,15 @@ std::optional<int> EpubNavigationTarget::placeIn(const Section& section) const {
   return startOfPage(section, picturePage) == visibleOffset ? std::optional<int>(picturePage) : std::nullopt;
 }
 
+EpubNavigationTarget EpubNavigationTarget::acrossRebuild(const Section& given, const int spineIndex,
+                                                         const std::optional<TextPlace>& landed,
+                                                         const std::optional<uint32_t> pageStart) const {
+  if (kind != Kind::Page || ofAnotherLayout()) return *this;
+  // The chapter's start is its start in every layout.
+  if (!landed && (!pageStart || given.currentPage <= 0)) return *this;
+  return acrossRelayout(given, spineIndex, landed, pageStart);
+}
+
 EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, const int spineIndex,
                                                           const std::optional<TextPlace>& landed,
                                                           const std::optional<uint32_t> pageStart) const {

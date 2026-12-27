@@ -62,7 +62,7 @@ The thresholds are compile-time constants, most of them overridable with a `-D` 
 | `BG_BUILD_BORROW_MIN_FREE_HEAP_BYTES`, `BG_BUILD_BORROW_MIN_CONTIG_HEAP_BYTES` | `EpubReaderActivity.cpp` | starting a Background-B build in the borrowed buffer |
 | `PreRenderGate::kTroughBytes`, `kUnmeasuredAllowanceBytes` | `PreRenderGate.h` | pre-rendering the next page, with the costs the passes measured |
 
-When the embedded-style gate refuses, `Section::startBuild` builds the section without CSS (a different cache variant) rather than failing. On a later entry the reader finds the no-CSS variant (`Section::isEmbeddedStyleFallback`) and rebuilds with CSS.
+When the embedded-style gate refuses, `Section::startBuild` builds the section without CSS (a different cache variant) rather than failing. The file is marked (`kStatusCssDegraded`): an entry finds the no-CSS variant (`Section::isEmbeddedStyleFallback`) and rebuilds with CSS once a session. A no-CSS file without the mark is that of a reader who had the style switched off, and is rebuilt with CSS at the next entry (`ChapterRebuilds::wantsStyle`).
 
 ## Degraded mode (`secondaryBufferDegraded_`)
 

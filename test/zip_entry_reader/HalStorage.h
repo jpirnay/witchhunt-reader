@@ -47,7 +47,8 @@ class HalFile : public Print {
         entries_(std::move(o.entries_)),
         next_(o.next_),
         dirPath_(std::move(o.dirPath_)),
-        cipher_(std::move(o.cipher_)) {
+        cipher_(std::move(o.cipher_)),
+        unreadableFrom_(o.unreadableFrom_) {
     o.fp_ = nullptr;
     o.hasImpl_ = false;
     o.isDir_ = false;
@@ -70,6 +71,7 @@ class HalFile : public Print {
       next_ = o.next_;
       dirPath_ = std::move(o.dirPath_);
       cipher_ = std::move(o.cipher_);
+      unreadableFrom_ = o.unreadableFrom_;
       o.fp_ = nullptr;
       o.hasImpl_ = false;
       o.isDir_ = false;
@@ -96,6 +98,8 @@ class HalFile : public Print {
     hasImpl_ = true;
     ++opens;
     fp_ = fopen(path.c_str(), "rb");
+    const bool fails = !failReadsOf.empty() && std::filesystem::path(path).filename() == failReadsOf;
+    unreadableFrom_ = fails ? failReadsOfFrom : -1;
     applyStdioPolicy(fp_);
     if (fp_ && trackOpenPaths) openPaths[fp_] = path;
     // SdFat reads the stamp from the directory entry the open found.
@@ -108,6 +112,7 @@ class HalFile : public Print {
 
   bool openForWrite(const std::string& path) {
     closeQuiet();
+    unreadableFrom_ = -1;
     hasImpl_ = true;
     const auto parent = std::filesystem::path(path).parent_path();
     if (!parent.empty()) {
@@ -127,6 +132,7 @@ class HalFile : public Print {
   // Mirrors HalStorage::openFileForUpdate: existing file, read+write, no truncation.
   bool openForUpdate(const std::string& path) {
     closeQuiet();
+    unreadableFrom_ = -1;
     hasImpl_ = true;
     ++opens;
     fp_ = fopen(path.c_str(), "r+b");
@@ -182,6 +188,11 @@ class HalFile : public Print {
   // The same for one read only: the first read starting at or past this offset fails, and the
   // hook turns itself off -- a single bad sector, with everything after it readable again.
   static inline long failOneReadFrom = -1;
+  // Every read of the file of this name fails, in the handles opened for reading while it is set. A rename takes the
+  // fault along, as it is the file's. Empty turns it off.
+  static inline std::string failReadsOf;
+  // Where in that file it begins, for its reads and seeks: past 0, a chain of clusters that ends before the file does.
+  static inline long failReadsOfFrom = 0;
   // Every read that starts exactly at this offset fails, reads elsewhere do not: hits one known
   // record (a ZIP entry's data) even when the reader visits later offsets first (the central
   // directory at the end of the archive). -1 turns it off.
@@ -244,6 +255,7 @@ class HalFile : public Print {
   int read(void* buf, size_t n) {
     ++calls;
     if (!fp_) return -1;
+    if (unreadableFrom_ >= 0 && static_cast<long>(position() + n) > unreadableFrom_) return -1;
     if (failReadsFrom >= 0 && ftell(fp_) >= failReadsFrom) return -1;
     if (failReadAt >= 0 && ftell(fp_) == failReadAt) {
       if (failReadAtTimes > 0 && --failReadAtTimes == 0) {
@@ -290,6 +302,7 @@ class HalFile : public Print {
       return true;
     }
     if (fp_ && seekLog) seekLog->push_back(pos);
+    if (unreadableFrom_ >= 0 && static_cast<long>(pos) >= unreadableFrom_) return false;
     if (failSeekAt >= 0 && static_cast<long>(pos) == failSeekAt) return false;
     if (failSeeksFrom >= 0 && static_cast<long>(pos) >= failSeeksFrom) return false;
     return fp_ && fseek(fp_, static_cast<long>(pos + header()), SEEK_SET) == 0;
@@ -487,6 +500,7 @@ class HalFile : public Print {
   size_t next_ = 0;
   std::string dirPath_;
   std::unique_ptr<cache_cipher::CipherStream> cipher_;
+  long unreadableFrom_ = -1;  // see failReadsOf
 
   // An enciphered file's header, which sizes, positions and seeks leave out.
   size_t header() const { return cipher_ ? cache_cipher::kHeaderBytes : 0; }
@@ -574,7 +588,10 @@ class HalStorage {
   // directory (it opens the path). -1: all of them, until reset to 0.
   static inline int failLookups = 0;
   static inline std::string failLookupsOf;  // and every one of this path
+  // Test instrumentation: when set, every path exists() or lookUp() is asked for is appended.
+  static inline std::vector<std::string>* lookUpLog = nullptr;
   bool exists(const char* path) {
+    if (lookUpLog) lookUpLog->emplace_back(path);
     if (failLookupsOf == path) return false;
     if (failLookups != 0) {
       if (failLookups > 0) --failLookups;
@@ -656,11 +673,18 @@ class HalStorage {
     std::error_code ec;
     return std::filesystem::remove(path, ec) && !ec;
   }
+  // Test fault injection: after this many renames more, every one fails, until reset to -1.
+  static inline int failRenamesAfter = -1;
   bool rename(const char* oldPath, const char* newPath) {
+    if (failRenamesAfter == 0) return false;
+    if (failRenamesAfter > 0) --failRenamesAfter;
     folders_.forget(oldPath);
     folders_.forget(newPath);
     std::error_code ec;
     std::filesystem::rename(oldPath, newPath, ec);
+    if (!ec && !HalFile::failReadsOf.empty() && std::filesystem::path(oldPath).filename() == HalFile::failReadsOf) {
+      HalFile::failReadsOf = std::filesystem::path(newPath).filename().string();
+    }
     return !ec;
   }
   bool removeDir(const char* path) {
