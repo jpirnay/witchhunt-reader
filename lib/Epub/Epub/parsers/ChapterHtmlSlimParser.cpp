@@ -1845,7 +1845,7 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
              const bool suppressHyphenationRetry) {
         return addLineToPage(std::move(textBlock), lineEndsWithHyphenatedWord, suppressHyphenationRetry,
                              currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineNextOffset(),
-                             currentTextBlock->lastLineTokenCount());
+                             currentTextBlock->lastLineTextEnd(), currentTextBlock->lastLineTokenCount());
       },
       false, static_cast<int16_t>(currentPageNextY), splitLineHeight);
   if (!laidOut) {
@@ -2351,6 +2351,7 @@ void ChapterHtmlSlimParser::emitPage() {
   } else {
     if (awaitingElement) pageStartsAwaitingElement_++;  // bounded by MAX_PAGES_PER_SECTION
     completedPageCount++;
+    textOnPagesTo_ = textLaidOutTo_;
   }
   releasePageBlock();  // the page and its lines are gone: rewind their arena bytes
   // The load side refuses a section past this many pages; stop here with the truncated status
@@ -6407,10 +6408,6 @@ bool ChapterHtmlSlimParser::finalize() {
     if (!layoutFailed && currentPage && !currentPage->elements.empty()) emitPage();
     currentTextBlock.reset();
   }
-  // The page in hand of a layout that stopped is none of the chapter's.
-  if (streamFailed || layoutFailed) {
-    textMissingFrom_ = currentPageVisibleOffsetSet_ ? currentPageVisibleOffset_ : textLaidOutTo_;
-  }
   // However the parse ended -- the last page emitted above, a layout failure, an empty final page, a parse stopped
   // inside a table with its rows packed, or a text block makePages() dropped after a refusal -- what still holds lines
   // laid out in the page block goes before the block is rewound, so the arena is left as the parse found it.
@@ -6517,7 +6514,8 @@ int ChapterHtmlSlimParser::effectiveLineHeight(const BlockStyle& bs) const {
 
 ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
     std::unique_ptr<TextBlock> line, const bool lineEndsWithHyphenatedWord, const bool suppressHyphenationRetry,
-    const uint32_t lineVisibleOffset, const uint32_t lineNextOffset, const uint32_t lineTokenCount) {
+    const uint32_t lineVisibleOffset, const uint32_t lineNextOffset, const uint32_t lineTextEnd,
+    const uint32_t lineTokenCount) {
   // Spacing (insets, float zones) lives on the ParsedText that produced this line,
   // not on the line itself: a TextBlock only keeps the render slice, because by the
   // time a line is resident the spacing has already been baked into its xpos/y here.
@@ -6618,10 +6616,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
                           std::min(lineNextOffset, visibleTextOffset_) > lineVisibleOffset;
   }
   noteElementOnPage(lineVisibleOffset);
-  // The text up to the next word's is on the line. Behind a block's last word there is no next one to say so.
-  if (std::min(lineNextOffset, visibleTextOffset_) > lineVisibleOffset) {
-    textLaidOutTo_ = std::max(textLaidOutTo_, lineNextOffset == UINT32_MAX ? lineVisibleOffset + 1 : lineNextOffset);
-  }
+  // The count bounds it: a word the source does not have, a footnote's text or a picture's name, takes up none of it.
+  textLaidOutTo_ = std::max(textLaidOutTo_, std::min(lineTextEnd, visibleTextOffset_));
   if (!images.empty()) placeLineImages(images, text, xOffset, currentPageNextY + box.textTop);
   const bool paragraphStart = currentTextBlock && currentTextBlock->linePlace().paragraphStart;
   paragraphLinesOnPage_ = static_cast<uint16_t>((paragraphStart ? 0 : paragraphLinesOnPage_) + 1);
@@ -6875,7 +6871,7 @@ void ChapterHtmlSlimParser::makePages() {
              const bool suppressHyphenationRetry) {
         return addLineToPage(std::move(textBlock), lineEndsWithHyphenatedWord, suppressHyphenationRetry,
                              currentTextBlock->lastLineVisibleOffset(), currentTextBlock->lastLineNextOffset(),
-                             currentTextBlock->lastLineTokenCount());
+                             currentTextBlock->lastLineTextEnd(), currentTextBlock->lastLineTokenCount());
       },
       /*includeLastLine=*/true, static_cast<int16_t>(currentPageNextY), lineHeightForFloat);
   if (!laidOut) {
@@ -7228,6 +7224,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
 #endif
   t.packer.rows.push_back(std::move(tr));
   t.packer.height += rowContrib;
+  t.packer.textTo = visibleTextOffset_;  // the count stands at the row's end
 
   placeMarksAtImage(kNextLine);  // a grid row's lines never reach addLineToPage
   // Its links as well: each page of the table lists those of its rows.
@@ -8464,6 +8461,7 @@ void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
   }
   noteElementOnPage(packer.firstVisibleOffset != UINT32_MAX ? packer.firstVisibleOffset : placementOffset());
   if (!addPageElement(std::move(fragment))) return;
+  textLaidOutTo_ = std::max(textLaidOutTo_, packer.textTo);
   currentPageNextY += fragTotalHeight;
   lastBlockMarginBottom = 0;
   noteBoxContent(currentPageNextY);
@@ -8500,7 +8498,7 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
       renderer, fontId, viewportWidth,
       [this, &text](std::unique_ptr<TextBlock> tb, bool lineEndsWithHyphen, bool suppressRetry) {
         return addLineToPage(std::move(tb), lineEndsWithHyphen, suppressRetry, text.lastLineVisibleOffset(),
-                             text.lastLineNextOffset(), text.lastLineTokenCount());
+                             text.lastLineNextOffset(), text.lastLineTextEnd(), text.lastLineTokenCount());
       },
       includeLastLine);
   if (!laidOut) stopForHeap("a table cell's line", sizeof(TextBlock));

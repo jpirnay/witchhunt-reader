@@ -355,7 +355,7 @@ paragraph LUT           u16 count, then one 8-byte entry per page
 
 `String` is a `u32` byte length followed by the UTF-8 bytes. All integers are little-endian.
 
-A `pageNumber` in the anchor map can be past the last page: an id behind the chapter's last text, recorded for a page on which nothing came. It stands for the last page (`Section::pageOfId`). In a chapter cut short it is the page that was being filled, which the file does not have.
+A `pageNumber` in the anchor map can be past the last page: an id behind the chapter's last text, recorded for a page on which nothing came. It stands for the last page (`Section::pageOfId`). In a chapter cut short it says that the text at the id is on none of the file's pages.
 
 ### Header
 
@@ -406,7 +406,7 @@ One entry per page: `u32 visibleTextOffset + u16 paragraphIndex + u16 listItemIn
 
 ### Page break label map
 
-Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. While the chapter is laid out the marks wait with those of the chapter's other ids in `spines/<n>/marks_<spine>.tmp`, each with its number, its id and the place of what follows it (`PlaceMark`); the finished chapter's page starts turn that into the pages here, and the ids go into the anchor map. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
+Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. While the chapter is laid out the marks wait with those of the chapter's other ids in `spines/<n>/marks_<spine>.tmp`, each with its number, its id and the place of what follows it (`PlaceMark`); the finished chapter's page starts turn that into the pages here, and the ids go into the anchor map. In a chapter cut short a label whose text is on none of the file's pages has the page behind the last. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
 
 ## `content.bin`
 

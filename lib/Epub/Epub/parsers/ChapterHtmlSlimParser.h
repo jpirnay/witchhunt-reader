@@ -522,7 +522,7 @@ class ChapterHtmlSlimParser final : public Print {
   void noteElementOnPage(uint32_t offset);
   // The text before this is on the pages there are, the one in hand included.
   uint32_t textLaidOutTo_ = 0;
-  uint32_t textMissingFrom_ = UINT32_MAX;  // textMissingFrom()
+  uint32_t textOnPagesTo_ = 0;  // the same without the page in hand: what the section has
   // The page that text is on, by the rule the finished section goes by (Section::copyMarks). nullopt while it is not
   // laid out, or not known to be.
   std::optional<uint16_t> pageOfLaidOutText(uint32_t offset) const;
@@ -917,12 +917,14 @@ class ChapterHtmlSlimParser final : public Print {
     bool hasBorder = true;
     bool rtl = false;                          // as the table's
     uint32_t firstVisibleOffset = UINT32_MAX;  // first word of the fragment's first row with words
+    uint32_t textTo = 0;                       // the text before this is in its rows, or before them
     // Empty for the next fragment, once the rows are placed or dropped.
     void reset() {
       rows.clear();
       height = 0;
       cols = 0;
       firstVisibleOffset = UINT32_MAX;
+      textTo = 0;
     }
   };
   struct BufferedTable {
@@ -2052,7 +2054,7 @@ class ChapterHtmlSlimParser final : public Print {
 
   ParsedText::LineProcessResult addLineToPage(std::unique_ptr<TextBlock> line, bool lineEndsWithHyphenatedWord,
                                               bool suppressHyphenationRetry, uint32_t lineVisibleOffset,
-                                              uint32_t lineNextOffset, uint32_t lineTokenCount);
+                                              uint32_t lineNextOffset, uint32_t lineTextEnd, uint32_t lineTokenCount);
   // Mid-build lookup of an anchor this parse has already recorded: the marks' buffered tail is
   // flushed and the file scanned through a read handle. False while the anchor has not been
   // reached, or its text is not laid out yet -- the caller asks again after the next slice. The page
@@ -2080,7 +2082,7 @@ class ChapterHtmlSlimParser final : public Print {
   uint16_t getAnchorCount() const { return idCount_; }
   // After finalize(): where the text begins that was read and is on no page, the layout having stopped before it.
   // UINT32_MAX when all of it is on one.
-  uint32_t textMissingFrom() const { return textMissingFrom_; }
+  uint32_t textMissingFrom() const { return streamFailed || layoutFailed ? textOnPagesTo_ : UINT32_MAX; }
   uint16_t pageLabelCount() const { return pageLabelCount_; }
   // The card refused a part of the marks: both counts are 0. Whether there were ids among them.
   bool anchorsLost() const { return idsLost_; }

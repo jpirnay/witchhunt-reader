@@ -915,13 +915,12 @@ bool Section::copyMarks(serialization::BufferedFileWriter& out, const ChapterHtm
     }
     const std::string& text = what == MarkText::Id ? mark.id : mark.label;
     if (text.empty()) continue;
-    uint16_t page = mark.page == PlaceMark::kPageOfOffset ? static_cast<uint16_t>(textPage) : mark.page;
-    if (what == MarkText::Id) {
-      // Read, but its text is not in the file: the page after the last (pageOfId).
-      if (mark.page == PlaceMark::kPageOfOffset && mark.offset >= visitor.textMissingFrom()) {
-        page = static_cast<uint16_t>(starts.size());
-      }
-    } else {
+    uint16_t page = mark.page;
+    if (page == PlaceMark::kPageOfOffset) {
+      // Read, but its text is not in the file: the page after the last (pageOfId). No page there shows its number.
+      page = static_cast<uint16_t>(mark.offset < visitor.textMissingFrom() ? textPage : starts.size());
+    }
+    if (what == MarkText::Label) {
       // The numbers are looked up by their pages, which go up. In a table's cell laid out as paragraphs a picture goes
       // under the text that follows it.
       labelPage = page = std::max(page, labelPage);

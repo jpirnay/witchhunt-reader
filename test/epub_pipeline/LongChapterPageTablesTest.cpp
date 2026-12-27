@@ -307,6 +307,40 @@ TEST(LongChapterPageTables, IdsNeedNoHeap) {
   dropWorkDir(work);
 }
 
+// The page whose entry a table refused is not in the file, nor are the ids on it: they are on the page behind the last,
+// which says so (Section::pageOfId), not on the last.
+TEST(LongChapterPageTables, AnIdOnARefusedPageIsBehindTheLast) {
+  std::string body;
+  for (int i = 0; i < kParagraphs; ++i) body += "<p id=\"a" + std::to_string(i) + "\">" + word(i) + "</p>\n";
+  const auto p = shortPages();
+  GfxRenderer renderer;
+  int cut = 0;
+  for (size_t allowed = 1; allowed <= 8; ++allowed) {
+    SCOPED_TRACE("chunk allocations allowed: " + std::to_string(allowed));
+    const auto work = freshWorkDir("refused_ids_" + std::to_string(allowed));
+    auto epub = syntheticBook(work, static_cast<int>(allowed), body);
+    ASSERT_TRUE(epub);
+    {
+      Section built(epub, 0, renderer);
+      bool ok = false;
+      {
+        const AllocationsLeft guard(allowed);
+        ok = built.createSectionFile(p, {}, /*skipEviction=*/true);
+      }
+      if (ok) {
+        ASSERT_TRUE(built.isTruncatedCache());
+        ++cut;
+        for (int i = 0; i < 2 * built.pageCount + 2; ++i) {
+          EXPECT_EQ(built.getPageForAnchor("a" + std::to_string(i)), std::optional<uint16_t>(i / 2)) << i;
+        }
+      }
+    }
+    epub.reset();
+    dropWorkDir(work);
+  }
+  EXPECT_GT(cut, 2);
+}
+
 // A table of contents is one block of links -- Pride and Prejudice's holds 63 -- and its links wait in a list for the
 // line that ends them, then go onto their page's. Both lists grow only when the heap has the block; past that the links
 // are dropped and the section marked simplified, the chapter built whole. Unguarded, the list's 8.4 KB growth aborted
