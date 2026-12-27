@@ -954,7 +954,10 @@ class ChapterHtmlSlimParser final : public Print {
       if (rtl) std::reverse(packer.widths.begin(), packer.widths.begin() + widthCols);
     }
     int16_t marginBottom = 0;  // the <table>'s own, for its end
-    int depth = 0;             // nesting depth; > 1 means we're inside a nested table
+    // The page its tag stood on and what that held then (tableBegun).
+    int startPage = 0;
+    size_t startElements = 0;
+    int depth = 0;  // nesting depth; > 1 means we're inside a nested table
     // Bit d - 2: the table nested at depth d opened inside a cell, whose rest (its text after the
     // inner table) is a cell of its own. Past the mask, a table is taken to sit in a cell.
     uint32_t nestedInCellBits = 0;
@@ -1000,6 +1003,11 @@ class ChapterHtmlSlimParser final : public Print {
   // progress (on an arena build in its block, which emitPage() rewinds), so until flushTableFragment places them
   // nothing else may go into the page's flow, nor the page be emitted.
   bool tableRowsWait() const { return currentTable && !currentTable->packer.rows.empty(); }
+  // Something of the open table is placed already, or waits to be: what comes goes on in it.
+  bool tableBegun() const {
+    return tableRowsWait() || completedPageCount != currentTable->startPage ||
+           (currentPage && currentPage->elements.size() != currentTable->startElements);
+  }
 
   struct ListEntry {
     int depth = 0;
@@ -1140,6 +1148,16 @@ class ChapterHtmlSlimParser final : public Print {
   // out: for the next block, or the table's row.
   bool pendingTocAnchor_ = false;
   void breakAtPendingTocAnchor();
+  // While one stands, the text before that element is laid out, and does not take its break.
+  struct TocBreakHeld {
+    explicit TocBreakHeld(ChapterHtmlSlimParser& parser)
+        : parser(parser), held(std::exchange(parser.pendingTocAnchor_, false)) {}
+    ~TocBreakHeld() { parser.pendingTocAnchor_ = parser.pendingTocAnchor_ || held; }
+    TocBreakHeld(const TocBreakHeld&) = delete;
+    TocBreakHeld& operator=(const TocBreakHeld&) = delete;
+    ChapterHtmlSlimParser& parser;
+    const bool held;
+  };
   // What comes next is no block but text or a picture straight in the body or a section, which is the chapter's start
   // then. Text converted line by line has its chapters start so: "...<br/><a name="c3"></a>Chapter 3<br/>...". Waiting
   // for the next block, the break came after the title.

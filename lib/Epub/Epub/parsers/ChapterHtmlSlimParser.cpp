@@ -2994,10 +2994,12 @@ bool ChapterHtmlSlimParser::isTocAnchor(const std::string_view id) const {
 // Not while a table's rows wait for their fragment: a block in a cell of a later row brings that row's anchor here (its
 // <tr>'s or <td>'s id, or the block's own), and the emit would rewind the arena block the rows above it were laid out
 // in, the next row then laid out over their bytes. A table is placed by its rows, and no CSS page break is taken inside
-// one either; the anchor names the page its row is placed on (commitPendingRow). Before the first packed row the break
-// stands, and the table starts the fresh page.
+// one either; the anchor names the page its row is placed on. Before the first packed row the break stands, and the
+// table starts the fresh page. Rows laid out as paragraphs go on in their table as well: a contents list that names
+// every row, an index's, gave each a page of its own. Only a heading in one starts a page.
 void ChapterHtmlSlimParser::breakPageBeforeTocAnchor() {
   if (!currentPage || showsNothing(*currentPage) || tableRowsWait()) return;
+  if (currentTable && tableBegun() && headingDepth_ == INT_MAX) return;
   emitPageAtBreak();
 }
 
@@ -3762,6 +3764,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   }
   if ((!isPageBreakMarker || atTocAnchor) && !anchorId.empty() && !self->carried_) {
     self->takeId(name, anchorId, atTocAnchor);
+    // In a cell only a block's start takes the break. That of any other element, a <section>'s, waited past the cell's
+    // end.
+    if (self->currentTableCell && !isTableStructuralTag(name) && !isHeaderOrBlock(name)) {
+      self->breakAtPendingTocAnchor();
+    }
   }
 
   auto centeredBlockStyle = BlockStyle();
@@ -3926,6 +3933,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       // on the next row either, so the inner table's cells fold into the outer one's stream: each
       // is streamed as a degraded outer cell is (the depth > 1 cell branch below). The open cell's
       // last word goes out with that cell, ahead of the inner table.
+      const TocBreakHeld held(*self);
       if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) return;
       const bool inCell = self->currentTableCell != nullptr;
       self->currentTable->depth += 1;
@@ -3970,6 +3978,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       return;
     }
     self->currentTable->depth = 1;
+    self->currentTable->startPage = self->completedPageCount;
+    self->currentTable->startElements = self->currentPage ? self->currentPage->elements.size() : 0;
     self->currentTable->rtl = self->startSideIsRight();
     if (atts != nullptr) {
       for (int i = 0; atts[i]; i += 2) {
@@ -4005,8 +4015,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   if (self->currentTable && self->currentTable->depth == 1 && strcmp(name, "tr") == 0) {
     // The row above may still be open, with a cell in it (broken markup). As in a browser, it ends here: the cells
     // cleared below are laid out first, and none of them is left to take the next words.
-    if (self->currentTableCell && !self->closeTableCell()) return;
-    self->commitPendingRow();
+    {
+      const TocBreakHeld held(*self);
+      if (self->currentTableCell && !self->closeTableCell()) return;
+      self->commitPendingRow();
+    }
     if (self->streamFailed) return;
     self->breakAtPendingTocAnchor();  // the row's own, and the table's before its first
     // One row of scratch, reused for every <tr>. Clearing rowDegraded here is what bounds a bad
@@ -4024,6 +4037,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   }
 
   if (self->currentTable && self->currentTable->depth == 1 && (strcmp(name, "td") == 0 || strcmp(name, "th") == 0)) {
+    std::optional<TocBreakHeld> held(std::in_place, *self);  // the cells before may go out as paragraphs here
     if (self->partWordBufferIndex > 0) {
       if (!self->flushPartWordBuffer()) return;
     }
@@ -4040,6 +4054,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         self->degradeRow("column overflow");
       }
     }
+    held.reset();
     self->breakAtPendingTocAnchor();  // the cell's
     // Parse colspan attribute (inspired by uxjulia/CrossInk; rewritten for our codebase).
     // Any rowspan != 1 is unsupported; we ignore it and let the fallback handle those tables.
@@ -4707,16 +4722,19 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
                               cssStyle.display == CssDisplay::Block && !isFloated && !self->currentTable &&
                               self->blockSpan_.depth == INT_MAX;
 
-  // Block/header boundaries must flush any buffered trailing word first.
-  // Otherwise tags like ..."item?"<p ...> can carry the final word into the next paragraph.
-  if (self->partWordBufferIndex > 0 &&
-      ((matches(name, HEADER_TAGS, NUM_HEADER_TAGS)) ||
-       (matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS) && strcmp(name, "br") != 0) || opensBlockSpan)) {
-    if (!self->flushPartWordBuffer()) return;
+  {
+    const TocBreakHeld held(*self);
+    // Block/header boundaries must flush any buffered trailing word first.
+    // Otherwise tags like ..."item?"<p ...> can carry the final word into the next paragraph.
+    if (self->partWordBufferIndex > 0 &&
+        ((matches(name, HEADER_TAGS, NUM_HEADER_TAGS)) ||
+         (matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS) && strcmp(name, "br") != 0) || opensBlockSpan)) {
+      if (!self->flushPartWordBuffer()) return;
+    }
+    // A cell laid out as the page's paragraphs ends its paragraph at a block, as the page does: its words so far go
+    // out, and the block's start a paragraph of their own (they ran on into one). A grid cell's lines are its row's.
+    if (endsCellParagraph(name) && self->paragraphCellOpen() && !self->layOutParagraphCell(/*whole=*/true)) return;
   }
-  // A cell laid out as the page's paragraphs ends its paragraph at a block, as the page does: its words so far go out,
-  // and the block's start a paragraph of their own (they ran on into one). A grid cell's lines are its row's.
-  if (endsCellParagraph(name) && self->paragraphCellOpen() && !self->layOutParagraphCell(/*whole=*/true)) return;
   // A grid cell's text is one paragraph, of whatever blocks: the first aligns it. Books set <td><p class="right">.
   if (endsCellParagraph(name) && self->currentTableCell && self->currentTableCell->text &&
       self->currentTableCell->text->isEmpty()) {
