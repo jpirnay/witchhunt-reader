@@ -32,6 +32,18 @@ chapter, and the chapter follows behind it: [../design/layout-preview.md](../des
 
 **Next step (proposed).** Profile a Font step on the X4 Pro, as the size changes were profiled for #751.
 
+## The reader bars can show the next page's number over the page before
+
+Planned for: 2.61. The bars are painted over the page on the panel and name the page the reader is on. When they are
+opened right after a page turn that is not drawn yet, that is already the next page: its number stands over the old page
+until the bars close. Found by reading the code.
+
+- Where: `EpubReaderActivity::openReaderBars()` puts the shown frame back only for a page drawn ahead
+  (`preRenderedPage.ready`); it does not ask whether a page turn still waits to be drawn.
+- Next step: let the turn be drawn first, or draw the page with the bars. See also [The page prepared ahead is cleared
+  by hand in ten places](code-quality-clean-up/the-page-prepared-ahead-is-cleared-by-hand-in-ten-places.md), which
+  touches the same function.
+
 ## The keyboard changes its text while it may be drawn
 
 **Open.** `KeyboardEntryActivity::loop()` changes `text` and `cursorPos` without the render lock, and `render()` reads

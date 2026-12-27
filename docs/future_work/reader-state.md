@@ -194,3 +194,13 @@ book can be on an older page without a word. Found by reading the code.
   only.
 - Next step: carry the note through the sleep, in RTC memory or NVS and not on the card that refused, and tell it after
   the wake.
+
+## A failed card read takes a chapter's printed page numbers for one visit
+
+Planned for: 2.61. When the card fails to read the place of the printed page numbers while a chapter is opened, the
+chapter has none until it is opened again: the status bar and Go to printed page do without them, and nothing says why.
+Nothing is written from it, so the next opening finds them. Found by reading the code.
+
+- Where: `Section::findPageLabelMap()` (`lib/Epub/Epub/Section.cpp`) forgets the numbers first and returns at a refused
+  seek or read just as for a chapter without any.
+- Next step: tell the two apart, and look again at the next question for a number.

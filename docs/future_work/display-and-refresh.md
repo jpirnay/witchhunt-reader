@@ -479,7 +479,8 @@ still lends its block from `HalDisplay`. The Murphy's one-pass text is Free-Ink 
 **Open.** `GfxRenderer::drawBitmap()` only scales down (its `ImageScale` fit is applied only when
 `fit.isDownscale()`), so a custom sleep BMP smaller than the screen is drawn at its own size. 2.52 fixed the placement
 of one larger on one side (`SleepImagePlacement::place`, centred, only the overflow cut); the upscaling in that
-CrossInk fix was not taken. Both upstreams scale through a cached screen-sized BMP (a converter of about 180 lines, a
+CrossInk fix was not taken. A BMP with one bit per pixel takes another way and is stretched, which is a fault of its own:
+[A small black and white BMP is stretched](code-quality-faults/a-small-black-and-white-bmp-is-stretched.md). Both upstreams scale through a cached screen-sized BMP (a converter of about 180 lines, a
 C3 flash cost, no section bump). Prefer CrossInk's version if it is ported: a cache key hashed from the whole file (FAT
 times do not change on a board without a clock; one full SD read per sleep), an explicit target size, 1-bit sources
 kept 1-bit for the B/W refresh, and a direct-draw fallback. crosspoint-reader #4185 (merged), Justin Mitchell

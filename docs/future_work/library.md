@@ -166,3 +166,24 @@ time it is recognised as incomplete and made again, so nothing stays wrong for g
 - Where: `ReaderActivity::convertSidecarToBmp()` passes over what `dst.write()` and `dst.close()` answer.
 - Next step: `Storage.copyFile()`, which removes a failed copy, as the function of the same name in
   `FinishedBookActivity.cpp` does. The check that the picture fits stays before it.
+
+## A cover taken out of a book is kept without looking whether the card took it
+
+Planned for: 2.61. Home and the Library take a book's cover out of the file in small steps. If the card takes only a part
+of it, for example because it is full, the short file is still renamed to `cover.img` as if it were whole, and the book
+has no thumbnail. Found by reading the code.
+
+- Where: `ReaderActivity::CoverExtractSession::continueStep()` passes over what `dst_.write()` and `dst_.close()` answer.
+- Next step: remove the `.part` file and return `Status::Error` after a failed write or close, as
+  `Epub::extractItemToFileOnce()` does. Together with the item above: the fault is the same.
+
+## Remove from Recents says nothing when the card fails
+
+Planned for: 2.61. When the card fails to read the list or the book's entry, the book stays in Recents after the
+question was answered with yes, and nothing says why. The same when a finished book should leave the list by itself.
+Found by reading the code.
+
+- Where: `RecentBooksStore::removeBook()` returns nothing and passes over a failed read. Its callers are
+  `FileBrowserActivity` and `applyFinishedBookSettings()` in `FinishedBookActivity.cpp`.
+- Next step: return whether it was removed, as `ReadingStatsStore::removeBook()` does, and show the message for a failed
+  save.
