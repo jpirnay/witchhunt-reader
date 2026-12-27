@@ -130,7 +130,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `img_<hash><ext>`, `<image>.1bit.pxc`, `<image>.bayer.pxc` | EPUB | `PixelCache::PXC_MAGIC` | Images extracted from the book (`<hash>` is FNV-1a 64 of the entry), and their dithered pixel caches: `u16` magic, `u16` width, `u16` height, 2-bit pixels. The B/W pass draws `.1bit.pxc`, the gray passes `.bayer.pxc` over it; the first holds that one's blacks and whites (`RenderConfig::baseUnderGrays`) |
 | `cover.img` | EPUB | none | The cover image's bytes, extracted once (or copied from a cover sidecar) |
 | `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (1) | The link Back stack: [below](#linkstackbin) |
-| `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (7) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
+| `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (8) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
 | `bodysize.bin` | EPUB, TXT, Markdown | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
 | `kosync_push.bin` | EPUB | `LastPush::kVersion` (2) | Our last KOReader push: [below](#kosync_pushbin) |
 | `koreader_docid.txt` | all | none | The KOReader document id, after the file size and fingerprint it was computed for. For a book that is not an EPUB only where a plugin takes `reader.session` |
@@ -554,7 +554,7 @@ An empty stack is stored as no file. The file is written when the reader closes 
 What `BookFonts::prepare` (`lib/Epub/Epub/BookFonts.*`) found when the Publisher Fonts setting first met the book: the family its body text is set in, whether it embeds it, and up to three accent families (the embedded families other text is set in, inline text included, the one with the most text first; a family with negligible text gets none), with where the copies are. A sample of the whole spine decides it: the head of every item, of 64 spread over a longer spine, each weighted to the item and the spine. Written once per book, last, after the font files; the next open trusts it.
 
 ```text
-u8  version             BookFonts::kVersion (7)
+u8  version             BookFonts::kVersion (8)
 u8  code                0 none: the book's body keeps the reader's font
                         1 family: its body family is in fonts/
                         2 + n: n failed attempts (a read failed); examined again at the next open, given up at 3
