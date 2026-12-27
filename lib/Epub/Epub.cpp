@@ -158,6 +158,13 @@ bool Epub::findContentOpfFile(std::string* contentOpfFile) const {
   }
 
   *contentOpfFile = std::move(containerParser.fullPath);
+  // The path is an address, in which a space is "%20" (EPUB 3.3, 4.2.6.3.1.3). A book may give the archive's path as
+  // it is instead, so that one is looked for first.
+  size_t opfSize;
+  if (contentOpfFile->find('%') != std::string::npos && !getItemSize(*contentOpfFile, &opfSize)) {
+    std::string decoded = FsHelpers::bookPathOf({}, *contentOpfFile);
+    if (getItemSize(decoded, &opfSize)) *contentOpfFile = std::move(decoded);
+  }
   return true;
 }
 

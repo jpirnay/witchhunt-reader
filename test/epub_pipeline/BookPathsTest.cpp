@@ -213,6 +213,59 @@ TEST_F(BookPaths, TheBooksListsLeadIntoSuchAFolder) {
   }
 }
 
+// container.xml gives the package's path as an address (EPUB 3.3, 4.2.6.3.1.3), so a space in it is "%20".
+// It was looked for only as written, and such a book did not open. A folder really named "My%20Book" keeps working.
+TEST_F(BookPaths, ThePackageIsFoundByAPathInEscapes) {
+  struct Case {
+    std::vector<std::string> folders;  // in the archive, each with a package of its own
+    std::string opened;
+  };
+  const std::vector<Case> cases = {
+      {{"My Book"}, "My Book"},
+      {{"My%20Book"}, "My%20Book"},
+      {{"My Book", "My%20Book"}, "My%20Book"},  // as written, where that is a file of the book
+  };
+  for (size_t c = 0; c < cases.size(); ++c) {
+    SCOPED_TRACE(c);
+    test_zip::StoredZipWriter zip;
+    zip.add("mimetype", "application/epub+zip");
+    zip.add("META-INF/container.xml",
+            "<?xml version=\"1.0\"?>\n<container version=\"1.0\" "
+            "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n<rootfiles><rootfile "
+            "full-path=\"My%20Book/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles>\n"
+            "</container>\n");
+    for (const std::string& folder : cases[c].folders) {
+      zip.add(folder + "/content.opf",
+              "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" "
+              "version=\"3.0\" unique-identifier=\"id\">\n<metadata "
+              "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">p</dc:identifier><dc:title>" +
+                  folder +
+                  "</dc:title><dc:language>en</dc:language></metadata>\n<manifest><item id=\"one\" href=\"one.xhtml\" "
+                  "media-type=\"application/xhtml+xml\"/></manifest>\n<spine><itemref idref=\"one\"/></spine>\n"
+                  "</package>\n");
+      zip.add(folder + "/one.xhtml", "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>One</p></body></html>\n");
+    }
+    const std::string path = (work / ("package" + std::to_string(c) + ".epub")).string();
+    zip.write(path);
+
+    const auto epub = std::make_shared<Epub>(path, (work / "cache").string());
+    EXPECT_TRUE(epub->load(true));
+    EXPECT_EQ(cases[c].opened, epub->getTitle());
+    if (epub->getSpineItemsCount() != 1) {
+      ADD_FAILURE() << "no chapter";
+      continue;
+    }
+    EXPECT_EQ(cases[c].opened + "/one.xhtml", epub->getSpineItem(0).href);
+    epub->setupCacheDir();
+    EXPECT_EQ("One", layOut(epub, 0).words.at(0).first);
+
+    // Read without opening the book, for the lists.
+    PackageMetadata metadata;
+    EXPECT_TRUE(Epub(path, (work / "cache").string()).readPackageMetadata(metadata));
+    EXPECT_EQ(cases[c].opened, metadata.title);
+  }
+}
+
 // The document's own folder stays as it is; only the address is decoded.
 TEST(BookPathOf, DecodesTheAddressAlone) {
   EXPECT_EQ("a%41/b A.png", FsHelpers::bookPathOf("a%41/", "b%20%41.png"));
