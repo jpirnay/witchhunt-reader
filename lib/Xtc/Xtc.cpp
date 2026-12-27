@@ -99,19 +99,18 @@ std::string Xtc::getAuthor() const {
   return parser->getAuthor();
 }
 
-bool Xtc::hasChapters() const {
-  if (!loaded || !parser) {
-    return false;
-  }
-  return parser->hasChapters();
+size_t Xtc::chapterCount() const { return loaded && parser ? parser->chapterCount() : 0; }
+
+bool Xtc::visitChapters(const size_t first, const xtc::XtcParser::ChapterVisitor& visit) const {
+  return loaded && parser && parser->visitChapters(first, visit);
 }
 
-const std::vector<xtc::ChapterInfo>& Xtc::getChapters() {
-  static const std::vector<xtc::ChapterInfo> kEmpty;
-  if (!loaded || !parser) {
-    return kEmpty;
-  }
-  return parser->getChapters();
+std::optional<uint16_t> Xtc::chapterStartAfter(const uint32_t page) const {
+  return loaded && parser ? parser->chapterStartAfter(page) : std::nullopt;
+}
+
+std::optional<uint16_t> Xtc::chapterStartBefore(const uint32_t page) const {
+  return loaded && parser ? parser->chapterStartBefore(page) : std::nullopt;
 }
 
 namespace {

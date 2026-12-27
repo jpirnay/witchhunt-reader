@@ -19,10 +19,28 @@ class ChapterRebuilds {
  public:
   // True when the loaded `section` wants a build and has not had one yet; the chapter counts as built from then on.
   bool due(const Section& section, const int spine) {
-    const bool lessThanTheBook = section.isCutForHeap() || section.isImageHeaderDegraded() ||
-                                 section.isTableRowDegraded() || section.isShapingDegraded() ||
-                                 section.isCssLowHeapDegraded();
-    return lessThanTheBook && note(spine);
+    const bool owed = owed_ == spine;
+    if (owed) owed_ = kNone;
+    const bool lacks = section.isCutForHeap() || section.isImageHeaderDegraded() || section.isTableRowDegraded() ||
+                       section.isShapingDegraded() || section.isCssLowHeapDegraded();
+    const bool first = lacks && note(spine);
+    return first || (owed && (lacks || section.isTruncatedCache()));
+  }
+
+  // The chapter is owed a build at its next entry though it has had one: that one is under way and may be walked out
+  // of, or was given up, failed or came out short and another with more memory is to follow. The chapter's file is then
+  // still the one there was. Not where that turns out to lack nothing, as another layout of the chapter may.
+  void owe(const int spine) { owed_ = spine; }
+  // The build came to its end, and what there is of the chapter now stands.
+  void settled(const int spine) {
+    if (owed_ == spine) owed_ = kNone;
+  }
+
+  // Whether the loaded `section`, laid out without the book's style, is built again with it. At once where the reader
+  // has switched the style on since; where it was tried and there was no memory for it, only as one that is due
+  // (`isDue`, what due() said of it): with a style that never fits the reader waited at every entry.
+  static bool wantsStyle(const Section& section, const bool isDue) {
+    return section.isEmbeddedStyleFallback() && (isDue || !section.isCssLowHeapDegraded());
   }
 
   // The chapter has had its build. False when it had one before, or the list is full.
@@ -37,4 +55,6 @@ class ChapterRebuilds {
   // Far more than a sitting meets. Past it nothing is built again, rather than anything twice.
   std::array<uint16_t, 64> spines_{};
   uint8_t count_ = 0;
+  static constexpr int kNone = -1;
+  int owed_ = kNone;
 };

@@ -78,7 +78,7 @@ Tokens tokensOf(const Page& page) {
         for (const auto& row : static_cast<const PageTableFragment&>(*el).getRows()) {
           for (const auto& cell : row.cells) {
             for (const auto& line : cell.lines) addWords(*line);
-            if (cell.image) addPicture(*cell.image);
+            for (const auto& image : cell.images) addPicture(*image);
           }
         }
         break;
@@ -193,9 +193,9 @@ class PreviewTurn : public ::testing::Test {
     shown_ = tokensOf(*page);
   }
   // The page that starts with `starts` at the text offset, as the reader looks for it when the tab opens.
-  void findPlace(const uint32_t offset, const Starts starts) {
+  void findPlace(const uint32_t offset, const Starts starts, const bool atBreak = false) {
     PagePreviewFinder finder;
-    ASSERT_TRUE(finder.begin(html_, offset, starts));
+    ASSERT_TRUE(finder.begin(html_, offset, starts, nullptr, atBreak));
     ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0));
     place_ = finder.found();
     startsWithPicture_ = starts == Starts::Other;
@@ -228,8 +228,8 @@ class PreviewTurn : public ::testing::Test {
     // LayoutPreview::leadsTo
     if (place_.end > 0 && chapter_->getPageForVisibleTextOffset(place_.end - 1) != at) return std::nullopt;
     PagePreviewFinder finder;
-    if (!finder.begin(html_, place_.end, Starts::Text, &place_) || finder.step(0) != PagePreviewFinder::Step::Found ||
-        finder.found().offset != place_.end) {
+    if (!finder.begin(html_, place_.end, Starts::Text, &place_, place_.endsAtBreak) ||
+        finder.step(0) != PagePreviewFinder::Step::Found || finder.found().offset != place_.end) {
       ADD_FAILURE() << "no place for the text after [" << joined(shown_) << "]";
       return std::nullopt;
     }
@@ -357,8 +357,8 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
       place_ = PagePreview();
       startsWithPicture_ = false;
     } else {
-      ASSERT_NO_FATAL_FAILURE(
-          findPlace(old.getVisibleTextOffsetForPage(static_cast<uint16_t>(n)).value_or(0), PageStart(*page).starts));
+      ASSERT_NO_FATAL_FAILURE(findPlace(old.getVisibleTextOffsetForPage(static_cast<uint16_t>(n)).value_or(0),
+                                        PageStart(*page).starts, page->startsAtBreak));
     }
     ASSERT_NO_FATAL_FAILURE(layOut());
     out.pages++;

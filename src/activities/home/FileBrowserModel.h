@@ -179,7 +179,8 @@ class FileBrowserModel {
   [[nodiscard]] const LibraryIndexReader& index() const { return bookIndex; }
   // Set when the list ends before what there is to list: how many entries it ends after. A search stopped at its
   // ceiling, a folder without an index was listed only as far as the heap had room, or the book index left books out,
-  // and then the count is the index's books, not New's or Authors' rows.
+  // and then the count is the index's books, not New's or Authors' rows; in an opened author's list, that author's
+  // books.
   [[nodiscard]] std::optional<size_t> cutOffAt() const;
   // Absolute path for a row, whichever mode is live. The caller no longer composes it.
   [[nodiscard]] std::string entryFullPath(size_t displayIndex);

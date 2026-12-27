@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <type_traits>
 
@@ -17,20 +18,29 @@
 //                 kElemNameLen(32) = 2048 B worst case; 2048 is exact fit.
 //   kElemNameLen  longest seen: "enc:EncryptionMethod" = 20,
 //                 "preserveAspectRatio" = 19 → 32 (1.6× headroom)
-//   kAttrValueLen meaningful values (epub path / OPDS URL) fit in 256, but
-//                 inline style="..." on content HTML and data: URIs in src can
-//                 exceed it. The corpus max for a *consumed* value was a 517-char
-//                 Calibre JSON blob we never read, so 384 is chosen as a safety
-//                 margin for real style/href values without budgeting the blob.
-//                 A value past the cap is truncated and flagged (kTruncAttrValue).
+//   kAttrPoolLen  the values of one tag share this, each with its NUL. Ordinary ones take
+//                 a few dozen bytes; the longest consumed ones are file names, which a
+//                 book writes percent-encoded: 6 bytes a Cyrillic letter, 9 a Chinese
+//                 character. With a slot of 384 bytes each, a chapter file named with 42
+//                 Chinese characters was not found, and did not open.
+//   kAttrValueMax a name of 255 such characters, for the attributes that hold an address
+//                 (holdsAddress()). It takes more than kAttrValueShare only while
+//                 kAttrPoolReserve stays free for the attributes after it.
+//   kAttrValueShare  any other value: inline style="...", class, srcset, Calibre's JSON.
+//                 The callers copy these into strings and keep some for a whole chapter
+//                 (ChapterHtmlSlimParser's style memos), so this bounds those as well.
+//                 Past its limit a value is cut and flagged (kTruncAttrValue).
 //   kMaxAttrs     corpus max was 8 (alice-illustrated content.opf), but that
 //                 corpus under-samples attribute-heavy content HTML: a single
 //                 <td>/<a>/<span> can carry class+style+id+colspan+rowspan+
 //                 role+aria-*+epub:type, and ChapterHtmlSlimParser *consumes*
 //                 id/class/style/colspan/epub:type — dropping the 9th+ attr
-//                 silently drifts anchors, table layout and styling. 12 gives
-//                 1.5× headroom over the observed max for the realistic case.
-//                 Excess attrs are dropped and flagged (kTruncMaxAttrs).
+//                 silently drifts anchors, table layout and styling.
+//                 Excess attrs are dropped and flagged (kTruncMaxAttrs). data-*
+//                 attributes, which pages saved from the web carry by the dozen and
+//                 nothing here reads, take no place and are not reported. Whoever
+//                 wants one (the real target of a javascript: link can stand in one)
+//                 has to let that name through in AttrTable::begin().
 //   kMaxDepth     max seen: 48 (deeply nested HTML in Manticore ACTD_split).
 //                 ChapterHtmlSlimParser feeds content HTML through SaxParser,
 //                 so this bound applies. 64 gives 1.3× headroom.
@@ -40,28 +50,87 @@
 //                 most structural nodes in one call.
 //
 // RAM note: SaxParserImpl is heap-allocated once per parse and freed at reset().
-// The attr table dominates: attrs[kMaxAttrs] = kMaxAttrs*(kElemNameLen +
-// kAttrValueLen + 8). At 12*(32+384+8) ≈ 5.0 KB (was 8*(32+256+8) ≈ 2.3 KB),
-// a ~2.7 KB transient bump. For chapter parsing this lands while the secondary
+// The attr table dominates: about 5 KB. For chapter parsing this lands while the secondary
 // framebuffer is released (~52 KB headroom), so it does not tighten the hot path.
 // The table sits in the same allocation, after SaxParserImpl; Profile::Lean leaves it
 // out (stateBytes(Lean) = sizeof(SaxParserImpl)) for callers that never read attributes.
 // ---------------------------------------------------------------------------
 static constexpr size_t kStackSize = 2048;
 static constexpr size_t kElemNameLen = 32;
-static constexpr size_t kAttrValueLen = 384;
-static constexpr size_t kMaxAttrs = 12;
+static constexpr size_t kMaxAttrs = 16;
+static constexpr size_t kAttrPoolLen = 4480;
+static constexpr size_t kAttrValueMax = 255 * 9;
+static constexpr size_t kAttrValueShare = 383;
+static constexpr size_t kAttrPoolReserve = 4 * (kAttrValueShare + 1);
 static constexpr size_t kMaxDepth = 64;
 static constexpr size_t kCharBufLen = 256;
 
 // ---------------------------------------------------------------------------
 // Internal state — entirely stack/struct allocated, zero heap after new.
 // ---------------------------------------------------------------------------
-struct AttrPair {
-  char name[kElemNameLen];
-  char value[kAttrValueLen];
-  size_t valueLen = 0;  // cursor: avoids strlen() on each ATTRVAL character
+// The attributes whose value names a file or an address, as those who parse with this ask for them.
+static bool holdsAddress(const char* const name) {
+  static constexpr const char* const kNames[] = {"src", "href", "xlink:href", "full-path", "URI", "template"};
+  return std::any_of(std::begin(kNames), std::end(kNames), [name](const char* n) { return strcmp(n, name) == 0; });
+}
+
+// The attributes of the start tag being read.
+struct AttrTable {
+  struct Slot {
+    char name[kElemNameLen];
+    uint16_t value;  // where it starts in `values`
+  };
+  Slot slots[kMaxAttrs];
+  char values[kAttrPoolLen];
+  uint16_t count = 0;
+  uint16_t used = 0;   // of `values`, by the attributes read whole
+  uint16_t end = 0;    // the value being read ends here, with its NUL
+  uint16_t limit = 0;  // as far as `end` may go
+  bool open = false;   // the attribute being read is kept
+
+  void clear() {
+    count = 0;
+    used = 0;
+    open = false;
+  }
+
+  // Both return the SaxParser::TruncationFlag of what was cut, or 0.
+  uint32_t begin(const char* const name) {
+    open = false;
+    if (strncmp(name, "data-", 5) == 0) return 0;
+    if (count == kMaxAttrs) return SaxParser::kTruncMaxAttrs;
+    open = true;
+    Slot& slot = slots[count];
+    strncpy(slot.name, name, kElemNameLen - 1);
+    slot.name[kElemNameLen - 1] = '\0';
+    slot.value = used;
+    end = used;
+    values[end] = '\0';
+    // One byte stays for the NUL of this value and of each that may still come.
+    const size_t left = kAttrPoolLen - used - (kMaxAttrs - count);
+    const size_t beyondReserve = holdsAddress(name) && left > kAttrPoolReserve ? left - kAttrPoolReserve : 0;
+    limit =
+        static_cast<uint16_t>(end + std::min(left, std::max(kAttrValueShare, std::min(kAttrValueMax, beyondReserve))));
+    return strlen(name) > kElemNameLen - 1 ? SaxParser::kTruncAttrName : 0;
+  }
+
+  uint32_t append(const void* const bytes, const size_t len) {
+    if (!open) return 0;
+    const size_t take = std::min<size_t>(len, limit - end);
+    memcpy(values + end, bytes, take);
+    end = static_cast<uint16_t>(end + take);
+    values[end] = '\0';
+    return take < len ? SaxParser::kTruncAttrValue : 0;
+  }
+
+  void finish() {
+    if (!open) return;
+    used = static_cast<uint16_t>(end + 1);
+    ++count;
+    open = false;
+  }
 };
+static_assert(kAttrPoolLen <= UINT16_MAX, "the pool is addressed with 16 bits");
 
 struct SaxParserImpl {
   yxml_t x;
@@ -80,12 +149,10 @@ struct SaxParserImpl {
 
   // Opening-tag accumulation: collected between ELEMSTART and the first
   // non-ATTR token, then fired as a single startCb call. `attrs` is the table
-  // placed after this struct in the same allocation (Profile::Full), or null with
-  // attrCapacity 0 (Profile::Lean: attributes are parsed by yxml but not kept).
+  // placed after this struct in the same allocation (Profile::Full), or null
+  // (Profile::Lean: attributes are parsed by yxml but not kept).
   char pendingElem[kElemNameLen];  // element name waiting to be fired
-  AttrPair* attrs = nullptr;
-  size_t attrCapacity = 0;
-  size_t attrCount = 0;
+  AttrTable* attrs = nullptr;
   bool inOpeningTag = false;
 
   // Source positions for elementStart(), in the bytes feed() was given: those of the calls before this one, the last
@@ -218,7 +285,6 @@ static void fireStart(SaxParserImpl* impl) {
     // deepest reported element through the normal charCb path.
     ++impl->overflowDepth;
     impl->truncFlags |= SaxParser::kTruncMaxDepth;
-    impl->attrCount = 0;
     impl->inOpeningTag = false;
     return;
   }
@@ -226,16 +292,15 @@ static void fireStart(SaxParserImpl* impl) {
   if (impl->startCb) {
     // Build flat key/value pointer array on the stack.
     const char* atts[kMaxAttrs * 2 + 1];
-    size_t n = impl->attrCount;
+    const size_t n = impl->attrs ? impl->attrs->count : 0;
     for (size_t i = 0; i < n; ++i) {
-      atts[i * 2] = impl->attrs[i].name;
-      atts[i * 2 + 1] = impl->attrs[i].value;
+      atts[i * 2] = impl->attrs->slots[i].name;
+      atts[i * 2 + 1] = impl->attrs->values + impl->attrs->slots[i].value;
     }
     atts[n * 2] = nullptr;
     impl->startCb(impl->userData, impl->pendingElem, atts);
   }
 
-  impl->attrCount = 0;
   impl->inOpeningTag = false;
 }
 
@@ -245,13 +310,13 @@ static void fireStart(SaxParserImpl* impl) {
 
 // The attribute table follows SaxParserImpl in the same block, so the struct's size must keep it
 // aligned; both are plain data, so neither needs a destructor call when the block is freed.
-static_assert(alignof(SaxParserImpl) >= alignof(AttrPair), "attribute table must be aligned after the state");
-static_assert(sizeof(SaxParserImpl) % alignof(AttrPair) == 0, "attribute table must be aligned after the state");
+static_assert(alignof(SaxParserImpl) >= alignof(AttrTable), "attribute table must be aligned after the state");
+static_assert(sizeof(SaxParserImpl) % alignof(AttrTable) == 0, "attribute table must be aligned after the state");
 static_assert(std::is_trivially_destructible<SaxParserImpl>::value, "state is freed without a destructor call");
-static_assert(std::is_trivially_destructible<AttrPair>::value, "state is freed without a destructor call");
+static_assert(std::is_trivially_destructible<AttrTable>::value, "state is freed without a destructor call");
 
 static size_t attrTableBytes(const SaxParser::Profile profile) {
-  return profile == SaxParser::Profile::Full ? kMaxAttrs * sizeof(AttrPair) : 0;
+  return profile == SaxParser::Profile::Full ? sizeof(AttrTable) : 0;
 }
 
 size_t SaxParser::stateBytes(const Profile profile) { return sizeof(SaxParserImpl) + attrTableBytes(profile); }
@@ -301,10 +366,7 @@ bool SaxParser::init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxChar
   }
   SaxParserImpl* impl = new (block) SaxParserImpl;
   if (profile == Profile::Full) {
-    auto* table = reinterpret_cast<AttrPair*>(static_cast<unsigned char*>(block) + sizeof(SaxParserImpl));
-    for (size_t i = 0; i < kMaxAttrs; ++i) new (&table[i]) AttrPair;
-    impl->attrs = table;
-    impl->attrCapacity = kMaxAttrs;
+    impl->attrs = new (static_cast<unsigned char*>(block) + sizeof(SaxParserImpl)) AttrTable;
   }
   impl->startCb = startCb;
   impl->endCb = endCb;
@@ -385,35 +447,18 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
         strncpy(impl->pendingElem, impl->x.elem, kElemNameLen - 1);
         impl->pendingElem[kElemNameLen - 1] = '\0';
         impl->pendingElemStart = impl->lastTagOpen;
-        impl->attrCount = 0;
+        if (impl->attrs) impl->attrs->clear();
         impl->inOpeningTag = true;
         break;
       case YXML_ATTRSTART:
-        if (impl->attrCapacity == 0) break;  // Profile::Lean: parsed by yxml, not kept, not a truncation
-        if (impl->attrCount < impl->attrCapacity) {
-          AttrPair& a = impl->attrs[impl->attrCount];
-          if (strlen(impl->x.attr) > kElemNameLen - 1) impl->truncFlags |= SaxParser::kTruncAttrName;
-          strncpy(a.name, impl->x.attr, kElemNameLen - 1);
-          a.name[kElemNameLen - 1] = '\0';
-          a.value[0] = '\0';
-          a.valueLen = 0;
-        } else {
-          impl->truncFlags |= SaxParser::kTruncMaxAttrs;
-        }
+        // Profile::Lean: parsed by yxml, not kept, not a truncation.
+        if (impl->attrs) impl->truncFlags |= impl->attrs->begin(impl->x.attr);
         break;
       case YXML_ATTRVAL:
-        if (impl->attrCount < impl->attrCapacity) {
-          AttrPair& a = impl->attrs[impl->attrCount];
-          const char* p = impl->x.data;
-          for (; *p && a.valueLen < kAttrValueLen - 1; ++p) {
-            a.value[a.valueLen++] = *p;
-          }
-          if (*p) impl->truncFlags |= SaxParser::kTruncAttrValue;
-          a.value[a.valueLen] = '\0';
-        }
+        if (impl->attrs) impl->truncFlags |= impl->attrs->append(impl->x.data, strlen(impl->x.data));
         break;
       case YXML_ATTREND:
-        if (impl->attrCount < impl->attrCapacity) ++impl->attrCount;
+        if (impl->attrs) impl->attrs->finish();
         break;
       case YXML_ELEMEND:
         if (impl->inOpeningTag) fireStart(impl);
@@ -571,14 +616,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
         const size_t run = yxml_attrvalrun(&impl->x, s, avail);
         if (run == 0) return 0;
         impl->tagPrevSlash = false;
-        if (impl->attrCount < impl->attrCapacity) {
-          AttrPair& a = impl->attrs[impl->attrCount];
-          const size_t take = std::min(run, kAttrValueLen - 1 - a.valueLen);
-          memcpy(a.value + a.valueLen, s, take);
-          a.valueLen += take;
-          a.value[a.valueLen] = '\0';
-          if (run > take) impl->truncFlags |= SaxParser::kTruncAttrValue;
-        }
+        if (impl->attrs) impl->truncFlags |= impl->attrs->append(s, run);
         return run;
       }
       case Run::kName: {
