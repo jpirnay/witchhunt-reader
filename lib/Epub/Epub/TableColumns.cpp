@@ -15,6 +15,7 @@
 #include "CjkPunctuation.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
+#include "VisibleText.h"
 #include "htmlEntities.h"
 
 namespace {
@@ -279,6 +280,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
     r.wordWidth_ += r.codePad_;  // of the word it opens before
   }
   r.open(name, atts);
+  if (r.skippedAt_ == 0 && VisibleText::isSkippedTag(name)) r.skippedAt_ = r.level_;
 }
 
 void TableColumnReader::onEnd(void* self, const char* name) {
@@ -298,6 +300,7 @@ void TableColumnReader::onEnd(void* self, const char* name) {
     r.wordWidth_ += r.codePad_;
   }
   r.close();
+  if (r.level_ < r.skippedAt_) r.skippedAt_ = 0;
 }
 
 void TableColumnReader::onEntity(void* self, const char* text, const int size) {
@@ -312,7 +315,7 @@ void TableColumnReader::onEntity(void* self, const char* text, const int size) {
 
 void TableColumnReader::onText(void* self, const char* text, const int size) {
   auto& r = *static_cast<TableColumnReader*>(self);
-  if (r.done_ || !r.inCell_ || r.kept_->row.columns > MAX_TABLE_COLS) return;
+  if (r.done_ || !r.inCell_ || r.skippedAt_ != 0 || r.kept_->row.columns > MAX_TABLE_COLS) return;
   for (int i = 0; i < size; ++i) {
     const auto byte = static_cast<unsigned char>(text[i]);
     if (byte < 0x80) {

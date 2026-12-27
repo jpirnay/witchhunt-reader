@@ -4,6 +4,7 @@
 
 #include <cctype>
 #include <cstddef>
+#include <cstring>
 
 // The one definition of "visible text" for KOReader sync.
 //
@@ -32,5 +33,8 @@ inline size_t visibleBytes(const char* text, const int len) {
 inline bool isNonVisibleTag(const char* tag) {
   return strcasecmp(tag, "head") == 0 || strcasecmp(tag, "script") == 0 || strcasecmp(tag, "style") == 0;
 }
+
+// Elements the page leaves out: those, and the brackets around a ruby's reading, whose text counts all the same.
+inline bool isSkippedTag(const char* tag) { return isNonVisibleTag(tag) || strcmp(tag, "rp") == 0; }
 
 }  // namespace VisibleText

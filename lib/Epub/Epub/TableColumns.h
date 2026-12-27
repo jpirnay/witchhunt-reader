@@ -166,7 +166,8 @@ class TableColumnReader {
 
   Kept* kept_ = nullptr;
   bool inCell_ = false;
-  int level_ = 0;  // open elements, the <table> among them
+  int level_ = 0;      // open elements, the <table> among them
+  int skippedAt_ = 0;  // its count at the one whose text is not shown; 0: none is open
   // Which of them hold bold text, the innermost in the lowest bit, above them the text around the table. The parser
   // reports no more than 64.
   uint64_t bold_;
