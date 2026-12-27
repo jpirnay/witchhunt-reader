@@ -23,7 +23,7 @@
 #include "util/ToggleNotice.h"
 
 namespace {
-void sayFailed(const StrId message) {
+void say(const StrId message) {
   ToggleNotice::showMessage(I18N.get(message), ToggleNotice::Stays::UntilPress, /*afterFrame=*/true);
 }
 }  // namespace
@@ -33,8 +33,12 @@ GlobalBookmarksActivity::~GlobalBookmarksActivity() = default;
 void GlobalBookmarksActivity::onEnter() {
   Activity::onEnter();
 
+  const unsigned long start = millis();
   GLOBAL_BOOKMARKS.reconcile();
+  const unsigned long reconciled = millis();
   index.load();
+  LOG_DBG("GBA", "%d rows: books looked up in %lu ms, listed in %lu ms", index.rowCount(), reconciled - start,
+          millis() - reconciled);
 
   const int total = rowCount();
   const int first = total > 0 ? 1 : 0;  // the first book's first bookmark, below its heading
@@ -139,10 +143,10 @@ std::optional<GlobalBookmarksActivity::Selected> GlobalBookmarksActivity::readSe
 }
 
 void GlobalBookmarksActivity::changeIndex(const bool prepared) {
-  if (!prepared) sayFailed(StrId::STR_SD_CARD_ERROR);
   {
     RenderLock lock(*this);
-    if (prepared) GLOBAL_BOOKMARKS.put();
+    const bool changed = prepared && GLOBAL_BOOKMARKS.put();
+    if (!changed) say(StrId::STR_SD_CARD_ERROR);
     index.load();
     drawnRows = {};
     const int total = rowCount();
@@ -187,10 +191,12 @@ void GlobalBookmarksActivity::finishEdit(const Selected& selected, const bookmar
                                          const StrId failed) {
   switch (result) {
     case bookmark_file::EditResult::Failed:
-      sayFailed(failed);
+      say(failed);
       break;
-    case bookmark_file::EditResult::Done:
     case bookmark_file::EditResult::Changed:
+      say(StrId::STR_BOOKMARKS_CHANGED);
+      [[fallthrough]];
+    case bookmark_file::EditResult::Done:
       changeIndex(GLOBAL_BOOKMARKS.prepareFromCard(selected.book));
       break;
   }
@@ -284,8 +290,8 @@ void GlobalBookmarksActivity::render(RenderLock&&) {
   const int total = rowCount();
   bool onBookmark = false;
   if (total == 0) {
-    renderer.drawText(UI_10_FONT_ID, contentRect.x + metrics.contentSidePadding, contentTop + 20,
-                      index.wasRead() ? tr(STR_NO_GLOBAL_BOOKMARKS) : tr(STR_SD_CARD_ERROR));
+    GUI.drawBodyText(renderer, contentRect, contentTop + 20,
+                     index.wasRead() ? tr(STR_NO_GLOBAL_BOOKMARKS) : tr(STR_SD_CARD_ERROR), {.centered = false});
   } else {
     GUI.drawList(
         renderer, Rect{contentRect.x, contentTop, contentRect.width, contentHeight}, total, selectorIndex,

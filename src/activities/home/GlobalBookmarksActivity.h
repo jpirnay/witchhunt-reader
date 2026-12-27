@@ -95,7 +95,7 @@ class GlobalBookmarksActivity final : public Activity {
   void changeIndex(bool prepared);
 
   // After a bookmark was changed in its book's file (BookmarkEdit.h): brings the index up to date, also where the book
-  // had other bookmarks than listed and nothing was done. `failed` is what the reader is told when the card did not
-  // take the change.
+  // had other bookmarks than listed and nothing was done, which the reader is told. `failed` is what they are told when
+  // the card did not take the change.
   void finishEdit(const Selected& selected, bookmark_file::EditResult result, StrId failed);
 };

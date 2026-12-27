@@ -314,6 +314,20 @@ TEST_F(Bookmarks, AnIndexTheCardDoesNotFindForAnErrorIsLookedForAgain) {
   EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
 }
 
+// The new file is written, and the card does not take the rename.
+TEST_F(Bookmarks, AnIndexThatIsNotPutInPlaceSaysSo) {
+  const std::string file = indexFile(1, indexEntry("/a.epub", {"mine"}));
+  Storage.put(kIndexPath, file);
+  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepare({"/b.epub", kCache, "B", false}, oneBookmark()));
+  Storage.failRenameTo.insert(kIndexPath);
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.put());
+  Storage.failRenameTo.clear();
+  EXPECT_EQ(entries().size(), 1u);
+  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepare({"/b.epub", kCache, "B", false}, oneBookmark()));
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.put());
+  EXPECT_EQ(entries().size(), 2u);
+}
+
 TEST_F(Bookmarks, AFailedIndexSaveKeepsTheFileItWouldHaveReplaced) {
   const std::string file = indexFile(1, indexEntry("/a.epub", {"x"}));
   Storage.put(kIndexPath, file);

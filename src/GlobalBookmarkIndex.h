@@ -117,7 +117,8 @@ class GlobalBookmarkIndex {
   bool prepare(const Book& book, const std::vector<BookmarkStore::Bookmark>& bookmarks);
   // The bookmarks the book's own file has, passed on one by one. False too when that file could not be read.
   bool prepareFromCard(const Book& book);
-  void put();
+  // False when the card did not take it: the old index stands.
+  bool put();
 
   // Per-book removal. No-op if not indexed.
   void removeBySourcePath(const std::string& sourcePath);

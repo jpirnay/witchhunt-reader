@@ -314,15 +314,16 @@ bool GlobalBookmarkIndex::writeNew(const size_t count, Body&& body) {
   return written;
 }
 
-void GlobalBookmarkIndex::put() {
-  if (bookmark_file::putNewFile(FILE_PATH)) {
-    LOG_DBG("GBI", "Saved %u entries", static_cast<unsigned>(preparedCount));
-    noteFileHolds(preparedCount != 0);
-  } else {
+bool GlobalBookmarkIndex::put() {
+  if (!bookmark_file::putNewFile(FILE_PATH)) {
     // The old file may stand or a replace may be half done: the next hasAny() reads what is there.
     fileState = FileState::Unknown;
     LOG_ERR("GBI", "Failed to save");
+    return false;
   }
+  LOG_DBG("GBI", "Saved %u entries", static_cast<unsigned>(preparedCount));
+  noteFileHolds(preparedCount != 0);
+  return true;
 }
 
 template <typename Write>
