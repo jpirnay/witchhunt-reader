@@ -549,6 +549,36 @@ await test('names with backslashes in the zip: found as the reader finds them', 
   check(error && /DRM-protected/.test(error.message), `encryption is seen (got ${error ? error.message : 'no error'})`);
 });
 
+// The same in an address: the reader puts it behind the folder of its file and looks the whole up in the zip
+// (FsHelpers::bookPathOf, ZipFile::lookUp). So Images\pic.png is shown, and so is /Images/pic.png from the file's own folder.
+await test('addresses with backslashes, or a slash at the start: the picture is found under its new name', async () => {
+  for (const [what, at] of [['backslashes', 'Images\\pic.png'], ['an escaped backslash', 'Images%5Cpic.png'],
+    ['backslashes, up a folder', '..\\OEBPS\\Images\\pic.png'], ['a slash at the start', '/Images/pic.png']]) {
+    const body = `<p>Hello.</p><img src="${at}" alt=""/><p style="background: url('${at}') no-repeat">A</p>` +
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="${at}"/></svg>` +
+      `<svg xmlns="http://www.w3.org/2000/svg"><image href="${at}"/></svg>`;
+    const style = `<style>p { background: url("${at}") }</style>`;
+    // The second page has an entity that no parser takes.
+    const { zip, text, opfText } = await readBook((await optimize(await buildEpub({
+      'OEBPS/content.opf': opf([['ch1', 'ch1.xhtml', 'application/xhtml+xml'], ['ch2', 'ch2.xhtml', 'application/xhtml+xml'], ['pic', at, 'image/png'],
+        ['css', 'a.css', 'text/css'], ['ncx', 'toc.ncx', 'application/x-dtbncx+xml']], ['ch1', 'ch2']),
+      'OEBPS/ch1.xhtml': xhtml('One', body, { head: style }), 'OEBPS/ch2.xhtml': xhtml('Two', `<p>&nosuch;</p>${body}`),
+      'OEBPS/Images/pic.png': PNG, 'OEBPS/a.css': `p { background: url(${at}) }`, 'OEBPS/toc.ncx': ncx([['One', 'ch1.xhtml'], ['Two', 'ch2.xhtml']]),
+    }), 'address.epub')).bytes);
+    check(!!zip.files['OEBPS/Images/pic.jpg'], `${what}: the picture has its new name`);
+    const count = (t) => [(t || '').split('Images/pic.jpg').length - 1, (t || '').split('pic.png').length - 1].join();
+    check(count(opfText) === '1,0', `${what}: the package file has it (new, old: ${count(opfText)})`);
+    check(count(await text('OEBPS/ch1.xhtml')) === '5,0', `${what}: src, style, xlink:href, href and <style> (${count(await text('OEBPS/ch1.xhtml'))})`);
+    check(/^4,/.test(count(await text('OEBPS/ch2.xhtml'))), `${what}: a page no parser takes (${count(await text('OEBPS/ch2.xhtml'))})`);
+    check(count(await text('OEBPS/a.css')) === '1,0', `${what}: the stylesheet (${count(await text('OEBPS/a.css'))})`);
+  }
+
+  // From the top of the zip, as EPUB means it, where there is one too.
+  const { text } = await readBook((await optimize(await smallBook({ 'OEBPS/ch1.xhtml': xhtml('One', '<img src="/Images/pic.png" alt=""/>'),
+    'Images/pic.png': PNG, 'OEBPS/Images/pic.png': PNG }), 'top.epub')).bytes);
+  check(/src="\.\.\/Images\/pic\.jpg"/.test(await text('OEBPS/ch1.xhtml')), 'a slash at the start, two such pictures: the one at the top');
+});
+
 await test('DRM: content encryption is refused', async () => {
   const bytes = await smallBook({
     'META-INF/encryption.xml': encryptionXml([['http://www.w3.org/2001/04/xmlenc#aes128-cbc', 'OEBPS/ch1.xhtml']]),
