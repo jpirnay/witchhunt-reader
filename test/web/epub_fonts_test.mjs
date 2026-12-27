@@ -188,6 +188,10 @@ const PLACES = [
     uri: 'O/My%23Font.dat', name: 'O/My#Font.dat', item: '<item id="f" href="My%23Font.dat" media-type="font/ttf"/>' }],
   ['a font whose name holds an escape itself', { fullPath: 'O/content.opf', opf: 'O/content.opf',
     uri: 'O/a%2523b.ttf', name: 'O/a%23b.ttf' }],
+  ['a font whose name is escaped in the zip too', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'O/a%20b.ttf', name: 'O/a%20b.ttf' }],
+  ['such a font that only the manifest names, in another case', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'o/A%20b.dat', name: 'O/a%20b.dat', item: '<item id="f" href="a%20B.dat" media-type="font/ttf"/>' }],
   ['such a font in a folder whose name holds one too', { fullPath: 'O%2523/content.opf', opf: 'O%23/content.opf',
     uri: 'O%2523/a%2523b.dat', name: 'O%23/a%23b.dat', item: '<item id="f" href="a%2523b.dat" media-type="font/ttf"/>' }],
 ];

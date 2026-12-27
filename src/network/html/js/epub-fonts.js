@@ -13,7 +13,7 @@
 // bytes with the SHA-1 of the book's unique identifier, the Adobe one the first 1024 bytes with the
 // 16 bytes of its urn:uuid. Real encryption (DRM) is refused. WOFF is unpacked; WOFF2 is not.
 //
-// epubPackagePath() and decodeHref() are the page's (shared/EpubFiles.js.inc).
+// epubPackagePath() and epubFileAt() are the page's (shared/EpubFiles.js.inc).
 //
 // The pages are served over plain http, which is not a secure context, so crypto.subtle is missing:
 // SHA-1 is computed here.
@@ -65,16 +65,6 @@
   const parseXml = (text) => new DOMParser().parseFromString(text, 'application/xml');
   const byLocalName = (doc, name) => Array.from(doc.getElementsByTagNameNS('*', name));
 
-  // `base` is a name in the zip, `href` an address: only that one is decoded.
-  function resolve(base, href) {
-    const parts = (base ? base.split('/').slice(0, -1) : []);
-    for (const seg of decodeHref(href.split('#')[0]).split('/')) {
-      if (seg === '..') parts.pop();
-      else if (seg && seg !== '.') parts.push(seg);
-    }
-    return parts.join('/');
-  }
-
   async function readPackage(zip) {
     const opfPath = await epubPackagePath(zip);
     if (!opfPath) return null;
@@ -84,7 +74,7 @@
     const identifiers = byLocalName(opf, 'identifier');
     const unique = identifiers.find((el) => el.getAttribute('id') === uidRef) || identifiers[0];
     const manifest = byLocalName(opf, 'item').map((item) => ({
-      path: resolve(opfPath, item.getAttribute('href') || ''),
+      path: epubFileAt(zip, opfPath, item.getAttribute('href') || ''),
       mediaType: item.getAttribute('media-type') || ''
     }));
     return {
@@ -105,7 +95,7 @@
       const method = byLocalName(data, 'EncryptionMethod')[0];
       const ref = byLocalName(data, 'CipherReference')[0];
       if (!method || !ref) continue;
-      out.set(resolve('', ref.getAttribute('URI') || ''), method.getAttribute('Algorithm') || '');
+      out.set(epubFileAt(zip, '', ref.getAttribute('URI') || ''), method.getAttribute('Algorithm') || '');
     }
     return out;
   }
