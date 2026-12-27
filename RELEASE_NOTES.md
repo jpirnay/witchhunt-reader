@@ -58,6 +58,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   code take in the words of a table too.
 - **A table cell keeps the lines the book gives it** (#1439). An address of three lines came out as one sentence. Hidden
   text no longer makes its column wider.
+- **A link, a note or a contents entry opens the page its text stands on** (#1443). Where that text began a new page, in
+  tables, and after many marks in one place, it opened the page before.
+- **A picture that is a link** can be tapped on its own page (#1443). Its link was often on the next page's list instead.
+  A picture larger than half the page takes no tap, so that you can still turn the page there; its link is in the list.
 - **Links to files with long names** work (#1439), up to about 24 Chinese or 37 Cyrillic characters instead of 8 or 12. A
   folder with `%` or `#` in its name no longer breaks a book's pictures, styles and links, and a book that escapes the
   path of its own package file opens.
@@ -67,6 +71,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   the heading above it.
 - **Text after a heading or a paragraph that has no tag of its own** starts on a new line, in its own style (#1434). It
   ran on in the line above, for example as a part of the heading.
+- **The text of a style sheet or a script inside a chapter** no longer appears on the page, and the name shown for a
+  picture that cannot be drawn stands on a line of its own (#1443).
 - **A picture that the book sets apart from its text** (`float: none`) stands on its own instead of having the text run
   beside it (#1343). With **Reader Line Spacing** on **Book's Style**, text with `line-height: normal` gets the font's
   own spacing.

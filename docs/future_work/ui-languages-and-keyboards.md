@@ -63,7 +63,15 @@ change the same formats and gain nothing over 0xFFFF at the size that fits one m
 
 **What 2.60 did instead, and what to take back.** The 31 texts only the Boot Diagnostics screen shows (`STR_DIAG_*`
 without `STR_DIAG_BOARD_PROFILE`) are out of the seven languages above, about 1.1 KB each: a key a language lacks reads
-as English. Once the limit is lifted they can come back from the history of the language files. Shorter wording gave
+as English. No release or dev build has that screen (`ENABLE_BOOT_DIAGNOSTICS_SCREEN`, `src/DiagnosticScreens.h`), so
+nobody sees the difference, and bringing them back is worth it only together with the screen.
+
+**The same 31 texts are unused in every other language too.** They take 589 to 971 bytes in each of the 24 other language
+packs and 607 bytes, plus 62 for their offsets, in the English table of every image. `gen_i18n.py` keeps a key that any
+source names, also one inside an `#if` that no build sets. Next step: leave out the keys of a screen that is switched
+off, and tell the generator which screens a build has.
+
+Shorter wording gave
 less, 600 bytes for 20 texts in Greek and 691 for 21 in Persian. `STR_ONE_PASS_AA`, which nothing showed any more,
 went from every language; 2.54 and 2.55 read it in English from a new pack.
 
