@@ -124,6 +124,21 @@ std::vector<NamedSeq> handCases() {
         {K::GrayPass, 0},
         {K::PageFast, 3},
         {K::PageFast, 4}}},
+      // #1180: the full sync of an X3 that has come to rest, and what the reader does next.
+      {"rest-menu",
+       "a menu's frame shown again with the full sync, a popup, 2 moves",
+       {{K::PageFast, 1}, {K::PageFast, 2}, {K::RestedFrame, 0}, {K::Overlay, 3}, {K::PageFast, 4}, {K::PageFast, 5}}},
+      {"rest-page",
+       "a page with its gray, drawn again with the full sync, its gray, 2 turns",
+       {{K::RenderedPage, 1},
+        {K::GrayPass, 0},
+        {K::RestedPage, 2},
+        {K::GrayPass, 0},
+        {K::RenderedPage, 3},
+        {K::PageFast, 4}}},
+      {"rest-onepass",
+       "one-pass pages, a page with the full sync, a one-pass turn",
+       {{K::OnePassPage, 1}, {K::OnePassPage, 2}, {K::RestedPage, 3}, {K::OnePassPage, 4}, {K::PageFast, 5}}},
   };
 }
 
@@ -293,7 +308,7 @@ int main(int argc, char** argv) {
           board->needsHalfRefreshSettle, board->hasRun, buffers, s.grayOverlaySupported(), s.d.composesOnePassText(),
           s.d.supportsGrayFrame(), s.d.fastRefreshNeedsHostFrame());
       for (int k = 0; k < int(OpKind::Count); ++k)
-        if (OpKind(k) != K::PowerDownOn && probe.supported(OpKind(k))) kinds.push_back(OpKind(k));
+        if (inWalks(OpKind(k)) && probe.supported(OpKind(k))) kinds.push_back(OpKind(k));
     }
     ++ran;
     for (App app : apps) {
