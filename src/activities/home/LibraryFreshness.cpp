@@ -24,6 +24,8 @@ struct Compared {
 };
 Compared compared;
 
+bool lastWalkCut = false;  // the last build's, in this boot
+
 // The identities of listed books not compared yet, and behind them the window the index is read
 // through. Held only while a folder is listed.
 constexpr size_t LISTED_BATCH = 256;
@@ -77,10 +79,18 @@ bool stale(const LibraryIndexReader& index) {
 void built(const uint32_t generationAtStart) {
   // A change while the build ran may have come after the walk passed it: the marker stays for it.
   Storage.markContentSeen(generationAtStart);
+  lastWalkCut = false;
   // From here to the next boot every change goes through the firmware, which notes its own: a listing
   // has nothing to find out. So a book this index cannot hold asks for one build, not one a visit.
   compared = Compared{};
   compared.read = true;
+}
+
+bool takesCutWalk(const LibraryIndexReader& index) { return lastWalkCut || !index.isOpen(); }
+
+void walkWasCut() {
+  lastWalkCut = true;
+  Storage.noteFoundChange();
 }
 
 void published() { compared = Compared{}; }

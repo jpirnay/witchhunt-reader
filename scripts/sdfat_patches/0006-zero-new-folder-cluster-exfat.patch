@@ -41,7 +41,8 @@ addDirCluster() gives back a cluster it could not zero, as 0005 has them
 for FAT.
 
 rename() marks both names, and writes the new one with its clusters, as 0005
-has it for FAT, and rmdir() takes a marked folder's name as it does there.
+has it for FAT, and rmdir() takes a marked folder's name as it does there,
+and says with getError() that the card failed.
 syncDir() writes the first entry of a set last, and only then is a new one in
 use (0011).
 
@@ -302,7 +303,7 @@ use (0011).
  
    // Must be an open file or subdirectory.
    if (!(isFile() || isSubDir())) {
-@@ -309,51 +418,79 @@ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
+@@ -309,56 +418,90 @@ bool ExFatFile::rename(ExFatFile* dirFile, const char* newPath) {
      DBG_FAIL_MACRO;
      goto fail;
    }
@@ -373,10 +374,11 @@ use (0011).
 +    // Cut short as it was made, before addDirCluster() set it first: empty.
 +    m_attributes = FILE_ATTR_FILE;
 +    m_flags = FILE_FLAG_WRITE;
-+    return remove();
++    goto name;
 +  }
 +  own = reinterpret_cast<DirFile_t*>(dirCache(0, FsCache::CACHE_FOR_READ));
 +  if (!own) {
++    m_error |= READ_ERROR;
 +    DBG_FAIL_MACRO;
 +    goto fail;
 +  }
@@ -405,7 +407,18 @@ use (0011).
    }
    // convert empty directory to normal file for remove
    m_attributes = FILE_ATTR_FILE;
-@@ -369,9 +506,13 @@ bool ExFatFile::sync() {
+   m_flags |= FILE_FLAG_WRITE;
+-  return remove();
++name:
++  if (remove()) {
++    return true;
++  }
++  // For getError(): the folder is not one that has files in it.
++  m_error |= WRITE_ERROR;
+ 
+ fail:
+   return false;
+@@ -369,9 +512,13 @@ bool ExFatFile::sync() {
      return true;
    }
    if (m_flags & FILE_FLAG_DIR_DIRTY) {
@@ -420,7 +433,7 @@ use (0011).
    }
    if (!m_vol->cacheSync()) {
      DBG_FAIL_MACRO;
-@@ -397,6 +538,7 @@ bool ExFatFile::syncDir() {
+@@ -397,6 +544,7 @@ bool ExFatFile::syncDir() {
        goto fail;
      }
      switch (cache[0]) {
@@ -428,7 +441,7 @@ use (0011).
        case EXFAT_TYPE_FILE:
          df = reinterpret_cast<DirFile_t*>(cache);
          setLe16(df->attributes, m_attributes & FS_ATTRIB_COPY);
-@@ -434,7 +576,15 @@ bool ExFatFile::syncDir() {
+@@ -434,7 +582,15 @@ bool ExFatFile::syncDir() {
          goto fail;
          break;
      }
@@ -445,7 +458,7 @@ use (0011).
    }
    df = reinterpret_cast<DirFile_t*>(
        m_vol->dirCache(&m_dirPos, FsCache::CACHE_FOR_WRITE));
-@@ -442,6 +592,7 @@ bool ExFatFile::syncDir() {
+@@ -442,6 +598,7 @@ bool ExFatFile::syncDir() {
      DBG_FAIL_MACRO;
      goto fail;
    }
@@ -453,7 +466,7 @@ use (0011).
    setLe16(df->setChecksum, checksum);
    if (!m_vol->cacheSync()) {
      DBG_FAIL_MACRO;
-@@ -538,7 +689,11 @@ fail:
+@@ -538,7 +695,11 @@ fail:
  }
  //------------------------------------------------------------------------------
  bool ExFatFile::truncate() {
@@ -466,7 +479,7 @@ use (0011).
    // error if not a normal file or read-only
    if (!isWritable()) {
      DBG_FAIL_MACRO;
-@@ -547,50 +702,65 @@ bool ExFatFile::truncate() {
+@@ -547,50 +708,65 @@ bool ExFatFile::truncate() {
    if (m_firstCluster == 0) {
      return true;
    }
@@ -564,7 +577,7 @@ use (0011).
  
  fail:
    return false;
-@@ -758,6 +928,11 @@ size_t ExFatFile::write(const void* buf, size_t nbyte) {
+@@ -758,6 +934,11 @@ size_t ExFatFile::write(const void* buf, size_t nbyte) {
    return nbyte;
  
  fail:

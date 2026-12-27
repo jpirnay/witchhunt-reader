@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -88,6 +89,42 @@ class Packs(unittest.TestCase):
             german = Path(tmp) / "Language-German" / "de.cplang"
             german.write_bytes(german.read_bytes()[:-1])
             self.assertEqual(gen_i18n.stale_language_packs(TRANSLATIONS, tmp), ["Language-German/de.cplang"])
+
+
+class Room(unittest.TestCase):
+    """A language may have 32,767 bytes of text. Pull requests that each stay within that can go past it together, and
+    then master does not build: say so while there is still room."""
+
+    @staticmethod
+    def pack(text_bytes, code="EL", family="Language-Greek"):
+        """A pack whose one text takes text_bytes, its NUL included. Greek letters take two bytes each."""
+        text = "\u03b1" * ((text_bytes - 1) // 2) + "x" * ((text_bytes - 1) % 2)
+        payload, entries = gen_i18n.pack_payload(["STR_A"], [text], ["one"])
+        return family, code.lower() + ".cplang", gen_i18n.build_pack_file(code, "\u0395\u03bb", payload, entries)
+
+    def test_room_counts_bytes_not_letters(self):
+        self.assertEqual(gen_i18n.pack_room(self.pack(32_767)[2]), 0)
+        self.assertEqual(gen_i18n.pack_room(self.pack(32_000)[2]), 767)
+
+    def test_a_language_short_of_room_is_named_with_the_bytes_left(self):
+        lines = gen_i18n.low_room_warnings([self.pack(32_767 - 499), self.pack(100, "DE", "Language-German")], {
+            "Language-Greek": "greek.yaml", "Language-German": "german.yaml"})
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("  WARNING: greek.yaml has room for 499 more bytes"), lines[0])
+
+    def test_enough_room_says_nothing(self):
+        self.assertEqual(gen_i18n.low_room_warnings([self.pack(32_767 - 500)], {"Language-Greek": "greek.yaml"}), [])
+
+    def test_github_shows_it_at_the_file(self):
+        line, = gen_i18n.low_room_warnings([self.pack(32_767)], {"Language-Greek": "greek.yaml"}, github=True)
+        self.assertTrue(line.startswith("::warning file=lib/I18n/translations/greek.yaml,line=1::greek.yaml has room for 0 "),
+                        line)
+
+    def test_past_the_limit_the_error_says_by_how_much(self):
+        with mock.patch.object(gen_i18n, "MAX_BLOB_BYTES", 1000), self.assertRaises(ValueError) as caught:
+            gen_i18n.language_packs(TRANSLATIONS)
+        self.assertRegex(str(caught.exception), r"^\w+\.yaml has \d+ bytes of text too many")
+
 
 
 if __name__ == "__main__":

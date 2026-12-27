@@ -17,6 +17,13 @@ bool stale(const LibraryIndexReader& index);
 // change since it started, the card counts as seen.
 void built(uint32_t generationAtStart);
 
+// Whether a build may publish a walk the card broke off, which leaves books out (LibraryBuilder::Config::publishCut).
+// Not over an index that is there, at first: the next build would take the books that came back for new ones. When it
+// happens again the folder is likely to stay unreadable, and New and Authors would show no new book any more.
+bool takesCutWalk(const LibraryIndexReader& index);
+// A build had such a walk. Whatever it published, the next visit builds again.
+void walkWasCut();
+
 // A build published a new index (its newest book date may have moved).
 void published();
 

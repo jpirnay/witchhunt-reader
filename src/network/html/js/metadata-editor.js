@@ -526,13 +526,10 @@
     const r = await fetch(dl(path));
     if (!r.ok) throw new Error('download ' + r.status);
     const zip = await JSZip.loadAsync(await r.blob());
-    const containerFile = zip.file('META-INF/container.xml');
-    if (!containerFile) throw new Error('no container.xml');
-    const rootfile = xml(await containerFile.async('string')).getElementsByTagName('rootfile')[0];
-    const opfPath = rootfile && rootfile.getAttribute('full-path');
-    const opfFile = opfPath && zip.file(opfPath);
-    if (!opfFile) throw new Error('no OPF in the book');
-    return opfFile.async('string');
+    // The File Manager's (shared/EpubFiles.js.inc), the page this loads into.
+    const opfPath = await epubPackagePath(zip);
+    if (!opfPath) throw new Error('no OPF in the book');
+    return zip.file(opfPath).async('string');
   }
 
   // ---- Helpers ----------------------------------------------------------------------------------

@@ -19,6 +19,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1131,6 +1132,164 @@ TEST(CssParserCache, ARuleWithoutAFontSizeTakesNoneFromTheRuleReadBeforeIt) {
     std::error_code rmEc;
     std::filesystem::remove(cssPath, rmEc);
   }
+}
+
+namespace {
+
+// A compiled book one of whose rules the card does not give, with the index on the heap or in a region that has no
+// room for the styles: either way a rule is read from the card when it is looked up.
+struct RuleReadFailure : testing::Test {
+  static constexpr int kFiller = 400;
+  static constexpr size_t kRules = kFiller + 4;
+  std::string dir = makeTempDir();
+  std::string cssPath;
+  std::string cache;
+  BuildArena region{kRules * 8 + 256};
+  bool lends = false;
+  std::unique_ptr<CssParser> parser;
+
+  void SetUp() override {
+    std::string css = ".note { margin-top: 1em }\n.kxfrw { margin-top: 1em }\nh1 { margin-top: 1em }\n";
+    for (int i = 0; i < kFiller; ++i) {
+      css += ".f" + std::to_string(i) + " { margin-left: " + std::to_string(i + 1) + "px }\n";
+    }
+    css += "h1 { text-align: center }\n";
+    ASSERT_TRUE(writeTempCssFile(std::vector<uint8_t>(css.begin(), css.end()), cssPath));
+  }
+  void TearDown() override {
+    accept();
+    parser.reset();  // before the region its index is in
+    removePath(dir);
+    std::error_code ec;
+    std::filesystem::remove(cssPath, ec);
+  }
+
+  void compileAndLoad(const bool lent) {
+    parser = std::make_unique<CssParser>(dir);
+    ASSERT_TRUE(compileCache(*parser, cssPath));
+    std::ifstream in(dir + "/css_rules.cache", std::ios::binary);
+    cache.assign(std::istreambuf_iterator<char>(in), {});
+    parser->clear();
+    parser->setLeanResolve(true);  // as every build does
+    lends = lent;
+    nextBuild();
+    ASSERT_EQ(kRules, parser->ruleCount());
+    ASSERT_FALSE(parser->isArenaResident());
+  }
+  // As one chapter's build ends and the next one's starts.
+  void nextBuild() {
+    parser->clearCaches();
+    region.reset();
+    parser->setIndexArena(lends ? &region : nullptr);
+    ASSERT_TRUE(parser->loadFromCache());
+    parser->resetResolveStats();
+  }
+  // The last record of `selector`: the length of its text (2 bytes), the text, its order (2 bytes), its style.
+  long recordOf(const std::string& selector) const {
+    const size_t at = cache.rfind(std::string{static_cast<char>(selector.size()), '\0'} + selector);
+    EXPECT_NE(std::string::npos, at);
+    return static_cast<long>(at);
+  }
+  static void refuse(const long offset, const int times) {
+    HalFile::failReadAt = offset;
+    HalFile::failReadAtTimes = times;
+  }
+  static void accept() {
+    refuse(-1, -1);
+    HalStorage::failReadOpens = false;
+  }
+  bool noteHasItsMargin() const { return parser->resolveStyle("p", "note").hasMarginTop(); }
+  uint32_t missed() const { return parser->getResolveStats().lowHeapSkips; }
+};
+
+}  // namespace
+
+TEST_F(RuleReadFailure, ARuleTheCardRefusesOnceIsReadAgain) {
+  for (const bool lent : {false, true}) {
+    compileAndLoad(lent);
+    for (const long part : {0, 2, 7, 9}) {
+      SCOPED_TRACE((lent ? "region, " : "heap, ") + std::to_string(part));
+      nextBuild();
+      refuse(recordOf(".note") + part, 1);
+      EXPECT_TRUE(noteHasItsMargin());
+      EXPECT_EQ(-1, HalFile::failReadAt) << "the read never came";
+      EXPECT_FALSE(parser->missedRules());
+    }
+  }
+}
+
+// Taken for a rule the book does not have, it was left out of the chapter, and the chapter was kept as whole.
+TEST_F(RuleReadFailure, ARuleTheCardRefusesIsMissedAndAskedForByTheNextBuild) {
+  for (const bool lent : {false, true}) {
+    compileAndLoad(lent);
+    for (const long part : {0, 2, 7, 9}) {
+      SCOPED_TRACE((lent ? "region, " : "heap, ") + std::to_string(part));
+      nextBuild();
+      refuse(recordOf(".note") + part, 3);
+      EXPECT_FALSE(noteHasItsMargin());
+      EXPECT_TRUE(parser->missedRules());
+      // Not asked for at every element of the class: such a read takes its time, and a chapter has thousands of them.
+      const uint32_t before = missed();
+      EXPECT_FALSE(noteHasItsMargin());
+      EXPECT_EQ(1, HalFile::failReadAtTimes);
+      EXPECT_EQ(before, missed());
+      accept();
+      nextBuild();
+      EXPECT_TRUE(noteHasItsMargin());
+      EXPECT_FALSE(parser->missedRules());
+    }
+    nextBuild();
+    HalStorage::failReadOpens = true;
+    EXPECT_FALSE(noteHasItsMargin());
+    EXPECT_TRUE(parser->missedRules());
+    accept();
+    nextBuild();
+    EXPECT_TRUE(noteHasItsMargin());
+  }
+}
+
+// The index a chapter leaves on the heap serves whoever resolves next, also without a loadFromCache(): the measurements
+// of the body size and of the book's font start a count of their own, and theirs did not tell of the rule.
+TEST_F(RuleReadFailure, AnIndexThatLacksARuleIsNotLeftBehind) {
+  compileAndLoad(false);
+  refuse(recordOf(".note"), 2);
+  EXPECT_FALSE(noteHasItsMargin());
+  parser->clearCaches();
+  parser->resetResolveStats();
+  EXPECT_TRUE(noteHasItsMargin());
+  EXPECT_FALSE(parser->missedRules());
+}
+
+// h1 is declared twice, a record each. The one that reads is used, and is not taken for all there is.
+TEST_F(RuleReadFailure, TheOtherRulesOfTheSelectorStand) {
+  for (const bool lean : {false, true}) {  // without it a selector's only rule is held in memory (cacheHotRule)
+    SCOPED_TRACE(lean);
+    compileAndLoad(false);
+    parser->setLeanResolve(lean);
+    refuse(recordOf("h1"), 2);
+    for (int element = 0; element < 3; ++element) {
+      const CssStyle h1 = parser->resolveStyle("h1", "");
+      EXPECT_TRUE(h1.hasMarginTop());
+      EXPECT_FALSE(h1.hasTextAlign());
+    }
+    EXPECT_TRUE(parser->missedRules());
+    EXPECT_EQ(-1, HalFile::failReadAt) << "read again, and no more";
+    nextBuild();
+    const CssStyle h1 = parser->resolveStyle("h1", "");
+    EXPECT_TRUE(h1.hasMarginTop());
+    EXPECT_EQ(h1.textAlign, CssTextAlign::Center);
+    EXPECT_FALSE(parser->missedRules());
+  }
+}
+
+// The two names have one hash. The record found by it is read whole and is another selector's: nothing is missed.
+TEST_F(RuleReadFailure, AnotherSelectorsRuleIsNoneMissed) {
+  compileAndLoad(false);
+  EXPECT_TRUE(parser->resolveStyle("p", "kxfrw").hasMarginTop());
+  const size_t opens = FsFile::opens;
+  EXPECT_FALSE(parser->resolveStyle("p", "qkexa").hasMarginTop());
+  EXPECT_EQ(opens + 1, FsFile::opens) << "fixture: the hashes differ";
+  EXPECT_FALSE(parser->missedRules());
 }
 
 // Every section build loads the ruleset into its arena (RESIDENT), and the load read each rule's

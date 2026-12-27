@@ -87,13 +87,13 @@ class Epub {
   bool parseTocNcxFile(bool writePageList = true) const;
   bool parseTocNavFile(bool writePageList = true) const;
   bool parsePageMapFile() const;
-  void parseCssFiles() const;
+  void parseCssFiles(bool allNamed) const;  // allNamed: cssFiles holds every stylesheet the archive has
   // Compiles one stylesheet of `size` bytes for parseCssFiles, in `place` when one was kept for it. False when the
   // compile has failed, for this sheet and any after it. `lost` takes why a sheet the book has is not in the rules, or
   // not whole.
   bool compileStylesheet(const std::string& cssPath, std::optional<size_t> size, const CssParser::SheetPlace* place,
                          const char*& lost) const;
-  void discoverCssFilesFromZip();
+  bool discoverCssFilesFromZip();  // false when the card did not give every name
 
   // Session cache for the source ZIP's content fingerprint (one central-directory
   // walk per Epub instance; needsFirstOpenIndexing and load both consult it).
@@ -118,6 +118,8 @@ class Epub {
   };
   mutable RecordedArchive recorded_;
   mutable int8_t recordedState_ = -1;  // -1 not read yet, 0 none (or unreadable), 1 read
+  // A lookup since load() began building found the card not answering (lookUpItem()).
+  mutable bool archiveUnread_ = false;
   // toc.retry's count as read once (readTocLossCount()); -1 not read yet.
   mutable int16_t tocLossCount_ = -1;
   // The lookup cursor of the last ZipFile, handed to the next (ZipFile::seedLookupCursor): the
@@ -138,7 +140,7 @@ class Epub {
   // What the last load() made of the book's protection (lib/BookProtection): Plain unless its
   // encryption.xml lists AES-CBC entries. Kept as the raw value of book_protection::OpenResult.
   uint8_t protection_ = 0;
-  // hasEncryptionManifest()'s answer: -1 not asked yet. The fingerprint walk notes the entry only
+  // encryptionManifest()'s answer: -1 not asked yet. The fingerprint walk notes the entry only
   // the first time it runs for this instance, so a second load() would otherwise walk again.
   mutable int8_t hasEncryptionXml_ = -1;
   // getSpineIndexForTextReference's answer once looked up; -1 until then.
@@ -173,7 +175,7 @@ class Epub {
   bool carryVerdict(int spine, BuildArena* scratch, bool forLayout) const;
   void forgetMetadataMemos() const;
   // The stat of the entry at the normalised `path`, from the memo or one lookup.
-  bool lookupItemStat(ZipFile& zip, const std::string& path, ZipFile::FileStatSlim* out) const;
+  ZipFile::Lookup lookupItemStat(ZipFile& zip, const std::string& path, ZipFile::FileStatSlim* out) const;
 
  public:
   // A spine entry's ZIP central-directory stat, from its book.bin record: buildBookBin's walk
@@ -194,7 +196,7 @@ class Epub {
   // unreadable — callers then skip fingerprint-based invalidation entirely.
   bool computeZipFingerprint(uint64_t* out) const;
   // Whether the archive holds META-INF/encryption.xml: the fingerprint walk's note when it made one.
-  bool hasEncryptionManifest() const;
+  ZipFile::Lookup encryptionManifest() const;
   // Registers the book's protection with ZipFile before anything reads it (BookSession.h); false
   // when the book is protected and cannot be read. `build`: build the manifest on the first open.
   bool openProtection(bool build);
@@ -223,7 +225,8 @@ class Epub {
   bool adoptRecordedFingerprint() const;
 
   // toc.retry sidecar in the cache dir: how many index builds ended without the TOC the book
-  // declares (0 when there is none). book.bin is reused as it is, so without it a TOC lost to a
+  // declares, or without something the card did not give of the archive's directory: the cover's name, a
+  // chapter's size (0 when there is none). book.bin is reused as it is, so without it a TOC lost to a
   // passing shortage -- the parser or its inflate ring refused on a fragmented heap -- would stay
   // lost for good.
   uint8_t readTocLossCount() const;
@@ -312,7 +315,8 @@ class Epub {
   // before that. A cache from before fingerprints is adopted instead.
   bool clearCacheIfContentChanged() const;
 
-  // Lets load() rebuild the cache when an earlier build lost the TOC the book declares, for at
+  // Lets load() rebuild the cache when an earlier build lost the TOC the book declares (or a part of the
+  // archive's directory, see readTocLossCount()), for at
   // most three builds in all, so a TOC that never parses stops costing a rebuild per open. Only
   // the reader's open turns this on: it shows the indexing popup and lends the secondary
   // framebuffer for the rebuild. The sleep screen, book info and KOReader sync also call
@@ -468,7 +472,11 @@ class Epub {
                          bool heapRetry = true) const;
   // `exact`, when given: false when the size is the estimate ZipFile gives for an encrypted entry
   // whose manifest names none (ZipFile::hasExactSize); a caller comparing sizes checks it.
-  bool getItemSize(const std::string& itemHref, size_t* size, bool* exact = nullptr) const;
+  bool getItemSize(const std::string& itemHref, size_t* size, bool* exact = nullptr) const {
+    return lookUpItem(itemHref, size, exact) == ZipFile::Lookup::Found;
+  }
+  // The same for a caller that keeps what follows from a missing item: a card that did not answer is none.
+  ZipFile::Lookup lookUpItem(const std::string& itemHref, size_t* size, bool* exact = nullptr) const;
   // What the last load() made of the book's protection; Plain for a plain book.
   book_protection::OpenResult protectionResult() const;
   // Byte range of an item's raw data inside the EPUB, valid ONLY when the ZIP stores that entry

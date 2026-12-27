@@ -154,6 +154,13 @@ void LibraryBuilder::walkStep() {
     Level& level = levels_.back();
     HalFile entry = level.dir.openNextFile();
     if (!entry) {
+      if (level.dir.listingCut()) {  // a card error ends a folder as its last entry does
+        cut_ = true;
+        if (!config_.publishCut) return fail("a folder was not read to its end");
+        LOG_ERR("LIB", "%s was not read to its end", level.path.c_str());
+        partial_ = true;
+        level.overflow = true;  // a book without a sidecar here may have one
+      }
       if (!level.booksPass) {
         level.booksPass = true;  // the folder's sidecars are known: now its books
         level.dir.rewindDirectory();

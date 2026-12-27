@@ -427,7 +427,9 @@ enum class Copy : uint8_t { Done, Refused, Failed };
 // engine draws (logged). Failed: a read or a write went wrong, which may pass.
 Copy copyFace(const Epub& epub, const std::string& href, const std::string& dest, Keys& keys, BuildArena* scratch) {
   size_t size = 0;
-  if (!epub.getItemSize(href, &size) || size < 12 || size > kMaxFaceBytes) {
+  const ZipFile::Lookup listed = epub.lookUpItem(href, &size);
+  if (listed == ZipFile::Lookup::Unreadable) return Copy::Failed;
+  if (listed != ZipFile::Lookup::Found || size < 12 || size > kMaxFaceBytes) {
     LOG_INF("BKF", "%s: missing or %u bytes", href.c_str(), static_cast<unsigned>(size));
     return Copy::Refused;
   }
