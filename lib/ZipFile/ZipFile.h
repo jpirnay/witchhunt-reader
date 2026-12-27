@@ -221,13 +221,18 @@ class ZipFile {
   // Look up a single entry's stat by scanning the central directory sequentially, from just past
   // the previous match (wrapping once), through a read window: 4 KB from the lookup scratch when
   // it has room, else 1 KB of heap, else straight from the file. Names compare in place (slashes
-  // normalised, case ignored as a fallback); nothing is allocated per entry. A look the card did not
-  // answer is made once more.
+  // normalised, case ignored as a fallback); nothing is allocated per entry. When no entry has that
+  // name, one that has it with escapes is found (isEscapedName). A look the card did not answer is made once more.
   Lookup lookUp(const char* filename, FileStatSlim* fileStat);
   // For a caller that keeps nothing of a "no": lookUp() == Found.
   bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
     return lookUp(filename, fileStat) == Lookup::Found;
   }
+  // Whether an entry's name is `path` written with escapes: "das%20Bild.png" for "das Bild.png", case ignored. By the
+  // standard a name has none in the archive, only in the addresses of the book, but some books have them in both. Each
+  // folder, and the file, is the same without its escapes or as it stands: the package document's folder may be asked
+  // for as the archive has it, where the names in it are decoded.
+  static bool isEscapedName(std::string_view entry, std::string_view path);
   // A region lookups by name may take their window from, a block at a time, released before
   // they return. For a caller holding a lent region (first-open indexing); null by default.
   void setLookupScratch(BuildArena* scratch) { lookupScratch_ = scratch; }

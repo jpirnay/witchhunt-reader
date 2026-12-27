@@ -944,7 +944,10 @@ bool Epub::discoverCssFilesFromZip() {
   const auto consider = [&](const std::string_view filePath) {
     if (!opfDir.empty() && filePath.find(opfDir) != 0) return;
     if (FsHelpers::hasCssExtension(filePath)) {
-      if (std::find(cssFiles.begin(), cssFiles.end(), filePath) == cssFiles.end()) {
+      // One of the manifest's too when its name has its escapes in the archive: read once, not twice.
+      if (std::none_of(cssFiles.begin(), cssFiles.end(), [&](const std::string& listed) {
+            return listed == filePath || ZipFile::isEscapedName(filePath, listed);
+          })) {
         LOG_DBG("EBP", "Discovered CSS file via ZIP enumeration: %.*s", (int)filePath.size(), filePath.data());
         cssFiles.push_back(std::string{filePath});
       }

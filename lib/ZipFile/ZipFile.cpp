@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstddef>
 #include <cstring>
 #include <mutex>
@@ -454,7 +455,7 @@ class LookupWindow {
   size_t size_ = 0;
 };
 
-enum class NameMatch : uint8_t { None, Exact, IgnoringCase };
+enum class NameMatch : uint8_t { None, Exact, IgnoringCase, Escaped };
 
 // How an entry's name compares with `target` (already normalised: forward slashes, no leading
 // slash), the entry's name normalised the same way on the fly. No allocation: the old lookup built
@@ -475,6 +476,26 @@ NameMatch matchEntryName(const char* name, size_t len, const std::string& target
     }
   }
   return exact ? NameMatch::Exact : NameMatch::IgnoringCase;
+}
+
+// The byte that the escape at `p` stands for ("%20": a space); -1 when none starts there.
+int escapedByte(const char* const p, const char* const end) {
+  const auto digit = [](const char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+  };
+  if (end - p < 3 || *p != '%') return -1;
+  const int high = digit(p[1]);
+  const int low = digit(p[2]);
+  return high < 0 || low < 0 ? -1 : high << 4 | low;
+}
+
+// Whether a name can have escapes at all: it holds more than the characters no address has to escape (RFC 3986, 2.3).
+bool canBeEscaped(const std::string& target) {
+  return std::any_of(target.begin(), target.end(), [](const char c) {
+    return !std::isalnum(static_cast<unsigned char>(c)) && strchr("/-._~", c) == nullptr;
+  });
 }
 
 // A table-full of spine items a walk: the stat a chapter is opened with, and nothing besides.
@@ -528,6 +549,34 @@ const ZipFile::StatTarget* ZipFile::StatTarget::find(const StatTarget* const beg
   return it != end && it->hash == key.hash && it->len == key.len ? it : nullptr;
 }
 
+bool ZipFile::isEscapedName(const std::string_view entry, const std::string_view path) {
+  const auto isSlash = [](const char c) { return c == '/' || c == '\\'; };
+  const char* const end = entry.data() + entry.size();
+  const char* name = std::find_if_not(entry.data(), end, isSlash);
+  const char* wanted = path.data();
+  const char* const wantedEnd = wanted + path.size();
+  if (end - name <= wantedEnd - wanted) return false;
+  const auto samePart = [&](const char* const partEnd, const char* const wantedPartEnd, const bool decoded) {
+    const char* n = name;
+    const char* w = wanted;
+    for (; n != partEnd && w != wantedPartEnd; ++w) {
+      const int byte = decoded ? escapedByte(n, partEnd) : -1;
+      const int c = byte >= 0 ? byte : static_cast<unsigned char>(*n);
+      if (std::tolower(c) != std::tolower(static_cast<unsigned char>(*w))) return false;
+      n += byte >= 0 ? 3 : 1;
+    }
+    return n == partEnd && w == wantedPartEnd;
+  };
+  while (true) {
+    const char* const partEnd = std::find_if(name, end, isSlash);
+    const char* const wantedPartEnd = std::find(wanted, wantedEnd, '/');
+    if (!samePart(partEnd, wantedPartEnd, true) && !samePart(partEnd, wantedPartEnd, false)) return false;
+    if (partEnd == end || wantedPartEnd == wantedEnd) return partEnd == end && wantedPartEnd == wantedEnd;
+    name = partEnd + 1;
+    wanted = wantedPartEnd + 1;
+  }
+}
+
 ZipFile::Lookup ZipFile::lookUp(const char* filename, FileStatSlim* fileStat) {
   // A card fails a read now and then, and the callers lay out, compile and record by the answer.
   const Lookup first = lookUpOnce(filename, fileStat);
@@ -557,13 +606,16 @@ ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat
 
   // From the cursor (just past the previous match) to the end, then from the start up to the
   // cursor: the entry wanted next is often the one after the last. The first entry that matches
-  // exactly or ignoring case wins.
+  // exactly or ignoring case wins. Only when none does in the whole directory, and the name can have
+  // escapes, a second walk looks for one that has them in the archive (isEscapedName): a book whose
+  // names are right never pays for it.
   const uint32_t startPos = lastCentralDirPosValid ? lastCentralDirPos : zipDetails.centralDirOffset;
   const LookupWindow window(lookupScratch_);
   serialization::BufferedFileReader in(file, window.data(), window.size());
-  in.seek(startPos);
-  ZIP_SCAN_STAT_WALK();
+  bool whole = true;  // the card gave all of the directory
   bool found = false;
+  bool wrapped = false;
+  bool escaped = false;
 #ifdef BENCH_EXTRACT_PROFILE
   uint32_t scanned = 0;
 #endif
@@ -571,10 +623,12 @@ ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat
 #ifdef BENCH_EXTRACT_PROFILE
     ++scanned;
 #endif
-    const NameMatch m = matchEntryName(r.name, r.nameLen, target);
+    const NameMatch m = escaped ? (isEscapedName({r.name, r.nameLen}, target) ? NameMatch::Escaped : NameMatch::None)
+                                : matchEntryName(r.name, r.nameLen, target);
     if (m == NameMatch::None) return true;
-    if (m == NameMatch::IgnoringCase) {
-      LOG_DBG("ZIP", "lookUp: case-insensitive match for %s => %.*s", filename, static_cast<int>(r.nameLen), r.name);
+    if (m != NameMatch::Exact) {
+      LOG_DBG("ZIP", "lookUp: %s match for %s => %.*s", escaped ? "escaped" : "case-insensitive", filename,
+              static_cast<int>(r.nameLen), r.name);
     }
     *fileStat = r.stat;
     lastCentralDirPos = r.next;
@@ -582,11 +636,20 @@ ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat
     found = true;
     return false;
   };
-  bool whole = walkCentralDirectory(in, match);
-  const bool wrapped = !found && startPos != zipDetails.centralDirOffset;
-  if (wrapped) {
-    in.seek(zipDetails.centralDirOffset);
-    whole = walkCentralDirectory(in, match, startPos) && whole;
+  const auto walk = [&] {
+    ZIP_SCAN_STAT_WALK();
+    in.seek(startPos);
+    whole = walkCentralDirectory(in, match);
+    wrapped = !found && startPos != zipDetails.centralDirOffset;
+    if (wrapped) {
+      in.seek(zipDetails.centralDirOffset);
+      whole = walkCentralDirectory(in, match, startPos) && whole;
+    }
+  };
+  walk();
+  if (!found && whole && canBeEscaped(target)) {
+    escaped = true;
+    walk();
   }
 
   if (found) {

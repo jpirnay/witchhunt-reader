@@ -44,6 +44,7 @@ struct ZipCardError : testing::Test {
     HalFile::failOneReadFrom = -1;
     HalFile::failReadAt = -1;
     HalFile::failReadAtTimes = -1;
+    HalFile::failReadIn = -1;
     HalFile::failSeekAt = -1;
     HalStorage::failReadOpens = false;
   }
@@ -100,6 +101,37 @@ TEST_F(ZipCardError, AnErrorAfterTheWrapCountsToo) {
   EXPECT_EQ(zip.lookUp("img/10.png", &stat), Lookup::Unreadable);
   noFaults();
   EXPECT_EQ(zip.lookUp("img/10.png", &stat), Lookup::Found) << "the card answers again";
+}
+
+// A name with its escapes in the archive too ("a%20b.png") is taken when no entry has the name itself. The part that
+// was not read may have that one.
+TEST_F(ZipCardError, ANameWithEscapesIsNotTakenForOneThatWasNotRead) {
+  std::vector<test_zip::EntrySpec> entries = {{"img/a%20b.png", "escaped"}};
+  for (int i = 10; i < 70; ++i) entries.push_back({"img/" + std::to_string(i) + ".png", "data"});
+  entries.push_back({"img/a b.png", "the one"});
+  test_zip::writeZip(path, entries);
+  ZipFile zip{path};
+  ASSERT_NE(zip.loadDetails(), nullptr);
+  EXPECT_EQ(ask("img/a b.png"), Lookup::Found);
+  HalFile::failReadAt = static_cast<long>(zip.details().centralDirOffset + 1024);
+  EXPECT_EQ(ask("img/a b.png"), Lookup::Unreadable);
+}
+
+TEST_F(ZipCardError, AnErrorWhileLookingForEscapesCountsToo) {
+  std::vector<test_zip::EntrySpec> entries;
+  for (int i = 10; i < 70; ++i) entries.push_back({"img/" + std::to_string(i) + ".png", "data"});
+  entries.push_back({"img/a%20b.png", "escaped"});
+  test_zip::writeZip(path, entries);
+  // Each read of the two walks fails once in turn. The lookup is made once more then, and finds the entry; had the
+  // error passed for "not there", it would not.
+  int failed = 0;
+  for (long n = 1;; ++n) {
+    HalFile::failReadIn = n;
+    EXPECT_EQ(ask("img/a b.png"), Lookup::Found) << "read " << n;
+    if (HalFile::failReadIn != -1) break;  // the lookup has fewer reads
+    ++failed;
+  }
+  EXPECT_GE(failed, 8) << "four kilobytes of directory, walked twice";
 }
 
 // A damaged archive is not a card error: what a caller keeps about it is right at every open.
