@@ -11,7 +11,10 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
@@ -53,6 +56,38 @@ std::string freshCacheDir() {
   fs::create_directories(dir);
   return dir.string();
 }
+
+// A section file, and the places its header gives. They are where Section.cpp's namespace header has them.
+struct SectionBytes {
+  static constexpr size_t kIds = 28;         // header::kAnchorMap
+  static constexpr size_t kParagraphs = 36;  // header::kParagraphLut
+  std::string name;
+  std::string bytes;
+
+  explicit SectionBytes(const std::string& cachePath) {
+    for (const auto& entry : fs::recursive_directory_iterator(fs::path(cachePath) / "spines")) {
+      const std::string found = entry.path().filename().string();
+      if (!found.starts_with(std::to_string(kChapter3Spine) + "_") || !found.ends_with(".bin")) continue;
+      EXPECT_TRUE(name.empty()) << "laid out once";
+      name = found;
+      std::ifstream in(entry.path(), std::ios::binary);
+      bytes.assign(std::istreambuf_iterator<char>(in), {});
+    }
+  }
+  uint32_t placeAt(const size_t field) const {
+    uint32_t place = 0;
+    if (field + sizeof(place) <= bytes.size()) memcpy(&place, bytes.data() + field, sizeof(place));
+    return place;
+  }
+};
+
+struct NoRefusals {
+  ~NoRefusals() {
+    HalFile::failReadAt = -1;
+    HalFile::failReadsOf.clear();
+    HalFile::failReadsOfFrom = 0;
+  }
+};
 
 }  // namespace
 
@@ -131,4 +166,85 @@ TEST(TocBoundariesAfterBuild, ASectionBeingLaidOutNamesTheChapterOfEachPageItHas
     }
   }
   EXPECT_GT(chapters.size(), 2u) << "fixture: the build must be asked past the file's first chapter";
+}
+
+// The chapters' pages come from the list of the file's ids. Where the card refused to read it, only the file's first
+// entry was left: it gave every page its name, and Next Section went past all the others. Refused like every other part
+// of the file: the chapter is laid out anew, and the file stays for when the card gives it.
+TEST(TocBoundariesAfterBuild, AListOfIdsTheCardRefusesIsNotAnEmptyOne) {
+  auto epub = std::make_shared<Epub>(kFixture, freshCacheDir());
+  ASSERT_TRUE(epub->load(true));
+  epub->setupCacheDir();
+  GfxRenderer renderer;
+  const auto p = params();
+  ASSERT_TRUE(Section(epub, kChapter3Spine, renderer).createSectionFile(p, {}, /*skipEviction=*/true));
+  const int lastToc = epub->getTocIndexForSpineIndex(kChapter3Spine) + 3;
+
+  const SectionBytes file(epub->getCachePath());
+  const uint32_t ids = file.placeAt(SectionBytes::kIds);
+  const size_t lastId = file.bytes.rfind("the-depths");
+  ASSERT_NE(lastId, std::string::npos);
+  ASSERT_GT(lastId, ids);
+  ASSERT_LT(lastId - ids, 1000u) << "the header's place is the list's";
+
+  const NoRefusals after;
+  for (const bool placeItself : {true, false}) {
+    SCOPED_TRACE(placeItself ? "where the list is" : "the list");
+    if (placeItself) {
+      HalFile::failReadAt = SectionBytes::kIds;
+    } else {
+      HalFile::failReadsOf = file.name;
+      HalFile::failReadsOfFrom = static_cast<long>(lastId);
+    }
+    {
+      Section refused(epub, kChapter3Spine, renderer);
+      EXPECT_FALSE(refused.loadSectionFile(p));
+      EXPECT_EQ(refused.pageCount, 0);
+    }
+    HalFile::failReadAt = -1;
+    HalFile::failReadsOf.clear();
+    Section again(epub, kChapter3Spine, renderer);
+    ASSERT_TRUE(again.loadSectionFile(p)) << "the file stays";
+    ASSERT_TRUE(again.getPageRangeForTocIndex(lastToc).has_value());
+    EXPECT_GT(again.getPageRangeForTocIndex(lastToc)->startPage, 0);
+  }
+}
+
+// What a page starts with is read from the file at every question. A refused read left the answer of another page, or
+// what the stack held: a bookmark, a link back or the position sent to the server was made of it.
+TEST(TocBoundariesAfterBuild, APlaceTheCardRefusesIsNotKnown) {
+  auto epub = std::make_shared<Epub>(kFixture, freshCacheDir());
+  ASSERT_TRUE(epub->load(true));
+  epub->setupCacheDir();
+  GfxRenderer renderer;
+  Section section(epub, kChapter3Spine, renderer);
+  ASSERT_TRUE(section.createSectionFile(params(), {}, /*skipEviction=*/true));
+  ASSERT_GT(section.pageCount, 2);
+  const auto page = static_cast<uint16_t>(section.pageCount - 1);
+  const auto start = section.getVisibleTextOffsetForPage(page);
+  const auto paragraph = section.getParagraphIndexForPage(page);
+  ASSERT_TRUE(start && paragraph && *start > 0);
+  ASSERT_EQ(section.getPageForVisibleTextOffset(*start), page);
+  ASSERT_TRUE(section.getPageForParagraphIndex(*paragraph).has_value());
+  ASSERT_TRUE(section.getPageForAnchor("the-reef").has_value());
+
+  const SectionBytes file(epub->getCachePath());
+  const NoRefusals after;
+  // Behind the count, the first page's entry and half of the second one's.
+  HalFile::failReadsOf = file.name;
+  HalFile::failReadsOfFrom = static_cast<long>(file.placeAt(SectionBytes::kParagraphs)) + 2 + 8 + 4;
+  EXPECT_EQ(section.getVisibleTextOffsetForPage(page), std::nullopt);
+  EXPECT_EQ(section.getParagraphIndexForPage(page), std::nullopt);
+  EXPECT_EQ(section.getParagraphIndexForPage(1), std::nullopt);
+  EXPECT_EQ(section.getVisibleTextOffsetAfterPage(1), std::nullopt);
+  EXPECT_EQ(section.getPageForVisibleTextOffset(*start), std::nullopt);
+  EXPECT_EQ(section.getPageForParagraphIndex(*paragraph), std::nullopt);
+  HalFile::failReadsOf.clear();
+  for (const size_t field : {SectionBytes::kIds, SectionBytes::kParagraphs}) {
+    HalFile::failReadAt = static_cast<long>(field);
+    if (field == SectionBytes::kIds) EXPECT_EQ(section.getPageForAnchor("the-reef"), std::nullopt);
+    if (field == SectionBytes::kParagraphs) EXPECT_EQ(section.getVisibleTextOffsetForPage(page), std::nullopt);
+    HalFile::failReadAt = -1;
+  }
+  EXPECT_EQ(section.getVisibleTextOffsetForPage(page), start) << "the card gives it again";
 }

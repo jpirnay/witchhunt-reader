@@ -182,7 +182,8 @@ class Section {
   // (carriesPrevious; carriesHeadingFile). In the same padding.
   bool carriesHeading_ = false;
 
-  void buildTocBoundariesFromFile(FsFile& f, bool whole);  // whole: not a chapter cut short
+  // whole: not a chapter cut short. False, and no boundaries, where the card refuses the ids.
+  bool buildTocBoundariesFromFile(FsFile& f, bool whole);
   // The page of an id, from the one the finished file has for it.
   uint16_t pageOfId(uint16_t recorded, bool whole) const;
   void findPageLabelMap(FsFile& f);
