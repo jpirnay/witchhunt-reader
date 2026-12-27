@@ -602,7 +602,7 @@ TEST(CutChapterRebuild, BookmarksStayOnTheirPagesWhenTheChapterGetsLonger) {
   ASSERT_TRUE(built);
   ASSERT_GT(section->pageCount, cutPages);
   StarAnchoring::settleKnown(store, *section, 0);
-  ASSERT_EQ(store.getAnchors().size(), cutPages);
+  ASSERT_EQ(store.count(), cutPages);
   for (uint16_t pg = 0; pg < section->pageCount; ++pg) {
     EXPECT_EQ(store.has(0, pg), pg < cutPages) << "page " << pg;
   }

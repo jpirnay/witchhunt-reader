@@ -232,7 +232,7 @@ Arena instances:
 | Font selector previews | lent framebuffer | the framebuffer size | one preview font | `FontSelectionActivity::lendPreviewArena`, `SdCardFont::useArena` |
 | Dictzip lookup | lent framebuffer | the framebuffer size | one dictionary lookup | `LentLookupScratch` (`DictionaryWordSelectActivity`), `Dictionary::useInflateArena` |
 | Book search | lent framebuffer | the framebuffer size | one chapter | `BookSearchActivity` (`BookSearch::ChapterSearch`) |
-| Bookmark text anchors | lent framebuffer | the framebuffer size | one chapter parse | `ScratchLend` in `EpubReaderActivity`, `StarAnchoring::parseNext` / `textOffset` (`ChapterXPathIndexer`) |
+| Bookmark text anchors | lent framebuffer | the framebuffer size | one chapter parse | `ScratchLend` in `EpubReaderActivity`, `StarAnchoring::parse` / `textOffset` (`ChapterXPathIndexer`) |
 | TrueType miss memory | a build's arena, lent | the scratch block and page cache (§9.7) | one glyph lookup | `glyph_miss::Scope`: `Section::stepSectionBuild`, `EpubReaderActivity::displayBuildPage`, the ladder's light relief |
 | Word-shaping cache | the free tail of a lent build arena | `WordShapeCache::kWordCacheBytes` (16 KB), 128 sets of two 64 B ways; 128 KB on the S3 boards' 256 KB PSRAM arena (`kLargeWordCacheBytes`) | one parse, emptied whenever an allocation reaches it | `WordShapeCache`, owned by `ChapterHtmlSlimParser` |
 

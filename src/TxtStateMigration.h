@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <functional>
 
-class BookmarkStore;
 class Epub;
 
 // The reading state a TXT or a Markdown file was left with by the reader that laid it out line by line, turned into
@@ -24,11 +23,11 @@ struct Jump {
 };
 
 // Before the reader reads the state of `epub`, a loaded text file. `jump`, where given, follows the bookmark it names.
-// `moving` gets the bookmarks at their new places before they are saved, for the global index: after a power cut
-// between the two, its places are the ones the next open gives the bookmarks, not pages that no bookmark has any more.
+// `moving` is called before the bookmarks' file changes, for the list of all books' bookmarks: it has them at their old
+// places.
 //
 // False when a file it goes by is there and could not be read (a card error): nothing is moved, the next open tries
 // again, and the place in progress.bin is not to be written over until then.
-bool run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkStore&)>& moving);
+bool run(const Epub& epub, Jump* jump, const std::function<void()>& moving);
 
 }  // namespace TxtStateMigration

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <FailedSaves.h>
+#include <BufferedFileIO.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -9,9 +9,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "Bookmark.h"
 
@@ -41,137 +42,141 @@ inline constexpr size_t kMaxXPathBytes = 512;
 inline constexpr size_t kMinAnchorBytesV3 = sizeof(uint32_t) + 2 * sizeof(uint16_t);
 inline constexpr size_t kMinAnchorBytes = kMinAnchorBytesV3 + sizeof(uint8_t) + sizeof(uint32_t);
 
-template <typename T>
-bool readPod(FsFile& f, T& value) {
+// ---- Files read and written from front to back
+
+// The names are FsFile's, so what reads a record reads it from either. The fields of a record are a few bytes each, and
+// a change reads one file while it writes another: taken from the card one by one, each field had both files change
+// places in SdFat's one-sector cache.
+class CardIn {
+ public:
+  explicit CardIn(const size_t window = 2048) : window(window) {}
+
+  bool open(const std::string& path) {
+    if (!Storage.openFileForRead("BKM", path, file)) return false;
+    bytes = static_cast<size_t>(file.available());
+    in.emplace(file, window);
+    return true;
+  }
+  void close() {
+    in.reset();
+    file.close();
+  }
+  int read(void* const to, const size_t count) { return in->read(to, count) ? static_cast<int>(count) : -1; }
+  [[nodiscard]] size_t position() const { return in->position(); }
+  [[nodiscard]] size_t available() const { return bytes - std::min<size_t>(bytes, in->position()); }
+  bool seekSet(const size_t to) { return to <= bytes && in->seek(static_cast<uint32_t>(to)); }
+  bool seekCur(const int64_t by) { return seekSet(static_cast<size_t>(static_cast<int64_t>(position()) + by)); }
+
+ private:
+  const size_t window;
+  FsFile file;
+  size_t bytes = 0;
+  std::optional<serialization::BufferedFileReader> in;
+};
+
+class CardOut {
+ public:
+  bool open(const char* const module, const std::string& path) {
+    if (!Storage.openFileForWrite(module, path.c_str(), file)) return false;
+    out.emplace(file, 2048);
+    return true;
+  }
+  size_t write(const void* const from, const size_t count) { return out->write(from, count) ? count : 0; }
+  [[nodiscard]] size_t position() const { return out->position(); }
+  // Over what was written at `at`, and the last there is to write.
+  bool writeOver(const size_t at, const void* const from, const size_t count) {
+    return out->flush() && file.seekSet(at) && file.write(static_cast<const uint8_t*>(from), count) == count;
+  }
+  // False when the card did not take all of it.
+  bool close() {
+    const bool written = out->flush();
+    out.reset();
+    return file.close() && written;
+  }
+
+ private:
+  FsFile file;
+  std::optional<serialization::BufferedFileWriter> out;
+};
+
+// The next `count` bytes of one in the other.
+bool copyBytes(CardIn& from, CardOut& to, size_t count);
+
+// ---- Records
+
+template <typename In, typename T>
+bool readPod(In& f, T& value) {
   return f.read(reinterpret_cast<uint8_t*>(&value), sizeof(value)) == static_cast<int>(sizeof(value));
 }
 
 // Why a read came up short: a file that ends early has nothing left, one the card failed on still has (SdFat's read
 // stops at the block it could not get).
-inline ReadResult shortRead(const FsFile& f) {
+template <typename In>
+ReadResult shortRead(const In& f) {
   return f.available() > 0 ? ReadResult::Unreadable : ReadResult::Damaged;
 }
 
-template <typename T>
-bool writePod(FsFile& f, const T& value) {
+template <typename Out, typename T>
+bool writePod(Out& f, const T& value) {
   return f.write(reinterpret_cast<const uint8_t*>(&value), sizeof(value)) == sizeof(value);
 }
 
 // A 16-bit length and that many bytes.
-inline ReadResult readString(FsFile& f, std::string& out, const size_t maxBytes) {
+template <typename In>
+ReadResult readString(In& f, std::string& out, const size_t maxBytes) {
   uint16_t length = 0;
   if (!readPod(f, length)) return shortRead(f);
   out.clear();
   if (length == 0) return ReadResult::Ok;
-  if (length > maxBytes || length > f.available()) return ReadResult::Damaged;
+  if (length > maxBytes || length > static_cast<size_t>(f.available())) return ReadResult::Damaged;
   if (!heapReserveFor(out, length)) return ReadResult::NoMemory;
   out.resize(length);
   return f.read(reinterpret_cast<uint8_t*>(&out[0]), length) == length ? ReadResult::Ok : shortRead(f);
 }
 
-inline bool writeString(FsFile& f, const std::string& s, const size_t maxBytes) {
+template <typename Out>
+bool writeString(Out& f, const std::string& s, const size_t maxBytes) {
   const auto length = static_cast<uint16_t>(std::min(s.size(), maxBytes));
   if (!writePod(f, length)) return false;
   return length == 0 || f.write(reinterpret_cast<const uint8_t*>(s.data()), length) == length;
 }
 
-inline ReadResult readBookmark(FsFile& f, Bookmark& bookmark, const bool named = true) {
+template <typename In>
+ReadResult readBookmark(In& f, Bookmark& bookmark, const bool named = true) {
   if (!readPod(f, bookmark.spineIndex) || !readPod(f, bookmark.pageNumber)) return shortRead(f);
   bookmark.name.clear();
   return named ? readString(f, bookmark.name, kMaxNameBytes) : ReadResult::Ok;
 }
 
-inline bool writeBookmark(FsFile& f, const Bookmark& bookmark) {
+template <typename Out>
+bool writeBookmark(Out& f, const Bookmark& bookmark) {
   return writePod(f, bookmark.spineIndex) && writePod(f, bookmark.pageNumber) &&
          writeString(f, bookmark.name, kMaxNameBytes);
 }
 
-// What follows each bookmark in a book's bookmarks.bin from version 3 on (`withOffset`: version 4); the session-only
-// fields are not stored. A version 3 anchor has no offset: its XPath finds the text, once.
-inline ReadResult readStarAnchor(FsFile& f, StarAnchor& anchor, const bool withOffset = true) {
-  if (!readPod(f, anchor.layout) || !readPod(f, anchor.pageCount)) return shortRead(f);
-  const ReadResult xpath = readString(f, anchor.xpath, kMaxXPathBytes);
-  if (xpath != ReadResult::Ok || !withOffset) return xpath;
-  if (!readPod(f, anchor.offsetFormat) || !readPod(f, anchor.offset)) return shortRead(f);
-  return ReadResult::Ok;
-}
+// ---- Replacing a file
 
-inline bool writeStarAnchor(FsFile& f, const StarAnchor& anchor) {
-  if (!writePod(f, anchor.layout) || !writePod(f, anchor.pageCount)) return false;
-  // Never cut (kMaxXPathBytes): one too long is written as none.
-  const bool xpath =
-      anchor.xpath.size() > kMaxXPathBytes ? writePod(f, uint16_t{0}) : writeString(f, anchor.xpath, kMaxXPathBytes);
-  return xpath && writePod(f, anchor.offsetFormat) && writePod(f, anchor.offset);
-}
-
-// What bookmarks.bin has behind its last bookmark: blocks that older firmware, which reads as many bookmarks as the
-// count says and closes the file, does not see. A higher FILE_VERSION instead would lose every bookmark there: a
-// version it does not know reads as no bookmarks, and its next save writes over them. It saves without these blocks.
-// A block is u8 kind (never 0), u16 length and that many bytes, so one of a kind not known here is passed over.
-// One kind so far, kPicturePages: per star that says it (StarAnchor::picture) its place in the list, `picture` and
-// `pictures`, a u16 each.
-inline constexpr uint8_t kPicturePages = 1;
-inline constexpr size_t kPicturePageBytes = 3 * sizeof(uint16_t);
-
-inline bool saysPicture(const StarAnchor& anchor) { return anchor.picture != StarAnchor::kPictureNotSaid; }
-
-// onPicture(place in the list, picture, pictures) for each of the `stars` bookmarks that says it. Damaged where a block
-// is cut off or says something impossible, which costs no bookmark: what it says of a star that is there stands, the
-// rest is left. Unreadable where the card failed, as for a bookmark.
-template <typename OnPicture>
-ReadResult readBlocks(FsFile& f, const size_t stars, OnPicture&& onPicture) {
-  while (f.available() > 0) {
-    uint8_t kind = 0;
-    uint16_t length = 0;
-    if (!readPod(f, kind) || !readPod(f, length)) return shortRead(f);
-    if (kind == 0) return ReadResult::Damaged;
-    for (; kind == kPicturePages && length >= kPicturePageBytes; length -= kPicturePageBytes) {
-      uint16_t star = 0;
-      uint16_t picture = 0;
-      uint16_t pictures = 0;
-      if (!readPod(f, star) || !readPod(f, picture) || !readPod(f, pictures)) return shortRead(f);
-      if (star < stars) onPicture(static_cast<size_t>(star), picture, pictures);
-    }
-    if (length > f.available()) return ReadResult::Damaged;
-    if (length > 0 && !f.seekCur(length)) return ReadResult::Unreadable;
-  }
-  return ReadResult::Ok;
-}
-
-// Nothing where no star says it.
-inline bool writePicturePages(FsFile& f, const std::vector<StarAnchor>& anchors) {
-  const auto count = static_cast<size_t>(std::count_if(anchors.begin(), anchors.end(), saysPicture));
-  if (count == 0) return true;
-  bool ok = writePod(f, kPicturePages) && writePod(f, static_cast<uint16_t>(count * kPicturePageBytes));
-  for (size_t i = 0; ok && i < anchors.size(); i++) {
-    if (!saysPicture(anchors[i])) continue;
-    ok = writePod(f, static_cast<uint16_t>(i)) && writePod(f, anchors[i].picture) && writePod(f, anchors[i].pictures);
-  }
-  return ok;
-}
-
-// A new file for `path`, written beside it: a write that fails, or a card that fills, leaves the old one standing.
+// A new file for `path`, written beside it by `write(CardOut&)`: a write that fails, or a card that fills, leaves the
+// old one standing.
 template <typename Write>
 bool writeNewFile(const char* module, const std::string& path, Write&& write) {
   const std::string part = path + ".part";
-  FsFile f;
-  if (!Storage.openFileForWrite(module, part.c_str(), f)) {
-    FailedSaves::note();
-    return false;
-  }
+  CardOut f;
+  if (!f.open(module, part)) return false;
   const bool written = std::forward<Write>(write)(f);
   const bool closed = f.close();
   if (written && closed) return true;
   Storage.remove(part.c_str());
-  FailedSaves::note();
   return false;
 }
 
-// Gives the file writeNewFile() wrote the place of the old one.
+// The file writeNewFile() wrote is not wanted after all.
+inline void dropNewFile(const std::string& path) { Storage.remove((path + ".part").c_str()); }
+
+// Gives it the place of the old one.
 inline bool putNewFile(const std::string& path) {
-  const std::string part = path + ".part";
-  if (FileReplace::replaceOwn(part.c_str(), path.c_str())) return true;
-  Storage.remove(part.c_str());
+  if (FileReplace::replaceOwn((path + ".part").c_str(), path.c_str())) return true;
+  dropNewFile(path);
   return false;
 }
 
@@ -180,87 +185,131 @@ bool replaceFile(const char* module, const std::string& path, Write&& write) {
   return writeNewFile(module, path, std::forward<Write>(write)) && putNewFile(path);
 }
 
-// A book's own file, in its cache folder.
-inline std::string starsPath(const std::string& cacheDir) { return cacheDir + "/bookmarks.bin"; }
-// Not raised for more: older firmware reads a higher one as no bookmarks (kPicturePages).
-// 4: the anchor's offset and its format. 3: a StarAnchor after each bookmark (layout, page count, XPath). 2: names.
-// 1: spine and page.
-inline constexpr uint8_t kStarsVersion = 4;
-inline constexpr uint16_t kMaxStars = 1000;
+// Keeps a copy of a damaged file that is about to be replaced by what could be read of it, under the first of the names
+// RecordFile::setAside() gives that is free; past those none. A copy, for with the file itself out of the way a power
+// cut before the new one is there would leave no bookmarks. False when the card did not give the file or take the copy.
+bool keepDamaged(const std::string& path);
 
-// The bookmarks of that file one by one, in any version: for BookmarkStore, which keeps them, and for what needs each
-// only once.
+// ---- A book's own file, in its cache folder
+
+inline std::string starsPath(const std::string& cacheDir) { return cacheDir + "/bookmarks.bin"; }
+
+// 5: as 4, for more bookmarks than kMostOfVersion4. 4: the anchor's offset and its format. 3: a StarAnchor after each
+// bookmark (layout, page count, XPath). 2: names. 1: spine and page.
+//
+// Older firmware takes a file that says more than 1,000 bookmarks for a damaged one and writes over it. A version it
+// does not know it leaves alone (from 2.60.0-rc.3 on) or takes for no bookmarks. So only a file it does not read
+// anyway gets the higher number: a smaller one with it would lose every bookmark there.
+inline constexpr uint8_t kStarsVersion = 5;
+inline constexpr uint16_t kMostOfVersion4 = 1000;
+// As many as the count in the file can say.
+inline constexpr size_t kMostStars = UINT16_MAX;
+
+inline bool saysPicture(const StarAnchor& anchor) { return anchor.picture != StarAnchor::kPictureNotSaid; }
+
+// What bookmarks.bin has behind its last bookmark: blocks that older firmware, which reads as many bookmarks as the
+// count says and closes the file, does not see, and saves without. A block is u8 kind (never 0), u16 length and that
+// many bytes, so one of a kind not known here is passed over. One kind so far, kPicturePages: per star that says it
+// (StarAnchor::picture) its place in the list, `picture` and `pictures`, a u16 each, in the order of the list.
+inline constexpr uint8_t kPicturePages = 1;
+inline constexpr size_t kPicturePageBytes = 3 * sizeof(uint16_t);
+
+// What those blocks say, for bookmarks asked for in their order. Damaged where a block is cut off or says something
+// impossible costs no bookmark: what was said before it stands.
+class PictureReader {
+ public:
+  // The blocks start at `at` in the file, behind `stars` bookmarks.
+  ReadResult open(const std::string& path, uint32_t at, size_t stars);
+  // Puts what is said of `star` into `anchor`. Not Ok where the card failed.
+  ReadResult read(size_t star, StarAnchor& anchor);
+
+ private:
+  struct Entry {
+    uint16_t star;
+    uint16_t picture;
+    uint16_t pictures;
+  };
+  static_assert(sizeof(Entry) == kPicturePageBytes);
+
+  CardIn f{256};
+  size_t stars = 0;
+  size_t left = 0;  // of the block
+  bool isOver = true;
+  std::optional<Entry> entry;
+
+  ReadResult next();
+};
+
+// The bookmarks of a book's file one by one, in any version.
 class StarReader {
  public:
   // Ok with no bookmarks for a book that has no file. Damaged: nothing in it stands, and it may be written over.
-  ReadResult open(const std::string& path) {
-    FileReplace::recover(path.c_str());
-    if (!Storage.openFileForRead("BKM", path, f)) {
-      if (FileReplace::isMissing(path.c_str())) return ReadResult::Ok;
-      LOG_ERR("BKM", "Cannot open the bookmarks file");
-      return ReadResult::Unreadable;
-    }
-    uint16_t said = 0;
-    if (!readPod(f, version) || !readPod(f, said)) {
-      LOG_ERR("BKM", "Cannot read the bookmarks file");
-      return shortRead(f);
-    }
-    if (version < 1 || version > kStarsVersion) {
-      // A newer firmware's bookmarks stay for it; no firmware wrote a 0.
-      LOG_ERR("BKM", "The bookmarks file has version %u", static_cast<unsigned>(version));
-      return version < 1 ? ReadResult::Damaged : ReadResult::Newer;
-    }
-    if (said > kMaxStars) {
-      LOG_ERR("BKM", "Invalid bookmark count: %u", static_cast<unsigned>(said));
-      return ReadResult::Damaged;
-    }
-    // A count the file cannot hold is damage, and what it can hold is all there is to read.
-    const size_t recordBytes =
-        (version >= 2 ? kMinRecordBytes : 2 * sizeof(uint16_t)) + (version >= 4   ? kMinAnchorBytes
-                                                                   : version >= 3 ? kMinAnchorBytesV3
-                                                                                  : 0);
-    stars = std::min<size_t>(said, static_cast<size_t>(f.available()) / recordBytes);
-    isWhole = stars == said;
-    return ReadResult::Ok;
-  }
+  // `picturesAt`: end() of an earlier walk to the last bookmark, for a reader that is to say each one's picture too.
+  ReadResult open(const std::string& path, uint32_t picturesAt = 0);
 
   // How many there are, if none of them is damaged.
   [[nodiscard]] size_t count() const { return stars; }
-
+  // The file says more than count(), which is all it has room for: it is damaged.
+  [[nodiscard]] bool saysMore() const { return !isWhole; }
   // The next of count() bookmarks. Both may be those of the call before. Damaged: the ones before it stand.
-  ReadResult next(Bookmark& bookmark, StarAnchor& anchor) {
-    ReadResult result = readBookmark(f, bookmark, version >= 2);
-    if (result == ReadResult::Ok && version >= 3) result = readStarAnchor(f, anchor, version >= 4);
-    switch (result) {
-      case ReadResult::Ok:
-        ++given;
-        break;
-      case ReadResult::Damaged:
-        LOG_ERR("BKM", "Damaged bookmarks file at entry %u", static_cast<unsigned>(given));
-        break;
-      default:
-        LOG_ERR("BKM", "%s at entry %u", result == ReadResult::NoMemory ? "Not enough memory" : "Card error",
-                static_cast<unsigned>(given));
-        break;
-    }
-    return result;
-  }
+  ReadResult next(Bookmark& bookmark, StarAnchor& anchor);
 
-  // After the last bookmark: readBlocks(). Behind a file cut off or damaged before them there are none.
-  template <typename OnPicture>
-  ReadResult readPictures(OnPicture&& onPicture) {
-    if (version < 4 || !isWhole || given != stars) return ReadResult::Ok;
-    const ReadResult result = readBlocks(f, stars, std::forward<OnPicture>(onPicture));
-    if (result == ReadResult::Unreadable) LOG_ERR("BKM", "Card error behind the bookmarks");
-    return result;
+  // Where the next one starts.
+  [[nodiscard]] uint32_t position() const { return static_cast<uint32_t>(f.position()); }
+  // Goes on with bookmark `star`, which starts at `at`. Not for a reader that says the pictures.
+  bool goTo(size_t star, uint32_t at);
+  // After the last bookmark: where the blocks behind it start. 0: there are none, or none that stand, behind a file cut
+  // off or damaged before them.
+  [[nodiscard]] uint32_t end() const {
+    return version >= 4 && isWhole && given == stars && f.available() > 0 ? position() : 0;
   }
 
  private:
-  FsFile f;
+  CardIn f;
+  std::optional<PictureReader> pictures;
   uint8_t version = 0;
   size_t stars = 0;
-  bool isWhole = false;
+  bool isWhole = true;  // it has room for as many as it says
   size_t given = 0;
+};
+
+// Writes a new file for a book's bookmarks, one after the other: any number, and any number of pictures.
+class StarWriter {
+ public:
+  // `path`: of the book's file, not of the new one behind `to`. `expected`: how many there will be; another number
+  // costs one more access to the card.
+  StarWriter(CardOut& to, const std::string& path, size_t expected);
+  ~StarWriter();
+  StarWriter(const StarWriter&) = delete;
+  StarWriter& operator=(const StarWriter&) = delete;
+
+  bool add(const Bookmark& bookmark, const StarAnchor& anchor);
+  // After the last one: what goes behind and in front of them. False when the card did not take all of it.
+  bool finish();
+  [[nodiscard]] size_t count() const { return stars; }
+  // Where the next one starts. After finish(): as StarReader::end().
+  [[nodiscard]] uint32_t position() const { return static_cast<uint32_t>(to.position()); }
+  [[nodiscard]] uint32_t end() const { return picturesAt; }
+
+ private:
+  // The pictures wait for the last bookmark, behind which they go: this many bytes here, the rest in a file of its own.
+  static constexpr size_t kHeldBytes = 128 * kPicturePageBytes;
+
+  CardOut& to;
+  const size_t expected;
+  bool isOk;
+  size_t stars = 0;
+  uint32_t picturesAt = 0;
+  std::unique_ptr<uint8_t[]> held;
+  size_t heldBytes = 0;
+  const std::string sparePath;
+  FsFile spare;
+  bool hasSpare = false;  // on the card, and open to be written
+  size_t spareBytes = 0;
+
+  bool writeHeader(size_t count, bool again);
+  bool addPicture(const StarAnchor& anchor);
+  bool writePictures();
 };
 
 // Every bookmark that stands in the file at `path`: onStar(place in the list, bookmark), false to stop. False when it

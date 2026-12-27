@@ -1,18 +1,19 @@
 #pragma once
 
+#include <HalStorage.h>
+
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <vector>
 
-#include "BookmarkFile.h"
-#include "BookmarkStore.h"
+#include "Bookmark.h"
 
 // The bookmarks of every book in one list.
-// Persisted as /.crosspoint/global_bookmarks.bin; updated from a book's
-// BookmarkStore as the book closes, and reconciled against the filesystem
-// when GlobalBookmarksActivity opens.
+// Persisted as /.crosspoint/global_bookmarks.bin; updated from a book's own
+// file (BookmarkStore) as the book closes, and reconciled against the filesystem
+// when GlobalBookmarksActivity opens. A book that was not closed (a crash, an empty battery) is listed at the first
+// use after the start: noteChange().
 //
 // Never held in RAM. A change writes a new file from the old one, copying the entries it does not touch, and a screen
 // reads the rows it draws (View). The index was loaded whole for either, in one block that grew with the books, and a
@@ -106,19 +107,21 @@ class GlobalBookmarkIndex {
   // Singleton access.
   static GlobalBookmarkIndex& getInstance() { return instance; }
 
-  // Per-book update. Replaces (or removes when empty) the entry for this source path.
-  // Safe to call during BookmarkStore::save() hook.
-  void upsertFromStore(const std::string& sourcePath, const std::string& cacheDir, const std::string& title, bool isTxt,
-                       const std::vector<BookmarkStore::Bookmark>& bookmarks);
-
-  // The same in two steps, for a screen that draws from the file: the new index is written beside the old one, and
+  // A book's entry as the bookmarks in the book's own file have it, passed on one by one: replaced, or gone when there
+  // are none. In two steps, for a screen that draws from the index: the new one is written beside the old one, and
   // put() gives it the old one's place, which is a matter of two renames and done under the render lock. False when
-  // there is nothing to put: the index says so already, or could not be read or written.
-  bool prepare(const Book& book, const std::vector<BookmarkStore::Bookmark>& bookmarks);
-  // The bookmarks the book's own file has, passed on one by one. False too when that file could not be read.
+  // there is nothing to put: the index says so already, or one of the files could not be read or written.
   bool prepareFromCard(const Book& book);
+  // The entry gone, whatever the book's file has.
+  bool prepareRemoval(const std::string& sourcePath);
   // False when the card did not take it: the old index stands.
   bool put();
+
+  // For a book that is open, before its changed bookmarks go into its own file: the index hears of them as the book
+  // closes (listOpenBook()), and a note on the card says so until then. Written once a sitting.
+  void noteChange(const Book& book);
+  // As it closes, its bookmarks saved.
+  void listOpenBook(const Book& book);
 
   // Per-book removal. No-op if not indexed.
   void removeBySourcePath(const std::string& sourcePath);
@@ -127,22 +130,20 @@ class GlobalBookmarkIndex {
   // cache folder its bookmarks are read from. No-op if not indexed.
   void relocate(const std::string& oldPath, const std::string& newPath, const std::string& newCacheDir);
 
-  // Convenience wrapper that pulls bookmarks out of a BookmarkStore and upserts.
-  // Also removes the entry if the store is empty. Does nothing for a store that could not be read.
-  void syncFromStore(const BookmarkStore& store, const std::string& sourcePath, const std::string& cacheDir,
-                     const std::string& title, bool isTxt);
-
   // Walk every entry; look up sourcePath + cacheDir. Drop entries whose source file
   // is missing. Called on GlobalBookmarksActivity entry.
   // Returns true if anything changed.
   bool reconcile();
 
   // Whether any book has a bookmark: from what the last save learned of the file, else from its header, read once and
-  // remembered.
-  [[nodiscard]] bool hasAny() const;
-  // Forget what hasAny() remembers, for a file changed behind the index's back. Nothing in the
-  // firmware writes it except this class, so only the tests need this; a reboot forgets it too.
-  void forgetFileState() { fileState = FileState::Unknown; }
+  // remembered. After a start it lists the book of a note first, as reconcile() does.
+  [[nodiscard]] bool hasAny();
+  // Forget what is remembered of the card, for files changed behind the index's back. Nothing in the
+  // firmware writes them except this class, so only the tests need this; a reboot forgets it too.
+  void forgetFileState() {
+    fileState = FileState::Unknown;
+    note = Note::Unknown;
+  }
 
  private:
   static GlobalBookmarkIndex instance;
@@ -150,14 +151,31 @@ class GlobalBookmarkIndex {
   // Whether the file holds any entry, so that Home, which asks on every entry, reads the card once
   // per boot and not every time.
   enum class FileState : uint8_t { Unknown, Empty, HasEntries };
-  mutable FileState fileState = FileState::Unknown;
-  void noteFileHolds(const bool any) const { fileState = any ? FileState::HasEntries : FileState::Empty; }
+  FileState fileState = FileState::Unknown;
+  void noteFileHolds(const bool any) { fileState = any ? FileState::HasEntries : FileState::Empty; }
 
-  uint16_t preparedCount = 0;  // the entries of the file prepare() wrote
+  // Whether noteChange()'s note is on the card. Unknown until it is looked for, and while the card fails: one that may
+  // be there is another book's, and is neither written over nor removed before that book is listed.
+  enum class Note : uint8_t { Unknown, None, OfOpenBook };
+  Note note = Note::Unknown;
+  void listNotedBook();
+  void removeNote();
 
-  // prepare() for a book with `bookmarks` bookmarks, which `write(to)` writes.
+  uint16_t preparedCount = 0;  // the entries of the file writeNew() wrote
+
+  enum class Prepared : uint8_t {
+    Ready,         // for put()
+    NothingToPut,  // the index says so already
+    Unread,        // the index, or the book's own file
+    Unwritten,
+  };
+  // For a change no screen asked for. Whether the index has it; one the card refused is noted (FailedSaves).
+  bool putIfNeeded(Prepared prepared);
+  // An entry with `bookmarks` bookmarks, which `write(to)` writes; none: it goes.
   template <typename Write>
-  bool prepareEntry(const Book& book, size_t bookmarks, Write&& write);
+  Prepared prepareEntry(const Book& book, size_t bookmarks, Write&& write);
+  Prepared prepareEntryFromCard(const Book& book);
+  Prepared prepareNoEntry(const std::string& sourcePath);
   // Writes the new file beside the old one: `count` entries, whose bytes `body(old, out)` writes.
   template <typename Body>
   bool writeNew(size_t count, Body&& body);

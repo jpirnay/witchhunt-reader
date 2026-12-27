@@ -6,8 +6,8 @@
 
 #include "Bookmark.h"
 
-// One bookmark of a book deleted or renamed in the book's file, for a screen that is not the book's reader: a new file
-// is written from the old one, bookmark by bookmark. BookmarkStore, which the reader has, holds all of them.
+// One bookmark of a book deleted or renamed in the book's file, for a screen that is not the book's reader and knows
+// the bookmark from the list of all books (GlobalBookmarkIndex) only.
 namespace bookmark_file {
 
 // A bookmark as a list shows it.

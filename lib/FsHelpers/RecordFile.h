@@ -32,6 +32,9 @@ enum class Read : uint8_t {
 // Reads the record, a second time when the first one fails.
 Read read(const char* moduleName, const std::string& path, uint8_t* record, size_t capacity, size_t& size);
 
+// What a file set aside has behind its name. BookCache::isReadingState() knows them: clearing a book's cache keeps it.
+inline constexpr const char* const kUnreadSuffixes[] = {".unread", ".unread2", ".unread3"};
+
 // Moves a file that cannot be read out of the way, to <path>.unread, or, where earlier ones are there, .unread2 or
 // .unread3. Past those it is removed. False when the card failed: the file is still there then.
 bool setAside(const char* moduleName, const std::string& path);

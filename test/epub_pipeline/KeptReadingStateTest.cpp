@@ -21,11 +21,7 @@
 #include "Epub.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
-// BookmarkStore::toggle() leaves a bookmark's name to its default, which -Wextra reports.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "src/BookmarkStore.h"
-#pragma GCC diagnostic pop
 #include "src/activities/reader/EpubProgressRecord.h"
 
 namespace fs = std::filesystem;

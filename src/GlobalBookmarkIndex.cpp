@@ -1,21 +1,33 @@
 #include "GlobalBookmarkIndex.h"
 
+#include <FailedSaves.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <Logging.h>
 
 #include <algorithm>
 
+#include "BookmarkFile.h"
+
 GlobalBookmarkIndex GlobalBookmarkIndex::instance;
 
 namespace {
+using bookmark_file::CardIn;
+using bookmark_file::CardOut;
+using bookmark_file::copyBytes;
+using bookmark_file::kMostOfVersion4;
 using bookmark_file::ReadResult;
 using Book = GlobalBookmarkIndex::Book;
 
 constexpr char FILE_PATH[] = "/.crosspoint/global_bookmarks.bin";
-// Its layout is as older firmware reads it, which holds up to 1,000 books and takes a file of more for a damaged one.
+// Its layout is as older firmware reads it, which holds up to 1,000 books and takes a file of more for a damaged one. A
+// book of more than 1,000 bookmarks it takes for damage too: it has the books before it, and its next save writes no
+// others. So such books are behind all the rest.
 constexpr uint8_t FILE_VERSION = 1;
 constexpr uint32_t HEADER_BYTES = sizeof(uint8_t) + sizeof(uint16_t);
+// noteChange(): a version, then the start of an entry, with no bookmarks.
+constexpr char NOTE_PATH[] = "/.crosspoint/bookmarks-due.bin";
+constexpr uint8_t NOTE_VERSION = 1;
 constexpr size_t MAX_FIELD_BYTES = UINT16_MAX;
 // Three empty strings, isTxt and the bookmark count.
 constexpr size_t MIN_ENTRY_BYTES = 3 * sizeof(uint16_t) + 1 + sizeof(uint16_t);
@@ -33,7 +45,8 @@ struct EntryPlace {
   uint16_t bookmarks = 0;
 };
 
-ReadResult readBookHead(FsFile& f, Book& book, EntryPlace& place) {
+template <typename In>
+ReadResult readBookHead(In& f, Book& book, EntryPlace& place) {
   place.span.start = static_cast<uint32_t>(f.position());
   for (std::string* field : {&book.sourcePath, &book.cacheDir, &book.title}) {
     const ReadResult result = bookmark_file::readString(f, *field, MAX_FIELD_BYTES);
@@ -63,7 +76,8 @@ ReadResult skipBookHead(FsFile& f, uint32_t& bookmarks) {
   return ReadResult::Ok;
 }
 
-ReadResult skipBookmarks(FsFile& f, const size_t count) {
+template <typename In>
+ReadResult skipBookmarks(In& f, const size_t count) {
   for (size_t i = 0; i < count; ++i) {
     uint16_t head[3];  // spine, page, the length of the name
     static_assert(sizeof(head) == bookmark_file::kMinRecordBytes);
@@ -79,7 +93,7 @@ ReadResult skipBookmarks(FsFile& f, const size_t count) {
 // The entries from the start of the file on, one by one: onEntry(book, place), false to stop there. Damaged: the
 // entries before the damage were given.
 template <typename OnEntry>
-ReadResult walk(FsFile& f, OnEntry&& onEntry) {
+ReadResult walk(CardIn& f, OnEntry&& onEntry) {
   uint8_t version = 0;
   if (!bookmark_file::readPod(f, version)) return bookmark_file::shortRead(f);
   if (version != FILE_VERSION) return version > FILE_VERSION ? ReadResult::Newer : ReadResult::Damaged;
@@ -104,15 +118,13 @@ ReadResult walk(FsFile& f, OnEntry&& onEntry) {
 template <typename OnEntry>
 bool walkIndex(OnEntry&& onEntry) {
   FileReplace::recover(FILE_PATH);
-  FsFile f;
-  if (!Storage.openFileForRead("GBI", FILE_PATH, f)) {
+  CardIn f;
+  if (!f.open(FILE_PATH)) {
     if (FileReplace::isMissing(FILE_PATH)) return true;
     LOG_ERR("GBI", "Cannot open the global bookmarks file");
     return false;
   }
-  const ReadResult result = walk(f, onEntry);
-  f.close();
-  switch (result) {
+  switch (walk(f, onEntry)) {
     case ReadResult::Ok:
       return true;
     case ReadResult::Damaged:
@@ -131,26 +143,20 @@ bool walkIndex(OnEntry&& onEntry) {
   return false;
 }
 
-bool copy(FsFile& from, const Span span, FsFile& to) {
-  if (span.start >= span.end) return true;
-  if (!from.seekSet(span.start)) return false;
-  uint8_t buffer[256];
-  for (uint32_t at = span.start; at < span.end;) {
-    const size_t bytes = std::min<size_t>(sizeof(buffer), span.end - at);
-    if (from.read(buffer, bytes) != static_cast<int>(bytes) || to.write(buffer, bytes) != bytes) return false;
-    at += bytes;
-  }
-  return true;
+bool copy(CardIn& from, const Span span, CardOut& to) {
+  return span.start >= span.end || (from.seekSet(span.start) && copyBytes(from, to, span.end - span.start));
 }
 
-bool writeTexts(FsFile& f, const Book& book) {
+template <typename Out>
+bool writeTexts(Out& f, const Book& book) {
   return bookmark_file::writeString(f, book.sourcePath, MAX_FIELD_BYTES) &&
          bookmark_file::writeString(f, book.cacheDir, MAX_FIELD_BYTES) &&
          bookmark_file::writeString(f, book.title, MAX_FIELD_BYTES);
 }
 
 // An entry up to its bookmarks.
-bool writeBookHead(FsFile& f, const Book& book, const size_t bookmarks) {
+template <typename Out>
+bool writeBookHead(Out& f, const Book& book, const size_t bookmarks) {
   const uint8_t isTxtByte = book.isTxt ? 1 : 0;
   return writeTexts(f, book) && bookmark_file::writePod(f, isTxtByte) &&
          bookmark_file::writePod(f, static_cast<uint16_t>(bookmarks));
@@ -301,16 +307,15 @@ bool GlobalBookmarkIndex::writeNew(const size_t count, Body&& body) {
   }
   Storage.mkdir("/.crosspoint");
   preparedCount = static_cast<uint16_t>(count);
-  const bool written = bookmark_file::writeNewFile("GBI", FILE_PATH, [this, &body](FsFile& out) {
+  const bool written = bookmark_file::writeNewFile("GBI", FILE_PATH, [this, &body](CardOut& out) {
     // Not there for the first entry, and then no bytes of it are asked for.
-    FsFile old;
-    const bool hasOld = Storage.openFileForRead("GBI", FILE_PATH, old);
-    const bool ok =
-        bookmark_file::writePod(out, FILE_VERSION) && bookmark_file::writePod(out, preparedCount) && body(old, out);
-    if (hasOld) old.close();
-    return ok;
+    CardIn old;
+    old.open(FILE_PATH);
+    return bookmark_file::writePod(out, FILE_VERSION) && bookmark_file::writePod(out, preparedCount) && body(old, out);
   });
-  if (!written) LOG_ERR("GBI", "Failed to save");
+  if (!written) {
+    LOG_ERR("GBI", "Failed to save");
+  }
   return written;
 }
 
@@ -327,47 +332,67 @@ bool GlobalBookmarkIndex::put() {
 }
 
 template <typename Write>
-bool GlobalBookmarkIndex::prepareEntry(const Book& book, const size_t bookmarks, Write&& write) {
+GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book, const size_t bookmarks,
+                                                                Write&& write) {
   std::optional<Span> old;
+  std::optional<uint32_t> firstLarge;  // where the books start that older firmware does not read
   uint32_t end = HEADER_BYTES;
   size_t count = 0;
   if (!walkIndex([&](const Book& other, const EntryPlace& place) {
         if (!old && other.sourcePath == book.sourcePath) old = place.span;
+        if (!firstLarge && place.bookmarks > kMostOfVersion4) firstLarge = place.span.start;
         end = place.span.end;
         ++count;
         return true;
       })) {
-    return false;
+    return Prepared::Unread;
   }
-  if (!old && bookmarks == 0) return false;
-  if (!old) {
-    old = Span{end, end};
-    ++count;
-  } else if (bookmarks == 0) {
-    --count;
+  if (!old && bookmarks == 0) return Prepared::NothingToPut;
+  if (!old) ++count;
+  if (bookmarks == 0) --count;
+  // Where it was, unless that is on the wrong side of the first large one.
+  uint32_t at = old ? old->start : end;
+  if (bookmarks > kMostOfVersion4) {
+    at = end;
+  } else if (firstLarge) {
+    at = std::min(at, *firstLarge);
   }
-  return writeNew(count, [&](FsFile& from, FsFile& to) {
-    return copy(from, {HEADER_BYTES, old->start}, to) &&
-           (bookmarks == 0 || (writeBookHead(to, book, bookmarks) && write(to))) && copy(from, {old->end, end}, to);
+  const auto copyOthers = [&old](CardIn& from, const Span span, CardOut& to) {
+    if (!old || old->start < span.start || old->start >= span.end) return copy(from, span, to);
+    return copy(from, {span.start, old->start}, to) && copy(from, {old->end, span.end}, to);
+  };
+  const bool written = writeNew(count, [&](CardIn& from, CardOut& to) {
+    return copyOthers(from, {HEADER_BYTES, at}, to) &&
+           (bookmarks == 0 || (writeBookHead(to, book, bookmarks) && write(to))) && copyOthers(from, {at, end}, to);
   });
+  return written ? Prepared::Ready : Prepared::Unwritten;
 }
 
-bool GlobalBookmarkIndex::prepare(const Book& book, const std::vector<BookmarkStore::Bookmark>& bookmarks) {
-  return prepareEntry(book, bookmarks.size(), [&bookmarks](FsFile& to) {
-    return std::all_of(bookmarks.begin(), bookmarks.end(),
-                       [&to](const Bookmark& bookmark) { return bookmark_file::writeBookmark(to, bookmark); });
-  });
+bool GlobalBookmarkIndex::putIfNeeded(const Prepared prepared) {
+  switch (prepared) {
+    case Prepared::NothingToPut:
+      return true;
+    case Prepared::Unread:
+      return false;
+    case Prepared::Ready:
+      if (put()) return true;
+      break;
+    case Prepared::Unwritten:
+      break;
+  }
+  FailedSaves::note();
+  return false;
 }
 
-bool GlobalBookmarkIndex::prepareFromCard(const Book& book) {
+GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Book& book) {
   const std::string path = bookmark_file::starsPath(book.cacheDir);
   size_t count = 0;
   const auto countOne = [&count](size_t, const Bookmark&) {
     ++count;
     return true;
   };
-  if (!bookmark_file::forEachStar(path, countOne)) return false;
-  return prepareEntry(book, count, [&](FsFile& to) {
+  if (!bookmark_file::forEachStar(path, countOne)) return Prepared::Unread;
+  return prepareEntry(book, count, [&](CardOut& to) {
     size_t written = 0;
     return bookmark_file::forEachStar(path,
                                       [&](size_t, const Bookmark& bookmark) {
@@ -378,21 +403,82 @@ bool GlobalBookmarkIndex::prepareFromCard(const Book& book) {
   });
 }
 
-void GlobalBookmarkIndex::upsertFromStore(const std::string& sourcePath, const std::string& cacheDir,
-                                          const std::string& title, bool isTxt,
-                                          const std::vector<BookmarkStore::Bookmark>& bookmarks) {
-  if (prepare({sourcePath, cacheDir, title, isTxt}, bookmarks)) put();
+bool GlobalBookmarkIndex::prepareFromCard(const Book& book) { return prepareEntryFromCard(book) == Prepared::Ready; }
+
+GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareNoEntry(const std::string& sourcePath) {
+  return prepareEntry({sourcePath, {}, {}}, 0, [](CardOut&) { return true; });
 }
 
-void GlobalBookmarkIndex::syncFromStore(const BookmarkStore& store, const std::string& sourcePath,
-                                        const std::string& cacheDir, const std::string& title, bool isTxt) {
-  if (!store.wasRead()) return;  // empty, but not because the book has no bookmarks
-  upsertFromStore(sourcePath, cacheDir, title, isTxt, store.getAll());
+bool GlobalBookmarkIndex::prepareRemoval(const std::string& sourcePath) {
+  return prepareNoEntry(sourcePath) == Prepared::Ready;
 }
 
-void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) {
-  upsertFromStore(sourcePath, {}, {}, false, {});
+void GlobalBookmarkIndex::noteChange(const Book& book) {
+  listNotedBook();
+  if (note != Note::None) return;
+  FsFile f;
+  if (!Storage.openFileForWrite("GBI", NOTE_PATH, f)) return;
+  // Not by way of a second file: one that is cut off is dropped, and the book's own file has not changed yet.
+  const bool written = bookmark_file::writePod(f, NOTE_VERSION) && writeBookHead(f, book, 0);
+  const bool closed = f.close();
+  if (written && closed) {
+    note = Note::OfOpenBook;
+  } else {
+    LOG_ERR("GBI", "Cannot note the book whose bookmarks changed");
+    removeNote();
+  }
 }
+
+void GlobalBookmarkIndex::listNotedBook() {
+  if (note != Note::Unknown) return;
+  switch (Storage.lookUp(NOTE_PATH)) {
+    case HalStorage::Found::No:
+      note = Note::None;
+      return;
+    case HalStorage::Found::Unknown:
+      return;
+    case HalStorage::Found::Yes:
+      break;
+  }
+  FsFile f;
+  if (!Storage.openFileForRead("GBI", NOTE_PATH, f)) return;
+  uint8_t version = 0;
+  Book book;
+  EntryPlace place;
+  ReadResult result = bookmark_file::readPod(f, version) ? ReadResult::Ok : bookmark_file::shortRead(f);
+  if (result == ReadResult::Ok) {
+    result = version == NOTE_VERSION ? readBookHead(f, book, place) : ReadResult::Damaged;
+  }
+  f.close();
+  switch (result) {
+    case ReadResult::Ok:
+      LOG_INF("GBI", "A book with changed bookmarks was not closed: listing them");
+      if (!putIfNeeded(prepareEntryFromCard(book))) return;
+      break;
+    case ReadResult::Damaged:
+    case ReadResult::Newer:
+      LOG_ERR("GBI", "Damaged note of a book with changed bookmarks");
+      break;
+    case ReadResult::NoMemory:
+    case ReadResult::Unreadable:
+      return;
+  }
+  removeNote();
+}
+
+void GlobalBookmarkIndex::removeNote() { note = Storage.remove(NOTE_PATH) ? Note::None : Note::Unknown; }
+
+void GlobalBookmarkIndex::listOpenBook(const Book& book) {
+  const bool isListed = putIfNeeded(prepareEntryFromCard(book));
+  if (note != Note::OfOpenBook) return;
+  if (isListed) {
+    removeNote();
+  } else {
+    note = Note::Unknown;  // it stays, and the next book that opens is another one
+  }
+}
+
+void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) { putIfNeeded(prepareNoEntry(sourcePath)); }
 
 void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string& newPath,
                                    const std::string& newCacheDir) {
@@ -429,15 +515,15 @@ void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string
   if (!found || found->isTaken) return;  // two entries for one path would be worse than none moved
   found->book.sourcePath = newPath;
   found->book.cacheDir = newCacheDir;
-  if (writeNew(found->count, [&found](FsFile& from, FsFile& to) {
-        return copy(from, {HEADER_BYTES, found->moved->span.start}, to) && writeTexts(to, found->book) &&
-               copy(from, {found->moved->afterTexts, found->end}, to);
-      })) {
-    put();
-  }
+  const bool written = writeNew(found->count, [&found](CardIn& from, CardOut& to) {
+    return copy(from, {HEADER_BYTES, found->moved->span.start}, to) && writeTexts(to, found->book) &&
+           copy(from, {found->moved->afterTexts, found->end}, to);
+  });
+  putIfNeeded(written ? Prepared::Ready : Prepared::Unwritten);
 }
 
 bool GlobalBookmarkIndex::reconcile() {
+  listNotedBook();
   const auto isGone = [](const Book& book) {
     for (const std::string* path : {&book.sourcePath, &book.cacheDir}) {
       // Not exists(): it says no for a card error too.
@@ -458,27 +544,26 @@ bool GlobalBookmarkIndex::reconcile() {
   if (!looked || !anyGone) return false;
 
   // From the first one on, each entry that stays is written as it is found. How many those are goes in front last.
-  if (!writeNew(0, [&](FsFile& from, FsFile& to) {
-        size_t seen = 0;
-        uint16_t kept = 0;
-        bool copied = true;
-        const bool walked = walkIndex([&](const Book& book, const EntryPlace& place) {
-          const size_t entry = seen++;
-          if (entry == firstGone || (entry > firstGone && isGone(book))) return true;
-          copied = copy(from, place.span, to);
-          ++kept;
-          return copied;
-        });
-        preparedCount = kept;
-        return walked && copied && to.seekSet(sizeof(FILE_VERSION)) && bookmark_file::writePod(to, preparedCount);
-      })) {
-    return false;
-  }
-  put();
-  return true;
+  const bool written = writeNew(0, [&](CardIn& from, CardOut& to) {
+    size_t seen = 0;
+    uint16_t kept = 0;
+    bool copied = true;
+    const bool walked = walkIndex([&](const Book& book, const EntryPlace& place) {
+      const size_t entry = seen++;
+      if (entry == firstGone || (entry > firstGone && isGone(book))) return true;
+      copied = copy(from, place.span, to);
+      ++kept;
+      return copied;
+    });
+    preparedCount = kept;
+    return walked && copied && to.writeOver(sizeof(FILE_VERSION), &preparedCount, sizeof(preparedCount));
+  });
+  putIfNeeded(written ? Prepared::Ready : Prepared::Unwritten);
+  return written;
 }
 
-bool GlobalBookmarkIndex::hasAny() const {
+bool GlobalBookmarkIndex::hasAny() {
+  listNotedBook();
   switch (fileState) {
     case FileState::HasEntries:
       return true;
