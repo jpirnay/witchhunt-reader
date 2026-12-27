@@ -28,7 +28,7 @@ bool isBookFile(const std::string& name) {
 }  // namespace
 
 NextBookSearch::NextBookSearch(const std::string& bookPath, std::string series, const std::string& seriesIndex,
-                               const Details details)
+                               const Details& details)
     : series_(std::move(series)), details_(details) {
   const size_t slash = bookPath.find_last_of('/');
   folder_ = slash == std::string::npos || slash == 0 ? "/" : bookPath.substr(0, slash);

@@ -113,6 +113,7 @@ void FontSelectionActivity::updatePreviewFont(const int index) {
 const SdCardFontFamilyInfo* FontSelectionActivity::familyOfOption(const int optionIndex) const {
   const SdCardFontRegistry& registry = sdFontSystem.registry();
   const int index = optionIndex - CrossPointSettings::BUILTIN_FONT_COUNT;
+  // cppcheck-suppress knownConditionTrueFalse ; the warm-up asks for every row, the built-in fonts' too
   if (index < 0 || index >= registry.nameCount()) return nullptr;
   return registry.findFamily(registry.name(static_cast<uint8_t>(index)));
 }

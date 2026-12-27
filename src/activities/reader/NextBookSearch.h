@@ -29,7 +29,8 @@ class NextBookSearch {
   };
 
   // `series` and `seriesIndex` are the finished book's, empty when it names none: the names alone decide then.
-  NextBookSearch(const std::string& bookPath, std::string series, const std::string& seriesIndex, Details details);
+  NextBookSearch(const std::string& bookPath, std::string series, const std::string& seriesIndex,
+                 const Details& details);
 
   // Looks at a few files, or into one book. False once the folder is through.
   bool step();
