@@ -9924,6 +9924,11 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.widowOrphanControl = SETTINGS.widowOrphanControl != 0;
   p.fontSizeNormalization = effectiveFontSizeNormalization;
   p.embeddedStyle = effectiveEmbeddedStyle;
+  // As makeSectionBuildParams() takes it: without it the chapter was laid out again on the way to sleep, in other sizes
+  // than the page the reader left. Not decided yet (0), nothing is measured here.
+  if (p.fontSizeNormalization && p.embeddedStyle) {
+    if (const uint8_t bodySize = BodySize::read(epub->getCachePath())) p.bodySizePct = bodySize;
+  }
   p.bionicReadingEnabled = effectiveBionicReading;
   p.inlineFootnotePreviews = effectiveInlineFootnotePreviews;
   const auto baseVerticalText = static_cast<uint8_t>(settings.base(Field::VerticalText));
