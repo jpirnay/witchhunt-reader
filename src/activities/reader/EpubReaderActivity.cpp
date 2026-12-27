@@ -6419,8 +6419,10 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->pageCount == 0) {
     LOG_DBG("ERS", "No pages to render");
-    renderer.drawCenteredText(UI_12_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_EMPTY_CHAPTER), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, /*hasBottomHints=*/false, /*hasSideHints=*/false),
+                     ReaderUtils::messageY(renderer),
+                     section->cardRefused() ? tr(STR_SD_CARD_ERROR) : tr(STR_EMPTY_CHAPTER),
+                     {.fontId = UI_12_FONT_ID, .bold = true});
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
