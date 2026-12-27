@@ -4930,6 +4930,11 @@ bool EpubReaderActivity::reallocSecondaryEvictingCaches() {
   if (FontCacheManager* fontCache = renderer.getFontCacheManager()) {
     fontCache->clearCache();
   }
+  // The same for the mapping of the TTF style used last. A TTF font maps one style's file at a time, and each change
+  // between regular and italic in the build took a new 8-byte record of it wherever there was room: on the X3 that was
+  // the one block left in the hole after everything below was evicted, in four of nine builds (2026-12-27). The font
+  // maps its style again at the next use.
+  sdFontSystem.releaseTtfStyleMapping();
   if (renderer.reallocSecondaryBuffer()) {
     return true;
   }
