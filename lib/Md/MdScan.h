@@ -25,7 +25,7 @@ class MdScan final : public TextScan {
   static constexpr uint32_t kSpineBytes = 64 * 1024;
   // Without one in all this it ends at a line's end, and without that inside the line.
   static constexpr uint32_t kSpineHardBytes = 2 * kSpineBytes;
-  // Each has a name, and a chapter's names have a cap in the parser (MAX_ANCHORS_PER_CHAPTER).
+  // Each has a name, which opening the chapter looks for in the names of all.
   static constexpr uint32_t kSpineHeadings = 128;
 
   explicit MdScan(TextScanSink& sink) : sink_(sink) {}

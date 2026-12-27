@@ -369,15 +369,58 @@ TEST_F(TxtState, AClearBeforeTheFirstOpenKeepsTheBookmarksPlaces) {
   EXPECT_FALSE(fs::exists(cache / "index.bin"));
 }
 
+// 2.60.0-rc.1 numbered the moved bookmarks of a chapter from 0, and the lists showed that as a page. The next open
+// gives them the numbers they have now, and the jump that names one by the old number finds it.
+TEST_F(TxtState, ABookmarkMovedByTheFirstCandidateGetsANumberThatIsNoPage) {
+  writeOldBookmarks({2, 17, 18});
+  writeIndex();
+  ASSERT_TRUE(migrate());
+  std::vector<uint32_t> offsets;
+  {
+    BookmarkStore store;
+    store.load(cache.string());
+    ASSERT_EQ(store.getAll().size(), 3U);
+    ASSERT_EQ(store.getAll()[1].spineIndex, 1);
+    ASSERT_EQ(store.getAll()[2].spineIndex, 1);
+    for (size_t i = 0; i < 3; i++) {
+      EXPECT_FALSE(store.getAll()[i].hasPage()) << i;
+      offsets.push_back(store.getAnchors()[i].offset);
+      store.movePage(i, i == 2 ? 1 : 0, StarAnchor::kNotLaidOut, 0);
+    }
+    store.setXPath(1, "/body/DocFragment[2]/body/p[1]/text()[1].0");
+    store.save();
+  }
+  TxtStateMigration::Jump jump{1, 1};
+  size_t told = 0;
+  TxtStateMigration::run(*epub, &jump, [&told](const BookmarkStore& moved) { told = moved.getAll().size(); });
+  EXPECT_EQ(told, 3U) << "the global index is to follow";
+  BookmarkStore store;
+  store.load(cache.string());
+  ASSERT_EQ(store.getAll().size(), 3U);
+  for (size_t i = 0; i < 3; i++) {
+    EXPECT_FALSE(store.getAll()[i].hasPage()) << i;
+    EXPECT_EQ(store.getAnchors()[i].layout, StarAnchor::kNotLaidOut) << i;
+    EXPECT_EQ(store.getAnchors()[i].offset, offsets[i]) << i;
+  }
+  EXPECT_EQ(store.getAnchors()[1].xpath, "/body/DocFragment[2]/body/p[1]/text()[1].0");
+  EXPECT_NE(store.getAll()[1].pageNumber, store.getAll()[2].pageNumber);
+  EXPECT_EQ(store.indexOf(jump.spineIndex, jump.pageNumber), std::optional<size_t>(2));
+
+  told = 0;
+  TxtStateMigration::run(*epub, nullptr, [&told](const BookmarkStore& moved) { told = moved.getAll().size(); });
+  EXPECT_EQ(told, 0U) << "once";
+}
+
 // The number a moved bookmark has until its chapter is laid out is no page: the page that has it was unstarred, and the
-// bookmark went.
+// bookmark went. One that could not be renumbered still has a low one.
 TEST_F(TxtState, AMovedBookmarkIsNotOnThePageItsNumberNames) {
   writeOldBookmarks({17});
   writeIndex();
   ASSERT_TRUE(migrate());
   BookmarkStore store;
   store.load(cache.string());
-  const uint16_t number = store.getAll()[0].pageNumber;
+  constexpr uint16_t number = 0;
+  store.movePage(0, number, StarAnchor::kNotLaidOut, 0);
   EXPECT_FALSE(store.has(1, number));
   EXPECT_TRUE(store.indexOf(1, number)) << "a jump still finds it";
 

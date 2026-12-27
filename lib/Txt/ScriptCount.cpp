@@ -7,11 +7,13 @@
 #include <iterator>
 #include <tuple>
 
+#include "TraditionalHan.h"
+
 namespace {
 
 // Common characters only one of the two scripts writes, in codepoint order.
-constexpr char16_t kTraditional[] = u"來個們問國對後從時書會東為無當發經聞與見話語說讀車這進過還長門開間關馬";
-constexpr char16_t kSimplified[] = u"与东个为书从们会关发后国对开当无时来经见话语说读车过还这进长门问间闻马";
+constexpr char16_t kTraditional[] = u"來個們問國對從時書會東為無當發經聞見話語說讀車這進過還長門開間關馬";
+constexpr char16_t kSimplified[] = u"东个为书从们会关发国对开当无时来经见话语说读车过还这进长门问间闻马";
 static_assert(std::size(kTraditional) == std::size(kSimplified));
 static_assert(std::is_sorted(std::begin(kTraditional), std::end(kTraditional) - 1));
 static_assert(std::is_sorted(std::begin(kSimplified), std::end(kSimplified) - 1));
@@ -19,6 +21,11 @@ static_assert(std::is_sorted(std::begin(kSimplified), std::end(kSimplified) - 1)
 template <size_t N>
 bool isIn(const char16_t (&sorted)[N], const uint32_t cp) {
   return cp <= 0xFFFF && std::binary_search(std::begin(sorted), std::end(sorted) - 1, static_cast<char16_t>(cp));
+}
+
+bool isTraditionalOnly(const uint32_t cp) {
+  const uint32_t bit = cp - traditional_han::kFirst;  // one before kFirst is far past the end
+  return bit / 32 < std::size(traditional_han::kBits) && (traditional_han::kBits[bit / 32] >> (bit % 32) & 1) != 0;
 }
 
 bool isHan(const uint32_t cp) {
@@ -65,6 +72,7 @@ void ScriptCount::add(const uint32_t cp) {
     han_++;
     if (isIn(kTraditional, cp)) traditional_++;
     if (isIn(kSimplified, cp)) simplified_++;
+    if (isTraditionalOnly(cp)) traditionalOnly_ = true;
   } else if (utf8IsKana(cp)) {
     kana_++;
   } else if (utf8IsHangul(cp)) {
@@ -87,5 +95,8 @@ const char* ScriptCount::language() const {
   if (*script > cjk) return kScripts[script - scriptWords_.begin()].language;
   if (hangul_ * 2 >= cjk) return "ko";
   if (kana_ * 20 >= han_ + kana_) return "ja";
-  return traditional_ > simplified_ ? "zh-Hant" : simplified_ > traditional_ ? "zh-Hans" : "zh";
+  if (traditional_ != simplified_) return traditional_ > simplified_ ? "zh-Hant" : "zh-Hans";
+  // A poem can do without all of those. One other character that Simplified Chinese does not write settles it: a font
+  // for that has no glyph for it. Without one the text is written alike in both, or Simplified, which "zh" is set as.
+  return traditionalOnly_ ? "zh-Hant" : "zh";
 }

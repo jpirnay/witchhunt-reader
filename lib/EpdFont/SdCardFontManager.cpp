@@ -450,6 +450,8 @@ bool SdCardFontManager::makeTtfRoom(FlashGlyphStore::Budget budget, const std::f
 
 uint32_t SdCardFontManager::releaseTtfMissMemory() { return ttfSet_ ? ttfSet_->releaseMissMemory() : 0; }
 
+bool SdCardFontManager::releaseTtfStyleMapping() { return ttfSet_ && ttfSet_->releaseStyleMapping(); }
+
 uint32_t SdCardFontManager::ttfMissMemoryBytes() const { return ttfSet_ ? ttfSet_->missMemoryBytes() : 0; }
 
 void SdCardFontManager::closeTtfSet(GfxRenderer& renderer) {

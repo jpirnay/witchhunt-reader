@@ -66,7 +66,7 @@ Fields taken from the sidecar, when non-empty:
 | language | the first `<dc:language>` that is not empty |
 | series | `<meta name="calibre:series">` or `belongs-to-collection` |
 | series index | `<meta name="calibre:series_index">` or `group-position` |
-| description | `<dc:description>` |
+| description | `<dc:description>`, as plain text; one of more than 1,000 letters ends at a whole word, with "…" |
 | ISBN, ASIN | the first `<dc:identifier>` of each kind: `opf:scheme` naming it (`ISBN`; `MOBI-ASIN` or `AMAZON`), or a `urn:isbn:` / `isbn:` (`asin`) prefix on the value |
 
 The File Manager's **Details** dialog writes these from the web UI, so you do not

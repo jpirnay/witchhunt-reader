@@ -272,22 +272,120 @@ TEST(SaxParser, TruncationFlagsClearForWellSizedDoc) {
   EXPECT_EQ(p.truncationFlags(), 0u);
 }
 
+// The attributes of a document's first element, and what the parser says was cut.
+struct FirstTag {
+  std::vector<std::pair<std::string, std::string>> atts;
+  uint32_t cut = 0;
+
+  explicit FirstTag(const std::string& xml, const size_t step = std::string::npos, const bool html = false) {
+    SaxParser p;
+    if (!p.init(this, onStart, [](void*, const char*) {}, nullptr, nullptr, html)) return;
+    for (size_t i = 0; i < xml.size(); i += std::min(step, xml.size() - i)) {
+      const size_t n = std::min(step, xml.size() - i);
+      EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(xml.data()) + i, n));
+    }
+    EXPECT_TRUE(p.finalize());
+    cut = p.truncationFlags();
+  }
+
+  [[nodiscard]] std::string operator[](const std::string& name) const {
+    for (const auto& [n, v] : atts) {
+      if (n == name) return v;
+    }
+    return "(none)";
+  }
+
+  static void onStart(void* ud, const char*, const char** atts) {
+    auto& self = *static_cast<FirstTag*>(ud);
+    if (!self.atts.empty()) return;
+    for (int i = 0; atts[i]; i += 2) self.atts.emplace_back(atts[i], atts[i + 1]);
+  }
+};
+
 TEST(SaxParser, TruncationFlagsReportMaxAttrs) {
-  // 13 attributes — one more than kMaxAttrs (12). The 13th is dropped and the
-  // overflow is recorded so callers can log it.
-  const char* xml =
-      "<e a1='1' a2='2' a3='3' a4='4' a5='5' a6='6' a7='7' a8='8' a9='9' "
-      "a10='10' a11='11' a12='12' a13='13'/>";
+  // 17 attributes, one more than kMaxAttrs (16): the last one is dropped, and the flag says so.
+  std::string xml = "<e";
+  for (int i = 1; i <= 17; ++i) xml += " a" + std::to_string(i) + "='" + std::to_string(i) + "'";
+  const FirstTag tag(xml + "/>");
+  EXPECT_EQ(tag.atts.size(), 16u);
+  EXPECT_EQ(tag["a16"], "16");
+  EXPECT_EQ(tag.cut, SaxParser::kTruncMaxAttrs);
+}
 
-  Collector c;
-  SaxParser p;
-  ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar));
+// A file name in a book is percent-encoded: 9 bytes a Chinese character, 6 a Cyrillic letter. Cut at 383 bytes, it
+// named no file of the book, and the chapter did not open.
+TEST(SaxParser, ALongFileNameIsNotCut) {
+  std::string name;
+  while (name.size() < 255 * 9) name += "%E4%B8%AD";
+  const std::string xml = "<item id='c1' href='" + name + "' media-type='application/xhtml+xml'/>";
+  for (const size_t step : {std::string::npos, size_t{1}, size_t{100}}) {
+    const FirstTag tag(xml, step);
+    EXPECT_EQ(tag["id"], "c1");
+    EXPECT_EQ(tag["href"], name) << "in steps of " << step;
+    EXPECT_EQ(tag["media-type"], "application/xhtml+xml");
+    EXPECT_EQ(tag.cut, 0u);
+  }
+}
 
-  const auto* bytes = reinterpret_cast<const uint8_t*>(xml);
-  ASSERT_TRUE(p.feed(bytes, strlen(xml)));
-  ASSERT_TRUE(p.finalize());
+// Only an address may be longer than 383 bytes. The chapter parser copies the others into strings and keeps the styles
+// and classes it has seen, so what they can take has to stay as small as it was.
+TEST(SaxParser, OnlyAnAddressMayBeLong) {
+  const std::string blob(6000, 'x');
+  for (const char* const name : {"src", "href", "xlink:href", "full-path", "URI", "template"}) {
+    const FirstTag tag("<e " + std::string(name) + "='" + blob + "'/>");
+    EXPECT_EQ(tag[name], blob.substr(0, 255 * 9)) << name;
+    EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+  }
+  for (const char* const name : {"style", "class", "id", "title", "alt", "aria-label", "content", "srcset"}) {
+    const FirstTag tag("<e " + std::string(name) + "='" + blob + "'/>");
+    EXPECT_EQ(tag[name], blob.substr(0, 383)) << name;
+    EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+  }
+}
 
-  EXPECT_TRUE(p.truncationFlags() & SaxParser::kTruncMaxAttrs);
+// What an address takes beyond its share leaves enough for the attributes after it.
+TEST(SaxParser, OverlongValuesAreCutAndLeaveTheOthersWhole) {
+  const std::string blob(6000, 'x');
+  const std::string share(383, 'y');
+  const FirstTag tag("<image href='" + blob + "' style='" + blob + "' xlink:href='" + share + "' alt='" + share +
+                     "' class='c' id='i'/>");
+  EXPECT_EQ(tag["href"], blob.substr(0, 255 * 9));
+  EXPECT_EQ(tag["style"], blob.substr(0, 383));
+  EXPECT_EQ(tag["xlink:href"], share);
+  EXPECT_EQ(tag["alt"], share);
+  EXPECT_EQ(tag["class"], "c");
+  EXPECT_EQ(tag["id"], "i");
+  EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+}
+
+// As many values as there are places, each far too long: every name arrives, every value is the start of its own.
+TEST(SaxParser, ATagThatFillsTheTableStaysInIt) {
+  std::vector<std::string> names = {"src", "href", "xlink:href", "full-path", "URI", "template"};
+  while (names.size() < 16) names.push_back("a" + std::to_string(names.size()));
+  std::string xml = "<e";
+  for (int i = 0; i < 16; ++i) xml += " " + names[i] + "='" + std::string(5000, static_cast<char>('a' + i)) + "'";
+  const FirstTag tag(xml + "/>");
+  ASSERT_EQ(tag.atts.size(), 16u);
+  for (int i = 0; i < 16; ++i) {
+    const std::string& v = tag.atts[i].second;
+    EXPECT_EQ(tag.atts[i].first, names[i]);
+    EXPECT_EQ(v, std::string(v.size(), static_cast<char>('a' + i)));
+  }
+  EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+}
+
+// A page saved from the web can have a dozen data- attributes before a picture's address. Nothing here reads them.
+TEST(SaxParser, DataAttributesTakeNoPlace) {
+  std::string xml = "<img";
+  for (int i = 0; i < 20; ++i) xml += " data-a" + std::to_string(i) + "='" + std::string(500, 'd') + "'";
+  xml += " src='p.jpg' aria-label='A picture' DATA-LAST='1' alt='words'/>";
+  for (const size_t step : {std::string::npos, size_t{1}, size_t{7}}) {
+    const FirstTag tag(xml, step, /*html=*/true);
+    const std::vector<std::pair<std::string, std::string>> kept = {
+        {"src", "p.jpg"}, {"aria-label", "A picture"}, {"alt", "words"}};
+    EXPECT_EQ(tag.atts, kept) << "in steps of " << step;
+    EXPECT_EQ(tag.cut, 0u) << "nothing that anyone reads was cut";
+  }
 }
 
 // Nesting past kMaxDepth (64) flattens the tree instead of shifting it. Before this, the 65th

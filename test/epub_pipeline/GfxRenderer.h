@@ -144,7 +144,10 @@ class GfxRenderer {
     std::set<uint32_t> unready;
   };
   inline static Letters* letters = nullptr;
+  // The most bytes ensureFontReady() was handed at once, for a test to reset and read.
+  inline static size_t longestReadyText = 0;
   void ensureFontReady(int, const char* text) const {
+    longestReadyText = std::max(longestReadyText, strlen(text));
     if (letters == nullptr) return;
     for (const uint8_t* p = reinterpret_cast<const uint8_t*>(text); *p;) {
       uint32_t cp;

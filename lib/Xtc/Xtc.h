@@ -11,6 +11,7 @@
 
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -72,8 +73,11 @@ class Xtc {
   // Metadata
   std::string getTitle() const;
   std::string getAuthor() const;
-  bool hasChapters() const;
-  const std::vector<xtc::ChapterInfo>& getChapters();
+  // The chapter list, read from the file as it is asked for: see XtcParser.
+  size_t chapterCount() const;
+  bool visitChapters(size_t first, const xtc::XtcParser::ChapterVisitor& visit) const;
+  std::optional<uint16_t> chapterStartAfter(uint32_t page) const;
+  std::optional<uint16_t> chapterStartBefore(uint32_t page) const;
 
   // Cover image support (for sleep screen)
   std::string getCoverBmpPath() const;

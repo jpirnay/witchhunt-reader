@@ -112,7 +112,12 @@ void CalibreConnectActivity::loop() {
     // could no longer reach the reader. Now it says the link is reconnecting, then that it failed
     // (after WifiLinkWatch::GRACE_MS), and returns to normal if the driver gets it back. Back
     // leaves at any time.
-    const auto link = session.link(connectedIP);
+    std::string ip = connectedIP;
+    const auto link = session.link(ip);
+    if (ip != connectedIP) {  // back on another address: render() reads this one
+      RenderLock lock(*this);
+      connectedIP = std::move(ip);
+    }
     if (link != shownLink) {
       shownLink = link;
       if (link != WifiLinkWatch::Link::Up) currentRssi = 0;
@@ -128,51 +133,56 @@ void CalibreConnectActivity::loop() {
       if (!status.inProgress) requestUpdate();
     }
 
+    // render() reads the names, so they change only between two drawings. While one runs a pass leaves the news to a
+    // later one, which finds it in the status again: waiting would hold up the transfer.
+    const auto setName = [](std::string& name, const std::string& to) {
+      const RenderLock lock(RenderLock::Mode::Try);
+      if (lock.ownsLock()) name = to;
+      return lock.ownsLock();
+    };
+
     bool changed = false;     // repaint now
     bool progressed = false;  // repaint when PROGRESS_REPAINT_MS allows
     if (status.inProgress) {
       const bool newUpload = status.filename != currentUploadName || status.total != lastProgressTotal;
-      if (newUpload || status.received != lastProgressReceived) {
-        lastProgressReceived = status.received;
-        lastProgressTotal = status.total;
-        currentUploadName = status.filename;
-        if (newUpload) {
+      if (newUpload) {
+        if (setName(currentUploadName, status.filename)) {
+          lastProgressReceived = status.received;
+          lastProgressTotal = status.total;
           changed = true;
-        } else {
-          progressed = true;
         }
+      } else if (status.received != lastProgressReceived) {
+        lastProgressReceived = status.received;
+        progressed = true;
       }
-    } else if (lastProgressReceived != 0 || lastProgressTotal != 0) {
+    } else if ((lastProgressReceived != 0 || lastProgressTotal != 0) && setName(currentUploadName, {})) {
       lastProgressReceived = 0;
       lastProgressTotal = 0;
-      currentUploadName.clear();
       changed = true;
     }
     // Only update lastCompleteAt if the server has a NEW value (not one we already processed)
     // This prevents restoring an old value after the 6s timeout clears it
-    if (status.lastCompleteAt != 0 && status.lastCompleteAt != lastProcessedCompleteAt) {
+    if (status.lastCompleteAt != 0 && status.lastCompleteAt != lastProcessedCompleteAt &&
+        setName(lastCompleteName, status.lastCompleteName)) {
       lastCompleteAt = status.lastCompleteAt;
-      lastCompleteName = status.lastCompleteName;
       lastProcessedCompleteAt = status.lastCompleteAt;  // Mark this value as processed
       changed = true;
     }
-    if (lastCompleteAt > 0 && (millis() - lastCompleteAt) >= 6000) {
+    if (lastCompleteAt > 0 && (millis() - lastCompleteAt) >= 6000 && setName(lastCompleteName, {})) {
       lastCompleteAt = 0;
-      lastCompleteName.clear();
       // Note: we DON'T reset lastProcessedCompleteAt here, so we won't re-process the old server value
       changed = true;
     }
     // Same pattern for deletions (HTTP /delete requests from the Calibre plugin)
-    if (status.lastDeleteAt != 0 && status.lastDeleteAt != lastProcessedDeleteAt) {
+    if (status.lastDeleteAt != 0 && status.lastDeleteAt != lastProcessedDeleteAt &&
+        setName(lastDeleteName, status.lastDeleteName)) {
       lastDeleteAt = status.lastDeleteAt;
-      lastDeleteName = status.lastDeleteName;
       lastDeleteCount = status.lastDeleteCount;
       lastProcessedDeleteAt = status.lastDeleteAt;
       changed = true;
     }
-    if (lastDeleteAt > 0 && (millis() - lastDeleteAt) >= 6000) {
+    if (lastDeleteAt > 0 && (millis() - lastDeleteAt) >= 6000 && setName(lastDeleteName, {})) {
       lastDeleteAt = 0;
-      lastDeleteName.clear();
       changed = true;
     }
     if (progressed && millis() - lastProgressPaintAt >= PROGRESS_REPAINT_MS) changed = true;

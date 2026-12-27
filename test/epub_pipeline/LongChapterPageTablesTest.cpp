@@ -66,6 +66,12 @@ fs::path freshWorkDir(const std::string& tag) {
   return dir;
 }
 
+// Windows does not delete a file a Section still holds open: the next run clears it (freshWorkDir).
+void dropWorkDir(const fs::path& dir) {
+  std::error_code ignored;
+  fs::remove_all(dir, ignored);
+}
+
 // Every word of every page, in page order. Loading each page goes through the page LUT.
 std::vector<std::string> wordsOfAllPages(Section& section) {
   std::vector<std::string> words;
@@ -148,7 +154,7 @@ TEST(LongChapterPageTables, AChapterFarPastTheReserveBuildsWhole) {
   expectChapterPrefix(wordsOfAllPages(loaded), kParagraphs);
   expectParagraphLutCoversEveryPage(loaded);
   epub.reset();
-  fs::remove_all(work);
+  dropWorkDir(work);
 }
 
 // Refuse the build's table chunks after `allowed` of them, for every early `allowed`: the refusal
@@ -197,19 +203,13 @@ TEST(LongChapterPageTables, ARefusedChunkStopsTheBuildWithBothTablesInStep) {
     EXPECT_EQ(wordsOfAllPages(loaded), words);
     expectParagraphLutCoversEveryPage(loaded);
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
   }
   EXPECT_GT(previousPages, 0) << "no round got far enough to keep a page";
 }
 
-// The chapter-scaled tables whose entries the chapter can do without -- printed-page labels and,
-// when the anchor spill will not open, the resident anchors -- stay std containers, grown only
-// when the heap has the block (heapReserveFor). On a heap without it the entries past that point
-// are dropped and the section is marked simplified; the chapter itself builds whole. Unguarded,
-// the growth went through the throwing operator new, an abort on the device.
-
-TEST(LongChapterPageTables, PrintedPageLabelsPastTheHeapAreDroppedNotTheChapter) {
-  // One printed-page marker per paragraph: the label pool reaches ~12 KB.
+TEST(LongChapterPageTables, PrintedPageLabelsNeedNoHeap) {
+  // One printed-page marker per paragraph: held in memory they were 12 KB, and 67 KB once the chapter was open.
   std::string body;
   for (int i = 0; i < kParagraphs; ++i) {
     body += "<p><span epub:type=\"pagebreak\" title=\"" + std::to_string(i + 1) + "\"/>" + word(i) + "</p>\n";
@@ -237,19 +237,21 @@ TEST(LongChapterPageTables, PrintedPageLabelsPastTheHeapAreDroppedNotTheChapter)
       if (const auto last = loaded.getNearestPrintedPageLabelAtOrBefore(loaded.pageCount - 1)) label = std::stoi(*last);
     }
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
     return label;
   };
 
   bool simplified = true;
   EXPECT_EQ(lastLabel(0, 200 * 1024, simplified), kParagraphs) << "with the heap, every label is kept";
   EXPECT_FALSE(simplified);
-  // An 8 KB largest block: the pool doubles to 7,680 bytes and no further.
-  const int kept = lastLabel(1, 8 * 1024, simplified);
-  EXPECT_GT(kept, 0);
-  EXPECT_LT(kept, kParagraphs);
-  EXPECT_TRUE(simplified) << "the dropped labels are latched in the status byte";
+  EXPECT_EQ(lastLabel(1, 8 * 1024, simplified), kParagraphs) << "an 8 KB largest block";
+  EXPECT_FALSE(simplified);
 }
+
+// The resident anchors, held when the anchor spill will not open, stay a std container, grown only
+// when the heap has the block (heapReserveFor). On a heap without it the entries past that point
+// are dropped and the section is marked simplified; the chapter itself builds whole. Unguarded,
+// the growth went through the throwing operator new, an abort on the device.
 
 TEST(LongChapterPageTables, ResidentAnchorsPastTheHeapAreDroppedNotTheChapter) {
   constexpr int kAnchors = 100;
@@ -275,7 +277,7 @@ TEST(LongChapterPageTables, ResidentAnchorsPastTheHeapAreDroppedNotTheChapter) {
       check(loaded);
     }
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
   };
 
   build(0, 200 * 1024, [](const Section& s) {
@@ -328,7 +330,7 @@ TEST(LongChapterPageTables, FootnoteLinksPastTheHeapAreDroppedNotTheChapter) {
       }
     }
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
     return links;
   };
 
