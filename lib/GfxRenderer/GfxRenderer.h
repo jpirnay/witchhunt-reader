@@ -960,20 +960,10 @@ class GfxRenderer {
   // Physical panel layout, one byte per pixel, 0x00 black .. 0xFF white. nullptr
   // when the panel has no such buffer. Allocates nothing.
   uint8_t* borrowGray8Canvas(uint16_t* stride) const;
-  // Stamp the framebuffer's BLACK pixels onto a borrowed canvas, leaving every
-  // other canvas byte as painted. This is how 1-bit content — text drawn by the
-  // normal render path — is composited over a grey image without being dithered
-  // down with it. Both buffers are in physical layout, so no orientation applies.
-  void stampBwOntoGray8Canvas(uint8_t* canvas, uint16_t stride) const;
   // Copy a LOGICAL rectangle of the framebuffer onto a borrowed canvas as solid
-  // black and white, replacing whatever was painted there.
-  //
-  // The difference from stampBwOntoGray8Canvas() is opacity, and it decides which
-  // one a caller wants. Stamping paints only the black pixels, so an image shows
-  // through everywhere else — right for bare text. Content with a BACKGROUND, such
-  // as a filled overlay panel or inverted white-on-black text, needs its whole
-  // rectangle to land or the fill is dropped and the light pixels of the text with
-  // it. Both buffers are 1-bit-derived, so nothing here is dithered.
+  // black and white, replacing whatever was painted there: how content with a
+  // background of its own (the sleep screen's band) lands on a grey image
+  // without being dithered down with it.
   void compositeBwRectOntoGray8Canvas(const Gray8Target& gray8, int x, int y, int width, int height) const;
   // False when nothing reached the panel (HalDisplay::displayGray8Canvas()): draw the frame another way.
   bool displayGray8Canvas() const;

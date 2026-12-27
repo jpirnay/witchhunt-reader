@@ -28,7 +28,6 @@
 #include "FrameRegion.h"
 #include "GlyphBlit.h"
 #include "GlyphRun.h"
-#include "Gray8Compose.h"
 #include "ImagePolarity.h"
 #include "ImageScale.h"
 #include "PackedPlaneTiles.h"
@@ -3433,13 +3432,6 @@ bool GfxRenderer::displayGray8Canvas() const {
   }
   noteGrayRefresh(HalDisplay::FULL_REFRESH);
   return true;
-}
-
-// Bit clear = black is the framebuffer's own convention (see DirectPixelWriter's
-// BW branch, which draws by clearing), and the driver expands it the same way.
-void GfxRenderer::stampBwOntoGray8Canvas(uint8_t* canvas, const uint16_t stride) const {
-  if (!canvas || !frameBuffer) return;
-  gray8compose::stampBlack(canvas, stride, frameBuffer, getDisplayWidthBytes(), getDisplayWidth(), getDisplayHeight());
 }
 
 void GfxRenderer::compositeBwRectOntoGray8Canvas(const Gray8Target& gray8, const int x, const int y, const int width,
