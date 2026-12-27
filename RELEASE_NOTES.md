@@ -56,6 +56,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
+- **Text after a heading or a paragraph that has no tag of its own** starts on a new line, in its own style (#1434). It
+  ran on in the line above, for example as a part of the heading.
 - **A picture that the book sets apart from its text** (`float: none`) stands on its own instead of having the text run
   beside it (#1343). With **Reader Line Spacing** on **Book's Style**, text with `line-height: normal` gets the font's
   own spacing.
@@ -124,6 +126,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   entry.
 - **A chapter the card does not take** says "SD card error" instead of "Empty chapter" (#1393). On a full card, a
   chapter could be kept without its links and page numbers.
+- **A chapter that ends early says why** (#1432): little memory, an error in the book, or more than 10,000 pages. If it is
+  the book's last chapter and its text goes on, the book is no longer taken for finished at the cut: the status bar
+  stops at 99 %, and the finished-book screen does not come.
 - **A read that the card fails once no longer leaves a gap in a book** (#1420, #1423). A picture, the cover, the styles or
   a chapter's name was then missing for good, and a copy-protected book could show scrambled text.
 - **A chapter spread over several files keeps its name** in the status bar, the bookmarks and the search (#1385). Next
@@ -279,6 +284,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **An update that does not start gives way to the version before it**, and the reader says so once. This works from the
   first update made with 2.60 on.
 - **Settings and passwords survive a power cut** in the middle of a save.
+- **The reader says when the card refuses a save** (#1426), once after each start. A changed setting, your place in a book
+  or a bookmark was gone at the next start without a word. One card error no longer takes a book off Recent Books.
 - **A power cut or a card error no longer damages other files** (#1363, #1379, #1402). When it came while a file was
   saved, renamed or deleted, another file could lose its content later, or the books behind it in the folder were gone
   from every list. On a full card, a new book could keep neither its place nor its bookmarks, and with exFAT the reader
