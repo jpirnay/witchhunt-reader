@@ -26,7 +26,7 @@ TEST_F(LooseText, StartsALineOfItsOwn) {
 TEST_F(LooseText, StartsItInAnInlineElementToo) {
   EXPECT_EQ("one/two three/", shown("<div><p>one</p> <b>two</b> three</div>"));
   EXPECT_EQ("one/two/", shown("<div><a href=\"#x\"><div>one</div></a> two</div>"));
-  EXPECT_EQ("one/two three/", shown("<div><p>one</p><bdi>two</bdi> three</div>"));
+  EXPECT_EQ("one/\u2068two\u2069 three/", shown("<div><p>one</p><bdi>two</bdi> three</div>"));  // isolated
   EXPECT_EQ("one/two/three/", shown("<div><p>one</p>two<br/>three</div>"));
 }
 
