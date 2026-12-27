@@ -4,6 +4,7 @@
 #include <openssl/evp.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -207,6 +208,201 @@ TEST_F(BookProtectionTest, AnEncryptedEntryKeepsThePercentSignOfItsName) {
   EXPECT_EQ(readAll(zip, "OEBPS/5%2g %.xhtml"), css_.plain);
 }
 
+// Some books have the escapes of their names in the archive too. ZipFile finds such an entry by the name they stand
+// for, so it has to be known as encrypted.
+TEST_F(BookProtectionTest, AnEncryptedEntryMayHaveItsNameInEscapes) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"My%20Book/chapter%20one.xhtml", kAes128},
+                                                        {"My%20Book/small.xhtml", kAes128},
+                                                        {"My%20Book/Gr%C3%B6%C3%9Fe.jpg", kAes128}})},
+             {"My%20Book/chapter%20one.xhtml", encryptAes(big_.stream, key_)},
+             {"My%20Book/small.xhtml", encryptAes(small_.stream, key_)},
+             {"My%20Book/Gr%c3%b6%c3%9fe.jpg", encryptAes(other_.stream, key_)}});
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  EXPECT_EQ(readAll(zip, "My Book/chapter one.xhtml"), big_.plain);
+  EXPECT_EQ(readAll(zip, "My Book/small.xhtml"), small_.plain);
+  EXPECT_EQ(readAll(zip, "My Book/Größe.jpg"), other_.plain);
+}
+
+// Beside an entry of that very name the one in escapes is another file, whichever comes first.
+TEST_F(BookProtectionTest, OnlyTheEntryOfTheVeryNameIsEncryptedThen) {
+  const EntrySpec listed{"OEBPS/a b.xhtml", encryptAes(small_.stream, key_)};
+  const EntrySpec other{"OEBPS/a%20b.xhtml", "not encrypted"};
+  for (const bool otherFirst : {true, false}) {
+    SCOPED_TRACE(otherFirst);
+    ZipFile::unprotect(book_);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a%20b.xhtml", kAes128}})},
+               otherFirst ? other : listed,
+               otherFirst ? listed : other});
+    ASSERT_EQ(build(key_), ManifestStatus::Protected);
+    attach(key_);
+    ZipFile zip(book_);
+    EXPECT_EQ(readAll(zip, "OEBPS/a b.xhtml"), small_.plain);
+    EXPECT_EQ(readAll(zip, "OEBPS/a%20b.xhtml"), "not encrypted");
+  }
+}
+
+// Each spelling of a name in the archive: when a lookup of the name finds the entry, it has to be known as encrypted,
+// or its ciphertext is shown as text. And no other entry may be taken for it.
+TEST_F(BookProtectionTest, WhatALookupFindsIsKnownAsEncrypted) {
+  const struct {
+    const char* entry;
+    bool found;
+  } spellings[] = {
+      {"OEBPS/Text/a b~c.xhtml", true},
+      {"OEBPS/text/A B~c.XHTML", true},
+      {"OEBPS\\Text\\a b~c.xhtml", true},
+      {"/OEBPS/Text/a b~c.xhtml", true},
+      {"OEBPS/Text/a%20b~c.xhtml", true},
+      {"oebps/Text/A%20b%7ec.xhtml", true},
+      {"\\OEBPS\\Text\\a%20b~c.xhtml", true},
+      {"OEBPS%2FText%2fa%20b~c.xhtml", true},
+      {"%4fEBPS/Te%78t/a b%7Ec.xhtml", true},
+      {"OEBPS/Text/a%2520b~c.xhtml", false},
+      {"OEBPS/Text/a+b~c.xhtml", false},
+      {"OEBPS/Text/ab~c.xhtml", false},
+      {"OEBPS/Text/a%2 b~c.xhtml", false},
+      {"OEBPS/Text/a b~c.xhtm", false},
+      {"Text/a b~c.xhtml", false},
+      {"OEBPS/Text/a b~c.xhtml/", false},
+  };
+  for (const auto& [entry, found] : spellings) {
+    SCOPED_TRACE(entry);
+    ZipFile::unprotect(book_);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml",
+                encryptionXml({{"OEBPS/Text/a%20b~c.xhtml", kAes128}, {"OEBPS/style.css", kAes128}})},
+               {"OEBPS/style.css", encryptAes(css_.stream, key_)},
+               {entry, encryptAes(small_.stream, key_)}});
+    ASSERT_EQ(build(key_), ManifestStatus::Protected);
+    attach(key_);
+    ZipFile zip(book_);
+    ZipFile::FileStatSlim stat{};
+    ASSERT_EQ(zip.loadFileStatSlim("OEBPS/Text/a b~c.xhtml", &stat), found);
+    if (found) {
+      EXPECT_TRUE(ZipFile::isEncrypted(stat));
+      EXPECT_EQ(readAll(zip, "OEBPS/Text/a b~c.xhtml"), small_.plain);
+    } else {
+      ASSERT_TRUE(zip.loadFileStatSlim(entry, &stat));
+      EXPECT_FALSE(ZipFile::isEncrypted(stat)) << "taken for the one that is listed";
+    }
+    EXPECT_EQ(readAll(zip, "OEBPS/style.css"), css_.plain);
+  }
+}
+
+// Of several spellings in one archive the one listed is that very name, else the one in another case, else the one in
+// escapes, wherever they stand.
+TEST_F(BookProtectionTest, OfSeveralSpellingsTheNearestIsListed) {
+  std::vector<std::string> order = {"OEBPS/A b.xhtml", "OEBPS/a b.xhtml", "OEBPS/a%20b.xhtml"};
+  do {
+    for (const std::string& nearest : {std::string("OEBPS/a b.xhtml"), std::string("OEBPS/A b.xhtml")}) {
+      SCOPED_TRACE(order[0] + ", " + order[1] + ", " + order[2] + ": " + nearest);
+      ZipFile::unprotect(book_);
+      std::vector<EntrySpec> entries = {{"mimetype", "application/epub+zip"},
+                                        {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a%20b.xhtml", kAes128}})}};
+      std::vector<ZipFile::StatTarget> targets;
+      for (const std::string& name : order) {
+        if (nearest != "OEBPS/a b.xhtml" && name == "OEBPS/a b.xhtml") continue;  // the very name is not there
+        entries.push_back({name, name == nearest ? encryptAes(small_.stream, key_) : std::string("plain")});
+        targets.push_back(ZipFile::StatTarget::named(name));
+      }
+      writeBook(entries);
+      ASSERT_EQ(build(key_), ManifestStatus::Protected);
+      attach(key_);
+      ZipFile zip(book_);
+      std::sort(targets.begin(), targets.end(), ZipFile::StatTarget::before);
+      std::vector<uint8_t> window(1024);
+      ASSERT_EQ(zip.fillFileStats(targets.data(), targets.size(), window.data(), window.size()),
+                static_cast<int>(targets.size()));
+      for (const std::string& name : order) {
+        const auto* t = ZipFile::StatTarget::find(targets.data(), targets.data() + targets.size(), name);
+        if (t != nullptr) {
+          EXPECT_EQ(ZipFile::isEncrypted(t->stat()), name == nearest) << name;
+        }
+      }
+    }
+  } while (std::next_permutation(order.begin(), order.end()));
+}
+
+// The package document's folder may be asked for as the archive has it, the names in it decoded.
+TEST_F(BookProtectionTest, AnEncryptedEntryIsKnownBehindAFolderWithEscapes) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"My%2520Book/a%20b.xhtml", kAes128}})},
+             {"My%20Book/a%20b.xhtml", encryptAes(small_.stream, key_)}});
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  EXPECT_EQ(readAll(zip, "My%20Book/a b.xhtml"), small_.plain);
+}
+
+// An archive can hold a name twice. The list, the stats of all chapters at once and a lookup mean the same one.
+TEST_F(BookProtectionTest, OfTwoEntriesOfOneNameTheFirstCounts) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a.xhtml", kAes128}, {"OEBPS/b.xhtml", kAes128}})},
+             {"OEBPS/a.xhtml", encryptAes(small_.stream, key_)},
+             {"OEBPS/a.xhtml", encryptAes(other_.stream, key_)},
+             {"OEBPS/b.xhtml", encryptAes(css_.stream, key_)}});
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  ZipFile::FileStatSlim stat{};
+  ASSERT_TRUE(zip.loadFileStatSlim("OEBPS/a.xhtml", &stat));
+  EXPECT_TRUE(ZipFile::isEncrypted(stat));
+  ZipFile::StatTarget targets[2] = {ZipFile::StatTarget::named("OEBPS/a.xhtml"),
+                                    ZipFile::StatTarget::named("OEBPS/b.xhtml")};
+  std::sort(targets, targets + 2, ZipFile::StatTarget::before);
+  std::vector<uint8_t> window(1024);
+  EXPECT_EQ(zip.fillFileStats(targets, 2, window.data(), window.size()), 2);
+  const auto* a = ZipFile::StatTarget::find(targets, targets + 2, "OEBPS/a.xhtml");
+  const auto* b = ZipFile::StatTarget::find(targets, targets + 2, "OEBPS/b.xhtml");
+  ASSERT_TRUE(a && b);
+  EXPECT_EQ(a->localHeaderOffset, stat.localHeaderOffset);
+  EXPECT_TRUE(ZipFile::isEncrypted(a->stat()));
+  EXPECT_TRUE(b->found()) << "the second of one name ended the walk";
+  EXPECT_TRUE(ZipFile::isEncrypted(b->stat()));
+}
+
+// A lookup goes on from the entry found last, so it could come to the second one, which the list does not know: its
+// ciphertext would be shown as text.
+TEST_F(BookProtectionTest, NoLookupTakesTheSecondOfTwoEntriesOfOneName) {
+  const std::pair<const char*, const char*> spellings[] = {{"OEBPS/a b.xhtml", "OEBPS/a b.xhtml"},
+                                                           {"OEBPS/A b.xhtml", "OEBPS/a B.xhtml"},
+                                                           {"OEBPS/a%20b.xhtml", "OEBPS/a%20b.xhtml"}};
+  for (const auto& [first, second] : spellings) {
+    SCOPED_TRACE(first);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a b.xhtml", kAes128}})},
+               {first, encryptAes(small_.stream, key_)},
+               {second, encryptAes(other_.stream, key_)}});
+    ASSERT_EQ(build(key_), ManifestStatus::Protected);
+    attach(key_);
+    ZipFile zip(book_);
+    for (int i = 0; i < 3; ++i) EXPECT_EQ(readAll(zip, "OEBPS/a b.xhtml"), small_.plain) << "lookup " << i;
+  }
+}
+
+// Every lookup starting at the front costs time in a long book, so only a book that has a name twice pays for it.
+TEST_F(BookProtectionTest, OnlyANameThatIsThereTwiceMakesLookupsStartAtTheFront) {
+  const auto nameTwice = [&](const std::vector<const char*>& names) {
+    std::vector<EntrySpec> entries = {{"META-INF/encryption.xml", encryptionXml({{"OEBPS/a b.xhtml", kAes128}})}};
+    for (const char* name : names) entries.push_back({name, encryptAes(small_.stream, key_)});
+    writeBook(entries);
+    EXPECT_EQ(build(key_), ManifestStatus::Protected);
+    std::unique_ptr<ZipFile::Protection> protection;
+    EXPECT_EQ(book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection),
+              ManifestStatus::Protected);
+    return protection && protection->hasNameTwice();
+  };
+  EXPECT_FALSE(nameTwice({"OEBPS/a b.xhtml", "OEBPS/c.xhtml", "OEBPS/c.xhtml"}));
+  EXPECT_FALSE(nameTwice({"OEBPS/a%20b.xhtml"})) << "one entry, matched from its start and from behind the folder";
+  EXPECT_FALSE(nameTwice({"OEBPS/a%20b.xhtml", "OEBPS/A b.xhtml", "OEBPS/a b.xhtml"}));
+  EXPECT_TRUE(nameTwice({"OEBPS/a b.xhtml", "OEBPS/a b.xhtml"}));
+  EXPECT_TRUE(nameTwice({"OEBPS/a%20b.xhtml", "OEBPS/a%20b.xhtml"}));
+}
+
 // Passed over, an encrypted entry would be shown as its ciphertext.
 TEST_F(BookProtectionTest, AnEncryptedEntryWithoutAUsableAddressFailsTheBook) {
   for (const std::string& uri :
@@ -290,22 +486,39 @@ TEST_F(BookProtectionTest, ACardErrorIsNoPlainBook) {
   EXPECT_EQ(build(key_), ManifestStatus::Protected);
 }
 
-// Version 1 of a record that says "plain" was also written after such an error: the book is asked again.
-TEST_F(BookProtectionTest, AnOldPlainRecordIsNotTrusted) {
-  writeBook({{"mimetype", "application/epub+zip"}, {"OEBPS/content.opf", "<package/>"}});
-  ASSERT_EQ(build(key_), ManifestStatus::Plain);
+// Version 1 of a record that says "plain" was also written after such an error, and one of a protected book lacks the
+// entries whose names have their escapes in the archive. The book is asked again, once.
+TEST_F(BookProtectionTest, AnOldRecordIsNotTrusted) {
   std::unique_ptr<ZipFile::Protection> protection;
   const auto open = [&] {
     return book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection);
   };
-  EXPECT_EQ(open(), ManifestStatus::Plain);
-  {
-    std::fstream record(manifest_, std::ios::in | std::ios::out | std::ios::binary);
-    record.seekp(4);  // the version, behind the magic
-    const uint16_t old = 1;
-    record.write(reinterpret_cast<const char*>(&old), sizeof(old));
+  for (const ManifestStatus kind : {ManifestStatus::Plain, ManifestStatus::Protected}) {
+    SCOPED_TRACE(kind == ManifestStatus::Plain ? "plain" : "protected");
+    if (kind == ManifestStatus::Plain) {
+      writeBook({{"mimetype", "application/epub+zip"}, {"OEBPS/content.opf", "<package/>"}});
+    } else {
+      writeAdobeBook();
+    }
+    ASSERT_EQ(build(key_), kind);
+    EXPECT_EQ(open(), kind);
+    protection.reset();
+    {
+      std::fstream record(manifest_, std::ios::in | std::ios::out | std::ios::binary);
+      record.seekp(4);  // the version, behind the magic
+      const uint16_t old = 1;
+      record.write(reinterpret_cast<const char*>(&old), sizeof(old));
+    }
+    EXPECT_EQ(open(), ManifestStatus::Missing);
+    // Home and the Library build none, and a cover they cannot read is one the book does not have.
+    EXPECT_EQ(book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection,
+                                            /*older=*/true),
+              kind == ManifestStatus::Protected ? kind : ManifestStatus::Missing);
+    protection.reset();
+    ASSERT_EQ(build(key_), kind);
+    EXPECT_EQ(open(), kind);
+    protection.reset();
   }
-  EXPECT_EQ(open(), ManifestStatus::Missing);
 }
 
 // A wrong key does not inflate: the build fails, writes nothing and leaves nothing registered.

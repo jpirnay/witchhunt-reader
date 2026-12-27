@@ -22,6 +22,7 @@ add_executable(ZipEntryReaderTest
   ZipCardErrorTest.cpp
   ZipKnownEntriesTest.cpp
   ZipEncryptedEntryTest.cpp
+  ZipEscapedNamesTest.cpp
   LoggingStub.cpp
   ${REPO_ROOT}/lib/ZipFile/ZipFile.cpp
 )
@@ -34,11 +35,13 @@ target_include_directories(ZipEntryReaderTest PRIVATE
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/test/shims           # Print.h, HardwareSerial.h, WString.h
+  ${REPO_ROOT}/test/epub_pipeline   # StoredZipWriter.h
 )
 
 # FsShim.h overrides the Arduino HalStorage.h — put it first on the include path.
 target_compile_definitions(ZipEntryReaderTest PRIVATE
   FIXTURE_EPUB="${REPO_ROOT}/test/fixtures/moby-dick.epub"
+  ZIP_FILE_SCAN_STATS
 )
 
 target_link_libraries(ZipEntryReaderTest PRIVATE

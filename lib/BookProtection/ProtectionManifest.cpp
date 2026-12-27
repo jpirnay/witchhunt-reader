@@ -20,11 +20,13 @@ namespace {
 
 constexpr const char* ENCRYPTION_XML = "META-INF/encryption.xml";
 constexpr uint32_t MANIFEST_MAGIC = 0x31525057;  // "WPR1"
-constexpr uint16_t MANIFEST_VERSION = 1;
-// A record that says the book is plain. Version 1 was also written when the card did not give the archive's directory,
-// and the book was then laid out from its ciphertext for good: one is taken for missing, and the book asked again.
-constexpr uint16_t PLAIN_MANIFEST_VERSION = 2;
+// Version 1 is taken for missing, and the book asked again. One that says the book is plain was also written when the
+// card did not give the archive's directory, and the book was then laid out from its ciphertext for good. One of a
+// protected book lacks the entries whose names differ from encryption.xml's in case, slashes or escapes.
+constexpr uint16_t MANIFEST_VERSION = 2;
+constexpr uint16_t OLDER_MANIFEST_VERSION = 1;
 constexpr uint32_t MAX_RUNS = 16;
+constexpr uint16_t HEADER_NAME_TWICE = 1;  // ZipFile::Protection::hasNameTwice()
 constexpr uint8_t FLAG_DEFLATED = 1;
 constexpr uint8_t FLAG_SIZE_KNOWN = 2;
 // The measuring reader's read buffer; its ring is up to a full inflate window.
@@ -41,7 +43,8 @@ struct Header {
   uint16_t cipherBits;  // 0: a plain book
   uint64_t fingerprint;
   uint32_t records;
-  uint32_t runs;
+  uint16_t runs;
+  uint16_t flags;
 };
 static_assert(sizeof(Header) == 24, "protect.bin header layout");
 
@@ -55,10 +58,11 @@ static_assert(sizeof(Record) == 12, "protect.bin record layout");
 
 // An entry while a run is built.
 struct Pending {
-  uint64_t hash;  // ZipFile::StatTarget's, of the entry's name
-  uint16_t len;
+  uint64_t folded;  // ZipFile::NameKey's, of the name in encryption.xml
+  uint16_t exact;   // likewise
   uint8_t flags;
-  uint8_t raster;
+  bool raster : 1;
+  ZipFile::NameMatch match : 2;  // of the entry found for it
   uint32_t plainSize;
   uint32_t localHeaderOffset;  // 0 until the walk finds the entry (0 is the mimetype's)
   uint32_t compressedSize;
@@ -128,40 +132,57 @@ bool collectItem(void* ctx, const EncryptionXmlParser::Item& item) {
   const uint32_t index = run->seen++;
   if (index < run->first || index >= run->end) return true;
   const std::string_view name(item.uri, item.uriLen);
-  const auto target = ZipFile::StatTarget::named(name);
   Pending& p = run->table[run->filled++];
-  p.hash = target.hash;
-  p.len = target.len;
+  const auto key = ZipFile::NameKey::of(name);
+  p.folded = key.folded;
+  p.exact = key.exact;
+  p.match = ZipFile::NameMatch::None;
   p.flags = static_cast<uint8_t>((item.deflated ? FLAG_DEFLATED : 0) | (item.sizeKnown ? FLAG_SIZE_KNOWN : 0));
-  p.raster = isRaster(name) ? 1 : 0;
+  p.raster = isRaster(name);
   p.plainSize = item.plainSize;
   p.localHeaderOffset = 0;
   p.compressedSize = 0;
   return true;
 }
 
-bool byName(const Pending& a, const Pending& b) { return a.hash < b.hash || (a.hash == b.hash && a.len < b.len); }
+bool byName(const Pending& a, const Pending& b) { return a.folded < b.folded; }
 bool byOffset(const Pending& a, const Pending& b) { return a.localHeaderOffset < b.localHeaderOffset; }
 
 // The central-directory walk's visitor: finds each entry of the run, sorted byName, by name.
 struct RunWalk {
   Pending* begin;
   Pending* end;
+  bool nameTwice = false;
 };
 
+// Whatever name ZipFile::lookUp() finds an entry by, it has to be known as encrypted under it, or its ciphertext is
+// shown as text. So the names are compared as they are there.
 void noteEntry(void* ctx, const std::string_view name, const ZipFile::FileStatSlim& stat) {
+  using NameMatch = ZipFile::NameMatch;
   auto* walk = static_cast<RunWalk*>(ctx);
-  Pending key{};
-  const auto target = ZipFile::StatTarget::named(name);
-  key.hash = target.hash;
-  key.len = target.len;
-  for (Pending* it = std::lower_bound(walk->begin, walk->end, key, byName);
-       it != walk->end && it->hash == key.hash && it->len == key.len; ++it) {
-    // A zip entry stored in another way (deflated by the archive) cannot be decrypted: ZipFile
-    // refuses it when read (ENCRYPTED_UNREADABLE), so it is kept, never measured.
-    it->localHeaderOffset = stat.localHeaderOffset;
-    it->compressedSize = stat.method == 0 ? stat.compressedSize : 0;
-  }
+  const auto note = [&](const size_t escapesFrom) {
+    const auto key = ZipFile::NameKey::of(name, escapesFrom);
+    Pending* it = std::lower_bound(walk->begin, walk->end, key.folded,
+                                   [](const Pending& p, const uint64_t folded) { return p.folded < folded; });
+    for (; it != walk->end && it->folded == key.folded; ++it) {
+      const NameMatch match = escapesFrom != ZipFile::NO_ESCAPES ? NameMatch::Escaped
+                              : it->exact == key.exact           ? NameMatch::Exact
+                                                                 : NameMatch::IgnoringCase;
+      // Not the entry itself, which can have the name both from its start on and from behind its folder.
+      walk->nameTwice |= it->match == match && it->localHeaderOffset != stat.localHeaderOffset;
+      if (it->match >= match) continue;
+      it->match = match;
+      // A zip entry stored in another way (deflated by the archive) cannot be decrypted: ZipFile
+      // refuses it when read (ENCRYPTED_UNREADABLE), so it is kept, never measured.
+      it->localHeaderOffset = stat.localHeaderOffset;
+      it->compressedSize = stat.method == 0 ? stat.compressedSize : 0;
+    }
+  };
+  note(ZipFile::NO_ESCAPES);
+  ZipFile::anyEscapesFrom(name, [&](const size_t from) {
+    note(from);
+    return false;
+  });
 }
 
 // A protection holding only the key: lets the build decrypt the stats it makes itself.
@@ -257,9 +278,9 @@ class RunTable {
 };
 
 // Builds one run: [first, end) of the manifest's items, found in the archive, measured, sorted by
-// offset. Returns its length; -1 on failure (logged).
+// offset. Returns its length; -1 on failure (logged). Sets `nameTwice` when the archive has one of them twice.
 int buildRun(ZipFile& zip, const ZipFile::FileStatSlim& xmlStat, Pending* table, const uint32_t first,
-             const uint32_t end, const uint64_t fingerprint, BuildArena* scratch) {
+             const uint32_t end, const uint64_t fingerprint, BuildArena* scratch, bool* nameTwice) {
   RunCollector collector{table, first, end};
   if (!parseEncryptionXml(zip, xmlStat, collectItem, &collector, scratch)) return -1;
   Pending* const tableEnd = table + collector.filled;
@@ -275,6 +296,7 @@ int buildRun(ZipFile& zip, const ZipFile::FileStatSlim& xmlStat, Pending* table,
     LOG_ERR("PRT", "Archive changed during the build");
     return -1;
   }
+  *nameTwice |= walk.nameTwice;
 
   // Entries the archive does not hold, and a name listed twice, go.
   std::sort(table, tableEnd, byOffset);
@@ -289,7 +311,7 @@ int buildRun(ZipFile& zip, const ZipFile::FileStatSlim& xmlStat, Pending* table,
   }
 
   for (Pending* p = table; p != kept; ++p) {
-    if ((p->flags & FLAG_SIZE_KNOWN) != 0 || p->raster != 0 || p->compressedSize == 0) continue;
+    if ((p->flags & FLAG_SIZE_KNOWN) != 0 || p->raster || p->compressedSize == 0) continue;
     uint32_t size = 0;
     if (!measure(zip, *p, scratch, &size)) {
       LOG_ERR("PRT", "Could not decrypt the entry at %lu: a wrong key?",
@@ -306,7 +328,7 @@ ManifestStatus writePlain(const std::string& manifestPath, const uint64_t finger
   const std::string tmpPath = manifestPath + ".tmp";
   HalFile out;
   if (!Storage.openFileForWrite("PRT", tmpPath, out)) return ManifestStatus::Failed;
-  const Header header{MANIFEST_MAGIC, PLAIN_MANIFEST_VERSION, 0, fingerprint, 0, 0};
+  const Header header{MANIFEST_MAGIC, MANIFEST_VERSION, 0, fingerprint, 0, 0, 0};
   const bool ok = writeAll(out, &header, sizeof(header));
   out.close();
   if (ok && (!Storage.exists(manifestPath.c_str()) || Storage.remove(manifestPath.c_str())) &&
@@ -323,7 +345,8 @@ class ManifestProtection final : public ZipFile::Protection {
  public:
   ~ManifestProtection() override { memset(key_, 0, sizeof(key_)); }
 
-  ManifestStatus open(const std::string& path, const uint64_t fingerprint, const uint8_t* key, const size_t keyLen) {
+  ManifestStatus open(const std::string& path, const uint64_t fingerprint, const uint8_t* key, const size_t keyLen,
+                      const bool older) {
     if (!Storage.exists(path.c_str())) return ManifestStatus::Missing;
     if (!Storage.openFileForRead("PRT", path, file_)) {
       // Gone since: an enciphered cache folder removes a file of it that is not its own (HalStorage), damaged as a
@@ -332,10 +355,11 @@ class ManifestProtection final : public ZipFile::Protection {
     }
     Header header{};
     if (file_.read(&header, sizeof(header)) != static_cast<int>(sizeof(header)) || header.magic != MANIFEST_MAGIC ||
-        header.version != (header.cipherBits == 0 ? PLAIN_MANIFEST_VERSION : MANIFEST_VERSION) ||
         header.fingerprint != fingerprint || header.runs > MAX_RUNS) {
       return ManifestStatus::Missing;
     }
+    const bool olderOne = header.version == OLDER_MANIFEST_VERSION && header.cipherBits != 0;
+    if (header.version != MANIFEST_VERSION && !(older && olderOne)) return ManifestStatus::Missing;
     if (header.cipherBits == 0) return ManifestStatus::Plain;
     if (keyLen * 8 != header.cipherBits) {
       LOG_ERR("PRT", "A %u-bit key for a book encrypted with %u bits", static_cast<unsigned>(keyLen * 8),
@@ -355,6 +379,7 @@ class ManifestProtection final : public ZipFile::Protection {
       return ManifestStatus::Missing;
     }
     runs_ = header.runs;
+    nameTwice_ = (header.flags & HEADER_NAME_TWICE) != 0;
     recordsAt_ = sizeof(Header) + lengthBytes;
     memcpy(key_, key, keyLen);
     keyLen_ = keyLen;
@@ -383,6 +408,8 @@ class ManifestProtection final : public ZipFile::Protection {
     }
     return false;
   }
+
+  bool hasNameTwice() const override { return nameTwice_; }
 
   size_t key(uint8_t out[32]) const override {
     memcpy(out, key_, keyLen_);
@@ -417,6 +444,7 @@ class ManifestProtection final : public ZipFile::Protection {
   HalFile file_;
   uint32_t recordsAt_ = 0;
   uint32_t runs_ = 0;
+  bool nameTwice_ = false;
   uint32_t runStart_[MAX_RUNS] = {};
   uint32_t runLength_[MAX_RUNS] = {};
   uint8_t page_[PAGE_RECORDS * sizeof(Record)] = {};
@@ -490,13 +518,14 @@ ManifestStatus buildManifest(const std::string& epubPath, const uint64_t fingerp
   const std::string tmpPath = manifestPath + ".tmp";
   HalFile out;
   if (!Storage.openFileForWrite("PRT", tmpPath, out)) return ManifestStatus::Failed;
-  Header header{MANIFEST_MAGIC, MANIFEST_VERSION, census.cipherBits, fingerprint, 0, runs};
+  Header header{MANIFEST_MAGIC, MANIFEST_VERSION, census.cipherBits, fingerprint, 0, static_cast<uint16_t>(runs), 0};
   uint32_t lengths[MAX_RUNS] = {};
+  bool nameTwice = false;
   bool ok = writeAll(out, &header, sizeof(header)) && writeAll(out, lengths, runs * sizeof(uint32_t));
   for (uint32_t r = 0; ok && r < runs; ++r) {
     const auto first = static_cast<uint32_t>(r * table.capacity());
     const auto end = static_cast<uint32_t>(std::min<size_t>(census.entries, first + table.capacity()));
-    const int length = buildRun(zip, xmlStat, table.data(), first, end, fingerprint, scratch);
+    const int length = buildRun(zip, xmlStat, table.data(), first, end, fingerprint, scratch, &nameTwice);
     ok = length >= 0;
     for (int i = 0; ok && i < length; ++i) {
       const Pending& p = table.data()[i];
@@ -509,6 +538,7 @@ ManifestStatus buildManifest(const std::string& epubPath, const uint64_t fingerp
     }
   }
   // The header and run lengths again, now that they are known.
+  if (nameTwice) header.flags |= HEADER_NAME_TWICE;
   ok = ok && out.seek(0) && writeAll(out, &header, sizeof(header)) && writeAll(out, lengths, runs * sizeof(uint32_t));
   if (!out.close()) ok = false;
   if (ok && (!Storage.exists(manifestPath.c_str()) || Storage.remove(manifestPath.c_str())) &&
@@ -523,10 +553,10 @@ ManifestStatus buildManifest(const std::string& epubPath, const uint64_t fingerp
 }
 
 ManifestStatus openManifest(const std::string& manifestPath, const uint64_t fingerprint, const uint8_t* key,
-                            const size_t keyLen, std::unique_ptr<ZipFile::Protection>* out) {
+                            const size_t keyLen, std::unique_ptr<ZipFile::Protection>* out, const bool older) {
   auto protection = makeUniqueNoThrow<ManifestProtection>();
   if (!protection) return ManifestStatus::Failed;
-  const ManifestStatus status = protection->open(manifestPath, fingerprint, key, keyLen);
+  const ManifestStatus status = protection->open(manifestPath, fingerprint, key, keyLen, older);
   if (status == ManifestStatus::Protected) *out = std::move(protection);
   return status;
 }
