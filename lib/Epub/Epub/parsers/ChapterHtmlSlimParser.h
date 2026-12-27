@@ -1187,6 +1187,12 @@ class ChapterHtmlSlimParser final : public Print {
   void placeTocAnchorInBlock(const std::string& id);
   // The links of the block just laid out that no line took go to the current page.
   void placeLeftoverFootnotes();
+  // A pendingFootnotes entry goes on the current page, unless it has no text and only a page before shows its picture.
+  void placeFootnote(const std::pair<int, FootnoteEntry>& link);
+  // At the page's end: each picture on it that is inside a link has that link among the page's, where a tap looks for
+  // it. The link itself goes to the page of its last word, or of the last picture of its paragraph.
+  void linkPicturesOnPage();
+  bool pageShowsPictureOf(uint32_t linkHash) const;
 
   // External printed-page labels sourced from NCX <pageList> or EPUB 3 nav page-list.
   // Keyed by HTML id (anchor fragment). When the parser encounters an element whose id
@@ -1309,6 +1315,8 @@ class ChapterHtmlSlimParser final : public Print {
   FootnotePreviews::Lookup* inlineFootnotePreviews = nullptr;
   std::string pendingInlineFootnotePreview;
   std::vector<std::pair<int, FootnoteEntry>> pendingFootnotes;  // <wordIndex, entry>
+  // The wordIndex of a link without text that linkPicturesOnPage() has put on its picture's page.
+  static constexpr int kOnPicturePage = -1;
   int wordsExtractedInBlock = 0;
   bool bionicReadingEnabled = false;
   bool layoutFailed = false;

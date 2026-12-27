@@ -2275,6 +2275,7 @@ void ChapterHtmlSlimParser::emitPage() {
   }
   carriedTop_ = false;
   if (!boxScopes_.empty() && currentPage) sliceBoxesAtPageEnd();
+  if (currentPage) linkPicturesOnPage();
   // A page with no noted element (nothing but spacing) starts where the next element does, which
   // noteElementOnPage fills in. The counter stands in only if no element ever follows; taken now,
   // mid-chunk, it could lie past the next page's first word.
@@ -6460,9 +6461,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
   placeMarksAtImage(kNextLine, lineVisibleOffset);
   auto footnoteIt = pendingFootnotes.begin();
   while (footnoteIt != pendingFootnotes.end() && footnoteIt->first <= wordsExtractedInBlock) {
-    if (!currentPage->addFootnote(footnoteIt->second.number, footnoteIt->second.href)) {
-      noteCapOverflow(kCapFootnotesPerPage, "footnote links per page");
-    }
+    placeFootnote(*footnoteIt);
     ++footnoteIt;
   }
   pendingFootnotes.erase(pendingFootnotes.begin(), footnoteIt);
@@ -6793,10 +6792,45 @@ void ChapterHtmlSlimParser::placeLeftoverFootnotes() {
   // addLineToPage hands a link to the page of its last word. This catches those it does not see: a word index that
   // equals the block's size, a link around an image alone.
   if (pendingFootnotes.empty() || !currentPage) return;
-  for (const auto& [idx, fn] : pendingFootnotes) {
-    if (!currentPage->addFootnote(fn.number, fn.href)) noteCapOverflow(kCapFootnotesPerPage, "footnote links per page");
-  }
+  for (const auto& link : pendingFootnotes) placeFootnote(link);
   pendingFootnotes.clear();
+}
+
+void ChapterHtmlSlimParser::placeFootnote(const std::pair<int, FootnoteEntry>& link) {
+  const auto& [wordIndex, entry] = link;
+  if (wordIndex == kOnPicturePage && !pageShowsPictureOf(linkHrefHash(entry.href))) return;
+  if (!currentPage->addFootnote(entry.number, entry.href)) {
+    noteCapOverflow(kCapFootnotesPerPage, "footnote links per page");
+  }
+}
+
+bool ChapterHtmlSlimParser::pageShowsPictureOf(const uint32_t linkHash) const {
+  return std::any_of(currentPage->elements.begin(), currentPage->elements.end(), [linkHash](const auto& element) {
+    return element->getTag() == TAG_PageImage && static_cast<const PageImage&>(*element).linkHash() == linkHash;
+  });
+}
+
+void ChapterHtmlSlimParser::linkPicturesOnPage() {
+  for (const auto& element : currentPage->elements) {
+    if (element->getTag() != TAG_PageImage) continue;
+    const uint32_t linkHash = static_cast<const PageImage&>(*element).linkHash();
+    const auto isItsLink = [linkHash](const FootnoteEntry& entry) { return linkHrefHash(entry.href) == linkHash; };
+    if (linkHash == 0 || std::any_of(currentPage->footnotes.begin(), currentPage->footnotes.end(), isItsLink)) continue;
+    const FootnoteEntry* itsLink = nullptr;
+    const auto closed = std::find_if(pendingFootnotes.begin(), pendingFootnotes.end(),
+                                     [&isItsLink](const auto& link) { return isItsLink(link.second); });
+    if (closed != pendingFootnotes.end()) {
+      itsLink = &closed->second;
+      if (itsLink->number[0] == '\0') closed->first = kOnPicturePage;
+    } else if (insideFootnoteLink && isItsLink(currentFootnote)) {
+      itsLink = &currentFootnote;
+    }
+    if (!itsLink) continue;
+    // Without the link's text, which is on the next page: the reader looks for it among this page's words.
+    if (!currentPage->addFootnote("", itsLink->href)) {
+      noteCapOverflow(kCapFootnotesPerPage, "footnote links per page");
+    }
+  }
 }
 
 bool ChapterHtmlSlimParser::applyBlockTopSpacing() {
