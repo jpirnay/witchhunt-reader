@@ -5739,6 +5739,13 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
       // in this push_back, building that chapter with 21 KB as the largest block).
       if (heapReserveFor(self->pendingFootnotes, 1)) {
         self->pendingFootnotes.push_back({wordIndex, entry});
+        // A picture that is no line's stands on its page already, and no line comes for its link: the link goes there
+        // now. The next block may start behind a page break or not fit below, and the link would go over with it, away
+        // from the picture that is tapped for it. A floated picture and one in a table's cell are still to be placed.
+        if (self->currentFootnoteHoldsImage_ && !self->pendingInlineImage_.active && !self->currentTable &&
+            self->currentTextBlock && self->currentTextBlock->isEmpty()) {
+          self->placeLeftoverFootnotes();
+        }
       } else {
         self->noteCapOverflow(kCapFootnotesPerPage, "footnote links: no heap block to grow the list");
       }
