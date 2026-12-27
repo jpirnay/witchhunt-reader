@@ -2092,6 +2092,11 @@ class ChapterHtmlSlimParser final : public Print {
   // whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
   // 50 ms).
   bool lookupAnchorInActiveBuild(const std::string& id, uint16_t& page);
+  // Whether the chapter will have `page`: it is laid out, or something stands on it. One that has only begun goes when
+  // nothing follows, though an id can be recorded there by then (queueAnchorForNextLine).
+  [[nodiscard]] bool hasPage(const int page) const {
+    return page < completedPageCount || (currentPage && !currentPage->elements.empty());
+  }
   // Before the parse: where it keeps the page each TOC anchor starts on, one for each in the pool, all kNoTocStart.
   static constexpr uint16_t kNoTocStart = UINT16_MAX;
   void setTocStarts(const std::span<uint16_t> starts) { tocStarts_ = starts; }

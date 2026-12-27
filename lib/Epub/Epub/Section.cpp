@@ -1353,7 +1353,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   lutFileOffset_ = lutHeld ? 0 : lutOffset;
   // Build TOC boundaries by scanning anchor data from the still-open file,
   // matching only the TOC anchors we need (avoids loading all anchors into memory).
-  buildTocBoundariesFromFile(file);
+  buildTocBoundariesFromFile(file, !truncatedCache);
   findPageLabelMap(file);
 
   // Under the hash the reader asked for, even when the no-CSS fallback answered: these are the
@@ -3034,7 +3034,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // kept resident, which since anchors spill to SD is normally none, so every TOC entry of the
   // spine started at page 0 until the section was next loaded from the cache. The write handle
   // is read/write, so this opens no second handle (see the LUT note below for why that matters).
-  buildTocBoundariesFromFile(file);
+  buildTocBoundariesFromFile(file, parseComplete);
 
   // The last sectors and the file's length go to the card here at the latest.
   if (!file.close()) {
@@ -3502,8 +3502,9 @@ uint16_t Section::activeBuildPageCount() const {
 
 std::optional<uint16_t> Section::activeBuildPageForAnchor(const std::string& anchor) const {
   if (!buildState_ || !buildState_->visitor || anchor.empty()) return std::nullopt;
+  ChapterHtmlSlimParser& parser = *buildState_->visitor;
   uint16_t page = 0;
-  if (!buildState_->visitor->lookupAnchorInActiveBuild(anchor, page)) return std::nullopt;
+  if (!parser.lookupAnchorInActiveBuild(anchor, page) || !parser.hasPage(page)) return std::nullopt;
   return page;
 }
 
@@ -3676,7 +3677,7 @@ void Section::warmAllImageCaches(const int xOffset, const int yOffset, const boo
 // Caches the small set of TOC anchor strings first (since getTocItem does file I/O to
 // BookMetadataCache), then streams through on-disk anchors matching only those, stopping as
 // soon as all are found.
-void Section::buildTocBoundariesFromFile(FsFile& f) {
+void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
   tocBoundaries.clear();  // of a layout before this one, or this one's, laid out and then loaded
   const int startTocIndex = epub->getTocIndexForSpineIndex(spineIndex);
   if (startTocIndex < 0) return;
@@ -3737,7 +3738,7 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
         if (placeHashes[n] == hash) {
           // And the next one of that id: a part and its first chapter can name the same one. Left at page 0, the
           // chapter led to the start of the file.
-          tocBoundaries[n].startPage = page;
+          tocBoundaries[n].startPage = pageOfId(page, whole);
           placeHashes[n] = 0;
           unresolvedCount--;
         }
@@ -3954,6 +3955,14 @@ std::optional<Section::TocPageRange> Section::getPageRangeForTocIndex(const int 
   return std::nullopt;
 }
 
+// Behind the last text, more ids can wait than the parser holds (queueAnchorForNextLine). Those over that number have
+// the page a contents entry among them began, which is none of the chapter's when nothing follows. They are on the last
+// page, where the parser puts the others. In a chapter cut short it is the page that was being filled: the file does
+// not have it, and who asks is to see that.
+uint16_t Section::pageOfId(const uint16_t recorded, const bool whole) const {
+  return whole && pageCount > 0 && recorded >= pageCount ? pageCount - 1 : recorded;
+}
+
 std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) const {
   FsFile f;
   if (!Storage.openFileForRead("SCT", filePath, f)) {
@@ -3978,7 +3987,7 @@ std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) con
     bool same = false;
     uint16_t page = 0;
     if (!anchor_records::next(records, anchor, same, page)) break;
-    if (same) return page;
+    if (same) return pageOfId(page, !truncatedCache);
   }
 
   // With the map's size: an id that is missing at the cap (MAX_ANCHORS_PER_CHAPTER) may have been left out.

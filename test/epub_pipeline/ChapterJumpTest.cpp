@@ -146,6 +146,12 @@ struct ChapterJumpTest : testing::Test {
       const auto step = section->stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
       ASSERT_NE(step, Section::BuildStep::Failed);
       if (step == Section::BuildStep::Done) {
+        if (target.kind == Kind::Page && !target.ofAnotherLayout() && section->currentPage >= section->pageCount) {
+          ++spine;  // turned past the end meanwhile
+          section.reset();
+          target = EpubNavigationTarget::makePage(0);
+          return;
+        }
         target.resolveInto(*section, spine);
         target = EpubNavigationTarget::makePage(section->currentPage);
         return;
@@ -451,6 +457,36 @@ TEST_F(ChapterJumpTest, FromAPageBeforeTheFilesFirstChapterToThatChapter) {
   target = EpubNavigationTarget::makePage(1);
   ASSERT_TRUE(press(false));
   EXPECT_EQ(spine, kFront);
+}
+
+// More ids behind the last text than wait for a line at once, the place of a contents entry among them. That entry
+// begins a page, and those over the number were kept with it, though nothing came on it: Next Section said "Out of
+// bounds", and pressed while the file was laid out it led into the next one. The others were on the last page all
+// along.
+TEST_F(ChapterJumpTest, APlaceBehindTheLastTextIsOnTheLastPage) {
+  constexpr int kIds = 20;
+  const auto idOf = [](const int i) { return i == kIds - 2 ? std::string("c1") : "n" + std::to_string(i); };
+  std::string ids;
+  for (int i = 0; i < kIds; ++i) ids += "<a id=\"" + idOf(i) + "\"></a>";
+  open({{"front.xhtml", "Front"}, {"all.xhtml#c0", "Chapter 0"}, {"all.xhtml#c1", "Notes"}, {"end.xhtml", "End"}},
+       chapter(0) + ids + "<p></p>");
+  for (const bool whileLaidOut : {true, false}) {
+    SCOPED_TRACE(whileLaidOut ? "while it is laid out" : "laid out");
+    spine = kAll;
+    section.reset();
+    target = EpubNavigationTarget::makePage(0);
+    layOut([&] { return whileLaidOut && section->activeBuildPageCount() > 1; });
+    ASSERT_EQ(section->hasActiveBuild(), whileLaidOut);
+    ASSERT_TRUE(press(true));
+    if (whileLaidOut) layOut();
+    ASSERT_EQ(spine, kAll);
+    const int last = section->pageCount - 1;
+    EXPECT_EQ(section->currentPage, last);
+    EXPECT_EQ(chapterShown(), 2);
+    for (int i = 0; i < kIds; ++i) EXPECT_EQ(section->getPageForAnchor(idOf(i)), last) << idOf(i);
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(spine, kEnd);
+  }
 }
 
 // A step while the file is laid out passes the entries that share the page the reader is at.

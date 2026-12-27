@@ -351,6 +351,8 @@ paragraph LUT           u16 count, then one 8-byte entry per page
 
 `String` is a `u32` byte length followed by the UTF-8 bytes. All integers are little-endian.
 
+A `pageNumber` in the anchor map can be past the last page: an id behind the chapter's last text, recorded for a page on which nothing came. It stands for the last page (`Section::pageOfId`). In a chapter cut short it is the page that was being filled, which the file does not have.
+
 ### Header
 
 These fields are the `header::*` constants in `Section.cpp`, in file order. The `static_assert` in `Section::writeSectionFileHeader` ties their sum to `header::kSize`.
