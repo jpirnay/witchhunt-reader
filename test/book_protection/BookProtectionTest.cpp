@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -266,6 +267,45 @@ TEST_F(BookProtectionTest, ManifestPinsTheContent) {
   EXPECT_EQ(book_protection::openManifest(manifest_, fingerprint_, longKey.data(), longKey.size(), &protection),
             ManifestStatus::Failed);
   EXPECT_FALSE(protection);
+}
+
+// A card that does not give the archive's directory says nothing about encryption.xml. "Plain", written down, has the
+// book laid out from its ciphertext at every later open.
+TEST_F(BookProtectionTest, ACardErrorIsNoPlainBook) {
+  writeAdobeBook();
+  uint32_t directory = 0;
+  {
+    ZipFile zip(book_);
+    ASSERT_NE(zip.loadDetails(), nullptr);
+    directory = zip.details().centralDirOffset;
+  }
+  HalFile::failReadAt = directory;
+  const auto probe = book_protection::probeManifest(book_).status;
+  const auto built = build(key_);
+  HalFile::failReadAt = -1;
+  EXPECT_EQ(probe, ManifestStatus::Failed);
+  EXPECT_EQ(built, ManifestStatus::Failed);
+  EXPECT_FALSE(std::filesystem::exists(manifest_));
+
+  EXPECT_EQ(build(key_), ManifestStatus::Protected);
+}
+
+// Version 1 of a record that says "plain" was also written after such an error: the book is asked again.
+TEST_F(BookProtectionTest, AnOldPlainRecordIsNotTrusted) {
+  writeBook({{"mimetype", "application/epub+zip"}, {"OEBPS/content.opf", "<package/>"}});
+  ASSERT_EQ(build(key_), ManifestStatus::Plain);
+  std::unique_ptr<ZipFile::Protection> protection;
+  const auto open = [&] {
+    return book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection);
+  };
+  EXPECT_EQ(open(), ManifestStatus::Plain);
+  {
+    std::fstream record(manifest_, std::ios::in | std::ios::out | std::ios::binary);
+    record.seekp(4);  // the version, behind the magic
+    const uint16_t old = 1;
+    record.write(reinterpret_cast<const char*>(&old), sizeof(old));
+  }
+  EXPECT_EQ(open(), ManifestStatus::Missing);
 }
 
 // A wrong key does not inflate: the build fails, writes nothing and leaves nothing registered.

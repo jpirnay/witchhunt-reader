@@ -1735,8 +1735,8 @@ class ChapterHtmlSlimParser final : public Print {
   void takeTableImage(const std::string& src, const std::string& alt, ImageDimensions declared);
   // "[Image: alt]" as words of the text being taken in.
   void nameTableImage(const std::string& alt);
-  // What the header of the picture at `path` says of it. NoMemory: nothing yet, for want of heap; the section is then
-  // marked for another build (noteImageDroppedForHeap).
+  // What the header of the picture at `path` says of it. NoMemory: nothing yet, for want of heap or after a card error;
+  // the section is then marked for another build (noteImageDroppedForHeap).
   enum class ImageProbe : uint8_t { Sized, Unreadable, NoMemory };
   ImageProbe probeImage(const std::string& path, ImageDimensions& size);
   // The picture as an ImageBlock (lazy-extracted from the EPUB), scaled down to fit maxWidth/maxHeight. nullptr when

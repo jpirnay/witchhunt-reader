@@ -66,6 +66,7 @@ struct Cost {
 };
 
 struct BuildResult {
+  bool sizesUnread = false;
   bool built = false;
   std::vector<char> bookBin;
   Cost cost;
@@ -124,6 +125,7 @@ BuildResult buildBookBin(const std::string& zipPath, const std::vector<std::stri
     const AllocationRefusal refusal(heap.largestBlock + 1);
     run.built = cache.buildBookBin(zipPath, metadata, arena.valid() ? &arena : nullptr);
   }
+  run.sizesUnread = cache.spineSizesUnread();
   run.cost.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
   run.cost.walks = zipScanStats().walks;
   run.cost.entries = zipScanStats().entries;
@@ -227,6 +229,25 @@ class BookBinSizeLookupTest : public testing::Test {
   std::string dir_;
   big_spine_book::Book book_;
 };
+
+// A bad sector in the middle of the directory: the caller hears that sizes are missing, so that it builds the index
+// again, and the card is not asked for each of the 1732 chapters.
+TEST_F(BookBinSizeLookupTest, SizesTheCardDoesNotGiveAreReported) {
+  EXPECT_FALSE(buildBookBin(book_.path, book_.spineHrefs, cacheDir(), kPlenty).sizesUnread);
+  const std::vector<uint32_t> whole = cumulativeSizes(cacheDir());
+  {
+    ZipFile zip(book_.path);
+    ASSERT_NE(zip.loadDetails(), nullptr);
+    HalFile::badFrom = zip.details().centralDirOffset + 100 * 1024;
+    HalFile::badTo = HalFile::badFrom + 512;
+  }
+  const BuildResult run = buildBookBin(book_.path, book_.spineHrefs, cacheDir(), kPlenty);
+  HalFile::badFrom = HalFile::badTo = -1;
+  EXPECT_TRUE(run.built);
+  EXPECT_TRUE(run.sizesUnread);
+  EXPECT_LE(run.cost.walks, 8u);
+  EXPECT_LT(cumulativeSizes(cacheDir()).back(), whole.back());
+}
 
 TEST_F(BookBinSizeLookupTest, AKingsAvatarSizedBookTakesAHandfulOfWalksAtEveryHeapLevel) {
   const size_t spines = book_.spineHrefs.size();
