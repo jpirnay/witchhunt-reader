@@ -1931,7 +1931,26 @@ void ChapterHtmlSlimParser::openBidiEdge(const CssStyle& style, const bool inlin
   bidiEdges_[bidiEdgeCount_++] = edge;
 }
 
+void ChapterHtmlSlimParser::enterBlockInBidiEdges() {
+  for (uint8_t i = 0; i < bidiEdgeCount_; ++i) {
+    if (bidiEdges_[i].blockDepth == 0) bidiEdges_[i].blockDepth = static_cast<int16_t>(depth);
+  }
+}
+
+void ChapterHtmlSlimParser::reopenBidiEdges() {
+  for (uint8_t i = 0; i < bidiEdgeCount_; ++i) {
+    BidiEdge& edge = bidiEdges_[i];
+    if (edge.blockDepth != 0) continue;
+    if (partWordHasText() || partWordBufferIndex + 3 * edge.openerCount > kMaxHeldControlBytes) break;
+    for (uint8_t j = 0; j < edge.openerCount; ++j) appendBidiControl(edge.openers[j]);
+    edge.count = edge.openerCount;  // every element closes what it opens, control for control
+  }
+}
+
 void ChapterHtmlSlimParser::closeBidiEdges(const int elementDepth) {
+  for (uint8_t i = 0; i < bidiEdgeCount_; ++i) {
+    if (bidiEdges_[i].blockDepth >= elementDepth) bidiEdges_[i].blockDepth = 0;
+  }
   if (bidiEdgeCount_ == 0 || bidiEdges_[bidiEdgeCount_ - 1].depth < elementDepth) return;
   // The closers end the word they follow. When a nested element's end tag sent that word out already and only tags and
   // controls came since (flushedWordTarget_), they go onto its last token, with any controls held after it, rather
@@ -3449,20 +3468,9 @@ void ChapterHtmlSlimParser::takeInsetsAround(BlockStyle& style, const int elemen
   addAncestorInsets(style, renderer.getFontAscenderSize(fontId), elementDepth);
 }
 
-void ChapterHtmlSlimParser::startNewTextBlockWithinElements(const BlockStyle& blockStyle, const bool spentToo) {
-  static_assert(kMaxFlowEntries <= 8, "one bit of `live` per edge");
-  uint8_t live = 0;  // bit i: edge i still had its closers to put in
-  for (uint8_t i = 0; i < bidiEdgeCount_; ++i) {
-    if (spentToo || bidiEdges_[i].count > 0) live = static_cast<uint8_t>(live | (1u << i));
-  }
+void ChapterHtmlSlimParser::startNewTextBlockWithinElements(const BlockStyle& blockStyle) {
   startNewTextBlock(blockStyle);  // spends them, as at any block's start
-  for (uint8_t i = 0; i < bidiEdgeCount_; ++i) {
-    BidiEdge& edge = bidiEdges_[i];
-    if ((live & (1u << i)) == 0) continue;
-    if (partWordHasText() || partWordBufferIndex + 3 * edge.openerCount > kMaxHeldControlBytes) break;
-    for (uint8_t j = 0; j < edge.openerCount; ++j) appendBidiControl(edge.openers[j]);
-    edge.count = edge.openerCount;  // every element closes what it opens, control for control
-  }
+  reopenBidiEdges();
 }
 
 BlockStyle ChapterHtmlSlimParser::lineFeedBlockStyle() const {
@@ -3498,8 +3506,12 @@ bool ChapterHtmlSlimParser::startLooseText() {
   // A table's cells end their paragraphs themselves (endsCellParagraph).
   if (owner < 0 || currentTable || lineTokensSoFar() != lineStartTokens_) return true;
   if (partWordHasText() && !flushPartWordBuffer()) return false;
-  if (!currentTextBlock || currentTextBlock->isEmpty()) return true;
-  startNewTextBlockWithinElements(looseTextStyle(), /*spentToo=*/true);
+  if (!currentTextBlock || currentTextBlock->isEmpty()) {
+    dropHeldBidiControls();
+    reopenBidiEdges();
+    return true;
+  }
+  startNewTextBlockWithinElements(looseTextStyle());
   currentBlockOwnerDepth_ = owner;
   return !layoutFailed && !streamFailed;
 }
@@ -3945,6 +3957,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
   // Streaming table rendering: buffer one row, emit it as part of a PageTableFragment at </tr>.
   if (strcmp(name, "table") == 0) {
+    self->enterBlockInBidiEdges();
     if (self->currentTable) {
       // Nested table — grid layout is now impossible for the outer table, and it cannot recover
       // on the next row either, so the inner table's cells fold into the outer one's stream: each
@@ -4733,6 +4746,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   const bool opensBlockSpan = strcmp(name, "span") == 0 && cssStyle.hasDisplay() &&
                               cssStyle.display == CssDisplay::Block && !isFloated && !self->currentTable &&
                               self->blockSpan_.depth == INT_MAX;
+
+  if (self->bidiEdgeCount_ > 0 && ((isBlockContainer && !self->currentTableCell) || opensBlockSpan ||
+                                   (isHeaderOrBlock(name) && strcmp(name, "br") != 0))) {
+    self->enterBlockInBidiEdges();
+  }
 
   // Block/header boundaries must flush any buffered trailing word first.
   // Otherwise tags like ..."item?"<p ...> can carry the final word into the next paragraph.
