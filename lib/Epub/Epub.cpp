@@ -1823,24 +1823,11 @@ bool Epub::ensureCoverImageCached() const {
     for (const char* ext : {".jpg", ".jpeg", ".png", ".bmp", ".JPG", ".JPEG", ".PNG", ".BMP"}) {
       const std::string candidate = base + ext;
       if (Storage.exists(candidate.c_str())) {
-        LOG_DBG("EBP", "Using sidecar cover: %s", candidate.c_str());
-        FsFile src;
-        if (!Storage.openFileForRead("EBP", candidate, src)) break;
-        FsFile dst;
-        if (!Storage.openFileForWrite("EBP", coverCachePath, dst)) {
-          src.close();
-          break;
-        }
-        uint8_t buf[512];
-        int n;
-        while ((n = src.read(buf, sizeof(buf))) > 0) dst.write(buf, n);
-        src.close();
-        dst.close();
-        if (Storage.exists(coverCachePath.c_str())) {
-          LOG_DBG("EBP", "Sidecar cover cached: %s", coverCachePath.c_str());
-          return true;
-        }
-        break;
+        // Whole or not at all. After a card error the next call tries again: the embedded cover, cached here instead,
+        // would stand for the sidecar from then on.
+        const bool copied = Storage.copyFile("EBP", candidate, coverCachePath.c_str());
+        LOG_DBG("EBP", "Sidecar cover %s: %s", copied ? "cached" : "could not be copied", candidate.c_str());
+        return copied;
       }
     }
   }

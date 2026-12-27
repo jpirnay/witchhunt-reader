@@ -466,6 +466,27 @@ TEST_F(BookFontsTest, AnIdpfObfuscatedFaceIsUndoneWithTheUniqueIdentifier) {
   EXPECT_EQ(kTrueType, readFile(fs::path(BookFonts::familyDir(epub->getCachePath())) / "0.ttf"));
 }
 
+// A read the card fails is not a font that ends there: the rest of its start would stay scrambled in a font taken for
+// good. The book is examined again instead.
+TEST_F(BookFontsTest, AnObfuscatedFaceTheCardFailsOnIsCopiedAgain) {
+  const std::string uid = "urn:uuid:9f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9";
+  uint8_t key[20];
+  ASSERT_TRUE(BookFonts::idpfKey(uid, key));
+  const auto epub = book("@font-face { font-family: Body; src: url(../Fonts/b.ttf); }\np { font-family: Body }\n",
+                         {"<body><p>Body text.</p></body>"},
+                         {{"OEBPS/Fonts/b.ttf", "application/vnd.ms-opentype", obfuscated(kTrueType, key, 20, 1040)}},
+                         "<dc:identifier id=\"uid\">" + uid + "</dc:identifier>");
+  HalFile::failReadAt = 64;  // the second piece of the copy's scrambled start
+  HalFile::failReadAtTimes = 1;
+  EXPECT_EQ(BookFonts::State::Pending, BookFonts::prepare(*epub, nullptr));
+  EXPECT_EQ(-1, HalFile::failReadAt);  // the read failed
+  HalFile::failReadAt = -1;
+  HalFile::failReadAtTimes = -1;
+
+  ASSERT_EQ(BookFonts::State::Family, BookFonts::prepare(*epub, nullptr));
+  EXPECT_EQ(kTrueType, readFile(fs::path(BookFonts::familyDir(epub->getCachePath())) / "0.ttf"));
+}
+
 TEST_F(BookFontsTest, AnAdobeObfuscatedFaceIsUndoneWithTheUuid) {
   uint8_t key[16];
   ASSERT_TRUE(BookFonts::adobeKey("urn:uuid:0123456789abcdef0123456789abcdef", key));

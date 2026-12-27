@@ -205,6 +205,31 @@ TEST_F(FontInstallerTest, TheShippedPacksHaveTheCrcThe128ByteReadsGave) {
   }
 }
 
+// A read the card fails is not the end of the file: the CRC of what came before it would call a good file damaged.
+TEST_F(FontInstallerTest, AFileTheCardFailsOnHasNoCrc) {
+  Storage.put("/file.bin", bytesOf(3000, 8));
+  for (const long failsFrom : {0L, 1024L, 2048L}) {
+    HalFile::failReadsFrom = failsFrom;
+    uint32_t crc = 0;
+    EXPECT_FALSE(FontInstaller::computeFileCrc32("/file.bin", crc)) << failsFrom;
+  }
+  HalFile::failReadsFrom = -1;
+  uint32_t crc = 0;
+  EXPECT_TRUE(FontInstaller::computeFileCrc32("/file.bin", crc));
+}
+
+// Downloading a pack again is what helps when its file cannot be read, so it is offered; not once it can be.
+TEST_F(FontInstallerTest, APackTheCardFailsOnIsOfferedAgainWhileItDoes) {
+  const std::string onCard = bytesOf(4000, 9);
+  Storage.put("/.crosspoint/lang/de.cplang", onCard);
+  FontCatalog catalog;
+  build(catalog, "Language-German", Kind::Language, {{"Language-German/de.cplang", 4000, crcOf(onCard), true}});
+  HalFile::failReadsFrom = 1024;
+  EXPECT_TRUE(FontInstaller::hasUpdate(catalog, 0));
+  HalFile::failReadsFrom = -1;
+  EXPECT_FALSE(FontInstaller::hasUpdate(catalog, 0));
+}
+
 // A deleted family is chosen nowhere any more: not as the reading font, not as the one for missing characters.
 TEST_F(FontInstallerTest, ADeletedFamilyIsNoLongerChosen) {
   SdCardFontRegistry registry;
