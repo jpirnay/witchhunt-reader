@@ -68,7 +68,9 @@ class SaxParser {
   void stop();
 
   // Running byte offset of the parse cursor — replacement for XML_GetCurrentByteIndex.
-  // Valid inside any callback fired from feed().
+  // Valid inside any callback fired from feed(). Not exact to the byte: a repaired <br> adds one, a <meta>'s end tag
+  // that is left out takes its own, and a start tag is reported up to four too far on where its text begins with a bare
+  // "&", for which "&amp;" is read.
   uint32_t byteOffset() const;
 
   // Inside the start callback: where the reported element's '<' stands in the bytes given to feed(), counted from the
