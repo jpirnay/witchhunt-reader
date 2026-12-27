@@ -134,7 +134,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `images.bin`, `images.pending` | EPUB | `EpubImageManifest::VERSION` (5) | Image sizes, 12 B per image (FNV-1a 64 of its path in the EPUB, width, height), and the queue of images whose size is still to be read |
 | `img_<hash><ext>`, `<image>.1bit.pxc`, `<image>.bayer.pxc` | EPUB | `PixelCache::PXC_MAGIC` | Images extracted from the book (`<hash>` is FNV-1a 64 of the entry), and their dithered pixel caches: `u16` magic, `u16` width, `u16` height, 2-bit pixels. The B/W pass draws `.1bit.pxc`, the gray passes `.bayer.pxc` over it; the first holds that one's blacks and whites (`RenderConfig::baseUnderGrays`) |
 | `cover.img` | EPUB | none | The cover image's bytes, extracted once (or copied from a cover sidecar) |
-| `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (1) | The link Back stack: [below](#linkstackbin) |
+| `linkstack.bin` | EPUB, TXT, Markdown | `EpubLinkBackStack::kVersion` (2) | The link Back stack: [below](#linkstackbin) |
 | `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (8) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
 | `bodysize.bin` | EPUB, TXT, Markdown | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
 | `kosync_push.bin` | EPUB | `LastPush::kVersion` (2) | Our last KOReader push: [below](#kosync_pushbin) |
@@ -398,13 +398,13 @@ These fields are the `header::*` constants in `Section.cpp`, in file order. The 
 
 One entry per page: `u32 visibleTextOffset + u16 paragraphIndex + u16 listItemIndex`.
 
-- `visibleTextOffset` is the number of visible bytes (`lib/Epub/Epub/VisibleText.h`) of the chapter's source text before the page's first element. KOReader sync pushes it and resolves pulled positions to a page with it. Two consecutive pages may share one offset (an image or rule page followed by the text at that offset); a lookup answers the first of them.
+- `visibleTextOffset` is the number of visible bytes (`lib/Epub/Epub/VisibleText.h`) of the chapter's source text before the page's first element. KOReader sync pushes it and resolves pulled positions to a page with it. Two consecutive pages may share one offset (an image or rule page followed by the text at that offset); a lookup answers the last of them, the one with that text.
 - `paragraphIndex` is the 1-based `<p>` sibling index, matching KOReader's XPath `p[N]`.
 - `listItemIndex` is the running `<li>` count, likewise for `li[N]`.
 
 ### Page break label map
 
-Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. While the chapter is laid out they wait in `spines/<n>/labels_<spine>.tmp`. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
+Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. While the chapter is laid out the marks wait in `spines/<n>/labels_<spine>.tmp`, each with its number, its id and the place of what follows it (`PrintedPageMark`); the finished chapter's page starts turn that into the pages here, and the ids go into the anchor map. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
 
 ## `content.bin`
 
@@ -546,12 +546,17 @@ A record that is there and cannot be read (`RecordFile::read()`) is not taken fo
 The EPUB reader's Back stack of followed links (footnotes and others), beside `progress.bin`, so Back still returns to the link's origin after sleep or a reopen (`EpubLinkBackStack` in `src/activities/reader/EpubLinkBackStack.h`):
 
 ```text
-u8 version              EpubLinkBackStack::kVersion (1)
+u8 version              EpubLinkBackStack::kVersion (2)
 u8 depth                1..3 (kMaxDepth); a full stack drops its oldest entry
-depth x { u16 spine, u16 page, u16 pageCount, u16 paragraph }   oldest first; 0 = unknown / none
+depth x {               oldest first
+  u16 spine, u16 page
+  u16 pageCount, u16 paragraph    0 = unknown / none
+  u32 visibleOffset               where the page starts in the chapter's text; 0xFFFFFFFF = unknown
+  u16 picture, u16 pictures       as in progress.bin; picture 0xFFFE = unknown
+}
 ```
 
-An empty stack is stored as no file. The file is written when the reader closes the book (and before a heap-recovery restart), and removed as soon as the stack changes while a copy is on the card, to be written again on the next close. A file of another version, of a size that does not match its depth, or naming a spine item the book no longer has is ignored and deleted. An entry is restored like a saved position: by its paragraph, else by its page rescaled to the page count, so it survives a layout change.
+An empty stack is stored as no file. The file is written when the reader closes the book (and before a heap-recovery restart), and removed as soon as the stack changes while a copy is on the card, to be written again on the next close. Version 1 (up to 2.60.0-rc.2) ends an entry at the paragraph and is still read. A file of another version, of a size that does not match its depth, or naming a spine item the book no longer has is ignored and deleted. An entry is restored like a saved position: by its text, else by its paragraph, else by its page rescaled to the page count, so it survives a layout change.
 
 ## `fonts.bin`
 

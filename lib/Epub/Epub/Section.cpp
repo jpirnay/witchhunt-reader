@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 162;  // v162: a tag keeps its attributes when a value holds an entity, and a
+constexpr uint8_t SECTION_FILE_VERSION = 163;  // v163: a printed page's number and id are on the page of what follows
+                                               // its mark;
+                                               // v162: a tag keeps its attributes when a value holds an entity, and a
                                                // chapter does not end at an '&' or a number it could not read;
                                                // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
                                                // where the bool was) and a paragraph all its floats, each
@@ -887,6 +889,39 @@ bool Section::copySpill(serialization::BufferedFileWriter& out, const std::strin
     return false;
   }
   const bool ok = serialization::copyBytes(in, out, static_cast<uint32_t>(in.size()));
+  in.close();
+  return ok;
+}
+
+bool Section::copyPrintedPages(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor,
+                               const PrintedPageText what, uint16_t count) const {
+  if (count == 0) return true;
+  FsFile in;
+  if (!Storage.openFileForRead("SCT", getPageLabelSpillPath(), in)) return false;
+  uint8_t window[256];
+  serialization::BufferedFileReader reader(in, window, sizeof(window));
+  const auto& starts = visitor.getParagraphLutPerPage();
+  PrintedPageMark mark;
+  uint16_t page = 0;
+  bool ok = true;
+  while (count > 0 && ok) {
+    if (!mark.read(reader)) {
+      ok = false;
+      break;
+    }
+    // In the text's order, so the page never goes back: the last that starts at the mark's place or before it.
+    if (mark.page != PrintedPageMark::kPageOfOffset) {
+      page = std::max(page, mark.page);
+    } else {
+      while (static_cast<size_t>(page) + 1 < starts.size() && starts[page + 1].visibleTextOffset <= mark.offset) ++page;
+    }
+    const std::string& text = what == PrintedPageText::Id ? mark.id : mark.label;
+    if (text.empty()) continue;
+    // The entries of the two maps: an id and its page, a page and its number.
+    ok = what == PrintedPageText::Id ? out.writeString(text) && out.writePod(page)
+                                     : out.writePod(page) && out.writeString(text);
+    --count;
+  }
   in.close();
   return ok;
 }
@@ -2912,7 +2947,9 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // recorded in. Normally one of the two is empty -- everything spills, or (if the spill would
   // not open) everything is resident -- but writing both unconditionally means the map is right
   // even if a build ever splits between them, rather than silently dropping one side.
-  out.writePod(visitor.getAnchorCount());
+  const auto printedPageIds =
+      std::min(visitor.printedPageIdCount(), static_cast<uint16_t>(UINT16_MAX - visitor.getAnchorCount()));
+  out.writePod(static_cast<uint16_t>(visitor.getAnchorCount() + printedPageIds));
   const uint16_t spilled = static_cast<uint16_t>(visitor.getAnchorCount() - anchors.size());
   if (spilled > 0 && !copySpill(out, visitor.getAnchorSpillPath())) {
     // The records the count promises are not there. Anything downstream would read the printed
@@ -2926,12 +2963,13 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     out.writeString(anchor);
     out.writePod(page);
   }
+  const bool idsWritten = copyPrintedPages(out, visitor, PrintedPageText::Id, printedPageIds);
 
   // Write printed page label map for EPUB pagebreak markers.
   const uint32_t pageBreakMapOffset = out.position();
   out.writePod(visitor.pageLabelCount());
-  if (visitor.pageLabelCount() > 0 && !copySpill(out, getPageLabelSpillPath())) {
-    LOG_ERR("SCT", "Failed to copy the printed-page labels into the section cache");
+  if (!idsWritten || !copyPrintedPages(out, visitor, PrintedPageText::Label, visitor.pageLabelCount())) {
+    LOG_ERR("SCT", "Failed to copy the printed pages into the section cache");
     dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
