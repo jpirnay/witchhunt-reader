@@ -98,5 +98,6 @@ TEST(BookSearchPage, EveryHitIsOnThePageItsOffsetNames) {
     pages.push_back(*page);
   }
   EXPECT_LT(pages.front(), pages.back()) << "the markers fell on different pages";
-  fs::remove_all(work);
+  std::error_code ignored;  // Windows does not delete what the section still holds open
+  fs::remove_all(work, ignored);
 }

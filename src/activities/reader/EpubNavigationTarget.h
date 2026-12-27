@@ -258,6 +258,9 @@ struct EpubNavigationTarget {
     std::optional<TextPlace> text = std::nullopt;
   };
   [[nodiscard]] std::optional<PlaceToSave> placeToSave(int spineIndex, const Section* building) const;
+  // The percent of the book to save with `place`, this target's: where the share of the chapter a synced record names
+  // falls, or the page's own, or else where the chapter begins. Never 100, the finished book's mark.
+  [[nodiscard]] uint8_t percentToSave(const Epub& epub, int spineIndex, const PlaceToSave& place) const;
 
   // Where the page this target stands for starts in the text, saved or awaited: what a sync sends while no layout of
   // the chapter has that page. nullopt when no text is known.

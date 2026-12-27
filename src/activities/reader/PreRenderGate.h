@@ -42,4 +42,15 @@ constexpr uint32_t minFreeHeap(const uint32_t largestCostBytes, const uint32_t m
   return kTroughBytes + (missCostBytes > allowance ? missCostBytes : allowance);
 }
 
+// The page on screen, as the reader's loop finds it when it would arm the next page's pre-render.
+struct PageOnScreen {
+  bool isReadersPage = false;  // the page drawn last is the reader's position (a jump moves that first: #351)
+  bool overlayOver = false;    // an overlay is closed and still on the panel over the page (#1117)
+  bool redrawAsked = false;    // a pass that draws the page again is asked for, and has not run
+};
+
+// An armed pre-render takes the next render pass, whatever that pass was asked for. So the loop arms one only when no
+// pass has the page on screen to draw; the pass that draws it arms its own.
+constexpr bool mayArm(const PageOnScreen& page) { return page.isReadersPage && !page.overlayOver && !page.redrawAsked; }
+
 }  // namespace PreRenderGate

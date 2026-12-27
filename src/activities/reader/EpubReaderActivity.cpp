@@ -1498,6 +1498,15 @@ bool EpubReaderActivity::lookAheadMayRun() const {
          !sectionStale();  // laid out anew first (startRelayoutBehindPreview)
 }
 
+bool EpubReaderActivity::mayArmPreRender() const {
+  PreRenderGate::PageOnScreen page;
+  page.isReadersPage =
+      section && lastRenderedSpineIndex_ == currentSpineIndex && lastRenderedPageIndex_ == section->currentPage;
+  page.overlayOver = overlayLeftOnPanel_;
+  page.redrawAsked = pageRedrawAsked();
+  return PreRenderGate::mayArm(page);
+}
+
 bool EpubReaderActivity::stepGlyphStoreRoom() {
   // One step reclaims a whole segment (copies, retire, erase): it cannot be aborted, and holds the render lock and this
   // loop. So it waits for what Background-B waits for, and for the same quiet after a page lands.
@@ -2112,16 +2121,15 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
   // off-screen and never flushes — the panel stayed on the old page (issue #351). The render that
   // draws the new page arms its own pre-render. The same holds for a live overlay closed on this
   // tick (overlayLeftOnPanel_): the page is the current one, but the panel still shows the overlay
-  // over it until the pass the close asked for has drawn it (#1117).
+  // over it until the pass the close asked for has drawn it (#1117). And for a redraw of the page
+  // itself, asked for on this tick (Refresh Screen, the panel at rest): mayArmPreRender().
   const uint32_t preRenderFree = esp_get_free_heap_size();
   // Everything except the heap floor, so the floor can be reported on its own. Pre-render is a
   // nice-to-have (page-turn latency), not correctness — but a floor that rejects it constantly is
   // still evidence the floors are mistuned.
   const bool preRenderWanted =
       !preRenderedPage.ready && !backgroundBuildThrough_ && section->currentPage + 1 < section->pageCount &&
-      lastRenderedSpineIndex_ == currentSpineIndex && lastRenderedPageIndex_ == section->currentPage &&
-      !overlayLeftOnPanel_ &&
-      (preRenderRearmSpine_ != currentSpineIndex || preRenderRearmPage_ != section->currentPage);
+      mayArmPreRender() && (preRenderRearmSpine_ != currentSpineIndex || preRenderRearmPage_ != section->currentPage);
   const uint32_t preRenderFloor = preRenderWanted ? preRenderMinFreeHeap(inkOnlyPrerenderAvailable()) : 0;
   if (preRenderWanted && preRenderFree < preRenderFloor) {
     HEAP_GATE("preRenderArm", false, preRenderFree, preRenderFloor, 0, 0);
@@ -2716,11 +2724,10 @@ bool EpubReaderActivity::warmPageForImageLane(const Page& page, const int spine,
   // since), so nothing would try again before the turn. Keyed on the page actually on screen,
   // not on currentPage: a navigation dispatched from main.cpp moves the position before its
   // render runs, and arming then would shelve that render as a PreRender pass (#351). Nor while a
-  // closed overlay is still on the panel over it (overlayLeftOnPanel_, #1117).
-  const bool nextPageNowPreRenderable =
-      complete && !inputWaiting && spine == currentSpineIndex && lastRenderedSpineIndex_ == currentSpineIndex &&
-      lastRenderedPageIndex_ == section->currentPage && !overlayLeftOnPanel_ && pageIndex == section->currentPage + 1 &&
-      !preRenderedPage.ready && !pendingPreRender && !backgroundBuildThrough_;
+  // closed overlay is still on the panel over it (overlayLeftOnPanel_, #1117), or a redraw is asked for.
+  const bool nextPageNowPreRenderable = complete && !inputWaiting && spine == currentSpineIndex && mayArmPreRender() &&
+                                        pageIndex == section->currentPage + 1 && !preRenderedPage.ready &&
+                                        !pendingPreRender && !backgroundBuildThrough_;
   if (nextPageNowPreRenderable) {
     pendingPreRender = true;
     markStagedForCurrentPage();
@@ -3204,6 +3211,7 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
     return true;
   }
   if (uiOverPage() || liveOverlayOpen()) return false;
+  if (forceRefreshModeNextRender_ >= 0) return false;  // a clean refresh asked for during the build: drawn again now
   // What the render would have done first: the build is over, so its borrowed buffer goes back (the AA pass needs it).
   // As the page on the glass where it was the last push: the deferred pass's lend and cleanup keep it, and the next
   // turn can go one-pass, where a return seeded from an unknown frame left that turn two passes.
@@ -3289,8 +3297,8 @@ bool EpubReaderActivity::serviceBuildThroughGray() {
   state.bufferLent =
       backgroundBorrowActive_ || secondaryBorrowed_ || secondaryBufferDegraded_ || !renderer.hasSecondaryBuffer();
   // A render already asked for (the status refresh B held back, a relayout) draws the page again, and decides its gray.
-  state.busy = renderer.isRefreshPending() || pendingGrayscale_.active || imageProcessingActive_ ||
-               isUpdateSuperseded() || CooperativeAbort::shouldAbortLongTask();
+  state.busy = renderer.isRefreshPending() || pendingGrayscale_.active || imageProcessingActive_ || pageRedrawAsked() ||
+               CooperativeAbort::shouldAbortLongTask();
   state.hasImages = owed.shown.hasImages;
   state.placeholders = pageHasPlaceholders;
   switch (BuildThroughGate::owedGray(state)) {
@@ -6419,8 +6427,10 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->pageCount == 0) {
     LOG_DBG("ERS", "No pages to render");
-    renderer.drawCenteredText(UI_12_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_EMPTY_CHAPTER), true,
-                              EpdFontFamily::BOLD);
+    GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, /*hasBottomHints=*/false, /*hasSideHints=*/false),
+                     ReaderUtils::messageY(renderer),
+                     section->cardRefused() ? tr(STR_SD_CARD_ERROR) : tr(STR_EMPTY_CHAPTER),
+                     {.fontId = UI_12_FONT_ID, .bold = true});
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
@@ -7041,11 +7051,6 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
-uint8_t EpubReaderActivity::percentOfShare(const int spineIndex, const std::optional<ProgressPpb>& share) const {
-  const int percent = epub->calculateProgress(spineIndex, share.value_or(ProgressPpb())).percentHalfUp();
-  return static_cast<uint8_t>(BookEnd::pagePercent(percent, spineIndex, epub->getSpineItemsCount(), 0, 0));
-}
-
 void EpubReaderActivity::goToSavedPlace(const EpubProgressRecord& record) {
   currentSpineIndex = record.spineIndex;
   // A Page target even when the text is known: it stands while the layout has not moved, and
@@ -7113,6 +7118,13 @@ void EpubReaderActivity::moveOldTextStateLate() {
     }
   }
   if (!savedPlace_) unreadPlace_.again();
+}
+
+bool EpubReaderActivity::writeSyncedPlace() const {
+  const auto place = navTarget.placeToSave(currentSpineIndex, /*building=*/nullptr);
+  return place && writeReaderProgressCache(epub->getCachePath(), epub->format(), currentSpineIndex, place->page,
+                                           place->pageCount, navTarget.percentToSave(*epub, currentSpineIndex, *place),
+                                           place->paragraph, std::nullopt, place->text);
 }
 
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
@@ -7356,8 +7368,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // (see BG_BUILD_THROUGH_PAGES).
   if (secondaryBufferDegraded_ && !backgroundBuildThrough_) {
     // FULL_REFRESH already gives a clean baseline, same goal as forceHalfRefreshAfterPopup_;
-    // consume it here too so it doesn't carry over and force an unrelated later page to HALF.
+    // consume it here too so it doesn't carry over and force an unrelated later page to HALF. A
+    // forced mode the same: it is paid, and it holds the pre-render off while it stands.
     forceHalfRefreshAfterPopup_ = false;
+    forceRefreshModeNextRender_ = -1;
     pageRefreshMode = HalDisplay::FULL_REFRESH;
     pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   } else if (forceRefreshModeNextRender_ >= 0) {
@@ -8606,7 +8620,10 @@ EpubReaderActivity::ChapterBounds EpubReaderActivity::resolveChapterBounds(const
   // them. Both are the per-page TOC lookup's business (Section::getTocIndexForPage), not a run of
   // whole files, so the counter stays per spine there.
   if (first < 0 || first > currentSpineIndex || !entry.anchor.empty()) return bounds;
+  // The entry is the file's first for the file itself and its last for one that goes on with it: asked both ways, so
+  // that the two count alike.
   if (toc + 1 < epub->getTocItemsCount() && epub->getTocItem(toc + 1).spineIndex == first) return bounds;
+  if (toc > 0 && epub->getTocItem(toc - 1).spineIndex == first) return bounds;
 
   // A file with no TOC entry of its own inherits the one before it (BookMetadataCache), so the
   // chapter is the file the entry points at plus the run of inheritors after it. Walking forward by

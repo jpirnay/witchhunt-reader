@@ -74,9 +74,10 @@ void PagePreviewFinder::passPicture() {
 }
 
 bool PagePreviewFinder::begin(const std::string& path, const uint32_t offset, const Starts starts,
-                              const PagePreview* const from) {
+                              const PagePreview* const from, const bool atBreak) {
   target_ = offset;
   starts_ = starts;
+  found_.startsAtBreak = atBreak;
   readOn_ = from != nullptr;
   if (!Storage.openFileForRead("PPV", path, file_)) return false;
   // As the layout parser reads a chapter: HTML's bare void tags repaired. Lean: no attributes are wanted.
@@ -176,7 +177,10 @@ void PagePreviewFinder::settleAtText(const uint32_t at) {
   int depth = std::max(bodyDepth_ + 1, begunBefore_);
   while (depth < depth_ && open_[depth].visible < target_) ++depth;
   // The line break before that: what starts the page is a line of its own, which a poem's indent is set on.
-  if (break_ != kNone && breakDepth_ <= depth) return settle(breakDepth_, break_, target_);
+  if (break_ != kNone && breakDepth_ <= depth) {
+    found_.atLineEnd = breakEndsLine_;
+    return settle(breakDepth_, break_, target_);
+  }
   if (depth < depth_) return settle(depth, open_[depth].begin, target_);
   // Text alone between the two: from its line's start, with the spaces a <pre> keeps there.
   settle(depth_, textBegin_ != kNone ? textBegin_ : at, target_);
@@ -240,9 +244,15 @@ void PagePreviewFinder::onStart(void* self, const char* name, const char** /*att
   }
   finder->textBegin_ = kNone;
   if (finder->visible_ >= finder->target_ && strcmp(name, "br") == 0) {
-    finder->break_ = finder->elementBegin();
-    finder->breakDepth_ = depth;
+    if (finder->break_ == kNone || !finder->found_.startsAtBreak) {
+      finder->break_ = finder->elementBegin();
+      finder->breakDepth_ = depth;
+      finder->breakEndsLine_ = !finder->lineEnded_;
+    }
+    finder->lineEnded_ = true;
   }
+  // A picture is content of its line, which the <br> after it ends (the layout parser's pictureOnLine_).
+  if (kind == Kind::Other && isPicture(name)) finder->lineEnded_ = false;
   if (finder->visible_ >= finder->target_ && finder->starts_ == Starts::Text && isPicture(name)) {
     if (finder->afterMarker()) return finder->settleAtText(finder->elementBegin());
     finder->picture_ = finder->elementBegin();
@@ -260,6 +270,7 @@ void PagePreviewFinder::onEnd(void* self, const char* name) {
   if (VisibleText::isNonVisibleTag(name) && finder->nonVisible_ > 0) finder->nonVisible_--;
   if (finder->depth_ == 0) return;
   const Open& ended = finder->open_[--finder->depth_];
+  if (ended.kind != Kind::Other && finder->visible_ >= finder->target_) finder->lineEnded_ = true;
   if (finder->depth_ < finder->breakDepth_) finder->break_ = kNone;
   finder->begunBefore_ = std::min(finder->begunBefore_, finder->depth_);
   if (finder->depth_ == finder->pictureBlock_) finder->passPicture();

@@ -189,6 +189,10 @@ class EpubReaderActivity final : public Activity {
   // Used by BTN_FORCE_REFRESH / BTN_FORCE_FAST_REFRESH so the user's manual refresh re-displays
   // the current page in the requested mode instead of raw-flushing a possibly pre-rendered buffer.
   int8_t forceRefreshModeNextRender_ = -1;
+  // A pass that draws the page on screen again is asked for and has not drawn it. The forced mode is asked apart: it
+  // also stands while the render task has taken the request and waits for the lock. Loop task, under the render lock.
+  bool pageRedrawAsked() const { return forceRefreshModeNextRender_ >= 0 || isUpdateSuperseded(); }
+  bool mayArmPreRender() const;
   // Refresh mode + display-mode byte of the page just shown, captured at its triggerDisplay
   // before the deferred-AA grayscale display overwrites the renderer's live last-mode. Logged
   // by the page summary so it reflects the page, not the AA pass.
@@ -1279,9 +1283,9 @@ class EpubReaderActivity final : public Activity {
                                        std::optional<uint16_t> paragraphIndex = std::nullopt,
                                        const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
                                        const std::optional<NavigationTarget::TextPlace>& text = std::nullopt);
-  // The percent saved with a place that a sync gives: where its share of the chapter falls in the book, or without one
-  // where the chapter begins. Never 100, the finished book's mark.
-  uint8_t percentOfShare(int spineIndex, const std::optional<ProgressPpb>& share) const;
+  // The place a sync has just set in navTarget, written before its chapter is laid out: a restart until then finds it,
+  // and Home shows its percent.
+  bool writeSyncedPlace() const;
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
   void jumpToPercent(int percent);
   // The spine and the position within it that `percent` (0-100) of the book falls on. False

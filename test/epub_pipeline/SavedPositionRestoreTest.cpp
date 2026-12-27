@@ -128,6 +128,49 @@ TEST(SavedPositionRestore, AnUnchangedChapterLandsOnTheSavedPage) {
       << "p[" << early.paragraph << "] starts on page " << early.paragraphPage << "; Back must not go there";
 }
 
+// Home shows the percent saved with a synced place until the chapter is drawn again. 0 was saved there, and a book half
+// read stood at 0 %.
+TEST(SavedPositionRestore, ASyncedPlaceIsSavedWithItsPercent) {
+  const auto built = build("synced_percent");
+  const Epub& epub = *built.epub;
+  const int chapterStart = epub.calculateProgress(kSpine, ProgressPpb()).percentHalfUp();
+  const int halfWay = epub.calculateProgress(kSpine, ProgressPpb::of(1, 2)).percentHalfUp();
+  ASSERT_GT(chapterStart, 0);
+  ASSERT_GT(halfWay, chapterStart);
+  const auto saved = [&epub](const EpubNavigationTarget& target, const int spine = kSpine) {
+    const auto place = target.placeToSave(spine, nullptr);
+    return place ? static_cast<int>(target.percentToSave(epub, spine, *place)) : -1;
+  };
+
+  CrossPointPosition remote{kSpine, 1, 0};
+  remote.hasVisibleTextOffset = true;
+  remote.visibleTextOffset = 500;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), chapterStart) << "a record that names no share";
+  remote.spineShare = ProgressPpb::of(1, 2);
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), halfWay) << "a text";
+  remote.hasVisibleTextOffset = false;
+  remote.hasParagraphIndex = true;
+  remote.paragraphIndex = 3;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), halfWay) << "a paragraph";
+  remote.hasParagraphIndex = false;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), halfWay) << "the share alone";
+
+  // The place before a sync that took nothing over: a page of the layout then, or a share of the chapter.
+  EpubProgressRecord before;
+  before.spineIndex = kSpine;
+  before.page = 3;
+  before.pageCount = 6;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeFromRecord(before)), halfWay) << "a page";
+  before.page = EpubProgressRecord::kShareParts / 2;
+  before.pageCount = EpubProgressRecord::kShareParts;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeFromRecord(before)), halfWay) << "a share";
+
+  const int last = epub.getSpineItemsCount() - 1;
+  remote.spineIndex = last;
+  remote.spineShare = ProgressPpb::of(1, 1);
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote), last), 99) << "100 is a finished book";
+}
+
 // A chapter laid out anew since the save (another font, a firmware that moved the layout) has a
 // different page count, and the saved page number no longer means anything: the paragraph does.
 TEST(SavedPositionRestore, ARelaidOutChapterLandsOnTheSavedParagraph) {
