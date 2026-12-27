@@ -53,6 +53,15 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   90 % they ran over the row below (#1315). A word the book's stylesheet sets in bold is no longer cut in two where its
   column could have the room (#1321). Rows have room for larger words, and a tall row under a repeated header no longer
   runs off the page (#1335).
+- **Links in a table can be followed** (#1439), by a tap and from the list of the page's footnotes. Many books have their
+  contents in a table, and a tap there did nothing. The dictionary, the outline around a search hit and the page as a QR
+  code take in the words of a table too.
+- **A table cell keeps the lines the book gives it** (#1439). An address of three lines came out as one sentence. Hidden
+  text no longer makes its column wider.
+- **Links to files with long names** work (#1439), up to about 24 Chinese or 37 Cyrillic characters instead of 8 or 12. A
+  folder with `%` or `#` in its name no longer breaks a book's pictures, styles and links, and a book that escapes the
+  path of its own package file opens.
+- **Text from right to left** that stands straight in a section or a list starts at the right (#1439).
 - **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
   numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
   the heading above it.
@@ -225,6 +234,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
   light brighter than asked.
 - **BOOX Picco:** the reading light no longer flashes at start with its slide switch off.
+- **X3 and X4: smoothed text comes back in one more case** (#1442). After heavy work, the memory for it could be free and
+  still be refused. The reader then went on without smoothed text, or restarted to tidy its memory.
 
 ### Power and battery
 
@@ -244,6 +255,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 
 - **Traditional Chinese** (繁體中文) is the 32nd interface language (#1182), translated by a reader from Taiwan.
 - **The Chinese interface texts** were read through and corrected by notoriouslab (#1435).
+- **Boot Diagnostics reads in English** in Arabic, Belarusian, Greek, Kazakh, Persian, Russian and Ukrainian (#1445), which
+  makes room for the other texts. 20 Greek and 21 Persian texts are shorter for the same reason;
+  [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if one reads wrong.
 - **Dates in your language's own format**, such as "Do, 24.12.2026" or "2026/12/24(木)", on Home, in Weather and in the
   statistics.
 - **Messages that were English in every language** are translated: "5m ago", the memory hint for a chapter, and the errors
