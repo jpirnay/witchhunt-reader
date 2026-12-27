@@ -348,17 +348,22 @@ TEST_F(CoverPipelineFixture, APictureBesideTheBookIsNotKeptInHalfAfterACardError
   EXPECT_EQ(readFileString(epub.getCoverImageCachePath()), jpeg);
 }
 
-// Not every picture ends with its format's end mark: some have bytes behind it, some lost it. The decoders take them.
-// cover.img was taken for one cut short: extracted again for each sleep cover, and by the thumbnails without end.
+// Not every picture ends with its format's end mark. Bytes behind it do not trouble the decoders; a JPEG that lost it
+// is refused by ours. Both are all the book has of the cover: cover.img was taken for one cut short, and extracted
+// again for each sleep cover, and by the thumbnails without end.
 TEST_F(CoverPipelineFixture, ACoverWithoutItsEndMarkIsWhole) {
   const std::string jpeg = readFileString(JPEG_FIXTURE_DIR "/prog_full_420_base.jpg");
   ASSERT_EQ(jpeg.substr(jpeg.size() - 2), "\xFF\xD9");
-  const std::pair<const char*, std::string> covers[] = {
-      {"cover_padded.jpg", jpeg + std::string(100, '\0')},
-      {"cover_unended.jpg", jpeg.substr(0, jpeg.size() - 2)},
-      {"cover_padded.png", pngString() + std::string(20, '\0')},
+  const struct {
+    const char* name;
+    std::string bytes;
+    bool decodes;
+  } covers[] = {
+      {"cover_padded.jpg", jpeg + std::string(100, '\0'), true},
+      {"cover_unended.jpg", jpeg.substr(0, jpeg.size() - 2), false},
+      {"cover_padded.png", pngString() + std::string(20, '\0'), true},
   };
-  for (const auto& [name, bytes] : covers) {
+  for (const auto& [name, bytes, decodes] : covers) {
     SCOPED_TRACE(name);
     Epub::clearCoverMetadataMemo();
     Epub epub(makeEpub(work / (std::string(name) + ".epub"), name, bytes, "T"), (work / name).string());
@@ -367,8 +372,9 @@ TEST_F(CoverPipelineFixture, ACoverWithoutItsEndMarkIsWhole) {
     ASSERT_TRUE(epub.ensureCoverImageCached());
     EXPECT_EQ(readFileString(epub.getCoverImageCachePath()), bytes);
     EXPECT_TRUE(epub.coverImageCachedValidOnly()) << "extracted, and yet to be extracted";
-    EXPECT_EQ(epub.generateThumbBmp(60, 90, /*allowExtract=*/false), ThumbResult::Ok);
-    EXPECT_TRUE(epub.generateCoverBmp(false));
+    EXPECT_EQ(epub.generateThumbBmp(60, 90, /*allowExtract=*/false),
+              decodes ? ThumbResult::Ok : ThumbResult::TransientFail);
+    EXPECT_EQ(epub.generateCoverBmp(false), decodes);
   }
 }
 

@@ -1766,8 +1766,9 @@ bool Epub::coverImageWhole(FsFile& image) const {
   const auto format = ImageFormatDetector::detect(image);
   if (format == ImageFormatDetector::Format::Unknown) return false;
   if (endsWithItsEndMark(image, format)) return true;
-  // Bytes behind the end mark, or none in the book's own file: decoders take both. cover.img gets its name when it is
-  // whole; before 2.60 it was written in place, and what a power cut left of one is shorter than the archive's entry.
+  // Bytes behind the end mark, which the decoders pass over, or no mark in the book's own file, which the JPEG decoder
+  // refuses: either way another extraction gives the same bytes. cover.img gets its name when it is whole; before 2.60
+  // it was written in place, and what a power cut left of one is shorter than the archive's entry.
   size_t entrySize = 0;
   bool sizeExact = true;
   return getItemSize(getCoverItemHref(), &entrySize, &sizeExact) && (!sizeExact || image.size() == entrySize);
