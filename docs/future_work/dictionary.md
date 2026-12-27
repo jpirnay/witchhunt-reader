@@ -87,3 +87,14 @@ Planned for: 2.61. An entry is held in memory whole. Large dictionaries have ent
   `src/util/Dictionary.cpp`; `DictionaryDefinitionActivity` lays the text out.
 - Next step: put the text on the card, unpacked, and lay out the page on the screen from there, as a TXT is read. Until
   then, a line at the end of an entry that was cut. No format changes.
+
+## A card error during a lookup reads as "word not found"
+
+Planned for: 2.61. If the card gives an error while the index is searched, the search ends there as it does at the end of
+the file. The reader then says that the dictionary does not have the word. Found by reading the code.
+
+- Where: `Dictionary::ScanReader::refill()` answers `false` for both, so `readWord()` and `readBytes()` do too.
+  `Dictionary::locate()` therefore leaves `LookupLocation::readError` unset on purpose (its comment says why), and
+  `locateSynonym()` does the same without saying so.
+- Next step: let `ScanReader` remember that a read failed (an error, or fewer bytes than the file still has), and set
+  `readError` from it in both. The message for a failed search is there already. No format changes.

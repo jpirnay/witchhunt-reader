@@ -656,8 +656,8 @@ framebuffer for covers, titles, a lookup or the index. They ask `hasSecondaryBuf
 after it. If the render task has the block lent for the frame it is drawing just then, the answer is no, and the
 screen does that piece of work on the heap, where an X3 may have no block of the size.
 
-- Where (master f94b74fa5): `HomeActivity.cpp:164`, `FileBrowserActivity.cpp:545`,
-  `DictionaryWordSelectActivity.cpp:286`, `ReaderActivity.cpp:1013`.
+- Where: the `hasSecondaryBuffer()` before the `RenderLock` in `HomeActivity.cpp`, `DictionaryWordSelectActivity.cpp`
+  and `ReaderActivity.cpp` (`lentForIndexing`), and in `FileBrowserActivity::lendForBackgroundWork()`.
 - How sure: found by reading (R213 of the 2.60 review). No fault has been seen from it, and how often the two meet was
   not measured.
 - Cure: ask under the lock, as `RenderLock` is held for the borrow anyway. A few lines in each place, no format change.

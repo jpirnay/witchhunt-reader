@@ -140,3 +140,14 @@ book is protected. Found by reading the code; not tried, and no such book was re
 
 A book's reading state is kept when its folder is written anew (#1370). That ran on a Murphy with unprotected books.
 Next step: the same run with a book from `tools/make_protected_epub.py`.
+
+## A card error while the key is read says the key is missing or another reader's
+
+Planned for: 2.61. If the card gives an error while a protected book's key is read, the screen says that this reader has
+no key for the book, or that the key is another reader's or damaged. Both texts send the reader to fetch the book again,
+where opening it once more may do. Found by reading the code.
+
+- Where: `bookkey::read()` (`lib/BookProtection/BookKey.cpp`) answers 0 for no key, a card error and a damaged key alike.
+  `openBook()` (`BookSession.cpp`) then asks `Storage.exists()`, which is false for a card error too.
+- Next step: read the key file so that an error is told apart from a missing file (`RecordFile::read()` or
+  `Storage.lookUp()`), and show the text for a card error. A damaged key keeps the text it has.

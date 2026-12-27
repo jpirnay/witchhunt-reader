@@ -7,13 +7,12 @@ whose name matches, with or without regard to case, and it starts its search beh
 times for `ch1.xhtml`, it found `Ch1.xhtml`, `ch1.xhtml` and `Ch1.xhtml` again. So a book could show the text or the
 picture of the wrong one, and not the same one each time.
 
-The very same name twice in one zip has the same cause: either of the two can be taken. In a copy-protected book the
-list of encrypted files knows only the first, so the second would be shown as encrypted bytes. #1440 makes that list
-and the chapter sizes agree on the first; a single lookup can still take the second.
+The very same name twice in one zip has the same cause: either of the two can be taken. For copy-protected books, where
+the second one came out as encrypted bytes, #1440 settles it. For all other books it is open.
 
 **Why it matters.** Very rarely: no real book of either kind is known. The first case was run on a PC with a zip made
-for it, the lookup only. The second was found by reading the code. Neither was seen on a reader. Both are older than
-2.60.
+for it, the lookup only. The second was shown on a PC with a protected book, before #1440; a book without protection
+goes through the same code, but was not run. Neither was seen on a reader. Both are older than 2.60.
 
 **Where.** `ZipFile::lookUpOnce()` in `lib/ZipFile/ZipFile.cpp`. `matchEntryName()` tells an exact match
 (`NameMatch::Exact`) from one in another case (`NameMatch::IgnoringCase`), but the walk ends at either.

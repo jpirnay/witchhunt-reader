@@ -14,15 +14,6 @@ writes that page over the 100 % record. The end-of-book Next in `loop()` can in 
 - Next step: drop the posted save (`pendingProgressSave.pending.exchange(false)`) where those two
   write the 100 % record, as the heap-recovery restart's live branch (`saveStateForRestart()`) already does.
 
-## The status bar says 100 % before the last page
-
-Planned for: 2.61. The status bar and the reader menu round the book's percentage half up
-(`ProgressPpb::percentHalfUp()`, in `BaseTheme.cpp` and `EpubReaderActivity.cpp`), so in a long last chapter the last
-half percent already reads 100 %. The saved place goes through `BookEnd::pagePercent()`, which keeps 100 % for the last
-page, and Home shows 99 % for the same page.
-
-- Next step: the shown percentage through `BookEnd::pagePercent()` too, in one helper for the status bar and the menu.
-
 ## Menu actions after a layout change in the same visit
 
 A real layout change in the reader menu (font, size, …) drops the section before `onReaderMenuConfirm()` runs the
@@ -143,17 +134,6 @@ but its history stays under the old name and is not shown (left by #1383).
 - Where: `ReadingStatsStore::renameBook()` answers `Failed` on purpose, and `BookRelocation::bookMoved()` only logs it.
 - Next step: decide whether the two histories are added up or the history of the book that was opened wins, as #1383
   does for the place.
-
-## Bookmark Page does nothing from the 1,000th bookmark on
-
-Planned for: 2.61. In a book with 1,000 bookmarks, or when an X3 or X4 has no memory for one more, Bookmark Page sets
-none and says nothing. Found by reading the code; nobody has reported it.
-
-- Where: `BookmarkStore::toggle()` (`src/BookmarkStore.h`) logs it and answers `false`, which also means "bookmark
-  removed".
-- Next step: an answer of three kinds (set, removed, no room), and a message for the third.
-  [Bookmarks read by window](lists-from-the-card/a-books-own-bookmarks-are-held-whole.md) would lift the limit, but
-  not the case of a full memory.
 
 ## The printed page on the sleep screen can come from another layout
 
