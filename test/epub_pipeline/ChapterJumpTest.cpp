@@ -187,6 +187,34 @@ TEST_F(ChapterJumpTest, EachPressGoesOnFromTheChapterPressedForWhileTheFileIsLai
   EXPECT_EQ(section->currentPage, section->getPageForTocIndex(kFirst + 2));
 }
 
+// The last of a file's chapters goes on in a file the contents do not name: that one is named after it, and the steps
+// go from it. They went from the file's first chapter, back into the file before.
+TEST_F(ChapterJumpTest, AFileWithoutAnEntryBelongsToTheLastChapterOfTheOneBefore) {
+  open({{"front.xhtml", "Front"},
+        {"all.xhtml#c0", "Chapter 0"},
+        {"all.xhtml#c1", "Chapter 1"},
+        {"all.xhtml#c2", "Chapter 2"}},
+       chapter(0) + chapter(1) + chapter(2));
+  const auto atTheEnd = [this] {
+    spine = kEnd;
+    section.reset();
+    target = EpubNavigationTarget::makePage(0);
+  };
+  for (const bool laidOut : {false, true}) {
+    SCOPED_TRACE(laidOut ? "laid out" : "not loaded");
+    atTheEnd();
+    if (laidOut) layOut();
+    EXPECT_EQ(ChapterJump::entryAt(*epub, spine, section.get(), target), 3);
+    ASSERT_TRUE(press(false));
+    EXPECT_EQ(spine, kAll);
+    EXPECT_EQ(target.tocIndex, 2);
+    atTheEnd();
+    if (laidOut) layOut();
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(spine, epub->getSpineItemsCount()) << "no chapter follows: the end of the book";
+  }
+}
+
 TEST_F(ChapterJumpTest, EachPressGoesOnBeforeTheFileIsLoaded) {
   spine = kFront;
   section = std::make_unique<Section>(epub, spine, renderer);
