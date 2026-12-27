@@ -351,6 +351,13 @@ static void fireStart(SaxParserImpl* impl) {
   impl->inOpeningTag = false;
 }
 
+// Reports what was read before the document broke off, at an error or its end: a start tag is held back until the next
+// token, which does not come now, and the text after the last tag until a tag. A tag that broke off itself is left out.
+static void fireRest(SaxParserImpl* impl) {
+  if (impl->inOpeningTag && !yxml_instarttag(&impl->x)) fireStart(impl);
+  flushChar(impl);
+}
+
 // ---------------------------------------------------------------------------
 // SaxParser implementation
 // ---------------------------------------------------------------------------
@@ -482,7 +489,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       }
       errorLine_ = static_cast<int>(impl->x.line);
       errorString_ = "yxml parse error";
-      flushChar(impl);  // the text before the error is good
+      fireRest(impl);  // what came before the error is good
       return false;
     }
     switch (r) {
@@ -902,7 +909,7 @@ bool SaxParser::finalize() {
 
   if (stopped_) return true;
 
-  flushChar(impl);
+  fireRest(impl);
 
   yxml_ret_t r = yxml_eof(&impl->x);
   if (r != YXML_OK) {

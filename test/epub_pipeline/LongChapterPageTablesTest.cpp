@@ -278,49 +278,67 @@ TEST(LongChapterPageTables, PrintedPageLabelsNeedNoHeap) {
   EXPECT_FALSE(simplified);
 }
 
-// The resident anchors, held when the anchor spill will not open, stay a std container, grown only
-// when the heap has the block (heapReserveFor). On a heap without it the entries past that point
-// are dropped and the section is marked simplified; the chapter itself builds whole. Unguarded,
-// the growth went through the throwing operator new, an abort on the device.
-
-TEST(LongChapterPageTables, ResidentAnchorsPastTheHeapAreDroppedNotTheChapter) {
-  constexpr int kAnchors = 100;
+// The ids go to the card as they come, so a chapter keeps all of them on whatever heap it is laid out. Held in memory
+// those past the largest block were dropped, and before that their list's growth was an abort on the device.
+TEST(LongChapterPageTables, IdsNeedNoHeap) {
+  constexpr int kIds = 1000;
   std::string body;
-  for (int i = 0; i < kAnchors; ++i) body += "<p id=\"a" + std::to_string(i) + "\">" + word(i) + "</p>\n";
+  for (int i = 0; i < kIds; ++i) body += "<p id=\"a" + std::to_string(i) + "\">" + word(i) + "</p>\n";
   const auto p = shortPages();
   GfxRenderer renderer;
-  const auto build = [&](const int index, const size_t largestBlock, const auto& check) {
-    const auto work = freshWorkDir("anchors_" + std::to_string(index));
-    auto epub = syntheticBook(work, index, body);
-    // A directory where the spill file goes: it will not open, so the anchors stay in RAM.
-    fs::create_directories(Epub::spineCacheDir(epub->getCachePath(), 0) + "/anchors_0.tmp");
+  const auto work = freshWorkDir("ids");
+  auto epub = syntheticBook(work, 0, body);
+  {
+    Section built(epub, 0, renderer);
+    {
+      const HostLargestFreeBlock heap(2 * 1024);
+      EXPECT_TRUE(built.createSectionFile(p, {}, /*skipEviction=*/true));
+    }
+    EXPECT_FALSE(built.isTruncatedCache());
+    EXPECT_EQ(built.pageCount, kIds / 2);
+    Section loaded(epub, 0, renderer);
+    ASSERT_TRUE(loaded.loadSectionFile(p));
+    EXPECT_FALSE(loaded.isSimplified());
+    for (const int i : {0, 1, 31, 255, 256, 257, 700, kIds - 1}) {
+      EXPECT_EQ(loaded.getPageForAnchor("a" + std::to_string(i)), std::optional<uint16_t>(i / 2)) << i;
+    }
+  }
+  epub.reset();
+  dropWorkDir(work);
+}
+
+// The page whose entry a table refused is not in the file, nor are the ids on it: they are on the page behind the last,
+// which says so (Section::pageOfId), not on the last.
+TEST(LongChapterPageTables, AnIdOnARefusedPageIsBehindTheLast) {
+  std::string body;
+  for (int i = 0; i < kParagraphs; ++i) body += "<p id=\"a" + std::to_string(i) + "\">" + word(i) + "</p>\n";
+  const auto p = shortPages();
+  GfxRenderer renderer;
+  int cut = 0;
+  for (size_t allowed = 1; allowed <= 8; ++allowed) {
+    SCOPED_TRACE("chunk allocations allowed: " + std::to_string(allowed));
+    const auto work = freshWorkDir("refused_ids_" + std::to_string(allowed));
+    auto epub = syntheticBook(work, static_cast<int>(allowed), body);
+    ASSERT_TRUE(epub);
     {
       Section built(epub, 0, renderer);
+      bool ok = false;
       {
-        const HostLargestFreeBlock heap(largestBlock);
-        EXPECT_TRUE(built.createSectionFile(p, {}, /*skipEviction=*/true));
+        const AllocationsLeft guard(allowed);
+        ok = built.createSectionFile(p, {}, /*skipEviction=*/true);
       }
-      EXPECT_FALSE(built.isTruncatedCache());
-      EXPECT_EQ(built.pageCount, kAnchors / 2);
-      Section loaded(epub, 0, renderer);
-      EXPECT_TRUE(loaded.loadSectionFile(p));
-      check(loaded);
+      if (ok) {
+        ASSERT_TRUE(built.isTruncatedCache());
+        ++cut;
+        for (int i = 0; i < 2 * built.pageCount + 2; ++i) {
+          EXPECT_EQ(built.getPageForAnchor("a" + std::to_string(i)), std::optional<uint16_t>(i / 2)) << i;
+        }
+      }
     }
     epub.reset();
     dropWorkDir(work);
-  };
-
-  build(0, 200 * 1024, [](const Section& s) {
-    EXPECT_FALSE(s.isSimplified());
-    EXPECT_EQ(s.getPageForAnchor("a" + std::to_string(kAnchors - 1)), std::optional<uint16_t>(kAnchors / 2 - 1));
-  });
-  // A 2 KB largest block: room for the 32-entry reserve, not for its doubling.
-  build(1, 2 * 1024, [](const Section& s) {
-    EXPECT_TRUE(s.isSimplified()) << "the dropped anchors are latched in the status byte";
-    EXPECT_EQ(s.getPageForAnchor("a0"), std::optional<uint16_t>(0));
-    EXPECT_EQ(s.getPageForAnchor("a31"), std::optional<uint16_t>(15));
-    EXPECT_FALSE(s.getPageForAnchor("a" + std::to_string(kAnchors - 1)).has_value());
-  });
+  }
+  EXPECT_GT(cut, 2);
 }
 
 // A table of contents is one block of links -- Pride and Prejudice's holds 63 -- and its links wait in a list for the

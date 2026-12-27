@@ -88,8 +88,8 @@ class CarriedDocumentTest : public testing::Test {
     const auto feed = [&parser](const std::string& bytes) {
       EXPECT_EQ(bytes.size(), parser.write(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
     };
-    const std::string labels = (work / "labels").string();
-    parser.setPageLabelSpillPath(labels);
+    const std::string marks = (work / "marks").string();
+    parser.setMarkSpillPath(marks);
     EXPECT_TRUE(parser.setup(prefix.size() + carried.size() + rest.size()));
     feed(prefix);
     if (!carried.empty()) {
@@ -99,18 +99,19 @@ class CarriedDocumentTest : public testing::Test {
     }
     feed(rest);
     EXPECT_TRUE(parser.finalize());
-    for (const auto& [id, page] : parser.getAnchors()) run.anchors.push_back(id);
-    if (parser.hasPageLabelSpill()) {
+    if (parser.hasMarkSpill()) {
       FsFile f;
-      EXPECT_TRUE(Storage.openFileForRead("TST", labels, f));
+      EXPECT_TRUE(Storage.openFileForRead("TST", marks, f));
       uint8_t window[64];
       serialization::BufferedFileReader in(f, window, sizeof(window));
-      for (uint16_t i = 0; i < parser.pageLabelCount(); ++i) {
-        PrintedPageMark mark;
-        EXPECT_TRUE(mark.read(in));
-        run.labels.emplace_back(mark.offset, mark.label);
+      PlaceMark mark;
+      while (mark.read(in)) {
+        if (!mark.id.empty()) run.anchors.push_back(mark.id);
+        if (!mark.label.empty()) run.labels.emplace_back(mark.offset, mark.label);
       }
     }
+    EXPECT_EQ(run.anchors.size(), parser.getAnchorCount());
+    EXPECT_EQ(run.labels.size(), parser.pageLabelCount());
     for (size_t i = 0; i < parser.getParagraphLutPerPage().size(); ++i) {
       run.pageOffsets.push_back(parser.getParagraphLutPerPage()[i].visibleTextOffset);
       run.lastParagraph = parser.getParagraphLutPerPage()[i].paragraphIndex;

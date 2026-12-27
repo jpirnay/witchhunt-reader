@@ -81,7 +81,7 @@ class SectionTables : public ::testing::Test {
   int idFiles() const {
     int count = 0;
     for (const auto& entry : fs::recursive_directory_iterator(work_)) {
-      if (entry.path().filename().string().rfind("anchors_", 0) == 0) ++count;
+      if (entry.path().filename().string().rfind("marks_", 0) == 0) ++count;
     }
     return count;
   }

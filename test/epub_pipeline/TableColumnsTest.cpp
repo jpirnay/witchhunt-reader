@@ -325,6 +325,17 @@ TEST(TableColumnReaderTest, EndsAWordWhereTheLayoutMayBreakIt) {
   EXPECT_EQ(column("\xE6\x97\xA5", "\xE6\x97\xA5\xE6\x9C\xAC") + "p0", shown(word("\xE6\x97\xA5\xE6\x9C\xAC")));
 }
 
+// A style sheet or a script some books have in a cell, and the brackets around a ruby's reading.
+TEST(TableColumnReaderTest, LeavesOutWhatThePageDoesNotShow) {
+  const auto cell = [](const std::string& what) {
+    return shown(read("<table><tr><td>" + what + "</td><td>7</td></tr></table>").needs);
+  };
+  const std::string plain = cell("one three");
+  EXPECT_EQ(plain, cell("one <style>.averylongclassname { color: red }</style>three"));
+  EXPECT_EQ(plain, cell("<script>var <b>averylongname</b> = 1;</script>one three"));
+  EXPECT_EQ(plain, cell("one three<rp>(averylongreading)</rp>"));
+}
+
 // A column wants the longest of its cells' lines, not all of a cell's in one (CellLinesTest.cpp). Of a table with an
 // address in each cell the columns were divided as if none of them had lines.
 TEST(TableColumnReaderTest, MeasuresEachLineOfACellForItself) {

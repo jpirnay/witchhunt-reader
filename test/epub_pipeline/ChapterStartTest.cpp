@@ -4,10 +4,14 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "Epub.h"
@@ -124,6 +128,13 @@ struct ChapterStartTest : testing::Test {
     }
     return out;
   }
+
+  // The page that shows `word`; the page count where none does.
+  int pageOf(const std::string& word) {
+    int page = 0;
+    while (page < section->pageCount && shown(page).find(word) == std::string::npos) ++page;
+    return page;
+  }
 };
 
 }  // namespace
@@ -205,6 +216,9 @@ TEST_F(ChapterStartTest, APlaceInTextOutsideAnyParagraph) {
       "Before the chapter.<br/><a name=\"ch3\"></a><b>HEADING</b><br/>Text of the chapter.<br/>More of it.",
       "<section>Before the chapter.<br/><br/><a id=\"ch3\"></a>" + lines + "</section>",
       kBefore + "<section><a id=\"ch3\"></a>" + lines + "</section>",
+      // Behind a closed paragraph such text is one of its own (LooseTextTest.cpp).
+      "<section>" + kBefore + "<a id=\"ch3\"></a>" + lines + "</section>",
+      "<section>" + kBefore + "<span id=\"ch3\">HEADING</span><br/>Text of the chapter.<br/>More of it.</section>",
   };
   for (const std::string& body : bodies) {
     SCOPED_TRACE(body);
@@ -362,6 +376,42 @@ TEST_F(ChapterStartTest, ALongRunOfIdsBeforeTheHeading) {
   for (const int i : {0, 20, 100, 199}) {
     EXPECT_TRUE(section->getPageForAnchor("id_number_" + std::to_string(i)).has_value()) << i;
   }
+  // The contents entry's the last of them.
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + run + "<a id=\"ch3\"></a><h2>HEADING</h2>" + kText));
+  ASSERT_EQ(section->pageCount, 2);
+  EXPECT_EQ(shown(1), "HEADING Text of the chapter. More of it.");
+  EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
+  EXPECT_EQ(section->getPageForTocIndex(1), 1);
+}
+
+// The same where the contents list names them all. They are not kept however many there are, but each still waits for
+// the line: at the page reached before it, the jump landed on the page before the chapter.
+TEST_F(ChapterStartTest, ALongRunOfContentsEntriesBeforeOneLine) {
+  std::string run;
+  std::vector<std::string> places;
+  for (int i = 0; i < 200; ++i) {
+    places.push_back("place_number_" + std::to_string(i));
+    run += "<a id=\"" + places.back() + "\"></a>";
+  }
+  const std::string bodies[] = {
+      run + "<h2>HEADING</h2>",
+      "<h2>" + run + "HEADING</h2>",
+      "<div>" + run + "<table><tr><td>HEADING</td></tr></table></div>",
+      "<table><tr><td>" + run + "HEADING</td></tr></table>",
+      "<table><tr><td rowspan=\"2\">" + run + "HEADING</td></tr></table>",
+  };
+  for (const std::string& body : bodies) {
+    SCOPED_TRACE(body.substr(0, 40));
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + body + kText, places));
+    ASSERT_EQ(pageOf("HEADING"), 1);
+    for (int i = 0; i < 200; ++i) {
+      ASSERT_EQ(section->getPageForAnchor(places[i]), 1) << places[i];
+      ASSERT_EQ(section->getPageForTocIndex(i + 1), 1) << places[i];
+    }
+  }
+  // Nor is one lost that no line comes for: it is on the last page.
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + kText + run, places));
+  for (const std::string& place : places) ASSERT_EQ(section->getPageForAnchor(place), section->pageCount - 1) << place;
 }
 
 // A table's rows and cells, with plain text in them: each id names the page of its row, not that of the next.
@@ -417,24 +467,251 @@ TEST_F(ChapterStartTest, TheIdsOfATableTheMarkupBreaksOffIn) {
       EXPECT_EQ(section->getPageForAnchor("in"), section->pageCount - 1);
     }
     // The row's cell is lost, and what stood in the row above is not.
-    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + rows(count) + "<tr id=\"last\"><td>" + lost, {"last"}));
-    EXPECT_LT(pageWith("R" + std::to_string(count - 1) + "x"), section->pageCount) << count;
-    const auto page = section->getPageForAnchor("last");
-    ASSERT_TRUE(page) << count;
-    EXPECT_EQ(*page, section->pageCount - 1) << count;
+    for (const std::string open : {"<tr id=\"last\"><td>", "<tr id=\"last\">", "<tr><td id=\"last\">"}) {
+      SCOPED_TRACE(std::to_string(count) + " rows, then " + open);
+      ASSERT_NO_FATAL_FAILURE(layOut(kBefore + rows(count) + open + lost, {"last"}));
+      EXPECT_LT(pageWith("R" + std::to_string(count - 1) + "x"), section->pageCount);
+      const auto page = section->getPageForAnchor("last");
+      ASSERT_TRUE(page);
+      EXPECT_EQ(*page, section->pageCount - 1);
+    }
   }
 }
 
-// So does an id outside a table that waits for a block the error takes away. (SaxParser reports a start tag with what
-// follows it, so one the error follows at once is not seen at all.)
+// So does an id outside a table that waits for a block the error takes away.
 TEST_F(ChapterStartTest, AnIdBeforeAMarkupErrorNamesTheLastPage) {
-  for (const std::string end : {"<a id=\"ch3\"></a></oops>", "<h2 id=\"ch3\"> </oops></h2>",
-                                "<h2 id=\"ch3\"><b></oops></b></h2>", "<div id=\"ch3\"><p></oops>"}) {
+  for (const std::string end :
+       {"<a id=\"ch3\"></a></oops>", "<h2 id=\"ch3\"></oops></h2>", "<h2 id=\"ch3\"> </oops></h2>",
+        "<h2 id=\"ch3\"><b></oops></b></h2>", "<div id=\"ch3\"><p></oops>"}) {
     SCOPED_TRACE(end);
     ASSERT_NO_FATAL_FAILURE(layOut(kBefore + kText + end + "<p>lost</p>"));
     ASSERT_EQ(section->pageCount, 1);
     EXPECT_NE(shown(0).find("More of it."), std::string::npos);
     EXPECT_EQ(section->getPageForAnchor("ch3"), 0);
+  }
+}
+
+// A contents list that names every row of a table. The table starts a page where its first row is one of them, and is
+// not torn into a page for each row, as a grid or as paragraphs (a rowspan, a ninth column).
+TEST_F(ChapterStartTest, ATableWhoseRowsAreInTheContentsList) {
+  const std::pair<const char*, std::string> kTables[] = {
+      {"a grid", ""},
+      {"a rowspan", "<td rowspan=\"2\">over</td>"},
+      {"nine columns", "<td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td>"},
+  };
+  const std::pair<const char*, const char*> kCells[] = {
+      {"<tr id=\"row#\"><td>R#x</td>", "the row"},
+      {"<tr><td id=\"row#\">R#x</td>", "the cell"},
+      {"<tr><td><a id=\"row#\"></a>R#x</td>", "an anchor"},
+      {"<tr><td><p id=\"row#\">R#x</p></td>", "a paragraph"},
+      {"<tr><td><section id=\"row#\">R#x</section></td>", "a section"},
+  };
+  for (const auto& [name, more] : kTables) {
+    for (const auto& [cell, element] : kCells) {
+      SCOPED_TRACE(std::string(name) + ", the id on " + element);
+      std::string table = "<table>";
+      std::vector<std::string> places;
+      for (char n = '0'; n < '6'; ++n) {
+        std::string row = cell;
+        std::replace(row.begin(), row.end(), '#', n);
+        table += row + more + "</tr>";
+        places.push_back(std::string("row") + n);
+      }
+      ASSERT_NO_FATAL_FAILURE(layOut(kBefore + table + "</table>" + kText, places));
+      EXPECT_EQ(shown(0), "Before the chapter.");
+      EXPECT_EQ(shown(1).rfind("R0x", 0), 0u) << shown(1);
+      EXPECT_LE(section->pageCount, 3) << "nine columns make 54 lines";
+      for (char n = '0'; n < '6'; ++n) {
+        EXPECT_EQ(section->getPageForAnchor(std::string("row") + n), pageOf(std::string("R") + n + "x")) << n;
+      }
+    }
+  }
+  // A book set in a table, a chapter in each row.
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore +
+                                     "<table><tr><td rowspan=\"2\"><h2 id=\"ch3\">THREE</h2>Text.</td></tr>"
+                                     "<tr><td><h2 id=\"ch4\">FOUR</h2>Text.</td></tr></table>" +
+                                     kText,
+                                 {"ch3", "ch4"}));
+  ASSERT_EQ(section->pageCount, 3);
+  EXPECT_EQ(shown(1), "THREE Text.");
+  EXPECT_EQ(section->getPageForAnchor("ch4"), 2);
+}
+
+// The ids of a cell name the page of its own text where the cells go out as paragraphs, one below the other: not that
+// of the long cell before it. Whichever way the row comes to that: a rowspan, more words than a row may hold, a table
+// in it.
+TEST_F(ChapterStartTest, ACellsIdNamesItsOwnText) {
+  std::string words;
+  for (int i = 0; i < 1500; ++i) words += "word ";
+  const std::string rows[] = {
+      "<td>" + words + "</td><td id=\"x\" rowspan=\"2\">HERE</td>",
+      "<td>" + words + "</td><td id=\"x\">HERE</td>",
+      "<td rowspan=\"2\">" + words + "</td><td id=\"x\">HERE</td>",
+      "<td>" + words + "</td><td><a id=\"x\"></a>HERE</td>",
+      "<td>" + words + "</td><td><section id=\"x\">HERE</section></td>",
+      "<td>" + words + "</td><td><p id=\"x\">HERE</p></td>",
+      "<td>" + words + "<p id=\"x\">HERE</p></td>",
+      "<td rowspan=\"2\">" + words + "<h2 id=\"x\">HERE</h2></td>",
+      "<td>" + words + "<table id=\"x\"><tr><td>HERE</td></tr></table></td>",
+      "<td>" + words + "<table><tr><td id=\"x\">HERE</td></tr></table></td>",
+  };
+  for (const std::string& row : rows) {
+    SCOPED_TRACE(row.substr(0, 24) + " .. " + row.substr(row.size() - 48));
+    ASSERT_NO_FATAL_FAILURE(layOut(kBefore + "<table><tr>" + row + "</tr></table>" + kText, {}));
+    ASSERT_GT(pageOf("HERE"), 0);
+    ASSERT_LT(pageOf("HERE"), section->pageCount);
+    EXPECT_EQ(section->getPageForAnchor("x"), pageOf("HERE"));
+  }
+}
+
+// The same for a row that is found out to be none of the grid only once it is whole, its cells waiting till then.
+TEST_F(ChapterStartTest, TheIdsOfARowOfNineColumns) {
+  std::string table = "<table>";
+  for (int row = 0; row < 8; ++row) {
+    table += "<tr>";
+    for (int column = 0; column < 9; ++column) {
+      const std::string n = std::to_string(row * 9 + column);
+      table += "<td id=\"cell" + n + "\">C" + n + "x";
+      for (int i = 0; i < 25; ++i) table += " word";
+      table += "</td>";
+    }
+    table += "</tr>";
+  }
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + table + "</table>" + kText, {}));
+  ASSERT_GT(section->pageCount, 2);
+  for (int i = 0; i < 72; ++i) {
+    const std::string n = std::to_string(i);
+    EXPECT_EQ(section->getPageForAnchor("cell" + n), pageOf("C" + n + "x")) << n;
+  }
+}
+
+// Wherever in the text an id stands, it names the page of the word behind it, or of the last one where its block ends
+// there. The chapter runs over many pages, so each kind comes to stand before, on and behind the end of one.
+TEST_F(ChapterStartTest, EveryIdNamesThePageOfItsWord) {
+  std::string words;
+  for (int i = 0; i < 40; ++i) words += "word ";
+  const std::string kinds[] = {
+      "<p id=\"i#\">W#x and more</p>",
+      "<p>glued<a id=\"i#\"></a>W#x</p>",
+      "<p>\xE6\x97\xA5\xE6\x9C\xAC<a id=\"i#\"></a>W#x</p>",
+      "<p>" + words + "<span id=\"i#\">W#x</span> " + words + "</p>",
+      "<p>" + words + "W#x<a id=\"i#\"></a></p>",
+      "<p>" + words + "W#x <a id=\"i#\"></a><br/></p>",
+      "<div>text <a id=\"i#\"></a><p>W#x</p></div>",
+      "<p id=\"i#\"></p><p>W#x</p>",
+      "<p id=\"i#\" style=\"display:none\">hidden</p><p>W#x</p>",
+      "<span epub:type=\"pagebreak\" title=\"#\" id=\"i#\"/><p>W#x</p>",
+      "<h3><a id=\"i#\"></a>W#x</h3>",
+      "<ul><li id=\"i#\">W#x</li></ul>",
+      "<table><tr><td>one</td><td>W#x<a id=\"i#\"></a></td></tr></table>",
+      "<table><tr><td id=\"i#\">W#x</td><td>" + words + "</td></tr></table>",
+      "<table><tr><td rowspan=\"2\">" + words + "</td><td>W#x<a id=\"i#\"></a></td></tr></table>",
+      "<p><a id=\"i#\"></a><img src=\"gone.png\" alt=\"W#x\"/></p>",
+      "<p>" + words + words + "<a id=\"i#\"></a><img src=\"gone.png\" alt=\"W#x\"/> " + words + "</p>",
+      // Drawn as nothing: a mark that sets the direction, a zero-width space, a byte order mark.
+      "<p id=\"i#\">&#8207;W#x and more</p>",
+      "<p id=\"i#\">&#8203;&#65279; W#x and more</p>",
+      "<p id=\"i#\">&#8203;</p><p>W#x</p>",
+      // In a cell laid out as paragraphs, and in one of a table in it.
+      "<table><tr><td rowspan=\"2\"><p>" + words + "W#x<a id=\"i#\"></a></p><p>next</p></td></tr></table>",
+      "<table><tr><td><table><tr><td>W#x<a id=\"i#\"></a></td></tr><tr><td>next</td></tr></table></td></tr></table>",
+      // With text the chapter does not have behind the word, or for it.
+      "<p>" + words + "<q>W#x<a id=\"i#\"></a></q></p>",
+      "<table><tr><td>W#x<a id=\"i#\"></a><img src=\"gone.png\" alt=\"name\"/></td></tr></table>",
+      "<table><tr><td><img src=\"gone.png\" alt=\"W#x\"/><a id=\"i#\"></a></td></tr></table>",
+      "<table><tr><td rowspan=\"2\"><img src=\"gone.png\" alt=\"W#x\"/><a id=\"i#\"></a></td></tr></table>",
+      "<table><tr><td>" + words +
+          "</td><td/><td/><td/><td/><td/><td/><td/>"
+          "<td id=\"i#\"><img src=\"gone.png\" alt=\"W#x\"/></td></tr></table>",
+      // Behind one whose text is on the next page.
+      "<p>W#x<img id=\"none#\" src=\"line.png\" hidden=\"\"/><a id=\"i#\"></a></p>",
+      // Text behind a closed paragraph, which is one of its own, and the lines of a cell.
+      "<div><p>before</p><a id=\"i#\"></a>W#x and more</div>",
+      "<div><p>before</p>W#x<a id=\"i#\"></a></div>",
+      "<table><tr><td>one<br/><a id=\"i#\"></a>W#x</td><td>" + words + "</td></tr></table>",
+      "<table><tr><td rowspan=\"2\"><p>" + words + "</p><a id=\"i#\"></a>W#x</td></tr></table>",
+      // A cell's picture goes under its text.
+      "<table><tr><td rowspan=\"2\"><img id=\"picture#\" src=\"small.png\"/><p id=\"i#\">W#x</p></td></tr></table>",
+  };
+  constexpr int kRounds = 40;
+  std::string body;
+  std::vector<std::string> made;
+  for (int round = 0; round < kRounds; ++round) {
+    for (const std::string& kind : kinds) {
+      std::string one = kind;
+      for (size_t at = 0; (at = one.find('#', at)) != std::string::npos; ++at) {
+        if (at == 0 || one[at - 1] != '&') one.replace(at, 1, std::to_string(made.size()));  // not in "&#8203;"
+      }
+      made.push_back(one);
+      body += one + "\n";
+    }
+    for (int i = 0; i < round % 3; ++i) body += "<p>between</p>\n";
+  }
+  ASSERT_NO_FATAL_FAILURE(layOut(body, {}));
+  ASSERT_GT(section->pageCount, kRounds);
+  std::vector<std::string> pages;
+  for (int page = 0; page < section->pageCount; ++page) pages.push_back(shown(page));
+  std::vector<bool> firstOfPage(std::size(kinds));
+  for (size_t i = 0; i < made.size(); ++i) {
+    const std::string number = std::to_string(i);
+    const auto shows = std::find_if(pages.begin(), pages.end(), [&](const std::string& page) {
+      return page.find("W" + number + "x") != std::string::npos;
+    });
+    ASSERT_NE(shows, pages.end()) << made[i];
+    EXPECT_EQ(section->getPageForAnchor("i" + number), shows - pages.begin()) << made[i].substr(0, 60);
+    if (shows->rfind("W" + number + "x", 0) == 0) firstOfPage[i % std::size(kinds)] = true;
+  }
+  EXPECT_GE(std::count(firstOfPage.begin(), firstOfPage.end(), true), 4) << "too few of them opened a page";
+
+  // While the chapter is laid out the answer is the same as soon as there is one.
+  std::vector<std::optional<uint16_t>> laidOut;
+  for (size_t i = 0; i < made.size(); ++i) laidOut.push_back(section->getPageForAnchor("i" + std::to_string(i)));
+  section.reset();
+  Section live(epub, 0, renderer);
+  size_t known = 0;
+  auto step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = live.stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
+      while (live.hasActiveBuild() && known < made.size()) {
+        const auto page = live.activeBuildPageForAnchor("i" + std::to_string(known));
+        if (!page) break;
+        EXPECT_EQ(page, laidOut[known]) << made[known].substr(0, 60);
+        ++known;
+      }
+    }
+  }
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  EXPECT_GT(known, made.size() * 9 / 10);
+}
+
+// A <section> in a cell opens no block that would take its id: it is in this row, not in the next.
+TEST_F(ChapterStartTest, ASectionInACellIsInItsRow) {
+  std::string table = "<table>";
+  for (int i = 0; i < 120; ++i) {
+    const std::string n = std::to_string(i);
+    table += "<tr><td><section id=\"s" + n + "\">R" + n + "x</section></td><td>beside it</td></tr>";
+  }
+  ASSERT_NO_FATAL_FAILURE(layOut(kBefore + table + "</table>" + kText, {}));
+  ASSERT_GT(section->pageCount, 2);
+  for (int i = 0; i < 120; ++i) {
+    const std::string n = std::to_string(i);
+    EXPECT_EQ(section->getPageForAnchor("s" + n), pageOf("R" + n + "x")) << n;
+  }
+}
+
+// A style sheet or a script in the text is not shown: it was printed on the page.
+TEST_F(ChapterStartTest, AStyleSheetOrAScriptInTheTextIsNotShown) {
+  for (const std::string code :
+       {"<style>.a { color: red; }</style>", "<STYLE type=\"text/css\">.a { color: red; }</STYLE>",
+        "<script>var a = 1;</script>", "<script src=\"a.js\"/>"}) {
+    SCOPED_TRACE(code);
+    ASSERT_NO_FATAL_FAILURE(layOut(
+        code + "<p>One" + code + " word.</p>" + code + "<table><tr><td>" + code + "Cell</td></tr></table><p>End.</p>",
+        {}));
+    ASSERT_EQ(section->pageCount, 1);
+    EXPECT_EQ(shown(0), "One word. Cell End.");
   }
 }
 

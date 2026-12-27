@@ -1118,4 +1118,22 @@ size_t yxml_namerun(yxml_t* x, const unsigned char* s, size_t n) {
   return i;
 }
 
+/* Witch Reader addition: an error leaves the state as it was at the byte before it, so this also tells whether the tag
+ * read last came to its end. */
+int yxml_instarttag(const yxml_t* x) {
+  switch (x->state) {
+    case YXMLS_attr0:
+    case YXMLS_attr1:
+    case YXMLS_attr2:
+    case YXMLS_attr3:
+    case YXMLS_attr4:
+    case YXMLS_elem1:
+    case YXMLS_elem2:
+    case YXMLS_elem3:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 /* vim: set noet sw=4 ts=4: */

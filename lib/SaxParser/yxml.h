@@ -159,6 +159,8 @@ yxml_place_t yxml_place(const yxml_t*);
 
 /* The rest of an element or attribute name; each byte would have been a yxml_parse() call returning YXML_OK. */
 size_t yxml_namerun(yxml_t*, const unsigned char* s, size_t n);
+/* Whether the parser stands in a start tag, behind the element's name and before its '>'. */
+int yxml_instarttag(const yxml_t*);
 
 #ifdef __cplusplus
 }

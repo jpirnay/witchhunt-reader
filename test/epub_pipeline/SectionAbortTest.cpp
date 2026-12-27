@@ -162,10 +162,10 @@ TEST(SectionAbort, ABuildThatMeasuredAGlyphWithoutMemoryIsNotKept) {
   EXPECT_GT(section.pageCount, 0);
 }
 
-// An aborted build must close the anchor spill before it removes it. The parser's spill writer flushes its buffer when
-// it is destroyed, which is after abortSectionBuild() has already run; on SdFat a flush into a removed file writes
+// An aborted build must close the file of its marks before it removes it. The parser's spill writer flushes its buffer
+// when it is destroyed, which is after abortSectionBuild() has already run; on SdFat a flush into a removed file writes
 // through a freed cluster chain (cluster 0 when the tail crosses a cluster boundary, i.e. below the data region).
-TEST(SectionAbort, AnAbortedBuildDoesNotRemoveTheAnchorSpillWhileItIsStillOpen) {
+TEST(SectionAbort, AnAbortedBuildDoesNotRemoveItsMarksWhileTheyAreStillOpen) {
   // The shim records open paths only while a test asks (HalFile::trackOpenPaths); off again however this test ends.
   struct TrackOpenPaths {
     TrackOpenPaths() { HalFile::trackOpenPaths = true; }
@@ -184,9 +184,9 @@ TEST(SectionAbort, AnAbortedBuildDoesNotRemoveTheAnchorSpillWhileItIsStillOpen) 
 
   Section section(epub, kSpineIndex, renderer);
   const Section::BuildParams p = defaultParams();
-  // Section::getAnchorSpillPath() is private; this is its definition.
+  // Section::getMarkSpillPath() is private; this is its definition.
   const std::string spill =
-      Epub::spineCacheDir(epub->getCachePath(), kSpineIndex) + "/anchors_" + std::to_string(kSpineIndex) + ".tmp";
+      Epub::spineCacheDir(epub->getCachePath(), kSpineIndex) + "/marks_" + std::to_string(kSpineIndex) + ".tmp";
 
   const host_clock::Ticking tick(1);
 
@@ -199,7 +199,7 @@ TEST(SectionAbort, AnAbortedBuildDoesNotRemoveTheAnchorSpillWhileItIsStillOpen) 
     }
     if (step == Section::BuildStep::Done || step == Section::BuildStep::Failed) break;
   }
-  ASSERT_TRUE(spillOpen) << "the build never held the anchor spill open mid-parse; the abort path under test was "
+  ASSERT_TRUE(spillOpen) << "the build never held the file of its marks open mid-parse; the abort path under test was "
                             "never entered";
 
   HalFile::removedWhileOpen.clear();

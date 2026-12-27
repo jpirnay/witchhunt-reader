@@ -601,12 +601,14 @@ TEST_F(PreviewTurn, OnFromAnOrnamentThatComesTwice) {
 // The name starts a line, with the text of its paragraph after it on that line. The text has the name's offset, and a
 // page begun at the text would leave the name out.
 TEST_F(PreviewTurn, OnToAPicturesNameInsideAParagraph) {
-  ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 9) + "<p>aaa " + missing("x") + " bbb</p>"));
-  ASSERT_EQ(words("l", 1, 9) + " aaa | [Image: x] bbb", shape(*chapter_));
-  ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
-  ASSERT_EQ(words("l", 1, 9) + " aaa", joined(shown_));
-  EXPECT_FALSE(place_.endsAtText);
-  EXPECT_EQ(1, turn(kOn));
+  for (const std::string space : {" ", ""}) {
+    ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 9) + "<p>aaa" + space + missing("x") + space + "bbb</p>"));
+    ASSERT_EQ(words("l", 1, 9) + " aaa | [Image: x] bbb", shape(*chapter_));
+    ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
+    ASSERT_EQ(words("l", 1, 9) + " aaa", joined(shown_));
+    EXPECT_FALSE(place_.endsAtText);
+    EXPECT_EQ(1, turn(kOn));
+  }
 }
 
 // So has the text after a footnote's text that is shown behind its link, where the first page ends inside that.

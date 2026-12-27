@@ -4234,6 +4234,16 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   size_t next = linePlace_.paragraphStart ? lineBreak : lastBreakAt + 1;
   while (next < boundaries.size() && boundaries[next].splitPart) ++next;  // a piece of the word before it
   lastLineNextOffset_ = next < wordVisibleOffsets.size() ? wordVisibleOffsets[next] : UINT32_MAX;
+  if (lineBreak < wordVisibleOffsets.size()) {
+    lastLineTextEnd_ = wordVisibleOffsets[lineBreak];
+  } else {
+    lastLineTextEnd_ = lastLineVisibleOffset_;
+    if (lineBreak > lastBreakAt && lineBreak <= words.size()) {
+      const std::string& last = words[lineBreak - 1];
+      lastLineTextEnd_ = wordVisibleOffsets[lineBreak - 1] +
+                         static_cast<uint32_t>(visibleBytesOutsideControls(last.data(), static_cast<int>(last.size())));
+    }
+  }
   const size_t lineWordCount = lineBreak - lastBreakAt;
   // The parser's tokens: a merged token counts as its parts, a split one on the line its first piece is on.
   uint32_t lineTokens = 0;

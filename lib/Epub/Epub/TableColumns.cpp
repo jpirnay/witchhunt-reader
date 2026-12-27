@@ -16,6 +16,7 @@
 #include "CjkPunctuation.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
+#include "VisibleText.h"
 
 namespace {
 
@@ -262,7 +263,8 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
       r.styles_->goesInto(name, atts, r.level_);
     }
   }
-  if (r.skippedAt_ != 0 || style.hidden) {  // as if it were not there: it does not even end a word
+  // As if it were not there, it does not even end a word: hidden by the book, or a tag the page leaves out.
+  if (r.skippedAt_ != 0 || style.hidden || VisibleText::isSkippedTag(name)) {
     r.nest(r.isBoldNow());
     if (r.skippedAt_ == 0) r.skippedAt_ = r.level_;
     return;

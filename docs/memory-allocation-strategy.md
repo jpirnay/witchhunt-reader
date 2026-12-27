@@ -844,15 +844,10 @@ A line whose `TextBlock` or `PageLine` the allocators refuse stops the build too
 returns false at a refused line, and its callers call `stopForHeap`. Both used to drop the line and go on, and the
 chapter was kept without it.
 
-What would otherwise grow without bound is not held in memory: anchors stream to a spill file
-during the parse (`Section::getAnchorSpillPath`) and are copied into the section file at the end,
-the printed-page labels likewise (`Section::getPageLabelSpillPath`), and the book's page list is
-looked up on the card (`ChapterPageList`).
-
-The table a chapter can lose entries from without losing the chapter stays a `std` container and
-grows only when the heap holds the block (`heapReserveFor`, `HeapFit.h`): the resident anchors used
-when the spill will not open. Past that their entries are dropped, the section is marked simplified
-(`kCapAnchorsPerChapter`), and the chapter builds whole.
+What would otherwise grow without bound is not held in memory: a chapter's ids and printed pages
+stream to a file on the card during the parse (`Section::getMarkSpillPath`), from which the section
+file's two maps are made at the end, and the book's page list is looked up on the card
+(`ChapterPageList`). At most 16 marks wait in memory for the text or the picture behind them.
 
 ### 9.7 TrueType miss memory
 
