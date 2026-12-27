@@ -46,7 +46,7 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 163;  // v163: text after a closed block, without a tag of its
+constexpr uint8_t SECTION_FILE_VERSION = 164;  // v164: text after a closed block, without a tag of its
                                                // own, is a paragraph of the element around it;
                                                // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
                                                // where the bool was) and a paragraph all its floats, each
