@@ -1139,8 +1139,9 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
       const bool cached = cssParser->hasCache();
       const bool loaded = cached && cssParser->loadFromCache(CssParser::LateRules::WhenNeeded);
       const bool usable = loaded || (cached && cssParser->rulesRefused());
-      // Or when a long stylesheet found no memory at the last compile, and there is enough for it now.
-      const bool again = loaded && cssParser->lateSheetToRetry() && heapHasFree(LONG_CSS_HEAP_BYTES);
+      // Or when a long stylesheet found no memory at the last compile, and there is enough for it now: by the figure
+      // compileStylesheet goes by. With an S3's PSRAM in it the one more compile was spent where that then refused.
+      const bool again = loaded && cssParser->lateSheetToRetry() && ESP.getFreeHeap() >= LONG_CSS_HEAP_BYTES;
       cssParser->clearSheetScope();
       if (!usable || again) {
         LOG_DBG("EBP", "CSS rules cache %s, attempting to parse CSS files",
