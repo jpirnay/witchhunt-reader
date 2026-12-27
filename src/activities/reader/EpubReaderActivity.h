@@ -1172,6 +1172,8 @@ class EpubReaderActivity final : public Activity {
   void renderStatusBar() const;
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
+  // As the status bar writes it, for every other place that names it.
+  int statusBarBookPercent() const { return statusBarBookProgress().percentHalfEven(); }
   std::string chapterTitle() const;
   // The TOC entry of the page shown, -1 for none. Under the render lock.
   int shownTocIndex() const;

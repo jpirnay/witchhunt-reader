@@ -5,14 +5,7 @@
 #include "../Activity.h"
 
 class Bitmap;
-
-struct BookOverlayInfo {
-  std::string title;
-  std::string author;
-  std::string progressText;
-  std::string chapterName;
-  std::string progressSuffix;
-};
+struct BookOverlayInfo;
 
 class SleepActivity final : public Activity {
  public:

@@ -73,6 +73,7 @@ FLOAT_FREE = [
     "src/StarAnchoring.cpp",
     "src/TxtStateMigration.cpp",
     "src/activities/boot_sleep/SleepActivity.cpp",
+    "src/activities/boot_sleep/SleepBookDetails.cpp",
     "src/activities/reader/BookSearchActivity.cpp",
     "src/activities/reader/EpubNavigationTarget.cpp",
     "src/activities/reader/EpubReaderAutoSync.cpp",
