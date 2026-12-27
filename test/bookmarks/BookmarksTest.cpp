@@ -1385,6 +1385,145 @@ TEST_F(Bookmarks, TheIndexTakesABooksBookmarksFromItsFile) {
   EXPECT_EQ(Storage.content(kIndexPath), indexFile(1, indexEntry("/b.epub", {"b0"})));
 }
 
+// ---- A book whose bookmarks changed and that was not closed
+
+constexpr char kNotePath[] = "/.crosspoint/bookmarks-due.bin";
+// What a power cut or a crash leaves of the index in memory: nothing.
+void hardReset() { GLOBAL_BOOKMARKS.forgetFileState(); }
+
+// The first star ever: without the note Home had no bookmark list to offer until the book was closed once more.
+TEST_F(Bookmarks, AStarMadeBeforeAHardResetIsOnTheListAfterIt) {
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.hasAny());
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  Storage.put(kStorePath, starsOfVersion('\x04'));
+  hardReset();
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
+  const auto listed = entries();
+  ASSERT_EQ(listed.size(), 1u);
+  EXPECT_EQ(listed[0].sourcePath, kBook.sourcePath);
+  EXPECT_EQ(listed[0].cacheDir, kBook.cacheDir);
+  EXPECT_EQ(listed[0].title, kBook.title);
+  EXPECT_EQ(listed[0].bookmarks.size(), storedBookmarks().size());
+  EXPECT_FALSE(Storage.exists(kNotePath));
+}
+
+TEST_F(Bookmarks, ABookmarkTakenAwayBeforeAHardResetIsOffTheListAfterIt) {
+  for (const char* book : {"/a.epub", "/b.epub"}) Storage.put(book, "book");
+  Storage.putFolder(kCache);
+  Storage.put(kIndexPath, indexFile(2, indexEntry("/a.epub", {"gone"}) + indexEntry("/b.epub", {"b0"})));
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  Storage.put(kStorePath, storeFile(0, ""));
+  hardReset();
+  GLOBAL_BOOKMARKS.reconcile();  // what the list's screen asks as it opens
+  const auto listed = entries();
+  ASSERT_EQ(listed.size(), 1u);
+  EXPECT_EQ(listed[0].sourcePath, "/b.epub");
+}
+
+// The change was cut off before the book had its first bookmark: there is nothing to list, and no note stays for it.
+TEST_F(Bookmarks, ANoteOfABookWithoutBookmarksIsDropped) {
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  hardReset();
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.hasAny());
+  EXPECT_FALSE(Storage.exists(kNotePath));
+}
+
+TEST_F(Bookmarks, ABookClosedInOrderLeavesNoNote) {
+  Storage.put(kStorePath, starsOfVersion('\x04'));
+  BookmarkStore store;
+  store.load(kCache);
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  EXPECT_TRUE(Storage.exists(kNotePath));
+  Storage.writeBudget = 0;
+  GLOBAL_BOOKMARKS.noteChange(kBook);  // the next star of the sitting: noted already
+  Storage.writeBudget = -1;
+  EXPECT_TRUE(Storage.exists(kNotePath));
+  GLOBAL_BOOKMARKS.syncFromStore(store, kBook.sourcePath, kCache, kBook.title, false);
+  EXPECT_FALSE(Storage.exists(kNotePath));
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  EXPECT_TRUE(Storage.exists(kNotePath)) << "the next sitting";
+}
+
+// The reader starts into another book, and a star there needs the note: the first book is listed before.
+TEST_F(Bookmarks, AStarInAnotherBookListsTheNotedOneFirst) {
+  const GlobalBookmarkIndex::Book other{"/b.epub", "/.crosspoint/epub_2", "B", false};
+  Storage.put(kStorePath, starsOfVersion('\x04'));
+  Storage.put("/.crosspoint/epub_2/bookmarks.bin", starsOfVersion('\x04'));
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  hardReset();
+  GLOBAL_BOOKMARKS.noteChange(other);
+  ASSERT_EQ(entries().size(), 1u);
+  EXPECT_EQ(entries()[0].sourcePath, kBook.sourcePath);
+  hardReset();
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
+  ASSERT_EQ(entries().size(), 2u);
+  EXPECT_EQ(entries()[1].sourcePath, other.sourcePath);
+}
+
+// The card fails while the noted book is to be listed: its note stays, whatever other book is starred and closed.
+TEST_F(Bookmarks, ANoteOutlastsACardError) {
+  const GlobalBookmarkIndex::Book other{"/b.epub", "/.crosspoint/epub_2", "B", false};
+  Storage.put("/.crosspoint/epub_2/bookmarks.bin", starsOfVersion('\x04'));
+  BookmarkStore otherStore;
+  otherStore.load(other.cacheDir);
+  Storage.put(kStorePath, starsOfVersion('\x04'));
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  const std::string note = Storage.content(kNotePath);
+  hardReset();
+
+  Storage.failOpen.insert(kStorePath);
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.hasAny());
+  GLOBAL_BOOKMARKS.noteChange(other);
+  GLOBAL_BOOKMARKS.syncFromStore(otherStore, other.sourcePath, other.cacheDir, other.title, false);
+  EXPECT_EQ(Storage.content(kNotePath), note);
+  Storage.failOpen.clear();
+
+  Storage.failOpen.insert(kNotePath);
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
+  EXPECT_EQ(Storage.content(kNotePath), note);
+  Storage.failOpen.clear();
+
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
+  EXPECT_EQ(entries().size(), 2u);
+  EXPECT_FALSE(Storage.exists(kNotePath));
+}
+
+// The index could not be written as the book closed: its note stays for the next time, and is not taken for that of the
+// book opened next.
+TEST_F(Bookmarks, ANoteOutlastsAListThatWasNotWritten) {
+  const GlobalBookmarkIndex::Book other{"/b.epub", "/.crosspoint/epub_2", "B", false};
+  Storage.put("/.crosspoint/epub_2/bookmarks.bin", starsOfVersion('\x04'));
+  Storage.put(kStorePath, starsOfVersion('\x04'));
+  BookmarkStore store;
+  store.load(kCache);
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  Storage.writeBudget = 10;
+  GLOBAL_BOOKMARKS.syncFromStore(store, kBook.sourcePath, kCache, kBook.title, false);
+  Storage.writeBudget = -1;
+  EXPECT_TRUE(entries().empty());
+  EXPECT_TRUE(Storage.exists(kNotePath));
+
+  GLOBAL_BOOKMARKS.noteChange(other);
+  ASSERT_EQ(entries().size(), 1u);
+  EXPECT_EQ(entries()[0].sourcePath, kBook.sourcePath);
+  hardReset();
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
+  EXPECT_EQ(entries().size(), 2u);
+}
+
+// A note cut off as it was written: the book's own file had not changed yet.
+TEST_F(Bookmarks, ANoteThatIsCutOffIsDropped) {
+  GLOBAL_BOOKMARKS.noteChange(kBook);
+  const std::string whole = Storage.content(kNotePath);
+  Storage.put(kStorePath, starsOfVersion('\x04'));
+  for (size_t bytes = 0; bytes < whole.size(); ++bytes) {
+    Storage.put(kNotePath, whole.substr(0, bytes));
+    hardReset();
+    EXPECT_FALSE(GLOBAL_BOOKMARKS.hasAny()) << bytes;
+    EXPECT_FALSE(Storage.exists(kNotePath)) << bytes;
+  }
+}
+
 // ---- The text's offset and the format it was counted under (version 4)
 
 TEST_F(Bookmarks, AStoreKeepsEachStarsOffsetAndItsFormat) {

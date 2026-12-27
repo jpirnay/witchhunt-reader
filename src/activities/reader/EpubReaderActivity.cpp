@@ -1525,6 +1525,12 @@ bool EpubReaderActivity::stepGlyphStoreRoom() {
   return sdFontSystem.makeTtfRoom(FlashGlyphStore::Budget::Idle, {});
 }
 
+// Before the close, after which the list of all books' bookmarks has them too: until then a note stands for that.
+void EpubReaderActivity::saveStarsOfOpenBook() {
+  if (bookmarkStore.isSaveDue()) GLOBAL_BOOKMARKS.noteChange({epub->getPath(), epub->getCachePath(), epub->getTitle()});
+  bookmarkStore.save();
+}
+
 bool EpubReaderActivity::saveChangedStars() {
   // No quiet period as for the upkeep below: one small file, and until it is written a crash or an empty battery takes
   // the star. The naming that follows is a change of its own, and saved the same way.
@@ -1533,7 +1539,7 @@ bool EpubReaderActivity::saveChangedStars() {
   RenderLock lock(RenderLock::Mode::Try);
   // cppcheck-suppress knownConditionTrueFalse ; the render task may have changed it before the lock was taken
   if (!lock.ownsLock() || !lookAheadMayRun()) return false;
-  bookmarkStore.save();
+  saveStarsOfOpenBook();
   return true;
 }
 
@@ -1821,7 +1827,7 @@ bool EpubReaderActivity::settleForScreen(const char* screen) {
     dismissLiveBars();
     dismissLiveNote();
     prepareForOverlay(screen);
-    bookmarkStore.save();  // as the settings below: a restart under the screen skips onExit()
+    saveStarsOfOpenBook();  // as the settings below: a restart under the screen skips onExit()
   }
   // As when the bars close and then open a screen (onReaderBarsClosed). True: the book opens again, without the screen.
   if (owedLayout && applyReaderLayout(owedLayout->change, owedLayout->fontAtEntry()) == LayoutApplied::BookReopens) {
@@ -7106,7 +7112,8 @@ void EpubReaderActivity::saveStateForRestart() {
   // The reboot skips onExit, which is where the stack is otherwise saved. Unlike the position it
   // does not depend on the build phase: every entry was recorded when its link was followed.
   saveLinkBackStack();
-  bookmarkStore.save();  // a star made since the reader was last idle
+  // A star made since the reader was last idle. No note for the list of all bookmarks: the book opens again.
+  bookmarkStore.save();
   // The reboot reopens the book state.json names: a restart before the first page is up has not written it yet.
   openBookkeeping_.writeIfOwed();
   saveOwedSettings();
@@ -7188,7 +7195,7 @@ bool EpubReaderActivity::moveOldTextState(TxtStateMigration::Jump* const jump) {
 }
 
 void EpubReaderActivity::moveOldTextStateLate() {
-  bookmarkStore.save();  // the bookmarks made since the open go along
+  saveStarsOfOpenBook();  // the bookmarks made since the open go along
   if (moveOldTextState(nullptr)) {
     bookmarkStore.load(epub->getCachePath());
     StarAnchoring::oweNames(bookmarkStore);

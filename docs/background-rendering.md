@@ -110,8 +110,9 @@ What changed is written to `bookmarks.bin` one step before (`saveChangedStars()`
 wait for the book to close, and a restart, a crash or an empty battery took every star of the session. A restart and a
 screen opened over the reader save them too (`saveStateForRestart()`, `settleForScreen()`), because neither is sure to
 pass `onExit()`. A save the card refuses is due again only with the next change (`BookmarkStore::isSaveDue()`), and is
-tried once more when the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) still follows at the
-close.
+tried once more when the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) follows at the close.
+Until then a note names the book (`bookmarks-due.bin`, `GlobalBookmarkIndex::noteChange()`): after a crash or an empty
+battery the list takes the book's bookmarks at its first use.
 
 Accepted: one slower page turn per relayout. When a star settles onto the page on screen, or off it, the reader redraws
 that page for the status bar's star. If that redraw has already started when a turn is pressed, the turn waits for its
