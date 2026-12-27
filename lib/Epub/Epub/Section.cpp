@@ -403,6 +403,31 @@ struct KeptLayout {
   }
 };
 
+enum class PageTable : uint8_t { Right, Wrong, Refused };
+
+// The table behind the pages, `pages` offsets from `table` on, handed to `take` one by one. Wrong: it is not one, as
+// where a file ends too early. Refused: the card did not give it. The load and the builds both judge a file by it, as
+// where a chain of clusters is broken the header can still be read, and a file only one of them takes for good leaves
+// the reader without pages.
+template <typename Take>
+PageTable readPageTable(FsFile& in, const uint32_t table, const uint16_t pages, const Take& take) {
+  if (!in.seek(table)) return table < in.size() ? PageTable::Refused : PageTable::Wrong;
+  uint32_t offsets[32];
+  for (uint16_t done = 0; done < pages;) {
+    const uint16_t count = std::min<uint16_t>(pages - done, std::size(offsets));
+    const int bytes = static_cast<int>(count * sizeof(offsets[0]));
+    const int got = in.read(offsets, bytes);
+    if (got < 0) return PageTable::Refused;
+    if (got < bytes) return PageTable::Wrong;
+    for (uint16_t i = 0; i < count; ++i) {
+      if (offsets[i] < header::kSize || offsets[i] >= table) return PageTable::Wrong;
+      take(offsets[i]);
+    }
+    done += count;
+  }
+  return PageTable::Right;
+}
+
 // The layout at `path`; none where there is no file, one of another format or cut off itself, or one without a page.
 std::optional<KeptLayout> keptLayoutAt(const std::string& path) {
   KeptLayout unread;
@@ -423,8 +448,17 @@ std::optional<KeptLayout> keptLayoutAt(const std::string& path) {
   KeptLayout kept;
   if (!get(header::kParseComplete, kept.status) || !get(header::kPageCount, kept.pages)) return unread;
   if (kept.pages == 0) return std::nullopt;
-  if (kept.whole()) return kept;
   uint32_t table = 0;
+  if (!get(header::kPageLut, table)) return unread;
+  switch (readPageTable(in, table, kept.pages, [](uint32_t) {})) {
+    case PageTable::Refused:
+      return unread;
+    case PageTable::Wrong:
+      return std::nullopt;
+    case PageTable::Right:
+      break;
+  }
+  if (kept.whole()) return kept;
   if (!get(header::kParagraphLut, table)) return unread;
   const uint32_t last = paragraphLutEntryOffset(table + sizeof(uint16_t), kept.pages - 1);
   if (table != 0 && last < size && size - last >= PARAGRAPH_LUT_ENTRY_SIZE && !get(last, kept.reach)) return unread;
@@ -1221,39 +1255,30 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   uint32_t lutOffset;
   get(lutOffset);
   if (!given) return leave();
-  lutFileOffset_ = 0;
-  if (!file.seek(lutOffset)) {
-    if (lutOffset < file.size()) return leave();
-    LOG_ERR("SCT", "Deserialization failed: seek to LUT offset %u failed", lutOffset);
-    return refuse();
-  }
   // 4 bytes a page: a chapter is a few hundred bytes, a book that is one XHTML file several KB in
   // one block, taken as the table's first chunk. Without that block the pages read their offsets
   // from the file instead (one more 4-byte read per page load) -- failing the load would delete a
   // good cache. The reserve is nothrow, so an answer that went stale falls back the same way.
   lut.clear();
-  if (!heapHasBlockFor(pageCount * sizeof(uint32_t)) || !lut.reserve(pageCount)) {
+  bool lutHeld = heapHasBlockFor(pageCount * sizeof(uint32_t)) && lut.reserve(pageCount);
+  if (!lutHeld) {
     LOG_ERR("SCT", "No %u-byte block for the %u-page LUT; reading page offsets from the file",
             static_cast<unsigned>(pageCount * sizeof(uint32_t)), pageCount);
-    lutFileOffset_ = lutOffset;
-  } else {
-    for (uint16_t i = 0; i < pageCount; ++i) {
-      uint32_t pos = 0;
-      get(pos);
-      if (!given) return leave();
-      if (pos < header::kSize || pos >= lutOffset) {
-        LOG_ERR("SCT", "Deserialization failed: LUT entry %u out of range [%u, %u)", pos, header::kSize, lutOffset);
-        return refuse();
-      }
-      if (!lut.push_back(pos)) {
-        // Inside the reserved chunk this cannot be refused; if it ever is, read from the file
-        // (which range-checks every entry as it loads) rather than hold a table with a hole.
-        lut.clear();
-        lutFileOffset_ = lutOffset;
-        break;
-      }
-    }
   }
+  // Inside the reserved chunk push_back() cannot be refused; if it ever is, read from the file
+  // (which range-checks every entry as it loads) rather than hold a table with a hole.
+  switch (readPageTable(file, lutOffset, pageCount,
+                        [this, &lutHeld](const uint32_t pos) { lutHeld = lutHeld && lut.push_back(pos); })) {
+    case PageTable::Refused:
+      return leave();
+    case PageTable::Wrong:
+      LOG_ERR("SCT", "Deserialization failed: no table of %u pages at %u", pageCount, lutOffset);
+      return refuse();
+    case PageTable::Right:
+      break;
+  }
+  if (!lutHeld) lut.clear();
+  lutFileOffset_ = lutHeld ? 0 : lutOffset;
   // Build TOC boundaries by scanning anchor data from the still-open file,
   // matching only the TOC anchors we need (avoids loading all anchors into memory).
   buildTocBoundariesFromFile(file);

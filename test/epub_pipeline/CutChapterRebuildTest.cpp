@@ -1110,7 +1110,7 @@ TEST(ABuildThatComesToLess, AFileTheCardDoesNotGiveIsNotRemoved) {
   }
   HalFile::failReadAt = -1;
   HalFile::failReadAtTimes = -1;
-  EXPECT_GT(refused, 20) << "the fields of the header and the pages' places";
+  EXPECT_GT(refused, 16) << "the fields of the header, and the table of the pages' places";
 
   std::vector<size_t> seeks;
   HalFile::seekLog = &seeks;
@@ -1184,18 +1184,42 @@ TEST(ABuildThatComesToLess, BesideAFileThatCannotBeRead) {
   EXPECT_EQ(lastWord(*section), "end");
 }
 
+// Every read of the file of this name fails: all of it, or from the table behind its pages on. A chain of clusters that
+// ends too early leaves the header readable, which says that the chapter is whole.
+class UnreadableFile {
+ public:
+  UnreadableFile(Book& book, const std::string& file, const Section::BuildParams& params, const bool tableOnly) {
+    if (tableOnly) {
+      std::vector<size_t> seeks;
+      HalFile::seekLog = &seeks;
+      EXPECT_TRUE(book.section()->loadSectionFile(params));
+      HalFile::seekLog = nullptr;
+      // The first place a load goes to.
+      if (!seeks.empty()) HalFile::failReadsOfFrom = static_cast<long>(seeks.front());
+      EXPECT_GT(HalFile::failReadsOfFrom, 100);
+    }
+    HalFile::failReadsOf = file;
+  }
+  ~UnreadableFile() {
+    HalFile::failReadsOf.clear();
+    HalFile::failReadsOfFrom = 0;
+  }
+};
+
 // A chain of clusters that ends before the file does makes a file unreadable for good. Up to its next build a chapter
 // is read from beside it; then the pages there are take its place, so that it is not laid out at every entry, and a
 // build that fails costs none of them.
 TEST(ABuildThatComesToLess, AFileThatStaysUnreadableIsGivenUp) {
-  for (const bool nextFails : {false, true}) {
-    SCOPED_TRACE(nextFails);
+  for (int round = 0; round < 4; ++round) {
+    const bool nextFails = (round & 1) != 0;
+    const bool tableOnly = (round & 2) != 0;
+    SCOPED_TRACE(round);
     // Broken markup: every build of the chapter ends at the same place, and none is whole.
-    Book book("unread_for_good_" + std::to_string(nextFails),
+    Book book("unread_for_good_" + std::to_string(round),
               paragraphs("lead", kLeadParagraphs) + "<p>odd</b></p>" + paragraphs("tail", kTailParagraphs));
     ASSERT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
     const auto files = book.sectionFiles();
-    HalFile::failReadsOf = files.front();
+    const UnreadableFile fault(book, files.front(), pages(), tableOnly);
     uint16_t shown = 0;
     {
       const auto first = book.section();
@@ -1217,37 +1241,38 @@ TEST(ABuildThatComesToLess, AFileThatStaysUnreadableIsGivenUp) {
     EXPECT_EQ(third->pageCount, shown);
     EXPECT_NE(lastWord(*third), "no page");
     EXPECT_EQ(book.sectionFiles(), files);
-    HalFile::failReadsOf.clear();
   }
 }
 
 // The file with the book's style cannot be read, and there is no memory to lay the chapter out with it: the one without
 // it is what there is to read, at every entry.
 TEST(ABuildThatComesToLess, WithoutTheStyleWhereTheFileWithItCannotBeRead) {
-  Book book("styled_unread");
-  ASSERT_TRUE(book.section()->createSectionFile(withStyle(), {}, /*skipEviction=*/true));
-  const auto styled = book.sectionFiles();
-  const std::string before = bytesOf(book.sectionPath(styled.front()));
-  HalFile::failReadsOf = styled.front();
-  for (int entry = 0; entry < 3; ++entry) {
-    SCOPED_TRACE(entry);
-    const auto section = book.section();
-    EXPECT_EQ(section->loadSectionFile(withStyle()), entry > 0);
-    const HostLargestFreeBlock tight(kNoRoomForStyle);
-    EXPECT_EQ(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false), entry == 0);
+  for (const bool tableOnly : {false, true}) {
+    SCOPED_TRACE(tableOnly);
+    Book book("styled_unread_" + std::to_string(tableOnly));
+    ASSERT_TRUE(book.section()->createSectionFile(withStyle(), {}, /*skipEviction=*/true));
+    const auto styled = book.sectionFiles();
+    const std::string before = bytesOf(book.sectionPath(styled.front()));
+    const UnreadableFile fault(book, styled.front(), withStyle(), tableOnly);
+    for (int entry = 0; entry < 3; ++entry) {
+      SCOPED_TRACE(entry);
+      const auto section = book.section();
+      EXPECT_EQ(section->loadSectionFile(withStyle()), entry > 0);
+      const HostLargestFreeBlock tight(kNoRoomForStyle);
+      EXPECT_EQ(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false), entry == 0);
+      const auto later = book.section();
+      ASSERT_TRUE(later->loadSectionFile(withStyle()));
+      EXPECT_TRUE(later->isEmbeddedStyleFallback());
+      EXPECT_EQ(lastWord(*later), "end");
+      EXPECT_EQ(book.sectionFiles().size(), 2u);
+    }
+    EXPECT_TRUE(bytesOf(book.sectionPath(styled.front())) == before);
+    // With room for the style again, the chapter has it.
+    EXPECT_TRUE(book.section()->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
     const auto later = book.section();
     ASSERT_TRUE(later->loadSectionFile(withStyle()));
-    EXPECT_TRUE(later->isEmbeddedStyleFallback());
-    EXPECT_EQ(lastWord(*later), "end");
-    EXPECT_EQ(book.sectionFiles().size(), 2u);
+    EXPECT_FALSE(later->isEmbeddedStyleFallback());
   }
-  EXPECT_TRUE(bytesOf(book.sectionPath(styled.front())) == before);
-  // With room for the style again, the chapter has it.
-  EXPECT_TRUE(book.section()->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
-  const auto later = book.section();
-  ASSERT_TRUE(later->loadSectionFile(withStyle()));
-  EXPECT_FALSE(later->isEmbeddedStyleFallback());
-  HalFile::failReadsOf.clear();
 }
 
 // The new file cannot take its place: the card refuses the first move, the second, or the way back as well.

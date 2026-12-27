@@ -44,7 +44,7 @@ Under horizontal layout (`VerticalText::Off`), some EPUBs split a chapter's head
 4. Builds the TOC boundaries from the anchor map. The page-break labels are read on first use (`Section::ensurePageBreakLabels`) and the paragraph LUT on demand.
 5. Leaves the file **open** so `loadPageFromSectionFile()` can seek within the same handle without reopening.
 
-If the exact variant is not found but `embeddedStyle=true`, the loader tries the same hash with `embeddedStyle=false` as a fallback (a cache built without CSS). If that loads, `isEmbeddedStyleFallback()` returns true and the reader immediately schedules a rebuild with CSS enabled.
+If the exact variant is not found but `embeddedStyle=true`, the loader tries the same hash with `embeddedStyle=false` as a fallback (a cache built without CSS). If that loads, `isEmbeddedStyleFallback()` returns true and the reader immediately schedules a rebuild with CSS enabled. The same goes for a variant the card does not give (a refused read or seek in the header or the LUT). That file stays; one that was read and is wrong is removed. A build judges the files there are by the same reads (`keptLayoutAt()`, `readPageTable()`).
 
 ## Cache creation path
 
