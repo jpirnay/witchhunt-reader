@@ -1,5 +1,6 @@
 add_executable(XtcParserTest
   XtcParserTest.cpp
+  XtcChaptersTest.cpp
   ${REPO_ROOT}/lib/Xtc/Xtc/XtcParser.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
 )

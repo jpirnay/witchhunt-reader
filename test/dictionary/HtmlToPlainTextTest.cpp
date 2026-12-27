@@ -57,7 +57,7 @@ TEST(HtmlToPlainText, ConvertsInTheInputBuffer) {
 TEST(HtmlToPlainText, DecodesPackedReferencesWithoutOverrun) {
   // Shortest source per output length: 1 byte from 4, 2 from 6, 3 from 7, 4 from 8.
   EXPECT_EQ(plainText("&#9;&#99;"), "\tc");
-  EXPECT_EQ(plainText("&#128;&#x80;&#x7FF;"), "\xC2\x80\xC2\x80\xDF\xBF");
+  EXPECT_EQ(plainText("&#160;&#xA0;&#x7FF;"), "\xC2\xA0\xC2\xA0\xDF\xBF");
   EXPECT_EQ(plainText("&#2048;&#x800;&#xFFFF;"), "\xE0\xA0\x80\xE0\xA0\x80\xEF\xBF\xBF");
   EXPECT_EQ(plainText("&#65536;&#x10000;&#x10FFFF;"), "\xF0\x90\x80\x80\xF0\x90\x80\x80\xF4\x8F\xBF\xBF");
   EXPECT_EQ(plainText("&#x1F600;&#128512;"), "\xF0\x9F\x98\x80\xF0\x9F\x98\x80");
@@ -73,6 +73,16 @@ TEST(HtmlToPlainText, DecodesPackedReferencesWithoutOverrun) {
   EXPECT_EQ(plainText("a&#0;b&#xD800;c"), "abc");
   // Out of range: not a reference, left as written.
   EXPECT_EQ(plainText("&#x110000;"), "&#x110000;");
+}
+
+// 128 to 159 are control codes that show nothing: a definition that has one means the Windows character of that number.
+TEST(HtmlToPlainText, ReadsTheWindowsNumbersAsTheirCharacters) {
+  EXPECT_EQ(plainText("a&#151;b &#x93;c&#x94;"),
+            "a\xE2\x80\x94"
+            "b \xE2\x80\x9C"
+            "c\xE2\x80\x9D");
+  EXPECT_EQ(plainText("&#128;&#146;&#133;"), "\xE2\x82\xAC\xE2\x80\x99\xE2\x80\xA6");
+  EXPECT_EQ(plainText("&#127;&#160;"), "\x7F\xC2\xA0");
 }
 
 TEST(HtmlToPlainText, BreaksAndEntitiesInterleaveWithoutOverrun) {

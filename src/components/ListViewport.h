@@ -28,7 +28,8 @@ inline void sync(freeink::ui::ListNav& nav, const freeink::ui::Rect& body, const
   nav.followPending = true;
 }
 
-// A page turned back on `nav`: the row above the page it left, which the new page has to reach.
+// A page turned back on `nav`: the row above the page it left, which the new page has to reach. Or any other row below
+// the selection that has to be on the screen with it.
 struct PageBack {
   const freeink::ui::ListNav* nav = nullptr;
   int lastRow = -1;

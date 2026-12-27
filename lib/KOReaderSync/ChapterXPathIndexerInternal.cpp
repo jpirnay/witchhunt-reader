@@ -1,8 +1,8 @@
 #include "ChapterXPathIndexerInternal.h"
 
 #include <Epub/VisibleText.h>
-#include <Epub/htmlEntities.h>
 #include <Logging.h>
+#include <SaxParser/HtmlEntities.h>
 #include <SaxParser/SaxFeedSink.h>
 #include <SaxParser/SaxParser.h>
 

@@ -114,6 +114,8 @@ TEST_F(SectionTables, AFileTheCardDidNotTakeWholeIsNotKept) {
   // meets the offsets above this one. They reach over all four tables into the pages.
   const long others = static_cast<long>(chapter().size()) + 1024;
   ASSERT_LT(others, size * 2 / 3);
+  fs::remove_all(
+      Epub::spineCacheRoot(epub_->getCachePath()));  // a good file there is would stay (CutChapterRebuildTest)
 
   for (long room = size - 1; room > others; room -= 29) {
     SCOPED_TRACE("room for " + std::to_string(room) + " of " + std::to_string(size) + " bytes");
