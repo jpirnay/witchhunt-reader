@@ -26,7 +26,11 @@ struct HostLargestFreeBlock {
 };
 // Free heap in all, settable the same way (HostFreeHeap below).
 inline size_t g_hostFreeHeap = 300 * 1024;
-inline size_t heap_caps_get_free_size(uint32_t /*caps*/) { return g_hostFreeHeap; }
+// Set by a test whose program counts its own allocations: what is free now, asked instead of the constant.
+inline size_t (*g_hostFreeHeapNow)() = nullptr;
+inline size_t heap_caps_get_free_size(uint32_t /*caps*/) {
+  return g_hostFreeHeapNow != nullptr ? g_hostFreeHeapNow() : g_hostFreeHeap;
+}
 
 // Scoped override of the free heap the stub reports.
 struct HostFreeHeap {

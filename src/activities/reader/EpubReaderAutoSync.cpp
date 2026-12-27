@@ -303,8 +303,7 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
   currentSpineIndex = remotePos.spineIndex;
   navTarget = NavigationTarget::makeSynced(remotePos);
   section.reset();
-  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), remotePos.spineIndex, remotePos.pageNumber, 0,
-                                percentOfShare(remotePos.spineIndex, remotePos.spineShare))) {
+  if (!writeSyncedPlace()) {
     LOG_ERR("AutoSync", "Wake apply: failed to persist remote position; live state still seeded");
   }
   placeWasAskedFor();

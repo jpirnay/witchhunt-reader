@@ -31,6 +31,7 @@ using namespace ttf_test;
 // The bytes the program's news hold now: what a loaded family keeps is the difference across its load. Declared in
 // TtfFontTestUtil.h, for the other test files of this program.
 size_t heapBytesHeld = 0;
+size_t heapBytesPeak = 0;
 // The next nothrow new of one object of exactly this many bytes fails, once: an SD-mode plan's or read's page cache
 // (ttf::CffBlock::planBytes(), readBytes()), or a shaping face, on a heap without room for it at that moment. Declared
 // in TtfFontTestUtil.h as well.
@@ -47,6 +48,7 @@ void* holdBytes(const size_t size) noexcept {
   if (!block) return nullptr;
   std::memcpy(block, &size, sizeof size);
   heapBytesHeld += size;
+  if (heapBytesHeld > heapBytesPeak) heapBytesPeak = heapBytesHeld;
   return block + kSizeHeader;
 }
 void freeBytes(void* p) noexcept {

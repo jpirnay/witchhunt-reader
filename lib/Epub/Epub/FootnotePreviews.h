@@ -181,6 +181,8 @@ class Lookup {
   uint32_t locate(const char* href);
 
   bool isOpen() const { return entryCount_ > 0; }
+  // After an open() that failed: the card gave an error, so the book may well have notes.
+  bool unreadable() const { return unreadable_; }
 
  private:
   // Resolves the file part of a cross-file href to a spine index, remembering the last answer.
@@ -201,10 +203,11 @@ class Lookup {
   // that runs for seconds. It also removes the allocation that could fail: Section falls back to
   // building WITHOUT previews when the lookup will not open, yet still caches that chapter under
   // the previews-ON hash, so one unlucky allocation used to cost a chapter its previews for good.
-  static constexpr uint32_t INDEX_ENTRY_BYTES = 8;  // u32 keyHash + u32 blobOffset
   uint32_t indexOffset_ = 0;
   uint16_t entryCount_ = 0;
+  bool unreadable_ = false;
   FsFile file_;
+  FsFile parkedIndex_;  // open while the index is not in the store itself: a resolve pass is writing there
   const Epub* epub_ = nullptr;
   int currentSpineIndex_ = -1;
 };
