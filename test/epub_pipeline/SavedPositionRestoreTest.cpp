@@ -34,6 +34,7 @@
 #include "src/StarAnchoring.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/EpubProgressRecord.h"
+#include "test/bookmarks/StoreContents.h"
 
 namespace fs = std::filesystem;
 
@@ -1485,28 +1486,30 @@ TEST(RelayoutKeepsPlace, ABookmarkOnAPictureStaysOnIt) {
     ASSERT_FALSE(HasFatalFailure());
     BookmarkStore store;
     store.load(epub->getCachePath());
-    ASSERT_EQ(store.getAll().size(), pages.size());
+    const auto starred = starsOf(store);
+    ASSERT_EQ(starred.size(), pages.size());
     for (size_t i = 0; i < pages.size(); ++i) {
       SCOPED_TRACE("jump to the star on page " + std::to_string(pages[i]));
-      const StarAnchor& anchor = store.getAnchors()[i];
+      const StarAnchor& anchor = starred[i].anchor;
       reader.target = EpubNavigationTarget::makeSavedPage(0, pages[i], 0, 0, *StarAnchoring::knownOffset(anchor),
                                                           StarAnchoring::pictureOf(anchor));
       const int landed = reader.load(kSidewaysWidth);
       EXPECT_TRUE(share(reader.look(landed).pictures, shown[i])) << "sideways page " << landed;
     }
     EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+    const auto sideways = allOf(store);
     for (size_t i = 0; i < pages.size(); ++i) {
-      const int page = store.getAll()[i].pageNumber;
+      const int page = sideways.at(i).pageNumber;
       EXPECT_TRUE(share(reader.look(page).pictures, shown[i])) << "page " << pages[i] << " -> " << page;
     }
-    store.save();
     reader.section.reset();
     reader.target = EpubNavigationTarget::makePage(0);
     reader.loadUpright();
     BookmarkStore again;
     again.load(epub->getCachePath());
     EXPECT_TRUE(StarAnchoring::settleKnown(again, *reader.section, 0));
-    for (size_t i = 0; i < pages.size(); ++i) EXPECT_EQ(again.getAll()[i].pageNumber, pages[i]);
+    const auto upright = allOf(again);
+    for (size_t i = 0; i < pages.size(); ++i) EXPECT_EQ(upright.at(i).pageNumber, pages[i]);
   }
 }
 
@@ -1527,12 +1530,12 @@ TEST(RelayoutKeepsPlace, ABookmarkOnTheTextAfterPicturesStaysOnIt) {
   ASSERT_FALSE(HasFatalFailure());
   BookmarkStore store;
   store.load(epub->getCachePath());
-  ASSERT_EQ(store.getAll().size(), 1u);
-  const uint32_t offset = *StarAnchoring::knownOffset(store.getAnchors()[0]);
+  ASSERT_EQ(store.count(), 1u);
+  const uint32_t offset = *StarAnchoring::knownOffset(starsOf(store).at(0).anchor);
   ASSERT_EQ(reader.section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page)), offset)
       << "the number is no picture's there: the test says nothing";
   EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
-  const auto shown = reader.look(store.getAll()[0].pageNumber);
+  const auto shown = reader.look(starsOf(store).at(0).bookmark.pageNumber);
   EXPECT_TRUE(shown.words);
   EXPECT_TRUE(shown.pictures.empty());
 }
@@ -1542,10 +1545,12 @@ TEST(RelayoutKeepsPlace, ABookmarkOnTheTextAfterPicturesStaysOnIt) {
 // pages it is on the same pictures.
 TEST(RelayoutKeepsPlace, ABookmarkMadeAmongPicturesDuringTheBuildLearnsHowManyThereAre) {
   constexpr size_t kPictures = 40;  // more than a step of the build reads (1 KB), so that one ends among them
-  TurnedReader reader(picturedBook("starred_in_build", "T" + std::string(kPictures, 'W') + "TTTTTTTT"), 0);
+  const auto epub = picturedBook("starred_in_build", "T" + std::string(kPictures, 'W') + "TTTTTTTT");
+  TurnedReader reader(epub, 0);
   reader.section.reset();
   reader.target = EpubNavigationTarget::makePage(0);
   BookmarkStore store;
+  store.load(epub->getCachePath());
   std::vector<std::set<std::string>> shown;  // on each page with nothing but pictures
   std::set<std::string> seen;
   bool countUnknown = false;
@@ -1567,16 +1572,17 @@ TEST(RelayoutKeepsPlace, ABookmarkMadeAmongPicturesDuringTheBuildLearnsHowManyTh
   reader.finishSideways();
   ASSERT_FALSE(HasFatalFailure());
   EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
-  ASSERT_EQ(store.getAll().size(), shown.size());
+  const auto settled = starsOf(store);
+  ASSERT_EQ(settled.size(), shown.size());
   int sidewaysPages = 0;
   for (size_t i = 0; i < shown.size(); ++i) {
     SCOPED_TRACE("page " + std::to_string(i));
     const StarAnchor now = StarAnchoring::forPage(*reader.section, static_cast<int>(i));
     sidewaysPages = std::max<int>(sidewaysPages, now.pictures);
-    EXPECT_EQ(store.getAll()[i].pageNumber, i);
-    EXPECT_EQ(store.getAnchors()[i].offset, now.offset);
-    EXPECT_EQ(store.getAnchors()[i].picture, now.picture);
-    EXPECT_EQ(store.getAnchors()[i].pictures, now.pictures);
+    EXPECT_EQ(settled[i].bookmark.pageNumber, i);
+    EXPECT_EQ(settled[i].anchor.offset, now.offset);
+    EXPECT_EQ(settled[i].anchor.picture, now.picture);
+    EXPECT_EQ(settled[i].anchor.pictures, now.pictures);
   }
 
   reader.target = EpubNavigationTarget::makePage(0);
@@ -1584,9 +1590,10 @@ TEST(RelayoutKeepsPlace, ABookmarkMadeAmongPicturesDuringTheBuildLearnsHowManyTh
   const auto uprightPages = static_cast<int>(picturePages(reader).size());
   ASSERT_GT(std::abs(sidewaysPages - uprightPages), 1) << "as many in both layouts: the test says nothing";
   EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  const auto upright = allOf(store);
   for (size_t i = 0; i < shown.size(); ++i) {
     if (shown[i].empty()) continue;
-    const int page = store.getAll()[i].pageNumber;
+    const int page = upright.at(i).pageNumber;
     EXPECT_TRUE(share(reader.look(page).pictures, shown[i]))
         << "sideways page " << i << " -> upright " << page << " (" << sidewaysPages << " -> " << uprightPages << ")";
   }
@@ -1601,6 +1608,7 @@ TEST(RelayoutKeepsPlace, ABookmarkInAChapterCutOffAmongPicturesLearnsHowManyTher
   const auto pages = picturePages(reader);
   ASSERT_GE(pages.size(), 3u);
   BookmarkStore store;
+  store.load(epub->getCachePath());
   std::vector<std::set<std::string>> shown;
   for (const int page : pages) {
     shown.push_back(reader.look(page).pictures);
@@ -1620,21 +1628,24 @@ TEST(RelayoutKeepsPlace, ABookmarkInAChapterCutOffAmongPicturesLearnsHowManyTher
   reader.loadUpright();
   ASSERT_GT(reader.section->pageCount, cutPages);
   EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  const auto whole = starsOf(store);
+  ASSERT_EQ(whole.size(), pages.size());
   for (size_t i = 0; i < pages.size(); ++i) {
     SCOPED_TRACE("page " + std::to_string(pages[i]));
     const StarAnchor now = StarAnchoring::forPage(*reader.section, pages[i]);
     ASSERT_GT(now.pictures, 0);
-    EXPECT_EQ(store.getAll()[i].pageNumber, pages[i]);
-    EXPECT_EQ(store.getAnchors()[i].picture, now.picture);
-    EXPECT_EQ(store.getAnchors()[i].pictures, now.pictures);
+    EXPECT_EQ(whole[i].bookmark.pageNumber, pages[i]);
+    EXPECT_EQ(whole[i].anchor.picture, now.picture);
+    EXPECT_EQ(whole[i].anchor.pictures, now.pictures);
   }
 
   reader.section.reset();
   reader.finishSideways();
   ASSERT_FALSE(HasFatalFailure());
   EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  const auto sideways = allOf(store);
   for (size_t i = 0; i < pages.size(); ++i) {
-    const int page = store.getAll()[i].pageNumber;
+    const int page = sideways.at(i).pageNumber;
     EXPECT_TRUE(share(reader.look(page).pictures, shown[i])) << "upright page " << pages[i] << " -> sideways " << page;
   }
 }

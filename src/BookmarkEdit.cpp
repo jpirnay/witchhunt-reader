@@ -2,80 +2,30 @@
 
 #include <Logging.h>
 
-#include <algorithm>
-
-#include "BookmarkFile.h"
+#include "BookmarkStore.h"
 
 namespace bookmark_file {
 namespace {
 
-// Writes the pictures behind the bookmarks (kPicturePages) one by one: the block says its length first, which is known
-// when it ends. One block holds those of kMaxStars bookmarks.
-class PictureWriter {
- public:
-  explicit PictureWriter(CardOut& to) : to(to) {}
-
-  bool write(const uint16_t star, const uint16_t picture, const uint16_t pictures) {
-    static_assert(kMaxStars * kPicturePageBytes <= UINT16_MAX);
-    if (length == 0) {
-      if (!writePod(to, kPicturePages)) return false;
-      lengthAt = to.position();
-      if (!writePod(to, uint16_t{0})) return false;
-    }
-    length += kPicturePageBytes;
-    return writePod(to, star) && writePod(to, picture) && writePod(to, pictures);
-  }
-
-  bool finish() { return length == 0 || to.writeOver(lengthAt, &length, sizeof(length)); }
-
- private:
-  CardOut& to;
-  size_t lengthAt = 0;
-  uint16_t length = 0;
-};
-
 // With a name the listed bookmark gets it, without one it goes.
 EditResult rewrite(const std::string& cacheDir, const Listed& listed, const std::string* const name) {
-  const std::string path = starsPath(cacheDir);
-  size_t count = 0;
+  BookmarkStore store;
+  store.load(cacheDir);
+  if (!store.wasRead()) return EditResult::Failed;
   bool isThere = false;
-  if (!forEachStar(path, [&](const size_t i, const Bookmark& bookmark) {
-        if (i == listed.index) isThere = bookmark == listed.bookmark;
-        ++count;
-        return true;
-      })) {
-    return EditResult::Failed;
-  }
-  if (!isThere || count != listed.count) {
-    LOG_INF("BKM", "The bookmarks in %s changed since they were listed", path.c_str());
-    return EditResult::Changed;
-  }
-
-  const bool saved = replaceFile("BKM", path, [&](CardOut& to) {
-    StarReader from;
-    if (from.open(path) != ReadResult::Ok) return false;
-    bool ok = writePod(to, kStarsVersion) && writePod(to, static_cast<uint16_t>(name != nullptr ? count : count - 1));
-    Bookmark bookmark{};
-    StarAnchor anchor;
-    for (size_t i = 0; ok && i < count; ++i) {
-      if (from.next(bookmark, anchor) != ReadResult::Ok) return false;
-      if (i == listed.index) {
-        if (name == nullptr) continue;
-        bookmark.name = *name;
-      }
-      ok = writeBookmark(to, bookmark) && writeStarAnchor(to, anchor);
-    }
-    PictureWriter writer(to);
-    const ReadResult read = from.readPictures([&](const size_t star, const uint16_t picture, const uint16_t pictures) {
-      if (name == nullptr && star == listed.index) return;
-      // They name a bookmark by its place, which moves with one deleted before it.
-      const size_t place = name == nullptr && star > listed.index ? star - 1 : star;
-      ok = ok && writer.write(static_cast<uint16_t>(place), picture, pictures);
+  if (store.count() == listed.count) {
+    const auto written = store.change([&](const size_t index, Bookmark& bookmark, const StarAnchor&) {
+      if (index != listed.index || bookmark != listed.bookmark) return BookmarkStore::Edit::None;
+      isThere = true;
+      if (name == nullptr) return BookmarkStore::Edit::Dropped;
+      bookmark.name = name->substr(0, BookmarkStore::MAX_NAME_LENGTH);
+      return BookmarkStore::Edit::Changed;
     });
-    return ok && read != ReadResult::Unreadable && writer.finish();
-  });
-  if (!saved) LOG_ERR("BKM", "Failed to save %s", path.c_str());
-  return saved ? EditResult::Done : EditResult::Failed;
+    if (written == BookmarkStore::Written::No) return EditResult::Failed;
+  }
+  if (isThere) return EditResult::Done;
+  LOG_INF("BKM", "The bookmarks in %s changed since they were listed", cacheDir.c_str());
+  return EditResult::Changed;
 }
 
 }  // namespace

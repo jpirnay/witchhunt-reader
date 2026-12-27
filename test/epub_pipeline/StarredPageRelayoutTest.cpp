@@ -32,6 +32,7 @@
 #include "SaxParser/SaxParser.h"
 #include "src/BookmarkStore.h"
 #include "src/StarAnchoring.h"
+#include "test/bookmarks/StoreContents.h"
 
 namespace fs = std::filesystem;
 
@@ -86,6 +87,31 @@ struct Starred {
   bool named;
 };
 
+// The upkeep of the stars as the reader's idle time does it, in `section`, the chapter shown, until nothing is owed.
+// How many chapters were parsed for it.
+int settle(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section* section, const int spine,
+           BuildArena* scratch = nullptr) {
+  int parsed = 0;
+  for (int calls = 0; calls < 100000; ++calls) {
+    const StarAnchoring::Work work = StarAnchoring::step(store, epub, section, spine, scratch);
+    if (scratch != nullptr) {
+      EXPECT_EQ(scratch->used(), 0u);
+    }
+    if (work == StarAnchoring::Work::None) return parsed;
+    if (work == StarAnchoring::Work::Parsed) ++parsed;
+    if (work == StarAnchoring::Work::Refused) {
+      ADD_FAILURE() << "spine " << spine << ": the card took none, or the chapter could not be read";
+      return parsed;
+    }
+  }
+  ADD_FAILURE() << "spine " << spine << ": no end";
+  return parsed;
+}
+
+bool isParseOwed(const BookmarkStore& store, const Section* section, const int spine) {
+  return StarAnchoring::owed(store, section, spine).has_value();
+}
+
 struct StarredPageRelayout : testing::TestWithParam<std::string> {
   fs::path work;
   std::shared_ptr<Epub> epub;
@@ -130,18 +156,16 @@ struct StarredPageRelayout : testing::TestWithParam<std::string> {
         starred.push_back({static_cast<uint16_t>(spine), static_cast<uint16_t>(page), anchor.offset, false});
       }
     }
-    EXPECT_EQ(StarAnchoring::parseOwed(store, nullptr, -1), !starred.empty()) << "every new star's text to name";
-    while (StarAnchoring::step(store, epub, nullptr, -1) == StarAnchoring::Work::Parsed) {
-    }
-    EXPECT_FALSE(StarAnchoring::parseOwed(store, nullptr, -1));
+    EXPECT_EQ(settle(store, epub, nullptr, -1), static_cast<int>(starred.size())) << "every new star's text to name";
+    const auto anchors = anchorsOf(store);
     for (size_t i = 0; i < starred.size(); ++i) {
-      starred[i].named = !store.getAnchors()[i].xpath.empty();
+      starred[i].named = !anchors.at(i).xpath.empty();
       if (!starred[i].named) {
         EXPECT_TRUE(ChapterXPathIndexer::findXPathForVisibleOffset(epub, starred[i].spine, starred[i].offset).empty())
             << "spine " << starred[i].spine << " page " << starred[i].page << ": the push names it, the star did not";
       }
     }
-    store.save();
+    EXPECT_FALSE(store.isDirty());
     return starred;
   }
 
@@ -152,8 +176,12 @@ struct StarredPageRelayout : testing::TestWithParam<std::string> {
   void forgetOffsets() const {
     BookmarkStore store;
     store.load(epub->getCachePath());
-    for (size_t i = 0; i < store.getAll().size(); ++i) store.setOffset(i, StarAnchor::kNoOffset, 0);
-    store.save();
+    EXPECT_EQ(store.change([](size_t, const Bookmark&, StarAnchor& anchor) {
+      anchor.offset = StarAnchor::kNoOffset;
+      anchor.offsetFormat = 0;
+      return BookmarkStore::Edit::Changed;
+    }),
+              BookmarkStore::Written::Yes);
   }
 
   // The book's stars as another firmware's section format would leave them: offsets counted under a format this one
@@ -162,18 +190,12 @@ struct StarredPageRelayout : testing::TestWithParam<std::string> {
   void staleOffsets(const uint32_t wrongBy) const {
     BookmarkStore store;
     store.load(epub->getCachePath());
-    for (size_t i = 0; i < store.getAll().size(); ++i) {
-      const StarAnchor& anchor = store.getAnchors()[i];
-      store.setOffset(i, anchor.offset + wrongBy, static_cast<uint8_t>(Section::formatVersion() + 1));
-    }
-    store.save();
-  }
-
-  // Settles the spine's stars in `section` as the reader's idle time does.
-  static void settle(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section& section, const int spine) {
-    for (int calls = 0; StarAnchoring::step(store, epub, &section, spine) != StarAnchoring::Work::None; ++calls) {
-      ASSERT_LT(calls, 100000);
-    }
+    EXPECT_EQ(store.change([wrongBy](size_t, const Bookmark&, StarAnchor& anchor) {
+      anchor.offset += wrongBy;
+      anchor.offsetFormat = static_cast<uint8_t>(Section::formatVersion() + 1);
+      return BookmarkStore::Edit::Changed;
+    }),
+              BookmarkStore::Written::Yes);
   }
 };
 
@@ -212,22 +234,22 @@ void StarredPageRelayout::reopenUnderAnotherLayout(const std::vector<Starred>& s
                                                    const std::optional<uint32_t> staleBy) {
   BookmarkStore store;
   store.load(epub->getCachePath());
-  ASSERT_EQ(store.getAll().size(), starred.size());
+  ASSERT_EQ(store.count(), starred.size());
   for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
     const auto section = build(spine, layoutB());
     const bool named = std::any_of(starred.begin(), starred.end(),
                                    [spine](const Starred& star) { return star.spine == spine && star.named; });
-    EXPECT_EQ(StarAnchoring::parseOwed(store, section.get(), spine), named && !offsetsKept) << "spine " << spine;
-    for (int calls = 0;; ++calls) {
-      ASSERT_LT(calls, 100000);
-      const StarAnchoring::Work work = StarAnchoring::step(store, epub, section.get(), spine);
-      if (work == StarAnchoring::Work::None) break;
-      if (offsetsKept) EXPECT_EQ(work, StarAnchoring::Work::Cheap) << "spine " << spine << ": parsed";
+    EXPECT_EQ(isParseOwed(store, section.get(), spine), named && !offsetsKept) << "spine " << spine;
+    const int parsed = settle(store, epub, section.get(), spine);
+    if (offsetsKept) {
+      EXPECT_EQ(parsed, 0) << "spine " << spine;
     }
-    EXPECT_FALSE(StarAnchoring::parseOwed(store, section.get(), spine)) << "spine " << spine;
+    const auto stars = starsOf(store);
+    ASSERT_EQ(stars.size(), starred.size());
     for (size_t i = 0; i < starred.size(); ++i) {
       if (starred[i].spine != spine) continue;
-      const uint16_t page = store.getAll()[i].pageNumber;
+      const uint16_t page = stars[i].bookmark.pageNumber;
+      const StarAnchor& anchor = stars[i].anchor;
       if (!starred[i].named && !offsetsKept && !staleBy) {
         EXPECT_EQ(page, starred[i].page) << "spine " << spine << ": nothing to find it by, so its page stands";
         continue;
@@ -235,15 +257,14 @@ void StarredPageRelayout::reopenUnderAnotherLayout(const std::vector<Starred>& s
       const uint32_t text = starred[i].offset + (starred[i].named ? 0 : staleBy.value_or(0));
       EXPECT_TRUE(pageHolds(*section, page, text))
           << "spine " << spine << ": the star of page " << starred[i].page << " (text at " << text << ") is on page "
-          << page << "/" << section->pageCount << " via " << store.getAnchors()[i].xpath;
-      EXPECT_EQ(store.getAnchors()[i].layout, section->layoutFingerprint());
-      EXPECT_EQ(store.getAnchors()[i].pageCount, section->pageCount);
-      EXPECT_EQ(store.getAnchors()[i].offset, text);
-      EXPECT_EQ(store.getAnchors()[i].offsetFormat, Section::formatVersion());
+          << page << "/" << section->pageCount << " via " << anchor.xpath;
+      EXPECT_EQ(anchor.layout, section->layoutFingerprint());
+      EXPECT_EQ(anchor.pageCount, section->pageCount);
+      EXPECT_EQ(anchor.offset, text);
+      EXPECT_EQ(anchor.offsetFormat, Section::formatVersion());
     }
   }
-  // Saved, it stands under B on the next open: nothing left to do.
-  store.save();
+  // It stands under B on the next open: nothing left to do.
   BookmarkStore again;
   again.load(epub->getCachePath());
   for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
@@ -268,7 +289,7 @@ TEST_P(StarredPageRelayout, AnOffsetOfAnotherSectionFormatGivesWayToTheXPath) {
   {
     BookmarkStore store;
     store.load(epub->getCachePath());
-    for (const StarAnchor& anchor : store.getAnchors()) EXPECT_FALSE(StarAnchoring::knownOffset(anchor).has_value());
+    for (const StarAnchor& anchor : anchorsOf(store)) EXPECT_FALSE(StarAnchoring::knownOffset(anchor).has_value());
   }
   reopenUnderAnotherLayout(starred, /*offsetsKept=*/false, /*staleBy=*/7);
 }
@@ -304,7 +325,8 @@ TEST(StarredPageRelayoutDrift, APageNumberAloneNamesOtherTextAfterARelayout) {
   }
   EXPECT_GT(drifted, 0) << "the two layouts must put different text on a page number for the tests above to mean "
                            "anything";
-  fs::remove_all(work);
+  std::error_code ec;  // Windows keeps a file open for a moment; a leftover temp dir is harmless
+  fs::remove_all(work, ec);
 }
 
 // A bookmark from firmware before the anchors (bookmarks.bin version 2) is anchored the first time its chapter is
@@ -336,28 +358,23 @@ TEST_P(StarredPageRelayout, AnOlderBookmarkIsAnchoredOnFirstOpenAndThenFollowsIt
   {
     BookmarkStore store;
     store.load(epub->getCachePath());
-    ASSERT_EQ(store.getAll().size(), older.size());
+    ASSERT_EQ(store.count(), older.size());
     for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
       const auto section = build(spine, layoutA());
       const auto inSpine = static_cast<int>(std::count_if(
           older.begin(), older.end(), [spine](const Older& bookmark) { return bookmark.spine == spine; }));
-      int parses = 0;
-      for (StarAnchoring::Work work;
-           (work = StarAnchoring::step(store, epub, section.get(), spine)) != StarAnchoring::Work::None;) {
-        if (work == StarAnchoring::Work::Parsed) ++parses;
-        ASSERT_LE(parses, inSpine) << "spine " << spine;
-      }
-      EXPECT_EQ(parses, inSpine) << "spine " << spine << ": one naming parse a bookmark";
+      EXPECT_EQ(settle(store, epub, section.get(), spine), inSpine)
+          << "spine " << spine << ": one naming parse a bookmark";
+      const auto stars = starsOf(store);
       for (size_t i = 0; i < older.size(); ++i) {
         if (older[i].spine != spine) continue;
-        const StarAnchor& anchor = store.getAnchors()[i];
-        EXPECT_EQ(store.getAll()[i].pageNumber, older[i].page);
+        const StarAnchor& anchor = stars.at(i).anchor;
+        EXPECT_EQ(stars[i].bookmark.pageNumber, older[i].page);
         EXPECT_EQ(anchor.layout, section->layoutFingerprint());
         EXPECT_EQ(StarAnchoring::knownOffset(anchor), older[i].offset);
         EXPECT_EQ(anchor.xpath.empty(), !older[i].nameable) << "spine " << spine << " page " << older[i].page;
       }
     }
-    store.save();
   }
   // A second open in layout A: nothing to do.
   {
@@ -374,15 +391,13 @@ TEST_P(StarredPageRelayout, AnOlderBookmarkIsAnchoredOnFirstOpenAndThenFollowsIt
   store.load(epub->getCachePath());
   for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
     const auto section = build(spine, layoutB());
-    for (StarAnchoring::Work work;
-         (work = StarAnchoring::step(store, epub, section.get(), spine)) != StarAnchoring::Work::None;) {
-      ASSERT_EQ(work, StarAnchoring::Work::Cheap) << "spine " << spine << ": parsed";
-    }
+    EXPECT_EQ(settle(store, epub, section.get(), spine), 0) << "spine " << spine;
+    const auto bookmarks = allOf(store);
     for (size_t i = 0; i < older.size(); ++i) {
       if (older[i].spine != spine) continue;
-      EXPECT_TRUE(pageHolds(*section, store.getAll()[i].pageNumber, older[i].offset))
+      EXPECT_TRUE(pageHolds(*section, bookmarks.at(i).pageNumber, older[i].offset))
           << "spine " << spine << ": the bookmark of page " << older[i].page << " is on page "
-          << store.getAll()[i].pageNumber;
+          << bookmarks[i].pageNumber;
     }
   }
 }
@@ -395,15 +410,13 @@ TEST_P(StarredPageRelayout, ASecondRelayoutInOneSessionParsesNothing) {
   store.load(epub->getCachePath());
   for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
     const auto b = build(spine, layoutB());
-    settle(store, epub, *b, spine);
+    settle(store, epub, b.get(), spine);
     const auto c = build(spine, layoutC());
-    for (StarAnchoring::Work work;
-         (work = StarAnchoring::step(store, epub, c.get(), spine)) != StarAnchoring::Work::None;) {
-      ASSERT_EQ(work, StarAnchoring::Work::Cheap) << "spine " << spine;
-    }
+    EXPECT_EQ(settle(store, epub, c.get(), spine), 0) << "spine " << spine;
+    const auto bookmarks = allOf(store);
     for (size_t i = 0; i < starred.size(); ++i) {
       if (starred[i].spine != spine || !starred[i].named) continue;
-      EXPECT_TRUE(pageHolds(*c, store.getAll()[i].pageNumber, starred[i].offset))
+      EXPECT_TRUE(pageHolds(*c, bookmarks.at(i).pageNumber, starred[i].offset))
           << "spine " << spine << " page " << starred[i].page;
     }
   }
@@ -418,15 +431,24 @@ TEST_P(StarredPageRelayout, AJumpFindsTheText) {
     if (!offsetsKept) forgetOffsets();
     BookmarkStore store;
     store.load(epub->getCachePath());
+    const auto stars = starsOf(store);
+    ASSERT_EQ(stars.size(), starred.size());
     for (size_t i = 0; i < starred.size(); ++i) {
-      if (offsetsKept) EXPECT_EQ(store.getAnchors()[i].offset, starred[i].offset);
-      const auto offset = StarAnchoring::textOffset(store, i, epub);
+      if (offsetsKept) {
+        EXPECT_EQ(stars[i].anchor.offset, starred[i].offset);
+      }
+      const auto offset = StarAnchoring::textOffset(store, stars[i], epub);
       if (!starred[i].named && !offsetsKept) {
         EXPECT_FALSE(offset.has_value());
         continue;
       }
       ASSERT_TRUE(offset.has_value()) << "spine " << starred[i].spine << " page " << starred[i].page;
       EXPECT_EQ(*offset, starred[i].offset);
+    }
+    const auto anchors = anchorsOf(store);
+    for (size_t i = 0; i < starred.size(); ++i) {
+      if (!starred[i].named && !offsetsKept) continue;
+      EXPECT_EQ(anchors.at(i).offset, starred[i].offset) << "known from then on";
     }
     // What the jump lands on, in layout B, is the page holding that text.
     for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
@@ -459,20 +481,17 @@ TEST_P(StarredPageRelayout, TheMappingsWorkInALentRegion) {
     }
   }
   if (starred.empty()) GTEST_SKIP() << "no page with text";
-  while (StarAnchoring::step(store, epub, nullptr, -1, &arena) == StarAnchoring::Work::Parsed) {
-    ASSERT_EQ(arena.used(), 0u);
-  }
-  store.save();
+  settle(store, epub, nullptr, -1, &arena);
   BookmarkStore reopened;
   reopened.load(epub->getCachePath());
   for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
     const auto section = build(spine, layoutB());
-    while (StarAnchoring::step(reopened, epub, section.get(), spine, &arena) != StarAnchoring::Work::None) {
-      ASSERT_EQ(arena.used(), 0u);
-    }
+    settle(reopened, epub, section.get(), spine, &arena);
+    const auto stars = starsOf(reopened);
+    ASSERT_EQ(stars.size(), starred.size());
     for (size_t i = 0; i < starred.size(); ++i) {
-      if (starred[i].spine != spine || reopened.getAnchors()[i].xpath.empty()) continue;
-      EXPECT_TRUE(pageHolds(*section, reopened.getAll()[i].pageNumber, starred[i].offset))
+      if (starred[i].spine != spine || stars[i].anchor.xpath.empty()) continue;
+      EXPECT_TRUE(pageHolds(*section, stars[i].bookmark.pageNumber, starred[i].offset))
           << "spine " << spine << " page " << starred[i].page;
     }
   }
@@ -499,17 +518,19 @@ TEST(StarredPageDuringABuild, GetsItsTextOnceTheBuildIsDone) {
 
   StarAnchor building;
   building.layout = section.layoutFingerprint();
-  building.nameOwed = true;
   BookmarkStore store;
+  store.load(epub->getCachePath());
   ASSERT_TRUE(store.toggle(kSpine, page, building));
-  ASSERT_TRUE(StarAnchoring::parseOwed(store, &section, kSpine) == false) << "the offset comes from the table";
-  while (StarAnchoring::step(store, epub, &section, kSpine) != StarAnchoring::Work::None) {
-  }
-  EXPECT_EQ(store.getAll()[0].pageNumber, page);
-  EXPECT_EQ(store.getAnchors()[0].offset, section.getVisibleTextOffsetForPage(page));
-  EXPECT_FALSE(store.getAnchors()[0].xpath.empty());
-  EXPECT_EQ(store.getAnchors()[0].pageCount, section.pageCount);
-  fs::remove_all(work);
+  ASSERT_FALSE(isParseOwed(store, &section, kSpine)) << "the offset comes from the table";
+  EXPECT_EQ(settle(store, epub, &section, kSpine), 1) << "its text is named";
+  const auto stars = starsOf(store);
+  ASSERT_EQ(stars.size(), 1u);
+  EXPECT_EQ(stars[0].bookmark.pageNumber, page);
+  EXPECT_EQ(stars[0].anchor.offset, section.getVisibleTextOffsetForPage(page));
+  EXPECT_FALSE(stars[0].anchor.xpath.empty());
+  EXPECT_EQ(stars[0].anchor.pageCount, section.pageCount);
+  std::error_code ec;
+  fs::remove_all(work, ec);
 }
 
 // The build a star was made in need not come to its end: the book is closed, or the font size changed, while the
@@ -557,31 +578,42 @@ TEST(StarredPageDuringABuild, StaysOnItsTextWhenThatBuildIsGivenUp) {
       }
     }
     section.abortSectionBuild();
-    while (StarAnchoring::parseNext(store, epub, nullptr, -1) == StarAnchoring::Work::Parsed) {
-    }
-    store.save();
+    settle(store, epub, nullptr, -1);
   }
 
   BookmarkStore store;
   store.load(epub->getCachePath());
-  ASSERT_EQ(store.getAll().size(), starred);
+  ASSERT_EQ(store.count(), starred);
   Section section(epub, kSpine, renderer);
   ASSERT_TRUE(section.createSectionFile(layoutB(), {}, true));
   ASSERT_TRUE(section.loadSectionFile(layoutB()));
   ASSERT_GT(section.pageCount, offsets.size()) << "smaller pages";
-  while (StarAnchoring::step(store, epub, &section, kSpine) != StarAnchoring::Work::None) {
-  }
-  for (size_t i = 0; i < store.getAll().size(); ++i) {
-    const uint16_t page = store.getAll()[i].pageNumber;
+  settle(store, epub, &section, kSpine);
+  const auto stars = starsOf(store);
+  for (size_t i = 0; i < stars.size(); ++i) {
+    const uint16_t page = stars[i].bookmark.pageNumber;
     EXPECT_LE(section.getVisibleTextOffsetForPage(page).value_or(UINT32_MAX), offsets[i]) << "star " << i;
     if (page + 1 < section.pageCount) {
       EXPECT_GT(section.getVisibleTextOffsetForPage(page + 1).value_or(0), offsets[i]) << "star " << i;
     }
-    EXPECT_EQ(store.getAnchors()[i].layout, section.layoutFingerprint()) << "star " << i;
+    EXPECT_EQ(stars[i].anchor.layout, section.layoutFingerprint()) << "star " << i;
   }
   std::error_code ec;
   fs::remove_all(work, ec);
 }
+
+namespace {
+// The store of a book with that one star, opened anew.
+void loadWithOne(BookmarkStore& store, const fs::path& cache, const uint16_t spine, const uint16_t page,
+                 const StarAnchor& anchor) {
+  fs::create_directories(cache);
+  store.load(cache.string());
+  EXPECT_TRUE(store.toggle(spine, page, anchor));
+  EXPECT_TRUE(store.save());
+  store.load(cache.string());
+  EXPECT_EQ(store.count(), 1u);
+}
+}  // namespace
 
 // A star whose text was not named before the book closed, opened by a firmware with another section format and in
 // another layout: it has no XPath, and its offset of the old format is what finds its text. It stayed on its page
@@ -607,21 +639,23 @@ TEST(StarredPageWithoutAName, GoesByItsOffsetOfAnotherSectionFormat) {
   const uint32_t offset = anchor.offset;
   ASSERT_FALSE(pageHolds(b, page, offset)) << "the page number alone must not do";
   anchor.offsetFormat = static_cast<uint8_t>(Section::formatVersion() - 1);
-  anchor.nameOwed = false;  // as loaded from the card
 
   BookmarkStore jumped;  // from the list of bookmarks, before the chapter is laid out
-  ASSERT_TRUE(jumped.toggle(kSpine, page, anchor));
-  EXPECT_EQ(StarAnchoring::textOffset(jumped, 0, epub), offset);
-  EXPECT_TRUE(jumped.getAnchors()[0].nameOwed) << "its offset taken for this format's, it needs a name for the next";
+  loadWithOne(jumped, work / "jumped", kSpine, page, anchor);
+  EXPECT_FALSE(isParseOwed(jumped, nullptr, -1));
+  EXPECT_EQ(StarAnchoring::textOffset(jumped, starsOf(jumped).at(0), epub), offset);
+  const auto name = StarAnchoring::owed(jumped, nullptr, -1);
+  ASSERT_TRUE(name) << "its offset taken for this format's, it needs a name for the next";
+  EXPECT_TRUE(name->isName);
 
   BookmarkStore store;
-  ASSERT_TRUE(store.toggle(kSpine, page, anchor));
-  EXPECT_FALSE(StarAnchoring::parseOwed(store, &b, kSpine)) << "found without a parse";
+  loadWithOne(store, work / "shown", kSpine, page, anchor);
+  EXPECT_FALSE(isParseOwed(store, &b, kSpine)) << "found without a parse";
   EXPECT_EQ(StarAnchoring::step(store, epub, &b, kSpine), StarAnchoring::Work::Cheap);
-  EXPECT_TRUE(pageHolds(b, store.getAll()[0].pageNumber, offset));
-  EXPECT_EQ(StarAnchoring::knownOffset(store.getAnchors()[0]), offset);
+  EXPECT_TRUE(pageHolds(b, starsOf(store).at(0).bookmark.pageNumber, offset));
+  EXPECT_EQ(StarAnchoring::knownOffset(starsOf(store).at(0).anchor), offset);
   EXPECT_EQ(StarAnchoring::step(store, epub, &b, kSpine), StarAnchoring::Work::Parsed);
-  EXPECT_FALSE(store.getAnchors()[0].xpath.empty());
+  EXPECT_FALSE(starsOf(store).at(0).anchor.xpath.empty());
   EXPECT_EQ(StarAnchoring::step(store, epub, &b, kSpine), StarAnchoring::Work::None);
   std::error_code ec;  // Windows keeps a file open for a moment; a leftover temp dir is harmless
   fs::remove_all(work, ec);
@@ -651,10 +685,25 @@ TEST(StarredPageWithoutAName, NorWithOneThatDoesNotResolve) {
   anchor.offsetFormat = static_cast<uint8_t>(Section::formatVersion() - 1);
   anchor.xpath = "/body/DocFragment[2]/body/section[99]/p[99]/text().0";
   BookmarkStore store;
-  ASSERT_TRUE(store.toggle(kSpine, 0, anchor));
-  while (StarAnchoring::step(store, epub, &b, kSpine) != StarAnchoring::Work::None) {
-  }
-  EXPECT_TRUE(pageHolds(b, store.getAll()[0].pageNumber, *offset)) << "page " << store.getAll()[0].pageNumber;
+  loadWithOne(store, work / "stars", kSpine, 0, anchor);
+  settle(store, epub, &b, kSpine);
+  const uint16_t page = starsOf(store).at(0).bookmark.pageNumber;
+  EXPECT_TRUE(pageHolds(b, page, *offset)) << "page " << page;
+
+  // With no offset at all it keeps its page. To find that out takes a parse, and the file says so from then on.
+  anchor.offset = StarAnchor::kNoOffset;
+  anchor.offsetFormat = 0;
+  BookmarkStore lost;
+  loadWithOne(lost, work / "lost", kSpine, 1, anchor);
+  EXPECT_EQ(settle(lost, epub, &b, kSpine), 1);
+  BookmarkStore again;
+  again.load((work / "lost").string());
+  EXPECT_EQ(settle(again, epub, &b, kSpine), 0);
+  const auto star = starsOf(again).at(0);
+  EXPECT_EQ(star.bookmark.pageNumber, 1);
+  EXPECT_EQ(star.anchor.xpath, anchor.xpath) << "another firmware may find it";
+  EXPECT_TRUE(star.anchor.isLost(Section::formatVersion()));
+  EXPECT_EQ(StarAnchoring::textOffset(again, star, epub), std::nullopt);
   std::error_code ec;  // Windows keeps a file open for a moment; a leftover temp dir is harmless
   fs::remove_all(work, ec);
 }
@@ -686,26 +735,35 @@ TEST(StarredPageWithoutAName, NorForGoodWithOneThatCouldNotBeLookedFor) {
   ASSERT_FALSE(anchor.xpath.empty());
   anchor.offset = 0;  // counted otherwise by that format
   anchor.offsetFormat = static_cast<uint8_t>(Section::formatVersion() - 1);
-  anchor.nameOwed = false;
 
   BookmarkStore store;
-  ASSERT_TRUE(store.toggle(kSpine, page, anchor));
+  loadWithOne(store, work / "shown", kSpine, page, anchor);
   BookmarkStore jumped;
-  ASSERT_TRUE(jumped.toggle(kSpine, page, anchor));
+  loadWithOne(jumped, work / "jumped", kSpine, page, anchor);
+  // With no old offset either there is nothing to go by: it waits as it is, and is not asked for over and over.
+  StarAnchor bare = anchor;
+  bare.offset = StarAnchor::kNoOffset;
+  bare.offsetFormat = 0;
+  BookmarkStore waiting;
+  loadWithOne(waiting, work / "waiting", kSpine, page, bare);
   fs::rename(book, away);
-  while (StarAnchoring::step(store, epub, &b, kSpine) != StarAnchoring::Work::None) {
-  }
-  EXPECT_EQ(store.getAll()[0].pageNumber, 0) << "the old offset's page";
-  EXPECT_EQ(StarAnchoring::knownOffset(store.getAnchors()[0]), std::nullopt);
-  EXPECT_EQ(StarAnchoring::textOffset(jumped, 0, epub), 0u);
-  EXPECT_EQ(StarAnchoring::knownOffset(jumped.getAnchors()[0]), std::nullopt);
+  settle(store, epub, &b, kSpine);
+  EXPECT_EQ(starsOf(store).at(0).bookmark.pageNumber, 0) << "the old offset's page";
+  EXPECT_EQ(StarAnchoring::knownOffset(starsOf(store).at(0).anchor), std::nullopt);
+  EXPECT_EQ(StarAnchoring::textOffset(jumped, starsOf(jumped).at(0), epub), 0u);
+  EXPECT_EQ(StarAnchoring::knownOffset(starsOf(jumped).at(0).anchor), std::nullopt);
+  EXPECT_EQ(StarAnchoring::step(waiting, epub, &b, kSpine), StarAnchoring::Work::Refused);
+  EXPECT_EQ(StarAnchoring::textOffset(waiting, starsOf(waiting).at(0), epub), std::nullopt);
+  EXPECT_EQ(starsOf(waiting).at(0).bookmark.pageNumber, page);
+  EXPECT_FALSE(starsOf(waiting).at(0).anchor.isLost(Section::formatVersion()));
 
   fs::rename(away, book);
-  while (StarAnchoring::step(store, epub, &a, kSpine) != StarAnchoring::Work::None) {
-  }
-  EXPECT_EQ(store.getAll()[0].pageNumber, page);
-  EXPECT_EQ(StarAnchoring::knownOffset(store.getAnchors()[0]), offset);
-  EXPECT_EQ(StarAnchoring::textOffset(jumped, 0, epub), offset);
+  settle(store, epub, &a, kSpine);
+  EXPECT_EQ(starsOf(store).at(0).bookmark.pageNumber, page);
+  EXPECT_EQ(StarAnchoring::knownOffset(starsOf(store).at(0).anchor), offset);
+  EXPECT_EQ(StarAnchoring::textOffset(jumped, starsOf(jumped).at(0), epub), offset);
+  settle(waiting, epub, &b, kSpine);
+  EXPECT_TRUE(pageHolds(b, starsOf(waiting).at(0).bookmark.pageNumber, offset));
   std::error_code ec;  // Windows keeps a file open for a moment; a leftover temp dir is harmless
   fs::remove_all(work, ec);
 }
@@ -749,13 +807,12 @@ TEST(OlderBookmark, InAChapterWithNoTextIsTriedOnce) {
   EXPECT_EQ(StarAnchoring::step(store, book.epub, &section, kCover), StarAnchoring::Work::Cheap);   // anchored
   EXPECT_EQ(StarAnchoring::step(store, book.epub, &section, kCover), StarAnchoring::Work::Parsed);  // naming tried
   EXPECT_EQ(StarAnchoring::step(store, book.epub, &section, kCover), StarAnchoring::Work::None);
-  EXPECT_TRUE(store.getAnchors()[0].xpath.empty());
-  EXPECT_NE(store.getAnchors()[0].layout, 0u);
-  store.save();
+  EXPECT_TRUE(starsOf(store).at(0).anchor.xpath.empty());
+  EXPECT_NE(starsOf(store).at(0).anchor.layout, 0u);
 
   BookmarkStore again;
   again.load(book.epub->getCachePath());
-  EXPECT_FALSE(StarAnchoring::parseOwed(again, &section, kCover));
+  EXPECT_FALSE(isParseOwed(again, &section, kCover));
   EXPECT_EQ(StarAnchoring::step(again, book.epub, &section, kCover), StarAnchoring::Work::None);
 }
 
@@ -778,30 +835,64 @@ TEST(OlderBookmark, PastTheChaptersEndWaitsForALayoutThatHasThePage) {
   BookmarkStore store;
   store.load(book.epub->getCachePath());
   EXPECT_EQ(StarAnchoring::step(store, book.epub, &a, kSpine), StarAnchoring::Work::None);
-  EXPECT_EQ(store.getAll()[0].pageNumber, page);
-  EXPECT_EQ(store.getAnchors()[0].layout, 0u);
+  EXPECT_EQ(starsOf(store).at(0).bookmark.pageNumber, page);
+  EXPECT_EQ(starsOf(store).at(0).anchor.layout, 0u);
 
-  while (StarAnchoring::step(store, book.epub, &b, kSpine) != StarAnchoring::Work::None) {
-  }
-  EXPECT_EQ(store.getAll()[0].pageNumber, page);
-  EXPECT_EQ(store.getAnchors()[0].layout, b.layoutFingerprint());
-  EXPECT_EQ(StarAnchoring::knownOffset(store.getAnchors()[0]), b.getVisibleTextOffsetForPage(page));
-  EXPECT_FALSE(store.getAnchors()[0].xpath.empty());
+  settle(store, book.epub, &b, kSpine);
+  const auto star = starsOf(store).at(0);
+  EXPECT_EQ(star.bookmark.pageNumber, page);
+  EXPECT_EQ(star.anchor.layout, b.layoutFingerprint());
+  EXPECT_EQ(StarAnchoring::knownOffset(star.anchor), b.getVisibleTextOffsetForPage(page));
+  EXPECT_FALSE(star.anchor.xpath.empty());
 }
 
-// Stars made under other layouts can come to rest on one page: unstarring it takes them all.
-TEST(StarredPageStore, UnstarringAPageTakesEveryStarOnIt) {
+// One change of layout moves every star of the chapter, however many, a while of looking up at a time, and each time
+// writes the file once. A chapter with none to move writes nothing.
+TEST(StarredPages, OfAChapterMoveAWhileAtATime) {
+  const OpenedBook book("test_wrapped_paragraphs.epub");
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section a(book.epub, kSpine, renderer);
+  ASSERT_TRUE(a.createSectionFile(layoutA(), {}, true));
+  ASSERT_TRUE(a.loadSectionFile(layoutA()));
+  Section b(book.epub, kSpine, renderer);
+  ASSERT_TRUE(b.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(b.loadSectionFile(layoutB()));
+  const auto page = static_cast<uint16_t>(a.pageCount - 1);
+  const StarAnchor anchor = StarAnchoring::forPage(a, page);
+  ASSERT_FALSE(pageHolds(b, page, anchor.offset)) << "the page number alone must not do";
+
+  constexpr size_t kStars = 600;
+  const std::string path = bookmark_file::starsPath(book.epub->getCachePath());
+  ASSERT_TRUE(bookmark_file::replaceFile("TST", path, [&](bookmark_file::CardOut& to) {
+    bookmark_file::StarWriter file(to, path, kStars + 1);
+    file.add(Bookmark{0, 0, {}}, StarAnchor{});
+    for (size_t i = 0; i < kStars; ++i) file.add(Bookmark{kSpine, page, "star " + std::to_string(i)}, anchor);
+    return file.finish();
+  }));
   BookmarkStore store;
-  StarAnchor a;
-  a.layout = 2;
-  StarAnchor b;
-  b.layout = 3;
-  ASSERT_TRUE(store.toggle(0, 3, a));
-  ASSERT_TRUE(store.toggle(0, 4, b));
-  store.movePage(1, 3, 2, 10);  // the second one settled onto the first one's page
-  EXPECT_FALSE(store.toggle(0, 3, StarAnchor{}));
-  EXPECT_TRUE(store.isEmpty());
-  EXPECT_TRUE(store.getAnchors().empty());
+  store.load(book.epub->getCachePath());
+  ASSERT_EQ(store.count(), kStars + 1);
+
+  int writes = 0;
+  store.beforeWriting([&writes] { ++writes; });
+  int calls = 0;
+  {
+    const host_clock::Ticking tick(5);
+    while (StarAnchoring::settleKnown(store, b, kSpine)) ++calls;
+  }
+  EXPECT_GT(calls, 1) << "all at once: the reader would wait";
+  EXPECT_LT(calls, 60);
+  EXPECT_EQ(writes, calls);
+  const auto stars = starsOf(store);
+  ASSERT_EQ(stars.size(), kStars + 1);
+  EXPECT_EQ(stars[0].bookmark, (Bookmark{0, 0, {}}));
+  EXPECT_EQ(stars[0].anchor.layout, 0u) << "of another chapter";
+  for (size_t i = 1; i < stars.size(); ++i) {
+    EXPECT_EQ(stars[i].bookmark.name, "star " + std::to_string(i - 1));
+    EXPECT_EQ(stars[i].anchor.layout, b.layoutFingerprint()) << i;
+    EXPECT_TRUE(pageHolds(b, stars[i].bookmark.pageNumber, anchor.offset)) << i;
+  }
 }
 
 INSTANTIATE_TEST_SUITE_P(Corpus, StarredPageRelayout, testing::ValuesIn(corpusBooks()),

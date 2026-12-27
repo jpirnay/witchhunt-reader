@@ -6,6 +6,8 @@
 
 #include <algorithm>
 
+#include "BookmarkFile.h"
+
 GlobalBookmarkIndex GlobalBookmarkIndex::instance;
 
 namespace {
@@ -360,14 +362,6 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book
   return written ? Prepared::Ready : Prepared::Failed;
 }
 
-GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book,
-                                                                const std::vector<BookmarkStore::Bookmark>& bookmarks) {
-  return prepareEntry(book, bookmarks.size(), [&bookmarks](CardOut& to) {
-    return std::all_of(bookmarks.begin(), bookmarks.end(),
-                       [&to](const Bookmark& bookmark) { return bookmark_file::writeBookmark(to, bookmark); });
-  });
-}
-
 GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Book& book) {
   const std::string path = bookmark_file::starsPath(book.cacheDir);
   size_t count = 0;
@@ -387,11 +381,11 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Bo
   });
 }
 
-bool GlobalBookmarkIndex::prepare(const Book& book, const std::vector<BookmarkStore::Bookmark>& bookmarks) {
-  return prepareEntry(book, bookmarks) == Prepared::Ready;
-}
-
 bool GlobalBookmarkIndex::prepareFromCard(const Book& book) { return prepareEntryFromCard(book) == Prepared::Ready; }
+
+bool GlobalBookmarkIndex::prepareRemoval(const std::string& sourcePath) {
+  return prepareEntry({sourcePath, {}, {}}, 0, [](CardOut&) { return true; }) == Prepared::Ready;
+}
 
 void GlobalBookmarkIndex::noteChange(const Book& book) {
   listNotedBook();
@@ -448,17 +442,8 @@ void GlobalBookmarkIndex::listNotedBook() {
 
 void GlobalBookmarkIndex::removeNote() { note = Storage.remove(NOTE_PATH) ? Note::None : Note::Unknown; }
 
-void GlobalBookmarkIndex::upsertFromStore(const std::string& sourcePath, const std::string& cacheDir,
-                                          const std::string& title, bool isTxt,
-                                          const std::vector<BookmarkStore::Bookmark>& bookmarks) {
-  if (prepare({sourcePath, cacheDir, title, isTxt}, bookmarks)) put();
-}
-
-void GlobalBookmarkIndex::syncFromStore(const BookmarkStore& store, const std::string& sourcePath,
-                                        const std::string& cacheDir, const std::string& title, bool isTxt) {
-  // One that was not read is empty, but not because the book has no bookmarks.
-  const bool isListed =
-      store.wasRead() && putIfNeeded(prepareEntry({sourcePath, cacheDir, title, isTxt}, store.getAll()));
+void GlobalBookmarkIndex::listOpenBook(const Book& book) {
+  const bool isListed = putIfNeeded(prepareEntryFromCard(book));
   if (note != Note::OfOpenBook) return;
   if (isListed) {
     removeNote();
@@ -468,7 +453,7 @@ void GlobalBookmarkIndex::syncFromStore(const BookmarkStore& store, const std::s
 }
 
 void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) {
-  upsertFromStore(sourcePath, {}, {}, false, {});
+  if (prepareRemoval(sourcePath)) put();
 }
 
 void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string& newPath,

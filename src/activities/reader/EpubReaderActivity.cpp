@@ -800,9 +800,7 @@ void EpubReaderActivity::onEnter() {
   // i.e. everything needed to know WHICH page to show, before anything is read to show it.
   WakeTrace::mark(WakeTrace::Phase::ProgressLoaded);
 
-  // Load bookmarks for this book
-  bookmarkStore.load(epub->getCachePath());
-  if (isTextFile(epub->format())) StarAnchoring::oweNames(bookmarkStore);
+  loadBookmarks();
   // A jump from the global bookmarks screen goes by the star's text, not by a page number of a layout that may be gone:
   // its stored offset, or, with none to trust, its XPath (the layout the chapter will be shown in is not known before
   // the first render).
@@ -970,7 +968,10 @@ void EpubReaderActivity::onExit() {
   // In the secondary framebuffer when it can be lent, else on the heap: the last chance before the book closes. The
   // lend keeps the page on the glass, so the secondary comes back as that frame; lent as the frame being drawn, it came
   // back seeded from a write buffer two frames behind wherever no pre-render was put back above.
-  if (epub && StarAnchoring::parseOwed(bookmarkStore, nullptr, -1)) {
+  // Not for as long as it takes: the bookmarks of a text file moved from the old reader are all to be named, one parse
+  // each. A star left without a name has its offset, which finds its text while the section format stands.
+  constexpr unsigned long kNamingAtCloseMs = 3000;
+  if (auto next = epub ? StarAnchoring::owed(bookmarkStore, nullptr, -1) : std::nullopt) {
     // The builds end before it, not further down: the place is saved, and beside one the parse would have neither the
     // buffer, which the build holds, nor the heap for its inflate ring.
     resetBackgroundBuild();
@@ -978,17 +979,17 @@ void EpubReaderActivity::onExit() {
     BuildArena* const held = secondaryBorrowed_ ? buildScratch_.get() : nullptr;  // Background-C's; goes back below
     if (held) held->reset();
     ScratchLend lend(renderer, quietLendKeeps(), held);
-    while (StarAnchoring::parseNext(bookmarkStore, epub, nullptr, -1, lend.arena()) == StarAnchoring::Work::Parsed) {
+    const unsigned long start = millis();
+    while (next && StarAnchoring::parse(bookmarkStore, *next, epub, nullptr, lend.arena()) &&
+           millis() - start < kNamingAtCloseMs) {
+      next = StarAnchoring::owed(bookmarkStore, nullptr, -1);
     }
   }
-  // Save bookmarks before exit
-  bookmarkStore.save();
+  saveStarsOfOpenBook();
   saveLinkBackStack();
   // A search still open ends with the book, and its hits' file with it.
   if (search_) Storage.remove(search_->hitsPath.c_str());
-  if (epub) {
-    GLOBAL_BOOKMARKS.syncFromStore(bookmarkStore, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
-  }
+  if (epub) GLOBAL_BOOKMARKS.listOpenBook(listedBook());
 
   // Reset orientation back to portrait for the rest of the UI
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
@@ -1525,10 +1526,32 @@ bool EpubReaderActivity::stepGlyphStoreRoom() {
   return sdFontSystem.makeTtfRoom(FlashGlyphStore::Budget::Idle, {});
 }
 
-// Before the close, after which the list of all books' bookmarks has them too: until then a note stands for that.
+GlobalBookmarkIndex::Book EpubReaderActivity::listedBook() const {
+  return {epub->getPath(), epub->getCachePath(), epub->getTitle()};
+}
+
+// The list of all books' bookmarks has the changed ones once the book closes: until then a note stands for that.
+void EpubReaderActivity::noteBookmarkChanges() {
+  bookmarkStore.beforeWriting([this] { GLOBAL_BOOKMARKS.noteChange(listedBook()); });
+}
+
+void EpubReaderActivity::loadBookmarks() {
+  noteBookmarkChanges();
+  bookmarkStore.load(epub->getCachePath());
+  // Nothing else says that the stars are not shown for that, or that none can be set.
+  if (!bookmarkStore.wasRead()) {
+    ToggleNotice::showMessage(tr(STR_BOOKMARKS_UNREADABLE), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
+  }
+}
+
+void EpubReaderActivity::tellBookmarkLost() {
+  if (!bookmarkStore.takeSaveFailure()) return;
+  ToggleNotice::showMessage(tr(STR_BOOKMARKS_NOT_SAVED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
+}
+
 void EpubReaderActivity::saveStarsOfOpenBook() {
-  if (bookmarkStore.isSaveDue()) GLOBAL_BOOKMARKS.noteChange({epub->getPath(), epub->getCachePath(), epub->getTitle()});
   bookmarkStore.save();
+  tellBookmarkLost();
 }
 
 bool EpubReaderActivity::saveChangedStars() {
@@ -1568,12 +1591,15 @@ bool EpubReaderActivity::stepStarredPages() {
     }
   }
   const StarsSettled settled{currentSpineIndex, section->layoutFingerprint(), section->pageCount};
-  if (settled == starsSettledFor_) return false;
+  // What is owed is read from the card, so while the buffer is out this asks once a second, as Background-B does.
+  if (settled == starsSettledFor_ || (starsWaitForBuffer_ && millis() - starsAskedMs_ < 1000UL)) return false;
+  starsWaitForBuffer_ = false;
   const auto spine = static_cast<uint16_t>(currentSpineIndex);
   const auto page = static_cast<uint16_t>(section->currentPage);
   const bool wasStarred = bookmarkStore.has(spine, page);
   if (!StarAnchoring::settleKnown(bookmarkStore, *section, currentSpineIndex)) {
-    if (!StarAnchoring::parseOwed(bookmarkStore, section.get(), currentSpineIndex)) {
+    const auto next = StarAnchoring::owed(bookmarkStore, section.get(), currentSpineIndex);
+    if (!next) {
       starsSettledFor_ = settled;
       return false;
     }
@@ -1582,9 +1608,13 @@ bool EpubReaderActivity::stepStarredPages() {
     // released, the buffer is waited for. Lent only for a parse: a lend is not free (the buffer comes back seeded from
     // the framebuffer).
     ScratchLend lend(renderer, quietLendKeeps());
-    if (!lend.arena()) return false;
+    if (!lend.arena()) {
+      starsWaitForBuffer_ = true;
+      starsAskedMs_ = millis();
+      return false;
+    }
     HalPowerManager::Lock powerLock;  // full clock, as for the image lane's decodes
-    StarAnchoring::parseNext(bookmarkStore, epub, section.get(), currentSpineIndex, lend.arena());
+    if (!StarAnchoring::parse(bookmarkStore, *next, epub, section.get(), lend.arena())) starsSettledFor_ = settled;
   }
   // A star settled onto the page on screen, or off it: the status bar's star changes. Not while input waits: a turn
   // pressed during the parse waited out a whole refresh of the page it was leaving (Murphy: 1.88 s from press to page
@@ -3949,6 +3979,7 @@ void EpubReaderActivity::toggleStarOnCurrentPage() {
   bookmarkStore.toggle(carried ? carried->first : static_cast<uint16_t>(currentSpineIndex),
                        carried ? carried->second : static_cast<uint16_t>(page),
                        carried ? StarAnchor{} : StarAnchoring::forPage(*section, page));
+  tellBookmarkLost();
   starsSettledFor_ = {};  // its text is to be named
   requestUpdate();
 }
@@ -3957,23 +3988,21 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const ui
                                                                         const uint32_t expectedLayout) {
   const uint16_t page = Bookmark::isPage(number) ? number : 0;
   const NavigationTarget target = NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0);
-  const auto index = bookmarkStore.indexOf(spine, number);
-  if (!index) return target;
-  const StarAnchor& anchor = bookmarkStore.getAnchors()[*index];
-  if (anchor.layout == 0) return target;
+  const auto star = bookmarkStore.find(spine, number);
+  if (!star || star->anchor.layout == 0) return target;
+  const StarAnchor& anchor = star->anchor;
   // The text's offset, counted under this section format: no parse, whatever the layout, and from Global Bookmarks too.
   std::optional<uint32_t> offset = StarAnchoring::knownOffset(anchor);
   if (!offset) {
     // Without one, the star's page while it was counted in the layout the chapter will be shown in, no parse either.
     if (expectedLayout != 0 && anchor.layout == expectedLayout) return target;
-    if (anchor.mappingFailed) return target;
-    if (anchor.xpath.empty()) {
-      offset = StarAnchoring::textOffset(bookmarkStore, *index, epub);  // no parse: the offset it has, or none
+    if (anchor.xpath.empty() || anchor.isLost(Section::formatVersion())) {
+      offset = StarAnchoring::textOffset(bookmarkStore, *star, epub);  // no parse: the offset it has, or none
     } else {
       // Else its XPath, in the secondary framebuffer, as stepStarredPages() parses. The page drawn next is the one
       // jumped to, not one patched over the page on screen.
       ScratchLend lend(renderer, quietLendKeeps());
-      offset = StarAnchoring::textOffset(bookmarkStore, *index, epub, lend.arena());
+      offset = StarAnchoring::textOffset(bookmarkStore, *star, epub, lend.arena());
     }
     if (!offset) return target;
   }
@@ -7112,8 +7141,7 @@ void EpubReaderActivity::saveStateForRestart() {
   // The reboot skips onExit, which is where the stack is otherwise saved. Unlike the position it
   // does not depend on the build phase: every entry was recorded when its link was followed.
   saveLinkBackStack();
-  // A star made since the reader was last idle. No note for the list of all bookmarks: the book opens again.
-  bookmarkStore.save();
+  bookmarkStore.save();  // a star made since the reader was last idle
   // The reboot reopens the book state.json names: a restart before the first page is up has not written it yet.
   openBookkeeping_.writeIfOwed();
   saveOwedSettings();
@@ -7189,16 +7217,21 @@ std::optional<EpubProgressRecord> EpubReaderActivity::savedPlaceIn(const uint8_t
 }
 
 bool EpubReaderActivity::moveOldTextState(TxtStateMigration::Jump* const jump) {
-  return TxtStateMigration::run(*epub, jump, [this](const BookmarkStore& moved) {
-    GLOBAL_BOOKMARKS.syncFromStore(moved, epub->getPath(), epub->getCachePath(), epub->getTitle(), false);
+  // The list of all books' bookmarks has them at their old places. A power cut after the move and before the list is
+  // written: the note stands for it.
+  bool isListStale = false;
+  const bool isDone = TxtStateMigration::run(*epub, jump, [&] {
+    GLOBAL_BOOKMARKS.noteChange(listedBook());
+    isListStale = true;
   });
+  if (isListStale) GLOBAL_BOOKMARKS.listOpenBook(listedBook());
+  return isDone;
 }
 
 void EpubReaderActivity::moveOldTextStateLate() {
   saveStarsOfOpenBook();  // the bookmarks made since the open go along
   if (moveOldTextState(nullptr)) {
-    bookmarkStore.load(epub->getCachePath());
-    StarAnchoring::oweNames(bookmarkStore);
+    loadBookmarks();
     uint8_t data[EpubProgressRecord::kMaxSize];
     size_t size = 0;
     if (RecordFile::read("ERS", epub->getCachePath() + "/progress.bin", data, sizeof(data), size) ==

@@ -28,6 +28,7 @@
 #include "EpubNavigationTarget.h"
 #include "EpubProgressRecord.h"
 #include "EpubReaderMenuActivity.h"
+#include "GlobalBookmarkIndex.h"
 #include "ImageMemoryLadder.h"
 #include "InputFirst.h"
 #include "KOReaderAutoSync.h"
@@ -805,6 +806,9 @@ class EpubReaderActivity final : public Activity {
     }
   };
   StarsSettled starsSettledFor_;
+  // stepStarredPages() has a parse to do and found the secondary framebuffer out, when it last looked.
+  bool starsWaitForBuffer_ = false;
+  unsigned long starsAskedMs_ = 0UL;
   // The page on screen whose star changed while input was waiting (stepStarredPages): redrawn once input is idle, if
   // nothing has been drawn since. The page a turn lands on draws its own star.
   struct StarMarkerRedraw {
@@ -992,7 +996,13 @@ class EpubReaderActivity final : public Activity {
   // Writes the stars changed since the last save, at the first idle moment, under a Try RenderLock. True when it did;
   // the tick then yields to the loop.
   bool saveChangedStars();
+  // The change of a star that waits for the card, saved now. Says so when the card does not take it.
   void saveStarsOfOpenBook();
+  void tellBookmarkLost();
+  // The bookmarks of the book, which it says so about when they cannot be read.
+  void loadBookmarks();
+  void noteBookmarkChanges();
+  [[nodiscard]] GlobalBookmarkIndex::Book listedBook() const;
   // One step of the starred pages' upkeep (StarAnchoring): the chapter on screen's stars counted in another layout
   // moved onto their text, or a new star's text named. At most one chapter parse, in the lent secondary framebuffer,
   // under a Try RenderLock, at the glyph-store step's moments. True when it did work; the tick then yields to the loop.
