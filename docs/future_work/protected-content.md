@@ -122,3 +122,21 @@ as protected books ([design/lcp-loans.md](../design/lcp-loans.md)). Open:
 The SDK fork branch `feat/content-protection-seams` (4e418ce, an injectable pull inflater and entry index for
 `ProtectedBook`, on 36cdcc8, a GCC 15 fix for the ContentProtection host tests) is pushed but unused here; it is an
 offer to Free-Ink.
+
+## A book encrypted in another way counts as a plain one
+
+Planned for: 2.61. `META-INF/encryption.xml` names how each file of a book is encrypted. The reader knows AES-128 and
+AES-256 in CBC mode; any other method is passed over, as an obfuscated font is. A book whose chapters are encrypted in
+another way is then opened as a plain one, and its chapters are read as they stand, encrypted. No message says that the
+book is protected. Found by reading the code; not tried, and no such book was reported.
+
+- Where: `EncryptionXmlParser::startElement()`, the `EncryptionMethod` element, and `probeManifest()`
+  (`lib/BookProtection`).
+- Next step: pass over only the two known ways to obfuscate a font (the IDPF's and Adobe's, `BookFonts.cpp`). With any
+  other method on a chapter the book is protected and cannot be read here, and the screen says so. On a font or a
+  picture alone it should still open. See with a test book what the screen shows today.
+
+## Deleting and replacing a protected book has run with plain books only
+
+A book's reading state is kept when its folder is written anew (#1370). That ran on a Murphy with unprotected books.
+Next step: the same run with a book from `tools/make_protected_epub.py`.

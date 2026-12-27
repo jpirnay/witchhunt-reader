@@ -1,6 +1,6 @@
 # Reading statistics keep 100 books
 
-Part of [Lists that stop or are held whole](../lists-from-the-card.md).
+Part of [Lists that stop or are held whole](../lists-from-the-card.md). Planned for: 2.61, the decision first.
 
 **What is open.** The statistics hold 100 books, 60 days a book and 400 days in all. With the 101st book the least
 recently read one goes, with its history; only the log says so. The totals keep what it had added.

@@ -38,3 +38,13 @@ folders recursively and lets the file browsers delete dot entries.
 - Leave both as they are.
 
 matcha-reader #186, Eszter Schuffert (eszter007).
+
+## A WebDAV client that deletes a folder file by file empties its second name too
+
+Planned for: 2.61. After a rename that a power cut interrupted, a folder can have two names on the card. The reader's
+own delete and the web page take away only the name that was chosen (#1379). Many WebDAV programs delete the files one
+by one and the folder last; that empties the folder under both names. Found by reading the code.
+
+- Where: `WebDAVHandler::handleDelete()`, which sees single files and not the folder's end.
+- Next step: refuse to delete a file inside a folder marked as having two names, with an answer that names the folder,
+  or finish the interrupted rename before the first delete.

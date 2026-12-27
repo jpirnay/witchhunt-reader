@@ -148,3 +148,11 @@ matcha-reader #487, Eszter Schuffert (eszter007).
   only. Its Authors side has no host test and no host harness links `FileBrowserActivity`: tab
   switching, the Authors drill-in, return hints and the selection kept across a republish were checked
   on a device only.
+
+## A tap does not stop a search in all folders
+
+Planned for: 2.61. "Searching..." can stand for up to half a minute with a few thousand books. The Back key stops the
+search, a tap on the Back button at the foot of the screen does not. Found by reading the code.
+
+- Where: `FileBrowserActivity::startSearch()`.
+- Next step: ask `ButtonHintStrip::takesTapFor()` where the key is asked.
