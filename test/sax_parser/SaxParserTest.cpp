@@ -327,32 +327,48 @@ TEST(SaxParser, ALongFileNameIsNotCut) {
   }
 }
 
-// What one attribute takes beyond its share leaves enough for those after it.
+// Only an address may be longer than 383 bytes. The chapter parser copies the others into strings and keeps the styles
+// and classes it has seen, so what they can take has to stay as small as it was.
+TEST(SaxParser, OnlyAnAddressMayBeLong) {
+  const std::string blob(6000, 'x');
+  for (const char* const name : {"src", "href", "xlink:href", "full-path", "URI", "template"}) {
+    const FirstTag tag("<e " + std::string(name) + "='" + blob + "'/>");
+    EXPECT_EQ(tag[name], blob.substr(0, 255 * 9)) << name;
+    EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+  }
+  for (const char* const name : {"style", "class", "id", "title", "alt", "aria-label", "content", "srcset"}) {
+    const FirstTag tag("<e " + std::string(name) + "='" + blob + "'/>");
+    EXPECT_EQ(tag[name], blob.substr(0, 383)) << name;
+    EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+  }
+}
+
+// What an address takes beyond its share leaves enough for the attributes after it.
 TEST(SaxParser, OverlongValuesAreCutAndLeaveTheOthersWhole) {
   const std::string blob(6000, 'x');
   const std::string share(383, 'y');
-  const FirstTag tag("<img srcset='" + blob + "' style='" + blob + "' src='" + share + "' alt='" + share +
+  const FirstTag tag("<image href='" + blob + "' style='" + blob + "' xlink:href='" + share + "' alt='" + share +
                      "' class='c' id='i'/>");
-  EXPECT_EQ(tag["src"], share);
+  EXPECT_EQ(tag["href"], blob.substr(0, 255 * 9));
+  EXPECT_EQ(tag["style"], blob.substr(0, 383));
+  EXPECT_EQ(tag["xlink:href"], share);
   EXPECT_EQ(tag["alt"], share);
   EXPECT_EQ(tag["class"], "c");
   EXPECT_EQ(tag["id"], "i");
-  EXPECT_EQ(tag["srcset"], blob.substr(0, 255 * 9));
-  EXPECT_GE(tag["style"].size(), 383u) << "never less than each had before";
-  EXPECT_EQ(tag["style"], blob.substr(0, tag["style"].size()));
   EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
 }
 
 // As many values as there are places, each far too long: every name arrives, every value is the start of its own.
 TEST(SaxParser, ATagThatFillsTheTableStaysInIt) {
+  std::vector<std::string> names = {"src", "href", "xlink:href", "full-path", "URI", "template"};
+  while (names.size() < 16) names.push_back("a" + std::to_string(names.size()));
   std::string xml = "<e";
-  for (int i = 0; i < 16; ++i)
-    xml += " a" + std::to_string(i) + "='" + std::string(5000, static_cast<char>('a' + i)) + "'";
+  for (int i = 0; i < 16; ++i) xml += " " + names[i] + "='" + std::string(5000, static_cast<char>('a' + i)) + "'";
   const FirstTag tag(xml + "/>");
   ASSERT_EQ(tag.atts.size(), 16u);
   for (int i = 0; i < 16; ++i) {
     const std::string& v = tag.atts[i].second;
-    EXPECT_EQ(tag.atts[i].first, "a" + std::to_string(i));
+    EXPECT_EQ(tag.atts[i].first, names[i]);
     EXPECT_EQ(v, std::string(v.size(), static_cast<char>('a' + i)));
   }
   EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);

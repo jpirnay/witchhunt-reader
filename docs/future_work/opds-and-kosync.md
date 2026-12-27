@@ -17,8 +17,8 @@ Every Gutenberg feed load (root, search, book feed, and their re-fetches) is fol
 Logged on Gutenberg's root and search feeds (`OpdsBookBrowserActivity::fetchFeed()`). Every list still
 renders. `0x4` is `SaxParser::kTruncAttrValue`: an attribute value was cut, most likely a link's `href`.
 Titles and summaries are element text, so the flag does not point at them. The parser kept 383 bytes of a
-value then; now it keeps up to 2,295 (`kAttrValueMax` in `lib/SaxParser/SaxParserYxml.cpp`), and nobody has
-loaded those feeds with it. Next step: load them, and if the line still comes, find which attribute is cut.
+value then; now it keeps up to 2,295 of an address (`kAttrValueMax` in `lib/SaxParser/SaxParserYxml.cpp`), and
+nobody has loaded those feeds with it. Next step: load them, and if the line still comes, find which attribute is cut.
 
 ## KOSync
 

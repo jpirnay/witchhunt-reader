@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <type_traits>
 
@@ -22,11 +23,13 @@
 //                 book writes percent-encoded: 6 bytes a Cyrillic letter, 9 a Chinese
 //                 character. With a slot of 384 bytes each, a chapter file named with 42
 //                 Chinese characters was not found, and did not open.
-//   kAttrValueMax a name of 255 such characters. Past it a value is cut and flagged
-//                 (kTruncAttrValue): inline style="...", data: URIs, Calibre's JSON.
-//   kAttrValueShare  what a value may take whatever the ones before it took, as long as
-//                 the pool has it; more only while kAttrPoolReserve stays free for the
-//                 attributes after it, so a long srcset does not cost a picture its src.
+//   kAttrValueMax a name of 255 such characters, for the attributes that hold an address
+//                 (holdsAddress()). It takes more than kAttrValueShare only while
+//                 kAttrPoolReserve stays free for the attributes after it.
+//   kAttrValueShare  any other value: inline style="...", class, srcset, Calibre's JSON.
+//                 The callers copy these into strings and keep some for a whole chapter
+//                 (ChapterHtmlSlimParser's style memos), so this bounds those as well.
+//                 Past its limit a value is cut and flagged (kTruncAttrValue).
 //   kMaxAttrs     corpus max was 8 (alice-illustrated content.opf), but that
 //                 corpus under-samples attribute-heavy content HTML: a single
 //                 <td>/<a>/<span> can carry class+style+id+colspan+rowspan+
@@ -65,6 +68,12 @@ static constexpr size_t kCharBufLen = 256;
 // ---------------------------------------------------------------------------
 // Internal state — entirely stack/struct allocated, zero heap after new.
 // ---------------------------------------------------------------------------
+// The attributes whose value names a file or an address, as those who parse with this ask for them.
+static bool holdsAddress(const char* const name) {
+  static constexpr const char* const kNames[] = {"src", "href", "xlink:href", "full-path", "URI", "template"};
+  return std::any_of(std::begin(kNames), std::end(kNames), [name](const char* n) { return strcmp(n, name) == 0; });
+}
+
 // The attributes of the start tag being read.
 struct AttrTable {
   struct Slot {
@@ -99,7 +108,7 @@ struct AttrTable {
     values[end] = '\0';
     // One byte stays for the NUL of this value and of each that may still come.
     const size_t left = kAttrPoolLen - used - (kMaxAttrs - count);
-    const size_t beyondReserve = left > kAttrPoolReserve ? left - kAttrPoolReserve : 0;
+    const size_t beyondReserve = holdsAddress(name) && left > kAttrPoolReserve ? left - kAttrPoolReserve : 0;
     limit =
         static_cast<uint16_t>(end + std::min(left, std::max(kAttrValueShare, std::min(kAttrValueMax, beyondReserve))));
     return strlen(name) > kElemNameLen - 1 ? SaxParser::kTruncAttrName : 0;
