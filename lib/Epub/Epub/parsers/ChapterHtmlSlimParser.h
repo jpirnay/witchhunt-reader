@@ -44,6 +44,7 @@
 #include "../css/CssParser.h"
 #include "../css/CssStyle.h"
 #include "../css/StyleMemo.h"
+#include "ChapterPageList.h"
 #include "Epub/VisibleText.h"
 
 // Page, PageImage and PageLine all come from ../Page.h above.
@@ -1196,23 +1197,16 @@ class ChapterHtmlSlimParser final : public Print {
   // matches one of these, it records the label as if the element were an inline
   // doc-pagebreak marker. Anchors already labeled this way are not re-recorded if the
   // same element also carries an inline pagebreak attribute.
-  //
-  // Packed: each entry is "id\0label\0", back to back (memory audit 2026-09, build inventory: the
-  // vector of std::string pairs this replaces held ~3.5 KB of heap for the whole build on a
-  // 72-anchor chapter; the same entries are ~0.9 KB here). Scanned linearly, as the vector was.
-  std::string externalPageBreakAnchorPool;
-  uint16_t externalPageBreakAnchorCount = 0;
-  size_t externalPageBreakLabelBytes = 0;  // sum of label lengths + NULs, to size pageBreakLabelPool
-  // Optional label for the start of this XHTML file (NCX entries with no fragment).
-  std::string topOfFilePageLabel;
-  bool topOfFilePageLabelEmitted = false;
+  ChapterPageList pageList_;
+  bool topOfFilePageLabelEmitted = false;  // pageList_.startLabel()
 
-  // Page break label mapping: stores the printed page label from EPUB pagebreak markers
-  // and the section page index where that printed page begins. Packed like the anchors above:
-  // the page indices in one vector, the labels NUL-separated in one string, in the same order
-  // (was a vector of {uint16_t, std::string}, 28 B per entry on the device before any text).
-  std::vector<uint16_t> pageBreakLabelPages;
-  std::string pageBreakLabelPool;
+  // The printed-page labels found, each with the page it is on: written to a file as they come, for a chapter that is
+  // the whole book has one for each printed page. The file is made at the first.
+  std::string pageLabelSpillPath_;
+  FsFile pageLabelSpill_;
+  uint16_t pageLabelCount_ = 0;
+  bool pageLabelsLost_ = false;  // the card refused one: the chapter goes without
+  void losePageLabels();
 
   // Paragraph index tracking for XPath-to-page lookup table.
   // Counts <p> sibling indices (1-based, matching XPath convention) during page building.
@@ -2010,7 +2004,7 @@ class ChapterHtmlSlimParser final : public Print {
     kCapFootnotesPerPage = 1u << 0,   // Page::MAX_FOOTNOTES_PER_PAGE, or no heap to grow them: links dropped
     kCapAnchorsPerChapter = 1u << 1,  // MAX_ANCHORS_PER_CHAPTER, or no heap for resident ones: ids dropped
     kCapPageElements = 1u << 2,       // Page::MAX_ELEMENTS: a page's tail elements not written
-    kCapPageLabels = 1u << 3,         // 65535 printed-page labels, or no heap to grow them: labels dropped
+    kCapPageLabels = 1u << 3,         // 65535 printed-page labels, or a card that refused one: labels dropped
     kCapFootnoteHref = 1u << 4,       // FOOTNOTE_HREF_LEN: a link too long to navigate, kept as text
     kCapSaxDepth = 1u << 5,           // SaxParser kMaxDepth: nesting flattened past 64
     kCapPagesPerSection = 1u << 6,    // Page::MAX_PAGES_PER_SECTION: parse stopped (truncated cache)
@@ -2090,33 +2084,19 @@ class ChapterHtmlSlimParser final : public Print {
     if (pendingLineImages_.empty()) std::vector<PendingLineImage>().swap(pendingLineImages_);
   }
   const std::string& getAnchorSpillPath() const { return anchorSpillPath; }
-  size_t pageBreakLabelCount() const { return pageBreakLabelPages.size(); }
-  // Heap held by the label record (for the SCT heap trace).
-  size_t pageBreakLabelHeapBytes() const {
-    return pageBreakLabelPages.capacity() * sizeof(uint16_t) + pageBreakLabelPool.capacity();
-  }
-  // Calls f(pageIndex, label, labelLength) for every recorded printed-page label, in document order.
-  template <typename F>
-  void forEachPageBreakLabel(F&& f) const {
-    const char* label = pageBreakLabelPool.c_str();
-    for (const uint16_t page : pageBreakLabelPages) {
-      const size_t len = std::strlen(label);
-      f(page, label, len);
-      label += len + 1;
-    }
-  }
+  // Where the printed-page labels go while the chapter is laid out, in the section file's own encoding. The file is
+  // there only where hasPageLabelSpill(), and whole after the parse. Without a path none are recorded.
+  void setPageLabelSpillPath(std::string path) { pageLabelSpillPath_ = std::move(path); }
+  uint16_t pageLabelCount() const { return pageLabelCount_; }
+  bool hasPageLabelSpill() const { return pageLabelCount_ > 0 || pageLabelsLost_; }
   // The page `offset` falls on, once a later page starts past it: until then a page still to come may hold it.
   bool lookupVisibleOffsetInActiveBuild(uint32_t offset, uint16_t& page) const;
   // The other way round: where `page` starts. False for a page not laid out yet, or still without its first element.
   bool lookupPageStartInActiveBuild(uint16_t page, uint32_t& offset) const;
   const ParagraphLut& getParagraphLutPerPage() const { return paragraphLutPerPage; }
 
-  // Supplies printed-page labels from NCX <pageList> for this chapter. `anchors` maps
-  // HTML id -> label; an entry with an empty id applies to the first page of this file.
-  // Filled entry by entry (no intermediate container): begin, one add per anchor, end.
-  void beginExternalPageBreakAnchors();
-  void addExternalPageBreakAnchor(const std::string& id, const std::string& label);
-  void endExternalPageBreakAnchors();
+  // The printed pages of this chapter that the book's page list names, for the caller to open.
+  ChapterPageList& pageList() { return pageList_; }
 
   // Supplies the body font's sibling-size ladder (see FontSizeLadder). Blocks whose
   // effective font size differs from the body resolve to the nearest real font on it.

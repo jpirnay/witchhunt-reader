@@ -2687,29 +2687,41 @@ void ChapterHtmlSlimParser::noteCapOverflow(const uint8_t flag, const char* what
 }
 
 void ChapterHtmlSlimParser::recordPageBreakLabel(const std::string& label) {
-  if (label.empty()) {
-    return;
-  }
+  if (label.empty() || pageLabelsLost_ || pageLabelSpillPath_.empty()) return;
+  if (label.size() > serialization::MAX_STRING_LENGTH) return;  // no reader takes it, nor what is behind it
   // The section file stores the count as a uint16.
-  if (pageBreakLabelPages.size() >= 65535) {
+  if (pageLabelCount_ == UINT16_MAX) {
     noteCapOverflow(kCapPageLabels, "printed-page labels per chapter");
     return;
   }
-
-  // One label per printed page, so in a book that is one XHTML file these two run to thousands of
-  // entries and double into blocks of several KB mid-parse. A label is worth less than the
-  // chapter: without the block, drop it rather than abort the build.
-  if (!heapReserveFor(pageBreakLabelPages, 1) || !heapReserveFor(pageBreakLabelPool, label.size() + 1)) {
-    noteCapOverflow(kCapPageLabels, "printed-page labels: no heap block to grow the record");
+  if (!pageLabelSpill_ && !Storage.openFileForWrite("EHP", pageLabelSpillPath_, pageLabelSpill_)) {
+    losePageLabels();
     return;
   }
 
   // Record the printed page label for the current rendered section page.
-  // Do not alter pagination; the reader keeps its own page breaks. A label is text from the
-  // page list or the markup, never containing a NUL, so the pool's separators are unambiguous.
-  pageBreakLabelPages.push_back(static_cast<uint16_t>(completedPageCount));
-  pageBreakLabelPool.append(label);
-  pageBreakLabelPool.push_back('\0');
+  // Do not alter pagination; the reader keeps its own page breaks.
+  const auto page = static_cast<uint16_t>(completedPageCount);
+  const auto length = static_cast<uint32_t>(label.size());
+  uint8_t head[sizeof(page) + sizeof(length)];
+  memcpy(head, &page, sizeof(page));
+  memcpy(head + sizeof(page), &length, sizeof(length));
+  if (pageLabelSpill_.write(head, sizeof(head)) != sizeof(head) ||
+      pageLabelSpill_.write(label.data(), length) != length) {
+    losePageLabels();
+    return;
+  }
+  ++pageLabelCount_;
+}
+
+// A record cut short would make the section file's map run off its own end.
+void ChapterHtmlSlimParser::losePageLabels() {
+  LOG_ERR("EHP", "%s: write failed after %u printed-page labels; the chapter goes without", pageLabelSpillPath_.c_str(),
+          pageLabelCount_);
+  if (pageLabelSpill_) pageLabelSpill_.close();
+  pageLabelCount_ = 0;
+  pageLabelsLost_ = true;
+  noteCapOverflow(kCapPageLabels, "printed-page labels: the card took no more");
 }
 
 void ChapterHtmlSlimParser::wireTextBlock() {
@@ -2840,14 +2852,6 @@ void ChapterHtmlSlimParser::releasePageBlock() {
   lineRoom_.displaced = 0;
 }
 
-void ChapterHtmlSlimParser::beginExternalPageBreakAnchors() {
-  externalPageBreakAnchorPool.clear();
-  externalPageBreakAnchorCount = 0;
-  externalPageBreakLabelBytes = 0;
-  topOfFilePageLabel.clear();
-  topOfFilePageLabelEmitted = false;
-}
-
 template <typename Fn>
 void ChapterHtmlSlimParser::forEachTocAnchorOf(const std::string_view id, Fn&& fn) const {
   std::string_view rest = tocAnchorPool;
@@ -2942,42 +2946,6 @@ void ChapterHtmlSlimParser::takePlaceIntoPartWord() {
   for (auto& entry : anchorsAwaitingLine_) {
     if (entry.afterBlock == AfterBlock::NewPage && entry.wordIndex == behind) entry.wordIndex--;
   }
-}
-
-void ChapterHtmlSlimParser::addExternalPageBreakAnchor(const std::string& id, const std::string& label) {
-  if (id.empty()) {
-    // NCX pageTarget with no fragment (e.g. "OEBPS/c9_split_000.xhtml") — applies to the
-    // first rendered page of this chapter. Keep only the first such entry if multiple.
-    if (topOfFilePageLabel.empty()) {
-      topOfFilePageLabel = label;
-      externalPageBreakLabelBytes += label.size() + 1;
-    }
-    return;
-  }
-  if (externalPageBreakAnchorCount == UINT16_MAX) return;  // the page list itself is u16-counted
-  // A book that is one XHTML file brings its whole page list here, ~20 bytes an entry: this pool
-  // doubles into blocks of tens of KB. Without the block, the entry's label is lost, not the build.
-  if (!heapReserveFor(externalPageBreakAnchorPool, id.size() + label.size() + 2)) {
-    noteCapOverflow(kCapPageLabels, "page-list labels: no heap block to grow the pool");
-    return;
-  }
-  externalPageBreakAnchorPool.append(id);
-  externalPageBreakAnchorPool.push_back('\0');
-  externalPageBreakAnchorPool.append(label);
-  externalPageBreakAnchorPool.push_back('\0');
-  externalPageBreakAnchorCount++;
-  externalPageBreakLabelBytes += label.size() + 1;
-}
-
-void ChapterHtmlSlimParser::endExternalPageBreakAnchors() {
-  // Shrinking is a copy into a block of the exact size, which the heap may not have either.
-  if (heapHasBlockFor(externalPageBreakAnchorPool.size() + 1))
-    std::string(externalPageBreakAnchorPool).swap(externalPageBreakAnchorPool);
-  // One label per matched anchor plus the top-of-file one: size the record here so it never
-  // doubles mid-parse (inline pagebreak markers past this hint still grow it, through
-  // recordPageBreakLabel's heap check). Hints: without the blocks the record grows as it goes.
-  heapReserveFor(pageBreakLabelPages, externalPageBreakAnchorCount + 1u);
-  heapReserveFor(pageBreakLabelPool, externalPageBreakLabelBytes);
 }
 
 PageImage* ChapterHtmlSlimParser::placeFloatImage(const PendingInlineImage& image, BlockStyle& bs,
@@ -3691,35 +3659,19 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // Emit any "top-of-file" printed-page label as soon as we see real markup. NCX entries
   // without a fragment refer to the start of this XHTML; record now so the label lands on
   // page 0 (completedPageCount is still 0 until the first emitPage()).
-  if (!self->topOfFilePageLabelEmitted && !self->topOfFilePageLabel.empty()) {
-    self->recordPageBreakLabel(self->topOfFilePageLabel);
+  if (!self->topOfFilePageLabelEmitted && !self->pageList_.startLabel().empty()) {
+    self->recordPageBreakLabel(self->pageList_.startLabel());
     self->topOfFilePageLabelEmitted = true;
   }
 
-  // Match id against NCX-supplied pagebreak anchors (printed page list). If matched,
-  // treat this element as if it carried an inline doc-pagebreak marker.
-  std::string externalLabel;
-  if (!isPageBreakMarker && !anchorId.empty() && self->externalPageBreakAnchorCount > 0) {
-    const char* entry = self->externalPageBreakAnchorPool.c_str();
-    for (uint16_t i = 0; i < self->externalPageBreakAnchorCount; ++i) {
-      const size_t idLen = std::strlen(entry);
-      const char* extLabel = entry + idLen + 1;
-      const size_t labelLen = std::strlen(extLabel);
-      if (idLen == anchorId.size() && std::memcmp(entry, anchorId.data(), idLen) == 0) {
-        externalLabel.assign(extLabel, labelLen);
-        isPageBreakMarker = true;
-        break;
-      }
-      entry = extLabel + labelLen + 1;
-    }
-  }
-
-  if (isPageBreakMarker) {
-    std::string label = !ariaLabel.empty() ? ariaLabel : titleAttr;
-    if (label.empty()) {
-      label = std::move(externalLabel);
-    }
-    self->recordPageBreakLabel(label);
+  // A marker names the page it begins, or leaves the number to the book's page list (<span epub:type="pagebreak"
+  // id="p12"/>). Any other element in that list is a page break too, and its title is not the number.
+  const std::string& ownLabel = !ariaLabel.empty() ? ariaLabel : titleAttr;
+  if (isPageBreakMarker && !ownLabel.empty()) {
+    self->recordPageBreakLabel(ownLabel);
+  } else if (std::string listed; !anchorId.empty() && self->pageList_.find(anchorId, listed)) {
+    isPageBreakMarker = true;
+    self->recordPageBreakLabel(listed);
   }
   // A contents entry may name one: a chapter's start then, like any other.
   const bool atTocAnchor = !anchorId.empty() && self->isTocAnchor(anchorId);
@@ -6405,6 +6357,8 @@ bool ChapterHtmlSlimParser::finalize() {
       anchorCount = 0;
     }
   }
+
+  if (pageLabelSpill_ && !pageLabelSpill_.close()) losePageLabels();
 
   // The last word is laid out. The section drops the feed-chunk block next (and with it everything this parse took
   // in the arena), and the region's later users own the whole of it: the cache lets go of its tail first.
