@@ -2044,6 +2044,8 @@ class ChapterHtmlSlimParser final : public Print {
   // Total anchors recorded, spilled and resident together. This is the count the section
   // cache's anchor map is written with.
   uint16_t getAnchorCount() const { return anchorCount; }
+  // The card refused a part of the spill: the count is 0 or what came after, and the ids are gone.
+  bool anchorsLost() const { return anchorSpillFailed; }
   // Where to stream anchors as they are found. Must be set before setup(); an empty path (or a
   // file that will not open) falls the parser back to holding them in `anchorData`.
   //

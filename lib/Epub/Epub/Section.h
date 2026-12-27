@@ -79,6 +79,7 @@ class Section {
   // The pages end where the heap ran out, or where the chapter's text could not be read on (isCutForHeap). Persisted in
   // the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
+  bool cardRefused_ = false;  // see cardRefused()
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
   // (lowHeapSkips > 0): some elements were cached without their styles. The cache is
@@ -256,7 +257,7 @@ class Section {
   // The same for the printed-page labels (ChapterHtmlSlimParser::setPageLabelSpillPath).
   std::string getPageLabelSpillPath() const;
   // Appends the spill at `spillPath` to the open section file `out`, verbatim.
-  static bool copySpill(FsFile& out, const std::string& spillPath);
+  static bool copySpill(serialization::BufferedFileWriter& out, const std::string& spillPath);
   // Computes the image base path for extract images related to this specific section variant
   // Directory prefix for extracted source images. Content-keyed by the caller (see
   // ChapterHtmlSlimParser), so one extraction serves every layout variant.
@@ -510,6 +511,9 @@ class Section {
   // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
   // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
+  // True when the last build ended without a file because the card did not take what it wrote: a full card, or a
+  // failing one. pageCount is 0 then, as for a chapter with nothing in it, and this is what tells the two apart.
+  bool cardRefused() const { return cardRefused_; }
   bool isEmbeddedStyleFallback() const { return embeddedStyleFallback; }
   // True when the last build's CSS resolution hit low-heap skips (styles silently
   // missing from the cached pages), or when the loaded cache was written by such a build.
