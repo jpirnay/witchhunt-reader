@@ -396,13 +396,13 @@ These fields are the `header::*` constants in `Section.cpp`, in file order. The 
 
 One entry per page: `u32 visibleTextOffset + u16 paragraphIndex + u16 listItemIndex`.
 
-- `visibleTextOffset` is the number of visible bytes (`lib/Epub/Epub/VisibleText.h`) of the chapter's source text before the page's first element. KOReader sync pushes it and resolves pulled positions to a page with it. Two consecutive pages may share one offset (an image or rule page followed by the text at that offset); a lookup answers the first of them.
+- `visibleTextOffset` is the number of visible bytes (`lib/Epub/Epub/VisibleText.h`) of the chapter's source text before the page's first element. KOReader sync pushes it and resolves pulled positions to a page with it. Two consecutive pages may share one offset (an image or rule page followed by the text at that offset); a lookup answers the last of them, the one with that text.
 - `paragraphIndex` is the 1-based `<p>` sibling index, matching KOReader's XPath `p[N]`.
 - `listItemIndex` is the running `<li>` count, likewise for `li[N]`.
 
 ### Page break label map
 
-Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. While the chapter is laid out they wait in `spines/<n>/labels_<spine>.tmp`. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
+Printed-page labels, from inline `doc-pagebreak` markers and from the per-book `pagelist.bin` below. While the chapter is laid out the marks wait in `spines/<n>/labels_<spine>.tmp`, each with its number, its id and the place of what follows it (`PrintedPageMark`); the finished chapter's page starts turn that into the pages here, and the ids go into the anchor map. See [epub-toc-navigation.md](epub-toc-navigation.md) for the source-format selection rules.
 
 ## `content.bin`
 
