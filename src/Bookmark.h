@@ -14,13 +14,15 @@ struct Bookmark {
   static constexpr uint16_t kFirstUnlaid = UINT16_MAX - 1023;
   static constexpr bool isPage(const uint16_t number) { return number < kFirstUnlaid; }
   [[nodiscard]] bool hasPage() const { return isPage(pageNumber); }
+
+  bool operator==(const Bookmark&) const = default;
 };
 
 // What finds a starred page's text again once the chapter is laid out anew (another font, size, margin, spacing):
 // the page number belongs to one layout, the KOReader XPath of the page's first text to none, and neither does the
 // text's offset in the chapter, while the section format it was counted under stands. Kept by one book's
-// BookmarkStore beside its Bookmarks, not in them: the global index holds every book's bookmarks in RAM and needs
-// none of this, so it stays out of global_bookmarks.bin as well.
+// BookmarkStore beside its Bookmarks, not in them: the list of all books' bookmarks needs none of this, so it stays
+// out of global_bookmarks.bin.
 struct StarAnchor {
   static constexpr uint32_t kNoOffset = UINT32_MAX;
   // A layout no section has been given: the text is known, its page is not (BookmarkStore::moveUnlaid).

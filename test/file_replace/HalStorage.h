@@ -42,12 +42,14 @@ class HalFile {
     if (data_ == nullptr) return 0;
     size_t put = bytes;
     if (writeBudget_ >= 0) put = std::min(put, static_cast<size_t>(writeBudget_));
-    data_->append(reinterpret_cast<const char*>(buffer), put);
+    data_->replace(position_, std::min(put, data_->size() - position_), reinterpret_cast<const char*>(buffer), put);
+    position_ += put;
     if (writeBudget_ >= 0) writeBudget_ -= static_cast<long>(put);
     return put;
   }
   int available() const { return data_ == nullptr ? 0 : static_cast<int>(data_->size() - position_); }
   size_t fileSize() const { return data_ == nullptr ? 0 : data_->size(); }
+  size_t position() const { return position_; }
   bool seekSet(const size_t position) {
     if (data_ == nullptr || position > data_->size()) return false;
     position_ = position;
