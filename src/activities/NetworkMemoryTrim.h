@@ -36,6 +36,8 @@ class GfxRenderer;
 //
 // Idempotent: safe to call again before TLS to drop font cache that status
 // screens repopulated since the first call.
+//
+// Waits for a drawing under way and takes the render lock itself, unless the caller holds it.
 void trimMemoryForNetworkSession(const GfxRenderer& renderer, const char* logTag);
 
 // trimMemoryForNetworkSession(), then everything else the session will not draw or

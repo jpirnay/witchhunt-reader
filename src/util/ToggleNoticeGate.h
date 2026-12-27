@@ -15,6 +15,7 @@ struct Asked {
   uint32_t activityChanges = 0;  // ActivityManager::activityChangeCount()
   uint32_t renderPasses = 0;     // ActivityManager::renderPassCount()
   bool afterFrame = false;       // the switch asked for a frame of its own as well
+  bool untilPress = false;       // to be read, not glanced at (Shown::untilPress)
   // Something was lost and only this message says so: it is not about the screen it was asked on, and never old news.
   bool mustBeSeen = false;
 };
@@ -36,15 +37,21 @@ struct Now {
 // The frame on the panel is out of reach, and the screen has no page to draw instead.
 constexpr bool outOfReach(const Now& now) { return now.frameLent && !now.screenDraws; }
 
-// Past this the message is old news: a chapter laid out again for Auto Page Turn's status band can keep the reader
-// busy that long.
+// Past this a switch's new state is old news: a chapter laid out again for Auto Page Turn's status band can keep the
+// reader busy that long. A message to be read, a failure among them, waits as long as its screen is there and busy.
 constexpr unsigned long kMaxWaitMs = 5000;
+
+// But an idle screen whose frame stays out of reach has it lent for as long as a Bluetooth remote is linked (the C3s'
+// radio heap). The message would come up when that ends, long after the press it is about.
+constexpr unsigned long kMaxOutOfReachMs = 60000;
 
 constexpr Step step(const Asked& asked, const Now& now) {
   if (!asked.mustBeSeen) {
     // About the screen it was asked on, not the one that has replaced it.
     if (now.activityChanges != asked.activityChanges) return Step::Drop;
-    if (now.ms - asked.atMs > kMaxWaitMs) return Step::Drop;
+    const unsigned long waited = now.ms - asked.atMs;
+    if (!asked.untilPress && waited > kMaxWaitMs) return Step::Drop;
+    if (!now.busy && outOfReach(now) && waited > kMaxOutOfReachMs) return Step::Drop;
   }
   if (now.busy || outOfReach(now)) return Step::Wait;
   // Painted before the frame the switch asked for (a page laid out again), it would be drawn over at once.
