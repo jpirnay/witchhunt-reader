@@ -83,9 +83,9 @@ class Epub {
   // The picture behind an EPUB 3 nav document's cover landmark (<a epub:type="cover">), or empty.
   // Streams the document through NavCoverScanner.
   std::string findCoverLandmark(const std::string& navHref) const;
-  // writePageList=false leaves pagelist.bin alone (an NCX tried after a parsed nav).
+  // writePageList=false leaves pagelist.bin alone: an NCX tried after a nav with a page list, a nav parsed again.
   bool parseTocNcxFile(bool writePageList = true) const;
-  bool parseTocNavFile() const;
+  bool parseTocNavFile(bool writePageList = true) const;
   bool parsePageMapFile() const;
   void parseCssFiles() const;
   // Compiles one stylesheet of `size` bytes for parseCssFiles, in `place` when one was kept for it. False when the
@@ -356,7 +356,8 @@ class Epub {
   PageProgression pageProgression() const;
   const std::string& getSeries() const;
   const std::string& getSeriesIndex() const;
-  const std::string& getDescription() const;
+  // Read from the card at each call: the open book does not hold it. A metadata sidecar's stands before the book's own.
+  std::string getDescription() const;
   // ISBN and Amazon ASIN, like the primary author not kept in book.bin: set by a fresh OPF parse
   // (loadForMetadata past book.bin) and by the metadata sidecar. Empty when the book gives none.
   const std::string& getIsbn() const;

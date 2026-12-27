@@ -3,6 +3,8 @@
 #include <Logging.h>
 #include <Serialization.h>
 
+#include <algorithm>
+
 PageListSink::PageListSink(const std::string& cachePath) : path(cachePath + "/pagelist.bin") {
   if (!Storage.openFileForWrite("EBP", path, file)) {
     LOG_ERR("EBP", "PageListSink: could not open pagelist.bin for writing");
@@ -21,6 +23,8 @@ PageListSink::~PageListSink() {
 
 void PageListSink::addEntry(const std::string& href, const std::string& anchor, const std::string& label) {
   if (!file.isOpen() || finalized) return;
+  // A reader stops at a string of more than that, and loses the entries behind it.
+  if (std::max({href.size(), anchor.size(), label.size()}) > serialization::MAX_STRING_LENGTH) return;
   writer->writeString(href);
   writer->writeString(anchor);
   writer->writeString(label);
@@ -53,13 +57,12 @@ void PageListSink::finalize() {
     return;
   }
   file.flush();
-  if (!file.seek(0)) {
-    LOG_ERR("EBP", "PageListSink: could not seek to patch count");
-    file.close();
+  // Without its count the list reads as an empty one, and no other source is asked where there is a list.
+  const bool counted = file.seek(0) && file.write(&count, sizeof(count)) == sizeof(count);
+  if (!file.close() || !counted) {
+    LOG_ERR("EBP", "PageListSink: writing the count failed");
+    Storage.remove(path.c_str());
     return;
   }
-  serialization::writePod(file, count);
-  file.flush();
-  file.close();
   LOG_DBG("EBP", "Wrote pagelist.bin with %u entries", static_cast<unsigned>(count));
 }
