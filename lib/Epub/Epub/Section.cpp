@@ -1528,7 +1528,8 @@ bool Section::beginTry() {
 
 void Section::takeBackTry() {
   if (!std::exchange(tryMarked_, false)) return;
-  cutForHeap_ = markFile(kStatusCutForHeap, 0);
+  cutForHeap_ = markFile(kStatusCutForHeap, kStatusParseComplete);  // noteCutTry() set the two together
+  triedAgain_ = !cutForHeap_;
   if (!cutForHeap_) LOG_ERR("SCT", "spine=%d: the cut file stays marked as tried", spineIndex);
 }
 
