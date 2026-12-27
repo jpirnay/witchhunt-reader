@@ -274,11 +274,12 @@ bool BmpViewerActivity::drawDecodedImage(bool* const savedForSleep) {
       return false;
     }
     if (savedForSleep) {
-      // Before the refresh: after it the write buffer holds an older frame.
+      // Before the hints, which are no part of the picture, and before the refresh, after which the write buffer holds
+      // an older frame.
       *savedForSleep = ScreenshotUtil::saveFramebufferAsBmp(SleepBmp::kTempPath, renderer, GfxRenderer::Portrait);
-    } else {
-      drawHints();
+      grayscaleDisplay = false;  // the view that stays on the panel, and what its button switches to
     }
+    drawHints();
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     return true;
   }

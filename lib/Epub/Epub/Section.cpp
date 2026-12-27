@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
+constexpr uint8_t SECTION_FILE_VERSION = 162;  // v162: a tag keeps its attributes when a value holds an entity, and a
+                                               // chapter does not end at an '&' or a number it could not read;
+                                               // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
                                                // where the bool was) and a paragraph all its floats, each
                                                // below the one before; a table and a rule start below a
                                                // float; <q> has its marks; a table's cells take Bionic
@@ -366,8 +368,10 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   kStatusShapingDegraded: a shaped-script run was laid out as code points (no memory for it, or the font could not
 //   shape it), or as IndicReorder's form because its font's face was refused its memory, or, for want of
 //   memory, a word of any script was not split at a line's end (ParsedText::hyphenateWordAtIndex) or words were left
-//   without Bionic Reading's bold starts (applyBionicReadingTransform); the reader rebuilds once per spine per session,
-//   as for the table-row bit. Also set for a file one of whose pages did not load (Section::noteUnreadablePage).
+//   without Bionic Reading's bold starts (applyBionicReadingTransform), or note texts were left out that memory or the
+//   card did not give (footnotePreviewsUnresolved_; all eight bits are taken, and the answer is the same); the reader
+//   rebuilds once per spine per session, as for the table-row bit. Also set for a file one of whose pages did not load
+//   (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
 //   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
 //   to its end (Section::isCutForHeap). The reader
@@ -400,6 +404,9 @@ struct KeptLayout {
   uint8_t status = 0;
   uint32_t reach = 0;   // the visible text before its last page; of a whole one it is not asked for
   bool unread = false;  // there is a file, and the card does not give what it says
+  // Note texts were left out. Known of a layout just built only: a file has one bit for this and for words left
+  // unshaped (kStatusShapingDegraded).
+  bool withoutNotes = false;
 
   bool whole() const { return (status & kStatusParseComplete) != 0; }
   // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
@@ -411,10 +418,11 @@ struct KeptLayout {
   // Whether this one, just built, is no worse a chapter than `there`. Only one that nothing is better than takes the
   // place of an unread one. Of two that are cut short, the text tells which got further: with the book's style and
   // without it a page holds more or less of it. One the heap cut at the same place is worse: it would ask for the build
-  // again that `there` may have had (kStatusCutForHeap).
+  // again that `there` may have had (kStatusCutForHeap). One without its notes replaces no whole one: that may have
+  // them, whatever its bits say.
   bool mayReplace(const KeptLayout& there, const bool withStyle) const {
     if (there.unread) return whole() && losses(withStyle) == 0;
-    if (there.whole()) return whole() && (losses(withStyle) & ~there.losses(withStyle)) == 0;
+    if (there.whole()) return whole() && !withoutNotes && (losses(withStyle) & ~there.losses(withStyle)) == 0;
     if (whole()) return true;
     if (reach != there.reach) return reach > there.reach;
     return pages > there.pages || (pages == there.pages && (status & kStatusCutForHeap) == 0);
@@ -723,6 +731,7 @@ void Section::becomeCarried(const BuildParams& p) {
   lut.clear();
   lutFileOffset_ = 0;
   tocBoundaries.clear();
+  forgetPageLabels();
   filePath.clear();
   pageCount = 0;
   currentPage = 0;
@@ -862,13 +871,17 @@ std::string Section::getAnchorSpillPath() const {
   return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + "/anchors_" + std::to_string(spineIndex) + ".tmp";
 }
 
-// Appends the spill's bytes to the open section file. The parser wrote them in the anchor map's
+std::string Section::getPageLabelSpillPath() const {
+  return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + "/labels_" + std::to_string(spineIndex) + ".tmp";
+}
+
+// Appends the spill's bytes to the open section file. The parser wrote them in the map's
 // own encoding, so this is a copy, not a re-serialisation -- which is the point: re-encoding
 // would mean reading the records back into memory, the exact cost the spill exists to avoid.
 //
 // serialization::copyBytes is shared with the footnote preview store, which parks and splices its
 // hash index the same way and for the same reason.
-bool Section::copyAnchorSpill(serialization::BufferedFileWriter& out, const std::string& spillPath) {
+bool Section::copySpill(serialization::BufferedFileWriter& out, const std::string& spillPath) {
   FsFile in;
   if (!Storage.openFileForRead("SCT", spillPath, in)) {
     return false;
@@ -1149,6 +1162,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   request_ = p.verticalText;
   vertical_ = false;
   embeddedStyleFallback = false;
+  forgetPageLabels();
   if (carriedAway(p)) {
     becomeCarried(p);
     return true;
@@ -1307,7 +1321,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   // Build TOC boundaries by scanning anchor data from the still-open file,
   // matching only the TOC anchors we need (avoids loading all anchors into memory).
   buildTocBoundariesFromFile(file);
-  buildPageBreakLabelsFromFile(file);
+  findPageLabelMap(file);
 
   // Under the hash the reader asked for, even when the no-CSS fallback answered: these are the
   // pages it will show for this spine.
@@ -1350,6 +1364,7 @@ void Section::dropLayout() {
   lut.clear();
   lutFileOffset_ = 0;
   tocBoundaries.clear();
+  forgetPageLabels();
   pageCount = 0;
   currentPage = 0;
   layoutFingerprint_ = 0;
@@ -1954,7 +1969,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   const BuildParams& p = st.params;
   st.propertyHash = calculatePropertyHash(p);
   if (preview_ != nullptr) preview_->end = UINT32_MAX;  // laid out before, it has that layout's
-  std::string carriedHref;                              // its printed-page list entries are read below
+  std::string carriedHref;                              // its printed pages are this chapter's
   // Asked with the build's region: a heading file not banked yet is inflated there, not on the heap.
   // A page further on in the chapter does not show it.
   if ((preview_ == nullptr || preview_->fromStart()) &&
@@ -2016,6 +2031,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   if (file) file.close();
   pageCount = 0;
   this->lut.clear();
+  forgetPageLabels();
   embeddedStyleFallback = false;
   cssLowHeapDegraded_ = false;
   footnotePreviewsUnresolved_ = false;
@@ -2133,32 +2149,8 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   }
   st.visitor->setTocAnchorsStartPages(tocAnchorsStartPages);
   st.visitor->setTocStarts(st.tocStarts);
-  // Load printed-page list entries (NCX <pageList> or EPUB 3 nav page-list) for this
-  // chapter's href, if any, straight into the parser's packed store (no intermediate vector of
-  // string pairs: memory audit 2026-09, build inventory). Format: u16 count, then per entry:
-  // writeString(href), writeString(anchor), writeString(label).
-  st.visitor->beginExternalPageBreakAnchors();
-  {
-    const auto pageListPath = epub->getCachePath() + "/pagelist.bin";
-    FsFile pageListFile;
-    if (Storage.exists(pageListPath.c_str()) && Storage.openFileForRead("SCT", pageListPath, pageListFile)) {
-      // The whole list is read at every build for this chapter's entries, six reads an entry: through a window.
-      uint8_t window[512];
-      serialization::BufferedFileReader in(pageListFile, window, sizeof(window));
-      uint16_t count = 0;
-      in.readPod(count);
-      std::string href, anchor, label;  // reused across entries
-      for (uint16_t i = 0; i < count; i++) {
-        if (!in.readString(href) || !in.readString(anchor) || !in.readString(label)) break;
-        // The carried heading file's printed pages too: they land on its heading, at the top of the first page.
-        if (href == st.localPath || (st.carry.spine >= 0 && href == carriedHref)) {
-          st.visitor->addExternalPageBreakAnchor(anchor, label);
-        }
-      }
-      pageListFile.close();
-    }
-  }
-  st.visitor->endExternalPageBreakAnchors();
+  // The carried heading file's printed pages too: they land on its heading, at the top of the first page.
+  st.visitor->pageList().open(epub->getCachePath(), st.localPath, carriedHref);
   st.visitor->setFontSizeLadder(p.fontSizeLadder);
   st.visitor->setBookLineHeight(p.bookLineHeightFloor, p.lineHeightEmPx);
   st.visitor->setWidowOrphanControl(p.widowOrphanControl);
@@ -2171,6 +2163,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   // finalizer below copies the spill into the section file's anchor map. Set before setup(),
   // which is where the parser opens it.
   st.visitor->setAnchorSpillPath(getAnchorSpillPath());
+  st.visitor->setPageLabelSpillPath(getPageLabelSpillPath());
   // Only the lent framebuffer region has room for the parser's SAX state (~10 KB) on top of the
   // build's own use; the owned heap arena is 10 KB in total and would just move the block.
   if (st.region()) st.visitor->setBuildArena(st.region());
@@ -2535,8 +2528,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
           // that some notes in THIS build stay plain markers until the spine is built again.
           // Deliberately not fatal: a chapter that renders with unexpanded markers is worth far
           // more to the reader than a chapter that fails. Latched so a background caller can
-          // throw the result away instead, since nothing would ever rebuild it — the cache is
-          // keyed "previews on" either way.
+          // throw the result away instead, and written into the file, so that the reader builds one
+          // it kept once more — the cache is keyed "previews on" either way.
           footnotePreviewsUnresolved_ = true;
           LOG_ERR("SCT", "Footnote previews unresolved for spine %d; markers stay plain in this build", spineIndex);
         }
@@ -2905,12 +2898,11 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     // the question this trace was added to ask. Reported via getAnchorCount() so the line still
     // says how many the chapter had, next to the bytes they would have cost resident.
     const size_t anchorBytes = visitor.getAnchorCount() * sizeof(std::pair<std::string, uint16_t>);
-    const size_t labelBytes = visitor.pageBreakLabelHeapBytes();
     const size_t lutBytes = visitor.getParagraphLutPerPage().size() * 8;
     LOG_INF("HEAP",
-            "spine=%d retained: anchors=%u (~%uB, spilled) pageBreakLabels=%u (~%uB) paraLut=%u (~%uB) lut=%u (~%uB)",
+            "spine=%d retained: anchors=%u (~%uB, spilled) page labels=%u (spilled) paraLut=%u (~%uB) lut=%u (~%uB)",
             spineIndex, static_cast<unsigned>(visitor.getAnchorCount()), static_cast<unsigned>(anchorBytes),
-            static_cast<unsigned>(visitor.pageBreakLabelCount()), static_cast<unsigned>(labelBytes),
+            static_cast<unsigned>(visitor.pageLabelCount()),
             static_cast<unsigned>(visitor.getParagraphLutPerPage().size()), static_cast<unsigned>(lutBytes),
             static_cast<unsigned>(lut.size()), static_cast<unsigned>(lut.size() * sizeof(uint32_t)));
   }
@@ -2922,7 +2914,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // even if a build ever splits between them, rather than silently dropping one side.
   out.writePod(visitor.getAnchorCount());
   const uint16_t spilled = static_cast<uint16_t>(visitor.getAnchorCount() - anchors.size());
-  if (spilled > 0 && !copyAnchorSpill(out, visitor.getAnchorSpillPath())) {
+  if (spilled > 0 && !copySpill(out, visitor.getAnchorSpillPath())) {
     // The records the count promises are not there. Anything downstream would read the printed
     // page map that follows as anchor entries, so fail the build rather than cache a file whose
     // anchor map runs off its own end.
@@ -2937,13 +2929,12 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 
   // Write printed page label map for EPUB pagebreak markers.
   const uint32_t pageBreakMapOffset = out.position();
-  out.writePod(static_cast<uint16_t>(visitor.pageBreakLabelCount()));
-  visitor.forEachPageBreakLabel([&out](const uint16_t page, const char* label, const size_t len) {
-    // Byte-for-byte what serialization::writeString writes: u32 length, then the bytes.
-    out.writePod(page);
-    out.writePod(static_cast<uint32_t>(len));
-    out.write(label, len);
-  });
+  out.writePod(visitor.pageLabelCount());
+  if (visitor.pageLabelCount() > 0 && !copySpill(out, getPageLabelSpillPath())) {
+    LOG_ERR("SCT", "Failed to copy the printed-page labels into the section cache");
+    dropRefusedFile();
+    return BuildPhaseResult::Failed;
+  }
 
   // Write per-page paragraph LUT: count + array of {visibleTextOffset(u32), paragraphIndex(u16), listItemIndex(u16)}.
   const uint32_t paragraphLutOffset = out.position();
@@ -2980,7 +2971,8 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       (parseComplete ? kStatusParseComplete : 0) | (imageHeaderDegraded_ ? kStatusImageHeaderDegraded : 0) |
       (tableRowDegraded_ ? kStatusTableRowDegraded : 0) | (cssLowHeapDegraded_ ? kStatusCssDegraded : 0) |
       (simplified_ ? kStatusSimplified : 0) | (vertical_ ? kStatusVertical : 0) |
-      (shapingDegraded_ ? kStatusShapingDegraded : 0) | (cutForHeap_ ? kStatusCutForHeap : 0);
+      (shapingDegraded_ || footnotePreviewsUnresolved_ ? kStatusShapingDegraded : 0) |
+      (cutForHeap_ ? kStatusCutForHeap : 0);
   serialization::writePod(file, status);
   serialization::writePod(file, pageCount);
   serialization::writePod(file, lutOffset);
@@ -3016,19 +3008,17 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     return BuildPhaseResult::Failed;
   }
 
-  // The labels were just written to the cache; the first query reads them back from there
-  // (see pageBreakLabelsPending_ for why they are not copied from the parser here). Swap, not
-  // clear(), so a rebuilt section also gives back the previous build's block.
-  std::vector<std::pair<uint16_t, std::string>>().swap(this->pageBreakLabels);
-  pageBreakLabelsPending_ = visitor.pageBreakLabelCount() > 0;
-
-  // The spill has been copied into the cache; it is scratch and nothing reads it again.
+  // The spills have been copied into the cache; they are scratch and nothing reads them again.
   Storage.remove(getAnchorSpillPath().c_str());
+  if (visitor.hasPageLabelSpill()) Storage.remove(getPageLabelSpillPath().c_str());
 
   if (preview_ == nullptr && !keepBuild(st, status)) {
     pageCount = 0;
     return BuildPhaseResult::Failed;
   }
+
+  pageLabelMap_ = pageBreakMapOffset + sizeof(uint16_t);
+  pageLabelCount_ = visitor.pageLabelCount();
 
   // Cache the LUT in memory. The read handle is NOT reopened here: HalFile heap-allocates its
   // FsFile (~92 B) on every open, and this one lives as long as the section. Taken now, while a
@@ -3080,7 +3070,10 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 
 bool Section::keepBuild(const BuildState& st, const uint8_t status) {
   const auto& pageStarts = st.visitor->getParagraphLutPerPage();
-  const KeptLayout built{pageCount, status, pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset};
+  const KeptLayout built{.pages = pageCount,
+                         .status = status,
+                         .reach = pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset,
+                         .withoutNotes = footnotePreviewsUnresolved_};
   std::optional<KeptLayout> better;
 
   // The chapter in the other of the two layouts, with the book's style or without. The one with it is loaded first: cut
@@ -3422,6 +3415,7 @@ void Section::abortSectionBuild() {
   if (buildState_->cssParser) {
     buildState_->cssParser->clear();
   }
+  const bool pageLabelSpill = buildState_->visitor && buildState_->visitor->hasPageLabelSpill();
   buildState_.reset();
   // Unlike the extraction temp above, the anchor spill is worth nothing to a retry: it belongs to
   // the parse that just died, and the next attempt rewrites it from the first anchor. Removed only
@@ -3429,6 +3423,7 @@ void Section::abortSectionBuild() {
   // that is already removed writes through a freed cluster chain on SdFat (cluster 0 when the tail
   // crosses a cluster boundary, which is below the data region).
   Storage.remove(getAnchorSpillPath().c_str());
+  if (pageLabelSpill) Storage.remove(getPageLabelSpillPath().c_str());
 }
 
 std::unique_ptr<Page> Section::loadPageFromSectionFile() {
@@ -3504,15 +3499,17 @@ std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) 
 
 uint16_t Section::estimatedTotalPages() const {
   // No build live -> the on-disk count is exact. While building, project from how much of the
-  // XHTML has been consumed (activeBuildPercent), but never below what's already laid out. At
-  // 100% the stream is exhausted and pageCount is final. Too early (no pages / 0%) -> fall back
-  // to the watermark. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
+  // XHTML has been consumed (activeBuildPercent). At 100% the stream is exhausted and pageCount is
+  // final. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
   // ("Lazy incremental EPUB indexing").
-  if (!buildState_) return pageCount;
+  if (!buildState_ || pageCount == 0) return pageCount;
   const int pct = activeBuildPercent();
-  if (pct <= 0 || pct >= 100 || pageCount == 0) return pageCount;
-  const uint32_t projected = static_cast<uint32_t>(pageCount) * 100u / static_cast<uint32_t>(pct);
-  return projected > pageCount ? static_cast<uint16_t>(projected) : pageCount;
+  if (pct >= 100 || buildState_->inflatedSize == 0) return pageCount;
+  // Rounded up, and under 1 % taken for 1: there is text to come, so the last page so far is not the chapter's last. In
+  // the book's last chapter the status bar would say 100 % on it.
+  const auto consumed = static_cast<uint32_t>(std::max(pct, 1));
+  const uint32_t projected = (static_cast<uint32_t>(pageCount) * 100u + consumed - 1) / consumed;
+  return static_cast<uint16_t>(std::min<uint32_t>(projected, UINT16_MAX));
 }
 
 bool Section::isVertical() const {
@@ -3735,51 +3732,68 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
   });
 }
 
-void Section::ensurePageBreakLabels() const {
-  if (!pageBreakLabelsPending_) return;
-  pageBreakLabelsPending_ = false;  // one attempt: a failed read leaves the labels empty
-  // A private handle, so a const query never moves the shared page-reading position.
-  FsFile f;
-  if (!Storage.openFileForRead("SCT", filePath, f)) return;
-  buildPageBreakLabelsFromFile(f);
-  f.close();
+void Section::forgetPageLabels() {
+  pageLabelMap_ = 0;
+  pageLabelCount_ = 0;
+  pageLabels_ = {};
 }
 
-void Section::buildPageBreakLabelsFromFile(FsFile& f) const {
-  pageBreakLabelsPending_ = false;
-  pageBreakLabels.clear();
-  f.seek(header::kPageBreakMap);
-  uint32_t pageBreakMapOffset;
-  serialization::readPod(f, pageBreakMapOffset);
-  if (pageBreakMapOffset == 0 || pageBreakMapOffset >= f.size()) {
-    return;
-  }
-
-  f.seek(pageBreakMapOffset);
-  uint16_t count;
-  serialization::readPod(f, count);
-  // Each entry takes at least 6 bytes on the card (page + string length), so a count the rest of
-  // the file cannot hold is a corrupt map, not a request for up to 1.8 MB. A real one is a few
-  // hundred labels at most (a whole printed book in one XHTML file); without a block for it the
-  // status bar just shows no printed page number.
+void Section::findPageLabelMap(FsFile& f) {
+  forgetPageLabels();
+  uint32_t at = 0;
+  uint16_t count = 0;
+  if (!f.seek(header::kPageBreakMap) || f.read(&at, sizeof(at)) != sizeof(at) || at == 0 || at >= f.size()) return;
+  if (!f.seek(at) || f.read(&count, sizeof(count)) != sizeof(count)) return;
+  // Each entry takes at least 6 bytes on the card (page + string length).
   constexpr uint32_t MIN_ENTRY_BYTES = sizeof(uint16_t) + sizeof(uint32_t);
-  if (count == 0) return;
-  if (count > (f.size() - pageBreakMapOffset) / MIN_ENTRY_BYTES) {
+  if (count > (f.size() - at) / MIN_ENTRY_BYTES) {
     LOG_ERR("SCT", "Page-break map claims %u labels, more than the file holds; ignored", count);
     return;
   }
-  if (!heapHasBlockFor(count * sizeof(decltype(pageBreakLabels)::value_type))) {
-    LOG_ERR("SCT", "No block for %u page-break labels; printed page numbers not shown", count);
-    return;
-  }
-  pageBreakLabels.reserve(count);
+  pageLabelMap_ = at + sizeof(count);
+  pageLabelCount_ = count;
+}
+
+std::optional<Section::PageLabels> Section::readPageLabels(FsFile& f, const uint16_t count, const uint16_t page) {
+  uint8_t window[256];
+  serialization::BufferedFileReader in(f, window, sizeof(window));
+  PageLabels labels;
+  labels.page = page;
+  std::string label;
+  // In the order of the text, so of the pages.
   for (uint16_t i = 0; i < count; i++) {
-    uint16_t page;
-    std::string label;
-    serialization::readPod(f, page);
-    serialization::readString(f, label);
-    pageBreakLabels.emplace_back(page, std::move(label));
+    uint16_t labelPage = 0;
+    if (!in.readPod(labelPage)) return std::nullopt;
+    if (labelPage > page) break;
+    if (!in.readString(label)) return std::nullopt;
+    if (labelPage == page) {
+      if (labels.first.empty()) labels.first = label;
+      labels.last = label;
+    }
+    std::swap(labels.nearest, label);
   }
+  return labels;
+}
+
+const Section::PageLabels* Section::pageLabelsOf(const uint16_t page) const {
+  if (pageLabelCount_ == 0) return nullptr;
+  for (const auto& labels : pageLabels_) {
+    if (labels && labels->page == page) return labels.get();
+  }
+  // A private handle, so a const query never moves the shared page-reading position.
+  FsFile f;
+  if (!Storage.openFileForRead("SCT", filePath, f)) return nullptr;
+  auto labels = f.seek(pageLabelMap_) ? readPageLabels(f, pageLabelCount_, page) : std::nullopt;
+  f.close();
+  if (!labels) {
+    LOG_ERR("SCT", "%s: printed-page labels cannot be read", filePath.c_str());
+    return nullptr;
+  }
+  auto& kept = pageLabels_[pageLabelsNext_];
+  pageLabelsNext_ = (pageLabelsNext_ + 1) % pageLabels_.size();
+  if (!kept) kept = makeUniqueNoThrow<PageLabels>();
+  if (kept) *kept = std::move(*labels);
+  return kept.get();
 }
 
 int Section::activeBuildTocIndexForPage(const int page) const {
@@ -3942,6 +3956,14 @@ std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) con
   return std::nullopt;
 }
 
+namespace {
+// Several labels fall on one page where it is short, printed pages 7 and 8 both starting on it: "(7/8)".
+std::optional<std::string> shownAs(const std::string& first, const std::string& last) {
+  if (first.empty()) return std::nullopt;
+  return first == last ? "(" + first + ")" : "(" + first + "/" + last + ")";
+}
+}  // namespace
+
 std::optional<std::string> Section::getPrintedPageLabelFromCache(const std::string& bookCachePath, int spineIndex,
                                                                  uint16_t page) {
   // Find any cache variant for spineIndex. Filename format: "<spineIndex>_<hash>.bin".
@@ -3999,64 +4021,20 @@ std::optional<std::string> Section::getPrintedPageLabelFromCache(const std::stri
   file.seek(pageBreakMapOffset);
   uint16_t count = 0;
   serialization::readPod(file, count);
-  std::vector<std::string> labelsOnPage;
-  for (uint16_t i = 0; i < count; i++) {
-    uint16_t entryPage = 0;
-    std::string label;
-    serialization::readPod(file, entryPage);
-    serialization::readString(file, label);
-    if (entryPage == page) {
-      labelsOnPage.push_back(std::move(label));
-    } else if (entryPage > page) {
-      break;
-    }
-  }
+  const auto labels = readPageLabels(file, count, page);
   file.close();
-
-  if (labelsOnPage.empty()) {
-    return std::nullopt;
-  }
-  if (labelsOnPage.size() == 1 || labelsOnPage.front() == labelsOnPage.back()) {
-    return std::string("(") + labelsOnPage.front() + ")";
-  }
-  return std::string("(") + labelsOnPage.front() + "/" + labelsOnPage.back() + ")";
+  return labels ? shownAs(labels->first, labels->last) : std::nullopt;
 }
 
-std::optional<std::string> Section::getNearestPrintedPageLabelAtOrBefore(uint16_t page) const {
-  // pageBreakLabels is built in document order (i.e. ascending pageIndex), so the last
-  // entry whose page is <= `page` is the "you're currently reading at or after this
-  // printed page" hint. Returns the raw label (no parens, no slash-collapsing).
-  ensurePageBreakLabels();
-  std::optional<std::string> best;
-  for (const auto& [labelPage, label] : pageBreakLabels) {
-    if (labelPage > page) break;
-    best = label;
-  }
-  return best;
+std::optional<std::string> Section::getNearestPrintedPageLabelAtOrBefore(const uint16_t page) const {
+  const PageLabels* const labels = pageLabelsOf(page);
+  if (!labels || labels->nearest.empty()) return std::nullopt;
+  return labels->nearest;
 }
 
-std::optional<std::string> Section::getPrintedPageLabelForPage(uint16_t page) const {
-  // Collect every printed-page label whose anchor lands on this exact rendered page.
-  // Multiple labels can co-occur when a short device page contains more than one EPUB
-  // pagebreak marker (e.g. printed pages 7 and 8 both starting within the same device page).
-  // pageBreakLabels is recorded in document order, so we can short-circuit once we pass `page`.
-  ensurePageBreakLabels();
-  std::vector<std::string> labels;
-  for (const auto& [labelPage, label] : pageBreakLabels) {
-    if (labelPage == page) {
-      labels.push_back(label);
-    } else if (labelPage > page) {
-      break;
-    }
-  }
-
-  if (labels.empty()) {
-    return std::nullopt;
-  }
-  if (labels.size() == 1 || labels.front() == labels.back()) {
-    return std::string("(") + labels.front() + ")";
-  }
-  return std::string("(") + labels.front() + "/" + labels.back() + ")";
+std::optional<std::string> Section::getPrintedPageLabelForPage(const uint16_t page) const {
+  const PageLabels* const labels = pageLabelsOf(page);
+  return labels ? shownAs(labels->first, labels->last) : std::nullopt;
 }
 
 bool Section::readParagraphLutHeader(FsFile& outFile, uint16_t& outCount, uint32_t& outLutStart) const {

@@ -33,7 +33,12 @@ namespace {
 //      unchanged.
 // v21: the language is the first dc:language, trimmed; a v20 cache holds all of a book's in a row ("enfr"). Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 21;
+// v22: an NCX's page list is read into pagelist.bin, written with this file; a book with a v21 cache has none. And the
+//      description ends after 1,000 letters, at a whole word; a v21 cache holds 1,024 bytes of it, tags counted. Layout
+//      unchanged.
+// v23: a contents list does not end at an entity or an '&' in a title; a v22 cache holds the part before it. Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 23;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";
@@ -911,7 +916,11 @@ bool BookMetadataCache::load() {
   serialization::readString(bookFile, coreMetadata.textReferenceHref);
   serialization::readString(bookFile, coreMetadata.series);
   serialization::readString(bookFile, coreMetadata.seriesIndex);
-  serialization::readString(bookFile, coreMetadata.description);
+  // The description stays on the card until it is asked for (readDescription()).
+  descriptionAt_ = bookFile.position();
+  uint32_t descriptionBytes = 0;
+  serialization::readPod(bookFile, descriptionBytes);
+  if (descriptionBytes <= bookFile.size()) bookFile.seek(descriptionAt_ + sizeof(descriptionBytes) + descriptionBytes);
   uint8_t pageProgression = 0;
   serialization::readPod(bookFile, pageProgression);
   coreMetadata.pageProgression = pageProgression <= static_cast<uint8_t>(PageProgression::Rtl)
@@ -928,6 +937,23 @@ bool BookMetadataCache::load() {
   namedToc_ = -1;
   LOG_DBG("BMC", "Loaded cache data: %d spine, %d TOC entries", spineCount, tocCount);
   return true;
+}
+
+std::string BookMetadataCache::readDescription() const {
+  std::string description;
+  if (descriptionAt_ == 0) return description;
+  // A handle of its own: the book's is another task's, too.
+  FsFile file;
+  // A card that failed for a moment is asked once more.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    if (Storage.openFileForRead("BMC", cachePath + bookBinFile, file) && file.seek(descriptionAt_) &&
+        serialization::readString(file, description)) {
+      return description;
+    }
+    file.close();
+  }
+  LOG_ERR("BMC", "The book's description cannot be read");
+  return {};
 }
 
 BookMetadataCache::SpineEntry BookMetadataCache::getSpineEntry(const int index) {

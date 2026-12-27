@@ -1,5 +1,7 @@
 #pragma once
 
+#include <I18n.h>
+
 #include <cstdint>
 #include <vector>
 
@@ -33,6 +35,7 @@ class ReadingStatsDaysActivity final : public UiListActivity {
   // Oldest first, as the store keeps them: row i is days_[size - 1 - i]. Read once, on entry,
   // before the first render; render() only reads it.
   std::vector<DayBucket> days_;
+  StrId emptyText_ = StrId::STR_READING_STATS_NO_DATA;  // what the list says without any
   // The current year as struct tm counts it, or -1 while the clock is not set: a day of any other
   // year shows its year.
   int thisYear_ = -1;

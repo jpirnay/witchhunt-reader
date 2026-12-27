@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -715,6 +716,37 @@ TEST(RelayoutKeepsPlace, APlaceInAnUnfinishedChapterCarriesItsEstimatedLength) {
   reader.giveUpLayout();
   EXPECT_EQ(reader.target.fallbackPage, 6);
   EXPECT_EQ(reader.target.cachedPageCount, estimated);
+}
+
+// The last page so far is not the chapter's last while text is to come: taken for it in the book's last chapter, the
+// status bar said 100 % there. A chapter of under a hundred pages, long enough to be read a hundredth at a time.
+TEST(RelayoutKeepsPlace, AnUnfinishedChapterIsLongerThanItsPagesSoFar) {
+  std::string body;
+  for (int paragraph = 0; paragraph < 240; ++paragraph) {
+    body += "<p>";
+    for (int word = 0; word < 100; ++word) body += "word ";
+    body += "</p>\n";
+  }
+  const auto epub = syntheticBook(emptyDir("longer"), 0, body);
+  GfxRenderer renderer;
+  Section section(epub, 0, renderer);
+  int atItsEnd = 0;
+  int roundedDown = 0;
+  auto step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = section.stepSectionBuild(params(), /*budgetMs=*/1);
+      const int percent = section.activeBuildPercent();
+      const int soFar = section.hasActiveBuild() ? section.activeBuildPageCount() : 0;
+      if (soFar == 0 || percent <= 0 || percent >= 100) continue;
+      if (section.estimatedTotalPages() <= soFar) ++atItsEnd;
+      if (soFar * 100 / percent <= soFar) ++roundedDown;
+    }
+  }
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  EXPECT_GT(roundedDown, 0) << "fixture: rounded down, no estimate of its " << section.pageCount << " pages is short";
+  EXPECT_EQ(atItsEnd, 0);
 }
 
 // A sync asked for while the chapter is laid out anew, from the menu the change was made in, sends the text of the page
@@ -1534,6 +1566,108 @@ TEST(RelayoutKeepsPlace, ABookmarkOnTheTextAfterPicturesStaysOnIt) {
   const auto shown = reader.look(store.getAll()[0].pageNumber);
   EXPECT_TRUE(shown.words);
   EXPECT_TRUE(shown.pictures.empty());
+}
+
+// A bookmark made while its chapter is laid out: how many pictures come before the text is not known until the build is
+// past them. Once it is done the bookmark says what one made then would, and in a layout with another number of these
+// pages it is on the same pictures.
+TEST(RelayoutKeepsPlace, ABookmarkMadeAmongPicturesDuringTheBuildLearnsHowManyThereAre) {
+  constexpr size_t kPictures = 40;  // more than a step of the build reads (1 KB), so that one ends among them
+  TurnedReader reader(picturedBook("starred_in_build", "T" + std::string(kPictures, 'W') + "TTTTTTTT"), 0);
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makePage(0);
+  BookmarkStore store;
+  std::vector<std::set<std::string>> shown;  // on each page with nothing but pictures
+  std::set<std::string> seen;
+  bool countUnknown = false;
+  reader.buildSidewaysUntil([&](const Section& section) {
+    for (int page = static_cast<int>(shown.size()); page < section.activeBuildPageCount() && seen.size() < kPictures;
+         ++page) {
+      const auto look = reader.look(page);
+      const StarAnchor anchor = StarAnchoring::forPage(section, page);
+      EXPECT_TRUE(store.toggle(0, static_cast<uint16_t>(page), anchor));
+      seen.insert(look.pictures.begin(), look.pictures.end());
+      shown.push_back(look.words ? std::set<std::string>{} : look.pictures);
+      countUnknown |= !shown.back().empty() && anchor.picture > 0 && anchor.pictures == 0;
+    }
+    return seen.size() == kPictures;
+  });
+  ASSERT_FALSE(HasFatalFailure());
+  ASSERT_TRUE(countUnknown) << "the build was past the pictures at once: the test says nothing";
+
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  ASSERT_EQ(store.getAll().size(), shown.size());
+  int sidewaysPages = 0;
+  for (size_t i = 0; i < shown.size(); ++i) {
+    SCOPED_TRACE("page " + std::to_string(i));
+    const StarAnchor now = StarAnchoring::forPage(*reader.section, static_cast<int>(i));
+    sidewaysPages = std::max<int>(sidewaysPages, now.pictures);
+    EXPECT_EQ(store.getAll()[i].pageNumber, i);
+    EXPECT_EQ(store.getAnchors()[i].offset, now.offset);
+    EXPECT_EQ(store.getAnchors()[i].picture, now.picture);
+    EXPECT_EQ(store.getAnchors()[i].pictures, now.pictures);
+  }
+
+  reader.target = EpubNavigationTarget::makePage(0);
+  reader.loadUpright();
+  const auto uprightPages = static_cast<int>(picturePages(reader).size());
+  ASSERT_GT(std::abs(sidewaysPages - uprightPages), 1) << "as many in both layouts: the test says nothing";
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < shown.size(); ++i) {
+    if (shown[i].empty()) continue;
+    const int page = store.getAll()[i].pageNumber;
+    EXPECT_TRUE(share(reader.look(page).pictures, shown[i]))
+        << "sideways page " << i << " -> upright " << page << " (" << sidewaysPages << " -> " << uprightPages << ")";
+  }
+}
+
+// Nor is it known in a chapter cut off among them for want of memory. Laid out whole later, in the same layout, the
+// chapter says it, and the bookmark takes it from there.
+TEST(RelayoutKeepsPlace, ABookmarkInAChapterCutOffAmongPicturesLearnsHowManyThereAre) {
+  const auto epub = picturedBook("starred_cut", "TWWWWWWWWEWWWWWWWWT");
+  TurnedReader reader(epub, 0, /*cellTexts=*/0);
+  ASSERT_TRUE(reader.section->isCutForHeap());
+  const auto pages = picturePages(reader);
+  ASSERT_GE(pages.size(), 3u);
+  BookmarkStore store;
+  std::vector<std::set<std::string>> shown;
+  for (const int page : pages) {
+    shown.push_back(reader.look(page).pictures);
+    const StarAnchor anchor = StarAnchoring::forPage(*reader.section, page);
+    ASSERT_EQ(anchor.pictures, 0) << "known at once: the test says nothing";
+    ASSERT_TRUE(store.toggle(0, static_cast<uint16_t>(page), anchor));
+  }
+
+  const int cutPages = reader.section->pageCount;
+  reader.section.reset();
+  {
+    GfxRenderer renderer;
+    Section whole(epub, 0, renderer);
+    ASSERT_TRUE(whole.createSectionFile(turnedParams(kUprightWidth), {}, /*skipEviction=*/true));
+  }
+  reader.target = EpubNavigationTarget::makePage(0);
+  reader.loadUpright();
+  ASSERT_GT(reader.section->pageCount, cutPages);
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < pages.size(); ++i) {
+    SCOPED_TRACE("page " + std::to_string(pages[i]));
+    const StarAnchor now = StarAnchoring::forPage(*reader.section, pages[i]);
+    ASSERT_GT(now.pictures, 0);
+    EXPECT_EQ(store.getAll()[i].pageNumber, pages[i]);
+    EXPECT_EQ(store.getAnchors()[i].picture, now.picture);
+    EXPECT_EQ(store.getAnchors()[i].pictures, now.pictures);
+  }
+
+  reader.section.reset();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < pages.size(); ++i) {
+    const int page = store.getAll()[i].pageNumber;
+    EXPECT_TRUE(share(reader.look(page).pictures, shown[i])) << "upright page " << pages[i] << " -> sideways " << page;
+  }
 }
 
 // A chapter cut off for want of memory among its pictures, and whole in the other layout: the pages it has say neither

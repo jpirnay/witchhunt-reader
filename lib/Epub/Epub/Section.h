@@ -106,8 +106,8 @@ class Section {
   // Set by the last build when its inline-footnote resolve pass could not complete (OOM, an
   // unreadable note document). The pages are cached under a "previews on" property hash — see
   // EpubReaderActivity::makeSectionBuildParams — but the notes this spine points at never made
-  // it into the store, so those markers stay plain and nothing would ever rebuild them.
-  // Background callers discard such a result and leave the spine to the foreground path.
+  // it into the store, so those markers stay plain. Background callers discard such a result and
+  // leave the spine to the foreground path. The file it makes is marked with the shaping bit.
   bool footnotePreviewsUnresolved_ = false;
   // Set by the last build when an image was dropped to alt text because the heap gate refused
   // its header read. The pages are cached under the same property hash as a complete build, so
@@ -143,16 +143,20 @@ class Section {
   };
   std::vector<TocBoundary> tocBoundaries;
   int tocEntriesEnd_ = 0;  // with boundaries: the TOC's first entry past those of this file
-  // Loaded lazily after a build (see pageBreakLabelsPending_), hence mutable: the const label
-  // queries are what trigger the load.
-  mutable std::vector<std::pair<uint16_t, std::string>> pageBreakLabels;
-  // Set by a build's finalize instead of copying the parser's labels into pageBreakLabels.
-  // Finalize runs while a released build still has the secondary framebuffer's hole open, and a
-  // session-lifetime block taken there splits it: 128 x 28 B = 3584 B landed mid-hole on an
-  // illustrated book (one pagebreak per printed page), leaving 36 KB contiguous where the
-  // framebuffer needs 52 KB, so it could never come back (X3, 2026-09-25). The first label query
-  // runs at render time, after the reader has re-taken the framebuffer.
-  mutable bool pageBreakLabelsPending_ = false;
+  // The printed-page labels in the section file: how many, and where the first of them is. They stay there, for a
+  // chapter that is the whole book has one for each printed page (28 KB for 1,000 of them, in one block).
+  uint32_t pageLabelMap_ = 0;
+  uint16_t pageLabelCount_ = 0;
+  // What a page's status bar says of them: the first and the last label on it, and the nearest one up to its end.
+  struct PageLabels {
+    uint16_t page = 0;
+    std::string first;
+    std::string last;
+    std::string nearest;
+  };
+  // Of the page on screen and the one drawn ahead: asked for at every drawing of the bar, and read once.
+  mutable std::array<std::unique_ptr<PageLabels>, 2> pageLabels_;
+  mutable uint8_t pageLabelsNext_ = 0;  // the one replaced next
   // The vertical-text request the section was built or loaded with (BuildParams::verticalText), and whether the build
   // set it vertical-rl (kStatusVertical): what flowContext() is made of. Here, in the padding before buildState_.
   VerticalText request_ = VerticalText::Off;
@@ -162,8 +166,12 @@ class Section {
   bool carriesHeading_ = false;
 
   void buildTocBoundariesFromFile(FsFile& f);
-  void buildPageBreakLabelsFromFile(FsFile& f) const;
-  void ensurePageBreakLabels() const;
+  void findPageLabelMap(FsFile& f);
+  void forgetPageLabels();
+  // Null where the chapter has none, and where the card does not give them: nothing is kept of that.
+  const PageLabels* pageLabelsOf(uint16_t page) const;
+  // The labels of `page` among the `count` at the file's position; none where one is not read.
+  static std::optional<PageLabels> readPageLabels(FsFile& f, uint16_t count, uint16_t page);
 
   // Live state of an in-progress section build, shared by the blocking path and the
   // sliceable stepSectionBuild() path. Holds exactly the locals that must survive across
@@ -251,8 +259,10 @@ class Section {
   // instead of holding every anchor in RAM until finalize. See
   // ChapterHtmlSlimParser::setAnchorSpillPath for why.
   std::string getAnchorSpillPath() const;
-  // Appends the anchor spill at `spillPath` to the open section file `out`, verbatim.
-  static bool copyAnchorSpill(serialization::BufferedFileWriter& out, const std::string& spillPath);
+  // The same for the printed-page labels (ChapterHtmlSlimParser::setPageLabelSpillPath).
+  std::string getPageLabelSpillPath() const;
+  // Appends the spill at `spillPath` to the open section file `out`, verbatim.
+  static bool copySpill(serialization::BufferedFileWriter& out, const std::string& spillPath);
   // Computes the image base path for extract images related to this specific section variant
   // Directory prefix for extracted source images. Content-keyed by the caller (see
   // ChapterHtmlSlimParser), so one extraction serves every layout variant.
@@ -495,8 +505,8 @@ class Section {
   // Best-known total page count: the exact pageCount when no build is live (finalized) or once
   // the stream is consumed, otherwise a byte-based projection (pages so far scaled by the
   // consumed fraction) so a "page X of ~Y" display doesn't read off the small build watermark.
-  // Never reports fewer than the pages already built. Adapted from crosspoint-reader PR #2452 by
-  // GitHub user itsthisjustin.
+  // While text is to come it is above the number of pages built. Adapted from crosspoint-reader PR
+  // #2452 by GitHub user itsthisjustin.
   uint16_t estimatedTotalPages() const;
   // Load any page that has already been written during an active build, using the
   // in-memory LUT that grows with every onPageComplete(). Opens a temporary read handle
@@ -548,7 +558,8 @@ class Section {
   // by such a build. The reader rebuilds such a chapter once per session when it is entered.
   bool isTableRowDegraded() const { return tableRowDegraded_; }
   // True when the last build laid a shaped-script run out unshaped, or the loaded cache was written by such a build.
-  // Rebuilt once per spine per session on entry, as for the table-row flag.
+  // Rebuilt once per spine per session on entry, as for the table-row flag. Of a loaded cache also true when its build
+  // left note texts out (isFootnotePreviewsUnresolved): the two share a bit.
   bool isShapingDegraded() const { return shapingDegraded_; }
   // What the last build counted of its running text with BuildParams::measureBodySize, and the body size that decides
   // (BodySize::sampleOf); nothing (0 characters) for a build that did not count, or did not complete its parse.

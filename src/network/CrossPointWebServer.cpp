@@ -2161,12 +2161,11 @@ void CrossPointWebServer::handleDelete() const {
     bool success = false;
     FsFile f = Storage.open(itemPath.c_str());
     if (f && f.isDirectory()) {
-      FsFile entry = f.openNextFile();
-      const bool empty = !entry;
-      if (entry) entry.close();
       f.close();
-      if (empty) {
-        success = Storage.rmdir(itemPath.c_str());
+      // Not refused for the files in it before the card was asked: they may be another name's, too.
+      const HalStorage::FolderRemoval folder = Storage.removeFolder(itemPath.c_str());
+      if (folder != HalStorage::FolderRemoval::NotEmpty) {
+        success = folder == HalStorage::FolderRemoval::Removed;
       } else if (!recursive) {
         failedItems += itemPath + " (folder not empty); ";
         allSuccess = false;
@@ -4446,7 +4445,13 @@ void CrossPointWebServer::handleBookReplace() {
   std::string backup;
   if (!FileReplace::replaceKeeping(fresh.c_str(), path.c_str(), backup)) {
     Storage.remove(fresh.c_str());
-    server->send(500, "application/json", "{\"error\":\"could not replace the book\"}");
+    JsonDocument doc;
+    // Not even putting it back worked: say where the book is. The next replace or start tries again
+    // (recoverCutRename()).
+    doc["error"] = Storage.exists(path.c_str())
+                       ? std::string("could not replace the book")
+                       : "could not replace the book, which is on the card as " + backup + " now; restart the reader";
+    sendJson(server.get(), 500, doc);
     return;
   }
 
