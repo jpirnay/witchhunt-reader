@@ -71,6 +71,13 @@ void noteOffset(BookmarkStore& store, const size_t index, const Section& section
   store.setPicture(index, anchor.picture, anchor.pictures);
 }
 
+// Set on `page` while `section`'s layout was being built, and that page still starts at the star's text now that it is
+// done. How many pages of pictures are there with it was not known until the build was past them.
+bool setInBuildOf(const Section& section, const uint16_t page, const StarAnchor& anchor) {
+  return anchor.layout == section.layoutFingerprint() && anchor.pageCount == 0 &&
+         section.getVisibleTextOffsetForPage(page) == anchor.offset;
+}
+
 // A section whose page numbers are final: loaded, or built to the end.
 bool completeLayout(const Section& section) { return !section.hasActiveBuild() && section.layoutFingerprint() != 0; }
 
@@ -197,13 +204,16 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
       } else if (anchor.layout != section.layoutFingerprint()) {
         continue;  // nothing says where its text is
       } else if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
-        // Starred while this layout was still being built, by a firmware that did not ask the build for the text.
+        // Starred while this layout was still being built: by a firmware that did not ask the build for the text, or
+        // on a page with nothing but spacing, whose text the build had not come to.
         noteOffset(store, i, section, *offset);
       } else {
         store.noteMappingFailed(i);
         changed = true;
         continue;
       }
+    } else if (setInBuildOf(section, stars[i].pageNumber, anchor)) {
+      noteOffset(store, i, section, *knownOffset(anchor));
     }
     settle(store, i, section, spineIndex, *knownOffset(anchor));
     changed = true;

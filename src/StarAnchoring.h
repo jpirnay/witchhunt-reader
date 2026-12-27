@@ -43,9 +43,9 @@ enum class Work : uint8_t {
 };
 
 // The part that parses nothing: `section`'s spine's stars counted in another layout whose text offset is known (or,
-// for a star an older firmware made while that layout was being built, the table gives) move onto the page holding it,
-// and bookmarks from older firmware are anchored where they are, their text to be named. True when anything changed.
-// `section` must be complete: loaded, or built to the end.
+// for one made while that layout was being built, the table gives, with the pictures before it) move onto the page
+// holding it, and bookmarks from older firmware are anchored where they are, their text to be named. True when anything
+// changed. `section` must be complete: loaded, or built to the end.
 bool settleKnown(BookmarkStore& store, const Section& section, int spineIndex);
 
 // After a load: the stars TxtStateMigration moved that have no name yet are owed one, as new ones are. Their offset

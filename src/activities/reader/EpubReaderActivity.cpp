@@ -971,7 +971,13 @@ void EpubReaderActivity::onExit() {
   // lend keeps the page on the glass, so the secondary comes back as that frame; lent as the frame being drawn, it came
   // back seeded from a write buffer two frames behind wherever no pre-render was put back above.
   if (epub && StarAnchoring::parseOwed(bookmarkStore, nullptr, -1)) {
-    ScratchLend lend(renderer, quietLendKeeps());
+    // The builds end before it, not further down: the place is saved, and beside one the parse would have neither the
+    // buffer, which the build holds, nor the heap for its inflate ring.
+    resetBackgroundBuild();
+    if (section) section->abortSectionBuild();
+    BuildArena* const held = secondaryBorrowed_ ? buildScratch_.get() : nullptr;  // Background-C's; goes back below
+    if (held) held->reset();
+    ScratchLend lend(renderer, quietLendKeeps(), held);
     while (StarAnchoring::parseNext(bookmarkStore, epub, nullptr, -1, lend.arena()) == StarAnchoring::Work::Parsed) {
     }
   }
