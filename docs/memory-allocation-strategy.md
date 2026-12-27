@@ -841,14 +841,13 @@ chapter was kept without it.
 
 What would otherwise grow without bound is not held in memory: anchors stream to a spill file
 during the parse (`Section::getAnchorSpillPath`) and are copied into the section file at the end,
-and the page-list anchors are packed into one pool reserved at setup
-(`ChapterHtmlSlimParser::addExternalPageBreakAnchor`).
+the printed-page labels likewise (`Section::getPageLabelSpillPath`), and the book's page list is
+looked up on the card (`ChapterPageList`).
 
-The tables a chapter can lose entries from without losing the chapter stay `std` containers and
-grow only when the heap holds the block (`heapReserveFor`, `HeapFit.h`): the page-list pool, the
-printed-page label record and the resident anchors used when the spill will not open. Past that
-their entries are dropped, the section is marked simplified (`kCapPageLabels`,
-`kCapAnchorsPerChapter`), and the chapter builds whole.
+The table a chapter can lose entries from without losing the chapter stays a `std` container and
+grows only when the heap holds the block (`heapReserveFor`, `HeapFit.h`): the resident anchors used
+when the spill will not open. Past that their entries are dropped, the section is marked simplified
+(`kCapAnchorsPerChapter`), and the chapter builds whole.
 
 ### 9.7 TrueType miss memory
 
