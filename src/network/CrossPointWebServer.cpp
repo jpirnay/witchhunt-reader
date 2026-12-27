@@ -2627,7 +2627,12 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
 
     if (hasCrc32) {
       uint32_t actualCrc = 0;
-      if (!FontInstaller::computeFileCrc32(stagedPath, actualCrc) || actualCrc != expectedCrc32) {
+      if (!FontInstaller::computeFileCrc32(stagedPath, actualCrc)) {
+        // The file stays: it may be whole, and the next try checks it before it downloads it again.
+        outError = std::string("SD card error: ") + fileName;
+        return false;
+      }
+      if (actualCrc != expectedCrc32) {
         Storage.remove(stagedPath);
         outError = std::string("Checksum mismatch: ") + fileName;
         return false;

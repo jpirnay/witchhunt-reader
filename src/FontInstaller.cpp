@@ -157,7 +157,12 @@ bool FontInstaller::computeFileCrc32(const char* path, uint32_t& outCrc) {
   uint32_t crc = 0;
   while (f.available()) {
     const int n = f.read(buf, sizeof buf);
-    if (n <= 0) break;
+    if (n <= 0) {
+      // available() said there was more: a card error, not the end. What was read has a CRC too, one that calls a good
+      // file damaged.
+      LOG_ERR("FONT", "Reading %s for its CRC failed at %u", path, static_cast<unsigned>(f.position()));
+      return false;
+    }
     crc = esp_rom_crc32_le(crc, buf, static_cast<uint32_t>(n));
   }
   f.close();
@@ -346,7 +351,8 @@ FontInstaller::FileCounts FontInstaller::countFiles(const FontCatalog& families,
     // At the manifest's size a pack's file is read for its CRC too, when the manifest gives one: a pack rebuilt at the
     // same size is an update all the same. Packs are small (German's hyphenation, the largest, is 206 KB). A font's
     // file goes by its size alone: a family runs to megabytes, and its files would be read whole each time the Font
-    // Manager or the web font API loads the list.
+    // Manager or the web font API loads the list. A pack's file that cannot be read counts as changed: downloading it
+    // again is what helps.
     if (pack && families.fileHasCrc32(family, j)) {
       uint32_t crc = 0;
       const uint32_t listedCrc = families.fileCrc32(family, j);

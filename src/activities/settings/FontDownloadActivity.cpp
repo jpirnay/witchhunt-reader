@@ -712,8 +712,8 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     if (hasCrc32) {
       uint32_t actualCrc = 0;
       if (!FontInstaller::computeFileCrc32(stagedPath, actualCrc)) {
+        // The file stays: it may be whole, and the next try checks it before it downloads it again.
         LOG_ERR("FONT", "Failed to read for CRC: %s", stagedPath);
-        Storage.remove(stagedPath);
         family.setHasResumableDownload(0, !family.installed(0));
         RenderLock lock(*this);
         state_ = ERROR;

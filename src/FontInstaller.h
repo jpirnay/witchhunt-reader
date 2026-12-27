@@ -45,7 +45,7 @@ class FontInstaller {
 
   /// Compute CRC32 of a file (esp_rom_crc32_le accumulator, matches
   /// zlib.crc32 used by scripts/generate-font-manifest.py), reading it 1 KB at a time. Returns false if
-  /// the file cannot be opened. Mirrors the upstream PR #1904 approach so
+  /// the file cannot be opened or read to its end. Mirrors the upstream PR #1904 approach so
   /// our manifests stay binary-compatible.
   static bool computeFileCrc32(const char* path, uint32_t& outCrc);
 
