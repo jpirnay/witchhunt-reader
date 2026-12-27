@@ -14,11 +14,14 @@ namespace {
 using bookmark_file::CardIn;
 using bookmark_file::CardOut;
 using bookmark_file::copyBytes;
+using bookmark_file::kMostOfVersion4;
 using bookmark_file::ReadResult;
 using Book = GlobalBookmarkIndex::Book;
 
 constexpr char FILE_PATH[] = "/.crosspoint/global_bookmarks.bin";
-// Its layout is as older firmware reads it, which holds up to 1,000 books and takes a file of more for a damaged one.
+// Its layout is as older firmware reads it, which holds up to 1,000 books and takes a file of more for a damaged one. A
+// book of more than 1,000 bookmarks it takes for damage too: it has the books before it, and its next save writes no
+// others. So such books are behind all the rest.
 constexpr uint8_t FILE_VERSION = 1;
 constexpr uint32_t HEADER_BYTES = sizeof(uint8_t) + sizeof(uint16_t);
 // noteChange(): a version, then the start of an entry, with no bookmarks.
@@ -331,10 +334,12 @@ template <typename Write>
 GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book, const size_t bookmarks,
                                                                 Write&& write) {
   std::optional<Span> old;
+  std::optional<uint32_t> firstLarge;  // where the books start that older firmware does not read
   uint32_t end = HEADER_BYTES;
   size_t count = 0;
   if (!walkIndex([&](const Book& other, const EntryPlace& place) {
         if (!old && other.sourcePath == book.sourcePath) old = place.span;
+        if (!firstLarge && place.bookmarks > kMostOfVersion4) firstLarge = place.span.start;
         end = place.span.end;
         ++count;
         return true;
@@ -342,15 +347,22 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book
     return Prepared::Failed;
   }
   if (!old && bookmarks == 0) return Prepared::NothingToPut;
-  if (!old) {
-    old = Span{end, end};
-    ++count;
-  } else if (bookmarks == 0) {
-    --count;
+  if (!old) ++count;
+  if (bookmarks == 0) --count;
+  // Where it was, unless that is on the wrong side of the first large one.
+  uint32_t at = old ? old->start : end;
+  if (bookmarks > kMostOfVersion4) {
+    at = end;
+  } else if (firstLarge) {
+    at = std::min(at, *firstLarge);
   }
+  const auto copyOthers = [&old](CardIn& from, const Span span, CardOut& to) {
+    if (!old || old->start < span.start || old->start >= span.end) return copy(from, span, to);
+    return copy(from, {span.start, old->start}, to) && copy(from, {old->end, span.end}, to);
+  };
   const bool written = writeNew(count, [&](CardIn& from, CardOut& to) {
-    return copy(from, {HEADER_BYTES, old->start}, to) &&
-           (bookmarks == 0 || (writeBookHead(to, book, bookmarks) && write(to))) && copy(from, {old->end, end}, to);
+    return copyOthers(from, {HEADER_BYTES, at}, to) &&
+           (bookmarks == 0 || (writeBookHead(to, book, bookmarks) && write(to))) && copyOthers(from, {at, end}, to);
   });
   return written ? Prepared::Ready : Prepared::Failed;
 }

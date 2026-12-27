@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <new>
 #include <optional>
 #include <random>
@@ -346,6 +347,77 @@ TEST_F(Bookmarks, AnIndexOfMoreThanAThousandBooksIsWhole) {
 }
 
 // As a store that cannot be opened: every book's bookmarks were at stake here.
+namespace {
+// The books of the index that 2.58 reads, which takes an entry of more than 1,000 bookmarks for damage: it has those
+// before it, and its next save writes no other.
+std::vector<std::string> booksOlderFirmwareReads() {
+  const std::string file = Storage.content(kIndexPath);
+  size_t at = 1;
+  const auto next16 = [&] {
+    const auto value =
+        static_cast<uint16_t>(static_cast<uint8_t>(file.at(at)) | static_cast<uint8_t>(file.at(at + 1)) << 8);
+    at += 2;
+    return value;
+  };
+  std::vector<std::string> books;
+  for (uint16_t left = next16(); left > 0; --left) {
+    std::string texts[3];
+    for (std::string& text : texts) {
+      const uint16_t length = next16();
+      text = file.substr(at, length);
+      at += length;
+    }
+    ++at;
+    const uint16_t bookmarks = next16();
+    if (bookmarks > 1000) break;
+    books.push_back(texts[0]);
+    for (uint16_t i = 0; i < bookmarks; ++i) {
+      at += 4;
+      const uint16_t length = next16();
+      at += length;
+    }
+  }
+  return books;
+}
+std::vector<Bookmark> someBookmarks(const size_t count) {
+  std::vector<Bookmark> bookmarks;
+  for (size_t i = 0; i < count; ++i) bookmarks.push_back({1, static_cast<uint16_t>(i), i % 2 == 0 ? "named" : ""});
+  return bookmarks;
+}
+}  // namespace
+
+// Behind all others, a book older firmware does not read costs no other book.
+TEST_F(Bookmarks, ABookWithMoreBookmarksThanOlderFirmwareTakesComesLast) {
+  std::map<std::string, size_t> wanted;
+  const struct {
+    const char* path;
+    size_t bookmarks;
+  } kSteps[] = {{"/a", 3},      {"/big", 1001}, {"/b", 1000}, {"/huge", 2500}, {"/c", 1},   {"/a", 4},
+                {"/big", 1002}, {"/huge", 7},   {"/c", 1200}, {"/d", 2},       {"/big", 0}, {"/big", 2},
+                {"/c", 1201},   {"/b", 0},      {"/a", 1500}, {"/c", 0},       {"/a", 0}};
+  for (const auto& step : kSteps) {
+    SCOPED_TRACE(std::string(step.path) + ", " + std::to_string(step.bookmarks));
+    listBook({step.path, kCache, "T", false}, someBookmarks(step.bookmarks));
+    if (step.bookmarks == 0) {
+      wanted.erase(step.path);
+    } else {
+      wanted[step.path] = step.bookmarks;
+    }
+    std::map<std::string, size_t> all;
+    for (const Entry& entry : entries()) {
+      all[entry.sourcePath] = entry.bookmarks.size();
+      EXPECT_EQ(entry.bookmarks, someBookmarks(entry.bookmarks.size()));
+    }
+    EXPECT_EQ(all, wanted);
+    std::set<std::string> small;
+    for (const auto& [path, count] : wanted) {
+      if (count <= 1000) small.insert(path);
+    }
+    const auto older = booksOlderFirmwareReads();
+    EXPECT_EQ(std::set<std::string>(older.begin(), older.end()), small);
+  }
+}
+
 TEST_F(Bookmarks, AnIndexThatCannotBeOpenedIsNotSavedOver) {
   const std::string file = indexFile(1, indexEntry("/a.epub", {"mine"}));
   Storage.put(kIndexPath, file);
