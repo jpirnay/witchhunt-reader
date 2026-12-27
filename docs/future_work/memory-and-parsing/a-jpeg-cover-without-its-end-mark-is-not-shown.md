@@ -2,9 +2,10 @@
 
 Part of [Memory and parsing](../memory-and-parsing.md). Planned for: 2.61.
 
-**Open.** Some programs leave out the two bytes that end a JPEG (`FF D9`). As a cover, such a file is refused, and the
-book keeps the tile without a picture on Home and in the Library. Other programs show it. It no longer keeps those
-screens busy (#1452).
+**Open.** Some programs leave out the two bytes that end a JPEG (`FF D9`). As a cover, such a file is not shown when the
+book holds it compressed: the tile on Home and in the Library stays without a picture. One the book holds uncompressed
+shows there, but not on the sleep screen, and the sleep screen and Book Info copy it out of the book again at each
+visit. Other programs show both. Neither keeps Home or the Library busy any more (#1452).
 
 **Why it matters.** The picture is whole, only its end mark is missing. How many books have such a cover is not known.
 
