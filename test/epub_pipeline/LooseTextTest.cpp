@@ -21,6 +21,9 @@ TEST_F(LooseText, StartsALineOfItsOwn) {
   EXPECT_EQ("said/a poet/", shown("<blockquote><p>said</p>a poet</blockquote>"));
   EXPECT_EQ("one/two/", shown("<section><p>one</p></section>two"));
   EXPECT_EQ("one/two/three/", shown("<div>one<div>two</div>three</div>"));
+  // What is hidden between them is not what the text comes after.
+  EXPECT_EQ("one/two/", shown("<div><p>one</p><div hidden=\"hidden\">42</div>two</div>"));
+  EXPECT_EQ("one/two/", shown("<div><p>one</p><p style=\"display:none\">42</p>two</div>"));
 }
 
 TEST_F(LooseText, StartsItInAnInlineElementToo) {
