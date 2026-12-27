@@ -3710,7 +3710,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       {
         RenderLock lock(*this);
         if (epub && epub->getBookSize() > 0 && section && section->pageCount > 0) {
-          bookProgress = bookProgressAt(section->currentPage);
+          bookProgress = BookEnd::shownProgress(
+              epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, shownPageCount())),
+              section->endsBeforeItsText());
         }
       }
       const int initialPercent = clampPercent(bookProgress.percentHalfUp());
@@ -8423,7 +8425,7 @@ void EpubReaderActivity::appendDebugState(std::string& out) const {
   const ChapterPageSpan::Display chapter = chapterPageDisplay();
   snprintf(number, sizeof(number), "%d/%d%s", chapter.page, chapter.total, chapter.approximate ? "~" : "");
   appendField(out, "chapter_page", number);
-  snprintf(number, sizeof(number), "%d", statusBarBookProgress().percentHalfEven());
+  snprintf(number, sizeof(number), "%d", statusBarBookPercent());
   appendField(out, "percent", number);
   const FlowContext flow = section->flowContext();
   appendField(out, "flow", flow.vertical ? "vertical-rl" : "horizontal");
@@ -8598,23 +8600,16 @@ ScreenshotInfo EpubReaderActivity::screenshotInfo() const {
   if (section) {
     info.page = section->currentPage + 1;
     // The percent the status bar shows, so the name agrees with the capture.
-    info.percent = ReaderUtils::fractionProgressPercentByte(statusBarBookProgress());
+    info.percent = static_cast<uint8_t>(statusBarBookPercent());
   }
   return info;
 }
 
-ProgressPpb EpubReaderActivity::bookProgressAt(const int pagesBefore) const {
-  return BookEnd::shownProgress(
-      epub->calculateProgress(currentSpineIndex, ProgressPpb::of(pagesBefore, shownPageCount())),
-      section->endsBeforeItsText());
-}
-
 ProgressPpb EpubReaderActivity::statusBarBookProgress() const {
-  // Calculate progress in book. During an active section build pageCount only reflects pages
-  // built so far, not the final chapter length, so show a byte-based estimate ("page X of ~Y")
-  // instead of the misleading watermark. estimatedTotalPages() returns 0 while it's still too
-  // early to project, which suppresses the fraction/progress (same as a plain pageCount of 0).
-  return bookProgressAt(section->currentPage + 1);
+  // While the chapter is laid out its pageCount is the pages so far, so the count is an estimate then ("page X of ~Y").
+  // With no page yet it is 0, and the book's progress is where the chapter starts.
+  return BookEnd::atPageEnd(*epub, currentSpineIndex, section->currentPage, shownPageCount(),
+                            section->endsBeforeItsText());
 }
 
 int EpubReaderActivity::shownTocIndex() const {
@@ -9779,7 +9774,7 @@ void EpubReaderActivity::openReaderMenu() {
 
   int currentPage = 0;
   int totalPages = 0;
-  ProgressPpb bookProgress;
+  int bookProgressPercent = 0;
   bool isCurrentPageStarred = false;
   // The header names the chapter when the table of contents does.
   std::string menuChapter;
@@ -9789,11 +9784,10 @@ void EpubReaderActivity::openReaderMenu() {
     currentPage = section ? section->currentPage + 1 : 0;
     totalPages = section ? shownPageCount() : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
-      bookProgress = bookProgressAt(section->currentPage);
+      bookProgressPercent = statusBarBookPercent();
     }
     isCurrentPageStarred = pageStarred();
   }
-  const int bookProgressPercent = clampPercent(bookProgress.percentHalfUp());
 
   // Show the "Go to printed page" item only when this book has at least one integer-labelled
   // entry in pagelist.bin. Roman-only or empty page lists are excluded — the numeric input
@@ -9905,7 +9899,7 @@ void EpubReaderActivity::openReaderBars() {
         info.chapterValue =
             std::to_string(chapter.page) + (chapter.approximate ? " / ~" : " / ") + std::to_string(chapter.total);
       }
-      info.bookValue = std::to_string(clampPercent(statusBarBookProgress().percentHalfUp())) + "%";
+      info.bookValue = std::to_string(statusBarBookPercent()) + "%";
     }
   }
   offeredProfile_.settings = settings_;

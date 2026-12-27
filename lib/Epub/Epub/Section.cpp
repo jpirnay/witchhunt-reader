@@ -3513,15 +3513,17 @@ std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) 
 
 uint16_t Section::estimatedTotalPages() const {
   // No build live -> the on-disk count is exact. While building, project from how much of the
-  // XHTML has been consumed (activeBuildPercent), but never below what's already laid out. At
-  // 100% the stream is exhausted and pageCount is final. Too early (no pages / 0%) -> fall back
-  // to the watermark. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
+  // XHTML has been consumed (activeBuildPercent). At 100% the stream is exhausted and pageCount is
+  // final. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
   // ("Lazy incremental EPUB indexing").
-  if (!buildState_) return pageCount;
+  if (!buildState_ || pageCount == 0) return pageCount;
   const int pct = activeBuildPercent();
-  if (pct <= 0 || pct >= 100 || pageCount == 0) return pageCount;
-  const uint32_t projected = static_cast<uint32_t>(pageCount) * 100u / static_cast<uint32_t>(pct);
-  return projected > pageCount ? static_cast<uint16_t>(projected) : pageCount;
+  if (pct >= 100 || buildState_->inflatedSize == 0) return pageCount;
+  // Rounded up, and under 1 % taken for 1: there is text to come, so the last page so far is not the chapter's last. In
+  // the book's last chapter the status bar would say 100 % on it.
+  const auto consumed = static_cast<uint32_t>(std::max(pct, 1));
+  const uint32_t projected = (static_cast<uint32_t>(pageCount) * 100u + consumed - 1) / consumed;
+  return static_cast<uint16_t>(std::min<uint32_t>(projected, UINT16_MAX));
 }
 
 bool Section::isVertical() const {
