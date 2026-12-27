@@ -112,6 +112,9 @@ class SdCardFontManager {
   // What the loaded TTF families' misses made on the heap, freed (TtfFontSet::releaseMissMemory): the next miss makes
   // it again. The bytes freed: 0 when none is loaded or nothing was held.
   uint32_t releaseTtfMissMemory();
+  // The loaded TTF families' mapping of the style used last, given back (TtfFontSet::releaseStyleMapping). False when
+  // there is none. Only under RenderLock.
+  bool releaseTtfStyleMapping();
   // What releaseTtfMissMemory() would free now.
   uint32_t ttfMissMemoryBytes() const;
   // What they give up for an image decode at the reader's memory ladder's heavier step: all of their memory, until

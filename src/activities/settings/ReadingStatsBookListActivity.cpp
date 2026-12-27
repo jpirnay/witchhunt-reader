@@ -30,7 +30,7 @@ int lastTab = 0;
 
 void ReadingStatsBookListActivity::onEnter() {
   TabbedUiListActivity::onEnter();
-  // Opens on the bar, as every tabbed list does; onTabSelected() reads the tab's order.
+  // Opens on the bar, as every tabbed list does; prepareTab() reads the tab's order.
   selectTab(lastTab);
 }
 
@@ -47,34 +47,41 @@ const char* ReadingStatsBookListActivity::tabLabel(const int slot) const {
   return I18n::getInstance().get(kTabLabels[static_cast<size_t>(slot)]);
 }
 
+void ReadingStatsBookListActivity::prepareTab(const int slot) { prepared_ = readOrder(slot); }
+
 void ReadingStatsBookListActivity::onTabSelected(const int slot) {
   lastTab = slot;
-  rebuildIndex();
-  // Before the repaint the switch asks for, so the tab's first frame shows its rows rather than
-  // placeholders. A tab opens on its bar, the list from row 0, or after a long Up/Down on the row it
-  // was left on; decoded from top 0, the rows around that row cover any screen that showed it.
-  ensureRowsFor(activeNav().selected.load(), 0);
+  showOrder(std::move(prepared_));
 }
 
-void ReadingStatsBookListActivity::rebuildIndex() {
+ReadingStatsStore::Summary ReadingStatsBookListActivity::readOrder(const int slot) const {
   ReadingStatsStore::Summary summary;
-  const auto order = kTabOrders[static_cast<size_t>(selectedTab())];
+  const auto order = kTabOrders[static_cast<size_t>(slot)];
   if (READING_STATS.querySummary(summary, /*withIndex=*/true, order) != ReadingStatsStore::ReadResult::Ok) {
     summary.index.clear();
   }
-  {
-    RenderLock lock(*this);
-    index_ = std::move(summary.index);
-    indexSeq_ = summary.seq;
-    rows_.clear();
-    rowsFirst_ = 0;
-  }
+  return summary;
+}
+
+void ReadingStatsBookListActivity::showOrder(ReadingStatsStore::Summary&& summary) {
+  index_ = std::move(summary.index);
+  indexSeq_ = summary.seq;
+  rows_.clear();
+  rowsFirst_ = 0;
   // Keep the selection on a row that still exists: the detail screen may have removed the last
   // book. With no book left the bar takes it (-1). The selection is atomic, and the next build
   // follows it.
   auto& current = activeNav();
   const int last = static_cast<int>(index_.size()) - 1;
   if (current.selected.load() > last) current.requestSelection(last);
+}
+
+void ReadingStatsBookListActivity::rebuildIndex() {
+  ReadingStatsStore::Summary summary = readOrder(selectedTab());
+  {
+    RenderLock lock(*this);
+    showOrder(std::move(summary));
+  }
   requestUpdate();
 }
 
@@ -142,6 +149,9 @@ bool ReadingStatsBookListActivity::handleCustomInput() {
   return false;
 }
 
+// Also after a tab switch, before the repaint, so that the tab's first frame shows its rows rather than placeholders.
+// It opens on its bar (-1), the list from row 0, or after a long Up/Down on the row it was left on; the published
+// window then starts at 0, and the rows decoded around that row cover any screen that showed it.
 void ReadingStatsBookListActivity::onSelectionChanged(const int index) {
   ensureRowsFor(index, pageTop_ >= 0 ? pageTop_ : publishedWindow().top);
 }

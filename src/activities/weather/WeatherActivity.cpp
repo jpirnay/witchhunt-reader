@@ -156,8 +156,11 @@ void WeatherActivity::loadAndDisplay() {
             static_cast<long>(now - cached.fetchedAt), clock_authority::describe(clockSource),
             shouldBackgroundRefresh ? "scheduling refresh" : "skip auto-refresh");
 
-    weatherData = std::move(cached);
-    state = State::WEATHER_DISPLAY;
+    {
+      RenderLock lock(*this);
+      weatherData = std::move(cached);
+      state = State::WEATHER_DISPLAY;
+    }
     requestUpdate();
 
     // Refresh only when forced or when cache is stale.
@@ -231,16 +234,20 @@ void WeatherActivity::fetchWeather() {
 
   trimMemoryForNetworkSession(renderer, "WEA");
   LOG_DBG("WEA", "fetchWeather[3] WeatherClient::getWeather before");
-  weatherData = WeatherClient::getWeather(WEATHER_SETTINGS, true);
-  LOG_DBG("WEA", "fetchWeather[4] WeatherClient::getWeather after valid=%d", weatherData.valid ? 1 : 0);
-  if (weatherData.valid) {
-    state = State::WEATHER_DISPLAY;
-    saveSleepImage();
-  } else {
-    state = State::ERROR;
-    errorMessage = weatherData.errorMessage.empty() ? tr(STR_WEATHER_FETCH_FAILED) : weatherData.errorMessage.c_str();
+  WeatherData fetched = WeatherClient::getWeather(WEATHER_SETTINGS, true);
+  const bool valid = fetched.valid;
+  LOG_DBG("WEA", "fetchWeather[4] WeatherClient::getWeather after valid=%d", valid ? 1 : 0);
+  {
+    // render() walks the forecast's hours and days: never replaced under it.
+    RenderLock lock(*this);
+    weatherData = std::move(fetched);
+    state = valid ? State::WEATHER_DISPLAY : State::ERROR;
+    if (!valid) {
+      errorMessage = weatherData.errorMessage.empty() ? tr(STR_WEATHER_FETCH_FAILED) : weatherData.errorMessage.c_str();
+    }
+    showRefreshPopup = false;
   }
-  showRefreshPopup = false;
+  if (valid) saveSleepImage();
   requestUpdate();
 }
 

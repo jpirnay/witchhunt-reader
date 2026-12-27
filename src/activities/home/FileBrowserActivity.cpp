@@ -1660,22 +1660,20 @@ void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
   }
   LOG_INF("FBR", "Marked as read: %s", fullPath.c_str());
 
-  // Series/index/author unknown without loading — findNextBook falls back to alphabetical order.
-  const std::string nextBookPath = BookFinished::findNextBookInDirectory(fullPath, {}, {});
-  startActivityForResult(std::make_unique<FinishedBookActivity>(renderer, mappedInput, fullPath, nextBookPath),
-                         [this, fullPath, nextBookPath](const ActivityResult& result) {
+  // Series/index/author unknown without loading: the next book is the next file by name.
+  startActivityForResult(std::make_unique<FinishedBookActivity>(renderer, mappedInput, fullPath),
+                         [this, fullPath](const ActivityResult& result) {
                            if (result.isCancelled) {
                              requestUpdate();
                              return;
                            }
-                           const auto& menuResult = std::get<MenuResult>(result.data);
-                           if (menuResult.action == static_cast<int>(BookFinished::FinishedBookAction::GoHome)) {
+                           const auto& [action, nextBookPath] = std::get<FinishedBookResult>(result.data);
+                           if (action == BookFinished::FinishedBookAction::GoHome) {
                              BookFinished::applyFinishedBookSettings(fullPath, false);
                              onGoHome();
                              return;
                            }
-                           if (menuResult.action == static_cast<int>(BookFinished::FinishedBookAction::OpenNextBook) &&
-                               !nextBookPath.empty()) {
+                           if (action == BookFinished::FinishedBookAction::OpenNextBook && !nextBookPath.empty()) {
                              BookFinished::applyFinishedBookSettings(fullPath, false);
                              activityManager.replaceWithReader(nextBookPath, returnHint({}));
                              return;

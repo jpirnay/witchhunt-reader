@@ -174,6 +174,7 @@ class SdCardFontSystem {
   uint8_t ttfFamilyCount() const { return manager_.ttfFamilyCount(); }
   const std::string& ttfFamilyName(const uint8_t family) const { return manager_.ttfFamilyName(family); }
   uint32_t releaseTtfMissMemory() { return manager_.releaseTtfMissMemory(); }
+  bool releaseTtfStyleMapping() { return manager_.releaseTtfStyleMapping(); }
   uint32_t ttfMissMemoryBytes() const { return manager_.ttfMissMemoryBytes(); }
   bool suspendTtf(GfxRenderer& renderer) { return manager_.suspendTtf(renderer); }
   /// The suspended families loaded again, found by name, under the same font IDs. False, none loaded, when they
@@ -221,10 +222,13 @@ class SdCardFontSystem {
 
  private:
   bool ready_ = false;
-  // A family on the card, or one of the book's. With the family list in memory its record; else lookUp().
+  // A family on the card, or one of the book's. With the family list in memory its record; else lookUp(), also for a
+  // name a list cut short for want of heap or room lacks.
   const SdCardFontFamilyInfo* findFamily(const char* name) const;
   // The family `name` from lookedUp_, read from the card the first time it is asked for (registry_.findOnCard).
   const SdCardFontFamilyInfo* lookUp(const char* name) const;
+  // The family `name` from the list, where lookedUp_ cannot take it.
+  const SdCardFontFamilyInfo* fromList(const char* name) const;
 
   // The families findFamily() read from the card while the list was not in memory: a book's font, the TXT font, a
   // regional sibling, the Noto family of a script, and the names asked for and not found there (no files). Kept across
@@ -233,8 +237,9 @@ class SdCardFontSystem {
   static constexpr uint8_t kLookedUp = 8;
   mutable SdCardFontFamilyInfo lookedUp_[kLookedUp];
   mutable std::atomic<uint8_t> lookedUpCount_{0};
-  mutable uint32_t lookedUpGeneration_ = 0;  // the list's generation they were read at
-  mutable std::mutex lookedUpMutex_;         // a read from the loop or the render task
+  // The registry's generation they were read at: from an install until releaseFamilyList() the list answers for them.
+  mutable std::atomic<uint32_t> lookedUpGeneration_{0};
+  mutable std::mutex lookedUpMutex_;  // a read from the loop or the render task
   // Reads a book family's directory as a family directory on the card, named "book:<name>"; else empties `family`.
   void scanBookFamily(SdCardFontFamilyInfo& family, const std::string& name, const std::string& dir);
 

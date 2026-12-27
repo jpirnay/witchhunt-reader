@@ -21,19 +21,24 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "BuildArena.h"
 #include "Epub.h"
 #include "Epub/EpubImageManifest.h"
+#include "Epub/HashUtils.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "Epub/converters/ImageToFramebufferDecoder.h"
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "esp_heap_caps.h"
 
 namespace fs = std::filesystem;
 
@@ -272,9 +277,9 @@ TEST_F(ImageManifestFixture, AHeaderWithinTheWindowResolvesInline) {
 
 // --- a large number of images ----------------------------------------------------------------
 //
-// Nothing per image lives in memory with a cap: the queue of deferred images is a file on the
+// Nothing in memory grows with them: the queue of deferred images is a file on the
 // card (it used to be 16 in memory, past which images were laid out as alt text with no retry),
-// and a resolved image is a 12-byte record in an array that grows in steps.
+// and a resolved image is a 12-byte record in another, of which only the last few are in memory.
 
 // A minimal JPEG whose SOF sits behind `metadataBytes` of APP1: past the 4 KB probe window, so
 // the manifest must defer it. Stored (not deflated) in the archive, so its walk needs no ring
@@ -295,7 +300,7 @@ std::string jpegWithLateSof(const size_t metadataBytes, const uint16_t width, co
 }
 
 struct ManyImagesFixture : ImageManifestFixture {
-  static constexpr int kImages = 40;  // well past the old in-memory cap of 16 and the array's first growth step
+  static constexpr int kImages = 270;  // more than the added records that wait in memory at once, twice over
   std::string book;
 
   void SetUp() override {
@@ -345,6 +350,223 @@ TEST_F(ManyImagesFixture, TheQueueHasNoCapAndSurvivesAReload) {
     EXPECT_EQ(d.width, 100 + i);
     EXPECT_EQ(d.height, 50 + i);
   }
+}
+
+// An images.bin of a book of `names`, as the manifest writes it.
+void writeSizes(const std::string& path, const std::vector<std::string>& names, const int cutBytes = 0) {
+  std::map<uint64_t, int> byKey;
+  for (size_t i = 0; i < names.size(); ++i) byKey[HashUtils::fnvHash64(names[i])] = static_cast<int>(i);
+  std::string bytes(1, static_cast<char>(EpubImageManifest::VERSION));
+  const auto put = [&bytes](const auto value) { bytes.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+  put(static_cast<uint16_t>(byKey.size()));
+  for (const auto& [key, i] : byKey) {
+    put(key);
+    put(static_cast<int16_t>(i + 1));
+    put(static_cast<int16_t>(2 * i + 1));
+  }
+  bytes.resize(bytes.size() - cutBytes);
+  std::ofstream(path, std::ios::binary) << bytes;
+}
+
+TEST_F(ImageManifestFixture, ALongListIsLookedUpOnTheCard) {
+  for (const size_t count : {1u, 2u, 3u, 5000u}) {
+    SCOPED_TRACE(count);
+    std::vector<std::string> names;
+    for (size_t i = 0; i < count; ++i) names.push_back("OEBPS/images/p" + std::to_string(i) + ".jpg");
+    writeSizes(cacheDir + "/images.bin", names);
+    EpubImageManifest manifest;
+    ASSERT_TRUE(manifest.load(cacheDir));
+    ASSERT_EQ(manifest.entryCount(), count);
+    ImageDimensions d = {0, 0};
+    for (size_t i = 0; i < count; ++i) {
+      ASSERT_TRUE(manifest.find(names[i], d)) << names[i];
+      ASSERT_EQ(d.width, static_cast<int16_t>(i + 1)) << names[i];
+      ASSERT_EQ(d.height, static_cast<int16_t>(2 * i + 1)) << names[i];
+      ASSERT_FALSE(manifest.find(names[i] + "x", d)) << names[i];
+    }
+    manifest.persistIfDirty();
+  }
+}
+
+// One failed read does not lose a size that is known, and a card that goes on failing does not make it one that is not.
+TEST_F(ImageManifestFixture, AFailedReadOfTheListIsTriedAgain) {
+  const std::string name = "OEBPS/images/p.jpg";
+  writeSizes(cacheDir + "/images.bin", {name});
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  constexpr long kFirstRecord = 3;  // after the version and the count
+  ImageDimensions d = {0, 0};
+
+  HalFile::failReadAt = kFirstRecord;
+  HalFile::failReadAtTimes = 1;
+  EXPECT_TRUE(manifest.find(name, d));
+  EXPECT_EQ(d.width, 1);
+  manifest.persistIfDirty();  // the next build: what this one found is no longer in memory
+
+  HalFile::failReadAt = kFirstRecord;
+  HalFile::failReadAtTimes = -1;
+  EXPECT_FALSE(manifest.find(name, d));
+  HalFile::failReadAt = -1;
+  EXPECT_TRUE(manifest.find(name, d));
+  EXPECT_EQ(manifest.entryCount(), 1u);
+  manifest.persistIfDirty();
+}
+
+TEST_F(ImageManifestFixture, AListWhoseHeadIsNotReadAtOnceIsKept) {
+  writeSizes(cacheDir + "/images.bin", {"OEBPS/images/a.jpg", "OEBPS/images/b.jpg"});
+  HalFile::failReadAt = 0;
+  HalFile::failReadAtTimes = 1;
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  HalFile::failReadAt = -1;
+  EXPECT_EQ(manifest.entryCount(), 2u);
+}
+
+// A sign set as a picture, a letter or a bullet, comes hundreds of times in a chapter.
+TEST_F(ImageManifestFixture, APictureUsedOverAndOverIsReadFromTheCardOnce) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/p" + std::to_string(i) + ".jpg");
+  writeSizes(cacheDir + "/images.bin", names);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  const auto findAll = [&](const int signs) {
+    for (int i = 0; i < signs; ++i) {
+      EXPECT_TRUE(manifest.find(names[i], d));
+      EXPECT_EQ(d.width, i + 1);
+    }
+  };
+  findAll(32);
+  const size_t before = HalFile::bytesRead;
+  for (int round = 0; round < 10; ++round) findAll(32);
+  EXPECT_EQ(HalFile::bytesRead, before);
+  findAll(40);  // more than are kept: from the card again, and right
+  EXPECT_GT(HalFile::bytesRead, before);
+  manifest.persistIfDirty();
+}
+
+// Alt text for good is only for a picture that was looked at. An EPUB that cannot be opened says nothing about it.
+TEST_F(ImageManifestFixture, AnEpubThatCannotBeOpenedLeavesItsPicturesForLater) {
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  EXPECT_EQ(manifest.resolve(cacheDir + "/gone.epub", "OEBPS/images/p.jpg", d), EpubImageManifest::Resolve::Deferred);
+  EXPECT_FALSE(manifest.hasPending());
+  manifest.persistIfDirty();
+}
+
+// The sizes found since come into it, wherever they stand among the others.
+TEST_F(ManyImagesFixture, NewImagesComeIntoALongList) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+  writeSizes(cacheDir + "/images.bin", names);
+  {
+    EpubImageManifest manifest;
+    ASSERT_TRUE(manifest.load(cacheDir));
+    ImageDimensions d = {0, 0};
+    for (int i = 0; i < kImages; ++i) {
+      ASSERT_EQ(manifest.resolve(book, entry(i), d), EpubImageManifest::Resolve::Deferred);
+      ASSERT_EQ(manifest.resolveDeferredNow(book, entry(i), d, 64 * 1024), EpubImageManifest::Walk::Resolved);
+      ASSERT_EQ(manifest.resolve(book, entry(i / 2), d), EpubImageManifest::Resolve::Resolved);
+      ASSERT_EQ(d.width, 100 + i / 2);
+    }
+    EXPECT_EQ(manifest.entryCount(), names.size() + kImages);
+    manifest.persistIfDirty();
+  }
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), names.size() + kImages);
+  ImageDimensions d = {0, 0};
+  for (int i = 0; i < kImages; ++i) {
+    ASSERT_TRUE(reloaded.find(entry(i), d)) << entry(i);
+    EXPECT_EQ(d.width, 100 + i);
+  }
+  for (int i = 0; i < 1000; ++i) {
+    ASSERT_TRUE(reloaded.find(names[i], d)) << names[i];
+    EXPECT_EQ(d.width, i + 1);
+  }
+  EXPECT_FALSE(fs::exists(cacheDir + "/images.bin.tmp"));
+  EXPECT_FALSE(fs::exists(cacheDir + "/images.bin.old"));
+}
+
+// Every merge writes the whole list, so what a new image costs grows with it: few merges, in large pieces.
+TEST_F(ImageManifestFixture, NewImagesCostLittleMoreInALongList) {
+  constexpr int kNew = 256;
+  test_zip::StoredZipWriter zip;
+  zip.add("mimetype", "application/epub+zip");
+  const auto entry = [](const int i) { return "OEBPS/images/p" + std::to_string(i) + ".jpg"; };
+  for (int i = 0; i < kNew; ++i) zip.add(entry(i), jpegWithLateSof(100, static_cast<uint16_t>(100 + i), 50));
+  const std::string book = (work / "new.epub").string();
+  zip.write(book);
+
+  size_t bytesWithNone = 0;
+  size_t callsWithNone = 0;
+  for (const int known : {0, 1000, 3000}) {
+    SCOPED_TRACE(known);
+    std::vector<std::string> names;
+    for (int i = 0; i < known; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+    writeSizes(cacheDir + "/images.bin", names);
+    EpubImageManifest manifest;
+    ASSERT_TRUE(manifest.load(cacheDir));
+    ImageDimensions d = {0, 0};
+    const size_t bytesBefore = HalFile::bytesRead;
+    const size_t callsBefore = HalFile::calls;
+    for (int i = 0; i < kNew; ++i) {
+      ASSERT_EQ(manifest.resolve(book, entry(i), d), EpubImageManifest::Resolve::Resolved) << entry(i);
+    }
+    const size_t callsBeforeMerge = HalFile::calls;
+    manifest.persistIfDirty();
+    const size_t mergeCalls = HalFile::calls - callsBeforeMerge;
+    const size_t bytes = HalFile::bytesRead - bytesBefore;
+    const size_t calls = HalFile::calls - callsBefore;
+    if (known == 0) {
+      bytesWithNone = bytes;
+      callsWithNone = calls;
+    }
+    printf("%d known, %d new: %u calls and %u bytes read more than with none, %u calls for the last merge\n", known,
+           kNew, static_cast<unsigned>(calls - callsWithNone), static_cast<unsigned>(bytes - bytesWithNone),
+           static_cast<unsigned>(mergeCalls));
+    EXPECT_EQ(manifest.entryCount(), static_cast<size_t>(known + kNew));
+    EXPECT_LE(bytes - bytesWithNone, 3u * known * 12 + kNew * 120u) << "two merges, and a dozen records for each image";
+    EXPECT_LE(mergeCalls, 40u) << "36 KB in pieces of 4";
+  }
+}
+
+// Without room for that, in memory and for the files: slower, and the list is the same.
+TEST_F(ImageManifestFixture, AShortHeapWritesTheListInSmallPieces) {
+  std::vector<std::string> names;
+  for (int i = 0; i < 1000; ++i) names.push_back("OEBPS/images/other" + std::to_string(i) + ".jpg");
+  writeSizes(cacheDir + "/images.bin", names);
+  const HostLargestFreeBlock block(8 * 1024);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  ImageDimensions d = {0, 0};
+  ASSERT_EQ(manifest.resolve(kPngBook, kPngEntry, d), EpubImageManifest::Resolve::Resolved);
+  manifest.persistIfDirty();
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), names.size() + 1);
+  EXPECT_TRUE(reloaded.find(kPngEntry, d));
+  for (int i = 0; i < 1000; ++i) {
+    ASSERT_TRUE(reloaded.find(names[i], d)) << names[i];
+    EXPECT_EQ(d.width, i + 1);
+  }
+}
+
+// A list cut short is not used, and the next save puts a whole one in its place.
+TEST_F(ImageManifestFixture, AListCutShortIsNotUsed) {
+  writeSizes(cacheDir + "/images.bin", {"a.png", "b.png", "c.png"}, /*cutBytes=*/5);
+  EpubImageManifest manifest;
+  ASSERT_TRUE(manifest.load(cacheDir));
+  EXPECT_EQ(manifest.entryCount(), 0u);
+  ImageDimensions d = {0, 0};
+  EXPECT_FALSE(manifest.find("a.png", d));
+  ASSERT_EQ(manifest.resolve(kPngBook, kPngEntry, d), EpubImageManifest::Resolve::Resolved);
+  manifest.persistIfDirty();
+  EpubImageManifest reloaded;
+  ASSERT_TRUE(reloaded.load(cacheDir));
+  EXPECT_EQ(reloaded.entryCount(), 1u);
+  EXPECT_TRUE(reloaded.find(kPngEntry, d));
 }
 
 TEST_F(ManyImagesFixture, AnImageResolvedInlineLeavesTheQueueAndTheCompactionDropsIt) {

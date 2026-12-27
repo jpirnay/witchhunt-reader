@@ -138,10 +138,10 @@ void dumpTableFragment(std::ostream& out, const PageTableFragment& tbl, const st
         dumpAnnotations(out, *line, "      ");
         dumpLogicalOrder(out, *line, "      ");
       }
-      if (cell.image) {
-        out << "     CELLIMG w=" << cell.image->getWidth() << " h=" << cell.image->getRenderedHeight()
-            << " src=" << normalizePath(cell.image->getImagePath(), cacheDir)
-            << (cell.image->isTurned() ? " turned=1" : "") << "\n";
+      for (const auto& image : cell.images) {
+        out << "     CELLIMG w=" << image->getWidth() << " h=" << image->getRenderedHeight()
+            << " src=" << normalizePath(image->getImagePath(), cacheDir) << (image->isTurned() ? " turned=1" : "")
+            << "\n";
       }
     }
   }
