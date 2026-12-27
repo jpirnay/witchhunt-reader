@@ -2035,10 +2035,9 @@ bool EpubReaderActivity::beginBackgroundRelease() {
   renderer.releaseFontKernClasses();
   if (FontCacheManager* fontCache = renderer.getFontCacheManager()) fontCache->clearCache();
   const uint32_t freeBefore = esp_get_free_heap_size();
-  if (renderer.hasSecondaryBuffer()) {
-    renderer.releaseSecondaryBuffer();
-    if (renderer.hasSecondaryBuffer()) return false;
-  }
+  if (renderer.hasSecondaryBuffer()) renderer.releaseSecondaryBuffer();
+  const bool released = !renderer.hasSecondaryBuffer();
+  if (!released) return false;
   // Nothing is drawn while the build runs: a render takes the memory back first (recoverSecondaryBufferIfNeeded). For
   // the pages after it, should the buffer stay away.
   renderer.setSingleBufferFastDiff(true);

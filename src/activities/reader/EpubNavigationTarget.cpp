@@ -145,8 +145,8 @@ std::optional<int> EpubNavigationTarget::pageIn(Section& section) const {
   if (turnsFromCut) {
     // The page left lies on the page with its start and the next, or the next two.
     LayoutPreviewPages::Pages pages;
-    for (int page = *at; page < section.pageCount && page < *at + LayoutPreviewPages::Pages::kInARow; ++page) {
-      pages.add(page);
+    for (int n = *at; n < section.pageCount && n < *at + LayoutPreviewPages::Pages::kInARow; ++n) {
+      pages.add(n);
     }
     const auto end = findElement(turnsFrom, pages, [&](const int page) { return readPage(section, page); });
     LOG_DBG("ERS", "Turn on from a cut chapter's end, at page %d: %s", *at + 1, end ? "found" : "not found");
