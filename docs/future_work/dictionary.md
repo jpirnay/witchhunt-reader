@@ -94,7 +94,7 @@ Planned for: 2.61. If the card gives an error while the index is searched, the s
 the file. The reader then says that the dictionary does not have the word. Found by reading the code.
 
 - Where: `Dictionary::ScanReader::refill()` answers `false` for both, so `readWord()` and `readBytes()` do too.
-  `Dictionary::locate()` therefore leaves `LookupLocation::readError` unset on purpose (its comment says why), and
+  `Dictionary::locate()` therefore leaves `DictLocation::readError` unset on purpose (its comment says why), and
   `locateSynonym()` does the same without saying so.
 - Next step: let `ScanReader` remember that a read failed (an error, or fewer bytes than the file still has), and set
   `readError` from it in both. The message for a failed search is there already. No format changes.
