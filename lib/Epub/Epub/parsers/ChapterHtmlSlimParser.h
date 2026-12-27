@@ -522,6 +522,7 @@ class ChapterHtmlSlimParser final : public Print {
   void noteElementOnPage(uint32_t offset);
   // The text before this is on the pages there are, the one in hand included.
   uint32_t textLaidOutTo_ = 0;
+  uint32_t textMissingFrom_ = UINT32_MAX;  // textMissingFrom()
   // The page that text is on, by the rule the finished section goes by (Section::copyMarks). nullopt while it is not
   // laid out, or not known to be.
   std::optional<uint16_t> pageOfLaidOutText(uint32_t offset) const;
@@ -2077,6 +2078,9 @@ class ChapterHtmlSlimParser final : public Print {
   void setTocAnchorsStartPages(const bool startPages) { tocAnchorsStartPages_ = startPages; }
   // The ids recorded. This is the count the section cache's anchor map is written with.
   uint16_t getAnchorCount() const { return idCount_; }
+  // After finalize(): where the text begins that was read and is on no page, the layout having stopped before it.
+  // UINT32_MAX when all of it is on one.
+  uint32_t textMissingFrom() const { return textMissingFrom_; }
   uint16_t pageLabelCount() const { return pageLabelCount_; }
   // The card refused a part of the marks: both counts are 0. Whether there were ids among them.
   bool anchorsLost() const { return idsLost_; }

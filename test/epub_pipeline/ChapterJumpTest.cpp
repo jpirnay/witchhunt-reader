@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "Epub.h"
+#include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
@@ -738,6 +740,65 @@ TEST_F(ChapterJumpTest, NextSectionGoesOnBehindAFileThatStaysCut) {
                       {"front.xhtml", "Front"}});
   twoPresses("the file's first", {{"front.xhtml", "Front"}, {"all.xhtml#c3", "3"}, {"end.xhtml", "End"}});
   twoPresses("the file's first, read", {{"all.xhtml#t", "The table"}, {"end.xhtml", "End"}});
+}
+
+// The memory runs out in the middle of the text, here after one page more each time: an id whose text is in the file
+// is on the page that shows it, one whose text was read and is on no page is behind the last.
+TEST_F(ChapterJumpTest, AnIdOfACutFileIsWhereItsTextIsOrBehindTheEnd) {
+  constexpr int kParagraphs = 120;
+  std::string all;
+  for (int i = 0; i < kParagraphs; ++i) {
+    const std::string n = std::to_string(i);
+    all += "<p id=\"p" + n + "\">first" + n + "x It rained on the town, and on the hills behind it, <i id=\"i" + n +
+           "\">mid" + n + "x</i> all day long, and nobody went out.</p>\n";
+  }
+  open({{"front.xhtml", "Front"}, {"all.xhtml#p0", "All"}, {"end.xhtml", "End"}}, all);
+  int cutFiles = 0;
+  int behind = 0;
+  for (int pages = 1; pages <= 6; ++pages) {
+    SCOPED_TRACE(testing::Message() << "no memory after " << pages << " pages");
+    section = std::make_unique<Section>(epub, kAll, renderer);
+    {
+      const host_clock::Ticking tick(1);
+      auto step = Section::BuildStep::Setup;
+      const auto slice = [&] { step = section->stepSectionBuild(params(), 1, {}, /*skipEviction=*/true); };
+      const auto ended = [&] { return step == Section::BuildStep::Done || step == Section::BuildStep::Failed; };
+      while (!ended() && section->activeBuildPageCount() < pages) slice();
+      const uint32_t freeHeap = ESP.getFreeHeap();
+      ESP.setFreeHeap(1024);
+      while (!ended()) slice();
+      ESP.setFreeHeap(freeHeap);
+      ASSERT_EQ(step, Section::BuildStep::Done);
+    }
+    ASSERT_TRUE(section->isTruncatedCache());
+    std::vector<std::string> shown;
+    for (section->currentPage = 0; section->currentPage < section->pageCount; ++section->currentPage) {
+      const auto page = section->loadPageFromSectionFile();
+      ASSERT_TRUE(page);
+      std::string words;
+      for (const auto& element : page->elements) {
+        if (element->getTag() != TAG_PageLine) continue;
+        const auto& line = static_cast<const PageLine&>(*element).getBlock();
+        for (uint16_t w = 0; line && w < line->wordCount(); ++w) words += std::string(line->wordText(w)) + " ";
+      }
+      shown.push_back(std::move(words));
+    }
+    for (int i = 0; i < kParagraphs; ++i) {
+      for (const auto& [id, word] : {std::pair<std::string, std::string>{"p", "first"}, {"i", "mid"}}) {
+        const auto page = section->getPageForAnchor(id + std::to_string(i));
+        if (!page) continue;  // not read
+        const std::string text = word + std::to_string(i) + "x";
+        const auto at = std::find_if(shown.begin(), shown.end(),
+                                     [&](const std::string& words) { return words.find(text) != std::string::npos; });
+        EXPECT_EQ(*page, at - shown.begin()) << text;  // shown.size() where no page has it
+        if (at == shown.end()) ++behind;
+      }
+    }
+    section->clearCache();
+    ++cutFiles;
+  }
+  EXPECT_EQ(cutFiles, 6);
+  EXPECT_GT(behind, 0) << "fixture: no id was read whose text is left out";
 }
 
 TEST_F(ChapterJumpTest, APlaceBehindTheCutIsWhereTheTextStops) {

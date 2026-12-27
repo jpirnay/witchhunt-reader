@@ -6407,6 +6407,10 @@ bool ChapterHtmlSlimParser::finalize() {
     if (!layoutFailed && currentPage && !currentPage->elements.empty()) emitPage();
     currentTextBlock.reset();
   }
+  // The page in hand of a layout that stopped is none of the chapter's.
+  if (streamFailed || layoutFailed) {
+    textMissingFrom_ = currentPageVisibleOffsetSet_ ? currentPageVisibleOffset_ : textLaidOutTo_;
+  }
   // However the parse ended -- the last page emitted above, a layout failure, an empty final page, a parse stopped
   // inside a table with its rows packed, or a text block makePages() dropped after a refusal -- what still holds lines
   // laid out in the page block goes before the block is rewound, so the arena is left as the parse found it.

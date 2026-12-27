@@ -916,7 +916,12 @@ bool Section::copyMarks(serialization::BufferedFileWriter& out, const ChapterHtm
     const std::string& text = what == MarkText::Id ? mark.id : mark.label;
     if (text.empty()) continue;
     uint16_t page = mark.page == PlaceMark::kPageOfOffset ? static_cast<uint16_t>(textPage) : mark.page;
-    if (what == MarkText::Label) {
+    if (what == MarkText::Id) {
+      // Read, but its text is not in the file: the page after the last (pageOfId).
+      if (mark.page == PlaceMark::kPageOfOffset && mark.offset >= visitor.textMissingFrom()) {
+        page = static_cast<uint16_t>(starts.size());
+      }
+    } else {
       // The numbers are looked up by their pages, which go up. In a table's cell laid out as paragraphs a picture goes
       // under the text that follows it.
       labelPage = page = std::max(page, labelPage);
@@ -4017,10 +4022,9 @@ std::optional<Section::TocPageRange> Section::getPageRangeForTocIndex(const int 
   return std::nullopt;
 }
 
-// Behind the last text, more ids can wait than the parser holds (queueAnchorForNextLine). Those over that number have
-// the page a contents entry among them began, which is none of the chapter's when nothing follows. They are on the last
-// page, where the parser puts the others. In a chapter cut short it is the page that was being filled: the file does
-// not have it, and who asks is to see that.
+// Behind the last text an id can have the page that a contents entry began, which is none of the chapter's when nothing
+// follows: it is on the last page, where the others without text of their own are. In a chapter cut short it is the
+// page that was being filled (copyMarks): the file does not have it, and who asks is to see that.
 uint16_t Section::pageOfId(const uint16_t recorded, const bool whole) const {
   return whole && pageCount > 0 && recorded >= pageCount ? pageCount - 1 : recorded;
 }
