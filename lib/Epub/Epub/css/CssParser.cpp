@@ -2509,8 +2509,10 @@ void CssParser::clearCaches(const bool evictEverything) {
     return;
   }
   // Retain the sorted disk index if it fits in 10 KB — avoids a cold SD re-read
-  // (~240 ms) at the start of each section build. Evict if larger to protect heap.
-  if (ruleCount() * CSS_INDEX_BYTES_PER_RULE > 10 * 1024) {
+  // (~240 ms) at the start of each section build. Evict if larger to protect heap. One that lacks a
+  // rule the card did not give goes too: who resolves next is to ask for the rule again, or to be
+  // told that it was missed.
+  if (own_.unread || late_.unread || ruleCount() * CSS_INDEX_BYTES_PER_RULE > 10 * 1024) {
     dropIndex();
   }
 }
@@ -2955,26 +2957,27 @@ void CssParser::cacheHotRule(const std::string& selector, const OrderedStyle& ru
 
 // Reads the rule record at ruleOffset and returns its style only if the stored
 // selector matches `selector` exactly. A mismatch is not an error — it means the
-// 32-bit index hash collided and the caller should try the next candidate.
-bool CssParser::readRuleFromDiskAtOffset(const uint32_t ruleOffset, const std::string& selector, CssStyle& outStyle,
-                                         uint16_t& outOrder) const {
+// 32-bit index hash collided and the caller should try the next candidate. A read
+// that fails says nothing about the rule: it is the caller's to tell the two apart.
+CssParser::RuleRead CssParser::readRuleFromDiskAtOffset(const uint32_t ruleOffset, const std::string& selector,
+                                                        CssStyle& outStyle, uint16_t& outOrder) const {
   FsFile file;
-  if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) {
-    return false;
-  }
+  if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) return RuleRead::CardFailed;
+  const auto read = [&file](void* const out, const size_t bytes) {
+    return file.read(out, bytes) == static_cast<int>(bytes);
+  };
 
   // 256 B stack buffer (bounded by MAX_SELECTOR_LENGTH): render-path code, so no
   // heap; not live at the same time as the index-load buffer — both are reached
   // sequentially from lookupRules, so peak stack on this chain stays ~256 B.
   char selectorBuf[MAX_SELECTOR_LENGTH];
   uint16_t selectorLen = 0;
-  bool ok = file.seek(ruleOffset) && file.read(&selectorLen, sizeof(selectorLen)) == sizeof(selectorLen) &&
-            selectorLen == selector.size() && selectorLen <= MAX_SELECTOR_LENGTH &&
-            file.read(selectorBuf, selectorLen) == selectorLen &&
-            std::string_view(selectorBuf, selectorLen) == selector;
-  ok = ok && file.read(&outOrder, sizeof(outOrder)) == sizeof(outOrder) && readCssStylePayload(file, outStyle);
-  file.close();
-  return ok;
+  if (!file.seek(ruleOffset) || !read(&selectorLen, sizeof(selectorLen))) return RuleRead::CardFailed;
+  if (selectorLen != selector.size() || selectorLen > MAX_SELECTOR_LENGTH) return RuleRead::OtherSelector;
+  if (!read(selectorBuf, selectorLen)) return RuleRead::CardFailed;
+  if (std::string_view(selectorBuf, selectorLen) != selector) return RuleRead::OtherSelector;
+  return read(&outOrder, sizeof(outOrder)) && readCssStylePayload(file, outStyle) ? RuleRead::Rule
+                                                                                  : RuleRead::CardFailed;
 }
 
 struct CssParser::Cascade {
@@ -3032,7 +3035,8 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
   OrderedStyle rule;
   int matched = 0;
   bool bypassed = false;
-  for (const RuleRun* const run : {&own_, &late_}) {
+  bool unread = false;  // now or at an element before
+  for (RuleRun* const run : {&own_, &late_}) {
     if (run->resident != nullptr) {
       // RESIDENT: the rules are in RAM — resolve by hash with no disk read and no caching
       // (FreeInkBook's model). A hash collision between two distinct selectors is astronomically
@@ -3055,17 +3059,31 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
         bypassed = true;
         continue;
       }
-      const SelectorEntry* const end = run->index + run->count;
+      SelectorEntry* const end = run->index + run->count;
       for (auto it = std::lower_bound(run->index, end, h, byHash); it != end && it->hash == h; ++it) {
-        if (readRuleFromDiskAtOffset(it->offset, selector, rule.style, rule.order)) {
+        if (it->offset == UNREAD_RECORD) {
+          unread = true;
+          continue;
+        }
+        const auto read = [&] { return readRuleFromDiskAtOffset(it->offset, selector, rule.style, rule.order); };
+        RuleRead result = read();
+        if (result == RuleRead::CardFailed) result = read();  // a card fails one now and then
+        if (result == RuleRead::Rule) {
           cascade.apply(rule.style, specificity, rule.order);
           resolveStats_.diskHits++;
           ++matched;
+        } else if (result == RuleRead::CardFailed) {
+          // Missed, and not asked for again in this build: a place that never reads would cost its time at
+          // every element of the chapter.
+          LOG_ERR("CSS", "The card did not give a rule for %s", selector.c_str());
+          it->offset = UNREAD_RECORD;
+          run->unread = unread = true;
+          resolveStats_.lowHeapSkips++;
         }
       }
     }
   }
-  if (matched == 1 && indexArena_ == nullptr) cacheHotRule(selector, rule);
+  if (matched == 1 && !unread && indexArena_ == nullptr) cacheHotRule(selector, rule);
   if (matched > 0) return true;
   // A miss in RAM is a cheap re-scan next time, and one that did not look everywhere is none.
   if (bypassed || isArenaResident()) return false;

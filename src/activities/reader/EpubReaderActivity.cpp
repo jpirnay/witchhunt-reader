@@ -106,6 +106,7 @@
 #include "SilentRestart.h"
 #include "StarAnchoring.h"
 #include "StarredPagesActivity.h"
+#include "SyncKey.h"
 #include "TxtStateMigration.h"
 #include "WordOutline.h"
 #include "activities/home/BookInfoActivity.h"
@@ -1212,8 +1213,10 @@ void EpubReaderActivity::loop() {
     // A search hit on the page: its strip takes Back, Confirm, Left and Right (handleBookSearchKey).
     if (handleBookSearchKey(ev)) return;
     if (ev.button == MappedInputManager::Button::Confirm) {
-      if (ev.type == ButtonEventManager::PressType::Long && syncAvailable()) {
-        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (ev.type == ButtonEventManager::PressType::Long) {
+        // The default of a long Confirm, named KOReader Sync in the settings: the action itself, so that it answers as
+        // an assigned key does where there is nothing to sync. It did nothing then (reported by notoriouslab, #1304).
+        onButtonAction(BA::BTN_KOREADER_SYNC, 0);
         return;
       }
       if (ev.type == ButtonEventManager::PressType::Short) {
@@ -6045,7 +6048,8 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   //   - a table row was written as paragraphs, or elements were cached without their styles
   //     (memory audit 2026-09, F3);
   //   - a shaped-script run was laid out unshaped (no memory for it, or the font could not shape it), or for want of
-  //     memory a word was not split or words were left without Bionic Reading's bold starts.
+  //     memory a word was not split or words were left without Bionic Reading's bold starts;
+  //   - the notes that stand in the text are missing, because memory or the card did not give them.
   // All were once baked in for good. One rebuild per spine per session (ChapterRebuilds): if that
   // one comes out no better, reading on beats rebuilding on every entry.
   //
@@ -6069,8 +6073,9 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             : section->isEmbeddedStyleFallback() ? "without the book's style"
             : section->isImageHeaderDegraded()   ? "without images the heap could not size"
             : section->isTableRowDegraded()      ? "with a table row demoted to paragraphs"
-            : section->isShapingDegraded()       ? "with a run laid out unshaped, or words not split or not bolded"
-                                                 : "with CSS lookups skipped");
+            : section->isShapingDegraded() ? "with a run laid out unshaped, words not split or not bolded, or notes "
+                                             "missing"
+                                           : "with CSS lookups skipped");
     if (section->isCutForHeap()) {
       cacheHit = !section->noteCutTry();
       if (!cacheHit) forceBlockingBuildSpine_ = currentSpineIndex;
@@ -10741,10 +10746,12 @@ void EpubReaderActivity::carryOutButtonAction(const CrossPointSettings::BUTTON_A
       }
       break;
     case BA::BTN_KOREADER_SYNC:
-      if (epub && !epub->hasSyncPositions()) {
-        showNoSyncNotice();
-      } else {
-        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (epub) {
+        if (const auto why = SyncKey::refusal(epub->hasSyncPositions(), KOREADER_STORE.hasCredentials())) {
+          showNoSyncNotice(*why);
+        } else {
+          launchKOReaderSync(SyncLaunchMode::COMPARE);
+        }
       }
       break;
     case BA::BTN_QUICK_OVERRIDES:
