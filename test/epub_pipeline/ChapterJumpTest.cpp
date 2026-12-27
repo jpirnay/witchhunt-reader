@@ -191,6 +191,20 @@ struct ChapterJumpTest : testing::Test {
     section->currentPage = 0;
     target = EpubNavigationTarget::makePage(0);
   }
+  // Its second layout ends at the same place, and nothing is to come any more: the file there was is loaded.
+  void layOutToNoAvail() {
+    section = std::make_unique<Section>(epub, spine, renderer);
+    tableCellTextsLeft() = 0;
+    const bool better = section->createSectionFile(params(), {}, /*skipEviction=*/true);
+    tableCellTextsLeft() = SIZE_MAX;
+    ASSERT_FALSE(better);
+    section = std::make_unique<Section>(epub, spine, renderer);
+    ASSERT_TRUE(section->loadSectionFile(params()));
+    ASSERT_TRUE(section->isTruncatedCache());
+    target.resolveInto(*section, spine);
+    target = EpubNavigationTarget::makePage(section->currentPage);
+    restToCome = false;
+  }
 };
 
 }  // namespace
@@ -604,11 +618,43 @@ TEST_F(ChapterJumpTest, NextSectionDoesNotPassTheChaptersBehindTheCut) {
   EXPECT_EQ(chapterShown(), 3);
 }
 
-// Laid out again to no avail: the file has no more than that, and the step goes on behind it.
+// Laid out again to no avail: the press leads to where the text stops, and the next one goes on behind the file.
 TEST_F(ChapterJumpTest, NextSectionGoesOnBehindAFileThatStaysCut) {
+  const auto twoPresses = [this](const char* chapter,
+                                 const std::vector<std::pair<std::string, std::string>>& contents) {
+    SCOPED_TRACE(chapter);
+    ASSERT_NO_FATAL_FAILURE(openCut(contents));
+    if (contents.size() > 3) section->currentPage = *section->getPageForTocIndex(1);
+    restToCome = true;
+    ASSERT_TRUE(press(true));
+    ASSERT_EQ(spine, kAll);
+    ASSERT_FALSE(section) << "laid out first";
+    ASSERT_NO_FATAL_FAILURE(layOutToNoAvail());
+    EXPECT_EQ(section->currentPage, section->pageCount - 1);
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(spine, kEnd);
+  };
+  twoPresses("not read",
+             {{"front.xhtml", "Front"}, {"all.xhtml#c1", "1"}, {"all.xhtml#c3", "3"}, {"end.xhtml", "End"}});
+  twoPresses("read", {{"front.xhtml", "Front"},
+                      {"all.xhtml#c1", "1"},
+                      {"all.xhtml#t", "The table"},
+                      {"end.xhtml", "End"},
+                      {"front.xhtml", "Front"}});
+  twoPresses("the file's first", {{"front.xhtml", "Front"}, {"all.xhtml#c3", "3"}, {"end.xhtml", "End"}});
+  twoPresses("the file's first, read", {{"all.xhtml#t", "The table"}, {"end.xhtml", "End"}});
+}
+
+TEST_F(ChapterJumpTest, APlaceBehindTheCutIsWhereTheTextStops) {
   openCut(
       {{"front.xhtml", "Front"}, {"all.xhtml#c1", "Chapter 1"}, {"all.xhtml#c3", "Chapter 3"}, {"end.xhtml", "End"}});
-  section->currentPage = section->pageCount - 1;
-  ASSERT_TRUE(press(true));
-  EXPECT_EQ(spine, kEnd);
+  const int last = section->pageCount - 1;
+  for (const auto& behind : {EpubNavigationTarget::makeTocIndex(2), EpubNavigationTarget::makeAnchor("c3")}) {
+    section->currentPage = 0;
+    behind.resolveInto(*section, spine);
+    EXPECT_EQ(section->currentPage, last);
+  }
+  // Where the page in the layout before is known, it says more.
+  EpubNavigationTarget::makeAnchor("c3", /*fallback=*/1).resolveInto(*section, spine);
+  EXPECT_EQ(section->currentPage, 1);
 }

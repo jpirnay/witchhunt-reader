@@ -3834,9 +3834,17 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
   tocEntriesEnd_ = startTocIndex + totalEntries;
   // One whose place the file does not have (a wrong link, or the build stopped before it) starts nowhere. Kept at page
   // 0, it gave the file's first pages its name, and a step from there passed the chapters before it. Only the file's
-  // first entry stays there: what comes before the others' places needs a name.
-  for (uint16_t n = 1; n < totalEntries; n++) {
-    if (placeHashes[n] != 0) tocBoundaries[n].tocIndex = -1;
+  // first entry stays there: what comes before the others' places needs a name. The same for one read when the memory
+  // ran out: its page is the one that was being filled, which the file does not have, and a step to it ended on the
+  // last page each time.
+  for (uint16_t n = 0; n < totalEntries; n++) {
+    const uint16_t page = tocBoundaries[n].startPage;
+    if (placeHashes[n] == 0 && (page == 0 || page < pageCount)) continue;
+    if (n == 0) {
+      tocBoundaries[n].startPage = 0;
+    } else {
+      tocBoundaries[n].tocIndex = -1;
+    }
   }
   std::erase_if(tocBoundaries, [](const TocBoundary& boundary) { return boundary.tocIndex < 0; });
 
@@ -3968,7 +3976,8 @@ std::optional<int> Section::findPageForTocIndex(const int tocIndex) const {
   if (entry.spineIndex != spineIndex) return std::nullopt;
   if (entry.anchor.empty()) return 0;
   const auto page = getPageForAnchor(entry.anchor);
-  return page ? std::optional<int>(*page) : std::nullopt;
+  if (!page || (truncatedCache && *page >= pageCount)) return std::nullopt;  // read when the memory ran out, and lost
+  return *page;
 }
 
 int Section::tocIndexBefore(const int tocIndex) const {

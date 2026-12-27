@@ -331,16 +331,19 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
   // The estimate path runs cross-spine rescale + clamp at the end; the precise path
   // skips both because LUT pages are already in the target spine's coordinate system.
   bool isEstimate = false;
+  const int lastPage = sec.pageCount > 0 ? sec.pageCount - 1 : 0;
 
   switch (kind) {
     case Kind::LastPage: {
-      sec.currentPage = (sec.pageCount > 0) ? sec.pageCount - 1 : 0;
+      sec.currentPage = lastPage;
       break;
     }
 
     case Kind::TocIndex: {
       if (const auto p = sec.findPageForTocIndex(tocIndex)) {
         sec.currentPage = *p;
+      } else if (sec.isTruncatedCache()) {
+        sec.currentPage = lastPage;  // where the text stops; from the start, Next Section came back here each time
       }
       break;
     }
@@ -358,8 +361,9 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
         // built 31 pages landed the reader on page 0.
         LOG_ERR("ERS", "Anchor '%s' missing from a TRUNCATED spine cache (%u pages built); the jump is a guess",
                 anchorStr.c_str(), static_cast<uint32_t>(sec.pageCount));
-        sec.currentPage = fallbackPage;
-        isEstimate = true;
+        // A link has no page to fall back to: where the text stops, not the start.
+        isEstimate = fallbackPage > 0;
+        sec.currentPage = isEstimate ? fallbackPage : lastPage;
       } else {
         LOG_DBG("ERS", "Anchor '%s' not found; using fallback page %d", anchorStr.c_str(), fallbackPage);
         sec.currentPage = fallbackPage;
