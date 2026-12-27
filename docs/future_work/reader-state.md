@@ -52,7 +52,7 @@ device test should `IDLE` after a page turn before rebooting.
 
 Each bookmark (a "starred page" in the code: `BookmarkStore`, `StarAnchoring`) keeps the KOReader XPath of its page's
 first text, that text's visible-text offset with the section format it was counted under, and the layout it was counted
-in (`bookmarks.bin` v4, [../file-formats.md](../file-formats.md)). It moves onto its text in another layout, at idle
+in (`bookmarks.bin`, [../file-formats.md](../file-formats.md)). It moves onto its text in another layout, at idle
 (`EpubReaderActivity::stepStarredPages()`, [../background-rendering.md](../background-rendering.md), *Starred pages*).
 Left over:
 

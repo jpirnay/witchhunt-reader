@@ -106,11 +106,17 @@ most once a tick, and does it in the lent secondary framebuffer, never on the he
 input waits is redrawn only once input is idle and the page is still on screen (`starMarkerRedraw_`). A jump goes by
 the offset; without one it resolves the XPath on the spot. Each parse logs `STAR` at INF with its time.
 
-What changed is written to `bookmarks.bin` one step before (`saveChangedStars()`), without the quiet period: it used to
+The bookmarks are on the card and nowhere else (`BookmarkStore`): in memory there is the star set or taken off last,
+until it is saved, and the numbers of up to 128 starred pages around the one on screen. So a step that has something to
+move walks through `bookmarks.bin` and writes it anew, once for all stars of the chapter whose offset is known
+(`settleKnown()`, which leaves the rest for the next step after 500 ms) and once for each parse. A step with nothing to
+move reads the file once per chapter shown.
+
+A star set or taken off is written one step before (`saveChangedStars()`), without the quiet period: it used to
 wait for the book to close, and a restart, a crash or an empty battery took every star of the session. A restart and a
-screen opened over the reader save them too (`saveStateForRestart()`, `settleForScreen()`), because neither is sure to
-pass `onExit()`. A save the card refuses is due again only with the next change (`BookmarkStore::isSaveDue()`), and is
-tried once more when the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) follows at the close.
+screen opened over the reader save it too (`saveStateForRestart()`, `settleForScreen()`), because neither is sure to
+pass `onExit()`. A save the card refuses is told on the screen, is due again only with the next change
+(`BookmarkStore::isSaveDue()`), and is tried once more when the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) follows at the close.
 Until then a note names the book (`bookmarks-due.bin`, `GlobalBookmarkIndex::noteChange()`): after a crash or an empty
 battery the list takes the book's bookmarks at its first use.
 
