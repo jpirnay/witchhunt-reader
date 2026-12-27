@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "BuildArena.h"
 #include "ChunkedVector.h"
 #include "EpdFontFamily.h"
 #include "Epub.h"
@@ -146,39 +147,48 @@ TEST_F(StyleMemoLayout, WithLittleHeapItRemembersNoneAndSetsTheSame) {
 
 // The rule of two classes is held in memory, the one of a single class on the card, which is not read below the
 // resolver's heap floor (CssParser::resolveHeapFloor): the class is bold there and has no margin. Remembered so, it had
-// none on the pages after either, when there was memory again.
+// none on the pages after either, when there was memory again. The same in a lent block that has room for the rules'
+// index and not for the rules: such a build asks for no free heap before it remembers a style.
 TEST_F(StyleMemoLayout, AStyleThatLacksTheRulesOnTheCardIsNotRemembered) {
   std::string body;
   for (int i = 0; i < 400; ++i) body += "<p class=\"in big\">w" + std::to_string(i) + "</p>\n";
-  const auto epub =
-      book(body, "p { margin: 0; text-indent: 0; }\n.in { margin-left: 40px; }\np.in.big { font-weight: bold; }\n");
+  std::string sheet = "p { margin: 0; text-indent: 0; }\n.in { margin-left: 40px; }\np.in.big { font-weight: bold; }\n";
+  for (int i = 0; i < 1400; ++i) {
+    const std::string n = std::to_string(i);
+    sheet += ".f" + n + " { margin: " + n + "px " + n + "px " + n + "px " + n + "px; padding: " + n + "px; }\n";
+  }
+  const auto epub = book(body, sheet);
   GfxRenderer renderer;
-  std::vector<Word> whole;  // with memory all along
-  {
-    Section section(epub, 0, renderer);
-    ASSERT_TRUE(section.createSectionFile(params(), {}, /*skipEviction=*/true));
-    whole = wordsOf(section);
-    ASSERT_TRUE(section.clearCache());
+  for (const bool inLentBlock : {false, true}) {
+    SCOPED_TRACE(inLentBlock ? "in a lent block" : "on the heap");
+    const std::unique_ptr<BuildArena> lent = inLentBlock ? std::make_unique<BuildArena>(48 * 1024) : nullptr;
+    const auto layOut = [&](const uint32_t heapOfTheFirstPage) {
+      Section section(epub, 0, renderer);
+      section.setExternalBuildScratch(lent.get());
+      const uint32_t heapBefore = ESP.getFreeHeap();
+      ESP.setFreeHeap(heapOfTheFirstPage);
+      Section::BuildStep step = Section::BuildStep::More;
+      const host_clock::Ticking tick(1);
+      for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+        step = section.stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
+        if (section.hasActiveBuild()) {
+          EXPECT_FALSE(epub->getCssParser()->isArenaResident()) << "fixture: rules are left on the card";
+        }
+        if (section.activeBuildPageCount() > 1) ESP.setFreeHeap(heapBefore);
+      }
+      ESP.setFreeHeap(heapBefore);
+      EXPECT_EQ(Section::BuildStep::Done, step);
+      std::vector<Word> out = wordsOf(section);
+      EXPECT_TRUE(section.clearCache());
+      return out;
+    };
+    const std::vector<Word> whole = layOut(ESP.getFreeHeap());
+    const std::vector<Word> set = layOut(20 * 1024);
+    ASSERT_EQ(400u, whole.size());
+    ASSERT_EQ(400u, set.size());
+    EXPECT_TRUE(set.front().bold);
+    EXPECT_NE(whole.front().x, set.front().x) << "fixture: the first page is laid out without the rules on the card";
+    EXPECT_EQ(whole.back().x, set.back().x);
+    EXPECT_TRUE(whole.back() == set.back());
   }
-  ASSERT_EQ(400u, whole.size());
-
-  Section section(epub, 0, renderer);
-  const uint32_t heapBefore = ESP.getFreeHeap();
-  ESP.setFreeHeap(20 * 1024);
-  Section::BuildStep step = Section::BuildStep::More;
-  {
-    const host_clock::Ticking tick(1);
-    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
-      step = section.stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
-      if (section.activeBuildPageCount() > 1) ESP.setFreeHeap(heapBefore);
-    }
-  }
-  ESP.setFreeHeap(heapBefore);
-  ASSERT_EQ(Section::BuildStep::Done, step);
-  const std::vector<Word> set = wordsOf(section);
-  ASSERT_EQ(400u, set.size());
-  EXPECT_TRUE(set.front().bold);
-  EXPECT_NE(whole.front().x, set.front().x) << "fixture: the first page is laid out without the rules on the card";
-  EXPECT_EQ(whole.back().x, set.back().x);
-  EXPECT_TRUE(whole.back() == set.back());
 }
