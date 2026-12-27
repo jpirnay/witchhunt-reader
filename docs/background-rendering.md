@@ -116,13 +116,13 @@ text is on no page of the chapter costs no file and holds up no other. A step wi
 per chapter shown.
 
 A star set or taken off is written one step before (`saveChangedStars()`), without the quiet period, and between two
-slices of the chapter's own layout too, which can take minutes: it used to wait for the book to close, and a restart, a
-crash or an empty battery took every star of the session. The same step writes a damaged `bookmarks.bin` anew
-([file-formats.md](file-formats.md#per-book)). A restart and a
-screen opened over the reader save it too (`saveStateForRestart()`, `settleForScreen()`), because neither is sure to
-pass `onExit()`. A save the card refuses is told on the screen, is due again only with the next change
-(`BookmarkStore::isSaveDue()`), and is tried once more when the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) follows at the close.
-Until then a note names the book (`bookmarks-due.bin`, `GlobalBookmarkIndex::noteChange()`): after a crash or an empty
+slices of the chapter's own layout too, which can take minutes (`LookAheadGate::StarSave`: all look-ahead waits for the
+end of that layout, a save does not; one refused beside it is tried once more after it). It used to wait for the book to
+close, and a restart, a crash or an empty battery took every star of the session. The same step writes a damaged
+`bookmarks.bin` anew ([file-formats.md](file-formats.md#per-book)). A restart and a screen opened over the reader save it
+too (`saveStateForRestart()`, `settleForScreen()`), because neither is sure to pass `onExit()`. A save the card refuses
+is told on the screen, is due again only with the next change (`BookmarkStore::isSaveDue()`), and is tried once more when
+the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) follows at the close. Until then a note names the book (`bookmarks-due.bin`, `GlobalBookmarkIndex::noteChange()`): after a crash or an empty
 battery the list takes the book's bookmarks at its first use.
 
 Accepted: one slower page turn per relayout. When a star settles onto the page on screen, or off it, the reader redraws

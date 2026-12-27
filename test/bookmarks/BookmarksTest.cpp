@@ -26,6 +26,7 @@
 #include "GlobalBookmarkIndex.h"
 #include "HalStorage.h"
 #include "StoreContents.h"
+#include "activities/reader/LookAheadGate.h"
 
 // What a device's heap would be asked for by the code under test: the largest single request, and the most it holds at
 // a time. Not what the card of these tests takes to hold its files.
@@ -2395,6 +2396,67 @@ TEST_F(Bookmarks, AListTheCardDoesNotTakeIsNoted) {
   EXPECT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard({"/a.epub", kCache, "A", false}));
   EXPECT_FALSE(GLOBAL_BOOKMARKS.put());
   EXPECT_FALSE(FailedSaves::take());
+}
+
+// ---- A star set while the chapter is laid out (LookAheadGate::StarSave)
+
+// It waited for the end of the layout, minutes in a long chapter, as all look-ahead does. A reset before that took it.
+TEST_F(Bookmarks, AStarSetWhileTheChapterIsLaidOutIsSavedAtOnce) {
+  constexpr LookAheadGate::Reader kLayingOut{.hasPage = true, .isLayingOut = true};
+  static_assert(!LookAheadGate::mayLookAhead(kLayingOut));
+  BookmarkStore store;
+  store.load(kCache);
+  LookAheadGate::StarSave saves;
+  EXPECT_FALSE(saves.isDue(store, kLayingOut)) << "nothing to save";
+  ASSERT_TRUE(store.toggle(3, 4));
+  ASSERT_TRUE(saves.isDue(store, kLayingOut));
+  EXPECT_TRUE(saves.run(store, kLayingOut));
+  EXPECT_FALSE(saves.isDue(store, kLayingOut));
+  BookmarkStore afterReset;
+  afterReset.load(kCache);
+  EXPECT_TRUE(afterReset.has(3, 4));
+}
+
+// A layout holds most of the memory: what is refused beside it may go well after it, and the reader need not hear of
+// it.
+TEST_F(Bookmarks, ASaveRefusedDuringALayoutIsTriedOnceMoreAfterIt) {
+  constexpr LookAheadGate::Reader kLayingOut{.hasPage = true, .isLayingOut = true};
+  constexpr LookAheadGate::Reader kReading{.hasPage = true};
+  for (const bool worksAfterwards : {true, false}) {
+    BookmarkStore store;
+    store.load(kCache);
+    LookAheadGate::StarSave saves;
+    const size_t before = store.count();
+    store.toggle(5, static_cast<uint16_t>(before));
+    Storage.writeBudget = 0;
+    ASSERT_TRUE(saves.isDue(store, kLayingOut));
+    EXPECT_FALSE(saves.run(store, kLayingOut)) << "not to be told yet";
+    EXPECT_FALSE(saves.isDue(store, kLayingOut)) << "not slice after slice";
+    if (worksAfterwards) Storage.writeBudget = -1;
+    ASSERT_TRUE(saves.isDue(store, kReading));
+    EXPECT_TRUE(saves.run(store, kReading));
+    EXPECT_EQ(store.takeSaveFailure(), !worksAfterwards);
+    EXPECT_FALSE(saves.isDue(store, kReading)) << "once";
+    Storage.writeBudget = -1;
+    store.load(kCache);
+    EXPECT_EQ(store.count(), before + (worksAfterwards ? 1 : 0));
+  }
+}
+
+TEST_F(Bookmarks, ASaveWaitsForWhatUsesThePanelOrTheCard) {
+  BookmarkStore store;
+  store.load(kCache);
+  ASSERT_TRUE(store.toggle(3, 4));
+  const LookAheadGate::StarSave saves;
+  using Reader = LookAheadGate::Reader;
+  for (const Reader& at :
+       {Reader{}, Reader{.hasPage = true, .isSuspended = true}, Reader{.hasPage = true, .areBarsOpen = true},
+        Reader{.hasPage = true, .isPreRendering = true}, Reader{.hasPage = true, .isRefreshing = true},
+        Reader{.hasPage = true, .isDecoding = true}, Reader{.hasPage = true, .isStale = true}}) {
+    EXPECT_FALSE(saves.isDue(store, at));
+    EXPECT_FALSE(LookAheadGate::mayLookAhead(at));
+  }
+  EXPECT_TRUE(saves.isDue(store, {.hasPage = true}));
 }
 
 // ---- A damaged file

@@ -33,6 +33,7 @@
 #include "SaxParser/SaxParser.h"
 #include "src/BookmarkStore.h"
 #include "src/StarAnchoring.h"
+#include "src/activities/reader/LookAheadGate.h"
 #include "test/bookmarks/StoreContents.h"
 
 namespace fs = std::filesystem;
@@ -1001,6 +1002,44 @@ TEST(StarredPages, ManyThatFindNoPageAreLookedAtAFewAtATime) {
   EXPECT_GT(calls, 1);
   EXPECT_LT(calls, 60);
   EXPECT_EQ(from, kStars) << "every one had its turn";
+}
+
+// A long chapter is laid out for minutes, and a star set meanwhile is on the card before the end of that.
+TEST(StarredPages, OneSetWhileTheChapterIsLaidOutIsOnTheCardBeforeItsEnd) {
+  const OpenedBook book("test_wrapped_paragraphs.epub");
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section section(book.epub, kSpine, renderer);
+  BookmarkStore store;
+  store.load(book.epub->getCachePath());
+  LookAheadGate::StarSave saves;
+  const auto at = [&] { return LookAheadGate::Reader{.hasPage = true, .isLayingOut = section.hasActiveBuild()}; };
+  const host_clock::Ticking tick(1);
+  auto step = Section::BuildStep::More;
+  while (section.activeBuildPageCount() < 1) {
+    step = section.stepSectionBuild(layoutB(), /*budgetMs=*/1);
+    ASSERT_EQ(step, Section::BuildStep::More);
+  }
+  const StarAnchor anchor = StarAnchoring::forPage(section, 0);
+  ASSERT_TRUE(store.toggle(kSpine, 0, anchor));
+  ASSERT_TRUE(section.hasActiveBuild());
+  ASSERT_TRUE(saves.isDue(store, at()));
+  EXPECT_TRUE(saves.run(store, at()));
+  ASSERT_TRUE(section.hasActiveBuild()) << "the layout goes on";
+  {
+    BookmarkStore afterReset;
+    afterReset.load(book.epub->getCachePath());
+    EXPECT_TRUE(afterReset.has(kSpine, 0));
+  }
+  while (step == Section::BuildStep::More) step = section.stepSectionBuild(layoutB(), /*budgetMs=*/1);
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  ASSERT_TRUE(section.loadSectionFile(layoutB()));
+  settle(store, book.epub, &section, kSpine);
+  const auto stars = starsOf(store);
+  ASSERT_EQ(stars.size(), 1u);
+  EXPECT_EQ(stars[0].bookmark.pageNumber, 0);
+  EXPECT_EQ(stars[0].anchor.offset, anchor.offset);
+  EXPECT_FALSE(stars[0].anchor.xpath.empty()) << "named after the layout";
 }
 
 // It is due at every look, and each time a whole new file was written, only to be thrown away.

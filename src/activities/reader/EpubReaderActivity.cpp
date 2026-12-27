@@ -1504,11 +1504,15 @@ InputFirst::Press EpubReaderActivity::pressInFlight() const {
   return ReaderBuildSlice::pressInFlight(buttonEvents, pageTurnWaitingForLock_.load(std::memory_order_acquire));
 }
 
-bool EpubReaderActivity::lookAheadMayRun() const {
-  // Not under the live bars: the next change on their Layout tab would throw the work away.
-  return epub && section && readerPhase_ == ReaderPhase::READING && !backgroundWorkSuspended_ && !liveOverlayOpen() &&
-         !pendingPreRender && !usePreRenderedBuffer && !renderer.isRefreshPending() && !imageProcessingActive_ &&
-         !sectionStale();  // laid out anew first (startRelayoutBehindPreview)
+LookAheadGate::Reader EpubReaderActivity::readerAtWork() const {
+  return {.hasPage = epub && section,
+          .isLayingOut = readerPhase_ != ReaderPhase::READING,
+          .isSuspended = backgroundWorkSuspended_,
+          .areBarsOpen = liveOverlayOpen(),
+          .isPreRendering = pendingPreRender || usePreRenderedBuffer,
+          .isRefreshing = renderer.isRefreshPending(),
+          .isDecoding = imageProcessingActive_,
+          .isStale = sectionStale()};  // laid out anew first (startRelayoutBehindPreview)
 }
 
 bool EpubReaderActivity::mayArmPreRender() const {
@@ -1564,12 +1568,13 @@ void EpubReaderActivity::saveStarsOfOpenBook() {
 bool EpubReaderActivity::saveChangedStars() {
   // No quiet period as for the upkeep below: one small file, and until it is written a crash or an empty battery takes
   // the star. The naming that follows is a change of its own, and saved the same way.
-  if (!bookmarkStore.isSaveDue() || !lookAheadMayRun()) return false;
+  const auto isDue = [this] { return starSave_.isDue(bookmarkStore, readerAtWork()); };
+  if (!isDue()) return false;
   // A restart out of a render pass saves the stars too (saveStateForRestart), by way of the same new file.
   RenderLock lock(RenderLock::Mode::Try);
   // cppcheck-suppress knownConditionTrueFalse ; the render task may have changed it before the lock was taken
-  if (!lock.ownsLock() || !lookAheadMayRun()) return false;
-  saveStarsOfOpenBook();
+  if (!lock.ownsLock() || !isDue()) return false;
+  if (starSave_.run(bookmarkStore, readerAtWork())) tellBookmarkLost();
   return true;
 }
 

@@ -34,6 +34,7 @@
 #include "KOReaderAutoSync.h"
 #include "KOReaderSyncWorker.h"
 #include "LaneBeforeBuild.h"
+#include "LookAheadGate.h"
 #include "LookAheadPause.h"
 #include "OpenBookkeeping.h"
 #include "PackOffer.h"
@@ -796,6 +797,7 @@ class EpubReaderActivity final : public Activity {
 
   // Bookmarks (starred pages)
   BookmarkStore bookmarkStore;
+  LookAheadGate::StarSave starSave_;
   // How far stepStarredPages() is with the stars of a chapter layout: spine, Section::layoutFingerprint() and page
   // count. Forgotten when a star is made or a jump learns where one's text is.
   struct StarUpkeep {
@@ -1019,9 +1021,9 @@ class EpubReaderActivity final : public Activity {
   // in `expectedLayout`, the layout the chapter will be shown in (0: not known yet), else by its XPath (a chapter
   // parse). A star without an anchor goes by its page. The caller holds the render lock.
   NavigationTarget starJumpTarget(uint16_t spine, uint16_t number, uint32_t expectedLayout);
-  // The gates Background-B and the idle glyph-store step share: a section on screen in the READING phase, background
-  // work not suspended, and no pre-render, pre-rendered page, display refresh or image decode pending.
-  bool lookAheadMayRun() const;
+  // What Background-B, the idle glyph-store step and the stars wait for (LookAheadGate.h).
+  LookAheadGate::Reader readerAtWork() const;
+  bool lookAheadMayRun() const { return LookAheadGate::mayLookAhead(readerAtWork()); }
   // The image lane's step, with the RenderLock held. What it found in its window (LaneBeforeBuild::Window): Dirty when
   // it did a page's worth of work this tick (the caller then yields to the loop); Background-B may borrow only on
   // Clean or Closed. Its list is the window; during Background-C's build, the page on screen alone.
