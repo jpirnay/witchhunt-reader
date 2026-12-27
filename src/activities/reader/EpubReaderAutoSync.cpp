@@ -66,8 +66,9 @@ bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
   // the turns since: not the reader's place.
   // Nor is the page shown while the saved place is awaited: compared with it, a server's older place counts as the
   // further one, and would be written over the reader's.
-  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && !sectionStale() &&
-         !savedPlaceAwaited() && readerPhase_ == ReaderPhase::READING;
+  // Nor is a chapter without pages, one that could not be laid out: the section is on page 0, wherever the jump led.
+  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && section->pageCount > 0 &&
+         !sectionStale() && !savedPlaceAwaited() && readerPhase_ == ReaderPhase::READING;
 }
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads
@@ -81,7 +82,7 @@ KOReaderPosition EpubReaderActivity::currentKoPosition(const SyncPlace& place) c
   if (place.text) {
     pos.visibleTextOffset = *place.text;
     pos.hasVisibleTextOffset = true;
-  } else if (section) {
+  } else if (section && section->pageCount > 0) {  // else the page is one kept from the layout before
     if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(place.page))) {
       pos.visibleTextOffset = *off;
       pos.hasVisibleTextOffset = true;
