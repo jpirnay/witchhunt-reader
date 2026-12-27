@@ -269,6 +269,7 @@ add_executable(EpubPipelineTest
   LentTableLayoutTest.cpp
   GridTablePageFlowTest.cpp
   TableColumnsTest.cpp
+  StyleMemoLayoutTest.cpp
   PageLineArenaTest.cpp
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.
