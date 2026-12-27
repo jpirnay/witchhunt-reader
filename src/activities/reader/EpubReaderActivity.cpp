@@ -1538,6 +1538,7 @@ void EpubReaderActivity::noteBookmarkChanges() {
 void EpubReaderActivity::loadBookmarks() {
   noteBookmarkChanges();
   bookmarkStore.load(epub->getCachePath());
+  StarAnchoring::oweNames(bookmarkStore, *epub);
   // Nothing else says that the stars are not shown for that, or that none can be set.
   if (!bookmarkStore.wasRead()) {
     ToggleNotice::showMessage(tr(STR_BOOKMARKS_UNREADABLE), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);

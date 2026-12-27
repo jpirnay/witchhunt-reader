@@ -518,6 +518,33 @@ TEST_F(TxtState, AMovedBookmarkIsNamedOnce) {
   EXPECT_EQ(parses(reopened), 0);
 }
 
+// One that has its page but not its name yet when the reader closes, which has 3 s for the names there: it looked like
+// one tried before, in a chapter with no text, and never got one.
+TEST_F(TxtState, ABookmarkLeftWithoutANameGetsItAtTheNextOpen) {
+  writeOldBookmarks({17});
+  writeIndex();
+  ASSERT_TRUE(migrate());
+  GfxRenderer renderer;
+  Section section(epub, 1, renderer);
+  Section::BuildParams params;
+  params.viewportWidth = 460;
+  params.viewportHeight = 760;
+  ASSERT_TRUE(section.createSectionFile(params, {}, true));
+  ASSERT_TRUE(section.loadSectionFile(params));
+  {
+    BookmarkStore store;
+    store.load(cache.string());
+    ASSERT_TRUE(StarAnchoring::settleKnown(store, section, 1));
+  }
+  BookmarkStore store;
+  store.load(cache.string());
+  ASSERT_TRUE(starsOf(store).at(0).anchor.xpath.empty());
+  StarAnchoring::oweNames(store, *epub);
+  EXPECT_EQ(StarAnchoring::step(store, epub, &section, 1), StarAnchoring::Work::Parsed);
+  EXPECT_FALSE(starsOf(store).at(0).anchor.xpath.empty());
+  EXPECT_EQ(StarAnchoring::step(store, epub, &section, 1), StarAnchoring::Work::None);
+}
+
 TEST_F(TxtState, ATextThatCannotBeOpenedLeavesTheOldStateAlone) {
   writeOldBookmarks({17});
   writeOldProgress(17, pages[17], 38);

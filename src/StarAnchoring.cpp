@@ -280,6 +280,10 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
   return true;
 }
 
+void oweNames(BookmarkStore& store, const Epub& epub) {
+  if (epub.txtBook() != nullptr) store.oweNamesFrom(0);
+}
+
 bool parse(BookmarkStore& store, const Owed& owed, const std::shared_ptr<Epub>& epub, const Section* const section,
            BuildArena* const scratch) {
   const auto& [index, star, anchor] = owed.star;

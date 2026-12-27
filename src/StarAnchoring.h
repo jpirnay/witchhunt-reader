@@ -43,6 +43,11 @@ StarAnchor forPage(const Section& section, int page);
 // the end.
 bool settleKnown(BookmarkStore& store, const Section& section, int spineIndex);
 
+// After store.load(): of a text file, every star without a name is owed one, a second time if need be. Many are moved
+// there at once (TxtStateMigration), and one that got its page before its name looks like one tried before, in a
+// chapter with no text. A text file has none of those.
+void oweNames(BookmarkStore& store, const Epub& epub);
+
 // A star that takes one parse of its chapter.
 struct Owed {
   BookmarkStore::Star star;
