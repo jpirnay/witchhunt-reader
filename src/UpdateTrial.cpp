@@ -1,9 +1,13 @@
 #include "UpdateTrial.h"
 
+#include <HalStorage.h>
 #include <Logging.h>
+#include <esp_mmu_map.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
+#include <spi_flash_mmap.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -72,6 +76,61 @@ void forgive() {
   }
 }
 
+// TEST ONLY, never for master: every free page of the flash MMU taken, as a reader's font takes the last ones on a C3.
+// Regions of 100 pages may overlap one another (each starts further up, so none lies inside another); smaller rests get
+// flash pages of their own. Page 0 stays unmapped: the boot record lies in it, and a page that is mapped already is
+// found without a free one.
+class EveryMapPage {
+ public:
+  EveryMapPage() {
+    constexpr size_t kPage = 0x10000;
+    size_t rest = 110;
+    for (size_t n = 0; n < held_.size(); ++n) {
+      size_t room = 0;
+      if (esp_mmu_map_get_max_consecutive_free_block_size(
+              static_cast<mmu_mem_caps_t>(MMU_MEM_CAP_READ | MMU_MEM_CAP_8BIT), MMU_TARGET_FLASH0, &room) != ESP_OK ||
+          room < kPage) {
+        break;
+      }
+      const size_t pages = room / kPage < 100 ? room / kPage : 100;
+      const size_t first = pages == 100 ? 1 + n : rest;
+      if (pages != 100) rest += pages;
+      if (first + pages > 256) break;
+      const void* at = nullptr;
+      const esp_err_t err = spi_flash_mmap(first * kPage, pages * kPage, SPI_FLASH_MMAP_DATA, &at, &held_[n]);
+      LOG_INF("UPD", "TEST: %u pages from %u: %d", static_cast<unsigned>(pages), static_cast<unsigned>(first), err);
+      if (err != ESP_OK) break;
+      count_ = n + 1;
+    }
+  }
+  ~EveryMapPage() {
+    for (size_t n = 0; n < count_; ++n) spi_flash_munmap(held_[n]);
+  }
+  EveryMapPage(const EveryMapPage&) = delete;
+  EveryMapPage& operator=(const EveryMapPage&) = delete;
+
+ private:
+  std::array<spi_flash_mmap_handle_t, 24> held_ = {};
+  size_t count_ = 0;
+};
+
+unsigned freePages() { return static_cast<unsigned>(spi_flash_mmap_get_free_pages(SPI_FLASH_MMAP_DATA)); }
+
+bool confirmWithoutAPage() {
+  const bool oldWay = Storage.exists("/old-confirm");
+  const unsigned before = freePages();
+  bool confirmed = false;
+  unsigned during = 0;
+  {
+    const EveryMapPage none;
+    during = freePages();
+    confirmed = oldWay ? esp_ota_mark_app_valid_cancel_rollback() == ESP_OK : writeConfirmed();
+  }
+  LOG_INF("UPD", "TEST: %s, map pages free %u, then %u, then %u: %s", oldWay ? "ESP-IDF's call" : "own write", before,
+          during, freePages(), confirmed ? "confirmed" : "NOT confirmed");
+  return confirmed;
+}
+
 }  // namespace
 
 void begin() {
@@ -91,7 +150,7 @@ bool running() { return state == State::Open; }
 
 void confirm() {
   if (state != State::Open) return;
-  if (!writeConfirmed()) {
+  if (!confirmWithoutAPage()) {
     LOG_ERR("UPD", "the update could not be confirmed");
     state = State::Unconfirmed;
     return;
