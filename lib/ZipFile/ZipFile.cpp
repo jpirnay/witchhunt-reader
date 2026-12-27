@@ -491,22 +491,22 @@ int escapedByte(const char* const p, const char* const end) {
   return high < 0 || low < 0 ? -1 : high << 4 | low;
 }
 
-// Whether a name can have escapes at all: it holds more than the characters no address has to escape (RFC 3986, 2.3).
+// Whether a name can have escapes at all: it holds more than the characters no address escapes. That is RFC 3986, 2.3
+// without '~', which older encoders do escape.
 bool canBeEscaped(const std::string& target) {
   return std::any_of(target.begin(), target.end(), [](const char c) {
-    return !std::isalnum(static_cast<unsigned char>(c)) && strchr("/-._~", c) == nullptr;
+    return !std::isalnum(static_cast<unsigned char>(c)) && strchr("/-._", c) == nullptr;
   });
 }
 
 // A table-full of spine items a walk: the stat a chapter is opened with, and nothing besides.
 static_assert(sizeof(ZipFile::StatTarget) == 24, "StatTarget grew");
 
-// Hands every target that names this entry to `fill`, the targets sorted by StatTarget::before.
-// Returns how many it handed over.
+// Hands every target of that name to `fill`, the targets sorted by StatTarget::before. Returns how
+// many it handed over.
 template <typename Fill>
-int forEachTargetNamed(ZipFile::StatTarget* const begin, ZipFile::StatTarget* const end, const char* name,
-                       const uint16_t nameLen, Fill&& fill) {
-  const auto key = ZipFile::StatTarget::named(std::string_view(name, nameLen));
+int forEachTargetNamed(ZipFile::StatTarget* const begin, ZipFile::StatTarget* const end, const ZipFile::StatTarget& key,
+                       Fill&& fill) {
   int n = 0;
   for (auto* it = std::lower_bound(begin, end, key, ZipFile::StatTarget::before);
        it != end && it->hash == key.hash && it->len == key.len; ++it, ++n) {
@@ -521,6 +521,21 @@ ZipFile::StatTarget ZipFile::StatTarget::named(const std::string_view path) {
   t.hash = HashUtils::fnvHash64(path.data(), path.size());
   t.len = static_cast<uint16_t>(path.size());
   return t;
+}
+
+std::optional<ZipFile::StatTarget> ZipFile::StatTarget::unescaped(const std::string_view entry) {
+  if (entry.find('%') == std::string_view::npos) return std::nullopt;  // nearly every name
+  StatTarget t = named({});
+  bool any = false;
+  const char* const end = entry.data() + entry.size();
+  for (const char* p = entry.data(); p != end; ++t.len) {
+    const int byte = escapedByte(p, end);
+    const char c = byte >= 0 ? static_cast<char>(byte) : *p;
+    t.hash = HashUtils::fnvHash64(&c, 1, t.hash);
+    p += byte >= 0 ? 3 : 1;
+    any |= byte >= 0;
+  }
+  return any ? std::optional(t) : std::nullopt;
 }
 
 bool ZipFile::KnownEntries::add(const std::string_view name, const FileStatSlim& stat) {
@@ -912,16 +927,34 @@ int ZipFile::fillFileStats(StatTarget* const targets, const size_t count, uint8_
   serialization::BufferedFileReader in(file, window, windowBytes);
   in.seek(zipDetails.centralDirOffset);
   ZIP_SCAN_STAT_WALK();
-  int matched = 0;
-  walkCentralDirectory(in, [&](const CentralDirRecord& r) {
-    matched += forEachTargetNamed(targets, targets + count, r.name, r.nameLen, [&](StatTarget& t) {
+  int matched = 0;    // by their very names
+  int unescaped = 0;  // by what an entry's escapes stand for, where none of the very name was seen
+  const bool whole = walkCentralDirectory(in, [&](const CentralDirRecord& r) {
+    const auto fill = [&](StatTarget& t) {
       t.method = r.stat.method;
       t.compressedSize = r.stat.compressedSize;
       t.uncompressedSize = r.stat.uncompressedSize;
       t.localHeaderOffset = r.stat.localHeaderOffset;
-    });
+    };
+    const std::string_view name(r.name, r.nameLen);
+    const int named = forEachTargetNamed(targets, targets + count, StatTarget::named(name), fill);
+    matched += named;
+    if (named == 0) {
+      if (const auto key = StatTarget::unescaped(name)) {
+        unescaped += forEachTargetNamed(targets, targets + count, *key, [&](StatTarget& t) {
+          if (!t.found()) fill(t);
+        });
+      }
+    }
     return matched < static_cast<int>(count);
   });
+  if (unescaped > 0) {
+    // The part the card did not give may hold the entries of those very names: each is looked up on its own then.
+    if (!whole) {
+      for (StatTarget* t = targets; t != targets + count; ++t) t->localHeaderOffset = 0;
+    }
+    matched = static_cast<int>(std::count_if(targets, targets + count, [](const StatTarget& t) { return t.found(); }));
+  }
   if (matched > 0 && g_protectedCount.load(std::memory_order_acquire) != 0) {
     for (StatTarget* t = targets; t != targets + count; ++t) {
       if (!t->found()) continue;

@@ -4,10 +4,12 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
 
+#include "HalStorage.h"
 #include "StoredZipWriter.h"
 #include "ZipFile.h"
 
@@ -63,13 +65,14 @@ class ZipEscapedNames : public ::testing::Test {
 
 TEST_F(ZipEscapedNames, AnEntryIsFoundByTheNameItsEscapesStandFor) {
   write({"OEBPS/das%20Kapitel.xhtml", "OEBPS/Gr%C3%B6%c3%9Fe.png", "OEBPS/100%25.png", "OEBPS/a%26b.css",
-         "OEBPS/Meine%20Bilder/x%201.png", "OEBPS/no%5b1%5D.ttf"});
+         "OEBPS/Meine%20Bilder/x%201.png", "OEBPS/no%5b1%5D.ttf", "OEBPS/Teil%7E1.xhtml"});
   EXPECT_EQ(found("OEBPS/das Kapitel.xhtml"), "OEBPS/das%20Kapitel.xhtml");
   EXPECT_EQ(found("OEBPS/Größe.png"), "OEBPS/Gr%C3%B6%c3%9Fe.png");
   EXPECT_EQ(found("OEBPS/100%.png"), "OEBPS/100%25.png");
   EXPECT_EQ(found("OEBPS/a&b.css"), "OEBPS/a%26b.css");
   EXPECT_EQ(found("OEBPS/Meine Bilder/x 1.png"), "OEBPS/Meine%20Bilder/x%201.png");
   EXPECT_EQ(found("OEBPS/no[1].ttf"), "OEBPS/no%5b1%5D.ttf");
+  EXPECT_EQ(found("OEBPS/Teil~1.xhtml"), "OEBPS/Teil%7E1.xhtml") << "older encoders escape it";
   // In another case too, as a name without escapes is.
   EXPECT_EQ(found("oebps/Das kapitel.XHTML"), "OEBPS/das%20Kapitel.xhtml");
 }
@@ -127,8 +130,78 @@ TEST_F(ZipEscapedNames, ANameThatIsThereCostsNoSecondWalk) {
   EXPECT_EQ(all.entries, 1700u * 1701u / 2 + 1700u);
   // One that is not there: again only when its name could be written with escapes.
   EXPECT_EQ(cost("META-INF/encryption.xml").entries, 1701u);
-  EXPECT_EQ(cost("OEBPS/Kapitel_1~2-3.xhtml").entries, 1701u);
+  EXPECT_EQ(cost("OEBPS/Kapitel_1.2-3.xhtml").entries, 1701u);
   EXPECT_EQ(cost("OEBPS/Kapitel 1700.xhtml").entries, 2u * 1701u);
+}
+
+// The stats of many names at once (a long book's chapters), in one walk.
+class ZipEscapedNamesAtOnce : public ZipEscapedNames {
+ protected:
+  // The entries found for `wanted`, by their data's size; 0 for none.
+  std::vector<uint32_t> sizes(const std::vector<std::string>& wanted) {
+    ZipFile zip(path_);
+    std::vector<ZipFile::StatTarget> targets;
+    for (const std::string& name : wanted) targets.push_back(ZipFile::StatTarget::named(name));
+    std::sort(targets.begin(), targets.end(), ZipFile::StatTarget::before);
+    uint8_t window[1024];
+    zipScanStats() = {};
+    count_ = zip.fillFileStats(targets.data(), targets.size(), window, sizeof(window));
+    std::vector<uint32_t> out;
+    for (const std::string& name : wanted) {
+      const auto* t = ZipFile::StatTarget::find(targets.data(), targets.data() + targets.size(), name);
+      out.push_back(t != nullptr && t->found() ? t->uncompressedSize : 0);
+    }
+    return out;
+  }
+  void TearDown() override {
+    HalFile::failReadAt = -1;
+    ZipEscapedNames::TearDown();
+  }
+  int count_ = 0;
+};
+
+TEST_F(ZipEscapedNamesAtOnce, AreFoundInOneWalk) {
+  std::vector<std::string> names, wanted;
+  std::vector<uint32_t> right;
+  for (int i = 0; i < 300; i++) {
+    names.push_back("My%20Book/Kapitel%20" + std::to_string(i) + ".xhtml");
+    wanted.push_back("My Book/Kapitel " + std::to_string(i) + ".xhtml");
+    right.push_back(static_cast<uint32_t>(names.back().size()));  // an entry's data is its name
+  }
+  write(names);
+  EXPECT_EQ(sizes(wanted), right);
+  EXPECT_EQ(count_, 300);
+  EXPECT_EQ(zipScanStats().walks, 1u);
+}
+
+TEST_F(ZipEscapedNamesAtOnce, TheEntryOfThatVeryNameComesFirst) {
+  // "ab c.png" and "x.png" are there too, so that no walk ends before both spellings were seen.
+  for (const bool escapedFirst : {true, false}) {
+    write(escapedFirst ? std::vector<std::string>{"a%20b.png", "a b.png", "x.png"}
+                       : std::vector<std::string>{"a b.png", "a%20b.png", "x.png"});
+    EXPECT_EQ(sizes({"a b.png", "x.png"}), (std::vector<uint32_t>{7, 5})) << escapedFirst;
+    EXPECT_EQ(count_, 2);
+    EXPECT_EQ(sizes({"a b.png", "a%20b.png"}), (std::vector<uint32_t>{7, 9})) << escapedFirst;
+    EXPECT_EQ(sizes({"a b.png", "none.png"}), (std::vector<uint32_t>{7, 0})) << escapedFirst;
+    EXPECT_EQ(count_, 1);
+  }
+}
+
+TEST_F(ZipEscapedNamesAtOnce, NoneIsTakenFromAPartOfTheDirectory) {
+  std::vector<std::string> names = {"a%20b.png"};
+  for (int i = 100; i < 200; i++) names.push_back("img/" + std::to_string(i) + ".png");
+  names.push_back("a b.png");
+  write(names);
+  uint32_t directory = 0;
+  {
+    ZipFile zip(path_);
+    ASSERT_NE(zip.loadDetails(), nullptr);
+    directory = zip.details().centralDirOffset;
+  }
+  HalFile::failReadAt = static_cast<long>(directory + 1024);
+  EXPECT_EQ(sizes({"a b.png"}), std::vector<uint32_t>{0}) << "the entry of that very name was not read";
+  HalFile::failReadAt = -1;
+  EXPECT_EQ(sizes({"a b.png"}), std::vector<uint32_t>{7});
 }
 
 }  // namespace

@@ -3,6 +3,7 @@
 
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -65,6 +66,9 @@ class ZipFile {
     uint16_t method = 0;
 
     static StatTarget named(std::string_view path);
+    // The key of what an entry's name stands for when it has escapes ("das%20Bild.png", see isEscapedName()); none for
+    // a name without any.
+    static std::optional<StatTarget> unescaped(std::string_view entry);
     static bool before(const StatTarget& a, const StatTarget& b) {
       return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
     }
