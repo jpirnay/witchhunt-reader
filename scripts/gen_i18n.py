@@ -257,8 +257,9 @@ def pack_file_name(code: str) -> str:
 
 
 def language_packs(translations_dir: str) -> List[Tuple[str, str, bytes]]:
-    """Every language's pack but English's, from the YAML files with every key (packs serve firmware that use keys
-    this tree's code no longer does): (family folder, file name, file bytes)."""
+    """Every language's pack but English's, from the YAML files with every key: (family folder, file name, file bytes).
+    Unused keys count too, as an older firmware may show them. One taken out of the YAML files is English there once
+    that firmware loads a new pack."""
     languages, names, keys, translations, _ = load_translations(translations_dir)
     check_key_hashes(keys)
     stems = {}
