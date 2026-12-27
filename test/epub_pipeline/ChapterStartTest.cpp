@@ -639,8 +639,9 @@ TEST_F(ChapterStartTest, EveryIdNamesThePageOfItsWord) {
   for (int round = 0; round < kRounds; ++round) {
     for (const std::string& kind : kinds) {
       std::string one = kind;
-      for (size_t at = 0; (at = one.find('#', at)) != std::string::npos;)
-        one.replace(at, 1, std::to_string(made.size()));
+      for (size_t at = 0; (at = one.find('#', at)) != std::string::npos; ++at) {
+        if (at == 0 || one[at - 1] != '&') one.replace(at, 1, std::to_string(made.size()));  // not in "&#8203;"
+      }
       made.push_back(one);
       body += one + "\n";
     }
