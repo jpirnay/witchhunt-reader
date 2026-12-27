@@ -108,6 +108,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 ### Reading
 
 - **Every press turns a page.** Two quick presses while the reader was busy turned one page.
+- **Two quick page turns** with **Page Forward** set to a key of your choice could show a page with the number of the next,
+  and restart the reader at the edge of a chapter (#1450).
 - **Next and Previous Section** no longer get stuck where several entries of the table of contents share a page.
 - **"Mark as read" lasts.** Leaving the book put its old position back.
 - **Turning the reader twice in a row keeps your place** (#1316). Turned back while the chapter was still being laid out,
@@ -117,6 +119,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   saved too when you leave the book, or the reader goes to sleep, before it is ready.
 - **While a chapter is still being laid out**, the status bar names the right chapter and keeps its page count, Next and
   Previous Section work, and messages such as the name of the next profile are shown (#1329).
+- **While "Indexing" or a message such as "Empty chapter" stands on the screen**, the links and footnotes of the page
+  before no longer work (#1450). A tap could open a link that was not there any more.
 - **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the
   place you are at, and one that is cancelled or fails no longer moves you (#1328, #1429). While the chapter was still
   being laid out, the page number of the old layout was sent and saved.
@@ -237,6 +241,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Refresh Screen** in an EPUB works with the first press (#1373).
 - **A long printed page label**, such as a whole sentence, ends in "…" (#1403). It ran over the title, the clock and the
   battery in the status bar.
+- **The page under a sleep picture keeps its text size** (**Sleep Screen: Page overlay**, #1450). With **Normalize font
+  size** on, a book whose text is not at 100 % was laid out once more on the way to sleep, and stood there smaller or
+  larger than you read it.
 - **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
   light brighter than asked.
 - **BOOX Picco:** the reading light no longer flashes at start with its slide switch off.
@@ -287,6 +294,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **More than 128 font families on the card:** the font list says that it is not whole (#1391). By calculation, about
   110 families could restart the X3; the reader now reads them one by one.
 - **Paging back in a list shows every row** (#1360). In the Settings, the row before nearly every heading was passed over.
+- **The Library's Recent tab lists a book once** (#1449), also when the card failed to read the list for a moment.
 - **Sleep pictures of your own** are picked from a folder of any size, **Random** or **Sequential** (#1353). Several
   hundred of them could restart the X3 and X4 at every sleep. **Set Sleep** saves the picture you see, and when that fails
   you keep the one you had. **Sequential** starts once from the first picture after the update.
@@ -379,6 +387,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **An update of a plugin keeps what the plugin has saved** (#1399). You had to sign in again, and a plugin you had
   switched off was on again. When the power goes during the update of a plugin, a font or a language pack, the one from
   before is put back.
+- **A plugin's waiting events**, such as reading positions still to be sent, stay when memory is short (#1449). After a
+  part of them was sent, the rest could be deleted unsent.
 - **A good download is no longer called damaged when the card fails once** (#1444), be it a font, a language or a
   hyphenation pack. A cover beside a book and a font inside one are no longer kept half read.
 - **Deleting an XTC, TXT or Markdown book** leaves no folder behind when a plugin sends your reading sessions (#1400).
