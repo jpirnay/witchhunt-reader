@@ -161,10 +161,10 @@ bool EpubReaderActivity::syncAvailable() const {
   return epub && epub->hasSyncPositions() && KOREADER_STORE.hasCredentials();
 }
 
-void EpubReaderActivity::showNoSyncNotice() {
+void EpubReaderActivity::showNoSyncNotice(const StrId why) {
   ConfirmationActivity::Question question;
   question.headline = tr(STR_KOREADER_SYNC);
-  question.message = tr(STR_SYNC_NOT_FOR_TXT);
+  question.message = I18N.get(why);
   question.cancelLabel = StrId::STR_BACK;
   question.acceptLabel = StrId::STR_OK_BUTTON;
   auto notice = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::move(question));

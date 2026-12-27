@@ -66,6 +66,11 @@ struct EpubNavigationTarget {
   // before it is meant.
   using PicturePage = EpubProgressRecord::PicturePage;
   PicturePage picture;
+  // What that page begins with, where the reader saw it: another layout can put two pictures on a page or one, and the
+  // number then says another picture. Kind::VisibleOffset of a chapter laid out anew only, for no record holds it.
+  PageElementKey pictureShown;
+  // The pages of a build looked at for it so far, the last one's number.
+  mutable int pictureLookedTo = -1;
   // Kind::Page from makeSavedPage(), or that at its text (atItsText): a number of the layout it was saved in.
   bool savedPage = false;
   // The place the book was opened at: progress.bin says it already, with more than a target can, or there is none.
@@ -175,7 +180,7 @@ struct EpubNavigationTarget {
   [[nodiscard]] static bool isFirstAfterText(Section& section);
   // Kind::VisibleOffset: its page in `section`, laid out or being laid out; nullopt until the build has come past it.
   // -1 for a turn back out of the chapter. A turn reads up to six pages for it: asked once, not in a pass that
-  // repeats.
+  // repeats. For a picture it reads the pages around the one placeIn() answers, each once a build.
   std::optional<int> pageIn(Section& section) const;
 
   // Resolves the target into section.currentPage. Must be called on the render task
@@ -215,27 +220,34 @@ struct EpubNavigationTarget {
     return kind == Kind::Page && !awaitsItsText() && (!ofAnotherLayout() || page <= 0 || page < builtPages);
   }
 
-  // Kind::VisibleOffset: its page in `section`, finished or being laid out. nullopt until a build has come to it.
+  // Kind::VisibleOffset: its page in `section`, finished or being laid out, from the numbers alone: a picture's can be
+  // off where the pages hold more of them, or fewer. nullopt until a build has come to it.
   [[nodiscard]] std::optional<int> placeIn(const Section& section) const;
 
   // Where a target of Kind::VisibleOffset landed: the place in the text for as long as that page is not turned.
   struct TextPlace {
     uint32_t offset = 0;
     PicturePage picture;
+    PageElementKey pictureShown = {};
   };
   // `picture` for the page of `section` that starts at `offset`.
   static PicturePage picturePageOf(const Section& section, uint32_t offset, int page);
+  // How many pages past the expected one a picture is looked for, beside as many as came before it.
+  static constexpr int kPicturePagesOn = 8;
+  // pageIn() of a picture: the page that has pictureShown, near `estimate` (placeIn). nullopt while a build may still
+  // come to it.
+  [[nodiscard]] std::optional<int> pageOfPicture(Section& section, int estimate) const;
   // This target once the chapter in `shown`, finished or still being laid out, is given up for another layout of it
   // (an orientation, a font, a status bar of another height): the place the reader is at. `landed` is what they landed
   // on and have not turned from, `pageStart` where the page shown starts in the text; each if known.
-  [[nodiscard]] EpubNavigationTarget acrossRelayout(const Section& shown, int spineIndex,
+  [[nodiscard]] EpubNavigationTarget acrossRelayout(Section& shown, int spineIndex,
                                                     const std::optional<TextPlace>& landed,
                                                     std::optional<uint32_t> pageStart) const;
 
   // This target once the build of `given` is given up, under way or at its end, and the chapter is laid out again with
   // more memory. Lines can break elsewhere in the second layout, so a page counted in the first stands for its text, as
   // in acrossRelayout(). Any other target was not reached in the first build, and is looked for in the second.
-  [[nodiscard]] EpubNavigationTarget acrossRebuild(const Section& given, int spineIndex,
+  [[nodiscard]] EpubNavigationTarget acrossRebuild(Section& given, int spineIndex,
                                                    const std::optional<TextPlace>& landed,
                                                    std::optional<uint32_t> pageStart) const;
 

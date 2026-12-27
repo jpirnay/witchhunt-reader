@@ -27,7 +27,6 @@ class SDCardManager {
   bool mkdir(const char* path, const bool pFlag = true) { return vol->mkdir(path, pFlag); }
   bool exists(const char* path) { return vol->exists(path); }
   bool remove(const char* path) { return vol->remove(path); }
-  bool rmdir(const char* path) { return vol->rmdir(path); }
   bool rename(const char* path, const char* newPath) { return vol->rename(path, newPath); }
   // As the SDK's since Free-Ink #271: a file beside its .bak is the published save and the .bak goes; a .bak alone
   // goes back. True when nothing was left to finish.
@@ -44,21 +43,6 @@ class SDCardManager {
   bool openFileForWrite(const char*, const char* path, FsFile& file) {
     file = vol->open(path, O_RDWR | O_CREAT | O_TRUNC);
     return file.isOpen();
-  }
-  // As the SDK's: what the folder holds, folders in it first, then the folder.
-  bool removeDir(const char* path) {
-    FsFile dir = vol->open(path, O_RDONLY);
-    if (!dir || !dir.isDirectory()) return false;
-    char name[128];
-    for (FsFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
-      if (entry.getName(name, sizeof(name)) == 0) return false;
-      const std::string child = std::string(path) + "/" + name;
-      const bool folder = entry.isDirectory();
-      entry.close();
-      if (!(folder ? removeDir(child.c_str()) : vol->remove(child.c_str()))) return false;
-    }
-    dir.close();
-    return vol->rmdir(path);
   }
 
   static SDCardManager& getInstance() {

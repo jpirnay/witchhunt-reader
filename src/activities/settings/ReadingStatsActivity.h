@@ -1,5 +1,7 @@
 #pragma once
 
+#include <I18n.h>
+
 #include "ReadingStats.h"
 #include "TouchUi.h"
 #include "activities/Activity.h"
@@ -22,7 +24,8 @@ class ReadingStatsActivity final : public Activity {
   // What the screen draws, read once on entry (and again when the list may have removed books).
   // Written on the loop task under RenderLock; read by render().
   ReadingStatsStore::Summary summary_;
-  std::vector<BookReadingStats> topBooks_;  // up to three, most time first
+  std::vector<BookReadingStats> topBooks_;              // up to three, most time first
+  StrId emptyText_ = StrId::STR_READING_STATS_NO_DATA;  // what the all-time card says without any
   void loadSummary();
   // The day list (ReadingStatsDaysActivity), opened on `focusDay` (0: the newest).
   void openDays(uint16_t focusDay);

@@ -56,8 +56,8 @@ class BmpViewerActivity final : public Activity {
   // These draw and push; the caller holds the RenderLock.
   void drawPictureOrError();
   bool drawBmpImage(bool showControls = true);
-  // With savedForSleep the picture is drawn in black and white and without the button hints, and written to
-  // SleepBmp::kTempPath; whether that worked goes there. Returns whether the picture is on the panel.
+  // With savedForSleep the view changes to black and white, and the picture is written to SleepBmp::kTempPath without
+  // the button hints; whether that worked goes there. Returns whether the picture is on the panel.
   bool drawDecodedImage(bool* savedForSleep = nullptr);
   void drawError(const char* message);
   void toggleDisplayMode();

@@ -148,6 +148,15 @@ yxml_ret_t yxml_eof(yxml_t*);
  * (YXML_ATTRVAL) with that byte in data[]. */
 size_t yxml_contentrun(yxml_t*, const unsigned char* s, size_t n);
 size_t yxml_attrvalrun(yxml_t*, const unsigned char* s, size_t n);
+/* Witch Reader addition: what the next byte would belong to. */
+typedef enum {
+  YXML_INCONTENT, /* the text of an element */
+  YXML_INATTRVAL, /* an attribute's value */
+  YXML_INLITERAL, /* a comment, a CDATA section, a processing instruction or a DOCTYPE: '&' is a byte like any other */
+  YXML_INMARKUP   /* a tag outside its values, or outside the root element */
+} yxml_place_t;
+yxml_place_t yxml_place(const yxml_t*);
+
 /* The rest of an element or attribute name; each byte would have been a yxml_parse() call returning YXML_OK. */
 size_t yxml_namerun(yxml_t*, const unsigned char* s, size_t n);
 

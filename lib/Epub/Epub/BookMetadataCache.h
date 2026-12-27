@@ -165,6 +165,7 @@ class BookMetadataCache {
   // so even moderate books (e.g. 105 spine items) take the O(n·log m) batch path instead of
   // O(n·m) per-item scans.
   static constexpr uint16_t LARGE_SPINE_THRESHOLD = 16;
+  bool spineSizesUnread_ = false;  // see spineSizesUnread()
 
   // A spine record in book.bin: the href, then BOOK_SPINE_FIXED_BYTES of cumulativeSize, tocIndex
   // and the ZIP stat, read in one call. The spine temp file's records stop after tocIndex.
@@ -231,6 +232,9 @@ class BookMetadataCache {
   // themselves.
   bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata, BuildArena* scratch = nullptr,
                     BookFormat format = BookFormat::Epub);
+  // True when the card did not give the archive's directory for some spine item: its size in the book.bin just written
+  // is 0, which places every page behind it at the wrong share of the book.
+  bool spineSizesUnread() const { return spineSizesUnread_; }
 
   // True when the spine/TOC cache file (book.bin) already exists for this cachePath,
   // i.e. load() can read it instead of rebuilding. Cheap (a single Storage.exists).

@@ -9,6 +9,7 @@
 #include <iterator>
 
 #include "ReadingStatsBookDetailActivity.h"
+#include "ReadingStatsText.h"
 #include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
 #include "util/ListRowCache.h"
@@ -54,18 +55,17 @@ void ReadingStatsBookListActivity::onTabSelected(const int slot) {
   showOrder(std::move(prepared_));
 }
 
-ReadingStatsStore::Summary ReadingStatsBookListActivity::readOrder(const int slot) const {
-  ReadingStatsStore::Summary summary;
-  const auto order = kTabOrders[static_cast<size_t>(slot)];
-  if (READING_STATS.querySummary(summary, /*withIndex=*/true, order) != ReadingStatsStore::ReadResult::Ok) {
-    summary.index.clear();
-  }
-  return summary;
+ReadingStatsBookListActivity::Order ReadingStatsBookListActivity::readOrder(const int slot) {
+  Order order;
+  order.result = READING_STATS.querySummary(order.summary, /*withIndex=*/true, kTabOrders[static_cast<size_t>(slot)]);
+  if (order.result != ReadingStatsStore::ReadResult::Ok) order.summary.index.clear();
+  return order;
 }
 
-void ReadingStatsBookListActivity::showOrder(ReadingStatsStore::Summary&& summary) {
-  index_ = std::move(summary.index);
-  indexSeq_ = summary.seq;
+void ReadingStatsBookListActivity::showOrder(Order&& order) {
+  index_ = std::move(order.summary.index);
+  indexSeq_ = order.summary.seq;
+  emptyText_ = noStatsText(order.result);
   rows_.clear();
   rowsFirst_ = 0;
   // Keep the selection on a row that still exists: the detail screen may have removed the last
@@ -77,10 +77,10 @@ void ReadingStatsBookListActivity::showOrder(ReadingStatsStore::Summary&& summar
 }
 
 void ReadingStatsBookListActivity::rebuildIndex() {
-  ReadingStatsStore::Summary summary = readOrder(selectedTab());
+  Order order = readOrder(selectedTab());
   {
     RenderLock lock(*this);
-    showOrder(std::move(summary));
+    showOrder(std::move(order));
   }
   requestUpdate();
 }
@@ -91,15 +91,18 @@ int ReadingStatsBookListActivity::windowRows() const {
   return drawn > 1 ? drawn : kOpeningRows;
 }
 
-bool ReadingStatsBookListActivity::readRows(const int first, const int page,
-                                            std::vector<BookReadingStats>& rows) const {
+ReadingStatsStore::ReadResult ReadingStatsBookListActivity::readRows(const int first, const int page,
+                                                                     std::vector<BookReadingStats>& rows) const {
   const int last = std::min(first + page, static_cast<int>(index_.size()));
   const auto count = static_cast<size_t>(std::max(0, last - first));
   const auto result = READING_STATS.queryBooksAt(index_, static_cast<size_t>(first), count, indexSeq_, rows);
-  if (result == ReadingStatsStore::ReadResult::Stale) return false;
-  if (result != ReadingStatsStore::ReadResult::Ok) rows.assign(count, BookReadingStats{});
+  if (result != ReadingStatsStore::ReadResult::Ok) {
+    // Rows without a name: the list says why (provideRow), beside the time, which the index has.
+    rows.assign(count, BookReadingStats{});
+    for (size_t i = 0; i < count; ++i) rows[i].totalSeconds = index_[static_cast<size_t>(first) + i].totalSeconds;
+  }
   for (BookReadingStats& row : rows) row.days.clear();  // a row shows title, author, time and the finished mark
-  return true;
+  return result;
 }
 
 // Loop task only. `windowTop` is where the next render starts as far as the loop task knows: the
@@ -115,21 +118,20 @@ void ReadingStatsBookListActivity::ensureRowsFor(const int selected, const int w
 
   ListRowCache::Range range = ListRowCache::toDecode(static_cast<int>(index_.size()), row, windowTop, drawn);
   std::vector<BookReadingStats> rows;
-  if (!readRows(range.first, range.last - range.first, rows)) {
-    // The history changed under the list. Take the order again, once.
+  auto result = readRows(range.first, range.last - range.first, rows);
+  if (result == ReadingStatsStore::ReadResult::Stale) {
+    // The history changed under the list. Take the order again, once. Rows that still do not read are held as they are
+    // rather than read again on every tick; the next window that leaves them reads afresh.
     rebuildIndex();
     if (index_.empty()) return;
     row = std::max(0, activeNav().selected.load());
     range = ListRowCache::toDecode(static_cast<int>(index_.size()), row, windowTop, drawn);
-    if (!readRows(range.first, range.last - range.first, rows)) {
-      // Still changing. Hold blank rows rather than read again on every tick; the next window
-      // that leaves them reads afresh.
-      rows.assign(static_cast<size_t>(range.last - range.first), BookReadingStats{});
-    }
+    result = readRows(range.first, range.last - range.first, rows);
   }
   {
     RenderLock lock(*this);
     rows_ = std::move(rows);
+    rowsResult_ = result;
     rowsFirst_ = range.first;
   }
   requestUpdate();
@@ -190,7 +192,10 @@ void ReadingStatsBookListActivity::provideRow(void* ctx, const uint16_t index, f
   // Title is the primary label; fall back to docId so a row without metadata is still
   // recognizable. Finished books get a leading checkmark so completions stand out.
   const std::string& name = row->title.empty() ? row->docId : row->title;
-  if (row->finishedCount > 0) {
+  if (name.empty()) {
+    item.label =
+        self->rowsResult_ == ReadingStatsStore::ReadResult::Stale ? "…" : I18N.get(noStatsText(self->rowsResult_));
+  } else if (row->finishedCount > 0) {
     const int written = snprintf(self->labelBuf_, sizeof(self->labelBuf_), "✓ %s", name.c_str());
     if (written >= static_cast<int>(sizeof(self->labelBuf_))) {
       // Cut on a character boundary, never inside a multi-byte one.
@@ -213,7 +218,7 @@ void ReadingStatsBookListActivity::buildScreen(UiScreen& screen) {
   screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
 
   if (index_.empty()) {
-    screen.centeredText(tr(STR_READING_STATS_NO_DATA), screen.theme().bodyText);
+    screen.centeredText(I18N.get(emptyText_), screen.theme().bodyText);
     return;
   }
 

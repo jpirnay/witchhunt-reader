@@ -12,6 +12,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <MyanmarScript.h>
+#include <SaxParser/HtmlEntities.h>
 #include <SaxParser/SaxParser.h>
 #include <Utf8.h>
 #include <esp_heap_caps.h>
@@ -32,7 +33,6 @@
 #include "../VerticalDraw.h"
 #include "../converters/ImageDecoderFactory.h"
 #include "../converters/ImageToFramebufferDecoder.h"
-#include "../htmlEntities.h"
 #include "HtmlDirectionality.h"
 
 namespace {
