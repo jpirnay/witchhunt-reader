@@ -25,7 +25,9 @@ struct ChapterJump {
   static ChapterJump toEntry(const Epub& epub, int spine, const Section* section, int entry);
   // To the entry after or before `entry`, the one the reader is in (entryAt). To `entry` itself, forward, from a page
   // before its own: what a file has before the place its first entry names counts as that entry's. nullopt when it has
-  // no page to go to.
+  // no page to go to. `restToCome`: `section` is of a file cut short, and entered anew it is laid out again, so its
+  // chapters behind the cut are not passed. Without that the step goes on in the next file.
   static std::optional<ChapterJump> toNeighbour(const Epub& epub, int spine, const Section* section,
-                                                const EpubNavigationTarget& target, int entry, bool forward);
+                                                const EpubNavigationTarget& target, int entry, bool forward,
+                                                bool restToCome);
 };
