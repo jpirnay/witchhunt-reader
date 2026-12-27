@@ -430,13 +430,13 @@ std::optional<int> EpubNavigationTarget::pageOfPicture(Section& section, const i
   const int until = std::min(last, furthest);
   // The nearest one first: a picture can be there twice.
   for (int step = 0; estimate - step / 2 >= first || estimate + step / 2 <= until; ++step) {
-    const int page = step % 2 == 0 ? estimate + step / 2 : estimate - step / 2 - 1;
-    if (page < first || page > until || page <= pictureLookedTo) continue;
-    const auto read = readPage(section, page);
+    const int candidate = step % 2 == 0 ? estimate + step / 2 : estimate - step / 2 - 1;
+    if (candidate < first || candidate > until || candidate <= pictureLookedTo) continue;
+    const auto read = readPage(section, candidate);
     if (!read) return estimate;
     if (!PageLook(*read, pictureShown).found) continue;
-    if (page != estimate) LOG_DBG("ERS", "The picture shown is on page %d, not %d", page + 1, estimate + 1);
-    return page;
+    if (candidate != estimate) LOG_DBG("ERS", "The picture shown is on page %d, not %d", candidate + 1, estimate + 1);
+    return candidate;
   }
   if (text || last >= furthest) return estimate;
   pictureLookedTo = last;
@@ -470,7 +470,7 @@ EpubNavigationTarget EpubNavigationTarget::acrossRelayout(Section& shown, const 
     t.picture = byPicture ? landed->picture : picturePageOf(shown, t.visibleOffset, shown.currentPage);
     if (byPicture) t.pictureShown = landed->pictureShown;
     if (t.picture.number >= 0 && t.pictureShown.kind == 0) {
-      if (const auto page = readPage(shown, shown.currentPage)) t.pictureShown = PageLook(*page).first;
+      if (const auto read = readPage(shown, shown.currentPage)) t.pictureShown = PageLook(*read).first;
     }
   } else if (const auto paragraph =
                  building ? std::nullopt : shown.getParagraphIndexForPage(static_cast<uint16_t>(shown.currentPage))) {
