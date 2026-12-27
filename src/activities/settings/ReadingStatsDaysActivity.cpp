@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "ReadingStats.h"
+#include "ReadingStatsText.h"
 #include "components/BookProgressPresentation.h"
 #include "components/DateNames.h"
 #include "components/UITheme.h"
@@ -14,12 +15,14 @@ namespace fui = freeink::ui;
 
 void ReadingStatsDaysActivity::onEnter() {
   ReadingStatsStore::Summary summary;
-  if (READING_STATS.querySummary(summary) != ReadingStatsStore::ReadResult::Ok) summary.globalDays.clear();
+  const auto result = READING_STATS.querySummary(summary);
+  if (result != ReadingStatsStore::ReadResult::Ok) summary.globalDays.clear();
   const uint16_t today = currentLocalDayIndex();
   struct tm now{};
   {
     RenderLock lock(*this);
     days_ = std::move(summary.globalDays);
+    emptyText_ = noStatsText(result);
     thisYear_ = localDateOfDayIndex(today, now) ? now.tm_year : -1;
   }
   UiListActivity::onEnter();
@@ -60,7 +63,7 @@ void ReadingStatsDaysActivity::provideRow(void* ctx, const uint16_t index, fui::
 void ReadingStatsDaysActivity::buildScreen(UiScreen& screen) {
   layoutListArea(screen);
   if (days_.empty()) {
-    screen.centeredText(tr(STR_READING_STATS_NO_DATA), screen.theme().bodyText);
+    screen.centeredText(I18N.get(emptyText_), screen.theme().bodyText);
     return;
   }
   fui::ListProps props = listProps(screen);

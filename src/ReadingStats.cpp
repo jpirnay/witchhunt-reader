@@ -734,7 +734,16 @@ ReadingStatsStore::ReadResult ReadingStatsStore::queryBook(const std::string& do
   out.pooledPace = pooledPaceOf(*meta);
   const size_t index = meta->find(key);
   if (index == kEntryCount) return ReadResult::Ok;
-  readBook(file, meta->entry(index), image.get(), out.book);
+  switch (readBook(file, meta->entry(index), image.get(), out.book)) {
+    case BookRead::Ok:
+      break;
+    case BookRead::Damaged:
+      out.record = ReadResult::Corrupt;
+      break;
+    case BookRead::IoError:
+      out.record = ReadResult::IoError;
+      break;
+  }
   out.found = true;
   return ReadResult::Ok;
 }
