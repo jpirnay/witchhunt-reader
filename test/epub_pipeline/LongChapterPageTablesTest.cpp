@@ -208,14 +208,8 @@ TEST(LongChapterPageTables, ARefusedChunkStopsTheBuildWithBothTablesInStep) {
   EXPECT_GT(previousPages, 0) << "no round got far enough to keep a page";
 }
 
-// The chapter-scaled tables whose entries the chapter can do without -- printed-page labels and,
-// when the anchor spill will not open, the resident anchors -- stay std containers, grown only
-// when the heap has the block (heapReserveFor). On a heap without it the entries past that point
-// are dropped and the section is marked simplified; the chapter itself builds whole. Unguarded,
-// the growth went through the throwing operator new, an abort on the device.
-
-TEST(LongChapterPageTables, PrintedPageLabelsPastTheHeapAreDroppedNotTheChapter) {
-  // One printed-page marker per paragraph: the label pool reaches ~12 KB.
+TEST(LongChapterPageTables, PrintedPageLabelsNeedNoHeap) {
+  // One printed-page marker per paragraph: held in memory they were 12 KB, and 67 KB once the chapter was open.
   std::string body;
   for (int i = 0; i < kParagraphs; ++i) {
     body += "<p><span epub:type=\"pagebreak\" title=\"" + std::to_string(i + 1) + "\"/>" + word(i) + "</p>\n";
@@ -250,12 +244,14 @@ TEST(LongChapterPageTables, PrintedPageLabelsPastTheHeapAreDroppedNotTheChapter)
   bool simplified = true;
   EXPECT_EQ(lastLabel(0, 200 * 1024, simplified), kParagraphs) << "with the heap, every label is kept";
   EXPECT_FALSE(simplified);
-  // An 8 KB largest block: the pool doubles to 7,680 bytes and no further.
-  const int kept = lastLabel(1, 8 * 1024, simplified);
-  EXPECT_GT(kept, 0);
-  EXPECT_LT(kept, kParagraphs);
-  EXPECT_TRUE(simplified) << "the dropped labels are latched in the status byte";
+  EXPECT_EQ(lastLabel(1, 8 * 1024, simplified), kParagraphs) << "an 8 KB largest block";
+  EXPECT_FALSE(simplified);
 }
+
+// The resident anchors, held when the anchor spill will not open, stay a std container, grown only
+// when the heap has the block (heapReserveFor). On a heap without it the entries past that point
+// are dropped and the section is marked simplified; the chapter itself builds whole. Unguarded,
+// the growth went through the throwing operator new, an abort on the device.
 
 TEST(LongChapterPageTables, ResidentAnchorsPastTheHeapAreDroppedNotTheChapter) {
   constexpr int kAnchors = 100;
