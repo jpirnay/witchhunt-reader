@@ -668,24 +668,34 @@ TEST(RelayoutKeepsPlace, APlaceInAnUnfinishedChapterCarriesItsEstimatedLength) {
 }
 
 // The last page so far is not the chapter's last while text is to come: taken for it in the book's last chapter, the
-// status bar said 100 % there.
+// status bar said 100 % there. A chapter of under a hundred pages, long enough to be read a hundredth at a time.
 TEST(RelayoutKeepsPlace, AnUnfinishedChapterIsLongerThanItsPagesSoFar) {
-  TurnedReader reader("longer");
-  reader.section.reset();
-  reader.target = EpubNavigationTarget::makePage(0);
-  int asked = 0;
+  std::string body;
+  for (int paragraph = 0; paragraph < 240; ++paragraph) {
+    body += "<p>";
+    for (int word = 0; word < 100; ++word) body += "word ";
+    body += "</p>\n";
+  }
+  const auto epub = syntheticBook(emptyDir("longer"), 0, body);
+  GfxRenderer renderer;
+  Section section(epub, 0, renderer);
   int atItsEnd = 0;
-  reader.buildSidewaysUntil([&](const Section& s) {
-    const bool more = s.activeBuildPercent() < 100;
-    if (more && s.activeBuildPageCount() > 0) {
-      ++asked;
-      if (s.estimatedTotalPages() <= s.activeBuildPageCount()) ++atItsEnd;
+  int roundedDown = 0;
+  auto step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = section.stepSectionBuild(params(), /*budgetMs=*/1);
+      const int percent = section.activeBuildPercent();
+      const int soFar = section.hasActiveBuild() ? section.activeBuildPageCount() : 0;
+      if (soFar == 0 || percent <= 0 || percent >= 100) continue;
+      if (section.estimatedTotalPages() <= soFar) ++atItsEnd;
+      if (soFar * 100 / percent <= soFar) ++roundedDown;
     }
-    return s.activeBuildPercent() >= 95;
-  });
-  ASSERT_FALSE(HasFatalFailure());
-  EXPECT_GT(asked, 5);
-  EXPECT_EQ(atItsEnd, 0) << "of " << asked;
+  }
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  EXPECT_GT(roundedDown, 0) << "fixture: rounded down, no estimate of its " << section.pageCount << " pages is short";
+  EXPECT_EQ(atItsEnd, 0);
 }
 
 // A sync asked for while the chapter is laid out anew, from the menu the change was made in, sends the text of the page
