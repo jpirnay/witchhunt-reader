@@ -114,13 +114,17 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A long press on Confirm says why a book cannot be synced** (#1416): it is a text file, or no KOReader account is set
   up. It did nothing. Reported by notoriouslab.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
-  (#1311).
+  (#1311). The page you left shows first; the better version is made while you read it, and the next page turn goes into
+  it (#1441).
 - **A chapter with an error in its markup** is shown up to the error (#1340). The last page before it was lost, with the
   rows of a table still open there, and a chapter with the error on its first page did not open. The text after the error
   stays missing.
 - **A plain "&" or a character written as `&eacute;` no longer ends anything** (#1397). At "AT&T" the chapter ended, at
   "Q&A" the table of contents, and a book titled "Tom & Jerry" did not open. A picture whose description held such a
   character was missing.
+- **Books whose file names are escaped inside the EPUB as well**, such as `das%20Kapitel.xhtml`, open whole (#1440).
+  Chapters, the table of contents, styles, pictures and fonts with such names were missing. In some copy-protected books
+  a chapter showed scrambled text, because its name was spelled in two ways or stood there twice.
 - **A chapter keeps its pages until a better layout is on the card** (#1398). When laying it out again failed, or the
   power went, the pages were gone. A chapter without its book's style for want of memory was laid out anew at every
   entry.
@@ -131,6 +135,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   stops at 99 %, and the finished-book screen does not come.
 - **A read that the card fails once no longer leaves a gap in a book** (#1420, #1423). A picture, the cover, the styles or
   a chapter's name was then missing for good, and a copy-protected book could show scrambled text.
+- **A card error in the list of a book's pictures** no longer hangs the reader (#1437). It did so again each time the
+  chapter was laid out.
 - **A chapter spread over several files keeps its name** in the status bar, the bookmarks and the search (#1385). Next
   and Previous Section went back or skipped chapters there.
 - **A book with thousands of chapters opens with little memory too** (#1387). Where it ran out, the reader restarted at
@@ -174,7 +180,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **The reader bars over a picture page** no longer let the picture shine through.
 - **A font picked on the Layout tab** is kept when the reader goes to sleep or Home with the bars still open.
 - **A bookmark is saved as soon as you set it** (#1348). It went to the card when the book was closed, and a restart, a
-  crash or an empty battery before that lost every bookmark of the session. A book holds up to 1,000 bookmarks.
+  crash or an empty battery before that lost every bookmark of the session.
+- **A book can have as many bookmarks as you like** (#1431), up to 65,535 instead of 1,000. They stay on the card; held in
+  memory, 600 of them nearly filled that of an X3. With 5,000, setting one takes about 2 s on the Murphy M3. A damaged
+  bookmarks file is kept beside the new one, with `.unread` behind its name, and the reader says so.
 - **A bookmark set while its chapter is still being laid out** stays with its text (#1404). When you closed the book or
   changed the text size before that was done, it could end up on another page.
 - **The list of all bookmarks** has room for any number of books and bookmarks (#1390). From 1,000 books with bookmarks on
@@ -346,6 +355,11 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Sync Time:** Retry works after a failure (#1367).
 - **A settings file of more than 50,000 bytes** is kept beside the new one (#1389). The next save wrote the defaults
   over it.
+- **An update of a plugin keeps what the plugin has saved** (#1399). You had to sign in again, and a plugin you had
+  switched off was on again. When the power goes during the update of a plugin, a font or a language pack, the one from
+  before is put back.
+- **A good download is no longer called damaged when the card fails once** (#1444), be it a font, a language or a
+  hyphenation pack. A cover beside a book and a font inside one are no longer kept half read.
 - **Deleting an XTC, TXT or Markdown book** leaves no folder behind when a plugin sends your reading sessions (#1400).
   Folders left before go with **Settings → System → Clear Reading Cache**.
 - **Bluetooth remotes that report only presses** have every press counted (#1369). The reader recognises such a remote
@@ -384,6 +398,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   may want to.
 - **Going back to 2.58** also loses which profile a book uses, but not the book's own settings. A book whose settings went
   into a profile is shown with the global settings there.
+- **Going back to 2.58** with more than 1,000 bookmarks in a book: 2.58 takes that book for one without bookmarks and
+  writes over them when you set a new one there.
 - **Going back to 2.50 or 2.51** shows the weather descriptions in English once a new language pack is loaded.
 - **A book renamed from `.txt` to `.md`** or back starts at its first page.
 - **X4 Classic:** the battery percentage may jump once after the update.
