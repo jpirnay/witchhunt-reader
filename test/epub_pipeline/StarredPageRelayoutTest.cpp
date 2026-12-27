@@ -8,6 +8,7 @@
 //   1. the star is on the page whose window of visible text holds the text its page started with;
 //   2. it now counts in the new layout, so the work is done once;
 //   3. a star with no anchor (older firmware) keeps its page, as before.
+#include <Arduino.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -478,8 +479,9 @@ TEST_P(StarredPageRelayout, TheMappingsWorkInALentRegion) {
   EXPECT_GT(arena.highWater(), SaxParser::stateBytes(SaxParser::Profile::Lean));
 }
 
-// A page starred while its chapter was still being built: the build's file has no offset table yet, so the star has
-// its layout and page only. Once the build is done, the table gives its offset, its text is named, and it counts.
+// A page starred while its chapter was still being built, by a firmware that did not ask the build where the page
+// starts: the star has its layout and page only. Once the build is done, the table gives its offset, its text is named,
+// and it counts.
 TEST(StarredPageDuringABuild, GetsItsTextOnceTheBuildIsDone) {
   const auto work = fs::temp_directory_path() / ("starred_page_building_" + std::to_string(::getpid()));
   fs::remove_all(work);
@@ -495,7 +497,7 @@ TEST(StarredPageDuringABuild, GetsItsTextOnceTheBuildIsDone) {
   ASSERT_GT(section.pageCount, 1);
   const auto page = static_cast<uint16_t>(section.pageCount - 1);
 
-  StarAnchor building;  // what StarAnchoring::forPage() gives while the build runs
+  StarAnchor building;
   building.layout = section.layoutFingerprint();
   building.nameOwed = true;
   BookmarkStore store;
@@ -508,6 +510,77 @@ TEST(StarredPageDuringABuild, GetsItsTextOnceTheBuildIsDone) {
   EXPECT_FALSE(store.getAnchors()[0].xpath.empty());
   EXPECT_EQ(store.getAnchors()[0].pageCount, section.pageCount);
   fs::remove_all(work);
+}
+
+// The build a star was made in need not come to its end: the book is closed, or the font size changed, while the
+// chapter is still being laid out. Its page number belongs to a layout nobody finishes, so the star has its text from
+// the build itself.
+TEST(StarredPageDuringABuild, StaysOnItsTextWhenThatBuildIsGivenUp) {
+  const auto work = fs::temp_directory_path() / ("starred_page_given_up_" + std::to_string(::getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const auto open = [&](const char* const cache) {
+    auto epub =
+        std::make_shared<Epub>(std::string(CORPUS_DIR) + "/test_wrapped_paragraphs.epub", (work / cache).string());
+    EXPECT_TRUE(epub->load(true));
+    epub->setupCacheDir();
+    return epub;
+  };
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  std::vector<uint32_t> offsets;  // of the pages of the finished chapter, in a cache of its own
+  {
+    Section whole(open("whole"), kSpine, renderer);
+    ASSERT_TRUE(whole.createSectionFile(layoutA(), {}, true));
+    ASSERT_TRUE(whole.loadSectionFile(layoutA()));
+    for (uint16_t page = 0; page < whole.pageCount; ++page) {
+      offsets.push_back(whole.getVisibleTextOffsetForPage(page).value_or(StarAnchor::kNoOffset));
+    }
+  }
+  ASSERT_GT(offsets.size(), 2u);
+
+  auto epub = open("book");
+  uint16_t starred = 0;
+  {
+    BookmarkStore store;
+    store.load(epub->getCachePath());
+    Section section(epub, kSpine, renderer);
+    const host_clock::Ticking tick(1);
+    // The pages there are so far. Two will do: the second does not start the chapter, so its offset is not 0.
+    while (starred < 2) {
+      ASSERT_EQ(section.stepSectionBuild(layoutA(), /*budgetMs=*/1), Section::BuildStep::More);
+      for (; starred < section.activeBuildPageCount() && starred < offsets.size(); ++starred) {
+        const StarAnchor anchor = StarAnchoring::forPage(section, starred);
+        EXPECT_EQ(anchor.offset, offsets[starred]) << "page " << starred;
+        EXPECT_EQ(anchor.pageCount, 0) << "not known before the end";
+        ASSERT_TRUE(store.toggle(kSpine, starred, anchor));
+      }
+    }
+    section.abortSectionBuild();
+    while (StarAnchoring::parseNext(store, epub, nullptr, -1) == StarAnchoring::Work::Parsed) {
+    }
+    store.save();
+  }
+
+  BookmarkStore store;
+  store.load(epub->getCachePath());
+  ASSERT_EQ(store.getAll().size(), starred);
+  Section section(epub, kSpine, renderer);
+  ASSERT_TRUE(section.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(section.loadSectionFile(layoutB()));
+  ASSERT_GT(section.pageCount, offsets.size()) << "smaller pages";
+  while (StarAnchoring::step(store, epub, &section, kSpine) != StarAnchoring::Work::None) {
+  }
+  for (size_t i = 0; i < store.getAll().size(); ++i) {
+    const uint16_t page = store.getAll()[i].pageNumber;
+    EXPECT_LE(section.getVisibleTextOffsetForPage(page).value_or(UINT32_MAX), offsets[i]) << "star " << i;
+    if (page + 1 < section.pageCount) {
+      EXPECT_GT(section.getVisibleTextOffsetForPage(page + 1).value_or(0), offsets[i]) << "star " << i;
+    }
+    EXPECT_EQ(store.getAnchors()[i].layout, section.layoutFingerprint()) << "star " << i;
+  }
+  std::error_code ec;
+  fs::remove_all(work, ec);
 }
 
 // A star whose text was not named before the book closed, opened by a firmware with another section format and in

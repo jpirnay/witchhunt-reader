@@ -30,15 +30,6 @@ name before it was ever opened then opens at that place. Deleting the `.bak` fil
 - Where: `BookRelocation::bookMoved()` (`src/BookRelocation.cpp`).
 - Next step: keep the book's size with the waiting place and compare it at the first open.
 
-## Folders under two names: what #1379 leaves
-
-Planned for: 2.61.
-
-- The reading places of the books under a deleted second name of a folder stay on the card, unused.
-- After a power cut in the very last step of a folder's rename the folder has one name and keeps the mark of two.
-  Deleting it later does not free its space until a computer checks the card.
-- A WebDAV client that deletes a folder file by file still empties both names ([file-transfer.md](file-transfer.md)).
-
 ## No host test for a new spelling of a name
 
 Planned for: 2.61. A book sent as `A.epub` where the card has `a.epub` keeps its reading place. USB Transfer and WebDAV

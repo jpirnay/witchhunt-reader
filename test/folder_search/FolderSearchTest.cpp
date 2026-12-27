@@ -37,7 +37,10 @@ class FolderSearchTest : public ::testing::Test {
     fs::remove_all(root_);
     fs::create_directories(root_);
   }
-  void TearDown() override { fs::remove_all(root_); }
+  void TearDown() override {
+    HalFile::cutListings.clear();
+    fs::remove_all(root_);
+  }
 
   void file(const std::string& rel) const {
     const fs::path path = fs::path(root_) / rel;
@@ -99,6 +102,19 @@ TEST_F(FolderSearchTest, TheFileFoundIsReported) {
 TEST_F(FolderSearchTest, AnEmptyFolderHasNone) {
   folder("Empty");
   EXPECT_FALSE(FolderSearch::anyBelow(at("Empty"), rules()));
+}
+
+// A folder the card does not read to its end may hold a book: it stays in the Books tab, and nothing is noted about it.
+TEST_F(FolderSearchTest, AFolderNotReadToItsEndIsKept) {
+  file("Author/cover.jpg");
+  file("Author/Series/cover.jpg");
+  Memo memo;
+  HalFile::cutListings[at("Author/Series")] = 0;
+  EXPECT_TRUE(FolderSearch::anyBelow(at("Author"), rules(&memo)));
+  EXPECT_TRUE(memo.foundNone.empty());
+  HalFile::cutListings.clear();
+  EXPECT_FALSE(FolderSearch::anyBelow(at("Author"), rules(&memo)));
+  EXPECT_EQ(memo.foundNone.size(), 2u);
 }
 
 // What a folder emptied of its books by a PC sync keeps: covers, sidecars, empty subfolders.

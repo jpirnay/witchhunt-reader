@@ -152,7 +152,7 @@ none and says nothing. Found by reading the code; nobody has reported it.
 - Where: `BookmarkStore::toggle()` (`src/BookmarkStore.h`) logs it and answers `false`, which also means "bookmark
   removed".
 - Next step: an answer of three kinds (set, removed, no room), and a message for the third.
-  [Bookmarks read by window](lists-from-the-card/bookmarks-of-the-open-book-are-held-whole.md) would lift the limit, but
+  [Bookmarks read by window](lists-from-the-card/a-books-own-bookmarks-are-held-whole.md) would lift the limit, but
   not the case of a full memory.
 
 ## The printed page on the sleep screen can come from another layout

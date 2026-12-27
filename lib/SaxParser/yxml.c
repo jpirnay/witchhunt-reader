@@ -1004,6 +1004,37 @@ yxml_ret_t yxml_eof(yxml_t* x) {
   return YXML_OK;
 }
 
+/* Witch Reader addition, not in upstream yxml. */
+yxml_place_t yxml_place(const yxml_t* x) {
+  switch (x->state) {
+    case YXMLS_misc2:
+      return YXML_INCONTENT;
+    case YXMLS_attr3:
+      return YXML_INATTRVAL;
+    case YXMLS_cd0:
+    case YXMLS_cd1:
+    case YXMLS_cd2:
+    case YXMLS_comment0:
+    case YXMLS_comment1:
+    case YXMLS_comment2:
+    case YXMLS_comment3:
+    case YXMLS_comment4:
+    case YXMLS_dt0:
+    case YXMLS_dt1:
+    case YXMLS_dt2:
+    case YXMLS_dt3:
+    case YXMLS_dt4:
+    case YXMLS_pi0:
+    case YXMLS_pi1:
+    case YXMLS_pi2:
+    case YXMLS_pi3:
+    case YXMLS_pi4:
+      return YXML_INLITERAL;
+    default:
+      return YXML_INMARKUP;
+  }
+}
+
 /* Witch Reader addition, not in upstream yxml: the two run functions below.
  *
  * Each takes the bytes at s that yxml_parse() would answer one at a time with a one-byte YXML_CONTENT (element

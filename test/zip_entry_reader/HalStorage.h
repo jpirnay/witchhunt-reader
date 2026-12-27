@@ -699,6 +699,12 @@ class HalStorage {
     std::error_code ec;
     return std::filesystem::is_directory(path, ec) && std::filesystem::remove(path, ec);
   }
+  enum class FolderRemoval : uint8_t { Removed, NotEmpty, Failed };
+  FolderRemoval removeFolder(const char* path) {
+    if (rmdir(path)) return FolderRemoval::Removed;
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) ? FolderRemoval::NotEmpty : FolderRemoval::Failed;
+  }
   using oflag_t = int;
   // Opens as SdFat does with `flags`: created or emptied for O_CREAT | O_TRUNC, read-write for
   // O_RDWR, read-only otherwise.
