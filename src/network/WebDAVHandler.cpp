@@ -508,19 +508,19 @@ void WebDAVHandler::handleDelete(WebServer& s) {
   }
 
   if (file.isDirectory()) {
-    // Check if directory is empty
-    FsFile entry = file.openNextFile();
-    if (entry) {
-      entry.close();
-      file.close();
-      s.send(409, "text/plain", "Directory not empty");
-      return;
-    }
     file.close();
-    if (Storage.rmdir(path.c_str())) {
-      s.send(204);
-    } else {
-      s.send(500, "text/plain", "Failed to remove directory");
+    // Not refused for the files in it before the card was asked: a client then deletes them one by one, and they may be
+    // another name's, too (HalStorage::removeFolder()).
+    switch (Storage.removeFolder(path.c_str())) {
+      case HalStorage::FolderRemoval::Removed:
+        s.send(204);
+        break;
+      case HalStorage::FolderRemoval::NotEmpty:
+        s.send(409, "text/plain", "Directory not empty");
+        break;
+      case HalStorage::FolderRemoval::Failed:
+        s.send(500, "text/plain", "Failed to remove directory");
+        break;
     }
   } else {
     file.close();

@@ -282,6 +282,28 @@ TEST_F(WebDAVHandlerTest, DeleteTakesThePositionWithTheBook) {
   EXPECT_FALSE(hasCache("/Books/novel.epub"));
 }
 
+// Refused, a client deletes the files one by one and then the folder. By the other name of a folder that has two since
+// a cut rename they are the same files: this name goes at once, and only a folder of its own is refused as not empty.
+TEST_F(WebDAVHandlerTest, DeleteTakesOneNameOfAFolderThatHasTwo) {
+  Storage.putFolder("/Books/Novels");
+  Storage.put("/Books/Novels/one.epub", "one");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Novels").code, 409);
+  EXPECT_TRUE(Storage.exists("/Books/Novels/one.epub"));
+
+  Storage.failFolder("/Books/Novels");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Novels").code, 500) << "nothing is known about its files";
+  EXPECT_TRUE(Storage.exists("/Books/Novels/one.epub"));
+  Storage.failedFolders.clear();
+
+  Storage.haveOtherName("/Books/Novels");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Novels").code, 204);
+  EXPECT_FALSE(Storage.exists("/Books/Novels"));
+
+  Storage.putFolder("/Books/Empty");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Empty").code, 204);
+  EXPECT_FALSE(Storage.exists("/Books/Empty"));
+}
+
 // A cover written next to a book (novel.jpg beside novel.epub) makes that book's cached covers and thumbnails
 // stale, and Home and the Library would go on drawing the old one. The file manager's upload drops them; WebDAV's
 // PUT and COPY, through a copy of its helper that left this out, did not.

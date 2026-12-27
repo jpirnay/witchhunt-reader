@@ -2180,12 +2180,11 @@ void CrossPointWebServer::handleDelete() const {
     bool success = false;
     FsFile f = Storage.open(itemPath.c_str());
     if (f && f.isDirectory()) {
-      FsFile entry = f.openNextFile();
-      const bool empty = !entry;
-      if (entry) entry.close();
       f.close();
-      if (empty) {
-        success = Storage.rmdir(itemPath.c_str());
+      // Not refused for the files in it before the card was asked: they may be another name's, too.
+      const HalStorage::FolderRemoval folder = Storage.removeFolder(itemPath.c_str());
+      if (folder != HalStorage::FolderRemoval::NotEmpty) {
+        success = folder == HalStorage::FolderRemoval::Removed;
       } else if (!recursive) {
         failedItems += itemPath + " (folder not empty); ";
         allSuccess = false;
