@@ -2,8 +2,10 @@
 // in it and marks it in use, and a pass that starts inside another's (a block laid out from another block's line
 // callback) takes a scratch of its own instead of overwriting the outer pass's DP tables, widths and line positions.
 // Every block lays out exactly as it does with a scratch of its own.
+#include <Arduino.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -58,7 +60,68 @@ std::vector<Line> layOut(ParsedText& text, const GfxRenderer& renderer) {
   return lines;
 }
 
+// The largest free block while it lives.
+struct LargestFreeBlock {
+  explicit LargestFreeBlock(const uint32_t bytes) : saved(ESP.getMaxAllocHeap()) { ESP.setMaxAllocHeap(bytes); }
+  ~LargestFreeBlock() { ESP.setMaxAllocHeap(saved); }
+  LargestFreeBlock(const LargestFreeBlock&) = delete;
+  LargestFreeBlock& operator=(const LargestFreeBlock&) = delete;
+  const uint32_t saved;
+};
+
 }  // namespace
+
+// The font is told of a pass's letters in one text. Where the heap has no block for it, it comes in pieces: the text
+// was reserved without asking once, and the refusal of 9 to 19 KB is a restart.
+TEST(LayoutScratch, TheFontIsToldOfALongTextInPiecesWithoutABlockForIt) {
+  GfxRenderer renderer;
+  ParsedText plenty(false, false, justified());
+  fill(plenty, "own", 90);
+  const std::vector<Line> expected = layOut(plenty, renderer);
+  ASSERT_EQ(1u, renderer.readyCalls.size());
+  const std::string whole = renderer.readyCalls[0].text;
+  ASSERT_GT(whole.size(), 400u);
+
+  renderer.readyCalls.clear();
+  ParsedText tight(false, false, justified());
+  fill(tight, "own", 90);
+  {
+    const LargestFreeBlock block(300);
+    EXPECT_EQ(expected, layOut(tight, renderer));
+  }
+  std::string told;
+  for (const auto& call : renderer.readyCalls) {
+    EXPECT_LT(call.text.size(), 300u);
+    told += call.text;
+  }
+  const auto letters = [](std::string text) {
+    std::sort(text.begin(), text.end());
+    text.erase(std::unique(text.begin(), text.end()), text.end());
+    return text;
+  };
+  EXPECT_EQ(letters(whole), letters(told));
+}
+
+// Splitting a word takes lists of up to eight times its bytes. Without the room it stays whole, and the build is told.
+TEST(LayoutScratch, ALongWordStaysWholeWithoutTheMemoryToSplitIt) {
+  GfxRenderer renderer;
+  const auto lines = [&renderer](const std::string& word, bool* latch) {
+    ParsedText text(false, false, justified());
+    text.setShapingLatch(latch);
+    text.addWord(word, EpdFontFamily::REGULAR);
+    return layOut(text, renderer).size();
+  };
+  bool latch = false;
+  const std::string word(150, 'n');
+  EXPECT_GT(lines(word, &latch), 1u);
+  EXPECT_FALSE(latch);
+  const LargestFreeBlock block(1000);
+  EXPECT_EQ(1u, lines(word, &latch));
+  EXPECT_TRUE(latch);
+  latch = false;
+  EXPECT_GT(lines(std::string(40, 'n'), &latch), 1u) << "a shorter one is split";
+  EXPECT_FALSE(latch);
+}
 
 TEST(LayoutScratch, ABlockLaysOutTheSameInALentScratchAsInItsOwn) {
   GfxRenderer renderer;

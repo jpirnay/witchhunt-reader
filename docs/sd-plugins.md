@@ -400,7 +400,7 @@ usual uses.
 
 **The queue.** Each subscribing plugin has its own, `events.jsonl` in its folder,
 one line per event (`{"e", "id", "ts", "vars"}`). A line is at most 512 bytes;
-a queue over 4 KB is dropped whole, as its events are stale by then. Delivery is
+a queue over 4 KB loses its oldest events to each new one. Delivery is
 at least once and in order per plugin: an event leaves the queue when its
 request answers 2xx (a download: when its file is in place), and the first
 failure stops that plugin's queue until the next try. A `sleep.enter` takes the
@@ -433,8 +433,8 @@ an hour, or every 10th sleep where the clock did not keep time through the sleep
 (an X4 with Clock off wakes on the time saved before it), until a join succeeds or
 the reader is online on any network (any drain), and the next wake shows one
 notice naming the network. At most 4 events go per drain. A `toast` shows as a popup after its
-request succeeded. The subscriptions are read at boot and reloaded whenever a
-File Transfer session ends without a restart (as on ESP32-S3 boards).
+request succeeded, but not at a sleep that finds Wi-Fi already up. The subscriptions are read at
+boot and reloaded whenever a File Transfer session ends without a restart (as on ESP32-S3 boards).
 
 **X3 and X4.** With two framebuffers allocated, joining Wi-Fi leaves the C3 too
 little for TLS (`HalCapabilities::sendsSleepEventsFromCleanBoot`). There the

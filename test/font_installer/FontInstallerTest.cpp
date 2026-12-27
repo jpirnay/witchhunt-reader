@@ -24,7 +24,9 @@
 CrossPointSettings CrossPointSettings::instance;
 bool CrossPointSettings::saveToFile() const { return true; }
 bool SdCardFontRegistry::discover() { return false; }
-const SdCardFontFamilyInfo* SdCardFontRegistry::findFamily(const std::string&) const { return nullptr; }
+void SdCardFontRegistry::readNames() const {}
+int SdCardFontRegistry::nameIndex(const char*) const { return -1; }
+bool SdCardFontRegistry::findOnCard(const char*, SdCardFontFamilyInfo&) const { return false; }
 // CjkUiPack.cpp opens a pack with these; here it is only asked whether one is there.
 SdCardFont::~SdCardFont() = default;
 bool SdCardFont::load(const char*) { return false; }

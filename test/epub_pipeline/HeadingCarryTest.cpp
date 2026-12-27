@@ -139,7 +139,7 @@ TEST(HeadingCarryScan, ABodyParserReadsTheBodyAlone) {
     return scanner.finish();
   };
   const std::string good = doc("<h1>13 &amp; 14</h1>");
-  const std::string broken = doc("<h1>13 & 14</h1>");
+  const std::string broken = doc("<h1>13 < 14</h1>");
   for (const size_t piece : {size_t{1}, size_t{5}, size_t{64}, good.size()}) {
     SCOPED_TRACE(piece);
     Seen seen;
@@ -310,8 +310,8 @@ TEST_F(HeadingCarryBookTest, AHeadingFileWithAMarkupErrorIsNotCarried) {
   p.viewportHeight = 800;
   p.lineCompression = TextScale();
   GfxRenderer renderer;
-  for (const char* const body : {"<h2>Chapter 1 & more</h2>", "<h2>Chapter 1 &amp more</h2>", "<h2>Chapter 1</h3>",
-                                 "<div><h2>Chapter 1</div></h2>", "<h2 class=title>Chapter 1</h2>"}) {
+  for (const char* const body : {"<h2>Chapter 1 < more</h2>", "<h2>Chapter 1</h3>", "<div><h2>Chapter 1</div></h2>",
+                                 "<h2 class=title>Chapter 1</h2>"}) {
     SCOPED_TRACE(body);
     const auto epub = book({{"c00.xhtml", body, "One"}, {"c01.xhtml", text("ONE"), ""}});
     EXPECT_FALSE(epub->isCarriedSpine(0));
@@ -322,8 +322,9 @@ TEST_F(HeadingCarryBookTest, AHeadingFileWithAMarkupErrorIsNotCarried) {
     EXPECT_FALSE(next.isTruncatedCache()) << "the chapter's text is lost";
   }
   // What the parser reads as HTML has it is no error.
-  for (const char* const body : {"<h2>Chapter&nbsp;1 &amp; more</h2>", "<h2>Chapter 1<br>One</h2>",
-                                 "<h2>Chapter 1<br></br>One</h2>", "<H2>Chapter 1</H2>"}) {
+  for (const char* const body :
+       {"<h2>Chapter&nbsp;1 &amp; more</h2>", "<h2>Chapter 1 & more</h2>", "<h2>Chapter 1 &amp more</h2>",
+        "<h2>Chapter 1<br>One</h2>", "<h2>Chapter 1<br></br>One</h2>", "<H2>Chapter 1</H2>"}) {
     SCOPED_TRACE(body);
     const auto epub = book({{"c00.xhtml", body, "One"}, {"c01.xhtml", text("ONE"), ""}});
     EXPECT_TRUE(epub->isCarriedSpine(0));
@@ -339,7 +340,7 @@ TEST_F(HeadingCarryBookTest, AHeadingFileWithAMarkupErrorIsNotCarried) {
 TEST_F(HeadingCarryBookTest, AHeadingFileIsCarriedIntoOneWithAMarkupError) {
   const auto epub = book({
       {"c00_split_000.xhtml", "<h1>Part Two</h1>", "Part Two"},
-      {"c00_split_001.xhtml", "<h1>5 & 6</h1>", ""},
+      {"c00_split_001.xhtml", "<h1>5 < 6</h1>", ""},
       {"c00_split_002.xhtml", text("FIVE"), ""},
   });
   EXPECT_TRUE(epub->isCarriedSpine(0));

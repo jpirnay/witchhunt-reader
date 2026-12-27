@@ -58,6 +58,16 @@ TEST(ToggleNoticeGate, IsGivenUpAfterWaitingTooLong) {
   EXPECT_EQ(step(asked(false), now(late, 20, /*busy=*/true)), Step::Drop);
 }
 
+// A message to be read ("Could not delete") has no age: it waits as long as the screen it is about is there.
+TEST(ToggleNoticeGate, AMessageToBeReadWaitsOutALongBusyTime) {
+  const unsigned long late = 1000 + ToggleNoticeGate::kMaxWaitMs + 1;
+  Asked a = asked(false);
+  a.untilPress = true;
+  EXPECT_EQ(step(a, now(late, 20, /*busy=*/true)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 20, /*busy=*/false)), Step::Paint);
+  EXPECT_EQ(step(a, now(late, 20, /*busy=*/true, /*activityChanges=*/8)), Step::Drop);
+}
+
 // millis() runs over after 49 days: the wait is measured across it.
 TEST(ToggleNoticeGate, MeasuresTheWaitAcrossTheClockWrapping) {
   Asked a = asked(false);
@@ -96,6 +106,20 @@ TEST(ToggleNoticeGate, IsHandedToAScreenThatCanDrawItWhileTheFrameIsLent) {
   EXPECT_EQ(step(asked(true), lent(1200, true, /*renderPasses=*/20)), Step::Wait) << "the frame it is about first";
   EXPECT_EQ(step(asked(true), lent(1200, true, /*renderPasses=*/21)), Step::Hand);
   EXPECT_EQ(step(asked(false), lent(1000 + ToggleNoticeGate::kMaxWaitMs + 1, false)), Step::Drop);
+}
+
+// A Bluetooth remote linked on the C3s has the frame lent for hours: "Could not delete" is not to come up at its end.
+// Lent to a chapter build for as long, the frame comes back, and the reader is busy meanwhile.
+TEST(ToggleNoticeGate, AMessageToBeReadIsGivenUpWhereTheFrameStaysOutOfReach) {
+  Asked a = asked(false);
+  a.untilPress = true;
+  const unsigned long late = 1000 + ToggleNoticeGate::kMaxOutOfReachMs + 1;
+  EXPECT_EQ(step(a, lent(late - 1, /*screenDraws=*/false)), Step::Wait);
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/false)), Step::Drop);
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/true)), Step::Hand);
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/false, 20, /*busy=*/true)), Step::Wait);
+  a.mustBeSeen = true;
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/false)), Step::Wait);
 }
 
 using ToggleNoticeGate::Clear;

@@ -157,11 +157,21 @@ struct ReadingProfileResult {
   uint8_t id = 0;
 };
 
+namespace BookFinished {
+enum class FinishedBookAction : uint8_t;  // reader/FinishedBookActivity.h
+}
+
+// What was chosen on the finished-book screen, and the path of the next book it had found, empty for none.
+struct FinishedBookResult {
+  BookFinished::FinishedBookAction action{};
+  std::string nextBookPath;
+};
+
 using ResultVariant =
     std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, PageResult,
                  NetworkModeResult, FootnoteResult, FilePathResult, StarredPageResult, PrintedPageResult,
                  DictionaryDefinitionResult, ConfirmResult, ReaderBarsResult, BookSearchResult, WordSearchResult,
-                 DictionarySuggestionResult, ReadingProfileResult>;
+                 DictionarySuggestionResult, ReadingProfileResult, FinishedBookResult>;
 
 struct ActivityResult {
   bool isCancelled = false;

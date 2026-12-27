@@ -55,7 +55,8 @@ wait behind the whole novel's layout for everything past its first page (shown m
   with the same string in the TOC, so the existing href pass matches TOC to spine and `book.bin` keeps its format.
   Of `SpineEntry`'s `zip*` fields only the size is set. `getSpineItemStat` is false for a TXT.
 - **Many spines are fine:** King's Avatar has 1,732, and `spines/<n / 32>/` was built for that. The limit is 8,000
-  (`kMaxSpines` in `TextBook.cpp`), for the heap `buildBookBin` takes on the C3; the last one holds the rest of the text.
+  (`kMaxSpines` in `TextBook.cpp`); the last one holds the rest of the text. It was set for the heap `buildBookBin`
+  took on the C3, which no longer grows with the book: raising it needs a try with a longer one on a reader.
 - **No headings at all:** size-cut spines and one TOC entry, the title. From eight spines on (about 450 KB) the reader's
   fallback for a TOC that names too little lists them as "Section N", unless it is switched off.
 
@@ -177,7 +178,7 @@ known only once it is written.
 `ReaderActivity` opens a `.txt` as it does an `.epub`. Markdown followed ([md-pipeline.md](md-pipeline.md)), once the
 EPUB path had its code frames.
 
-**KOReader sync is hidden** (`EpubReaderActivity::syncAvailable()`), as its positions name items in a ZIP.
+**KOReader sync is hidden** (`EpubReaderActivity::syncAvailable()`), as its positions name items in a ZIP; its key says so.
 
 **Asleep,** a TXT that has no `book.bin` yet is not scanned: the overlay goes on white.
 

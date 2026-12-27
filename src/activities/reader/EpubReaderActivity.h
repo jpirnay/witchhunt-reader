@@ -189,6 +189,10 @@ class EpubReaderActivity final : public Activity {
   // Used by BTN_FORCE_REFRESH / BTN_FORCE_FAST_REFRESH so the user's manual refresh re-displays
   // the current page in the requested mode instead of raw-flushing a possibly pre-rendered buffer.
   int8_t forceRefreshModeNextRender_ = -1;
+  // A pass that draws the page on screen again is asked for and has not drawn it. The forced mode is asked apart: it
+  // also stands while the render task has taken the request and waits for the lock. Loop task, under the render lock.
+  bool pageRedrawAsked() const { return forceRefreshModeNextRender_ >= 0 || isUpdateSuperseded(); }
+  bool mayArmPreRender() const;
   // Refresh mode + display-mode byte of the page just shown, captured at its triggerDisplay
   // before the deferred-AA grayscale display overwrites the renderer's live last-mode. Logged
   // by the page summary so it reflects the page, not the AA pass.
@@ -508,11 +512,14 @@ class EpubReaderActivity final : public Activity {
   // Keyed on (spine, page) so any successful load or navigation clears it implicitly.
   //   0 — no failure recorded here
   //   1 — reloaded the section without touching the cache (transient hypothesis)
-  //   2 — cache cleared and rebuilt (structural hypothesis); a third failure gives up
+  //   2 — chapter laid out again beside the file (structural hypothesis); a third failure gives up
   //       rather than looping, which is the TODO that used to sit at that call site.
   int pageLoadFailSpine_ = -1;
   int pageLoadFailPage_ = -1;
   uint8_t pageLoadFailStage_ = 0;
+  // No build of the chapter came to anything and there is no file of it: `section` has no page, which is not an empty
+  // chapter.
+  bool chapterNotBuilt_ = false;
   // One-shot-per-target probe/settle latch so idle ticks don't re-hit the SD every loop:
   //   Probe    — not yet checked whether the target's cache already exists
   //   WaitHeap — cache missing; waiting for the heap gates to pass (rechecked each tick)
@@ -556,6 +563,7 @@ class EpubReaderActivity final : public Activity {
     bool hasImages = false;
     int marginLeft = 0;
     int contentTop = 0;
+    std::optional<uint32_t> start = std::nullopt;  // where it starts in the text: a build that failed cannot say
     BuildPageGray::Gray gray = BuildPageGray::Gray::None;
     bool message = false;  // with a toggle notice over it (messageForPage_): in black and white, and not to stay
     // framesShipped() right after its push. While unchanged, the panel and the framebuffer still hold the page: a gray
@@ -612,6 +620,7 @@ class EpubReaderActivity final : public Activity {
     int page = -1;
     uint32_t offset = 0;
     NavigationTarget::PicturePage picture;
+    PageElementKey pictureShown;
   };
   LandedText landedText_;
   // True while pageTurn() waits for the render lock: the one sign the render task can read that a turn is on its way.
@@ -933,6 +942,8 @@ class EpubReaderActivity final : public Activity {
   bool heapAllowsInPlaceBuild(bool embeddedStyle, size_t inflatedSize) const;
   // Normal pass: load the current page from the section cache, render it, persist progress.
   void renderNormalPass(RenderLock& lock, const RenderLayout& layout);
+  // What the page area says where there is no page to draw.
+  void drawChapterMessage(const char* text);
   // SectionBuilding pass: while Background-C builds the current section, draw the requested
   // page from the in-progress LUT once it's been written (text-only pages only), or an
   // "Indexing" popup until then. Does no build work itself — that's stepCurrentSectionBuild().
@@ -993,7 +1004,7 @@ class EpubReaderActivity final : public Activity {
   // counted under this section format (StarAnchoring::knownOffset). Without one, that page while the star was counted
   // in `expectedLayout`, the layout the chapter will be shown in (0: not known yet), else by its XPath (a chapter
   // parse). A star without an anchor goes by its page. The caller holds the render lock.
-  NavigationTarget starJumpTarget(uint16_t spine, uint16_t page, uint32_t expectedLayout);
+  NavigationTarget starJumpTarget(uint16_t spine, uint16_t number, uint32_t expectedLayout);
   // The gates Background-B and the idle glyph-store step share: a section on screen in the READING phase, background
   // work not suspended, and no pre-render, pre-rendered page, display refresh or image decode pending.
   bool lookAheadMayRun() const;
@@ -1162,6 +1173,8 @@ class EpubReaderActivity final : public Activity {
   void renderStatusBar() const;
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
+  // As the status bar writes it, for every other place that names it.
+  int statusBarBookPercent() const { return statusBarBookProgress().percentHalfEven(); }
   std::string chapterTitle() const;
   // The TOC entry of the page shown, -1 for none. Under the render lock.
   int shownTocIndex() const;
@@ -1279,9 +1292,9 @@ class EpubReaderActivity final : public Activity {
                                        std::optional<uint16_t> paragraphIndex = std::nullopt,
                                        const std::optional<EpubProgressRecord::Shown>& shown = std::nullopt,
                                        const std::optional<NavigationTarget::TextPlace>& text = std::nullopt);
-  // The percent saved with a place that a sync gives: where its share of the chapter falls in the book, or without one
-  // where the chapter begins. Never 100, the finished book's mark.
-  uint8_t percentOfShare(int spineIndex, const std::optional<ProgressPpb>& share) const;
+  // The place a sync has just set in navTarget, written before its chapter is laid out: a restart until then finds it,
+  // and Home shows its percent.
+  bool writeSyncedPlace() const;
   // Jump to a percentage of the book (0-100), mapping it to spine and page.
   void jumpToPercent(int percent);
   // The spine and the position within it that `percent` (0-100) of the book falls on. False
@@ -1330,8 +1343,8 @@ class EpubReaderActivity final : public Activity {
   // Whether the book can be synced with KOReader: there is an account, and it is no TXT, whose places KOReader names in
   // another way.
   bool syncAvailable() const;
-  // Answers the KOReader Sync key in a book that has no sync, where every other way to it is hidden.
-  void showNoSyncNotice();
+  // Answers the KOReader Sync key where it cannot sync (SyncKey::refusal()) and every other way to it is hidden.
+  void showNoSyncNotice(StrId why);
   // onFinishedBookSyncRequested() for the finished-book screen, null for a book that has no sync.
   auto finishedBookSync() const { return epub && !epub->hasSyncPositions() ? nullptr : &onFinishedBookSyncRequested; }
 
@@ -1431,6 +1444,7 @@ class EpubReaderActivity final : public Activity {
   void drawBookSearchOverlay(const Page& page, int marginLeft, int contentTop) const;
   // Where the reader is, onto the link Back stack, as a followed link saves it. False with no section to save.
   bool pushLinkOrigin();
+  static NavigationTarget savedPositionTarget(const SavedPosition& saved);
 
   // --- The reader bars, live ---
   // Open while the bars are over the page and the reader runs under them: their input in loop(), the build of a

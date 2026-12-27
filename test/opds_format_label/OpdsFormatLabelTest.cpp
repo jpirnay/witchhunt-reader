@@ -1,3 +1,4 @@
+#include <OpdsAcquisition.h>
 #include <gtest/gtest.h>
 
 #include <string>
@@ -40,6 +41,16 @@ TEST(OpdsFormatLabel, DuplicateRootRelativeUrlsUseServerHostname) {
 
   ASSERT_EQ(buildOpdsFormatSelectionLabels(links, "https://catalog.example.com/opds"),
             (Labels{"EPUB - catalog.example.com (1)", "EPUB - catalog.example.com (2)"}));
+}
+
+TEST(OpdsFormatLabel, AFullEntrySaysThatThereMayBeMore) {
+  std::vector<OpdsAcquisitionLink> links(OpdsAcquisition::MAX_LINKS - 1, makeLink("/b/1.txt", "txt"));
+  links[0] = makeLink("/b/1.epub", "epub");
+  EXPECT_EQ(buildOpdsFormatSelectionLabels(links, "https://c.example").back().find("..."), std::string::npos);
+  links.push_back(makeLink("/b/1.md", "md"));
+  const Labels labels = buildOpdsFormatSelectionLabels(links, "https://c.example");
+  EXPECT_EQ(labels.front(), "EPUB");
+  EXPECT_EQ(labels.back(), std::string(opdsBaseFormatLabel(links.back())) + " ...");
 }
 
 TEST(OpdsFormatLabel, DuplicateRelativeUrlsUseServerHostname) {

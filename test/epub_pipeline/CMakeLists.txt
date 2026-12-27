@@ -31,13 +31,14 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnoteShape.cpp
   ${REPO_ROOT}/lib/Epub/Epub/EpubImageManifest.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearch.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearchHitFile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/css/CssParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ChapterHtmlSlimParser.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/ChapterPageList.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContainerParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContentOpfParser.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/DescriptionText.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageListSink.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageMapParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/TocNavParser.cpp
@@ -140,6 +141,7 @@ add_executable(EpubPipelineTest
   TocSourceTest.cpp
   LinkTargetTest.cpp
   PageListSinkTest.cpp
+  PrintedPagesTest.cpp
   MetadataSidecarTest.cpp
   SidecarFilesTest.cpp
   SectionAbortTest.cpp
@@ -163,13 +165,18 @@ add_executable(EpubPipelineTest
   ParsedTextOffsetTest.cpp
   LowHeapLoadTest.cpp
   LongChapterPageTablesTest.cpp
+  LongNamesTest.cpp
   TableCellTextHeapTest.cpp
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
+  LostInChapterTest.cpp
+  AfterPictureTest.cpp
+  SpaceAroundTest.cpp
   BlockImageHeapTest.cpp
   PageHeapTest.cpp
   StackHeapTest.cpp
   SectionSetupHeapTest.cpp
+  SectionTablesTest.cpp
   TableRowFallbackArenaTest.cpp
   AnchorMapTest.cpp
   AnchorPageAccuracyTest.cpp
@@ -202,6 +209,7 @@ add_executable(EpubPipelineTest
   PrefixedPackageTest.cpp
   BlockElementsTest.cpp
   CapitalTagsTest.cpp
+  EntityTest.cpp
   CellAlignmentLayoutTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
@@ -260,6 +268,7 @@ add_executable(EpubPipelineTest
   BookFontsTest.cpp
   CssSheetRangesTest.cpp
   CssReadFailureTest.cpp
+  ArchiveReadErrorTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp
@@ -269,6 +278,7 @@ add_executable(EpubPipelineTest
   LentTableLayoutTest.cpp
   GridTablePageFlowTest.cpp
   TableColumnsTest.cpp
+  StyleMemoLayoutTest.cpp
   PageLineArenaTest.cpp
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.
@@ -316,6 +326,8 @@ target_compile_definitions(EpubPipelineTest PRIVATE
   # and a table's row, cell-list and fragment growth (reserveRowCell, layoutTableRow, reservePackerRows,
   # flushTableFragment). Inert otherwise.
   TABLE_CELL_FAULT_INJECTION
+  # LostInChapterTest refuses the n-th line of text (ParsedText::emitLine). Inert otherwise.
+  LINE_FAULT_INJECTION
   # BlockImageHeapTest refuses block images their ImageBlock (ChapterHtmlSlimParser::placeImageWithBlockSpacing).
   BLOCK_IMAGE_FAULT_INJECTION
   # PageHeapTest refuses the build its pages (ChapterHtmlSlimParser::ensurePage). Inert otherwise.

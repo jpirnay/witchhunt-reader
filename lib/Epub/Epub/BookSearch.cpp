@@ -1,5 +1,6 @@
 #include "BookSearch.h"
 
+#include <SaxParser/HtmlEntities.h>
 #include <Utf8.h>
 #include <strings.h>
 
@@ -8,7 +9,6 @@
 #include <cstring>
 
 #include "VisibleText.h"
-#include "htmlEntities.h"
 
 namespace BookSearch {
 namespace {

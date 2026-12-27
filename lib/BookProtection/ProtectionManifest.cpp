@@ -21,6 +21,9 @@ namespace {
 constexpr const char* ENCRYPTION_XML = "META-INF/encryption.xml";
 constexpr uint32_t MANIFEST_MAGIC = 0x31525057;  // "WPR1"
 constexpr uint16_t MANIFEST_VERSION = 1;
+// A record that says the book is plain. Version 1 was also written when the card did not give the archive's directory,
+// and the book was then laid out from its ciphertext for good: one is taken for missing, and the book asked again.
+constexpr uint16_t PLAIN_MANIFEST_VERSION = 2;
 constexpr uint32_t MAX_RUNS = 16;
 constexpr uint8_t FLAG_DEFLATED = 1;
 constexpr uint8_t FLAG_SIZE_KNOWN = 2;
@@ -303,7 +306,7 @@ ManifestStatus writePlain(const std::string& manifestPath, const uint64_t finger
   const std::string tmpPath = manifestPath + ".tmp";
   HalFile out;
   if (!Storage.openFileForWrite("PRT", tmpPath, out)) return ManifestStatus::Failed;
-  const Header header{MANIFEST_MAGIC, MANIFEST_VERSION, 0, fingerprint, 0, 0};
+  const Header header{MANIFEST_MAGIC, PLAIN_MANIFEST_VERSION, 0, fingerprint, 0, 0};
   const bool ok = writeAll(out, &header, sizeof(header));
   out.close();
   if (ok && (!Storage.exists(manifestPath.c_str()) || Storage.remove(manifestPath.c_str())) &&
@@ -329,7 +332,8 @@ class ManifestProtection final : public ZipFile::Protection {
     }
     Header header{};
     if (file_.read(&header, sizeof(header)) != static_cast<int>(sizeof(header)) || header.magic != MANIFEST_MAGIC ||
-        header.version != MANIFEST_VERSION || header.fingerprint != fingerprint || header.runs > MAX_RUNS) {
+        header.version != (header.cipherBits == 0 ? PLAIN_MANIFEST_VERSION : MANIFEST_VERSION) ||
+        header.fingerprint != fingerprint || header.runs > MAX_RUNS) {
       return ManifestStatus::Missing;
     }
     if (header.cipherBits == 0) return ManifestStatus::Plain;
@@ -428,8 +432,9 @@ ManifestProbe probeManifest(const std::string& epubPath) {
   ManifestProbe probe;
   ZipFile zip(epubPath);
   ZipFile::FileStatSlim xmlStat{};
-  if (!zip.loadFileStatSlim(ENCRYPTION_XML, &xmlStat)) {
-    probe.status = ManifestStatus::Plain;
+  const ZipFile::Lookup listed = zip.lookUp(ENCRYPTION_XML, &xmlStat);
+  if (listed != ZipFile::Lookup::Found) {
+    if (listed == ZipFile::Lookup::NotThere) probe.status = ManifestStatus::Plain;
     return probe;
   }
   Census census;
@@ -448,7 +453,9 @@ ManifestStatus buildManifest(const std::string& epubPath, const uint64_t fingerp
                              const size_t keyLen, const std::string& manifestPath, BuildArena* scratch) {
   ZipFile zip(epubPath);
   ZipFile::FileStatSlim xmlStat{};
-  if (!zip.loadFileStatSlim(ENCRYPTION_XML, &xmlStat)) return writePlain(manifestPath, fingerprint);
+  const ZipFile::Lookup listed = zip.lookUp(ENCRYPTION_XML, &xmlStat);
+  if (listed == ZipFile::Lookup::Unreadable) return ManifestStatus::Failed;
+  if (listed == ZipFile::Lookup::NotThere) return writePlain(manifestPath, fingerprint);
   Census census;
   if (!parseEncryptionXml(zip, xmlStat, countItem, &census, scratch)) return ManifestStatus::Failed;
   if (census.entries == 0) return writePlain(manifestPath, fingerprint);

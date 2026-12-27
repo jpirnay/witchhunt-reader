@@ -2,12 +2,14 @@
 
 #include <FolderReplace.h>
 #include <HalStorage.h>
+#include <HeapFit.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <ttf/TtfFamily.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cstring>
-#include <numeric>
 
 #include "CjkUiPacks.h"
 
@@ -98,59 +100,58 @@ bool SdCardFontRegistry::parseFilename(const char* filename, uint8_t& size, uint
   return true;
 }
 
-// A directory of .ttf and .otf files: each file's style and weight come from its head and OS/2 tables, a style bit
-// they leave out from its name (ttf::fileNameStyle), and the file of each style nearest the regular or bold weight
-// serves it (ttf::assignStyles; without a regular file, its nearest style serves as the regular). Only a directory
-// with a file the engine draws becomes a family.
-void SdCardFontRegistry::addTtfFiles(const char* dirPath, const std::vector<std::string>& names,
-                                     const std::vector<uint32_t>& bytes, SdCardFontFamilyInfo& family) const {
-  std::vector<size_t> order(names.size());
-  std::iota(order.begin(), order.end(), size_t{0});
-  std::sort(order.begin(), order.end(), [&](const size_t a, const size_t b) { return names[a] < names[b]; });
-  std::vector<ttf::FileProbe> probes(order.size());
-  for (size_t i = 0; i < order.size(); ++i) {
-    const std::string path = std::string(dirPath) + "/" + names[order[i]];
-    HalFile file;
-    if (!Storage.openFileForRead("SDREG", path.c_str(), file)) continue;
-    probes[i] = ttf::probeFile(ttf::fileSource(file, bytes[order[i]]));
-    if (probes[i].style < 0) {
-      LOG_DBG("SDREG", "Not an outline font the reader draws: %s", path.c_str());
-      continue;
-    }
-    // A style bit the file's tables leave out, its name may give: an Italic that declares itself regular would
-    // otherwise tie with the Regular and, sorting first, serve as the body text's face.
-    const int named = probes[i].style | ttf::fileNameStyle(names[order[i]].c_str());
-    if (named != probes[i].style) {
-      LOG_DBG("SDREG", "Style %d of %s from its name (its tables say %d)", named, path.c_str(), probes[i].style);
-      probes[i].style = named;
-    }
+// One .ttf or .otf file of a family folder: its style and weight come from its head and OS/2 tables, a style bit they
+// leave out from its name (ttf::fileNameStyle).
+static void offerOutlineFile(const char* const dirPath, const char* const name, const uint32_t bytes,
+                             ttf::StyleCandidates& candidates) {
+  const std::string path = std::string(dirPath) + "/" + name;
+  HalFile file;
+  if (!Storage.openFileForRead("SDREG", path.c_str(), file)) return;
+  ttf::FileProbe probe = ttf::probeFile(ttf::fileSource(file, bytes));
+  if (probe.style < 0) {
+    LOG_DBG("SDREG", "Not an outline font the reader draws: %s", path.c_str());
+    return;
   }
-  int chosen[4];
-  if (!ttf::assignStyles(probes.data(), probes.size(), chosen)) {
+  // A style bit the file's tables leave out, its name may give: an Italic that declares itself regular would
+  // otherwise tie with the Regular and, sorting first, serve as the body text's face.
+  const int named = probe.style | ttf::fileNameStyle(name);
+  if (named != probe.style) {
+    LOG_DBG("SDREG", "Style %d of %s from its name (its tables say %d)", named, path.c_str(), probe.style);
+    probe.style = named;
+  }
+  candidates.offer(name, bytes, probe);
+}
+
+// A directory of .ttf and .otf files: the file of each style nearest the regular or bold weight serves it
+// (ttf::assignStyles; without a regular file, its nearest style serves as the regular). Only a directory with a file
+// the engine draws becomes a family.
+void SdCardFontRegistry::addTtfFiles(const char* dirPath, const ttf::StyleCandidates& candidates,
+                                     SdCardFontFamilyInfo& family) const {
+  const ttf::StyleCandidates::File* chosen[4];
+  if (!candidates.assign(chosen)) {
     LOG_DBG("SDREG", "No outline-font style the engine draws in %s", dirPath);
     return;
   }
   uint32_t fileBytes[4];
   uint32_t sdBytes[4];
   uint8_t styleCount = 0;
-  for (const int file : chosen) {
-    if (file < 0) continue;
+  for (const auto* const file : chosen) {
+    if (file == nullptr) continue;
     // Flash mode copies the file and writes a shaping font's CPac behind it: the block, not the file, is what must fit.
-    fileBytes[styleCount] = probes[static_cast<size_t>(file)].flashBytes;
-    sdBytes[styleCount++] = probes[static_cast<size_t>(file)].sdBytes;
+    fileBytes[styleCount] = file->probe.flashBytes;
+    sdBytes[styleCount++] = file->probe.sdBytes;
   }
   if (ttfFits_ && !ttfFits_(fileBytes, sdBytes, styleCount)) {
     LOG_INF("SDREG", "TTF family in %s does not fit the flash area, or there is none; not listed", dirPath);
     return;
   }
   for (uint8_t style = 0; style < 4; ++style) {
-    if (chosen[style] < 0) continue;
-    const size_t file = order[static_cast<size_t>(chosen[style])];
+    if (chosen[style] == nullptr) continue;
     SdCardFontFileInfo info;
-    info.path = std::string(dirPath) + "/" + names[file];
+    info.path = std::string(dirPath) + "/" + chosen[style]->name;
     info.pointSize = 0;
     info.style = style;
-    info.fileBytes = bytes[file];
+    info.fileBytes = chosen[style]->bytes;
     family.files.push_back(std::move(info));
   }
 }
@@ -185,21 +186,22 @@ void SdCardFontRegistry::scanDirectory(const char* dirPath, SdCardFontFamilyInfo
   struct Scan {
     const char* dirPath;
     SdCardFontFamilyInfo& family;
-    std::vector<std::string> ttfNames;
-    std::vector<uint32_t> ttfBytes;
-  } scan{dirPath, family, {}, {}};
+    std::unique_ptr<ttf::StyleCandidates> outlines;  // from the first .ttf or .otf file on
+  } scan{dirPath, family, nullptr};
   forEachFontFile(
       dirPath,
       [](void* ctx, const char* name, const uint32_t entryBytes) {
         Scan& scan = *static_cast<Scan*>(ctx);
         uint8_t size, style;
         if (!parseFilename(name, size, style)) {
-          if (ttf::isOutlineFontFileName(name)) {
-            scan.ttfNames.emplace_back(name);
-            scan.ttfBytes.push_back(entryBytes);
-          }
+          // Outline files beside a .cpfont are not read: the folder is a .cpfont family.
+          if (!ttf::isOutlineFontFileName(name) || !scan.family.files.empty()) return;
+          if (!scan.outlines) scan.outlines = makeUniqueNoThrow<ttf::StyleCandidates>();
+          if (scan.outlines) offerOutlineFile(scan.dirPath, name, entryBytes, *scan.outlines);
           return;
         }
+        // A size is served by the first file that has it, whatever other names the folder holds.
+        if (scan.family.findFile(size, style) != nullptr) return;
 
         SdCardFontFileInfo info;
         info.path = std::string(scan.dirPath) + "/" + name;
@@ -209,7 +211,7 @@ void SdCardFontRegistry::scanDirectory(const char* dirPath, SdCardFontFamilyInfo
         scan.family.files.push_back(std::move(info));
       },
       &scan);
-  if (family.files.empty() && !scan.ttfNames.empty()) addTtfFiles(dirPath, scan.ttfNames, scan.ttfBytes, family);
+  if (family.files.empty() && scan.outlines) addTtfFiles(dirPath, *scan.outlines, family);
 }
 
 SdCardFontRegistry::FolderFonts SdCardFontRegistry::folderFonts(const char* dirPath) {
@@ -294,87 +296,175 @@ bool forEachFolderIn(const char* rootPath, bool (*visit)(void* ctx, const char* 
 
 }  // namespace
 
-bool SdCardFontRegistry::scanRoot(const char* rootPath) const {
-  struct Scan {
-    const SdCardFontRegistry& registry;
-    const char* rootPath;
-  } scan{*this, rootPath};
-  bool metAside = false;
-  forEachFolderIn(
-      rootPath,
-      [](void* ctx, const char* name) {
-        const Scan& scan = *static_cast<const Scan*>(ctx);
-        auto& families = scan.registry.families_;
-        // Primary wins: a family an earlier root holds is not read again.
-        for (const auto& f : families) {
-          if (f.name == name) {
-            LOG_DBG("SDREG", "Skipping duplicate family %s in %s (primary wins)", name, scan.rootPath);
-            return true;
-          }
-        }
-        SdCardFontFamilyInfo family;
-        family.name = name;
-        const std::string subDirPath = std::string(scan.rootPath) + "/" + name;
-        scan.registry.scanDirectory(subDirPath.c_str(), family);
-        if (!family.files.empty()) {
-          families.push_back(std::move(family));
-          LOG_DBG("SDREG", "Found %s family: %s (%d files) in %s", families.back().ttf() ? "TTF" : ".cpfont",
-                  families.back().name.c_str(), static_cast<int>(families.back().files.size()), scan.rootPath);
-        }
-        return true;
-      },
-      &scan, /*logMissing=*/true, &metAside);
-  return metAside;
+size_t SdCardFontRegistry::Names::placeOf(const char* const name) const {
+  const auto place = std::lower_bound(starts.begin(), starts.end(), name, [this](const uint16_t start, const char* n) {
+    return strcmp(text.c_str() + (start & ~kOutline), n) < 0;
+  });
+  return static_cast<size_t>(place - starts.begin());
+}
+
+bool SdCardFontRegistry::Names::holds(const char* const name) const {
+  const size_t place = placeOf(name);
+  return place < starts.size() && strcmp(at(place), name) == 0;
+}
+
+bool SdCardFontRegistry::Names::takes(const char* const name) const {
+  return starts.size() < limit || (!starts.empty() && strcmp(name, at(starts.size() - 1)) < 0);
+}
+
+void SdCardFontRegistry::Names::removeLast() {
+  const uint16_t gone = starts.back() & ~kOutline;
+  const auto length = static_cast<uint16_t>(strlen(text.c_str() + gone) + 1);
+  starts.pop_back();
+  text.erase(gone, length);
+  for (uint16_t& start : starts) {
+    if ((start & ~kOutline) > gone) start = static_cast<uint16_t>(start - length);
+  }
+}
+
+bool SdCardFontRegistry::Names::insert(const char* const name, const bool outline) {
+  const size_t length = strlen(name) + 1;
+  bool allKept = true;
+  // At the limit, or where the heap has no room, the last names give way: what is kept is always the first of them.
+  while (starts.size() >= limit || !heapReserveFor(text, length) || !heapReserveFor(starts, 1)) {
+    allKept = false;
+    limit = std::min(limit, starts.size());
+    if (!takes(name)) return false;
+    removeLast();
+  }
+  const auto place = static_cast<std::ptrdiff_t>(placeOf(name));
+  const auto start = static_cast<uint16_t>(text.size());
+  text.append(name, length);
+  starts.insert(starts.begin() + place, static_cast<uint16_t>(start | (outline ? kOutline : 0)));
+  return allKept;
+}
+
+// What the list leaves free. On the X3 the font picker had ~31 KB free with 23 families listed (2026-10-07), and a
+// preview is made in the lent framebuffer.
+static constexpr size_t kListHeapFloor = 16 * 1024;
+
+// One read of the fonts roots.
+struct SdCardFontRegistry::Reading {
+  const SdCardFontRegistry& registry;
+  bool keep;     // the records are wanted
+  Names* names;  // where the names go; null: they are known
+  bool leavesOut = false;
+  size_t recordLimit = MAX_SD_FAMILIES;
+  const char* rootPath = nullptr;
+};
+
+// The folder `name` of the root being read: as a family into the names and the list, or passed over unread when neither
+// takes it.
+void SdCardFontRegistry::readFamily(Reading& reading, const char* const name) const {
+  const auto place =
+      std::lower_bound(families_.begin(), families_.end(), name,
+                       [](const SdCardFontFamilyInfo& f, const char* n) { return f.name.compare(n) < 0; });
+  // Primary wins: a family an earlier root holds is not read again.
+  if ((place != families_.end() && place->name == name) || (reading.names && reading.names->holds(name))) {
+    LOG_DBG("SDREG", "Skipping duplicate family %s in %s (primary wins)", name, reading.rootPath);
+    return;
+  }
+  const std::string dirPath = std::string(reading.rootPath) + "/" + name;
+  const bool named = reading.names && reading.names->takes(name);
+  const bool recorded = reading.keep && (families_.size() < reading.recordLimit || place != families_.end());
+  if (!named && !recorded) {
+    if (reading.names && !reading.leavesOut) {
+      const FolderFonts held = folderFonts(dirPath.c_str());
+      reading.leavesOut = held.cpfont || held.outline;
+    }
+    return;
+  }
+  SdCardFontFamilyInfo family;
+  family.name = name;
+  scanDirectory(dirPath.c_str(), family);
+  if (family.files.empty()) return;
+  LOG_DBG("SDREG", "Found %s family: %s (%d files) in %s", family.ttf() ? "TTF" : ".cpfont", name,
+          static_cast<int>(family.files.size()), reading.rootPath);
+  if (named && !reading.names->insert(name, family.ttf())) reading.leavesOut = true;
+  if (recorded) addRecord(reading, std::move(family));
+}
+
+// Into the list at its place in the alphabet. Where the heap gets low the list has reached its length: a family that
+// comes before its last one takes that one's room, so it stays the start of the names.
+void SdCardFontRegistry::addRecord(Reading& reading, SdCardFontFamilyInfo&& family) const {
+  if (!heapHasFree(kListHeapFloor) || !heapReserveFor(families_, 1)) {
+    if (families_.size() < reading.recordLimit) {
+      LOG_INF("SDREG", "Family list ends at %u families, %u bytes free", static_cast<unsigned>(families_.size()),
+              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
+    }
+    // Records differ in size: with half the floor gone, more than one makes room.
+    while (!heapHasFree(kListHeapFloor / 2) && families_.size() > 1) families_.pop_back();
+    reading.recordLimit = std::min(reading.recordLimit, families_.size());
+  }
+  if (families_.size() >= reading.recordLimit) {
+    if (families_.empty() || !(family.name < families_.back().name)) return;
+    families_.pop_back();
+  }
+  const auto place =
+      std::lower_bound(families_.begin(), families_.end(), family,
+                       [](const SdCardFontFamilyInfo& a, const SdCardFontFamilyInfo& b) { return a.name < b.name; });
+  families_.insert(place, std::move(family));
 }
 
 void SdCardFontRegistry::readList(const bool keep, const bool rename) const {
-  families_.clear();
-  families_.reserve(MAX_SD_FAMILIES);
+  listed_.store(false, std::memory_order_release);
+  std::vector<SdCardFontFamilyInfo>().swap(families_);
+  Names names;
+  const bool wantNames = rename || !named_.load(std::memory_order_relaxed);
+  Reading reading{*this, keep, wantNames ? &names : nullptr};
+  // True when it met a family that an update set aside.
+  const auto readRoot = [&reading](const char* const rootPath) {
+    reading.rootPath = rootPath;
+    bool metAside = false;
+    forEachFolderIn(
+        rootPath,
+        [](void* ctx, const char* name) {
+          auto& reading = *static_cast<Reading*>(ctx);
+          reading.registry.readFamily(reading, name);
+          return true;
+        },
+        &reading, /*logMissing=*/true, &metAside);
+    return metAside;
+  };
 
   // Primary first so it wins on family-name conflicts; the upstream roots are
   // read-only fallbacks — installers/deleters always target only the primary.
   for (uint8_t r = 0; r < rootCount_; ++r) {
-    if (!scanRoot(roots_[r]) || r != 0) continue;
-    // A power cut stopped an update: its family goes back, or, with the new one in place, goes. Then read again.
+    if (!readRoot(roots_[r]) || r != 0) continue;
+    // A power cut stopped an update: its family goes back, or, with the new one in place, goes. Then all is read anew.
     FolderReplace::recoverAll(roots_[r], BACKUP_SUFFIX);
     families_.clear();
-    scanRoot(roots_[r]);
-  }
-
-  // Sort families alphabetically
-  std::sort(families_.begin(), families_.end(),
-            [](const SdCardFontFamilyInfo& a, const SdCardFontFamilyInfo& b) { return a.name < b.name; });
-
-  // Cap at MAX_SD_FAMILIES
-  if (static_cast<int>(families_.size()) > MAX_SD_FAMILIES) {
-    families_.resize(MAX_SD_FAMILIES);
+    names = {};
+    reading.leavesOut = false;
+    reading.recordLimit = MAX_SD_FAMILIES;
+    readRoot(roots_[r]);
   }
 
   // Kept otherwise: a name() handed out stays valid across a read on first use. Written in place, into the room
-  // reserveNames() took at boot.
-  if (rename || !named_.load(std::memory_order_relaxed)) {
-    names_.clear();
-    nameOffsets_.clear();
-    for (const auto& family : families_) {
-      nameOffsets_.push_back(static_cast<uint16_t>(names_.size() | (family.ttf() ? kOutline : 0)));
-      names_.append(family.name.c_str(), family.name.size() + 1);
+  // reserveNames() took at boot. More names than that holds go over in the blocks they were read into: a copy would
+  // take a second one, which nobody asked the heap for.
+  if (wantNames) {
+    if (names.text.size() <= names_.text.capacity() && names.starts.size() <= names_.starts.capacity()) {
+      names_.text.assign(names.text);
+      names_.starts.assign(names.starts.begin(), names.starts.end());
+    } else {
+      names_.text.swap(names.text);
+      names_.starts.swap(names.starts);
     }
+    leavesOut_ = reading.leavesOut;
     named_.store(true, std::memory_order_release);
   }
 
-  LOG_DBG("SDREG", "Discovery complete: %d families%s", static_cast<int>(families_.size()), keep ? "" : ", names kept");
-  if (keep) {
-    listed_.store(true, std::memory_order_release);
-  } else {
-    std::vector<SdCardFontFamilyInfo>().swap(families_);
-  }
+  LOG_DBG("SDREG", "Discovery complete: %d families%s%s", static_cast<int>(names_.starts.size()),
+          leavesOut_ ? ", more on the card" : "", keep ? "" : ", names kept");
+  if (keep) listed_.store(true, std::memory_order_release);
 }
 
 bool SdCardFontRegistry::discover() {
   const std::lock_guard<std::mutex> guard(mutex_);
-  readList(/*keep=*/true, /*rename=*/true);
+  readList(/*keep=*/false, /*rename=*/true);
   generation_.fetch_add(1, std::memory_order_acq_rel);
-  return !families_.empty();
+  return !names_.starts.empty();
 }
 
 void SdCardFontRegistry::ensureListed() const {
@@ -433,6 +523,36 @@ void SdCardFontRegistry::forEachFamilyFolder(bool (*visit)(void* ctx, const char
   }
 }
 
+void SdCardFontRegistry::forEachFamily(void (*visit)(void* ctx, const SdCardFontFamilyInfo& family),
+                                       void* const ctx) const {
+  struct Walk {
+    const SdCardFontRegistry& registry;
+    void (*visit)(void* ctx, const SdCardFontFamilyInfo& family);
+    void* ctx;
+    const char* rootPath;
+    std::bitset<MAX_SD_FAMILIES> visited;  // by name: the first root with the family has it
+  } walk{*this, visit, ctx, nullptr, {}};
+  for (uint8_t r = 0; r < rootCount_; ++r) {
+    walk.rootPath = roots_[r];
+    forEachFolderIn(
+        roots_[r],
+        [](void* walkCtx, const char* name) {
+          Walk& walk = *static_cast<Walk*>(walkCtx);
+          const int index = walk.registry.nameIndex(name);
+          if (index < 0 || walk.visited[static_cast<size_t>(index)]) return true;
+          SdCardFontFamilyInfo family;
+          const std::string dirPath = std::string(walk.rootPath) + "/" + name;
+          walk.registry.scanDirectory(dirPath.c_str(), family);
+          if (family.files.empty()) return true;
+          family.name = name;
+          walk.visited.set(static_cast<size_t>(index));
+          walk.visit(walk.ctx, family);
+          return true;
+        },
+        &walk);
+  }
+}
+
 const SdCardFontFamilyInfo* SdCardFontRegistry::findFamily(const std::string& name) const {
   for (const auto& f : getFamilies()) {
     if (f.name == name) return &f;
@@ -451,14 +571,14 @@ int SdCardFontRegistry::nameIndex(const char* const name) const {
 
 uint8_t SdCardFontRegistry::outlineCount() const {
   ensureNamed();
-  return static_cast<uint8_t>(std::count_if(nameOffsets_.begin(), nameOffsets_.end(),
+  return static_cast<uint8_t>(std::count_if(names_.starts.begin(), names_.starts.end(),
                                             [](const uint16_t offset) { return (offset & kOutline) != 0; }));
 }
 
 const char* SdCardFontRegistry::outlineName(uint8_t i) const {
   const uint8_t count = nameCount();
   for (uint8_t n = 0; n < count; ++n) {
-    if ((nameOffsets_[n] & kOutline) != 0 && i-- == 0) return nameAt(n);
+    if ((names_.starts[n] & kOutline) != 0 && i-- == 0) return nameAt(n);
   }
   return "";
 }
@@ -468,7 +588,7 @@ int SdCardFontRegistry::outlineIndex(const char* const name) const {
   int index = 0;
   const uint8_t count = nameCount();
   for (uint8_t n = 0; n < count; ++n) {
-    if ((nameOffsets_[n] & kOutline) == 0) continue;
+    if ((names_.starts[n] & kOutline) == 0) continue;
     if (strcmp(nameAt(n), name) == 0) return index;
     ++index;
   }

@@ -56,7 +56,10 @@ made a second folder for it, whose ".." it copied and whose cluster it freed.
 
 The files in a folder with two names have no mark, and both names show them.
 rmdir() therefore takes a marked folder's name without asking for it to be
-empty first: whoever deletes a folder tries that before the files in it.
+empty first: whoever deletes a folder tries that before the files in it. When
+the card refuses a read or a write there, getError() says so afterwards. It
+answers 0 for a folder that has files in it and no other name, and then only
+may they be deleted.
 
 ---
 --- a/src/FatLib/FatFile.cpp
@@ -309,7 +312,7 @@ empty first: whoever deletes a folder tries that before the files in it.
    }
    // change to new directory entry
  
-@@ -996,66 +1071,65 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
+@@ -996,66 +1071,66 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
  
    // cache new directory entry
    dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
@@ -346,10 +349,7 @@ empty first: whoever deletes a folder tries that before the files in it.
 -    // get new dot dot
 -    Sector_t sector = m_vol->clusterStartSector(dirCluster);
 -    pc = m_vol->dataCachePrepare(sector, FsCache::CACHE_FOR_READ);
-+  if (isSubDir() && m_firstCluster) {
-+    pc = m_vol->dataCachePrepare(m_vol->clusterStartSector(m_firstCluster),
-+                                 FsCache::CACHE_FOR_WRITE);
-     dir = reinterpret_cast<DirFat_t*>(pc);
+-    dir = reinterpret_cast<DirFat_t*>(pc);
 -    if (!dir) {
 -      DBG_FAIL_MACRO;
 -      goto fail;
@@ -360,18 +360,21 @@ empty first: whoever deletes a folder tries that before the files in it.
 -    if (!m_vol->freeChain(dirCluster)) {
 -      DBG_FAIL_MACRO;
 -      goto fail;
+-    }
+-    // store new dot dot
+-    sector = m_vol->clusterStartSector(m_firstCluster);
+-    pc = m_vol->dataCachePrepare(sector, FsCache::CACHE_FOR_WRITE);
++  if (isSubDir() && m_firstCluster) {
++    pc = m_vol->dataCachePrepare(m_vol->clusterStartSector(m_firstCluster),
++                                 FsCache::CACHE_FOR_WRITE);
+     dir = reinterpret_cast<DirFat_t*>(pc);
+-    if (!dir) {
+-      DBG_FAIL_MACRO;
+-      goto fail;
 +    if (dir && dir[1].name[0] == '.' && dir[1].name[1] == '.') {
 +      setLe16(dir[1].firstClusterLow, m_dirCluster & 0XFFFF);
 +      setLe16(dir[1].firstClusterHigh, m_dirCluster >> 16);
      }
--    // store new dot dot
--    sector = m_vol->clusterStartSector(m_firstCluster);
--    pc = m_vol->dataCachePrepare(sector, FsCache::CACHE_FOR_WRITE);
--    dir = reinterpret_cast<DirFat_t*>(pc);
--    if (!dir) {
--      DBG_FAIL_MACRO;
--      goto fail;
--    }
 -    memcpy(&dir[1], &entry, sizeof(entry));
 -  }
 -  // Remove old directory entry;
@@ -400,6 +403,7 @@ empty first: whoever deletes a folder tries that before the files in it.
    }
 +  own = cacheDirEntry(FsCache::CACHE_FOR_READ);
 +  if (!own) {
++    m_error |= READ_ERROR;
 +    DBG_FAIL_MACRO;
 +    goto fail;
 +  }
@@ -414,7 +418,20 @@ empty first: whoever deletes a folder tries that before the files in it.
      const DirFat_t* dir = readDirCache();
      if (!dir) {
        // EOF if no error.
-@@ -1315,7 +1389,9 @@ fail:
+@@ -1082,7 +1157,11 @@ bool FatFile::rmdir() {
+   // convert empty directory to normal file for remove
+   m_attributes = FILE_ATTR_FILE;
+   m_flags |= FILE_FLAG_WRITE;
+-  return remove();
++  if (remove()) {
++    return true;
++  }
++  // For getError(): the folder is not one that has files in it.
++  m_error |= WRITE_ERROR;
+ 
+ fail:
+   return false;
+@@ -1315,7 +1394,9 @@ fail:
  }
  //------------------------------------------------------------------------------
  bool FatFile::truncate() {
@@ -425,7 +442,7 @@ empty first: whoever deletes a folder tries that before the files in it.
    // error if not a normal file or read-only
    if (!isWritable()) {
      DBG_FAIL_MACRO;
-@@ -1325,34 +1401,45 @@ bool FatFile::truncate() {
+@@ -1325,34 +1406,45 @@ bool FatFile::truncate() {
      return true;
    }
    if (m_curCluster) {

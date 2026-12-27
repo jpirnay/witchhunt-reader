@@ -27,7 +27,45 @@
 #include "LibraryFreshness.h"
 #include "RecentBooksStore.h"
 
+// Where the searches keep what they found. Named as a book's folder is, so that the storage layer holds it open and
+// finds its files without a walk through /.crosspoint (HeldFolder, lib/hal/HalStorage.cpp). A host test gives its own.
+#ifndef SEARCH_RESULTS_DIR
+#define SEARCH_RESULTS_DIR "/.crosspoint/search_0"
+#endif
+
 namespace {
+
+// A browser's own files. Two can be there at once, the folder picker of "Move to folder" over the browser it was asked
+// from, but never two of one kind.
+struct SearchFiles {
+  const char* rows;    // the matches in one folder
+  const char* paths;   // the matches of a card-wide search
+  const char* starts;  // and where each of them starts
+};
+constexpr SearchFiles SEARCH_FILES[] = {
+    {SEARCH_RESULTS_DIR "/library.row", SEARCH_RESULTS_DIR "/library.pth", SEARCH_RESULTS_DIR "/library.idx"},
+    {SEARCH_RESULTS_DIR "/files.row", SEARCH_RESULTS_DIR "/files.pth", SEARCH_RESULTS_DIR "/files.idx"},
+    {SEARCH_RESULTS_DIR "/firmware.row", SEARCH_RESULTS_DIR "/firmware.pth", SEARCH_RESULTS_DIR "/firmware.idx"},
+    {SEARCH_RESULTS_DIR "/folders.row", SEARCH_RESULTS_DIR "/folders.pth", SEARCH_RESULTS_DIR "/folders.idx"},
+};
+
+const SearchFiles& searchFilesFor(const FileBrowserModel::Mode mode) {
+  using Mode = FileBrowserModel::Mode;
+  switch (mode) {
+    case Mode::AllFiles:
+      return SEARCH_FILES[1];
+    case Mode::PickFirmware:
+      return SEARCH_FILES[2];
+    case Mode::PickFolder:
+      return SEARCH_FILES[3];
+    case Mode::Books:  // the Library's tabs, one browser
+    case Mode::Recents:
+    case Mode::Added:
+    case Mode::Authors:
+      break;
+  }
+  return SEARCH_FILES[0];
+}
 
 // Books leaves out a folder with no book anywhere below it; All files and the Move-to-folder picker
 // still list it. The accept function the SD index takes has no room for context, so the folder a
@@ -203,6 +241,7 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
   auto root = Storage.open(basepath.c_str());
   if (!root || !root.isDirectory()) {
     if (root) root.close();
+    listingCut = Storage.lookUp(basepath.c_str()) == HalStorage::Found::Unknown;
     return 0;
   }
 
@@ -220,6 +259,7 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
   if (!nameBuffer) {
     LOG_ERR("FBR", "OOM: name buffer for %s", basepath.c_str());
     root.close();
+    listingCut = true;
     return 0;
   }
   char* const name = nameBuffer.get();
@@ -256,6 +296,10 @@ size_t FileBrowserModel::readDirectory(const size_t keep, const uint32_t heapFlo
       fileDateTimes.push_back(combined);
     }
     file.close();
+  }
+  if (root.listingCut()) {
+    LOG_ERR("FBR", "Not read to its end: %s", basepath.c_str());
+    listingCut = true;
   }
   root.close();
   return accepted;
@@ -376,7 +420,8 @@ int FileBrowserModel::countBooksBelow(const std::string& dirPath) {
     root.rewindDirectory();
     levels.push_back(Level{std::move(root), dirPath});
   }
-  int counted = 0;  // every book found so far, for the cap
+  int counted = 0;      // every book found so far, for the cap
+  bool unread = false;  // a folder on the way was not read to its end
   const auto nameBuffer = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
   if (!nameBuffer) {
     LOG_ERR("FBR", "OOM: name buffer for %s", dirPath.c_str());
@@ -395,11 +440,13 @@ int FileBrowserModel::countBooksBelow(const std::string& dirPath) {
     auto entry = level.dir.openNextFile();
     if (!entry) {
       // This folder is done. Its total is recorded when nothing in it was cut off by depth, and
-      // always for the folder asked about -- that is the number on its card.
+      // always for the folder asked about -- that is the number on its card. Not one a card error broke off: the next
+      // look counts again.
+      unread = unread || level.dir.listingCut();
       level.dir.close();
       const int books = level.books;
-      const bool complete = level.complete;
-      if (complete || levels.size() == 1) rememberCount(level.path, books, stamp);
+      const bool complete = level.complete && !unread;
+      if (complete || (levels.size() == 1 && !unread)) rememberCount(level.path, books, stamp);
       levels.pop_back();
       if (levels.empty()) return std::min(books, MAX_COUNTED_BOOKS + 1);
       levels.back().books += books;
@@ -463,6 +510,11 @@ bool FileBrowserModel::acceptEntry(const char* name, const bool isDir, HalFile& 
   return acceptForBooks(name, isDir, entry);
 }
 
+FileBrowserModel::FileBrowserModel(const Mode mode)
+    : matches(searchFilesFor(mode).rows),
+      deepResults(searchFilesFor(mode).paths, searchFilesFor(mode).starts),
+      mode(mode) {}
+
 void FileBrowserModel::noteSlowLoad() {
   if (slowLoadNoticed || slowLoadNotice == nullptr) return;
   slowLoadNoticed = true;
@@ -509,11 +561,14 @@ bool FileBrowserModel::openIndex() {
 }
 
 std::optional<size_t> FileBrowserModel::cutOffAt() const {
-  if (mode == Mode::Added || atAuthorList()) {
+  if (mode == Mode::Added || mode == Mode::Authors) {
     if (!bookIndex.partial()) return std::nullopt;
-    return bookIndex.header().bookCount;
+    // One author's list counts its own rows: any book the index left out may be theirs.
+    const bool authorOpen = mode == Mode::Authors && !atAuthorList();
+    return authorOpen ? entryCount() : bookIndex.header().bookCount;
   }
-  const bool cut = deepSearch ? deepTruncated : listingCut || (isFiltered() && matchesCut);
+  const bool cut =
+      deepSearch ? deepStopped || deepUnread || deepResults.cut() : listingCut || (isFiltered() && matches.cut());
   if (!cut) return std::nullopt;
   return entryCount();
 }
@@ -523,7 +578,7 @@ size_t FileBrowserModel::unfilteredEntryCount() const { return fileIndex ? fileI
 size_t FileBrowserModel::entryCount() const {
   if (mode == Mode::Authors) return atAuthorList() ? bookIndex.header().authorCount : authorBooks.size();
   if (streamsRecents()) return recentCount;
-  if (listsPaths()) return deepResults.size();
+  if (listsPaths()) return deepSearch ? deepResults.size() : addedBooks.size();
   return isFiltered() ? matches.size() : unfilteredEntryCount();
 }
 
@@ -544,11 +599,12 @@ std::string FileBrowserModel::entryName(const size_t displayIndex) {
     return bookPath.size() > 1 && bookPath.front() == '/' ? bookPath.substr(1) : "";
   }
   if (listsPaths()) {
-    return displayIndex < deepResults.size() ? deepResults[displayIndex] : "";
+    if (deepSearch) return deepResults.at(displayIndex);
+    return displayIndex < addedBooks.size() ? addedBooks[displayIndex] : "";
   }
   if (isFiltered()) {
-    if (displayIndex >= matches.size()) return "";
-    return backendEntryName(matches[displayIndex]);
+    const uint32_t row = matches.at(displayIndex);
+    return row != FoundRows::kNone ? backendEntryName(row) : "";
   }
   return backendEntryName(displayIndex);
 }
@@ -578,13 +634,14 @@ size_t FileBrowserModel::findEntry(const std::string& name) {
     return recentCount;
   }
   if (listsPaths()) {
-    for (size_t i = 0; i < deepResults.size(); i++)
-      if (deepResults[i] == name) return i;
-    return deepResults.size();
+    if (deepSearch) return deepResults.find(name);
+    for (size_t i = 0; i < addedBooks.size(); i++)
+      if (addedBooks[i] == name) return i;
+    return addedBooks.size();
   }
   if (isFiltered()) {
     for (size_t i = 0; i < matches.size(); i++)
-      if (backendEntryName(matches[i]) == name) return i;
+      if (entryName(i) == name) return i;
     return matches.size();
   }
   if (fileIndex) {
@@ -611,30 +668,22 @@ void FileBrowserModel::setFilter(std::string query) {
 
 void FileBrowserModel::rebuildMatches() {
   matches.clear();
-  if (filterQuery.empty()) {
-    std::vector<uint32_t>().swap(matches);  // an unfiltered browser should not keep the capacity around
-    return;
-  }
+  if (filterQuery.empty()) return;
   // Substring match on search keys (utf8SearchFold): either case, in Latin, Greek and Cyrillic
   // alike, and a Greek name's accents not needed in the query. The lowercase mapping is the one the
   // hyphenators and the dictionary already use, so it costs no table of its own.
   std::string needle = filterQuery;
   utf8SearchFold(needle);
 
-  matchesCut = false;
   const size_t total = unfilteredEntryCount();
-  for (size_t i = 0; i < total; i++) {
+  for (size_t i = 0; i < total && !matches.cut(); i++) {
     std::string name = backendEntryName(i);
     if (name.empty()) continue;
     if (name.back() == '/') name.pop_back();  // match on the name, not the marker
     utf8SearchFold(name);
-    if (name.find(needle) == std::string::npos) continue;
-    if (matches.size() >= MAX_MATCHES) {
-      matchesCut = true;
-      return;
-    }
-    matches.push_back(static_cast<uint32_t>(i));
+    if (name.find(needle) != std::string::npos) matches.add(static_cast<uint32_t>(i));
   }
+  matches.finish();
 }
 
 std::string FileBrowserModel::entryFullPath(const size_t displayIndex) {
@@ -652,8 +701,9 @@ uint32_t FileBrowserModel::entrySize(const size_t displayIndex) {
   if (listsPaths()) return 0;
   size_t backendIndex = displayIndex;
   if (isFiltered()) {
-    if (displayIndex >= matches.size()) return 0;
-    backendIndex = matches[displayIndex];
+    const uint32_t row = matches.at(displayIndex);
+    if (row == FoundRows::kNone) return 0;
+    backendIndex = row;
   }
   FileIndex::Entry e;
   if (indexEntryAt(backendIndex, e)) return e.isDir ? 0 : e.size;
@@ -672,9 +722,9 @@ std::string FileBrowserModel::resultFolder(const size_t displayIndex) {
   return folder;
 }
 
-void FileBrowserModel::searchEverywhere(const std::string& query) {
+bool FileBrowserModel::searchEverywhere(const std::string& query, const StopAsked stop, void* user) {
   clearDeepSearch();
-  if (query.empty()) return;
+  if (query.empty()) return false;
 
   std::string needle = query;
   utf8SearchFold(needle);  // as rebuildMatches() matches
@@ -698,7 +748,8 @@ void FileBrowserModel::searchEverywhere(const std::string& query) {
     auto root = Storage.open(basepath.c_str());
     if (!root || !root.isDirectory()) {
       if (root) root.close();
-      return;
+      deepUnread = true;
+      return false;
     }
     root.rewindDirectory();
     levels.push_back(Level{std::move(root), basepath});
@@ -707,15 +758,22 @@ void FileBrowserModel::searchEverywhere(const std::string& query) {
   const auto nameBuffer = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
   if (!nameBuffer) {
     LOG_ERR("FBR", "OOM: name buffer for %s", basepath.c_str());
-    return;
+    deepUnread = true;
+    return false;
   }
   char* const name = nameBuffer.get();
-  while (!levels.empty()) {
+  while (!levels.empty() && !deepResults.cut()) {
+    if (stop != nullptr && stop(user)) {
+      deepStopped = true;
+      break;
+    }
     Level& level = levels.back();
     auto entry = level.dir.openNextFile();
     if (!entry) {
+      deepUnread = deepUnread || level.dir.listingCut();
       level.dir.close();
       levels.pop_back();
+      HalSystem::feedWatchdog();
       continue;
     }
     entry.getName(name, FsHelpers::MAX_FILE_NAME_BYTES);
@@ -730,7 +788,11 @@ void FileBrowserModel::searchEverywhere(const std::string& query) {
     if (child.empty() || child.back() != '/') child += '/';
     child += name;
     if (isDir) {
-      if (!acceptEntry(name, true, entry) || static_cast<int>(levels.size()) > MAX_DEPTH) continue;
+      if (!acceptEntry(name, true, entry)) continue;
+      if (static_cast<int>(levels.size()) > MAX_DEPTH) {
+        deepUnread = true;
+        continue;
+      }
       entry.rewindDirectory();  // the entry is the folder: see countBooksBelow()
       levels.push_back(Level{std::move(entry), std::move(child)});
       continue;
@@ -739,13 +801,11 @@ void FileBrowserModel::searchEverywhere(const std::string& query) {
     std::string folded = name;
     utf8SearchFold(folded);
     if (folded.find(needle) == std::string::npos) continue;
-    if (deepResults.size() >= MAX_DEEP_RESULTS) {
-      deepTruncated = true;
-      return;
-    }
     // Stored relative to the root, so the row shows which folder it came from.
-    deepResults.push_back(child.substr(deepRoot.size() + (deepRoot.back() == '/' ? 0 : 1)));
+    deepResults.add(std::string_view(child).substr(deepRoot.size() + (deepRoot.back() == '/' ? 0 : 1)));
   }
+  deepResults.finish();
+  return deepStopped;
 }
 
 void FileBrowserModel::resultMoved(const std::string& from, const std::string& to) {
@@ -753,10 +813,10 @@ void FileBrowserModel::resultMoved(const std::string& from, const std::string& t
   std::string base = deepRoot;
   if (base.empty() || base.back() != '/') base += '/';
   if (from.compare(0, base.size(), base) != 0) return;
-  const auto row = std::find(deepResults.begin(), deepResults.end(), from.substr(base.size()));
-  if (row == deepResults.end()) return;
+  const size_t row = deepResults.find(std::string_view(from).substr(base.size()));
+  if (row == deepResults.size()) return;
   if (to.size() > base.size() && to.compare(0, base.size(), base) == 0) {
-    *row = to.substr(base.size());
+    deepResults.replace(row, std::string_view(to).substr(base.size()));
   } else {
     deepResults.erase(row);
   }
@@ -906,7 +966,7 @@ bool FileBrowserModel::ensureRecentRow(const size_t displayIndex) {
 void FileBrowserModel::clear() {
   releaseRamListing();
   filterQuery.clear();
-  std::vector<uint32_t>().swap(matches);
+  matches.clear();
   clearDeepSearch();
   bookIndex.close();
   openAuthorRow = -1;
@@ -925,6 +985,7 @@ void FileBrowserModel::loadAdded() {
   clearDeepSearch();
   deepRoot = "/";
   if (!bookIndex.isOpen() && !bookIndex.open(library::INDEX_PATH)) return;
+  addedBooks.reserve(bookIndex.header().newCount);
   std::string bookPath;
   library::BookRecord record{};
   for (uint16_t rank = 0; rank < bookIndex.header().newCount; ++rank) {
@@ -934,7 +995,7 @@ void FileBrowserModel::loadAdded() {
       continue;
     }
     if (bookPath.size() > 1 && bookPath.front() == '/' && Storage.exists(bookPath.c_str()))
-      deepResults.push_back(bookPath.substr(1));
+      addedBooks.push_back(bookPath.substr(1));
   }
 }
 

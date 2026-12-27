@@ -19,7 +19,7 @@
       "title": "Organize by Author",
       "description": "Sorts the EPUBs of one folder into a folder per author, taking their cover and metadata files along. Shows a preview first.",
       "author": "jpirnay",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "mount": "files",
       "base": "organize-by-author/",
       "files": [

@@ -161,6 +161,8 @@ class HalStorage {
   bool remove(const char*) { return false; }
   bool rename(const char*, const char*) { return false; }
   bool rmdir(const char*) { return false; }
+  enum class FolderRemoval : uint8_t { Removed, NotEmpty, Failed };
+  FolderRemoval removeFolder(const char*) { return FolderRemoval::Failed; }
   bool openFileForRead(const char*, const char*, HalFile& file) {
     file = HalFile::opened();
     return false;

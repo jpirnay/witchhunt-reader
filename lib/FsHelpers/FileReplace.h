@@ -32,8 +32,25 @@ bool replace(const char* fromPath, const char* destPath);
 // free. No older copy is touched, so .bak is the first original. `kept` is the name it got.
 //
 // False leaves `destPath` and `fromPath` where they were, as above, except that a file that could not be put back
-// stays under `kept`. There must be a file at `destPath`.
+// stays under `kept` until recoverCutRename() can. There must be a file at `destPath`.
 bool replaceKeeping(const char* fromPath, const char* destPath, std::string& kept);
+
+// Where the user's own file stands for a moment under a name no list shows, <book>.bak or <book>.renaming, a note says
+// which, and which name is its own. There only during replaceKeeping() and FileRespell::respell().
+inline constexpr char kNotePath[] = "/.crosspoint/renaming";
+
+// `aside` is the file's name for the moment, `path` its own. `incoming`, when there is one, is the new file that was to
+// take `path`, which nobody misses once the old one is back.
+//
+// True when the note is on the card: the caller drops it once a file is at `path`. There is one note only, so an
+// earlier one gets its recoverCutRename() first, and where that fails it stays and this rename has none. Without a note
+// a rename is only less safe against a cut: nobody refuses one for want of it.
+bool noteAside(const char* aside, const char* path, const char* incoming = "");
+void dropNote();
+
+// Gives the file its own name back when a power cut or a reset came in between, or when the card took neither name at
+// the time, and removes the note. After a card error the note stays. Called at every boot and before the next note.
+void recoverCutRename();
 
 // For a file only the firmware writes, whose <path>.old can be nothing but a replace() that a reset or a
 // power cut stopped half way. Not for one the user names: theirs may have a .old of its own.

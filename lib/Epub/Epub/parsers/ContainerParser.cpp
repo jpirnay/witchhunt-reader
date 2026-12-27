@@ -61,9 +61,12 @@ void ContainerParser::startElement(void* userData, const char* name, const char*
       }
     }
 
-    if (mediaType && path && strcmp(mediaType, "application/oebps-package+xml") == 0) {
-      self->fullPath = path;
-    }
+    // The package document the book is read by: the first <rootfile> that names one, and the first of all where no
+    // media-type does. Any other is a further rendition of the book (EPUB Reading Systems 3.3, 4.1.3;
+    // OCF 2.0.1, 3.5.1).
+    if (path == nullptr || self->packageNamed_) return;
+    self->packageNamed_ = mediaType != nullptr && strcmp(mediaType, "application/oebps-package+xml") == 0;
+    if (self->packageNamed_ || self->fullPath.empty()) self->fullPath = path;
   }
 }
 

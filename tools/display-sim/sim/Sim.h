@@ -237,11 +237,23 @@ class Sim {
     if (!board.needsHalfRefreshSettle) return;
     const uint8_t own = (mode == Mode::Half && framesShipped_ == 0) ? 1 : 0;
     const uint8_t passes = pendingSettle_ > own ? pendingSettle_ : own;
-    if (passes > 0) {
-      d.finishDisplayAsync();
-      d.requestResync(passes);
-    }
     pendingSettle_ = 0;
+    armSync(passes);
+  }
+  // HalDisplay::armRequestedSync, before every trigger path: only a sync asked for.
+  void armRequestedSync() {
+    const uint8_t passes = pendingSettle_;
+    pendingSettle_ = 0;
+    armSync(passes);
+  }
+  void armSync(uint8_t passes) {
+    if (passes == 0) return;
+    d.finishDisplayAsync();
+    d.requestResync(passes);
+  }
+  // GfxRenderer::requestPanelSync: HalDisplay::requestResync(1).
+  void requestPanelSync() {
+    if (board.needsHalfRefreshSettle) pendingSettle_ = 1;
   }
   // HalDisplay::setInverted.
   void halSetInverted(bool inv) {
@@ -377,6 +389,7 @@ class Sim {
   void triggerAsync(Mode mode, const char* where = "triggerDisplayAsync") {
     if (!fb()) return;
     noteShown(mode);
+    armRequestedSync();
     d.triggerDisplayAsync(toSdk(mode), turnOff);
     ++framesShipped_;
     settle(where, true);
@@ -384,6 +397,7 @@ class Sim {
   void triggerBlockingStart(Mode mode, const char* where = "triggerDisplay") {
     if (!fb()) return;
     noteShown(mode);
+    armRequestedSync();
     d.triggerDisplay(toSdk(mode), turnOff);
     ++framesShipped_;
     settle(where, true);
@@ -486,6 +500,7 @@ class Sim {
     shownInverted = d.isInverted();
     shownKnown = true;
     if (mode == Mode::Fast) ++stats.fastAsked;
+    armRequestedSync();
     d.displayOnePassFrame(toSdk(mode), turnOff);
     ++framesShipped_;
     settle("displayOnePassFrame", false);

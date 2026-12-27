@@ -271,6 +271,36 @@ TEST_F(GlyphStoreInstall, FlashModeMapsOneStyleAtATime) {
   EXPECT_EQ(0u, flash.mappings());
 }
 
+TEST_F(GlyphStoreInstall, UnmapStyleGivesTheOneStyleBackUntilItIsAskedFor) {
+  ASSERT_TRUE(install(store, twoStyleLayout(kModeFlash)));
+  ASSERT_EQ(OpenResult::Ready, store.open(kIdentityA));
+  EXPECT_FALSE(store.unmapStyle());  // none mapped yet
+  ASSERT_NE(nullptr, store.mapStyle(1));
+  EXPECT_EQ(2u, flash.mappings());
+  EXPECT_TRUE(store.unmapStyle());
+  EXPECT_EQ(1u, flash.mappings());  // the glyph regions stay
+  EXPECT_FALSE(store.unmapStyle());
+  const uint8_t* italic = store.mapStyle(1);  // the same style again: mapped, not taken for still there
+  ASSERT_NE(nullptr, italic);
+  EXPECT_EQ(styleByte(1, 9), italic[9]);
+  EXPECT_EQ(2u, flash.mappings());
+  EXPECT_TRUE(store.unmapStyle());
+  store.close();
+  EXPECT_EQ(0u, flash.mappings());
+}
+
+TEST_F(GlyphStoreInstall, UnmapStyleLeavesTheSdModeStyles) {
+  StyleInfo info[kMaxStyles] = {sdStyle(), sdStyle(0xCAFE)};
+  ASSERT_TRUE(install(store, twoStyleLayout(kModeSd), kIdentityA, info));
+  ASSERT_EQ(OpenResult::Ready, store.open(kIdentityA));
+  const uint8_t* italic = store.mapStyle(1);
+  ASSERT_NE(nullptr, italic);
+  EXPECT_FALSE(store.unmapStyle());
+  EXPECT_EQ(2u, flash.mappings());
+  EXPECT_EQ(styleByte(1, 5), italic[5]);
+  EXPECT_EQ(italic, store.mapStyle(1));
+}
+
 namespace {
 
 // An older header: its first fields as this version has them, with that version's number and size (version 1: one

@@ -52,7 +52,7 @@ inline constexpr const char* CREDENTIAL_FILES[] = {"/.crosspoint/wifi.json", "/.
                                                    "/.crosspoint/koreader.json", "/.crosspoint/lcp.json"};
 
 // Files only the firmware may touch, refused to every request like the credential stores: the note of an unfinished
-// rename (FileRespell::kNotePath). The next boot renames what it names, wherever that is.
+// rename (FileReplace::kNotePath). The next boot renames and removes what it names, wherever that is.
 inline constexpr const char* FIRMWARE_ONLY_FILES[] = {"/.crosspoint/renaming"};
 
 // What fences the plugins in: the hosts the user approved for each (PluginReach::kApprovalsPath). A

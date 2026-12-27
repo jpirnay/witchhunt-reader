@@ -427,7 +427,9 @@ enum class Copy : uint8_t { Done, Refused, Failed };
 // engine draws (logged). Failed: a read or a write went wrong, which may pass.
 Copy copyFace(const Epub& epub, const std::string& href, const std::string& dest, Keys& keys, BuildArena* scratch) {
   size_t size = 0;
-  if (!epub.getItemSize(href, &size) || size < 12 || size > kMaxFaceBytes) {
+  const ZipFile::Lookup listed = epub.lookUpItem(href, &size);
+  if (listed == ZipFile::Lookup::Unreadable) return Copy::Failed;
+  if (listed != ZipFile::Lookup::Found || size < 12 || size > kMaxFaceBytes) {
     LOG_INF("BKF", "%s: missing or %u bytes", href.c_str(), static_cast<unsigned>(size));
     return Copy::Refused;
   }
@@ -764,7 +766,7 @@ Found detectFamilies(const Epub& epub, BuildArena* scratch, bool* failed, const 
   if (resident) {
     rules = scratch->reserveBlock();
     css->setIndexArena(scratch);
-    const size_t room = css->loadFromCache() ? scratch->capacity() - scratch->used() : 0;
+    const size_t room = css->loadFromCache() && !css->missedRules() ? scratch->capacity() - scratch->used() : 0;
     while (cap > kProbeMinItemBytes && Epub::spineReadScratchBytes(cap) > room) {
       cap = std::max(cap / 2, kProbeMinItemBytes);
     }
@@ -801,7 +803,7 @@ Found detectFamilies(const Epub& epub, BuildArena* scratch, bool* failed, const 
           static_cast<unsigned long>(found.bytesRead), millis() - start);
   // Short of heap, the resolver skips the rules it would read from the card: the families found would be
   // wrong, so this counts as a failed attempt rather than an answer.
-  if (css->getResolveStats().lowHeapSkips != 0 && !css->isArenaResident()) {
+  if (css->missedRules()) {
     LOG_ERR("BKF", "Low heap: the probe missed CSS rules");
     *failed = true;
   }

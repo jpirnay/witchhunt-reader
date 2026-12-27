@@ -54,6 +54,7 @@ class FileIndexTest : public ::testing::Test {
     folder_ = (work_ / "books").generic_string();
   }
   void TearDown() override {
+    HalFile::cutListings.clear();
     fs::current_path(saved_);
     fs::remove_all(work_);
   }
@@ -342,6 +343,48 @@ TEST_F(FileIndexTest, WithoutAStampTheFolderIsReadEachTime) {
   FileIndex index;
   ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0));
   EXPECT_EQ(countedAsks, 123);
+}
+
+// A listing the card breaks off looks like one that is done. An index made from it was kept, and shown as the whole
+// folder until something in the folder changed; one that was right was given up for it.
+TEST_F(FileIndexTest, AFolderNotReadToItsEndGivesNoIndex) {
+  populate(90, 3);
+  HalFile::cutListings[folder_] = 100;
+  {
+    FileIndex index;
+    EXPECT_FALSE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0));
+  }
+  HalFile::cutListings.clear();
+  {
+    FileIndex index;
+    ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0));
+    EXPECT_EQ(index.totalCount(), 123u);
+  }
+  HalFile::cutListings[folder_] = 100;
+  {
+    FileIndex index;
+    EXPECT_FALSE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0));
+  }
+  HalFile::cutListings.clear();
+  countedAsks = 0;
+  FileIndex index;
+  ASSERT_TRUE(index.open(folder_.c_str(), FileIndex::SortMode::Name, &countedNotHidden, 0));
+  EXPECT_EQ(countedAsks, 123) << "the index of the whole folder is still there";
+}
+
+// Broken off in the build's own read, after the check has seen all of the folder.
+TEST_F(FileIndexTest, ABuildThatDoesNotReadTheFolderToItsEndFails) {
+  populate(90, 3);
+  HalFile::cutListings[folder_] = 1000;  // not yet
+  FileIndex index;
+  countedAsks = 0;
+  EXPECT_FALSE(index.open(
+      folder_.c_str(), FileIndex::SortMode::Name,
+      [](const char* name, const bool isDir, HalFile& entry) {
+        if (countedAsks >= 123) HalFile::cutListings.begin()->second = 100;
+        return countedNotHidden(name, isDir, entry);
+      },
+      0));
 }
 
 // The memory is of an index file, not of a folder: one gone since is built again, and another sort

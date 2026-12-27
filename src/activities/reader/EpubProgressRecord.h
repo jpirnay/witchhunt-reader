@@ -46,6 +46,8 @@ struct EpubProgressRecord {
   // the chapter it had jumped to was not laid out. Scaled to the chapter's pages on the next open, as any page of
   // another layout is; no chapter comes near this many. A paragraph beside it goes first, where the chapter counts it.
   static constexpr int kShareParts = 10000;
+  // `pageCount` to estimate pages with: 0, unknown, where it says that `page` is a share.
+  static constexpr int pagesCounted(const int pageCount) { return pageCount == kShareParts ? 0 : pageCount; }
   uint8_t percent = 0;
   std::optional<uint16_t> paragraph;
   std::optional<Shown> shown;

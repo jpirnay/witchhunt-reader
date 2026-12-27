@@ -2,10 +2,12 @@
 // draws, one folder each (SdCardFontRegistry::findOnCard): the list cost the X3 ~12 KB of heap and 0.75 s of its boot
 // for 23 families (2026-11-15). A family read alone must be the record the list holds, or a book would draw what no
 // list offers.
+#include <HalStorage.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -13,7 +15,9 @@
 
 #include "SdCardFontRegistry.h"
 #include "TtfBuilder.h"
+#include "TtfFontTestUtil.h"
 #include "TtfTestUtil.h"
+#include "esp_heap_caps.h"
 
 namespace {
 
@@ -260,4 +264,249 @@ TEST(RegistryOnDemand, TheOutlineFamiliesAreListedByNameToo) {
   const SdCardFontRegistry empty(none.roots, 3);
   EXPECT_EQ(0, empty.outlineCount());
   EXPECT_STREQ("", empty.outlineName(0));
+}
+
+namespace {
+
+std::string numbered(const int i) {
+  char name[16];
+  snprintf(name, sizeof(name), "Font %03d", i);
+  return name;
+}
+
+// `count` families of four sizes, "Font 000" on, made last name first: the order on the card is not the list's.
+void fillWithFamilies(const Card& card, const int count) {
+  for (int i = count - 1; i >= 0; --i) {
+    for (const char* size : {"_12", "_14", "_16", "_18"}) card.add(0, numbered(i), numbered(i) + size + ".cpfont");
+  }
+}
+
+// The most the test's heap held during `read`, over what it held before.
+template <typename Read>
+size_t peakOf(const Read& read) {
+  const size_t before = heapBytesPeak = heapBytesHeld;
+  read();
+  return heapBytesPeak - before;
+}
+
+// What the host's HalFile takes for a walk of `path`: it lists a folder whole, where the card gives entry by entry.
+size_t walkPeak(const std::string& path) {
+  return peakOf([&path] {
+    HalFile dir = Storage.open(path.c_str());
+    for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+    }
+  });
+}
+
+// A heap of `bytes` for what the test allocates from here on.
+struct SmallHeap {
+  static inline size_t end = 0;
+  explicit SmallHeap(const size_t bytes) {
+    end = heapBytesHeld + bytes;
+    g_hostFreeHeapNow = [] { return end > heapBytesHeld ? end - heapBytesHeld : 0; };
+  }
+  ~SmallHeap() { g_hostFreeHeapNow = nullptr; }
+};
+
+}  // namespace
+
+// Settings and the reader menu read the names. 110 families were as many as an X3 had the memory to read whole.
+TEST(RegistryManyFamilies, TheNamesAreTheFirst128AndOneFamilyIsReadAtATime) {
+  size_t peak[2];
+  for (const int count : {60, 200}) {
+    const Card card;
+    fillWithFamilies(card, count);
+    const SdCardFontRegistry registry(card.roots, 3);
+    const int listed = std::min(count, SdCardFontRegistry::MAX_SD_FAMILIES);
+    const size_t walk = walkPeak(card.roots[0]);
+    peak[count == 200] = peakOf([&registry] { registry.nameCount(); }) - walk;
+    ASSERT_EQ(listed, registry.nameCount());
+    for (int i = 0; i < listed; ++i) EXPECT_EQ(numbered(i), registry.name(static_cast<uint8_t>(i)));
+    EXPECT_EQ(count > listed, registry.leavesOut());
+  }
+  EXPECT_LT(peak[0], 6000u);
+  EXPECT_LT(peak[1], 9000u) << "names alone, whatever the card holds";
+}
+
+// The names' room is taken at boot, where it splits no larger block. Names that fit are written into it at every read;
+// more of them bring their own.
+TEST(RegistryManyFamilies, TheNamesStayInTheRoomTakenAtBootWhileTheyFit) {
+  const Card card;
+  fillWithFamilies(card, 40);
+  SdCardFontRegistry registry(card.roots, 3);
+  registry.reserveNames(512, 64);
+  ASSERT_EQ(40, registry.nameCount());
+  const char* const room = registry.name(0);
+  card.add(0, "Added", "Added_12.cpfont");
+  registry.discover();
+  EXPECT_STREQ("Added", registry.name(0));
+  EXPECT_TRUE(registry.name(1) >= room && registry.name(1) < room + 512);
+
+  for (int i = 40; i < 100; ++i) card.add(0, numbered(i), numbered(i) + "_12.cpfont");
+  registry.discover();
+  ASSERT_EQ(101, registry.nameCount());
+  for (int i = 0; i < 100; ++i) EXPECT_EQ(numbered(i), registry.name(static_cast<uint8_t>(i + 1)));
+}
+
+TEST(RegistryManyFamilies, AFolderWithoutAFontIsNotAFamilyLeftOut) {
+  const Card card;
+  fillWithFamilies(card, SdCardFontRegistry::MAX_SD_FAMILIES);
+  card.add(0, "Zero", "readme.txt");
+  const SdCardFontRegistry registry(card.roots, 3);
+  EXPECT_EQ(SdCardFontRegistry::MAX_SD_FAMILIES, registry.nameCount());
+  EXPECT_FALSE(registry.leavesOut());
+  card.add(1, "Zilla", "Zilla_12.cpfont");
+  const SdCardFontRegistry again(card.roots, 3);
+  EXPECT_EQ(-1, again.nameIndex("Zilla"));
+  EXPECT_TRUE(again.leavesOut());
+  SdCardFontFamilyInfo family;
+  EXPECT_TRUE(again.findOnCard("Zilla", family)) << "a font chosen before is still drawn";
+}
+
+TEST(RegistryManyFamilies, AFamilyOfTwoRootsIsNamedOnce) {
+  const Card card;
+  fillWithFamilies(card, 130);
+  card.add(1, numbered(5), numbered(5) + "_10.cpfont");
+  card.add(1, numbered(129), numbered(129) + "_10.cpfont");
+  const SdCardFontRegistry registry(card.roots, 3);
+  ASSERT_EQ(SdCardFontRegistry::MAX_SD_FAMILIES, registry.nameCount());
+  EXPECT_EQ(numbered(6), registry.name(6));
+  ASSERT_EQ(SdCardFontRegistry::MAX_SD_FAMILIES, registry.getFamilyCount());
+  EXPECT_EQ(4u, registry.getFamilies()[5].files.size()) << "the primary root's";
+}
+
+// The web's font list is written from this, one family at a time.
+TEST(RegistryManyFamilies, EachNamedFamilyIsVisitedOnceWithItsFiles) {
+  const Card card;
+  fill(card);
+  const SdCardFontRegistry registry(card.roots, 3);
+  struct Visited {
+    const SdCardFontRegistry& registry;
+    std::vector<std::string> names;
+  } visited{registry, {}};
+  registry.forEachFamily(
+      [](void* ctx, const SdCardFontFamilyInfo& family) {
+        Visited& visited = *static_cast<Visited*>(ctx);
+        SdCardFontFamilyInfo alone;
+        EXPECT_TRUE(visited.registry.findOnCard(family.name.c_str(), alone));
+        EXPECT_EQ(alone.filesKey(), family.filesKey()) << family.name;
+        visited.names.push_back(family.name);
+      },
+      &visited);
+  EXPECT_FALSE(registry.listed());
+  std::sort(visited.names.begin(), visited.names.end());
+  ASSERT_EQ(registry.nameCount(), visited.names.size());
+  for (uint8_t i = 0; i < registry.nameCount(); ++i) EXPECT_EQ(registry.name(i), visited.names[i]);
+}
+
+// The names read in a book with an outline font hold every family; the list read later in Settings lacks one that is
+// too large for the font area. The font picker showed each row after it in its neighbour's font.
+TEST(RegistryOnDemand, AFamilyTheListLacksShiftsNoOther) {
+  const Card card;
+  fill(card);
+  SdCardFontRegistry registry(card.roots, 3);
+  registry.setTtfFits([](const uint32_t*, const uint32_t*, uint8_t) { return true; });
+  ASSERT_EQ(5, registry.nameCount());
+  registry.setTtfFits([](const uint32_t*, const uint32_t*, uint8_t) { return false; });
+  ASSERT_EQ(4, registry.getFamilyCount());
+  for (uint8_t i = 0; i < registry.nameCount(); ++i) {
+    const std::string name = registry.name(i);
+    const SdCardFontFamilyInfo* const family = registry.findFamily(name);
+    if (name == "Literata") {
+      EXPECT_EQ(nullptr, family);
+    } else {
+      ASSERT_NE(nullptr, family) << name;
+      EXPECT_EQ(name, family->name);
+    }
+  }
+  EXPECT_NE(registry.getFamilies()[1].name, registry.name(1)) << "the place in the list says nothing";
+  EXPECT_FALSE(registry.wholeList());
+}
+
+// The list with the families' files takes about 0.5 KB each. It stops where the heap gets low, and stays the start of
+// the names.
+TEST(RegistryManyFamilies, TheListStopsBeforeTheHeapEnds) {
+  const Card card;
+  fillWithFamilies(card, 120);
+  SdCardFontRegistry registry(card.roots, 3);
+  ASSERT_EQ(120, registry.nameCount());
+  const SmallHeap heap(40 * 1024);
+  const size_t before = heapBytesPeak = heapBytesHeld;
+  const auto& families = registry.getFamilies();
+  EXPECT_GT(families.size(), 10u);
+  EXPECT_LT(families.size(), 120u);
+  EXPECT_LT(heapBytesPeak - before, 30u * 1024);
+  for (size_t i = 0; i < families.size(); ++i) EXPECT_EQ(families[i].name, registry.name(static_cast<uint8_t>(i)));
+  EXPECT_FALSE(registry.wholeList());
+  EXPECT_FALSE(registry.leavesOut()) << "every family can still be chosen by name";
+}
+
+// Too little heap even for the names: the first of them are kept, and the list is said to be cut.
+TEST(RegistryManyFamilies, NamesThatDoNotFitAreTheLastOnes) {
+  const Card card;
+  fillWithFamilies(card, 100);
+  const SdCardFontRegistry registry(card.roots, 3);
+  const HostLargestFreeBlock block(400);
+  const uint8_t count = registry.nameCount();
+  EXPECT_GT(count, 10);
+  EXPECT_LT(count, 100);
+  for (uint8_t i = 0; i < count; ++i) EXPECT_EQ(numbered(i), registry.name(i));
+  EXPECT_TRUE(registry.leavesOut());
+}
+
+// A copy of a whole collection in one folder: one family, made of the few files that serve its styles.
+TEST(RegistryManyFamilies, AFolderOfHundredsOfFontFilesHoldsOnlyTheCandidates) {
+  size_t peak[2];
+  std::string chosen[2];
+  for (const int count : {20, 300}) {
+    const Card card;
+    const std::vector<uint8_t> font = outlineFont();
+    for (int i = 0; i < count; ++i) card.add(0, "All", numbered(i) + ".ttf", font);
+    const SdCardFontRegistry registry(card.roots, 3);
+    SdCardFontFamilyInfo family;
+    const size_t walk = walkPeak(std::string(card.roots[0]) + "/All");
+    peak[count == 300] = peakOf([&] { registry.findOnCard("All", family); }) - walk;
+    ASSERT_EQ(1u, family.files.size());
+    chosen[count == 300] = fs::path(family.files[0].path).filename().string();
+  }
+  EXPECT_EQ(numbered(0) + ".ttf", chosen[0]);
+  EXPECT_EQ(chosen[0], chosen[1]);
+  EXPECT_LT(peak[1], peak[0] + 1024) << peak[0];
+}
+
+// The candidates kept while a folder is read must give the choice that all its files would, in whatever order they
+// come.
+TEST(RegistryManyFamilies, TheCandidatesGiveTheChoiceOfAllFiles) {
+  uint32_t seed = 182;
+  const auto random = [&seed](const uint32_t below) {
+    seed = seed * 1103515245u + 12345u;
+    return (seed >> 16) % below;
+  };
+  for (int round = 0; round < 5000; ++round) {
+    const size_t count = 1 + random(30);
+    std::vector<ttf::FileProbe> probes(count);
+    for (auto& probe : probes) {
+      probe.style = static_cast<int>(random(5)) - 1;
+      probe.weight = static_cast<uint16_t>(100 * (1 + random(9)));
+      probe.variable = random(4) == 0;
+    }
+    int all[4];
+    const bool any = ttf::assignStyles(probes.data(), count, all);
+
+    std::vector<size_t> order(count);
+    for (size_t i = 0; i < count; ++i) order[i] = i;
+    for (size_t i = count; i > 1; --i) std::swap(order[i - 1], order[random(static_cast<uint32_t>(i))]);
+    ttf::StyleCandidates candidates;
+    for (const size_t i : order)
+      candidates.offer(numbered(static_cast<int>(i)).c_str(), static_cast<uint32_t>(i), probes[i]);
+    const ttf::StyleCandidates::File* chosen[4];
+    ASSERT_EQ(any, candidates.assign(chosen)) << "round " << round;
+    if (!any) continue;
+    for (int style = 0; style < 4; ++style) {
+      ASSERT_EQ(all[style] < 0, chosen[style] == nullptr) << "round " << round << " style " << style;
+      if (chosen[style]) {
+        ASSERT_EQ(static_cast<uint32_t>(all[style]), chosen[style]->bytes) << "round " << round << " style " << style;
+      }
+    }
+  }
 }

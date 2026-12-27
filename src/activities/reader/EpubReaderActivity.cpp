@@ -106,6 +106,7 @@
 #include "SilentRestart.h"
 #include "StarAnchoring.h"
 #include "StarredPagesActivity.h"
+#include "SyncKey.h"
 #include "TxtStateMigration.h"
 #include "WordOutline.h"
 #include "activities/home/BookInfoActivity.h"
@@ -971,7 +972,13 @@ void EpubReaderActivity::onExit() {
   // lend keeps the page on the glass, so the secondary comes back as that frame; lent as the frame being drawn, it came
   // back seeded from a write buffer two frames behind wherever no pre-render was put back above.
   if (epub && StarAnchoring::parseOwed(bookmarkStore, nullptr, -1)) {
-    ScratchLend lend(renderer, quietLendKeeps());
+    // The builds end before it, not further down: the place is saved, and beside one the parse would have neither the
+    // buffer, which the build holds, nor the heap for its inflate ring.
+    resetBackgroundBuild();
+    if (section) section->abortSectionBuild();
+    BuildArena* const held = secondaryBorrowed_ ? buildScratch_.get() : nullptr;  // Background-C's; goes back below
+    if (held) held->reset();
+    ScratchLend lend(renderer, quietLendKeeps(), held);
     while (StarAnchoring::parseNext(bookmarkStore, epub, nullptr, -1, lend.arena()) == StarAnchoring::Work::Parsed) {
     }
   }
@@ -1206,8 +1213,10 @@ void EpubReaderActivity::loop() {
     // A search hit on the page: its strip takes Back, Confirm, Left and Right (handleBookSearchKey).
     if (handleBookSearchKey(ev)) return;
     if (ev.button == MappedInputManager::Button::Confirm) {
-      if (ev.type == ButtonEventManager::PressType::Long && syncAvailable()) {
-        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (ev.type == ButtonEventManager::PressType::Long) {
+        // The default of a long Confirm, named KOReader Sync in the settings: the action itself, so that it answers as
+        // an assigned key does where there is nothing to sync. It did nothing then (reported by notoriouslab, #1304).
+        onButtonAction(BA::BTN_KOREADER_SYNC, 0);
         return;
       }
       if (ev.type == ButtonEventManager::PressType::Short) {
@@ -1496,6 +1505,15 @@ bool EpubReaderActivity::lookAheadMayRun() const {
   return epub && section && readerPhase_ == ReaderPhase::READING && !backgroundWorkSuspended_ && !liveOverlayOpen() &&
          !pendingPreRender && !usePreRenderedBuffer && !renderer.isRefreshPending() && !imageProcessingActive_ &&
          !sectionStale();  // laid out anew first (startRelayoutBehindPreview)
+}
+
+bool EpubReaderActivity::mayArmPreRender() const {
+  PreRenderGate::PageOnScreen page;
+  page.isReadersPage =
+      section && lastRenderedSpineIndex_ == currentSpineIndex && lastRenderedPageIndex_ == section->currentPage;
+  page.overlayOver = overlayLeftOnPanel_;
+  page.redrawAsked = pageRedrawAsked();
+  return PreRenderGate::mayArm(page);
 }
 
 bool EpubReaderActivity::stepGlyphStoreRoom() {
@@ -2112,16 +2130,15 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
   // off-screen and never flushes — the panel stayed on the old page (issue #351). The render that
   // draws the new page arms its own pre-render. The same holds for a live overlay closed on this
   // tick (overlayLeftOnPanel_): the page is the current one, but the panel still shows the overlay
-  // over it until the pass the close asked for has drawn it (#1117).
+  // over it until the pass the close asked for has drawn it (#1117). And for a redraw of the page
+  // itself, asked for on this tick (Refresh Screen, the panel at rest): mayArmPreRender().
   const uint32_t preRenderFree = esp_get_free_heap_size();
   // Everything except the heap floor, so the floor can be reported on its own. Pre-render is a
   // nice-to-have (page-turn latency), not correctness — but a floor that rejects it constantly is
   // still evidence the floors are mistuned.
   const bool preRenderWanted =
       !preRenderedPage.ready && !backgroundBuildThrough_ && section->currentPage + 1 < section->pageCount &&
-      lastRenderedSpineIndex_ == currentSpineIndex && lastRenderedPageIndex_ == section->currentPage &&
-      !overlayLeftOnPanel_ &&
-      (preRenderRearmSpine_ != currentSpineIndex || preRenderRearmPage_ != section->currentPage);
+      mayArmPreRender() && (preRenderRearmSpine_ != currentSpineIndex || preRenderRearmPage_ != section->currentPage);
   const uint32_t preRenderFloor = preRenderWanted ? preRenderMinFreeHeap(inkOnlyPrerenderAvailable()) : 0;
   if (preRenderWanted && preRenderFree < preRenderFloor) {
     HEAP_GATE("preRenderArm", false, preRenderFree, preRenderFloor, 0, 0);
@@ -2212,7 +2229,9 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
       backgroundSection_ = std::make_unique<Section>(epub, targetSpine, renderer);
       const Section::BuildParams p = makeSectionBuildParams();
       const bool cached = backgroundSection_->loadSectionFile(p);
-      if (cached && !backgroundSection_->isEmbeddedStyleFallback()) {
+      // One left without the book's style for want of memory is left to the reader's entry, as every file whose build
+      // ran short is.
+      if (cached && !ChapterRebuilds::wantsStyle(*backgroundSection_, /*isDue=*/false)) {
         backgroundWindowPagesBuilt_ += backgroundSection_->pageCount;  // already-built runway counts toward the budget
         backgroundSection_.reset();
         backgroundBuildState_ = BackgroundBuildState::Settled;
@@ -2381,6 +2400,11 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
         step = backgroundSection_->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
       }
       checkHeapIntegrity("after_b_slice");
+      // For a build that comes to nothing. Where the chapter has a file without the book's style, that counts as tried
+      // from then on: the look-ahead would begin it again from every chapter before it. The reader's entry still does.
+      const auto noteStyleTry = [this] {
+        if (backgroundSection_->loadSectionFile(makeSectionBuildParams())) backgroundSection_->noteStyleTry();
+      };
       if (step == Section::BuildStep::More) {
         // Heap can drop after the WaitHeap gate passed (an interleaved page render allocates).
         // The moment the CSS resolver starts skipping lookups the result is doomed to be
@@ -2390,6 +2414,7 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
           LOG_INF("ERS", "Background build spine=%d css-degrading mid-build; aborting early for foreground rebuild",
                   targetSpine);
           backgroundSection_->abortSectionBuild();
+          noteStyleTry();
           backgroundSection_.reset();
           endBackgroundBorrow();  // no build left to discard; just hands the block back
           backgroundBuildPercent_ = -1;
@@ -2426,7 +2451,8 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
                   "Background build spine=%d %s; discarding for foreground rebuild, look-ahead paused until the "
                   "next chapter",
                   targetSpine, reason);
-          backgroundSection_->clearCache();
+          backgroundSection_->discardBuild();
+          noteStyleTry();
           backgroundSection_.reset();
           backgroundPausedForChapter_ = true;
         } else {
@@ -2459,6 +2485,7 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
         }
       } else {
         LOG_ERR("ERS", "Background build spine=%d failed; look-ahead paused until the next chapter", targetSpine);
+        noteStyleTry();
         backgroundSection_.reset();
         backgroundPausedForChapter_ = true;
       }
@@ -2621,7 +2648,7 @@ LaneBeforeBuild::Window EpubReaderActivity::stepImageWarmLocked() {
   // The window runs past this section's end: continue into the next section's first pages when
   // their cache exists (Background-B built it, or an earlier session did). A chapter often opens
   // on an illustration, and without this the turn onto it always decoded in the foreground. A
-  // no-CSS fallback cache is skipped: the reader rebuilds that one on entry.
+  // cache without the book's style is skipped: the reader may build that one again on entry.
   const int spill = windowEnd - lastPage;
   const int nextSpine = nextReadingSpine();
   // Not the section B is building: it has no cache yet, and its file is being written.
@@ -2716,11 +2743,10 @@ bool EpubReaderActivity::warmPageForImageLane(const Page& page, const int spine,
   // since), so nothing would try again before the turn. Keyed on the page actually on screen,
   // not on currentPage: a navigation dispatched from main.cpp moves the position before its
   // render runs, and arming then would shelve that render as a PreRender pass (#351). Nor while a
-  // closed overlay is still on the panel over it (overlayLeftOnPanel_, #1117).
-  const bool nextPageNowPreRenderable =
-      complete && !inputWaiting && spine == currentSpineIndex && lastRenderedSpineIndex_ == currentSpineIndex &&
-      lastRenderedPageIndex_ == section->currentPage && !overlayLeftOnPanel_ && pageIndex == section->currentPage + 1 &&
-      !preRenderedPage.ready && !pendingPreRender && !backgroundBuildThrough_;
+  // closed overlay is still on the panel over it (overlayLeftOnPanel_, #1117), or a redraw is asked for.
+  const bool nextPageNowPreRenderable = complete && !inputWaiting && spine == currentSpineIndex && mayArmPreRender() &&
+                                        pageIndex == section->currentPage + 1 && !preRenderedPage.ready &&
+                                        !pendingPreRender && !backgroundBuildThrough_;
   if (nextPageNowPreRenderable) {
     pendingPreRender = true;
     markStagedForCurrentPage();
@@ -2997,7 +3023,18 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
               static_cast<unsigned long>(esp_get_free_heap_size()),
               static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
     }
-    section->clearCache();
+    // The page the reader is on, by its text: with what this build lacked, its number is another page's. Taken while
+    // the layout is there to ask; of one that failed, the page it drew last is known.
+    auto pageStart = readingOffset();
+    if (!pageStart && buildPageOnScreen_.spine == currentSpineIndex &&
+        buildPageOnScreen_.page == section->currentPage) {
+      pageStart = buildPageOnScreen_.start;
+    }
+    navTarget = navTarget.acrossRebuild(*section, currentSpineIndex, landedPlace(), pageStart);
+    // What it left on the card stays, or what was there before it: something to read should the next one fail.
+    section->abortSectionBuild();
+    section->dropLayout();
+    chapterRebuilds_.owe(currentSpineIndex);
     if (!retryIncremental && liveBarsOpen() && previewShown() && goBackToWholeSection()) {
       // Nobody waits for it under the bars, which hold some of the heap and could not be used during a blocking build.
       layoutPreview_->waitsForBars = true;
@@ -3037,6 +3074,12 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   };
 
   if (step == Section::BuildStep::More) {
+    // No memory for the book's style, which is known before there is a page: not kept, so not laid out to its end or
+    // shown either.
+    if (section->activeBuildLeavesStyleOut()) {
+      fallbackToReleasedRebuild("goes without the book's style", /*retryIncremental=*/false);
+      return;
+    }
     // Proactive low-heap guard: while the build is resident (AA buffer kept), bail to the released
     // path before heap reaches the fault zone. Only meaningful when the buffer is still resident —
     // a build already running released has that headroom and should ride it out.
@@ -3133,6 +3176,7 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   bgCounters_.cCompletes++;
 #endif
   LOG_INF("ERS", "Background-C spine=%d complete: %u pages", currentSpineIndex, section->pageCount);
+  chapterRebuilds_.settled(currentSpineIndex);
   const bool bodySizeChanged = adoptBuiltBodySize(*section);
   noteLiveLayoutBuilt();
   SerialTestApi::noteBuildDone(currentSpineIndex, section->pageCount);
@@ -3204,6 +3248,7 @@ bool EpubReaderActivity::keepBuildPageOnScreen() {
     return true;
   }
   if (uiOverPage() || liveOverlayOpen()) return false;
+  if (forceRefreshModeNextRender_ >= 0) return false;  // a clean refresh asked for during the build: drawn again now
   // What the render would have done first: the build is over, so its borrowed buffer goes back (the AA pass needs it).
   // As the page on the glass where it was the last push: the deferred pass's lend and cleanup keep it, and the next
   // turn can go one-pass, where a return seeded from an unknown frame left that turn two passes.
@@ -3289,8 +3334,8 @@ bool EpubReaderActivity::serviceBuildThroughGray() {
   state.bufferLent =
       backgroundBorrowActive_ || secondaryBorrowed_ || secondaryBufferDegraded_ || !renderer.hasSecondaryBuffer();
   // A render already asked for (the status refresh B held back, a relayout) draws the page again, and decides its gray.
-  state.busy = renderer.isRefreshPending() || pendingGrayscale_.active || imageProcessingActive_ ||
-               isUpdateSuperseded() || CooperativeAbort::shouldAbortLongTask();
+  state.busy = renderer.isRefreshPending() || pendingGrayscale_.active || imageProcessingActive_ || pageRedrawAsked() ||
+               CooperativeAbort::shouldAbortLongTask();
   state.hasImages = owed.shown.hasImages;
   state.placeholders = pageHasPlaceholders;
   switch (BuildThroughGate::owedGray(state)) {
@@ -3882,8 +3927,9 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   // saveProgress() on the next render overwrites with the real percent.
   currentSpineIndex = jump.spineIndex;
   navTarget = NavigationTarget::makeSavedPage(jump.spineIndex, jump.pageNumber, /*pageCount=*/0, /*paragraph=*/0);
-  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0,
-                                epubProgressPercentByte(*epub, jump.spineIndex, jump.pageNumber, 0))) {
+  const uint16_t savedPage = Bookmark::isPage(jump.pageNumber) ? jump.pageNumber : 0;
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, savedPage, 0,
+                                epubProgressPercentByte(*epub, jump.spineIndex, savedPage, 0))) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
   placeWasAskedFor();
@@ -3904,10 +3950,11 @@ void EpubReaderActivity::toggleStarOnCurrentPage() {
   requestUpdate();
 }
 
-EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const uint16_t spine, const uint16_t page,
+EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const uint16_t spine, const uint16_t number,
                                                                         const uint32_t expectedLayout) {
+  const uint16_t page = Bookmark::isPage(number) ? number : 0;
   const NavigationTarget target = NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0);
-  const auto index = bookmarkStore.indexOf(spine, page);
+  const auto index = bookmarkStore.indexOf(spine, number);
   if (!index) return target;
   const StarAnchor& anchor = bookmarkStore.getAnchors()[*index];
   if (anchor.layout == 0) return target;
@@ -4573,14 +4620,14 @@ void EpubReaderActivity::noteLandedText(const NavigationTarget& target) {
   // A turn can land on the page before those that start at its offset: that one has the text before it.
   const bool turned = target.turn != NavigationTarget::Turn::None && offset > 0;
   if (turned && sectionPageAt(offset - 1) == section->currentPage) offset--;
-  landedText_ = {currentSpineIndex, section->currentPage, offset, target.picture};
+  landedText_ = {currentSpineIndex, section->currentPage, offset, target.picture, target.pictureShown};
 }
 
 std::optional<EpubNavigationTarget::TextPlace> EpubReaderActivity::landedPlace() const {
   if (!section || landedText_.spine != currentSpineIndex || landedText_.page != section->currentPage) {
     return std::nullopt;
   }
-  return NavigationTarget::TextPlace{landedText_.offset, landedText_.picture};
+  return NavigationTarget::TextPlace{landedText_.offset, landedText_.picture, landedText_.pictureShown};
 }
 
 std::optional<uint32_t> EpubReaderActivity::readingOffset() const {
@@ -4892,6 +4939,11 @@ bool EpubReaderActivity::reallocSecondaryEvictingCaches() {
   if (FontCacheManager* fontCache = renderer.getFontCacheManager()) {
     fontCache->clearCache();
   }
+  // The same for the mapping of the TTF style used last. A TTF font maps one style's file at a time, and each change
+  // between regular and italic in the build took a new 8-byte record of it wherever there was room: on the X3 that was
+  // the one block left in the hole after everything below was evicted, in four of nine builds (2026-12-27). The font
+  // maps its style again at the next use.
+  sdFontSystem.releaseTtfStyleMapping();
   if (renderer.reallocSecondaryBuffer()) {
     return true;
   }
@@ -5229,8 +5281,8 @@ void EpubReaderActivity::renderFinishedBookPass(const int spineCount) {
   finishedBookSyncPageCount_ = 0;
   // Arm only; loop() performs the launch on the loop task (see finishedBookLaunchPending_).
   // This pass used to drop the render lock and call launchFinishedBookFlow() from here, which
-  // both mutated ActivityManager's pending-activity state from the wrong task and did SD work
-  // (findNextBookInDirectory) on the render task's stack. The lock is now simply kept: nothing
+  // both mutated ActivityManager's pending-activity state from the wrong task and searched the
+  // folder for the next book on the render task's stack. The lock is now simply kept: nothing
   // below it is long-running any more.
   finishedBookLaunchPending_.store(true, std::memory_order_release);
 }
@@ -5452,7 +5504,7 @@ bool EpubReaderActivity::heapAllowsInPlaceBuild(const bool embeddedStyle, const 
   // runs at page-turn time with the secondary buffer (and possibly a pre-rendered page) live.
   if (embeddedStyle) {
     const CssParser* css = epub->getCssParser();
-    if (!Section::heapAllowsEmbeddedStyle(css ? css->ruleCount() : 0)) {
+    if (!Section::heapAllowsEmbeddedStyle(css ? css->ownRuleCount() : 0)) {
       return false;
     }
   }
@@ -5639,6 +5691,9 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // state inside createSectionFile.
   const auto runCreate = [&]() { return section->createSectionFile(buildParams, nullptr, /*skipEviction=*/false); };
 
+  // A layout that had to go without the book's style is no more kept than a failed one while there is memory to gain.
+  const auto fellShort = [&](const bool ok) { return !ok || section->isEmbeddedStyleFallback(); };
+
   const uint32_t createStart = millis();
   bool createOk = runCreate();
   LOG_INF("ERS", "createSectionFile returned %d in %ums (free=%lu contig=%lu)", createOk ? 1 : 0,
@@ -5646,12 +5701,12 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
   checkHeapIntegrity("after_createSectionFile");
 
-  if (!createOk && inPlace) {
+  if (inPlace && fellShort(createOk)) {
     // The conservative in-place gate was too optimistic. createSectionFile already reset its
     // build state on failure, so the retry starts clean; free the buffer for the headroom the
     // blocking foreground path has always relied on.
-    LOG_INF("ERS", "In-place section build failed; retrying with secondary buffer released (free=%lu)",
-            esp_get_free_heap_size());
+    LOG_INF("ERS", "In-place section build %s; retrying with secondary buffer released (free=%lu)",
+            createOk ? "went without the book's style" : "failed", esp_get_free_heap_size());
     releaseForBuild();
     const uint32_t retryStart = millis();
     createOk = runCreate();
@@ -5659,15 +5714,16 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
             esp_get_free_heap_size());
     checkHeapIntegrity("after_createSectionFile_retry");
   }
-  if (!createOk && borrowedHere) {
+  if (borrowedHere && fellShort(createOk)) {
     // The borrowed build failed. Say whether the REGION or the heap ran out (failedAllocSize is
     // the last refused arena size; highWater only counts successes), then escalate exactly as
     // Background-C does: hand the block back and rebuild released, with the heap 52 KB bigger.
     LOG_ERR("ERS",
-            "Borrowed blocking build spine=%d failed: arena highWater=%u/%u failedAlloc=%u releaseFails=%lu "
+            "Borrowed blocking build spine=%d %s: arena highWater=%u/%u failedAlloc=%u releaseFails=%lu "
             "free=%lu -- retrying released",
-            currentSpineIndex, static_cast<uint32_t>(buildScratch_->highWater()),
-            static_cast<uint32_t>(buildScratch_->capacity()), static_cast<uint32_t>(buildScratch_->failedAllocSize()),
+            currentSpineIndex, createOk ? "went without the book's style" : "failed",
+            static_cast<uint32_t>(buildScratch_->highWater()), static_cast<uint32_t>(buildScratch_->capacity()),
+            static_cast<uint32_t>(buildScratch_->failedAllocSize()),
             static_cast<unsigned long>(buildScratch_->releaseFailures()),
             static_cast<unsigned long>(esp_get_free_heap_size()));
     handBackBorrow();
@@ -5682,8 +5738,8 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // An image dropped to alt text because its header walk was deferred (#249) is resolved now.
   // First from the heap, where the staged walk (16 KB ring) mostly fits with the buffer released;
   // what is still short of memory then comes from the framebuffer itself: reclaim the freed hole
-  // as the one 52 KB block (a plain realloc), borrow it for the walk, and free it again so the
-  // restore below runs exactly as before. That is the region an X3 heap can never offer
+  // as the one 52 KB block, borrow it for the walk, and free it again so the restore below
+  // runs exactly as before. That is the region an X3 heap can never offer
   // otherwise -- after a fragmented build not even released (2026-09-25: 28,660 contig against a
   // 33,280 walk left a chapter cached with none of its 27 images). Only a resolve earns the one
   // rebuild -- the manifest then answers with no ring at all -- so a walk that finds nothing
@@ -5708,7 +5764,9 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
     const EpubImageManifest* manifest = epub->getImageManifest();
     if (manifest && manifest->hasPending() && !borrowedHere) {
       if (released) {
-        if (renderer.reallocSecondaryBuffer()) {
+        // As for the restore below: one small block the build left in the hole refuses a plain realloc, and the chapter
+        // would be stored without these pictures. `manifest` may be another object after this.
+        if (reallocSecondaryEvictingCaches()) {
           imagesResolved = resolvePendingImageHeadersFromFramebuffer() || imagesResolved;
           renderer.releaseSecondaryBuffer();
         } else {
@@ -5720,7 +5778,7 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
     }
     if (imagesResolved) {
       LOG_INF("ERS", "Section %d: image headers resolved after the build; rebuilding once", currentSpineIndex);
-      section->clearCache();
+      section->dropLayout();
       const uint32_t rebuildStart = millis();
       createOk = runCreate();
       LOG_INF("ERS", "createSectionFile image rebuild returned %d in %ums (free=%lu)", createOk ? 1 : 0,
@@ -5728,8 +5786,6 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
       checkHeapIntegrity("after_createSectionFile_image_rebuild");
     }
   }
-  // Before the buffer comes back, which can end in a restart: the new pages have to be under their name by then.
-  createOk = section->settleRebuild(createOk);
   // The build found the book's body size, another than the one it laid the chapter out at: the next render lays it out
   // again.
   if (createOk && adoptBuiltBodySize(*section)) {
@@ -5960,6 +6016,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   probeParams.viewportHeight = viewportHeight;
   probeParams.embeddedStyle = embeddedStyle;
   probeParams.imageRendering = imageRendering;
+  chapterNotBuilt_ = false;
   bool cacheHit = !resumeBackgroundBuild && section->loadSectionFile(probeParams);
 
   // A cache written by an interrupted build is marked truncated (parseComplete was
@@ -5991,33 +6048,43 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   //   - a table row was written as paragraphs, or elements were cached without their styles
   //     (memory audit 2026-09, F3);
   //   - a shaped-script run was laid out unshaped (no memory for it, or the font could not shape it), or for want of
-  //     memory a word was not split or words were left without Bionic Reading's bold starts.
+  //     memory a word was not split or words were left without Bionic Reading's bold starts;
+  //   - the notes that stand in the text are missing, because memory or the card did not give them.
   // All were once baked in for good. One rebuild per spine per session (ChapterRebuilds): if that
   // one comes out no better, reading on beats rebuilding on every entry.
   //
-  // A chapter cut off is built with the buffer released, the most memory there is, and beside the
-  // file it has: should that build fail, the pages it had are still there to read. It takes no input
+  // The file stays on the card until the new one is done and is no worse (Section::createSectionFile):
+  // should that build fail, the pages there were are still there to read.
+  //
+  // A chapter cut off is built with the buffer released, the most memory there is. It takes no input
   // meanwhile, so the card remembers the try, and later sessions open what there is at once.
-  bool cutRebuild = false;
-  if (cacheHit && chapterRebuilds_.due(*section, currentSpineIndex)) {
+  const bool rebuildDue = cacheHit && chapterRebuilds_.due(*section, currentSpineIndex);
+  const bool cssFallbackRebuild = cacheHit && ChapterRebuilds::wantsStyle(*section, rebuildDue);
+  // Laid out again, the chapter has other pages: a place saved by its page number alone is its text from here on, asked
+  // for while the layout it was saved in is there.
+  if ((rebuildDue || cssFallbackRebuild) && navTarget.pinToText(*section, currentSpineIndex)) {
+    pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // no more recent than this page
+    saveProgress(currentSpineIndex, navTarget.page, navTarget.cachedPageCount, std::nullopt, std::nullopt,
+                 NavigationTarget::TextPlace{navTarget.restoreOffset, navTarget.picture});
+  }
+  if (rebuildDue) {
     LOG_INF("ERS", "Section %d: cached %s; rebuilding once", currentSpineIndex,
-            section->isCutForHeap()            ? "cut off where the heap or a read failed"
-            : section->isImageHeaderDegraded() ? "without images the heap could not size"
-            : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
-            : section->isShapingDegraded()     ? "with a run laid out unshaped, or words not split or not bolded"
-                                               : "with CSS lookups skipped");
+            section->isCutForHeap()              ? "cut off where the heap or a read failed"
+            : section->isEmbeddedStyleFallback() ? "without the book's style"
+            : section->isImageHeaderDegraded()   ? "without images the heap could not size"
+            : section->isTableRowDegraded()      ? "with a table row demoted to paragraphs"
+            : section->isShapingDegraded() ? "with a run laid out unshaped, words not split or not bolded, or notes "
+                                             "missing"
+                                           : "with CSS lookups skipped");
     if (section->isCutForHeap()) {
-      if (navTarget.pinToText(*section, currentSpineIndex)) {
-        pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // no more recent than this page
-        saveProgress(currentSpineIndex, navTarget.page, navTarget.cachedPageCount, std::nullopt, std::nullopt,
-                     NavigationTarget::TextPlace{navTarget.restoreOffset, navTarget.picture});
-      }
-      cutRebuild = section->rebuildBesideCut();
-      if (cutRebuild) forceBlockingBuildSpine_ = currentSpineIndex;
-      cacheHit = !cutRebuild;
-    } else {
-      section->clearCache();
+      cacheHit = !section->noteCutTry();
+      if (!cacheHit) forceBlockingBuildSpine_ = currentSpineIndex;
+    } else if (!section->isEmbeddedStyleFallback()) {  // its pages stay up until the build with style is there
       cacheHit = false;
+    }
+    if (!cacheHit) {
+      section->dropLayout();
+      chapterRebuilds_.owe(currentSpineIndex);  // until the build has come to its end
     }
   }
 
@@ -6028,7 +6095,11 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             currentSpineIndex);
   }
 
-  const bool cssFallbackRebuild = cacheHit && section->isEmbeddedStyleFallback();
+  if (cssFallbackRebuild) {
+    section->noteStyleTry();
+    // There was no memory for the style: with the buffer released, as a chapter cut off is, for the most there is.
+    if (rebuildDue) forceBlockingBuildSpine_ = currentSpineIndex;
+  }
   const bool needBuild = resumeBackgroundBuild || !cacheHit || cssFallbackRebuild;
   // The decisive fact for wake-latency work: a probe that hits means the section cost is a
   // LUT read, a miss means a full rebuild sits between the wake and the page. Recorded as
@@ -6260,20 +6331,26 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       Section::BuildStep step = Section::BuildStep::More;
       const unsigned long kickoffMs = millis();
       uint16_t slices = 0;
-      if (!section->hasActiveBuild()) {
+      const auto buildSlice = [&] {
         step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
         ++slices;
-      }
+        // No memory for the book's style: not kept, as in afterCurrentSectionSlice(). A short chapter has its end here
+        // and never gets there.
+        if (section->activeBuildLeavesStyleOut() ||
+            (step == Section::BuildStep::Done && section->isEmbeddedStyleFallback())) {
+          LOG_INF("ERS", "Background-C: spine %d goes without the book's style", currentSpineIndex);
+          section->abortSectionBuild();
+          step = Section::BuildStep::Failed;
+        }
+      };
+      if (!section->hasActiveBuild()) buildSlice();
       if (lend != Lend::Blocking) {
         // The popup is still painting: build on through its waveform, then finish its refresh, which nothing may
         // draw before. Here and not on the loop task, whose C step waits out a pending refresh on most boards; the
         // render lock held here keeps every other draw out until the finish. Full clock, as the loop's C slice takes.
         {
           HalPowerManager::Lock powerLock;
-          while (step == Section::BuildStep::More && renderer.refreshBusy()) {
-            step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
-            ++slices;
-          }
+          while (step == Section::BuildStep::More && renderer.refreshBusy()) buildSlice();
         }
         const unsigned long builtMs = millis() - kickoffMs;
         renderer.finishDisplayAsync();
@@ -6310,6 +6387,17 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       // the page lands on the normal refresh cadence, or on the launch HALF, still pending.
       readerPhase_ = ReaderPhase::READING;
       if (step == Section::BuildStep::Failed) {
+        // The build that follows blocks: not under the bars, as in afterCurrentSectionSlice().
+        if (previewStays && liveBarsOpen()) {
+          if (goBackToWholeSection()) {
+            LOG_INF("ERS", "Background-C kickoff failed for spine %d; waiting for the bars to close",
+                    currentSpineIndex);
+            chapterRebuilds_.owe(currentSpineIndex);
+            layoutPreview_->waitsForBars = true;
+            return false;
+          }
+          if (!section) section = std::make_unique<Section>(epub, currentSpineIndex, renderer);  // it was given up
+        }
         LOG_ERR("ERS", "Background-C kickoff failed for spine %d; using blocking path", currentSpineIndex);
         // The failed kickoff tore its build state down (releasing into the arena). If we borrowed
         // the secondary buffer above, hand it back before the blocking path: compileSectionCache
@@ -6352,17 +6440,19 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       }
       readerPhase_ = ReaderPhase::READING;
       if (outcome == BuildOutcome::Failed) {
-        if (cssFallbackRebuild) {
-          LOG_ERR("ERS", "Failed to rebuild CSS section cache; keeping fallback");
-          section->loadSectionFile(probeParams);
-        } else if (cutRebuild && section->loadSectionFile(probeParams)) {
-          LOG_INF("ERS", "Section %d: still cut off; reading on with the %u pages it has", currentSpineIndex,
-                  section->pageCount);
+        // The file it had, or one a try before the last left: the last was not better.
+        if (section->loadSectionFile(probeParams) && section->pageCount > 0) {
+          LOG_INF("ERS", "Section %d: not built; reading on with the %u pages there are (cut=%d styled=%d)",
+                  currentSpineIndex, section->pageCount, section->isTruncatedCache() ? 1 : 0,
+                  section->isEmbeddedStyleFallback() ? 0 : 1);
         } else {
-          LOG_ERR("ERS", "Failed to build section; showing empty chapter");
+          LOG_ERR("ERS", "Failed to build section, and there is no file of it; saying so");
           // Do NOT reset section: leave it alive with pageCount=0 so getRenderPass()
           // returns Normal on the next cycle (not BuildSection), breaking the retry loop.
-          // renderNormalPass handles pageCount==0 gracefully with an "empty chapter" screen.
+          // renderNormalPass says that the chapter could not be laid out; a page turn leaves it, and it is
+          // built again when the reader comes back.
+          section->dropLayout();  // a failed build may have counted pages
+          chapterNotBuilt_ = true;
           requestUpdate();
           return false;
         }
@@ -6379,8 +6469,9 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   coldOpenHalfRefreshArmed_ = false;
   lastRenderStats.sectionLoadMs = millis() - sectionStart;
 
+  chapterRebuilds_.settled(currentSpineIndex);
   // Built just now with what memory there is: coming back to it this session would only cost the same build again.
-  if (section->isCutForHeap()) chapterRebuilds_.note(currentSpineIndex);
+  if (section->isCutForHeap() || section->isEmbeddedStyleFallback()) chapterRebuilds_.note(currentSpineIndex);
 
   if (section->isTruncatedCache() && currentSpineIndex != lastWarnedTruncatedSpineIndex) {
     lastWarnedTruncatedSpineIndex = currentSpineIndex;
@@ -6408,6 +6499,11 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   return true;
 }
 
+void EpubReaderActivity::drawChapterMessage(const char* text) {
+  GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, /*hasBottomHints=*/false, /*hasSideHints=*/false),
+                   ReaderUtils::messageY(renderer), text, {.fontId = UI_12_FONT_ID, .bold = true});
+}
+
 void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& layout) {
   const int orientedMarginTop = layout.marginTop;
   const int orientedMarginRight = layout.marginRight;
@@ -6419,8 +6515,9 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->pageCount == 0) {
     LOG_DBG("ERS", "No pages to render");
-    renderer.drawCenteredText(UI_12_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_EMPTY_CHAPTER), true,
-                              EpdFontFamily::BOLD);
+    drawChapterMessage(section->cardRefused() ? tr(STR_SD_CARD_ERROR)
+                       : chapterNotBuilt_     ? tr(STR_DICT_LOW_MEMORY)
+                                              : tr(STR_EMPTY_CHAPTER));
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
@@ -6429,8 +6526,7 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->currentPage < 0 || section->currentPage >= section->pageCount) {
     LOG_DBG("ERS", "Page out of bounds: %d (max %d)", section->currentPage, section->pageCount);
-    GUI.drawBodyText(renderer, UITheme::getContentRect(renderer, /*hasBottomHints=*/false, /*hasSideHints=*/false),
-                     ReaderUtils::messageY(renderer), tr(STR_OUT_OF_BOUNDS), {.fontId = UI_12_FONT_ID, .bold = true});
+    drawChapterMessage(tr(STR_OUT_OF_BOUNDS));
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
@@ -6488,21 +6584,22 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
         // not prove the file is damaged — the heap may simply still be short — but the transient
         // hypothesis has had its chance, so fall through to what this site always did. The free
         // figure in both log lines is what tells the two apart after the fact.
-        LOG_ERR("ERS", "Page %d load failed again (spine %d, free=%lu); clearing section cache and rebuilding",
+        LOG_ERR("ERS", "Page %d load failed again (spine %d, free=%lu); laying the chapter out again",
                 section->currentPage, currentSpineIndex, static_cast<unsigned long>(esp_get_free_heap_size()));
-        section->clearCache();
+        // The file stays until there is a new one: its other pages can be read.
+        section->noteUnreadablePage();
+        chapterRebuilds_.owe(currentSpineIndex);
         section.reset();
         requestUpdate();
         return;
       }
-      // Stage 3: a freshly rebuilt cache cannot serve this page either. Re-entering would loop
-      // forever (the old TODO at this call site), so stop and show the empty-chapter screen —
-      // the reader can still navigate out with the section left intact.
+      // Stage 3: a freshly rebuilt cache cannot serve this page either, or there was no memory for one. Re-entering
+      // would loop forever (the old TODO at this call site), so stop and say so — the reader can still turn to the
+      // pages around it, with the section left intact.
       LOG_ERR("ERS", "Page %d unreadable after rebuild (spine %d); giving up on this page", section->currentPage,
               currentSpineIndex);
       TapTargets::readerLinks().invalidate();
-      renderer.drawCenteredText(UI_12_FONT_ID, ReaderUtils::messageY(renderer), tr(STR_EMPTY_CHAPTER), true,
-                                EpdFontFamily::BOLD);
+      drawChapterMessage(tr(STR_DICT_LOW_MEMORY));
       renderStatusBar();
       renderer.displayBuffer();
       return;
@@ -7041,11 +7138,6 @@ bool EpubReaderActivity::writeReaderProgressCache(const std::string& cachePath, 
   return RecordFile::write("ERS", cachePath + "/progress.bin", data, size);
 }
 
-uint8_t EpubReaderActivity::percentOfShare(const int spineIndex, const std::optional<ProgressPpb>& share) const {
-  const int percent = epub->calculateProgress(spineIndex, share.value_or(ProgressPpb())).percentHalfUp();
-  return static_cast<uint8_t>(BookEnd::pagePercent(percent, spineIndex, epub->getSpineItemsCount(), 0, 0));
-}
-
 void EpubReaderActivity::goToSavedPlace(const EpubProgressRecord& record) {
   currentSpineIndex = record.spineIndex;
   // A Page target even when the text is known: it stands while the layout has not moved, and
@@ -7113,6 +7205,13 @@ void EpubReaderActivity::moveOldTextStateLate() {
     }
   }
   if (!savedPlace_) unreadPlace_.again();
+}
+
+bool EpubReaderActivity::writeSyncedPlace() const {
+  const auto place = navTarget.placeToSave(currentSpineIndex, /*building=*/nullptr);
+  return place && writeReaderProgressCache(epub->getCachePath(), epub->format(), currentSpineIndex, place->page,
+                                           place->pageCount, navTarget.percentToSave(*epub, currentSpineIndex, *place),
+                                           place->paragraph, std::nullopt, place->text);
 }
 
 void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageCount,
@@ -7356,8 +7455,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   // (see BG_BUILD_THROUGH_PAGES).
   if (secondaryBufferDegraded_ && !backgroundBuildThrough_) {
     // FULL_REFRESH already gives a clean baseline, same goal as forceHalfRefreshAfterPopup_;
-    // consume it here too so it doesn't carry over and force an unrelated later page to HALF.
+    // consume it here too so it doesn't carry over and force an unrelated later page to HALF. A
+    // forced mode the same: it is paid, and it holds the pre-render off while it stands.
     forceHalfRefreshAfterPopup_ = false;
+    forceRefreshModeNextRender_ = -1;
     pageRefreshMode = HalDisplay::FULL_REFRESH;
     pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   } else if (forceRefreshModeNextRender_ >= 0) {
@@ -7906,6 +8007,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
       std::string().swap(messageForPage_);
     }
     buildPageOnScreen_ = {currentSpineIndex, section->currentPage, page.hasImages(), layout.marginLeft, contentTop};
+    buildPageOnScreen_.start = section->activeBuildVisibleOffsetForPage(static_cast<uint16_t>(section->currentPage));
     buildPageOnScreen_.message = message;
     HalDisplay::RefreshMode refreshMode;
     if (drawnForMessage && !forceHalfRefreshAfterPopup_) {
@@ -8276,7 +8378,7 @@ void EpubReaderActivity::appendDebugState(std::string& out) const {
   const ChapterPageSpan::Display chapter = chapterPageDisplay();
   snprintf(number, sizeof(number), "%d/%d%s", chapter.page, chapter.total, chapter.approximate ? "~" : "");
   appendField(out, "chapter_page", number);
-  snprintf(number, sizeof(number), "%d", statusBarBookProgress().percentHalfEven());
+  snprintf(number, sizeof(number), "%d", statusBarBookPercent());
   appendField(out, "percent", number);
   const FlowContext flow = section->flowContext();
   appendField(out, "flow", flow.vertical ? "vertical-rl" : "horizontal");
@@ -8451,18 +8553,15 @@ ScreenshotInfo EpubReaderActivity::screenshotInfo() const {
   if (section) {
     info.page = section->currentPage + 1;
     // The percent the status bar shows, so the name agrees with the capture.
-    info.percent = ReaderUtils::fractionProgressPercentByte(statusBarBookProgress());
+    info.percent = static_cast<uint8_t>(statusBarBookPercent());
   }
   return info;
 }
 
 ProgressPpb EpubReaderActivity::statusBarBookProgress() const {
-  // Calculate progress in book. During an active section build pageCount only reflects pages
-  // built so far, not the final chapter length, so show a byte-based estimate ("page X of ~Y")
-  // instead of the misleading watermark. estimatedTotalPages() returns 0 while it's still too
-  // early to project, which suppresses the fraction/progress (same as a plain pageCount of 0).
-  const int currentPage = section->currentPage + 1;
-  return epub->calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, shownPageCount()));
+  // While the chapter is laid out its pageCount is the pages so far, so the count is an estimate then ("page X of ~Y").
+  // With no page yet it is 0, and the book's progress is where the chapter starts.
+  return BookEnd::atPageEnd(*epub, currentSpineIndex, section->currentPage, shownPageCount());
 }
 
 int EpubReaderActivity::shownTocIndex() const {
@@ -8606,7 +8705,10 @@ EpubReaderActivity::ChapterBounds EpubReaderActivity::resolveChapterBounds(const
   // them. Both are the per-page TOC lookup's business (Section::getTocIndexForPage), not a run of
   // whole files, so the counter stays per spine there.
   if (first < 0 || first > currentSpineIndex || !entry.anchor.empty()) return bounds;
+  // The entry is the file's first for the file itself and its last for one that goes on with it: asked both ways, so
+  // that the two count alike.
   if (toc + 1 < epub->getTocItemsCount() && epub->getTocItem(toc + 1).spineIndex == first) return bounds;
+  if (toc > 0 && epub->getTocItem(toc - 1).spineIndex == first) return bounds;
 
   // A file with no TOC entry of its own inherits the one before it (BookMetadataCache), so the
   // chapter is the file the entry points at plus the run of inheritors after it. Walking forward by
@@ -9352,6 +9454,12 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   LOG_DBG("ERS", "Navigated to spine %d for href: %s", targetSpineIndex, hrefStr.c_str());
 }
 
+EpubReaderActivity::NavigationTarget EpubReaderActivity::savedPositionTarget(const SavedPosition& saved) {
+  return NavigationTarget::makeSavedPage(saved.spineIndex, saved.pageNumber, saved.pageCount,
+                                         saved.hasParagraph ? saved.paragraphIndex : 0,
+                                         saved.visibleOffset.value_or(NavigationTarget::kNoOffset), saved.picture);
+}
+
 bool EpubReaderActivity::pushLinkOrigin() {
   if (!section) return false;
   SavedPosition saved;
@@ -9365,6 +9473,10 @@ bool EpubReaderActivity::pushLinkOrigin() {
       saved.paragraphIndex = *paragraphIndex;
       saved.hasParagraph = true;
     }
+  }
+  if (const auto place = readingPlace()) {
+    saved.visibleOffset = place->offset;
+    saved.picture = place->picture;
   }
   EpubLinkBackStack::push(savedPositions, footnoteDepth, sessionLinkDepth_, saved);
   noteLinkBackStackChanged();
@@ -9382,6 +9494,15 @@ bool EpubReaderActivity::pushLinkOrigin() {
 void EpubReaderActivity::settleFollowedLink(const int page) {
   if (!navTarget.followedLink) return;
   navTarget.followedLink = false;
+  // An origin from before the chapter was laid out anew has a page of that layout: the one its text is on now.
+  for (int i = 0; i < footnoteDepth; i++) {
+    SavedPosition& origin = savedPositions[i];
+    if (origin.spineIndex != currentSpineIndex || !origin.visibleOffset) continue;
+    const auto now = savedPositionTarget(origin).atItsText().placeIn(*section);
+    if (!now || *now == origin.pageNumber) continue;
+    origin.pageNumber = *now;
+    origin.pageCount = section->hasActiveBuild() ? 0 : section->pageCount;
+  }
   const int depth = EpubLinkBackStack::returnDepth(savedPositions, footnoteDepth, currentSpineIndex, page);
   if (depth < 0) return;
   LOG_DBG("ERS", "Link returned to saved position [%d] (spine %d, page %d); Back stack %d -> %d", depth,
@@ -9405,8 +9526,7 @@ void EpubReaderActivity::restoreSavedPosition() {
     currentSpineIndex = pos.spineIndex;
     // The saved page, not its paragraph: the chapter is normally still laid out as it was when the
     // link was followed, and then the page is exact (makeSavedPage, issue #604).
-    navTarget = NavigationTarget::makeSavedPage(pos.spineIndex, pos.pageNumber, pos.pageCount,
-                                                pos.hasParagraph ? pos.paragraphIndex : 0);
+    navTarget = savedPositionTarget(pos);
     section.reset();
   }
   requestUpdate();
@@ -9624,7 +9744,7 @@ void EpubReaderActivity::openReaderMenu() {
 
   int currentPage = 0;
   int totalPages = 0;
-  ProgressPpb bookProgress;
+  int bookProgressPercent = 0;
   bool isCurrentPageStarred = false;
   // The header names the chapter when the table of contents does.
   std::string menuChapter;
@@ -9634,11 +9754,10 @@ void EpubReaderActivity::openReaderMenu() {
     currentPage = section ? section->currentPage + 1 : 0;
     totalPages = section ? shownPageCount() : 0;
     if (epub->getBookSize() > 0 && section && section->pageCount > 0) {
-      bookProgress = epub->calculateProgress(currentSpineIndex, ProgressPpb::of(section->currentPage, totalPages));
+      bookProgressPercent = statusBarBookPercent();
     }
     isCurrentPageStarred = pageStarred();
   }
-  const int bookProgressPercent = clampPercent(bookProgress.percentHalfUp());
 
   // Show the "Go to printed page" item only when this book has at least one integer-labelled
   // entry in pagelist.bin. Roman-only or empty page lists are excluded — the numeric input
@@ -9750,7 +9869,7 @@ void EpubReaderActivity::openReaderBars() {
         info.chapterValue =
             std::to_string(chapter.page) + (chapter.approximate ? " / ~" : " / ") + std::to_string(chapter.total);
       }
-      info.bookValue = std::to_string(clampPercent(statusBarBookProgress().percentHalfUp())) + "%";
+      info.bookValue = std::to_string(statusBarBookPercent()) + "%";
     }
   }
   offeredProfile_.settings = settings_;
@@ -10645,10 +10764,12 @@ void EpubReaderActivity::carryOutButtonAction(const CrossPointSettings::BUTTON_A
       }
       break;
     case BA::BTN_KOREADER_SYNC:
-      if (epub && !epub->hasSyncPositions()) {
-        showNoSyncNotice();
-      } else {
-        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (epub) {
+        if (const auto why = SyncKey::refusal(epub->hasSyncPositions(), KOREADER_STORE.hasCredentials())) {
+          showNoSyncNotice(*why);
+        } else {
+          launchKOReaderSync(SyncLaunchMode::COMPARE);
+        }
       }
       break;
     case BA::BTN_QUICK_OVERRIDES:

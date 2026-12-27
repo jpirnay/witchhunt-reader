@@ -35,6 +35,7 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "SdCardFontGlobals.h"
+#include "SleepBookDetails.h"
 #include "SleepEqualizeBlend.h"
 #include "SleepImagePlacement.h"
 #include "SleepPictureDrive.h"
@@ -384,44 +385,7 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   // cache filename, and the source stamp goes on once the decode has written it.
   if (!useCache && cacheW > 0) config.cachePath = cachePath;
 
-  // Overlay drawing is shared across all three rendering passes (BW + LSB + MSB) so the
-  // text appears on every plane. Captured by reference so the lambda sees the renderer.
-  const auto drawOverlay = [&]() {
-    if (overlayInfo.progressText.empty()) {
-      return;
-    }
-    const int lineHeight12 = renderer.getLineHeight(SERIF_12_FONT_ID);
-    const int lineHeight10 = renderer.getLineHeight(UI_10_FONT_ID);
-    constexpr int lineSpacing = 3;
-    constexpr int sectionSpacing = 10;
-    const int maxTextWidth = pageWidth - 20;
-
-    int textBlockHeight = 0;
-    if (!overlayInfo.title.empty()) {
-      textBlockHeight += lineHeight12;
-      textBlockHeight += overlayInfo.author.empty() ? sectionSpacing : lineSpacing;
-    }
-    if (!overlayInfo.author.empty()) {
-      textBlockHeight += lineHeight10 + sectionSpacing;
-    }
-    textBlockHeight += lineHeight10;
-
-    const int overlayY = pageHeight - textBlockHeight - (lineHeight12 / 3) - (lineHeight10 * 2 / 3);
-    int y = overlayY + (lineHeight12 / 3);
-    if (!overlayInfo.title.empty()) {
-      const std::string title = renderer.truncatedText(SERIF_12_FONT_ID, overlayInfo.title.c_str(), maxTextWidth);
-      renderer.drawText(SERIF_12_FONT_ID, 10, y, title.c_str(), true);
-      y += lineHeight12;
-      y += overlayInfo.author.empty() ? sectionSpacing : lineSpacing;
-    }
-    if (!overlayInfo.author.empty()) {
-      const std::string author = renderer.truncatedText(UI_10_FONT_ID, overlayInfo.author.c_str(), maxTextWidth);
-      renderer.drawText(UI_10_FONT_ID, 10, y, author.c_str(), true);
-      y += lineHeight10 + sectionSpacing;
-    }
-    const std::string progress = renderer.truncatedText(UI_10_FONT_ID, overlayInfo.progressText.c_str(), maxTextWidth);
-    renderer.drawText(UI_10_FONT_ID, 10, y, progress.c_str(), true);
-  };
+  const auto bandColour = static_cast<SleepBookDetails::Colour>(SETTINGS.sleepCoverOverlay);
 
   PngToFramebufferConverter decoder;
 
@@ -453,12 +417,13 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
 
       renderer.setRenderMode(GfxRenderer::BW);
       if (decoder.decodeToFramebuffer(filename, renderer, nativeConfig)) {
-        // The overlay is 1-bit text and wants to stay that way: drawn through the
-        // normal render path into a cleared framebuffer, then stamped onto the
-        // canvas as solid black. Dithering it with the image would only soften it.
+        // The book's details are black and white and stay that way: drawn through the normal
+        // render path into a cleared framebuffer, then their whole band goes onto the canvas.
+        // Dithering them with the image would only soften them.
         renderer.clearScreen();
-        drawOverlay();
-        renderer.stampBwOntoGray8Canvas(canvas, canvasStride);
+        const SleepBookDetails::Band band = SleepBookDetails::draw(renderer, overlayInfo, bandColour);
+        renderer.compositeBwRectOntoGray8Canvas(GfxRenderer::Gray8Target{canvas, canvasStride}, 0, band.y, pageWidth,
+                                                band.height);
         if (renderer.displayGray8Canvas()) {
           LOG_INF("SLP", "Sleep image rendered at %u levels: %s", static_cast<unsigned>(renderer.getGrayLevels()),
                   filename.c_str());
@@ -492,12 +457,12 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
     if (SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::INVERTED_BLACK_AND_WHITE) {
       renderer.invertScreen();
     }
-    drawOverlay();
+    SleepBookDetails::draw(renderer, overlayInfo, bandColour);
     renderer.requestPanelSync();
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     return true;
   }
-  drawOverlay();
+  SleepBookDetails::draw(renderer, overlayInfo, bandColour);
   // Fire the BW scrub without waiting where that is safe (see shipSleepGrayBase): the
   // waveform runs on the controller's own RAM, so the LSB decode below (CPU/SD-only work)
   // overlaps it. copyGrayscaleLsbBuffers() drains the pending finish before its SPI plane write.
@@ -523,7 +488,7 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
     renderer.setRenderMode(GfxRenderer::BW);
     return false;
   }
-  drawOverlay();
+  SleepBookDetails::drawOnCorrectingPlane(renderer, overlayInfo, bandColour);
   renderer.copyGrayscaleLsbBuffers();
 
   // Pass 3: GRAYSCALE_MSB plane.
@@ -533,7 +498,7 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
     renderer.setRenderMode(GfxRenderer::BW);
     return false;
   }
-  drawOverlay();
+  SleepBookDetails::drawOnCorrectingPlane(renderer, overlayInfo, bandColour);
   renderer.copyGrayscaleMsbBuffers();
 
   renderer.displayGrayBuffer();
@@ -814,11 +779,10 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
             if (tocIndex != -1) info.chapterName = epub.getTocItem(tocIndex).title;
             info.progressText = info.chapterName;
           } else if (pageCount > 0) {
-            // Rounded as the "%.0f" of the translated strings below rounded the float it was; 100 on the book's last
-            // page only, as Home has it (BookEnd).
-            const int shownPercent = BookEnd::pagePercent(
-                epub.calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, pageCount)).percentHalfEven(),
-                currentSpineIndex, epub.getSpineItemsCount(), currentPage, pageCount);
+            // As the status bar shows it, the page read to its end; rounded as the "%.0f" of the translated strings
+            // below rounded the float it was.
+            const int shownPercent =
+                BookEnd::atPageEnd(epub, currentSpineIndex, currentPage, pageCount).percentHalfEven();
             const double bookPercent = printfDouble(static_cast<uint32_t>(shownPercent));
 
             // The reader records what its status bar showed when it closed the book: the page within
@@ -833,7 +797,8 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
             if (shown) {
               if (!shown->printedPage.empty()) printedPagePrefix = shown->printedPage + " ";
             } else if (const auto label = Section::getPrintedPageLabelFromCache(epub.getCachePath(), currentSpineIndex,
-                                                                                static_cast<uint16_t>(currentPage))) {
+                                                                                static_cast<uint16_t>(currentPage));
+                       label && label->size() <= EpubProgressRecord::kMaxPrintedPage) {
               printedPagePrefix = *label + " ";
             }
 
@@ -938,81 +903,10 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
   // cppcheck-suppress knownConditionTrueFalse ; levelPlan stays nullptr only in builds without kMayRunGrayLevelPlan
   if (!nativeGray && levelPlan == nullptr) drawTwoBitPicture();
 
-  const uint8_t overlayMode = SETTINGS.sleepCoverOverlay;
-  // Set by drawOverlay() to the block it actually drew, and left at zero height
-  // when it draws nothing. The native path below composites this rectangle rather
-  // than stamping black pixels, because the block is opaque and its text may be
-  // white -- neither survives a stamp. See compositeBwRectOntoGray8Canvas.
-  int overlayRectY = 0;
-  int overlayRectHeight = 0;
-  const auto drawOverlay = [&]() {
-    const bool hasTitle = !overlayInfo.title.empty();
-    const bool hasProgress = !overlayInfo.progressText.empty();
-    const bool hasAuthor = !overlayInfo.author.empty();
-    // If there is no overlay progress text, do not draw the overlay background block.
-    if (!hasProgress) {
-      return;
-    }
-
-    const int lineHeight12 = renderer.getLineHeight(SERIF_12_FONT_ID);
-    const int lineHeight10 = renderer.getLineHeight(UI_10_FONT_ID);
-    constexpr int lineSpacing = 3;
-    constexpr int sectionSpacing = 10;
-    const int availableWidth = pageWidth - 20;
-
-    int textBlockHeight = lineHeight10;  // progress line (always present here)
-    if (hasTitle) {
-      textBlockHeight += lineHeight12;
-      textBlockHeight += hasAuthor ? lineSpacing : sectionSpacing;
-    }
-    if (hasAuthor) {
-      textBlockHeight += lineHeight10 + sectionSpacing;
-    }
-
-    const bool textBlack = (overlayMode != 3);
-    const int topPadding = lineHeight12 / 3;
-    const int bottomPadding = lineHeight10 * 2 / 3;
-    const int overlayHeight = textBlockHeight + topPadding + bottomPadding;
-    const int overlayY = pageHeight - overlayHeight;
-    overlayRectY = overlayY;
-    overlayRectHeight = overlayHeight;
-
-    if (overlayMode == 2) {
-      renderer.fillRectDither(0, overlayY, pageWidth, overlayHeight, Color::LightGray);
-    } else {
-      renderer.fillRect(0, overlayY, pageWidth, overlayHeight, overlayMode == 3);
-    }
-
-    int currentY = overlayY + topPadding;
-
-    if (hasTitle) {
-      const std::string titleStr =
-          renderer.truncatedText(SERIF_12_FONT_ID, overlayInfo.title.c_str(), availableWidth, EpdFontFamily::BOLD);
-      renderer.drawCenteredText(SERIF_12_FONT_ID, currentY, titleStr.c_str(), textBlack, EpdFontFamily::BOLD);
-      currentY += lineHeight12 + (hasAuthor ? lineSpacing : sectionSpacing);
-    }
-
-    if (hasAuthor) {
-      const std::string authorStr = renderer.truncatedText(UI_10_FONT_ID, overlayInfo.author.c_str(), availableWidth);
-      renderer.drawCenteredText(UI_10_FONT_ID, currentY, authorStr.c_str(), textBlack);
-      currentY += lineHeight10 + sectionSpacing;
-    }
-
-    std::string progressStr;
-    if (!overlayInfo.chapterName.empty()) {
-      const int suffixWidth = renderer.getTextWidth(UI_10_FONT_ID, overlayInfo.progressSuffix.c_str());
-      const int maxChapterWidth = availableWidth - suffixWidth;
-      const std::string truncatedChapter =
-          maxChapterWidth > 0 ? renderer.truncatedText(UI_10_FONT_ID, overlayInfo.chapterName.c_str(), maxChapterWidth)
-                              : "";
-      progressStr = truncatedChapter + overlayInfo.progressSuffix;
-    } else {
-      progressStr = renderer.truncatedText(UI_10_FONT_ID, overlayInfo.progressText.c_str(), availableWidth);
-    }
-    renderer.drawCenteredText(UI_10_FONT_ID, currentY, progressStr.c_str(), textBlack);
-  };
-
-  drawOverlay();
+  const auto bandColour = static_cast<SleepBookDetails::Colour>(SETTINGS.sleepCoverOverlay);
+  const auto drawBand = [&]() { return SleepBookDetails::draw(renderer, overlayInfo, bandColour); };
+  // Where the deeper paths below take the band from the framebuffer, which holds nothing else then.
+  const SleepBookDetails::Band band = drawBand();
 
   // The 2-bit picture after a deeper path could not run: those skipped it, and the framebuffer holds the
   // overlay alone (or a plane's bits). Everything below then works as on a 4-level panel.
@@ -1020,12 +914,12 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
     renderer.clearScreen();
     bitmap.rewindToData();
     drawTwoBitPicture();
-    drawOverlay();
+    drawBand();
   };
 
   // Native grayscale: the image goes into the panel's own canvas at full depth,
-  // and the framebuffer -- cleared above, and holding nothing but the overlay
-  // drawOverlay() just drew -- is composited on top of it.
+  // and the framebuffer -- cleared above, and holding nothing but the band just
+  // drawn -- is composited on top of it.
   if (nativeGray) {
     uint16_t canvasStride = 0;
     if (uint8_t* canvas = renderer.borrowGray8Canvas(&canvasStride)) {
@@ -1035,12 +929,7 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
       const GfxRenderer::Gray8Target target{canvas, canvasStride};
       bitmap.rewindToData();
       renderer.drawBitmap(bitmap, x, y, draw.maxWidth, draw.maxHeight, draw.visibleWidth, draw.visibleHeight, &target);
-      // Composite the overlay's whole block rather than stamping its dark pixels:
-      // the block is opaque, and in mode 3 it is black with WHITE text, so a
-      // stamp would drop the fill and the text with it.
-      if (overlayRectHeight > 0) {
-        renderer.compositeBwRectOntoGray8Canvas(target, 0, overlayRectY, pageWidth, overlayRectHeight);
-      }
+      renderer.compositeBwRectOntoGray8Canvas(target, 0, band.y, pageWidth, band.height);
       SleepPictureDrive::giveBackWithNextFrame();
       if (renderer.displayGray8Canvas()) {
         LOG_INF("SLP", "Sleep bitmap rendered at %u levels", static_cast<unsigned>(renderer.getGrayLevels()));
@@ -1057,14 +946,11 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
 
   if constexpr (HalDisplay::kMayRunGrayLevelPlan) {
     if (levelPlan != nullptr) {
-      // drawOverlay() above, on the cleared framebuffer, has found the block's rectangle. On a plane it gets a
-      // white ground first, because the light-gray fill (mode 2) skips the rows it leaves white and the plane's
-      // bits would show through there; then it lands as solid inks.
+      // Drawn into the plane, over whatever its bits are there, and taken from it as solid inks.
       const auto overlayOnPlane = [&](const GfxRenderer::LevelPlaneTarget& target) {
-        if (overlayRectHeight <= 0) return;
-        renderer.fillRect(0, overlayRectY, pageWidth, overlayRectHeight, false);
-        drawOverlay();
-        renderer.bwRectToLevelPlanes(target, 0, overlayRectY, pageWidth, overlayRectHeight);
+        if (band.height == 0) return;
+        drawBand();
+        renderer.bwRectToLevelPlanes(target, 0, band.y, pageWidth, band.height);
       };
       if (renderSleepLevelPlanes(
               renderer, *levelPlan,
@@ -1117,7 +1003,7 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
 
     // A differential plane starts empty and lets the B/W base supply black and
     // white. An absolute plane carries the whole frame, so it starts white --
-    // a clear bit is no longer "leave as is" -- and the overlay goes in as
+    // a clear bit is no longer "leave as is" -- and the band goes in as
     // ordinary BW, which is already the right bits when white is 11 and black
     // 00 across the pair.
     const auto renderPlane = [&](const GfxRenderer::RenderMode mode) {
@@ -1128,8 +1014,12 @@ void SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const std::string& b
       drawPicture(absolutePass ? 0xFF : 0x00);
       // setRenderMode(BW) also clears the absolute flag, hence re-arming it per
       // plane above.
-      if (absolutePass) renderer.setRenderMode(GfxRenderer::BW);
-      drawOverlay();
+      if (absolutePass) {
+        renderer.setRenderMode(GfxRenderer::BW);
+        drawBand();
+      } else {
+        SleepBookDetails::drawOnCorrectingPlane(renderer, overlayInfo, bandColour);
+      }
     };
 
     renderPlane(GfxRenderer::GRAYSCALE_LSB);

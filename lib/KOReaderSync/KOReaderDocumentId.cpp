@@ -1,5 +1,6 @@
 #include "KOReaderDocumentId.h"
 
+#include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <MD5Builder.h>
@@ -16,10 +17,16 @@ std::string getFilename(const std::string& path) {
   return path.substr(pos + 1);
 }
 
-// Mirror the Epub cache directory convention so KOSync's per-book files share the same
-// folder as other cached data for that book.
+// The folder the book's own reader keeps for it (Epub, Xtc and Txt name theirs the same way): what deletes, renames or
+// clears a book deals with that one only. A plugin that takes reader.session asks for the id of every kind of book.
 std::string bookCacheDir(const std::string& filePath) {
-  return std::string("/.crosspoint/epub_") + std::to_string(std::hash<std::string>{}(filePath));
+  const char* kind = "epub_";
+  if (FsHelpers::hasXtcExtension(filePath)) {
+    kind = "xtc_";
+  } else if (FsHelpers::hasTextBookExtension(filePath)) {
+    kind = "txt_";
+  }
+  return std::string("/.crosspoint/") + kind + std::to_string(std::hash<std::string>{}(filePath));
 }
 }  // namespace
 

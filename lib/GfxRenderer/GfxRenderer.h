@@ -220,6 +220,8 @@ class GfxRenderer {
   mutable refresh::RefreshDebt refreshDebt_;
   // Off while a render pass draws only the minute tick (countFastRefreshes()).
   mutable bool fastRefreshesCounted_ = true;
+  // See refreshesCounted(). Counted under RenderLock by whichever task ships the frame, read by the loop task.
+  mutable std::atomic<uint32_t> refreshesCounted_{0};
   // Off in the readers, whose pages weigh one page each (weighFrames()). Set on the loop task.
   mutable std::atomic<bool> weighFrames_{true};
   // CheckpointHolds alive. Popups ship from either task, always under RenderLock.
@@ -535,6 +537,9 @@ class GfxRenderer {
   // minute tick and nothing else (MinuteTick::ClockOnlyFrame), on the render task, and back on once that pass is
   // done: such a frame adds nothing and pays nothing. A HALF or FULL pays the debt off either way.
   void countFastRefreshes(const bool counted) const { fastRefreshesCounted_ = counted; }
+  // B/W frames shipped since boot in any mode, without those that draw only the minute tick: how much the panel has
+  // been used (PanelRest.h). A page and the gray pass over it are one.
+  uint32_t refreshesCounted() const { return refreshesCounted_.load(std::memory_order_relaxed); }
   // Make the write framebuffer match the currently displayed frame. Call before
   // a partial repaint that patches a few regions and re-displays without
   // re-rendering the full frame: displayBuffer() ends with swapBuffers(), so
@@ -549,8 +554,9 @@ class GfxRenderer {
   // itself first. See HalDisplay::restoreDisplayedFrame.
   bool restoreDisplayedFrame() const { return display.restoreDisplayedFrame(); }
   // The next displayBuffer() runs the X3's full sync instead of its plain mode; no-op on other panels. For screens
-  // that stay up for hours and must start from a fully driven panel: sleep screens and Screen Repair. Call it
-  // directly before that displayBuffer(), which consumes the request.
+  // that stay up for hours and must start from a fully driven panel: sleep screens and Screen Repair, and the screen
+  // on top when the panel has come to rest (PanelRest.h). Call it directly before that displayBuffer(), which consumes
+  // the request; so does a reader's page, through triggerDisplay(), triggerDisplayAsync() or displayOnePassFrame().
   void requestPanelSync() const { display.requestResync(1); }
 
   // Temporarily free the secondary (previous-frame) buffer (~52 KB) during
@@ -960,20 +966,10 @@ class GfxRenderer {
   // Physical panel layout, one byte per pixel, 0x00 black .. 0xFF white. nullptr
   // when the panel has no such buffer. Allocates nothing.
   uint8_t* borrowGray8Canvas(uint16_t* stride) const;
-  // Stamp the framebuffer's BLACK pixels onto a borrowed canvas, leaving every
-  // other canvas byte as painted. This is how 1-bit content — text drawn by the
-  // normal render path — is composited over a grey image without being dithered
-  // down with it. Both buffers are in physical layout, so no orientation applies.
-  void stampBwOntoGray8Canvas(uint8_t* canvas, uint16_t stride) const;
   // Copy a LOGICAL rectangle of the framebuffer onto a borrowed canvas as solid
-  // black and white, replacing whatever was painted there.
-  //
-  // The difference from stampBwOntoGray8Canvas() is opacity, and it decides which
-  // one a caller wants. Stamping paints only the black pixels, so an image shows
-  // through everywhere else — right for bare text. Content with a BACKGROUND, such
-  // as a filled overlay panel or inverted white-on-black text, needs its whole
-  // rectangle to land or the fill is dropped and the light pixels of the text with
-  // it. Both buffers are 1-bit-derived, so nothing here is dithered.
+  // black and white, replacing whatever was painted there: how content with a
+  // background of its own (the sleep screen's band) lands on a grey image
+  // without being dithered down with it.
   void compositeBwRectOntoGray8Canvas(const Gray8Target& gray8, int x, int y, int width, int height) const;
   // False when nothing reached the panel (HalDisplay::displayGray8Canvas()): draw the frame another way.
   bool displayGray8Canvas() const;

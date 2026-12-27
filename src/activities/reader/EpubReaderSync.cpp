@@ -54,7 +54,8 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   // near the chapter's end. Its tables come with its end, and under a page laid out alone they are of the layout
   // before.
   const bool tablesFit = !section->hasActiveBuild() && !sectionStale();
-  return {section->currentPage, section->estimatedTotalPages(), tablesFit ? std::nullopt : readingOffset()};
+  return SyncPlace::of(section->currentPage, section->estimatedTotalPages(),
+                       tablesFit ? std::nullopt : readingOffset());
 }
 
 void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
@@ -156,10 +157,10 @@ bool EpubReaderActivity::syncAvailable() const {
   return epub && epub->hasSyncPositions() && KOREADER_STORE.hasCredentials();
 }
 
-void EpubReaderActivity::showNoSyncNotice() {
+void EpubReaderActivity::showNoSyncNotice(const StrId why) {
   ConfirmationActivity::Question question;
   question.headline = tr(STR_KOREADER_SYNC);
-  question.message = tr(STR_SYNC_NOT_FOR_TXT);
+  question.message = I18N.get(why);
   question.cancelLabel = StrId::STR_BACK;
   question.acceptLabel = StrId::STR_OK_BUTTON;
   auto notice = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::move(question));
@@ -275,66 +276,54 @@ void EpubReaderActivity::applyPendingSyncSession(const bool savedPlace) {
     return;
   }
 
-  int restoreSpineIndex = sync.spineIndex;
-  int restorePage = sync.page;
-
-  if (restoreSpineIndex < 0 || restoreSpineIndex >= epub->getSpineItemsCount()) {
-    LOG_ERR("ERS", "Invalid sync restore spine index %d, resetting to 0", restoreSpineIndex);
-    restoreSpineIndex = 0;
-    restorePage = 0;
+  // Where the reader was: a page of the layout then, a share of a chapter that had none, or a text in it.
+  EpubProgressRecord before;
+  if (sync.spineIndex >= 0 && sync.spineIndex < epub->getSpineItemsCount()) {
+    before.spineIndex = sync.spineIndex;
+    before.page = sync.page;
+    before.pageCount = sync.totalPagesInSpine;
+    if (sync.hasVisibleOffset) before.visibleOffset = sync.visibleOffsetAtPage;
+  } else {
+    LOG_ERR("ERS", "Invalid sync restore spine index %d, resetting to 0", sync.spineIndex);
   }
+  int restoreSpineIndex = before.spineIndex;
+  NavigationTarget restoreTarget = NavigationTarget::makeFromRecord(before);
 
   // Build the navigation target from the sync result. For LUT-anchored targets the
-  // estimated restorePage is plumbed through as fallbackPage so a LUT miss in the
+  // estimated resultPage is plumbed through as fallbackPage so a LUT miss in the
   // target spine still lands the user on a sensible page rather than page 0.
-  NavigationTarget restoreTarget;
-  std::optional<ProgressPpb> restoreShare;
-  if (sync.totalPagesInSpine > 0) restoreShare = ProgressPpb::of(restorePage, sync.totalPagesInSpine);
   if (sync.outcome == KOReaderSyncOutcomeState::APPLIED_REMOTE) {
     const int spineCount = epub->getSpineItemsCount();
     if (sync.resultSpineIndex < 0 || sync.resultSpineIndex >= spineCount) {
       LOG_ERR("ERS", "Sync resultSpineIndex %d out of range [0,%d), clamping to previous %d", sync.resultSpineIndex,
               spineCount, restoreSpineIndex);
-      // Keep restoreSpineIndex / restorePage from the pre-validation block above.
-      restoreTarget = NavigationTarget::makePage(restorePage);
     } else {
       restoreSpineIndex = sync.resultSpineIndex;
-      restorePage = sync.resultPage;
-      const CrossPointPosition remote = remotePlaceOf(sync);
-      restoreTarget = NavigationTarget::makeSynced(remote);
-      restoreShare = remote.spineShare;
+      restoreTarget = NavigationTarget::makeSynced(remotePlaceOf(sync));
+      // The page count of the local spine at launch time. When the restore targets a different spine, that count is
+      // meaningless for rescaling the fallbackPage estimate (which was estimated from cross-spine density anyway): 0
+      // leaves it unscaled -- the LUT lookup is the precise path, the record's share comes next.
+      restoreTarget.cachedPageCount =
+          restoreSpineIndex == sync.spineIndex ? EpubProgressRecord::pagesCounted(sync.totalPagesInSpine) : 0;
       LOG_DBG("ERS", "Applied synced remote position: spine=%d page=%d li[%u]=%d p[%u]=%d offset=%u/%d share=%u/%d",
-              restoreSpineIndex, restorePage, sync.resultListItemIndex, sync.resultHasListItemIndex,
+              restoreSpineIndex, sync.resultPage, sync.resultListItemIndex, sync.resultHasListItemIndex,
               sync.resultParagraphIndex, sync.resultHasParagraphIndex, sync.resultVisibleOffset,
               sync.resultHasVisibleOffset, sync.resultSpineShare, sync.resultHasSpineShare);
     }
   } else {
-    restoreTarget = NavigationTarget::makePage(restorePage);
-    LOG_DBG("ERS", "Restored local pre-sync position: spine=%d page=%d", restoreSpineIndex, restorePage);
+    LOG_DBG("ERS", "Restored local pre-sync position: spine=%d page=%d/%d", before.spineIndex, before.page,
+            before.pageCount);
   }
-
-  // sync.totalPagesInSpine is the page count of the local spine at launch time.
-  // When the restore targets a different spine, that count is meaningless for
-  // rescaling the fallbackPage estimate (which was estimated from cross-spine
-  // density anyway). Store 0 to disable rescaling — the LUT lookup is the precise
-  // path, and the cross-spine fallback can't usefully be rescaled here.
-  const int restorePageCount = (restoreSpineIndex == sync.spineIndex) ? sync.totalPagesInSpine : 0;
-  restoreTarget.cachedPageCount = restorePageCount;
-  restoreTarget.cachedSpineIdx = restoreSpineIndex;
 
   // Seed live state directly — the previous write-then-reload-from-disk pattern relied
   // on progress.bin being read after this function ran, which clobbered the LUT target.
   // Live-state seeding is authoritative; the persistent write below is just for crash
   // recovery so a power loss before the next saveProgress() doesn't lose the synced
-  // spine/page. The next render's saveProgress() supplies the page's own percent.
+  // place. The next render's saveProgress() supplies the page's own percent.
   currentSpineIndex = restoreSpineIndex;
   navTarget = restoreTarget;
-  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), restoreSpineIndex, restorePage, restorePageCount,
-                                percentOfShare(restoreSpineIndex, restoreShare))) {
+  if (!writeSyncedPlace()) {
     LOG_ERR("ERS", "Failed to persist sync restore to progress.bin; live state still seeded");
-  } else {
-    LOG_DBG("ERS", "Prepared progress.bin for sync restore: spine=%d page=%d/%d", restoreSpineIndex, restorePage,
-            sync.totalPagesInSpine);
   }
   placeWasAskedFor();
 

@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "../BookMetadataCache.h"
+#include "../FootnoteShape.h"
 #include "PageListSink.h"
 
 bool TocNavParser::setup() {
@@ -59,12 +60,12 @@ void TocNavParser::startElement(void* userData, const char* name, const char** a
       strcmp(name, "nav") == 0) {
     for (int i = 0; atts[i]; i += 2) {
       if (strcmp(atts[i], "epub:type") == 0 || strcmp(atts[i], "type") == 0) {
-        if (strcmp(atts[i + 1], "toc") == 0) {
+        if (FootnoteShape::hasAttributeToken(atts[i + 1], "toc")) {
           self->state = IN_NAV_TOC;
           LOG_DBG("NAV", "Found nav toc element");
           return;
         }
-        if (strcmp(atts[i + 1], "page-list") == 0) {
+        if (FootnoteShape::hasAttributeToken(atts[i + 1], "page-list")) {
           self->state = IN_NAV_PAGE_LIST;
           LOG_DBG("NAV", "Found nav page-list element");
           return;

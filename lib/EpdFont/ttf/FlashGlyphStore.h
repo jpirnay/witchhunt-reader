@@ -64,7 +64,8 @@ class GlyphBatch {
 /// - A lookup reads mapped flash in place: a hit is a pointer to the EpdGlyph inside the log.
 ///
 /// Lifetimes: every pointer the store hands out (find()'s EpdGlyph, logBase(), mapStyle()) stays valid until
-/// close(), open(), beginInstall(), wipe() or makeRoom(). The NorFlash must outlive the store.
+/// close(), open(), beginInstall(), wipe() or makeRoom(); mapStyle()'s until unmapStyle() too. The NorFlash must
+/// outlive the store.
 ///
 /// Not thread-safe: TtfFont calls it only under RenderLock.
 class FlashGlyphStore {
@@ -125,6 +126,11 @@ class FlashGlyphStore {
   /// called for another flash-mode style, so re-fetch it after a miss in another style. SD-mode blocks are mapped
   /// together by open(), and stay mapped.
   const uint8_t* mapStyle(uint8_t style);
+  /// Gives back the flash-mode style mapped now; mapStyle() maps it again. ESP-IDF keeps a record of every mapping on
+  /// the heap, and each change of style takes a new one wherever there is room: the last one stays, and can split the
+  /// block the reader needs back whole (EpubReaderActivity::reallocSecondaryEvictingCaches()). False when none is
+  /// mapped. The mappings of the store itself and of the SD-mode styles stay: they date from open().
+  bool unmapStyle();
   /// A style's header record (its mode; in SD mode its file and outlines). False when not open.
   bool styleInfo(uint8_t style, glyphstore::StyleInfo& out) const;
   /// Bumped by every wipe(). A face that holds a face index re-claims it with faceIndex() when this changed.

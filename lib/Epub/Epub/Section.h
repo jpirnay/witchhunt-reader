@@ -79,6 +79,7 @@ class Section {
   // The pages end where the heap ran out, or where the chapter's text could not be read on (isCutForHeap). Persisted in
   // the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
+  bool cardRefused_ = false;  // see cardRefused()
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
   // (lowHeapSkips > 0): some elements were cached without their styles. The cache is
@@ -105,20 +106,23 @@ class Section {
   // Set by the last build when its inline-footnote resolve pass could not complete (OOM, an
   // unreadable note document). The pages are cached under a "previews on" property hash — see
   // EpubReaderActivity::makeSectionBuildParams — but the notes this spine points at never made
-  // it into the store, so those markers stay plain and nothing would ever rebuild them.
-  // Background callers discard such a result and leave the spine to the foreground path.
+  // it into the store, so those markers stay plain. Background callers discard such a result and
+  // leave the spine to the foreground path. The file it makes is marked with the shaping bit.
   bool footnotePreviewsUnresolved_ = false;
   // Set by the last build when an image was dropped to alt text because the heap gate refused
   // its header read. The pages are cached under the same property hash as a complete build, so
   // the missing image would otherwise be permanent — background callers discard instead.
   bool imageHeaderDegraded_ = false;
 
-  // Between rebuildBesideCut() and settleRebuild(): the cut file that stays on the card, and the pages it has.
-  std::string cutFile_;
-  uint16_t cutPages_ = 0;
+  // Between a build's sweep (evictOldVariants()) and its end: the card has no file of this chapter in the layout asked
+  // for, with the book's style or without. False too when nobody looked.
+  bool nothingThere_ = false;
+  // The last build left a file where there was none, or beside one that stays (keepBuild()): discardBuild() may remove
+  // it. Said for that alone, as after a load or a build that failed `filePath` can name a file that is to stay.
+  bool madeFile_ = false;
 
-  // What clearCache() does short of removing the file.
-  void dropLayout();
+  // Changes the status byte of the loaded file on the card. False when the card does not take it.
+  bool markFile(uint8_t set, uint8_t clear);
   // Records this spine's page count in the book's SpinePageIndex under `requestedHash`. No-op for
   // a truncated or empty section.
   void recordPageCount(uint32_t requestedHash) const;
@@ -139,16 +143,20 @@ class Section {
   };
   std::vector<TocBoundary> tocBoundaries;
   int tocEntriesEnd_ = 0;  // with boundaries: the TOC's first entry past those of this file
-  // Loaded lazily after a build (see pageBreakLabelsPending_), hence mutable: the const label
-  // queries are what trigger the load.
-  mutable std::vector<std::pair<uint16_t, std::string>> pageBreakLabels;
-  // Set by a build's finalize instead of copying the parser's labels into pageBreakLabels.
-  // Finalize runs while a released build still has the secondary framebuffer's hole open, and a
-  // session-lifetime block taken there splits it: 128 x 28 B = 3584 B landed mid-hole on an
-  // illustrated book (one pagebreak per printed page), leaving 36 KB contiguous where the
-  // framebuffer needs 52 KB, so it could never come back (X3, 2026-09-25). The first label query
-  // runs at render time, after the reader has re-taken the framebuffer.
-  mutable bool pageBreakLabelsPending_ = false;
+  // The printed-page labels in the section file: how many, and where the first of them is. They stay there, for a
+  // chapter that is the whole book has one for each printed page (28 KB for 1,000 of them, in one block).
+  uint32_t pageLabelMap_ = 0;
+  uint16_t pageLabelCount_ = 0;
+  // What a page's status bar says of them: the first and the last label on it, and the nearest one up to its end.
+  struct PageLabels {
+    uint16_t page = 0;
+    std::string first;
+    std::string last;
+    std::string nearest;
+  };
+  // Of the page on screen and the one drawn ahead: asked for at every drawing of the bar, and read once.
+  mutable std::array<std::unique_ptr<PageLabels>, 2> pageLabels_;
+  mutable uint8_t pageLabelsNext_ = 0;  // the one replaced next
   // The vertical-text request the section was built or loaded with (BuildParams::verticalText), and whether the build
   // set it vertical-rl (kStatusVertical): what flowContext() is made of. Here, in the padding before buildState_.
   VerticalText request_ = VerticalText::Off;
@@ -158,8 +166,12 @@ class Section {
   bool carriesHeading_ = false;
 
   void buildTocBoundariesFromFile(FsFile& f);
-  void buildPageBreakLabelsFromFile(FsFile& f) const;
-  void ensurePageBreakLabels() const;
+  void findPageLabelMap(FsFile& f);
+  void forgetPageLabels();
+  // Null where the chapter has none, and where the card does not give them: nothing is kept of that.
+  const PageLabels* pageLabelsOf(uint16_t page) const;
+  // The labels of `page` among the `count` at the file's position; none where one is not read.
+  static std::optional<PageLabels> readPageLabels(FsFile& f, uint16_t count, uint16_t page);
 
   // Live state of an in-progress section build, shared by the blocking path and the
   // sliceable stepSectionBuild() path. Holds exactly the locals that must survive across
@@ -217,7 +229,9 @@ class Section {
   bool prepareCarry(BuildState& st);
   // Scopes the book's CSS to the stylesheets the chapter links (and the carried heading file), from the head of its
   // XHTML on the card, before the parser's setup makes the first style lookup. False when the file cannot be rewound.
+  // Then loads the rules of a long stylesheet, when the chapter links it.
   bool scopeStylesheets(BuildState& st);
+  bool readStylesheetScope(BuildState& st);
   // Runs between the parse phases, once the spine's inflated XHTML is on SD and no ZIP state is
   // live: makes sure every note this spine references has its text in the book's preview store,
   // then points the visitor at it. Never fails the build — see the definition.
@@ -245,14 +259,28 @@ class Section {
   // instead of holding every anchor in RAM until finalize. See
   // ChapterHtmlSlimParser::setAnchorSpillPath for why.
   std::string getAnchorSpillPath() const;
-  // Appends the anchor spill at `spillPath` to the open section file `out`, verbatim.
-  static bool copyAnchorSpill(FsFile& out, const std::string& spillPath);
+  // The same for the marks of printed pages (ChapterHtmlSlimParser::setPageLabelSpillPath).
+  std::string getPageLabelSpillPath() const;
+  // Appends the spill at `spillPath` to the open section file `out`, verbatim.
+  static bool copySpill(serialization::BufferedFileWriter& out, const std::string& spillPath);
+  // Appends the ids or the numbers of the chapter's printed pages, `count` of them, each with the page its mark is on.
+  enum class PrintedPageText : uint8_t { Id, Label };
+  bool copyPrintedPages(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor,
+                        PrintedPageText what, uint16_t count) const;
   // Computes the image base path for extract images related to this specific section variant
   // Directory prefix for extracted source images. Content-keyed by the caller (see
   // ChapterHtmlSlimParser), so one extraction serves every layout variant.
   std::string getImageBasePath() const;
-  // Garbage collection: Keep only the most recent N variants per chapter
-  void evictOldVariants() const;
+  // Garbage collection before a build of `p`: keep only the most recent N variants per chapter, and nothing a power cut
+  // left. Finds out about nothingThere_ on the way.
+  void evictOldVariants(const BuildParams& p);
+  // One try of loadSectionFile(): the layout with the book's style, or the one without it where there is no file of the
+  // first or `plainOnly` says so. `refused`: the card did not give the file it opened.
+  bool loadLayout(const BuildParams& p, bool plainOnly, bool& refused);
+  // The end of a build, its file closed: whether it is kept, under its name from then on. Not where the chapter was the
+  // better one before (it was whole and this is not, or had pages, pictures or styles this one lacks), or when the card
+  // refuses: the new file is gone then, and the one there was is as it was.
+  bool keepBuild(const BuildState& st, uint8_t status);
 
  public:
   // Naming convention behind getSectionHtmlCachePath(), exposed so code that does not own a
@@ -366,19 +394,34 @@ class Section {
   explicit Section(const std::shared_ptr<Epub>& epub, int spineIndex, GfxRenderer& renderer);
   ~Section();
   bool loadSectionFile(const BuildParams& p);
+  // Removes the file too: for one that is of no use. A chapter that is only to be built again is left on the card, see
+  // createSectionFile().
   bool clearCache();
-  // Instead of clearCache() where the loaded file is a chapter cut for want of memory: the next build goes into a file
-  // beside it. A build that fails, or a power cut in it, then leaves the pages there were.
+  // What clearCache() does short of removing the file: the section is as one never loaded.
+  void dropLayout();
+  // After a build whose result the caller does not want to keep: removes its file, unless it took the place of one that
+  // was there. The better of the two stays then.
+  void discardBuild();
+  // Before the loaded file, a chapter cut for want of memory, is built again: marks it as tried (isCutForHeap() is
+  // false for it from then on). A chapter the heap can never hold opens at once the next time, also after a build that
+  // crashed. False when the card does not take the mark, or for a file laid out without the book's style, whose rebuild
+  // has a mark of its own (noteStyleTry()).
+  bool noteCutTry();
+  // Before the loaded file, laid out without the book's style (isEmbeddedStyleFallback()), is built again with it:
+  // marks it as one whose style did not fit (isCssLowHeapDegraded()). The build with style has a file of its own, which
+  // is the one loaded from then on; without it, also after a crash, the style is not tried at every entry.
+  void noteStyleTry();
+  // A page of the loaded file does not load, however often it is asked for: marks the file as one that lacks something,
+  // so that it is built again once a session, and any build that lacks nothing takes its place.
+  void noteUnreadablePage();
+  // Lays the chapter out and keeps it on the card.
   //
-  // The cut file is marked as tried first (isCutForHeap() is false for it from then on): a chapter the heap can never
-  // hold opens at once the next time, also after a build that crashed. False, and the section as loaded, when the card
-  // does not take the mark, or for the no-CSS fallback, which the reader builds again in any case.
-  bool rebuildBesideCut();
-  // Ends what rebuildBesideCut() began, once the build has (`built`: what it returned). A chapter that came out whole,
-  // or got further, takes the cut one's place: true. One that got further and is cut again may be tried again, later.
-  // Otherwise the new file goes, the section is empty and the cut one is there to be loaded again: false. So it is with
-  // a chapter that only fitted without the book's style. With no such rebuild begun it answers `built`.
-  bool settleRebuild(bool built);
+  // A build never costs the reader pages there were. While there is a file under the name it is to have, it is written
+  // beside it, and takes its place only when it is done and lacks nothing that one has (keepBuild()). So a build that
+  // fails, is given up or loses its power leaves the chapter as it was, and one that comes out worse answers false as
+  // one that failed does: the caller loads what there is. A build that has to go without the book's style is not begun
+  // where the chapter is there whole with it, or is there without it and lacks nothing else. Of one cut short with the
+  // style and one without it, the longer stays.
   bool createSectionFile(const BuildParams& p, const std::function<void(int)>& progressFn, bool skipEviction);
 
   // Incremental section-cache build. Advances the build by at most ~budgetMs of work
@@ -466,8 +509,8 @@ class Section {
   // Best-known total page count: the exact pageCount when no build is live (finalized) or once
   // the stream is consumed, otherwise a byte-based projection (pages so far scaled by the
   // consumed fraction) so a "page X of ~Y" display doesn't read off the small build watermark.
-  // Never reports fewer than the pages already built. Adapted from crosspoint-reader PR #2452 by
-  // GitHub user itsthisjustin.
+  // While text is to come it is above the number of pages built. Adapted from crosspoint-reader PR
+  // #2452 by GitHub user itsthisjustin.
   uint16_t estimatedTotalPages() const;
   // Load any page that has already been written during an active build, using the
   // in-memory LUT that grows with every onPageComplete(). Opens a temporary read handle
@@ -500,10 +543,16 @@ class Section {
   // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
   // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
+  // True when the last build ended without a file because the card did not take what it wrote: a full card, or a
+  // failing one. pageCount is 0 then, as for a chapter with nothing in it, and this is what tells the two apart.
+  bool cardRefused() const { return cardRefused_; }
+  // The chapter was laid out without the book's style, which is asked for. Two ways lead to such a file: the reader had
+  // the style switched off, or a build with it was tried and there was no memory for it. Of the second one
+  // isCssLowHeapDegraded() is true as well.
   bool isEmbeddedStyleFallback() const { return embeddedStyleFallback; }
   // True when the last build's CSS resolution hit low-heap skips (styles silently
   // missing from the cached pages), or when the loaded cache was written by such a build.
-  // Also when the heap refused the build the book's stylesheet table, which left it unscoped.
+  // Also when the heap refused the build the book's stylesheet table, which left it unscoped, or the style as a whole.
   bool isCssLowHeapDegraded() const { return cssLowHeapDegraded_; }
   // True when this section's layout takes in the heading file before it at the top of its first page (HeadingCarry):
   // the answer its load or build took. The reader reads it (a star on that file is this first page's) rather than ask
@@ -513,7 +562,8 @@ class Section {
   // by such a build. The reader rebuilds such a chapter once per session when it is entered.
   bool isTableRowDegraded() const { return tableRowDegraded_; }
   // True when the last build laid a shaped-script run out unshaped, or the loaded cache was written by such a build.
-  // Rebuilt once per spine per session on entry, as for the table-row flag.
+  // Rebuilt once per spine per session on entry, as for the table-row flag. Of a loaded cache also true when its build
+  // left note texts out (isFootnotePreviewsUnresolved): the two share a bit.
   bool isShapingDegraded() const { return shapingDegraded_; }
   // What the last build counted of its running text with BuildParams::measureBodySize, and the body size that decides
   // (BodySize::sampleOf); nothing (0 characters) for a build that did not count, or did not complete its parse.
@@ -535,10 +585,13 @@ class Section {
   // header, so a cold open can rebuild what a starved build left out.
   bool isImageHeaderDegraded() const { return imageHeaderDegraded_; }
   // True while an incremental build is in flight and its CSS resolver has ALREADY hit a
-  // low-heap skip — i.e. the in-progress result is going to be css-degraded. Lets a sliced
-  // caller (Background-B) abort early instead of finishing a build it will discard. False when
-  // no build is live or no skips have occurred yet.
+  // low-heap skip, or it goes without the book's style altogether — i.e. the in-progress result
+  // is going to be css-degraded. Lets a sliced caller (Background-B) abort early instead of
+  // finishing a build it will discard. False when no build is live or no skips have occurred yet.
   bool activeBuildCssDegraded() const;
+  // The second of the two alone: the style was asked for and there was no memory for it. Known before the build has a
+  // page, so one that is not kept for it need not show any.
+  bool activeBuildLeavesStyleOut() const;
 
   // Given a page in this section, return the TOC index for that page. While the section is being laid out, for a page
   // it has: by the anchors recorded so far.

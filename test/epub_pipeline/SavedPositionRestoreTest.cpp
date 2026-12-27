@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -126,6 +127,49 @@ TEST(SavedPositionRestore, AnUnchangedChapterLandsOnTheSavedPage) {
       EpubNavigationTarget::makeSavedPage(kSpine, early.page, built.section->pageCount, early.paragraph);
   EXPECT_EQ(resolve(target, *built.section), early.page)
       << "p[" << early.paragraph << "] starts on page " << early.paragraphPage << "; Back must not go there";
+}
+
+// Home shows the percent saved with a synced place until the chapter is drawn again. 0 was saved there, and a book half
+// read stood at 0 %.
+TEST(SavedPositionRestore, ASyncedPlaceIsSavedWithItsPercent) {
+  const auto built = build("synced_percent");
+  const Epub& epub = *built.epub;
+  const int chapterStart = epub.calculateProgress(kSpine, ProgressPpb()).percentHalfUp();
+  const int halfWay = epub.calculateProgress(kSpine, ProgressPpb::of(1, 2)).percentHalfUp();
+  ASSERT_GT(chapterStart, 0);
+  ASSERT_GT(halfWay, chapterStart);
+  const auto saved = [&epub](const EpubNavigationTarget& target, const int spine = kSpine) {
+    const auto place = target.placeToSave(spine, nullptr);
+    return place ? static_cast<int>(target.percentToSave(epub, spine, *place)) : -1;
+  };
+
+  CrossPointPosition remote{kSpine, 1, 0};
+  remote.hasVisibleTextOffset = true;
+  remote.visibleTextOffset = 500;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), chapterStart) << "a record that names no share";
+  remote.spineShare = ProgressPpb::of(1, 2);
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), halfWay) << "a text";
+  remote.hasVisibleTextOffset = false;
+  remote.hasParagraphIndex = true;
+  remote.paragraphIndex = 3;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), halfWay) << "a paragraph";
+  remote.hasParagraphIndex = false;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote)), halfWay) << "the share alone";
+
+  // The place before a sync that took nothing over: a page of the layout then, or a share of the chapter.
+  EpubProgressRecord before;
+  before.spineIndex = kSpine;
+  before.page = 3;
+  before.pageCount = 6;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeFromRecord(before)), halfWay) << "a page";
+  before.page = EpubProgressRecord::kShareParts / 2;
+  before.pageCount = EpubProgressRecord::kShareParts;
+  EXPECT_EQ(saved(EpubNavigationTarget::makeFromRecord(before)), halfWay) << "a share";
+
+  const int last = epub.getSpineItemsCount() - 1;
+  remote.spineIndex = last;
+  remote.spineShare = ProgressPpb::of(1, 1);
+  EXPECT_EQ(saved(EpubNavigationTarget::makeSynced(remote), last), 99) << "100 is a finished book";
 }
 
 // A chapter laid out anew since the save (another font, a firmware that moved the layout) has a
@@ -461,6 +505,13 @@ class TurnedReader {
     target = target.acrossRelayout(*section, spine_, landed_, readingOffset());
     section.reset();
   }
+  // EpubReaderActivity::afterCurrentSectionSlice(), for a build given up for one with more memory. `start` where the
+  // page it drew last starts, for one that failed.
+  void giveUpBuild(const std::optional<uint32_t> start = std::nullopt) {
+    const auto offset = readingOffset();
+    target = target.acrossRebuild(*section, spine_, landed_, offset ? offset : start);
+    section.reset();
+  }
 
   // Lays the chapter out until `reached` says so, the build still under way.
   template <class Reached>
@@ -491,9 +542,10 @@ class TurnedReader {
       return;
     }
     ASSERT_EQ(target.kind, EpubNavigationTarget::Kind::VisibleOffset);
-    buildUntil(viewportWidth, [&](const Section& s) { return target.placeIn(s).has_value(); });
+    std::optional<int> page;
+    buildUntil(viewportWidth, [&](const Section&) { return (page = target.pageIn(*section)).has_value(); });
     if (::testing::Test::HasFatalFailure()) return;
-    section->currentPage = *target.placeIn(*section);
+    section->currentPage = *page;
     noteLanded();
     target = EpubNavigationTarget::makePage(section->currentPage);
   }
@@ -538,13 +590,14 @@ class TurnedReader {
   }
 
   // The rest of the chapter.
-  void finishSideways() {
+  void finishSideways() { finish(kSidewaysWidth); }
+  void finish(const uint16_t viewportWidth) {
     const int page = section ? section->currentPage : 0;
     if (!section) section = std::make_unique<Section>(epub_, spine_, renderer_);
     const host_clock::Ticking tick(1);
-    while (section->stepSectionBuild(turnedParams(kSidewaysWidth), /*budgetMs=*/1) == Section::BuildStep::More) {
+    while (section->stepSectionBuild(turnedParams(viewportWidth), /*budgetMs=*/1) == Section::BuildStep::More) {
     }
-    ASSERT_TRUE(section->loadSectionFile(turnedParams(kSidewaysWidth)));
+    ASSERT_TRUE(section->loadSectionFile(turnedParams(viewportWidth)));
     section->currentPage = page;
   }
 
@@ -590,7 +643,7 @@ class TurnedReader {
   void noteLanded() {
     landed_.reset();
     if (target.kind == EpubNavigationTarget::Kind::VisibleOffset) {
-      landed_ = {target.visibleOffset, target.picture};
+      landed_ = {target.visibleOffset, target.picture, target.pictureShown};
     } else if (target.awaitsItsText()) {
       landed_ = {target.restoreOffset, target.picture};
     }
@@ -667,6 +720,37 @@ TEST(RelayoutKeepsPlace, APlaceInAnUnfinishedChapterCarriesItsEstimatedLength) {
   EXPECT_EQ(reader.target.cachedPageCount, estimated);
 }
 
+// The last page so far is not the chapter's last while text is to come: taken for it in the book's last chapter, the
+// status bar said 100 % there. A chapter of under a hundred pages, long enough to be read a hundredth at a time.
+TEST(RelayoutKeepsPlace, AnUnfinishedChapterIsLongerThanItsPagesSoFar) {
+  std::string body;
+  for (int paragraph = 0; paragraph < 240; ++paragraph) {
+    body += "<p>";
+    for (int word = 0; word < 100; ++word) body += "word ";
+    body += "</p>\n";
+  }
+  const auto epub = syntheticBook(emptyDir("longer"), 0, body);
+  GfxRenderer renderer;
+  Section section(epub, 0, renderer);
+  int atItsEnd = 0;
+  int roundedDown = 0;
+  auto step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = section.stepSectionBuild(params(), /*budgetMs=*/1);
+      const int percent = section.activeBuildPercent();
+      const int soFar = section.hasActiveBuild() ? section.activeBuildPageCount() : 0;
+      if (soFar == 0 || percent <= 0 || percent >= 100) continue;
+      if (section.estimatedTotalPages() <= soFar) ++atItsEnd;
+      if (soFar * 100 / percent <= soFar) ++roundedDown;
+    }
+  }
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  EXPECT_GT(roundedDown, 0) << "fixture: rounded down, no estimate of its " << section.pageCount << " pages is short";
+  EXPECT_EQ(atItsEnd, 0);
+}
+
 // A sync asked for while the chapter is laid out anew, from the menu the change was made in, sends the text of the page
 // the reader was on. Its number means nothing to the new layout's tables, which were asked for it.
 TEST(RelayoutKeepsPlace, ASyncIsToldTheTextOfThePage) {
@@ -707,6 +791,37 @@ TEST(RelayoutKeepsPlace, AJumpToATextIsSyncedWithNoPageCount) {
   ASSERT_TRUE(toStart.has_value());
   EXPECT_EQ(toStart->page, 0);
   EXPECT_FALSE(EpubNavigationTarget::makePage(3).placeKept(kSpine).has_value()) << "neither a count nor a text";
+}
+
+// A chapter of one page at the size it was laid out in, read on at a larger one: "page 1 of 1" with a text further on
+// went out as the chapter's start. By its text it has its own share, whatever the count.
+TEST(RelayoutKeepsPlace, ATextOnTheFirstPageIsSyncedByItsOwnShare) {
+  using SyncPlace = EpubNavigationTarget::SyncPlace;
+  for (const int count : {0, 1, 2, 40}) {
+    const SyncPlace place = SyncPlace::of(0, count, 600);
+    EXPECT_EQ(place.page, 1) << count;
+    EXPECT_EQ(place.pageCount, 0) << count;
+    EXPECT_EQ(place.text, 600u) << count;
+  }
+  // The chapter's start is its start, and any other page is told as it is.
+  const SyncPlace start = SyncPlace::of(0, 40, 0);
+  EXPECT_EQ(start.page, 0);
+  EXPECT_EQ(start.pageCount, 40);
+  const SyncPlace unknown = SyncPlace::of(0, 40, std::nullopt);
+  EXPECT_EQ(unknown.page, 0);
+  EXPECT_EQ(unknown.pageCount, 40);
+  const SyncPlace later = SyncPlace::of(7, 40, 600);
+  EXPECT_EQ(later.page, 7);
+  EXPECT_EQ(later.pageCount, 40);
+
+  // The same for a page kept while the chapter is laid out anew.
+  auto landed = EpubNavigationTarget::makeVisibleOffset(600, 0);
+  landed.cachedSpineIdx = kSpine;
+  landed.cachedPageCount = 1;
+  const auto kept = landed.placeKept(kSpine);
+  ASSERT_TRUE(kept.has_value());
+  EXPECT_EQ(kept->page, 1);
+  EXPECT_EQ(kept->pageCount, 0);
 }
 
 // Turned on faster than the chapter is laid out: no text is known for that page. Its number stands, unscaled.
@@ -1030,6 +1145,66 @@ TEST(RelayoutKeepsPlace, AFinishedChapterHandsOnItsText) {
   EXPECT_EQ(byPage.cachedPageCount, static_cast<int>(wrapped.section->pageCount));
 }
 
+// A build given up for one with more memory, which breaks the lines elsewhere: a table that was laid out as paragraphs,
+// styles that were left out. The page the reader was on is its text. Under way, at its end, and failed.
+TEST(RelayoutKeepsPlace, APageReadInABuildGivenUpIsItsText) {
+  enum class Ends { UnderWay, Done, Failed };
+  for (const Ends ends : {Ends::UnderWay, Ends::Done, Ends::Failed}) {
+    SCOPED_TRACE(static_cast<int>(ends));
+    TurnedReader reader("given_up");
+    reader.section.reset();
+    reader.target = EpubNavigationTarget::makePage(0);
+    constexpr int kReadTo = 7;
+    reader.buildSidewaysUntil([](const Section& s) { return s.activeBuildVisibleOffsetForPage(kReadTo).has_value(); });
+    ASSERT_FALSE(HasFatalFailure());
+    reader.goTo(kReadTo);
+    const auto offset = reader.readingOffset();
+    ASSERT_TRUE(offset.has_value());
+    if (ends == Ends::Done) reader.finishSideways();
+    if (ends == Ends::Failed) {
+      reader.section->abortSectionBuild();
+      ASSERT_FALSE(reader.readingOffset().has_value()) << "it was asked after its file was gone";
+    }
+    reader.giveUpBuild(ends == Ends::Failed ? offset : std::nullopt);
+    const int landed = reader.loadUpright();
+    EXPECT_NE(landed, kReadTo) << "the fixture must have other pages in the two layouts";
+    expectOffsetOnPage(*reader.section, landed, *offset);
+  }
+}
+
+// What the first build was started for and has not come to is what the second is started for. At the end of the first
+// the page it stands on says nothing of that.
+TEST(RelayoutKeepsPlace, ATargetNotReachedInABuildGivenUpStays) {
+  TurnedReader reader("given_up_target");
+  const int pages = reader.section->pageCount;
+  reader.finishSideways();
+  reader.section->currentPage = 0;
+  const auto across = [&](const EpubNavigationTarget& target) {
+    return target.acrossRebuild(*reader.section, kSpine, std::nullopt, 0);
+  };
+  EXPECT_EQ(across(EpubNavigationTarget::makeLastPage()).kind, EpubNavigationTarget::Kind::LastPage);
+  EXPECT_EQ(across(EpubNavigationTarget::makeParagraph(12)).lutIndex, 12);
+  const auto text = across(EpubNavigationTarget::makeVisibleOffset(900));
+  EXPECT_EQ(text.kind, EpubNavigationTarget::Kind::VisibleOffset);
+  EXPECT_EQ(text.visibleOffset, 900u);
+  // A saved page: of the layout it was saved in, whatever this build has under its number.
+  reader.section->currentPage = pages / 3;
+  const auto saved = EpubNavigationTarget::makeSavedPage(kSpine, pages / 3, pages, 0)
+                         .acrossRebuild(*reader.section, kSpine, std::nullopt, 1234);
+  EXPECT_EQ(saved.kind, EpubNavigationTarget::Kind::Page);
+  EXPECT_EQ(saved.page, pages / 3);
+  EXPECT_EQ(saved.cachedPageCount, pages);
+  // The chapter's start, and a text that was landed on there.
+  reader.section->currentPage = 0;
+  const auto start = across(EpubNavigationTarget::makePage(0));
+  EXPECT_EQ(start.kind, EpubNavigationTarget::Kind::Page);
+  EXPECT_EQ(start.page, 0);
+  const auto landed = EpubNavigationTarget::makePage(0).acrossRebuild(
+      *reader.section, kSpine, EpubNavigationTarget::TextPlace{40, {}}, std::nullopt);
+  EXPECT_EQ(landed.kind, EpubNavigationTarget::Kind::VisibleOffset);
+  EXPECT_EQ(landed.visibleOffset, 40u);
+}
+
 // What the build says of a page is what the finished chapter says of it, and it says nothing of a page to come.
 TEST(RelayoutKeepsPlace, ABuildKnowsWhereItsPagesStart) {
   TurnedReader reader("page_starts");
@@ -1190,6 +1365,12 @@ TEST(RelayoutKeepsPlace, APictureIsFoundWhereItsPagesAreMore) {
       const auto shown = reader.look(page).pictures;
       upright = std::max(upright, static_cast<int>(shown.size()));
       reader.giveUpLayout();
+      reader.buildSidewaysToTarget();
+      ASSERT_FALSE(HasFatalFailure());
+      EXPECT_TRUE(share(reader.look(reader.section->currentPage).pictures, shown)) << "during the build";
+      reader.giveUpLayout();
+      EXPECT_EQ(reader.loadUpright(), page) << "turned back during the build";
+      reader.giveUpLayout();
       reader.finishSideways();
       ASSERT_FALSE(HasFatalFailure());
       const int sideways = reader.load(kSidewaysWidth);
@@ -1198,6 +1379,35 @@ TEST(RelayoutKeepsPlace, APictureIsFoundWhereItsPagesAreMore) {
       EXPECT_EQ(reader.loadUpright(), page);
     }
     EXPECT_GE(upright, 2) << "the pictures do not share a page: the test says nothing";
+  }
+}
+
+// And from the narrow page, which has more of them, to the wide one.
+TEST(RelayoutKeepsPlace, APictureIsFoundOnTheWayBack) {
+  TurnedReader reader(picturedBook("wide_pictures_back", "TWWWWWWWWT"), 0);
+  reader.giveUpLayout();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  reader.load(kSidewaysWidth);
+  const auto pages = picturePages(reader);
+  ASSERT_GE(pages.size(), 2u);
+  for (const int page : pages) {
+    SCOPED_TRACE("page " + std::to_string(page));
+    reader.goTo(page);
+    const auto shown = reader.look(page).pictures;
+    reader.giveUpLayout();
+    reader.buildToTarget(kUprightWidth);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_TRUE(share(reader.look(reader.section->currentPage).pictures, shown)) << "during the build";
+    reader.giveUpLayout();
+    EXPECT_EQ(reader.load(kSidewaysWidth), page) << "turned back during the build";
+    reader.giveUpLayout();
+    reader.finish(kUprightWidth);
+    ASSERT_FALSE(HasFatalFailure());
+    const int upright = reader.loadUpright();
+    EXPECT_TRUE(share(reader.look(upright).pictures, shown)) << "laid out";
+    reader.giveUpLayout();
+    EXPECT_EQ(reader.load(kSidewaysWidth), page) << "turned back";
   }
 }
 
@@ -1424,6 +1634,108 @@ TEST(RelayoutKeepsPlace, ABookmarkOnTheTextAfterPicturesStaysOnIt) {
   const auto shown = reader.look(store.getAll()[0].pageNumber);
   EXPECT_TRUE(shown.words);
   EXPECT_TRUE(shown.pictures.empty());
+}
+
+// A bookmark made while its chapter is laid out: how many pictures come before the text is not known until the build is
+// past them. Once it is done the bookmark says what one made then would, and in a layout with another number of these
+// pages it is on the same pictures.
+TEST(RelayoutKeepsPlace, ABookmarkMadeAmongPicturesDuringTheBuildLearnsHowManyThereAre) {
+  constexpr size_t kPictures = 40;  // more than a step of the build reads (1 KB), so that one ends among them
+  TurnedReader reader(picturedBook("starred_in_build", "T" + std::string(kPictures, 'W') + "TTTTTTTT"), 0);
+  reader.section.reset();
+  reader.target = EpubNavigationTarget::makePage(0);
+  BookmarkStore store;
+  std::vector<std::set<std::string>> shown;  // on each page with nothing but pictures
+  std::set<std::string> seen;
+  bool countUnknown = false;
+  reader.buildSidewaysUntil([&](const Section& section) {
+    for (int page = static_cast<int>(shown.size()); page < section.activeBuildPageCount() && seen.size() < kPictures;
+         ++page) {
+      const auto look = reader.look(page);
+      const StarAnchor anchor = StarAnchoring::forPage(section, page);
+      EXPECT_TRUE(store.toggle(0, static_cast<uint16_t>(page), anchor));
+      seen.insert(look.pictures.begin(), look.pictures.end());
+      shown.push_back(look.words ? std::set<std::string>{} : look.pictures);
+      countUnknown |= !shown.back().empty() && anchor.picture > 0 && anchor.pictures == 0;
+    }
+    return seen.size() == kPictures;
+  });
+  ASSERT_FALSE(HasFatalFailure());
+  ASSERT_TRUE(countUnknown) << "the build was past the pictures at once: the test says nothing";
+
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  ASSERT_EQ(store.getAll().size(), shown.size());
+  int sidewaysPages = 0;
+  for (size_t i = 0; i < shown.size(); ++i) {
+    SCOPED_TRACE("page " + std::to_string(i));
+    const StarAnchor now = StarAnchoring::forPage(*reader.section, static_cast<int>(i));
+    sidewaysPages = std::max<int>(sidewaysPages, now.pictures);
+    EXPECT_EQ(store.getAll()[i].pageNumber, i);
+    EXPECT_EQ(store.getAnchors()[i].offset, now.offset);
+    EXPECT_EQ(store.getAnchors()[i].picture, now.picture);
+    EXPECT_EQ(store.getAnchors()[i].pictures, now.pictures);
+  }
+
+  reader.target = EpubNavigationTarget::makePage(0);
+  reader.loadUpright();
+  const auto uprightPages = static_cast<int>(picturePages(reader).size());
+  ASSERT_GT(std::abs(sidewaysPages - uprightPages), 1) << "as many in both layouts: the test says nothing";
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < shown.size(); ++i) {
+    if (shown[i].empty()) continue;
+    const int page = store.getAll()[i].pageNumber;
+    EXPECT_TRUE(share(reader.look(page).pictures, shown[i]))
+        << "sideways page " << i << " -> upright " << page << " (" << sidewaysPages << " -> " << uprightPages << ")";
+  }
+}
+
+// Nor is it known in a chapter cut off among them for want of memory. Laid out whole later, in the same layout, the
+// chapter says it, and the bookmark takes it from there.
+TEST(RelayoutKeepsPlace, ABookmarkInAChapterCutOffAmongPicturesLearnsHowManyThereAre) {
+  const auto epub = picturedBook("starred_cut", "TWWWWWWWWEWWWWWWWWT");
+  TurnedReader reader(epub, 0, /*cellTexts=*/0);
+  ASSERT_TRUE(reader.section->isCutForHeap());
+  const auto pages = picturePages(reader);
+  ASSERT_GE(pages.size(), 3u);
+  BookmarkStore store;
+  std::vector<std::set<std::string>> shown;
+  for (const int page : pages) {
+    shown.push_back(reader.look(page).pictures);
+    const StarAnchor anchor = StarAnchoring::forPage(*reader.section, page);
+    ASSERT_EQ(anchor.pictures, 0) << "known at once: the test says nothing";
+    ASSERT_TRUE(store.toggle(0, static_cast<uint16_t>(page), anchor));
+  }
+
+  const int cutPages = reader.section->pageCount;
+  reader.section.reset();
+  {
+    GfxRenderer renderer;
+    Section whole(epub, 0, renderer);
+    ASSERT_TRUE(whole.createSectionFile(turnedParams(kUprightWidth), {}, /*skipEviction=*/true));
+  }
+  reader.target = EpubNavigationTarget::makePage(0);
+  reader.loadUpright();
+  ASSERT_GT(reader.section->pageCount, cutPages);
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < pages.size(); ++i) {
+    SCOPED_TRACE("page " + std::to_string(pages[i]));
+    const StarAnchor now = StarAnchoring::forPage(*reader.section, pages[i]);
+    ASSERT_GT(now.pictures, 0);
+    EXPECT_EQ(store.getAll()[i].pageNumber, pages[i]);
+    EXPECT_EQ(store.getAnchors()[i].picture, now.picture);
+    EXPECT_EQ(store.getAnchors()[i].pictures, now.pictures);
+  }
+
+  reader.section.reset();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < pages.size(); ++i) {
+    const int page = store.getAll()[i].pageNumber;
+    EXPECT_TRUE(share(reader.look(page).pictures, shown[i])) << "upright page " << pages[i] << " -> sideways " << page;
+  }
 }
 
 // A chapter cut off for want of memory among its pictures, and whole in the other layout: the pages it has say neither

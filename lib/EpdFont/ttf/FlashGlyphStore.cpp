@@ -317,11 +317,10 @@ bool FlashGlyphStore::markKerningByScript() {
 }
 
 void FlashGlyphStore::close() {
-  if (styleMap_) flash_.unmap(styleMap_);
+  unmapStyle();
   if (sdMap_) flash_.unmap(sdMap_);
   if (region_) flash_.unmap(region_);
-  styleMap_ = sdMap_ = nullptr;
-  mappedStyle_ = 0xFF;
+  sdMap_ = nullptr;
   firstSd_ = 0;
   region_ = index_ = pairs_ = log_ = nullptr;
   geometry_ = Geometry{};
@@ -345,13 +344,21 @@ const uint8_t* FlashGlyphStore::mapStyle(const uint8_t style) {
   if (style >= firstSd_) return sdMap_ + (styleOffset_[style] - styleOffset_[firstSd_]);
   // Flash mode: one style at a time, so the budget holds only the largest.
   if (styleMap_ && mappedStyle_ == style) return styleMap_;
-  if (styleMap_) flash_.unmap(styleMap_);
+  unmapStyle();
   styleMap_ = flash_.map(styleOffset_[style], styleSize_[style]);
   mappedStyle_ = styleMap_ ? style : 0xFF;
   if (!styleMap_) {
     LOG_ERR("GST", "cannot map style %u (%u B)", style, static_cast<unsigned>(styleSize_[style]));
   }
   return styleMap_;
+}
+
+bool FlashGlyphStore::unmapStyle() {
+  if (!styleMap_) return false;
+  flash_.unmap(styleMap_);
+  styleMap_ = nullptr;
+  mappedStyle_ = 0xFF;
+  return true;
 }
 
 bool FlashGlyphStore::styleInfo(const uint8_t style, StyleInfo& out) const {

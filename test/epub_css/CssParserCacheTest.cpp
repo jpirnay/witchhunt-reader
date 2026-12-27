@@ -1,3 +1,4 @@
+#include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 
 #if defined(_WIN32)
@@ -18,6 +19,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1131,6 +1133,164 @@ TEST(CssParserCache, ARuleWithoutAFontSizeTakesNoneFromTheRuleReadBeforeIt) {
   }
 }
 
+namespace {
+
+// A compiled book one of whose rules the card does not give, with the index on the heap or in a region that has no
+// room for the styles: either way a rule is read from the card when it is looked up.
+struct RuleReadFailure : testing::Test {
+  static constexpr int kFiller = 400;
+  static constexpr size_t kRules = kFiller + 4;
+  std::string dir = makeTempDir();
+  std::string cssPath;
+  std::string cache;
+  BuildArena region{kRules * 8 + 256};
+  bool lends = false;
+  std::unique_ptr<CssParser> parser;
+
+  void SetUp() override {
+    std::string css = ".note { margin-top: 1em }\n.kxfrw { margin-top: 1em }\nh1 { margin-top: 1em }\n";
+    for (int i = 0; i < kFiller; ++i) {
+      css += ".f" + std::to_string(i) + " { margin-left: " + std::to_string(i + 1) + "px }\n";
+    }
+    css += "h1 { text-align: center }\n";
+    ASSERT_TRUE(writeTempCssFile(std::vector<uint8_t>(css.begin(), css.end()), cssPath));
+  }
+  void TearDown() override {
+    accept();
+    parser.reset();  // before the region its index is in
+    removePath(dir);
+    std::error_code ec;
+    std::filesystem::remove(cssPath, ec);
+  }
+
+  void compileAndLoad(const bool lent) {
+    parser = std::make_unique<CssParser>(dir);
+    ASSERT_TRUE(compileCache(*parser, cssPath));
+    std::ifstream in(dir + "/css_rules.cache", std::ios::binary);
+    cache.assign(std::istreambuf_iterator<char>(in), {});
+    parser->clear();
+    parser->setLeanResolve(true);  // as every build does
+    lends = lent;
+    nextBuild();
+    ASSERT_EQ(kRules, parser->ruleCount());
+    ASSERT_FALSE(parser->isArenaResident());
+  }
+  // As one chapter's build ends and the next one's starts.
+  void nextBuild() {
+    parser->clearCaches();
+    region.reset();
+    parser->setIndexArena(lends ? &region : nullptr);
+    ASSERT_TRUE(parser->loadFromCache());
+    parser->resetResolveStats();
+  }
+  // The last record of `selector`: the length of its text (2 bytes), the text, its order (2 bytes), its style.
+  long recordOf(const std::string& selector) const {
+    const size_t at = cache.rfind(std::string{static_cast<char>(selector.size()), '\0'} + selector);
+    EXPECT_NE(std::string::npos, at);
+    return static_cast<long>(at);
+  }
+  static void refuse(const long offset, const int times) {
+    HalFile::failReadAt = offset;
+    HalFile::failReadAtTimes = times;
+  }
+  static void accept() {
+    refuse(-1, -1);
+    HalStorage::failReadOpens = false;
+  }
+  bool noteHasItsMargin() const { return parser->resolveStyle("p", "note").hasMarginTop(); }
+  uint32_t missed() const { return parser->getResolveStats().lowHeapSkips; }
+};
+
+}  // namespace
+
+TEST_F(RuleReadFailure, ARuleTheCardRefusesOnceIsReadAgain) {
+  for (const bool lent : {false, true}) {
+    compileAndLoad(lent);
+    for (const long part : {0, 2, 7, 9}) {
+      SCOPED_TRACE((lent ? "region, " : "heap, ") + std::to_string(part));
+      nextBuild();
+      refuse(recordOf(".note") + part, 1);
+      EXPECT_TRUE(noteHasItsMargin());
+      EXPECT_EQ(-1, HalFile::failReadAt) << "the read never came";
+      EXPECT_FALSE(parser->missedRules());
+    }
+  }
+}
+
+// Taken for a rule the book does not have, it was left out of the chapter, and the chapter was kept as whole.
+TEST_F(RuleReadFailure, ARuleTheCardRefusesIsMissedAndAskedForByTheNextBuild) {
+  for (const bool lent : {false, true}) {
+    compileAndLoad(lent);
+    for (const long part : {0, 2, 7, 9}) {
+      SCOPED_TRACE((lent ? "region, " : "heap, ") + std::to_string(part));
+      nextBuild();
+      refuse(recordOf(".note") + part, 3);
+      EXPECT_FALSE(noteHasItsMargin());
+      EXPECT_TRUE(parser->missedRules());
+      // Not asked for at every element of the class: such a read takes its time, and a chapter has thousands of them.
+      const uint32_t before = missed();
+      EXPECT_FALSE(noteHasItsMargin());
+      EXPECT_EQ(1, HalFile::failReadAtTimes);
+      EXPECT_EQ(before, missed());
+      accept();
+      nextBuild();
+      EXPECT_TRUE(noteHasItsMargin());
+      EXPECT_FALSE(parser->missedRules());
+    }
+    nextBuild();
+    HalStorage::failReadOpens = true;
+    EXPECT_FALSE(noteHasItsMargin());
+    EXPECT_TRUE(parser->missedRules());
+    accept();
+    nextBuild();
+    EXPECT_TRUE(noteHasItsMargin());
+  }
+}
+
+// The index a chapter leaves on the heap serves whoever resolves next, also without a loadFromCache(): the measurements
+// of the body size and of the book's font start a count of their own, and theirs did not tell of the rule.
+TEST_F(RuleReadFailure, AnIndexThatLacksARuleIsNotLeftBehind) {
+  compileAndLoad(false);
+  refuse(recordOf(".note"), 2);
+  EXPECT_FALSE(noteHasItsMargin());
+  parser->clearCaches();
+  parser->resetResolveStats();
+  EXPECT_TRUE(noteHasItsMargin());
+  EXPECT_FALSE(parser->missedRules());
+}
+
+// h1 is declared twice, a record each. The one that reads is used, and is not taken for all there is.
+TEST_F(RuleReadFailure, TheOtherRulesOfTheSelectorStand) {
+  for (const bool lean : {false, true}) {  // without it a selector's only rule is held in memory (cacheHotRule)
+    SCOPED_TRACE(lean);
+    compileAndLoad(false);
+    parser->setLeanResolve(lean);
+    refuse(recordOf("h1"), 2);
+    for (int element = 0; element < 3; ++element) {
+      const CssStyle h1 = parser->resolveStyle("h1", "");
+      EXPECT_TRUE(h1.hasMarginTop());
+      EXPECT_FALSE(h1.hasTextAlign());
+    }
+    EXPECT_TRUE(parser->missedRules());
+    EXPECT_EQ(-1, HalFile::failReadAt) << "read again, and no more";
+    nextBuild();
+    const CssStyle h1 = parser->resolveStyle("h1", "");
+    EXPECT_TRUE(h1.hasMarginTop());
+    EXPECT_EQ(h1.textAlign, CssTextAlign::Center);
+    EXPECT_FALSE(parser->missedRules());
+  }
+}
+
+// The two names have one hash. The record found by it is read whole and is another selector's: nothing is missed.
+TEST_F(RuleReadFailure, AnotherSelectorsRuleIsNoneMissed) {
+  compileAndLoad(false);
+  EXPECT_TRUE(parser->resolveStyle("p", "kxfrw").hasMarginTop());
+  const size_t opens = FsFile::opens;
+  EXPECT_FALSE(parser->resolveStyle("p", "qkexa").hasMarginTop());
+  EXPECT_EQ(opens + 1, FsFile::opens) << "fixture: the hashes differ";
+  EXPECT_FALSE(parser->missedRules());
+}
+
 // Every section build loads the ruleset into its arena (RESIDENT), and the load read each rule's
 // 77-byte style a field at a time: ~33 SdFat calls a rule, every build -- 3384 calls for the 84
 // rules of the first page of a King's Avatar-shaped book, ~0.06 s on the X3 per 100 rules. One
@@ -1569,30 +1729,40 @@ namespace {
 struct NamedSheet {
   std::string path;  // in the EPUB, as Epub::parseCssFiles names it
   std::string css;
+  bool readLast = false;  // as Epub::parseCssFiles reads a long one: after the others, in the place it stands
 };
 
 // Compiles the sheets as Epub::parseCssFiles does: each named (setStylesheetPath) before it is read.
 ::testing::AssertionResult compileNamedSheets(CssParser& parser, const std::vector<NamedSheet>& sheets) {
   if (!parser.beginCacheCompile()) return ::testing::AssertionFailure() << "beginCacheCompile failed";
-  for (const NamedSheet& sheet : sheets) {
+  const auto compile = [&parser](const NamedSheet& sheet, const CssParser::SheetPlace* const place) {
     std::string cssPath;
-    if (!writeTempCssFile(std::vector<uint8_t>(sheet.css.begin(), sheet.css.end()), cssPath)) {
-      parser.abortCacheCompile();
-      return ::testing::AssertionFailure() << "cannot write " << sheet.path;
-    }
+    if (!writeTempCssFile(std::vector<uint8_t>(sheet.css.begin(), sheet.css.end()), cssPath)) return false;
     bool appended = false;
     {
       FsFile file;
       if (Storage.openFileForRead("CSS", cssPath.c_str(), file)) {
-        parser.setStylesheetPath(sheet.path);
+        parser.setStylesheetPath(sheet.path, place);
         appended = parser.appendCompiledFromStream(file);
       }
     }
     std::error_code ec;
     std::filesystem::remove(cssPath, ec);
-    if (!appended) {
+    return appended;
+  };
+  std::vector<std::pair<const NamedSheet*, CssParser::SheetPlace>> last;
+  for (const NamedSheet& sheet : sheets) {
+    if (sheet.readLast) {
+      last.emplace_back(&sheet, parser.keepPlaceForStylesheet(sheet.path));
+    } else if (!compile(sheet, nullptr)) {
       parser.abortCacheCompile();
       return ::testing::AssertionFailure() << "cannot compile " << sheet.path;
+    }
+  }
+  for (const auto& [sheet, place] : last) {
+    if (!compile(*sheet, &place)) {
+      parser.abortCacheCompile();
+      return ::testing::AssertionFailure() << "cannot compile " << sheet->path;
     }
   }
   if (!parser.endCacheCompile()) return ::testing::AssertionFailure() << "endCacheCompile failed";
@@ -1720,6 +1890,111 @@ TEST(CssSheetTable, ASelectorInTwoSheetsIsARuleInEach) {
     expectBoth(parser.resolveStyle("p", "x"), "arena resident");
     parser.clear();
   }
+  removePath(cacheDir);
+}
+
+// A sheet read after the others keeps the place it has among them: its rules lose to those of a sheet that stands
+// behind it, win over those of one before it, and its range, its imports and its pictures are its own.
+TEST(CssSheetTable, ASheetReadLastKeepsItsPlace) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  {
+    CssParser compiler(cacheDir);
+    ASSERT_TRUE(compileNamedSheets(
+        compiler,
+        {{"a.css", ".x { text-align: left; font-weight: bold }\n.p { background: url(a.png) no-repeat }\n"},
+         {"long.css",
+          "@import \"base.css\";\n.x { text-align: center; font-style: italic }\ndiv > p { margin-left: 1em }\n"
+          ".p { background: url(long.png) no-repeat }\n.q { background: url(long-q.png) no-repeat }\n",
+          /*readLast=*/true},
+         {"b.css", ".x { text-align: right }\n.q { background: url(b.png) no-repeat }\n"},
+         {"base.css", ".y { font-style: italic }\n"}}));
+  }
+  CssParser parser(cacheDir);
+  ASSERT_TRUE(parser.loadFromCache());
+  const CssStyle x = parser.resolveStyle("p", "x");
+  EXPECT_EQ(x.textAlign, CssTextAlign::Right) << "b.css stands behind long.css";
+  EXPECT_EQ(x.fontStyle, CssFontStyle::Italic) << "long.css is read";
+  EXPECT_EQ(x.fontWeight, CssFontWeight::Bold) << "a.css";
+
+  const auto ranges = parser.sheetRanges();
+  ASSERT_EQ(ranges.size(), 4u);
+  constexpr size_t kBehind = 2 + CssParser::KEPT_ORDERS;
+  EXPECT_TRUE(isRange(ranges[0], pathHash("a.css"), 0, 2));
+  EXPECT_TRUE(isRange(ranges[1], pathHash("long.css"), 2, kBehind));
+  EXPECT_TRUE(isRange(ranges[2], pathHash("b.css"), kBehind, kBehind + 2));
+  EXPECT_TRUE(isRange(ranges[3], pathHash("base.css"), kBehind + 2, kBehind + 3));
+  const std::vector<std::pair<uint8_t, uint32_t>> imports = {{1, pathHash("base.css")}};
+  EXPECT_EQ(importsOf(parser), imports) << "long.css imports it, not the sheet read before it";
+
+  const std::string* picture = parser.backgroundImageFor("p", "p");
+  ASSERT_NE(picture, nullptr);
+  EXPECT_EQ(*picture, "long.png");
+  picture = parser.backgroundImageFor("p", "q");
+  ASSERT_NE(picture, nullptr);
+  EXPECT_EQ(*picture, "b.png");
+  // Of two selectors as specific as each other the one that stands later wins, whichever was read first.
+  picture = parser.backgroundImageFor("p", "p q");
+  ASSERT_NE(picture, nullptr);
+  EXPECT_EQ(*picture, "b.png");
+  removePath(cacheDir);
+}
+
+// A `none` is nothing to keep when no rule before it has a picture. Of a sheet that is read last such a rule can still
+// come: the `none` behind it wins all the same, and one before it does not.
+TEST(CssSheetTable, ANoneBehindASheetReadLastTakesItsPicture) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  {
+    CssParser compiler(cacheDir);
+    std::string nones;  // more than there is room for pictures, which they take from none
+    for (int i = 0; i < 100; ++i) nones += ".n" + std::to_string(i) + " { background: none }\n";
+    ASSERT_TRUE(compileNamedSheets(
+        compiler,
+        {{"a.css", ".before { background: none }\n"},
+         {"long.css", ".before { background: url(before.png) no-repeat }\n.q { background: url(q.png) no-repeat }\n",
+          /*readLast=*/true},
+         {"b.css", ".q { background: none }\n" + nones + ".late { background: url(late.png) no-repeat }\n"}}));
+  }
+  const CssParser parser(cacheDir);
+  EXPECT_EQ(parser.backgroundImageFor("p", "q"), nullptr) << "b.css stands behind long.css";
+  const std::string* picture = parser.backgroundImageFor("p", "before");
+  ASSERT_NE(picture, nullptr) << "a.css stands before long.css";
+  EXPECT_EQ(*picture, "before.png");
+  picture = parser.backgroundImageFor("p", "late");
+  ASSERT_NE(picture, nullptr);
+  EXPECT_EQ(*picture, "late.png");
+  removePath(cacheDir);
+}
+
+// The selector that ended the sheet read before it and starts the sheet read last is a rule in each.
+TEST(CssSheetTable, ASheetReadLastTakesNoRuleOfAnother) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  CssParser parser(cacheDir);
+  ASSERT_TRUE(compileNamedSheets(parser, {{"long.css", ".x { text-align: center }\n", /*readLast=*/true},
+                                          {"b.css", ".x { text-align: right; font-style: italic }\n"}}));
+  EXPECT_EQ(parser.ruleCount(), 2u) << "a record for each sheet";
+  EXPECT_EQ(parser.resolveStyle("p", "x").textAlign, CssTextAlign::Right);
+  removePath(cacheDir);
+}
+
+// Why a long sheet is read last: what it has more than there is room for costs the other sheets nothing.
+TEST(CssSheetTable, ASheetReadLastTakesTheRoomTheOthersLeave) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  std::string many;
+  for (int i = 0; i < 2000; ++i) many += ".m" + std::to_string(i) + " { font-weight: bold }\n";
+  CssParser parser(cacheDir);
+  ASSERT_TRUE(compileNamedSheets(parser, {{"long.css", many, /*readLast=*/true},
+                                          {"b.css", ".x { text-align: right }\n.y { font-style: italic }\n"}}));
+  EXPECT_EQ(parser.ruleCount(), 1500u);
+  EXPECT_TRUE(parser.rulesTruncated());
+  EXPECT_EQ(parser.resolveStyle("p", "x").textAlign, CssTextAlign::Right);
+  EXPECT_EQ(parser.resolveStyle("p", "y").fontStyle, CssFontStyle::Italic);
+  EXPECT_EQ(parser.resolveStyle("p", "m0").fontWeight, CssFontWeight::Bold);
+  EXPECT_EQ(parser.resolveStyle("p", "m1497").fontWeight, CssFontWeight::Bold) << "the last there is room for";
+  EXPECT_FALSE(parser.resolveStyle("p", "m1498").anyDefined());
   removePath(cacheDir);
 }
 
@@ -1888,14 +2163,15 @@ struct ScopedBook {
   std::string cacheDir = makeTempDir();
   BuildArena arena{64 * 1024};
   CssParser parser{cacheDir};
-  ::testing::AssertionResult load(const std::vector<NamedSheet>& sheets, const bool resident) {
+  ::testing::AssertionResult load(const std::vector<NamedSheet>& sheets, const bool resident,
+                                  const CssParser::LateRules late = CssParser::LateRules::All) {
     if (const auto compiled = compileNamedSheets(parser, sheets); !compiled) return compiled;
     parser.clear();
     if (resident) {
       parser.setIndexArena(&arena);
       parser.setLeanResolve(true);
     }
-    if (!parser.loadFromCache()) return ::testing::AssertionFailure() << "loadFromCache failed";
+    if (!parser.loadFromCache(late)) return ::testing::AssertionFailure() << "loadFromCache failed";
     if (parser.sheetRanges().size() != std::min(sheets.size(), CssParser::MAX_SHEETS)) {
       return ::testing::AssertionFailure() << parser.sheetRanges().size() << " ranges loaded with the index";
     }
@@ -1947,6 +2223,174 @@ TEST(CssSheetScope, AChapterResolvesAgainstTheSheetsItLinksAndTheirImports) {
     parser.clearSheetScope();
     EXPECT_TRUE(stylesEqual(everySheet, parser.resolveStyle("p", "a b")));
     EXPECT_EQ(book.arena.used(), arenaBefore) << "scoping takes nothing from the arena";
+  }
+}
+
+// The rules of a sheet that was read last are loaded for the chapters that link it, beside the others and in their
+// place among them. In the heap index, resident in a region, and with a region that has room for their index alone.
+TEST(CssSheetScope, TheRulesOfASheetReadLastAreLoadedForTheChaptersThatLinkIt) {
+  constexpr int kLate = 200;
+  std::string late = ".late { font-style: italic }\n.both { text-align: right }\n";
+  for (int i = 0; i < kLate; ++i) late += ".l" + std::to_string(i) + " { margin-left: " + std::to_string(i) + "px }\n";
+  const std::vector<NamedSheet> sheets = {
+      {"OEBPS/Styles/a.css", ".own { font-weight: bold }\n.both { text-align: center }\n"},
+      {"OEBPS/Styles/long.css", late, /*readLast=*/true},
+      {"OEBPS/Styles/c.css", ".own { text-align: right }\n"}};
+  enum class Store { Heap, Resident, IndexOnly };
+  for (const Store store : {Store::Heap, Store::Resident, Store::IndexOnly}) {
+    SCOPED_TRACE(static_cast<int>(store));
+    ScopedBook book;
+    ASSERT_TRUE(book.load(sheets, store != Store::Heap, CssParser::LateRules::WhenNeeded));
+    CssParser& parser = book.parser;
+    EXPECT_EQ(parser.ruleCount(), 3u);
+    EXPECT_TRUE(parser.lateRulesNeeded()) << "every sheet applies";
+    EXPECT_EQ(scopeTo(parser, {{"../Styles/a.css"}}), 1);
+    EXPECT_FALSE(parser.lateRulesNeeded());
+    EXPECT_EQ(parser.resolveStyle("p", "both").textAlign, CssTextAlign::Center);
+    EXPECT_FALSE(parser.resolveStyle("p", "late").hasFontStyle());
+
+    EXPECT_EQ(scopeTo(parser, {{"../Styles/a.css"}, {"../Styles/long.css"}}), 2);
+    ASSERT_TRUE(parser.lateRulesNeeded());
+    if (store == Store::IndexOnly) {
+      const size_t room = (kLate + 2) * CssParser::CSS_INDEX_BYTES_PER_RULE + 64;
+      ASSERT_NE(book.arena.alloc(book.arena.capacity() - book.arena.used() - room, 1), nullptr);
+    }
+    const size_t before = book.arena.used();
+    ASSERT_TRUE(parser.loadLateRules());
+    EXPECT_FALSE(parser.lateRulesMissing());
+    EXPECT_EQ(parser.ruleCount(), kLate + 5u);
+    EXPECT_EQ(parser.ownRuleCount(), 3u);
+    EXPECT_EQ(parser.isArenaResident(), store == Store::Resident);
+    if (store == Store::Heap) EXPECT_EQ(book.arena.used(), before);
+    EXPECT_EQ(parser.resolveStyle("p", "own").fontWeight, CssFontWeight::Bold);
+    EXPECT_FALSE(parser.resolveStyle("p", "own").hasTextAlign()) << "c.css is not linked";
+    EXPECT_EQ(parser.resolveStyle("p", "both").textAlign, CssTextAlign::Right) << "long.css stands behind a.css";
+    EXPECT_EQ(parser.resolveStyle("p", "late").fontStyle, CssFontStyle::Italic) << "a miss is not remembered";
+    for (int i = 0; i < kLate; ++i) {
+      EXPECT_TRUE(parser.resolveStyle("p", "l" + std::to_string(i)).hasMarginLeft()) << i;
+    }
+    EXPECT_FALSE(parser.resolveStyle("p", "none").hasMarginLeft());
+
+    if (store != Store::Heap) continue;
+    // The scope ends with the build, and what is kept of the index with it.
+    ASSERT_TRUE(parser.loadFromCache(CssParser::LateRules::WhenNeeded));
+    EXPECT_EQ(parser.ruleCount(), kLate + 5u) << "the index that is kept is not read again";
+    parser.clearCaches(/*evictEverything=*/true);
+    ASSERT_TRUE(parser.loadFromCache(CssParser::LateRules::WhenNeeded));
+    EXPECT_EQ(parser.ruleCount(), 3u);
+    // The next chapter that links none of them finds the others still loaded, without a read of the card.
+    EXPECT_EQ(scopeTo(parser, {{"../Styles/a.css"}}), 1);
+    parser.clearSheetScope();
+    const std::string rules = book.cacheDir + "/css_rules.cache";
+    const std::string aside = rules + ".aside";
+    ASSERT_EQ(std::rename(rules.c_str(), aside.c_str()), 0);
+    EXPECT_TRUE(parser.loadFromCache(CssParser::LateRules::WhenNeeded));
+    EXPECT_EQ(parser.ruleCount(), 3u);
+    ASSERT_EQ(std::rename(aside.c_str(), rules.c_str()), 0);
+    // What reads the whole book asks for all of them.
+    ASSERT_TRUE(parser.loadFromCache());
+    EXPECT_EQ(parser.ruleCount(), kLate + 5u);
+    EXPECT_EQ(parser.resolveStyle("p", "late").fontStyle, CssFontStyle::Italic);
+  }
+}
+
+// Without the memory for them the chapter keeps the styles of its other sheets, and the build is told.
+TEST(CssSheetScope, TheRulesOfASheetReadLastGiveWayToTheOthers) {
+  std::string late;
+  for (int i = 0; i < 500; ++i) late += ".l" + std::to_string(i) + " { margin-left: " + std::to_string(i) + "px }\n";
+  const std::vector<NamedSheet> sheets = {{"OEBPS/Styles/a.css", ".own { font-weight: bold }\n"},
+                                          {"OEBPS/Styles/long.css", late, /*readLast=*/true}};
+  for (const bool resident : {false, true}) {
+    for (const auto wanted : {CssParser::LateRules::WhenNeeded, CssParser::LateRules::All}) {
+      SCOPED_TRACE(std::string(resident ? "region" : "heap") + (wanted == CssParser::LateRules::All ? ", all" : ""));
+      ScopedBook book;
+      const HostLargestFreeBlock largest(resident ? g_hostLargestFreeBlock : 2048);
+      ASSERT_NE(book.arena.alloc(book.arena.capacity() - 2048, 1), nullptr);
+      ASSERT_TRUE(book.load(sheets, resident, wanted));
+      CssParser& parser = book.parser;
+      ASSERT_TRUE(parser.lateRulesNeeded());
+      EXPECT_EQ(parser.missedRules(), wanted == CssParser::LateRules::All);
+      const size_t before = book.arena.used();
+      EXPECT_FALSE(parser.loadLateRules());
+      EXPECT_FALSE(parser.rulesRefused()) << "what the open asks of the whole load";
+      EXPECT_EQ(book.arena.used(), before);
+      EXPECT_EQ(parser.ruleCount(), 1u);
+      EXPECT_EQ(parser.isArenaResident(), resident);
+      EXPECT_EQ(parser.resolveStyle("p", "own l3").fontWeight, CssFontWeight::Bold);
+      EXPECT_FALSE(parser.resolveStyle("p", "own l3").hasMarginLeft());
+      // Who asked for them is told, also where the others are resident in the region.
+      EXPECT_TRUE(parser.lateRulesMissing());
+      EXPECT_TRUE(parser.missedRules());
+      EXPECT_EQ(scopeTo(parser, {{"../Styles/a.css"}}), 1);
+      EXPECT_FALSE(parser.lateRulesMissing()) << "not of this chapter";
+    }
+  }
+}
+
+// An index that goes in the middle of a build is read again at the next lookup. Without the memory for the rules of a
+// sheet that was read last the chapter that links it misses them, also when a later read of the index has them again.
+TEST(CssSheetScope, TheRulesOfASheetReadLastAreMissedInTheMiddleOfABuild) {
+  std::string late;
+  for (int i = 0; i < 500; ++i) late += ".l" + std::to_string(i) + " { margin-left: " + std::to_string(i) + "px }\n";
+  const std::vector<NamedSheet> sheets = {{"OEBPS/Styles/a.css", ".own { font-weight: bold }\n"},
+                                          {"OEBPS/Styles/long.css", late, /*readLast=*/true}};
+  for (const bool linked : {true, false}) {
+    SCOPED_TRACE(linked ? "linked" : "not linked");
+    ScopedBook book;
+    ASSERT_TRUE(book.load(sheets, false, CssParser::LateRules::WhenNeeded));
+    CssParser& parser = book.parser;
+    parser.setLeanResolve(true);  // as a build resolves: no hot rules in front of the index
+    ASSERT_EQ(scopeTo(parser, {{linked ? "../Styles/long.css" : "../Styles/a.css"}}), 1);
+    ASSERT_EQ(parser.lateRulesNeeded(), linked);
+    if (linked) ASSERT_TRUE(parser.loadLateRules());
+    parser.resetResolveStats();
+    EXPECT_EQ(parser.resolveStyle("p", "l3").hasMarginLeft(), linked);
+    EXPECT_FALSE(parser.missedRules());
+    parser.clearCaches(/*evictEverything=*/true);
+    {
+      const HostLargestFreeBlock largest(2048);
+      EXPECT_FALSE(parser.resolveStyle("p", "l3").hasMarginLeft());
+      EXPECT_EQ(parser.lateRulesMissing(), linked);
+      EXPECT_EQ(parser.missedRules(), linked);
+    }
+    parser.clearCaches(/*evictEverything=*/true);
+    EXPECT_EQ(parser.resolveStyle("p", "l3").hasMarginLeft(), linked);
+    EXPECT_FALSE(parser.lateRulesMissing());
+    EXPECT_EQ(parser.missedRules(), linked) << "the lookups before this one";
+  }
+}
+
+// The chapter before linked the long sheet too, and its index was kept with all rules: nothing is left to load for this
+// one. Its build loses the index as well, and reads all of them again.
+TEST(CssSheetScope, TheRulesOfASheetReadLastThatWereKeptAreTheChaptersToo) {
+  std::string late;
+  for (int i = 0; i < 500; ++i) late += ".l" + std::to_string(i) + " { margin-left: " + std::to_string(i) + "px }\n";
+  const std::vector<NamedSheet> sheets = {{"OEBPS/Styles/a.css", ".own { font-weight: bold }\n"},
+                                          {"OEBPS/Styles/long.css", late, /*readLast=*/true}};
+  ScopedBook book;
+  ASSERT_TRUE(book.load(sheets, false, CssParser::LateRules::WhenNeeded));
+  CssParser& parser = book.parser;
+  parser.setLeanResolve(true);
+  for (const bool second : {false, true}) {
+    SCOPED_TRACE(second ? "the second chapter" : "the first chapter");
+    ASSERT_TRUE(parser.loadFromCache(CssParser::LateRules::WhenNeeded));
+    EXPECT_EQ(parser.ruleCount(), second ? 501u : 1u);
+    parser.resetResolveStats();
+    ASSERT_EQ(scopeTo(parser, {{"../Styles/long.css"}}), 1);
+    ASSERT_TRUE(parser.lateRulesNeeded());
+    ASSERT_TRUE(parser.loadLateRules());
+    EXPECT_EQ(parser.ruleCount(), 501u);
+    EXPECT_TRUE(parser.resolveStyle("p", "l3").hasMarginLeft());
+    if (second) {
+      parser.clearCaches(/*evictEverything=*/true);
+      EXPECT_TRUE(parser.resolveStyle("p", "l3").hasMarginLeft());
+      parser.clearCaches(/*evictEverything=*/true);
+      const HostLargestFreeBlock largest(2048);
+      EXPECT_FALSE(parser.resolveStyle("p", "l3").hasMarginLeft());
+      EXPECT_TRUE(parser.missedRules());
+    }
+    parser.clearCaches();  // the end of the build
+    parser.clearSheetScope();
   }
 }
 
