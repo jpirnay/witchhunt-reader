@@ -45,7 +45,7 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 162;  // v162: a printed page's number and id are on the page of what follows
+constexpr uint8_t SECTION_FILE_VERSION = 163;  // v163: a printed page's number and id are on the page of what follows
                                                // its mark;
                                                // v160: a stylesheet's `float: none` and `line-height: normal` take a
                                                // lower rule's value off;
