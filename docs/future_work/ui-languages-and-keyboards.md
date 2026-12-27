@@ -9,9 +9,10 @@ keyboard offers is `src/activities/util/KeyboardLayoutSet.h`; the layouts themse
 **Open, planned for 2.61.** One language may hold 32,767 bytes of text. Every new text costs each language its
 translation, and the languages whose letters take two bytes reach the limit first. On 2026-12-27 four pull requests,
 each green alone, took Greek 29 bytes past it, and master did not build until #1421 took out 41 texts nothing showed any
-more. Room left on master b39f98d9f with #1431, #1432, #1426 and #1441 merged in: Greek 534 bytes, Persian 710, Arabic
-1,146, Ukrainian 1,250, Belarusian 1,337, Kazakh 1,611, Russian 1,618. The next is Hebrew with 5,058. Greek had 2,831
-bytes at 2.58, so the texts of one more release like 2.60 do not fit.
+more. Greek then had 534 bytes left. For 2.60 the seven tightest languages gave up the texts of the Boot Diagnostics
+screen, Greek and Persian got shorter wordings, and one unused text went. Room left since: Arabic 2,244 bytes, Greek
+2,277, Ukrainian 2,407, Belarusian 2,463, Persian 2,605, Kazakh 2,690, Russian 2,773. The next is Hebrew with 5,098.
+Greek had 2,831 bytes at 2.58 and used up 2,297 of them by 2.60, so one more release like it does not fit.
 
 **Said earlier now.** `gen_i18n.py` names each language with fewer than 500 bytes left, in CI as a note on the pull
 request (`low_room_warnings()`), and an error past the limit says by how many bytes.
@@ -27,7 +28,7 @@ The places that hold the limit:
 - `I18n::get()` and `CardStrings::get()` (`LangCardStrings.cpp`) test the bit (`off & FALLBACK`). Both have to compare
   the whole value.
 - `scripts/gen_i18n.py`: `MAX_BLOB_BYTES`. The table of the built-in English has a check of its own (`0x7FFF`), which can
-  stay: English has 18,994 bytes.
+  stay: English has 18,971 bytes.
 - `lib/I18n/LangPackConvert.cpp` (`OLD_ENGLISH`) reads the slots that 2.40 and 2.41RC wrote and stays as it is.
 - Tests: `StringsPastTheOffsetLimitOrAnUnknownKeyFailTheBuild` expects 40 KB to fail. `FlashLangPartitionTest`,
   `LangCardStringsTest`, `LangPackConvertTest` and `LangSlotPsramImageTest` test the bit. New ones: a text that starts
@@ -45,7 +46,7 @@ The places that hold the limit:
 - Memory: none. The table has 16 bits a text already, and the texts are read from the mapped flash. Boards without a slot
   read them from the card in 1 KB chunks, at most 63 of them, and a chunk is only taken while the heap has room.
 - Flash map pages: none up to about 63,400 bytes of text. The slot starts on a 64 KB boundary and is mapped in whole
-  pages, one for a language without CJK faces. The header (40 bytes) and the table (2 bytes a key, 1,028 keys) share that
+  pages, one for a language without CJK faces. The header (40 bytes) and the table (2 bytes a key, 1,027 keys) share that
   page with the texts. Past it the slot takes a second page, which the font cache then lacks. So set the new limit below
   that, at 60,000 bytes for example, not at the 65,535 the offset allows.
 - The slot has 128 KB, so it holds that much. The CJK languages also keep two font faces there, about 91 KB in all.
@@ -60,10 +61,11 @@ the list of those keys for that. Do not put the list into `lib/I18n/legacy/`: `l
 **Considered.** A wider offset takes 2 KB more for the table. Offsets in steps of two bytes need padded texts. Both
 change the same formats and gain nothing over 0xFFFF at the size that fits one map page.
 
-**If the room runs out before that.** The 31 texts only the Boot Diagnostics screen shows (`STR_DIAG_*` without
-`STR_DIAG_BOARD_PROFILE`) take about 1.1 KB in each of the seven languages above, and a key a language lacks reads as
-English. Shorter wording gives less: 20 texts in Greek came to 600 bytes, 21 in Persian to 691. One unused text is
-known, `STR_ONE_PASS_AA`, about 45 bytes a language; 2.54 and 2.55 show it.
+**What 2.60 did instead, and what to take back.** The 31 texts only the Boot Diagnostics screen shows (`STR_DIAG_*`
+without `STR_DIAG_BOARD_PROFILE`) are out of the seven languages above, about 1.1 KB each: a key a language lacks reads
+as English. Once the limit is lifted they can come back from the history of the language files. Shorter wording gave
+less, 600 bytes for 20 texts in Greek and 691 for 21 in Persian. `STR_ONE_PASS_AA`, which nothing showed any more,
+went from every language; 2.54 and 2.55 read it in English from a new pack.
 
 ## Estonian as an interface language (CrossInk 8ba743e6): decide
 
