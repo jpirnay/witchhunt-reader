@@ -159,13 +159,17 @@ StarAnchor forPage(const Section& section, const int page) {
   StarAnchor anchor;
   anchor.layout = section.layoutFingerprint();
   anchor.nameOwed = true;
-  // While the build runs, its file has no offset table yet: settleKnown() takes it from there once the build is done.
-  if (section.hasActiveBuild() || page < 0) return anchor;
-  anchor.pageCount = section.pageCount;
-  if (const auto offset = section.getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
+  if (page < 0) return anchor;
+  const auto number = static_cast<uint16_t>(page);
+  // While the build runs the number of pages is not known, and its file has no offset table yet: the build says where
+  // its pages start. It need not come to its end in this layout, whose page numbers nobody knows then.
+  const bool building = section.hasActiveBuild();
+  if (!building) anchor.pageCount = section.pageCount;
+  if (const auto offset =
+          building ? section.activeBuildVisibleOffsetForPage(number) : section.getVisibleTextOffsetForPage(number)) {
     anchor.offset = *offset;
     anchor.offsetFormat = Section::formatVersion();
-    notePicture(anchor, section, *offset, static_cast<uint16_t>(page));
+    notePicture(anchor, section, *offset, number);
   }
   return anchor;
 }
@@ -193,7 +197,7 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
       } else if (anchor.layout != section.layoutFingerprint()) {
         continue;  // nothing says where its text is
       } else if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
-        // Starred while this layout was still being built, before the page had an offset in the table.
+        // Starred while this layout was still being built, by a firmware that did not ask the build for the text.
         noteOffset(store, i, section, *offset);
       } else {
         store.noteMappingFailed(i);
