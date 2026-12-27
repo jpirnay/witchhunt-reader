@@ -1232,6 +1232,7 @@ bool KOReaderSyncActivity::computeLocalProgressAndChapter() {
                                  hasLocalParagraphIndex};
   localPos.visibleTextOffset = localVisibleOffsetAtPage;
   localPos.hasVisibleTextOffset = hasLocalVisibleOffset;
+  localPos.pagesEndEarly = pagesEndEarly;
   localProgress = ProgressMapper::toKOReader(epub, localPos);
 
   const int localTocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);

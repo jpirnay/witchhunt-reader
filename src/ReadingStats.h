@@ -141,7 +141,8 @@ class ReadingStatsStore {
   //
   // Generated one book at a time: the meta and one slot, whatever the history holds.
   // `ready` runs once the history is open and every buffer is allocated, before the first byte:
-  // the web handler sends its 200 there, so every failure comes before the response starts.
+  // the web handler sends its 200 there. After it only a card error at a book's record ends the
+  // payload, with IoError: the handler breaks the answer off, or it would pass for a whole one.
   // The /api/stats payload: the figures, streaks when `today` is known, every book with its
   // time-to-finish estimate (etaSeconds).
   ReadResult writeDashboard(Print& out, uint16_t today, const std::function<void()>& ready = nullptr);

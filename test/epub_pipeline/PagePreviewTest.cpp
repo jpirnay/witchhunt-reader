@@ -159,7 +159,7 @@ void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& re
 
 bool samePlace(const PagePreview& a, const PagePreview& b) {
   if (a.offset != b.offset || a.begin != b.begin || a.tagCount != b.tagCount || a.splitsRow != b.splitsRow ||
-      a.startsAtBreak != b.startsAtBreak || a.atLineEnd != b.atLineEnd) {
+      a.startsAtBreak != b.startsAtBreak || a.atLineEnd != b.atLineEnd || a.opensParagraph != b.opensParagraph) {
     return false;
   }
   for (int i = 0; i < a.tagCount; ++i) {
@@ -446,6 +446,10 @@ TEST(PagePreview, KeepsTheSmallPictureItsFirstLineBeginsWith) {
                        open + paragraphs(before) + small + " bbb ccc" + close + "<p>ddd</p>"});
       cases.push_back({std::string(tag) + " begins with it after " + count,
                        paragraphs(before) + open + small + " bbb ccc" + close + "<p>ddd</p>"});
+      cases.push_back({std::string(tag) + " after " + count + " in an element of its line",
+                       open + paragraphs(before) + "<a href=\"#x\">" + small + "</a> bbb ccc" + close + "<p>ddd</p>"});
+      cases.push_back({std::string(tag) + " after " + count + " without it",
+                       open + paragraphs(before) + "<b>bbb</b> ccc" + close + "<p>ddd</p>"});
     }
   }
 
@@ -689,6 +693,56 @@ TEST(PagePreviewFinder, NamesTheTextInsideAParagraph) {
   const Place numeric = placeOf(html, 19);
   ASSERT_TRUE(numeric.found);
   EXPECT_TRUE(begins(numeric.rest, "&#233; end")) << numeric.rest;
+}
+
+// Text after a block's end is a paragraph, without a tag that says so.
+TEST(PagePreviewFinder, TellsAParagraphWithoutATagOfItsOwn) {
+  const auto opens = [](const std::string& body) {
+    const Place place = placeOf(document(body), 3);
+    EXPECT_TRUE(place.found) << body;
+    return place.preview.opensParagraph;
+  };
+  EXPECT_TRUE(opens("<div><p>One</p> two</div>"));
+  EXPECT_TRUE(opens("<div><div>One</div>two</div>"));
+  EXPECT_TRUE(opens("<div><p>One</p><hr/>two</div>"));
+  EXPECT_TRUE(opens("<div><p>One</p><i>two</i></div>"));
+  EXPECT_TRUE(opens("<div><p>One</p><a><b>two</b></a></div>"));
+  EXPECT_FALSE(opens("<div><p>One</p><a><span></span><p>two</p></a></div>"));
+  EXPECT_FALSE(opens("<div><p>One two</p></div>"));
+  EXPECT_FALSE(opens("<p><i>One</i> two</p>"));
+  EXPECT_FALSE(opens("<div><p>One</p><p>two</p></div>"));  // its tag is what the page starts at
+  EXPECT_FALSE(opens("<p>One<span><br/></span>two</p>"));
+}
+
+// A small picture is in the line of the text after it. Where the page's first line has one before its words, and no tag
+// opens the paragraph they are in, the page starts at the picture.
+TEST(PagePreviewFinder, StartsAtTheSmallPictureALooseParagraphBeginsWith) {
+  const auto place = [](const std::string& body, const PagePreviewFinder::Starts starts) {
+    const Place found = placeOf(document(body), 3, starts);
+    EXPECT_TRUE(found.found) << body;
+    return found;
+  };
+  constexpr auto kPicture = PagePreviewFinder::Starts::LinePicture;
+  const Place alone = place("<div><p>One</p><img src=\"a.png\"/> two</div>", kPicture);
+  EXPECT_TRUE(begins(alone.rest, "<img src=\"a.png\"/> two")) << alone.rest;
+  EXPECT_EQ("body div ", alone.open);
+  EXPECT_TRUE(alone.preview.opensParagraph);
+  EXPECT_FALSE(alone.preview.pastPicture);
+  EXPECT_FALSE(alone.preview.afterLinePicture);
+  // The first of several, and the element it is in.
+  EXPECT_TRUE(begins(place("<p>One</p><img src=\"a.png\"/><img src=\"b.png\"/>two", kPicture).rest, "<img src=\"a"));
+  const Place inside = place("<p>One</p><a><i><img src=\"a.png\"/></i></a> two", kPicture);
+  EXPECT_TRUE(begins(inside.rest, "<a><i><img")) << inside.rest;
+  EXPECT_TRUE(inside.preview.opensParagraph);
+  // One of a paragraph before is past, and one in the middle of a paragraph has no place, as before.
+  EXPECT_TRUE(begins(place("<p>One</p><img src=\"a.png\"/><p></p>two", kPicture).rest, "two"));
+  EXPECT_TRUE(begins(place("<p>One</p><img src=\"a.png\"/><p>two</p>", kPicture).rest, "<p>two"));
+  EXPECT_TRUE(place("<p>One<img src=\"a.png\"/>two</p>", kPicture).preview.afterLinePicture);
+  // Without one in its first line the page starts after the picture, which is a block on a page before.
+  const Place past = place("<div><p>One</p><img src=\"a.png\"/> two</div>", PagePreviewFinder::Starts::Text);
+  EXPECT_TRUE(begins(past.rest, "two")) << past.rest;
+  EXPECT_TRUE(past.preview.pastPicture);
+  EXPECT_TRUE(past.preview.opensParagraph);
 }
 
 TEST(PagePreviewFinder, StartsAtTheLineBreakBeforeALine) {

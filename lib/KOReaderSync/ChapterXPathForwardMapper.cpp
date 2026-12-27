@@ -134,6 +134,13 @@ std::optional<size_t> getTotalTextBytesCached(const std::shared_ptr<Epub>& epub,
 
 }  // namespace
 
+std::optional<ProgressPpb> shareOfVisibleOffsetInternal(const std::shared_ptr<Epub>& epub, const int spineIndex,
+                                                        const uint32_t visibleOffset) {
+  const auto counted = getTotalTextBytesCached(epub, spineIndex);
+  if (!counted || *counted == 0) return std::nullopt;
+  return ProgressPpb::of(visibleOffset, static_cast<int64_t>(*counted));
+}
+
 std::string findXPathForProgressInternal(const std::shared_ptr<Epub>& epub, const int spineIndex,
                                          const ProgressPpb intraSpineProgress) {
   const auto counted = getTotalTextBytesCached(epub, spineIndex);

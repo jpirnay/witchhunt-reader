@@ -264,23 +264,23 @@ SPINE 3 href=OEBPS/chapter4.xhtml pages=1 truncated=0 cssFallback=0
    W x=88 s=0 z=100 t=hidden,
    W x=156 s=0 z=100 t=but
    W x=189 s=0 z=100 t=a
-  LINE y=326 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=326 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=18 s=0 z=100 t=div
-   W x=67 s=0 z=100 t=with
-   W x=124 s=0 z=100 t=class="secret"
-   W x=280 s=0 z=100 t=would
-   W x=349 s=0 z=100 t=not
-   W x=405 s=0 z=100 t=match
+   W x=50 s=0 z=100 t=with
+   W x=90 s=0 z=100 t=class="secret"
   LINE y=350 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=0 z=100 t=span.secret
-   W x=113 s=0 z=100 t=(though
-   W x=205 s=0 z=100 t=it
-   W x=234 s=0 z=100 t=matches
-   W x=309 s=0 z=100 t=.hidden
-   W x=386 s=0 z=100 t=if
-   W x=415 s=0 z=100 t=also
-  LINE y=374 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=0 s=0 z=100 t=classed).
+   W x=18 s=0 z=100 t=would
+   W x=72 s=0 z=100 t=not
+   W x=113 s=0 z=100 t=match
+   W x=172 s=0 z=100 t=span.secret
+   W x=280 s=0 z=100 t=(though
+   W x=367 s=0 z=100 t=it
+   W x=391 s=0 z=100 t=matches
+  LINE y=374 x=0 align=0 mult=1.000 hfid=0 words=4
+   W x=0 s=0 z=100 t=.hidden
+   W x=70 s=0 z=100 t=if
+   W x=92 s=0 z=100 t=also
+   W x=140 s=0 z=100 t=classed).
 SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=9 footnotes=0
   LINE y=0 x=0 align=2 mult=1.600 hfid=0 words=3

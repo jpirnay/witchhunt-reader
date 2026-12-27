@@ -91,6 +91,7 @@ struct Book {
     tableCellTextsLeft() = 0;
     EXPECT_TRUE(cut->createSectionFile(p, {}, /*skipEviction=*/true));
     tableCellTextsLeft() = SIZE_MAX;
+    EXPECT_TRUE(ChapterRebuilds::canComeOutBetter(*cut)) << "the look-ahead throws it away";
     EXPECT_TRUE(cut->isTruncatedCache());
     EXPECT_GT(cut->pageCount, 2);
     return cut->pageCount;
@@ -155,6 +156,8 @@ TEST(CutChapterRebuild, AChapterCutForWantOfMemorySaysSoWhenItIsOpenedAgain) {
   EXPECT_EQ(section->pageCount, cutPages);
   EXPECT_TRUE(section->isTruncatedCache());
   EXPECT_TRUE(section->isCutForHeap());
+  EXPECT_EQ(section->cut(), Section::Cut::Memory);
+  EXPECT_TRUE(section->endsBeforeItsText()) << "its last page is not the book's end";
 }
 
 TEST(CutChapterRebuild, AWholeChapterIsNotBuiltAgain) {
@@ -163,6 +166,8 @@ TEST(CutChapterRebuild, AWholeChapterIsNotBuiltAgain) {
   ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   ASSERT_TRUE(section->loadSectionFile(pages()));
   EXPECT_FALSE(section->isCutForHeap());
+  EXPECT_EQ(section->cut(), Section::Cut::None);
+  EXPECT_FALSE(section->endsBeforeItsText());
   ChapterRebuilds rebuilds;
   EXPECT_FALSE(rebuilds.due(*section, 0));
 }
@@ -173,8 +178,11 @@ TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
   const auto section = book.section();
   ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   ASSERT_TRUE(section->isTruncatedCache()) << "the fixture must be cut off by its markup";
+  EXPECT_FALSE(ChapterRebuilds::canComeOutBetter(*section)) << "the look-ahead keeps it";
   ASSERT_TRUE(section->loadSectionFile(pages()));
   EXPECT_TRUE(section->isTruncatedCache());
+  EXPECT_EQ(section->cut(), Section::Cut::Markup) << "what the note over it says";
+  EXPECT_FALSE(section->endsBeforeItsText()) << "no build gets further: the book can be finished";
   EXPECT_FALSE(section->isCutForHeap());
   ChapterRebuilds rebuilds;
   EXPECT_FALSE(rebuilds.due(*section, 0));
@@ -221,6 +229,43 @@ TEST(CutChapterRebuild, AChapterNotReadToItsEndIsBuiltAgain) {
   EXPECT_FALSE(section->isTruncatedCache());
   EXPECT_EQ(section->pageCount, wholePages);
   EXPECT_EQ(lastWord(*section), "lead399");
+}
+
+// Nor is any other stop the book's fault, but the two that come at the same place every time. Here the card, once the
+// columns of a table were measured from the text ahead of it: the parse cannot go back to where it was. Taken for an
+// error in the markup, the chapter stayed cut for good.
+TEST(CutChapterRebuild, AStopAfterATableWasMeasuredIsBuiltAgain) {
+  std::string table = "<table>";
+  for (int row = 0; row < 40; ++row) {
+    table += "<tr><td>cell " + std::to_string(row) + "</td><td>and the one beside it</td></tr>\n";
+  }
+  table += "</table>\n";
+  Book book("table_ahead", paragraphs("lead", kLeadParagraphs) + table + paragraphs("tail", kTailParagraphs));
+  uint16_t wholePages = 0;
+  {
+    const auto whole = book.section();
+    ASSERT_TRUE(whole->createSectionFile(pages(), {}, /*skipEviction=*/true));
+    ASSERT_FALSE(whole->isTruncatedCache());
+    wholePages = whole->pageCount;
+    ASSERT_TRUE(whole->clearCache());
+  }
+  // The parse is fed whole blocks of the file, so where it goes back to is the end of one of them.
+  int cuts = 0;
+  for (long at = 1024; at < 64 * 1024; at += 1024) {
+    SCOPED_TRACE("seeks to " + std::to_string(at) + " fail");
+    const auto section = book.section();
+    HalFile::failSeekAt = at;
+    const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
+    HalFile::failSeekAt = -1;
+    if (built && section->isTruncatedCache()) {
+      ++cuts;
+      EXPECT_LT(section->pageCount, wholePages);
+      EXPECT_EQ(section->cut(), Section::Cut::Memory);
+      EXPECT_TRUE(ChapterRebuilds::canComeOutBetter(*section));
+    }
+    if (built) ASSERT_TRUE(section->clearCache());
+  }
+  EXPECT_GT(cuts, 0) << "no seek back was hit: the test checks nothing";
 }
 
 TEST(CutChapterRebuild, ACutChapterIsDueOncePerSession) {
@@ -321,6 +366,9 @@ TEST(CutChapterRebuild, ARebuildThatNeverEndedIsNotBegunAgain) {
   ASSERT_TRUE(later->loadSectionFile(pages()));
   EXPECT_EQ(later->pageCount, cutPages);
   EXPECT_TRUE(later->isTruncatedCache()) << "the reader still says that the chapter may be cut short";
+  EXPECT_FALSE(later->isCutForHeap());
+  EXPECT_EQ(later->cut(), Section::Cut::Memory) << "tried again or not, it was the memory";
+  EXPECT_TRUE(later->endsBeforeItsText());
   EXPECT_NE(lastWord(*later), "no page");
   ChapterRebuilds next;
   EXPECT_FALSE(next.due(*later, 0));
