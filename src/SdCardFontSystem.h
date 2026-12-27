@@ -174,6 +174,7 @@ class SdCardFontSystem {
   uint8_t ttfFamilyCount() const { return manager_.ttfFamilyCount(); }
   const std::string& ttfFamilyName(const uint8_t family) const { return manager_.ttfFamilyName(family); }
   uint32_t releaseTtfMissMemory() { return manager_.releaseTtfMissMemory(); }
+  bool releaseTtfStyleMapping() { return manager_.releaseTtfStyleMapping(); }
   uint32_t ttfMissMemoryBytes() const { return manager_.ttfMissMemoryBytes(); }
   bool suspendTtf(GfxRenderer& renderer) { return manager_.suspendTtf(renderer); }
   /// The suspended families loaded again, found by name, under the same font IDs. False, none loaded, when they

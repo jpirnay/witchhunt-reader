@@ -4895,6 +4895,13 @@ bool EpubReaderActivity::reallocSecondaryEvictingCaches() {
   if (renderer.reallocSecondaryBuffer()) {
     return true;
   }
+  // A TTF font maps one style's file at a time, and each change between regular and italic in the build took a new
+  // 8-byte record of the mapping wherever there was room. The last one stays, often in the middle of the hole (X3
+  // 2026-12-27: 34 KB of 53 left in one piece). Dropping it costs one mapping at the font's next use.
+  if (sdFontSystem.releaseTtfStyleMapping() && renderer.reallocSecondaryBuffer()) {
+    LOG_INF("ERS", "Secondary realloc succeeded once the font style's mapping was given back");
+    return true;
+  }
   // Still blocked: evict the CSS resolve caches (hot/negative caches, container bucket
   // arrays and the retained selector index all reload lazily from SD, worst case ~240 ms
   // at the next section-build start) and drop Background-B's section — an in-flight B
