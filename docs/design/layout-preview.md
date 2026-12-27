@@ -54,8 +54,10 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
 2. **The page** (`Section::setPagePreview()`). The section's build feeds its parser the document's head, the open
    elements' start tags and then the text from the place on, and stops when a second page has begun. So the CSS, the
    fonts, the hyphenation and the page breaking are the ones every build uses. What belongs above the page break is
-   left out: a paragraph's indent and space above, an item's marker, a frame's top edge. The page goes into a scratch
-   file, `spines/<n>/preview_<spine>.tmp`, removed with the section; no page count is recorded and no cached layout
+   left out: a paragraph's indent and space above, an item's marker, a frame's top edge. Where the book itself ended
+   the page before, with a page break or a chapter of the contents list, the space above and blank lines are on this one:
+   the chapter's page says so (`Page::startsAtBreak`), and a page laid out alone says it of the one after it
+   (`PagePreview::endsAtBreak`). The page goes into a scratch file, `spines/<n>/preview_<spine>.tmp`, removed with the section; no page count is recorded and no cached layout
    makes way for it. The build borrows the second framebuffer, or a block of PSRAM, as every build does
    (`ScratchLend`).
 3. **Under the bars** (`LayoutPreview`). The chapter's section stays loaded, in its old layout. `loadShownPage()`
@@ -108,7 +110,10 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    screen starts with (`readingOffset()`).
 
 Where there is no place, the chapter is laid out at each change as before: a chapter still being built when the tab
-opens, or one whose text no longer parses to the page's offset.
+opens, or one whose text no longer parses to the page's offset. Nor is there one where the search, which goes by the
+text before the page, would come to another page: a page that starts with a picture or a rule after another one with no
+text between (`EpubNavigationTarget::isFirstAfterText()`), and a page whose first line starts with a small picture inside
+a paragraph (`PageStart::losesPicture()`).
 
 ## Measured
 
@@ -150,10 +155,13 @@ traces themselves were not measured.
 
 `test/epub_pipeline/PagePreviewTest.cpp` lays out every page of the test corpus alone, with the settings unchanged, and
 compares it with the page of the whole chapter by the place of every word, picture and table row: 1,925 of 2,004 pages
-are the same. The others are of three kinds: a page inside a paragraph of hundreds of words, whose lines are broken in
-parts of it that start elsewhere; a table's rows without the header row repeated above them; a picture that shares its
-place in the text with the one before. The test allows 85 and fails above that. For the reader the difference lasts
-until the next turn.
+are the same. Of the other 79, 55 are pages inside a paragraph of hundreds of words, whose lines are broken in parts of
+it that start elsewhere, and 12 are a table's rows without the header row repeated above them. Four have no place, for a
+picture the search cannot tell from another one (above): the chapter is laid out for them. Three lack a picture at their
+top, a background picture alone on its page and two in the outer cell of a nested table. The last five differ by an
+indent, the space above the first line, the lower edge of a box from the page before, or the text of a `<style>` in the
+body, which the chapter printed. The test allows 85 and fails above that. For the reader the difference lasts until the
+next turn.
 
 `PagePreview.LeadsBackToTheChaptersOwnPages` turns on from every page of the corpus after a change of the layout, and
 puts the pages' words together: 1,908 of 1,913 runs give the chapter's text, nothing twice and nothing left out. The
@@ -166,10 +174,9 @@ as the line that names it (the placeholder setting, a picture that cannot be rea
 with that line leaves it out. A picture at the end of a page is shown again on the next one where its own paragraph goes
 on with text there.
 
-A turn back can pass over a picture in three cases, and the next turn on shows it: where the same picture, or the same
-table row of pictures, stands twice with no text between the two; where a picture in a line of text starts that line in
-the middle of a paragraph, for the page laid out alone starts with the text after it; and from a page without text, where
-more than three pages lie between the text before it and the text after, or pages cannot be read.
+A turn back can pass over a picture in two cases, and the next turn on shows it: where the same picture, or the same
+table row of pictures, stands twice with no text between the two; and from a page without text, where more than three
+pages lie between the text before it and the text after, or pages cannot be read.
 
 In one case a turn on does not show it either, for the turn back lands past the page on screen: where that starts with an
 item's marker that has a picture after it on the page of the text before, and another marker stands on its own on one of

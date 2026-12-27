@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -754,6 +755,49 @@ TEST_F(Bookmarks, TheIndexKeepsNoAnchors) {
   EXPECT_EQ(Storage.content(kIndexPath), indexFile(1, indexEntry("/a.epub", {"x"})));
 }
 
+// A page of the old TXT reader, moved into a chapter that is not laid out yet: both lists showed its number as a page,
+// "p1" for the first of every chapter.
+TEST_F(Bookmarks, AMovedStarsNumberIsNoPageInTheIndexEither) {
+  BookmarkStore store;
+  store.load(kCache);
+  store.toggle(0, 57);
+  store.toggle(0, 90);
+  store.toggle(0, 91);
+  ASSERT_TRUE(store.toggle(4, 2, anchorOf(7, 30, kXPath)));
+  const uint16_t first = store.moveUnlaid(0, 4, 500, 3);
+  const uint16_t second = store.moveUnlaid(1, 4, 900, 3);
+  store.moveUnlaid(2, 5, 10, 3);
+  EXPECT_NE(first, second) << "a jump names the bookmark by it";
+  EXPECT_EQ(store.indexOf(4, second), std::optional<size_t>(1));
+  GLOBAL_BOOKMARKS.syncFromStore(store, "/a.txt", kCache, "A", false);
+
+  const GlobalBookmarkIndex::Hold hold;
+  ASSERT_EQ(GLOBAL_BOOKMARKS.getEntries().size(), 1u);
+  const auto& listed = GLOBAL_BOOKMARKS.getEntries()[0].bookmarks;
+  ASSERT_EQ(listed.size(), 4u);
+  EXPECT_FALSE(listed[0].hasPage());
+  EXPECT_FALSE(listed[1].hasPage());
+  EXPECT_FALSE(listed[2].hasPage());
+  EXPECT_TRUE(listed[3].hasPage());
+
+  store.movePage(0, 12, 7, 30);  // laid out
+  EXPECT_TRUE(store.getAll()[0].hasPage());
+}
+
+// As many as a book may have, all in one chapter: the numbers do not run out.
+TEST_F(Bookmarks, EveryStarOfABookCanBeMovedIntoOneChapter) {
+  BookmarkStore store;
+  store.load(kCache);
+  for (uint16_t i = 0; i < 1000; i++) store.toggle(0, i);
+  uint16_t last = 0;
+  for (size_t i = 0; i < 1000; i++) {
+    const uint16_t number = store.moveUnlaid(i, 4, static_cast<uint32_t>(i), 3);
+    ASSERT_GT(number, last) << i;
+    ASSERT_FALSE(store.getAll()[i].hasPage()) << i;
+    last = number;
+  }
+}
+
 // What the bookmark screens do to a book's stars (StarredPagesActivity, GlobalBookmarksActivity::mutateBook): each
 // star keeps its own anchor through a delete and a rename, and a load and save in between.
 TEST_F(Bookmarks, EachStarKeepsItsAnchorThroughADeleteAndARename) {
@@ -832,6 +876,137 @@ TEST_F(Bookmarks, AnOffsetCutOffKeepsTheBookmarksBeforeIt) {
   ASSERT_EQ(store.getAll().size(), 1u);
   EXPECT_EQ(store.getAll()[0].name, "kept");
   EXPECT_EQ(store.getAnchors()[0].offset, 99u);
+}
+
+// ---- Which page of pictures a star is on, behind the last bookmark
+
+namespace {
+// Three bookmarks of version 4, as 2.58 writes them.
+std::string threeStars() {
+  std::string body;
+  for (uint16_t i = 0; i < 3; ++i) {
+    putBookmark(body, 1, i, "star " + std::to_string(i));
+    putAnchor(body, 7, 30, kXPath);
+    putOffset(body, 123, 99);
+  }
+  return storeFile(3, body, '\x04');
+}
+// A block of picture pages that says it has `count` of them: star, picture and pictures of each.
+std::string pictureBlock(const uint16_t count, const std::vector<std::vector<uint16_t>>& stars) {
+  std::string out(1, '\x01');
+  put16(out, static_cast<uint16_t>(count * 6));
+  for (const auto& star : stars) {
+    for (const uint16_t v : star) put16(out, v);
+  }
+  return out;
+}
+}  // namespace
+
+// 2.58 reads the count's bookmarks and closes the file, so what it reads is what it wrote itself. Going back to it
+// loses no bookmark; a file it has saved since says no picture, and every bookmark is there.
+TEST_F(Bookmarks, AStarOnAPictureIsSavedBehindWhatOlderFirmwareReads) {
+  Storage.put(kStorePath, threeStars());
+  BookmarkStore store;
+  store.load(kCache);
+  store.setPicture(1, 2, 4);
+  store.setPicture(2, StarAnchor::kOnText, 0);
+  store.save();
+  EXPECT_EQ(Storage.content(kStorePath), threeStars() + pictureBlock(2, {{1, 2, 4}, {2, StarAnchor::kOnText, 0}}));
+
+  BookmarkStore again;
+  again.load(kCache);
+  ASSERT_EQ(again.getAll().size(), 3u);
+  EXPECT_EQ(again.getAnchors()[0].picture, StarAnchor::kPictureNotSaid);
+  EXPECT_EQ(again.getAnchors()[1].picture, 2);
+  EXPECT_EQ(again.getAnchors()[1].pictures, 4);
+  EXPECT_EQ(again.getAnchors()[2].picture, StarAnchor::kOnText);
+
+  // The block names stars by their place in the list, which moves with it.
+  again.removeAt(0);
+  again.save();
+  store.load(kCache);
+  ASSERT_EQ(store.getAll().size(), 2u);
+  EXPECT_EQ(store.getAnchors()[0].picture, 2);
+  EXPECT_EQ(store.getAnchors()[1].picture, StarAnchor::kOnText);
+
+  Storage.put(kStorePath, threeStars());
+  store.load(kCache);
+  ASSERT_EQ(store.getAll().size(), 3u);
+  for (size_t i = 0; i < 3; ++i) {
+    EXPECT_EQ(store.getAll()[i].name, "star " + std::to_string(i));
+    EXPECT_EQ(store.getAnchors()[i].offset, 99u);
+    EXPECT_EQ(store.getAnchors()[i].picture, StarAnchor::kPictureNotSaid);
+  }
+}
+
+TEST_F(Bookmarks, WithNoStarThatSaysItsPictureTheFileIsAsItWas) {
+  Storage.put(kStorePath, threeStars());
+  BookmarkStore store;
+  store.load(kCache);
+  store.markDirty();
+  store.save();
+  EXPECT_EQ(Storage.content(kStorePath), threeStars());
+}
+
+TEST_F(Bookmarks, ADamagedPictureBlockCostsNoBookmark) {
+  std::string cut = pictureBlock(2, {{0, 1, 3}, {2, 2, 3}});
+  cut.pop_back();
+  std::string unknown = pictureBlock(1, {{0, 1, 3}});
+  unknown[0] = '\x02';
+  std::string unknownCut = unknown;
+  unknownCut.pop_back();
+  // A later firmware's block of 6 bytes and one byte this one does not know.
+  std::string odd = pictureBlock(1, {{0, 1, 3}}) + "?";
+  odd[1] = '\x07';
+  const struct {
+    const char* what;
+    std::string block;
+    uint16_t first;
+  } cases[] = {
+      {"cut off in the second star", cut, 1},
+      {"more stars than it holds", pictureBlock(500, {{0, 1, 3}}), 1},
+      {"a star that is not there", pictureBlock(2, {{3, 1, 3}, {0, 1, 3}}), 1},
+      {"another kind of block", unknown, StarAnchor::kPictureNotSaid},
+      {"another kind before it", unknown + pictureBlock(1, {{0, 1, 3}}), 1},
+      {"another kind, cut off", unknownCut, StarAnchor::kPictureNotSaid},
+      {"another kind behind it", pictureBlock(1, {{0, 1, 3}}) + unknown, 1},
+      {"a byte more than its stars, and a block behind it", odd + pictureBlock(1, {{0, 2, 3}}), 2},
+      {"zeros behind it", pictureBlock(1, {{0, 1, 3}}) + std::string(5000, '\0'), 1},
+      {"one byte", std::string(1, '\x01'), StarAnchor::kPictureNotSaid},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.what);
+    Storage.put(kStorePath, threeStars() + c.block);
+    BookmarkStore store;
+    store.load(kCache);
+    EXPECT_TRUE(store.isWritable());
+    ASSERT_EQ(store.getAll().size(), 3u);
+    EXPECT_EQ(store.getAnchors()[0].picture, c.first);
+    EXPECT_EQ(store.getAnchors()[2].picture, StarAnchor::kPictureNotSaid);
+  }
+}
+
+// What a card does not give there is not a file that ends there: the next save would leave the pictures out for good.
+TEST_F(Bookmarks, APictureBlockTheCardDoesNotGiveIsNotSavedOver) {
+  std::string unknown = pictureBlock(2, {{0, 1, 3}, {1, 2, 3}});
+  unknown[0] = '\x02';
+  const std::string file = threeStars() + unknown + pictureBlock(2, {{0, 1, 3}, {2, 2, 3}});
+  size_t refusals = 0;
+  for (size_t from = threeStars().size();; from++) {
+    Storage.put(kStorePath, file);
+    BookmarkStore store;
+    HalFile::failedReads = 0;
+    HalFile::failReadsFrom = static_cast<long>(from);
+    store.load(kCache);
+    HalFile::failReadsFrom = -1;
+    if (HalFile::failedReads == 0) break;  // past the start of the last read
+    refusals++;
+    EXPECT_FALSE(store.isWritable()) << "reads failed from byte " << from;
+    store.toggle(9, 9);
+    store.save();
+    EXPECT_EQ(Storage.content(kStorePath), file) << "reads failed from byte " << from;
+  }
+  EXPECT_GT(refusals, unknown.size());
 }
 
 TEST_F(Bookmarks, SettingTheSameOffsetAgainSavesNothing) {

@@ -70,16 +70,21 @@ void TxtScan::onCodepoint(const uint32_t cp, const uint8_t bytes) {
 }
 
 void TxtScan::onText(const uint32_t cp, const uint32_t start) {
-  if (lineOverflow_ && start - spine_.begin >= kSpineHardBytes) {
+  const bool blank = txtIsBlank(cp);
+  const auto isCutHere = [&] {
+    const uint32_t bytes = start - spine_.begin;
+    return bytes >= kSpineHardBytes && !blank && (afterBlank_ || bytes >= kSpineHardBytes + kWordBytes);
+  };
+  if (lineOverflow_ && isCutHere()) {
     closeHeadings();  // this line is their text
     if (spine_.begin <= lineBegin_) spineHasText_ = true;
-    if (start - spine_.begin >= kSpineHardBytes) cutAt(start);
+    if (isCutHere()) cutAt(start);
   }
+  afterBlank_ = blank;
 
   if (start < ScriptCount::kBytes) scripts_.add(cp);
   if (columns_ < kMaxColumns) columns_ = static_cast<uint8_t>(std::min(kMaxColumns + 0, columns_ + txtColumns(cp)));
 
-  const bool blank = txtIsBlank(cp);
   if (blank && !lineHasText_) return;
   if (!blank) {
     lineHasText_ = true;

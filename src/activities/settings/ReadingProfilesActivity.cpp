@@ -68,7 +68,8 @@ void ReadingProfilesActivity::buildScreen(UiScreen& screen) {
     style.maxLines = 8;
     const int16_t pad = screen.theme().headerSidePadding;
     const auto width = static_cast<int16_t>(screen.contentRect().width - 2 * pad);
-    const char* const text = tr(STR_NO_READING_PROFILES_HELP);
+    const char* const text =
+        profiles_.unreadable() ? tr(STR_READING_PROFILES_UNREADABLE) : tr(STR_NO_READING_PROFILES_HELP);
     const fui::Rect band = screen.takeTop(fui::measureWrappedText(screen.target(), text, style, width).height);
     screen.target().text(band.inset(fui::Insets{0, pad, 0, pad}), text, style);
     return;

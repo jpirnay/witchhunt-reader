@@ -301,7 +301,8 @@
         installedFamilies = Array.isArray(data.families) ? data.families : [];
         const el = document.getElementById('families');
         el.innerHTML = '';
-        document.getElementById('installedCount').textContent = data.families ? String(data.families.length) : '';
+        document.getElementById('installedCount').textContent =
+          data.families ? String(data.families.length) + (data.leftOut ? '+' : '') : '';
         if (!data.families || data.families.length === 0) {
           const p = document.createElement('p');
           p.className = 'empty';
@@ -310,6 +311,8 @@
           return;
         }
 
+        // As the reader lists them; they come in the order the card has them.
+        data.families.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
         data.families.forEach(f => {
           const familyRow = document.createElement('div');
           familyRow.className = 'family';
@@ -338,6 +341,14 @@
           familyRow.appendChild(delBtn);
           el.appendChild(familyRow);
         });
+
+        if (data.leftOut) {
+          const p = document.createElement('p');
+          p.className = 'empty';
+          p.textContent = 'The card holds more font families than the reader lists: these are the first ' +
+            data.families.length + ' by name.';
+          el.appendChild(p);
+        }
 
         el.querySelectorAll('button[data-family]').forEach(btn => {
           btn.addEventListener('click', () => deleteFamily(btn.dataset.family));

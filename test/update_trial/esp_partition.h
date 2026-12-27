@@ -11,6 +11,7 @@ typedef int esp_err_t;
 #define ESP_OK 0
 #define ESP_FAIL -1
 #define ESP_ERR_NO_MEM 0x101
+#define ESP_ERR_NOT_FOUND 0x105
 
 typedef enum { ESP_PARTITION_TYPE_APP = 0, ESP_PARTITION_TYPE_DATA = 1 } esp_partition_type_t;
 typedef enum {
@@ -42,6 +43,7 @@ struct Chip {
   int erases = 0;
   int writes = 0;
   bool writesFail = false;
+  int freeMapPages = 2;  // of the flash MMU's 64 KB pages: what a reader's font leaves on a C3
 };
 
 inline Chip& chip() {

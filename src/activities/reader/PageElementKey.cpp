@@ -46,7 +46,7 @@ PageLook::PageLook(const Page& page, const PageElementKey& key) {
           uint32_t hash = kStart;
           for (const TableCell& cell : row.cells) {
             for (const auto& line : cell.lines) hash = hashWords(hash, *line);
-            if (cell.image) hash = hashText(hash, cell.image->getImagePath());
+            for (const auto& image : cell.images) hash = hashText(hash, image->getImagePath());
           }
           see(kind, hash);
         }

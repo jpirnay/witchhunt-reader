@@ -10,7 +10,7 @@
 
 // The EPUB reader's progress.bin record, little-endian:
 //   spine(2) page(2) pageCount(2) percent(1) [paragraph(2) [chapterPage(2) chapterTotal(2)
-//   printedPageLength(1) printedPage(n) [visibleOffset(4)]]]
+//   printedPageLength(1) printedPage(n) [visibleOffset(4) [picture(2) pictures(2)]]]]
 //
 // The paragraph is the page's entry in the section's paragraph LUT (the same index KOReader sync
 // anchors on). It is written when the reader closes a book, so a book reopened under a different
@@ -24,7 +24,8 @@
 //
 // The visible offset is where the page starts in the chapter's text (VisibleText.h), from the same
 // close. It says where the book was left under any layout, down to the page, and every chapter has
-// one, where a Calibre book's <body><div><p> counts no paragraphs.
+// one, where a Calibre book's <body><div><p> counts no paragraphs. Pages with nothing but pictures start at the offset
+// of the text after them: for one of those, which of them it is follows.
 //
 // Older files are shorter, and every other reader of the file (home progress badge, older
 // firmware) reads a fixed prefix, so the optional tail is invisible to them.
@@ -45,12 +46,23 @@ struct EpubProgressRecord {
   // the chapter it had jumped to was not laid out. Scaled to the chapter's pages on the next open, as any page of
   // another layout is; no chapter comes near this many. A paragraph beside it goes first, where the chapter counts it.
   static constexpr int kShareParts = 10000;
+  // `pageCount` to estimate pages with: 0, unknown, where it says that `page` is a share.
+  static constexpr int pagesCounted(const int pageCount) { return pageCount == kShareParts ? 0 : pageCount; }
   uint8_t percent = 0;
   std::optional<uint16_t> paragraph;
   std::optional<Shown> shown;
   std::optional<uint32_t> visibleOffset;
 
-  static constexpr size_t kMaxSize = 14 + kMaxPrintedPage + 4;
+  // Which of the pages with nothing but pictures that start at one offset, before the page with the text there.
+  struct PicturePage {
+    static constexpr int kNone = -1;     // the page with the text
+    static constexpr int kUnknown = -2;  // nobody asked, or the record is from before this was written
+    int number = kUnknown;               // 0 the first
+    int of = 0;  // how many there are; 0 not known: a build has not come to that text, or the heap ran out before it
+  };
+  PicturePage picture;  // with a visibleOffset only
+
+  static constexpr size_t kMaxSize = 14 + kMaxPrintedPage + 4 + 4;
 
   // CrossPoint's record, since its 1.5: spine(2) page(2) pageCount(2) textOffset(4), in the same folder up to its 2.0.
   // None of ours has that size. Its first 6 bytes read as ours; byte 6 is no percent, and its offset counts the text
@@ -85,14 +97,17 @@ struct EpubProgressRecord {
     const size_t end = 14 + labelLength;
     if (!visibleOffset) return end;
     put32(out + end, *visibleOffset);
-    return end + 4;
+    if (picture.number == PicturePage::kUnknown) return end + 4;
+    put16(out + end + 4, picture.number);  // kNone as 0xFFFF
+    put16(out + end + 6, picture.of);
+    return end + 8;
   }
 
   // Accepts every size the reader has ever written: 4 (spine, page), 6 (+ pageCount),
-  // 7 (+ percent), 9 (+ paragraph), 14+ (+ shown) and 18+ (+ visibleOffset). A 5-byte file is a torn write and is
-  // rejected, as it always was, and of a CrossPoint record (kCrossPointSize) only the page is taken. A record torn
-  // anywhere after the percent keeps what came before the tear: an 8-byte one its first 7, a cut inside `shown`
-  // everything but `shown`. Of a TXT nothing shorter than kMinTxtSize is one of these.
+  // 7 (+ percent), 9 (+ paragraph), 14+ (+ shown), 18+ (+ visibleOffset) and 22+ (+ picture). A 5-byte file is a torn
+  // write and is rejected, as it always was, and of a CrossPoint record (kCrossPointSize) only the page is taken. A
+  // record torn anywhere after the percent keeps what came before the tear: an 8-byte one its first 7, a cut inside
+  // `shown` everything but `shown`. Of a TXT nothing shorter than kMinTxtSize is one of these.
   static std::optional<EpubProgressRecord> decode(const uint8_t* data, const size_t size, const BookFormat format) {
     if (isTextFile(format) && size < kMinTxtSize) return std::nullopt;
     if (size < 4 || size == 5) return std::nullopt;
@@ -112,7 +127,11 @@ struct EpubProgressRecord {
         s.chapterTotal = get16(data + 11);
         s.printedPage.assign(reinterpret_cast<const char*>(data + 14), labelLength);
         r.shown = std::move(s);
-        if (size >= 14 + labelLength + 4) r.visibleOffset = get32(data + 14 + labelLength);
+        const uint8_t* text = data + 14 + labelLength;
+        if (size >= 14 + labelLength + 4) r.visibleOffset = get32(text);
+        if (size >= 14 + labelLength + 8) {
+          r.picture = {static_cast<int16_t>(get16(text + 4)), get16(text + 6)};
+        }
       }
     }
     return r;

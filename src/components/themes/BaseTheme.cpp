@@ -1337,17 +1337,11 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
   const bool clockOnRight =
       SETTINGS.statusBarClockPosition == CrossPointSettings::STATUS_BAR_CLOCK_POSITION::STATUS_BAR_CLOCK_RIGHT;
 
-  int progressTextWidth = 0;
-  const int printedLabelWidth =
-      printedPageLabel.empty() ? 0 : renderer.getTextWidth(SMALL_FONT_ID, printedPageLabel.c_str());
-  const int printedLabelGap = printedLabelWidth > 0 && hasProgressText ? 8 : 0;
-
+  // Right-aligned device page counter / progress percentage. The printed-page label, if any,
+  // is drawn to the LEFT of this counter as a parenthesised hint — the device counter on the
+  // right always reflects spine pagination.
+  char progressStr[32] = "";
   if (hasProgressText) {
-    // Right-aligned device page counter / progress percentage. The printed-page label, if any,
-    // is drawn to the LEFT of this counter as a parenthesised hint — the device counter on the
-    // right always reflects spine pagination.
-    char progressStr[32];
-
     // The percent rounds as printf's "%.0f" rounded the float it was: a half to the even neighbour.
     if (SETTINGS.statusBarBookProgressPercentage && SETTINGS.statusBarChapterPageCount) {
       snprintf(progressStr, sizeof(progressStr), "%d/%s%d  %d%%", currentPage, pageCountPrefix, pageCount,
@@ -1357,20 +1351,8 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
     } else {
       snprintf(progressStr, sizeof(progressStr), "%d/%s%d", currentPage, pageCountPrefix, pageCount);
     }
-
-    const int progressStrWidth = renderer.getTextWidth(SMALL_FONT_ID, progressStr);
-    progressTextWidth = progressStrWidth + printedLabelGap + printedLabelWidth;
-
-    const int textX = rightEdge - progressStrWidth;
-    renderer.drawText(SMALL_FONT_ID, textX, textY, progressStr);
-    if (printedLabelWidth > 0) {
-      renderer.drawText(SMALL_FONT_ID, textX - printedLabelGap - printedLabelWidth, textY, printedPageLabel.c_str());
-    }
-  } else if (printedLabelWidth > 0) {
-    progressTextWidth = printedLabelWidth;
-    const int textX = rightEdge - printedLabelWidth;
-    renderer.drawText(SMALL_FONT_ID, textX, textY, printedPageLabel.c_str());
   }
+  const int progressStrWidth = hasProgressText ? renderer.getTextWidth(SMALL_FONT_ID, progressStr) : 0;
 
   // Draw Battery
   const bool showBatteryPercentage =
@@ -1385,9 +1367,33 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
     batterySize = 1 + statusBarBatteryWidth(renderer, metrics, showBatteryPercentage);
   }
 
+  const int starWidth = isStarred ? renderer.getTextWidth(SMALL_FONT_ID, "*") : 0;
+
+  // The label is the book's text, of any length. It takes a third of the line at most, or what two long numbers need on
+  // a narrow panel, and never another item's room.
+  std::string printedLabel;
+  if (!printedPageLabel.empty()) {
+    const int lineWidth = rightEdge - leftEdge;
+    int room = lineWidth;
+    for (const int width :
+         {progressStrWidth, batterySize, clockTextWidth, starWidth,
+          syncIndicator != SyncIndicator::None ? SYNC_INDICATOR_SIZE : 0, lowMemory ? SYNC_INDICATOR_SIZE : 0}) {
+      if (width > 0) room -= width + statusItemGap;
+    }
+    room = std::min(room, std::max(lineWidth / 3, renderer.getTextWidth(SMALL_FONT_ID, "(xxxviii/xxxix)")));
+    printedLabel = renderer.truncatedText(SMALL_FONT_ID, printedPageLabel.c_str(), room);
+  }
+  const int printedLabelWidth = printedLabel.empty() ? 0 : renderer.getTextWidth(SMALL_FONT_ID, printedLabel.c_str());
+  const int printedLabelGap = printedLabelWidth > 0 && hasProgressText ? statusItemGap : 0;
+  const int progressTextWidth = progressStrWidth + printedLabelGap + printedLabelWidth;
+
+  if (hasProgressText) renderer.drawText(SMALL_FONT_ID, rightEdge - progressStrWidth, textY, progressStr);
+  if (printedLabelWidth > 0) {
+    renderer.drawText(SMALL_FONT_ID, rightEdge - progressTextWidth, textY, printedLabel.c_str());
+  }
+
   // Right cluster, laid out from the right edge inwards: progress text (already drawn), then the
   // star, then the sync indicator, then the low-memory one, then the clock when it is right-positioned.
-  const int starWidth = isStarred ? renderer.getTextWidth(SMALL_FONT_ID, "*") : 0;
   const int starReserve = isStarred ? starWidth + (progressTextWidth > 0 ? starGap : 0) : 0;
   const int syncReserve = syncIndicator != SyncIndicator::None
                               ? SYNC_INDICATOR_SIZE + (progressTextWidth + starReserve > 0 ? statusItemGap : 0)

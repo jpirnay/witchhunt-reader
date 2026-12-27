@@ -470,7 +470,9 @@ Folder created: NewFolder
 
 Renames an item in place. Books keep their reading position, bookmarks, place in
 the recent list and reading history: everything the reader keeps under a book's
-path moves with it (`BookRelocation::bookMoved()`). Protection sidecars (`.epub.key`,
+path moves with it (`BookRelocation::bookMoved()`). A new name that is no book's, or another
+kind of book's (`novel.epub.bak`), leaves the position, bookmarks and settings waiting under the
+old name: renamed back, the book has them again. Protection sidecars (`.epub.key`,
 `.epub.rights`) are renamed with the book (`SidecarFiles::moveProtection()`); cover
 and `.opf` metadata sidecars stay behind.
 
@@ -838,7 +840,7 @@ from the font server over TLS.
 
 | Method | Path                  | Request                                                 | Response                                                                 |
 | ------ | --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------ |
-| GET    | `/api/fonts`          | -                                                       | `{"maxFamilies":N,"families":[{"name","outline","sizes":[pt...],"files":[{"name","size"}]}]}` |
+| GET    | `/api/fonts`          | -                                                       | `{"maxFamilies":N,"leftOut":false,"families":[{"name","outline","sizes":[pt...],"files":[{"name","size"}]}]}` |
 | GET    | `/api/fonts/manifest` | -                                                       | `{"families":[{"name","description","installed","hasUpdate","ownFiles","hyphenation","language","interfacePack","inUse","totalSize","fileCount"}],"ok":true}` |
 | POST   | `/api/fonts/download` | `{"family":"Name"}`, or `{"all":true}` with an optional `"list":"fonts"` or `"packs"` | `{"ok":true,"installedCount":N,"notListed":["Name",...]}` |
 | POST   | `/api/fonts/upload`   | multipart: one `.ttf`, `.otf` or `.cpfont` file; `?family=Name` in the URL | `{"ok":true,"listed":true}`                         |
@@ -849,7 +851,8 @@ Notes:
   answer, and `manifest` reads the downloaded manifest off the card family by family instead of holding it.
   `manifest` answers 500 when the manifest cannot be fetched or is not one the reader reads; a read that breaks off
   once the list has started ends it with `"ok":false,"error"`, so read `ok` after the families.
-- `/api/fonts` rescans the SD card first. `maxFamilies` is the registry's limit on installed SD families.
+- `/api/fonts` rescans the SD card first and sends the families in the order the card has their folders. The reader
+  lists `maxFamilies` at most, the first in alphabetical order; `leftOut` is true when the card holds more.
 - `/api/fonts` marks an outline (TrueType or OpenType) family with `"outline":true`; its `sizes` are empty.
 - `manifest` marks a hyphenation pack `"hyphenation":true`, an interface language pack `"language":true` and a
   CJK interface pack (ChineseUI and the like) `"interfacePack":true`; the Font Manager page lists these three

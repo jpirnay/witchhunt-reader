@@ -7,6 +7,13 @@ struct Bookmark {
   uint16_t spineIndex;
   uint16_t pageNumber;
   std::string name;  // optional user-provided label (empty = use default)
+
+  // From here on a number is no page, only the name of a bookmark in a chapter that is not laid out yet
+  // (BookmarkStore::moveUnlaid): as many as a book can have bookmarks, above any chapter's last page. In the number
+  // itself, for the global index keeps nothing else about a bookmark.
+  static constexpr uint16_t kFirstUnlaid = UINT16_MAX - 1023;
+  static constexpr bool isPage(const uint16_t number) { return number < kFirstUnlaid; }
+  [[nodiscard]] bool hasPage() const { return isPage(pageNumber); }
 };
 
 // What finds a starred page's text again once the chapter is laid out anew (another font, size, margin, spacing):
@@ -34,6 +41,14 @@ struct StarAnchor {
   // known.
   uint32_t offset = kNoOffset;
   uint8_t offsetFormat = 0;
+  // Pages with nothing but pictures start at the offset of the text after them, and are named by its XPath. For one of
+  // those, which of the pages before the page with that text it is, 0 the first, and how many there were (0: not
+  // known). kOnText: the page with the text. kPictureNotSaid: a bookmark from before this was written, or one whose
+  // page was still being laid out (EpubProgressRecord::PicturePage).
+  static constexpr uint16_t kPictureNotSaid = UINT16_MAX;
+  static constexpr uint16_t kOnText = UINT16_MAX - 1;
+  uint16_t picture = kPictureNotSaid;
+  uint16_t pictures = 0;
 
   // This session only, never saved. A bookmark made or anchored this session, whose text is still to be named: tried
   // once, whatever comes of it. A chapter with no text (a cover) has nothing to name, and its star goes by the offset

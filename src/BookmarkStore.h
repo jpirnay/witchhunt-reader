@@ -111,6 +111,11 @@ class BookmarkStore {
       bookmarks.push_back(std::move(bm));
       anchors.push_back(std::move(anchor));
     }
+    // Behind a file cut off or damaged before them there are none.
+    if (withOffset && bookmarks.size() == count && bookmark_file::readBlocks(f, anchors) == ReadResult::Unreadable) {
+      LOG_ERR("BKM", "Card error behind the bookmarks");
+      return refuse();
+    }
 
     f.close();
     LOG_DBG("BKM", "Loaded %u bookmarks", static_cast<unsigned>(bookmarks.size()));
@@ -139,7 +144,7 @@ class BookmarkStore {
       for (size_t i = 0; ok && i < bookmarks.size(); i++) {
         ok = bookmark_file::writeBookmark(f, bookmarks[i]) && bookmark_file::writeStarAnchor(f, anchors[i]);
       }
-      return ok;
+      return ok && bookmark_file::writePicturePages(f, anchors);
     });
     refused = !saved;
     if (!saved) {
@@ -226,21 +231,22 @@ class BookmarkStore {
     markDirty();
   }
 
-  // The star's text is known, in a chapter not laid out yet: a page of the old TXT reader (TxtStateMigration). It gets
-  // the next page number free among the chapter's stars, which it returns, until StarAnchoring::settleKnown() has the
-  // layout.
+  // The star's text is known, in a chapter not laid out yet: a page of the old TXT reader (TxtStateMigration). Until
+  // StarAnchoring::settleKnown() has the layout it gets a number that is no page (Bookmark::hasPage) and that no other
+  // star of the chapter has, which it returns.
   uint16_t moveUnlaid(size_t index, uint16_t spineIndex, uint32_t offset, uint8_t format) {
     if (index >= bookmarks.size()) return 0;
-    uint16_t page = 0;
+    static_assert(UINT16_MAX - Bookmark::kFirstUnlaid + 1 >= MAX_BOOKMARKS);
+    uint16_t number = Bookmark::kFirstUnlaid;
     for (size_t i = 0; i < bookmarks.size(); i++) {
-      if (i != index && anchors[i].layout != 0 && bookmarks[i].spineIndex == spineIndex) {
-        page = std::max<uint16_t>(page, bookmarks[i].pageNumber + 1);
+      if (i != index && anchors[i].layout != 0 && !bookmarks[i].hasPage() && bookmarks[i].spineIndex == spineIndex) {
+        number = std::max<uint16_t>(number, bookmarks[i].pageNumber + 1);
       }
     }
     bookmarks[index].spineIndex = spineIndex;
-    movePage(index, page, StarAnchor::kNotLaidOut, 0);
+    movePage(index, number, StarAnchor::kNotLaidOut, 0);
     setOffset(index, offset, format);
-    return page;
+    return number;
   }
 
   void setXPath(size_t index, std::string xpath) {
@@ -256,6 +262,15 @@ class BookmarkStore {
     if (anchor.offset == offset && anchor.offsetFormat == format) return;
     anchor.offset = offset;
     anchor.offsetFormat = format;
+    markDirty();
+  }
+  // Whether the star is on one of `pictures` pages with nothing but pictures before its text (StarAnchor::picture).
+  void setPicture(size_t index, uint16_t picture, uint16_t pictures) {
+    if (index >= anchors.size()) return;
+    StarAnchor& anchor = anchors[index];
+    if (anchor.picture == picture && anchor.pictures == pictures) return;
+    anchor.picture = picture;
+    anchor.pictures = pictures;
     markDirty();
   }
   // Session-only state (StarAnchor): nothing to save.
@@ -286,6 +301,7 @@ class BookmarkStore {
   static constexpr uint16_t MAX_NAME_LENGTH = bookmark_file::kMaxNameBytes;
 
  private:
+  // Not raised for more: older firmware reads a higher one as no bookmarks (bookmark_file::kPicturePages).
   // 4: the anchor's offset and its format. 3: a StarAnchor after each bookmark (layout, page count, XPath). 2: names.
   // 1: spine and page.
   static constexpr uint8_t FILE_VERSION = 4;

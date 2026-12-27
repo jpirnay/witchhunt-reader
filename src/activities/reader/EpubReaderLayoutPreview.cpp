@@ -22,27 +22,12 @@ namespace {
 // One idle step of the search for the page's place: short enough that a press never waits for it.
 constexpr uint32_t PLACE_BUDGET_MS = 15;
 
-PagePreviewFinder::Starts startOf(const Page& page) {
-  for (const auto& element : page.elements) {
-    switch (element->getTag()) {
-      case TAG_PageBox:  // drawn behind what it holds, which comes after it
-        continue;
-      case TAG_PageLine:
-        return PagePreviewFinder::Starts::Text;
-      case TAG_PageTable:
-        return PagePreviewFinder::Starts::Table;
-      case TAG_PageImage:
-      case TAG_PageHR:
-        return PagePreviewFinder::Starts::Other;
-    }
-  }
-  return PagePreviewFinder::Starts::Other;
-}
 // The place of a later page in the chapter's file at `path`, the one that starts with the text at `offset`, read on
 // from the place of an earlier one. Null where there is none.
-std::unique_ptr<PagePreview> placeFrom(const std::string& path, const PagePreview& earlier, const uint32_t offset) {
+std::unique_ptr<PagePreview> placeFrom(const std::string& path, const PagePreview& earlier, const uint32_t offset,
+                                       const bool atBreak) {
   const auto finder = makeUniqueNoThrow<PagePreviewFinder>();
-  if (finder && finder->begin(path, offset, PagePreviewFinder::Starts::Text, &earlier) &&
+  if (finder && finder->begin(path, offset, PagePreviewFinder::Starts::Text, &earlier, atBreak) &&
       finder->step(0) == PagePreviewFinder::Step::Found && finder->found().offset == offset) {
     return makeUniqueNoThrow<PagePreview>(finder->found());
   }
@@ -66,14 +51,19 @@ bool EpubReaderActivity::beginPreview(const ReaderLayoutValues& sectionValues) {
   if (section->currentPage == 0) {
     preview->state = Place::Found;  // the chapter as it stands
   } else {
-    const std::unique_ptr<Page> page = section->loadPageFromSectionFile();
+    std::unique_ptr<Page> page = section->loadPageFromSectionFile();
     const auto offset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(section->currentPage));
-    const auto starts = page ? startOf(*page) : PagePreviewFinder::Starts::Other;
+    bool canBeFound = page && offset;
+    if (page) preview->lookedFor = PageStart(*page);
+    const bool atBreak = page && page->startsAtBreak;
+    page.reset();  // before the next one is read
+    const auto starts = preview->lookedFor.starts;
     preview->startsWithPicture = starts == PagePreviewFinder::Starts::Other;
-    if (page && offset) preview->finder = makeUniqueNoThrow<PagePreviewFinder>();
+    if (canBeFound && preview->startsWithPicture) canBeFound = NavigationTarget::isFirstAfterText(*section);
+    if (canBeFound) preview->finder = makeUniqueNoThrow<PagePreviewFinder>();
     if (!preview->finder ||
-        !preview->finder->begin(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), *offset,
-                                starts)) {
+        !preview->finder->begin(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), *offset, starts,
+                                nullptr, atBreak)) {
       LOG_INF("ERS", "Layout preview: no place for page %d of spine %d; the chapter is laid out at each change",
               section->currentPage + 1, currentSpineIndex);
       preview->finder.reset();
@@ -106,14 +96,20 @@ bool EpubReaderActivity::goBackToWholeSection() {
     return false;
   }
   section = std::move(loaded);
-  section->currentPage = whole.page;
+  int page = whole.page;
+  if (whole.turned) {
+    // Where the page on screen lies in this layout; one not laid out yet has no end, and goes by its first character.
+    page = (layoutPreview_->laidOut ? previewedPageInSection() : sectionPageAt(layoutPreview_->place.offset))
+               .value_or(page);
+  }
+  section->currentPage = page;
   layoutPreview_->sectionValues = whole.values;
-  layoutPreview_->page = whole.page;
+  layoutPreview_->page = page;
   layoutPreview_->leadsTo = LayoutPreview::kNoPage;  // a page of the layout given up
   layoutPreview_->pageIsSections = whole.pageIsSections;
-  // Pages turned alone since `whole` was noted are not in its page: the reader's place is where the page on screen
-  // starts (readingOffset()), for a book left now, and for a change that lays the chapter out at once.
-  if (layoutPreview_->needed()) landedText_ = {currentSpineIndex, whole.page, layoutPreview_->place.offset};
+  // The page on screen starts elsewhere than that one: the reader's place is its first character (readingOffset()), for
+  // a book left now, and for a change that lays the chapter out at once.
+  if (layoutPreview_->needed()) landedText_ = {currentSpineIndex, page, layoutPreview_->place.offset};
   anchorNavTargetToCurrentPage();
   readerPhase_ = ReaderPhase::READING;
   backgroundBuildPercent_ = -1;
@@ -133,6 +129,14 @@ bool EpubReaderActivity::lookForPreviewPlace(const uint32_t budgetMs) {
       case PagePreviewFinder::Step::Found:
         layoutPreview_->place = layoutPreview_->finder->found();
         layoutPreview_->finder.reset();
+        if (layoutPreview_->lookedFor.losesPicture(layoutPreview_->place)) {
+          LOG_INF("ERS",
+                  "Layout preview: page %d of spine %d starts with a picture in its line; the chapter is laid out"
+                  " at each change",
+                  layoutPreview_->page + 1, layoutPreview_->spine);
+          layoutPreview_->state = Place::None;
+          break;
+        }
         layoutPreview_->state = Place::Found;
         LOG_DBG("ERS", "Layout preview: page %d of spine %d starts at text %lu, byte %lu, in %u elements",
                 layoutPreview_->page + 1, layoutPreview_->spine,
@@ -379,7 +383,8 @@ bool EpubReaderActivity::turnOnAlone() {
   LayoutPreview& preview = *layoutPreview_;
   const PagePreview& shown = preview.place;
   if (!shown.endsAtText || shown.end == UINT32_MAX) return false;
-  const auto next = placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), shown, shown.end);
+  const auto next = placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), shown, shown.end,
+                              shown.endsAtBreak);
   if (!next || !LayoutPreviewPages::movesOn(shown.offset, next->offset, next->pastPicture)) return false;
   if (section && !section->hasActiveBuild() && !sectionStale()) {
     const auto at = sectionPageAt(next->offset);
@@ -401,7 +406,7 @@ bool EpubReaderActivity::turnOnAlone() {
     preview.behindCount--;
     preview.firstIsBehind = false;
   }
-  preview.behind[preview.behindCount++] = shown.offset;
+  preview.behind[preview.behindCount++] = {shown.offset, shown.startsAtBreak};
   showAlone(*next, 1);
   return true;
 }
@@ -409,12 +414,12 @@ bool EpubReaderActivity::turnOnAlone() {
 bool EpubReaderActivity::turnBackAlone() {
   LayoutPreview& preview = *layoutPreview_;
   if (preview.behindCount == 0) return false;
-  const uint32_t start = preview.behind[preview.behindCount - 1];
+  const LayoutPreview::Behind start = preview.behind[preview.behindCount - 1];
   // Not by its offset: where the first is a picture's page, the page of the text after it has the same.
   const bool toFirst = preview.behindCount == 1 && preview.firstIsBehind;
-  const auto before =
-      toFirst ? makeUniqueNoThrow<PagePreview>(preview.first)
-              : placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex), preview.first, start);
+  const auto before = toFirst ? makeUniqueNoThrow<PagePreview>(preview.first)
+                              : placeFrom(Section::sectionHtmlCachePath(epub->getCachePath(), currentSpineIndex),
+                                          preview.first, start.offset, start.startsAtBreak);
   if (!before) return false;
   before->breakAt = preview.place.offset;  // the page as it was
   before->shorter = false;
@@ -447,9 +452,10 @@ void EpubReaderActivity::showAlone(const PagePreview& next, const int step) {
   const int number = std::max(
       0, pages ? std::min<int>(section->currentPage + step, section->pageCount - 1) : navTarget.fallbackPage + step);
   if (section) section->currentPage = number;
-  if (layoutPreview_->whole && sectionStale()) {
+  if (layoutPreview_->whole) {
     layoutPreview_->whole->page = number;
     layoutPreview_->whole->pageIsSections = false;
+    layoutPreview_->whole->turned = true;
   }
   navTarget = NavigationTarget::makeVisibleOffset(next.offset, number);
   navTarget.cachedPageCount = pageCount;

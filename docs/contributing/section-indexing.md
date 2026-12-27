@@ -44,7 +44,7 @@ Under horizontal layout (`VerticalText::Off`), some EPUBs split a chapter's head
 4. Builds the TOC boundaries from the anchor map. The page-break labels are read on first use (`Section::ensurePageBreakLabels`) and the paragraph LUT on demand.
 5. Leaves the file **open** so `loadPageFromSectionFile()` can seek within the same handle without reopening.
 
-If the exact variant is not found but `embeddedStyle=true`, the loader tries the same hash with `embeddedStyle=false` as a fallback (a cache built without CSS). If that loads, `isEmbeddedStyleFallback()` returns true and the reader immediately schedules a rebuild with CSS enabled.
+If the exact variant is not found but `embeddedStyle=true`, the loader tries the same hash with `embeddedStyle=false` as a fallback (a cache built without CSS). If that loads, `isEmbeddedStyleFallback()` returns true and the reader immediately schedules a rebuild with CSS enabled. The same goes for a variant the card does not give (a refused read or seek in the header or the LUT). That file stays; one that was read and is wrong is removed. A build judges the files there are by the same reads (`keptLayoutAt()`, `readPageTable()`).
 
 ## Cache creation path
 
@@ -62,11 +62,11 @@ On PSRAM boards (`HalCapabilities::buildsInPsram()` / `HalCapabilities::keepsSec
 
 [Background rendering](../background-rendering.md) describes the scheduling, and [Temporary Memory Increase Logic](./temporary-memory-increase.md) the buffer handling.
 
-**Embedded style gate.** Before a heap-backed build with `embeddedStyle=true`, `Section::startBuild` checks `Section::heapAllowsEmbeddedStyle`: free heap against `SCT_EMBEDDED_STYLE_MIN_FREE_HEAP_BYTES` (44 KB), and the largest block against `SCT_EMBEDDED_STYLE_MIN_CONTIG_HEAP_BYTES` (12 KB) or 8 B per CSS rule plus 8 KB, whichever is larger. A build in the borrowed buffer is exempt, because its ruleset lives in the build arena. If the gate refuses, the build continues with `embeddedStyle=false`, writing the no-CSS variant, rather than failing.
+**Embedded style gate.** Before a heap-backed build with `embeddedStyle=true`, `Section::startBuild` checks `Section::heapAllowsEmbeddedStyle`: free heap against `SCT_EMBEDDED_STYLE_MIN_FREE_HEAP_BYTES` (44 KB), and the largest block against `SCT_EMBEDDED_STYLE_MIN_CONTIG_HEAP_BYTES` (12 KB) or 8 B per CSS rule plus 8 KB, whichever is larger. A build in the borrowed buffer is exempt, because its ruleset lives in the build arena. If the gate refuses, the build continues with `embeddedStyle=false`, writing the no-CSS variant with `kStatusCssDegraded` set, rather than failing.
 
 **Two phases.** Phase (a) inflates the spine's XHTML into `html_{spineIndex}.bin`, keyed on the book and spine only, so a settings change or a rebuild skips the inflate. Phase (b) streams that file through `ChapterHtmlSlimParser`. The parser calls `onPageComplete(page)` for each finished page; the callback serialises the page immediately to the section file and records its byte offset. Peak memory is proportional to one page, not the whole chapter. Before the parse reads its first style, `Section::scopeStylesheets` reads the chapter's head from that file and limits the book's CSS to the stylesheets the chapter links ([Stylesheet scope](../design/stylesheet-scope.md)).
 
-**Anchors spill to SD.** The parser writes each anchor record to a temp file (`anchors_{spineIndex}.tmp`, `Section::getAnchorSpillPath`) as it finds it, so nothing in memory scales with how many anchors a chapter has. The finalizer copies the spill into the section file's anchor map and deletes it.
+**Anchors spill to SD.** The parser writes each anchor record to a temp file (`anchors_{spineIndex}.tmp`, `Section::getAnchorSpillPath`) as it finds it, so nothing in memory scales with how many anchors a chapter has. The finalizer copies the spill into the section file's anchor map and deletes it. The printed-page labels take the same way (`labels_{spineIndex}.tmp`).
 
 **Partial cache.** If the parse stops early (a heap gate in the parser fires, the stream read fails), the build writes the pages it completed, clears `kStatusParseComplete`, and succeeds. The truncated cache is reused on the next open — the reader shows a hint but the chapter remains readable up to the truncation point. A background build that comes out truncated is not kept: Background-B discards it, and Background-C rebuilds the section on the blocking path.
 

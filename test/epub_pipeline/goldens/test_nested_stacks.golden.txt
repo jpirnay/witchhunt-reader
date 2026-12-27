@@ -431,32 +431,32 @@ SPINE 0 href=OEBPS/text/chapter1.xhtml pages=3 truncated=0 cssFallback=0
    W x=90 s=0 z=100 t=the
    W x=127 s=0 z=100 t=level
    W x=181 s=0 z=100 t=closed.
-  LINE y=67 x=69 align=0 mult=1.000 hfid=0 words=4
+  LINE y=64 x=69 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=AFTER05
    W x=89 s=0 z=100 t=the
    W x=126 s=0 z=100 t=level
    W x=180 s=0 z=100 t=closed.
-  LINE y=99 x=62 align=0 mult=1.000 hfid=0 words=4
+  LINE y=96 x=62 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=AFTER04
    W x=88 s=0 z=100 t=the
    W x=125 s=0 z=100 t=level
    W x=179 s=0 z=100 t=closed.
-  LINE y=131 x=55 align=0 mult=1.000 hfid=0 words=4
+  LINE y=128 x=55 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=AFTER03
    W x=87 s=0 z=100 t=the
    W x=124 s=0 z=100 t=level
    W x=178 s=0 z=100 t=closed.
-  LINE y=163 x=48 align=0 mult=1.000 hfid=0 words=4
+  LINE y=160 x=48 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=AFTER02
    W x=86 s=0 z=100 t=the
    W x=123 s=0 z=100 t=level
    W x=177 s=0 z=100 t=closed.
-  LINE y=198 x=14 align=0 mult=1.000 hfid=0 words=4
+  LINE y=192 x=14 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=AFTER01
    W x=85 s=0 z=100 t=the
    W x=122 s=0 z=100 t=level
    W x=176 s=0 z=100 t=closed.
-  LINE y=230 x=7 align=0 mult=1.000 hfid=0 words=4
+  LINE y=224 x=7 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=AFTER00
    W x=91 s=0 z=100 t=the
    W x=128 s=0 z=100 t=level

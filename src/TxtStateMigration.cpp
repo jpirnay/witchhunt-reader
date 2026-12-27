@@ -148,19 +148,24 @@ bool moveBookmarks(const Epub& epub, OldPages& pages, Jump* jump,
   size_t moved = 0;
   const Jump asked = jump != nullptr ? *jump : Jump{};
   for (size_t i = 0; i < store.getAll().size(); ++i) {
-    if (store.getAnchors()[i].layout != 0) continue;
+    const StarAnchor& anchor = store.getAnchors()[i];
     const Bookmark& old = store.getAll()[i];
+    // Moved by 2.60.0-rc.1, which numbered such stars from 0 and so showed "p1": it has its place, and gets a number.
+    const bool renumber = anchor.layout == StarAnchor::kNotLaidOut && old.hasPage();
+    if (anchor.layout != 0 && !renumber) continue;
     const uint16_t oldPage = old.pageNumber;
     const bool isAsked = jump != nullptr && asked.spineIndex == old.spineIndex && asked.pageNumber == oldPage;
-    const auto place = placeOf(epub, pages.offsetOf(oldPage));
+    const uint8_t format = renumber ? anchor.offsetFormat : Section::formatVersion();
+    const auto place =
+        renumber ? std::optional<Place>(Place{old.spineIndex, anchor.offset}) : placeOf(epub, pages.offsetOf(oldPage));
     if (!place) {
       all = false;
       continue;
     }
     // Its page is known when the chapter is laid out (StarAnchoring::settleKnown). Until then each star of the chapter
     // has a number of its own.
-    const uint16_t page = store.moveUnlaid(i, place->spineIndex, place->visibleOffset, Section::formatVersion());
-    if (isAsked) *jump = {place->spineIndex, page};
+    const uint16_t number = store.moveUnlaid(i, place->spineIndex, place->visibleOffset, format);
+    if (isAsked) *jump = {place->spineIndex, number};
     ++moved;
   }
   if (moved == 0) return all;
