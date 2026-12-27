@@ -344,6 +344,36 @@ TEST_F(CssSheetRangesTest, ALongSheetNoChapterUsesLeavesTheBookItsOwnRules) {
   EXPECT_TRUE(lines.at("words.").bold);
 }
 
+// Without the memory to read it through (a ring of 32 KB), the long sheet alone is left out. It comes at the first open
+// that has the memory, and the chapters are laid out again.
+TEST_F(CssSheetRangesTest, ALongSheetLeftOutForMemoryComesAtALaterOpen) {
+  const uint32_t enough = ESP.getFreeHeap();
+  constexpr uint32_t kShort = 50 * 1024;
+  const auto open = [&](const uint32_t freeHeap) {
+    ESP.setFreeHeap(freeHeap);
+    auto epub = std::make_shared<Epub>((work / "book-of.epub").string(), (work / "cache").string());
+    EXPECT_TRUE(epub->load(true));
+    ESP.setFreeHeap(enough);
+    return epub;
+  };
+  ESP.setFreeHeap(kShort);
+  auto epub = bookOf(
+      {{"main.css", ".note { font-style: italic; }\n"}, {"long.css", longSheet(".far { font-weight: bold; }\n")}},
+      {{"c00.xhtml", linkTo("main.css") + linkTo("long.css"),
+        "<p class=\"note\">NOTE text.</p><p class=\"far\">FAR words.</p>", "One"}});
+  ESP.setFreeHeap(enough);
+  bool whole = false;
+  for (const uint32_t freeHeap : {0u, kShort, enough, kShort}) {  // 0: the first open, above
+    SCOPED_TRACE(freeHeap);
+    if (freeHeap != 0) epub = open(freeHeap);
+    whole = whole || freeHeap == enough;
+    const auto lines = firstLines(epub, 0);
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_TRUE(lines.at("text.").italic) << "main.css";
+    EXPECT_EQ(lines.at("words.").bold, whole) << "long.css";
+  }
+}
+
 // There is a place for the first MAX_KEPT_PLACES of them; one more is read where it stands. All style the book.
 TEST_F(CssSheetRangesTest, EveryOneOfManyLongSheetsIsRead) {
   std::vector<std::pair<std::string, std::string>> sheets;

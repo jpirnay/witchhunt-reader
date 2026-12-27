@@ -1876,7 +1876,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
       // (8 B/rule) + on-demand seek + negative cache — the single CSS strategy on every build
       // path, instead of only the borrowed one.
       st.cssParser->setLeanResolve(true);
-      if (!st.cssParser->loadFromCache()) {
+      if (!st.cssParser->loadFromCache(CssParser::LateRules::WhenNeeded)) {  // see scopeStylesheets
         // No memory for the rules, or the card did not read. The chapter goes without styles the book has (a lookup
         // that loads them after all resolves against every sheet), and cached as complete it stayed that way: degraded,
         // the reader builds it once more. Without a rules cache (stylesheets too long for this board's memory) there is
@@ -2026,6 +2026,17 @@ bool Section::prepareCarry(BuildState& st) {
 }
 
 bool Section::scopeStylesheets(BuildState& st) {
+  if (!readStylesheetScope(st)) return false;
+  // A stylesheet over 128 KB can hold most of the book's rules, and be one that few chapters link or none: its rules
+  // are loaded for those alone, 12 KB for the index and the time to read them.
+  if (st.cssParser != nullptr && !st.cssUnscoped && st.cssParser->lateRulesNeeded() && !st.cssParser->loadLateRules()) {
+    LOG_ERR("SCT", "spine=%d: the rules of a long stylesheet did not load; cached CSS-degraded", spineIndex);
+    st.cssUnscoped = true;
+  }
+  return true;
+}
+
+bool Section::readStylesheetScope(BuildState& st) {
   CssParser* const css = st.cssParser;
   // A table of the book's sheets the heap refused: every sheet applies, which is not this chapter's style. Cached as
   // scoped, it was never rebuilt (#843); degraded, the reader rebuilds it when the heap has the table's few hundred
@@ -2930,21 +2941,21 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   // Same predicate runBuildSetup() uses to decide setIndexArena(): an external scratch region
   // (the borrowed framebuffer) means the ruleset lands in the arena, not the heap.
   const bool arenaBacked = (externalScratch_ && externalScratch_->valid()) || g_ownedBuildRegionBytes != 0;
-  if (p.embeddedStyle && !heapAllowsEmbeddedStyle(css ? css->ruleCount() : 0, arenaBacked)) {
+  if (p.embeddedStyle && !heapAllowsEmbeddedStyle(css ? css->ownRuleCount() : 0, arenaBacked)) {
     // Report the floors, not just the heap state: this gate silently downgrades a book to a
     // no-CSS section cache (different layout, different cache key), and the X3 trace showed it
     // firing on spine 2 where the arena still had ~18 KB spare. See
     // docs/memory-allocation-strategy.md — the floors predate the build arena.
     const uint32_t requiredContig = std::max<uint32_t>(
         EMBEDDED_STYLE_MIN_CONTIG_HEAP_BYTES,
-        static_cast<uint32_t>((css ? css->ruleCount() : 0) * CssParser::CSS_INDEX_BYTES_PER_RULE) + 8 * 1024);
+        static_cast<uint32_t>((css ? css->ownRuleCount() : 0) * CssParser::CSS_INDEX_BYTES_PER_RULE) + 8 * 1024);
     LOG_INF("SCT",
             "Low heap for embedded CSS (free=%lu(floor=%lu) contig=%lu(floor=%lu) rules=%u); building no-CSS section "
             "cache",
             static_cast<unsigned long>(esp_get_free_heap_size()),
             static_cast<unsigned long>(EMBEDDED_STYLE_MIN_FREE_HEAP_BYTES),
             static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)),
-            static_cast<unsigned long>(requiredContig), static_cast<unsigned>(css ? css->ruleCount() : 0));
+            static_cast<unsigned long>(requiredContig), static_cast<unsigned>(css ? css->ownRuleCount() : 0));
     p.embeddedStyle = false;
   }
 

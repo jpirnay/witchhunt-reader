@@ -934,10 +934,14 @@ void Epub::discoverCssFilesFromZip() {
   }
 }
 
+// What has to be free to compile a stylesheet: the parser's state, the card's buffers and a reserve.
+static constexpr size_t CSS_PARSE_BASE_HEAP_BYTES = 24 * 1024;
+// And to compile a long one whole: with the longest inflate ring on the heap. More than the rules take, all
+// CssParser::MAX_RULES of them (38 KB, see CSS_COMPILE_HEAP_LEFT).
+static constexpr size_t LONG_CSS_HEAP_BYTES = CSS_PARSE_BASE_HEAP_BYTES + 32 * 1024;
+
 bool Epub::compileStylesheet(const std::string& cssPath, const std::optional<size_t> size,
                              const CssParser::SheetPlace* const place, const char*& lost) const {
-  // What has to be free to compile a stylesheet: the parser's state, the card's buffers and a reserve.
-  constexpr size_t CSS_PARSE_BASE_HEAP_BYTES = 24 * 1024;
   LOG_DBG("EBP", "Parsing CSS file: %s", cssPath.c_str());
 
   // The stylesheet's size is not in it, but for the inflate ring it is read through, 32 KB at most, where no lent
@@ -1043,10 +1047,17 @@ void Epub::parseCssFiles() const {
     compiling = compileStylesheet(cssPath, inArchive ? std::optional<size_t>(size) : std::nullopt, nullptr, lost);
     if (!compiling) break;
   }
-  for (size_t i = 0; i < longCount && compiling; i++) {
+  // One of these that is lost costs the book no style of the others: the cache is written without it, or with what was
+  // read of it, and the next open with the memory for it compiles again (Epub::load).
+  for (size_t i = 0; i < longCount && compiling && !cssParser->lateSheetCut(); i++) {
     const LongSheet& sheet = longSheets[i];
     LOG_INF("EBP", "Long stylesheet, %zu bytes, read after the others: %s", sheet.size, sheet.path->c_str());
-    compiling = compileStylesheet(*sheet.path, sheet.size, &sheet.place, lost);
+    const char* longLost = nullptr;
+    compiling = compileStylesheet(*sheet.path, sheet.size, &sheet.place, longLost);
+    if (longLost != nullptr) {
+      LOG_ERR("EBP", "Going on without it: %s", longLost);
+      cssParser->cutLateSheet();
+    }
   }
 
   // A stylesheet lost to low heap or to the card must NOT produce a persisted cache: an incomplete (or
@@ -1125,9 +1136,17 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
       // Rebuild CSS cache when missing or when cache version changed (loadFromCache removes stale file). One whose
       // rules there is no memory for right now is good: it stays, with the chapters laid out by it, and is asked for
       // again by the next build.
-      if (!cssParser->hasCache() || (!cssParser->loadFromCache() && !cssParser->rulesRefused())) {
-        LOG_DBG("EBP", "CSS rules cache missing or stale, attempting to parse CSS files");
+      const bool cached = cssParser->hasCache();
+      const bool loaded = cached && cssParser->loadFromCache(CssParser::LateRules::WhenNeeded);
+      const bool usable = loaded || (cached && cssParser->rulesRefused());
+      // Or when a long stylesheet found no memory at the last compile, and there is enough for it now.
+      const bool again = loaded && cssParser->lateSheetToRetry() && heapHasFree(LONG_CSS_HEAP_BYTES);
+      cssParser->clearSheetScope();
+      if (!usable || again) {
+        LOG_DBG("EBP", "CSS rules cache %s, attempting to parse CSS files",
+                again ? "without a long stylesheet" : "missing or stale");
         cssParser->deleteCache();
+        if (again) cssParser->retryLateSheet();
 
         bool sheetsKnown = true;
         if (txt_) {

@@ -217,7 +217,9 @@ class Section {
   bool prepareCarry(BuildState& st);
   // Scopes the book's CSS to the stylesheets the chapter links (and the carried heading file), from the head of its
   // XHTML on the card, before the parser's setup makes the first style lookup. False when the file cannot be rewound.
+  // Then loads the rules of a long stylesheet, when the chapter links it.
   bool scopeStylesheets(BuildState& st);
+  bool readStylesheetScope(BuildState& st);
   // Runs between the parse phases, once the spine's inflated XHTML is on SD and no ZIP state is
   // live: makes sure every note this spine references has its text in the book's preview store,
   // then points the visitor at it. Never fails the build — see the definition.
