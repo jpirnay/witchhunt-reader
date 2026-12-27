@@ -4292,6 +4292,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       const auto handleImageFallback = [&]() {
         // Fallback to alt text if image processing fails.
         if (!alt.empty()) {
+          // The word before it ends its own line, as before a picture.
+          if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) {
+            self->depth += 1;
+            return;
+          }
           alt = "[Image: " + alt + "]";
           const bool inText = self->pictureOnLine_ || (self->currentTextBlock && !self->currentTextBlock->isEmpty());
           self->startNewTextBlock(centeredBlockStyle);

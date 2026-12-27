@@ -107,6 +107,19 @@ TEST_F(LostInChapter, SoItDoesInARowThatIsNoGrid) {
                   "</table>"));
 }
 
+// The word a name comes after, without a space between them, went into the name's line and was joined to it.
+TEST_F(LostInChapter, AWordStaysInItsLineBeforeAName) {
+  for (const std::string file : {"x.svg", "broken.png", "gone.png"}) {
+    const std::string picture = "<img src=\"" + file + "\" alt=\"NAME\"/>";
+    EXPECT_EQ("one two/[Image: NAME] three/next/", shown("<p>one two" + picture + "three</p><p>next</p>")) << file;
+    EXPECT_EQ("one/[Image: NAME]/next/", shown("<p>one" + picture + "</p><p>next</p>")) << file;
+    EXPECT_EQ("one two/[Image: NAME] three/", shown("<p>one two " + picture + " three</p>")) << file;
+  }
+  profile.imageRendering = 1;  // the reader asked for names in place of pictures
+  EXPECT_EQ("one two/[Image: AAA]/[Image: BBB] three/", shown("<p>one two" + kA + kB + "three</p>"));
+  EXPECT_EQ("one two/[Image: AAA] three/", shown("<div>one <b>two" + kA + "</b>three</div>"));
+}
+
 // As outside a table: the reader asked for names in place of pictures, or for neither; and a picture the book hides.
 TEST_F(LostInChapter, ACellsPicturesFollowTheReadersSetting) {
   const std::string table = "<table><tr><td>one</td><td>" + kA + kB + "</td></tr></table>";
