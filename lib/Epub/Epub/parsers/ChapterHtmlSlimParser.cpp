@@ -4733,6 +4733,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         CssStyle{}, emSize, static_cast<CssTextAlign>(self->paragraphAlignment), self->viewportWidth);
     containerTop.marginTop = userAlignmentBlockStyle.marginTop;
     containerTop.paddingTop = userAlignmentBlockStyle.paddingTop;
+    containerTop.direction = userAlignmentBlockStyle.direction;  // for text of its own, ahead of any child
     self->addAncestorInsets(containerTop, emSize);
     self->startNewTextBlock(containerTop);
     self->holdBottomSpacing(userAlignmentBlockStyle, isFloated);
@@ -5923,6 +5924,9 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
         self->currentTextBlock->setBlockStyle(style);
       }
     }
+  } else if (self->currentTextBlock && self->currentTextBlock->isEmpty() && !self->currentTableCell &&
+             matches(name, INSET_CONTAINER_TAGS, NUM_INSET_CONTAINER_TAGS)) {
+    self->currentTextBlock->getBlockStyle().direction = self->directionAround(self->depth);  // as above
   }
 }
 
