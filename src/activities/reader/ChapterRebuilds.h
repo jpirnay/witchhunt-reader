@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 
 // Which chapters the reader builds again when it opens them from their cache: those whose build ran short of memory
 // and left less than the book has (a chapter cut off, images left out, a table row as paragraphs, styles skipped, a
@@ -106,6 +107,22 @@ class SecondTry {
     if (memory_ == Memory::Released || !mayRelease_) return false;
     memory_ = Memory::Released;
     return true;
+  }
+  // The memory a build begins in now; none while it has to wait. Whoever has the buffer in a standing lend (the C3's
+  // Bluetooth radio) gives it back before anything asks whether it is there: the build would have neither the lent
+  // buffer nor the room a released one leaves, and one that comes to nothing marks the chapter as one that no memory
+  // helps. The block comes home as a copy of the write buffer, so `showPage` puts the page on the glass there first.
+  // `heapForLend`: whether the heap has what a build in the lent buffer takes beside it.
+  template <typename Display, typename ShowPage, typename HeapForLend>
+  std::optional<Memory> memoryNow(const Display& display, const ShowPage& showPage, const HeapForLend& heapForLend) {
+    if (display.standingLendHeld()) {
+      showPage();
+      if (!display.reclaimSecondaryBuffer()) return std::nullopt;
+    }
+    if (memory_ == Memory::Lent && !(display.hasSecondaryBuffer() && heapForLend()) && !releaseInstead()) {
+      return std::nullopt;
+    }
+    return memory_;
   }
   // A build came to its end. `whole`: it lacks nothing. One that does, or that came to nothing, is followed by one
   // with more memory while there is more to give.

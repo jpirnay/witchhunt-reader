@@ -1726,6 +1726,78 @@ TEST(ASecondTry, GetsTheMemoryThereIs) {
 }
 
 // Whether the reader's place is on a page the cut file has: only then is there one to show first.
+// The display's second buffer as the C3 has it: with the Bluetooth radio, which is asked to give it back.
+struct DisplayWithRadio {
+  bool atRadio = false;
+  bool radioLetsGo = true;
+  std::vector<std::string>* steps = nullptr;
+  mutable bool home = true;
+
+  bool standingLendHeld() const { return atRadio && !home; }
+  bool hasSecondaryBuffer() const { return home; }
+  bool reclaimSecondaryBuffer() const {
+    steps->push_back("reclaim");
+    home = radioLetsGo;
+    return home;
+  }
+};
+
+// While a page turner is connected the radio has the buffer. A try begun without it ran in what was left of the heap,
+// came to nothing, and the chapter counted as one that no memory helps.
+TEST(ASecondTry, HasTheRadioGiveTheBufferBackFirst) {
+  using Memory = SecondTry::Memory;
+  using Steps = std::vector<std::string>;
+  Book cutBook("second_radio");
+  cutBook.buildCut();
+  const auto cut = shownOf(cutBook);
+  Book lacking("second_radio_lacking");
+  ASSERT_TRUE(lacking.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  shownOf(lacking)->noteUnreadablePage();
+  const auto whole = shownOf(lacking);
+
+  Steps steps;
+  const auto showPage = [&steps] { steps.push_back("page"); };
+  bool room = true;
+  const auto heapForLend = [&steps, &room] {
+    steps.push_back("heap");
+    return room;
+  };
+
+  for (const bool radioLetsGo : {true, false}) {
+    SCOPED_TRACE(radioLetsGo ? "the radio stops" : "the radio does not stop");
+    DisplayWithRadio display{.atRadio = true, .radioLetsGo = radioLetsGo, .steps = &steps, .home = false};
+    SecondTry owed;
+    owed.owe(3, *cut, /*mayRelease=*/true);
+    steps.clear();
+    const auto memory = owed.memoryNow(display, showPage, heapForLend);
+    EXPECT_EQ(steps, (Steps{"page", "reclaim"})) << "the block comes home as a copy of the write buffer";
+    EXPECT_EQ(memory, radioLetsGo ? std::optional(Memory::Released) : std::nullopt);
+    EXPECT_EQ(display.hasSecondaryBuffer(), radioLetsGo) << "or there is nothing to release";
+    EXPECT_TRUE(owed.owed(3));
+
+    display.home = false;
+    owed.owe(3, *whole, /*mayRelease=*/true);
+    steps.clear();
+    EXPECT_EQ(owed.memoryNow(display, showPage, heapForLend), radioLetsGo ? std::optional(Memory::Lent) : std::nullopt);
+    EXPECT_EQ(steps, radioLetsGo ? (Steps{"page", "reclaim", "heap"}) : (Steps{"page", "reclaim"}))
+        << "the heap is asked with the radio's own memory back in it";
+    EXPECT_EQ(owed.memory(), Memory::Lent) << "it waits, with nothing given up";
+  }
+
+  // No radio: the page made ready in the write buffer stays there.
+  DisplayWithRadio display{.steps = &steps};
+  SecondTry owed;
+  owed.owe(3, *whole, /*mayRelease=*/true);
+  steps.clear();
+  EXPECT_EQ(owed.memoryNow(display, showPage, heapForLend), std::optional(Memory::Lent));
+  EXPECT_EQ(steps, (Steps{"heap"}));
+  room = false;
+  EXPECT_EQ(owed.memoryNow(display, showPage, heapForLend), std::optional(Memory::Released));
+  owed.owe(3, *whole, /*mayRelease=*/false);
+  EXPECT_EQ(owed.memoryNow(display, showPage, heapForLend), std::nullopt) << "a board that keeps the buffer waits";
+  EXPECT_TRUE(owed.owed(3));
+}
+
 TEST(ASecondTry, IsBehindAPageOnlyWhereTheFileHasIt) {
   using Target = EpubNavigationTarget;
   Book book("second_is_in", paragraphs("lead", kLeadParagraphs) + "<p id=\"early\">here</p>" + kTable +

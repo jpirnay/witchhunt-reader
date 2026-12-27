@@ -2147,12 +2147,18 @@ void EpubReaderActivity::yieldBackgroundBorrowToImages(const char* to) {
 }
 
 bool EpubReaderActivity::beginSecondTry(const uint32_t borrowFreeFloor) {
-  using Memory = SecondTry::Memory;
-  const bool lent = secondTry_.memory() == Memory::Lent && renderer.hasSecondaryBuffer() && !secondaryBorrowed_ &&
-                    esp_get_free_heap_size() >= borrowFreeFloor &&
-                    heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT) >=
-                        BG_BUILD_BORROW_MIN_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK;
-  if (!lent && secondTry_.memory() == Memory::Lent && !secondTry_.releaseInstead()) return false;
+  const std::optional<SecondTry::Memory> memory = secondTry_.memoryNow(
+      renderer,
+      [this] {
+        if (preRenderedPage.ready) redrawVisibleFrame();
+      },
+      [this, borrowFreeFloor] {
+        return !secondaryBorrowed_ && esp_get_free_heap_size() >= borrowFreeFloor &&
+               heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT) >=
+                   BG_BUILD_BORROW_MIN_CONTIG_HEAP_BYTES - LARGEST_FREE_BLOCK_SLACK;
+      });
+  if (!memory) return false;
+  const bool lent = *memory == SecondTry::Memory::Lent;
   if (!section->beginTry()) {
     secondTry_.drop();
     return false;

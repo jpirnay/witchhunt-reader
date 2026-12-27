@@ -372,6 +372,10 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
     page staged before is given up. A page turn or any other render ends it as it ends a borrow
     (`recoverSecondaryBufferIfNeeded()`): the build goes, the mark in the file is taken back (`Section::takeBackTry()`),
     and the chapter is tried again after the next pause.
+  - **The Bluetooth radio's buffer** (C3, a page turner connected) is asked back first (`SecondTry::memoryNow()`): with
+    neither the lent buffer nor the room a released one leaves, the try would come to nothing, and a cut chapter would
+    count as one that no memory helps. The page turner is away meanwhile, as during any other build the radio steps
+    aside for, and comes back by itself.
   - **The buffer may stay away** after a release, when something small lies in the hole. The reader then goes on without
     AA and asks again at each render, as after any build with the buffer released, but does not restart for it in that
     chapter (`noRestartSpine_`): the reader has asked for nothing.
