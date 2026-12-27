@@ -2,7 +2,7 @@
   "name": "SaxParser",
   "version": "1.0.0",
   "build": {
-    "srcFilter": ["+<SaxParserYxml.cpp>", "+<yxml.c>"],
+    "srcFilter": ["+<SaxParserYxml.cpp>", "+<HtmlEntities.cpp>", "+<yxml.c>"],
     "includeDir": "."
   }
 }

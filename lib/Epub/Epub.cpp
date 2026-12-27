@@ -246,7 +246,7 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
   bookMetadata.coverItemHref = opfParser.coverItemHref;
   bookMetadata.series = opfParser.series;
   bookMetadata.seriesIndex = opfParser.seriesIndex;
-  bookMetadata.description = opfParser.description;
+  bookMetadata.description = std::move(opfParser.description);
   bookMetadata.primaryAuthor = opfParser.primaryAuthor;
   bookMetadata.authorSort = opfParser.authorSort;
   bookMetadata.isbn = opfParser.isbn;
@@ -468,7 +468,7 @@ bool Epub::parseTocNcxFile(const bool writePageList) const {
   return true;
 }
 
-bool Epub::parseTocNavFile() const {
+bool Epub::parseTocNavFile(const bool writePageList) const {
   // the nav file should have been specified in the content.opf file (EPUB 3)
   if (tocNavItem.empty()) {
     LOG_DBG("EBP", "No nav file specified");
@@ -479,7 +479,7 @@ bool Epub::parseTocNavFile() const {
 
   size_t navSize = 0;
   if (!getItemSize(tocNavItem, &navSize)) {
-    Storage.remove((getCachePath() + "/pagelist.bin").c_str());
+    if (writePageList) Storage.remove((getCachePath() + "/pagelist.bin").c_str());
     return false;
   }
 
@@ -487,23 +487,25 @@ bool Epub::parseTocNavFile() const {
   // and the HTMLX nav file will have hrefs relative to itself
   const std::string navContentBasePath = tocNavItem.substr(0, tocNavItem.find_last_of('/') + 1);
   // Stream <nav epub:type="page-list"> entries straight to pagelist.bin (see PageListSink).
-  PageListSink navPageListSink(getCachePath());
-  TocNavParser navParser(navContentBasePath, navSize, bookMetadataCache.get(), &navPageListSink);
+  std::optional<PageListSink> navPageListSink;
+  if (writePageList) navPageListSink.emplace(getCachePath());
+  TocNavParser navParser(navContentBasePath, navSize, bookMetadataCache.get(),
+                         navPageListSink ? &*navPageListSink : nullptr);
 
   if (!navParser.setup()) {
     LOG_ERR("EBP", "Could not setup toc nav parser");
-    navPageListSink.discard();
+    if (navPageListSink) navPageListSink->discard();
     return false;
   }
 
   if (!readItemContentsToStream(tocNavItem, navParser, 1024)) {
     LOG_ERR("EBP", "Could not stream toc nav data");
-    navPageListSink.discard();
+    if (navPageListSink) navPageListSink->discard();
     return false;
   }
 
   // Flush u16 count + close pagelist.bin (or remove it if no entries were streamed).
-  navPageListSink.finalize();
+  if (navPageListSink) navPageListSink->finalize();
 
   LOG_DBG("EBP", "Parsed TOC nav items");
   return true;
@@ -1195,6 +1197,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
           // but are still referenced by HTML files - discover and parse them too
           allNamed = discoverCssFilesFromZip();
         }
+        std::string().swap(bookMetadataCache->coreMetadata.description);  // read here for the stylesheets alone
         if (sheetsKnown) {
           parseCssFiles(allNamed);
           // Invalidate section caches so they are rebuilt with the new CSS. Not when the stylesheets did not compile
@@ -1304,9 +1307,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     } else {
       LOG_DBG("EBP", "Falling back to NCX TOC");
     }
-    // The page list stays the nav's: an NCX tried against a parsed nav must not replace or remove
-    // the nav's pagelist.bin.
-    const bool ncxParsed = parseTocNcxFile(/*writePageList=*/!tocParsed);
+    // A page list of the nav's stays: an NCX tried against a parsed nav must not replace or remove
+    // its pagelist.bin.
+    const bool navHasPageList = tocParsed && Storage.exists((getCachePath() + "/pagelist.bin").c_str());
+    const bool ncxParsed = parseTocNcxFile(/*writePageList=*/!navHasPageList);
     const int ncxMappedCount = bookMetadataCache->getTocMappedCount();
     if (toc_fallback::shouldAdoptNcx(tocParsed, navMappedCount, ncxParsed, ncxMappedCount)) {
       if (tocParsed) {
@@ -1320,7 +1324,8 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         LOG_ERR("EBP", "Could not reset TOC temp output to restore the nav TOC");
         return false;
       }
-      tocParsed = parseTocNavFile();
+      // The page list stays, the nav's of the first time or the NCX's where the nav has none.
+      tocParsed = parseTocNavFile(/*writePageList=*/false);
     }
   }
 
@@ -1448,7 +1453,7 @@ void Epub::applyMetadataSidecar() const {
   if (!sidecar.language.empty()) md.language = sidecar.language;
   if (!sidecar.series.empty()) md.series = sidecar.series;
   if (!sidecar.seriesIndex.empty()) md.seriesIndex = sidecar.seriesIndex;
-  if (!sidecar.description.empty()) md.description = sidecar.description;
+  // The description is read when it is asked for (getDescription()).
   if (!sidecar.isbn.empty()) md.isbn = sidecar.isbn;
   if (!sidecar.asin.empty()) md.asin = sidecar.asin;
   LOG_DBG("EBP", "Applied metadata sidecar for %s", filepath.c_str());
@@ -1548,6 +1553,7 @@ bool Epub::loadForCover(BuildArena* scratch) {
     g_coverMemo = CoverMetadataMemo{};
     g_coverMemo.path = filepath;
     g_coverMemo.size = memoKey;
+    std::string().swap(bookMetadataCache->coreMetadata.description);  // no cover needs it
     g_coverMemo.meta = bookMetadataCache->coreMetadata;
     g_coverMemo.valid = true;
   }
@@ -1726,12 +1732,14 @@ const std::string& Epub::getSeriesIndex() const {
   return bookMetadataCache->coreMetadata.seriesIndex;
 }
 
-const std::string& Epub::getDescription() const {
-  static std::string blank;
-  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
-    return blank;
+std::string Epub::getDescription() const {
+  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  MetadataSidecarFields sidecar;
+  if (MetadataSidecar::read(filepath, sidecar) == MetadataSidecar::Result::Read && !sidecar.description.empty()) {
+    return std::move(sidecar.description);
   }
-  return bookMetadataCache->coreMetadata.description;
+  if (!bookMetadataCache->coreMetadata.description.empty()) return bookMetadataCache->coreMetadata.description;
+  return bookMetadataCache->readDescription();
 }
 
 std::string Epub::getCoverBmpPath(bool cropped) const {

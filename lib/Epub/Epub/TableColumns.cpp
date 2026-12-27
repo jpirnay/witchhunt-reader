@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <Logging.h>
+#include <SaxParser/HtmlEntities.h>
 #include <Utf8.h>
 
 #include <algorithm>
@@ -15,7 +16,6 @@
 #include "CjkPunctuation.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
-#include "htmlEntities.h"
 
 namespace {
 

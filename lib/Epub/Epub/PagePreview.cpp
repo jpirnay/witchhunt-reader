@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <Logging.h>
+#include <SaxParser/HtmlEntities.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -9,7 +10,6 @@
 #include <iterator>
 
 #include "VisibleText.h"
-#include "htmlEntities.h"
 
 namespace {
 // Within this of the page the file is read byte by byte. More than an entity is long (SaxParser withholds one until its

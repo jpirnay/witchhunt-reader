@@ -51,9 +51,9 @@ const char* localName(const char* name) {
 }
 
 // The shape of spine item `spine`, Other too for one the layout's parser would stop in. The scanner alone follows the
-// tags and not their names, and no reference: it took "<h2>Chapter 1 & more</h2>" for a heading, and the build that
-// laid it out with the next file ended at the '&', without a word of the chapter. False when it could not be read or
-// checked.
+// tags and not their names, and no stray "<": it took "<h2>Chapter 1 < more</h2>" for a heading, and the build that
+// laid it out with the next file ended at the second '<', without a word of the chapter. False when it could not be
+// read or checked.
 bool shapeOf(const Epub& epub, const int spine, const size_t inflatedSize, BuildArena* scratch, Shape& shape) {
   constexpr auto kProfile = SaxParser::Profile::Lean;  // the same parse, the attributes not kept
   const size_t stateBytes = SaxParser::stateBytes(kProfile);

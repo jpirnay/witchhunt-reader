@@ -194,4 +194,30 @@ TEST_F(BookBinIntegrityTest, APassWithOneRefusedWriteFails) {
   EXPECT_FALSE(cache.endContentOpfPass());
 }
 
+// One screen shows the description, and the book is open for hours: it stays on the card until it is asked for.
+TEST_F(BookBinIntegrityTest, TheDescriptionIsReadWhenItIsAskedFor) {
+  const std::string text = std::string(4000, 'd') + "end";
+  {
+    BookMetadataCache cache(cacheDir_);
+    writePasses(cache, 4);
+    BookMetadataCache::BookMetadata m = metadata();
+    m.description = text;
+    m.pageProgression = PageProgression::Rtl;  // the field behind it
+    ASSERT_TRUE(cache.buildBookBin(book_.path, m));
+  }
+  BookMetadataCache cache(cacheDir_);
+  EXPECT_EQ(cache.readDescription(), "") << "nothing loaded";
+  ASSERT_TRUE(cache.load());
+  EXPECT_TRUE(cache.coreMetadata.description.empty());
+  EXPECT_EQ(cache.coreMetadata.pageProgression, PageProgression::Rtl);
+  EXPECT_EQ(cache.readDescription(), text);
+  EXPECT_EQ(cache.getTocEntry(3).title, "Chapter 3") << "the open book's own reads go on where they were";
+
+  std::error_code ec;
+  fs::remove(bookBin(), ec);
+  if (!ec) {
+    EXPECT_EQ(cache.readDescription(), "");
+  }
+}
+
 }  // namespace

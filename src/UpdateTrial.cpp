@@ -37,6 +37,16 @@ bool readOwnEntry(Record& record) {
          (own.ota_state == ota_boot::kOtaImgPendingVerify || own.ota_state == ota_boot::kOtaImgNew);
 }
 
+// The running app's entry as confirmed. Not by esp_ota_mark_app_valid_cancel_rollback(), which maps the record: on a C3
+// a reader's font can hold the last free map page from Home on, laid out when a smaller firmware left more of them. The
+// update would stay unconfirmed however long it ran, and the next reset undo it.
+bool writeConfirmed() {
+  Record record;
+  if (!readOwnEntry(record)) return false;
+  record.entries[record.active].ota_state = ota_boot::kOtaImgValid;
+  return ota_boot::writeEntry(record, record.active);
+}
+
 // The entry back to "not yet started", so the bootloader starts the update once more. How often is kept in the entry's
 // label, which nothing else reads and its CRC does not cover: one byte set to 0 each time. Only clears bits, so no
 // erase, and a power loss in between leaves a readable entry.
@@ -71,7 +81,7 @@ void begin() {
   if (esp_register_shutdown_handler(&forgive) != ESP_OK) {
     // Every restart of our own would count as a crash then.
     LOG_ERR("UPD", "no free shutdown handler: update confirmed without a trial");
-    esp_ota_mark_app_valid_cancel_rollback();
+    writeConfirmed();
     return;
   }
   state = State::Open;
@@ -81,7 +91,7 @@ bool running() { return state == State::Open; }
 
 void confirm() {
   if (state != State::Open) return;
-  if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) {
+  if (!writeConfirmed()) {
     LOG_ERR("UPD", "the update could not be confirmed");
     state = State::Unconfirmed;
     return;
