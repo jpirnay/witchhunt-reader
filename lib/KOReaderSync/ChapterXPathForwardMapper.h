@@ -4,6 +4,7 @@
 #include <Epub.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace ChapterXPathIndexerInternal {
@@ -18,5 +19,9 @@ std::string findXPathForProgressInternal(const std::shared_ptr<Epub>& epub, int 
 // text node. Empty when the offset is past the chapter's text or the parse fails. `scratch`: PassScratch.
 std::string findXPathForVisibleOffsetInternal(const std::shared_ptr<Epub>& epub, int spineIndex, uint32_t visibleOffset,
                                               BuildArena* scratch = nullptr);
+
+// See ChapterXPathIndexer::shareOfVisibleOffset().
+std::optional<ProgressPpb> shareOfVisibleOffsetInternal(const std::shared_ptr<Epub>& epub, int spineIndex,
+                                                        uint32_t visibleOffset);
 
 }  // namespace ChapterXPathIndexerInternal

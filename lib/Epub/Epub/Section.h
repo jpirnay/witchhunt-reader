@@ -76,9 +76,10 @@ class Section {
   // See layoutFingerprint(). 0 until a load or a build names the variant, and again once the cache is cleared.
   uint32_t layoutFingerprint_ = 0;
   bool truncatedCache = false;
-  // The pages end where the heap ran out, or where the chapter's text could not be read on (isCutForHeap). Persisted in
-  // the status byte (kStatusCutForHeap).
+  // The pages end where the heap ran out, where the chapter's text could not be read on, or at another stop that is not
+  // the book's (isCutForHeap). Persisted in the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
+  bool triedAgain_ = false;   // so it was, and the chapter has been built again since (noteCutTry)
   bool cardRefused_ = false;  // see cardRefused()
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
@@ -259,10 +260,14 @@ class Section {
   // instead of holding every anchor in RAM until finalize. See
   // ChapterHtmlSlimParser::setAnchorSpillPath for why.
   std::string getAnchorSpillPath() const;
-  // The same for the printed-page labels (ChapterHtmlSlimParser::setPageLabelSpillPath).
+  // The same for the marks of printed pages (ChapterHtmlSlimParser::setPageLabelSpillPath).
   std::string getPageLabelSpillPath() const;
   // Appends the spill at `spillPath` to the open section file `out`, verbatim.
   static bool copySpill(serialization::BufferedFileWriter& out, const std::string& spillPath);
+  // Appends the ids or the numbers of the chapter's printed pages, `count` of them, each with the page its mark is on.
+  enum class PrintedPageText : uint8_t { Id, Label };
+  bool copyPrintedPages(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor,
+                        PrintedPageText what, uint16_t count) const;
   // Computes the image base path for extract images related to this specific section variant
   // Directory prefix for extracted source images. Content-keyed by the caller (see
   // ChapterHtmlSlimParser), so one extraction serves every layout variant.
@@ -535,9 +540,22 @@ class Section {
   void warmAllImageCaches(int xOffset, int yOffset, bool forceLoad, bool monochromeOutput = true,
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
-  // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
-  // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
-  // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
+  // What ended the pages before the chapter's text.
+  enum class Cut : uint8_t {
+    None,
+    Memory,     // the heap ran out, the text could not be read on, or anything else but the two below; also built
+                // again to no avail, where isCutForHeap() is false
+    PageLimit,  // it has more pages than a section may (Page::MAX_PAGES_PER_SECTION)
+    Markup,     // an error in the book, which every build and every setting ends at
+  };
+  Cut cut() const;
+  // The text goes on after the last page: that one is no end of the chapter, nor of the book. Not said of an error in
+  // the book: how much is behind it nobody can tell, often nothing, and there is no way to more.
+  bool endsBeforeItsText() const;
+  // True when the last build, or the loaded cache's, left the chapter truncated and another can get further: the heap
+  // ran out, the text could not be read to the end (a card error), or an arena build could not go on where one on the
+  // heap can (ChapterHtmlSlimParser::anotherBuildCanGoOn()); and no rebuild of that file was tried. A chapter cut by
+  // its own markup, or by the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
   // True when the last build ended without a file because the card did not take what it wrote: a full card, or a
   // failing one. pageCount is 0 then, as for a chapter with nothing in it, and this is what tells the two apart.

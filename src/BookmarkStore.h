@@ -85,6 +85,7 @@ class BookmarkStore {
 
     if (!writable) {
       LOG_ERR("BKM", "Not saving over a file that could not be read");
+      FailedSaves::note();
       return;
     }
 

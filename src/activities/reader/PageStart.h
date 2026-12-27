@@ -7,9 +7,9 @@
 
 // How a page starts, for the search of its place in the chapter (PagePreviewFinder).
 struct PageStart {
+  // Starts::LinePicture: the picture stands before the words of the page's first line. Or after them, for a line can
+  // read from the right.
   PagePreviewFinder::Starts starts = PagePreviewFinder::Starts::Other;
-  // Its first line has a small picture before its words. Or after them, for a line can read from the right.
-  bool linePicture = false;
 
   PageStart() = default;
   explicit PageStart(const Page& page) {
@@ -20,7 +20,7 @@ struct PageStart {
       if (line != nullptr) {
         // The pictures of a line come right after it.
         if (kind != TAG_PageImage || !static_cast<const PageImage&>(*element).isInLine()) return;
-        if (isBesideWords(*line, element->xPos)) linePicture = true;
+        if (isBesideWords(*line, element->xPos)) starts = PagePreviewFinder::Starts::LinePicture;
         continue;
       }
       if (kind == TAG_PageTable) starts = PagePreviewFinder::Starts::Table;
@@ -32,7 +32,9 @@ struct PageStart {
 
   // The place found is after the picture the page's first line begins with: laid out from there, the page would not
   // have it.
-  bool losesPicture(const PagePreview& found) const { return linePicture && found.afterLinePicture; }
+  bool losesPicture(const PagePreview& found) const {
+    return starts == PagePreviewFinder::Starts::LinePicture && found.afterLinePicture;
+  }
 
  private:
   static bool isBesideWords(const PageLine& line, const int x) {

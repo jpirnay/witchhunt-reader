@@ -46,6 +46,7 @@
 #include "../css/StyleMemo.h"
 #include "ChapterPageList.h"
 #include "Epub/VisibleText.h"
+#include "PrintedPageMark.h"
 
 // Page, PageImage and PageLine all come from ../Page.h above.
 class GfxRenderer;
@@ -655,7 +656,9 @@ class ChapterHtmlSlimParser final : public Print {
     std::string alt;  // capped as ImageBlock caps it
   };
   std::vector<PendingLineImage> pendingLineImages_;
-  uint16_t nextLineImageId_ = 1;
+  uint16_t nextImageId_ = 1;
+  // The number of a picture that is placed later than it is read: in its line, its paragraph or its table's row.
+  uint16_t nextImageId() { return std::exchange(nextImageId_, nextImageId_ == UINT16_MAX ? 1 : nextImageId_ + 1); }
   // The records a long-block split triggered by line images left (the split keeps the last line): the next waits for
   // kLineImageRegrowth more, as the token split waits for kSplitRegrowth.
   size_t lineImagesKeptAtSplit_ = 0;
@@ -869,6 +872,7 @@ class ChapterHtmlSlimParser final : public Print {
     std::string path;  // its entry in the EPUB
     std::string alt;
     ImageDimensions size = {0, 0};  // the picture's own
+    uint16_t id = 0;                // nextImageId()
   };
   struct BufferedTableCell {
     std::unique_ptr<ParsedText> text;
@@ -1200,13 +1204,36 @@ class ChapterHtmlSlimParser final : public Print {
   ChapterPageList pageList_;
   bool topOfFilePageLabelEmitted = false;  // pageList_.startLabel()
 
-  // The printed-page labels found, each with the page it is on: written to a file as they come, for a chapter that is
-  // the whole book has one for each printed page. The file is made at the first.
+  // The marks of printed pages, their numbers and ids: written to a file as they come, for a chapter that is the whole
+  // book has one for each printed page. The file is made at the first.
   std::string pageLabelSpillPath_;
   FsFile pageLabelSpill_;
   uint16_t pageLabelCount_ = 0;
+  uint16_t printedPageIdCount_ = 0;
   bool pageLabelsLost_ = false;  // the card refused one: the chapter goes without
   void losePageLabels();
+  // A printed page starts with what is shown behind its mark. So the mark waits for it: for text, which says where in
+  // the chapter it stands, past any the book hides (the number itself, as a rule), or for a picture, which says on
+  // which page. In the text's order, and written in it.
+  struct WaitingMark {
+    PrintedPageMark mark;
+    uint16_t image = kNoImage;  // the picture that is to follow it (nextImageId())
+    bool placed = false;
+  };
+  static constexpr uint16_t kNoImage = 0;
+  // As many as the pictures a paragraph holds back. Past it the first goes by the text it stands in.
+  static constexpr size_t kMaxWaitingMarks = 16;
+  std::vector<WaitingMark> waitingMarks_;
+  void addPrintedPage(std::string label, std::string id);
+  void placeMarksAtText(const char* s, int len, uint32_t offset, bool source);
+  // The marks before a picture that is placed later, in its line or its row.
+  void holdMarksForImage(uint16_t image);
+  // `image` is about to be placed on the page in hand: kNoImage where it is placed as it is read.
+  void placeMarksAtImage(uint16_t image);
+  void writePlacedMarks();
+  void writeMark(const PrintedPageMark& mark);
+  // lookupAnchorInActiveBuild() for the id of a mark.
+  bool lookupPrintedPageInActiveBuild(const std::string& id, uint16_t& page);
 
   // Paragraph index tracking for XPath-to-page lookup table.
   // Counts <p> sibling indices (1-based, matching XPath convention) during page building.
@@ -1271,7 +1298,6 @@ class ChapterHtmlSlimParser final : public Print {
   // The markup has an error and no more of it is read (endAtParseError). Not streamFailed, after which nothing is laid
   // out: the text before the error is the chapter's.
   bool parseError_ = false;
-  bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
@@ -1400,19 +1426,26 @@ class ChapterHtmlSlimParser final : public Print {
   // in at its end tag. An element nested past the eighth, or whose opener a run of held controls has no room for
   // (kMaxHeldControlBytes), inserts nothing, neither opener nor closer. Where a paragraph ends, the open ones are spent
   // (count 0): the next paragraph gets no closer whose opener it does not hold. Where a <br> or a <pre> newline starts
-  // the next block within the same elements, they open its text again (startNewTextBlockWithinElements).
+  // the next block within the same elements, or text follows a block that stood in them, they open its text again
+  // (startNewTextBlockWithinElements). Not the text of a block in the element, which is none of its lines.
   struct BidiEdge {
     int16_t depth = 0;
-    uint8_t count = 0;  // closers still to go in; 0 once spent
+    int16_t blockDepth = 0;  // of the outermost block open in the element; 0: none, the text here is its own
+    uint8_t count = 0;       // closers still to go in; 0 once spent
     uint8_t openerCount = 0;
     uint16_t openers[2] = {};  // in the order they went in
     uint32_t closers[2] = {};  // in the order they go in
   };
   BidiEdge bidiEdges_[kMaxFlowEntries] = {};
   uint8_t bidiEdgeCount_ = 0;
-  // startNewTextBlock for a <br> or a <pre> newline, which splits a block, not the elements open in it: the open
-  // elements' markup goes on, outermost first, at the new block's start. An edge whose openers the held run has no room
-  // for is spent, and every edge inside it with it.
+  // A block starts at the current depth, in the open elements (BidiEdge::blockDepth). closeBidiEdges sees its end.
+  void enterBlockInBidiEdges();
+  // The markup of the open elements whose own text goes on here, held for its first word, outermost first. They are
+  // spent before (dropHeldBidiControls). An edge whose openers the held run has no room for stays so, and every edge
+  // inside it with it.
+  void reopenBidiEdges();
+  // startNewTextBlock for a <br> or a <pre> newline, which splits a block, not the elements open in it, and for text
+  // after a block that stood in them: their markup goes on at the new block's start.
   void startNewTextBlockWithinElements(const BlockStyle& blockStyle);
   // The style of the block a kept line feed starts (a <pre>'s): the next line of the paragraph it splits. It keeps that
   // block's style but for what CSS gives a block once: its top and bottom spacing (the bottom is held for the end tag)
@@ -1599,6 +1632,14 @@ class ChapterHtmlSlimParser final : public Print {
   int lineTokensSoFar() const;
   bool closeEndsLine(const char* name) const;
   void markLineStart();
+  // Where a block closes, the depth of the element around it: text that comes there without a block of its own
+  // (<div><p>a</p> b</div>) is a paragraph in that element. -1 once a block starts, and after a float or a block the
+  // book shows in the line, which the text goes on beside.
+  int looseTextOwnerDepth_ = -1;
+  int inlineBlockDepth_ = INT_MAX;  // the outermost open block with display: inline
+  // Before such text's first word, and a picture in its line: false where the build cannot go on.
+  bool startLooseText();
+  BlockStyle looseTextStyle() const;
   // The current block's own font-size is body-relative (rem/px/pt): its size then ignores the
   // sizes of the inline containers it sits in. Set where a block or heading starts, cleared when
   // it ends, as the single block-style slot did before blocks went onto the style stack.
@@ -1751,7 +1792,7 @@ class ChapterHtmlSlimParser final : public Print {
   // `elementDepth`: the depth of the element whose picture it is.
   void placeBackgroundImage(const std::string& resolvedPath, int elementDepth);
   // Place an already-built ImageBlock as a centered, full-width block element, page-breaking if needed.
-  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image);
+  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image, uint16_t imageId = kNoImage);
   // An image whose page element (ImageBlock, PageImage, the page) the heap could not hold is dropped. That says no more
   // about the image than a refused header read does: the same chapter built with more headroom places it. So it takes
   // the same latch, and the section is rebuilt as for a refused header (imageHeaderDegraded()) instead of being cached
@@ -1763,7 +1804,7 @@ class ChapterHtmlSlimParser final : public Print {
   // linkHash: the link the image is inside (PageImage::linkHash).
   bool placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
                                   const std::string& alt, int displayWidth, int displayHeight, ImageMargins margins,
-                                  uint32_t visibleOffset, uint32_t linkHash = 0);
+                                  uint32_t visibleOffset, uint32_t linkHash = 0, uint16_t imageId = kNoImage);
   // Whether an <img> of this style and display size is set in its line (PendingLineImage): at most kLineImageMaxLines
   // of the paragraph's lines tall (across them: in a vertical section the size is the content frame's, the image
   // turned), or at most kColumnImageMaxLines of them along a column; not floated or made a block by the book, and not
@@ -1889,7 +1930,6 @@ class ChapterHtmlSlimParser final : public Print {
   // Take a pending page break (pageBreakPending_): emit the page if anything is on it. Called
   // where the content before the break has been laid out and the next is about to be placed.
   void applyPendingPageBreak();
-  void recordPageBreakLabel(const std::string& label);
   // Attach the pending inline float image to `bs` and place it on the current page, below the ones before it.
   // Clears pendingInlineImage_ on return.  No-op if pendingInlineImage_ is not active.
   void attachPendingFloatImage(BlockStyle& bs);
@@ -1977,9 +2017,13 @@ class ChapterHtmlSlimParser final : public Print {
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }
-  // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
-  // stop that comes at the same place every time (broken markup, a chapter past the page limit).
-  [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }
+  // The parse stopped where another build need not: the heap refused it something, the card did not read on, or what an
+  // arena build keeps in its block was in the way, which a build on the heap does not have. False for the stops that
+  // come at the same place every time, and they are the ones named here: an error in the markup (parseError_) and the
+  // page limit. Any other counts as one that may pass, or a chapter that can be had whole stays cut for good.
+  [[nodiscard]] bool anotherBuildCanGoOn() const {
+    return streamFailed && (capOverflowFlags_ & kCapPagesPerSection) == 0;
+  }
   // True when at least one image was dropped to alt text because the heap gate refused its
   // header read, or dropped because the heap could not hold its page element — a transient
   // condition, unlike an unreadable or unsupported image. The pages are usable but incomplete,
@@ -2081,11 +2125,13 @@ class ChapterHtmlSlimParser final : public Print {
     if (pendingLineImages_.empty()) std::vector<PendingLineImage>().swap(pendingLineImages_);
   }
   const std::string& getAnchorSpillPath() const { return anchorSpillPath; }
-  // Where the printed-page labels go while the chapter is laid out, in the section file's own encoding. The file is
-  // there only where hasPageLabelSpill(), and whole after the parse. Without a path none are recorded.
+  // Where the marks of printed pages go while the chapter is laid out (PrintedPageMark). The file is there only where
+  // hasPageLabelSpill(), and whole after the parse. Without a path none are recorded.
   void setPageLabelSpillPath(std::string path) { pageLabelSpillPath_ = std::move(path); }
   uint16_t pageLabelCount() const { return pageLabelCount_; }
-  bool hasPageLabelSpill() const { return pageLabelCount_ > 0 || pageLabelsLost_; }
+  // The marks with an id, which getAnchorCount() leaves out.
+  uint16_t printedPageIdCount() const { return printedPageIdCount_; }
+  bool hasPageLabelSpill() const { return pageLabelCount_ > 0 || printedPageIdCount_ > 0 || pageLabelsLost_; }
   // The page `offset` falls on, once a later page starts past it: until then a page still to come may hold it.
   bool lookupVisibleOffsetInActiveBuild(uint32_t offset, uint16_t& page) const;
   // The other way round: where `page` starts. False for a page not laid out yet, or still without its first element.
