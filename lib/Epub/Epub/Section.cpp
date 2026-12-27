@@ -330,6 +330,9 @@ constexpr uint32_t kSize = kParagraphLut + sizeof(uint32_t);
 //   the CSS resolver skipped lookups, because of the heap at build time (memory audit 2026-09,
 //   F3: "four refusals bake a degraded result into a cache with nothing to trigger a rebuild").
 //   Same policy as the image bit: the reader rebuilds once per spine per session on entry.
+//   In a file laid out without the book's style, kStatusCssDegraded says that a build with it was tried, and got no
+//   memory (BuildState::styleLeftOut) or did not come to its end (Section::noteStyleTry). Without the bit it is the
+//   file of a reader who had the style switched off.
 constexpr uint8_t kStatusParseComplete = 1 << 0;
 constexpr uint8_t kStatusImageHeaderDegraded = 1 << 1;
 constexpr uint8_t kStatusTableRowDegraded = 1 << 2;
@@ -1089,7 +1092,8 @@ bool Section::loadSectionFile(const BuildParams& p) {
     imageHeaderDegraded_ = (fileStatus & kStatusImageHeaderDegraded) != 0;
     tableRowDegraded_ = (fileStatus & kStatusTableRowDegraded) != 0;
     shapingDegraded_ = (fileStatus & kStatusShapingDegraded) != 0;
-    cssLowHeapDegraded_ = (fileStatus & kStatusCssDegraded) != 0;
+    // Left out for want of memory is no loss to a reader who wants the chapter without the style.
+    cssLowHeapDegraded_ = (fileStatus & kStatusCssDegraded) != 0 && p.embeddedStyle;
     simplified_ = (fileStatus & kStatusSimplified) != 0;
     vertical_ = (fileStatus & kStatusVertical) != 0;
   }
@@ -1214,19 +1218,29 @@ bool Section::clearCache() {
   return true;
 }
 
+bool Section::markFile(const uint8_t set, const uint8_t clear) {
+  if (file) file.close();  // the next page load opens it again
+  FsFile marked;
+  if (!Storage.openFileForUpdate("SCT", filePath, marked)) return false;
+  uint8_t status = 0;
+  bool ok = marked.seek(header::kParseComplete) && marked.read(&status, sizeof(status)) == sizeof(status);
+  status = static_cast<uint8_t>((status & ~clear) | set);
+  ok = ok && marked.seek(header::kParseComplete) && marked.write(&status, sizeof(status)) == sizeof(status);
+  return marked.close() && ok;
+}
+
+void Section::noteStyleTry() {
+  if (!embeddedStyleFallback || cssLowHeapDegraded_) return;
+  if (markFile(kStatusCssDegraded, 0)) {
+    cssLowHeapDegraded_ = true;
+  } else {
+    LOG_ERR("SCT", "spine=%d: cannot mark the file without the book's style as tried", spineIndex);
+  }
+}
+
 bool Section::rebuildBesideCut() {
   if (!cutForHeap_ || embeddedStyleFallback) return false;
-  if (file) file.close();  // the next page load opens it again
-  FsFile cut;
-  bool marked = false;
-  if (Storage.openFileForUpdate("SCT", filePath, cut)) {
-    uint8_t status = 0;
-    marked = cut.seek(header::kParseComplete) && cut.read(&status, sizeof(status)) == sizeof(status);
-    status &= static_cast<uint8_t>(~kStatusCutForHeap);
-    marked = marked && cut.seek(header::kParseComplete) && cut.write(&status, sizeof(status)) == sizeof(status);
-    marked = cut.close() && marked;
-  }
-  if (!marked) {
+  if (!markFile(0, kStatusCutForHeap)) {
     LOG_ERR("SCT", "spine=%d: cannot mark the cut file as tried; not building the chapter again", spineIndex);
     return false;
   }
@@ -1619,6 +1633,9 @@ struct Section::BuildState {
   // downgrade. Lets stepSectionBuild detect a stale partial build (variant changed)
   // without a heap-forced no-CSS build reading as a mismatch against its own request.
   uint32_t requestedHash = 0;
+  // The book's style was asked for, and this build goes without it: the heap gate refused it, or the build with it got
+  // no page.
+  bool styleLeftOut = false;
   // True once the between-phases step has run: note previews resolved and the layout parser
   // initialised. runBuildParse is re-entered on every slice, so without this the resolve would
   // re-scan the whole spine each time phase (b) yielded.
@@ -2590,6 +2607,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     cssLowHeapDegraded_ =
         st.cssUnscoped || (!st.cssParser->isArenaResident() && st.cssParser->getResolveStats().lowHeapSkips > 0);
   }
+  embeddedStyleFallback = st.styleLeftOut;
+  if (st.styleLeftOut) cssLowHeapDegraded_ = true;
   st.parseMs += millis() - sliceStart;
   if (st.arena) st.laneParse = static_cast<uint32_t>(st.arena->laneHighWater());
   SCT_TRACE_HEAP(spineIndex, "after_parse");
@@ -2987,6 +3006,8 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   buildState_->params = p;
   buildState_->progressFn = progressFn;
   buildState_->requestedHash = requestedHash;
+  // All that `p` can differ in from what was asked for is the style.
+  buildState_->styleLeftOut = calculatePropertyHash(p) != requestedHash;
   buildState_->totalStartMs = millis();
 
   // A refusal in setup after the file is open has already torn the state down (abortSectionBuild); reset is then a
@@ -3061,9 +3082,9 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
 
     buildState_.reset();
     if (fin != BuildPhaseResult::Done) return BuildStep::Failed;
-    // Recorded under the variant the reader asked for (requestedHash), also when the no-CSS
-    // restart above produced it. A degraded build is left out: Background-B discards those for a
-    // clean rebuild, and one the reader keeps is recorded when it is next loaded.
+    // Recorded under the variant the reader asked for (requestedHash). A degraded build is left out, one without the
+    // book's style too: Background-B discards those for a clean rebuild, and one the reader keeps is recorded when it
+    // is next loaded.
     if (!imageHeaderDegraded_ && !tableRowDegraded_ && !shapingDegraded_ && !cssLowHeapDegraded_ &&
         !footnotePreviewsUnresolved_) {
       recordPageCount(requestedHash);

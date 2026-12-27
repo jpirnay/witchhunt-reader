@@ -2212,7 +2212,9 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
       backgroundSection_ = std::make_unique<Section>(epub, targetSpine, renderer);
       const Section::BuildParams p = makeSectionBuildParams();
       const bool cached = backgroundSection_->loadSectionFile(p);
-      if (cached && !backgroundSection_->isEmbeddedStyleFallback()) {
+      // One left without the book's style for want of memory is left to the reader's entry, as every file whose build
+      // ran short is.
+      if (cached && !ChapterRebuilds::wantsStyle(*backgroundSection_, /*isDue=*/false)) {
         backgroundWindowPagesBuilt_ += backgroundSection_->pageCount;  // already-built runway counts toward the budget
         backgroundSection_.reset();
         backgroundBuildState_ = BackgroundBuildState::Settled;
@@ -5999,13 +6001,15 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   // file it has: should that build fail, the pages it had are still there to read. It takes no input
   // meanwhile, so the card remembers the try, and later sessions open what there is at once.
   bool cutRebuild = false;
-  if (cacheHit && chapterRebuilds_.due(*section, currentSpineIndex)) {
+  const bool rebuildDue = cacheHit && chapterRebuilds_.due(*section, currentSpineIndex);
+  if (rebuildDue) {
     LOG_INF("ERS", "Section %d: cached %s; rebuilding once", currentSpineIndex,
-            section->isCutForHeap()            ? "cut off where the heap or a read failed"
-            : section->isImageHeaderDegraded() ? "without images the heap could not size"
-            : section->isTableRowDegraded()    ? "with a table row demoted to paragraphs"
-            : section->isShapingDegraded()     ? "with a run laid out unshaped, or words not split or not bolded"
-                                               : "with CSS lookups skipped");
+            section->isCutForHeap()              ? "cut off where the heap or a read failed"
+            : section->isEmbeddedStyleFallback() ? "without the book's style"
+            : section->isImageHeaderDegraded()   ? "without images the heap could not size"
+            : section->isTableRowDegraded()      ? "with a table row demoted to paragraphs"
+            : section->isShapingDegraded()       ? "with a run laid out unshaped, or words not split or not bolded"
+                                                 : "with CSS lookups skipped");
     if (section->isCutForHeap()) {
       if (navTarget.pinToText(*section, currentSpineIndex)) {
         pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // no more recent than this page
@@ -6015,7 +6019,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       cutRebuild = section->rebuildBesideCut();
       if (cutRebuild) forceBlockingBuildSpine_ = currentSpineIndex;
       cacheHit = !cutRebuild;
-    } else {
+    } else if (!section->isEmbeddedStyleFallback()) {  // that one is another file, and stays until the build is through
       section->clearCache();
       cacheHit = false;
     }
@@ -6028,7 +6032,8 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             currentSpineIndex);
   }
 
-  const bool cssFallbackRebuild = cacheHit && section->isEmbeddedStyleFallback();
+  const bool cssFallbackRebuild = cacheHit && ChapterRebuilds::wantsStyle(*section, rebuildDue);
+  if (cssFallbackRebuild) section->noteStyleTry();
   const bool needBuild = resumeBackgroundBuild || !cacheHit || cssFallbackRebuild;
   // The decisive fact for wake-latency work: a probe that hits means the section cost is a
   // LUT read, a miss means a full rebuild sits between the wake and the page. Recorded as
@@ -6380,7 +6385,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   lastRenderStats.sectionLoadMs = millis() - sectionStart;
 
   // Built just now with what memory there is: coming back to it this session would only cost the same build again.
-  if (section->isCutForHeap()) chapterRebuilds_.note(currentSpineIndex);
+  if (section->isCutForHeap() || section->isEmbeddedStyleFallback()) chapterRebuilds_.note(currentSpineIndex);
 
   if (section->isTruncatedCache() && currentSpineIndex != lastWarnedTruncatedSpineIndex) {
     lastWarnedTruncatedSpineIndex = currentSpineIndex;

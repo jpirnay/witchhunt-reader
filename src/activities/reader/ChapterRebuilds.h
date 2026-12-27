@@ -25,6 +25,13 @@ class ChapterRebuilds {
     return lessThanTheBook && note(spine);
   }
 
+  // Whether the loaded `section`, laid out without the book's style, is built again with it. At once where the reader
+  // has switched the style on since; where it was tried and there was no memory for it, only as one that is due
+  // (`isDue`, what due() said of it): with a style that never fits the reader waited at every entry.
+  static bool wantsStyle(const Section& section, const bool isDue) {
+    return section.isEmbeddedStyleFallback() && (isDue || !section.isCssLowHeapDegraded());
+  }
+
   // The chapter has had its build. False when it had one before, or the list is full.
   bool note(const int spine) {
     const auto end = spines_.begin() + count_;

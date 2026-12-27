@@ -5,6 +5,7 @@
 // fault of its own (broken markup) is left as it is: it would end at the same place every time.
 #include <Arduino.h>
 #include <HalStorage.h>
+#include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -512,4 +513,132 @@ TEST(CutChapterRebuild, BookmarksStayOnTheirPagesWhenTheChapterGetsLonger) {
   for (uint16_t pg = 0; pg < section->pageCount; ++pg) {
     EXPECT_EQ(store.has(0, pg), pg < cutPages) << "page " << pg;
   }
+}
+
+// A chapter the heap had no room for with the book's style is laid out without it, and was built again with the style
+// at every entry, the reader waiting each time. The same file comes from a reader who had the style switched off, and
+// has to get it at once when it is switched on.
+namespace {
+
+Section::BuildParams withStyle() {
+  Section::BuildParams p = pages();
+  p.embeddedStyle = true;
+  return p;
+}
+
+// The chapter as it is built with `p` when the style's memory is not there.
+void buildShortOfMemory(Book& book, const Section::BuildParams& p) {
+  const HostLargestFreeBlock tight(12 * 1024 - 64);  // under Section's gate for a style, enough for all the rest
+  const auto section = book.section();
+  ASSERT_TRUE(section->createSectionFile(p, {}, /*skipEviction=*/true));
+  ASSERT_FALSE(section->isTruncatedCache());
+  EXPECT_EQ(section->isEmbeddedStyleFallback(), p.embeddedStyle);
+  EXPECT_EQ(section->isCssLowHeapDegraded(), p.embeddedStyle);
+}
+
+// What the reader does with the chapter when it is entered: whether it builds it with the style.
+bool entered(Book& book, ChapterRebuilds& session, const Section::BuildParams& p) {
+  const auto section = book.section();
+  EXPECT_TRUE(section->loadSectionFile(p));
+  return ChapterRebuilds::wantsStyle(*section, session.due(*section, 0));
+}
+
+}  // namespace
+
+TEST(ChapterWithoutStyle, OneTheHeapHadNoRoomForIsBuiltOnceASession) {
+  Book book("style_no_room");
+  buildShortOfMemory(book, withStyle());
+  const auto files = book.sectionFiles();
+  for (int session = 0; session < 3; ++session) {
+    ChapterRebuilds rebuilds;
+    EXPECT_TRUE(entered(book, rebuilds, withStyle()));
+    buildShortOfMemory(book, withStyle());  // and again it did not fit
+    EXPECT_EQ(book.sectionFiles(), files);
+    EXPECT_FALSE(entered(book, rebuilds, withStyle()));
+    EXPECT_FALSE(entered(book, rebuilds, withStyle()));
+  }
+}
+
+TEST(ChapterWithoutStyle, WithRoomForItTheChapterGetsItsStyle) {
+  Book book("style_fits_later");
+  buildShortOfMemory(book, withStyle());
+  {
+    const auto section = book.section();
+    ASSERT_TRUE(section->loadSectionFile(withStyle()));
+    ASSERT_TRUE(section->createSectionFile(withStyle(), {}, /*skipEviction=*/true));
+    EXPECT_FALSE(section->isEmbeddedStyleFallback()) << "it was, when it was loaded";
+    EXPECT_FALSE(section->isCssLowHeapDegraded());
+  }
+  const auto later = book.section();
+  ASSERT_TRUE(later->loadSectionFile(withStyle()));
+  EXPECT_FALSE(later->isEmbeddedStyleFallback());
+  EXPECT_FALSE(later->isCssLowHeapDegraded());
+}
+
+// The reader switched the style on: at once, also in a session in which the chapter has had its build. A file of an
+// older firmware looks the same, whatever left its style out: it is built once, and carries the mark from then on.
+TEST(ChapterWithoutStyle, OneFromBeforeTheMarkIsBuiltAtOnceAndThenOnceASession) {
+  Book book("style_switched_on");
+  {
+    const auto off = book.section();
+    ASSERT_TRUE(off->createSectionFile(pages(), {}, /*skipEviction=*/true));
+    EXPECT_FALSE(off->isEmbeddedStyleFallback());
+    EXPECT_FALSE(off->isCssLowHeapDegraded());
+  }
+  ChapterRebuilds rebuilds;
+  rebuilds.note(0);
+  EXPECT_TRUE(entered(book, rebuilds, withStyle()));
+  buildShortOfMemory(book, withStyle());
+  EXPECT_FALSE(entered(book, rebuilds, withStyle()));
+  ChapterRebuilds next;
+  EXPECT_TRUE(entered(book, next, withStyle()));
+  EXPECT_FALSE(entered(book, next, withStyle()));
+}
+
+// Both at once: the style did not fit, and the reader has it switched off. Nothing is missing from the chapter then,
+// and it is not built again. Switched on again, the chapter is what it was: one whose style did not fit.
+TEST(ChapterWithoutStyle, SwitchedOffAndOnAgainItIsNotBuiltAtEveryEntry) {
+  Book book("style_off_and_on");
+  buildShortOfMemory(book, withStyle());
+  ChapterRebuilds rebuilds;
+  {
+    const auto off = book.section();
+    ASSERT_TRUE(off->loadSectionFile(pages()));
+    EXPECT_FALSE(off->isEmbeddedStyleFallback());
+    EXPECT_FALSE(off->isCssLowHeapDegraded());
+    EXPECT_FALSE(rebuilds.due(*off, 0));
+  }
+  EXPECT_FALSE(entered(book, rebuilds, pages()));
+  EXPECT_TRUE(entered(book, rebuilds, withStyle()));
+  EXPECT_FALSE(entered(book, rebuilds, withStyle()));
+  // Laid out anew while it is switched off, the file is the reader's again: with the style at the next switch.
+  buildShortOfMemory(book, pages());
+  EXPECT_TRUE(entered(book, rebuilds, withStyle()));
+}
+
+// The try is on the card before it starts: a build with style that comes to nothing, or never ends, is not begun at
+// every entry either. The pages without style stay.
+TEST(ChapterWithoutStyle, ATryThatNeverEndedCounts) {
+  Book book("style_never_ended");
+  uint16_t plainPages = 0;
+  {
+    const auto off = book.section();
+    ASSERT_TRUE(off->createSectionFile(pages(), {}, /*skipEviction=*/true));
+    plainPages = off->pageCount;
+  }
+  {
+    const auto section = book.section();
+    ASSERT_TRUE(section->loadSectionFile(withStyle()));
+    ASSERT_FALSE(section->isCssLowHeapDegraded());
+    section->noteStyleTry();
+    EXPECT_TRUE(section->isCssLowHeapDegraded());
+  }
+  ChapterRebuilds rebuilds;
+  EXPECT_TRUE(entered(book, rebuilds, withStyle()));
+  EXPECT_FALSE(entered(book, rebuilds, withStyle()));
+  const auto later = book.section();
+  ASSERT_TRUE(later->loadSectionFile(withStyle()));
+  EXPECT_EQ(later->pageCount, plainPages);
+  EXPECT_FALSE(later->isTruncatedCache());
+  EXPECT_NE(lastWord(*later), "no page");
 }

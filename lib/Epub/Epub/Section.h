@@ -119,6 +119,8 @@ class Section {
 
   // What clearCache() does short of removing the file.
   void dropLayout();
+  // Changes the status byte of the loaded file on the card. False when the card does not take it.
+  bool markFile(uint8_t set, uint8_t clear);
   // Records this spine's page count in the book's SpinePageIndex under `requestedHash`. No-op for
   // a truncated or empty section.
   void recordPageCount(uint32_t requestedHash) const;
@@ -374,6 +376,10 @@ class Section {
   // hold opens at once the next time, also after a build that crashed. False, and the section as loaded, when the card
   // does not take the mark, or for the no-CSS fallback, which the reader builds again in any case.
   bool rebuildBesideCut();
+  // Before the loaded file, laid out without the book's style (isEmbeddedStyleFallback()), is built again with it:
+  // marks it as one whose style did not fit (isCssLowHeapDegraded()). The build with style has a file of its own, which
+  // is the one loaded from then on; without it, also after a crash, the style is not tried at every entry.
+  void noteStyleTry();
   // Ends what rebuildBesideCut() began, once the build has (`built`: what it returned). A chapter that came out whole,
   // or got further, takes the cut one's place: true. One that got further and is cut again may be tried again, later.
   // Otherwise the new file goes, the section is empty and the cut one is there to be loaded again: false. So it is with
@@ -500,10 +506,13 @@ class Section {
   // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
   // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
+  // The chapter was laid out without the book's style, which is asked for. Two ways lead to such a file: the reader had
+  // the style switched off, or a build with it was tried and there was no memory for it. Of the second one
+  // isCssLowHeapDegraded() is true as well.
   bool isEmbeddedStyleFallback() const { return embeddedStyleFallback; }
   // True when the last build's CSS resolution hit low-heap skips (styles silently
   // missing from the cached pages), or when the loaded cache was written by such a build.
-  // Also when the heap refused the build the book's stylesheet table, which left it unscoped.
+  // Also when the heap refused the build the book's stylesheet table, which left it unscoped, or the style as a whole.
   bool isCssLowHeapDegraded() const { return cssLowHeapDegraded_; }
   // True when this section's layout takes in the heading file before it at the top of its first page (HeadingCarry):
   // the answer its load or build took. The reader reads it (a star on that file is this first page's) rather than ask
