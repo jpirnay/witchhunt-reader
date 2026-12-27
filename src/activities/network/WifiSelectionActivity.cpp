@@ -857,8 +857,9 @@ void WifiSelectionActivity::checkConnectionStatus() {
 
     // Only probe for a captive portal on a network that is not saved: one the user just typed the password of, or an
     // open one, where a login page is most likely. A saved network is one we've reached the internet on before, so the
-    // probe can only waste a full HTTP timeout (~5 s, blocking the loop) when DNS/upstream is slow. The store is asked
-    // too, because a saved open network picked from the list does not count as a saved password (selectNetwork()).
+    // probe can only waste time there. It blocks the loop: up to 5 s for the connection and 5 s for the answer, after a
+    // name lookup with retries of its own. The store is asked too, because a saved open network picked from the list
+    // does not count as a saved password (selectNetwork()).
     const bool passwordTyped = !usedSavedPassword && !enteredPassword.empty();
     const bool openAndNotSaved =
         !usedSavedPassword && enteredPassword.empty() && !WIFI_STORE.hasSavedCredential(selectedSSID);
