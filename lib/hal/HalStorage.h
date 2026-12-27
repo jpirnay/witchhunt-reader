@@ -107,7 +107,16 @@ class HalStorage {
   Found lookUpSaved(const char* path);
   bool remove(const char* path);
   bool rename(const char* oldPath, const char* newPath);
-  bool rmdir(const char* path);
+  bool rmdir(const char* path) { return removeFolder(path) == FolderRemoval::Removed; }
+  // rmdir(), and why the folder stayed. A power cut in the middle of a rename can leave a folder by two names, which
+  // both show its files. This takes the one name and leaves the files to the other, so whoever deletes a folder with
+  // what is in it asks this first, for every folder on the way down.
+  enum class FolderRemoval : uint8_t {
+    Removed,
+    NotEmpty,  // it has no other name: what is in it may be deleted
+    Failed,    // no folder, or a card error, which says nothing about its files: another name may have them
+  };
+  FolderRemoval removeFolder(const char* path);
   // Whether two paths name one file or folder. FAT compares names without case, so
   // "/Books/a.epub" and "/books/A.EPUB" are the same file, which comparing the strings misses.
   // False when either cannot be opened, `same` then false as well.

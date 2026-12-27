@@ -355,7 +355,13 @@ bool FileIndex::scanDirectory(const char* dirPath, AcceptFn accept, uint32_t& si
     }
     maybeYield(yieldCounter);
   }
+  // Ended by the card, not by the folder: neither a check of the index there is nor the count for a new one.
+  const bool whole = !root.listingCut();
   root.close();
+  if (!whole) {
+    LOG_ERR("FIDX", "%s not read to its end", dirPath);
+    return false;
+  }
 
   signature = sig;
   return true;
@@ -663,6 +669,7 @@ bool FileIndex::build(const char* dirPath, SortMode sortMode, AcceptFn accept, u
         bs.run[bs.runUsed++] = run;
         maybeYield(bs.yieldCounter);
       }
+      ok = ok && !root.listingCut();
       root.close();
     }
   }

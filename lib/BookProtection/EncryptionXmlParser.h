@@ -38,8 +38,8 @@ class EncryptionXmlParser final : public Print {
   bool setup();
   size_t write(uint8_t b) override { return write(&b, 1); }
   size_t write(const uint8_t* buffer, size_t size) override;
-  // Ends the document: false when it was malformed, cut short, a URI did not fit the parser, or the
-  // visitor stopped it.
+  // Ends the document: false when it was malformed, cut short, the URI of an encrypted entry was empty
+  // or did not fit the parser, or the visitor stopped it.
   bool finish();
 
  private:
@@ -60,5 +60,8 @@ class EncryptionXmlParser final : public Print {
   uint32_t plainSize_ = 0;
   char uri_[URI_CAPACITY] = {};
   size_t uriLen_ = 0;
+  bool uriUsable_ = true;
+
+  bool encrypted_ = false;  // an entry encrypted with AES-CBC was seen
   bool failed_ = false;
 };

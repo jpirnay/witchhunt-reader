@@ -9,7 +9,8 @@
 //   * File Manager: a picked file over WebSocket (START line) and over HTTP (multipart filename);
 //     a dropped folder's mkdir and destination; New folder; Rename (whose path, the card's own
 //     name, must stay as it is, and which opens with the name before its extension selected);
-//     the clash check against an NFD name already on the card;
+//     the clash check against an NFD name already on the card, and what goes up when the folder
+//     cannot be listed for it;
 //   * Font Manager: a .cpfont upload's filename and the family taken from it;
 //   * Plugins: the names of the files of a plugin installed from a zip.
 //
@@ -71,7 +72,8 @@ function response(status, body) {
 }
 
 // Loads a page with fakes in place of the network, installed before its scripts run, which then run
-// as in a browser (external scripts are not fetched). `card` maps a folder to its /api/files listing;
+// as in a browser (external scripts are not fetched). `card` maps a folder to its /api/files listing, or to a
+// function that answers the request;
 // `answer(url, init)` may answer any other request (undefined: 404). `ws` is 'ok', 'refused' (by the server) or
 // 'blocked' (by the browser, which throws for a ws:// address on an HTTPS page).
 function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () => undefined, ws = 'ok' } = {}) {
@@ -81,7 +83,10 @@ function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () =>
     w.fetch = async (u, init = {}) => {
       sent.requests.push({ url: String(u), init });
       const listing = String(u).match(/^\/api\/files\?path=([^&]*)/);
-      if (listing) return response(200, card[decodeURIComponent(listing[1])] || []);
+      if (listing) {
+        const held = card[decodeURIComponent(listing[1])] || [];
+        return typeof held === 'function' ? held() : response(200, held);
+      }
       return answer(String(u), init) || response(404, '');
     };
     w.WebSocket = class {
@@ -239,6 +244,30 @@ console.log('- File Manager uploads');
     clash: 'replace',
   });
   check(!page.sent.requests.some((r) => r.url === '/rename'), 'Replace renames nothing when the card has the name in NFC');
+  page.dom.window.close();
+}
+
+{
+  // The reader ends a listing it cannot complete as a broken transfer, or is out of memory. Which names are taken is
+  // unknown then, and the reader overwrites what it holds.
+  const broken = { ok: true, status: 200, statusText: 'OK', json: async () => { throw new TypeError('network error'); } };
+  for (const [what, answer] of [['breaks off', broken], ['is refused', response(503, 'Low memory')]]) {
+    const page = await uploadThroughFilesPage('book.epub', { card: { '/': () => answer } });
+    check(page.sent.sockets.length === 0 && page.sent.xhrs.length === 0, `nothing goes up while the folder's list ${what}`);
+    const banner = page.w.document.getElementById('failedFilesList').textContent;
+    check(/book\.epub/.test(banner), 'the file is among the failed ones');
+    check(/could not be listed/.test(banner), 'with the reason');
+    page.dom.window.close();
+  }
+}
+{
+  // A list that comes at the second attempt: the upload goes on, and still asks about the name it found.
+  let asked = 0;
+  const page = await uploadThroughFilesPage('book.epub', {
+    card: { '/': () => (++asked === 2 ? response(503, 'Low memory') : response(200, [{ name: 'book.epub', isDirectory: false }])) },
+    clash: 'keep',
+  });
+  same(page.sent.sockets[0] && page.sent.sockets[0].start, 'START:book (2).epub:10:/', 'a list refused once is asked for again');
   page.dom.window.close();
 }
 

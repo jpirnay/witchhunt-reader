@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -173,6 +174,52 @@ TEST_F(BookProtectionTest, PlainBooks) {
   EXPECT_FALSE(ZipFile::isProtected(book_));
 }
 
+// A plain book lists its obfuscated fonts here too. The address of one that names nothing, or that the parser does not
+// hold, made such a book count as protected, and it did not open.
+TEST_F(BookProtectionTest, AnObfuscatedFontsAddressMakesNoBookProtected) {
+  for (const std::string& uri : {std::string("OEBPS/100%.otf"), std::string("OEBPS/a%2.otf"), std::string(),
+                                 "OEBPS/" + std::string(600, 'f') + ".otf",      // more than the parser holds
+                                 "OEBPS/" + std::string(3000, 'f') + ".otf"}) {  // more than SaxParser holds
+    SCOPED_TRACE(uri);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{uri, kFontObfuscation}})},
+               {"OEBPS/font.otf", "obfuscated"}});
+    EXPECT_EQ(book_protection::probeManifest(book_).status, ManifestStatus::Plain);
+    EXPECT_EQ(build(key_), ManifestStatus::Plain);
+  }
+}
+
+// A '%' that starts no escape is one of the name, as in every other address of a book.
+TEST_F(BookProtectionTest, AnEncryptedEntryKeepsThePercentSignOfItsName) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"OEBPS/100%.otf", kFontObfuscation},
+                                                        {"OEBPS/100%.xhtml", kAes128},
+                                                        {"OEBPS/5%2g%20%25.xhtml", kAes128}})},
+             {"OEBPS/100%.xhtml", encryptAes(small_.stream, key_)},
+             {"OEBPS/5%2g %.xhtml", encryptAes(css_.stream, key_)}});
+  const auto probe = book_protection::probeManifest(book_);
+  EXPECT_EQ(probe.status, ManifestStatus::Protected);
+  EXPECT_EQ(probe.entries, 2u);
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  EXPECT_EQ(readAll(zip, "OEBPS/100%.xhtml"), small_.plain);
+  EXPECT_EQ(readAll(zip, "OEBPS/5%2g %.xhtml"), css_.plain);
+}
+
+// Passed over, an encrypted entry would be shown as its ciphertext.
+TEST_F(BookProtectionTest, AnEncryptedEntryWithoutAUsableAddressFailsTheBook) {
+  for (const std::string& uri :
+       {std::string(), "OEBPS/" + std::string(600, 'c') + ".xhtml", "OEBPS/" + std::string(3000, 'c') + ".xhtml"}) {
+    SCOPED_TRACE(uri);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{"OEBPS/small.xhtml", kAes128}, {uri, kAes128}})},
+               {"OEBPS/small.xhtml", encryptAes(small_.stream, key_)}});
+    EXPECT_EQ(book_protection::probeManifest(book_).status, ManifestStatus::Failed);
+    EXPECT_EQ(build(key_), ManifestStatus::Failed);
+  }
+}
+
 TEST_F(BookProtectionTest, AdobeBookReadsBack) {
   writeAdobeBook();
   ASSERT_EQ(build(key_), ManifestStatus::Protected);
@@ -220,6 +267,45 @@ TEST_F(BookProtectionTest, ManifestPinsTheContent) {
   EXPECT_EQ(book_protection::openManifest(manifest_, fingerprint_, longKey.data(), longKey.size(), &protection),
             ManifestStatus::Failed);
   EXPECT_FALSE(protection);
+}
+
+// A card that does not give the archive's directory says nothing about encryption.xml. "Plain", written down, has the
+// book laid out from its ciphertext at every later open.
+TEST_F(BookProtectionTest, ACardErrorIsNoPlainBook) {
+  writeAdobeBook();
+  uint32_t directory = 0;
+  {
+    ZipFile zip(book_);
+    ASSERT_NE(zip.loadDetails(), nullptr);
+    directory = zip.details().centralDirOffset;
+  }
+  HalFile::failReadAt = directory;
+  const auto probe = book_protection::probeManifest(book_).status;
+  const auto built = build(key_);
+  HalFile::failReadAt = -1;
+  EXPECT_EQ(probe, ManifestStatus::Failed);
+  EXPECT_EQ(built, ManifestStatus::Failed);
+  EXPECT_FALSE(std::filesystem::exists(manifest_));
+
+  EXPECT_EQ(build(key_), ManifestStatus::Protected);
+}
+
+// Version 1 of a record that says "plain" was also written after such an error: the book is asked again.
+TEST_F(BookProtectionTest, AnOldPlainRecordIsNotTrusted) {
+  writeBook({{"mimetype", "application/epub+zip"}, {"OEBPS/content.opf", "<package/>"}});
+  ASSERT_EQ(build(key_), ManifestStatus::Plain);
+  std::unique_ptr<ZipFile::Protection> protection;
+  const auto open = [&] {
+    return book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection);
+  };
+  EXPECT_EQ(open(), ManifestStatus::Plain);
+  {
+    std::fstream record(manifest_, std::ios::in | std::ios::out | std::ios::binary);
+    record.seekp(4);  // the version, behind the magic
+    const uint16_t old = 1;
+    record.write(reinterpret_cast<const char*>(&old), sizeof(old));
+  }
+  EXPECT_EQ(open(), ManifestStatus::Missing);
 }
 
 // A wrong key does not inflate: the build fails, writes nothing and leaves nothing registered.

@@ -134,7 +134,7 @@ bool hasEquivalentLink(const OpdsEntry& entry, const OpdsAcquisitionLink& candid
 }
 
 bool addLink(OpdsEntry& entry, OpdsAcquisitionLink link) {
-  if (hasEquivalentLink(entry, link)) return false;
+  if (hasEquivalentLink(entry, link) || entry.acquisitionLinks.size() >= MAX_LINKS) return false;
   entry.type = OpdsEntryType::BOOK;
   if (entry.acquisitionLinks.empty()) {
     entry.href = link.href;

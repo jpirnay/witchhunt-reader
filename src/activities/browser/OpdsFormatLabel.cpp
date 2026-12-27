@@ -1,5 +1,7 @@
 #include "OpdsFormatLabel.h"
 
+#include <OpdsAcquisition.h>
+
 #include <algorithm>
 #include <iterator>
 
@@ -121,5 +123,6 @@ std::vector<std::string> buildOpdsFormatSelectionLabels(const std::vector<OpdsAc
   for (size_t i = 0; i < acquisitionLinks.size(); i++) {
     labels.push_back(buildDuplicateAwareLabel(acquisitionLinks[i], acquisitionLinks, hostnames, i));
   }
+  if (labels.size() >= OpdsAcquisition::MAX_LINKS) labels.back() += " ...";  // the catalog may have named more
   return labels;
 }

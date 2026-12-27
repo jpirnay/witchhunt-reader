@@ -14,11 +14,13 @@ are not yet.
 
 - **A window of an index file on the card:** `FileIndex` (`lib/FileIndex/`) for a folder of 64 entries or more, and
   `RecentBooksStore::rowsBefore()` for the recent books, 16 rows at a time.
+- **Paths or numbers written as they are found, read back by row:** `FoundPaths` and `FoundRows`
+  (`src/activities/home/FoundRows.h`), the searches of the file browser.
 - **Hits written as they are found, read back by number:** `BookSearch::HitFile`
   (`lib/Epub/Epub/BookSearchHitFile.h`), records of one size, the search of an open book.
 - **A long answer over Wi-Fi without holding it:** `ChunkedJsonArray`, used by the web server's lists.
 
 ## What is not worth lifting
 
-The folder search (1,024 matches), the search of an open book (1,000 hits), the recent books (100) and the count on a
-folder's card (999) stay: each says on screen that there is more, or is meant to be that long.
+The search of an open book (1,000 hits), the recent books (100) and the count on a folder's card (999) stay: each says
+on screen that there is more, or is meant to be that long.

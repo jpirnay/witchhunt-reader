@@ -46,7 +46,11 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
+constexpr uint8_t SECTION_FILE_VERSION = 163;  // v163: a printed page's number and id are on the page of what follows
+                                               // its mark;
+                                               // v162: a tag keeps its attributes when a value holds an entity, and a
+                                               // chapter does not end at an '&' or a number it could not read;
+                                               // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
                                                // where the bool was) and a paragraph all its floats, each
                                                // below the one before; a table and a rule start below a
                                                // float; <q> has its marks; a table's cells take Bionic
@@ -366,8 +370,10 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   kStatusShapingDegraded: a shaped-script run was laid out as code points (no memory for it, or the font could not
 //   shape it), or as IndicReorder's form because its font's face was refused its memory, or, for want of
 //   memory, a word of any script was not split at a line's end (ParsedText::hyphenateWordAtIndex) or words were left
-//   without Bionic Reading's bold starts (applyBionicReadingTransform); the reader rebuilds once per spine per session,
-//   as for the table-row bit. Also set for a file one of whose pages did not load (Section::noteUnreadablePage).
+//   without Bionic Reading's bold starts (applyBionicReadingTransform), or note texts were left out that memory or the
+//   card did not give (footnotePreviewsUnresolved_; all eight bits are taken, and the answer is the same); the reader
+//   rebuilds once per spine per session, as for the table-row bit. Also set for a file one of whose pages did not load
+//   (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
 //   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
 //   to its end (Section::isCutForHeap). The reader
@@ -400,6 +406,9 @@ struct KeptLayout {
   uint8_t status = 0;
   uint32_t reach = 0;   // the visible text before its last page; of a whole one it is not asked for
   bool unread = false;  // there is a file, and the card does not give what it says
+  // Note texts were left out. Known of a layout just built only: a file has one bit for this and for words left
+  // unshaped (kStatusShapingDegraded).
+  bool withoutNotes = false;
 
   bool whole() const { return (status & kStatusParseComplete) != 0; }
   // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
@@ -411,10 +420,11 @@ struct KeptLayout {
   // Whether this one, just built, is no worse a chapter than `there`. Only one that nothing is better than takes the
   // place of an unread one. Of two that are cut short, the text tells which got further: with the book's style and
   // without it a page holds more or less of it. One the heap cut at the same place is worse: it would ask for the build
-  // again that `there` may have had (kStatusCutForHeap).
+  // again that `there` may have had (kStatusCutForHeap). One without its notes replaces no whole one: that may have
+  // them, whatever its bits say.
   bool mayReplace(const KeptLayout& there, const bool withStyle) const {
     if (there.unread) return whole() && losses(withStyle) == 0;
-    if (there.whole()) return whole() && (losses(withStyle) & ~there.losses(withStyle)) == 0;
+    if (there.whole()) return whole() && !withoutNotes && (losses(withStyle) & ~there.losses(withStyle)) == 0;
     if (whole()) return true;
     if (reach != there.reach) return reach > there.reach;
     return pages > there.pages || (pages == there.pages && (status & kStatusCutForHeap) == 0);
@@ -879,6 +889,39 @@ bool Section::copySpill(serialization::BufferedFileWriter& out, const std::strin
     return false;
   }
   const bool ok = serialization::copyBytes(in, out, static_cast<uint32_t>(in.size()));
+  in.close();
+  return ok;
+}
+
+bool Section::copyPrintedPages(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor,
+                               const PrintedPageText what, uint16_t count) const {
+  if (count == 0) return true;
+  FsFile in;
+  if (!Storage.openFileForRead("SCT", getPageLabelSpillPath(), in)) return false;
+  uint8_t window[256];
+  serialization::BufferedFileReader reader(in, window, sizeof(window));
+  const auto& starts = visitor.getParagraphLutPerPage();
+  PrintedPageMark mark;
+  uint16_t page = 0;
+  bool ok = true;
+  while (count > 0 && ok) {
+    if (!mark.read(reader)) {
+      ok = false;
+      break;
+    }
+    // In the text's order, so the page never goes back: the last that starts at the mark's place or before it.
+    if (mark.page != PrintedPageMark::kPageOfOffset) {
+      page = std::max(page, mark.page);
+    } else {
+      while (static_cast<size_t>(page) + 1 < starts.size() && starts[page + 1].visibleTextOffset <= mark.offset) ++page;
+    }
+    const std::string& text = what == PrintedPageText::Id ? mark.id : mark.label;
+    if (text.empty()) continue;
+    // The entries of the two maps: an id and its page, a page and its number.
+    ok = what == PrintedPageText::Id ? out.writeString(text) && out.writePod(page)
+                                     : out.writePod(page) && out.writeString(text);
+    --count;
+  }
   in.close();
   return ok;
 }
@@ -2520,8 +2563,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
           // that some notes in THIS build stay plain markers until the spine is built again.
           // Deliberately not fatal: a chapter that renders with unexpanded markers is worth far
           // more to the reader than a chapter that fails. Latched so a background caller can
-          // throw the result away instead, since nothing would ever rebuild it — the cache is
-          // keyed "previews on" either way.
+          // throw the result away instead, and written into the file, so that the reader builds one
+          // it kept once more — the cache is keyed "previews on" either way.
           footnotePreviewsUnresolved_ = true;
           LOG_ERR("SCT", "Footnote previews unresolved for spine %d; markers stay plain in this build", spineIndex);
         }
@@ -2904,7 +2947,9 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // recorded in. Normally one of the two is empty -- everything spills, or (if the spill would
   // not open) everything is resident -- but writing both unconditionally means the map is right
   // even if a build ever splits between them, rather than silently dropping one side.
-  out.writePod(visitor.getAnchorCount());
+  const auto printedPageIds =
+      std::min(visitor.printedPageIdCount(), static_cast<uint16_t>(UINT16_MAX - visitor.getAnchorCount()));
+  out.writePod(static_cast<uint16_t>(visitor.getAnchorCount() + printedPageIds));
   const uint16_t spilled = static_cast<uint16_t>(visitor.getAnchorCount() - anchors.size());
   if (spilled > 0 && !copySpill(out, visitor.getAnchorSpillPath())) {
     // The records the count promises are not there. Anything downstream would read the printed
@@ -2918,12 +2963,13 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     out.writeString(anchor);
     out.writePod(page);
   }
+  const bool idsWritten = copyPrintedPages(out, visitor, PrintedPageText::Id, printedPageIds);
 
   // Write printed page label map for EPUB pagebreak markers.
   const uint32_t pageBreakMapOffset = out.position();
   out.writePod(visitor.pageLabelCount());
-  if (visitor.pageLabelCount() > 0 && !copySpill(out, getPageLabelSpillPath())) {
-    LOG_ERR("SCT", "Failed to copy the printed-page labels into the section cache");
+  if (!idsWritten || !copyPrintedPages(out, visitor, PrintedPageText::Label, visitor.pageLabelCount())) {
+    LOG_ERR("SCT", "Failed to copy the printed pages into the section cache");
     dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
@@ -2963,7 +3009,8 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       (parseComplete ? kStatusParseComplete : 0) | (imageHeaderDegraded_ ? kStatusImageHeaderDegraded : 0) |
       (tableRowDegraded_ ? kStatusTableRowDegraded : 0) | (cssLowHeapDegraded_ ? kStatusCssDegraded : 0) |
       (simplified_ ? kStatusSimplified : 0) | (vertical_ ? kStatusVertical : 0) |
-      (shapingDegraded_ ? kStatusShapingDegraded : 0) | (cutForHeap_ ? kStatusCutForHeap : 0);
+      (shapingDegraded_ || footnotePreviewsUnresolved_ ? kStatusShapingDegraded : 0) |
+      (cutForHeap_ ? kStatusCutForHeap : 0);
   serialization::writePod(file, status);
   serialization::writePod(file, pageCount);
   serialization::writePod(file, lutOffset);
@@ -3061,7 +3108,10 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 
 bool Section::keepBuild(const BuildState& st, const uint8_t status) {
   const auto& pageStarts = st.visitor->getParagraphLutPerPage();
-  const KeptLayout built{pageCount, status, pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset};
+  const KeptLayout built{.pages = pageCount,
+                         .status = status,
+                         .reach = pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset,
+                         .withoutNotes = footnotePreviewsUnresolved_};
   std::optional<KeptLayout> better;
 
   // The chapter in the other of the two layouts, with the book's style or without. The one with it is loaded first: cut
@@ -3487,15 +3537,17 @@ std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) 
 
 uint16_t Section::estimatedTotalPages() const {
   // No build live -> the on-disk count is exact. While building, project from how much of the
-  // XHTML has been consumed (activeBuildPercent), but never below what's already laid out. At
-  // 100% the stream is exhausted and pageCount is final. Too early (no pages / 0%) -> fall back
-  // to the watermark. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
+  // XHTML has been consumed (activeBuildPercent). At 100% the stream is exhausted and pageCount is
+  // final. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
   // ("Lazy incremental EPUB indexing").
-  if (!buildState_) return pageCount;
+  if (!buildState_ || pageCount == 0) return pageCount;
   const int pct = activeBuildPercent();
-  if (pct <= 0 || pct >= 100 || pageCount == 0) return pageCount;
-  const uint32_t projected = static_cast<uint32_t>(pageCount) * 100u / static_cast<uint32_t>(pct);
-  return projected > pageCount ? static_cast<uint16_t>(projected) : pageCount;
+  if (pct >= 100 || buildState_->inflatedSize == 0) return pageCount;
+  // Rounded up, and under 1 % taken for 1: there is text to come, so the last page so far is not the chapter's last. In
+  // the book's last chapter the status bar would say 100 % on it.
+  const auto consumed = static_cast<uint32_t>(std::max(pct, 1));
+  const uint32_t projected = (static_cast<uint32_t>(pageCount) * 100u + consumed - 1) / consumed;
+  return static_cast<uint16_t>(std::min<uint32_t>(projected, UINT16_MAX));
 }
 
 bool Section::isVertical() const {

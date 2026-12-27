@@ -56,8 +56,6 @@ class EpubImageManifest {
   // inflate ring come from a block in it, released before returning, instead of the heap.
   Resolve resolve(const std::string& epubPath, const std::string& epubEntryPath, ImageDimensions& out,
                   BuildArena* scratch = nullptr);
-  // resolve() == Resolved.
-  bool ensureResolved(const std::string& epubPath, const std::string& epubEntryPath, ImageDimensions& out);
 
   // True when at least one image is queued for the walk.
   bool hasPending() const { return pendingLive_ > 0; }
@@ -174,10 +172,10 @@ class EpubImageManifest {
   // Records the dimensions under the key; false when they could not be kept (the caller
   // still has the dimensions -- the image is answered, just not remembered).
   bool insertEntry(uint64_t key, const ImageDimensions& dims, BuildArena* scratch);
-  // `cardError`: none was found, and there may be one, which the card did not give.
-  std::optional<Record> findRecord(uint64_t key, bool& cardError);
+  std::optional<Record> findRecord(uint64_t key);
   void keepRecent(const Record& record);
-  std::optional<Record> findStored(uint64_t key, bool& cardError);
+  std::optional<Record> findStored(uint64_t key);
+  // `cardError`: none was found, and there may be one, which the card did not give.
   std::optional<Record> searchStored(uint64_t key, bool& cardError);
   // Writes images.bin anew with the added records in it. They stay in memory where that fails, and images.bin is as it
   // was.

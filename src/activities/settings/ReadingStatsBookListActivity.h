@@ -1,5 +1,7 @@
 #pragma once
 
+#include <I18n.h>
+
 #include <cstdint>
 #include <vector>
 
@@ -50,6 +52,7 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   std::vector<ReadingStatsStore::IndexEntry> index_;
   uint32_t indexSeq_ = 0;  // the history's generation index_ was taken at
   std::vector<BookReadingStats> rows_;
+  ReadingStatsStore::ReadResult rowsResult_ = ReadingStatsStore::ReadResult::Ok;  // not Ok: rows_ has only the times
   int rowsFirst_ = 0;
   // The top row a page turn in progress has set, for the onSelectionChanged() it calls; -1 otherwise.
   int pageTop_ = -1;
@@ -58,13 +61,20 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   char labelBuf_[128] = {};
   char valueBuf_[24] = {};
 
-  // A tab's order, read by prepareTab() for onTabSelected(). Loop task only.
-  ReadingStatsStore::Summary prepared_;
+  // What the list says while it has no books.
+  StrId emptyText_ = StrId::STR_READING_STATS_NO_DATA;
 
   // The history in a tab's order, without books if it cannot be read.
-  ReadingStatsStore::Summary readOrder(int slot) const;
-  // `summary` is the list from now on, and no row of it is decoded. Under the render lock.
-  void showOrder(ReadingStatsStore::Summary&& summary);
+  struct Order {
+    ReadingStatsStore::Summary summary;
+    ReadingStatsStore::ReadResult result = ReadingStatsStore::ReadResult::Ok;
+  };
+  // Read by prepareTab() for onTabSelected(). Loop task only.
+  Order prepared_;
+
+  static Order readOrder(int slot);
+  // `order` is the list from now on, and no row of it is decoded. Under the render lock.
+  void showOrder(Order&& order);
   // Reads the selected tab's order afresh and drops the decoded rows.
   void rebuildIndex();
   // Decodes the rows the next render draws, and a window either side, unless they are held.
@@ -72,7 +82,8 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   void ensureRowsFor(int selected, int windowTop);
   // The rows the last render drew, or kOpeningRows before any render has published.
   int windowRows() const;
-  // Rows [first, first + page) of the index; false when the history changed since it was taken.
-  bool readRows(int first, int page, std::vector<BookReadingStats>& rows) const;
+  // Rows [first, first + page) of the index. Stale: the history changed since it was taken. Whatever the result, `rows`
+  // has one for each; without an Ok they hold the time alone.
+  ReadingStatsStore::ReadResult readRows(int first, int page, std::vector<BookReadingStats>& rows) const;
   const BookReadingStats* rowAt(int index) const;
 };

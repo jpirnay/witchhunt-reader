@@ -199,6 +199,13 @@ class HalFile : public Print {
   static inline long failReadAt = -1;
   // How many reads failReadAt still fails before it turns itself off. -1: every one.
   static inline int failReadAtTimes = -1;
+  // A bad sector: every read that takes in a byte from the first offset up to the second fails, wherever it starts. In
+  // every file, so a test puts it behind the end of the ones it does not mean. -1 turns it off.
+  static inline long badFrom = -1;
+  static inline long badTo = -1;
+  // Counts down with each read, whatever the file. The read that brings it to 0 fails, and only that one, so a test can
+  // fail every read of a pass in turn. -1 turns it off, and it is -1 again after that read.
+  static inline long failReadIn = -1;
   // The same for seeks: every seek to exactly this offset fails, seeks elsewhere do not -- a card
   // error inside the file, where SdFat's seekSet fails when the FAT read of its cluster-chain walk
   // does. -1 turns it off.
@@ -256,7 +263,12 @@ class HalFile : public Print {
     ++calls;
     if (!fp_) return -1;
     if (unreadableFrom_ >= 0 && static_cast<long>(position() + n) > unreadableFrom_) return -1;
+    if (failReadIn > 0 && --failReadIn == 0) {
+      failReadIn = -1;
+      return -1;
+    }
     if (failReadsFrom >= 0 && ftell(fp_) >= failReadsFrom) return -1;
+    if (badFrom >= 0 && ftell(fp_) < badTo && ftell(fp_) + static_cast<long>(n) > badFrom) return -1;
     if (failReadAt >= 0 && ftell(fp_) == failReadAt) {
       if (failReadAtTimes > 0 && --failReadAtTimes == 0) {
         failReadAt = -1;
@@ -698,6 +710,12 @@ class HalStorage {
     folders_.forget(path);
     std::error_code ec;
     return std::filesystem::is_directory(path, ec) && std::filesystem::remove(path, ec);
+  }
+  enum class FolderRemoval : uint8_t { Removed, NotEmpty, Failed };
+  FolderRemoval removeFolder(const char* path) {
+    if (rmdir(path)) return FolderRemoval::Removed;
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) ? FolderRemoval::NotEmpty : FolderRemoval::Failed;
   }
   using oflag_t = int;
   // Opens as SdFat does with `flags`: created or emptied for O_CREAT | O_TRUNC, read-write for

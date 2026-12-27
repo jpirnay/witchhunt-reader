@@ -19,6 +19,7 @@ target_link_libraries(inflate_reader_host PUBLIC uzlib_host)
 add_executable(ZipEntryReaderTest
   ZipEntryReaderTest.cpp
   ZipCorruptSizeTest.cpp
+  ZipCardErrorTest.cpp
   ZipKnownEntriesTest.cpp
   ZipEncryptedEntryTest.cpp
   LoggingStub.cpp

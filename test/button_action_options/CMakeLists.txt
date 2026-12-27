@@ -4,6 +4,7 @@ set_source_files_properties(${I18N_GENERATED_STRINGS} PROPERTIES GENERATED TRUE)
 
 add_executable(ButtonActionOptionsTest
   ButtonActionOptionsTest.cpp
+  SyncKeyTest.cpp
   ${I18N_GENERATED_STRINGS}
 )
 

@@ -184,8 +184,7 @@ bool EpubImageManifest::load(const std::string& cachePath) {
   return true;
 }
 
-std::optional<EpubImageManifest::Record> EpubImageManifest::findRecord(const uint64_t key, bool& cardError) {
-  cardError = false;
+std::optional<EpubImageManifest::Record> EpubImageManifest::findRecord(const uint64_t key) {
   Record* const last = added_.get() + addedCount_;
   const Record* const it =
       std::lower_bound(added_.get(), last, key, [](const Record& r, const uint64_t k) { return keyOf(r) < k; });
@@ -193,7 +192,7 @@ std::optional<EpubImageManifest::Record> EpubImageManifest::findRecord(const uin
   for (uint8_t i = 0; i < recentCount_; ++i) {
     if (keyOf(recent_[i]) == key) return recent_[i];
   }
-  const auto found = findStored(key, cardError);
+  const auto found = findStored(key);
   if (found) keepRecent(*found);
   return found;
 }
@@ -206,13 +205,12 @@ void EpubImageManifest::keepRecent(const Record& record) {
   recentCount_ = std::min<uint8_t>(recentCount_ + 1, kRecentRecords);
 }
 
-std::optional<EpubImageManifest::Record> EpubImageManifest::findStored(const uint64_t key, bool& cardError) {
+std::optional<EpubImageManifest::Record> EpubImageManifest::findStored(const uint64_t key) {
   if (storedCount_ == 0) return std::nullopt;
   // A card that failed for a moment is asked once more. Given up, the picture's header is read anew from the EPUB.
   for (int attempt = 0; attempt < 2; ++attempt) {
-    cardError = true;
     if (!stored_ && !Storage.openFileForRead("IMF", cachePath_ + kImagesBinFile, stored_)) continue;
-    cardError = false;
+    bool cardError = false;
     const auto found = searchStored(key, cardError);
     if (!cardError) return found;
     stored_.close();
@@ -254,8 +252,7 @@ std::optional<EpubImageManifest::Record> EpubImageManifest::searchStored(const u
 }
 
 bool EpubImageManifest::find(const std::string& epubEntryPath, ImageDimensions& out) {
-  bool cardError = false;
-  const auto r = findRecord(keyFor(epubEntryPath), cardError);
+  const auto r = findRecord(keyFor(epubEntryPath));
   if (!r) return false;
   out.width = r->width;
   out.height = r->height;
@@ -336,11 +333,6 @@ bool EpubImageManifest::mergeAdded(BuildArena* const scratch) {
   return true;
 }
 
-bool EpubImageManifest::ensureResolved(const std::string& epubPath, const std::string& epubEntryPath,
-                                       ImageDimensions& out) {
-  return resolve(epubPath, epubEntryPath, out) == Resolve::Resolved;
-}
-
 bool EpubImageManifest::openResolveZip(const std::string& epubPath) {
   // Reuse a single ZipFile across misses: it caches the EOCD details and a sequential
   // central-directory cursor in its members, so consecutive image lookups resume the scan
@@ -371,8 +363,7 @@ bool EpubImageManifest::openResolveZip(const std::string& epubPath) {
 EpubImageManifest::Resolve EpubImageManifest::resolve(const std::string& epubPath, const std::string& epubEntryPath,
                                                       ImageDimensions& out, BuildArena* scratch) {
   const uint64_t key = keyFor(epubEntryPath);
-  bool cardError = false;
-  if (const auto r = findRecord(key, cardError)) {
+  if (const auto r = findRecord(key)) {
     out.width = r->width;
     out.height = r->height;
     return Resolve::Resolved;
@@ -385,9 +376,9 @@ EpubImageManifest::Resolve EpubImageManifest::resolve(const std::string& epubPat
   ZipFile& zf = *resolveZip_;
 
   ZipFile::FileStatSlim stat = {};
-  if (!zf.loadFileStatSlim(epubEntryPath.c_str(), &stat)) {
+  if (const ZipFile::Lookup listed = zf.lookUp(epubEntryPath.c_str(), &stat); listed != ZipFile::Lookup::Found) {
     LOG_DBG("IMF", "resolve: entry not found: %s", epubEntryPath.c_str());
-    return cardError ? Resolve::Deferred : Resolve::Unreadable;
+    return listed == ZipFile::Lookup::NotThere ? Resolve::Unreadable : Resolve::Deferred;
   }
 
   // Probe-window read: kHeaderBufSize (the ~8 KB task stack cannot hold it) for the duration of
@@ -583,8 +574,7 @@ size_t EpubImageManifest::resolvePending(BuildArena* walkArena, const std::strin
     ++kept;
   };
   while (readPending(in, key, stat)) {
-    bool cardError = false;
-    if (findRecord(key, cardError)) continue;  // resolved inline earlier: dead record
+    if (findRecord(key)) continue;  // resolved inline earlier: dead record
     // Largest-free-block readings land a few bytes under the round number (allocator
     // bookkeeping), so the heap budget sits just under what the allocator reports.
     const uint32_t maxAlloc = ESP.getMaxAllocHeap();
