@@ -79,7 +79,7 @@ class Section {
   // The pages end where the heap ran out, where the chapter's text could not be read on, or at another stop that is not
   // the book's (isCutForHeap). Persisted in the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
-  bool triedAgain_ = false;  // so it was, and the chapter has been built again since (noteCutTry)
+  bool triedAgain_ = false;   // so it was, and the chapter has been built again since (noteCutTry)
   bool cardRefused_ = false;  // see cardRefused()
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
