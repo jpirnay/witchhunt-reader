@@ -965,6 +965,44 @@ TEST(StarredPages, OneThatFindsNoPageLeavesTheOthersTheirTurn) {
   }
 }
 
+// In a chapter that was cut short no star behind the cut finds a page. All of them were looked up in one go, at every
+// show of the chapter, with the reader waiting: one page's lookup is a few milliseconds on a reader.
+TEST(StarredPages, ManyThatFindNoPageAreLookedAtAFewAtATime) {
+  const OpenedBook book("test_wrapped_paragraphs.epub");
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section section(book.epub, kSpine, renderer);
+  ASSERT_TRUE(section.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(section.loadSectionFile(layoutB()));
+  BookmarkStore store;
+  ASSERT_NO_FATAL_FAILURE(starElsewhere(store, book, section, kSpine, {1}, true));
+  const auto star = starsOf(store).at(0);
+  constexpr size_t kStars = 600;
+  const std::string path = bookmark_file::starsPath(book.epub->getCachePath());
+  ASSERT_TRUE(bookmark_file::replaceFile("TST", path, [&](bookmark_file::CardOut& to) {
+    bookmark_file::StarWriter file(to, path, kStars);
+    for (size_t i = 0; i < kStars; ++i) {
+      file.add(Bookmark{star.bookmark.spineIndex, star.bookmark.pageNumber, "star " + std::to_string(i)}, star.anchor);
+    }
+    return file.finish();
+  }));
+  store.load(book.epub->getCachePath());
+  ASSERT_EQ(store.count(), kStars);
+  ASSERT_NO_FATAL_FAILURE(cutPageTable(book, section));
+
+  const host_clock::Ticking tick(5);
+  size_t from = 0;
+  int calls = 0;
+  for (size_t before = 0; StarAnchoring::settleSome(store, section, kSpine, from) == StarAnchoring::Settled::LookOn;
+       before = from) {
+    ASSERT_GT(from, before) << "each goes on where the last one stopped";
+    ++calls;
+  }
+  EXPECT_GT(calls, 1);
+  EXPECT_LT(calls, 60);
+  EXPECT_EQ(from, kStars) << "every one had its turn";
+}
+
 // It is due at every look, and each time a whole new file was written, only to be thrown away.
 TEST(StarredPages, OneThatFindsNoPageCostsNoFile) {
   const OpenedBook book("test_wrapped_paragraphs.epub");

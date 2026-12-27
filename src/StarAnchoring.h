@@ -38,9 +38,16 @@ StarAnchor forPage(const Section& section, int page);
 
 // The part that parses nothing: `section`'s spine's stars counted in another layout whose text offset is known (or,
 // for one made while that layout was being built, the table gives, with the pictures before it) move onto the page
-// holding it, and bookmarks from older firmware are anchored where they are, their text to be named. True when anything
-// changed, on the card: of very many, the rest are for the next call. `section` must be complete: loaded, or built to
-// the end.
+// holding it, and bookmarks from older firmware are anchored where they are, their text to be named. `section` must be
+// complete: loaded, or built to the end.
+enum class Settled : uint8_t {
+  None,    // nothing left to do
+  Some,    // on the card; of very many, the rest are for the next call
+  LookOn,  // none found yet that can move, and the time for one call is up
+};
+// `from`: the star to go on with; 0 when the chapter, its layout or the bookmarks are not those of the last call.
+Settled settleSome(BookmarkStore& store, const Section& section, int spineIndex, size_t& from);
+// The same for a caller with time, from the first star on: whether anything changed.
 bool settleKnown(BookmarkStore& store, const Section& section, int spineIndex);
 
 // After store.load(): of a text file, every star without a name is owed one, a second time if need be. Many are moved

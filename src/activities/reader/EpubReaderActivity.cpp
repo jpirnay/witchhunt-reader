@@ -1597,17 +1597,21 @@ bool EpubReaderActivity::stepStarredPages() {
       return true;
     }
   }
-  const StarsSettled settled{currentSpineIndex, section->layoutFingerprint(), section->pageCount};
+  const StarUpkeep shown{currentSpineIndex, section->layoutFingerprint(), section->pageCount, bookmarkStore.count()};
+  if (!starUpkeep_.isFor(shown)) starUpkeep_ = shown;
   // What is owed is read from the card, so while the buffer is out this asks once a second, as Background-B does.
-  if (settled == starsSettledFor_ || (starsWaitForBuffer_ && millis() - starsAskedMs_ < 1000UL)) return false;
+  if (starUpkeep_.isDone || (starsWaitForBuffer_ && millis() - starsAskedMs_ < 1000UL)) return false;
   starsWaitForBuffer_ = false;
   const auto spine = static_cast<uint16_t>(currentSpineIndex);
   const auto page = static_cast<uint16_t>(section->currentPage);
   const bool wasStarred = bookmarkStore.has(spine, page);
-  if (!StarAnchoring::settleKnown(bookmarkStore, *section, currentSpineIndex)) {
+  using StarAnchoring::Settled;
+  const Settled settled = StarAnchoring::settleSome(bookmarkStore, *section, currentSpineIndex, starUpkeep_.lookFrom);
+  if (settled == Settled::LookOn) return true;
+  if (settled == Settled::None) {
     const auto next = StarAnchoring::owed(bookmarkStore, section.get(), currentSpineIndex);
     if (!next) {
-      starsSettledFor_ = settled;
+      starUpkeep_.isDone = true;
       return false;
     }
     // A parse works in the secondary framebuffer, as the image lane's decodes do, never in the heap: the reader on the
@@ -1621,7 +1625,7 @@ bool EpubReaderActivity::stepStarredPages() {
       return false;
     }
     HalPowerManager::Lock powerLock;  // full clock, as for the image lane's decodes
-    if (!StarAnchoring::parse(bookmarkStore, *next, epub, section.get(), lend.arena())) starsSettledFor_ = settled;
+    if (!StarAnchoring::parse(bookmarkStore, *next, epub, section.get(), lend.arena())) starUpkeep_.isDone = true;
   }
   // A star settled onto the page on screen, or off it: the status bar's star changes. Not while input waits: a turn
   // pressed during the parse waited out a whole refresh of the page it was leaving (Murphy: 1.88 s from press to page
@@ -3987,7 +3991,7 @@ void EpubReaderActivity::toggleStarOnCurrentPage() {
                        carried ? carried->second : static_cast<uint16_t>(page),
                        carried ? StarAnchor{} : StarAnchoring::forPage(*section, page));
   tellBookmarkLost();
-  starsSettledFor_ = {};  // its text is to be named
+  starUpkeep_ = {};  // its text is to be named
   requestUpdate();
 }
 
@@ -4013,7 +4017,7 @@ EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const ui
     }
     if (!offset) return target;
   }
-  starsSettledFor_ = {};  // the star's text is known now: it settles without a parse
+  starUpkeep_ = {};  // the star's text is known now: it settles without a parse
   // The page stands while it still starts on that text; otherwise the page holding it (EpubNavigationTarget). No page
   // count: the one it was counted in says nothing about the layout it lands in.
   return NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0, *offset,

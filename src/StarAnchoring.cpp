@@ -183,7 +183,7 @@ bool changeStar(BookmarkStore& store, const size_t index, Edit&& edit) {
   });
 }
 
-// How long settleKnown() looks stars up before it leaves the rest for the next call: a few milliseconds each on the X3.
+// How long settleSome() looks stars up before it leaves the rest for the next call: a few milliseconds each on the X3.
 // Writing the file comes on top, longer the more bookmarks the book has.
 constexpr unsigned long kSettleMs = 500;
 
@@ -240,27 +240,32 @@ StarAnchor forPage(const Section& section, const int page) {
   return anchor;
 }
 
-bool settleKnown(BookmarkStore& store, const Section& section, const int spineIndex) {
-  if (!completeLayout(section)) return false;
+Settled settleSome(BookmarkStore& store, const Section& section, const int spineIndex, size_t& from) {
+  if (!completeLayout(section)) return Settled::None;
+  const unsigned long start = millis();
+  const auto isTimeUp = [start] { return millis() - start > kSettleMs; };
   const auto isDue = [&](const Bookmark& star, const StarAnchor& anchor) {
     return star.spineIndex == spineIndex && mayBeSettled(star, anchor, section);
   };
   // The first one that can be settled, before a file is written: at most shows of a chapter none is due, and one whose
-  // text no page has stays due.
+  // text no page has stays due. A chapter that was cut short can have hundreds of those.
   std::optional<BookmarkStore::Star> first;
   bool isNameOwed = false;
+  bool isCut = false;
   store.forEach([&](const size_t index, const Bookmark& star, const StarAnchor& anchor) {
-    if (!isDue(star, anchor)) return true;
+    if (index < from || !isDue(star, anchor)) return true;
     isNameOwed = false;
     first = BookmarkStore::Star{index, star, anchor};
     if (settleStar(first->bookmark, first->anchor, section, isNameOwed)) return false;
     first.reset();
-    return true;
+    from = index + 1;
+    isCut = isTimeUp();
+    return !isCut;
   });
-  if (!first) return false;
+  if (!first) return isCut ? Settled::LookOn : Settled::None;
   const size_t firstSettled = first->index;
   size_t firstOwed = isNameOwed ? firstSettled : SIZE_MAX;
-  const unsigned long start = millis();
+  size_t lookedTo = firstSettled + 1;
   if (!changeStars(store, [&](const size_t index, Bookmark& star, StarAnchor& anchor) {
         if (index < firstSettled) return BookmarkStore::Edit::None;
         if (index == firstSettled) {
@@ -268,16 +273,27 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
           anchor = std::move(first->anchor);
           return BookmarkStore::Edit::Changed;
         }
-        if (!isDue(star, anchor) || millis() - start > kSettleMs) return BookmarkStore::Edit::None;
+        if (!isDue(star, anchor) || isTimeUp()) return BookmarkStore::Edit::None;
+        lookedTo = index + 1;
         bool isItsNameOwed = false;
         if (!settleStar(star, anchor, section, isItsNameOwed)) return BookmarkStore::Edit::None;
         if (isItsNameOwed) firstOwed = std::min(firstOwed, index);
         return BookmarkStore::Edit::Changed;
       })) {
-    return false;
+    return Settled::None;
   }
+  from = lookedTo;
   if (firstOwed != SIZE_MAX) store.oweNamesFrom(firstOwed);
-  return true;
+  return Settled::Some;
+}
+
+bool settleKnown(BookmarkStore& store, const Section& section, const int spineIndex) {
+  size_t from = 0;
+  Settled settled;
+  do {
+    settled = settleSome(store, section, spineIndex, from);
+  } while (settled == Settled::LookOn);
+  return settled == Settled::Some;
 }
 
 void oweNames(BookmarkStore& store, const Epub& epub) {

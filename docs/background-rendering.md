@@ -110,7 +110,7 @@ the offset; without one it resolves the XPath on the spot. Each parse logs `STAR
 The bookmarks are on the card and nowhere else (`BookmarkStore`): in memory there is the star set or taken off last,
 until it is saved, and the numbers of up to 128 starred pages around the one on screen. So a step that has something to
 move walks through `bookmarks.bin` and writes it anew, once for all stars of the chapter whose offset is known
-(`settleKnown()`) and once for each parse. Finding their pages stops after 500 ms and leaves the rest for the next step;
+(`settleSome()`) and once for each parse. Finding their pages stops after 500 ms and leaves the rest for the next step;
 writing the file comes on top of that (600 bookmarks 155 ms together, 5,000 about 1.1 s, on the Murphy). A star whose
 text is on no page of the chapter costs no file and holds up no other. A step with nothing to move reads the file once
 per chapter shown.

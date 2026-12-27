@@ -796,17 +796,20 @@ class EpubReaderActivity final : public Activity {
 
   // Bookmarks (starred pages)
   BookmarkStore bookmarkStore;
-  // The chapter layout whose stars stepStarredPages() last found nothing owed for: spine, Section::layoutFingerprint()
-  // and page count. Forgotten when a star is made or a jump learns where one's text is.
-  struct StarsSettled {
+  // How far stepStarredPages() is with the stars of a chapter layout: spine, Section::layoutFingerprint() and page
+  // count. Forgotten when a star is made or a jump learns where one's text is.
+  struct StarUpkeep {
     int spine = -1;
     uint32_t layout = 0;
     uint16_t pageCount = 0;
-    bool operator==(const StarsSettled& o) const {
-      return spine == o.spine && layout == o.layout && pageCount == o.pageCount;
+    size_t stars = 0;     // the book's: with another number they have other places in the list
+    size_t lookFrom = 0;  // StarAnchoring::settleSome()
+    bool isDone = false;
+    [[nodiscard]] bool isFor(const StarUpkeep& o) const {
+      return spine == o.spine && layout == o.layout && pageCount == o.pageCount && stars == o.stars;
     }
   };
-  StarsSettled starsSettledFor_;
+  StarUpkeep starUpkeep_;
   // stepStarredPages() has a parse to do and found the secondary framebuffer out, when it last looked.
   bool starsWaitForBuffer_ = false;
   unsigned long starsAskedMs_ = 0UL;
