@@ -672,6 +672,47 @@ TEST_F(ChapterJumpTest, NextSectionFromTheLastPageLeadsToTheChapterAtTheCut) {
   EXPECT_EQ(chapterShown(), 2);
 }
 
+// The same as the build left the file, before it is loaded again, and where the cut falls at the file's first entry,
+// which has the name of the pages before it.
+TEST_F(ChapterJumpTest, NextSectionLeadsToAChapterAtTheCutLoadedOrJustLaidOut) {
+  const auto fromTheLastPage = [this](const std::vector<std::pair<std::string, std::string>>& contents, const int table,
+                                      const int shown, const bool loaded) {
+    SCOPED_TRACE(testing::Message() << "entry " << table << (loaded ? ", loaded" : ", as the build left it"));
+    section.reset();
+    epub.reset();
+    fs::remove_all(work / "cache");  // a whole file stays before a cut one
+    ASSERT_NO_FATAL_FAILURE(openCut(contents));
+    if (!loaded) {
+      section->clearCache();
+      section = std::make_unique<Section>(epub, spine, renderer);
+      tableCellTextsLeft() = 0;
+      const bool built = section->createSectionFile(params(), {}, /*skipEviction=*/true);
+      tableCellTextsLeft() = SIZE_MAX;
+      ASSERT_TRUE(built);
+      ASSERT_TRUE(section->isTruncatedCache());
+    }
+    section->currentPage = section->pageCount - 1;
+    EXPECT_EQ(chapterShown(), shown);
+    EXPECT_FALSE(section->findPageForTocIndex(table));
+    restToCome = true;
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(spine, kAll);
+    EXPECT_EQ(target.tocIndex, table);
+    layOut();
+    EXPECT_EQ(chapterShown(), table);
+    restToCome = false;
+  };
+  fromTheLastPage({{"front.xhtml", "Front"},
+                   {"all.xhtml#c1", "Chapter 1"},
+                   {"all.xhtml#t", "The table"},
+                   {"all.xhtml#c3", "Chapter 3"},
+                   {"end.xhtml", "End"}},
+                  2, 1, /*loaded=*/false);
+  for (const bool loaded : {true, false}) {
+    fromTheLastPage({{"front.xhtml", "Front"}, {"all.xhtml#t", "The table"}, {"end.xhtml", "End"}}, 1, 1, loaded);
+  }
+}
+
 // Laid out again to no avail: the press leads to where the text stops, and the next one goes on behind the file.
 TEST_F(ChapterJumpTest, NextSectionGoesOnBehindAFileThatStaysCut) {
   const auto twoPresses = [this](const char* chapter,
