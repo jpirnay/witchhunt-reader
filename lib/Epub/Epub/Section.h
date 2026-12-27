@@ -258,6 +258,9 @@ class Section {
   // Garbage collection before a build of `p`: keep only the most recent N variants per chapter, and nothing a power cut
   // left. Finds out about nothingThere_ on the way.
   void evictOldVariants(const BuildParams& p);
+  // One try of loadSectionFile(): the layout with the book's style, or the one without it where there is no file of the
+  // first or `plainOnly` says so. `refused`: the card did not give the file it opened.
+  bool loadLayout(const BuildParams& p, bool plainOnly, bool& refused);
   // The end of a build, its file closed: whether it is kept, under its name from then on. Not where the chapter was the
   // better one before (it was whole and this is not, or had pages, pictures or styles this one lacks), or when the card
   // refuses: the new file is gone then, and the one there was is as it was.

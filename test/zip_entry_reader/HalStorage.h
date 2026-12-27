@@ -183,7 +183,8 @@ class HalFile : public Print {
   // The same for one read only: the first read starting at or past this offset fails, and the
   // hook turns itself off -- a single bad sector, with everything after it readable again.
   static inline long failOneReadFrom = -1;
-  // Every read of the file of this name fails, in the handles opened for reading while it is set. Empty turns it off.
+  // Every read of the file of this name fails, in the handles opened for reading while it is set. A rename takes the
+  // fault along, as it is the file's. Empty turns it off.
   static inline std::string failReadsOf;
   // Every read that starts exactly at this offset fails, reads elsewhere do not: hits one known
   // record (a ZIP entry's data) even when the reader visits later offsets first (the central
@@ -654,6 +655,9 @@ class HalStorage {
     folders_.forget(newPath);
     std::error_code ec;
     std::filesystem::rename(oldPath, newPath, ec);
+    if (!ec && !HalFile::failReadsOf.empty() && std::filesystem::path(oldPath).filename() == HalFile::failReadsOf) {
+      HalFile::failReadsOf = std::filesystem::path(newPath).filename().string();
+    }
     return !ec;
   }
   bool removeDir(const char* path) {

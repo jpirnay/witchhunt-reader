@@ -857,7 +857,8 @@ void Section::evictOldVariants(const BuildParams& p) {
 
   const std::string bucketDir = Epub::spineCacheDir(epub->getCachePath(), spineIndex);
   std::vector<SectionVariant> variants;
-  // What a power cut left of a build beside a file, or of its move into that one's place. No build is running here.
+  // What is left of a build beside a file, by a power cut or because the card did not move it, and of a move into that
+  // one's place. No build is running here.
   std::vector<std::string> leftovers;
 
   // Find all cache variants belonging to this spineIndex. Walked handle by handle: the entry's own
@@ -888,11 +889,22 @@ void Section::evictOldVariants(const BuildParams& p) {
   dir.close();
   for (const std::string& name : leftovers) {
     const std::string path = bucketDir + "/" + name;
-    constexpr size_t kAsideLength = sizeof(FileReplace::kAsideSuffix) - 1;
-    if (!endsWith(name.c_str(), name.size(), FileReplace::kAsideSuffix)) {
+    static_assert(sizeof(FileReplace::kAsideSuffix) == sizeof(kRebuildSuffix));
+    const std::string base = path.substr(0, path.size() - (sizeof(kRebuildSuffix) - 1));
+    if (endsWith(name.c_str(), name.size(), FileReplace::kAsideSuffix)) {
+      if (FileReplace::recover(base.c_str())) nothingThere_ = false;  // it may be the one asked for
+      continue;
+    }
+    // A finished one was shown from here, because the card did not give the file it was to replace (keepBuild()). It
+    // still does not: that file is given up. Else the chapter would be built at every entry, and a build that fails
+    // would leave none of the pages there were.
+    const auto there = keptLayoutAt(base);
+    const auto beside = !there || there->unread ? keptLayoutAt(path) : std::nullopt;
+    if (beside && !beside->unread && FileReplace::replaceOwn(path.c_str(), base.c_str())) {
+      LOG_INF("SCT", "%s takes the place of a file the card does not give", name.c_str());
+      nothingThere_ = false;
+    } else {
       Storage.remove(path.c_str());
-    } else if (FileReplace::recover(path.substr(0, path.size() - kAsideLength).c_str())) {
-      nothingThere_ = false;  // it may be the one asked for
     }
   }
 
@@ -1057,6 +1069,14 @@ void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompr
 }
 
 bool Section::loadSectionFile(const BuildParams& p) {
+  bool refused = false;
+  if (loadLayout(p, /*plainOnly=*/false, refused)) return true;
+  // The card did not give the file with the book's style: the chapter may be there without it.
+  return refused && p.embeddedStyle && loadLayout(p, /*plainOnly=*/true, refused);
+}
+
+bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refused) {
+  madeFile_ = false;
   forgetPagesWithoutPictures();
   truncatedCache = false;
   cutForHeap_ = false;
@@ -1092,7 +1112,8 @@ bool Section::loadSectionFile(const BuildParams& p) {
     return false;
   };
   // One the card does not give is not a wrong one. It stays, for the next load or for a whole build to replace.
-  const auto leave = [this, &p] {
+  const auto leave = [this, &p, &refused] {
+    refused = true;
     LOG_ERR("SCT", "spine=%d: the card does not give the section file; it stays", spineIndex);
     dropLayout();
     request_ = p.verticalText;
@@ -1105,7 +1126,7 @@ bool Section::loadSectionFile(const BuildParams& p) {
   };
 
   bool usingEmbeddedStyleFallback = false;
-  if (!Storage.openFileForRead("SCT", filePath, file)) {
+  if (plainOnly || !Storage.openFileForRead("SCT", filePath, file)) {
     // Fallback: allow loading a no-CSS cache variant when embedded CSS is enabled.
     if (p.embeddedStyle) {
       BuildParams noCss = p;
