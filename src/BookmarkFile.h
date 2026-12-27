@@ -3,6 +3,7 @@
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
+#include <Logging.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -25,6 +26,7 @@ enum class ReadResult : uint8_t {
   Damaged,     // the file ends early or says something impossible: what came before it stands
   NoMemory,    // the file may be fine: it is not to be written over from what could be read
   Unreadable,  // as NoMemory: the card did not give bytes the file has
+  Newer,       // as NoMemory: a later firmware wrote it, in a version this one does not know
 };
 
 inline constexpr size_t kMaxNameBytes = 128;
@@ -61,7 +63,7 @@ inline ReadResult readString(FsFile& f, std::string& out, const size_t maxBytes)
   out.clear();
   if (length == 0) return ReadResult::Ok;
   if (length > maxBytes || length > f.available()) return ReadResult::Damaged;
-  if (!heapHasBlockFor(length + 1u)) return ReadResult::NoMemory;
+  if (!heapReserveFor(out, length)) return ReadResult::NoMemory;
   out.resize(length);
   return f.read(reinterpret_cast<uint8_t*>(&out[0]), length) == length ? ReadResult::Ok : shortRead(f);
 }
@@ -74,6 +76,7 @@ inline bool writeString(FsFile& f, const std::string& s, const size_t maxBytes) 
 
 inline ReadResult readBookmark(FsFile& f, Bookmark& bookmark, const bool named = true) {
   if (!readPod(f, bookmark.spineIndex) || !readPod(f, bookmark.pageNumber)) return shortRead(f);
+  bookmark.name.clear();
   return named ? readString(f, bookmark.name, kMaxNameBytes) : ReadResult::Ok;
 }
 
@@ -111,9 +114,11 @@ inline constexpr size_t kPicturePageBytes = 3 * sizeof(uint16_t);
 
 inline bool saysPicture(const StarAnchor& anchor) { return anchor.picture != StarAnchor::kPictureNotSaid; }
 
-// Damaged where a block is cut off or says something impossible, which costs no bookmark: what it says of a star that
-// is there stands, the rest is left. Unreadable where the card failed, as for a bookmark.
-inline ReadResult readBlocks(FsFile& f, std::vector<StarAnchor>& anchors) {
+// onPicture(place in the list, picture, pictures) for each of the `stars` bookmarks that says it. Damaged where a block
+// is cut off or says something impossible, which costs no bookmark: what it says of a star that is there stands, the
+// rest is left. Unreadable where the card failed, as for a bookmark.
+template <typename OnPicture>
+ReadResult readBlocks(FsFile& f, const size_t stars, OnPicture&& onPicture) {
   while (f.available() > 0) {
     uint8_t kind = 0;
     uint16_t length = 0;
@@ -124,9 +129,7 @@ inline ReadResult readBlocks(FsFile& f, std::vector<StarAnchor>& anchors) {
       uint16_t picture = 0;
       uint16_t pictures = 0;
       if (!readPod(f, star) || !readPod(f, picture) || !readPod(f, pictures)) return shortRead(f);
-      if (star >= anchors.size()) continue;
-      anchors[star].picture = picture;
-      anchors[star].pictures = pictures;
+      if (star < stars) onPicture(static_cast<size_t>(star), picture, pictures);
     }
     if (length > f.available()) return ReadResult::Damaged;
     if (length > 0 && !f.seekCur(length)) return ReadResult::Unreadable;
@@ -146,17 +149,130 @@ inline bool writePicturePages(FsFile& f, const std::vector<StarAnchor>& anchors)
   return ok;
 }
 
-// Writes `path` by way of a new file, so a write that fails, or a card that fills, leaves the old one standing.
+// A new file for `path`, written beside it: a write that fails, or a card that fills, leaves the old one standing.
 template <typename Write>
-bool replaceFile(const char* module, const std::string& path, Write&& write) {
+bool writeNewFile(const char* module, const std::string& path, Write&& write) {
   const std::string part = path + ".part";
   FsFile f;
   if (!Storage.openFileForWrite(module, part.c_str(), f)) return false;
   const bool written = std::forward<Write>(write)(f);
   const bool closed = f.close();
-  if (written && closed && FileReplace::replaceOwn(part.c_str(), path.c_str())) return true;
+  if (written && closed) return true;
   Storage.remove(part.c_str());
   return false;
+}
+
+// Gives the file writeNewFile() wrote the place of the old one.
+inline bool putNewFile(const std::string& path) {
+  const std::string part = path + ".part";
+  if (FileReplace::replaceOwn(part.c_str(), path.c_str())) return true;
+  Storage.remove(part.c_str());
+  return false;
+}
+
+template <typename Write>
+bool replaceFile(const char* module, const std::string& path, Write&& write) {
+  return writeNewFile(module, path, std::forward<Write>(write)) && putNewFile(path);
+}
+
+// A book's own file, in its cache folder.
+inline std::string starsPath(const std::string& cacheDir) { return cacheDir + "/bookmarks.bin"; }
+// Not raised for more: older firmware reads a higher one as no bookmarks (kPicturePages).
+// 4: the anchor's offset and its format. 3: a StarAnchor after each bookmark (layout, page count, XPath). 2: names.
+// 1: spine and page.
+inline constexpr uint8_t kStarsVersion = 4;
+inline constexpr uint16_t kMaxStars = 1000;
+
+// The bookmarks of that file one by one, in any version: for BookmarkStore, which keeps them, and for what needs each
+// only once.
+class StarReader {
+ public:
+  // Ok with no bookmarks for a book that has no file. Damaged: nothing in it stands, and it may be written over.
+  ReadResult open(const std::string& path) {
+    FileReplace::recover(path.c_str());
+    if (!Storage.openFileForRead("BKM", path, f)) {
+      if (FileReplace::isMissing(path.c_str())) return ReadResult::Ok;
+      LOG_ERR("BKM", "Cannot open the bookmarks file");
+      return ReadResult::Unreadable;
+    }
+    uint16_t said = 0;
+    if (!readPod(f, version) || !readPod(f, said)) {
+      LOG_ERR("BKM", "Cannot read the bookmarks file");
+      return shortRead(f);
+    }
+    if (version < 1 || version > kStarsVersion) {
+      // A newer firmware's bookmarks stay for it; no firmware wrote a 0.
+      LOG_ERR("BKM", "The bookmarks file has version %u", static_cast<unsigned>(version));
+      return version < 1 ? ReadResult::Damaged : ReadResult::Newer;
+    }
+    if (said > kMaxStars) {
+      LOG_ERR("BKM", "Invalid bookmark count: %u", static_cast<unsigned>(said));
+      return ReadResult::Damaged;
+    }
+    // A count the file cannot hold is damage, and what it can hold is all there is to read.
+    const size_t recordBytes =
+        (version >= 2 ? kMinRecordBytes : 2 * sizeof(uint16_t)) + (version >= 4   ? kMinAnchorBytes
+                                                                   : version >= 3 ? kMinAnchorBytesV3
+                                                                                  : 0);
+    stars = std::min<size_t>(said, static_cast<size_t>(f.available()) / recordBytes);
+    isWhole = stars == said;
+    return ReadResult::Ok;
+  }
+
+  // How many there are, if none of them is damaged.
+  [[nodiscard]] size_t count() const { return stars; }
+
+  // The next of count() bookmarks. Both may be those of the call before. Damaged: the ones before it stand.
+  ReadResult next(Bookmark& bookmark, StarAnchor& anchor) {
+    ReadResult result = readBookmark(f, bookmark, version >= 2);
+    if (result == ReadResult::Ok && version >= 3) result = readStarAnchor(f, anchor, version >= 4);
+    switch (result) {
+      case ReadResult::Ok:
+        ++given;
+        break;
+      case ReadResult::Damaged:
+        LOG_ERR("BKM", "Damaged bookmarks file at entry %u", static_cast<unsigned>(given));
+        break;
+      default:
+        LOG_ERR("BKM", "%s at entry %u", result == ReadResult::NoMemory ? "Not enough memory" : "Card error",
+                static_cast<unsigned>(given));
+        break;
+    }
+    return result;
+  }
+
+  // After the last bookmark: readBlocks(). Behind a file cut off or damaged before them there are none.
+  template <typename OnPicture>
+  ReadResult readPictures(OnPicture&& onPicture) {
+    if (version < 4 || !isWhole || given != stars) return ReadResult::Ok;
+    const ReadResult result = readBlocks(f, stars, std::forward<OnPicture>(onPicture));
+    if (result == ReadResult::Unreadable) LOG_ERR("BKM", "Card error behind the bookmarks");
+    return result;
+  }
+
+ private:
+  FsFile f;
+  uint8_t version = 0;
+  size_t stars = 0;
+  bool isWhole = false;
+  size_t given = 0;
+};
+
+// Every bookmark that stands in the file at `path`: onStar(place in the list, bookmark), false to stop. False when it
+// was stopped, or when the file says nothing about the bookmarks (BookmarkStore::wasRead()).
+template <typename OnStar>
+bool forEachStar(const std::string& path, OnStar&& onStar) {
+  StarReader stars;
+  const ReadResult opened = stars.open(path);
+  if (opened != ReadResult::Ok) return opened == ReadResult::Damaged;
+  Bookmark bookmark{};
+  StarAnchor anchor;
+  for (size_t i = 0; i < stars.count(); ++i) {
+    const ReadResult result = stars.next(bookmark, anchor);
+    if (result != ReadResult::Ok) return result == ReadResult::Damaged;
+    if (!onStar(i, std::as_const(bookmark))) return false;
+  }
+  return true;
 }
 
 }  // namespace bookmark_file
