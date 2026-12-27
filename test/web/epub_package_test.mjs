@@ -170,6 +170,36 @@ for (const [what, fullPath, opfs, rootfiles] of BOOKS) {
   same(await pluginAuthor(), 'Wanted Author, in book', 'organize-by-author files the book under its author');
 }
 
+console.log('- pictures and chapters with escaped names');
+{
+  const zip = new JSZip();
+  zip.file('META-INF/container.xml', `<container><rootfiles>${PACKAGE('O/content.opf')}</rootfiles></container>`);
+  zip.file('O/content.opf', `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest>
+    <item id="front" href="img/das%20Bild.jpg" media-type="image/jpeg" properties="cover-image"/>
+    <item id="one" href="text/kapitel%201.xhtml" media-type="application/xhtml+xml"/>
+    <item id="two" href="./text/2.xhtml" media-type="application/xhtml+xml"/>
+    </manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>`);
+  const pageOf = (...pictures) => `<html><body>${pictures.map((src) => `<img src="${src}"/>`).join('')}</body></html>`;
+  for (const name of ['O/img/das Bild.jpg', 'O/text/11.jpg', 'O/text/1.jpg', 'O/img/zwölf.jpg', 'O/img/last.jpg']) zip.file(name, name);
+  zip.file('O/text/kapitel 1.xhtml', pageOf('../img/zw%C3%B6lf.jpg', '1.jpg'));
+  zip.file('O/text/2.xhtml', pageOf('./11.jpg', '/img/last.jpg'));
+  const shown = await w.extractImagesForPreview(await zip.generateAsync({ type: 'uint8array' }));
+  same(shown.map((image) => image.name).join(), 'zwölf.jpg,1.jpg,11.jpg,last.jpg,das Bild.jpg',
+    'the image picker shows the pictures in reading order, the ones on no page last');
+  same(shown.filter((image) => image.isCover).map((image) => image.name).join(), 'das Bild.jpg', 'and knows the cover');
+
+  // The names in the zip have the escapes too.
+  const raw = new JSZip();
+  for (const name of Object.keys(zip.files)) {
+    if (zip.files[name].dir) continue;
+    raw.file(name.replace('das Bild', 'das%20Bild').replace('kapitel 1', 'kapitel%201').replace('zwölf', 'zw%C3%B6lf'),
+      await zip.files[name].async('string'));
+  }
+  const shownRaw = await w.extractImagesForPreview(await raw.generateAsync({ type: 'uint8array' }));
+  same(shownRaw.map((image) => (image.isCover ? '*' : '') + image.name).join(),
+    'zw%C3%B6lf.jpg,1.jpg,11.jpg,last.jpg,*das%20Bild.jpg', 'also where the zip has the names as they are written');
+}
+
 console.log('- books that name none');
 {
   const zip = new JSZip();
