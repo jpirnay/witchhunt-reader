@@ -704,6 +704,35 @@ TEST_F(ElementPullFixture, ATextPointInsideTheSpanCarriesItsOffset) {
   EXPECT_EQ(pos.visibleTextOffset, 21u);
 }
 
+// KOReader may count the text nodes of a paragraph otherwise, or have more text in it. The paragraph it names still
+// stands before the first of its kind: in a <div>, where no paragraph index helps, the pull went back to that one.
+TEST_F(ElementPullFixture, ATextNodeThatIsNotThereGivesTheStartOfItsElement) {
+  const auto offsetOf = [](const std::shared_ptr<Epub>& epub, const std::string& inBody, uint16_t* const li = nullptr) {
+    ProgressPpb intra;
+    bool exact = true;
+    uint32_t offset = UINT32_MAX;
+    bool textPoint = true;
+    EXPECT_TRUE(ChapterXPathIndexer::findProgressForXPath(epub, 0, "/body/DocFragment[1]/body" + inBody, intra, exact,
+                                                          li, &offset, &textPoint))
+        << inBody;
+    EXPECT_FALSE(exact) << inBody;
+    EXPECT_FALSE(textPoint) << inBody;
+    return offset;
+  };
+  const auto plain = book("<div><p>aaaa</p><p>bbbb</p><p>cccc</p></div>");
+  EXPECT_EQ(offsetOf(plain, "/div/p[2]/text()[3].0"), 4u);
+  EXPECT_EQ(offsetOf(plain, "/div/p[2]/text()[1].99"), 4u);
+  EXPECT_EQ(offsetOf(plain, "/div/p[3]/text()[2].1"), 8u);
+  // All its text in a child element, or the first of it.
+  const auto spans = book("<div><p><span>aaaa</span></p><p><span>bbbb</span></p><p><b>cc</b>cc</p></div>");
+  EXPECT_EQ(offsetOf(spans, "/div/p[2]/text()[1].2"), 4u);
+  EXPECT_EQ(offsetOf(spans, "/div/p[3]/text()[4].0"), 8u);
+  // A list item still names its number.
+  uint16_t li = 0;
+  EXPECT_EQ(offsetOf(book("<ul><li>aaaa</li><li>bbbb</li></ul>"), "/ul/li[2]/text()[2].0", &li), 4u);
+  EXPECT_EQ(li, 2u);
+}
+
 TEST_F(ElementPullFixture, AnElementPullOfALongParagraphLandsWhereItStarts) {
   std::string text;
   for (int i = 0; i < 80; ++i) text += "The second paragraph runs on with ordinary words for a while. ";

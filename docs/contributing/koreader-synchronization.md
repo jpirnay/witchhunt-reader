@@ -157,6 +157,7 @@ The synchronization strategy therefore combines:
 1. Stream the spine XHTML into the SAX parser while evaluating candidate matches.
 2. Resolve best tier in this order:
    - exact
+   - named element: the one a text point is in, at its start, when it has no such text here
    - exact-no-index
    - ancestor
    - ancestor-no-index
