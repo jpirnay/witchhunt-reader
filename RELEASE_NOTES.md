@@ -156,6 +156,12 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **XTC books list all their chapters** (#1389). The list and Next Section ended at the 200th.
 - **Go to printed page works in EPUB 2 books too** (#1380), and the status bar shows their printed page numbers. Both
   came from EPUB 3 books only.
+- **A printed page's number stands on the page where that page begins** (#1428). It could stand one page early, and **Go
+  to printed page** landed there. Marks that some books write in another way are seen now.
+- **Back from a link leads to the page you came from** (#1412), also after a change of the text size. From a page with
+  only a picture it mostly led to another one.
+- **A book in two versions**, such as one with flowing text and one with fixed pages, opens in the first, as the EPUB
+  standard asks (#1425). It opened in the last.
 - **The screen after a book's last page comes at once** (#1391). In a series it searched the folder for the next volume
   first, by calculation about 9 s for 30 books, and took no key meanwhile.
 - **A book that shows its pictures by its own setting**, while **Images** suppresses them for all others, no longer reads
@@ -223,6 +229,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 ### Home, menus and languages
 
 - **Traditional Chinese** (繁體中文) is the 32nd interface language (#1182), translated by a reader from Taiwan.
+- **The Chinese interface texts** were read through and corrected by notoriouslab (#1435).
 - **Dates in your language's own format**, such as "Do, 24.12.2026" or "2026/12/24(木)", on Home, in Weather and in the
   statistics.
 - **Messages that were English in every language** are translated: "5m ago", the memory hint for a chapter, and the errors
@@ -292,6 +299,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   the ones you no longer need.
 - **A power cut while Optimize or the text converter replaces a book** no longer makes it vanish from the lists (#1409). It
   was on the card only as `.bak`; now the next start gives it its name back.
+- **Optimize keeps pictures with unusual names** (#1433), such as `zwei Bild.jpg`, and both of `x.png` and `x.jpg`. They
+  were missing from the optimized book. One optimized before is not repaired: optimize the original again, which lies
+  beside it with `.bak` behind its name, or on your computer if you optimized it while uploading.
 - **An upload never replaces a file without asking** (#1395). When the reader could not list the folder, the web page sent
   the file over the one on the card.
 - **A list of files that breaks off** is reported as an error, on the web page and over WebDAV (#1395). It looked complete,
@@ -377,9 +387,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 
 ### With thanks to
 
-- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268, #1304): text files in the
-  EPUB reader and their converter, the Traditional Chinese translation, large `.cpfont` fonts, the other networks before
-  sleep, the Chinese indent, the bookmark names, and the test of 2.60 on an X4.
+- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268, #1304, #1435): text files in
+  the EPUB reader and their converter, the Traditional Chinese translation and the corrected Chinese texts, large
+  `.cpfont` fonts, the other networks before sleep, the Chinese indent, the bookmark names, and the test of 2.60 on an X4.
 - **sungyachang** (#1180, #1209), who found the mottled X3 screen, tested the fix for days and reported the Chinese
   punctuation.
 - **Utsubo-bit** (#1157, #1158), **apizzio** (#1142, #1188), **Alvitr-Hy** (#1203), **ReachBlueDot** (#1248) and
