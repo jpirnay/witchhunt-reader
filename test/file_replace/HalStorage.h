@@ -1,6 +1,6 @@
 #pragma once
-// In-memory card for FileReplaceTest, BookmarksTest and FontInstallerTest. Shadows test/shims/HalStorage.h, whose
-// exists() is always false. Names compare without regard to case, as on FAT, so one file can be named two ways; a
+// In-memory card for FileReplaceTest, BookmarksTest, FontInstallerTest and others. Shadows test/shims/HalStorage.h,
+// whose exists() is always false. Names compare without regard to case, as on FAT, so one file can be named two ways; a
 // rename onto a taken name fails, as SdFat's does (it creates the new entry with O_EXCL); and any
 // rename or remove can be made to fail.
 
@@ -43,12 +43,14 @@ class HalFile {
     size_t put = mayChange() ? bytes : 0;
     if (put != 0 && !mayChange()) put = bytes / 2;
     if (writeBudget_ >= 0) put = std::min(put, static_cast<size_t>(writeBudget_));
-    data_->append(reinterpret_cast<const char*>(buffer), put);
+    data_->replace(position_, std::min(put, data_->size() - position_), reinterpret_cast<const char*>(buffer), put);
+    position_ += put;
     if (writeBudget_ >= 0) writeBudget_ -= static_cast<long>(put);
     return put;
   }
   int available() const { return data_ == nullptr ? 0 : static_cast<int>(data_->size() - position_); }
   size_t fileSize() const { return data_ == nullptr ? 0 : data_->size(); }
+  size_t position() const { return position_; }
   bool seekSet(const size_t position) {
     if (data_ == nullptr || position > data_->size()) return false;
     position_ = position;
@@ -139,7 +141,9 @@ class HalStorage {
       if (!exists(path) && (flags & O_CREAT) != 0 && HalFile::mayChange()) put(path, "");
       const auto file = entries.find(key(path));
       if (file == entries.end() || file->second.folder) return {};
-      return HalFile(true, false, &file->second.content, writeBudget);
+      HalFile atItsEnd(true, false, &file->second.content, writeBudget);
+      atItsEnd.seekSet(atItsEnd.fileSize());
+      return atItsEnd;
     }
     const auto it = entries.find(key(path));
     return it == entries.end() ? HalFile() : HalFile(true, it->second.folder);
@@ -163,6 +167,12 @@ class HalStorage {
   }
   bool openFileForWrite(const char* module, const std::string& path, HalFile& file) {
     return openFileForWrite(module, path.c_str(), file);
+  }
+  bool openFileForUpdate(const char*, const char* path, HalFile& file) {
+    const auto it = entries.find(key(path));
+    if (it == entries.end() || it->second.folder || failOpen.count(key(path)) != 0) return false;
+    file = HalFile(true, false, &it->second.content, writeBudget);
+    return true;
   }
   bool mkdir(const char*) { return true; }
   bool rename(const char* from, const char* to) {
@@ -201,6 +211,14 @@ class HalStorage {
     for (auto inside = entries.lower_bound(prefix); inside != entries.end() && inside->first.rfind(prefix, 0) == 0;) {
       inside = entries.erase(inside);
     }
+    return true;
+  }
+  // Whole, or not at all.
+  bool copyFile(const char*, const std::string& from, const char* to) {
+    const auto it = entries.find(key(from));
+    if (it == entries.end() || it->second.folder || failOpen.count(key(from)) != 0) return false;
+    if (writeBudget >= 0 && it->second.content.size() > static_cast<size_t>(writeBudget)) return false;
+    put(to, std::string(it->second.content));
     return true;
   }
   uint64_t sdFreeBytes() const { return freeBytes; }

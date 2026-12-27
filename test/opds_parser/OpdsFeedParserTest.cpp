@@ -1,4 +1,5 @@
 #include <OpdsFeedParser.h>
+#include <OpdsStream.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -87,6 +88,22 @@ TEST(OpdsFeedParser, AnEmptyBodyIsAnError) {
   EXPECT_TRUE(parse({}).error);
   EXPECT_TRUE(parse({" \n\t"}).error);
   EXPECT_TRUE(parse({kBom}).error);
+}
+
+// A short write ends the download (HttpDownloader::fetchUrl()).
+TEST(OpdsParserStream, TakesNothingMoreOnceItIsToldToStop) {
+  OpdsFeedParser parser;
+  int entries = 0;
+  bool more = true;
+  parser.onEntryParsed = [&](const OpdsEntry&) { entries++; };
+  OpdsParserStream stream(parser, [&] { return more; });
+  const auto* feed = reinterpret_cast<const uint8_t*>(kAtom.data());
+  const size_t firstPart = kAtom.find("<entry>");
+  EXPECT_EQ(stream.write(feed, firstPart), firstPart);
+  more = false;
+  EXPECT_EQ(stream.write(feed + firstPart, kAtom.size() - firstPart), 0u);
+  EXPECT_EQ(stream.write(feed[firstPart]), 0u);
+  EXPECT_EQ(entries, 0);
 }
 
 TEST(OpdsFeedParser, NeitherKindIsAnError) {

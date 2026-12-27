@@ -31,7 +31,6 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnoteShape.cpp
   ${REPO_ROOT}/lib/Epub/Epub/EpubImageManifest.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearch.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearchHitFile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/css/CssParser.cpp
@@ -210,6 +209,7 @@ add_executable(EpubPipelineTest
   PrefixedPackageTest.cpp
   BlockElementsTest.cpp
   CapitalTagsTest.cpp
+  EntityTest.cpp
   CellAlignmentLayoutTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
@@ -268,6 +268,7 @@ add_executable(EpubPipelineTest
   BookFontsTest.cpp
   CssSheetRangesTest.cpp
   CssReadFailureTest.cpp
+  ArchiveReadErrorTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp

@@ -178,7 +178,7 @@ known only once it is written.
 `ReaderActivity` opens a `.txt` as it does an `.epub`. Markdown followed ([md-pipeline.md](md-pipeline.md)), once the
 EPUB path had its code frames.
 
-**KOReader sync is hidden** (`EpubReaderActivity::syncAvailable()`), as its positions name items in a ZIP.
+**KOReader sync is hidden** (`EpubReaderActivity::syncAvailable()`), as its positions name items in a ZIP; its key says so.
 
 **Asleep,** a TXT that has no `book.bin` yet is not scanned: the overlay goes on white.
 

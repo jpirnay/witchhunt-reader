@@ -1,5 +1,6 @@
 add_executable(BookmarksTest
   BookmarksTest.cpp
+  ${REPO_ROOT}/src/BookmarkEdit.cpp
   ${REPO_ROOT}/src/GlobalBookmarkIndex.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
 )

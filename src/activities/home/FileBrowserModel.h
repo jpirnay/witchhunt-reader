@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "FoundRows.h"
 #include "RecentBooksStore.h"
 
 // The contents of one directory as the file browser sees them: enumerated, filtered to the
@@ -67,7 +68,7 @@ class FileBrowserModel {
   // The remembered count for `dirPath`, without walking anything; -1 when there is none.
   [[nodiscard]] static int knownBooksBelow(const std::string& dirPath);
 
-  explicit FileBrowserModel(const Mode mode = Mode::Books) : mode(mode) {}
+  explicit FileBrowserModel(Mode mode = Mode::Books);
 
   [[nodiscard]] Mode getMode() const { return mode; }
   // Switches what is listed -- the Library's tabs -- letting go of everything the old mode held. The
@@ -138,8 +139,13 @@ class FileBrowserModel {
   // and costs nothing when nobody asks.
   //
   // Results are paths relative to the search root, so two books of the same name in different
-  // folders can be told apart. Capped: a reader wants to find one book, not enumerate the card.
-  void searchEverywhere(const std::string& query);
+  // folders can be told apart. They are kept on the card (FoundPaths), however many there are.
+  //
+  // Every folder is walked, which on a card of two thousand books takes half a minute on an X3:
+  // `stop` is asked before each entry, and once it says true the search ends with what it has
+  // found. Returns whether it was stopped.
+  using StopAsked = bool (*)(void* user);
+  bool searchEverywhere(const std::string& query, StopAsked stop = nullptr, void* user = nullptr);
   [[nodiscard]] bool isDeepSearch() const { return deepSearch; }
   // The rows are paths from all over the card -- a card-wide search, or Recents -- rather than
   // one folder's entries.
@@ -177,11 +183,13 @@ class FileBrowserModel {
   // The book index New and Authors read. Let go before the builder replaces it; load() reopens it.
   void releaseIndex();
   [[nodiscard]] const LibraryIndexReader& index() const { return bookIndex; }
-  // Set when the list ends before what there is to list: how many entries it ends after. A search stopped at its
-  // ceiling, a folder without an index was listed only as far as the heap had room, or the book index left books out,
-  // and then the count is the index's books, not New's or Authors' rows; in an opened author's list, that author's
-  // books.
+  // Set when the list ends before what there is to list: how many entries it ends after. A search was stopped, or the
+  // card did not take all it found; a folder without an index was listed only as far as the heap had room; or the book
+  // index left books out, and then the count is the index's books, not New's or Authors' rows; in an opened author's
+  // list, that author's books.
   [[nodiscard]] std::optional<size_t> cutOffAt() const;
+  // A card-wide search found books and the card took none of them: not the same as finding none.
+  [[nodiscard]] bool resultsLost() const { return deepSearch && deepResults.cut() && deepResults.size() == 0; }
   // Absolute path for a row, whichever mode is live. The caller no longer composes it.
   [[nodiscard]] std::string entryFullPath(size_t displayIndex);
   // The row's file size in bytes, or 0 when not known: a directory, a card-wide search result
@@ -211,29 +219,28 @@ class FileBrowserModel {
   // At or above this many entries, the folder moves to the SD-backed index. Reading a folder
   // keeps no more names than this: past it the entries are only counted, and the index lists them.
   static constexpr size_t INDEX_THRESHOLD = 64;
-  // Ceiling on a single search's match list, so a one-letter query in a huge folder cannot
-  // turn into an unbounded allocation. Four bytes each, so this is 4 KB at worst.
-  static constexpr size_t MAX_MATCHES = 1024;
 
   // Backend row indices that match the filter, in display order. Empty and unused when no
   // filter is set, so an unfiltered browser costs nothing.
   std::string filterQuery;
-  std::vector<uint32_t> matches;
-  bool matchesCut = false;
+  FoundRows matches;
 
-  // Card-wide search results, or the Added list: paths relative to deepRoot ("/" for Added).
-  // Held only while one is on screen; cleared with everything else in clear() and on any
-  // directory change.
-  static constexpr size_t MAX_DEEP_RESULTS = 64;
+  // Card-wide search results: paths relative to deepRoot. Kept only while one is on screen;
+  // cleared with everything else in clear() and on any directory change.
   bool deepSearch = false;
-  bool deepTruncated = false;
-  std::string deepRoot;
-  std::vector<std::string> deepResults;
+  bool deepStopped = false;
+  bool deepUnread = false;  // a folder below was not read to its end, or lies deeper than the search goes
+  std::string deepRoot;     // "/" for Recents, Added and an author's books
+  FoundPaths deepResults;
+  // The Added list, paths as Recents': at most library::NEW_COUNT.
+  std::vector<std::string> addedBooks;
   void rebuildMatches();
   void clearDeepSearch() {
     deepSearch = false;
-    deepTruncated = false;
-    std::vector<std::string>().swap(deepResults);
+    deepStopped = false;
+    deepUnread = false;
+    deepResults.clear();
+    std::vector<std::string>().swap(addedBooks);
     deepRoot.clear();
     recentCount = 0;
     recentWindowStart = 0;
@@ -305,7 +312,7 @@ class FileBrowserModel {
   std::vector<std::string> files;
   std::vector<uint32_t> fileSizes;      // cached file sizes (0 for directories)
   std::vector<uint32_t> fileDateTimes;  // cached FAT date/time pairs
-  bool listingCut = false;              // the folder has more entries than these
+  bool listingCut = false;              // the folder has more entries than these, or may have
 
   // SD backend: null for small folders, active for INDEX_THRESHOLD+ entries.
   std::unique_ptr<FileIndex> fileIndex;

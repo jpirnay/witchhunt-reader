@@ -27,6 +27,7 @@ const font = (style) => readFileSync(join(repo, 'lib/EpdFont/builtinFonts/source
 
 globalThis.window = globalThis;
 globalThis.DOMParser = new JSDOM('').window.DOMParser;
+vm.runInThisContext(readFileSync(join(repo, 'src/network/html/shared/EpubFiles.js.inc'), 'utf8'));  // the page has it
 vm.runInThisContext(readFileSync(join(repo, 'src/network/html/js/epub-fonts.js'), 'utf8'));
 const { EpubFonts } = globalThis;
 
@@ -149,6 +150,51 @@ check(skipped.length === 1 && /locked\.ttf$/.test(skipped[0].path) && /DRM/.test
 const families = EpubFonts.byFamily(fonts);
 check(families.length === 1 && Object.keys(families[0].styles).sort().join() === 'bold,bolditalic,italic,regular',
   'byFamily groups the four styles under one family');
+
+// ---- The addresses in a book: decoded once, where the zip has its names as they are --------------------------------
+
+// A book with its package document at `opf`, named `fullPath` in container.xml, and one font at `name`, obfuscated with
+// the book's identifier: it comes out right only when the package document and the font's entry in encryption.xml are
+// both found. `uri` is the font's address there, `item` its entry in the manifest.
+async function readObfuscated({ fullPath, opf, uri, name, item = '', others = {} }) {
+  const zip = new JSZip();
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" ' +
+    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="' + fullPath + '" ' +
+    'media-type="application/oebps-package+xml"/></rootfiles></container>');
+  const document = (id) => `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"
+    unique-identifier="bookid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="bookid">${id}</dc:identifier></metadata><manifest>${item}</manifest><spine/></package>`;
+  for (const [path, id] of Object.entries(others)) zip.file(path, document(id));
+  zip.file(opf, document(UNIQUE_ID));
+  zip.file(name, xor(originals.Bold, idpfKey, 1040));
+  zip.file('META-INF/encryption.xml', `<?xml version="1.0"?><encryption
+    xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+    <enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
+      <enc:CipherData><enc:CipherReference URI="${uri}"/></enc:CipherData></enc:EncryptedData></encryption>`);
+  const { fonts, skipped } = await EpubFonts.extract(await JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' })));
+  if (fonts.length === 1 && fonts[0].path === name && sha(fonts[0].data) === sha(originals.Bold)) return '';
+  return `: ${fonts.length} font(s), ${skipped.map((f) => f.path + ' skipped: ' + f.reason).join() || 'none skipped'}`;
+}
+const plainFont = { uri: 'fonts/bold.otf', name: 'fonts/bold.otf' };
+const PLACES = [
+  ['a package path with %20', { fullPath: 'My%20Book/content.opf', opf: 'My Book/content.opf', ...plainFont }],
+  ['a package path that is the name in the zip, before the decoded one', { fullPath: 'My%20Book/content.opf',
+    opf: 'My%20Book/content.opf', others: { 'My Book/content.opf': 'another identifier' }, ...plainFont }],
+  ['a package path with a % that is no escape', { fullPath: '100%/My%20Book/content.opf',
+    opf: '100%/My Book/content.opf', ...plainFont }],
+  ['a font name with an escaped #, &, + and comma', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'O/My%23Font%26Co%2B1%2C2.ttf', name: 'O/My#Font&Co+1,2.ttf' }],
+  ['a font without a font\'s extension, known by the manifest', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'O/My%23Font.dat', name: 'O/My#Font.dat', item: '<item id="f" href="My%23Font.dat" media-type="font/ttf"/>' }],
+  ['a font whose name holds an escape itself', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'O/a%2523b.ttf', name: 'O/a%23b.ttf' }],
+  ['such a font in a folder whose name holds one too', { fullPath: 'O%2523/content.opf', opf: 'O%23/content.opf',
+    uri: 'O%2523/a%2523b.dat', name: 'O%23/a%23b.dat', item: '<item id="f" href="a%2523b.dat" media-type="font/ttf"/>' }],
+];
+for (const [what, book] of PLACES) {
+  const wrong = await readObfuscated(book);
+  check(!wrong, what + wrong);
+}
 
 console.log(failures ? `${failures} FAILED` : 'all passed');
 process.exit(failures ? 1 : 0);

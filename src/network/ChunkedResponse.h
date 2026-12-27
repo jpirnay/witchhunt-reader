@@ -58,6 +58,13 @@ class ChunkedResponse {
     server->sendContent("");
   }
 
+  // Ends an answer that cannot be completed: the connection closes without the last chunk, and a client reports a
+  // broken transfer. With one it takes what arrived for all of it.
+  void fail() {
+    used = 0;
+    server->client().stop();
+  }
+
  private:
   static constexpr size_t CAPACITY = 1400;
 
@@ -108,12 +115,6 @@ class ChunkedJsonArray {
     out.append("[", 1);
   }
 
-  void addEntry(const char* json, size_t len) {
-    if (seenFirst) out.append(",", 1);
-    seenFirst = true;
-    out.append(json, len);
-  }
-
   // The next entry, to be written through Print -- serializeJson(doc, array.nextEntry()) --
   // with no buffer of its own and so no size limit.
   Print& nextEntry() {
@@ -127,6 +128,9 @@ class ChunkedJsonArray {
     if (*tail) out.append(tail);
     out.finish();
   }
+
+  // Instead of finish(): see ChunkedResponse::fail().
+  void fail() { out.fail(); }
 
  private:
   ChunkedResponse out;

@@ -1,7 +1,9 @@
 add_executable(FileBrowserModelTest
   FileBrowserModelTest.cpp
+  FoundRowsTest.cpp
   ${REPO_ROOT}/src/activities/home/FileBrowserModel.cpp
   ${REPO_ROOT}/src/activities/home/FolderSearch.cpp
+  ${REPO_ROOT}/src/activities/home/FoundRows.cpp
   ${REPO_ROOT}/src/activities/home/FolderCountMemo.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/FsHelpers/NaturalSort.cpp
@@ -11,8 +13,9 @@ add_executable(FileBrowserModelTest
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
 )
 
-# Relative: a test that reads the book index runs in a temp folder of its own.
-target_compile_definitions(FileBrowserModelTest PRIVATE LIBRARY_INDEX_DIR=".crosspoint/library")
+# Relative: each test runs in a temp folder of its own.
+target_compile_definitions(FileBrowserModelTest PRIVATE LIBRARY_INDEX_DIR=".crosspoint/library"
+  SEARCH_RESULTS_DIR=".crosspoint/search_0")
 
 target_include_directories(FileBrowserModelTest PRIVATE
   # The fake FileIndex.h, ahead of everything: the real one keeps its index under /.crosspoint.

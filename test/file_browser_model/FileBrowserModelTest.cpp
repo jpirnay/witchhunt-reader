@@ -24,7 +24,9 @@
 #include <filesystem>
 #include <fstream>
 #include <new>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -133,12 +135,22 @@ class FileBrowserModelTest : public ::testing::Test {
     root = (fs::temp_directory_path() / ("file_browser_model_" + std::string(info->name()))).generic_string();
     fs::remove_all(root);
     fs::create_directories(root);
+    // The card's own folder, .crosspoint, beside what is listed: the searches keep what they find there.
+    work = root + "_card";
+    fs::remove_all(work);
+    fs::create_directories(work);
+    before = fs::current_path();
+    fs::current_path(work);
     FileIndex::failOpen = false;
     FileIndex::written.clear();
     listedEntryChecks = 0;
   }
   void TearDown() override {
+    HalFile::failWritesFrom = -1;
+    HalFile::cutListings.clear();
+    fs::current_path(before);
     fs::remove_all(root);
+    fs::remove_all(work);
     FileIndex::failOpen = false;
     ESP.setFreeHeap(200 * 1024);
     ESP.setMaxAllocHeap(100 * 1024);
@@ -171,7 +183,16 @@ class FileBrowserModelTest : public ::testing::Test {
     return window.peakAbove();
   }
 
+  static size_t searchFiles() {
+    size_t count = 0;
+    std::error_code none;
+    for (const auto& entry : fs::directory_iterator(".crosspoint/search_0", none)) count += entry.is_regular_file();
+    return count;
+  }
+
   std::string root;
+  std::string work;
+  fs::path before;
 };
 
 // The bug: a folder over the index threshold was read whole into RAM first -- every name, size and
@@ -369,27 +390,54 @@ TEST_F(FileBrowserModelTest, WithoutTheIndexAHeapBelowTheFloorListsNothing) {
   EXPECT_EQ(model.cutOffAt(), 0u);
 }
 
-TEST_F(FileBrowserModelTest, ASearchInAFolderSaysWhenItStoppedAtItsCap) {
-  books(1024);
+// It listed 1,024 at most, held in memory: a vector that grew to 4 KB by doubling, without a look at the heap.
+TEST_F(FileBrowserModelTest, ASearchInAFolderListsEveryMatch) {
+  books(1100);
+  file("zz other.epub");
   FileIndex::failOpen = true;  // listed from RAM: the fake index reads the folder for every row
   ESP.setFreeHeap(400 * 1024);
   ESP.setMaxAllocHeap(300 * 1024);
   FileBrowserModel model;
   model.setPath(root);
   model.load();
-  ASSERT_EQ(model.entryCount(), 1024u);
-  model.setFilter("ordinary");
-  EXPECT_EQ(model.entryCount(), 1024u);
-  EXPECT_FALSE(model.cutOffAt().has_value()) << "as many as it holds, and no more in the folder";
+  ASSERT_EQ(model.entryCount(), 1101u);
+  std::vector<std::string> names;
+  for (size_t i = 0; i < 1100; ++i) names.push_back(model.entryName(i));
 
-  file("ordinary, one more.epub");
+  const heap::Window window;
+  model.setFilter("ordinary");
+  EXPECT_LT(window.peakAbove(), 4 * 1024) << "the names are read one by one, and the rows are not held";
+
+  ASSERT_EQ(model.entryCount(), 1100u);
+  EXPECT_FALSE(model.cutOffAt().has_value());
+  for (size_t i = 0; i < 1100; ++i) ASSERT_EQ(model.entryName(i), names[i]);
+  EXPECT_EQ(model.findEntry(names[1034]), 1034u);
+  EXPECT_EQ(model.entrySize(1099), 1u);
+
+  model.setFilter("");
+  EXPECT_EQ(model.entryCount(), 1101u);
+  EXPECT_EQ(searchFiles(), 0u);
+}
+
+// A full card: as many matches as it took, and the header says that there are more.
+TEST_F(FileBrowserModelTest, ASearchInAFolderSaysWhenTheCardTookNoMore) {
+  books(300);
+  FileIndex::failOpen = true;
+  FileBrowserModel model;
+  model.setPath(root);
   model.load();
+  ASSERT_EQ(model.entryCount(), 300u);
+
+  HalFile::failWritesFrom = 0;
+  model.setFilter("ordinary");
+  EXPECT_EQ(model.entryCount(), FoundRows::kHeld);
+  EXPECT_EQ(model.cutOffAt(), FoundRows::kHeld);
+  EXPECT_FALSE(model.entryName(FoundRows::kHeld - 1).empty());
+
+  HalFile::failWritesFrom = -1;
   model.setFilter("");
   model.setFilter("ordinary");
-  EXPECT_EQ(model.entryCount(), 1024u);
-  EXPECT_EQ(model.cutOffAt(), 1024u);
-
-  model.setFilter("");
+  EXPECT_EQ(model.entryCount(), 300u);
   EXPECT_FALSE(model.cutOffAt().has_value());
 }
 
@@ -620,6 +668,58 @@ TEST_F(FileBrowserModelTest, SearchingEverywhereLooksEightFoldersDown) {
 
   ASSERT_EQ(model.entryCount(), 1u);
   EXPECT_EQ(model.entryName(0), "1/2/3/4/5/6/7/8/match eight.epub");
+  EXPECT_TRUE(model.cutOffAt().has_value()) << "a folder was left out";
+}
+
+// A walk that a card error ends looks like one that has reached the end of the folder: the list then stood there as all
+// there is.
+TEST_F(FileBrowserModelTest, ASearchThatCouldNotReadAFolderSaysSo) {
+  file("A/match one.epub");
+  file("B/match two.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 2u);
+  ASSERT_FALSE(model.cutOffAt().has_value());
+
+  HalFile::cutListings[root + "/A"] = 0;
+  model.searchEverywhere("match");
+  ASSERT_EQ(model.entryCount(), 1u) << "the folders that can be read are searched all the same";
+  EXPECT_EQ(model.entryName(0), "B/match two.epub");
+  EXPECT_TRUE(model.cutOffAt().has_value());
+
+  HalFile::cutListings.clear();
+  model.searchEverywhere("match");
+  EXPECT_FALSE(model.cutOffAt().has_value()) << "of the search before";
+}
+
+TEST_F(FileBrowserModelTest, AFolderTheCardDidNotReadToItsEndSaysSo) {
+  for (const char* name : {"a.epub", "b.epub", "c.epub"}) file(name);
+  HalFile::cutListings[root] = 2;
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  ASSERT_EQ(model.entryCount(), 2u);
+  EXPECT_TRUE(model.cutOffAt().has_value());
+
+  HalFile::cutListings.clear();
+  model.load();
+  ASSERT_EQ(model.entryCount(), 3u);
+  EXPECT_FALSE(model.cutOffAt().has_value());
+}
+
+// The number is kept for the folder's card until the library changes: one from a walk that broke off stood there for
+// good.
+TEST_F(FileBrowserModelTest, ACountThatBrokeOffIsNotRemembered) {
+  file("Author/one.epub");
+  file("Author/Series/two.epub");
+  file("Author/Series/three.epub");
+  FileBrowserModel model;
+  model.setPath(root);
+  HalFile::cutListings[root + "/Author/Series"] = 1;
+  EXPECT_EQ(model.countBooksBelow(root + "/Author"), 2);
+  HalFile::cutListings.clear();
+  EXPECT_EQ(model.countBooksBelow(root + "/Author"), 3);
 }
 
 // The results are the paths the search found: a book deleted or moved from them stayed in the list, and opening its row
@@ -675,26 +775,123 @@ TEST_F(FileBrowserModelTest, AResultMovedOutOfTheSearchedFolderLeavesTheList) {
   EXPECT_EQ(model.entryCount(), 0u);
 }
 
-TEST_F(FileBrowserModelTest, SearchingEverywhereStopsAtItsCap) {
-  char name[64];
-  for (int i = 0; i < 64; ++i) {
-    snprintf(name, sizeof(name), "folder %02d/match %02d.epub", i, i);
+// It ended at the 64th match, held as 64 strings.
+TEST_F(FileBrowserModelTest, SearchingEverywhereListsEveryMatch) {
+  char name[96];
+  for (int i = 0; i < 400; ++i) {
+    snprintf(name, sizeof(name), "Some Author %02d/match, a title of ordinary length %03d.epub", i % 20, i);
     file(name);
   }
   file("folder 99/other.epub");
+  const long long listing = plainListingPeak(root + "/Some Author 00");
   FileBrowserModel model;
   model.setPath(root);
-  model.searchEverywhere("match");
-  EXPECT_EQ(model.entryCount(), 64u);
-  EXPECT_FALSE(model.cutOffAt().has_value()) << "as many as it holds, and no more on the card";
 
-  file("folder 99/match 99.epub");
-  model.searchEverywhere("match");
-  EXPECT_EQ(model.entryCount(), 64u);
-  EXPECT_EQ(model.cutOffAt(), 64u);
+  {
+    const heap::Window window;
+    model.searchEverywhere("match");
+    EXPECT_LT(window.peakAbove() - 2 * listing, 6 * 1024) << "one folder a level, and no path";
+  }
+
+  ASSERT_EQ(model.entryCount(), 400u);
+  EXPECT_FALSE(model.cutOffAt().has_value());
+  std::set<std::string> found;
+  for (size_t i = 0; i < 400; ++i) {
+    found.insert(model.entryName(i));
+    ASSERT_TRUE(fs::exists(model.entryFullPath(i))) << i;
+  }
+  EXPECT_EQ(found.size(), 400u);
+  EXPECT_EQ(model.findEntry(model.entryName(333)), 333u);
+
+  // A book moved, and one deleted, far down the list.
+  const std::string moved = model.entryFullPath(350);
+  const std::string after = model.entryName(351);
+  model.resultMoved(moved, root + "/Read/moved.epub");
+  EXPECT_EQ(model.entryName(350), "Read/moved.epub");
+  model.resultMoved(root + "/Read/moved.epub", "");
+  EXPECT_EQ(model.entryCount(), 399u);
+  EXPECT_EQ(model.entryName(350), after);
 
   model.clearSearch();
+  EXPECT_FALSE(model.isDeepSearch());
+  EXPECT_EQ(searchFiles(), 0u);
+}
+
+TEST_F(FileBrowserModelTest, SearchingEverywhereSaysWhenTheCardTookNoMore) {
+  char name[96];
+  for (int i = 0; i < 300; ++i) {
+    snprintf(name, sizeof(name), "folder %02d/match, a title of ordinary length %03d.epub", i % 10, i);
+    file(name);
+  }
+  FileBrowserModel model;
+  model.setPath(root);
+
+  HalFile::failWritesFrom = 6000;
+  model.searchEverywhere("match");
+  EXPECT_GT(model.entryCount(), 64u);
+  EXPECT_LT(model.entryCount(), 300u);
+  EXPECT_EQ(model.cutOffAt(), model.entryCount());
+  EXPECT_FALSE(model.resultsLost());
+  for (size_t i = 0; i < model.entryCount(); ++i) ASSERT_TRUE(fs::exists(model.entryFullPath(i))) << i;
+
+  HalFile::failWritesFrom = 0;
+  model.searchEverywhere("match");
+  EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_TRUE(model.resultsLost());
+
+  model.searchEverywhere("nothing of that name");
+  EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_FALSE(model.resultsLost()) << "there is nothing, and nothing was lost";
+}
+
+// The walk takes half a minute on a card of two thousand books: Back ends it, and what it has found is listed.
+TEST_F(FileBrowserModelTest, SearchingEverywhereIsStoppedWhenAsked) {
+  char name[64];
+  for (int i = 0; i < 40; ++i) {
+    snprintf(name, sizeof(name), "folder %02d/match %02d.epub", i, i);
+    file(name);
+  }
+  FileBrowserModel model;
+  model.setPath(root);
+  int asked = 0;
+  EXPECT_TRUE(model.searchEverywhere("match", [](void* count) { return ++*static_cast<int*>(count) > 50; }, &asked));
+  const size_t found = model.entryCount();
+  EXPECT_GT(found, 0u);
+  EXPECT_LT(found, 40u);
+  EXPECT_EQ(model.cutOffAt(), found);
+  EXPECT_FALSE(model.entryName(found - 1).empty());
+
+  EXPECT_FALSE(model.searchEverywhere("match", [](void*) { return false; }, nullptr));
+  EXPECT_EQ(model.entryCount(), 40u);
   EXPECT_FALSE(model.cutOffAt().has_value());
+}
+
+// "Move to folder" opens a browser over the one that lists the results, and a search may be run there too.
+TEST_F(FileBrowserModelTest, ASearchInTheFolderPickerLeavesTheResultsBelowAlone) {
+  char name[64];
+  for (int i = 0; i < 200; ++i) {
+    snprintf(name, sizeof(name), "folder %03d/match %03d.epub", i, i);
+    file(name);
+  }
+  FileIndex::failOpen = true;
+  FileBrowserModel library;
+  library.setPath(root);
+  library.load();
+  library.setFilter("folder");
+  ASSERT_EQ(library.entryCount(), 200u);
+  const std::string first = library.entryName(0);
+  const std::string last = library.entryName(199);
+  {
+    FileBrowserModel picker(FileBrowserModel::Mode::PickFolder);
+    picker.setPath(root);
+    picker.load();
+    picker.setFilter("folder 1");
+    EXPECT_EQ(picker.entryCount(), 100u);
+    picker.clear();
+  }
+  EXPECT_EQ(library.entryCount(), 200u);
+  EXPECT_EQ(library.entryName(0), first);
+  EXPECT_EQ(library.entryName(199), last);
 }
 
 // New and Authors list the books of the index, and that holds no more than library::MAX_BOOKS of them.
@@ -715,8 +912,6 @@ TEST_F(FileBrowserModelTest, NewAndAuthorsSayWhenTheIndexLeftBooksOut) {
     out << std::string(header.bookCount * sizeof(library::BookRecord), '\0');
     out.write(reinterpret_cast<const char*>(&author), sizeof(author));
   };
-  const fs::path before = fs::current_path();
-  fs::current_path(root);
   for (const auto mode : {FileBrowserModel::Mode::Added, FileBrowserModel::Mode::Authors}) {
     FileBrowserModel model(mode);
     writeIndex(0);
@@ -743,7 +938,6 @@ TEST_F(FileBrowserModelTest, NewAndAuthorsSayWhenTheIndexLeftBooksOut) {
     }
     model.releaseIndex();
   }
-  fs::current_path(before);
 }
 
 }  // namespace

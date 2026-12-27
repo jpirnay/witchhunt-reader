@@ -1,5 +1,6 @@
 add_library(SaxParser STATIC
   SaxParserYxml.cpp
+  HtmlEntities.cpp
   yxml.c
 )
 

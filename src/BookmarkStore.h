@@ -36,88 +36,44 @@ class BookmarkStore {
     refused = false;
     writable = true;
 
-    const std::string path = getFilePath();
-    FileReplace::recover(path.c_str());
-    FsFile f;
-    if (!Storage.openFileForRead("BKM", path, f)) {
-      if (!FileReplace::isMissing(path.c_str())) {
-        LOG_ERR("BKM", "Cannot open the bookmarks file");
-        writable = false;
-      }
+    bookmark_file::StarReader stars;
+    const ReadResult opened = stars.open(getFilePath());
+    if (opened != ReadResult::Ok) {
+      writable = opened == ReadResult::Damaged;
       return;
     }
-
-    uint8_t version = 0;
-    uint16_t count = 0;
-    if (!bookmark_file::readPod(f, version) || !bookmark_file::readPod(f, count)) {
-      writable = bookmark_file::shortRead(f) != ReadResult::Unreadable;
-      LOG_ERR("BKM", "Cannot read the bookmarks file");
-      f.close();
-      return;
-    }
-    if (version < 1 || version > FILE_VERSION) {
-      // A newer firmware's bookmarks stay for it; no firmware wrote a 0.
-      writable = version < 1;
-      LOG_ERR("BKM", "The bookmarks file has version %u", static_cast<unsigned>(version));
-      f.close();
-      return;
-    }
-    if (count > MAX_BOOKMARKS) {
-      LOG_ERR("BKM", "Invalid bookmark count: %u", static_cast<unsigned>(count));
-      f.close();
-      return;
-    }
-
-    // A count the file cannot hold is damage, and what it can hold is all there is to read.
-    const bool named = version >= 2;
-    const bool anchored = version >= 3;
-    const bool withOffset = version >= 4;
-    const size_t recordBytes =
-        (named ? bookmark_file::kMinRecordBytes : 2 * sizeof(uint16_t)) + (withOffset ? bookmark_file::kMinAnchorBytes
-                                                                           : anchored ? bookmark_file::kMinAnchorBytesV3
-                                                                                      : 0);
-    const size_t fits = std::min<size_t>(count, static_cast<size_t>(f.available()) / recordBytes);
-    const auto refuse = [this, &f] {
+    const auto refuse = [this] {
       std::vector<Bookmark>().swap(bookmarks);
       std::vector<StarAnchor>().swap(anchors);
       writable = false;
-      f.close();
     };
-    if (!heapHasBlockFor(fits * sizeof(Bookmark))) {
-      LOG_ERR("BKM", "Not enough memory for %u bookmarks", static_cast<unsigned>(fits));
+    const size_t count = stars.count();
+    if (!heapHasBlockFor(count * sizeof(Bookmark))) {
+      LOG_ERR("BKM", "Not enough memory for %u bookmarks", static_cast<unsigned>(count));
       return refuse();
     }
-    bookmarks.reserve(fits);
-    if (!heapHasBlockFor(fits * sizeof(StarAnchor))) {
-      LOG_ERR("BKM", "Not enough memory for %u anchors", static_cast<unsigned>(fits));
+    bookmarks.reserve(count);
+    if (!heapHasBlockFor(count * sizeof(StarAnchor))) {
+      LOG_ERR("BKM", "Not enough memory for %u anchors", static_cast<unsigned>(count));
       return refuse();
     }
-    anchors.reserve(fits);
+    anchors.reserve(count);
 
-    for (size_t i = 0; i < fits; i++) {
+    for (size_t i = 0; i < count; i++) {
       Bookmark bm;
       StarAnchor anchor;
-      ReadResult result = bookmark_file::readBookmark(f, bm, named);
-      if (result == ReadResult::Ok && anchored) result = bookmark_file::readStarAnchor(f, anchor, withOffset);
-      if (result == ReadResult::NoMemory || result == ReadResult::Unreadable) {
-        LOG_ERR("BKM", "%s at entry %u", result == ReadResult::NoMemory ? "Not enough memory" : "Card error",
-                static_cast<unsigned>(i));
-        return refuse();
-      }
-      if (result == ReadResult::Damaged) {
-        LOG_ERR("BKM", "Damaged bookmarks file at entry %u", static_cast<unsigned>(i));
-        break;
-      }
+      const ReadResult result = stars.next(bm, anchor);
+      if (result == ReadResult::Damaged) break;
+      if (result != ReadResult::Ok) return refuse();
       bookmarks.push_back(std::move(bm));
       anchors.push_back(std::move(anchor));
     }
-    // Behind a file cut off or damaged before them there are none.
-    if (withOffset && bookmarks.size() == count && bookmark_file::readBlocks(f, anchors) == ReadResult::Unreadable) {
-      LOG_ERR("BKM", "Card error behind the bookmarks");
-      return refuse();
-    }
+    const auto setPicture = [this](const size_t star, const uint16_t picture, const uint16_t pictures) {
+      anchors[star].picture = picture;
+      anchors[star].pictures = pictures;
+    };
+    if (stars.readPictures(setPicture) == ReadResult::Unreadable) return refuse();
 
-    f.close();
     LOG_DBG("BKM", "Loaded %u bookmarks", static_cast<unsigned>(bookmarks.size()));
   }
 
@@ -141,7 +97,7 @@ class BookmarkStore {
 
     const bool saved = bookmark_file::replaceFile("BKM", getFilePath(), [this](FsFile& f) {
       const auto count = static_cast<uint16_t>(bookmarks.size());
-      bool ok = bookmark_file::writePod(f, FILE_VERSION) && bookmark_file::writePod(f, count);
+      bool ok = bookmark_file::writePod(f, bookmark_file::kStarsVersion) && bookmark_file::writePod(f, count);
       for (size_t i = 0; ok && i < bookmarks.size(); i++) {
         ok = bookmark_file::writeBookmark(f, bookmarks[i]) && bookmark_file::writeStarAnchor(f, anchors[i]);
       }
@@ -302,11 +258,7 @@ class BookmarkStore {
   static constexpr uint16_t MAX_NAME_LENGTH = bookmark_file::kMaxNameBytes;
 
  private:
-  // Not raised for more: older firmware reads a higher one as no bookmarks (bookmark_file::kPicturePages).
-  // 4: the anchor's offset and its format. 3: a StarAnchor after each bookmark (layout, page count, XPath). 2: names.
-  // 1: spine and page.
-  static constexpr uint8_t FILE_VERSION = 4;
-  static constexpr uint16_t MAX_BOOKMARKS = 1000;
+  static constexpr uint16_t MAX_BOOKMARKS = bookmark_file::kMaxStars;
 
   std::vector<Bookmark> bookmarks;
   std::vector<StarAnchor> anchors;
@@ -315,7 +267,7 @@ class BookmarkStore {
   bool refused = false;  // the last save failed, and nothing has changed since
   bool writable = true;
 
-  [[nodiscard]] std::string getFilePath() const { return basePath + "/bookmarks.bin"; }
+  [[nodiscard]] std::string getFilePath() const { return bookmark_file::starsPath(basePath); }
 
   // The star is on that page. Not one whose number only stands in for a page (moveUnlaid()): the page that has the
   // number is not its own, and unstarring it there lost the star.

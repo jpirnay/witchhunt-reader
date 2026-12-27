@@ -1,5 +1,7 @@
 #pragma once
 
+#include <I18n.h>
+
 #include <string>
 
 #include "ReadingStats.h"
@@ -24,6 +26,7 @@ class ReadingStatsBookDetailActivity final : public Activity {
  private:
   // The book, read once on entry. render() draws from it.
   ReadingStatsStore::BookQuery query_;
+  StrId emptyText_ = StrId::STR_READING_STATS_NO_DATA;  // what it says without one
 
   std::string docId;
 

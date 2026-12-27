@@ -195,3 +195,26 @@ TEST_F(LibraryFreshnessTest, NothingIsComparedAfterABuildFinishedInThisBoot) {
 }
 
 }  // namespace
+
+// A walk the card broke off: the first one is not put in place of an index, a second one is, and each visit tries
+// again until one is whole.
+TEST_F(LibraryFreshnessTest, AWalkTheCardBrokeOffIsTakenWhenItHappensAgain) {
+  LibraryIndexReader none;
+  EXPECT_TRUE(LibraryFreshness::takesCutWalk(none)) << "nothing to keep";
+
+  file("Books/a.epub", 2020);
+  buildIndex();
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(library::INDEX_PATH));
+  LibraryFreshness::built(Storage.contentGeneration());
+  EXPECT_FALSE(LibraryFreshness::stale(index));
+  EXPECT_FALSE(LibraryFreshness::takesCutWalk(index));
+
+  LibraryFreshness::walkWasCut();
+  EXPECT_TRUE(LibraryFreshness::stale(index)) << "the next visit builds again";
+  EXPECT_TRUE(LibraryFreshness::takesCutWalk(index));
+
+  LibraryFreshness::built(Storage.contentGeneration());
+  EXPECT_FALSE(LibraryFreshness::stale(index));
+  EXPECT_FALSE(LibraryFreshness::takesCutWalk(index)) << "one was whole";
+}
