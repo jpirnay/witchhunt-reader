@@ -185,6 +185,18 @@ TEST_F(PrintedPagesTest, AListGivesTheLabelsThatMarksInTheTextGive) {
   EXPECT_EQ(bars(unnamed), marked);
 }
 
+// The attributes hold lists of words, and a name of blanks is none.
+TEST_F(PrintedPagesTest, AMarkIsKnownByAWordOfItsAttributeAndABlankNameIsNone) {
+  const auto epub = syntheticBook(
+      work, 0,
+      "<p><span id=\"a\" epub:type=\"pagebreak bodymatter\" title=\"1\"></span>one</p><p>two</p>"
+      "<p><span id=\"b\" role=\"doc-pagebreak  none\" aria-label=\" \" title=\"2\"></span>three</p><p>four</p>"
+      "<p><span id=\"c\" epub:type=\"pagebreak\" title=\" \"></span>five</p><p>six</p>"
+      "<p><span id=\"d\" epub:type=\"pagebreaks\" title=\"4\"></span>seven</p>");
+  writeList(epub->getCachePath(), {{epub->getSpineItem(0).href, "c", "3"}});
+  EXPECT_EQ(bars(epub), (std::vector<std::string>{"(1)", "(2)", "(3)", "3"}));
+}
+
 TEST_F(PrintedPagesTest, APrintedPageAskedForIsThePageThatShowsIt) {
   const auto epub = syntheticBook(work, 0, bodyOf(Marks::None));
   writeList(epub->getCachePath(), listOf(epub->getSpineItem(0).href));

@@ -39,6 +39,8 @@ struct BookShape {
   std::vector<Link> navPageList;
   std::vector<Link> ncxPageList;
   bool hasNav = true;  // false: an EPUB 2 book
+  std::string navType = "toc";
+  std::string navPageListType = "page-list";
 };
 
 std::vector<std::string> chapters(const int count) {
@@ -95,11 +97,11 @@ class TocSource : public testing::Test {
     if (shape.hasNav) {
       manifest += "<item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/>\n";
     }
-    std::string navBody = "<nav epub:type=\"toc\"><ol>\n";
+    std::string navBody = "<nav epub:type=\"" + shape.navType + "\"><ol>\n";
     for (const Link& l : shape.nav) navBody += "<li><a href=\"" + l.href + "\">" + l.title + "</a></li>\n";
     navBody += "</ol></nav>\n";
     if (!shape.navPageList.empty()) {
-      navBody += "<nav epub:type=\"page-list\"><ol>\n";
+      navBody += "<nav epub:type=\"" + shape.navPageListType + "\"><ol>\n";
       for (const Link& l : shape.navPageList) navBody += "<li><a href=\"" + l.href + "\">" + l.title + "</a></li>\n";
       navBody += "</ol></nav>\n";
     }
@@ -335,6 +337,23 @@ TEST_F(TocSource, TheNavsPageListStaysWhereTheNavIsKept) {
   const auto page = open()->findPrintedPageByLabel(12);
   ASSERT_TRUE(page.has_value());
   EXPECT_EQ(page->href, "OEBPS/text/c5.xhtml");
+}
+
+// The attribute is a list of words.
+TEST_F(TocSource, ANavIsKnownByAWordOfItsType) {
+  BookShape shape;
+  shape.spine = chapters(2);
+  shape.nav = links({0, 1}, "Nav");
+  shape.navPageList = {{"text/c1.xhtml", "11"}};
+  shape.navType = "frontmatter toc";
+  shape.navPageListType = "page-list\nbackmatter";
+  writeBook(shape);
+
+  const auto epub = open();
+  EXPECT_EQ(titles(*epub), (std::vector<std::string>{"Nav 0", "Nav 1"}));
+  const auto page = epub->findPrintedPageByLabel(11);
+  ASSERT_TRUE(page.has_value());
+  EXPECT_EQ(page->href, "OEBPS/text/c1.xhtml");
 }
 
 TEST_F(TocSource, TheNavsPageListIsNotReplacedByTheNcxs) {

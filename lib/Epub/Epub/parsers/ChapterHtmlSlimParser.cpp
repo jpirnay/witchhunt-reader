@@ -611,6 +611,10 @@ bool hasAttributeToken(const char* value, const char* token) {
   return false;
 }
 
+bool isBlank(const std::string& text) {
+  return VisibleText::visibleBytes(text.data(), static_cast<int>(text.size())) == 0;
+}
+
 // given the start and end of a tag, check to see if it matches a known tag
 bool matches(const char* tag_name, const char* const possible_tags[], const int possible_tag_count) {
   for (int i = 0; i < possible_tag_count; i++) {
@@ -3419,10 +3423,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         // A boolean attribute: its presence is what counts. HTML says any value,
         // including the empty string and "false", still means hidden.
         hasHiddenAttr = true;
-      } else if (strcmp(atts[i], "role") == 0 && strcmp(atts[i + 1], "doc-pagebreak") == 0) {
-        isPageBreakMarker = true;
-      } else if (strcmp(atts[i], "epub:type") == 0 && strcmp(atts[i + 1], "pagebreak") == 0) {
-        isPageBreakMarker = true;
+      } else if (strcmp(atts[i], "role") == 0) {
+        isPageBreakMarker = isPageBreakMarker || hasAttributeToken(atts[i + 1], "doc-pagebreak");
+      } else if (strcmp(atts[i], "epub:type") == 0) {
+        isPageBreakMarker = isPageBreakMarker || hasAttributeToken(atts[i + 1], "pagebreak");
       }
     }
   }
@@ -3441,7 +3445,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // A marker names the page it begins, or leaves the number to the book's page list (<span epub:type="pagebreak"
   // id="p12"/>). Any other element in that list is a page break too, and its title is not the number.
   std::string printedPage;
-  if (isPageBreakMarker) printedPage = !ariaLabel.empty() ? ariaLabel : titleAttr;
+  if (isPageBreakMarker) printedPage = !isBlank(ariaLabel) ? ariaLabel : !isBlank(titleAttr) ? titleAttr : "";
   if (printedPage.empty() && !anchorId.empty() && self->pageList_.find(anchorId, printedPage)) isPageBreakMarker = true;
   // A contents entry may name one: a chapter's start then, like any other.
   const bool atTocAnchor = !anchorId.empty() && self->isTocAnchor(anchorId);
