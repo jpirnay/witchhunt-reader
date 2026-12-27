@@ -39,6 +39,47 @@ TEST(EpubLinkBackStack, AFullStackRoundTrips) {
   }
 }
 
+// A page of pictures starts at the offset of the text after them, so an entry says which of them it is, that it is on
+// the text, or that nobody knows.
+TEST(EpubLinkBackStack, AnEntryKeepsItsPlaceInTheText) {
+  using Picture = EpubProgressRecord::PicturePage;
+  Entry stack[kMax] = {entry(1, 2, 30), entry(1, 4, 30), entry(1, 9, 30)};
+  stack[0].visibleOffset = 0x12345678;
+  stack[0].picture = {300, 412};
+  stack[1].visibleOffset = 70000;
+  stack[1].picture = {Picture::kNone, 0};
+  uint8_t data[EpubLinkBackStack::kMaxSize];
+  const size_t size = EpubLinkBackStack::encode(stack, kMax, data);
+
+  Entry back[kMax];
+  ASSERT_EQ(kMax, EpubLinkBackStack::decode(data, size, kSpines, back));
+  EXPECT_EQ(0x12345678u, back[0].visibleOffset);
+  EXPECT_EQ(300, back[0].picture.number);
+  EXPECT_EQ(412, back[0].picture.of);
+  EXPECT_EQ(70000u, back[1].visibleOffset);
+  EXPECT_EQ(Picture::kNone, back[1].picture.number);
+  EXPECT_EQ(std::nullopt, back[2].visibleOffset);
+  EXPECT_EQ(Picture::kUnknown, back[2].picture.number);
+}
+
+// linkstack.bin as 2.58 and 2.60.0-rc.1 write it: an update keeps the way back.
+TEST(EpubLinkBackStack, AStackFromBeforeTheTextWasKeptIsRead) {
+  const uint8_t old[] = {1, 2, 0xC5, 0x06, 0x2C, 0x01, 0x9C, 0x01, 0x01, 0x04, 5, 0, 12, 0, 0, 0, 0, 0};
+  Entry back[kMax];
+  ASSERT_EQ(2, EpubLinkBackStack::decode(old, sizeof(old), kSpines, back));
+  EXPECT_EQ(1733, back[0].spineIndex);
+  EXPECT_EQ(300, back[0].pageNumber);
+  EXPECT_EQ(412, back[0].pageCount);
+  EXPECT_EQ(1025, back[0].paragraphIndex);
+  EXPECT_EQ(5, back[1].spineIndex);
+  EXPECT_EQ(12, back[1].pageNumber);
+  for (int i = 0; i < 2; i++) {
+    EXPECT_EQ(std::nullopt, back[i].visibleOffset) << i;
+    EXPECT_EQ(EpubProgressRecord::PicturePage::kUnknown, back[i].picture.number) << i;
+  }
+  EXPECT_EQ(0, EpubLinkBackStack::decode(old, sizeof(old) - 1, kSpines, back));
+}
+
 TEST(EpubLinkBackStack, AShallowStackStoresOnlyItsEntries) {
   Entry stack[kMax] = {entry(7, 3, 20, 9)};
   uint8_t data[EpubLinkBackStack::kMaxSize];

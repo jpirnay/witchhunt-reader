@@ -2,20 +2,25 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+
+#include "EpubProgressRecord.h"
 
 // The EPUB reader's link Back stack: where each followed link (footnote or not) was tapped, newest
 // last, so Back returns there instead of closing the book. Kept beside progress.bin as
 // linkstack.bin, little-endian:
-//   version(1) depth(1) then depth x [spine(2) page(2) pageCount(2) paragraph(2)]
+//   version(1) depth(1) then depth x [spine(2) page(2) pageCount(2) paragraph(2) offset(4) picture(2) pictures(2)]
+// Version 1 (up to 2.60.0-rc.2) ends an entry at the paragraph and is read as well.
 //
 // It is persisted so a stack survives sleep and a reopen: the reader reopens on the page it was
 // showing, which for a followed link is the destination, and without the stack Back on it closed
-// the book. An entry keeps the whole position the reader recorded -- paragraph anchor and page
-// count as well as the page -- and is restored by the same path as one that never left memory
-// (EpubReaderActivity::restoreSavedPosition, EpubNavigationTarget::makeSavedPage): on its page while
-// the chapter keeps its page count, else through the paragraph, else the page rescaled by the page
-// count. So a stack saved under one layout still finds its place after a font or settings change,
-// or under a firmware whose section layout version moved.
+// the book. An entry keeps the whole position the reader recorded, as progress.bin does -- where the
+// page starts in the text and which picture before it, paragraph anchor and page count as well as
+// the page -- and is restored by the same path as one that never left memory
+// (EpubReaderActivity::restoreSavedPosition, EpubNavigationTarget::makeSavedPage): by the text, else
+// on its page while the chapter keeps its page count, else through the paragraph, else the page
+// rescaled by the page count. So a stack saved under one layout still finds its place after a font
+// or settings change, or under a firmware whose section layout version moved.
 //
 // Ported from crosspoint-reader PR #3764 ("fix: reopen on the viewed page after following a link",
 // suhsoohong / @suhsoohong): theirs is the idea of persisting the stack and the rule that a full
@@ -28,11 +33,16 @@ struct EpubLinkBackStack {
     int pageCount = 0;  // 0: unknown (recorded mid-build)
     uint16_t paragraphIndex = 0;
     bool hasParagraph = false;
+    std::optional<uint32_t> visibleOffset;  // where the page starts in the chapter's text, under any layout
+    EpubProgressRecord::PicturePage picture{EpubProgressRecord::PicturePage::kUnknown, 0};  // with a visibleOffset
   };
 
   static constexpr int kMaxDepth = 3;
-  static constexpr uint8_t kVersion = 1;
-  static constexpr size_t kEntrySize = 8;
+  static constexpr uint8_t kVersion = 2;
+  static constexpr uint8_t kVersionWithoutText = 1;
+  static constexpr size_t kEntrySize = 16;
+  static constexpr size_t kEntrySizeWithoutText = 8;
+  static constexpr uint32_t kNoOffset = UINT32_MAX;
   static constexpr size_t kMaxSize = 2 + kMaxDepth * kEntrySize;
 
   // `sessionDepth` counts the entries on top of the stack that were pushed in this reader session;
@@ -97,6 +107,11 @@ struct EpubLinkBackStack {
       put16(p + 4, stack[i].pageCount);
       // 0 is the paragraph LUT's "none" (Section::getParagraphIndexForPage), never an anchor.
       put16(p + 6, stack[i].hasParagraph ? stack[i].paragraphIndex : 0);
+      const uint32_t offset = stack[i].visibleOffset.value_or(kNoOffset);
+      put16(p + 8, static_cast<int>(offset & 0xFFFF));
+      put16(p + 10, static_cast<int>(offset >> 16));
+      put16(p + 12, stack[i].picture.number);  // below 0 as in PicturePage, in two bytes
+      put16(p + 14, stack[i].picture.of);
     }
     return 2 + depth * kEntrySize;
   }
@@ -106,20 +121,27 @@ struct EpubLinkBackStack {
   // the book no longer has. All or nothing: a stack missing an entry would send Back to the wrong
   // origin. `stack` is left untouched when the answer is 0.
   static int decode(const uint8_t* data, const size_t size, const int spineCount, Entry (&stack)[kMaxDepth]) {
-    if (size < 2 || data[0] != kVersion) return 0;
+    if (size < 2 || (data[0] != kVersion && data[0] != kVersionWithoutText)) return 0;
+    const bool withText = data[0] == kVersion;
+    const size_t entrySize = withText ? kEntrySize : kEntrySizeWithoutText;
     const int depth = data[1];
-    if (depth < 1 || depth > kMaxDepth || size != 2 + depth * kEntrySize) return 0;
+    if (depth < 1 || depth > kMaxDepth || size != 2 + depth * entrySize) return 0;
     for (int i = 0; i < depth; i++) {
-      if (get16(data + 2 + i * kEntrySize) >= spineCount) return 0;
+      if (get16(data + 2 + i * entrySize) >= spineCount) return 0;
     }
     for (int i = 0; i < depth; i++) {
-      const uint8_t* p = data + 2 + i * kEntrySize;
+      const uint8_t* p = data + 2 + i * entrySize;
       Entry e;
       e.spineIndex = get16(p);
       e.pageNumber = get16(p + 2);
       e.pageCount = get16(p + 4);
       e.paragraphIndex = get16(p + 6);
       e.hasParagraph = e.paragraphIndex != 0;
+      const uint32_t offset = withText ? get16(p + 8) | static_cast<uint32_t>(get16(p + 10)) << 16 : kNoOffset;
+      if (offset != kNoOffset) {
+        e.visibleOffset = offset;
+        e.picture = {static_cast<int16_t>(get16(p + 12)), get16(p + 14)};
+      }
       stack[i] = e;
     }
     return depth;
