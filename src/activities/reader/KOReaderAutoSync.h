@@ -11,6 +11,7 @@
 #if CROSSPOINT_KOREADER_AUTOSYNC
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "KOReaderCredentialStore.h"
@@ -76,7 +77,8 @@ class KOReaderAutoSync {
 
   static bool heapAllowsBackgroundSession(const char* what);
 
-  static DocumentMatchMethod effectiveMatchMethod(const std::string& epubPath);
+  // nullopt when the card could not say what was learned for this book, and documentHashFor() is empty: no sync then.
+  static std::optional<DocumentMatchMethod> effectiveMatchMethod(const std::string& epubPath);
   static std::string documentHashFor(const std::string& epubPath);
 
   static bool pullEnabled();

@@ -113,8 +113,8 @@ void EpubReaderActivity::maybeAutoPullOnWake() {
   }
 
   const std::string path = epub->getPath();
-  const DocumentMatchMethod method = KOReaderAutoSync::effectiveMatchMethod(path);
-  std::string primaryHash = hashFor(path, method);
+  const auto method = KOReaderAutoSync::effectiveMatchMethod(path);
+  std::string primaryHash = method ? hashFor(path, *method) : std::string();
   if (primaryHash.empty()) {
     LOG_ERR("AutoSync", "Wake pull: document hash failed for %s", path.c_str());
     autoSyncPullPending = false;
@@ -124,7 +124,7 @@ void EpubReaderActivity::maybeAutoPullOnWake() {
   KOReaderSyncJob job;
   job.kind = KOReaderSyncJob::FETCH_PROGRESS;
   if (KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART) {
-    std::string altHash = hashFor(path, otherMethod(method));
+    std::string altHash = hashFor(path, otherMethod(*method));
     if (!altHash.empty() && altHash != primaryHash) {
       job.smartProbe = true;
       job.altHash = std::move(altHash);
@@ -197,9 +197,10 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   };
   if (smart && job.altResult == KOReaderSyncClient::OK && !job.altHash.empty() &&
       (result == KOReaderSyncClient::NOT_FOUND || alternateIsLive())) {
-    const DocumentMatchMethod altMethod = otherMethod(KOReaderAutoSync::effectiveMatchMethod(path));
     LOG_INF("AutoSync", "Wake pull: found remote progress under the alternate id; adopting it");
-    KOReaderDocumentId::saveLearnedMatchMethod(path, altMethod);
+    if (const auto method = KOReaderAutoSync::effectiveMatchMethod(path)) {
+      KOReaderDocumentId::saveLearnedMatchMethod(path, otherMethod(*method));
+    }
     remote = std::move(job.altRemote);
     remoteHash = std::move(job.altHash);
     result = KOReaderSyncClient::OK;
