@@ -54,8 +54,14 @@ uint32_t fnv1a32(const char* s) {
 }
 
 // Key = "<targetSpineIndex>#<fragment>": identical construction at gather and lookup
-// time, so resolution differences can never desynchronise the two sides.
+// time, so resolution differences can never desynchronise the two sides. A link may escape the letters of the id it
+// names ("#caf%C3%A9").
 uint32_t makeKeyHash(const int spineIndex, const char* fragment) {
+  std::string decoded;
+  if (strchr(fragment, '%') != nullptr) {
+    decoded = FsHelpers::placeName(fragment);
+    fragment = decoded.c_str();
+  }
   char buf[16 + MAX_HREF_BYTES + 1];
   snprintf(buf, sizeof(buf), "%d#%s", spineIndex, fragment);
   return fnv1a32(buf);

@@ -67,6 +67,16 @@ bool fitHref(const std::string_view href, char* out, const size_t capacity) {
   return true;
 }
 
+std::string placeName(std::string name) {
+  std::string decoded;
+  while (name.find('%') != std::string::npos) {
+    decodeUriEscapes(std::string_view(name), decoded);
+    if (decoded.size() == name.size()) break;
+    name.swap(decoded);
+  }
+  return name;
+}
+
 // Process a finalised component in-place, appending it to `out` (preceded by
 // '/' if `out` is non-empty) or popping the last component for "..". Used by
 // both normalisePath overloads so the parsing rules stay in one place.

@@ -1978,6 +1978,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
         if (!in.readString(href) || !in.readString(anchor) || !in.readString(label)) break;
         // The carried heading file's printed pages too: they land on its heading, at the top of the first page.
         if (href == st.localPath || (st.carry.spine >= 0 && href == carriedHref)) {
+          anchor = FsHelpers::placeName(std::move(anchor));  // as the parser has the chapter's ids
           st.visitor->addExternalPageBreakAnchor(anchor, label);
         }
       }

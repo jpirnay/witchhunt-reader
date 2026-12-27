@@ -3719,7 +3719,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
   // What links and contents entries find the element by. Books from before XHTML name their places <a name="ch3">: left
   // out of the anchor map, every jump to one landed on the chapter's first page. Not an id to the book's CSS.
-  const std::string& anchorId = idAttr.empty() ? nameAttr : idAttr;
+  const std::string& writtenId = idAttr.empty() ? nameAttr : idAttr;
+  std::string decodedId;
+  if (writtenId.find('%') != std::string::npos) decodedId = FsHelpers::placeName(writtenId);
+  const std::string& anchorId = decodedId.empty() ? writtenId : decodedId;
 
   // Emit any "top-of-file" printed-page label as soon as we see real markup. NCX entries
   // without a fragment refer to the start of this XHTML; record now so the label lands on
@@ -4592,8 +4595,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       self->footnoteLinkDepth = self->depth;
       if (!FsHelpers::fitHref(href, self->currentFootnote.href, sizeof(self->currentFootnote.href))) {
         // A truncated href would be navigated as-is and land nowhere. Keep the link's styling,
-        // record no footnote for it (R4: refuse the entry rather than store a broken one). One the SAX parser cut
-        // never fits: it keeps 383 bytes or more of a value, 127 once decoded.
+        // record no footnote for it (R4: refuse the entry rather than store a broken one). Nor does one the SAX
+        // parser cut fit: it keeps 383 bytes of a value, 127 once decoded, and fewer only in a tag whose other
+        // attributes take up its whole room.
         self->noteCapOverflow(kCapFootnoteHref, "footnote href length");
       }
       self->currentFootnote.number[0] = '\0';

@@ -5,6 +5,7 @@
 // at the zip root the same link happened to name the right path. The links are taken from the built pages, as the
 // reader takes them from the page it shows, and followed through Epub::resolveLinkToSpineIndex, as the reader follows
 // a tapped or listed link. The note previews resolve the same hrefs; the NCX's are relative to the NCX.
+#include <Arduino.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -13,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -24,6 +26,7 @@
 #include "FsHelpers.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "src/activities/reader/EpubNavigationTarget.h"
 
 namespace fs = std::filesystem;
 
@@ -131,8 +134,9 @@ struct LinkTarget : testing::Test {
     std::string name;  // in the book's folder, as the archive has it
     std::string body;
   };
-  // A book of these documents in spine order, all in OEBPS/, the manifest naming them escaped.
-  std::shared_ptr<Epub> bookOf(const std::vector<Doc>& docs) const {
+  // A book of these documents in spine order, all in OEBPS/, the manifest naming them escaped. With `nav`, these lists
+  // of contents and printed pages.
+  std::shared_ptr<Epub> bookOf(const std::vector<Doc>& docs, const std::string& nav = {}) const {
     test_zip::StoredZipWriter zip;
     zip.add("mimetype", "application/epub+zip");
     zip.add("META-INF/container.xml",
@@ -148,6 +152,10 @@ struct LinkTarget : testing::Test {
           "<item id=\"" + id + "\" href=\"" + escaped(docs[i].name) + "\" media-type=\"application/xhtml+xml\"/>\n";
       spine += "<itemref idref=\"" + id + "\"/>";
     }
+    if (!nav.empty()) {
+      manifest += "<item id=\"nav\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/>\n";
+      zip.add("OEBPS/nav.xhtml", xhtml(nav));
+    }
     zip.add("OEBPS/content.opf",
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" "
             "version=\"3.0\" unique-identifier=\"id\">\n<metadata "
@@ -162,16 +170,43 @@ struct LinkTarget : testing::Test {
     return epub;
   }
 
-  // Every link the built pages of `spine` carry, as the reader lists them.
-  static std::vector<std::string> pageLinks(const std::shared_ptr<Epub>& epub, const int spine) {
+  static Section::BuildParams params() {
     Section::BuildParams params;
     params.viewportWidth = 480;
     params.viewportHeight = 800;
     params.lineCompression = TextScale();
     params.embeddedStyle = true;
+    return params;
+  }
+  // Pages of text between three places: one with a Chinese id, one with such an id written in escapes, and one with a
+  // percent sign of its own.
+  static std::string longChapter() {
+    std::string text;
+    for (int i = 0; i < 60; ++i) text += "<p>" + repeated("words of a long chapter ", 12) + "</p>";
+    return "<p>First page.</p>" + text + "<p id=\"\xE6\xB3\xA8" + "1\">Plain</p>" + text +
+           "<p id=\"%E6%B3%A82\">Escaped</p>" + text + "<p id=\"100%\">Percent</p>";
+  }
+  // The page a word stands on, -1 for none.
+  static int pageOf(Section& section, const char* word) {
+    for (uint16_t p = 0; p < section.pageCount; ++p) {
+      section.currentPage = p;
+      const auto page = section.loadPageFromSectionFile();
+      if (!page) continue;
+      for (const auto& el : page->elements) {
+        if (el->getTag() != TAG_PageLine) continue;
+        const TextBlock& block = *static_cast<const PageLine&>(*el).getBlock();
+        for (uint16_t w = 0; w < block.wordCount(); ++w) {
+          if (strcmp(block.wordText(w), word) == 0) return static_cast<int>(p);
+        }
+      }
+    }
+    return -1;
+  }
+  // Every link the built pages of `spine` carry, as the reader lists them.
+  static std::vector<std::string> pageLinks(const std::shared_ptr<Epub>& epub, const int spine) {
     GfxRenderer renderer;
     Section section(epub, spine, renderer);
-    EXPECT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
+    EXPECT_TRUE(section.createSectionFile(params(), {}, /*skipEviction=*/true));
     std::vector<std::string> links;
     for (uint16_t p = 0; p < section.pageCount; ++p) {
       section.currentPage = p;
@@ -286,4 +321,139 @@ TEST(FitHref, DecodesToWhatTheLinkDecodesTo) {
     }
   }
   EXPECT_GT(fitted, 1000);
+}
+
+// Every way to write one name gives one name.
+TEST(PlaceName, IsOneForEveryWayToWriteIt) {
+  std::mt19937 random(241);
+  const char* const pieces[] = {"%", "%4", "%25", "%41", "%E6%B3%A8", "\xE6\xB3\xA8", "a", "4", "F", "-", " ", "100%"};
+  for (int run = 0; run < 20000; ++run) {
+    std::string name;
+    const int count = 1 + static_cast<int>(random() % 8);
+    for (int i = 0; i < count; ++i) name += pieces[random() % std::size(pieces)];
+    const std::string kept = FsHelpers::placeName(name);
+    std::string written = name;
+    for (int times = 1; times <= 3; ++times) {
+      written = escaped(written);
+      ASSERT_EQ(kept, FsHelpers::placeName(written)) << name;
+    }
+    ASSERT_EQ(kept, FsHelpers::placeName(kept)) << name;
+  }
+  EXPECT_EQ("n1", FsHelpers::placeName("n1"));
+  EXPECT_EQ("100%", FsHelpers::placeName("100%"));
+}
+
+// A link escapes the letters of the id it names, or the book escaped them in both, or the link escapes the escapes of
+// the id, as the rules ask. The contents list decodes its fragments, a link did not: it opened the chapter at its first
+// page.
+TEST_F(LinkTarget, ALinkToAnEscapedIdLandsOnIt) {
+  const std::string note = "\xE6\xB3\xA8";
+  const auto epub =
+      bookOf({{"start.xhtml", "<p><a href=\"long.xhtml#" + escaped(note) + "1\">One</a> <a href=\"long.xhtml#" + note +
+                                  "1\">Two</a> <a href=\"long.xhtml#" + escaped(note) +
+                                  "2\">Three</a> <a href=\"long.xhtml#100%25\">Four</a> <a "
+                                  "href=\"long.xhtml#100%\">Five</a> <a href=\"long.xhtml\">Six</a> <a "
+                                  "href=\"long.xhtml#" +
+                                  escaped(escaped(note)) + "2\">Seven</a></p>"},
+              {"long.xhtml", longChapter()}});
+  const auto links = pageLinks(epub, 0);
+  ASSERT_EQ(links.size(), 7u);
+
+  pageLinks(epub, 1);  // lays the chapter out
+  GfxRenderer renderer;
+  Section section(epub, 1, renderer);
+  ASSERT_TRUE(section.loadSectionFile(params()));
+  const int plain = pageOf(section, "Plain"), escapedId = pageOf(section, "Escaped"),
+            percent = pageOf(section, "Percent");
+  ASSERT_GT(plain, 0);
+  ASSERT_GT(escapedId, plain);
+  ASSERT_GT(percent, escapedId);
+  const int expected[] = {plain, plain, escapedId, percent, percent, 0, escapedId};
+  for (size_t i = 0; i < links.size(); ++i) {
+    section.currentPage = 0;
+    const EpubNavigationTarget target = EpubNavigationTarget::makeOfLink(links[i]);
+    target.resolveInto(section, 1);
+    EXPECT_EQ(expected[i], section.currentPage) << links[i];
+  }
+}
+
+// The same places from the contents and the list of printed pages, whose fragments are decoded once as they are read.
+TEST_F(LinkTarget, AContentsEntryAndAPrintedPageFindAnEscapedId) {
+  const std::string note = "\xE6\xB3\xA8";
+  const std::string fragments[] = {escaped(note) + "1", escaped(escaped(note)) + "2", escaped(note) + "2", "100%25"};
+  for (const std::string& second : {fragments[1], fragments[2]}) {
+    SCOPED_TRACE(second);
+    fs::remove_all(work / "cache");
+    std::string contents, printed;
+    int number = 7;
+    for (const std::string& fragment : {fragments[0], second, fragments[3]}) {
+      contents += "<li><a href=\"long.xhtml#" + fragment + "\">Chapter " + std::to_string(number) + "</a></li>";
+      printed += "<li><a href=\"long.xhtml#" + fragment + "\">" + std::to_string(number++) + "</a></li>";
+    }
+    const auto epub = bookOf({{"start.xhtml", "<p>Start</p>"}, {"long.xhtml", longChapter()}},
+                             "<nav epub:type=\"toc\"><ol><li><a href=\"start.xhtml\">Start</a></li>" + contents +
+                                 "</ol></nav><nav epub:type=\"page-list\"><ol>" + printed + "</ol></nav>");
+    ASSERT_EQ(epub->getTocItemsCount(), 4);
+
+    GfxRenderer renderer;
+    Section section(epub, 1, renderer);
+    int seen[3] = {-1, -1, -1};  // while the chapter is laid out
+    Section::BuildStep step = Section::BuildStep::More;
+    {
+      const host_clock::Ticking tick(1);
+      for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+        step = section.stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
+        for (int entry = 0; entry < 3; ++entry) {
+          if (const auto page = section.activeBuildPageForTocIndex(entry + 1)) seen[entry] = *page;
+        }
+      }
+    }
+    ASSERT_EQ(Section::BuildStep::Done, step);
+    ASSERT_TRUE(section.loadSectionFile(params()));
+    const char* const words[] = {"Plain", "Escaped", "Percent"};
+    int before = 0;
+    for (int entry = 0; entry < 3; ++entry) {
+      SCOPED_TRACE(words[entry]);
+      const int page = pageOf(section, words[entry]);
+      ASSERT_GT(page, before);
+      before = page;
+      EXPECT_EQ(std::optional<int>(page), section.findPageForTocIndex(entry + 1));
+      EXPECT_EQ(entry + 1, section.getTocIndexForPage(page));
+      // Up to this page and not on it: a label is recorded before its place begins the page (completedPageCount).
+      EXPECT_EQ(std::optional<std::string>(std::to_string(7 + entry)),
+                section.getNearestPrintedPageLabelAtOrBefore(static_cast<uint16_t>(page)));
+      const auto asked = epub->findPrintedPageByLabel(7 + entry);  // Go to printed page
+      ASSERT_TRUE(asked);
+      EXPECT_EQ(std::optional<uint16_t>(static_cast<uint16_t>(page)), section.getPageForAnchor(asked->anchor));
+      // The last place may come with the build's last step, which ends it.
+      if (entry < 2) {
+        EXPECT_EQ(page, seen[entry]);
+      }
+    }
+  }
+}
+
+TEST_F(LinkTarget, ANotePreviewFollowsAnEscapedId) {
+  const std::string note = "\xE6\xB3\xA8";
+  // The second name makes a link of 214 bytes, longer than the scan for notes once took.
+  for (const std::string& file : {std::string("notes.xhtml"), repeated("\xE7\xAB\xA0", 22) + ".xhtml"}) {
+    for (const std::string& id : {note, escaped(note)}) {
+      SCOPED_TRACE(file + "#" + id);
+      fs::remove_all(work / "cache");
+      const auto epub =
+          bookOf({{"start.xhtml",
+                   "<p>Text<a epub:type=\"noteref\" href=\"" + escaped(file) + "#" + escaped(id) + "\">1</a>.</p>"},
+                  {file, "<aside epub:type=\"footnote\" id=\"" + id + "\"><p>The note itself</p></aside>"}});
+      const auto links = pageLinks(epub, 0);
+      ASSERT_EQ(links.size(), 1u);
+      ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 0));
+      FootnotePreviews::Lookup lookup;
+      std::string preview;
+      EXPECT_TRUE(lookup.open(epub->getCachePath(), epub.get(), 0) && lookup.find(links[0].c_str(), preview));
+      EXPECT_NE(preview.find("note itself"), std::string::npos) << preview;
+      std::string markup;
+      EXPECT_TRUE(FootnotePreviews::captureNote(*epub, 0, links[0].c_str(), markup));
+      EXPECT_NE(markup.find("note itself"), std::string::npos) << markup;
+    }
+  }
 }

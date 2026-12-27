@@ -2616,6 +2616,7 @@ BookMetadataCache::TocEntry Epub::getTocItem(const int tocIndex) const {
 
   if (tocEntryMemoIndex_ != tocIndex) {
     tocEntryMemo_ = bookMetadataCache->getTocEntry(tocIndex);
+    tocEntryMemo_.anchor = FsHelpers::placeName(std::move(tocEntryMemo_.anchor));  // as the chapter's ids are kept
     tocEntryMemoIndex_ = tocIndex;
   }
   return tocEntryMemo_;
@@ -2864,7 +2865,7 @@ std::optional<Epub::PrintedPageEntry> Epub::findPrintedPageByLabel(int target) c
   streamPrintedPageEntries(getCachePath() + "/pagelist.bin",
                            [&](const std::string& href, const std::string& anchor, const std::string& label) {
                              if (const auto n = parseNumericPageLabel(label); n && *n == target) {
-                               match = PrintedPageEntry{href, anchor, label};
+                               match = PrintedPageEntry{href, FsHelpers::placeName(anchor), label};
                                return false;  // first match wins (file order)
                              }
                              return true;

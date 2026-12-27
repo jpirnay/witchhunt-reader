@@ -9190,13 +9190,6 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
     sourceSpineIndex = currentSpineIndex;
   }
 
-  // Extract fragment anchor (e.g. "#note1" or "chapter2.xhtml#note1")
-  std::string anchor;
-  const auto hashPos = hrefStr.find('#');
-  if (hashPos != std::string::npos && hashPos + 1 < hrefStr.size()) {
-    anchor = hrefStr.substr(hashPos + 1);
-  }
-
   // The link is relative to the chapter that holds it: every href reaching here is one on the current page.
   const int targetSpineIndex = epub->resolveLinkToSpineIndex(hrefStr, sourceSpineIndex);
 
@@ -9212,7 +9205,7 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   {
     RenderLock lock(*this);
     const bool pushed = savePosition && pushLinkOrigin();
-    navTarget = anchor.empty() ? NavigationTarget::makePage(0) : NavigationTarget::makeAnchor(std::move(anchor));
+    navTarget = NavigationTarget::makeOfLink(hrefStr);
     // Only a fragment can lead back to an origin: a note's return link names the marker's id.
     navTarget.followedLink = pushed && navTarget.kind == NavigationTarget::Kind::Anchor;
     currentSpineIndex = targetSpineIndex;

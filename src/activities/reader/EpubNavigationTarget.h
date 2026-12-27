@@ -2,6 +2,7 @@
 
 #include <Epub/ProgressPpb.h>
 #include <Epub/Section.h>
+#include <FsHelpers.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -102,6 +103,12 @@ struct EpubNavigationTarget {
     t.anchorStr = std::move(a);
     t.fallbackPage = fallback;
     return t;
+  }
+  // Where the link `href` leads in its document: the place its fragment names, else the start.
+  static EpubNavigationTarget makeOfLink(const std::string& href) {
+    const size_t hash = href.find('#');
+    if (hash == std::string::npos || hash + 1 == href.size()) return makePage(0);
+    return makeAnchor(FsHelpers::placeName(href.substr(hash + 1)));  // as the chapter's ids are kept
   }
   static EpubNavigationTarget makeTocIndex(int idx) {
     EpubNavigationTarget t;

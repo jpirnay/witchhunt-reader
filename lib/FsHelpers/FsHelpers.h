@@ -19,6 +19,11 @@ void decodeUriEscapes(std::string_view path, std::string& out);
 // takes a Chinese character from nine bytes to three. An escaped '%', '#', '?', NUL or hex digit stays, so that
 // decodeUriEscapes() makes the same of the copy as of the link. False: it fits neither way, and `out` is empty.
 bool fitHref(std::string_view href, char* out, size_t capacity);
+// What the name of a place in a chapter is compared by: an id, and the fragment of a link, a contents entry or a
+// printed page. Decoded until nothing changes, as books escape the id's letters in the link, in the id and the link
+// alike, or an id that is itself written in escapes once more in the link, as the rules ask. Ids of one chapter that
+// differ only in that become one, and the first of them stands for all.
+std::string placeName(std::string name);
 
 std::string normalisePath(const std::string& path);
 // Out-parameter overload that reuses `out`'s capacity and performs the
