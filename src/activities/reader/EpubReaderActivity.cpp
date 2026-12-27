@@ -5682,8 +5682,8 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // An image dropped to alt text because its header walk was deferred (#249) is resolved now.
   // First from the heap, where the staged walk (16 KB ring) mostly fits with the buffer released;
   // what is still short of memory then comes from the framebuffer itself: reclaim the freed hole
-  // as the one 52 KB block (a plain realloc), borrow it for the walk, and free it again so the
-  // restore below runs exactly as before. That is the region an X3 heap can never offer
+  // as the one 52 KB block, borrow it for the walk, and free it again so the restore below
+  // runs exactly as before. That is the region an X3 heap can never offer
   // otherwise -- after a fragmented build not even released (2026-09-25: 28,660 contig against a
   // 33,280 walk left a chapter cached with none of its 27 images). Only a resolve earns the one
   // rebuild -- the manifest then answers with no ring at all -- so a walk that finds nothing
@@ -5708,7 +5708,9 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
     const EpubImageManifest* manifest = epub->getImageManifest();
     if (manifest && manifest->hasPending() && !borrowedHere) {
       if (released) {
-        if (renderer.reallocSecondaryBuffer()) {
+        // As for the restore below: one small block the build left in the hole refuses a plain realloc, and the chapter
+        // would be stored without these pictures. `manifest` may be another object after this.
+        if (reallocSecondaryEvictingCaches()) {
           imagesResolved = resolvePendingImageHeadersFromFramebuffer() || imagesResolved;
           renderer.releaseSecondaryBuffer();
         } else {
