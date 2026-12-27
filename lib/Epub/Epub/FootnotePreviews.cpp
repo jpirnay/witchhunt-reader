@@ -214,10 +214,9 @@ class LinkScanner {
     auto* self = static_cast<LinkScanner*>(ctx);
     if (self->linkDepth_ < 0 && strcmp(name, "a") == 0) {
       const char* href = getAttribute(atts, "href");
-      if (isInternalHref(href) && strchr(href, '#') != nullptr && strlen(href) <= MAX_HREF_BYTES) {
+      if (isInternalHref(href) && strchr(href, '#') != nullptr &&
+          FsHelpers::fitHref(href, self->href_, sizeof(self->href_))) {
         self->linkDepth_ = self->depth_;
-        strncpy(self->href_, href, MAX_HREF_BYTES);
-        self->href_[MAX_HREF_BYTES] = '\0';
         self->linkIsNoteref_ =
             FootnoteShape::isNoterefTagged(getAttribute(atts, "epub:type"), getAttribute(atts, "role"));
         self->textLen_ = 0;

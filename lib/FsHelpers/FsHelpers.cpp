@@ -16,6 +16,12 @@ uint8_t hexValue(const char c) {
   if (c >= 'a' && c <= 'f') return static_cast<uint8_t>(10 + (c - 'a'));
   return static_cast<uint8_t>(10 + (c - 'A'));
 }
+
+// The byte the escape at `i` stands for, -1 where none is.
+int escapedByte(const std::string_view text, const size_t i) {
+  if (text[i] != '%' || i + 2 >= text.size() || !isHexDigit(text[i + 1]) || !isHexDigit(text[i + 2])) return -1;
+  return (hexValue(text[i + 1]) << 4) | hexValue(text[i + 2]);
+}
 }  // namespace
 
 void decodeUriEscapes(const std::string_view path, std::string& decoded) {
@@ -23,8 +29,7 @@ void decodeUriEscapes(const std::string_view path, std::string& decoded) {
   decoded.reserve(path.size());
 
   for (size_t i = 0; i < path.size(); i++) {
-    if (path[i] == '%' && i + 2 < path.size() && isHexDigit(path[i + 1]) && isHexDigit(path[i + 2])) {
-      const uint8_t value = static_cast<uint8_t>((hexValue(path[i + 1]) << 4) | hexValue(path[i + 2]));
+    if (const int value = escapedByte(path, i); value >= 0) {
       decoded += static_cast<char>(value);
       i += 2;
       continue;
@@ -38,6 +43,28 @@ std::string decodeUriEscapes(const std::string& path) {
   std::string decoded;
   decodeUriEscapes(std::string_view(path), decoded);
   return decoded;
+}
+
+bool fitHref(const std::string_view href, char* out, const size_t capacity) {
+  if (capacity == 0) return false;
+  const bool asWritten = href.size() < capacity;
+  size_t length = 0;
+  for (size_t i = 0; i < href.size(); ++i) {
+    if (length + 1 >= capacity) {
+      out[0] = '\0';
+      return false;
+    }
+    const int value = asWritten ? -1 : escapedByte(href, i);
+    // Decoded, these would end the path, or make an escape with what stands beside them.
+    if (value > 0 && value != '%' && value != '#' && value != '?' && !isHexDigit(static_cast<char>(value))) {
+      out[length++] = static_cast<char>(value);
+      i += 2;
+    } else {
+      out[length++] = href[i];
+    }
+  }
+  out[length] = '\0';
+  return true;
 }
 
 // Process a finalised component in-place, appending it to `out` (preceded by

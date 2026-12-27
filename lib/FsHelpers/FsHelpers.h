@@ -15,6 +15,10 @@ constexpr size_t MAX_FILE_NAME_BYTES = 768;
 std::string decodeUriEscapes(const std::string& path);
 // Out-parameter overload: decodes into `out`, reusing its capacity (for per-entry loops).
 void decodeUriEscapes(std::string_view path, std::string& out);
+// Copies the link `href` into `out`, its NUL included: as written where it fits, else with its escapes decoded, which
+// takes a Chinese character from nine bytes to three. An escaped '%', '#', '?', NUL or hex digit stays, so that
+// decodeUriEscapes() makes the same of the copy as of the link. False: it fits neither way, and `out` is empty.
+bool fitHref(std::string_view href, char* out, size_t capacity);
 
 std::string normalisePath(const std::string& path);
 // Out-parameter overload that reuses `out`'s capacity and performs the

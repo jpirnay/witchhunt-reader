@@ -8,8 +8,12 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <cctype>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -17,6 +21,7 @@
 #include "Epub/FootnotePreviews.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
+#include "FsHelpers.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
 
@@ -38,6 +43,27 @@ std::string xhtml(const std::string& body) {
 
 std::string notes(const char* text) {
   return xhtml(std::string("<aside epub:type=\"footnote\" id=\"n1\"><p>") + text + "</p></aside>");
+}
+
+// As a converter writes a file's name into a link: everything but letters, digits and "-._" in escapes.
+std::string escaped(const std::string& name) {
+  std::string out;
+  for (const char c : name) {
+    if (static_cast<unsigned char>(c) < 0x80 && (isalnum(static_cast<unsigned char>(c)) || strchr("-._", c))) {
+      out += c;
+    } else {
+      char hex[4];
+      snprintf(hex, sizeof(hex), "%%%02X", static_cast<unsigned>(static_cast<unsigned char>(c)));
+      out += hex;
+    }
+  }
+  return out;
+}
+
+std::string repeated(const char* text, const int times) {
+  std::string out;
+  for (int i = 0; i < times; ++i) out += text;
+  return out;
 }
 
 struct LinkTarget : testing::Test {
@@ -101,6 +127,41 @@ struct LinkTarget : testing::Test {
     return epub;
   }
 
+  struct Doc {
+    std::string name;  // in the book's folder, as the archive has it
+    std::string body;
+  };
+  // A book of these documents in spine order, all in OEBPS/, the manifest naming them escaped.
+  std::shared_ptr<Epub> bookOf(const std::vector<Doc>& docs) const {
+    test_zip::StoredZipWriter zip;
+    zip.add("mimetype", "application/epub+zip");
+    zip.add("META-INF/container.xml",
+            "<?xml version=\"1.0\"?>\n<container version=\"1.0\" "
+            "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n<rootfiles><rootfile "
+            "full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles>\n"
+            "</container>\n");
+    std::string manifest, spine;
+    for (size_t i = 0; i < docs.size(); ++i) {
+      const std::string id = "d" + std::to_string(i);
+      zip.add("OEBPS/" + docs[i].name, xhtml(docs[i].body));
+      manifest +=
+          "<item id=\"" + id + "\" href=\"" + escaped(docs[i].name) + "\" media-type=\"application/xhtml+xml\"/>\n";
+      spine += "<itemref idref=\"" + id + "\"/>";
+    }
+    zip.add("OEBPS/content.opf",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" "
+            "version=\"3.0\" unique-identifier=\"id\">\n<metadata "
+            "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">link-names</dc:identifier>"
+            "<dc:title>Link Names</dc:title><dc:language>en</dc:language></metadata>\n<manifest>\n" +
+                manifest + "</manifest>\n<spine>" + spine + "</spine>\n</package>\n");
+    const std::string path = (work / "names.epub").string();
+    zip.write(path);
+    auto epub = std::make_shared<Epub>(path, (work / "cache").string());
+    EXPECT_TRUE(epub->load(true));
+    epub->setupCacheDir();
+    return epub;
+  }
+
   // Every link the built pages of `spine` carry, as the reader lists them.
   static std::vector<std::string> pageLinks(const std::shared_ptr<Epub>& epub, const int spine) {
     Section::BuildParams params;
@@ -156,4 +217,73 @@ TEST_F(LinkTarget, TocLinksFollowTheirDocumentsFolder) {
     EXPECT_EQ(epub->getTocItem(0).spineIndex, kChapterA);
     EXPECT_EQ(epub->getTocItem(1).spineIndex, kChapterB);
   }
+}
+
+// A chapter's file named in Chinese or Russian: nine bytes and six a letter in a link that escapes them. From 96 bytes
+// on (FOOTNOTE_HREF_LEN) the link was plain text, which a Chinese name reached with its tenth letter.
+TEST_F(LinkTarget, ALinkToALongNameInAnyScriptIsKept) {
+  const std::string chinese = repeated("\xE7\xAB\xA0", 20) + ".xhtml";  // 180 bytes escaped
+  const std::string russian = repeated("\xD0\xB6", 30) + ".xhtml";      // 180
+  const std::string english = repeated("The long way ", 5) + ".xhtml";  // 101
+  const auto epub =
+      bookOf({{"start.xhtml", "<p>See <a href=\"" + escaped(chinese) + "#a\">One</a>, <a href=\"" + escaped(russian) +
+                                  "#b\">Two</a> and <a href=\"" + escaped(english) + "#c\">Three</a>.</p>"},
+              {chinese, "<p id=\"a\">A</p>"},
+              {russian, "<p id=\"b\">B</p>"},
+              {english, "<p id=\"c\">C</p>"}});
+  const auto links = pageLinks(epub, 0);
+  ASSERT_EQ(links, (std::vector<std::string>{chinese + "#a", russian + "#b", english + "#c"}));
+  for (int i = 0; i < 3; ++i) EXPECT_EQ(epub->resolveLinkToSpineIndex(links[i], 0), i + 1) << links[i];
+}
+
+// A name with a '%', a '#' and a '?' of its own: decoded, they would cut the path or be decoded once more.
+TEST_F(LinkTarget, ALongNameKeepsTheSignsThatMeanSomethingInALink) {
+  const std::string name = "50%41 #1 what%3F" + repeated("\xE7\xAB\xA0", 12) + ".xhtml";
+  const auto epub = bookOf({{"start.xhtml", "<p>See <a href=\"" + escaped(name) + "#a\">One</a>.</p>"},
+                            {"50A.xhtml", "<p>Not this</p>"},
+                            {name, "<p id=\"a\">A</p>"}});
+  const auto links = pageLinks(epub, 0);
+  ASSERT_EQ(links.size(), 1u);
+  EXPECT_LT(links[0].size(), sizeof(FootnoteEntry::href));
+  EXPECT_EQ(epub->resolveLinkToSpineIndex(links[0], 0), 2) << links[0];
+}
+
+TEST_F(LinkTarget, AShortLinkStaysAsWritten) {
+  const std::string name = "Chapter 1 \xE7\xAB\xA0.xhtml";
+  const auto epub =
+      bookOf({{"start.xhtml", "<p>See <a href=\"" + escaped(name) + "\">One</a>.</p>"}, {name, "<p>A</p>"}});
+  EXPECT_EQ(pageLinks(epub, 0), (std::vector<std::string>{escaped(name)}));
+}
+
+// Too long either way: no link, as before, and none that was cut.
+TEST_F(LinkTarget, ALinkTooLongEvenDecodedStaysText) {
+  const std::string name = repeated("\xE7\xAB\xA0", 40) + ".xhtml";
+  const auto epub = bookOf({{"start.xhtml", "<p>See <a href=\"" + escaped(name) + "\">One</a> and <a href=\"" +
+                                                escaped(name) + "#a\">Two</a>.</p>"},
+                            {name, "<p id=\"a\">A</p>"}});
+  EXPECT_EQ(pageLinks(epub, 0), std::vector<std::string>{});
+}
+
+// What fitHref leaves of a link is the same link: decoded, both are one text, whatever stands in it.
+TEST(FitHref, DecodesToWhatTheLinkDecodesTo) {
+  std::mt19937 random(240);
+  const char* const pieces[] = {"%",   "%4", "%25", "%23", "%3F", "%41", "%35", "%00", "%E7", "%AB", "%a0", "%20",
+                                "%2F", "a",  "4",   "F",   "#",   "/",   ".",   "%%",  "%2",  "%zz", "?",   "\xE7"};
+  char kept[40];
+  int fitted = 0;
+  for (int run = 0; run < 200000; ++run) {
+    std::string link;
+    const int count = 1 + static_cast<int>(random() % 30);
+    for (int i = 0; i < count; ++i) link += pieces[random() % std::size(pieces)];
+    if (!FsHelpers::fitHref(link, kept, sizeof(kept))) {
+      ASSERT_EQ('\0', kept[0]);
+      continue;
+    }
+    if (link.size() >= sizeof(kept)) ++fitted;
+    ASSERT_EQ(FsHelpers::decodeUriEscapes(link), FsHelpers::decodeUriEscapes(std::string(kept))) << link;
+    if (link.size() < sizeof(kept)) {
+      ASSERT_EQ(link, kept);
+    }
+  }
+  EXPECT_GT(fitted, 1000);
 }

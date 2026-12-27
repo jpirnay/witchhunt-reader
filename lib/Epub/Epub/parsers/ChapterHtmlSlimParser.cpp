@@ -4590,14 +4590,11 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       }
       self->insideFootnoteLink = true;
       self->footnoteLinkDepth = self->depth;
-      if (strlen(href) >= sizeof(self->currentFootnote.href)) {
+      if (!FsHelpers::fitHref(href, self->currentFootnote.href, sizeof(self->currentFootnote.href))) {
         // A truncated href would be navigated as-is and land nowhere. Keep the link's styling,
-        // record no footnote for it (R4: refuse the entry rather than store a broken one).
-        self->currentFootnote.href[0] = '\0';
+        // record no footnote for it (R4: refuse the entry rather than store a broken one). One the SAX parser cut
+        // never fits: it keeps 383 bytes or more of a value, 127 once decoded.
         self->noteCapOverflow(kCapFootnoteHref, "footnote href length");
-      } else {
-        strncpy(self->currentFootnote.href, href, sizeof(self->currentFootnote.href) - 1);
-        self->currentFootnote.href[sizeof(self->currentFootnote.href) - 1] = '\0';
       }
       self->currentFootnote.number[0] = '\0';
       self->currentFootnoteLinkTextLen = 0;
