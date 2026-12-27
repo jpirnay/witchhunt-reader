@@ -654,6 +654,24 @@ TEST_F(ChapterJumpTest, NextSectionDoesNotPassTheChaptersBehindTheCut) {
   EXPECT_EQ(chapterShown(), 3);
 }
 
+// The build ran out of memory at this chapter: its id was read, its text is not in the file.
+TEST_F(ChapterJumpTest, NextSectionFromTheLastPageLeadsToTheChapterAtTheCut) {
+  openCut({{"front.xhtml", "Front"},
+           {"all.xhtml#c1", "Chapter 1"},
+           {"all.xhtml#t", "The table"},
+           {"all.xhtml#c3", "Chapter 3"},
+           {"end.xhtml", "End"}});
+  section->currentPage = section->pageCount - 1;
+  EXPECT_EQ(chapterShown(), 1);
+  restToCome = true;
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kAll);
+  EXPECT_EQ(target.tocIndex, 2);
+  ASSERT_FALSE(section) << "laid out first";
+  layOut();
+  EXPECT_EQ(chapterShown(), 2);
+}
+
 // Laid out again to no avail: the press leads to where the text stops, and the next one goes on behind the file.
 TEST_F(ChapterJumpTest, NextSectionGoesOnBehindAFileThatStaysCut) {
   const auto twoPresses = [this](const char* chapter,
