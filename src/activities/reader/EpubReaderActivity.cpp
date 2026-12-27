@@ -2623,7 +2623,7 @@ LaneBeforeBuild::Window EpubReaderActivity::stepImageWarmLocked() {
   // The window runs past this section's end: continue into the next section's first pages when
   // their cache exists (Background-B built it, or an earlier session did). A chapter often opens
   // on an illustration, and without this the turn onto it always decoded in the foreground. A
-  // no-CSS fallback cache is skipped: the reader rebuilds that one on entry.
+  // cache without the book's style is skipped: the reader may build that one again on entry.
   const int spill = windowEnd - lastPage;
   const int nextSpine = nextReadingSpine();
   // Not the section B is building: it has no cache yet, and its file is being written.
@@ -2999,6 +2999,14 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
               static_cast<unsigned long>(esp_get_free_heap_size()),
               static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
     }
+    // The page the reader is on, by its text: with what this build lacked, its number is another page's. Taken while
+    // the layout is there to ask; of one that failed, the page it drew last is known.
+    auto pageStart = readingOffset();
+    if (!pageStart && buildPageOnScreen_.spine == currentSpineIndex &&
+        buildPageOnScreen_.page == section->currentPage) {
+      pageStart = buildPageOnScreen_.start;
+    }
+    navTarget = navTarget.acrossRebuild(*section, currentSpineIndex, landedPlace(), pageStart);
     section->clearCache();
     if (!retryIncremental && liveBarsOpen() && previewShown() && goBackToWholeSection()) {
       // Nobody waits for it under the bars, which hold some of the heap and could not be used during a blocking build.
@@ -3039,6 +3047,12 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   };
 
   if (step == Section::BuildStep::More) {
+    // No memory for the book's style, which is known before there is a page: not kept, so not laid out to its end or
+    // shown either.
+    if (section->activeBuildLeavesStyleOut()) {
+      fallbackToReleasedRebuild("goes without the book's style", /*retryIncremental=*/false);
+      return;
+    }
     // Proactive low-heap guard: while the build is resident (AA buffer kept), bail to the released
     // path before heap reaches the fault zone. Only meaningful when the buffer is still resident —
     // a build already running released has that headroom and should ride it out.
@@ -5641,6 +5655,9 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
   // state inside createSectionFile.
   const auto runCreate = [&]() { return section->createSectionFile(buildParams, nullptr, /*skipEviction=*/false); };
 
+  // A layout that had to go without the book's style is no more kept than a failed one while there is memory to gain.
+  const auto fellShort = [&](const bool ok) { return !ok || section->isEmbeddedStyleFallback(); };
+
   const uint32_t createStart = millis();
   bool createOk = runCreate();
   LOG_INF("ERS", "createSectionFile returned %d in %ums (free=%lu contig=%lu)", createOk ? 1 : 0,
@@ -5648,12 +5665,12 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
   checkHeapIntegrity("after_createSectionFile");
 
-  if (!createOk && inPlace) {
+  if (inPlace && fellShort(createOk)) {
     // The conservative in-place gate was too optimistic. createSectionFile already reset its
     // build state on failure, so the retry starts clean; free the buffer for the headroom the
     // blocking foreground path has always relied on.
-    LOG_INF("ERS", "In-place section build failed; retrying with secondary buffer released (free=%lu)",
-            esp_get_free_heap_size());
+    LOG_INF("ERS", "In-place section build %s; retrying with secondary buffer released (free=%lu)",
+            createOk ? "went without the book's style" : "failed", esp_get_free_heap_size());
     releaseForBuild();
     const uint32_t retryStart = millis();
     createOk = runCreate();
@@ -5661,15 +5678,16 @@ EpubReaderActivity::BuildOutcome EpubReaderActivity::compileSectionCache(const R
             esp_get_free_heap_size());
     checkHeapIntegrity("after_createSectionFile_retry");
   }
-  if (!createOk && borrowedHere) {
+  if (borrowedHere && fellShort(createOk)) {
     // The borrowed build failed. Say whether the REGION or the heap ran out (failedAllocSize is
     // the last refused arena size; highWater only counts successes), then escalate exactly as
     // Background-C does: hand the block back and rebuild released, with the heap 52 KB bigger.
     LOG_ERR("ERS",
-            "Borrowed blocking build spine=%d failed: arena highWater=%u/%u failedAlloc=%u releaseFails=%lu "
+            "Borrowed blocking build spine=%d %s: arena highWater=%u/%u failedAlloc=%u releaseFails=%lu "
             "free=%lu -- retrying released",
-            currentSpineIndex, static_cast<uint32_t>(buildScratch_->highWater()),
-            static_cast<uint32_t>(buildScratch_->capacity()), static_cast<uint32_t>(buildScratch_->failedAllocSize()),
+            currentSpineIndex, createOk ? "went without the book's style" : "failed",
+            static_cast<uint32_t>(buildScratch_->highWater()), static_cast<uint32_t>(buildScratch_->capacity()),
+            static_cast<uint32_t>(buildScratch_->failedAllocSize()),
             static_cast<unsigned long>(buildScratch_->releaseFailures()),
             static_cast<unsigned long>(esp_get_free_heap_size()));
     handBackBorrow();
@@ -6033,7 +6051,11 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   }
 
   const bool cssFallbackRebuild = cacheHit && ChapterRebuilds::wantsStyle(*section, rebuildDue);
-  if (cssFallbackRebuild) section->noteStyleTry();
+  if (cssFallbackRebuild) {
+    section->noteStyleTry();
+    // There was no memory for the style: with the buffer released, as a chapter cut off is, for the most there is.
+    if (rebuildDue) forceBlockingBuildSpine_ = currentSpineIndex;
+  }
   const bool needBuild = resumeBackgroundBuild || !cacheHit || cssFallbackRebuild;
   // The decisive fact for wake-latency work: a probe that hits means the section cost is a
   // LUT read, a miss means a full rebuild sits between the wake and the page. Recorded as
@@ -6265,20 +6287,26 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
       Section::BuildStep step = Section::BuildStep::More;
       const unsigned long kickoffMs = millis();
       uint16_t slices = 0;
-      if (!section->hasActiveBuild()) {
+      const auto buildSlice = [&] {
         step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
         ++slices;
-      }
+        // No memory for the book's style: not kept, as in afterCurrentSectionSlice(). A short chapter has its end here
+        // and never gets there.
+        if (section->activeBuildLeavesStyleOut() ||
+            (step == Section::BuildStep::Done && section->isEmbeddedStyleFallback())) {
+          LOG_INF("ERS", "Background-C: spine %d goes without the book's style", currentSpineIndex);
+          section->abortSectionBuild();
+          step = Section::BuildStep::Failed;
+        }
+      };
+      if (!section->hasActiveBuild()) buildSlice();
       if (lend != Lend::Blocking) {
         // The popup is still painting: build on through its waveform, then finish its refresh, which nothing may
         // draw before. Here and not on the loop task, whose C step waits out a pending refresh on most boards; the
         // render lock held here keeps every other draw out until the finish. Full clock, as the loop's C slice takes.
         {
           HalPowerManager::Lock powerLock;
-          while (step == Section::BuildStep::More && renderer.refreshBusy()) {
-            step = section->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
-            ++slices;
-          }
+          while (step == Section::BuildStep::More && renderer.refreshBusy()) buildSlice();
         }
         const unsigned long builtMs = millis() - kickoffMs;
         renderer.finishDisplayAsync();
@@ -7911,6 +7939,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
       std::string().swap(messageForPage_);
     }
     buildPageOnScreen_ = {currentSpineIndex, section->currentPage, page.hasImages(), layout.marginLeft, contentTop};
+    buildPageOnScreen_.start = section->activeBuildVisibleOffsetForPage(static_cast<uint16_t>(section->currentPage));
     buildPageOnScreen_.message = message;
     HalDisplay::RefreshMode refreshMode;
     if (drawnForMessage && !forceHalfRefreshAfterPopup_) {

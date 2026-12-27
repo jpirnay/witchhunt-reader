@@ -642,3 +642,53 @@ TEST(ChapterWithoutStyle, ATryThatNeverEndedCounts) {
   EXPECT_FALSE(later->isTruncatedCache());
   EXPECT_NE(lastWord(*later), "no page");
 }
+
+// The reader does not keep a build that goes without the style while there is more memory to be had, and shows no page
+// of it: it says so before there is one. Where the heap gate refused the style that is after its first slice.
+TEST(ChapterWithoutStyle, ABuildThatGoesWithoutItSaysSoBeforeItHasAPage) {
+  Book book("style_says_so");
+  const auto section = book.section();
+  const host_clock::Ticking tick(1);
+  {
+    const HostLargestFreeBlock tight(12 * 1024 - 64);
+    ASSERT_EQ(section->stepSectionBuild(withStyle(), /*budgetMs=*/1), Section::BuildStep::More);
+  }
+  EXPECT_TRUE(section->activeBuildLeavesStyleOut());
+  EXPECT_TRUE(section->activeBuildCssDegraded());
+  EXPECT_EQ(section->activeBuildPageCount(), 0);
+  section->abortSectionBuild();
+  EXPECT_FALSE(section->activeBuildLeavesStyleOut());
+  // Not one that has it, and not one nobody asked to have it.
+  ASSERT_EQ(section->stepSectionBuild(withStyle(), /*budgetMs=*/1), Section::BuildStep::More);
+  EXPECT_FALSE(section->activeBuildLeavesStyleOut());
+  section->abortSectionBuild();
+  ASSERT_EQ(section->stepSectionBuild(pages(), /*budgetMs=*/1), Section::BuildStep::More);
+  EXPECT_FALSE(section->activeBuildLeavesStyleOut());
+}
+
+// The other way to it: the build with the style ran out of memory with no page to show for it, and began anew without.
+TEST(ChapterWithoutStyle, ABuildBegunAnewWithoutItIsOneItDidNotFit) {
+  Book book("style_begun_anew", kTable + paragraphs("tail", kTailParagraphs));
+  {
+    const auto section = book.section();
+    const host_clock::Ticking tick(1);
+    tableCellTextsLeft() = 0;
+    Section::BuildStep step = Section::BuildStep::More;
+    for (int i = 0; i < 100000 && step == Section::BuildStep::More && !section->activeBuildLeavesStyleOut(); ++i) {
+      EXPECT_EQ(section->activeBuildPageCount(), 0);
+      step = section->stepSectionBuild(withStyle(), /*budgetMs=*/1);
+    }
+    tableCellTextsLeft() = SIZE_MAX;
+    ASSERT_EQ(step, Section::BuildStep::More);
+    ASSERT_TRUE(section->activeBuildLeavesStyleOut());
+    EXPECT_EQ(section->activeBuildPageCount(), 0);
+    while (step == Section::BuildStep::More) step = section->stepSectionBuild(withStyle(), /*budgetMs=*/1);
+    ASSERT_EQ(step, Section::BuildStep::Done);
+    EXPECT_TRUE(section->isEmbeddedStyleFallback());
+    EXPECT_TRUE(section->isCssLowHeapDegraded());
+    EXPECT_FALSE(section->isTruncatedCache());
+  }
+  ChapterRebuilds rebuilds;
+  EXPECT_TRUE(entered(book, rebuilds, withStyle()));
+  EXPECT_FALSE(entered(book, rebuilds, withStyle()));
+}

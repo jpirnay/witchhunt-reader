@@ -3256,6 +3256,8 @@ FlowContext Section::flowContext() const {
   return FlowContext::of(request_, isVertical(), ppd, bookRtl);
 }
 
+bool Section::activeBuildLeavesStyleOut() const { return buildState_ && buildState_->styleLeftOut; }
+
 bool Section::activeBuildCssDegraded() const {
   // Read the live CSS resolver's running stats: lowHeapSkips is incremented the moment the
   // resolver drops a disk lookup under heap pressure (see CssParser), so it flags a degrading
@@ -3265,6 +3267,7 @@ bool Section::activeBuildCssDegraded() const {
   // cssLowHeapDegraded_ latch in runBuildParse), so its skips must not abort the build. This
   // is the mid-parse half of the same rule: Background-B polls this every slice and discards
   // the whole build the first time it returns true.
+  if (activeBuildLeavesStyleOut()) return true;
   if (!buildState_ || !buildState_->cssParser) return false;
   if (buildState_->cssUnscoped) return true;  // no rules or no sheet table: degraded from its first slice
   if (buildState_->cssParser->isArenaResident()) return false;

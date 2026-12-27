@@ -374,7 +374,8 @@ class Section {
   //
   // The cut file is marked as tried first (isCutForHeap() is false for it from then on): a chapter the heap can never
   // hold opens at once the next time, also after a build that crashed. False, and the section as loaded, when the card
-  // does not take the mark, or for the no-CSS fallback, which the reader builds again in any case.
+  // does not take the mark, or for a file laid out without the book's style, whose rebuild has a mark of its own
+  // (noteStyleTry()).
   bool rebuildBesideCut();
   // Before the loaded file, laid out without the book's style (isEmbeddedStyleFallback()), is built again with it:
   // marks it as one whose style did not fit (isCssLowHeapDegraded()). The build with style has a file of its own, which
@@ -544,10 +545,13 @@ class Section {
   // header, so a cold open can rebuild what a starved build left out.
   bool isImageHeaderDegraded() const { return imageHeaderDegraded_; }
   // True while an incremental build is in flight and its CSS resolver has ALREADY hit a
-  // low-heap skip — i.e. the in-progress result is going to be css-degraded. Lets a sliced
-  // caller (Background-B) abort early instead of finishing a build it will discard. False when
-  // no build is live or no skips have occurred yet.
+  // low-heap skip, or it goes without the book's style altogether — i.e. the in-progress result
+  // is going to be css-degraded. Lets a sliced caller (Background-B) abort early instead of
+  // finishing a build it will discard. False when no build is live or no skips have occurred yet.
   bool activeBuildCssDegraded() const;
+  // The second of the two alone: the style was asked for and there was no memory for it. Known before the build has a
+  // page, so one that is not kept for it need not show any.
+  bool activeBuildLeavesStyleOut() const;
 
   // Given a page in this section, return the TOC index for that page. While the section is being laid out, for a page
   // it has: by the anchors recorded so far.

@@ -556,6 +556,7 @@ class EpubReaderActivity final : public Activity {
     bool hasImages = false;
     int marginLeft = 0;
     int contentTop = 0;
+    std::optional<uint32_t> start = std::nullopt;  // where it starts in the text: a build that failed cannot say
     BuildPageGray::Gray gray = BuildPageGray::Gray::None;
     bool message = false;  // with a toggle notice over it (messageForPage_): in black and white, and not to stay
     // framesShipped() right after its push. While unchanged, the panel and the framebuffer still hold the page: a gray

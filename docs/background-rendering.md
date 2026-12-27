@@ -362,7 +362,7 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
 - **Lean CSS resolver:** every build uses the disk-backed resolver (`setLeanResolve`). The hot-rule
   LRU it gives up cannot hit during a build anyway: the parser memoises on `tag|class|id`, so the
   resolver only sees first occurrences.
-- **Discards and pauses:** B aborts as soon as a slice starts skipping CSS lookups
+- **Discards and pauses:** B aborts as soon as a slice starts skipping CSS lookups or goes without the book's style
   (`Section::activeBuildCssDegraded()`), and discards a finished build that came out truncated,
   CSS-degraded, with footnote previews unresolved, with an image header refused or with a table row
   demoted (`clearCache()`). After such a discard, or a failed build, it pauses until the reader
@@ -503,10 +503,14 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   at once. A page with pictures is drawn again, with them.
 - **Failure (failed / truncated / css-degraded):** discard, latch `forceBlockingBuildSpine_`, and
   fall back to the **blocking** path (which builds with the buffer released for ~52 KB headroom).
+  A build that goes without the book's style (`Section::activeBuildLeavesStyleOut()`) is known for
+  it before its first page: it is given up there, in the kickoff slices too, and none of it is
+  shown. Of any other the reader may have read pages, and the second layout can break them
+  elsewhere: the target becomes the text of the page they are on (`acrossRebuild()`).
 - **A cache that is less than the chapter:** what the blocking path still had to cut short or lay out plainer is kept,
   with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
-  spine while the book is open (`ChapterRebuilds`). A chapter cut off where the heap ran out goes straight to the
-  released blocking build, and into a file beside the one it has (`Section::rebuildBesideCut()`), which it replaces
+  spine while the book is open (`ChapterRebuilds`). One whose style did not fit goes straight to the released blocking
+  build. So does a chapter cut off where the heap ran out, and into a file beside the one it has (`Section::rebuildBesideCut()`), which it replaces
   only when it got further (`settleRebuild()`): a rebuild that fails leaves the pages there were. That build takes no
   input, so it is tried once per cut file, not per session: the file is marked before the build starts, and one that
   gets no further, crashes or is cut by a power loss leaves a chapter that opens at once.
