@@ -7,6 +7,7 @@
 // connect, the C3's tightest moment, and a cut one loses every saved network.
 // After matcha-reader PR #315 and PR #508 by Eszter Schuffert.
 #include <ArduinoJson.h>
+#include <FailedSaves.h>
 #include <JsonFile.h>
 #include <WeatherSettingsStore.h>
 #include <gtest/gtest.h>
@@ -56,6 +57,7 @@ class JsonFileTest : public ::testing::Test {
   void SetUp() override {
     json_file_fixture::state = {};
     String::growLimit() = kNoLimit;
+    FailedSaves::take();  // one noted by the test before
   }
   void TearDown() override { String::growLimit() = kNoLimit; }
 };
@@ -188,13 +190,17 @@ TEST_F(JsonFileGuardTest, AFileThatCouldNotBeReadIsNotSavedOver) {
   JsonDocument doc;
   EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Unread);
   EXPECT_TRUE(doc.isNull());
+  EXPECT_FALSE(FailedSaves::take());
   EXPECT_FALSE(saveOne(kFile));
   EXPECT_FALSE(saveOne(kFile));
+  EXPECT_TRUE(FailedSaves::take()) << "or the change would be gone at the next start without a word";
+  EXPECT_FALSE(FailedSaves::take()) << "said once";
   EXPECT_EQ(json_file_fixture::state.files[kFile], kContent);
   // Read at last (File Transfer loads wifi.json again), the store holds it and saves as ever.
   EXPECT_EQ(JsonFile::load("TEST", kFile, doc), JsonFile::Loaded::Yes);
   EXPECT_TRUE(saveOne(kFile));
   EXPECT_EQ(json_file_fixture::state.files[kFile], "{\"n\":1}");
+  EXPECT_FALSE(FailedSaves::take());
 }
 
 TEST_F(JsonFileGuardTest, NorOneTheCardCouldNotLookFor) {
