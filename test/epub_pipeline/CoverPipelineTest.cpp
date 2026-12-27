@@ -325,6 +325,29 @@ TEST_F(CoverPipelineFixture, BothCarouselThumbsFromOneJpegDecode) {
   }
 }
 
+// A picture beside the book goes before the cover inside it. When the card fails in the middle of its copy, the half
+// that was copied is not kept, nor is the book's own cover put in its place for good: the next try gets the picture.
+TEST_F(CoverPipelineFixture, APictureBesideTheBookIsNotKeptInHalfAfterACardError) {
+  const std::string jpeg = readFileString(JPEG_FIXTURE_DIR "/prog_full_420_base.jpg");
+  ASSERT_GT(jpeg.size(), 1024u);  // more than one piece of the copy
+  const std::string book = makeEpub(work / "book.epub", "cover.png", pngString(), "T");
+  std::ofstream((work / "book.jpg").string(), std::ios::binary) << jpeg;
+  Epub epub(book, (work / "beside").string());
+  ASSERT_TRUE(epub.loadForCover());
+  fs::create_directories(epub.getCachePath());
+
+  HalFile::failReadsOf = "book.jpg";
+  HalFile::failReadsOfFrom = static_cast<long>(jpeg.size() / 2);
+  EXPECT_FALSE(epub.generateCoverBmp(false));
+  HalFile::failReadsOf.clear();
+  HalFile::failReadsOfFrom = 0;
+  EXPECT_FALSE(fs::exists(epub.getCoverImageCachePath()));
+  EXPECT_FALSE(fs::exists(epub.getCoverBmpPath(false)));
+
+  EXPECT_TRUE(epub.generateCoverBmp(false));
+  EXPECT_EQ(readFileString(epub.getCoverImageCachePath()), jpeg);
+}
+
 // R9 item 3: the same two thumbnails, converted in slices the way Home's cover pass drives them.
 // Both routes must write exactly what the one-shot generateThumbBmps writes; a session abandoned
 // mid-decode (Home left for a book) must leave no partial thumbnail behind; and a cover the
