@@ -148,6 +148,12 @@ struct ChapterJumpTest : testing::Test {
       const auto step = section->stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
       ASSERT_NE(step, Section::BuildStep::Failed);
       if (step == Section::BuildStep::Done) {
+        if (target.kind == Kind::Page && !target.ofAnotherLayout() && section->currentPage >= section->pageCount) {
+          ++spine;  // turned past the end meanwhile
+          section.reset();
+          target = EpubNavigationTarget::makePage(0);
+          return;
+        }
         target.resolveInto(*section, spine);
         target = EpubNavigationTarget::makePage(section->currentPage);
         return;
@@ -488,6 +494,36 @@ TEST_F(ChapterJumpTest, FromAPageBeforeTheFilesFirstChapterToThatChapter) {
   EXPECT_EQ(spine, kFront);
 }
 
+// More ids behind the last text than wait for a line at once, the place of a contents entry among them. That entry
+// begins a page, and those over the number were kept with it, though nothing came on it: Next Section said "Out of
+// bounds", and pressed while the file was laid out it led into the next one. The others were on the last page all
+// along.
+TEST_F(ChapterJumpTest, APlaceBehindTheLastTextIsOnTheLastPage) {
+  constexpr int kIds = 20;
+  const auto idOf = [](const int i) { return i == kIds - 2 ? std::string("c1") : "n" + std::to_string(i); };
+  std::string ids;
+  for (int i = 0; i < kIds; ++i) ids += "<a id=\"" + idOf(i) + "\"></a>";
+  open({{"front.xhtml", "Front"}, {"all.xhtml#c0", "Chapter 0"}, {"all.xhtml#c1", "Notes"}, {"end.xhtml", "End"}},
+       chapter(0) + ids + "<p></p>");
+  for (const bool whileLaidOut : {true, false}) {
+    SCOPED_TRACE(whileLaidOut ? "while it is laid out" : "laid out");
+    spine = kAll;
+    section.reset();
+    target = EpubNavigationTarget::makePage(0);
+    layOut([&] { return whileLaidOut && section->activeBuildPageCount() > 1; });
+    ASSERT_EQ(section->hasActiveBuild(), whileLaidOut);
+    ASSERT_TRUE(press(true));
+    if (whileLaidOut) layOut();
+    ASSERT_EQ(spine, kAll);
+    const int last = section->pageCount - 1;
+    EXPECT_EQ(section->currentPage, last);
+    EXPECT_EQ(chapterShown(), 2);
+    for (int i = 0; i < kIds; ++i) EXPECT_EQ(section->getPageForAnchor(idOf(i)), last) << idOf(i);
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(spine, kEnd);
+  }
+}
+
 // A step while the file is laid out passes the entries that share the page the reader is at.
 TEST_F(ChapterJumpTest, EntriesOfOnePlaceAreOneStepWhileTheFileIsLaidOut) {
   open({{"all.xhtml#c0", "Part One"},
@@ -616,6 +652,65 @@ TEST_F(ChapterJumpTest, NextSectionDoesNotPassTheChaptersBehindTheCut) {
   EXPECT_EQ(spine, kAll);
   layOut();
   EXPECT_EQ(chapterShown(), 3);
+}
+
+// The build ran out of memory at this chapter: its id was read, its text is not in the file.
+TEST_F(ChapterJumpTest, NextSectionFromTheLastPageLeadsToTheChapterAtTheCut) {
+  openCut({{"front.xhtml", "Front"},
+           {"all.xhtml#c1", "Chapter 1"},
+           {"all.xhtml#t", "The table"},
+           {"all.xhtml#c3", "Chapter 3"},
+           {"end.xhtml", "End"}});
+  section->currentPage = section->pageCount - 1;
+  EXPECT_EQ(chapterShown(), 1);
+  restToCome = true;
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kAll);
+  EXPECT_EQ(target.tocIndex, 2);
+  ASSERT_FALSE(section) << "laid out first";
+  layOut();
+  EXPECT_EQ(chapterShown(), 2);
+}
+
+// The same as the build left the file, before it is loaded again, and where the cut falls at the file's first entry,
+// which has the name of the pages before it.
+TEST_F(ChapterJumpTest, NextSectionLeadsToAChapterAtTheCutLoadedOrJustLaidOut) {
+  const auto fromTheLastPage = [this](const std::vector<std::pair<std::string, std::string>>& contents, const int table,
+                                      const int shown, const bool loaded) {
+    SCOPED_TRACE(testing::Message() << "entry " << table << (loaded ? ", loaded" : ", as the build left it"));
+    section.reset();
+    epub.reset();
+    fs::remove_all(work / "cache");  // a whole file stays before a cut one
+    ASSERT_NO_FATAL_FAILURE(openCut(contents));
+    if (!loaded) {
+      section->clearCache();
+      section = std::make_unique<Section>(epub, spine, renderer);
+      tableCellTextsLeft() = 0;
+      const bool built = section->createSectionFile(params(), {}, /*skipEviction=*/true);
+      tableCellTextsLeft() = SIZE_MAX;
+      ASSERT_TRUE(built);
+      ASSERT_TRUE(section->isTruncatedCache());
+    }
+    section->currentPage = section->pageCount - 1;
+    EXPECT_EQ(chapterShown(), shown);
+    EXPECT_FALSE(section->findPageForTocIndex(table));
+    restToCome = true;
+    ASSERT_TRUE(press(true));
+    EXPECT_EQ(spine, kAll);
+    EXPECT_EQ(target.tocIndex, table);
+    layOut();
+    EXPECT_EQ(chapterShown(), table);
+    restToCome = false;
+  };
+  fromTheLastPage({{"front.xhtml", "Front"},
+                   {"all.xhtml#c1", "Chapter 1"},
+                   {"all.xhtml#t", "The table"},
+                   {"all.xhtml#c3", "Chapter 3"},
+                   {"end.xhtml", "End"}},
+                  2, 1, /*loaded=*/false);
+  for (const bool loaded : {true, false}) {
+    fromTheLastPage({{"front.xhtml", "Front"}, {"all.xhtml#t", "The table"}, {"end.xhtml", "End"}}, 1, 1, loaded);
+  }
 }
 
 // Laid out again to no avail: the press leads to where the text stops, and the next one goes on behind the file.

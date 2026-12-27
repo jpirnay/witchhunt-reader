@@ -2170,7 +2170,7 @@ bool CssParser::loadFromStream(FsFile& source) {
           // that only sets a background picture is exactly such a rule.
           if (ruleBackground.declared) {
             const bool picture = !ruleBackground.url.empty() && ruleBackgroundRepeat == 1;
-            recordBackgroundImage(selector.view(), picture ? stylesheetDir_ + ruleBackground.url : std::string());
+            recordBackgroundImage(selector.view(), picture ? sheetFolderAddress() + ruleBackground.url : std::string());
           }
           processRuleBlockWithStyle(selector.view(), currentStyle);
         }
@@ -4124,14 +4124,15 @@ void CssParser::parseFontFace(const std::string_view declarations) {
       best = url;
     }
   }
-  const size_t hrefLen = stylesheetDir_.size() + best.size();
+  const std::string folder = sheetFolderAddress();
+  const size_t hrefLen = folder.size() + best.size();
   if (best.empty() || hrefLen > MAX_FONT_FACE_TEXT) return;
   const char head[] = {static_cast<char>(weight), static_cast<char>(weight >> 8), static_cast<char>(italic),
                        static_cast<char>(family.size())};
   fontFaces_.append(head, sizeof(head));
   fontFaces_.append(family.data(), family.size());
   fontFaces_ += static_cast<char>(hrefLen);
-  fontFaces_ += stylesheetDir_;
+  fontFaces_ += folder;
   fontFaces_.append(best.data(), best.size());
   ++fontFaceCount_;
 }
@@ -4179,6 +4180,19 @@ bool CssParser::nextFontFace(std::string_view& records, FontFace& face) {
   face.family = fontFamilyHash(face.name);
   records.remove_prefix(hrefAt + face.href.size());
   return true;
+}
+
+std::string CssParser::sheetFolderAddress() const {
+  std::string address;
+  address.reserve(stylesheetDir_.size());
+  for (const char c : stylesheetDir_) {
+    if (c == '%') {
+      address += "%25";
+    } else {
+      address += c;
+    }
+  }
+  return address;
 }
 
 void CssParser::setStylesheetPath(const std::string& sheetPathInEpub, const SheetPlace* const place) {
@@ -4250,16 +4264,9 @@ bool CssParser::resolveStylesheetHref(const std::string_view baseDir, std::strin
       href.substr(0, 2) == "//") {
     return false;
   }
-  std::string joined;
-  if (href.front() == '/') {
-    while (!href.empty() && href.front() == '/') href.remove_prefix(1);
-  } else {
-    joined.assign(baseDir);
-  }
-  joined.append(href);
-  FsHelpers::decodeUriEscapes(joined, out);  // as the manifest's hrefs are (ContentOpfParser)
-  FsHelpers::normalisePath(out, joined);
-  out.swap(joined);
+  const bool fromRoot = href.front() == '/';
+  while (!href.empty() && href.front() == '/') href.remove_prefix(1);
+  out = FsHelpers::bookPathOf(fromRoot ? std::string_view{} : baseDir, href);
   return !out.empty();
 }
 

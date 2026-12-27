@@ -121,4 +121,62 @@ TEST(TapTargets, TheHomeCoverAndMenuSetsAreIndependent) {
   TapTargets::homeMenu().invalidate();
 }
 
+// A contents page links each of its lines, 28 to 40 of them on a screen.
+TEST(TapTargets, EveryLinkOfAContentsPageIsFound) {
+  TapTargets::LinkRecorder links;
+  EXPECT_FALSE(links.hasTargets());
+  EXPECT_EQ(-1, links.hitTest(100, 30));
+
+  constexpr int kLines = TapTargets::LinkRecorder::kMaxLinks;
+  links.begin();
+  for (int i = 0; i < kLines; ++i) links.add(20, i * 24, 300, 24, i);
+  links.publish();
+  EXPECT_TRUE(links.hasTargets());
+  for (int i = 0; i < kLines; ++i) EXPECT_EQ(i, links.hitTest(100, i * 24 + 12)) << "line " << i;
+
+  links.invalidate();
+  EXPECT_FALSE(links.hasTargets());
+  EXPECT_EQ(-1, links.hitTest(100, 12));
+}
+
+// Each target is grown by 6 pixels, so that the links of lines set close lie over each other.
+TEST(TapTargets, ATapGoesToTheLinkItIsDeepestIn) {
+  constexpr int kPad = 6;
+  constexpr int kLine = 20;
+  TapTargets::LinkRecorder links;
+  links.begin();
+  for (int i = 0; i < 5; ++i) links.add(0, 100 + i * kLine - kPad, 200, kLine + 2 * kPad, i);
+  links.publish();
+  for (int i = 0; i < 5; ++i) {
+    for (int y = 0; y < kLine; ++y) {
+      EXPECT_EQ(i, links.hitTest(100, 100 + i * kLine + y)) << "line " << i << ", row " << y;
+      // At the end of the line, where both are equally near to their right edge.
+      EXPECT_EQ(i, links.hitTest(198, 100 + i * kLine + y)) << "line " << i << ", row " << y;
+    }
+  }
+}
+
+TEST(TapTargets, TwoLinksOfOneLineAreToldApart) {
+  constexpr int kPad = 6;
+  TapTargets::LinkRecorder links;
+  links.begin();
+  links.add(100 - kPad, 50 - kPad, 80 + 2 * kPad, 20 + 2 * kPad, 0);
+  links.add(184 - kPad, 50 - kPad, 80 + 2 * kPad, 20 + 2 * kPad, 1);
+  links.publish();
+  EXPECT_EQ(0, links.hitTest(179, 60));
+  EXPECT_EQ(1, links.hitTest(184, 60));
+  EXPECT_EQ(-1, links.hitTest(271, 60));
+  EXPECT_EQ(-1, links.hitTest(179, 77));
+}
+
+TEST(TapTargets, NothingIsFoundWhileAPageIsRecorded) {
+  TapTargets::LinkRecorder links;
+  links.begin();
+  links.add(0, 0, 100, 100, 3);
+  EXPECT_FALSE(links.hasTargets());
+  EXPECT_EQ(-1, links.hitTest(50, 50));
+  links.publish();
+  EXPECT_EQ(3, links.hitTest(50, 50));
+}
+
 }  // namespace

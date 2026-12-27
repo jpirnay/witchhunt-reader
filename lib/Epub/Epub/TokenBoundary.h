@@ -89,6 +89,10 @@ enum class RubyRole : uint8_t { None = 0, Leader = 1, Follower = 2 };
 // the run, which sets it apart from a run that ends right before it, and the others go on in it.
 enum class CodeRun : uint8_t { None = 0, Start = 1, Inside = 2 };
 
+// A token that starts a line however much room the line before it has (ParsedText::breakLine): the next line of the
+// paragraph, as after a <br>, or a paragraph of its own.
+enum class LineStart : uint8_t { None = 0, Line = 1, Paragraph = 2 };
+
 struct Boundary {
   bool continues = false;  // glued to the previous token: no space, and no break
   // No space either; with continues=false, a breakable CJK gap.
@@ -99,7 +103,8 @@ struct Boundary {
   // A piece layout cut from the token before it (hyphenation's remainder, a Bionic Reading span after the word's
   // first), in the same byte: not a token of the parser's, so it counts none (parserTokens).
   bool splitPart : 1 = false;
-  uint8_t codeRun : 2 = 0;  // a CodeRun, in the same byte
+  uint8_t codeRun : 2 = 0;    // a CodeRun, in the same byte
+  uint8_t lineStart : 2 = 0;  // a LineStart, in the same byte; the boundary is an ordinary word gap then
   // Bits 0-1 RubyRole; bits 2-5 the emphasis mark (TextEmphasis); bit 6 the combine request (text-combine-upright);
   // bit 7 an inline object (isObject).
   uint8_t annotation = 0;
@@ -158,6 +163,19 @@ constexpr Boundary withCodeRun(Boundary b, const CodeRun run) {
   b.codeRun = static_cast<uint8_t>(run);
   return b;
 }
+
+constexpr LineStart lineStart(const Boundary b) { return static_cast<LineStart>(b.lineStart); }
+
+// b as the boundary before a line's first token: nothing joins the two, so a gap no line shows.
+constexpr Boundary withLineStart(Boundary b, const LineStart start) {
+  b.continues = false;
+  b.noSpaceBefore = false;
+  b.lineStart = static_cast<uint8_t>(start);
+  return b;
+}
+
+constexpr bool startsLine(const Boundary b) { return lineStart(b) != LineStart::None; }
+constexpr bool startsParagraph(const Boundary b) { return lineStart(b) == LineStart::Paragraph; }
 
 // b with what every token of a word carries from it, `word`'s emphasis mark, combine request, kept white space and run
 // of inline code, which b goes on in; b keeps its ruby role, and its object bit: a piece of a word is no object.

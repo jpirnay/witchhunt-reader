@@ -182,7 +182,9 @@ class Section {
   // (carriesPrevious; carriesHeadingFile). In the same padding.
   bool carriesHeading_ = false;
 
-  void buildTocBoundariesFromFile(FsFile& f);
+  void buildTocBoundariesFromFile(FsFile& f, bool whole);  // whole: not a chapter cut short
+  // The page of an id, from the one the finished file has for it.
+  uint16_t pageOfId(uint16_t recorded, bool whole) const;
   void findPageLabelMap(FsFile& f);
   void forgetPageLabels();
   // Null where the chapter has none, and where the card does not give them: nothing is kept of that.
@@ -528,9 +530,10 @@ class Section {
   // Where a navigation target lands in the build in progress, once known: a TOC entry of this
   // spine without a fragment is page 0 immediately; one with a fragment, or a bare anchor, is
   // answered as soon as the parser has recorded it (ChapterHtmlSlimParser::
-  // lookupAnchorInActiveBuild). nullopt while unknown or when no build is live. The answer is
-  // the same one the finished cache gives (tocBoundaries / the anchor map are built from the
-  // same records), so the reader can turn the target into a page target and draw it mid-build.
+  // lookupAnchorInActiveBuild) and its page is sure to come. nullopt while unknown or when no build
+  // is live. The answer is the same one the finished cache gives (tocBoundaries / the anchor map are
+  // built from the same records), so the reader can turn the target into a page target and draw it
+  // mid-build.
   std::optional<uint16_t> activeBuildPageForTocIndex(int tocIndex) const;
   std::optional<uint16_t> activeBuildPageForAnchor(const std::string& anchor) const;
   // The page a visible-text offset falls on, as getPageForVisibleTextOffset() will answer it, once

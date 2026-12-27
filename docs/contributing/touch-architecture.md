@@ -138,7 +138,7 @@ input side matches against that record:
 |---|---|---|
 | `ButtonHintStrip` | the four bottom hints and the two side hints | a raw button index |
 | `ListTouchBand` | a contiguous run of full-width rows, heights may differ | an item index |
-| `TapTargets` | arbitrary rectangles: Home covers, Home menu, links on the reader page, the Exit button of the connection screens | a value |
+| `TapTargets` | arbitrary rectangles: Home covers, Home menu, links on the reader page, the Exit button of the connection screens | a value; where the reader's links overlap, the one the point lies deepest in |
 
 Recorders are written on the render task and read on the loop task, so they publish without
 tearing. All of them are cleared on every activity transition. The list band and the Home covers

@@ -572,6 +572,22 @@ TEST_F(PrintedPagesTest, OnlyTheChaptersOwnEntriesCount) {
   EXPECT_FALSE(none.find("p1", label));
 }
 
+TEST_F(PrintedPagesTest, AnIdIsFoundHoweverTheListEscapesIt) {
+  // The parser looks for a chapter's ids as FsHelpers::placeName() gives them.
+  writeList(work.string(), {{"b.xhtml", "seite%201", "1"},
+                            {"b.xhtml", "%E9%A0%81", "2"},
+                            {"b.xhtml", "seite 3", "3"},
+                            {"b.xhtml", "100%", "4"}});
+  ChapterPageList list;
+  list.open(work.string(), "b.xhtml", "");
+  std::string label;
+  for (const auto& [id, expected] :
+       {std::pair<const char*, const char*>{"seite 1", "1"}, {"\xE9\xA0\x81", "2"}, {"seite 3", "3"}, {"100%", "4"}}) {
+    EXPECT_TRUE(list.find(id, label)) << id;
+    EXPECT_EQ(label, expected);
+  }
+}
+
 TEST_F(PrintedPagesTest, AnEntryNoReaderTakesDoesNotHideTheOthers) {
   const std::string endless(5000, 'x');
   writeList(work.string(), {{"b.xhtml", "p1", "1"}, {"b.xhtml", "p2", endless}, {"b.xhtml", "p3", "3"}});

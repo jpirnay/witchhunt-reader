@@ -1,10 +1,12 @@
 #include "ChapterPageList.h"
 
 #include <BufferedFileIO.h>
+#include <FsHelpers.h>
 #include <Logging.h>
 #include <Memory.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "../HashUtils.h"
 
@@ -47,6 +49,7 @@ bool ChapterPageList::readAll() {
       if (startLabel_.empty()) startLabel_ = label;
       continue;
     }
+    entryId_ = FsHelpers::placeName(std::move(entryId_));
     if (end_ == 0) {
       first_ = next_ = at;
       filterBytes_ = std::clamp<size_t>(file_.size() / 32, 64, 2048);
@@ -88,6 +91,7 @@ ChapterPageList::Found ChapterPageList::search(const std::string& id, const uint
   serialization::BufferedFileReader in(file_, window, sizeof(window));
   while (in.position() < to) {
     if (!in.readString(entryHref_) || !in.readString(entryId_) || !in.readString(label)) return Found::CardError;
+    entryId_ = FsHelpers::placeName(std::move(entryId_));
     if (entryId_ != id || !isOurs(entryHref_)) continue;
     next_ = in.position();
     return Found::Yes;

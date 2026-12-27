@@ -140,6 +140,7 @@ add_executable(EpubPipelineTest
   LostTocRetryTest.cpp
   TocSourceTest.cpp
   LinkTargetTest.cpp
+  BookPathsTest.cpp
   PageListSinkTest.cpp
   PrintedPagesTest.cpp
   MetadataSidecarTest.cpp
@@ -153,6 +154,7 @@ add_executable(EpubPipelineTest
   FootnotePageTest.cpp
   ParagraphAnchorTest.cpp
   PageLineCoverTest.cpp
+  PageTextLinesTest.cpp
   PagePreviewTest.cpp
   PreviewTurnTest.cpp
   SavedPositionRestoreTest.cpp
@@ -171,6 +173,7 @@ add_executable(EpubPipelineTest
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
   LostInChapterTest.cpp
+  TableLinksTest.cpp
   AfterPictureTest.cpp
   LooseTextTest.cpp
   SpaceAroundTest.cpp
@@ -213,6 +216,7 @@ add_executable(EpubPipelineTest
   CapitalTagsTest.cpp
   EntityTest.cpp
   CellAlignmentLayoutTest.cpp
+  CellLinesTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
   CodeStyleLayoutTest.cpp
@@ -290,6 +294,8 @@ add_executable(EpubPipelineTest
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
   ${REPO_ROOT}/src/activities/reader/ChapterJump.cpp
   ${REPO_ROOT}/src/activities/reader/PageElementKey.cpp
+  # Where a page's links stand, for the taps on them.
+  ${REPO_ROOT}/src/activities/reader/PageLinkBoxes.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp
   ${REPO_ROOT}/src/BookmarkStore.cpp

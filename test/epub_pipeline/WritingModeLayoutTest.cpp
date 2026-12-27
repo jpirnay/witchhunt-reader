@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -1281,6 +1282,42 @@ TEST_F(BidiLayout, AnOpenElementsMarkupGoesIntoNoBlockInIt) {
     const std::vector<std::string> lines = drawn(body);
     EXPECT_GE(lines.size(), 2u) << body;
     EXPECT_EQ(drawn(twin), lines) << body;
+  }
+}
+
+TEST_F(BidiLayout, TextStraightInAContainerTakesItsDirection) {
+  // A <section> and its like start a block of their own, whose text ran from left to right whatever the dir on it or
+  // around it: a line of two scripts read in the wrong order. It lays out as a <div>'s does.
+  const std::string css = "section, article, aside, main, ul, ol, div { margin: 0; padding: 0 }\n";
+  const std::string text = "one שלום.";
+  const auto drawn = [&](const std::string& body) {
+    std::string out;
+    for (const Line& line : parseLines(dump(css, document(body), bookAlignment()))) {
+      out += std::to_string(line.y);
+      for (const Word& word : line.words) {
+        out += " " + std::to_string(word.x) + ":" + (word.display.empty() ? word.text : word.display);
+      }
+      out += "|";
+    }
+    return out;
+  };
+  for (const std::string name : {"section", "article", "aside", "main", "ul", "ol"}) {
+    const auto around = [&text](const std::string& tag, const std::string& attributes) {
+      return "<" + tag + attributes + ">" + text + "</" + tag + ">";
+    };
+    const std::function<std::string(const std::string&)> cases[] = {
+        // its own dir, the inherited one, one of its own against that, dir="auto"
+        [&](const std::string& tag) { return "<p>zero</p>" + around(tag, " dir=\"rtl\"") + "<p>end</p>"; },
+        [&](const std::string& tag) { return "<div dir=\"rtl\"><p>zero</p>" + around(tag, "") + "</div>"; },
+        [&](const std::string& tag) { return "<div dir=\"rtl\"><p>zero</p>" + around(tag, " dir=\"ltr\"") + "</div>"; },
+        [&](const std::string& tag) {
+          return "<div dir=\"rtl\"><p>zero</p>" + around(tag, " dir=\"auto\"") + "</div>";
+        },
+        // no dir at all, and none left behind by an empty one
+        [&](const std::string& tag) { return "<p>zero</p>" + around(tag, ""); },
+        [&](const std::string& tag) { return "<" + tag + " dir=\"rtl\"></" + tag + "><p>" + text + "</p>"; },
+    };
+    for (const auto& body : cases) EXPECT_EQ(drawn(body(name)), drawn(body("div"))) << body(name);
   }
 }
 

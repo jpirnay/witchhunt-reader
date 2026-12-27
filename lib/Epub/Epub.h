@@ -556,11 +556,13 @@ class Epub {
     return resolvedDeferred;
   }
   // The spine item a href leads to. `href` is relative to `linkBase`, the folder (a book path ending in '/') of the
-  // document that holds the link; empty for a href that is a book path already, as the TOC and page lists store
-  // theirs. The item at the path the href names wins, then the item at the href as written (a link that names a book
-  // path, against the spec), then the first item with its filename (a nav document linking relative to another
-  // folder). -1 for none, and for an anchor-only href.
+  // document that holds the link; empty for one at the archive's root. The item at the path the href names wins, then
+  // the item at the href as written (a link that names a book path, against the spec), then the first item with its
+  // filename (a nav document linking relative to another folder). -1 for none, and for an anchor-only href.
   int resolveHrefToSpineIndex(const std::string& href, std::string_view linkBase = {}) const;
+  // The spine item at a book path, as the page list stores it: not an address any more, so nothing is decoded. Then the
+  // first item with its filename; -1 for none.
+  int getSpineIndexForPath(const std::string& path) const;
   // The spine item a link in spine item `fromSpineIndex` leads to: that item for an anchor-only href ("#n1"), else
   // resolveHrefToSpineIndex against that item's folder. What the reader follows a tapped or listed link with.
   int resolveLinkToSpineIndex(const std::string& href, int fromSpineIndex) const;
