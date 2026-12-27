@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <numeric>
@@ -485,6 +486,7 @@ class TableColumnsLayout : public testing::Test {
   size_t arenaBytes = 48 * 1024;
   bool degraded = false;    // the last build's
   size_t wordsOnPages = 0;  // the last build's, outside its tables
+  size_t linesOnPages = 0;  // likewise
 
   void SetUp() override {
     work = fs::temp_directory_path() / ("epub_columns_" + std::to_string(getpid()) + "_" +
@@ -530,7 +532,7 @@ class TableColumnsLayout : public testing::Test {
     degraded = section.isTableRowDegraded();
     EXPECT_TRUE(section.loadSectionFile(params));
     std::vector<Table> tables;
-    wordsOnPages = 0;
+    wordsOnPages = linesOnPages = 0;
     for (uint16_t i = 0; i < section.pageCount; ++i) {
       section.currentPage = i;
       const auto page = section.loadPageFromSectionFile();
@@ -540,7 +542,10 @@ class TableColumnsLayout : public testing::Test {
       }
       for (const auto& el : page->elements) {
         if (el->getTag() == TAG_PageTable) tables.push_back(tableOf(static_cast<const PageTableFragment&>(*el)));
-        if (el->getTag() == TAG_PageLine) wordsOnPages += static_cast<const PageLine&>(*el).getBlock()->wordCount();
+        if (el->getTag() == TAG_PageLine) {
+          wordsOnPages += static_cast<const PageLine&>(*el).getBlock()->wordCount();
+          ++linesOnPages;
+        }
       }
     }
     return tables;
@@ -821,6 +826,7 @@ TEST_F(TableColumnsLayout, GivesNoRoomToTextThatIsNotShown) {
       "<span class=\"mark\"><b>" + key + "</b></span>",
       // What stands in it is hidden with it, and its end shows no more than its start.
       "<span class=\"key\"><b>" + key + "</b> " + key + "</span>",
+      "<div class=\"key\"><table><tr><td>" + key + "</td></tr></table></div>",
       "<span class=\"key\"><img src=\"x.png\"/></span>",
       "<p style=\"margin:0; border:0; height:0\">" + key + "</p>",
   };
@@ -844,6 +850,61 @@ TEST_F(TableColumnsLayout, GivesNoRoomToTextThatIsNotShown) {
       const Table got = with(cell);
       EXPECT_EQ(shown.rows, got.rows) << cell << ": what is drawn";
       EXPECT_EQ(shown.widths, got.widths) << cell;
+    }
+  }
+}
+
+// Its end tags closed the table around it: the rest of that one went on as one paragraph.
+TEST_F(TableColumnsLayout, StaysWholeAroundATableThatIsNotShown) {
+  params.viewportWidth = 300;
+  css = ".key { display: none }";
+  const auto inTable = [](const std::string& row) {
+    return "<p>Before.</p><table>" + row + "<tr><td>Tea</td><td>Boiled every second evening</td></tr>" +
+           "<tr><td>Rice</td><td>16</td></tr></table><p>After.</p>";
+  };
+  const std::string cells = "<tr><td>0000</td><td>0000</td></tr>";
+  const std::string table = "<table>" + cells + "</table>";
+  const std::string hiddenTable = "<table class=\"key\">" + cells + "</table>";
+  const std::string nested = "<table><tr><td>in " + hiddenTable + " it</td><td>two</td></tr></table>";
+  // Without where the lines end: a row or a cell that is hidden as a whole still counts for the columns' widths.
+  const auto textOf = [](const std::vector<Table>& tables) {
+    std::string text;
+    for (const Table& each : tables) {
+      text += "[table]";
+      for (const auto& row : each.rows) {
+        for (const std::string& cell : row) text += " " + cell + ";";
+        text += " /";
+      }
+    }
+    std::replace(text.begin(), text.end(), '|', ' ');
+    return text;
+  };
+  struct Case {
+    std::string with;
+    std::string without;
+  };
+  const std::vector<Case> all = {
+      {"<tr><td>one <div class=\"key\">" + table + "</div> two</td><td>7</td></tr>",
+       "<tr><td>one two</td><td>7</td></tr>"},
+      {"<tr><td>one " + hiddenTable + " two</td><td>7</td></tr>", "<tr><td>one two</td><td>7</td></tr>"},
+      {"<tr><td>one <table hidden=\"\">" + cells + "</table></td><td>7</td></tr>", "<tr><td>one</td><td>7</td></tr>"},
+      // A row and a cell of the table itself.
+      {"<tr class=\"key\"><td>" + table + "</td><td>0</td></tr>", ""},
+      {"<tr><td>one</td><td class=\"key\">" + table + "</td><td>7</td></tr>", "<tr><td>one</td><td>7</td></tr>"},
+      // In a table in a cell, whose cells are set as paragraphs.
+      {"<tr><td>one " + nested + " two</td><td>7</td></tr>",
+       "<tr><td>one <table><tr><td>in it</td><td>two</td></tr></table> two</td><td>7</td></tr>"},
+  };
+  for (const Case& c : all) {
+    SCOPED_TRACE(c.with);
+    const std::vector<Table> without = layout(inTable(c.without));
+    const size_t words = wordsOnPages;
+    const size_t lines = linesOnPages;
+    for (const Build build : {Build::Heap, Build::Arena, Build::Slices}) {
+      const std::vector<Table> with = layout(inTable(c.with), build);
+      EXPECT_EQ(textOf(without), textOf(with));
+      EXPECT_EQ(words, wordsOnPages);
+      EXPECT_EQ(lines, linesOnPages);
     }
   }
 }

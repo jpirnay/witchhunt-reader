@@ -5580,6 +5580,9 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   const bool headerOrBlockTag = isHeaderOrBlock(name);
   const bool tableStructuralTag = isTableStructuralTag(name);
   const bool closesBlockSpan = self->blockSpan_.depth == self->depth - 1;
+  // Of a subtree the page leaves out (startElement): its table tags opened nothing, so they close nothing of the table
+  // around it.
+  const bool leftOut = self->skipUntilDepth < self->depth;
 
   // A block's or a cell's end ends its word, and a joiner held at it (a chillu's) goes in last: ahead of the closers
   // below, which stay at the word's end.
@@ -5616,7 +5619,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
 
   const bool styleWillChange = willPopStyleStack || willClearItalic || willClearUnderline || willClearStrikethrough;
 
-  if (self->currentTable && self->currentTable->depth > 1 && strcmp(name, "table") == 0) {
+  if (!leftOut && self->currentTable && self->currentTable->depth > 1 && strcmp(name, "table") == 0) {
     // The inner table's last word goes out with it. What the cell it sat in holds after it is
     // that cell's rest: a streamed cell of its own, in the enclosing cell's direction, laid out at
     // the enclosing </td> before anything that follows (an outer cell's tail once waited in the
@@ -5784,13 +5787,14 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
     self->skipTextUntilDepth = INT_MAX;
   }
 
-  if (self->currentTable && self->currentTable->depth == 1 && (strcmp(name, "td") == 0 || strcmp(name, "th") == 0)) {
+  if (!leftOut && self->currentTable && self->currentTable->depth == 1 &&
+      (strcmp(name, "td") == 0 || strcmp(name, "th") == 0)) {
     if (!self->closeTableCell()) return;
     if (self->currentTable->degraded || self->currentTable->rowDegraded) return;
   }
 
   // A nested table's cell is complete: laid out and freed now, as a degraded outer cell is.
-  if (self->currentTable && self->currentTable->depth > 1 &&
+  if (!leftOut && self->currentTable && self->currentTable->depth > 1 &&
       (strcmp(name, "td") == 0 || strcmp(name, "th") == 0 || strcmp(name, "caption") == 0)) {
     if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) return;
     if (self->currentTableCell) self->streamClosedCell(self->currentTable->pendingRow);
@@ -5802,7 +5806,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   // </table>, so a caption still pending in currentTextBlock is flushed after it and renders
   // BELOW its own table -- which is what happened until a caption long enough to trip the
   // 96-word block split (and only that) accidentally came out in the right order.
-  if (self->currentTable && self->currentTable->depth == 1 && strcmp(name, "caption") == 0) {
+  if (!leftOut && self->currentTable && self->currentTable->depth == 1 && strcmp(name, "caption") == 0) {
     if (self->currentTextBlock && !self->currentTextBlock->isEmpty()) {
       self->makePages();
     }
@@ -5810,14 +5814,14 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
     self->nextWordContinues = false;
   }
 
-  if (self->currentTable && self->currentTable->depth == 1 && strcmp(name, "tr") == 0) {
+  if (!leftOut && self->currentTable && self->currentTable->depth == 1 && strcmp(name, "tr") == 0) {
     // The row is complete: lay it out, pack it, and free its cells. This is the whole point of the
     // streaming model -- residency is one row, not one table.
     self->commitPendingRow();
     self->nextWordContinues = false;
   }
 
-  if (self->currentTable && self->currentTable->depth == 1 && strcmp(name, "table") == 0) {
+  if (!leftOut && self->currentTable && self->currentTable->depth == 1 && strcmp(name, "table") == 0) {
     if (self->partWordBufferIndex > 0) {
       if (!self->flushPartWordBuffer()) return;
     }
