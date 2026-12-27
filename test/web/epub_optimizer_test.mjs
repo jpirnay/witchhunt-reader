@@ -1033,6 +1033,20 @@ await test('pictures: a new name that another picture has already', async () => 
   await checkPictures([{ ...picture('z.jpg'), as: 'split' }, picture('z_part1.jpg'), picture('z_part2.png'), { ...picture('z.png'), as: 'split' }]);
 });
 
+await test('pictures: a split one straight in the body, or in a line of text there, keeps its parts on the page', async () => {
+  const pictures = [{ ...picture('one.jpg'), as: 'split' }, { ...picture('two.jpg'), as: 'split' }];
+  const at = (name) => `<img class="full" src="../Images/${name}" alt=""/>`;
+  const page = (title) => xhtml(title, `${at('one.jpg')}<b><i>${at('two.jpg')}</i></b><p>after</p>`);
+  for (const [what, pageOf] of [['a page', page], ['a page without a namespace', (title) => page(title).replace(/ xmlns(:epub)?="[^"]*"/g, '')]]) {
+    const book = await optimizePictures(pictures, { pageOf });
+    const doc = await xhtmlDoc(book, 'OEBPS/Text/ch1.xhtml');
+    const [body] = doc.getElementsByTagName('body');
+    const inBody = await Promise.all([...body.getElementsByTagName('img')].map((img) => pictureAt(book, 'OEBPS/Text/ch1.xhtml', img.getAttribute('src'))));
+    check(same(inBody, ['one.jpg, part 1', 'one.jpg, part 2', 'two.jpg, part 1', 'two.jpg, part 2']), `${what}: in the body, in order (got ${inBody.join(' | ')})`);
+    check(doc.documentElement.lastElementChild === body, `${what}: nothing comes after the body`);
+  }
+});
+
 await test('pictures: a name in the text of the book is no address', async () => {
   const pictures = [picture('one.png')];
   const book = await optimizePictures(pictures, { pageOf: (title, body) => xhtml(title, `<p>Open one.png, or src="one.png".</p>${body}`),

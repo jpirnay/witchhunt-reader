@@ -6500,13 +6500,14 @@
               img.removeAttribute('class');
               img.setAttribute('style', 'max-width:100%;height:auto');
 
-              // Neutralize container height constraints that were sized for the original
-              let container = img.parentElement;
-              const safeContainers = ['div', 'p', 'figure', 'aside', 'section', 'body'];
-              while (container && !safeContainers.includes(container.tagName.toLowerCase())) container = container.parentElement;
-              const insertTarget = container || img.parentElement;
-              // Strip constraining classes/styles from container — they were for the unsplit image
-              if (insertTarget && insertTarget.tagName.toLowerCase() !== 'body') {
+              // The block the picture is in, or what holds it straight in the body: the other parts go after that.
+              const containers = ['div', 'p', 'figure', 'aside', 'section'];
+              let insertTarget = img;
+              while (!containers.includes(localName(insertTarget)) && insertTarget.parentElement &&
+                     localName(insertTarget.parentElement) !== 'body') insertTarget = insertTarget.parentElement;
+              if (!insertTarget.parentElement) insertTarget = img;  // no body at all
+              // Strip constraining classes/styles from the block — they were for the unsplit image
+              if (insertTarget !== img) {
                 insertTarget.removeAttribute('class');
                 insertTarget.removeAttribute('style');
               }
