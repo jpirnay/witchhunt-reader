@@ -5732,7 +5732,7 @@
 
     // Fix SVG-wrapped images - unwrap SVG and replace with plain img
     // In a text no parser takes: an <svg> with one <image>, and with neither another one nor another <svg> before that.
-    const SVG_AROUND_ONE_PICTURE = /<(?:svg:)?svg\b[^>]*>(?:(?!<\/?(?:svg:)?(?:svg|image)\b)[\s\S])*<(?:svg:)?image\b[^>]*xlink:href=["']([^"']+)["'][^>]*\/?>\s*<\/(?:svg:)?svg>/gi;
+    const SVG_AROUND_ONE_PICTURE = /<(?:svg:)?svg\b[^>]*>(?:(?!<\/?(?:svg:)?(?:svg|image)\b)[\s\S])*?<(?:svg:)?image\b[^>]*xlink:href=["']([^"']+)["'][^>]*\/?>\s*<\/(?:svg:)?svg>/gi;
 
     // An <img> in the place of an <svg> that wraps one picture. One with more pictures stays as it is: the reader shows
     // every <image> in it (ChapterHtmlSlimParser), and an <img> could only be the first.
@@ -7102,13 +7102,7 @@
             // Only show banner if THIS upload session had failures
             // Use local failedFiles, not the global shared variable
             if (failedFiles.length > 0) {
-              // Accumulate failed uploads to global (don't replace)
-              failedUploadsGlobal = failedUploadsGlobal.concat(failedFiles);
-              // Clear flag and close modal, then show banner with retry options
-              isUploadInProgress = false;
-              document.getElementById('uploadModalClose').classList.remove('disabled');
-              closeUploadModal();
-              showFailedUploadsBanner();
+              listFailedUploads(failedFiles);
             }
           }
           return;
@@ -7231,11 +7225,7 @@
             });
 
             // Show retry banner immediately with all failed files
-            failedUploadsGlobal = failedUploadsGlobal.concat(failedFiles);
-            isUploadInProgress = false;
-            document.getElementById('uploadModalClose').classList.remove('disabled');
-            closeUploadModal();
-            showFailedUploadsBanner();
+            listFailedUploads(failedFiles);
             return; // Stop processing
           }
 
@@ -7354,16 +7344,24 @@
         // Recreate the dropped tree first: a missing folder would fail every
         // file inside it.
         progressText.textContent = 'Creating folders...';
-        createDroppedFolders(stagedFolders).then(uploadNextFile).catch((err) => {
-          progressFill.style.backgroundColor = 'var(--danger)';
-          progressText.textContent = err && err.message ? err.message : String(err);
-          isUploadInProgress = false;
-          uploadBtn.disabled = false;
-          document.getElementById('uploadModalClose').classList.remove('disabled');
+        createDroppedFolders(stagedFolders).then(uploadNextFile, (err) => {
+          if (operationCancelled) { if (uploadGeneration === myGeneration) restoreAfterCancel(); return; }
+          // None was tried. Listed as failed, or a Retry while the reader is still away would lose them.
+          const error = err && err.message ? err.message : String(err);
+          listFailedUploads(files.map((file, index) => ({ name: file.name, error, file, ...targets[index] })));
         });
       } else {
         uploadNextFile();
       }
+    }
+
+    // Ends an upload with `failed`, { name, error, file, relDir, destPath } each: added to those that wait for a Retry.
+    function listFailedUploads(failed) {
+      failedUploadsGlobal = failedUploadsGlobal.concat(failed);
+      isUploadInProgress = false;
+      document.getElementById('uploadModalClose').classList.remove('disabled');
+      closeUploadModal();
+      showFailedUploadsBanner();
     }
 
     function showFailedUploadsBanner() {

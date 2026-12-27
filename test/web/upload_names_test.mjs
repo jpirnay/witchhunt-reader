@@ -82,6 +82,7 @@ function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () =>
   const beforeParse = (w) => {
     w.fetch = async (u, init = {}) => {
       sent.requests.push({ url: String(u), init });
+      if (net.down) throw new w.TypeError('Failed to fetch');
       const listing = String(u).match(/^\/api\/files\?path=([^&]*)/);
       if (listing) {
         const held = card[decodeURIComponent(listing[1])] || [];
@@ -360,7 +361,7 @@ console.log('- File Manager: a failed upload sent again');
 
   await w.prepareFolderDrop([folder('Tree', [file('one.epub'), folder('A', [file('two.epub'), file('same.epub')]),
     folder('B', [file('same.epub'), file('three.epub')])])]);
-  same(await upload(), 'one.epub:/books/Tree,two.epub:/books/Tree/A,same.epub:/books/Tree/A,', 'the connection breaks off in the third of five files');
+  same(await upload(), 'one.epub:/books/Tree,two.epub:/books/Tree/A,same.epub:/books/Tree/A', 'the connection breaks off in the third of five files');
   same(failed(), 'same.epub,same.epub,three.epub', 'the three that are not there are listed as failed');
 
   net.cutAt = null;
@@ -387,6 +388,18 @@ console.log('- File Manager: a failed upload sent again');
   net.down = false;
   w.retryAllFailedUploads();
   same(await upload(), 'same.epub:/books/Tree/A', 'and still knows its folder at the second Retry');
+
+  // A folder that cannot be made: none of its files was tried, and all of them are listed for a Retry.
+  await until(() => !open(), 1500);
+  net.down = true;
+  await w.prepareFolderDrop([folder('New', [file('four.epub'), folder('C', [file('five.epub')])])]);
+  same(await upload(), '', 'no connection as the folders are made: no file is sent');
+  same(failed(), 'four.epub,five.epub', 'and all are listed as failed');
+  net.down = false;
+  w.retryAllFailedUploads();
+  same(await upload(), 'four.epub:/books/New,five.epub:/books/New/C', 'Retry All makes the folders and sends them');
+  same(sent.requests.slice(-20).filter((r) => r.url === '/mkdir').map((r) => r.init.body.get('path') + '/' + r.init.body.get('name')).slice(-2).join(),
+    '/books/New,/books/New/C', 'the folders first');
   dom.window.close();
 }
 {
