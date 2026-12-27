@@ -1636,7 +1636,7 @@ TEST(ASecondTry, BesideAFileThatCannotBeReadIsMadeOnceMore) {
   const fs::path path = book.sectionPath(files.front());
   const std::string before = bytesOf(path);
   ChapterRebuilds session;
-  const auto shown = shownOf(book);
+  auto shown = shownOf(book);
   ASSERT_TRUE(session.due(*shown, 0));
 
   HalFile::failReadsOf = files.front();
@@ -1650,6 +1650,7 @@ TEST(ASecondTry, BesideAFileThatCannotBeReadIsMadeOnceMore) {
   const Section::Held held = tried->held();
   EXPECT_EQ(held.spine, 0) << "the reader waits for a layout of this chapter";
   tried.reset();
+  shown.reset();
   EXPECT_FALSE(Section::takePlace(*book.epub, held));
   HalFile::failReadsOf.clear();
   EXPECT_TRUE(bytesOf(path) == before);
