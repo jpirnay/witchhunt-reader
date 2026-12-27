@@ -553,8 +553,11 @@ installed folder aside as `<name>.replaced` until the new one is in its place;
 after a power cut in between, the next listing of the plugins puts it back.
 
 **An update keeps what the plugin has saved in its own folder** (settings,
-token, waiting events), and a plugin that is switched off stays off. A file the
-new version brings itself wins. `plugin.js`, `device.json` and `manifest.json`
+token, waiting events), and a plugin that is switched off stays off. The same
+goes for a plugin copied by hand (below): the update goes to `/.crosspoint/plugins`
+and takes over what the copy had saved. A file the new version brings itself
+wins, so do not ship one under a name the plugin saves to, such as its
+`config.file` or `token.file`. `plugin.js`, `device.json` and `manifest.json`
 always come from the new version: one it no longer has is gone. Plugins are told
 apart by their folder name alone, so one of another author under the same name
 gets the saved files too, and the hosts you approved stay approved: remove the

@@ -26,6 +26,10 @@ bool replace(const char* from, const char* dest, const char* aside, Keeps keeps 
 // error, and while a replace() runs in another task.
 bool recover(const char* dest, const char* aside, Keeps keeps = nullptr);
 
+// Moves the entries of the folder `from` that `keeps` asks for and `dest` lacks into `dest`, as replace() does with the
+// old folder. For one the new folder takes over from while it stays where it is. False when one may still be there.
+bool moveKept(const char* from, const char* dest, Keeps keeps);
+
 // recover() for every folder "<name><asideSuffix>" in `root`, one name held at a time. For a listing that met one.
 void recoverAll(const char* root, const char* asideSuffix, Keeps keeps = nullptr);
 

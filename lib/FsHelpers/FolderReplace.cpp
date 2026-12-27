@@ -24,36 +24,6 @@ struct Replacing {
   ~Replacing() { replacing.store(false); }
 };
 
-// Moves the entries of `aside` that `keeps` asks for and `dest` lacks into `dest`. False when one may still be there.
-bool moveKept(const char* aside, const char* dest, const Keeps keeps) {
-  // 766 B until the return: too much for the stack beside the card's own frames.
-  const auto name = makeUniqueNoThrow<char[]>(kNameBytes);
-  if (!name) {
-    LOG_ERR("FRP", "No %u B to read the names in %s", static_cast<unsigned>(kNameBytes), aside);
-    return false;
-  }
-  HalFile folder = Storage.open(aside);
-  if (!folder || !folder.isDirectory()) return false;
-  bool all = true;
-  for (HalFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) {
-    const bool named = entry.getName(name.get(), kNameBytes) != 0;
-    entry.close();
-    if (!named) {
-      all = false;
-      continue;
-    }
-    if (!keeps(name.get())) continue;
-    const std::string to = std::string(dest) + "/" + name.get();
-    const Found there = Storage.lookUp(to.c_str());
-    if (there == Found::Yes) continue;  // the new folder's own stands
-    if (there == Found::Unknown || !Storage.rename((std::string(aside) + "/" + name.get()).c_str(), to.c_str())) {
-      LOG_ERR("FRP", "Could not move %s out of %s", name.get(), aside);
-      all = false;
-    }
-  }
-  return all && !folder.listingCut();
-}
-
 // With the new folder in place: what `keeps` asks for moves in, then the old folder goes. What is left of it stays as
 // `aside` when either fails, for the next recover().
 void settle(const char* dest, const char* aside, const Keeps keeps) {
@@ -83,6 +53,35 @@ bool recoverCut(const char* dest, const char* aside, const Keeps keeps) {
 }
 
 }  // namespace
+
+bool moveKept(const char* from, const char* dest, const Keeps keeps) {
+  // 766 B until the return: too much for the stack beside the card's own frames.
+  const auto name = makeUniqueNoThrow<char[]>(kNameBytes);
+  if (!name) {
+    LOG_ERR("FRP", "No %u B to read the names in %s", static_cast<unsigned>(kNameBytes), from);
+    return false;
+  }
+  HalFile folder = Storage.open(from);
+  if (!folder || !folder.isDirectory()) return false;
+  bool all = true;
+  for (HalFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) {
+    const bool named = entry.getName(name.get(), kNameBytes) != 0;
+    entry.close();
+    if (!named) {
+      all = false;
+      continue;
+    }
+    if (!keeps(name.get())) continue;
+    const std::string to = std::string(dest) + "/" + name.get();
+    const Found there = Storage.lookUp(to.c_str());
+    if (there == Found::Yes) continue;  // the new folder's own stands
+    if (there == Found::Unknown || !Storage.rename((std::string(from) + "/" + name.get()).c_str(), to.c_str())) {
+      LOG_ERR("FRP", "Could not move %s out of %s", name.get(), from);
+      all = false;
+    }
+  }
+  return all && !folder.listingCut();
+}
 
 bool replace(const char* from, const char* dest, const char* aside, const Keeps keeps) {
   const Replacing guard;

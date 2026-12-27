@@ -71,6 +71,33 @@ TEST_F(PluginLocationsTest, APluginThatACutUpdateSetAsideIsListedAgain) {
   EXPECT_FALSE(Storage.exists(PluginLocations::asideDir("clock").c_str()));
 }
 
+// The Plugins page offers an update for a plugin copied into /plugins by hand too. The update goes into the install
+// folder, which is read first from then on.
+TEST_F(PluginLocationsTest, AnUpdateOfAPluginCopiedByHandTakesOverWhatItSaved) {
+  putOld("/plugins/clock");
+  stage();
+  EXPECT_TRUE(PluginLocations::installStaged("clock"));
+  EXPECT_EQ("new", Storage.content(in(kLive, "plugin.js")));
+  EXPECT_EQ("secret", Storage.content(in(kLive, "token")));
+  EXPECT_TRUE(Storage.exists(in(kLive, "disabled").c_str()));
+  EXPECT_EQ("old", Storage.content("/plugins/clock/plugin.js"));  // the user's copy is not taken apart further
+}
+
+// A copy that the installed plugin hides already is not the one that ran.
+TEST_F(PluginLocationsTest, AHiddenCopyGivesNothingToAnUpdate) {
+  for (const bool cut : {false, true}) {
+    SCOPED_TRACE(cut ? "after an update that a cut stopped" : "beside an installed plugin");
+    Storage.reset();
+    Storage.putFolder(PluginLocations::kInstallRoot);
+    Storage.put(in(cut ? PluginLocations::asideDir("clock") : kLive, "plugin.js"), "old");
+    Storage.put("/plugins/clock/token", "stale");
+    stage();
+    EXPECT_TRUE(PluginLocations::installStaged("clock"));
+    EXPECT_FALSE(Storage.exists(in(kLive, "token").c_str()));
+    EXPECT_TRUE(Storage.exists("/plugins/clock/token"));
+  }
+}
+
 // One that cannot be put back is no plugin of its own.
 TEST_F(PluginLocationsTest, AFolderSetAsideIsNeverListed) {
   putOld(PluginLocations::asideDir("clock"));

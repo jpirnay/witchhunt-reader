@@ -78,7 +78,16 @@ std::string asideDir(const char* name) { return std::string(kInstallRoot) + "/" 
 
 bool installStaged(const char* name) {
   const std::string live = std::string(kInstallRoot) + "/" + name;
-  return FolderReplace::replace(stagingDir(name).c_str(), live.c_str(), asideDir(name).c_str(), &isSavedByPlugin);
+  const std::string aside = asideDir(name);
+  FolderReplace::recover(live.c_str(), aside.c_str(), &isSavedByPlugin);
+  const std::string installed = findPluginDir(name);
+  if (!FolderReplace::replace(stagingDir(name).c_str(), live.c_str(), aside.c_str(), &isSavedByPlugin)) return false;
+  // A plugin the user copied into another root by hand: the new one hides it from now on, and what it had saved.
+  if (!installed.empty() && installed != live &&
+      !FolderReplace::moveKept(installed.c_str(), live.c_str(), &isSavedByPlugin)) {
+    LOG_ERR("PLG", "Not all that %s had saved moved to %s", installed.c_str(), live.c_str());
+  }
+  return true;
 }
 
 std::vector<Entry> scanPlugins() {
