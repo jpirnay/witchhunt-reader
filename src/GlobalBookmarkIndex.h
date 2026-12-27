@@ -166,16 +166,16 @@ class GlobalBookmarkIndex {
   enum class Prepared : uint8_t {
     Ready,         // for put()
     NothingToPut,  // the index says so already
-    Failed,
+    Unread,        // the index, or the book's own file
+    Unwritten,
   };
-  // Whether the index has it.
-  bool putIfNeeded(const Prepared prepared) {
-    return prepared == Prepared::NothingToPut || (prepared == Prepared::Ready && put());
-  }
+  // For a change no screen asked for. Whether the index has it; one the card refused is noted (FailedSaves).
+  bool putIfNeeded(Prepared prepared);
   // An entry with `bookmarks` bookmarks, which `write(to)` writes; none: it goes.
   template <typename Write>
   Prepared prepareEntry(const Book& book, size_t bookmarks, Write&& write);
   Prepared prepareEntryFromCard(const Book& book);
+  Prepared prepareNoEntry(const std::string& sourcePath);
   // Writes the new file beside the old one: `count` entries, whose bytes `body(old, out)` writes.
   template <typename Body>
   bool writeNew(size_t count, Body&& body);

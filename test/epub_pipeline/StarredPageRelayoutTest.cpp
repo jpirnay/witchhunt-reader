@@ -27,6 +27,7 @@
 #include "BuildArena.h"
 #include "Epub.h"
 #include "Epub/Section.h"
+#include "FailedSaves.h"
 #include "GfxRenderer.h"
 #include "KOReaderSync/ChapterXPathIndexer.h"
 #include "SaxParser/SaxParser.h"
@@ -979,6 +980,31 @@ TEST(StarredPages, OneThatFindsNoPageCostsNoFile) {
   const RefusedFile refused(book);
   EXPECT_FALSE(StarAnchoring::settleKnown(store, section, kSpine));
   EXPECT_FALSE(FailedSaves::take()) << "a file was begun";
+}
+
+// No screen says that a star could not follow its text.
+TEST(StarredPages, AMoveTheCardRefusesIsNoted) {
+  const OpenedBook book("test_wrapped_paragraphs.epub");
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section section(book.epub, kSpine, renderer);
+  ASSERT_TRUE(section.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(section.loadSectionFile(layoutB()));
+  for (const bool isOffsetKnown : {true, false}) {
+    BookmarkStore store;
+    ASSERT_NO_FATAL_FAILURE(starElsewhere(store, book, section, kSpine, {1}, isOffsetKnown));
+    FailedSaves::take();
+    {
+      const RefusedFile refused(book);
+      EXPECT_NE(StarAnchoring::step(store, book.epub, &section, kSpine), StarAnchoring::Work::Cheap);
+    }
+    EXPECT_TRUE(FailedSaves::take());
+    EXPECT_FALSE(store.takeSaveFailure()) << "told by one of them";
+    EXPECT_EQ(settle(store, book.epub, &section, kSpine), isOffsetKnown ? 0 : 1);
+    EXPECT_FALSE(FailedSaves::take());
+    EXPECT_FALSE(store.toggle(kSpine, 1));
+    EXPECT_TRUE(store.save());
+  }
 }
 
 INSTANTIATE_TEST_SUITE_P(Corpus, StarredPageRelayout, testing::ValuesIn(corpusBooks()),

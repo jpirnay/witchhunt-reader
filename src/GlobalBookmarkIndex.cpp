@@ -1,5 +1,6 @@
 #include "GlobalBookmarkIndex.h"
 
+#include <FailedSaves.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <Logging.h>
@@ -344,7 +345,7 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book
         ++count;
         return true;
       })) {
-    return Prepared::Failed;
+    return Prepared::Unread;
   }
   if (!old && bookmarks == 0) return Prepared::NothingToPut;
   if (!old) ++count;
@@ -364,7 +365,23 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntry(const Book& book
     return copyOthers(from, {HEADER_BYTES, at}, to) &&
            (bookmarks == 0 || (writeBookHead(to, book, bookmarks) && write(to))) && copyOthers(from, {at, end}, to);
   });
-  return written ? Prepared::Ready : Prepared::Failed;
+  return written ? Prepared::Ready : Prepared::Unwritten;
+}
+
+bool GlobalBookmarkIndex::putIfNeeded(const Prepared prepared) {
+  switch (prepared) {
+    case Prepared::NothingToPut:
+      return true;
+    case Prepared::Unread:
+      return false;
+    case Prepared::Ready:
+      if (put()) return true;
+      break;
+    case Prepared::Unwritten:
+      break;
+  }
+  FailedSaves::note();
+  return false;
 }
 
 GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Book& book) {
@@ -374,7 +391,7 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Bo
     ++count;
     return true;
   };
-  if (!bookmark_file::forEachStar(path, countOne)) return Prepared::Failed;
+  if (!bookmark_file::forEachStar(path, countOne)) return Prepared::Unread;
   return prepareEntry(book, count, [&](CardOut& to) {
     size_t written = 0;
     return bookmark_file::forEachStar(path,
@@ -388,8 +405,12 @@ GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareEntryFromCard(const Bo
 
 bool GlobalBookmarkIndex::prepareFromCard(const Book& book) { return prepareEntryFromCard(book) == Prepared::Ready; }
 
+GlobalBookmarkIndex::Prepared GlobalBookmarkIndex::prepareNoEntry(const std::string& sourcePath) {
+  return prepareEntry({sourcePath, {}, {}}, 0, [](CardOut&) { return true; });
+}
+
 bool GlobalBookmarkIndex::prepareRemoval(const std::string& sourcePath) {
-  return prepareEntry({sourcePath, {}, {}}, 0, [](CardOut&) { return true; }) == Prepared::Ready;
+  return prepareNoEntry(sourcePath) == Prepared::Ready;
 }
 
 void GlobalBookmarkIndex::noteChange(const Book& book) {
@@ -457,9 +478,7 @@ void GlobalBookmarkIndex::listOpenBook(const Book& book) {
   }
 }
 
-void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) {
-  if (prepareRemoval(sourcePath)) put();
-}
+void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) { putIfNeeded(prepareNoEntry(sourcePath)); }
 
 void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string& newPath,
                                    const std::string& newCacheDir) {
@@ -496,12 +515,11 @@ void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string
   if (!found || found->isTaken) return;  // two entries for one path would be worse than none moved
   found->book.sourcePath = newPath;
   found->book.cacheDir = newCacheDir;
-  if (writeNew(found->count, [&found](CardIn& from, CardOut& to) {
-        return copy(from, {HEADER_BYTES, found->moved->span.start}, to) && writeTexts(to, found->book) &&
-               copy(from, {found->moved->afterTexts, found->end}, to);
-      })) {
-    put();
-  }
+  const bool written = writeNew(found->count, [&found](CardIn& from, CardOut& to) {
+    return copy(from, {HEADER_BYTES, found->moved->span.start}, to) && writeTexts(to, found->book) &&
+           copy(from, {found->moved->afterTexts, found->end}, to);
+  });
+  putIfNeeded(written ? Prepared::Ready : Prepared::Unwritten);
 }
 
 bool GlobalBookmarkIndex::reconcile() {
@@ -526,24 +544,22 @@ bool GlobalBookmarkIndex::reconcile() {
   if (!looked || !anyGone) return false;
 
   // From the first one on, each entry that stays is written as it is found. How many those are goes in front last.
-  if (!writeNew(0, [&](CardIn& from, CardOut& to) {
-        size_t seen = 0;
-        uint16_t kept = 0;
-        bool copied = true;
-        const bool walked = walkIndex([&](const Book& book, const EntryPlace& place) {
-          const size_t entry = seen++;
-          if (entry == firstGone || (entry > firstGone && isGone(book))) return true;
-          copied = copy(from, place.span, to);
-          ++kept;
-          return copied;
-        });
-        preparedCount = kept;
-        return walked && copied && to.writeOver(sizeof(FILE_VERSION), &preparedCount, sizeof(preparedCount));
-      })) {
-    return false;
-  }
-  put();
-  return true;
+  const bool written = writeNew(0, [&](CardIn& from, CardOut& to) {
+    size_t seen = 0;
+    uint16_t kept = 0;
+    bool copied = true;
+    const bool walked = walkIndex([&](const Book& book, const EntryPlace& place) {
+      const size_t entry = seen++;
+      if (entry == firstGone || (entry > firstGone && isGone(book))) return true;
+      copied = copy(from, place.span, to);
+      ++kept;
+      return copied;
+    });
+    preparedCount = kept;
+    return walked && copied && to.writeOver(sizeof(FILE_VERSION), &preparedCount, sizeof(preparedCount));
+  });
+  putIfNeeded(written ? Prepared::Ready : Prepared::Unwritten);
+  return written;
 }
 
 bool GlobalBookmarkIndex::hasAny() {

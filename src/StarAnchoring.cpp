@@ -1,6 +1,7 @@
 #include "StarAnchoring.h"
 
 #include <Arduino.h>
+#include <FailedSaves.h>
 #include <Logging.h>
 
 #include <algorithm>
@@ -167,12 +168,19 @@ bool settleStar(Bookmark& star, StarAnchor& anchor, const Section& section, bool
   return true;
 }
 
+// BookmarkStore::change() for what no screen asked for, and so none says that the card refused it.
+bool changeStars(BookmarkStore& store, const BookmarkStore::OnEdit edit) {
+  const auto written = store.change(edit);
+  if (written == BookmarkStore::Written::No) FailedSaves::note();
+  return written == BookmarkStore::Written::Yes;
+}
+
 // `edit(bookmark, anchor)` on the star with that number: false when there is nothing to change.
 template <typename Edit>
 bool changeStar(BookmarkStore& store, const size_t index, Edit&& edit) {
-  return store.change([&](const size_t i, Bookmark& star, StarAnchor& anchor) {
+  return changeStars(store, [&](const size_t i, Bookmark& star, StarAnchor& anchor) {
     return i == index && edit(star, anchor) ? BookmarkStore::Edit::Changed : BookmarkStore::Edit::None;
-  }) == BookmarkStore::Written::Yes;
+  });
 }
 
 // How long settleKnown() looks stars up before it leaves the rest for the next call: a few milliseconds each on the X3.
@@ -253,7 +261,7 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
   const size_t firstSettled = first->index;
   size_t firstOwed = isNameOwed ? firstSettled : SIZE_MAX;
   const unsigned long start = millis();
-  if (store.change([&](const size_t index, Bookmark& star, StarAnchor& anchor) {
+  if (!changeStars(store, [&](const size_t index, Bookmark& star, StarAnchor& anchor) {
         if (index < firstSettled) return BookmarkStore::Edit::None;
         if (index == firstSettled) {
           star = std::move(first->bookmark);
@@ -265,7 +273,7 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
         if (!settleStar(star, anchor, section, isItsNameOwed)) return BookmarkStore::Edit::None;
         if (isItsNameOwed) firstOwed = std::min(firstOwed, index);
         return BookmarkStore::Edit::Changed;
-      }) != BookmarkStore::Written::Yes) {
+      })) {
     return false;
   }
   if (firstOwed != SIZE_MAX) store.oweNamesFrom(firstOwed);

@@ -16,6 +16,7 @@
 
 #include "Epub.h"
 #include "Epub/Section.h"
+#include "FailedSaves.h"
 #include "GfxRenderer.h"
 #include "src/BookmarkStore.h"
 #include "src/StarAnchoring.h"
@@ -325,7 +326,9 @@ TEST_F(TxtState, WhatCannotBeWrittenIsKept) {
   writeIndex();
   fs::create_directories(cache / "bookmarks.bin.part" / "in the way");
   TxtStateMigration::Jump jump{0, 17};
+  FailedSaves::take();
   EXPECT_FALSE(migrate(&jump));
+  EXPECT_TRUE(FailedSaves::take()) << "to be told";
   EXPECT_TRUE(fs::exists(cache / "index.bin"));
   ASSERT_EQ(stars().size(), 1U);
   EXPECT_EQ(stars()[0].bookmark.pageNumber, 17);

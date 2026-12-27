@@ -3,6 +3,7 @@
 #include <Epub.h>
 #include <Epub/Section.h>
 #include <Epub/TextBook.h>
+#include <FailedSaves.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <RecordFile.h>
@@ -207,7 +208,10 @@ bool moveBookmarks(const Epub& epub, OldPages& pages, Jump* jump, const std::fun
     ++moved;
     return BookmarkStore::Edit::Changed;
   });
-  if (written == BookmarkStore::Written::No) return false;
+  if (written == BookmarkStore::Written::No) {
+    FailedSaves::note();  // no screen asked for this
+    return false;
+  }
   if (newJump) *jump = *newJump;
   if (moved > 0) LOG_INF("TXM", "%u bookmarks moved", static_cast<unsigned>(moved));
   return all;

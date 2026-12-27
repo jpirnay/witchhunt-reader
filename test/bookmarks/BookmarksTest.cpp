@@ -22,6 +22,7 @@
 #include "BookmarkEdit.h"
 #include "BookmarkFile.h"
 #include "BookmarkStore.h"
+#include "FailedSaves.h"
 #include "GlobalBookmarkIndex.h"
 #include "HalStorage.h"
 #include "StoreContents.h"
@@ -145,6 +146,7 @@ class Bookmarks : public ::testing::Test {
     Storage.reset();
     GLOBAL_BOOKMARKS.forgetFileState();  // the singleton outlives each test's card
     BookmarkStore::takeDamage();         // as do the two notes of what is to be told
+    FailedSaves::take();
     g_largestRequest = 0;
   }
   void TearDown() override { Storage.reset(); }
@@ -2331,6 +2333,68 @@ TEST_F(Bookmarks, AChangeIsAnnouncedBeforeTheFileChanges) {
   Storage.writeBudget = 0;
   EXPECT_FALSE(store.removeAt(0));
   EXPECT_TRUE(seen.empty());
+}
+
+// Each save the card refuses is told once: a star by the reader (takeSaveFailure()), a delete or a new name by its
+// screen, and what no screen asked for by the note (FailedSaves).
+TEST_F(Bookmarks, ARefusedSaveIsToldOnce) {
+  putStars(3);
+  BookmarkStore store;
+  store.load(kCache);
+  EXPECT_TRUE(store.toggle(9, 9));
+  Storage.writeBudget = 0;
+  EXPECT_FALSE(store.save());
+  EXPECT_TRUE(store.takeSaveFailure());
+  EXPECT_FALSE(store.takeSaveFailure());
+  EXPECT_FALSE(FailedSaves::take());
+  EXPECT_FALSE(store.removeAt(0));
+  EXPECT_FALSE(FailedSaves::take());
+}
+
+TEST_F(Bookmarks, AListTheCardDoesNotTakeIsNoted) {
+  const std::string file = indexFile(2, indexEntry("/a.epub", {"x"}) + indexEntry("/b.epub", {"y"}));
+  const struct {
+    const char* what;
+    void (*make)();
+  } kSilent[] = {
+      {"a book closes", [] { GLOBAL_BOOKMARKS.listOpenBook({"/c.epub", kCache, "C", false}); }},
+      {"a book goes", [] { GLOBAL_BOOKMARKS.removeBySourcePath("/a.epub"); }},
+      {"a book moves", [] { GLOBAL_BOOKMARKS.relocate("/a.epub", "/d.epub", kCache); }},
+      {"books are gone", [] { GLOBAL_BOOKMARKS.reconcile(); }},
+  };
+  for (const auto& change : kSilent) {
+    SCOPED_TRACE(change.what);
+    for (const bool isWritten : {false, true}) {
+      Storage.reset();
+      GLOBAL_BOOKMARKS.forgetFileState();
+      putStars(3);
+      Storage.put(kIndexPath, file);
+      if (isWritten) {
+        Storage.failRenameFrom.insert(HalStorage::key(std::string(kIndexPath) + ".part"));
+      } else {
+        Storage.writeBudget = 0;
+      }
+      change.make();
+      EXPECT_EQ(Storage.content(kIndexPath), file);
+      EXPECT_TRUE(FailedSaves::take()) << (isWritten ? "not put in its place" : "not written");
+      // A file of a newer firmware is not to be changed: nothing the card refused.
+      Storage.reset();
+      GLOBAL_BOOKMARKS.forgetFileState();
+      putStars(3);
+      Storage.put(kIndexPath, std::string("\x07") + file.substr(1));
+      change.make();
+      EXPECT_FALSE(FailedSaves::take());
+    }
+  }
+  // The screen that asks for a change says itself that there was none.
+  Storage.reset();
+  GLOBAL_BOOKMARKS.forgetFileState();
+  putStars(3);
+  Storage.put(kIndexPath, file);
+  Storage.failRenameFrom.insert(HalStorage::key(std::string(kIndexPath) + ".part"));
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard({"/a.epub", kCache, "A", false}));
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.put());
+  EXPECT_FALSE(FailedSaves::take());
 }
 
 // ---- A damaged file
