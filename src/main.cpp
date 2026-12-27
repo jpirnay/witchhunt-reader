@@ -9,7 +9,8 @@
 #include <Epub/CjkLineBreak.h>
 #include <Epub/Section.h>
 #include <Epub/WordShapeCache.h>
-#include <FileRespell.h>
+#include <FailedSaves.h>
+#include <FileReplace.h>
 #include <FirmwareFiles.h>
 #include <FlashArea.h>
 #include <FontCacheManager.h>
@@ -1107,6 +1108,15 @@ static void askForSleepJoinNotice() {
                             plugin_events::clearSleepJoinNotice);
 }
 
+// A save the card refused (FailedSaves.h): told once a start, for a card that fails does so at every page turned.
+static bool failedSaveTold = false;
+
+static void tellOfFailedSave() {
+  if (!FailedSaves::take() || failedSaveTold) return;
+  ToggleNotice::showMessage(tr(STR_SAVE_FAILED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/false,
+                            [] { failedSaveTold = true; });
+}
+
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
 // framebuffers, so Wi-Fi and TLS have the heap. No screen yet: no toasts, and the sleep screen painted before the
 // restart stays up. Then on into the sleep, which draws that screen again only when a download replaced a file (a new
@@ -2164,10 +2174,11 @@ void setup() {
   // A settings or password file that a save cut short left under its .bak name goes back before anything loads it.
   // The search reads all of /.crosspoint, so it runs only where a save can have been cut: not after a sleep, nor
   // after a planned restart.
-  if (!previousSessionSlept && !isSilentReboot) {
-    JsonFile::recoverCutSaves("/.crosspoint");
-    FileRespell::recoverCutRename();
-  }
+  if (!previousSessionSlept && !isSilentReboot) JsonFile::recoverCutSaves("/.crosspoint");
+  // So does a book that a replace or a rename left under another name, after any session: the card can have refused
+  // both names, and the File Manager asks for a restart then. It looks for one name in /.crosspoint, which on a card
+  // with hundreds of books takes the X3 up to 24 ms, so a wake does it after its first paint, below.
+  if (!previousSessionSlept) FileReplace::recoverCutRename();
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();
@@ -2420,6 +2431,7 @@ void setup() {
   // attributable to one of these three stores rather than inferred across boots.
   logStartupMemory("before_stores");
   loadDeferredStores();
+  if (previousSessionSlept) FileReplace::recoverCutRename();
   // The recent-books list is not loaded here, nor anywhere: each call reads what it needs from
   // recent-books.bin (RecentBooksStore). Loaded at boot it split the largest free block for the
   // session -- the reader opened every book with 45 KB of it instead of 61 KB (X3).
@@ -3156,6 +3168,7 @@ void loop() {
   lastActivityTime += activityDuration;
   sleepTimerStart += activityDuration;
   askForSleepJoinNotice();
+  tellOfFailedSave();
   confirmUpdateOnFirstScreen();
   // A toggle action's message, once the frame the toggle asked for (if any) is on the panel.
   ToggleNotice::service(renderer);

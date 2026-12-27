@@ -1873,7 +1873,7 @@ TEST_F(Bookmarks, AnyNumberOfBookmarksTakesTheSameMemory) {
 }
 
 TEST_F(Bookmarks, ACutAtAnyStepLeavesTheOldBookmarksOrTheNew) {
-  constexpr long kPlenty = 1'000'000;
+  constexpr int kPlenty = 1'000'000;
   for (const size_t count : kCounts) {
     for (const auto& change : kChanges) {
       SCOPED_TRACE(std::to_string(count) + ", " + change.what);
@@ -1882,30 +1882,30 @@ TEST_F(Bookmarks, ACutAtAnyStepLeavesTheOldBookmarksOrTheNew) {
       if (count == 1) unbuffered.emplace();
       putStars(count);
       const std::string before = Storage.content(kStorePath);
-      HalFile::stepsLeft = kPlenty;
+      HalFile::changesLeft = kPlenty;
       {
         BookmarkStore store;
         store.load(kCache);
         change.make(store);
       }
-      const long steps = kPlenty - HalFile::stepsLeft;
-      HalFile::stepsLeft = -1;
+      const int steps = kPlenty - HalFile::changesLeft;
+      HalFile::changesLeft = -1;
       const std::string after = Storage.content(kStorePath);
       if (count > 1) {
         ASSERT_NE(after, before);
       }
 
       size_t old = 0;
-      for (long cut = 0; cut < steps; cut += count < 5000 || cut + 12 > steps ? 1 : 11) {
+      for (int cut = 0; cut < steps; cut += count < 5000 || cut + 12 > steps ? 1 : 11) {
         Storage.reset();
         putStars(count);
         {
           BookmarkStore store;
           store.load(kCache);
-          HalFile::stepsLeft = cut;
+          HalFile::changesLeft = cut;
           change.make(store);
         }
-        HalFile::stepsLeft = -1;
+        HalFile::changesLeft = -1;
         BookmarkStore store;
         store.load(kCache);
         EXPECT_TRUE(store.wasRead());

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Arduino.h"
+#include "FailedSaves.h"
 #include "HalClock.h"
 #include "ReadingSessionTracker.h"
 #include "ReadingStats.h"
@@ -27,6 +28,7 @@ struct Session {
   time_t walltime;
 };
 std::vector<Session> g_sessions;
+ReadingStatsStore::WriteResult g_result = ReadingStatsStore::WriteResult::Done;
 
 time_t g_now = 0;
 bool g_synced = true;
@@ -52,11 +54,11 @@ ReadingStatsStore::WriteResult ReadingStatsStore::recordSession(const std::strin
                                                                 const uint32_t pages, const uint8_t progress,
                                                                 const time_t walltime) {
   g_sessions.push_back({docId, seconds, pages, progress, walltime});
-  return WriteResult::Done;
+  return g_result;
 }
 ReadingStatsStore::WriteResult ReadingStatsStore::markFinished(const std::string&, const std::string&,
                                                                const std::string&, time_t) {
-  return WriteResult::Done;
+  return g_result;
 }
 
 // The firmware reads the settings (ReadingStatsLimits.cpp); the test sets them.
@@ -68,6 +70,8 @@ class Tracker : public ::testing::Test {
  protected:
   void SetUp() override {
     g_sessions.clear();
+    g_result = ReadingStatsStore::WriteResult::Done;
+    FailedSaves::take();
     host_clock::valueRef() = 1000;
     g_now = kBeforeMidnight;
     g_synced = true;
@@ -157,6 +161,30 @@ TEST_F(Tracker, ReadingOnInABookMarkedAsReadRecordsWhereItIs) {
   tracker.end();
   ASSERT_EQ(g_sessions.size(), 1u);
   EXPECT_EQ(g_sessions[0].progress, 43);
+}
+
+// The session is gone with the book that is closed: nothing keeps it for another try.
+TEST_F(Tracker, ASessionTheCardRefusedIsTold) {
+  tracker.begin("doc", "T", "A");
+  readFor(60);
+  tracker.end();
+  EXPECT_FALSE(FailedSaves::take());
+
+  g_result = ReadingStatsStore::WriteResult::Failed;
+  tracker.begin("doc", "T", "A");
+  readFor(60);
+  tracker.markFinished();
+  EXPECT_TRUE(FailedSaves::take());
+  tracker.end();
+  EXPECT_TRUE(FailedSaves::take());
+  EXPECT_FALSE(FailedSaves::take());
+
+  // No memory for it is no error of the card's, which is all the message can say.
+  g_result = ReadingStatsStore::WriteResult::NoMemory;
+  tracker.begin("doc", "T", "A");
+  readFor(60);
+  tracker.end();
+  EXPECT_FALSE(FailedSaves::take());
 }
 
 TEST_F(Tracker, TheLiveFiguresRunOnAcrossTheCut) {

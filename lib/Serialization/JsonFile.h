@@ -50,7 +50,7 @@ Loaded load(const char* tag, const char* path, JsonDocument& doc);
 bool readToChange(const char* tag, const char* path, JsonDocument& doc);
 
 // serializeWhole(), then Storage.writeFile(path). False when either fails; a refused save leaves the
-// file on the card as it was.
+// file on the card as it was. One that failed for the card is noted (FailedSaves.h), and the reader is told.
 //
 // A file that load() could not read is read once more first. Readable now, it stands and the save is refused: the
 // store does not hold what it says, and the next start does. Its content still unreadable, it is moved to
