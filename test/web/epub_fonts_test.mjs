@@ -182,6 +182,14 @@ const PLACES = [
     opf: 'My%20Book/content.opf', others: { 'My Book/content.opf': 'another identifier' }, ...plainFont }],
   ['a package path with a % that is no escape', { fullPath: '100%/My%20Book/content.opf',
     opf: '100%/My Book/content.opf', ...plainFont }],
+  ['a font name with an escaped #, &, + and comma', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'O/My%23Font%26Co%2B1%2C2.ttf', name: 'O/My#Font&Co+1,2.ttf' }],
+  ['a font without a font\'s extension, known by the manifest', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'O/My%23Font.dat', name: 'O/My#Font.dat', item: '<item id="f" href="My%23Font.dat" media-type="font/ttf"/>' }],
+  ['a font whose name holds an escape itself', { fullPath: 'O/content.opf', opf: 'O/content.opf',
+    uri: 'O/a%2523b.ttf', name: 'O/a%23b.ttf' }],
+  ['such a font in a folder whose name holds one too', { fullPath: 'O%2523/content.opf', opf: 'O%23/content.opf',
+    uri: 'O%2523/a%2523b.dat', name: 'O%23/a%23b.dat', item: '<item id="f" href="a%2523b.dat" media-type="font/ttf"/>' }],
 ];
 for (const [what, book] of PLACES) {
   const wrong = await readObfuscated(book);

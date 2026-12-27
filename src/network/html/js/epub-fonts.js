@@ -13,7 +13,7 @@
 // bytes with the SHA-1 of the book's unique identifier, the Adobe one the first 1024 bytes with the
 // 16 bytes of its urn:uuid. Real encryption (DRM) is refused. WOFF is unpacked; WOFF2 is not.
 //
-// epubPackagePath() is the page's (shared/EpubFiles.js.inc).
+// epubPackagePath() and decodeHref() are the page's (shared/EpubFiles.js.inc).
 //
 // The pages are served over plain http, which is not a secure context, so crypto.subtle is missing:
 // SHA-1 is computed here.
@@ -65,11 +65,10 @@
   const parseXml = (text) => new DOMParser().parseFromString(text, 'application/xml');
   const byLocalName = (doc, name) => Array.from(doc.getElementsByTagNameNS('*', name));
 
+  // `base` is a name in the zip, `href` an address: only that one is decoded.
   function resolve(base, href) {
     const parts = (base ? base.split('/').slice(0, -1) : []);
-    let decoded = href.split('#')[0];
-    try { decoded = decodeURI(decoded); } catch (e) { /* a malformed escape: use the href as written */ }
-    for (const seg of decoded.split('/')) {
+    for (const seg of decodeHref(href.split('#')[0]).split('/')) {
       if (seg === '..') parts.pop();
       else if (seg && seg !== '.') parts.push(seg);
     }
