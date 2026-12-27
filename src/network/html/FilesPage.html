@@ -1870,7 +1870,7 @@
       <h3>📤 Upload file</h3>
       <div class="upload-form">
         <p class="file-info">Select a file to upload to <strong id="uploadPathDisplay"></strong></p>
-        <input type="file" id="fileInput" onchange="pendingFolderUpload = null; validateFile()" multiple>
+        <input type="file" id="fileInput" onchange="pendingFolderUpload = null; showUploadFolder(currentPath); validateFile()" multiple>
         <div class="picker-columns" id="pickerColumns">
           <div class="convert-options" id="convertOptions" style="display:none;">
             <div class="convert-row">
@@ -2558,6 +2558,10 @@
       return txtConverterLoading;
     }
 
+    function showUploadFolder(folder) {
+      document.getElementById('uploadPathDisplay').textContent = folder === '/' ? '/ 🏠' : folder;
+    }
+
     // Modal functions
     function openUploadModal() {
       // Clear any staged folder drop; prepareFolderDrop re-arms it after this.
@@ -2578,7 +2582,7 @@
       const logContainer = document.getElementById('log-container');
       if (logContainer) logContainer.innerHTML = '';
 
-      document.getElementById('uploadPathDisplay').textContent = currentPath === '/' ? '/ 🏠' : currentPath;
+      showUploadFolder(currentPath);
       document.getElementById('uploadModal').classList.add('open');
     }
 
@@ -3983,7 +3987,7 @@
     let uploadGeneration = 0;       // Incremented each uploadFile() call; guards stale restoreAfterCancel()
     let currentUploadWs = null;     // Active WebSocket reference for external abort
     let currentUploadXhr = null;    // Active XHR reference for external abort
-    // Set only by a folder drop: entries parallel to fileInput.files, carrying
+    // Set only by a folder drop and by a Retry: entries parallel to fileInput.files, carrying
     // the destination folder for each file. Null for every other upload.
     let pendingFolderUpload = null;
     // Bounds a runaway drop (a whole library, or a symlink loop) rather than
@@ -7016,6 +7020,11 @@
       const failedFiles = [];
       let useWebSocket = true; // Try WebSocket first
       const stagedFolders = pendingFolderUpload;
+      // Only a folder drop and a Retry supply destinations; everything else uploads
+      // into the folder currently being browsed.
+      const targets = files.map((_, index) => (stagedFolders
+        ? { relDir: stagedFolders[index].relDir, destPath: stagedFolders[index].destPath }
+        : { relDir: '', destPath: currentPath }));
 
       beginUploadClashes();
       const textRun = {};  // what TxtConverter.prepare() remembers between the files
@@ -7039,16 +7048,23 @@
             progressText.textContent = 'All uploads complete!' +
               (textUnchecked ? ' The encoding of the text files was not checked.' : '');
 
+            // Shows the new files. Not while others wait for their Retry: the page would forget them.
+            const finish = () => {
+              if (failedUploadsGlobal.length === 0) {
+                window.location.reload();
+                return;
+              }
+              isUploadInProgress = false;
+              document.getElementById('uploadModalClose').classList.remove('disabled');
+              closeUploadModal();
+            };
+
             // Finalize batch log if in batch mode
             if (useBatchLog) {
               finalizeBatchLog();
-              setTimeout(() => {
-                window.location.reload();
-              }, 2000);
+              setTimeout(finish, 2000);
             } else {
-              setTimeout(() => {
-                window.location.reload();
-              }, 1000);
+              setTimeout(finish, 1000);
             }
           } else {
             progressFill.style.backgroundColor = 'var(--danger)';
@@ -7080,9 +7096,7 @@
 
         // In NFC from here on, so conversion, the clash check and the upload all see the name that lands.
         let file = nfcFile(files[currentIndex]);
-        // Only a folder drop supplies destinations; everything else uploads
-        // into the folder currently being browsed.
-        const destPath = pendingFolderUpload ? pendingFolderUpload[currentIndex].destPath : currentPath;
+        const destPath = targets[currentIndex].destPath;
         // Before originalFile is taken, so that a retry sends the converted text and does not ask again.
         if (isTextBook(file.name)) {
           progressText.style.color = '';
@@ -7178,7 +7192,7 @@
             saveToFileBatchLog(file.name, false, convOriginalSize, convNewSize);
           }
 
-          failedFiles.push({ name: file.name, error: error, file: originalFile });
+          failedFiles.push({ name: file.name, error: error, file: originalFile, ...targets[currentIndex] });
 
           // If network error, mark all remaining files as failed and show retry banner
           if (error.includes('connection failed') || error.includes('Network error') ||
@@ -7187,11 +7201,12 @@
 
             // Add all remaining files to failed list
             const remainingFiles = files.slice(currentIndex + 1);
-            remainingFiles.forEach(remainingFile => {
+            remainingFiles.forEach((remainingFile, index) => {
               failedFiles.push({
                 name: remainingFile.name,
                 error: 'Network error - upload interrupted',
-                file: remainingFile
+                file: remainingFile,
+                ...targets[currentIndex + 1 + index]
               });
             });
 
@@ -7363,49 +7378,36 @@
       failedUploadsGlobal = [];
     }
 
-    function retrySingleUpload(index) {
-      const failedFile = failedUploadsGlobal[index];
-      if (!failedFile) return;
-
-      // Create a DataTransfer to set the file input
+    // Opens the upload dialog with `failed`, entries of failedUploadsGlobal, each for the folder it was meant for.
+    function stageRetry(failed) {
       const dt = new DataTransfer();
-      dt.items.add(failedFile.file);
+      failed.forEach((failedFile) => dt.items.add(failedFile.file));
 
-      const fileInput = document.getElementById('fileInput');
-      fileInput.files = dt.files;
-
-      // Remove this file from failed list
-      failedUploadsGlobal.splice(index, 1);
-
-      // If no more failed files, hide banner
-      if (failedUploadsGlobal.length === 0) {
-        dismissFailedUploads();
-      }
-
-      // Open modal and trigger upload
       openUploadModal();
+      // After openUploadModal, which clears staging, as in prepareFolderDrop().
+      pendingFolderUpload = failed.map(({ file, relDir, destPath }) => ({ file, relDir, destPath }));
+      if (failed.every((failedFile) => failedFile.destPath === failed[0].destPath)) showUploadFolder(failed[0].destPath);
+
+      document.getElementById('fileInput').files = dt.files;
       validateFile();
+    }
+
+    function retrySingleUpload(index) {
+      if (!failedUploadsGlobal[index]) return;
+
+      const failed = failedUploadsGlobal.splice(index, 1);
+      // The rows' buttons count from the top, so the list is drawn anew.
+      if (failedUploadsGlobal.length === 0) dismissFailedUploads();
+      else showFailedUploadsBanner();
+      stageRetry(failed);
     }
 
     function retryAllFailedUploads() {
       if (failedUploadsGlobal.length === 0) return;
 
-      // Create a DataTransfer with all failed files
-      const dt = new DataTransfer();
-      failedUploadsGlobal.forEach(failedFile => {
-        dt.items.add(failedFile.file);
-      });
-
-      const fileInput = document.getElementById('fileInput');
-      fileInput.files = dt.files;
-
-      // Clear failed files list
-      failedUploadsGlobal = [];
+      const failed = failedUploadsGlobal;
       dismissFailedUploads();
-
-      // Open modal and trigger upload
-      openUploadModal();
-      validateFile();
+      stageRetry(failed);
     }
 
     function createFolder() {
