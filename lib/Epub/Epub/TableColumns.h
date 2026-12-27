@@ -39,7 +39,7 @@ struct TableColumnNeeds {
   // In pixels, without the cell's padding.
   struct Column {
     uint16_t word = 0;  // the widest word: narrower, and it is cut
-    uint16_t line = 0;  // the widest cell on one line: wider, and nothing is gained
+    uint16_t line = 0;  // the widest of its cells' lines, unwrapped: wider, and nothing is gained
     Words words;        // those a column at its least would cut
   };
   std::array<Column, MAX_TABLE_COLS> of{};
@@ -154,6 +154,8 @@ class TableColumnReader {
   void nest(bool bold);
   bool isBoldNow() const { return (bold_ & 1) != 0; }
   void endWord();
+  // Ends the open word too. The next one starts a line of the cell, as in the layout (ParsedText::breakLine).
+  void endLine();
   void endCell();
   // Ends the open row, with the cell still open in it, and leaves an empty one.
   void endRow();
@@ -181,9 +183,11 @@ class TableColumnReader {
   // level_ in the outermost open element that is left out, and in the one whose words are; 0: none is open.
   int skippedAt_ = 0;
   int wordsSkippedAt_ = 0;
+  int preAt_ = 0;  // the same of the outermost open <pre>, whose line feeds end lines
 
   // The open cell.
-  uint32_t line_ = 0;
+  uint32_t line_ = 0;         // its open line
+  uint32_t widestLine_ = 0;   // of those before it
   bool spaceBefore_ = false;  // white space since the last word
   uint8_t longestBytes_ = 0;  // of the column's words measured so far
   uint8_t gaps_ = 0;          // between a CJK character and a letter or digit

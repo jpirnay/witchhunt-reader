@@ -173,8 +173,8 @@ TEST_F(CellAlignmentLayout, ABlockThatOpensTheCellAlignsIt) {
                "<table><tr><td>Provisions</td><td>Ounces</td></tr><tr><td>Rice</td>"
                "<td align=\"right\"><p style=\"text-align: left\">16</p></td></tr></table>"),
             Stands::Left);
-  EXPECT_EQ(of("16 oz", holding("16 <p style=\"text-align: right\">oz</p>")), Stands::Left)
-      << "a cell's text is one paragraph, aligned as its start is";
+  EXPECT_EQ(of("oz", holding("16 <p style=\"text-align: right\">oz</p>")), Stands::Left)
+      << "a cell's text is aligned as its start is";
 }
 
 TEST_F(CellAlignmentLayout, HtmlsAlignIsMarkup) {

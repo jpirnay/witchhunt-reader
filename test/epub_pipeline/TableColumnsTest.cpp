@@ -315,14 +315,34 @@ TEST(TableColumnReaderTest, GivesTheSameWhateverThePieces) {
 TEST(TableColumnReaderTest, EndsAWordWhereTheLayoutMayBreakIt) {
   const auto word = [](const std::string& cell) { return read("<table><tr><td>" + cell + "</td></tr></table>").needs; };
   EXPECT_EQ(column("known", "well-known") + "p0", shown(word("well-known")));
-  EXPECT_EQ(column("three", "onethree", 1) + "p0", shown(word("one<br/>three")));
-  EXPECT_EQ(column("three", "onethree", 1) + "p0", shown(word("<p>one</p><p>three</p>")));
+  EXPECT_EQ(column("three", "three") + "p0", shown(word("one<br/>three")));
+  EXPECT_EQ(column("three", "three") + "p0", shown(word("<p>one</p><p>three</p>")));
   // The space of &nbsp; does not break, a soft hyphen takes no room, inline markup ends no word.
   EXPECT_EQ(column("10 km", "10 km") + "p0", shown(word("10&nbsp;km")));
   EXPECT_EQ(column("softened", "softened") + "p0", shown(word("soft&shy;ened")));
   EXPECT_EQ(column("H2O", "H2O") + "p0", shown(word("H<sub>2</sub>O")));
   // Between two ideographs a line may break.
   EXPECT_EQ(column("\xE6\x97\xA5", "\xE6\x97\xA5\xE6\x9C\xAC") + "p0", shown(word("\xE6\x97\xA5\xE6\x9C\xAC")));
+}
+
+// A column wants the longest of its cells' lines, not all of a cell's in one (CellLinesTest.cpp). Of a table with an
+// address in each cell the columns were divided as if none of them had lines.
+TEST(TableColumnReaderTest, MeasuresEachLineOfACellForItself) {
+  const auto cell = [](const std::string& what, const uint16_t total = 1000) {
+    return shown(read("<table><tr><td>" + what + "</td></tr></table>", 512, total).needs);
+  };
+  const std::string longest = column("three", "twothreefour", 2) + "p0";
+  EXPECT_EQ(longest, cell("one<br/>two three four<br/>five"));
+  EXPECT_EQ(longest, cell("<p>two three four</p><p>five one</p>"));
+  EXPECT_EQ(longest, cell("one<div>two <b></b>three four</div>five"));
+  EXPECT_EQ(longest, cell("<h3></h3>one<hr/>two three four"));
+  EXPECT_EQ(longest, cell("<center>one</center><center>two three four</center>"));
+  EXPECT_EQ(longest, cell("<pre>one\ntwo three four\nfive</pre>"));
+  EXPECT_EQ(longest, cell("<pre>one</pre>two three\nfour"));
+  // No line is measured past the table's width, but each up to it.
+  const std::string words = "alpha bravo charlie delta echo foxtrot golf hotel";
+  EXPECT_EQ(cell(words, 100), cell(words + "<br/>one", 100));
+  EXPECT_EQ(cell(words, 100), cell("one<br/>" + words, 100));
 }
 
 // Chinese and Japanese text has a quarter em between a character and a letter or digit.
@@ -339,6 +359,7 @@ TEST(TableColumnReaderTest, CountsTheGapsBesideDigitsInALine) {
   EXPECT_EQ(widthOf("2024" + year) + kCjkLatinGap, cell("2024<b></b>" + year, true).line);
   EXPECT_EQ(widthOf(year + month), cell(year + month, true).line);
   EXPECT_EQ(widthOf("2024" + year) + kSpace, cell("2024 " + year, true).line);
+  EXPECT_EQ(widthOf(date) + 3 * kCjkLatinGap, cell("12" + month + "<br/>" + date, true).line);
 }
 
 TEST(TableColumnReaderTest, MeasuresEachLetterInTheWeightItIsSetIn) {

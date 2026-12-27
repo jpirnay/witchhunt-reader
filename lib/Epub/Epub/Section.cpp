@@ -47,6 +47,7 @@
 
 namespace {
 constexpr uint8_t SECTION_FILE_VERSION = 165;  // v165: each page of a table lists the links of its rows;
+                                               // a cell has the lines the book gives it (<br>, blocks, a <pre>);
                                                // v164: text after a closed block, without a tag of its
                                                // own, is a paragraph of the element around it;
                                                // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count

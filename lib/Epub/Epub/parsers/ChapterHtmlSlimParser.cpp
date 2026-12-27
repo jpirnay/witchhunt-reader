@@ -724,9 +724,8 @@ void applyHtmlCellAlign(CssStyle& style, const char* name, const char* align) {
   style.defined.textAlign = 1;
 }
 
-// A block whose start or end ends the paragraph of a cell laid out as the page's paragraphs
-// (ChapterHtmlSlimParser::layOutParagraphCell). Not a <br>, which ends only a line, nor a <caption>, which a nested
-// table opens as a cell of its own.
+// A block whose start or end ends the paragraph of a table's cell (ChapterHtmlSlimParser::endCellParagraph). Not a
+// <br>, which ends only a line, nor a <caption>, which a nested table opens as a cell of its own.
 bool endsCellParagraph(const char* name) {
   return isHeaderOrBlock(name) && strcmp(name, "br") != 0 && strcmp(name, "caption") != 0;
 }
@@ -4751,9 +4750,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     if (!self->flushPartWordBuffer()) return;
   }
   // A cell laid out as the page's paragraphs ends its paragraph at a block, as the page does: its words so far go out,
-  // and the block's start a paragraph of their own (they ran on into one). A grid cell's lines are its row's.
-  if (endsCellParagraph(name) && self->paragraphCellOpen() && !self->layOutParagraphCell(/*whole=*/true)) return;
-  // A grid cell's text is one paragraph, of whatever blocks: the first aligns it. Books set <td><p class="right">.
+  // and the block's start a paragraph of their own (they ran on into one). A grid cell's lines are its row's: there the
+  // block starts a paragraph in the cell's text, and its first one aligns them all. Books set <td><p class="right">.
+  if (endsCellParagraph(name) && !self->endCellParagraph()) return;
   if (endsCellParagraph(name) && self->currentTableCell && self->currentTableCell->text &&
       self->currentTableCell->text->isEmpty()) {
     self->alignCellText(*self->currentTableCell->text);
@@ -4855,7 +4854,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       // at the next block once, from whether the <br>'s block had stayed empty, which also counted the <br> that ends
       // a block's last line, and a merge that took the larger margin made a run of them one line.) A table cell lays
       // its text out apart from the page's blocks, a nested table's included: its <br> leaves the block around the
-      // table alone (a run of them in a cell put a blank line under the table).
+      // table alone (a run of them in a cell put a blank line under the table) and starts a line of the cell's text,
+      // of which none is blank.
       const bool endsLineBefore = std::exchange(self->resumedAtLineEnd_, false);
       const bool lineHasContent = endsLineBefore || self->currentTableCell != nullptr ||
                                   (self->currentTable && self->currentTable->depth > 1) || self->pictureOnLine_ ||
@@ -4864,6 +4864,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         // flush word preceding <br/> to currentTextBlock before calling startNewTextBlock
         if (!self->flushPartWordBuffer()) return;
       }
+      self->breakCellLine(TokenBoundary::LineStart::Line);
       // Build a neutral <br> style that keeps inline alignment/indent context but avoids
       // carrying cumulative margins from previous empty blocks (which can force spurious page breaks).
       const BlockStyle& currentStyle = self->currentTextBlock->getBlockStyle();
@@ -4929,9 +4930,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     // A rule inside a table is not drawn: a grid cell holds lines and a picture, and while the table is open the page's
     // flow is its rows'. Drawn there, the rule moved the page down under the rows packed for it, which then no longer
     // fitted where they were packed (an arena build stopped there, the chapter cut at the table), or it emitted the
-    // page from under them. It ends the word before it, as a <br> in a cell does.
+    // page from under them. It ends the paragraph before it, as any block in a cell does.
     if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) return;
     self->nextWordContinues = false;
+    if (!self->endCellParagraph()) return;
   } else if (strcmp(name, "hr") == 0) {
     if (self->partWordBufferIndex > 0) {
       if (!self->flushPartWordBuffer()) return;
@@ -5319,11 +5321,15 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
 
     if (isWhitespace(s[i])) {
       self->endJoinerContext();  // a chillu's joiner goes last in the word before the space
-      // A line feed the text keeps (CSS white-space pre, pre-wrap, pre-line, break-spaces; <pre>) breaks the line. A
-      // table cell is laid out as one paragraph, so there it is a word space.
-      if (s[i] == '\n' && CssWhiteSpaces::keepsLineFeeds(self->whiteSpace_) && !self->currentTableCell) {
+      // A line feed the text keeps (CSS white-space pre, pre-wrap, pre-line, break-spaces; <pre>) breaks the line. In a
+      // table's cell a blank one gives no line, as a run of <br> there gives none.
+      if (s[i] == '\n' && CssWhiteSpaces::keepsLineFeeds(self->whiteSpace_)) {
         if (self->partWordBufferIndex > 0) {
           if (!self->flushPartWordBuffer()) return;
+        }
+        if (self->currentTableCell) {
+          self->breakCellLine(TokenBoundary::LineStart::Line);
+          continue;
         }
         // Blank line: the current block is empty, but we still need to emit a visible
         // empty line.  Add a single space so the block is non-empty and makePages()
@@ -5668,12 +5674,9 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   if (strcmp(name, "li") == 0 || strcmp(name, "ul") == 0 || strcmp(name, "ol") == 0) {
     self->emitPendingListMarker();
   }
-  // A cell laid out as the page's paragraphs ends its paragraph where a block ends too, as at a block's start
-  // (startElement): loose text after the block starts one of its own. Not inside a hidden subtree, which makes no box.
-  if (endsCellParagraph(name) && self->skipUntilDepth > self->depth - 1 && self->paragraphCellOpen() &&
-      !self->layOutParagraphCell(/*whole=*/true)) {
-    return;
-  }
+  // A cell's paragraph ends where a block ends too, as at a block's start (startElement): loose text after the block
+  // starts one of its own. Not inside a hidden subtree, which makes no box.
+  if (endsCellParagraph(name) && self->skipUntilDepth > self->depth - 1 && !self->endCellParagraph()) return;
 
   self->depth -= 1;
 
@@ -8519,6 +8522,22 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
 bool ChapterHtmlSlimParser::paragraphCellOpen() const {
   return currentTableCell != nullptr && currentTableCell->text && currentTable &&
          (currentTableCell->streamed || currentTable->degraded || currentTable->rowDegraded);
+}
+
+void ChapterHtmlSlimParser::breakCellLine(const TokenBoundary::LineStart start) {
+  if (!currentTableCell || !currentTableCell->text) return;
+  dropHeldBidiControls();
+  endCjkSegment();
+  flushedWordTarget_ = nullptr;
+  nextWordContinues = false;
+  if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // a base stands over no two lines
+  currentTableCell->text->breakLine(start);
+}
+
+bool ChapterHtmlSlimParser::endCellParagraph() {
+  if (paragraphCellOpen() && !layOutParagraphCell(/*whole=*/true)) return false;
+  breakCellLine(TokenBoundary::LineStart::Paragraph);
+  return true;
 }
 
 bool ChapterHtmlSlimParser::layOutParagraphCell(const bool whole) {

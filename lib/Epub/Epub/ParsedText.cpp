@@ -708,8 +708,10 @@ bool ParsedText::reserveWords(const size_t additional) {
   return true;
 }
 
-void ParsedText::pushToken(std::string token, const EpdFontFamily::Style style, const TokenBoundary::Boundary boundary,
+void ParsedText::pushToken(std::string token, const EpdFontFamily::Style style, TokenBoundary::Boundary boundary,
                            const uint8_t sizePct, const uint32_t visibleOffset, const uint8_t fontSlot) {
+  const auto lineStart = std::exchange(nextLineStart_, TokenBoundary::LineStart::None);
+  if (lineStart != TokenBoundary::LineStart::None) boundary = TokenBoundary::withLineStart(boundary, lineStart);
   words.push_back(std::move(token));
   wordStyles.push_back(style);
   wordBoundaries.push_back(boundary);
@@ -1092,10 +1094,17 @@ void ParsedText::dropBidiControls() {
       ++i;
       continue;
     }
-    // The token held nothing else: it goes, and a token glued to it takes the gap it had before it.
+    // The token held nothing else: it goes, and a token glued to it takes the gap it had before it. The line it started
+    // starts at the token after it.
     if (i + 1 < words.size() && !TokenBoundary::hasSpace(wordBoundaries[i + 1])) {
       wordBoundaries[i + 1].continues = wordBoundaries[i].continues;
       wordBoundaries[i + 1].noSpaceBefore = wordBoundaries[i].noSpaceBefore;
+    }
+    const auto lineStart = TokenBoundary::lineStart(wordBoundaries[i]);
+    if (i + 1 == words.size()) {
+      nextLineStart_ = std::max(nextLineStart_, lineStart);
+    } else if (lineStart > TokenBoundary::lineStart(wordBoundaries[i + 1])) {
+      wordBoundaries[i + 1] = TokenBoundary::withLineStart(wordBoundaries[i + 1], lineStart);
     }
     words.erase(words.begin() + i);
     wordStyles.erase(wordStyles.begin() + i);
@@ -1761,11 +1770,12 @@ bool ParsedText::runLayoutPass(
   const CssTextAlign startSide = rtl() ? CssTextAlign::Right : CssTextAlign::Left;
   const int startInset = rtl() ? blockStyle.rightInset() : blockStyle.leftInset();
   const int cssTextIndent =
-      !isContinuation_ && blockStyle.textIndentDefined &&
+      blockStyle.textIndentDefined &&
               (blockStyle.alignment == CssTextAlign::Justify || blockStyle.alignment == startSide)
           ? std::min(std::max<int>(static_cast<int>(blockStyle.textIndent), -startInset), pageWidth - 1)
           : 0;
-  int firstLineIndent = cssTextIndent + (isContinuation_ ? 0 : static_cast<int>(blockStyle.firstLineExtraIndent));
+  int firstLineIndent = isContinuation_ ? 0 : cssTextIndent + static_cast<int>(blockStyle.firstLineExtraIndent);
+  innerIndent_ = cssTextIndent;
 
   // The CJK grid (spec 5.5): a Chinese or Japanese book's text width rounds down to whole ems of the block's font,
   // half the cut on each side, so pure CJK lines fill exactly and characters line up in columns. A first-line
@@ -1783,9 +1793,9 @@ bool ParsedText::runLayoutPass(
         gridInset_ = static_cast<int16_t>((pageWidth - gridWidth) / 2);
         pageWidth = gridWidth;
       }
-      if (firstLineIndent > 0) {
-        const int indentEm = std::max(1, blockStyle.fontSizeMultiplier.apply(renderer.getFontAscenderSize(fontId)));
-        firstLineIndent = std::max(1, firstLineIndent / indentEm) * em;
+      const int indentEm = std::max(1, blockStyle.fontSizeMultiplier.apply(renderer.getFontAscenderSize(fontId)));
+      for (int* const indent : {&firstLineIndent, &innerIndent_}) {
+        if (*indent > 0) *indent = std::max(1, *indent / indentEm) * em;
       }
     }
   }
@@ -1796,8 +1806,10 @@ bool ParsedText::runLayoutPass(
   calculateWordWidths(renderer, fontId, wordWidths, passControls);
 
   if (hang_ == kHangUndecided) hang_ = hangingIndent(renderer, fontId, pageWidth, wordWidths);
-  // A pass that goes on with a paragraph starts in the middle of a line.
-  if (isContinuation_) firstLineIndent = rowIndent(false, 0, widthForLine(0, lineHeight, blockStartY, pageWidth));
+  // A pass that goes on with a paragraph starts in the middle of it, or where one starts inside the text.
+  if (isContinuation_ && !words.empty()) {
+    firstLineIndent = rowIndent(0, false, 0, widthForLine(0, lineHeight, blockStartY, pageWidth));
+  }
 
   // A span indent gives way before the line does. Poems draw their shape with margin-left on each
   // line's span (Alice's mouse tale steps out to 10em and back); inside a block that is already
@@ -1806,7 +1818,7 @@ bool ParsedText::runLayoutPass(
   // column on one line now keeps to one line, its indent shortened by what it lacks. Only the
   // span-indent channel: a paragraph's own text-indent is typography, not shape, and wraps as
   // before.
-  if (blockStyle.textIndentYields && cssTextIndent > 0 && includeLastLine && !words.empty()) {
+  if (blockStyle.textIndentYields && !isContinuation_ && cssTextIndent > 0 && includeLastLine && !words.empty()) {
     const int natural = oneLineWidth(renderer, fontId, wordWidths);
     const int available = widthForLine(0, lineHeight, blockStartY, pageWidth);
     if (natural <= available && natural + firstLineIndent > available) {
@@ -2245,6 +2257,7 @@ void ParsedText::reset(const BlockStyle& newBlockStyle) {
   scriptBytes_ = 0;
   blockStyle = newBlockStyle;
   isContinuation_ = false;
+  nextLineStart_ = TokenBoundary::LineStart::None;
   bionicTransformedUpTo_ = 0;
   forgetParagraph();
   // Empty for the next paragraph, its chunks kept (rule 1).
@@ -2595,7 +2608,7 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     // First word needs to fit in reduced width if there's an indent
     const int rowWidth = widthForLine(0, lineHeight, blockStartY, pageWidth);
     // A line of its own holds the whole frame around a token of inline code.
-    const int effectiveWidth = rowWidth - rowIndent(i == 0, firstLineIndent, rowWidth) - 2 * codeEdgePad(i);
+    const int effectiveWidth = rowWidth - rowIndent(i, i == 0, firstLineIndent, rowWidth) - 2 * codeEdgePad(i);
     while (wordWidths[i] > effectiveWidth) {
       if (!hyphenateWordAtIndex(i, effectiveWidth, renderer, fontId, wordWidths, /*allowFallbackBreaks=*/true)) {
         break;
@@ -2625,12 +2638,12 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     size_t cur = 0;
     while (cur < totalWordCount) {
       const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
-      const int lineW = rowWidth - rowIndent(lineIdx == 0, firstLineIndent, rowWidth);
+      const int lineW = rowWidth - rowIndent(cur, lineIdx == 0, firstLineIndent, rowWidth);
       int w = 0;
       size_t start = cur;
       while (cur < totalWordCount) {
         const int gap = (cur > start) ? interWordGaps[cur] : 0;
-        if (w + gap + wordWidths[cur] > lineW && cur > start) break;
+        if (cur > start && (w + gap + wordWidths[cur] > lineW || TokenBoundary::startsLine(boundaries[cur]))) break;
         lineIndexForWord[cur] = lineIdx;
         w += gap + wordWidths[cur];
         ++cur;
@@ -2665,13 +2678,14 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     // without floats lineIndexForWord is all zeros, and beside a float a line can start mid-way through the greedy
     // first line.
     const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
-    const int effectivePageWidth = rowWidth - rowIndent(i == 0, firstLineIndent, rowWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(i, i == 0, firstLineIndent, rowWidth);
 
     const int startTrim = lineStartTrim(i);
 
     size_t fitsUpTo = i;  // past the last token that fits the line
     for (size_t j = i; j < totalWordCount; ++j) {
       const bool firstToken = j == static_cast<size_t>(i);
+      if (!firstToken && TokenBoundary::startsLine(boundaries[j])) break;
       const int gap = firstToken ? 0 : interWordGaps[j];
       currlen += wordWidths[j] + gap;
       shrink += scratch_->shrink_[j] + (gap > 0 ? gapShrinkBefore(j, gap) : 0);
@@ -2698,20 +2712,20 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
         continue;
       }
 
-      // Knuth-Plass style demerits, (1 + badness)², of what the line lacks; the last line has none, however loose.
-      // A line that fits only pushed in, the last one too, pays the demerits of what it overran by and the push-in
+      // Knuth-Plass style demerits, (1 + badness)², of what the line lacks; a last line has none, however loose.
+      // A line that fits only pushed in, a last one too, pays the demerits of what it overran by and the push-in
       // penalty: an exact line costs 1, a pushed-in one at least 2, a stretched one with any badness at least 4. A
       // line with nothing that can give way is never pushed in, so it costs what it did without push-in.
-      const bool lastLine = j == totalWordCount - 1;
+      const int after = j + 1 < totalWordCount ? dp[j + 1] : 0;
       int cost;
-      if (lastLine && !pushedIn) {
-        cost = 0;
+      if (endsLine(j + 1) && !pushedIn) {
+        cost = after;
       } else {
         const int badness = pushedIn ? cubicBadness(lineLen - effectivePageWidth, effectivePageWidth)
                                      : cubicBadness(effectivePageWidth - lineLen, effectivePageWidth);
         const long long demerits =
             static_cast<long long>(1 + badness) * (1 + badness) + (pushedIn ? kPushInPenalty : 0);
-        const long long cost_ll = demerits + (lastLine ? 0 : dp[j + 1]);
+        const long long cost_ll = demerits + after;
 
         if (cost_ll > MAX_COST) {
           cost = MAX_COST;
@@ -2768,7 +2782,7 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
 
   // lineStartIndex == 0 means this is the first line of the block.
   const int rowWidth = widthForLine(lineStartIndex == 0 ? 0 : 1, lineHeight, blockStartY, pageWidth);
-  const int effectivePageWidth = rowWidth - rowIndent(lineStartIndex == 0, firstLineIndent, rowWidth);
+  const int effectivePageWidth = rowWidth - rowIndent(lineStartIndex, lineStartIndex == 0, firstLineIndent, rowWidth);
 
   size_t currentIndex = lineStartIndex;
   int lineWidth = 0;
@@ -2776,6 +2790,7 @@ size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, c
 
   while (currentIndex < wordWidths.size()) {
     const bool isFirstWord = currentIndex == lineStartIndex;
+    if (!isFirstWord && TokenBoundary::startsLine(boundaries[currentIndex])) break;
     const int spacing = isFirstWord ? 0 : naturalGapBefore(renderer, fontId, currentIndex);
 
     const int candidateWidth = spacing + wordWidths[currentIndex];
@@ -3005,11 +3020,12 @@ void ParsedText::computeHyphenatedLineBreaks(
     bool splitNeedsInsertedHyphen = false;
 
     const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
-    const int effectivePageWidth = rowWidth - rowIndent(lineIdx == 0, firstLineIndent, rowWidth);
+    const int effectivePageWidth = rowWidth - rowIndent(lineStart, lineIdx == 0, firstLineIndent, rowWidth);
 
     // Consume as many words as possible for current line, splitting when prefixes fit
     while (currentIndex < wordWidths.size()) {
       const bool isFirstWord = currentIndex == lineStart;
+      if (!isFirstWord && TokenBoundary::startsLine(boundaries[currentIndex])) break;
       const int spacing = isFirstWord ? 0 : interWordGaps[currentIndex];
       const int candidateWidth = spacing + wordWidths[currentIndex];
       const int candidateShrink =
@@ -3116,10 +3132,11 @@ void ParsedText::computeHyphenatedLineBreaksFromIndex(
     int splitPrefixIndex = -1;
     bool splitNeedsInsertedHyphen = false;
     const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
-    const int effectivePageWidth = rowWidth - rowIndent(false, 0, rowWidth);  // never the paragraph's first row
+    const int effectivePageWidth = rowWidth - rowIndent(lineStart, false, 0, rowWidth);  // never the pass's first row
 
     while (currentIndex < wordWidths.size()) {
       const bool isFirstWord = currentIndex == lineStart;
+      if (!isFirstWord && TokenBoundary::startsLine(boundaries[currentIndex])) break;
       const int spacing = isFirstWord ? 0 : interWordGaps[currentIndex];
       const int candidateWidth = spacing + wordWidths[currentIndex];
       const int candidateShrink =
@@ -4200,7 +4217,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   // firstLineIndent is line 0's of the layout pass (on a continuation flush the hang, 0 without one; computed once in
   // runLayoutPass); the lines after it take the hang.
   const int rowWidth = widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth);
-  const int lineIndent = rowIndent(breakIndex == 0, firstLineIndent, rowWidth);
+  const int lineIndent = rowIndent(lastBreakAt, breakIndex == 0, firstLineIndent, rowWidth);
 
   // A line of a paragraph that needs bidi: one UAX #9 pass over its tokens (decision 5). Its pieces are placed in
   // visual order, unless the line is its tokens as they stand in a left-to-right paragraph: that takes the path below.
@@ -4211,8 +4228,8 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     if (!withoutBidi && !bidiLineIsPlain(lastBreakAt, lineWordCount)) {
       const int effectivePageWidth = rowWidth - lineIndent;
       TextBlock::WordRange range;
-      const uint8_t maxPct = placeBidiLine(renderer, fontId, lastBreakAt, effectivePageWidth, lineIndent,
-                                           lineBreak == words.size(), range);
+      const uint8_t maxPct =
+          placeBidiLine(renderer, fontId, lastBreakAt, effectivePageWidth, lineIndent, endsLine(lineBreak), range);
       // Only controls, or only letters a glued neighbour's ligature took (a line the breaker's fallback starts after a
       // lam, at its alef: accepted, the letter is drawn in the previous line's ligature): nothing to draw.
       if (range.count == 0) {
@@ -4303,10 +4320,10 @@ ParsedText::LineProcessResult ParsedText::extractLine(
 
   // Calculate spacing (account for float zone narrowing + first-line indent)
   const int effectivePageWidth = rowWidth - lineIndent;
-  // A line is only truly last when it consumes all paragraph words.
+  // A line is only truly last when it consumes all words up to the next that starts a line of its own.
   // During single-line retry we may temporarily pass a truncated break vector,
   // so relying only on breakIndex would incorrectly disable justification.
-  const bool isLastLine = lineBreak == words.size();
+  const bool isLastLine = endsLine(lineBreak);
 
   // Push-in: the line gives what its natural width overruns the measure by, as far as it can (an overfull line that
   // cannot be saved still gives everything). The line-edge marks are half or full, nothing in between (spec 5.2), so

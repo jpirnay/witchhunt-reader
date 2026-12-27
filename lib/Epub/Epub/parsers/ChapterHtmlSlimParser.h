@@ -1736,6 +1736,12 @@ class ChapterHtmlSlimParser final : public Print {
   // long block's do (splitLongBlock), once it holds more than the split threshold. A nested table's cell could hold a
   // chapter in one text, its paragraphs run together (#832). False when the heap guard stopped the parse.
   bool layOutParagraphCell(bool whole);
+  // The next word of the open cell starts a line, or a paragraph (ParsedText::breakLine), as startNewTextBlock() has it
+  // for the page's text. The word before is flushed. Nothing outside a cell.
+  void breakCellLine(TokenBoundary::LineStart start);
+  // The paragraph of the open cell ends: it goes to the page where the cell is laid out as the page's paragraphs, and
+  // the next word starts one. False when the heap guard stopped the parse.
+  bool endCellParagraph();
   // The pending row's cell list and the fragment's row list grow through these: false when the heap holds no block for
   // the growth, and nothing changed.
   bool reserveRowCell(BufferedTableRow& row);
