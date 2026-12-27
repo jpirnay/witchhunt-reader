@@ -3890,8 +3890,9 @@ bool EpubReaderActivity::applyPendingBookmarkJump() {
   // saveProgress() on the next render overwrites with the real percent.
   currentSpineIndex = jump.spineIndex;
   navTarget = NavigationTarget::makeSavedPage(jump.spineIndex, jump.pageNumber, /*pageCount=*/0, /*paragraph=*/0);
-  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, jump.pageNumber, 0,
-                                epubProgressPercentByte(*epub, jump.spineIndex, jump.pageNumber, 0))) {
+  const uint16_t savedPage = Bookmark::isPage(jump.pageNumber) ? jump.pageNumber : 0;
+  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), jump.spineIndex, savedPage, 0,
+                                epubProgressPercentByte(*epub, jump.spineIndex, savedPage, 0))) {
     LOG_ERR("ERS", "Failed to persist bookmark jump to progress.bin; live state still seeded");
   }
   placeWasAskedFor();
@@ -3912,10 +3913,11 @@ void EpubReaderActivity::toggleStarOnCurrentPage() {
   requestUpdate();
 }
 
-EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const uint16_t spine, const uint16_t page,
+EpubReaderActivity::NavigationTarget EpubReaderActivity::starJumpTarget(const uint16_t spine, const uint16_t number,
                                                                         const uint32_t expectedLayout) {
+  const uint16_t page = Bookmark::isPage(number) ? number : 0;
   const NavigationTarget target = NavigationTarget::makeSavedPage(spine, page, /*pageCount=*/0, /*paragraph=*/0);
-  const auto index = bookmarkStore.indexOf(spine, page);
+  const auto index = bookmarkStore.indexOf(spine, number);
   if (!index) return target;
   const StarAnchor& anchor = bookmarkStore.getAnchors()[*index];
   if (anchor.layout == 0) return target;
