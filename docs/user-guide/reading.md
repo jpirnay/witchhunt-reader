@@ -278,7 +278,7 @@ For installation, word selection (including RTL, vertical CJK and multi-script d
 
 Turning past the last page of a book — or choosing **Mark as read** in the reader menu's **Tools** tab or in the Library's options menu — opens the **Book finished!** screen:
 
-- **Next book to read:** When another book follows in the same series (or next in the folder), its cover, title and author are shown at the top, with an **Open** row to start it straight away.
+- **Next book to read:** When another book follows in the same series (or next in the folder), its cover, title and author are shown at the top, with an **Open** row to start it straight away. For a book of a series every book in the folder is looked at, so in a large folder this can take a while: **Searching...** stands there until then, and the other rows and **Back** work meanwhile.
 - **Go back to Home:** Closes the book and returns to the Home screen (**Back** does the same).
 - **Find more by this author:** When an OPDS server is configured and the book names an author, opens your OPDS catalog searching for that author.
 - **Remembered toggles** (applied when you choose one of the actions above, and saved for the next book you finish):
