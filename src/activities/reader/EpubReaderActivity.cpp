@@ -6024,6 +6024,14 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   // meanwhile, so the card remembers the try, and later sessions open what there is at once.
   bool cutRebuild = false;
   const bool rebuildDue = cacheHit && chapterRebuilds_.due(*section, currentSpineIndex);
+  const bool cssFallbackRebuild = cacheHit && ChapterRebuilds::wantsStyle(*section, rebuildDue);
+  // Laid out again, the chapter has other pages: a place saved by its page number alone is its text from here on, asked
+  // for while the layout it was saved in is there.
+  if ((rebuildDue || cssFallbackRebuild) && navTarget.pinToText(*section, currentSpineIndex)) {
+    pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // no more recent than this page
+    saveProgress(currentSpineIndex, navTarget.page, navTarget.cachedPageCount, std::nullopt, std::nullopt,
+                 NavigationTarget::TextPlace{navTarget.restoreOffset, navTarget.picture});
+  }
   if (rebuildDue) {
     LOG_INF("ERS", "Section %d: cached %s; rebuilding once", currentSpineIndex,
             section->isCutForHeap()              ? "cut off where the heap or a read failed"
@@ -6033,11 +6041,6 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             : section->isShapingDegraded()       ? "with a run laid out unshaped, or words not split or not bolded"
                                                  : "with CSS lookups skipped");
     if (section->isCutForHeap()) {
-      if (navTarget.pinToText(*section, currentSpineIndex)) {
-        pendingProgressSave.pending.store(false, std::memory_order_relaxed);  // no more recent than this page
-        saveProgress(currentSpineIndex, navTarget.page, navTarget.cachedPageCount, std::nullopt, std::nullopt,
-                     NavigationTarget::TextPlace{navTarget.restoreOffset, navTarget.picture});
-      }
       cutRebuild = section->rebuildBesideCut();
       if (cutRebuild) forceBlockingBuildSpine_ = currentSpineIndex;
       cacheHit = !cutRebuild;
@@ -6054,7 +6057,6 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             currentSpineIndex);
   }
 
-  const bool cssFallbackRebuild = cacheHit && ChapterRebuilds::wantsStyle(*section, rebuildDue);
   if (cssFallbackRebuild) {
     section->noteStyleTry();
     // There was no memory for the style: with the buffer released, as a chapter cut off is, for the most there is.
