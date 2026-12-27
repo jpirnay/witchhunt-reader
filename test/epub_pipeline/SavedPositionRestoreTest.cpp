@@ -1482,6 +1482,53 @@ TEST(RelayoutKeepsPlace, ABookmarkMadeAmongPicturesDuringTheBuildLearnsHowManyTh
   }
 }
 
+// Nor is it known in a chapter cut off among them for want of memory. Laid out whole later, in the same layout, the
+// chapter says it, and the bookmark takes it from there.
+TEST(RelayoutKeepsPlace, ABookmarkInAChapterCutOffAmongPicturesLearnsHowManyThereAre) {
+  const auto epub = picturedBook("starred_cut", "TWWWWWWWWEWWWWWWWWT");
+  TurnedReader reader(epub, 0, /*cellTexts=*/0);
+  ASSERT_TRUE(reader.section->isCutForHeap());
+  const auto pages = picturePages(reader);
+  ASSERT_GE(pages.size(), 3u);
+  BookmarkStore store;
+  std::vector<std::set<std::string>> shown;
+  for (const int page : pages) {
+    shown.push_back(reader.look(page).pictures);
+    const StarAnchor anchor = StarAnchoring::forPage(*reader.section, page);
+    ASSERT_EQ(anchor.pictures, 0) << "known at once: the test says nothing";
+    ASSERT_TRUE(store.toggle(0, static_cast<uint16_t>(page), anchor));
+  }
+
+  const int cutPages = reader.section->pageCount;
+  reader.section.reset();
+  {
+    GfxRenderer renderer;
+    Section whole(epub, 0, renderer);
+    ASSERT_TRUE(whole.createSectionFile(turnedParams(kUprightWidth), {}, /*skipEviction=*/true));
+  }
+  reader.target = EpubNavigationTarget::makePage(0);
+  reader.loadUpright();
+  ASSERT_GT(reader.section->pageCount, cutPages);
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < pages.size(); ++i) {
+    SCOPED_TRACE("page " + std::to_string(pages[i]));
+    const StarAnchor now = StarAnchoring::forPage(*reader.section, pages[i]);
+    ASSERT_GT(now.pictures, 0);
+    EXPECT_EQ(store.getAll()[i].pageNumber, pages[i]);
+    EXPECT_EQ(store.getAnchors()[i].picture, now.picture);
+    EXPECT_EQ(store.getAnchors()[i].pictures, now.pictures);
+  }
+
+  reader.section.reset();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  EXPECT_TRUE(StarAnchoring::settleKnown(store, *reader.section, 0));
+  for (size_t i = 0; i < pages.size(); ++i) {
+    const int page = store.getAll()[i].pageNumber;
+    EXPECT_TRUE(share(reader.look(page).pictures, shown[i])) << "upright page " << pages[i] << " -> sideways " << page;
+  }
+}
+
 // A chapter cut off for want of memory among its pictures, and whole in the other layout: the pages it has say neither
 // how many pictures there are nor that the last of them is the page of the text.
 TEST(RelayoutKeepsPlace, APictureOfAChapterCutOffAmongThemStaysOnScreen) {

@@ -71,11 +71,12 @@ void noteOffset(BookmarkStore& store, const size_t index, const Section& section
   store.setPicture(index, anchor.picture, anchor.pictures);
 }
 
-// Set on `page` while `section`'s layout was being built, and that page still starts at the star's text now that it is
-// done. How many pages of pictures are there with it was not known until the build was past them.
-bool setInBuildOf(const Section& section, const uint16_t page, const StarAnchor& anchor) {
-  return anchor.layout == section.layoutFingerprint() && anchor.pageCount == 0 &&
-         section.getVisibleTextOffsetForPage(page) == anchor.offset;
+// Whether `section` can say how many pages of pictures there are with the star's: it was set on `page` in the same
+// layout, which had not come past them (still being built, or cut off among them), and that page still starts at its
+// text.
+bool owesPictureCount(const Section& section, const uint16_t page, const StarAnchor& anchor) {
+  return anchor.picture != StarAnchor::kOnText && anchor.pictures == 0 &&
+         anchor.layout == section.layoutFingerprint() && section.getVisibleTextOffsetForPage(page) == anchor.offset;
 }
 
 // A section whose page numbers are final: loaded, or built to the end.
@@ -212,7 +213,7 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
         changed = true;
         continue;
       }
-    } else if (setInBuildOf(section, stars[i].pageNumber, anchor)) {
+    } else if (owesPictureCount(section, stars[i].pageNumber, anchor)) {
       noteOffset(store, i, section, *knownOffset(anchor));
     }
     settle(store, i, section, spineIndex, *knownOffset(anchor));
