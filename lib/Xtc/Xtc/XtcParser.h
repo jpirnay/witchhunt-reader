@@ -11,8 +11,8 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
-#include <vector>
 
 #include "XtcTypes.h"
 
@@ -93,8 +93,19 @@ class XtcParser {
   std::string getTitle() const { return m_title; }
   std::string getAuthor() const { return m_author; }
 
-  bool hasChapters() const { return m_hasChapters; }
-  const std::vector<ChapterInfo>& getChapters();
+  // The chapters stay in the file and are read as they are asked for, so a book may have any number of them. Not beside
+  // a page load: both read the one file handle.
+  //
+  // How many there are; 0 also when the card cannot be read, and then the next call asks it again.
+  size_t chapterCount();
+  // Hands `visit` the chapters from the `first`-th on, with their index, until it returns false. False when the card
+  // cannot be read.
+  using ChapterVisitor = std::function<bool(size_t index, const ChapterInfo& chapter)>;
+  bool visitChapters(size_t first, const ChapterVisitor& visit);
+  // The start page of the first chapter in the list that starts after `page`, and of the last one that starts before
+  // it.
+  std::optional<uint16_t> chapterStartAfter(uint32_t page);
+  std::optional<uint16_t> chapterStartBefore(uint32_t page);
 
   // Validation
   static bool isValidXtcFile(const char* filepath);
@@ -107,14 +118,15 @@ class XtcParser {
   std::string m_filepath;
   bool m_isOpen;
   XtcHeader m_header;
-  std::vector<ChapterInfo> m_chapters;
   std::string m_title;
   std::string m_author;
   uint16_t m_defaultWidth;
   uint16_t m_defaultHeight;
   uint8_t m_bitDepth;  // 1 = XTC/XTG (1-bit), 2 = XTCH/XTH (2-bit)
-  bool m_hasChapters;
-  bool m_chaptersLoaded;
+  // How many chapters the table holds, and whether the n-th is its n-th entry, with nothing broken between them. Known
+  // once counted.
+  std::optional<size_t> m_chapterCount;
+  bool m_chaptersInOrder = false;
   XtcError m_lastError;
 
   // Streaming range session state (loadPageRange/endPageRange).
@@ -127,7 +139,10 @@ class XtcParser {
   XtcError readFirstPageInfo();
   XtcError readTitle();
   XtcError readAuthor();
-  XtcError readChapters();
+  // Where the chapter table starts, and the end of the room it can take; both 0 without one. The file is open.
+  void chapterTable(uint64_t& offset, uint64_t& end);
+  // visitChapters(), and whether broken entries stand between the chapters it came past.
+  bool scanChapters(size_t first, const ChapterVisitor& visit, bool& gaps);
   bool readPageTableEntry(uint32_t pageIndex, PageInfo& info);
 
   // File handle management — reopen on demand, close after use
