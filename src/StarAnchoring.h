@@ -32,7 +32,8 @@ std::optional<uint32_t> knownOffset(const StarAnchor& anchor);
 EpubProgressRecord::PicturePage pictureOf(const StarAnchor& anchor);
 
 // The anchor a new star on `page` of `section` gets: the section's layout, its page count once the build is done (0
-// while it runs), and where the page's text starts when the section's table says. The XPath is left to parseNext().
+// while it runs), and where the page's text starts, by the section's table or the running build. The XPath is left to
+// parseNext().
 StarAnchor forPage(const Section& section, int page);
 
 enum class Work : uint8_t {
@@ -42,9 +43,9 @@ enum class Work : uint8_t {
 };
 
 // The part that parses nothing: `section`'s spine's stars counted in another layout whose text offset is known (or,
-// for a star made while that layout was being built, the table gives) move onto the page holding it, and bookmarks
-// from older firmware are anchored where they are, their text to be named. True when anything changed. `section` must
-// be complete: loaded, or built to the end.
+// for one made while that layout was being built, the table gives, with the pictures before it) move onto the page
+// holding it, and bookmarks from older firmware are anchored where they are, their text to be named. True when anything
+// changed. `section` must be complete: loaded, or built to the end.
 bool settleKnown(BookmarkStore& store, const Section& section, int spineIndex);
 
 // After a load: the stars TxtStateMigration moved that have no name yet are owed one, as new ones are. Their offset

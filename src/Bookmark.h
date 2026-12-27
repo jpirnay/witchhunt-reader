@@ -46,7 +46,7 @@ struct StarAnchor {
   // Pages with nothing but pictures start at the offset of the text after them, and are named by its XPath. For one of
   // those, which of the pages before the page with that text it is, 0 the first, and how many there were (0: not
   // known). kOnText: the page with the text. kPictureNotSaid: a bookmark from before this was written, or one whose
-  // page was still being laid out (EpubProgressRecord::PicturePage).
+  // text was not known yet when it was made (EpubProgressRecord::PicturePage).
   static constexpr uint16_t kPictureNotSaid = UINT16_MAX;
   static constexpr uint16_t kOnText = UINT16_MAX - 1;
   uint16_t picture = kPictureNotSaid;
