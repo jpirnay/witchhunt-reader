@@ -106,8 +106,8 @@ class Section {
   // Set by the last build when its inline-footnote resolve pass could not complete (OOM, an
   // unreadable note document). The pages are cached under a "previews on" property hash — see
   // EpubReaderActivity::makeSectionBuildParams — but the notes this spine points at never made
-  // it into the store, so those markers stay plain and nothing would ever rebuild them.
-  // Background callers discard such a result and leave the spine to the foreground path.
+  // it into the store, so those markers stay plain. Background callers discard such a result and
+  // leave the spine to the foreground path. The file it makes is marked with the shaping bit.
   bool footnotePreviewsUnresolved_ = false;
   // Set by the last build when an image was dropped to alt text because the heap gate refused
   // its header read. The pages are cached under the same property hash as a complete build, so
@@ -548,7 +548,8 @@ class Section {
   // by such a build. The reader rebuilds such a chapter once per session when it is entered.
   bool isTableRowDegraded() const { return tableRowDegraded_; }
   // True when the last build laid a shaped-script run out unshaped, or the loaded cache was written by such a build.
-  // Rebuilt once per spine per session on entry, as for the table-row flag.
+  // Rebuilt once per spine per session on entry, as for the table-row flag. Of a loaded cache also true when its build
+  // left note texts out (isFootnotePreviewsUnresolved): the two share a bit.
   bool isShapingDegraded() const { return shapingDegraded_; }
   // What the last build counted of its running text with BuildParams::measureBodySize, and the body size that decides
   // (BodySize::sampleOf); nothing (0 characters) for a build that did not count, or did not complete its parse.

@@ -366,8 +366,10 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   kStatusShapingDegraded: a shaped-script run was laid out as code points (no memory for it, or the font could not
 //   shape it), or as IndicReorder's form because its font's face was refused its memory, or, for want of
 //   memory, a word of any script was not split at a line's end (ParsedText::hyphenateWordAtIndex) or words were left
-//   without Bionic Reading's bold starts (applyBionicReadingTransform); the reader rebuilds once per spine per session,
-//   as for the table-row bit. Also set for a file one of whose pages did not load (Section::noteUnreadablePage).
+//   without Bionic Reading's bold starts (applyBionicReadingTransform), or note texts were left out that memory or the
+//   card did not give (footnotePreviewsUnresolved_; all eight bits are taken, and the answer is the same); the reader
+//   rebuilds once per spine per session, as for the table-row bit. Also set for a file one of whose pages did not load
+//   (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
 //   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
 //   to its end (Section::isCutForHeap). The reader
@@ -2535,8 +2537,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
           // that some notes in THIS build stay plain markers until the spine is built again.
           // Deliberately not fatal: a chapter that renders with unexpanded markers is worth far
           // more to the reader than a chapter that fails. Latched so a background caller can
-          // throw the result away instead, since nothing would ever rebuild it — the cache is
-          // keyed "previews on" either way.
+          // throw the result away instead, and written into the file, so that the reader builds one
+          // it kept once more — the cache is keyed "previews on" either way.
           footnotePreviewsUnresolved_ = true;
           LOG_ERR("SCT", "Footnote previews unresolved for spine %d; markers stay plain in this build", spineIndex);
         }
@@ -2980,7 +2982,8 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       (parseComplete ? kStatusParseComplete : 0) | (imageHeaderDegraded_ ? kStatusImageHeaderDegraded : 0) |
       (tableRowDegraded_ ? kStatusTableRowDegraded : 0) | (cssLowHeapDegraded_ ? kStatusCssDegraded : 0) |
       (simplified_ ? kStatusSimplified : 0) | (vertical_ ? kStatusVertical : 0) |
-      (shapingDegraded_ ? kStatusShapingDegraded : 0) | (cutForHeap_ ? kStatusCutForHeap : 0);
+      (shapingDegraded_ || footnotePreviewsUnresolved_ ? kStatusShapingDegraded : 0) |
+      (cutForHeap_ ? kStatusCutForHeap : 0);
   serialization::writePod(file, status);
   serialization::writePod(file, pageCount);
   serialization::writePod(file, lutOffset);

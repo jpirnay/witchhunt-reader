@@ -25,6 +25,7 @@
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
 #include "src/activities/reader/ChapterRebuilds.h"
+#include "src/activities/reader/EpubNavigationTarget.h"
 
 namespace fs = std::filesystem;
 
@@ -625,6 +626,65 @@ Section::BuildParams smallPagesWithNotes() {
 }
 
 }  // namespace
+
+// The one the reader waits for is kept, plain markers and all. Its file says so, or it would be served that way for
+// good: the reader lays it out once more when the chapter is opened again.
+TEST(FootnotePreviewStore, AChapterLaidOutWithoutItsNotesIsBuiltAgain) {
+  const std::string dir = freshDir("kept_without_notes");
+  auto epub = openBook(makeManyNotesBook(dir, /*chapters=*/1, /*notesPerChapter=*/20), dir + "/cache");
+  ASSERT_TRUE(FootnotePreviews::resolveSpine(*epub, 0));
+  const Section::BuildParams params = smallPagesWithNotes();
+  GfxRenderer renderer;
+  {
+    Section section(epub, 0, renderer);
+    HalStorage::failLookupsOf = parkedIndex(*epub).string();
+    const bool built = section.createSectionFile(params, {}, /*skipEviction=*/true);
+    HalStorage::failLookupsOf.clear();
+    ASSERT_TRUE(built);
+    ASSERT_TRUE(section.isFootnotePreviewsUnresolved());
+  }
+
+  Section section(epub, 0, renderer);
+  ASSERT_TRUE(section.loadSectionFile(params));
+  const uint16_t plainPages = section.pageCount;
+  ChapterRebuilds rebuilds;
+  EXPECT_TRUE(rebuilds.due(section, 0));
+  EXPECT_FALSE(rebuilds.due(section, 0)) << "once while the book is open";
+
+  // The notes make the chapter longer: a saved page is found by its text, taken while the old layout is there.
+  std::vector<EpubNavigationTarget> places;
+  std::vector<uint32_t> offsets;
+  for (uint16_t page = 0; page < plainPages; ++page) {
+    offsets.push_back(section.getVisibleTextOffsetForPage(page).value_or(0));
+    places.push_back(EpubNavigationTarget::makeSavedPage(0, page, plainPages, 0));
+    ASSERT_TRUE(places.back().pinToText(section, 0));
+  }
+  ASSERT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
+  EXPECT_GT(section.pageCount, plainPages);
+  for (uint16_t page = 0; page < plainPages; ++page) {
+    places[page].resolveInto(section, 0);
+    const auto shown = static_cast<uint16_t>(section.currentPage);
+    EXPECT_LE(section.getVisibleTextOffsetForPage(shown).value_or(UINT32_MAX), offsets[page]) << "page " << page;
+    if (shown + 1 < section.pageCount) {
+      EXPECT_GT(section.getVisibleTextOffsetForPage(shown + 1).value_or(0), offsets[page]) << "page " << page;
+    }
+  }
+
+  Section after(epub, 0, renderer);
+  ASSERT_TRUE(after.loadSectionFile(params));
+  EXPECT_FALSE(ChapterRebuilds().due(after, 0));
+
+  // Laid out without them once more, for whatever reason, it does not take the place of the one that has them.
+  Section worse(epub, 0, renderer);
+  HalStorage::failLookupsOf = parkedIndex(*epub).string();
+  const bool kept = worse.createSectionFile(params, {}, /*skipEviction=*/true);
+  HalStorage::failLookupsOf.clear();
+  EXPECT_FALSE(kept);
+  Section still(epub, 0, renderer);
+  ASSERT_TRUE(still.loadSectionFile(params));
+  EXPECT_EQ(still.pageCount, after.pageCount);
+  EXPECT_FALSE(ChapterRebuilds().due(still, 0));
+}
 
 namespace {
 
