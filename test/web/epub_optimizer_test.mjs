@@ -1130,6 +1130,41 @@ async function checkPictures(pictures, options) {
 }
 
 const picture = (name, at = name) => ({ name, at });
+// The optimizer puts an <img> in the place of an <svg> that only wraps a picture. The reader shows every <image> of a
+// drawing (ChapterHtmlSlimParser, IMAGE_TAGS), so one with more has to stay, or the others are gone from the page.
+await test('pictures in a drawing: every one stays on the page', async () => {
+  const image = (at, more = '') => `<image xlink:href="../Images/${at}"${more}/>`;
+  const svg = (content) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${content}</svg>`;
+  const drawings = [
+    ['two pictures', svg(image('a.png') + image('b.png')), 'a.png | b.png'],
+    ['two in groups', svg(`<g>${image('a.png')}</g><g>${image('b.png')}</g>`), 'a.png | b.png'],
+    ['a drawing in a drawing', svg(image('a.png') + svg(image('b.png'))), 'a.png | b.png'],
+    ['a drawing without a picture, text, one with a picture', `${svg('<path d="M0 0"/>')}<p>Between.</p>${svg(image('a.png'))}`, 'a.png'],
+    ['one picture', svg(image('a.png')), 'a.png'],
+    ['a split one beside another', svg(image('split.png') + image('b.png')), 'b.png | split.png, part 1 | split.png, part 2'],
+    ['a split one, href', svg(image('split.png').replace('xlink:', '')), 'split.png, part 1 | split.png, part 2'],
+  ];
+  for (const [what, drawing, wanted] of drawings) {
+    for (const [page, before, title] of [['', '', 'One'], [', a page no parser takes', '<p>&nosuch;</p>', 'One'], [', the cover page', '', 'Cover'],
+      [', a cover page no parser takes', '<p>&nosuch;</p>', 'Cover']]) {
+      const book = await optimizePictures([picture('a.png'), picture('b.png'), { ...picture('split.png'), as: 'split' }],
+        { pageOf: () => xhtml(title, `${before}<div>${drawing}</div><p>The end.</p>`) });
+      const text = await book.text('OEBPS/Text/ch1.xhtml');
+      const shown = await Promise.all([...text.matchAll(/<(?:img|image)\b[^>]*?\s(?:src|(?:xlink:)?href)="([^"]*)"/g)]
+        .map((m) => pictureAt(book, 'OEBPS/Text/ch1.xhtml', m[1])));
+      check(shown.sort().join(' | ') === wanted, `${what}${page}: ${wanted} (got ${shown.join(' | ')})`);
+      check(/The end\./.test(text) && (!/Between/.test(drawing) || /Between\./.test(text)), `${what}${page}: the text is still there`);
+    }
+  }
+});
+
+await test('pictures: the parts of two split ones in one paragraph stay in order', async () => {
+  const book = await optimizePictures([{ ...picture('a.png'), as: 'split' }, { ...picture('b.png'), as: 'split' }],
+    { pageOf: () => xhtml('One', '<p><img src="../Images/a.png" alt=""/><img src="../Images/b.png" alt=""/></p>') });
+  const shown = await picturesOn(book, 'OEBPS/Text/ch1.xhtml');
+  check(shown.indexOf('a.png, part 2') < shown.indexOf('b.png, part 2'), `the second part of the first one first (${shown.join(' | ')})`);
+});
+
 const pictureNames = [
   ['plain', 'one', 'one'],
   ['escaped in the book, not in the zip', 'das Bild', 'das%20Bild'],

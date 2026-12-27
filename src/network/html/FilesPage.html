@@ -5482,8 +5482,9 @@
           const paths = moved.get(epubFileAt(zip, from, value));
           return paths ? `${start}"${xmlEscape(relativeZipHref(from, paths[part]))}"` : whole;
         });
-        if (!/^<img\s/i.test(tag)) return move(0);
-        const src = tag.match(/\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        // An <image> of a drawing too, where the tag is all there is of it.
+        if (!/^<img\s|^<(?:[\w-]+:)?image\s.*\/>$/is.test(tag)) return move(0);
+        const src = tag.match(/\s(?:src|(?:[\w-]+:)?href)\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
         const paths = src && moved.get(epubFileAt(zip, from, xmlUnescape(src[1] ?? src[2])));
         return paths ? paths.map((path, part) => move(part).replace(/\s(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')).join('') : tag;
       });
@@ -5637,10 +5638,21 @@
     }
 
     // Fix SVG cover - converts SVG-wrapped covers to plain HTML img tags
+    // Whether the page shows one picture and no text: only then may a page be written anew around that picture. The text
+    // of a drawing does not count, the reader does not show it.
+    function showsOnePictureOnly(content) {
+      const body = content.replace(/^[\s\S]*?<body\b[^>]*>/i, '').replace(/<!--[\s\S]*?-->/g, '');
+      const pictures = body.match(/<(?:[\w-]+:)?(?:image|img)\b/gi) || [];
+      const text = body.replace(/<((?:[\w-]+:)?svg|style|script)\b[\s\S]*?<\/\1>/gi, '').replace(/<[^>]*>/g, '');
+      return pictures.length === 1 && text.trim() === '';
+    }
+
     function fixSvgCover(content) {
       const hasSvg = content.includes('<svg') || content.includes('<svg:');
       if (!hasSvg || !content.includes('xlink:href')) return { c: content, fixed: false, count: 0 };
       if (!content.includes('calibre:cover') && !content.includes('name="cover"') && !content.includes('<title>Cover</title>')) return { c: content, fixed: false, count: 0 };
+      // Anything else on the page would be gone: fixSvgWrappedImages() does what there is to do then.
+      if (!showsOnePictureOnly(content)) return { c: content, fixed: false, count: 0 };
 
       try {
         const parser = new DOMParser();
@@ -5719,6 +5731,11 @@
     }
 
     // Fix SVG-wrapped images - unwrap SVG and replace with plain img
+    // In a text no parser takes: an <svg> with one <image>, and with neither another one nor another <svg> before that.
+    const SVG_AROUND_ONE_PICTURE = /<(?:svg:)?svg\b[^>]*>(?:(?!<\/?(?:svg:)?(?:svg|image)\b)[\s\S])*<(?:svg:)?image\b[^>]*xlink:href=["']([^"']+)["'][^>]*\/?>\s*<\/(?:svg:)?svg>/gi;
+
+    // An <img> in the place of an <svg> that wraps one picture. One with more pictures stays as it is: the reader shows
+    // every <image> in it (ChapterHtmlSlimParser), and an <img> could only be the first.
     function fixSvgWrappedImages(content) {
       const hasSvg = content.includes('<svg') || content.includes('<svg:');
       if (!hasSvg || !content.includes('xlink:href')) return { c: content, fixed: false, count: 0 };
@@ -5730,8 +5747,7 @@
         if (doc.querySelector('parsererror')) {
           // Fallback to regex
           let fixedCount = 0;
-          const svgImageRegex = /<(?:svg:)?svg\b[^>]*>[\s\S]*?<(?:svg:)?image\b[^>]*xlink:href=["']([^"']+)["'][^>]*\/?>\s*<\/(?:svg:)?svg>/gi;
-          const newContent = content.replace(svgImageRegex, (match, href) => { fixedCount++; return `<img style="max-width:100%;height:auto" src="${href}" alt="" />`; });
+          const newContent = content.replace(SVG_AROUND_ONE_PICTURE, (match, href) => { fixedCount++; return `<img style="max-width:100%;height:auto" src="${href}" alt="" />`; });
           return { c: newContent, fixed: fixedCount > 0, count: fixedCount };
         }
 
@@ -5743,6 +5759,8 @@
         let fixedCount = 0;
 
         for (const svg of uniqueSvgs) {
+          if (svg.parentElement?.closest('svg')) continue;  // the outer one counts
+          if (svg.getElementsByTagNameNS('*', 'image').length > 1) continue;
           const imageEl = svg.querySelector('image[*|href]') || svg.getElementsByTagNameNS(svgNS, 'image')[0] || svg.getElementsByTagNameNS('*', 'image')[0];
           if (!imageEl) continue;
           const href = imageEl.getAttributeNS(xlinkNS, 'href') || imageEl.getAttribute('xlink:href') || imageEl.getAttribute('href');
@@ -5765,8 +5783,7 @@
       } catch (e) {
         // Fallback to regex
         let fixedCount = 0;
-        const svgImageRegex = /<(?:svg:)?svg\b[^>]*>[\s\S]*?<(?:svg:)?image\b[^>]*xlink:href=["']([^"']+)["'][^>]*\/?>\s*<\/(?:svg:)?svg>/gi;
-        const newContent = content.replace(svgImageRegex, (match, href) => { fixedCount++; return `<img style="max-width:100%;height:auto" src="${href}" alt="" />`; });
+        const newContent = content.replace(SVG_AROUND_ONE_PICTURE, (match, href) => { fixedCount++; return `<img style="max-width:100%;height:auto" src="${href}" alt="" />`; });
         return { c: newContent, fixed: fixedCount > 0, count: fixedCount };
       }
     }
@@ -6495,9 +6512,12 @@
 
             }
 
-            // The split ones, looked up before their addresses change.
-            const splitImgs = Array.from(allImgElements)
-              .map((img) => [img, moved.get(epubFileAt(zip, xhtmlPath, img.getAttribute('src') || ''))])
+            // The split ones, in drawings too, looked up before their addresses change. The last one first, so that the
+            // parts of two in one block follow it in the pictures' order.
+            const addressOf = (el) => el.getAttribute('src') || Array.from(el.attributes).find((a) => a.localName === 'href')?.value || '';
+            const splitImgs = [...allImgElements, ...doc.getElementsByTagNameNS('*', 'image')]
+              .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1))
+              .map((img) => [img, moved.get(epubFileAt(zip, xhtmlPath, addressOf(img)))])
               .filter(([, paths]) => paths && paths.length > 1);
             if (movePicturesInDoc(zip, doc, xhtmlPath, moved)) modified = true;
 
