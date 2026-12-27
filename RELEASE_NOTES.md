@@ -236,6 +236,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **X3: Thorough full refresh** (#1180). On some units whites darkened and turned mottled from 2.56 on. Menus and screen
   changes clean the screen thoroughly again, as up to 2.55. It takes about 2.2 s instead of 0.7; page turns stay as they
   are. If your X3 never showed this, **Settings → Display → Screen refresh → Thorough full refresh** gives the speed back.
+- **X3: one full refresh after heavy use** (#1373). After many screen refreshes in a short time, the reader refreshes the
+  whole screen once by itself when it has been left alone for 15 minutes. This needs **Time to Sleep** at more than 15
+  minutes, or **Never**, and **Thorough full refresh** on, as it is by default.
 - **X3 and X4 with a TrueType font:** pages no longer refresh slowly after a chapter was laid out with little memory,
   and the restart that could follow is gone (#1406).
 - **Refresh Screen** in an EPUB works with the first press (#1373).
