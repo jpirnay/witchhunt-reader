@@ -1816,6 +1816,7 @@ void FileBrowserActivity::startLibraryBuild(const bool resolveAll) {
   config.showHidden = SETTINGS.showHiddenFiles;
   config.isBook = &FileBrowserModel::isBookName;
   config.resolve = &resolveAuthor;
+  config.publishCut = LibraryFreshness::takesCutWalk(model.index());
   libraryBuilder = makeUniqueNoThrow<LibraryBuilder>(std::move(config));
   libraryBuildGeneration = Storage.contentGeneration();
   libraryBuildStartMs = millis();
@@ -1889,7 +1890,11 @@ bool FileBrowserActivity::stepLibraryBuild() {
             static_cast<unsigned>(libraryBuilder->toResolve()), static_cast<unsigned long>(esp_get_free_heap_size()),
             static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
             static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
-    if (phase == LibraryBuilder::Phase::Done) LibraryFreshness::built(libraryBuildGeneration);
+    if (libraryBuilder->walkWasCut()) {
+      LibraryFreshness::walkWasCut();
+    } else if (phase == LibraryBuilder::Phase::Done) {
+      LibraryFreshness::built(libraryBuildGeneration);
+    }
     libraryBuilder.reset();
     indexing = false;
   }

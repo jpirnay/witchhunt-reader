@@ -88,7 +88,10 @@ class FoundPaths {
 
   bool put(const void* bytes, size_t length);
   bool flushBlock();
-  bool is(size_t row, std::string_view path);
+  // The file at the first byte of a row's path, and how long that is. False when the card does not give it.
+  bool openRow(size_t row, uint16_t& length);
+  // The next bytes of the file.
+  bool are(std::string_view path);
 
   const char* path_;
   FoundRows starts_;

@@ -38,3 +38,13 @@ folders recursively and lets the file browsers delete dot entries.
 - Leave both as they are.
 
 matcha-reader #186, Eszter Schuffert (eszter007).
+
+## Two lists that a failed request leaves short without a word
+
+- **Move to a folder** on the files page (`fetchFolders()` in `src/network/html/FilesPage.html`): a folder whose list
+  does not come counts as one without subfolders, so some targets are missing.
+- **The home screen page** (`ensureFolder()` in `src/network/html/HomeScreenPage.html`): when the list does not come, the
+  page tries to make a folder that is there, and shows the error of that instead of the real one.
+
+Both were found in the review of #1395, which makes the upload and the listings themselves say so. Next step: the same
+second try as the upload has, then a line in the dialog.

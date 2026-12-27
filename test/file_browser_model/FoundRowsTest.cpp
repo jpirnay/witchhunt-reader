@@ -226,6 +226,31 @@ TEST_F(FoundRowsTest, AFullCardLeavesOnlyWholePaths) {
   }
 }
 
+// Pulled out during the search: the card neither takes nor gives anything. Each row found was tried, one after the
+// other, however many there were.
+TEST_F(FoundRowsTest, ACardThatIsGoneIsNotAskedForEachPath) {
+  constexpr size_t kCount = 5000;
+  FoundPaths paths(pathsPath.c_str(), startsPath.c_str());
+  for (size_t i = 0; i < kCount; ++i) paths.add(pathOf(i));
+  HalFile::failWritesFrom = 0;
+  HalFile::failReadsFrom = 0;
+  size_t before = HalFile::calls;
+  paths.finish();
+  EXPECT_LT(HalFile::calls - before, 100u);
+  EXPECT_TRUE(paths.cut());
+  EXPECT_EQ(paths.size(), 0u) << "none of them can be read";
+}
+
+TEST_F(FoundRowsTest, APathIsNotLookedForOnACardThatIsGone) {
+  FoundPaths paths(pathsPath.c_str(), startsPath.c_str());
+  for (size_t i = 0; i < 5000; ++i) paths.add(pathOf(i));
+  paths.finish();
+  HalFile::failReadsFrom = 0;
+  const size_t before = HalFile::calls;
+  EXPECT_EQ(paths.find(pathOf(4999)), paths.size());
+  EXPECT_LT(HalFile::calls - before, 100u);
+}
+
 TEST_F(FoundRowsTest, ClearingPathsRemovesBothFiles) {
   FoundPaths paths(pathsPath.c_str(), startsPath.c_str());
   for (size_t i = 0; i < 500; ++i) paths.add(pathOf(i));

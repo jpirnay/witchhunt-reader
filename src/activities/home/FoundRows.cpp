@@ -196,28 +196,33 @@ void FoundPaths::finish() {
   starts_.finish();
   if (!failed_) return;
   LOG_ERR(kTag, "The card did not take all paths found");
-  // The last rows may name paths that were still on their way.
+  // The last rows may name paths that were still on their way: those of one block at most. A row whose path should be
+  // there and cannot be read says that the card gives nothing any more, and the ones before it need not be tried.
   size_t whole = starts_.size();
   while (whole > 0) {
-    uint16_t length = 0;
     const uint32_t start = starts_.at(whole - 1);
-    if (start != FoundRows::kNone && start + sizeof(length) <= onCard_ && file_.seekSet(start) &&
-        file_.read(&length, sizeof(length)) == static_cast<int>(sizeof(length)) &&
-        start + sizeof(length) + length <= onCard_) {
-      break;
+    uint16_t length = 0;
+    if (start == FoundRows::kNone || start + sizeof(length) <= onCard_) {
+      if (!openRow(whole - 1, length)) {
+        whole = 0;
+        break;
+      }
+      if (start + sizeof(length) + length <= onCard_) break;
     }
     --whole;
   }
   starts_.cutTo(whole);
 }
 
-std::string FoundPaths::at(const size_t row) {
+bool FoundPaths::openRow(const size_t row, uint16_t& length) {
   const uint32_t start = starts_.at(row);
+  return start != FoundRows::kNone && file_.seekSet(start) &&
+         file_.read(&length, sizeof(length)) == static_cast<int>(sizeof(length));
+}
+
+std::string FoundPaths::at(const size_t row) {
   uint16_t length = 0;
-  if (start == FoundRows::kNone || !file_.seekSet(start) ||
-      file_.read(&length, sizeof(length)) != static_cast<int>(sizeof(length))) {
-    return "";
-  }
+  if (!openRow(row, length)) return "";
   if (length >= kSmallText && !heapHasBlockFor(length + 1u)) {
     LOG_ERR(kTag, "No room for a path of %u bytes", static_cast<unsigned>(length));
     return "";
@@ -226,13 +231,7 @@ std::string FoundPaths::at(const size_t row) {
   return file_.read(path.data(), length) == static_cast<int>(length) ? path : "";
 }
 
-bool FoundPaths::is(const size_t row, std::string_view path) {
-  const uint32_t start = starts_.at(row);
-  uint16_t length = 0;
-  if (start == FoundRows::kNone || !file_.seekSet(start) ||
-      file_.read(&length, sizeof(length)) != static_cast<int>(sizeof(length)) || length != path.size()) {
-    return false;
-  }
+bool FoundPaths::are(std::string_view path) {
   char part[64];
   while (!path.empty()) {
     const size_t bytes = std::min(path.size(), sizeof(part));
@@ -243,9 +242,12 @@ bool FoundPaths::is(const size_t row, std::string_view path) {
 }
 
 size_t FoundPaths::find(const std::string_view path) {
-  size_t row = 0;
-  while (row < size() && !is(row, path)) ++row;
-  return row;
+  for (size_t row = 0; row < size(); ++row) {
+    uint16_t length = 0;
+    if (!openRow(row, length)) break;  // the card gives nothing: not asked for each row
+    if (length == path.size() && are(path)) return row;
+  }
+  return size();
 }
 
 // The new path goes behind the others; the old one's bytes stay unused.
