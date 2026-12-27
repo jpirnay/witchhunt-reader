@@ -1,6 +1,6 @@
 // A chapter whose build ran out of memory is kept with the pages it got, and says so. That file used to be served at
 // every later open, with memory to spare or not, so the end of the chapter stayed missing for good. It is built once
-// more now, beside the file that is there: only a build that got further takes its place (Section::rebuildBesideCut).
+// more now, beside the file that is there: only a build that got further takes its place (Section::createSectionFile).
 // The file remembers the try, so a chapter the heap can never hold opens at once from then on. A chapter cut off by a
 // fault of its own (broken markup) is left as it is: it would end at the same place every time.
 #include <Arduino.h>
@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -172,6 +173,11 @@ TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
   EXPECT_FALSE(section->isCutForHeap());
   ChapterRebuilds rebuilds;
   EXPECT_FALSE(rebuilds.due(*section, 0));
+  // The reader's own build follows a look-ahead that was cut off: as much of the chapter is no failed build.
+  const uint16_t cutPages = section->pageCount;
+  EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  EXPECT_EQ(section->pageCount, cutPages);
+  EXPECT_EQ(book.sectionFiles().size(), 1u);
 }
 
 // A read the card fails once ended the chapter there for good. It is built again as one the heap cut is.
@@ -204,9 +210,9 @@ TEST(CutChapterRebuild, AChapterNotReadToItsEndIsBuiltAgain) {
   EXPECT_GT(section->pageCount, 2);
   ChapterRebuilds rebuilds;
   EXPECT_TRUE(rebuilds.due(*section, 0));
-  ASSERT_TRUE(section->rebuildBesideCut());
+  ASSERT_TRUE(section->noteCutTry());
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
-  ASSERT_TRUE(section->settleRebuild(built));
+  ASSERT_TRUE(built);
   EXPECT_FALSE(section->isTruncatedCache());
   EXPECT_EQ(section->pageCount, wholePages);
   EXPECT_EQ(lastWord(*section), "lead399");
@@ -261,11 +267,10 @@ TEST(CutChapterRebuild, ABuildThatGetsFurtherTakesTheCutOnesPlace) {
 
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  ASSERT_TRUE(section->rebuildBesideCut());
+  ASSERT_TRUE(section->noteCutTry());
   EXPECT_EQ(book.sectionFiles(), files) << "the cut chapter stays on the card while the new one is built";
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
-  EXPECT_TRUE(built);
-  ASSERT_TRUE(section->settleRebuild(built));
+  ASSERT_TRUE(built);
   EXPECT_FALSE(section->isTruncatedCache());
   EXPECT_GT(section->pageCount, cutPages);
   EXPECT_EQ(lastWord(*section), "end");
@@ -283,12 +288,12 @@ TEST(CutChapterRebuild, ABuildThatGetsNoFurtherLeavesTheCutOne) {
   const auto files = book.sectionFiles();
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  section->rebuildBesideCut();
+  section->noteCutTry();
   tableCellTextsLeft() = 0;
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
   tableCellTextsLeft() = SIZE_MAX;
-  EXPECT_TRUE(built);
-  EXPECT_FALSE(section->settleRebuild(built));
+  EXPECT_FALSE(built);
+  EXPECT_EQ(section->pageCount, 0);
   ASSERT_TRUE(section->loadSectionFile(pages()));
   EXPECT_TRUE(section->isTruncatedCache());
   EXPECT_EQ(section->pageCount, cutPages);
@@ -305,7 +310,7 @@ TEST(CutChapterRebuild, ARebuildThatNeverEndedIsNotBegunAgain) {
   {
     const auto section = book.section();
     ASSERT_TRUE(section->loadSectionFile(pages()));
-    ASSERT_TRUE(section->rebuildBesideCut());
+    ASSERT_TRUE(section->noteCutTry());
   }
   const auto later = book.section();
   ASSERT_TRUE(later->loadSectionFile(pages()));
@@ -322,11 +327,11 @@ TEST(CutChapterRebuild, ABuildThatGetsFurtherButNotToTheEndIsKeptAndDueAgain) {
   const uint16_t cutPages = book.buildCut();
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  ASSERT_TRUE(section->rebuildBesideCut());
+  ASSERT_TRUE(section->noteCutTry());
   tableCellTextsLeft() = kCellsPerTable;
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
   tableCellTextsLeft() = SIZE_MAX;
-  ASSERT_TRUE(section->settleRebuild(built));
+  ASSERT_TRUE(built);
   const auto later = book.section();
   ASSERT_TRUE(later->loadSectionFile(pages()));
   EXPECT_GT(later->pageCount, cutPages);
@@ -335,9 +340,9 @@ TEST(CutChapterRebuild, ABuildThatGetsFurtherButNotToTheEndIsKeptAndDueAgain) {
   EXPECT_TRUE(next.due(*later, 0));
 }
 
-// A build that finds no memory for a page with the book's style goes on without it, under that layout's name. Such a
-// chapter in the place of the styled one would be built again at every entry.
-TEST(CutChapterRebuild, AChapterWithoutTheBooksStyleDoesNotReplaceTheStyledOne) {
+// The style fitted, the end of the chapter did not, and a build without the style gets there. The chapter with the
+// style is loaded first, so it goes: its missing end would stay hidden behind it.
+TEST(CutChapterRebuild, AWholeChapterWithoutTheBooksStyleReplacesACutOneWithIt) {
   Book book("styled");
   Section::BuildParams styled = pages();
   styled.embeddedStyle = true;
@@ -345,14 +350,28 @@ TEST(CutChapterRebuild, AChapterWithoutTheBooksStyleDoesNotReplaceTheStyledOne) 
   const auto files = book.sectionFiles();
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(styled));
-  ASSERT_TRUE(section->rebuildBesideCut());
-  const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
-  EXPECT_TRUE(built);
-  EXPECT_FALSE(section->settleRebuild(built));
-  EXPECT_EQ(book.sectionFiles(), files);
+  ASSERT_TRUE(section->noteCutTry());
+  {
+    const HostLargestFreeBlock tight(12 * 1024 - 64);  // under Section's gate for a style, enough for all the rest
+    ASSERT_TRUE(section->createSectionFile(styled, {}, /*skipEviction=*/false));
+  }
+  EXPECT_EQ(book.sectionFiles().size(), 1u);
+  EXPECT_NE(book.sectionFiles(), files);
   ASSERT_TRUE(section->loadSectionFile(styled));
-  EXPECT_FALSE(section->isEmbeddedStyleFallback());
-  EXPECT_EQ(section->pageCount, cutPages);
+  EXPECT_TRUE(section->isEmbeddedStyleFallback());
+  EXPECT_FALSE(section->isTruncatedCache());
+  EXPECT_GT(section->pageCount, cutPages);
+  EXPECT_EQ(lastWord(*section), "end");
+  // Built again with its style, once a session: as far as the memory goes the same as before, and then not kept.
+  ChapterRebuilds next;
+  EXPECT_TRUE(next.due(*section, 0));
+  const auto now = book.sectionFiles();
+  tableCellTextsLeft() = 0;
+  EXPECT_FALSE(section->createSectionFile(styled, {}, /*skipEviction=*/false));
+  tableCellTextsLeft() = SIZE_MAX;
+  EXPECT_EQ(book.sectionFiles(), now);
+  ASSERT_TRUE(section->loadSectionFile(styled));
+  EXPECT_EQ(lastWord(*section), "end");
 }
 
 // The card does not take the mark: no rebuild, and the chapter is read as it is.
@@ -362,12 +381,10 @@ TEST(CutChapterRebuild, WithoutTheMarkThereIsNoRebuild) {
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
   HalFile::failWritesFrom = 0;
-  EXPECT_FALSE(section->rebuildBesideCut());
+  EXPECT_FALSE(section->noteCutTry());
   HalFile::failWritesFrom = -1;
   EXPECT_EQ(section->pageCount, cutPages);
   EXPECT_NE(lastWord(*section), "no page") << "the pages load again after the try";
-  EXPECT_TRUE(section->settleRebuild(true)) << "no rebuild was begun";
-  EXPECT_EQ(section->pageCount, cutPages);
 }
 
 // What a power cut leaves of a rebuild goes with the next build of the chapter.
@@ -383,6 +400,27 @@ TEST(CutChapterRebuild, LeftoversOfARebuildAreRemoved) {
   EXPECT_EQ(book.sectionFiles(), files);
 }
 
+// The power went between the two renames that put a new file in the old one's place: the old one is only there under
+// the name it was set aside with. It goes back, and is there to read if the next build fails.
+TEST(CutChapterRebuild, AFileLeftAsideGoesBack) {
+  Book book("aside");
+  const auto section = book.section();
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  const uint16_t whole = section->pageCount;
+  const auto files = book.sectionFiles();
+  const fs::path file = book.sectionPath(files.at(0));
+  fs::copy_file(file, fs::path(file.string() + ".new"));
+  fs::rename(file, fs::path(file.string() + ".old"));
+  EXPECT_FALSE(section->loadSectionFile(pages()));
+  GfxRenderer::starvedCodepoint = 'e';
+  EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  GfxRenderer::starvedCodepoint = 0;
+  EXPECT_EQ(book.sectionFiles(), files);
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_EQ(section->pageCount, whole);
+  EXPECT_EQ(lastWord(*section), "end");
+}
+
 // Without a page of its own a build fails, and the reader would show an empty chapter where there were pages to read.
 TEST(CutChapterRebuild, ABuildThatFailsLeavesTheCutOne) {
   Book book("fails");
@@ -390,14 +428,13 @@ TEST(CutChapterRebuild, ABuildThatFailsLeavesTheCutOne) {
   const auto files = book.sectionFiles();
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  section->rebuildBesideCut();
+  section->noteCutTry();
   bool built = true;
   {
     const FreeHeap starved(4 * 1024);
     built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
   }
   EXPECT_FALSE(built) << "the fixture must fail to lay out a single page";
-  EXPECT_FALSE(section->settleRebuild(built));
   ASSERT_TRUE(section->loadSectionFile(pages()));
   EXPECT_EQ(section->pageCount, cutPages);
   EXPECT_NE(lastWord(*section), "no page");
@@ -417,21 +454,9 @@ TEST(CutChapterRebuild, ARebuildRemovesNoOtherLayout) {
   ASSERT_EQ(files.size(), 8u) << "more layouts than a build leaves";
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  section->rebuildBesideCut();
-  const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/false);
-  EXPECT_TRUE(section->settleRebuild(built));
+  section->noteCutTry();
+  EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
   EXPECT_EQ(book.sectionFiles(), files);
-}
-
-// Any other build is not the business of settleRebuild().
-TEST(CutChapterRebuild, ABuildThatIsNoRebuildSettlesAsItIs) {
-  Book book("no_rebuild");
-  const auto section = book.section();
-  const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
-  EXPECT_TRUE(section->settleRebuild(built));
-  EXPECT_GT(section->pageCount, 0);
-  EXPECT_FALSE(section->settleRebuild(false));
-  EXPECT_GT(section->pageCount, 0);
 }
 
 // The pages the cut chapter had are laid out as before: a position saved on one of them stays on that page, though the
@@ -447,9 +472,9 @@ TEST(CutChapterRebuild, ASavedPositionStaysOnItsPageWhenTheChapterGetsLonger) {
   }
   const auto section = book.section();
   ASSERT_TRUE(section->loadSectionFile(pages()));
-  section->rebuildBesideCut();
+  section->noteCutTry();
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
-  ASSERT_TRUE(section->settleRebuild(built));
+  ASSERT_TRUE(built);
   ASSERT_GT(section->pageCount, cutPages);
   for (uint16_t pg = 0; pg < cutPages; ++pg) {
     const auto target = EpubNavigationTarget::makeSavedPage(0, pg, cutPages, 0, offsets[pg]);
@@ -472,9 +497,9 @@ TEST(CutChapterRebuild, APositionSavedWithoutItsTextStaysOnItsPageToo) {
     EXPECT_TRUE(targets.back().pinToText(*section, 0));
     EXPECT_FALSE(targets.back().pinToText(*section, 0)) << "it has its text now";
   }
-  ASSERT_TRUE(section->rebuildBesideCut());
+  ASSERT_TRUE(section->noteCutTry());
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
-  ASSERT_TRUE(section->settleRebuild(built));
+  ASSERT_TRUE(built);
   ASSERT_GT(section->pageCount, cutPages);
   for (uint16_t pg = 0; pg < cutPages; ++pg) {
     section->currentPage = 0;
@@ -506,9 +531,9 @@ TEST(CutChapterRebuild, BookmarksStayOnTheirPagesWhenTheChapterGetsLonger) {
   for (uint16_t pg = 0; pg < cutPages; ++pg) {
     ASSERT_TRUE(store.toggle(0, pg, StarAnchoring::forPage(*section, pg)));
   }
-  section->rebuildBesideCut();
+  section->noteCutTry();
   const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
-  ASSERT_TRUE(section->settleRebuild(built));
+  ASSERT_TRUE(built);
   ASSERT_GT(section->pageCount, cutPages);
   StarAnchoring::settleKnown(store, *section, 0);
   ASSERT_EQ(store.getAnchors().size(), cutPages);
@@ -528,9 +553,12 @@ Section::BuildParams withStyle() {
   return p;
 }
 
+// Under Section's gate for a style, enough for all the rest.
+constexpr uint32_t kNoRoomForStyle = 12 * 1024 - 64;
+
 // The chapter as it is built with `p` when the style's memory is not there.
 void buildShortOfMemory(Book& book, const Section::BuildParams& p) {
-  const HostLargestFreeBlock tight(12 * 1024 - 64);  // under Section's gate for a style, enough for all the rest
+  const HostLargestFreeBlock tight(kNoRoomForStyle);
   const auto section = book.section();
   ASSERT_TRUE(section->createSectionFile(p, {}, /*skipEviction=*/true));
   ASSERT_FALSE(section->isTruncatedCache());
@@ -538,11 +566,19 @@ void buildShortOfMemory(Book& book, const Section::BuildParams& p) {
   EXPECT_EQ(section->isCssLowHeapDegraded(), p.embeddedStyle);
 }
 
+// Tried again, and the style does not fit again: the file without it lacks nothing else, and stays.
+void tryShortOfMemory(Book& book) {
+  const HostLargestFreeBlock tight(kNoRoomForStyle);
+  EXPECT_FALSE(book.section()->createSectionFile(withStyle(), {}, /*skipEviction=*/true));
+}
+
 // What the reader does with the chapter when it is entered: whether it builds it with the style.
 bool entered(Book& book, ChapterRebuilds& session, const Section::BuildParams& p) {
   const auto section = book.section();
   EXPECT_TRUE(section->loadSectionFile(p));
-  return ChapterRebuilds::wantsStyle(*section, session.due(*section, 0));
+  const bool builds = ChapterRebuilds::wantsStyle(*section, session.due(*section, 0));
+  if (builds) section->noteStyleTry();
+  return builds;
 }
 
 std::string bytesOf(const fs::path& file) {
@@ -559,7 +595,7 @@ TEST(ChapterWithoutStyle, OneTheHeapHadNoRoomForIsBuiltOnceASession) {
   for (int session = 0; session < 3; ++session) {
     ChapterRebuilds rebuilds;
     EXPECT_TRUE(entered(book, rebuilds, withStyle()));
-    buildShortOfMemory(book, withStyle());  // and again it did not fit
+    tryShortOfMemory(book);
     EXPECT_EQ(book.sectionFiles(), files);
     EXPECT_FALSE(entered(book, rebuilds, withStyle()));
     EXPECT_FALSE(entered(book, rebuilds, withStyle()));
@@ -595,7 +631,7 @@ TEST(ChapterWithoutStyle, OneFromBeforeTheMarkIsBuiltAtOnceAndThenOnceASession) 
   ChapterRebuilds rebuilds;
   rebuilds.note(0);
   EXPECT_TRUE(entered(book, rebuilds, withStyle()));
-  buildShortOfMemory(book, withStyle());
+  tryShortOfMemory(book);
   EXPECT_FALSE(entered(book, rebuilds, withStyle()));
   ChapterRebuilds next;
   EXPECT_TRUE(entered(book, next, withStyle()));
@@ -700,63 +736,359 @@ TEST(ChapterWithoutStyle, ABuildBegunAnewWithoutItIsOneItDidNotFit) {
   EXPECT_FALSE(entered(book, rebuilds, withStyle()));
 }
 
-// A chapter that is there without the style is built again only with it. Where that comes to nothing, at the heap gate
-// or once it has begun, its file is what it was: it is not written anew, which a power cut would leave with no pages.
-TEST(ChapterWithoutStyle, ABuildThatNeedsTheStyleLeavesTheFileWithoutItAlone) {
-  Book book("style_required", kTable + paragraphs("tail", kTailParagraphs));
+// A chapter that is there without the style is built again only with it: laid out without it once more it would come
+// out the same. Its file is not touched, however often the style does not fit, and though it is the oldest.
+TEST(ChapterWithoutStyle, AFileThatLacksOnlyTheStyleIsNotWrittenAnew) {
+  Book book("style_only");
   buildShortOfMemory(book, withStyle());
-  const auto files = book.sectionFiles();
-  ASSERT_EQ(files.size(), 1u);
-  const fs::path path = book.sectionPath(files.front());
+  const auto one = book.sectionFiles();
+  ASSERT_EQ(one.size(), 1u);
+  const fs::path path = book.sectionPath(one.front());
   const std::string before = bytesOf(path);
-  ASSERT_FALSE(before.empty());
-  Section::BuildParams needed = withStyle();
-  needed.styleRequired = true;
-  enum class Refused { AtTheGate, WithNoPage };
-  for (const Refused refused : {Refused::AtTheGate, Refused::WithNoPage}) {
-    SCOPED_TRACE(static_cast<int>(refused));
+  const auto written = fs::last_write_time(path);
+  for (uint16_t width = 300; width < 370; width += 10) {
+    Section::BuildParams other = pages();
+    other.viewportWidth = width;
+    ASSERT_TRUE(book.section()->createSectionFile(other, {}, /*skipEviction=*/true));
+  }
+  const auto files = book.sectionFiles();
+  ASSERT_EQ(files.size(), 8u) << "more layouts than a build leaves";
+  for (int tries = 0; tries < 2; ++tries) {
     const auto section = book.section();
     ASSERT_TRUE(section->loadSectionFile(withStyle()));
-    EXPECT_TRUE(ChapterRebuilds::lacksOnlyStyle(*section));
-    if (refused == Refused::AtTheGate) {
+    {
       const HostLargestFreeBlock tight(12 * 1024 - 64);
-      EXPECT_FALSE(section->createSectionFile(needed, {}, /*skipEviction=*/false));
-    } else {
-      tableCellTextsLeft() = 0;
-      EXPECT_FALSE(section->createSectionFile(needed, {}, /*skipEviction=*/false));
-      tableCellTextsLeft() = SIZE_MAX;
+      EXPECT_FALSE(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
     }
     EXPECT_EQ(book.sectionFiles(), files);
     EXPECT_TRUE(bytesOf(path) == before);
+    EXPECT_EQ(fs::last_write_time(path), written);
     ASSERT_TRUE(section->loadSectionFile(withStyle()));
-    EXPECT_GT(section->pageCount, 0);
     EXPECT_TRUE(section->isEmbeddedStyleFallback());
+    EXPECT_EQ(lastWord(*section), "end");
   }
-  // With room for it, it is the build it would be without the word.
-  const auto section = book.section();
-  ASSERT_TRUE(section->loadSectionFile(withStyle()));
-  ASSERT_TRUE(section->createSectionFile(needed, {}, /*skipEviction=*/false));
-  EXPECT_FALSE(section->isEmbeddedStyleFallback());
-  EXPECT_FALSE(ChapterRebuilds::lacksOnlyStyle(*section));
-  EXPECT_FALSE(section->isTruncatedCache());
 }
 
-// One that is cut off as well can come out longer without the style: any build is worth having.
-TEST(ChapterWithoutStyle, OneThatIsCutOffAsWellLacksMore) {
-  Book book("style_and_cut");
+// The reader's tries at one entry, each with more memory than the one before.
+TEST(ChapterWithoutStyle, TheTriesOfOneEntryKeepWhatTheFirstLeft) {
+  Book book("style_tries");
+  const auto section = book.section();
   {
     const HostLargestFreeBlock tight(12 * 1024 - 64);
-    book.buildCut(withStyle());
+    // A build that fails at its end leaves nothing, and the next must not count on it.
+    GfxRenderer::starvedCodepoint = 'e';
+    EXPECT_FALSE(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
+    GfxRenderer::starvedCodepoint = 0;
+    EXPECT_FALSE(section->isEmbeddedStyleFallback());
+    EXPECT_TRUE(book.sectionFiles().empty());
+    EXPECT_TRUE(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
+    EXPECT_TRUE(section->isEmbeddedStyleFallback());
+    const auto files = book.sectionFiles();
+    EXPECT_FALSE(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
+    EXPECT_EQ(book.sectionFiles(), files);
+    ASSERT_TRUE(section->loadSectionFile(withStyle()));
+    EXPECT_EQ(lastWord(*section), "end");
   }
+  EXPECT_TRUE(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false)) << "with room for it";
+  EXPECT_FALSE(section->isEmbeddedStyleFallback());
+}
+
+// A build never costs the reader pages there were: every kind of file a chapter can have, and every way a build of it
+// can come to nothing or to less.
+namespace {
+
+enum class There { Nothing, Whole, Lacking, Cut, Plain, PlainLacking, PlainCut };
+enum class Short { StyleRefused, Cut, NoGlyphMemory, CardFull, NoSetupMemory, GivenUp };
+
+const char* nameOf(const There there) {
+  switch (there) {
+    case There::Nothing:
+      return "nothing";
+    case There::Whole:
+      return "whole";
+    case There::Lacking:
+      return "lacking";
+    case There::Cut:
+      return "cut";
+    case There::Plain:
+      return "plain";
+    case There::PlainLacking:
+      return "plain_lacking";
+    case There::PlainCut:
+      return "plain_cut";
+  }
+  return "";
+}
+
+const char* nameOf(const Short why) {
+  switch (why) {
+    case Short::StyleRefused:
+      return "style_refused";
+    case Short::Cut:
+      return "cut";
+    case Short::NoGlyphMemory:
+      return "no_glyph_memory";
+    case Short::CardFull:
+      return "card_full";
+    case Short::NoSetupMemory:
+      return "no_setup_memory";
+    case Short::GivenUp:
+      return "given_up";
+  }
+  return "";
+}
+
+void putThere(Book& book, const There there) {
+  if (there == There::Nothing) return;
+  std::optional<HostLargestFreeBlock> tight;
+  if (there == There::Plain || there == There::PlainLacking || there == There::PlainCut) tight.emplace(12 * 1024 - 64);
+  if (there == There::Cut || there == There::PlainCut) {
+    book.buildCut(withStyle());
+  } else {
+    ASSERT_TRUE(book.section()->createSectionFile(withStyle(), {}, /*skipEviction=*/true));
+  }
+  if (there == There::Lacking || there == There::PlainLacking) {
+    const auto section = book.section();
+    ASSERT_TRUE(section->loadSectionFile(withStyle()));
+    section->noteUnreadablePage();
+  }
+}
+
+bool buildShort(Section& section, const Short why) {
+  switch (why) {
+    case Short::StyleRefused: {
+      const HostLargestFreeBlock tight(12 * 1024 - 64);
+      return section.createSectionFile(withStyle(), {}, /*skipEviction=*/false);
+    }
+    case Short::Cut: {
+      tableCellTextsLeft() = 0;
+      const bool built = section.createSectionFile(withStyle(), {}, /*skipEviction=*/false);
+      tableCellTextsLeft() = SIZE_MAX;
+      return built;
+    }
+    case Short::NoGlyphMemory: {
+      GfxRenderer::starvedCodepoint = 'e';
+      const bool built = section.createSectionFile(withStyle(), {}, /*skipEviction=*/false);
+      GfxRenderer::starvedCodepoint = 0;
+      return built;
+    }
+    case Short::CardFull: {
+      HalFile::failWritesFrom = 600;
+      const bool built = section.createSectionFile(withStyle(), {}, /*skipEviction=*/false);
+      HalFile::failWritesFrom = -1;
+      return built;
+    }
+    case Short::NoSetupMemory: {
+      sectionSetupFaults().refuseParser = true;
+      const bool built = section.createSectionFile(withStyle(), {}, /*skipEviction=*/false);
+      sectionSetupFaults().refuseParser = false;
+      return built;
+    }
+    case Short::GivenUp: {
+      const host_clock::Ticking tick(1);
+      Section::BuildStep step = Section::BuildStep::More;
+      while (step == Section::BuildStep::More && section.activeBuildPageCount() == 0) {
+        step = section.stepSectionBuild(withStyle(), /*budgetMs=*/1);
+      }
+      EXPECT_EQ(step, Section::BuildStep::More);
+      section.abortSectionBuild();
+      return false;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST(ABuildThatComesToLess, CostsNoPages) {
+  for (const There there :
+       {There::Whole, There::Lacking, There::Cut, There::Plain, There::PlainLacking, There::PlainCut}) {
+    for (const Short why : {Short::StyleRefused, Short::Cut, Short::NoGlyphMemory, Short::CardFull,
+                            Short::NoSetupMemory, Short::GivenUp}) {
+      const std::string where = std::string(nameOf(there)) + "_" + nameOf(why);
+      SCOPED_TRACE(where);
+      Book book("less_" + where);
+      putThere(book, there);
+      const auto files = book.sectionFiles();
+      ASSERT_EQ(files.size(), 1u);
+      const std::string before = bytesOf(book.sectionPath(files.front()));
+      const auto section = book.section();
+      ASSERT_TRUE(section->loadSectionFile(withStyle()));
+      const uint16_t pagesBefore = section->pageCount;
+      const std::string endBefore = lastWord(*section);
+      ASSERT_NE(endBefore, "no page");
+      section->dropLayout();  // as the reader leaves it for a rebuild
+
+      // Without the style there is room for the rest: more than a cut chapter has, and all of one that lacks something.
+      const bool better =
+          why == Short::StyleRefused && there != There::Whole && there != There::Lacking && there != There::Plain;
+      EXPECT_EQ(buildShort(*section, why), better);
+      ASSERT_EQ(book.sectionFiles().size(), 1u) << "one file, and nothing left beside it";
+      if (!better) {
+        EXPECT_EQ(book.sectionFiles(), files);
+        EXPECT_TRUE(bytesOf(book.sectionPath(files.front())) == before);
+      }
+      const auto later = book.section();
+      ASSERT_TRUE(later->loadSectionFile(withStyle()));
+      EXPECT_GE(later->pageCount, pagesBefore);
+      EXPECT_EQ(lastWord(*later), better ? "end" : endBefore);
+    }
+  }
+}
+
+// The first build of a chapter has nothing to fall back on. What it gets is kept, and one that fails leaves nothing.
+TEST(ABuildThatComesToLess, LeavesNothingBehindWhereThereWasNoFile) {
+  for (const Short why :
+       {Short::StyleRefused, Short::Cut, Short::NoGlyphMemory, Short::CardFull, Short::NoSetupMemory, Short::GivenUp}) {
+    SCOPED_TRACE(nameOf(why));
+    Book book(std::string("first_") + nameOf(why));
+    const bool hasPages = why == Short::StyleRefused || why == Short::Cut;
+    const auto section = book.section();
+    EXPECT_EQ(buildShort(*section, why), hasPages);
+    EXPECT_EQ(book.sectionFiles().size(), hasPages ? 1u : 0u);
+    EXPECT_EQ(book.section()->loadSectionFile(withStyle()), hasPages);
+  }
+}
+
+// Whole, but with a table row written as paragraphs: no match for the chapter that has its table, and good enough for
+// one that lacks as much.
+TEST(ABuildThatComesToLess, OneThatLacksWhatTheFileHasIsNotKept) {
+  Book book("lacks_a_table");
+  const auto short_ = [&book] {
+    const auto section = book.section();
+    cellLinesLeft() = 0;
+    const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/false);
+    cellLinesLeft() = SIZE_MAX;
+    EXPECT_EQ(section->isTableRowDegraded() && built, built);
+    return built;
+  };
+  ASSERT_TRUE(short_()) << "the first one is better than nothing";
+  EXPECT_TRUE(short_()) << "no worse than what is there";
+  {
+    const auto section = book.section();
+    ASSERT_TRUE(section->loadSectionFile(pages()));
+    ASSERT_TRUE(section->isTableRowDegraded()) << "the fixture must demote a row";
+    ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    EXPECT_FALSE(section->isTableRowDegraded());
+  }
+  EXPECT_FALSE(short_());
+  const auto later = book.section();
+  ASSERT_TRUE(later->loadSectionFile(pages()));
+  EXPECT_FALSE(later->isTableRowDegraded());
+  EXPECT_EQ(lastWord(*later), "end");
+}
+
+// A page that does not load however often it is asked for: the chapter is built again, and until that is done the other
+// pages stay.
+TEST(ABuildThatComesToLess, AFileWithAPageThatDoesNotLoadIsBuiltAgain) {
+  Book book("unreadable_page");
+  {
+    const auto section = book.section();
+    ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+    section->noteUnreadablePage();
+    EXPECT_NE(lastWord(*section), "no page");
+  }
+  ChapterRebuilds session;
   const auto section = book.section();
-  ASSERT_TRUE(section->loadSectionFile(withStyle()));
-  EXPECT_TRUE(section->isEmbeddedStyleFallback());
-  EXPECT_TRUE(section->isCutForHeap());
-  EXPECT_FALSE(ChapterRebuilds::lacksOnlyStyle(*section));
-  // And one whose file is gone has nothing to keep.
-  buildShortOfMemory(book, withStyle());
-  ASSERT_TRUE(section->loadSectionFile(withStyle()));
-  EXPECT_TRUE(ChapterRebuilds::lacksOnlyStyle(*section));
-  section->clearCache();
-  EXPECT_FALSE(ChapterRebuilds::lacksOnlyStyle(*section));
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_FALSE(section->isTruncatedCache()) << "its other pages are all there";
+  EXPECT_TRUE(session.due(*section, 0));
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_FALSE(session.due(*section, 0));
+  ChapterRebuilds next;
+  EXPECT_FALSE(next.due(*section, 0));
+}
+
+// The look-ahead throws away what came out short: the reader's own build has more memory. Not what took the place of a
+// file there was, which is gone.
+TEST(ABuildThatComesToLess, WhatTookAFilesPlaceIsNotThrownAway) {
+  Book book("discard");
+  {
+    const auto section = book.section();
+    tableCellTextsLeft() = 0;
+    ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    tableCellTextsLeft() = SIZE_MAX;
+    section->discardBuild();
+    EXPECT_TRUE(book.sectionFiles().empty());
+  }
+  const uint16_t cutPages = book.buildCut();
+  {
+    const auto section = book.section();
+    tableCellTextsLeft() = kCellsPerTable;
+    ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    tableCellTextsLeft() = SIZE_MAX;
+    section->discardBuild();
+    EXPECT_EQ(section->pageCount, 0);
+  }
+  const auto later = book.section();
+  ASSERT_TRUE(later->loadSectionFile(pages()));
+  EXPECT_GT(later->pageCount, cutPages);
+}
+
+// A chapter laid out for the first time asks the card for no file of its own: the look through its folder said there is
+// none. Where nobody looked, or there is one, it is asked for.
+TEST(ABuildThatComesToLess, AFirstBuildAsksForNoFile) {
+  Book book("first_costs_nothing");
+  std::vector<std::string> asked;
+  const auto asks = [&](const Section::BuildParams& p, const bool skipEviction) {
+    asked.clear();
+    HalStorage::lookUpLog = &asked;
+    EXPECT_TRUE(book.section()->createSectionFile(p, {}, skipEviction));
+    HalStorage::lookUpLog = nullptr;
+    return std::count_if(asked.begin(), asked.end(), [](const std::string& path) {
+      const std::string name = fs::path(path).filename().string();
+      return name.rfind("0_", 0) == 0;
+    });
+  };
+  EXPECT_EQ(asks(pages(), /*skipEviction=*/false), 0) << "its folder is new";
+  Section::BuildParams other = pages();
+  other.viewportWidth = 300;
+  EXPECT_EQ(asks(other, /*skipEviction=*/false), 0) << "another layout of it is there";
+  EXPECT_GT(asks(other, /*skipEviction=*/false), 0);
+  other.viewportWidth = 310;
+  EXPECT_EQ(asks(other, /*skipEviction=*/true), 1);
+}
+
+// The folder's listing broke off, as at a sector the card cannot read: a file may be there all the same.
+TEST(ABuildThatComesToLess, AListingCutShortSaysNothingAboutTheFile) {
+  Book book("listing_cut");
+  const auto section = book.section();
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  const auto files = book.sectionFiles();
+  const std::string folder = Epub::spineCacheDir(book.epub->getCachePath(), 0);
+  HalFile::cutListings[folder] = 0;
+  GfxRenderer::starvedCodepoint = 'e';
+  EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  GfxRenderer::starvedCodepoint = 0;
+  HalFile::cutListings.clear();
+  EXPECT_EQ(book.sectionFiles(), files);
+  EXPECT_TRUE(section->loadSectionFile(pages()));
+}
+
+// The reader walked out of the chapter while it was built again, or that build came to less: it is still owed one,
+// though it has had its turn. Not where what is there now lacks nothing.
+TEST(ChapterRebuildsOwed, UntilABuildHasComeToItsEnd) {
+  Book book("owed");
+  book.buildCut();
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  ChapterRebuilds session;
+  ASSERT_TRUE(session.due(*section, 5));
+  session.owe(5);
+  EXPECT_FALSE(session.due(*section, 6) && session.due(*section, 6)) << "another chapter has its own turn, once";
+  EXPECT_TRUE(session.due(*section, 5));
+  EXPECT_FALSE(session.due(*section, 5)) << "once for each time it is owed";
+  session.owe(5);
+  session.settled(5);
+  EXPECT_FALSE(session.due(*section, 5));
+  // The file is marked as tried by then, and is due by its missing end alone.
+  ASSERT_TRUE(section->noteCutTry());
+  EXPECT_FALSE(ChapterRebuilds().due(*section, 5));
+  session.owe(5);
+  EXPECT_TRUE(session.due(*section, 5));
+  // Another layout of the chapter, and whole.
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  session.owe(5);
+  EXPECT_FALSE(session.due(*section, 5));
 }

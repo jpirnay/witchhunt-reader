@@ -501,23 +501,33 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   build's "~" estimate, until the next turn (`keepBuildPageOnScreen()`): its AA comes as the deferred gray pass, which
   then asks for the next page's pre-render; a page that got its gray during the build (above) asks for the pre-render
   at once. A page with pictures is drawn again, with them.
-- **Failure (failed / truncated / css-degraded):** discard, latch `forceBlockingBuildSpine_`, and
-  fall back to the **blocking** path (which builds with the buffer released for ~52 KB headroom).
-  A build that goes without the book's style (`Section::activeBuildLeavesStyleOut()`) is known for
+- **Failure (failed / truncated / css-degraded):** latch `forceBlockingBuildSpine_`, owe the chapter a build
+  (`ChapterRebuilds::owe()`), and fall back to the **blocking** path (which builds with the buffer released for ~52 KB
+  headroom). A build that goes without the book's style (`Section::activeBuildLeavesStyleOut()`) is known for
   it before its first page: it is given up there, in the kickoff slices too, and none of it is
   shown. Of any other the reader may have read pages, and the second layout can break them
   elsewhere: the target becomes the text of the page they are on (`acrossRebuild()`). Under the open
-  bars no blocking build starts, whether a slice or the kickoff failed: the reader goes back to the
-  layout before, and the chapter waits for the bars to close.
+  bars the reader goes back to the layout before instead, whether a slice or the kickoff failed, and
+  the chapter waits for the bars to close. Only where that layout is no longer on the card does the
+  blocking build start there.
+- **A build costs no pages:** while the chapter has a file under the name a build is to write, the build writes beside
+  it (`.new`), and takes its place when it is done and no worse (`Section::keepBuild()`): a whole chapter before one cut
+  short, one cut further on before one cut earlier, and never one without pictures, a table or styles the file has. A
+  build that fails, is given up, comes out worse or loses its power leaves the file as it was, and the caller loads it
+  again. Between the layout with the book's style and the one without it only the longer is kept, as the one with it is
+  always loaded first; where the style does not fit and the file without it lacks nothing else, no build is begun. A
+  chapter without any file writes straight to its name: the look through its folder before the build
+  (`evictOldVariants()`) has said that there is none. That look also puts back a file a power cut left set aside
+  (`.old`) and removes a `.new`.
 - **A cache that is less than the chapter:** what the blocking path still had to cut short or lay out plainer is kept,
   with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
-  spine while the book is open (`ChapterRebuilds`). One whose style did not fit goes straight to the released blocking
-  build, which is one with the style or none (`BuildParams::styleRequired`): where the style does not fit again, the
-  file without it stays as it is. A chapter cut off where the heap ran out goes to the released blocking build too, and
-  into a file beside the one it has (`Section::rebuildBesideCut()`), which it replaces only when it got further
-  (`settleRebuild()`): a rebuild that fails leaves the pages there were. That build takes no input, so it is tried once
-  per cut file, not per session: the file is marked before the build starts, and one that gets no further, crashes or is
-  cut by a power loss leaves a chapter that opens at once.
+  spine while the book is open (`ChapterRebuilds`), and once more after a build that was walked out of or came to
+  nothing. One whose style did not fit goes straight to the released blocking build, and so does a chapter cut off where
+  the heap ran out. That build takes no input, so it is tried once per cut file, not per session: the file is marked
+  before the build starts (`Section::noteCutTry()`), and one that gets no further, crashes or is cut by a power loss
+  leaves a chapter that opens at once. A page that twice does not load marks its file too (`noteUnreadablePage()`).
+- **No build and no file:** only then the page area says that there is not enough memory. A page turn leaves the
+  chapter, and it is built again when the reader comes back. "Empty chapter" is for one the book has nothing in.
 
 ### Build mode — `chooseSectionBuildMode()`
 

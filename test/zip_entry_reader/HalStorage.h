@@ -554,7 +554,10 @@ class HalStorage {
   // directory (it opens the path). -1: all of them, until reset to 0.
   static inline int failLookups = 0;
   static inline std::string failLookupsOf;  // and every one of this path
+  // Test instrumentation: when set, every path exists() or lookUp() is asked for is appended.
+  static inline std::vector<std::string>* lookUpLog = nullptr;
   bool exists(const char* path) {
+    if (lookUpLog) lookUpLog->emplace_back(path);
     if (failLookupsOf == path) return false;
     if (failLookups != 0) {
       if (failLookups > 0) --failLookups;

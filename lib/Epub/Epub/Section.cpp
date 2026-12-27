@@ -349,17 +349,61 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   shape it), or as IndicReorder's form because its font's face was refused its memory, or, for want of
 //   memory, a word of any script was not split at a line's end (ParsedText::hyphenateWordAtIndex) or words were left
 //   without Bionic Reading's bold starts (applyBionicReadingTransform); the reader rebuilds once per spine per session,
-//   as for the table-row bit.
+//   as for the table-row bit. Also set for a file one of whose pages did not load (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
 //   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
 //   to its end (Section::isCutForHeap). The reader
-//   builds the chapter once more, beside this file, and clears the bit here before it does (rebuildBesideCut). A file
+//   builds the chapter once more, beside this file, and clears the bit here before it does (noteCutTry). A file
 //   cut for another reason has neither this bit nor kStatusParseComplete; so has one written before the bit existed.
 constexpr uint8_t kStatusCutForHeap = 1 << 7;
 
-// What a rebuild beside a cut file is called until it takes its place (Section::rebuildBesideCut). Not a variant's
-// name; one that a power cut left goes with the old variants (evictOldVariants).
+// What a build is called while there is a file under its name, until it takes its place (Section::keepBuild). Not a
+// variant's name; one that a power cut left goes at the chapter's next build (evictOldVariants).
 constexpr char kRebuildSuffix[] = ".new";
+
+// A layout on the card, by what its header says: how much of the chapter it is.
+struct KeptLayout {
+  uint16_t pages = 0;
+  uint8_t status = 0;
+
+  bool whole() const { return (status & kStatusParseComplete) != 0; }
+  // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
+  // says whether the style was tried.
+  uint8_t losses(const bool withStyle) const {
+    constexpr uint8_t kLosses = kStatusImageHeaderDegraded | kStatusTableRowDegraded | kStatusShapingDegraded;
+    return status & (withStyle ? kLosses | kStatusCssDegraded : kLosses);
+  }
+  // Whether this one, just built, is no worse a chapter than `there`. One the heap cut at the same page is: it would
+  // ask for the build again that `there` may have had (kStatusCutForHeap).
+  bool mayReplace(const KeptLayout& there, const bool withStyle) const {
+    if (!there.whole()) {
+      return whole() || pages > there.pages || (pages == there.pages && (status & kStatusCutForHeap) == 0);
+    }
+    return whole() && (losses(withStyle) & ~there.losses(withStyle)) == 0;
+  }
+};
+
+// The layout at `path`; none where there is no file, one of another format, or one without a page. A file that is there
+// and cannot be read is taken for a whole one, which only a whole one replaces.
+std::optional<KeptLayout> keptLayoutAt(const std::string& path) {
+  constexpr KeptLayout kUnread{UINT16_MAX, kStatusParseComplete};
+  FsFile in;
+  if (!Storage.openFileForRead("SCT", path, in)) {
+    if (Storage.lookUp(path.c_str()) == HalStorage::Found::No) return std::nullopt;
+    return kUnread;
+  }
+  uint8_t version = 0;
+  KeptLayout kept;
+  if (in.read(&version, sizeof(version)) != static_cast<int>(sizeof(version))) return kUnread;
+  if (version != SECTION_FILE_VERSION) return std::nullopt;
+  if (!in.seek(header::kParseComplete) ||
+      in.read(&kept.status, sizeof(kept.status)) != static_cast<int>(sizeof(kept.status)) ||
+      in.read(&kept.pages, sizeof(kept.pages)) != static_cast<int>(sizeof(kept.pages))) {
+    return kUnread;
+  }
+  if (kept.pages == 0) return std::nullopt;
+  return kept;
+}
 
 bool endsWith(const char* text, const size_t len, const char* suffix) {
   const size_t n = strlen(suffix);
@@ -787,15 +831,22 @@ struct SectionVariant {
   uint16_t time;
 };
 
-void Section::evictOldVariants() const {
+void Section::evictOldVariants(const BuildParams& p) {
   // We keep up to 5 most recently accessed/modified variants to prevent SD card bloat
   constexpr size_t MAX_VARIANTS = 5;
-  // A rebuild adds no variant, and the cut one it may have to fall back on can be the oldest.
-  if (!cutFile_.empty()) return;
+
+  // The names this chapter can have in the layout asked for: with the book's style or without, and with the heading
+  // file before it or without (which of the two is asked for only later, in the build's memory: runBuildSetup).
+  BuildParams noCss = p;
+  noCss.embeddedStyle = false;
+  const uint32_t asked = calculatePropertyHash(p);
+  const uint32_t plain = calculatePropertyHash(noCss);
+  const std::array<uint32_t, 4> own = {asked, plain, carryingHash(asked), carryingHash(plain)};
+  bool ownThere = false;
 
   const std::string bucketDir = Epub::spineCacheDir(epub->getCachePath(), spineIndex);
   std::vector<SectionVariant> variants;
-  // What a power cut left of a rebuild beside a cut file, or of its move into place. No rebuild is running here.
+  // What a power cut left of a build beside a file, or of its move into that one's place. No build is running here.
   std::vector<std::string> leftovers;
 
   // Find all cache variants belonging to this spineIndex. Walked handle by handle: the entry's own
@@ -814,16 +865,28 @@ void Section::evictOldVariants() const {
         uint16_t md = 0, mt = 0;
         f.getModifyDateTime(&md, &mt);
         variants.push_back({name, md, mt});
+        const auto hash = static_cast<uint32_t>(strtoul(name + prefixLen, nullptr, 16));
+        ownThere = ownThere || std::find(own.begin(), own.end(), hash) != own.end();
       } else if (endsWith(name, len, kRebuildSuffix) || endsWith(name, len, FileReplace::kAsideSuffix)) {
         leftovers.emplace_back(name);
       }
     }
     f.close();
   }
+  nothingThere_ = !ownThere && !dir.listingCut();
   dir.close();
-  for (const std::string& name : leftovers) Storage.remove((bucketDir + "/" + name).c_str());
+  for (const std::string& name : leftovers) {
+    const std::string path = bucketDir + "/" + name;
+    constexpr size_t kAsideLength = sizeof(FileReplace::kAsideSuffix) - 1;
+    if (!endsWith(name.c_str(), name.size(), FileReplace::kAsideSuffix)) {
+      Storage.remove(path.c_str());
+    } else if (FileReplace::recover(path.substr(0, path.size() - kAsideLength).c_str())) {
+      nothingThere_ = false;  // it may be the one asked for
+    }
+  }
 
-  if (variants.size() <= MAX_VARIANTS) return;
+  // A build in the place of a file adds no variant, and the file it may have to fall back on can be the oldest.
+  if (ownThere || variants.size() <= MAX_VARIANTS) return;
 
   // Sort descending by modified date and time
   std::sort(variants.begin(), variants.end(), [](const SectionVariant& a, const SectionVariant& b) {
@@ -1190,6 +1253,7 @@ void Section::dropLayout() {
   currentPage = 0;
   layoutFingerprint_ = 0;
   truncatedCache = false;
+  embeddedStyleFallback = false;
   cutForHeap_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
@@ -1238,35 +1302,30 @@ void Section::noteStyleTry() {
   }
 }
 
-bool Section::rebuildBesideCut() {
+bool Section::noteCutTry() {
   if (!cutForHeap_ || embeddedStyleFallback) return false;
   if (!markFile(0, kStatusCutForHeap)) {
     LOG_ERR("SCT", "spine=%d: cannot mark the cut file as tried; not building the chapter again", spineIndex);
     return false;
   }
-  cutPages_ = pageCount;
-  cutFile_ = filePath;
-  filePath += kRebuildSuffix;  // from here on nothing the build removes is the cut file
-  dropLayout();
+  cutForHeap_ = false;
   return true;
 }
 
-bool Section::settleRebuild(const bool built) {
-  if (cutFile_.empty()) return built;
-  const std::string cut = std::exchange(cutFile_, {});
-  // A build that dropped the book's style has another name: a plain chapter would be built again at every entry.
-  const bool sameLayout = filePath == cut + kRebuildSuffix;
-  if (built && sameLayout && (!truncatedCache || pageCount > cutPages_) &&
-      FileReplace::replaceOwn(filePath.c_str(), cut.c_str())) {
-    LOG_INF("SCT", "spine=%d: built again, %u pages instead of the %u it was cut off at%s", spineIndex, pageCount,
-            cutPages_, truncatedCache ? "; still cut off" : "");
-    filePath = cut;
-    return true;
+void Section::noteUnreadablePage() {
+  if (markFile(kStatusShapingDegraded, 0)) {
+    shapingDegraded_ = true;
+  } else {
+    LOG_ERR("SCT", "spine=%d: cannot mark the file as one with a page that does not load", spineIndex);
   }
-  LOG_INF("SCT", "spine=%d: built again, not kept (built=%d pages=%u complete=%d styled=%d); the %u pages stay",
-          spineIndex, built ? 1 : 0, pageCount, truncatedCache ? 0 : 1, sameLayout ? 1 : 0, cutPages_);
-  clearCache();
-  return false;
+}
+
+void Section::discardBuild() {
+  if (replacedFile_) {
+    dropLayout();
+  } else {
+    clearCache();
+  }
 }
 
 // The page writer's buffer (BuildState::pageWriter), from the heap and held for the build. Measured 2026-11-13, a page
@@ -1636,6 +1695,8 @@ struct Section::BuildState {
   // The book's style was asked for, and this build goes without it: the heap gate refused it, or the build with it got
   // no page.
   bool styleLeftOut = false;
+  // There is a file under the name this one is to have: it is written beside that, under kRebuildSuffix.
+  bool beside = false;
   // True once the between-phases step has run: note previews resolved and the layout parser
   // initialised. runBuildParse is re-entered on every slice, so without this the resolve would
   // re-scan the whole spine each time phase (b) yielded.
@@ -1803,10 +1864,11 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
     SpinePageIndex::recordCarried(epub->getCachePath(), {st.requestedHash, SECTION_FILE_VERSION},
                                   epub->getSpineItemsCount(), st.carry.spine);
   }
-  const uint32_t fileHash = st.carry.spine >= 0 ? carryingHash(st.propertyHash) : st.propertyHash;
+  const auto fileKey = [&st](const uint32_t hash) { return st.carry.spine >= 0 ? carryingHash(hash) : hash; };
+  const uint32_t fileHash = fileKey(st.propertyHash);
   filePath = preview_ != nullptr ? getPreviewFilePath() : getSectionFilePath(fileHash);
-  if (!cutFile_.empty()) filePath += kRebuildSuffix;
   layoutFingerprint_ = layoutFingerprintOf(fileHash);
+  replacedFile_ = false;
   carriesHeading_ = st.carry.spine >= 0;
 
   st.localPath = epub->getSpineItem(spineIndex).href;
@@ -1814,10 +1876,23 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   LOG_INF("SCT", "createSectionFile spine=%d start: %s (free=%lu)", spineIndex, st.localPath.c_str(),
           esp_get_free_heap_size());
 
-  // Create this spine's cache bucket (and the spines/ root) if they don't exist
-  {
-    const auto bucketDir = Epub::spineCacheDir(epub->getCachePath(), spineIndex);
-    Storage.mkdir(bucketDir.c_str());
+  // Create this spine's cache bucket (and the spines/ root) if they don't exist. One just made has nothing in it.
+  if (Storage.mkdir(Epub::spineCacheDir(epub->getCachePath(), spineIndex).c_str())) nothingThere_ = true;
+  if (preview_ == nullptr && !nothingThere_) {
+    if (st.styleLeftOut) {
+      // A whole chapter with the style is what the reader asked for, whatever else it lacks; and one without it that
+      // lacks nothing else would only be written again.
+      const auto styled = keptLayoutAt(getSectionFilePath(fileKey(st.requestedHash)));
+      const bool styledStays = styled && styled->whole();
+      const auto plain = styledStays ? std::nullopt : keptLayoutAt(filePath);
+      if (styledStays || (plain && plain->whole() && plain->losses(/*withStyle=*/false) == 0)) {
+        LOG_INF("SCT", "spine=%d: not laid out without the book's style; the %u pages there are stay (styled=%d)",
+                spineIndex, static_cast<unsigned>(styledStays ? styled->pages : plain->pages), styledStays ? 1 : 0);
+        return BuildPhaseResult::Failed;
+      }
+    }
+    st.beside = Storage.lookUp(filePath.c_str()) != HalStorage::Found::No;
+    if (st.beside) filePath += kRebuildSuffix;
   }
 
   // Get inflated size up-front so the parser can choose progress granularity. Resolve the
@@ -1838,6 +1913,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   if (file) file.close();
   pageCount = 0;
   this->lut.clear();
+  embeddedStyleFallback = false;
   cssLowHeapDegraded_ = false;
   footnotePreviewsUnresolved_ = false;
   cutForHeap_ = false;
@@ -2607,7 +2683,6 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
     cssLowHeapDegraded_ =
         st.cssUnscoped || (!st.cssParser->isArenaResident() && st.cssParser->getResolveStats().lowHeapSkips > 0);
   }
-  embeddedStyleFallback = st.styleLeftOut;
   if (st.styleLeftOut) cssLowHeapDegraded_ = true;
   st.parseMs += millis() - sliceStart;
   if (st.arena) st.laneParse = static_cast<uint32_t>(st.arena->laneHighWater());
@@ -2818,6 +2893,11 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // The spill has been copied into the cache; it is scratch and nothing reads it again.
   Storage.remove(getAnchorSpillPath().c_str());
 
+  if (preview_ == nullptr && !keepBuild(st, status)) {
+    pageCount = 0;
+    return BuildPhaseResult::Failed;
+  }
+
   // Cache the LUT in memory. The read handle is NOT reopened here: HalFile heap-allocates its
   // FsFile (~92 B) on every open, and this one lives as long as the section. Taken now, while a
   // released build still has the secondary framebuffer's hole open, it pins the hole's low edge
@@ -2827,6 +2907,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // build setup -- inside that same hole.
   file = HalFile();
   truncatedCache = !parseComplete;
+  embeddedStyleFallback = st.styleLeftOut;  // said of a file: a build that fails has none
   this->lut = std::move(st.lut);
   // A parse cut short counted part of the chapter, and one whose CSS lookups were skipped for lack of heap counted text
   // at sizes it was not given: no sample from either.
@@ -2865,12 +2946,49 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   return BuildPhaseResult::Done;
 }
 
-bool Section::createSectionFile(const BuildParams& p, const std::function<void(int)>& progressFn,
-                                const bool skipEviction) {
-  if (!skipEviction) {
-    evictOldVariants();
+bool Section::keepBuild(const BuildState& st, const uint8_t status) {
+  const KeptLayout built{pageCount, status};
+  std::optional<KeptLayout> better;
+
+  // The chapter in the other of the two layouts, with the book's style or without. The one with it is loaded first: cut
+  // short it would hide a longer one without, so of those two only the better is kept.
+  std::string styled;  // the file with the style, where this one goes without
+  if (!nothingThere_ && (st.styleLeftOut || (st.params.embeddedStyle && !built.whole()))) {
+    uint32_t hash = st.requestedHash;
+    if (!st.styleLeftOut) {
+      BuildParams noCss = st.params;
+      noCss.embeddedStyle = false;
+      hash = calculatePropertyHash(noCss);
+    }
+    std::string other = getSectionFilePath(carriesHeading_ ? carryingHash(hash) : hash);
+    const auto there = keptLayoutAt(other);
+    if (there && !built.mayReplace(*there, /*withStyle=*/false)) better = there;
+    if (st.styleLeftOut) styled = std::move(other);
   }
 
+  const std::string path =
+      st.beside ? filePath.substr(0, filePath.size() - (sizeof(kRebuildSuffix) - 1)) : std::string();
+  if (st.beside && !better) {
+    const auto there = keptLayoutAt(path);
+    if (there && !built.mayReplace(*there, st.params.embeddedStyle)) better = there;
+  }
+  if (!better && (!st.beside || FileReplace::replaceOwn(filePath.c_str(), path.c_str()))) {
+    if (st.beside) {
+      filePath = path;
+      replacedFile_ = true;
+    }
+    if (!styled.empty() && Storage.remove(styled.c_str())) replacedFile_ = true;
+    return true;
+  }
+  LOG_INF("SCT", "spine=%d: built, not kept (pages=%u status=%02x); what was there stays (pages=%u status=%02x)",
+          spineIndex, static_cast<unsigned>(built.pages), static_cast<unsigned>(built.status),
+          static_cast<unsigned>(better ? better->pages : 0), static_cast<unsigned>(better ? better->status : 0));
+  Storage.remove(filePath.c_str());
+  return false;
+}
+
+bool Section::createSectionFile(const BuildParams& p, const std::function<void(int)>& progressFn,
+                                const bool skipEviction) {
   // Run-to-completion path: pump the incremental build with no time budget. budgetMs == 0
   // never yields mid-parse, so the only More this loop sees is the restart after a
   // RetryNoCss downgrade — foreground behaviour is unchanged. If a background build for
@@ -2957,13 +3075,13 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
     const uint32_t requiredContig = std::max<uint32_t>(
         EMBEDDED_STYLE_MIN_CONTIG_HEAP_BYTES,
         static_cast<uint32_t>((css ? css->ruleCount() : 0) * CssParser::CSS_INDEX_BYTES_PER_RULE) + 8 * 1024);
-    LOG_INF("SCT", "Low heap for embedded CSS (free=%lu(floor=%lu) contig=%lu(floor=%lu) rules=%u); %s",
+    LOG_INF("SCT",
+            "Low heap for embedded CSS (free=%lu(floor=%lu) contig=%lu(floor=%lu) rules=%u); building no-CSS section "
+            "cache",
             static_cast<unsigned long>(esp_get_free_heap_size()),
             static_cast<unsigned long>(EMBEDDED_STYLE_MIN_FREE_HEAP_BYTES),
             static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)),
-            static_cast<unsigned long>(requiredContig), static_cast<unsigned>(css ? css->ruleCount() : 0),
-            p.styleRequired ? "not building" : "building no-CSS section cache");
-    if (p.styleRequired) return false;
+            static_cast<unsigned long>(requiredContig), static_cast<unsigned>(css ? css->ruleCount() : 0));
     p.embeddedStyle = false;
   }
 
@@ -3034,9 +3152,9 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
       becomeCarried(params);
       return BuildStep::Done;
     }
-    // The file a build that needs the style falls back on can be the oldest.
-    if (!skipEviction && !params.styleRequired && preview_ == nullptr) {
-      evictOldVariants();
+    nothingThere_ = false;
+    if (!skipEviction && preview_ == nullptr) {
+      evictOldVariants(params);
     }
     if (!startBuild(params, progressFn, requestedHash)) {
       return BuildStep::Failed;
@@ -3065,10 +3183,6 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
 
     const BuildPhaseResult fin = runBuildFinalize(*buildState_);
     if (fin == BuildPhaseResult::RetryNoCss) {
-      if (params.styleRequired) {
-        buildState_.reset();
-        return BuildStep::Failed;
-      }
       BuildParams retryParams = params;
       retryParams.embeddedStyle = false;
       const std::function<void(int)> keepProgress = std::move(buildState_->progressFn);

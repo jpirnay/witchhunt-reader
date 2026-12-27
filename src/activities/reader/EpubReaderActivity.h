@@ -508,11 +508,14 @@ class EpubReaderActivity final : public Activity {
   // Keyed on (spine, page) so any successful load or navigation clears it implicitly.
   //   0 — no failure recorded here
   //   1 — reloaded the section without touching the cache (transient hypothesis)
-  //   2 — cache cleared and rebuilt (structural hypothesis); a third failure gives up
+  //   2 — chapter laid out again beside the file (structural hypothesis); a third failure gives up
   //       rather than looping, which is the TODO that used to sit at that call site.
   int pageLoadFailSpine_ = -1;
   int pageLoadFailPage_ = -1;
   uint8_t pageLoadFailStage_ = 0;
+  // No build of the chapter came to anything and there is no file of it: `section` has no page, which is not an empty
+  // chapter.
+  bool chapterNotBuilt_ = false;
   // One-shot-per-target probe/settle latch so idle ticks don't re-hit the SD every loop:
   //   Probe    — not yet checked whether the target's cache already exists
   //   WaitHeap — cache missing; waiting for the heap gates to pass (rechecked each tick)
@@ -934,6 +937,8 @@ class EpubReaderActivity final : public Activity {
   bool heapAllowsInPlaceBuild(bool embeddedStyle, size_t inflatedSize) const;
   // Normal pass: load the current page from the section cache, render it, persist progress.
   void renderNormalPass(RenderLock& lock, const RenderLayout& layout);
+  // What the page area says where there is no page to draw.
+  void drawChapterMessage(const char* text);
   // SectionBuilding pass: while Background-C builds the current section, draw the requested
   // page from the in-progress LUT once it's been written (text-only pages only), or an
   // "Indexing" popup until then. Does no build work itself — that's stepCurrentSectionBuild().
