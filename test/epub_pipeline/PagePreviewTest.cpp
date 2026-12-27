@@ -159,7 +159,7 @@ void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& re
 
 bool samePlace(const PagePreview& a, const PagePreview& b) {
   if (a.offset != b.offset || a.begin != b.begin || a.tagCount != b.tagCount || a.splitsRow != b.splitsRow ||
-      a.startsAtBreak != b.startsAtBreak || a.atLineEnd != b.atLineEnd) {
+      a.startsAtBreak != b.startsAtBreak || a.atLineEnd != b.atLineEnd || a.opensParagraph != b.opensParagraph) {
     return false;
   }
   for (int i = 0; i < a.tagCount; ++i) {
@@ -417,6 +417,47 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
   fs::remove_all(work);
 }
 
+// The lines of a table's cells: in a grid, whose rows a page has whole, and in rows set as paragraphs, whose lines the
+// pages are cut between. The preview starts at any of them, and has to break the cell where the page does.
+TEST(PagePreview, BreaksATablesCellsWhereThePageDoes) {
+  const fs::path work = fs::temp_directory_path() / ("page_preview_cells_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const auto numbered = [](const int count, const std::string& start, const std::string& end) {
+    std::string out;
+    for (int i = 0; i < count; ++i) out += start + "l" + std::to_string(i) + " a line of its own" + end;
+    return out;
+  };
+  const std::string breaks = numbered(3, "", "<br/>");
+  const std::string blocks = numbered(3, "<p>", "</p>");
+  const std::string rows = "<tr><td>" + breaks + "</td><td>" + blocks + "</td></tr>";
+  const std::string mixed = numbered(45, "<p>", "<br/>and more of it</p>");
+  struct Case {
+    std::string name;
+    std::string body;
+  };
+  const std::vector<Case> cases = {
+      {"grid", "<table>" + rows + rows + rows + rows + rows + "</table>"},
+      {"breaks past the row's limit", "<table><tr><td>a</td><td>" + numbered(90, "", "<br/>") + "</td></tr></table>"},
+      {"blocks past the row's limit", "<table><tr><td>a</td><td>" + numbered(90, "<p>", "</p>") + "</td></tr></table>"},
+      {"both", "<table><tr><td>" + mixed + "</td><td>b</td></tr></table>"},
+      {"a row too tall for the page", "<table><tr><td>a</td><td>" + numbered(20, "<p>", "</p>") + "</td></tr></table>"},
+      {"a table in a cell", "<table><tr><td>a<table><tr><td>" + numbered(40, "", "<br/>") + "</td><td>" +
+                                numbered(40, "<div>", "</div>") + "</td></tr></table></td></tr></table>"},
+      {"a pre in a cell", "<table><tr><td><pre>" + numbered(60, "  ", "\n") + "</pre></td></tr></table>"},
+  };
+  for (size_t c = 0; c < cases.size(); ++c) {
+    const auto epub = syntheticBook(work, static_cast<int>(c), "<p>before</p>" + cases[c].body + "<p>after</p>");
+    GfxRenderer renderer;
+    Compared here;
+    compare(epub, 0, renderer, here, cases[c].name);
+    if (HasFatalFailure()) return;
+    EXPECT_GT(here.pages, 1) << cases[c].name;
+    EXPECT_EQ(here.pages, here.same) << here.differences;
+  }
+  fs::remove_all(work);
+}
+
 // A small picture is set in the line of its text (takesLineImage), and a page's first line can begin with one straight
 // in a container, after the container's paragraphs or before them. Some of these containers start a block in the layout
 // and some do not (BLOCK_TAGS, INSET_CONTAINER_TAGS); the finder has one list for both.
@@ -446,6 +487,10 @@ TEST(PagePreview, KeepsTheSmallPictureItsFirstLineBeginsWith) {
                        open + paragraphs(before) + small + " bbb ccc" + close + "<p>ddd</p>"});
       cases.push_back({std::string(tag) + " begins with it after " + count,
                        paragraphs(before) + open + small + " bbb ccc" + close + "<p>ddd</p>"});
+      cases.push_back({std::string(tag) + " after " + count + " in an element of its line",
+                       open + paragraphs(before) + "<a href=\"#x\">" + small + "</a> bbb ccc" + close + "<p>ddd</p>"});
+      cases.push_back({std::string(tag) + " after " + count + " without it",
+                       open + paragraphs(before) + "<b>bbb</b> ccc" + close + "<p>ddd</p>"});
     }
   }
 
@@ -689,6 +734,56 @@ TEST(PagePreviewFinder, NamesTheTextInsideAParagraph) {
   const Place numeric = placeOf(html, 19);
   ASSERT_TRUE(numeric.found);
   EXPECT_TRUE(begins(numeric.rest, "&#233; end")) << numeric.rest;
+}
+
+// Text after a block's end is a paragraph, without a tag that says so.
+TEST(PagePreviewFinder, TellsAParagraphWithoutATagOfItsOwn) {
+  const auto opens = [](const std::string& body) {
+    const Place place = placeOf(document(body), 3);
+    EXPECT_TRUE(place.found) << body;
+    return place.preview.opensParagraph;
+  };
+  EXPECT_TRUE(opens("<div><p>One</p> two</div>"));
+  EXPECT_TRUE(opens("<div><div>One</div>two</div>"));
+  EXPECT_TRUE(opens("<div><p>One</p><hr/>two</div>"));
+  EXPECT_TRUE(opens("<div><p>One</p><i>two</i></div>"));
+  EXPECT_TRUE(opens("<div><p>One</p><a><b>two</b></a></div>"));
+  EXPECT_FALSE(opens("<div><p>One</p><a><span></span><p>two</p></a></div>"));
+  EXPECT_FALSE(opens("<div><p>One two</p></div>"));
+  EXPECT_FALSE(opens("<p><i>One</i> two</p>"));
+  EXPECT_FALSE(opens("<div><p>One</p><p>two</p></div>"));  // its tag is what the page starts at
+  EXPECT_FALSE(opens("<p>One<span><br/></span>two</p>"));
+}
+
+// A small picture is in the line of the text after it. Where the page's first line has one before its words, and no tag
+// opens the paragraph they are in, the page starts at the picture.
+TEST(PagePreviewFinder, StartsAtTheSmallPictureALooseParagraphBeginsWith) {
+  const auto place = [](const std::string& body, const PagePreviewFinder::Starts starts) {
+    const Place found = placeOf(document(body), 3, starts);
+    EXPECT_TRUE(found.found) << body;
+    return found;
+  };
+  constexpr auto kPicture = PagePreviewFinder::Starts::LinePicture;
+  const Place alone = place("<div><p>One</p><img src=\"a.png\"/> two</div>", kPicture);
+  EXPECT_TRUE(begins(alone.rest, "<img src=\"a.png\"/> two")) << alone.rest;
+  EXPECT_EQ("body div ", alone.open);
+  EXPECT_TRUE(alone.preview.opensParagraph);
+  EXPECT_FALSE(alone.preview.pastPicture);
+  EXPECT_FALSE(alone.preview.afterLinePicture);
+  // The first of several, and the element it is in.
+  EXPECT_TRUE(begins(place("<p>One</p><img src=\"a.png\"/><img src=\"b.png\"/>two", kPicture).rest, "<img src=\"a"));
+  const Place inside = place("<p>One</p><a><i><img src=\"a.png\"/></i></a> two", kPicture);
+  EXPECT_TRUE(begins(inside.rest, "<a><i><img")) << inside.rest;
+  EXPECT_TRUE(inside.preview.opensParagraph);
+  // One of a paragraph before is past, and one in the middle of a paragraph has no place, as before.
+  EXPECT_TRUE(begins(place("<p>One</p><img src=\"a.png\"/><p></p>two", kPicture).rest, "two"));
+  EXPECT_TRUE(begins(place("<p>One</p><img src=\"a.png\"/><p>two</p>", kPicture).rest, "<p>two"));
+  EXPECT_TRUE(place("<p>One<img src=\"a.png\"/>two</p>", kPicture).preview.afterLinePicture);
+  // Without one in its first line the page starts after the picture, which is a block on a page before.
+  const Place past = place("<div><p>One</p><img src=\"a.png\"/> two</div>", PagePreviewFinder::Starts::Text);
+  EXPECT_TRUE(begins(past.rest, "two")) << past.rest;
+  EXPECT_TRUE(past.preview.pastPicture);
+  EXPECT_TRUE(past.preview.opensParagraph);
 }
 
 TEST(PagePreviewFinder, StartsAtTheLineBreakBeforeALine) {

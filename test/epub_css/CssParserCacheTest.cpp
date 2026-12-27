@@ -27,6 +27,7 @@
 #include "../../lib/ZipFile/ZipFile.h"
 #include "Arduino.h"
 #include "BuildArena.h"
+#include "FsHelpers.h"
 #include "HalStorage.h"
 
 // A CSS length's number as CssLength holds it (16.16, its magnitude rounded up).
@@ -1217,6 +1218,32 @@ TEST(CssParserCache, RuleCapExceededPersistsACacheMarkedTruncated) {
   removePath(cacheDir);
   std::error_code rmEc;
   std::filesystem::remove(cssPath, rmEc);  // best-effort; see removePath()
+}
+
+// The record is an address and is decoded whole (BookFonts): a percent sign of the sheet's own folder is escaped in it.
+TEST(CssParserFonts, AFontKeepsThePercentSignOfItsSheetsFolder) {
+  const std::string css = "@font-face { font-family: F; src: url(f%201.ttf); }\n";
+  std::string cssPath;
+  ASSERT_TRUE(writeTempCssFile(std::vector<uint8_t>(css.begin(), css.end()), cssPath));
+  const std::string cacheDir = makeTempDir();
+  CssParser parser(cacheDir);
+  ASSERT_TRUE(parser.beginCacheCompile());
+  parser.setStylesheetPath("50%41 a/main.css");
+  FsFile cssFile;
+  ASSERT_TRUE(Storage.openFileForRead("CSS", cssPath.c_str(), cssFile));
+  ASSERT_TRUE(parser.appendCompiledFromStream(cssFile));
+  cssFile.close();
+  ASSERT_TRUE(parser.endCacheCompile());
+  std::string records;
+  ASSERT_TRUE(CssParser::loadFontFaces(cacheDir, records));
+  std::string_view rest(records);
+  CssParser::FontFace face;
+  ASSERT_TRUE(CssParser::nextFontFace(rest, face));
+  EXPECT_EQ("50%41 a/f 1.ttf", FsHelpers::bookPathOf({}, face.href));
+  parser.clear();
+  removePath(cacheDir);
+  std::error_code rmEc;
+  std::filesystem::remove(cssPath, rmEc);
 }
 
 // Background pictures (CssParser::backgroundImageFor). They live outside the style records, in a

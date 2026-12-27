@@ -604,7 +604,7 @@ void ContentOpfParser::startElement(void* userData, const char* name, const char
       if (strcmp(atts[i], "id") == 0) {
         itemId = atts[i + 1];
       } else if (strcmp(atts[i], "href") == 0) {
-        href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(self->baseContentPath + atts[i + 1]));
+        href = FsHelpers::bookPathOf(self->baseContentPath, atts[i + 1]);
       } else if (strcmp(atts[i], "media-type") == 0) {
         mediaType = atts[i + 1];
       } else if (strcmp(atts[i], "properties") == 0) {
@@ -723,7 +723,7 @@ void ContentOpfParser::startElement(void* userData, const char* name, const char
         const std::string_view raw(atts[i + 1]);
         const std::string_view path = raw.substr(0, raw.find('#'));
         if (!path.empty()) {
-          guideHref = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(self->baseContentPath + std::string(path)));
+          guideHref = FsHelpers::bookPathOf(self->baseContentPath, path);
         }
       }
     }

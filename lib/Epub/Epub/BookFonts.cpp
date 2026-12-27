@@ -589,7 +589,7 @@ uint8_t examine(const Epub& epub, BuildArena* scratch, std::string& records, Fam
     for (uint8_t style = 0; style < 4 && copy != Copy::Failed; ++style) {
       if (picked[style].name.empty()) continue;
       dest[dest.size() - 5] = static_cast<char>('0' + style);
-      const std::string href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(std::string(picked[style].href)));
+      const std::string href = FsHelpers::bookPathOf({}, picked[style].href);
       copy = copyFace(epub, href, dest, keys, scratch);
       // A style refused falls back to regular; regular refused, the family keeps the reader's font.
       if (copy == Copy::Refused && style != 0) copy = Copy::Done;

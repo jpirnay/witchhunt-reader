@@ -1,9 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <utility>
 
 #include "TouchUi.h"
+#include "components/SeqPublish.h"
 
 // Rectangles a screen painted that a finger can mean something by, published by the draw for
 // the input side to match against.
@@ -60,6 +63,15 @@ inline int hitTestIn(const Set& s, const int px, const int py) {
   return -1;
 }
 
+// How deep a point lies in a target: by the edge nearest to it first, then by the other direction. The greater pair is
+// the deeper one; {0, 0}: outside.
+inline std::pair<int, int> depthIn(const Target& t, const int px, const int py) {
+  const int across = std::min(px - t.x + 1, t.x + t.w - px);
+  const int down = std::min(py - t.y + 1, t.y + t.h - py);
+  if (across <= 0 || down <= 0) return {0, 0};
+  return std::minmax({across, down});
+}
+
 #if !CP_TOUCH_UI
 
 // No digitiser: nothing ever hit-tests a target, so the recorder keeps no storage
@@ -78,6 +90,11 @@ class Recorder {
   bool snapshot(Set&) const { return false; }
   bool hasTargets() const { return false; }
   int hitTest(int, int) const { return -1; }
+};
+
+class LinkRecorder {
+ public:
+  void invalidate() {}
 };
 
 #else
@@ -144,6 +161,67 @@ class Recorder {
   mutable std::atomic<uint32_t> seq_{0};
 };
 
+// The links of the reader's page, which need two things the screens above do not. Room for every link a page can list:
+// a contents page links each of its lines, and past kMaxTargets a tap on one turned the page. And an answer where
+// targets overlap: each is grown for a finger, so on lines set close the lower edge of one link lies over the upper
+// edge of the next. A point goes to the target it lies deepest in, not to the one recorded first.
+//
+// Held, and not looked for when a tap comes: the page is only on the card by then, and every tap on a page with links
+// asks here first, also the one that turns it. That tap would wait for the render task and read the page again.
+//
+// Filled in place, begin() to publish(): the 640 bytes are too many for a copy on the render task's stack. A tap in
+// between finds no link, and should not: the list its answer counts in is already the next page's.
+class LinkRecorder {
+ public:
+  static constexpr int kMaxLinks = 64;
+
+  void begin() {
+    seq_.beginWrite();
+    count_ = 0;
+  }
+  void add(const int x, const int y, const int w, const int h, const int value) {
+    if (count_ >= kMaxLinks) return;
+    items_[count_] = {static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(w),
+                      static_cast<int16_t>(h), static_cast<int16_t>(value)};
+    ++count_;
+  }
+  void publish() { seq_.endWrite(); }
+
+  void invalidate() {
+    begin();
+    publish();
+  }
+
+  // False too while a page's links are being recorded.
+  bool hasTargets() const {
+    uint32_t before = 0;
+    if (!seq_.beginRead(before)) return false;
+    const bool any = count_ > 0;
+    return seq_.endRead(before) && any;
+  }
+
+  // The value of the target at the point, -1 for none. Read where it lies, and dropped if a write came between.
+  int hitTest(const int px, const int py) const {
+    uint32_t before = 0;
+    if (!seq_.beginRead(before)) return -1;
+    int value = -1;
+    std::pair<int, int> deepest{0, 0};
+    const int count = std::min<int>(count_, kMaxLinks);
+    for (int i = 0; i < count; ++i) {
+      const std::pair<int, int> depth = depthIn(items_[i], px, py);
+      if (depth <= deepest) continue;
+      deepest = depth;
+      value = items_[i].value;
+    }
+    return seq_.endRead(before) ? value : -1;
+  }
+
+ private:
+  Target items_[kMaxLinks]{};
+  int16_t count_ = 0;
+  SeqPublish seq_;
+};
+
 #endif  // CP_TOUCH_UI
 
 // The home screen's two live sets. Function-local statics rather than namespace-scope objects so
@@ -165,14 +243,8 @@ inline Recorder& homeMenu() {
 // The internal links on the reader's current page -- footnote markers and cross-references
 // alike, which the parser collects into one list (every internal <a href> becomes a
 // FootnoteEntry). Values are indices into EpubReaderActivity::currentPageFootnotes.
-//
-// Capacity is the reason this is worth a note: a page may carry up to
-// Page::MAX_FOOTNOTES_PER_PAGE (16) links and only the first kMaxTargets of them become
-// tappable. Raising the shared capacity would cost every recorder the extra bytes for a case
-// that barely occurs, and the footnote list off the reader menu still reaches all of them --
-// so the tap is a shortcut to the common case, not the only way in.
-inline Recorder& readerLinks() {
-  static Recorder r;
+inline LinkRecorder& readerLinks() {
+  static LinkRecorder r;
   return r;
 }
 

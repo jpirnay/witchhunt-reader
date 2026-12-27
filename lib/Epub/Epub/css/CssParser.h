@@ -573,6 +573,9 @@ class CssParser {
   mutable std::vector<BackgroundImageRule> backgroundImages_;
   mutable bool backgroundImagesLoaded_ = false;
   std::string stylesheetDir_;
+  // The same as an address, its percent signs escaped. The files of the pictures and the fonts keep the addresses as
+  // the sheet writes them behind it, and who reads them decodes the whole.
+  std::string sheetFolderAddress() const;
   void recordBackgroundImage(std::string_view selectorGroup, const std::string& path);
   void saveBackgroundImages() const;
   void loadBackgroundImages() const;

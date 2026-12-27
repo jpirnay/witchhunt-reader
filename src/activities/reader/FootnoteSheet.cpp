@@ -73,16 +73,11 @@ bool FootnoteSheet::layOut(std::string markup, const Page& page, const int pageY
   // marker's line: an edge that cut it would cover it whole (below).
   int room = area.height / 2;
   if (place.markerY >= 0 && !page.isVertical()) {
-    const auto holdsMarker = [&](const auto& element) {
-      if (!element || element->getTag() != TAG_PageLine) return false;
-      const int top = pageY + element->yPos;
-      return place.markerY >= top && place.markerY < top + lineHeight;
-    };
-    const auto line = std::find_if(page.elements.begin(), page.elements.end(), holdsMarker);
-    if (line != page.elements.end()) {
-      const int top = pageY + (*line)->yPos;
-      room = std::min(room, sheetAtTop ? top - area.y : area.y + area.height - (top + lineHeight));
-    }
+    // Of a table's cells side by side, any whose line stands there: the marker's own is among them.
+    page.forEachTextLine(renderer, fontId, 0, pageY, [&](const PageTextLine& line) {
+      if (place.markerY < line.y || place.markerY >= line.y + lineHeight) return;
+      room = std::min(room, sheetAtTop ? line.y - area.y : area.y + area.height - (line.y + lineHeight));
+    });
   }
   const int bodyMax = std::max(lineHeight, room - chrome);
   const int bodyWidth = area.width - 2 * inset;

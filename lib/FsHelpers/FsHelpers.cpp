@@ -16,28 +16,68 @@ uint8_t hexValue(const char c) {
   if (c >= 'a' && c <= 'f') return static_cast<uint8_t>(10 + (c - 'a'));
   return static_cast<uint8_t>(10 + (c - 'A'));
 }
-}  // namespace
 
-void decodeUriEscapes(const std::string_view path, std::string& decoded) {
-  decoded.clear();
-  decoded.reserve(path.size());
+// The byte the escape at `i` stands for, -1 where none is.
+int escapedByte(const std::string_view text, const size_t i) {
+  if (text[i] != '%' || i + 2 >= text.size() || !isHexDigit(text[i + 1]) || !isHexDigit(text[i + 2])) return -1;
+  return (hexValue(text[i + 1]) << 4) | hexValue(text[i + 2]);
+}
 
-  for (size_t i = 0; i < path.size(); i++) {
-    if (path[i] == '%' && i + 2 < path.size() && isHexDigit(path[i + 1]) && isHexDigit(path[i + 2])) {
-      const uint8_t value = static_cast<uint8_t>((hexValue(path[i + 1]) << 4) | hexValue(path[i + 2]));
-      decoded += static_cast<char>(value);
+void appendDecoded(const std::string_view text, std::string& out) {
+  out.reserve(out.size() + text.size());
+  for (size_t i = 0; i < text.size(); i++) {
+    if (const int value = escapedByte(text, i); value >= 0) {
+      out += static_cast<char>(value);
       i += 2;
       continue;
     }
 
-    decoded += path[i];
+    out += text[i];
   }
+}
+}  // namespace
+
+void decodeUriEscapes(const std::string_view path, std::string& decoded) {
+  decoded.clear();
+  appendDecoded(path, decoded);
 }
 
 std::string decodeUriEscapes(const std::string& path) {
   std::string decoded;
   decodeUriEscapes(std::string_view(path), decoded);
   return decoded;
+}
+
+bool fitHref(const std::string_view href, char* out, const size_t capacity) {
+  if (capacity == 0) return false;
+  const bool asWritten = href.size() < capacity;
+  size_t length = 0;
+  for (size_t i = 0; i < href.size(); ++i) {
+    if (length + 1 >= capacity) {
+      out[0] = '\0';
+      return false;
+    }
+    const int value = asWritten ? -1 : escapedByte(href, i);
+    // Decoded, these would end the path, or make an escape with what stands beside them.
+    if (value > 0 && value != '%' && value != '#' && value != '?' && !isHexDigit(static_cast<char>(value))) {
+      out[length++] = static_cast<char>(value);
+      i += 2;
+    } else {
+      out[length++] = href[i];
+    }
+  }
+  out[length] = '\0';
+  return true;
+}
+
+std::string placeName(std::string name) {
+  std::string decoded;
+  while (name.find('%') != std::string::npos) {
+    decodeUriEscapes(std::string_view(name), decoded);
+    if (decoded.size() == name.size()) break;
+    name.swap(decoded);
+  }
+  return name;
 }
 
 // Process a finalised component in-place, appending it to `out` (preceded by
@@ -78,6 +118,22 @@ std::string normalisePath(const std::string& path) {
   std::string result;
   normalisePath(path, result);
   return result;
+}
+
+std::string bookPathOf(const std::string_view folder, const std::string_view href) {
+  std::string joined(folder);
+  appendDecoded(href, joined);
+  return normalisePath(joined);
+}
+
+void bookPlaceOf(const std::string_view folder, const std::string_view href, std::string& path, std::string& place,
+                 std::string& scratch) {
+  const size_t hash = href.find('#');
+  scratch.assign(folder);
+  appendDecoded(href.substr(0, hash), scratch);
+  normalisePath(scratch, path);
+  place.clear();
+  if (hash != std::string_view::npos) appendDecoded(href.substr(hash + 1), place);
 }
 
 bool checkFileExtension(std::string_view fileName, const char* extension) {

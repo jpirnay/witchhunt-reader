@@ -20,7 +20,7 @@ struct FootnoteEntry {
   }
 };
 
-// The link an inline image is inside, as its page image keeps it (PageImage::linkHash): FNV-1a over the href, never 0,
+// The link an inline image is inside, as its block keeps it (ImageBlock::linkHash): FNV-1a over the href, never 0,
 // which is none. The reader finds the image's entry among the page's links by it.
 inline uint32_t linkHrefHash(const char* href) {
   uint32_t hash = 2166136261u;

@@ -543,11 +543,22 @@ class ParsedText {
   // kCodeHangSpaces more, at most half of `pageWidth`.
   int16_t hangingIndent(const GfxRenderer& renderer, int fontId, int pageWidth,
                         const std::vector<uint16_t>& wordWidths) const;
-  // What a row `rowWidth` px wide is set in by on its start side: the pass's first row by `firstLineIndent`, the rows
-  // after it by the hang, which beside a float gives way to half of what the float leaves.
-  int rowIndent(const bool firstRow, const int firstLineIndent, const int rowWidth) const {
-    return firstRow ? firstLineIndent : std::min<int>(hang_, rowWidth / 2);
+  // The first-line indent of a paragraph that starts inside the text (breakLine), decided by each pass.
+  int innerIndent_ = 0;
+  // What a row `rowWidth` px wide that starts at token `first` is set in by on its start side: the pass's first row by
+  // `firstLineIndent`, one that starts a paragraph by its indent, the other rows by the hang, which beside a float
+  // gives way to half of what the float leaves.
+  int rowIndent(const size_t first, const bool firstRow, const int firstLineIndent, const int rowWidth) const {
+    if (firstRow) return firstLineIndent;
+    if (TokenBoundary::startsParagraph(wordBoundaries[first])) return innerIndent_;
+    return std::min<int>(hang_, rowWidth / 2);
   }
+  // Whether a line that ends before token `next` is the last one of a paragraph, or of what a <br> ends: not justified.
+  bool endsLine(const size_t next) const {
+    return next >= wordBoundaries.size() || TokenBoundary::startsLine(wordBoundaries[next]);
+  }
+  // What breakLine() asked of the next token.
+  TokenBoundary::LineStart nextLineStart_ = TokenBoundary::LineStart::None;
   // The frame around inline code (addWord's codeRun): each line draws a box around what it holds of a run
   // (TextBlock::AnnotationKind::Frame), kCodePad px wider at either end than the words. That padding is layout's:
   // inside the line in the gap before the token a run starts at and the token after its end (naturalGapBefore), at the
@@ -881,6 +892,11 @@ class ParsedText {
     return wordVisibleOffsets.front();
   }
   bool isEmpty() const { return words.empty(); }
+  // The next word starts a line, or a paragraph with its first-line indent: a table's cell has all its text in one of
+  // these. Nothing for a text without words, and once for several in a row, so no line is empty.
+  void breakLine(const TokenBoundary::LineStart start) {
+    if (!words.empty()) nextLineStart_ = std::max(nextLineStart_, start);
+  }
   bool isContinuation() const { return isContinuation_; }
   // The words to come go on in a paragraph that began elsewhere, or (startParagraph) begin one after all. For an empty
   // block: a chapter laid out from the middle of a paragraph (ChapterHtmlSlimParser::resumeAt).

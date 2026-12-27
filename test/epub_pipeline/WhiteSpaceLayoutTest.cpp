@@ -310,14 +310,15 @@ TEST_F(WhiteSpaceFixture, AnyKeptLineFeedPartsLinesWithoutParagraphSpacing) {
   EXPECT_EQ(lines[4].y - lines[3].y, 24 + 20 + 12) << dump(lines);
 }
 
-// A table cell is laid out as one paragraph: a kept line feed there is a word space, and nothing reaches the page
-// outside the table (a <pre> line feed in a cell used to lay out an empty line above it).
-TEST_F(WhiteSpaceFixture, AKeptLineFeedInATableCellIsAWordSpace) {
+// A kept line feed starts a line of its table cell, and nothing reaches the page outside the table (a <pre> line feed
+// in a cell used to lay out an empty line above it).
+TEST_F(WhiteSpaceFixture, AKeptLineFeedInATableCellStartsALineOfTheCell) {
   const auto lines = layout("", "<table><tr><td><pre>a  b\nc</pre></td><td>x</td></tr></table><p>After</p>");
-  ASSERT_EQ(lines.size(), 3u) << dump(lines);
+  ASSERT_EQ(lines.size(), 4u) << dump(lines);
   EXPECT_EQ(lines[0].x, -1);
-  EXPECT_EQ(text(lines[0]), "a  b_c") << dump(lines);
-  EXPECT_EQ(text(lines[2]), "After") << dump(lines);
+  EXPECT_EQ(text(lines[0]), "a  b") << dump(lines);
+  EXPECT_EQ(text(lines[1]), "c") << dump(lines);
+  EXPECT_EQ(text(lines[3]), "After") << dump(lines);
 }
 
 // ---- Wrapping ----

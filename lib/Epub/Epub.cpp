@@ -125,10 +125,7 @@ bool isCoverWrapperDocument(const std::string& href) {
 // A reference made inside a document, resolved against the document's own folder; empty for none.
 std::string resolveInFolderOf(const std::string& docHref, const std::string_view ref) {
   if (ref.empty()) return {};
-  const size_t lastSlash = docHref.rfind('/');
-  std::string path = lastSlash == std::string::npos ? std::string{} : docHref.substr(0, lastSlash + 1);
-  path.append(ref);
-  return FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(path));
+  return FsHelpers::bookPathOf(std::string_view(docHref).substr(0, docHref.rfind('/') + 1), ref);
 }
 
 }  // namespace
@@ -162,6 +159,13 @@ bool Epub::findContentOpfFile(std::string* contentOpfFile) const {
   }
 
   *contentOpfFile = std::move(containerParser.fullPath);
+  // The path is an address, in which a space is "%20" (EPUB 3.3, 4.2.6.3.1.3). A book may give the archive's path as
+  // it is instead, so that one is looked for first.
+  size_t opfSize;
+  if (contentOpfFile->find('%') != std::string::npos && !getItemSize(*contentOpfFile, &opfSize)) {
+    std::string decoded = FsHelpers::bookPathOf({}, *contentOpfFile);
+    if (getItemSize(decoded, &opfSize)) *contentOpfFile = std::move(decoded);
+  }
   return true;
 }
 
@@ -382,14 +386,14 @@ std::string Epub::findCoverLandmark(const std::string& navHref) const {
     LOG_DBG("EBP", "Could not read nav document %s", navHref.c_str());
   }
   // The landmark names the cover page (often with a #fragment), now and then the picture itself.
-  return coverPictureOf(resolveInFolderOf(navHref, scanner->result()));
+  const std::string_view landmark = scanner->result();
+  return coverPictureOf(resolveInFolderOf(navHref, landmark.substr(0, landmark.find('#'))));
 }
 
 std::string Epub::coverPictureOf(const std::string& href) const {
   if (href.empty()) return {};
-  std::string target = href.substr(0, href.find('#'));
-  if (FsHelpers::hasJpgExtension(target) || FsHelpers::hasPngExtension(target)) return target;
-  return findCoverImageInDocument(target);
+  if (FsHelpers::hasJpgExtension(href) || FsHelpers::hasPngExtension(href)) return href;
+  return findCoverImageInDocument(href);
 }
 
 std::string Epub::findCoverImageInDocument(const std::string& docHref) const {
@@ -2660,6 +2664,7 @@ BookMetadataCache::TocEntry Epub::getTocItem(const int tocIndex) const {
 
   if (tocEntryMemoIndex_ != tocIndex) {
     tocEntryMemo_ = bookMetadataCache->getTocEntry(tocIndex);
+    tocEntryMemo_.anchor = FsHelpers::placeName(std::move(tocEntryMemo_.anchor));  // as the chapter's ids are kept
     tocEntryMemoIndex_ = tocIndex;
   }
   return tocEntryMemo_;
@@ -2908,7 +2913,7 @@ std::optional<Epub::PrintedPageEntry> Epub::findPrintedPageByLabel(int target) c
   streamPrintedPageEntries(getCachePath() + "/pagelist.bin",
                            [&](const std::string& href, const std::string& anchor, const std::string& label) {
                              if (const auto n = parseNumericPageLabel(label); n && *n == target) {
-                               match = PrintedPageEntry{href, anchor, label};
+                               match = PrintedPageEntry{href, FsHelpers::placeName(anchor), label};
                                return false;  // first match wins (file order)
                              }
                              return true;
@@ -2928,13 +2933,18 @@ int Epub::resolveLinkToSpineIndex(const std::string& href, const int fromSpineIn
   return resolveHrefToSpineIndex(href, base);
 }
 
+int Epub::getSpineIndexForPath(const std::string& path) const {
+  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return -1;
+  return bookMetadataCache->findSpineIndexByHref(path, true);
+}
+
 int Epub::resolveHrefToSpineIndex(const std::string& href, const std::string_view linkBase) const {
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return -1;
 
   // Split before decoding so escaped '#' characters in filenames stay part of the path.
   const size_t hashPos = href.find('#');
   const std::string rawTarget = hashPos != std::string::npos ? href.substr(0, hashPos) : href;
-  const std::string asWritten = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(rawTarget));
+  const std::string asWritten = FsHelpers::bookPathOf({}, rawTarget);
 
   // Same-file reference (anchor-only)
   if (asWritten.empty()) return -1;
@@ -2943,7 +2953,6 @@ int Epub::resolveHrefToSpineIndex(const std::string& href, const std::string_vie
   // The href within its document's folder, as the parser resolves an image's src. A spine href is a path from the
   // zip root, the OPF's folder included, as the folder is. "../b/ch.xhtml" in OEBPS/a/ch.xhtml once normalised to
   // "b/ch.xhtml", which names no spine item under OEBPS/, and the first ch.xhtml of the spine (OEBPS/a/'s) won.
-  const std::string target =
-      FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(std::string(linkBase).append(rawTarget)));
+  const std::string target = FsHelpers::bookPathOf(linkBase, rawTarget);
   return bookMetadataCache->findSpineIndexByHref(target, true, asWritten);
 }

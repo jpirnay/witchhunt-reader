@@ -18,7 +18,7 @@ class ChapterPageList {
   // The label of the first entry without an id: the printed page that starts where the file does. Empty for none.
   const std::string& startLabel() const { return startLabel_; }
 
-  // The label of the printed page that starts at `id`; false for none.
+  // The label of the printed page that starts at `id`, spelled as FsHelpers::placeName() gives it; false for none.
   bool find(const std::string& id, std::string& label);
 
  private:

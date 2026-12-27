@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -1221,23 +1222,102 @@ TEST_F(BidiLayout, ACloserGoesInPastTheHeldControlsCap) {
 
 TEST_F(BidiLayout, AParagraphEndSpendsTheOpenMarkup) {
   // An isolate open where its paragraph ends closes with it: a block inside the span is a paragraph of its own (CSS
-  // wraps no block in an inline's isolate), and it gets no PDI for an isolate it does not hold. ("ghi" joins the inner
-  // block's line, as text after a </p> does.)
-  const std::pair<const char*, size_t> cases[] = {
-      {"<div><span dir=\"rtl\">abc<p>def</p>ghi</span></div>", 2},
-      {"<div dir=\"rtl\">שלום <span dir=\"ltr\">one 1.<p dir=\"rtl\">mid</p>two 2.</span> עולם</div>", 2},
+  // wraps no block in an inline's isolate), and it gets no PDI for an isolate it does not hold. The text after the
+  // block is a paragraph too, and in the span again: it lays out as its twin, which closes the span before the block
+  // and opens it anew after it.
+  const std::pair<const char*, const char*> cases[] = {
+      {"<div><span dir=\"rtl\">abc<p>def</p>ghi 1.</span></div>",
+       "<div><span dir=\"rtl\">abc</span><p dir=\"rtl\">def</p><span dir=\"rtl\">ghi 1.</span></div>"},
+      {"<div dir=\"rtl\">שלום <span dir=\"ltr\">one 1.<p dir=\"rtl\">mid</p>two 2.</span> עולם</div>",
+       "<div dir=\"rtl\">שלום <span dir=\"ltr\">one 1.</span><p dir=\"rtl\">mid</p><span dir=\"ltr\">two 2.</span> "
+       "עולם</div>"},
+      {"<div style=\"unicode-bidi: bidi-override; direction: rtl\">abc<p>def</p>ghi jkl</div>",
+       "<div dir=\"rtl\"><bdo dir=\"rtl\">abc</bdo><p>def</p><bdo dir=\"rtl\">ghi jkl</bdo></div>"},
   };
-  for (const auto& [body, lineCount] : cases) {
+  for (const auto& [body, twin] : cases) {
     const std::string out = dump("", document(body), bookAlignment());
     const auto lines = parseLines(out);
-    ASSERT_EQ(lineCount, lines.size()) << out;
-    for (size_t i = 0; i < lines.size(); ++i) {
+    ASSERT_EQ(3u, lines.size()) << out;
+    EXPECT_EQ(positions(parseLines(dump("", document(twin), bookAlignment()))), positions(lines)) << out;
+    for (const size_t i : {0, 1}) {
       std::string text;
       for (const Word& word : lines[i].words) text += word.text;
-      // The span's opener goes out with its first line's paragraph.
-      EXPECT_EQ(i == 0 ? 1u : 0u, occurrences(text, kLri) + occurrences(text, kRli)) << body << " line " << i;
+      EXPECT_LE(occurrences(text, kLri) + occurrences(text, kRli), 1 - i) << body << " line " << i;
       EXPECT_EQ(0u, occurrences(text, kPdi)) << body << " line " << i;
     }
+  }
+}
+
+TEST_F(BidiLayout, AnOpenElementsMarkupGoesIntoNoBlockInIt) {
+  // An override holds for the lines its element has of its own, not for those of a block in it: neither for the block's
+  // first text nor for what follows a block or a <br> in there. After that block it goes on, past a <br> too. Each lays
+  // out as its twin, which has the element's direction and closes the override before the block.
+  const std::string rtl = "<bdo dir=\"rtl\">";
+  const std::string inner = "x y<p>mid</p>loose one<br/>loose two";
+  const std::string block = "<div dir=\"rtl\">" + inner + "</div>";
+  const std::string table = "<table><tr><td>cell</td></tr></table>";
+  const std::pair<std::string, std::string> cases[] = {
+      {"<div style=\"unicode-bidi: bidi-override; direction: rtl\"><div>" + inner + "</div></div>", block},
+      {rtl + "<div>" + inner + "</div></bdo>", block},
+      {"<div dir=\"rtl\">" + rtl + "<section>" + inner + "</section></bdo></div>",
+       "<div dir=\"rtl\"><section>" + inner + "</section></div>"},
+      {rtl + "one two<div>" + inner + "</div>three four</bdo>",
+       rtl + "one two</bdo>" + block + rtl + "three four</bdo>"},
+      {"<div dir=\"rtl\">" + rtl + "one two" + table + "three four</bdo></div>",
+       "<div dir=\"rtl\">" + rtl + "one two</bdo>" + table + rtl + "three four</bdo></div>"},
+      {rtl + "one two" + block + "<br/>three four</bdo>",
+       rtl + "one two</bdo>" + block + "<br/>" + rtl + "three four</bdo>"},
+  };
+  const auto drawn = [this](const std::string& body) {
+    std::vector<std::string> out;
+    for (const Line& line : parseLines(dump("", document(body), bookAlignment()))) {
+      std::string& text = out.emplace_back(std::to_string(line.y));
+      for (const Word& word : line.words) {
+        text += " " + std::to_string(word.x) + ":" + (word.display.empty() ? word.text : word.display);
+      }
+    }
+    return out;
+  };
+  for (const auto& [body, twin] : cases) {
+    const std::vector<std::string> lines = drawn(body);
+    EXPECT_GE(lines.size(), 2u) << body;
+    EXPECT_EQ(drawn(twin), lines) << body;
+  }
+}
+
+TEST_F(BidiLayout, TextStraightInAContainerTakesItsDirection) {
+  // A <section> and its like start a block of their own, whose text ran from left to right whatever the dir on it or
+  // around it: a line of two scripts read in the wrong order. It lays out as a <div>'s does.
+  const std::string css = "section, article, aside, main, ul, ol, div { margin: 0; padding: 0 }\n";
+  const std::string text = "one שלום.";
+  const auto drawn = [&](const std::string& body) {
+    std::string out;
+    for (const Line& line : parseLines(dump(css, document(body), bookAlignment()))) {
+      out += std::to_string(line.y);
+      for (const Word& word : line.words) {
+        out += " " + std::to_string(word.x) + ":" + (word.display.empty() ? word.text : word.display);
+      }
+      out += "|";
+    }
+    return out;
+  };
+  for (const std::string name : {"section", "article", "aside", "main", "ul", "ol"}) {
+    const auto around = [&text](const std::string& tag, const std::string& attributes) {
+      return "<" + tag + attributes + ">" + text + "</" + tag + ">";
+    };
+    const std::function<std::string(const std::string&)> cases[] = {
+        // its own dir, the inherited one, one of its own against that, dir="auto"
+        [&](const std::string& tag) { return "<p>zero</p>" + around(tag, " dir=\"rtl\"") + "<p>end</p>"; },
+        [&](const std::string& tag) { return "<div dir=\"rtl\"><p>zero</p>" + around(tag, "") + "</div>"; },
+        [&](const std::string& tag) { return "<div dir=\"rtl\"><p>zero</p>" + around(tag, " dir=\"ltr\"") + "</div>"; },
+        [&](const std::string& tag) {
+          return "<div dir=\"rtl\"><p>zero</p>" + around(tag, " dir=\"auto\"") + "</div>";
+        },
+        // no dir at all, and none left behind by an empty one
+        [&](const std::string& tag) { return "<p>zero</p>" + around(tag, ""); },
+        [&](const std::string& tag) { return "<" + tag + " dir=\"rtl\"></" + tag + "><p>" + text + "</p>"; },
+    };
+    for (const auto& body : cases) EXPECT_EQ(drawn(body(name)), drawn(body("div"))) << body(name);
   }
 }
 
