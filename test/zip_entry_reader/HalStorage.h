@@ -45,7 +45,8 @@ class HalFile : public Print {
         entries_(std::move(o.entries_)),
         next_(o.next_),
         dirPath_(std::move(o.dirPath_)),
-        cipher_(std::move(o.cipher_)) {
+        cipher_(std::move(o.cipher_)),
+        unreadable_(o.unreadable_) {
     o.fp_ = nullptr;
     o.hasImpl_ = false;
     o.isDir_ = false;
@@ -68,6 +69,7 @@ class HalFile : public Print {
       next_ = o.next_;
       dirPath_ = std::move(o.dirPath_);
       cipher_ = std::move(o.cipher_);
+      unreadable_ = o.unreadable_;
       o.fp_ = nullptr;
       o.hasImpl_ = false;
       o.isDir_ = false;
@@ -94,6 +96,7 @@ class HalFile : public Print {
     hasImpl_ = true;
     ++opens;
     fp_ = fopen(path.c_str(), "rb");
+    unreadable_ = !failReadsOf.empty() && std::filesystem::path(path).filename() == failReadsOf;
     applyStdioPolicy(fp_);
     if (fp_ && trackOpenPaths) openPaths[fp_] = path;
     // SdFat reads the stamp from the directory entry the open found.
@@ -180,6 +183,8 @@ class HalFile : public Print {
   // The same for one read only: the first read starting at or past this offset fails, and the
   // hook turns itself off -- a single bad sector, with everything after it readable again.
   static inline long failOneReadFrom = -1;
+  // Every read of the file of this name fails, in the handles opened for reading while it is set. Empty turns it off.
+  static inline std::string failReadsOf;
   // Every read that starts exactly at this offset fails, reads elsewhere do not: hits one known
   // record (a ZIP entry's data) even when the reader visits later offsets first (the central
   // directory at the end of the archive). -1 turns it off.
@@ -235,7 +240,7 @@ class HalFile : public Print {
 
   int read(void* buf, size_t n) {
     ++calls;
-    if (!fp_) return -1;
+    if (!fp_ || unreadable_) return -1;
     if (failReadsFrom >= 0 && ftell(fp_) >= failReadsFrom) return -1;
     if (failReadAt >= 0 && ftell(fp_) == failReadAt) {
       if (failReadAtTimes > 0 && --failReadAtTimes == 0) {
@@ -470,6 +475,7 @@ class HalFile : public Print {
   size_t next_ = 0;
   std::string dirPath_;
   std::unique_ptr<cache_cipher::CipherStream> cipher_;
+  bool unreadable_ = false;  // see failReadsOf
 
   // An enciphered file's header, which sizes, positions and seeks leave out.
   size_t header() const { return cipher_ ? cache_cipher::kHeaderBytes : 0; }
@@ -639,7 +645,11 @@ class HalStorage {
     std::error_code ec;
     return std::filesystem::remove(path, ec) && !ec;
   }
+  // Test fault injection: after this many renames more, every one fails, until reset to -1.
+  static inline int failRenamesAfter = -1;
   bool rename(const char* oldPath, const char* newPath) {
+    if (failRenamesAfter == 0) return false;
+    if (failRenamesAfter > 0) --failRenamesAfter;
     folders_.forget(oldPath);
     folders_.forget(newPath);
     std::error_code ec;

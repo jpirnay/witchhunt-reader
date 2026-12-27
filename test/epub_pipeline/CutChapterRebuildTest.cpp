@@ -1066,6 +1066,155 @@ TEST(ABuildThatComesToLess, AListingCutShortSaysNothingAboutTheFile) {
   EXPECT_TRUE(section->loadSectionFile(pages()));
 }
 
+// A read or a seek the card refuses while the chapter is loaded says nothing about its file. It was removed as one of
+// another layout, and where the build after it failed too, there was nothing left to read.
+TEST(ABuildThatComesToLess, AFileTheCardDoesNotGiveIsNotRemoved) {
+  Book book("load_error");
+  ASSERT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  const auto files = book.sectionFiles();
+  const fs::path path = book.sectionPath(files.front());
+  const std::string before = bytesOf(path);
+  int refused = 0;
+  for (long at = 0; at < static_cast<long>(before.size()); ++at) {
+    HalFile::failReadAt = at;
+    HalFile::failReadAtTimes = 1;
+    const bool loaded = book.section()->loadSectionFile(pages());
+    refused += loaded ? 0 : 1;
+    ASSERT_EQ(book.sectionFiles(), files) << "a read refused at " << at;
+  }
+  HalFile::failReadAt = -1;
+  HalFile::failReadAtTimes = -1;
+  EXPECT_GT(refused, 20) << "the fields of the header and the pages' places";
+
+  std::vector<size_t> seeks;
+  HalFile::seekLog = &seeks;
+  ASSERT_TRUE(book.section()->loadSectionFile(pages()));
+  HalFile::seekLog = nullptr;
+  ASSERT_FALSE(seeks.empty());
+  for (const size_t at : seeks) {
+    HalFile::failSeekAt = static_cast<long>(at);
+    book.section()->loadSectionFile(pages());
+    HalFile::failSeekAt = -1;
+    ASSERT_EQ(book.sectionFiles(), files) << "a seek refused to " << at;
+  }
+  EXPECT_TRUE(bytesOf(path) == before);
+  EXPECT_TRUE(book.section()->loadSectionFile(pages()));
+}
+
+// One that was read and is wrong goes, as before: another format's, and one that ends in its header or its table.
+TEST(ABuildThatComesToLess, AFileThatIsWrongIsRemoved) {
+  Book book("wrong_file");
+  ASSERT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  const fs::path path = book.sectionPath(book.sectionFiles().front());
+  const std::string whole = bytesOf(path);
+  std::string other = whole;
+  other[0] = static_cast<char>(other[0] + 1);
+  for (const std::string& wrong : {other, std::string(), whole.substr(0, 10), whole.substr(0, whole.size() / 2)}) {
+    SCOPED_TRACE(wrong.size());
+    std::ofstream(path, std::ios::binary) << wrong;
+    EXPECT_FALSE(book.section()->loadSectionFile(pages()));
+    EXPECT_TRUE(book.sectionFiles().empty());
+  }
+}
+
+// A file the card gives nothing of may still be the whole chapter: only a build that is that too takes its place. What
+// a lesser one has is shown all the same, from beside it.
+TEST(ABuildThatComesToLess, BesideAFileThatCannotBeRead) {
+  Book book("unread_file");
+  ASSERT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  const auto files = book.sectionFiles();
+  const fs::path path = book.sectionPath(files.front());
+  const std::string before = bytesOf(path);
+
+  HalFile::failReadsOf = files.front();
+  for (const bool discarded : {true, false}) {
+    const auto section = book.section();
+    EXPECT_FALSE(section->loadSectionFile(pages()));
+    tableCellTextsLeft() = 0;
+    EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    tableCellTextsLeft() = SIZE_MAX;
+    EXPECT_GT(section->pageCount, 2);
+    EXPECT_NE(lastWord(*section), "no page");
+    EXPECT_EQ(book.sectionFiles().size(), 2u);
+    if (discarded) {
+      section->discardBuild();
+      EXPECT_EQ(book.sectionFiles(), files);
+    }
+    EXPECT_TRUE(bytesOf(path) == before);
+  }
+  HalFile::failReadsOf.clear();
+  {
+    const auto section = book.section();
+    ASSERT_TRUE(section->loadSectionFile(pages())) << "the card gives it again";
+    EXPECT_EQ(lastWord(*section), "end");
+  }
+  // For good, that file is worth nothing: the next whole chapter clears it away, and what was left beside it.
+  HalFile::failReadsOf = files.front();
+  EXPECT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  HalFile::failReadsOf.clear();
+  EXPECT_EQ(book.sectionFiles(), files);
+  const auto section = book.section();
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_EQ(lastWord(*section), "end");
+}
+
+// The new file cannot take its place: the card refuses the first move, the second, or the way back as well.
+TEST(ABuildThatComesToLess, OneTheCardDoesNotMoveIsReadWhereItIs) {
+  for (const int moves : {0, 1}) {
+    SCOPED_TRACE(moves);
+    Book book("no_move_" + std::to_string(moves));
+    const uint16_t cutPages = book.buildCut();
+    const auto files = book.sectionFiles();
+    {
+      const auto section = book.section();
+      HalStorage::failRenamesAfter = moves;
+      EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+      HalStorage::failRenamesAfter = -1;
+      EXPECT_GT(section->pageCount, cutPages);
+      EXPECT_EQ(lastWord(*section), "end");
+    }
+    // The next build comes to nothing, and what was there before is there again.
+    const auto later = book.section();
+    later->loadSectionFile(pages());
+    later->dropLayout();
+    sectionSetupFaults().refuseParser = true;
+    EXPECT_FALSE(later->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    sectionSetupFaults().refuseParser = false;
+    EXPECT_EQ(book.sectionFiles(), files);
+    ASSERT_TRUE(later->loadSectionFile(pages()));
+    EXPECT_EQ(later->pageCount, cutPages);
+  }
+}
+
+// With the book's style and without it a page holds more or less text: the one that got further is not the one with
+// more pages.
+TEST(ABuildThatComesToLess, OfTwoCutLayoutsTheOneWithMoreTextStays) {
+  const auto spaced = [](const char* tag, const int count) {
+    std::string out;
+    for (int i = 0; i < count; ++i) {
+      out += "<p style=\"margin-bottom: 90px\">" + std::string(tag) + std::to_string(i) + "</p>\n";
+    }
+    return out;
+  };
+  Book book("more_text", spaced("lead", kLeadParagraphs) + kTable + spaced("tail", 8) + kTable + "<p>end</p>\n");
+  const uint16_t styledPages = book.buildCut(withStyle());
+  const auto styled = book.sectionFiles();
+  const auto section = book.section();
+  {
+    const HostLargestFreeBlock tight(kNoRoomForStyle);
+    tableCellTextsLeft() = kCellsPerTable;
+    EXPECT_TRUE(section->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
+    tableCellTextsLeft() = SIZE_MAX;
+  }
+  ASSERT_LT(section->pageCount, styledPages) << "the fixture's style must take more pages for less text";
+  EXPECT_EQ(book.sectionFiles().size(), 1u);
+  EXPECT_NE(book.sectionFiles(), styled);
+  const auto later = book.section();
+  ASSERT_TRUE(later->loadSectionFile(withStyle()));
+  EXPECT_TRUE(later->isEmbeddedStyleFallback());
+  EXPECT_EQ(lastWord(*later).substr(0, 4), "tail");
+}
+
 // The reader walked out of the chapter while it was built again, or that build came to less: it is still owed one,
 // though it has had its turn. Not where what is there now lacks nothing.
 TEST(ChapterRebuildsOwed, UntilABuildHasComeToItsEnd) {

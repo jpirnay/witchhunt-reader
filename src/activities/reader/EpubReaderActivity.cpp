@@ -2383,6 +2383,11 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
         step = backgroundSection_->stepSectionBuild(makeSectionBuildParams(), BG_BUILD_BUDGET_MS);
       }
       checkHeapIntegrity("after_b_slice");
+      // For a build that comes to nothing. Where the chapter has a file without the book's style, that counts as tried
+      // from then on: the look-ahead would begin it again from every chapter before it. The reader's entry still does.
+      const auto noteStyleTry = [this] {
+        if (backgroundSection_->loadSectionFile(makeSectionBuildParams())) backgroundSection_->noteStyleTry();
+      };
       if (step == Section::BuildStep::More) {
         // Heap can drop after the WaitHeap gate passed (an interleaved page render allocates).
         // The moment the CSS resolver starts skipping lookups the result is doomed to be
@@ -2392,6 +2397,7 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
           LOG_INF("ERS", "Background build spine=%d css-degrading mid-build; aborting early for foreground rebuild",
                   targetSpine);
           backgroundSection_->abortSectionBuild();
+          noteStyleTry();
           backgroundSection_.reset();
           endBackgroundBorrow();  // no build left to discard; just hands the block back
           backgroundBuildPercent_ = -1;
@@ -2429,6 +2435,7 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
                   "next chapter",
                   targetSpine, reason);
           backgroundSection_->discardBuild();
+          noteStyleTry();
           backgroundSection_.reset();
           backgroundPausedForChapter_ = true;
         } else {
@@ -2461,6 +2468,7 @@ void EpubReaderActivity::stepBackgroundSectionBuild() {
         }
       } else {
         LOG_ERR("ERS", "Background build spine=%d failed; look-ahead paused until the next chapter", targetSpine);
+        noteStyleTry();
         backgroundSection_.reset();
         backgroundPausedForChapter_ = true;
       }

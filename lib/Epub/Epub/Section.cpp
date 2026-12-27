@@ -361,50 +361,6 @@ constexpr uint8_t kStatusCutForHeap = 1 << 7;
 // variant's name; one that a power cut left goes at the chapter's next build (evictOldVariants).
 constexpr char kRebuildSuffix[] = ".new";
 
-// A layout on the card, by what its header says: how much of the chapter it is.
-struct KeptLayout {
-  uint16_t pages = 0;
-  uint8_t status = 0;
-
-  bool whole() const { return (status & kStatusParseComplete) != 0; }
-  // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
-  // says whether the style was tried.
-  uint8_t losses(const bool withStyle) const {
-    constexpr uint8_t kLosses = kStatusImageHeaderDegraded | kStatusTableRowDegraded | kStatusShapingDegraded;
-    return status & (withStyle ? kLosses | kStatusCssDegraded : kLosses);
-  }
-  // Whether this one, just built, is no worse a chapter than `there`. One the heap cut at the same page is: it would
-  // ask for the build again that `there` may have had (kStatusCutForHeap).
-  bool mayReplace(const KeptLayout& there, const bool withStyle) const {
-    if (!there.whole()) {
-      return whole() || pages > there.pages || (pages == there.pages && (status & kStatusCutForHeap) == 0);
-    }
-    return whole() && (losses(withStyle) & ~there.losses(withStyle)) == 0;
-  }
-};
-
-// The layout at `path`; none where there is no file, one of another format, or one without a page. A file that is there
-// and cannot be read is taken for a whole one, which only a whole one replaces.
-std::optional<KeptLayout> keptLayoutAt(const std::string& path) {
-  constexpr KeptLayout kUnread{UINT16_MAX, kStatusParseComplete};
-  FsFile in;
-  if (!Storage.openFileForRead("SCT", path, in)) {
-    if (Storage.lookUp(path.c_str()) == HalStorage::Found::No) return std::nullopt;
-    return kUnread;
-  }
-  uint8_t version = 0;
-  KeptLayout kept;
-  if (in.read(&version, sizeof(version)) != static_cast<int>(sizeof(version))) return kUnread;
-  if (version != SECTION_FILE_VERSION) return std::nullopt;
-  if (!in.seek(header::kParseComplete) ||
-      in.read(&kept.status, sizeof(kept.status)) != static_cast<int>(sizeof(kept.status)) ||
-      in.read(&kept.pages, sizeof(kept.pages)) != static_cast<int>(sizeof(kept.pages))) {
-    return kUnread;
-  }
-  if (kept.pages == 0) return std::nullopt;
-  return kept;
-}
-
 bool endsWith(const char* text, const size_t len, const char* suffix) {
   const size_t n = strlen(suffix);
   return len >= n && strcmp(text + len - n, suffix) == 0;
@@ -418,6 +374,61 @@ bool endsWith(const char* text, const size_t len, const char* suffix) {
 constexpr uint32_t PARAGRAPH_LUT_ENTRY_SIZE = sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint16_t);
 inline uint32_t paragraphLutEntryOffset(uint32_t lutStart, uint16_t page) {
   return lutStart + page * PARAGRAPH_LUT_ENTRY_SIZE;
+}
+
+// A layout on the card, by what its file says: how much of the chapter it is.
+struct KeptLayout {
+  uint16_t pages = 0;
+  uint8_t status = 0;
+  uint32_t reach = 0;   // the visible text before its last page; of a whole one it is not asked for
+  bool unread = false;  // there is a file, and the card does not give what it says
+
+  bool whole() const { return (status & kStatusParseComplete) != 0; }
+  // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
+  // says whether the style was tried.
+  uint8_t losses(const bool withStyle) const {
+    constexpr uint8_t kLosses = kStatusImageHeaderDegraded | kStatusTableRowDegraded | kStatusShapingDegraded;
+    return status & (withStyle ? kLosses | kStatusCssDegraded : kLosses);
+  }
+  // Whether this one, just built, is no worse a chapter than `there`. Only one that nothing is better than takes the
+  // place of an unread one. Of two that are cut short, the text tells which got further: with the book's style and
+  // without it a page holds more or less of it. One the heap cut at the same place is worse: it would ask for the build
+  // again that `there` may have had (kStatusCutForHeap).
+  bool mayReplace(const KeptLayout& there, const bool withStyle) const {
+    if (there.unread) return whole() && losses(withStyle) == 0;
+    if (there.whole()) return whole() && (losses(withStyle) & ~there.losses(withStyle)) == 0;
+    if (whole()) return true;
+    if (reach != there.reach) return reach > there.reach;
+    return pages > there.pages || (pages == there.pages && (status & kStatusCutForHeap) == 0);
+  }
+};
+
+// The layout at `path`; none where there is no file, one of another format or cut off itself, or one without a page.
+std::optional<KeptLayout> keptLayoutAt(const std::string& path) {
+  KeptLayout unread;
+  unread.unread = true;
+  FsFile in;
+  if (!Storage.openFileForRead("SCT", path, in)) {
+    if (Storage.lookUp(path.c_str()) == HalStorage::Found::No) return std::nullopt;
+    return unread;
+  }
+  const uint32_t size = in.size();
+  if (size < header::kSize) return std::nullopt;
+  const auto get = [&in](const uint32_t at, auto& value) {
+    return in.seek(at) && in.read(&value, sizeof(value)) == static_cast<int>(sizeof(value));
+  };
+  uint8_t version = 0;
+  if (!get(header::kVersion, version)) return unread;
+  if (version != SECTION_FILE_VERSION) return std::nullopt;
+  KeptLayout kept;
+  if (!get(header::kParseComplete, kept.status) || !get(header::kPageCount, kept.pages)) return unread;
+  if (kept.pages == 0) return std::nullopt;
+  if (kept.whole()) return kept;
+  uint32_t table = 0;
+  if (!get(header::kParagraphLut, table)) return unread;
+  const uint32_t last = paragraphLutEntryOffset(table + sizeof(uint16_t), kept.pages - 1);
+  if (table != 0 && last < size && size - last >= PARAGRAPH_LUT_ENTRY_SIZE && !get(last, kept.reach)) return unread;
+  return kept;
 }
 }  // namespace
 
@@ -1073,11 +1084,24 @@ bool Section::loadSectionFile(const BuildParams& p) {
   // The variant actually opened: the requested one, or the no-CSS one it falls back to.
   uint32_t openedHash = fileKey(propertyHash);
   layoutFingerprint_ = 0;
-  // A cache that does not load is removed; clearCache() leaves a fresh section's request, so this one's is put back.
+  // A file that is not this layout's is removed; clearCache() leaves a fresh section's request, so this one's is put
+  // back.
   const auto refuse = [this, &p] {
     clearCache();  // closes file before removal
     request_ = p.verticalText;
     return false;
+  };
+  // One the card does not give is not a wrong one. It stays, for the next load or for a whole build to replace.
+  const auto leave = [this, &p] {
+    LOG_ERR("SCT", "spine=%d: the card does not give the section file; it stays", spineIndex);
+    dropLayout();
+    request_ = p.verticalText;
+    return false;
+  };
+  bool given = true;  // no read so far was refused; what a file that ends too early is short of reads as 0
+  const auto get = [this, &given](auto& value) {
+    value = {};
+    given = given && file.read(&value, sizeof(value)) >= 0;
   };
 
   bool usingEmbeddedStyleFallback = false;
@@ -1106,7 +1130,8 @@ bool Section::loadSectionFile(const BuildParams& p) {
   // Match parameters
   {
     uint8_t version;
-    serialization::readPod(file, version);
+    get(version);
+    if (!given) return leave();
     if (version != SECTION_FILE_VERSION) {
       LOG_ERR("SCT", "Deserialization failed: Unknown version %u", version);
       return refuse();
@@ -1124,19 +1149,20 @@ bool Section::loadSectionFile(const BuildParams& p) {
     uint8_t fileVerticalText;
     bool fileCodeStyle;
     uint8_t fileStatus;
-    serialization::readPod(file, fileFontId);
-    serialization::readPod(file, fileLineCompression);
-    serialization::readPod(file, fileExtraParagraphSpacing);
-    serialization::readPod(file, fileParagraphAlignment);
-    serialization::readPod(file, fileViewportWidth);
-    serialization::readPod(file, fileViewportHeight);
-    serialization::readPod(file, fileHyphenationEnabled);
-    serialization::readPod(file, fileEmbeddedStyle);
-    serialization::readPod(file, fileBionicReadingEnabled);
-    serialization::readPod(file, fileImageRendering);
-    serialization::readPod(file, fileVerticalText);
-    serialization::readPod(file, fileCodeStyle);
-    serialization::readPod(file, fileStatus);
+    get(fileFontId);
+    get(fileLineCompression);
+    get(fileExtraParagraphSpacing);
+    get(fileParagraphAlignment);
+    get(fileViewportWidth);
+    get(fileViewportHeight);
+    get(fileHyphenationEnabled);
+    get(fileEmbeddedStyle);
+    get(fileBionicReadingEnabled);
+    get(fileImageRendering);
+    get(fileVerticalText);
+    get(fileCodeStyle);
+    get(fileStatus);
+    if (!given) return leave();
 
     const bool embeddedStyleMatches =
         (p.embeddedStyle == fileEmbeddedStyle) || (usingEmbeddedStyleFallback && !fileEmbeddedStyle);
@@ -1161,7 +1187,8 @@ bool Section::loadSectionFile(const BuildParams& p) {
     vertical_ = (fileStatus & kStatusVertical) != 0;
   }
 
-  serialization::readPod(file, pageCount);
+  get(pageCount);
+  if (!given) return leave();
 
   // Sanity check: same upper bound used by TextBlock::deserialize for word count
   if (pageCount > 10000) {
@@ -1171,9 +1198,11 @@ bool Section::loadSectionFile(const BuildParams& p) {
 
   // Load LUT into memory (file is now positioned at the lutOffset field)
   uint32_t lutOffset;
-  serialization::readPod(file, lutOffset);
+  get(lutOffset);
+  if (!given) return leave();
   lutFileOffset_ = 0;
   if (!file.seek(lutOffset)) {
+    if (lutOffset < file.size()) return leave();
     LOG_ERR("SCT", "Deserialization failed: seek to LUT offset %u failed", lutOffset);
     return refuse();
   }
@@ -1189,7 +1218,8 @@ bool Section::loadSectionFile(const BuildParams& p) {
   } else {
     for (uint16_t i = 0; i < pageCount; ++i) {
       uint32_t pos = 0;
-      serialization::readPod(file, pos);
+      get(pos);
+      if (!given) return leave();
       if (pos < header::kSize || pos >= lutOffset) {
         LOG_ERR("SCT", "Deserialization failed: LUT entry %u out of range [%u, %u)", pos, header::kSize, lutOffset);
         return refuse();
@@ -1321,10 +1351,10 @@ void Section::noteUnreadablePage() {
 }
 
 void Section::discardBuild() {
-  if (replacedFile_) {
-    dropLayout();
-  } else {
+  if (madeFile_) {
     clearCache();
+  } else {
+    dropLayout();
   }
 }
 
@@ -1868,7 +1898,6 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   const uint32_t fileHash = fileKey(st.propertyHash);
   filePath = preview_ != nullptr ? getPreviewFilePath() : getSectionFilePath(fileHash);
   layoutFingerprint_ = layoutFingerprintOf(fileHash);
-  replacedFile_ = false;
   carriesHeading_ = st.carry.spine >= 0;
 
   st.localPath = epub->getSpineItem(spineIndex).href;
@@ -2947,7 +2976,8 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 }
 
 bool Section::keepBuild(const BuildState& st, const uint8_t status) {
-  const KeptLayout built{pageCount, status};
+  const auto& pageStarts = st.visitor->getParagraphLutPerPage();
+  const KeptLayout built{pageCount, status, pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset};
   std::optional<KeptLayout> better;
 
   // The chapter in the other of the two layouts, with the book's style or without. The one with it is loaded first: cut
@@ -2962,29 +2992,42 @@ bool Section::keepBuild(const BuildState& st, const uint8_t status) {
     }
     std::string other = getSectionFilePath(carriesHeading_ ? carryingHash(hash) : hash);
     const auto there = keptLayoutAt(other);
-    if (there && !built.mayReplace(*there, /*withStyle=*/false)) better = there;
-    if (st.styleLeftOut) styled = std::move(other);
+    const bool unread = there && there->unread;  // under another name than this one, so both stay
+    if (there && !unread && !built.mayReplace(*there, /*withStyle=*/false)) better = there;
+    if (st.styleLeftOut && !unread) styled = std::move(other);
   }
 
   const std::string path =
       st.beside ? filePath.substr(0, filePath.size() - (sizeof(kRebuildSuffix) - 1)) : std::string();
-  if (st.beside && !better) {
+  bool moves = st.beside && !better;
+  if (moves) {
     const auto there = keptLayoutAt(path);
-    if (there && !built.mayReplace(*there, st.params.embeddedStyle)) better = there;
+    moves = !there || built.mayReplace(*there, st.params.embeddedStyle);
+    if (!moves && !there->unread) better = there;
   }
-  if (!better && (!st.beside || FileReplace::replaceOwn(filePath.c_str(), path.c_str()))) {
-    if (st.beside) {
-      filePath = path;
-      replacedFile_ = true;
-    }
-    if (!styled.empty() && Storage.remove(styled.c_str())) replacedFile_ = true;
+  if (better) {
+    LOG_INF("SCT", "spine=%d: built, not kept (pages=%u status=%02x); what was there stays (pages=%u status=%02x)",
+            spineIndex, static_cast<unsigned>(built.pages), static_cast<unsigned>(built.status),
+            static_cast<unsigned>(better->pages), static_cast<unsigned>(better->status));
+    Storage.remove(filePath.c_str());
+    return false;
+  }
+
+  if (moves && FileReplace::replaceOwn(filePath.c_str(), path.c_str())) {
+    filePath = path;
+  } else {
+    madeFile_ = true;
+  }
+  if (st.beside && madeFile_) {
+    // What is there may be more than this build has, or did not make room for it. Its pages are all there is to show,
+    // and are read from where they are until the chapter's next build.
+    LOG_ERR("SCT", "spine=%d: the card does not give or move the file there was; it stays, with the new one beside it",
+            spineIndex);
+    if (moves) FileReplace::recover(path.c_str());
     return true;
   }
-  LOG_INF("SCT", "spine=%d: built, not kept (pages=%u status=%02x); what was there stays (pages=%u status=%02x)",
-          spineIndex, static_cast<unsigned>(built.pages), static_cast<unsigned>(built.status),
-          static_cast<unsigned>(better ? better->pages : 0), static_cast<unsigned>(better ? better->status : 0));
-  Storage.remove(filePath.c_str());
-  return false;
+  if (!styled.empty() && Storage.remove(styled.c_str())) madeFile_ = false;
+  return true;
 }
 
 bool Section::createSectionFile(const BuildParams& p, const std::function<void(int)>& progressFn,
@@ -3153,6 +3196,7 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
       return BuildStep::Done;
     }
     nothingThere_ = false;
+    madeFile_ = false;
     if (!skipEviction && preview_ == nullptr) {
       evictOldVariants(params);
     }

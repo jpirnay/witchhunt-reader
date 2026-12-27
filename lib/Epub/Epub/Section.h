@@ -116,8 +116,9 @@ class Section {
   // Between a build's sweep (evictOldVariants()) and its end: the card has no file of this chapter in the layout asked
   // for, with the book's style or without. False too when nobody looked.
   bool nothingThere_ = false;
-  // The last build's file has taken the place of one that was there (keepBuild()).
-  bool replacedFile_ = false;
+  // The last build left a file where there was none, or beside one that stays (keepBuild()): discardBuild() may remove
+  // it. Said for that alone, as after a load or a build that failed `filePath` can name a file that is to stay.
+  bool madeFile_ = false;
 
   // Changes the status byte of the loaded file on the card. False when the card does not take it.
   bool markFile(uint8_t set, uint8_t clear);
