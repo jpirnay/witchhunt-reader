@@ -214,6 +214,22 @@ TEST_F(TableLinks, ARowSetAsParagraphsKeepsEachWithItsCell) {
   expectEachWhereItIsDrawn(72);
 }
 
+// Such text is a paragraph of its own outside a table, and in a cell set as paragraphs goes on with the cell's.
+TEST_F(TableLinks, TextAfterAClosedBlockKeepsThemToo) {
+  int n = 0;
+  const auto loose = [&n] {
+    n += 3;
+    return "<div><p>" + words(8) + link(n - 3) + "</p>" + link(n - 2) + " " + words(20) + link(n - 1) + "</div>";
+  };
+  std::string body;
+  for (int i = 0; i < 30; ++i) body += loose();
+  body += "<table><tr>";
+  for (int cell = 0; cell < 9; ++cell) body += "<td>" + loose() + "</td>";
+  layOut(body + "</tr></table>" + loose());
+  EXPECT_GT(pageCount, 5);
+  expectEachWhereItIsDrawn(n);
+}
+
 // Old books set a whole chapter in a table of one cell, with a paragraph after the other or one without an end.
 TEST_F(TableLinks, ACellOverManyPagesKeepsEachWithItsWords) {
   std::string body = "<table><tr><td>";
