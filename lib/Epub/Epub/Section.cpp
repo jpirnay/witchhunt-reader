@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 165;  // v165: each page of a table lists the links of its rows;
+constexpr uint8_t SECTION_FILE_VERSION = 166;  // v166: an id is on the page of the text or the picture behind it, and
+                                               // a linked picture has its link on its own page;
+                                               // v165: each page of a table lists the links of its rows;
                                                // a cell has the lines the book gives it (<br>, blocks, a <pre>);
                                                // v164: text after a closed block, without a tag of its
                                                // own, is a paragraph of the element around it;
