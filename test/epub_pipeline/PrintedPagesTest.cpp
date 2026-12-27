@@ -506,7 +506,7 @@ TEST_F(PrintedPagesTest, AChapterWithoutLabelsIsNotAskedForThem) {
   const auto epub = syntheticBook(work, 0, bodyOf(Marks::None));
   Section section(epub, 0, renderer);
   ASSERT_TRUE(section.createSectionFile(shortPages(), {}, /*skipEviction=*/true));
-  EXPECT_FALSE(fs::exists(Epub::spineCacheDir(epub->getCachePath(), 0) + "/labels_0.tmp"));
+  EXPECT_FALSE(fs::exists(Epub::spineCacheDir(epub->getCachePath(), 0) + "/marks_0.tmp"));
   ASSERT_TRUE(section.loadSectionFile(shortPages()));
   const size_t opens = HalFile::opens;
   EXPECT_FALSE(section.getPrintedPageLabelForPage(100).has_value());
@@ -514,10 +514,15 @@ TEST_F(PrintedPagesTest, AChapterWithoutLabelsIsNotAskedForThem) {
   EXPECT_EQ(HalFile::opens, opens);
 }
 
+// Without ids: a chapter whose ids the card does not take is not kept (SectionTables).
 TEST_F(PrintedPagesTest, LabelsTheCardDoesNotTakeAreLostNotTheChapter) {
-  const auto epub = syntheticBook(work, 0, bodyOf(Marks::Named));
+  std::string body;
+  for (int i = 1; i <= kPrinted; ++i) {
+    body += "<p><span epub:type=\"pagebreak\" title=\"" + labelOf(i) + "\"></span>word</p>\n";
+  }
+  const auto epub = syntheticBook(work, 0, body);
   // A folder where their file goes: it does not open.
-  fs::create_directories(Epub::spineCacheDir(epub->getCachePath(), 0) + "/labels_0.tmp");
+  fs::create_directories(Epub::spineCacheDir(epub->getCachePath(), 0) + "/marks_0.tmp");
   Section section(epub, 0, renderer);
   ASSERT_TRUE(section.createSectionFile(shortPages(), {}, /*skipEviction=*/true));
   EXPECT_EQ(section.pageCount, kPrinted / 2);
@@ -527,9 +532,9 @@ TEST_F(PrintedPagesTest, LabelsTheCardDoesNotTakeAreLostNotTheChapter) {
   EXPECT_FALSE(section.getNearestPrintedPageLabelAtOrBefore(section.pageCount - 1).has_value());
 }
 
-TEST_F(PrintedPagesTest, ABuildLeavesNoFileOfLabelsBehind) {
+TEST_F(PrintedPagesTest, ABuildLeavesNoFileOfMarksBehind) {
   const auto epub = syntheticBook(work, 0, bodyOf(Marks::Named));
-  const std::string spill = Epub::spineCacheDir(epub->getCachePath(), 0) + "/labels_0.tmp";
+  const std::string spill = Epub::spineCacheDir(epub->getCachePath(), 0) + "/marks_0.tmp";
   Section section(epub, 0, renderer);
   {
     const host_clock::Ticking tick(1);

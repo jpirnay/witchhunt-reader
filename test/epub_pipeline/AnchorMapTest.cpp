@@ -127,9 +127,8 @@ TEST(AnchorMap, TheLastAnchorSurvivesFinalize) {
 
   // ind_tail is an empty <a> after the final paragraph, so it opens no text block and is still
   // pending when the parse ends -- the finalize-time recording, and the only anchor in the
-  // corpus that reaches it. An earlier version of the spill closed before this point, sending
-  // this one anchor down the resident fallback, whose count then replaced the 544 already on
-  // disk: the whole chapter's map became this single entry.
+  // corpus that reaches it. An earlier version closed the file of ids before this point, and
+  // the whole chapter's map became this single entry.
   const auto tail = built.section->getPageForAnchor("ind_tail");
   ASSERT_TRUE(tail.has_value()) << "the document's final anchor was lost at finalize";
   EXPECT_LT(*tail, built.section->pageCount);
@@ -345,19 +344,16 @@ TEST(AnchorMap, InlineIdsNameTheirWordsPageWithHyphenationOff) {
   EXPECT_EQ(drift.late, 0);
 }
 
-// Hyphenation on, the same paragraph: its long words split at the lines' ends (84 of them in this layout). A split's
-// remainder is a token of its own in the lines' count but not in the parser's (ParsedText::hyphenateWordAtIndex), so
-// the lines run ahead of an id's index and can record it a line or two early: 2 of the 40 ids name the page before
-// their word's here (docs/future_work/memory-and-parsing/inline-ids-and-footnote-links-drift-with-hyphenation.md).
-// Never late, never more than a page off (the link Back stack's tolerance); tighten this to the word's page once a
-// split counts as one token.
-TEST(AnchorMap, InlineIdsHoldWithHyphenationOn) {
+// Hyphenation on, the same paragraph: its long words split at the lines' ends (84 of them in this layout), and the
+// lines counted a split's remainder as a token of its own: 2 of the 40 named the page before their word's (#1006). An
+// id goes by its place in the text, which no split moves.
+TEST(AnchorMap, InlineIdsNameTheirWordsPageWithHyphenationOn) {
   HyphenDrift drift;
   ASSERT_NO_FATAL_FAILURE(measureHyphenDrift(/*hyphenate=*/true, drift));
   ASSERT_GT(drift.splitWords, 0) << "no word was split: the case does not test hyphenation";
   EXPECT_EQ(drift.ids, 40);
+  EXPECT_EQ(drift.early, 0);
   EXPECT_EQ(drift.late, 0);
-  EXPECT_LE(drift.maxPagesOff, 1);
 }
 
 // An id after a paragraph's last word (a space between: no word of the block reaches it) is on the page of that last

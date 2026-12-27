@@ -59,11 +59,13 @@ When modifying the header layout, bump `SECTION_FILE_VERSION` to invalidate stal
 
 ### Recording anchors during parsing
 
-`ChapterHtmlSlimParser` records every HTML `id` attribute and its corresponding page number into `anchorData` (a flat `std::vector<std::pair<std::string, uint16_t>>`). Recording is deferred via `pendingAnchors_` until `startNewTextBlock()` (a table row's until its start tag), after the previous text block is flushed to pages via `makePages()`. This ensures `completedPageCount` reflects the correct page. All ids that stand before one block wait together (`<section id="c3"><h2 id="t3">`), and each names that block's page.
+`ChapterHtmlSlimParser` records every HTML `id` attribute as a mark (`PlaceMark`). A mark names what is shown behind the element's start, so it waits (`addMark()`) for the next text the page shows, past any the book hides, or for the next picture. Text gives the mark its place in the chapter, counted in visible bytes (`VisibleText.h`); a picture has no such place and gives it the page it is put on. An id with nothing behind it in its block (`text<a id="x"></a></p>`) stays with the block's last line, and in a table's cell with the last text of the cell or its paragraph (`AfterBlock`). Characters drawn as nothing (a direction mark, a zero-width space) and text the chapter does not have (a picture's name, a closing quote) are no place.
 
-On the normal path the records are spilled to a scratch file on the SD card as they are recorded, and `Section::createSectionFile` copies them into the section cache when the build ends (`copySpill`). The resident vector only holds them if the spill file cannot be opened. The serialized map is the same either way.
+The marks go to `marks_<spine>.tmp` one by one, in the text's order. What waits in memory is the few with nothing after them yet, 16 at most. When the chapter is laid out, `Section::copyMarks()` walks them along the pages' starts and writes each id into the section file's anchor map with the page that holds the mark's place. A jump to an id during the build asks the same file (`lookupAnchorInActiveBuild()`), and has its answer once the line with the text is placed (`pageOfLaidOutText()`), on a page that may not be finished.
 
-For TOC anchors specifically, `startNewTextBlock` also forces a page break before recording (`breakPageBeforeTocAnchor`), so chapters start on fresh pages rather than mid-page. A page that shows nothing yet (empty, or lines of no-break spaces) counts as fresh. Not while a table's rows wait in its fragment packer: they were laid out for the page in progress (on an arena build in its arena block, which emitting the page rewinds), and a table is placed by its rows, as a CSS page break inside one is not taken either. A TOC anchor in a later row (a `<tr>`'s or `<td>`'s id, or the id of a block in a cell) then names the page its row is placed on (`commitPendingRow`); one before the table's first row still starts the table on a fresh page. The parser receives the spine's TOC anchors packed into one pool (`tocAnchorPool`, `"id\0id\0..."`) from the section build's setup.
+Up to section version 163 an id named a page as its element was read, or as the next line was placed. In a table laid out as paragraphs that line was often another cell's, past 1 KB of ids before one block, or 16 in one paragraph, it was the page before, and an id in the middle of a word went with the whole word.
+
+For TOC anchors specifically, `startNewTextBlock` also forces a page break (`breakPageBeforeTocAnchor`) once the block before is laid out, so chapters start on fresh pages rather than mid-page. A page that shows nothing yet (empty, or lines of no-break spaces) counts as fresh. Not while a table's rows wait in its fragment packer: they were laid out for the page in progress (on an arena build in its arena block, which emitting the page rewinds), and a table is placed by its rows, as a CSS page break inside one is not taken either. A TOC anchor in a later row (a `<tr>`'s or `<td>`'s id, or the id of a block in a cell) then names the page its row is placed on; one before the table's first row still starts the table on a fresh page. In a table laid out as paragraphs only a heading starts a page once the table has begun (`tableBegun()`): an index whose every row is in the contents list would have a page for each. The parser receives the spine's TOC anchors packed into one pool (`tocAnchorPool`, `"id\0id\0..."`) from the section build's setup.
 
 ### On-disk format
 
@@ -118,8 +120,8 @@ All but `findPageForTocIndex` are in-memory, no file I/O.
 
 ### While the chapter is being laid out
 
-There are no boundaries yet, and the pages laid out so far are already on screen. The parser notes the page of each
-contents-list anchor as it records it (`ChapterHtmlSlimParser::setTocStarts`: two bytes an entry, in the block of the
+There are no boundaries yet, and the pages laid out so far are already on screen. The parser notes the place of each
+contents-list anchor as it records it (`ChapterHtmlSlimParser::setTocStarts`: four bytes an entry, in the block of the
 packed anchor ids), and `getTocIndexForPage` names a page after the last one up to it (`lastTocAnchorUpTo`), without a
 read of the card for the anchors. A Markdown book is laid out without that list where the heap has no room for it, as
 its headings start no page: a page then has the name of the file's first entry until the file is laid out.
@@ -167,19 +169,9 @@ The chapter skip logic guards against `curTocIndex < 0` and falls back to spine-
 
 ## Implementation pitfalls and edge cases
 
-### Anchor recording timing
-
-The `pendingAnchorId` deferred recording pattern is critical for correctness. Anchors must be recorded *after* `makePages()` flushes the previous text block (so `completedPageCount` reflects the right page) but the TOC page break must happen *before* recording (so the anchor lands on the new page). Both of these happen inside `startNewTextBlock()`. An earlier design used a `recordAnchor` lambda called at various points in `startElement()`, but this had wrong timing for headings and block elements -- `startNewTextBlock` would consume `pendingAnchorId` before `recordAnchor` could force the page break. Moving all page-break logic into `startNewTextBlock` fixed this.
-
-### pendingAnchorId overwrite on consecutive elements
-
-If two elements with `id` attributes appear before any `startNewTextBlock` call (e.g. nested divs), the second `id` overwrites `pendingAnchorId` and the first anchor is never recorded. This is a known limitation inherited from the footnote anchor navigation commit (4d222567) on master. In practice, TOC anchors are on chapter headings which trigger `startNewTextBlock`, so this doesn't affect TOC navigation.
-
 ### wordsExtractedInBlock reset on empty block reuse
 
 When `startNewTextBlock` reuses an empty text block (the early-return path), `wordsExtractedInBlock` must be reset to 0. Without this, footnotes in the reused block could be assigned to wrong pages based on stale word counts from a prior block.
-
-The count is stale before that reset, too: a grid table, an `<hr>`, a box's close and a background picture lay the block before them out (`makePages`) without starting a new one, and the count of its tokens stands until the next block resets it. An inline id queued in between (`<table>..</table><span id="x"/><p>..`) therefore waits at index 0, the next line, whenever the block holds no token and no partial word (`inlineAnchorWordIndex`); counted on from the stale count it waited for that many tokens more of the next paragraph, a page or more into a long one (#846).
 
 ### getTocItem() does file I/O
 
@@ -222,11 +214,11 @@ Written once per book at index time; consumed once per section build. Format:
 
 When a section build sets up its parser (`Section::runBuildSetup`), it opens `pagelist.bin` for the chapter (`ChapterPageList`). One pass over the list finds the entries whose `href` is the current spine item's, and keeps where they stand in the file and a filter of their ids (2 KB at most); the entries themselves stay on the card, because a book that is one file brings its whole list. During parsing, an element whose `id=` passes the filter is looked for in the list, from where the last one was found on; one that is there is treated as if it carried an inline `doc-pagebreak` marker. The NCX/nav/page-map "start of file" entries (empty anchor) emit their label on the very first element of the chapter.
 
-A printed page starts with what follows its mark. So the mark's number and id wait (`addPrintedPage()`) for the next text the page shows, past any the book hides, or for the next picture. Text gives the mark its place in the chapter, counted in visible bytes (`VisibleText.h`); a picture has no such place and gives it the page it is put on. The marks go to `labels_<spine>.tmp` one by one, in the text's order; what waits in memory is the few with nothing after them yet, 16 at most. When the chapter is laid out, `Section::copyPrintedPages()` walks them along the pages' starts and writes each number, and each id, with the page that holds the mark's place. A jump to a mark's id during the build asks the same file. The ids of marks do not count against the 1,024 a chapter keeps of other elements. Up to section version 162 number and id named the page reached when the mark was parsed, the page before wherever the text after it began a new one.
+A printed page is a mark like an id's (above), with its number and its id in one: it starts with what follows it. `Section::copyMarks()` writes the numbers into the map below and the ids into the anchor map. They do not count against the ids a chapter keeps of other elements (`MAX_ANCHORS_PER_CHAPTER`). Up to section version 162 number and id named the page reached when the mark was parsed, the page before wherever the text after it began a new one.
 
 ### Section cache storage
 
-The section cache file (`section.bin`) gained a `pageBreakMap` block: `uint16_t count`, then for each entry `uint16_t pageIndex` + `String label`. The header carries a `pageBreakMapOffset` between `anchorMapOffset` and `paragraphLutOffset`. While the chapter is laid out the entries go to a scratch file (`labels_<spine>.tmp`), which is copied into the block at the end. The block is not loaded: `Section` keeps where it is and how many entries it has.
+The section cache file (`section.bin`) gained a `pageBreakMap` block: `uint16_t count`, then for each entry `uint16_t pageIndex` + `String label`. The header carries a `pageBreakMapOffset` between `anchorMapOffset` and `paragraphLutOffset`. While the chapter is laid out the marks are in a scratch file (`marks_<spine>.tmp`), and the block is made from it at the end. The block is not loaded: `Section` keeps where it is and how many entries it has.
 
 ### Status bar lookup
 

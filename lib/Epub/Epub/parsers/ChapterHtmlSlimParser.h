@@ -1990,7 +1990,7 @@ class ChapterHtmlSlimParser final : public Print {
   [[nodiscard]] size_t wordCacheBytes() const { return wordCache_.bytes(); }
   enum CapOverflow : uint8_t {
     kCapFootnotesPerPage = 1u << 0,   // Page::MAX_FOOTNOTES_PER_PAGE, or no heap to grow them: links dropped
-    kCapAnchorsPerChapter = 1u << 1,  // MAX_ANCHORS_PER_CHAPTER, or no heap for resident ones: ids dropped
+    kCapAnchorsPerChapter = 1u << 1,  // MAX_ANCHORS_PER_CHAPTER: ids dropped
     kCapPageElements = 1u << 2,       // Page::MAX_ELEMENTS: a page's tail elements not written
     kCapPageLabels = 1u << 3,         // 65535 printed-page labels, or a card that refused one: labels dropped
     kCapFootnoteHref = 1u << 4,       // FOOTNOTE_HREF_LEN: a link too long to navigate, kept as text

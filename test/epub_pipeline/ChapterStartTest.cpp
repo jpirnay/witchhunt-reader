@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -578,6 +580,101 @@ TEST_F(ChapterStartTest, TheIdsOfARowOfNineColumns) {
     const std::string n = std::to_string(i);
     EXPECT_EQ(section->getPageForAnchor("cell" + n), pageOf("C" + n + "x")) << n;
   }
+}
+
+// Wherever in the text an id stands, it names the page of the word behind it, or of the last one where its block ends
+// there. The chapter runs over many pages, so each kind comes to stand before, on and behind the end of one.
+TEST_F(ChapterStartTest, EveryIdNamesThePageOfItsWord) {
+  std::string words;
+  for (int i = 0; i < 40; ++i) words += "word ";
+  const std::string kinds[] = {
+      "<p id=\"i#\">W#x and more</p>",
+      "<p>glued<a id=\"i#\"></a>W#x</p>",
+      "<p>\xE6\x97\xA5\xE6\x9C\xAC<a id=\"i#\"></a>W#x</p>",
+      "<p>" + words + "<span id=\"i#\">W#x</span> " + words + "</p>",
+      "<p>" + words + "W#x<a id=\"i#\"></a></p>",
+      "<p>" + words + "W#x <a id=\"i#\"></a><br/></p>",
+      "<div>text <a id=\"i#\"></a><p>W#x</p></div>",
+      "<p id=\"i#\"></p><p>W#x</p>",
+      "<p id=\"i#\" style=\"display:none\">hidden</p><p>W#x</p>",
+      "<span epub:type=\"pagebreak\" title=\"#\" id=\"i#\"/><p>W#x</p>",
+      "<h3><a id=\"i#\"></a>W#x</h3>",
+      "<ul><li id=\"i#\">W#x</li></ul>",
+      "<table><tr><td>one</td><td>W#x<a id=\"i#\"></a></td></tr></table>",
+      "<table><tr><td id=\"i#\">W#x</td><td>" + words + "</td></tr></table>",
+      "<table><tr><td rowspan=\"2\">" + words + "</td><td>W#x<a id=\"i#\"></a></td></tr></table>",
+      "<p><a id=\"i#\"></a><img src=\"gone.png\" alt=\"W#x\"/></p>",
+      "<p>" + words + words + "<a id=\"i#\"></a><img src=\"gone.png\" alt=\"W#x\"/> " + words + "</p>",
+      // Drawn as nothing: a mark that sets the direction, a zero-width space, a byte order mark.
+      "<p id=\"i#\">&#8207;W#x and more</p>",
+      "<p id=\"i#\">&#8203;&#65279; W#x and more</p>",
+      "<p id=\"i#\">&#8203;</p><p>W#x</p>",
+      // In a cell laid out as paragraphs, and in one of a table in it.
+      "<table><tr><td rowspan=\"2\"><p>" + words + "W#x<a id=\"i#\"></a></p><p>next</p></td></tr></table>",
+      "<table><tr><td><table><tr><td>W#x<a id=\"i#\"></a></td></tr><tr><td>next</td></tr></table></td></tr></table>",
+      // With text the chapter does not have behind the word, or for it.
+      "<p>" + words + "<q>W#x<a id=\"i#\"></a></q></p>",
+      "<table><tr><td>W#x<a id=\"i#\"></a><img src=\"gone.png\" alt=\"name\"/></td></tr></table>",
+      "<table><tr><td><img src=\"gone.png\" alt=\"W#x\"/><a id=\"i#\"></a></td></tr></table>",
+      "<table><tr><td rowspan=\"2\"><img src=\"gone.png\" alt=\"W#x\"/><a id=\"i#\"></a></td></tr></table>",
+      "<table><tr><td>" + words +
+          "</td><td/><td/><td/><td/><td/><td/><td/>"
+          "<td id=\"i#\"><img src=\"gone.png\" alt=\"W#x\"/></td></tr></table>",
+      // Behind one whose text is on the next page.
+      "<p>W#x<img id=\"none#\" src=\"line.png\" hidden=\"\"/><a id=\"i#\"></a></p>",
+      // A cell's picture goes under its text.
+      "<table><tr><td rowspan=\"2\"><img id=\"picture#\" src=\"small.png\"/><p id=\"i#\">W#x</p></td></tr></table>",
+  };
+  constexpr int kRounds = 40;
+  std::string body;
+  std::vector<std::string> made;
+  for (int round = 0; round < kRounds; ++round) {
+    for (const std::string& kind : kinds) {
+      std::string one = kind;
+      for (size_t at = 0; (at = one.find('#', at)) != std::string::npos;)
+        one.replace(at, 1, std::to_string(made.size()));
+      made.push_back(one);
+      body += one + "\n";
+    }
+    for (int i = 0; i < round % 3; ++i) body += "<p>between</p>\n";
+  }
+  ASSERT_NO_FATAL_FAILURE(layOut(body, {}));
+  ASSERT_GT(section->pageCount, kRounds);
+  std::vector<std::string> pages;
+  for (int page = 0; page < section->pageCount; ++page) pages.push_back(shown(page));
+  std::vector<bool> firstOfPage(std::size(kinds));
+  for (size_t i = 0; i < made.size(); ++i) {
+    const std::string number = std::to_string(i);
+    const auto shows = std::find_if(pages.begin(), pages.end(), [&](const std::string& page) {
+      return page.find("W" + number + "x") != std::string::npos;
+    });
+    ASSERT_NE(shows, pages.end()) << made[i];
+    EXPECT_EQ(section->getPageForAnchor("i" + number), shows - pages.begin()) << made[i].substr(0, 60);
+    if (shows->rfind("W" + number + "x", 0) == 0) firstOfPage[i % std::size(kinds)] = true;
+  }
+  EXPECT_GE(std::count(firstOfPage.begin(), firstOfPage.end(), true), 4) << "too few of them opened a page";
+
+  // While the chapter is laid out the answer is the same as soon as there is one.
+  std::vector<std::optional<uint16_t>> laidOut;
+  for (size_t i = 0; i < made.size(); ++i) laidOut.push_back(section->getPageForAnchor("i" + std::to_string(i)));
+  section.reset();
+  Section live(epub, 0, renderer);
+  size_t known = 0;
+  auto step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = live.stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
+      while (live.hasActiveBuild() && known < made.size()) {
+        const auto page = live.activeBuildPageForAnchor("i" + std::to_string(known));
+        if (!page) break;
+        EXPECT_EQ(page, laidOut[known]) << made[known].substr(0, 60);
+        ++known;
+      }
+    }
+  }
+  ASSERT_EQ(step, Section::BuildStep::Done);
+  EXPECT_GT(known, made.size() * 9 / 10);
 }
 
 // A <section> in a cell opens no block that would take its id: it is in this row, not in the next.

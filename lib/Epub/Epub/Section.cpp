@@ -2800,9 +2800,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     st.cssParser->clearCaches();
   }
 
-  // From the anchor map just written, not from `anchors`: that holds only the records the parser
-  // kept resident, which since anchors spill to SD is normally none, so every TOC entry of the
-  // spine started at page 0 until the section was next loaded from the cache. The write handle
+  // From the anchor map just written: the parser holds none of the ids. The write handle
   // is read/write, so this opens no second handle (see the LUT note below for why that matters).
   buildTocBoundariesFromFile(file);
 

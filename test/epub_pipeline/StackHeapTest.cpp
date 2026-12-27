@@ -141,7 +141,7 @@ TEST_F(StackHeap, ARefusedPushStopsTheBuildAndKeepsThePagesBeforeIt) {
     for (size_t i = 0; i < cut.words.size(); ++i) ASSERT_EQ(cut.words[i], whole.words[i]) << "word " << i;
   }
   EXPECT_GT(kept, builds / 2) << "most refusals leave pages to keep";
-  for (const char* stack : {"style", "list", "width", "background", "bottom spacing", "inset", "anchor"}) {
+  for (const char* stack : {"style", "list", "width", "background", "bottom spacing", "inset"}) {
     EXPECT_NE(std::string::npos, seen.find(stack)) << "no refusal reached the " << stack << " stack";
   }
 }
