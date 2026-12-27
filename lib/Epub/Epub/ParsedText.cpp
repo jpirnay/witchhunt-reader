@@ -4253,7 +4253,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
 
   int lineWordWidthSum = 0;
   size_t actualGapCount = 0;
-  bool cjkGapOnLine = false;
+  size_t cjkGap = 0;  // the token after the line's first CJK gap; 0: it has none
   int totalNaturalGaps = 0;
   // What push-in may take off the line (spec 5.3), in the order it is taken: the line-edge marks, the other marks, the
   // CJK-Latin gaps.
@@ -4277,7 +4277,9 @@ ParsedText::LineProcessResult ParsedText::extractLine(
       // the CJK-Latin gap's.
       if (stretchesGapBefore(lastBreakAt + wordIdx)) actualGapCount++;
       // The seam after a run of kept spaces is no CJK gap: a Latin line with one keeps the Latin rounding.
-      if (boundary.noSpaceBefore && !isKeptSpaceRun(lastBreakAt + wordIdx - 1)) cjkGapOnLine = true;
+      if (cjkGap == 0 && boundary.noSpaceBefore && !isKeptSpaceRun(lastBreakAt + wordIdx - 1)) {
+        cjkGap = lastBreakAt + wordIdx;
+      }
       if (TokenBoundary::hasSpace(boundary)) {
         // Inter-word gaps scale with the effective size of the word whose space it is (spaceSource).
         const size_t j = lastBreakAt + wordIdx;
@@ -4319,13 +4321,20 @@ ParsedText::LineProcessResult ParsedText::extractLine(
 
   // For justified text, compute per-gap extra to distribute remaining space evenly.
   // Cap stretch to effectivePageWidth/8 per gap to prevent rivers in sparse lines.
-  const int spareSpace = effectivePageWidth - lineWidth;
+  int spareSpace = effectivePageWidth - lineWidth;
+  // A grid cell's width is no whole number of characters (runLayoutPass). What it has left over stays at the line's
+  // end: between the characters of a short line it set them apart. Found by notoriouslab on an X4 (pull request #1377).
+  if (gridCell_ && typography_.wholeEmGrid && cjkGap != 0 && spareSpace > 0) {
+    const auto style = static_cast<EpdFontFamily::Style>(wordStyles[cjkGap] & EpdFontFamily::BOLD_ITALIC);
+    const int em = cjkEm(renderer, wordFontId(cjkGap, fontId), style, wordScale(cjkGap));
+    if (em > 0) spareSpace = std::max(0, spareSpace - effectivePageWidth % em);
+  }
   const bool justified = blockStyle.alignment == CssTextAlign::Justify && !isLastLine && actualGapCount >= 1;
   const int justifyExtra =
       justified ? std::min(spareSpace / static_cast<int>(actualGapCount), effectivePageWidth / 8) : 0;
   // A line with CJK gaps ends flush: what the even share leaves over goes 1 px each to evenly spaced gaps
   // (spec 5.1). Latin lines keep the old rounding, so their layout does not move.
-  const int justifyRemainder = justified && cjkGapOnLine && justifyExtra < effectivePageWidth / 8 && spareSpace > 0
+  const int justifyRemainder = justified && cjkGap != 0 && justifyExtra < effectivePageWidth / 8 && spareSpace > 0
                                    ? spareSpace - justifyExtra * static_cast<int>(actualGapCount)
                                    : 0;
   int stretchedGaps = 0;

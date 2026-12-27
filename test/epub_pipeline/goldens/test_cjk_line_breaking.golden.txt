@@ -2975,31 +2975,31 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
       W x=0 s=0 z=100 t=表
       W x=16 s=0 z=100 t=の
       W x=32 s=0 z=100 t=セ
-      W x=49 s=0 z=100 t=ル
-      W x=65 s=0 z=100 t=の
-      W x=81 s=0 z=100 t=漢
-      W x=97 s=0 z=100 t=字
-      W x=114 s=0 z=100 t=に
-      W x=130 s=0 z=100 t=も
-      W x=146 s=0 z=100 t=振
-      W x=163 s=0 z=100 t=り
-      W x=179 s=0 z=100 t=仮
-      W x=196 s=0 z=100 t=名
-      W x=212 s=0 z=100 t=が
-      W x=228 s=0 z=100 t=つ
-      W x=245 s=0 z=100 t=く
-      W x=261 s=0 z=100 t=。
-      W x=277 s=0 z=100 t=長
-      W x=293 s=0 z=100 t=い
-      W x=310 s=0 z=100 t=文
-      W x=326 s=0 z=100 t=章
-      W x=342 s=0 z=100 t=も
-      W x=359 s=0 z=100 t=折
-      W x=375 s=0 z=100 t=り
-      W x=392 s=0 z=100 t=返
-      R first=5 count=2 x=81 w=32 t=かんじ
-      R first=9 count=1 x=146 w=16 t=ふ
-      R first=17 count=1 x=273 w=24 t=ながい
+      W x=48 s=0 z=100 t=ル
+      W x=64 s=0 z=100 t=の
+      W x=80 s=0 z=100 t=漢
+      W x=96 s=0 z=100 t=字
+      W x=112 s=0 z=100 t=に
+      W x=128 s=0 z=100 t=も
+      W x=144 s=0 z=100 t=振
+      W x=160 s=0 z=100 t=り
+      W x=176 s=0 z=100 t=仮
+      W x=192 s=0 z=100 t=名
+      W x=208 s=0 z=100 t=が
+      W x=224 s=0 z=100 t=つ
+      W x=240 s=0 z=100 t=く
+      W x=256 s=0 z=100 t=。
+      W x=272 s=0 z=100 t=長
+      W x=288 s=0 z=100 t=い
+      W x=304 s=0 z=100 t=文
+      W x=320 s=0 z=100 t=章
+      W x=336 s=0 z=100 t=も
+      W x=352 s=0 z=100 t=折
+      W x=368 s=0 z=100 t=り
+      W x=384 s=0 z=100 t=返
+      R first=5 count=2 x=80 w=32 t=かんじ
+      R first=9 count=1 x=144 w=16 t=ふ
+      R first=17 count=1 x=268 w=24 t=ながい
      LN words=4
       W x=0 s=0 z=100 t=さ
       W x=16 s=0 z=100 t=れ
