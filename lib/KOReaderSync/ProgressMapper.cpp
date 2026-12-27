@@ -135,20 +135,22 @@ CrossPointPosition ProgressMapper::peekRemote(const KOReaderPosition& koPos, con
 KOReaderPosition ProgressMapper::toKOReader(const std::shared_ptr<Epub>& epub, const CrossPointPosition& pos) {
   KOReaderPosition result;
 
-  ProgressPpb intraSpineProgress = intraSpineProgressOf(pos.pageNumber, pos.totalPages);
+  // Of a chapter cut short the last page is not the end: by its pages, which only a chapter whose text cannot be
+  // counted goes by, it stays short of it.
+  ProgressPpb intraSpineProgress = pos.pagesEndEarly ? ProgressPpb::of(pos.pageNumber, pos.totalPages)
+                                                     : intraSpineProgressOf(pos.pageNumber, pos.totalPages);
 
   // The page's content offset names the text to the character; the byte fraction is the fallback
   // for a position without one (the finished-book sentinel, a chapter not laid out yet).
   if (pos.hasVisibleTextOffset) {
     result.xpath = ChapterXPathIndexer::findXPathForVisibleOffset(epub, pos.spineIndex, pos.visibleTextOffset);
-    // A text in a chapter that has no page count yet (synced right after a jump into it): the share is the text's own,
-    // for the price of another pass over the chapter. By the pages it would be the chapter's start, and another device
-    // compares by the percentage.
-    ProgressPpb share;
-    bool exact = false;
-    if (pos.totalPages <= 0 && !result.xpath.empty() &&
-        ChapterXPathIndexer::findProgressForXPath(epub, pos.spineIndex, result.xpath, share, exact)) {
-      intraSpineProgress = share;
+    // A text in a chapter that has no page count yet (synced right after a jump into it), or fewer pages than it needs:
+    // the share is the text's own, for the price of another pass over the chapter. By the pages it would be the
+    // chapter's start, or its end, and another device compares by the percentage.
+    if ((pos.totalPages <= 0 || pos.pagesEndEarly) && !result.xpath.empty()) {
+      if (const auto share = ChapterXPathIndexer::shareOfVisibleOffset(epub, pos.spineIndex, pos.visibleTextOffset)) {
+        intraSpineProgress = *share;
+      }
     }
   }
   const ProgressPpb percentage = epub->calculateProgress(pos.spineIndex, intraSpineProgress);

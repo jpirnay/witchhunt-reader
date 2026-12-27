@@ -82,6 +82,9 @@ struct KOReaderSyncSessionState {
   // `page` is only what is on screen: where the reader left off is on the card and could not be read. Not in
   // state.json, as the sync screen follows at once.
   bool savedPlaceUnread = false;
+  // The chapter's text goes on after its pages (Section::endsBeforeItsText()): what is sent is the text's share of the
+  // chapter. Not in state.json, for the same reason.
+  bool pagesEndEarly = false;
   KOReaderSyncIntentState intent = KOReaderSyncIntentState::COMPARE;
   KOReaderSyncOutcomeState outcome = KOReaderSyncOutcomeState::NONE;
   int resultSpineIndex = 0;
@@ -148,6 +151,7 @@ struct KOReaderSyncSessionState {
     visibleOffsetAtNextPage = UINT32_MAX;
     hasVisibleOffset = false;
     savedPlaceUnread = false;
+    pagesEndEarly = false;
     intent = KOReaderSyncIntentState::COMPARE;
     outcome = KOReaderSyncOutcomeState::NONE;
     clearResult();

@@ -3184,12 +3184,13 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
   // A saved page they have not turned from is of another layout, and is placed like any other target:
   // past the end of the new one it opened the next chapter.
   const int spineCount = epub->getSpineItemsCount();
+  bool noteOwed = false;
   if (navTarget.kind == NavigationTarget::Kind::Page && !navTarget.ofAnotherLayout()) {
     if (section->currentPage >= section->pageCount) {
       auto past = BookEnd::pastLastPage(currentSpineIndex, spineCount, section->endsBeforeItsText());
       if (section->isTruncatedCache() && section->pageCount > 0) {
         past = BookEnd::PastLastPage::Stay;  // where the text stops, with the note
-        cutChapterNote_.holdTurn(currentSpineIndex, section->pageCount - 1);
+        noteOwed = cutChapterNote_.holdTurn(currentSpineIndex, section->pageCount - 1);
       }
       switch (past) {
         case BookEnd::PastLastPage::NextChapter:
@@ -3224,18 +3225,14 @@ void EpubReaderActivity::afterCurrentSectionSlice(const Section::BuildStep step)
     // This build found the book's body size, and it is not the one the chapter was laid out at: laid out again.
     relayoutPending_ = true;
     preRenderedPage = {};
-  } else if (builtPageOnScreen && keepBuildPageOnScreen()) {
+  } else if (builtPageOnScreen && !noteOwed && keepBuildPageOnScreen()) {
     return;
   }
   requestUpdate();  // -> Normal pass renders the resolved page (with AA)
 }
 
 void EpubReaderActivity::noteIfCutShort() {
-  if (section->endsBeforeItsText()) {
-    textGoesOnSpine_ = currentSpineIndex;
-  } else if (textGoesOnSpine_ == currentSpineIndex) {
-    textGoesOnSpine_ = -1;  // laid out again, to its end now
-  }
+  if (currentSpineIndex + 1 == epub->getSpineItemsCount()) bookGoesOn_ = section->endsBeforeItsText();
   if (section->isTruncatedCache() && cutChapterNote_.arm(currentSpineIndex)) {
     LOG_INF("ERS", "Section %d is truncated; showing mitigation hint", currentSpineIndex);
   }
@@ -7251,8 +7248,7 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
                                       const std::optional<EpubProgressRecord::Shown>& shown,
                                       const std::optional<NavigationTarget::TextPlace>& text) {
   if (!maySavePlace()) return;
-  const bool textGoesOn = spineIndex == textGoesOnSpine_;
-  uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount, textGoesOn);
+  uint8_t percent = epubProgressPercentByte(*epub, spineIndex, currentPage, pageCount, bookGoesOn_);
   if (pageCount > 0) {
     savedPercent_.note(spineIndex, percent);
   } else {
@@ -7275,7 +7271,7 @@ void EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
       plugin_events::reader::shown((static_cast<uint32_t>(spineIndex) << 16) | static_cast<uint16_t>(currentPage),
                                    static_cast<int>(top.basisPoints()),
                                    BookEnd::pagePercent(bottom.percentFloor(), spineIndex, epub->getSpineItemsCount(),
-                                                        currentPage, pageCount, textGoesOn));
+                                                        currentPage, pageCount, bookGoesOn_));
     }
   }
   LOG_DBG("ERS", "Progress saved: Chapter %d, Page %d (%d%%)", spineIndex, currentPage, percent);

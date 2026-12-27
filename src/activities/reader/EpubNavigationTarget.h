@@ -282,6 +282,8 @@ struct EpubNavigationTarget {
     int pageCount = 0;  // 0 = the page is of no layout: its share of the chapter is the text's
     // Where the page starts in the chapter's text, if no finished layout has the page.
     std::optional<uint32_t> text = std::nullopt;
+    // The chapter was cut short: its text goes on after those pages (CrossPointPosition::pagesEndEarly).
+    bool pagesEndEarly = false;
   };
   // The place this target keeps while the chapter is laid out: the page and the count of the layout before, and the
   // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter that share, as

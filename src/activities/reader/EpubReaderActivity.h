@@ -273,9 +273,9 @@ class EpubReaderActivity final : public Activity {
   bool grayCanvasOnScreen_ = false;
   bool showTruncatedSectionHintThisRender = false;
   CutChapterNote cutChapterNote_;
-  // The chapter laid out last whose text goes on after its last page (Section::endsBeforeItsText()), -1 for none: a
-  // page of it can be saved when `section` is another one already.
-  int textGoesOnSpine_ = -1;
+  // The text of the book's last chapter goes on after its last page (Section::endsBeforeItsText()), as it was laid out
+  // last: that page can be saved, or synced, when `section` is another chapter or none.
+  bool bookGoesOn_ = false;
   // `section` is complete, on whichever path: says so once when it is cut short.
   void noteIfCutShort();
   // A turn on from the last page of a chapter that is cut short waits while the page is drawn again with the note.
@@ -793,8 +793,7 @@ class EpubReaderActivity final : public Activity {
   void pollAutoSyncJob();
   void maybeAutoPushOnSleep();
   void releaseAutoSyncSlot();
-  // `text`: where the page starts in the chapter's text, when `section`'s tables do not have the page (SyncPlace).
-  KOReaderPosition currentKoPosition(int page, int pageCount, std::optional<uint32_t> text = std::nullopt) const;
+  KOReaderPosition currentKoPosition(const NavigationTarget::SyncPlace& place) const;
 #endif  // CROSSPOINT_KOREADER_AUTOSYNC
 
   // What the book is read with: its own settings (a value of -1, the family name empty, for none) over the base.
