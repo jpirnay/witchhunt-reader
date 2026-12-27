@@ -28,12 +28,14 @@ class BookCacheReset : public ::testing::Test {
     Storage.putFolder("/Books");
   }
 
-  // A book with what a reader keeps for it: position and bookmarks, a layout, a cover and a thumbnail.
+  // A book with what a reader keeps for it: position and bookmarks, a layout, the cover as it was, the sleep screen's
+  // two of it and a thumbnail.
   static std::string book(const std::string& path) {
     Storage.put(path, "book bytes");
     const std::string dir = BookRelocation::cacheDirFor(path);
     Storage.putFolder(dir);
-    for (const char* name : {"progress.bin", "bookmarks.bin", "book.bin", "cover.bmp", "thumb_240.bmp"}) {
+    for (const char* name :
+         {"progress.bin", "bookmarks.bin", "book.bin", "cover.img", "cover.bmp", "cover_crop.bmp", "thumb_240.bmp"}) {
       Storage.put(dir + "/" + name, name);
     }
     return dir;
@@ -66,12 +68,14 @@ TEST_F(BookCacheReset, KeepingTheReadingStateKeepsPositionAndBookmarks) {
 }
 
 // A cover sidecar written or removed: only the book's covers and thumbnails go, never its reading state or layout.
-TEST_F(BookCacheReset, ACoverSidecarDropsOnlyTheThumbnails) {
+// All of them: the sleep screen kept the old cover while cover_crop.bmp stayed, and made it anew from cover.img.
+TEST_F(BookCacheReset, ACoverSidecarDropsOnlyTheCovers) {
   const std::string dir = book("/Books/novel.epub");
   Storage.put("/Books/novel.JPG", "cover");
   clearBookCacheIfNeeded(std::string("/Books/novel.JPG"), BookCache::Keep::ReadingState);
-  EXPECT_FALSE(has(dir, "cover.bmp"));
-  EXPECT_FALSE(has(dir, "thumb_240.bmp"));
+  for (const char* name : {"cover.img", "cover.bmp", "cover_crop.bmp", "thumb_240.bmp"}) {
+    EXPECT_FALSE(has(dir, name)) << name;
+  }
   EXPECT_TRUE(has(dir, "progress.bin"));
   EXPECT_TRUE(has(dir, "bookmarks.bin"));
   EXPECT_TRUE(has(dir, "book.bin"));
@@ -104,7 +108,7 @@ TEST_F(BookCacheReset, OtherFilesTouchNothing) {
   Storage.put("/Books/novel.pdf", "not a book here");
   clearBookCacheIfNeeded(String("/Books/novel.pdf"), BookCache::Keep::ReadingState);
   EXPECT_TRUE(book_protection_stub::closed.empty());
-  for (const char* name : {"progress.bin", "bookmarks.bin", "book.bin", "cover.bmp", "thumb_240.bmp"}) {
+  for (const char* name : {"progress.bin", "bookmarks.bin", "book.bin", "cover.img", "cover.bmp", "thumb_240.bmp"}) {
     EXPECT_TRUE(has(dir, name)) << name;
   }
 }
