@@ -510,6 +510,45 @@ await test('the package file: none is named, or one that is not there', async ()
   check(after && Buffer.from(after).equals(Buffer.from(pdf)), 'a PDF that is named is kept byte for byte');
 });
 
+// Some Windows programs write the names in a zip with backslashes. The reader takes them for slashes (ZipFile::lookUp); the
+// page did not, so a picture got its new name while the chapters kept the old one.
+await test('names with backslashes in the zip: found as the reader finds them', async () => {
+  const backslashes = async (bytes, start = '') => {
+    const from = await JSZip.loadAsync(bytes), to = new JSZip();
+    for (const [name, file] of Object.entries(from.files)) {
+      if (!file.dir) to.file(name === 'mimetype' ? name : start + name.replace(/\//g, '\\'), await file.async('uint8array'));
+    }
+    return to.generateAsync({ type: 'uint8array' });
+  };
+  const book = await buildEpub({
+    'OEBPS/content.opf': opf([['ch1', 'Text/ch1.xhtml', 'application/xhtml+xml'], ['pic', 'Images/pic.png', 'image/png'],
+      ['css', 'a.css', 'text/css'], ['ncx', 'toc.ncx', 'application/x-dtbncx+xml']], ['ch1']),
+    'OEBPS/Text/ch1.xhtml': xhtml('One', '<p>Hello.</p><img src="../Images/pic.png" alt=""/>'),
+    'OEBPS/Images/pic.png': PNG, 'OEBPS/a.css': 'p { background: url(Images/pic.png) }', 'OEBPS/toc.ncx': ncx([['One', 'Text/ch1.xhtml']]),
+  });
+  for (const [what, start] of [['backslashes', ''], ['a backslash at the start too', '\\']]) {
+    const { zip, text, opfText } = await readBook((await optimize(await backslashes(book, start), 'back.epub')).bytes);
+    const names = Object.keys(zip.files).filter((name) => !zip.files[name].dir).sort();
+    check(names.join() === 'META-INF/container.xml,OEBPS/Images/pic.jpg,OEBPS/Text/ch1.xhtml,OEBPS/a.css,OEBPS/content.opf,OEBPS/toc.ncx,mimetype',
+      `${what}: the files have slashes (${names.join(', ')})`);
+    check(/href="Images\/pic\.jpg"/.test(opfText || ''), `${what}: the package file names the picture as it is now`);
+    check(/src="\.\.\/Images\/pic\.jpg"/.test(await text('OEBPS/Text/ch1.xhtml') || ''), `${what}: so does the chapter`);
+    check(/url\("Images\/pic\.jpg"\)/.test(await text('OEBPS/a.css') || ''), `${what}: and the stylesheet`);
+  }
+
+  // Of two files whose names are the same for the reader none is lost.
+  const both = await JSZip.loadAsync(book);
+  both.file('OEBPS\\a.css', 'other');
+  const { zip } = await readBook((await optimize(await both.generateAsync({ type: 'uint8array' }), 'both.epub')).bytes);
+  check(/url/.test(await zip.files['OEBPS/a.css']?.async('string')) && (await zip.files['OEBPS\\a.css']?.async('string')) === 'other',
+    'a name in both spellings: both files are kept');
+
+  let error = null;
+  const drm = await smallBook({ 'META-INF/encryption.xml': encryptionXml([['http://www.w3.org/2001/04/xmlenc#aes128-cbc', 'OEBPS/ch1.xhtml']]) });
+  try { await optimize(await backslashes(drm), 'drm.epub'); } catch (e) { error = e; }
+  check(error && /DRM-protected/.test(error.message), `encryption is seen (got ${error ? error.message : 'no error'})`);
+});
+
 await test('DRM: content encryption is refused', async () => {
   const bytes = await smallBook({
     'META-INF/encryption.xml': encryptionXml([['http://www.w3.org/2001/04/xmlenc#aes128-cbc', 'OEBPS/ch1.xhtml']]),
@@ -1211,14 +1250,14 @@ await test('chapters whose names are escaped in the zip too: collapsed, split an
   check(/drei%20lang__ci_section_\d+\.xhtml$/.test(links[1]), `the link to a note leads to its part (got ${links[1]})`);
 });
 
-await test('image picker: names with an &, a space or another case are found, in reading order', async () => {
+await test('image picker: names with an &, a space, a backslash or another case are found, in reading order', async () => {
   run(`var pickerWas = { createObjectURL: URL.createObjectURL, getImageDimensions, isSeparatorImage };
     URL.createObjectURL = () => 'blob:picture'; getImageDimensions = async () => ({ width: 300, height: 300 }); isSeparatorImage = async () => false;`);
   try {
     const book = await buildEpub({
       'OEBPS/content.opf': opf([['v', 'q&amp;a.jpg', 'image/jpeg', 'cover-image'], ['c', 'c&amp;1.xhtml', 'application/xhtml+xml']], ['c']),
       'OEBPS/c&1.xhtml': xhtml('One', '<img src="z&amp;z.jpg"/><img src="B.JPG?v=1"/><img src="d%20e.jpg"/>'),
-      'OEBPS/q&a.jpg': 'q', 'OEBPS/z&z.jpg': 'z', 'OEBPS/b.jpg': 'b', 'OEBPS/d e.jpg': 'd',
+      'OEBPS/q&a.jpg': 'q', 'OEBPS/z&z.jpg': 'z', 'OEBPS\\b.jpg': 'b', 'OEBPS/d e.jpg': 'd',
     });
     const shown = (await w.extractImagesForPreview(new w.File([new w.Uint8Array(book)], 'b.epub'))).map((i) => (i.isCover ? '*' : '') + i.name);
     check(same(shown, ['z&z.jpg', 'b.jpg', 'd e.jpg', '*q&a.jpg']), `z&z.jpg b.jpg d e.jpg *q&a.jpg (got ${shown.join(' ')})`);

@@ -2794,7 +2794,7 @@
      * Returns array of {path, name, dataUrl, width, height}
      */
     async function extractImagesForPreview(file) {
-      const zip = await JSZip.loadAsync(file);
+      const zip = await openEpub(file);
       const imageExtensions = ['.png', '.gif', '.webp', '.bmp', '.jpg', '.jpeg'];
 
       // Collect all image paths first
@@ -6345,7 +6345,7 @@
       log(`<strong>${escapeHtml(file.name)}</strong> <span class="log-detail">(${formatBytes(originalSize)})</span>`, '', 'INFO');
       log(`Quality: ${JPEG_QUALITY}% | Overlap: ${OVERLAP_PERCENT}% | Rotation: ${HANDEDNESS === 'right' ? 'CW' : 'CCW'} | Grayscale: ${ENABLE_GRAYSCALE ? 'ON' : 'OFF'}`, '', 'INFO');
 
-      const zip = await JSZip.loadAsync(file);
+      const zip = await openEpub(file);
       await assertEpubHasNoContentEncryption(zip);
       const out = new JSZip();
       const entries = Object.entries(zip.files);

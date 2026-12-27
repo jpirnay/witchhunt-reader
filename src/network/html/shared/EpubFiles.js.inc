@@ -1,5 +1,20 @@
 // --- files inside an EPUB (shared by the pages that open one, and js/epub-fonts.js and js/metadata-editor.js there) ---
 
+// Opens a book with JSZip. Its files get the names that the reader finds them by (ZipFile::lookUp): a slash where the zip
+// has a backslash, as some Windows programs write it, and none at the start. A name that is there already stays the other
+// file's.
+async function openEpub(data) {
+  const zip = await JSZip.loadAsync(data);
+  const files = Object.create(null);  // in the order they had
+  for (const [name, file] of Object.entries(zip.files)) {
+    const plain = name.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (plain && !(plain in zip.files) && !(plain in files)) file.name = plain;
+    files[file.name] = file;
+  }
+  zip.files = files;
+  return zip;
+}
+
 // An address in a book as the name of a file in its zip: "my%20image.jpg" is "my image.jpg". Decoded once; a % that
 // starts no escape stays as it is, as in the reader (FsHelpers::decodeUriEscapes).
 function decodeHref(href) {

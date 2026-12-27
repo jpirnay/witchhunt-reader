@@ -200,6 +200,16 @@ console.log('- pictures and chapters with escaped names');
     'zw%C3%B6lf.jpg,1.jpg,11.jpg,last.jpg,*das%20Bild.jpg', 'also where the zip has the names as they are written');
 }
 
+console.log('- names with backslashes in the zip, as some Windows programs write them');
+{
+  const zip = await JSZip.loadAsync(await makeBook('My%20Book/content.opf', { 'A/other.opf': 'Other', 'My Book/content.opf': 'Wanted Author' }));
+  const back = new JSZip();
+  for (const [name, file] of Object.entries(zip.files)) if (!file.dir) back.file(name.replaceAll('/', '\\'), await file.async('string'));
+  bookBytes = await back.generateAsync({ type: 'uint8array' });
+  same(await detailsAuthor(), 'Wanted Author', 'the Details dialog shows its author');
+  same((await w.extractImagesForPreview(bookBytes)).map((image) => image.path).join(), 'b.png,a.png', 'the image picker shows the pictures in its order');
+}
+
 console.log('- books that name none');
 {
   const zip = new JSZip();
