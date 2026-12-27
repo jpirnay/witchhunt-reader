@@ -52,7 +52,7 @@ uint32_t numericReference(const char* s, const size_t len) {
     codepoint = codepoint * (hex ? 16 : 10) + (isdigit(c) ? c - '0' : tolower(c) - 'a' + 10);
     if (codepoint > 0x10FFFF) return 0;
   }
-  return codepoint >= 0xD800 && codepoint < 0xE000 ? 0 : codepoint;
+  return codepoint >= 0xD800 && codepoint < 0xE000 ? 0 : characterOfNumber(codepoint);
 }
 
 // Marks set over or under the letter before them: no letter of their own, and never the first after a cut. The scripts

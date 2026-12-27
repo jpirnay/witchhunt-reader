@@ -949,6 +949,11 @@ TEST(BookDescription, NoneIsLongerThanBookBinTakes) {
   EXPECT_EQ(text.substr(text.size() - 3), kEllipsis);
 }
 
+// Escaped twice, such a number comes to the description's own reader, which takes it as the parser does.
+TEST(BookDescription, TheNumbers128To159AreWindowsCharacters) {
+  EXPECT_EQ(described("It&#146;s here &#150; now&#x85;"), "It\xE2\x80\x99s here \xE2\x80\x93 now\xE2\x80\xA6");
+}
+
 TEST(BookDescription, IsTheSameWhereverTheTextIsSplit) {
   const std::string html =
       "<p>Tom &amp; Jerry &#8212; \xD0\x96\xE4\xB8\xAD &lt; 3 &nbsp; & more; a < b, x<y <br/>AT&T &unknown; &#0; "

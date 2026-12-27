@@ -2,7 +2,6 @@
 
 #include <FsHelpers.h>
 #include <Logging.h>
-#include <SaxParser/HtmlEntities.h>
 #include <Serialization.h>
 #include <strings.h>
 
