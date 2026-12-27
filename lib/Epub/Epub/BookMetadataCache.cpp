@@ -36,7 +36,9 @@ namespace {
 // v22: an NCX's page list is read into pagelist.bin, written with this file; a book with a v21 cache has none. And the
 //      description ends after 1,000 letters, at a whole word; a v21 cache holds 1,024 bytes of it, tags counted. Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 22;
+// v23: a contents list does not end at an entity or an '&' in a title; a v22 cache holds the part before it. Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 23;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";
@@ -406,6 +408,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
                                      const BookFormat format) {
   LOG_DBG("BMC", "buildBookBin start: free=%lu contig=%lu", static_cast<unsigned long>(esp_get_free_heap_size()),
           static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
+  spineSizesUnread_ = false;
   // Open all three files, writing to meta, reading from spine and toc
   const std::string bookBinPath = cachePath + bookBinFile;
   if (!Storage.openFileForRead("BMC", cachePath + tmpSpineBinFile, spineFile)) {
@@ -508,6 +511,17 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     Storage.remove(bookBinPath.c_str());
     return false;
   };
+  // A read of the passes' files that the card failed left out a name or a chapter, and every record behind it is read
+  // from the wrong place. book.bin is used as it is on every later open. Asked on the way too: a chapter by a wrong
+  // name costs a walk of the whole archive's directory.
+  const auto passesUnread = [&] {
+    if (!spineReader.cardFailed() && !tocReader.cardFailed() &&
+        (tocSpineReader.has_value() ? !tocSpineReader->cardFailed() : tocCount == 0)) {
+      return false;
+    }
+    LOG_ERR("BMC", "The card did not give back what the passes wrote: no book.bin");
+    return true;
+  };
 
   FirstTocEntries firstTocEntries(tocSpineReader.has_value() ? &*tocSpineReader : nullptr, tocCount, spineCount);
   if (!firstTocEntries.ready()) {
@@ -571,6 +585,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     readSpineEntry(spineReader, spineScratch);
 
     spineScratch.tocIndex = firstTocEntries.of(i);
+    if (passesUnread()) return abandon();
 
     // Not a huge deal if we don't fine a TOC entry for the spine entry, this is expected behaviour for EPUBs
     // Logging here is for debugging
@@ -589,11 +604,16 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
       if (txt_source::parseHref(spineScratch.href, range)) stat.uncompressedSize = range.end - range.begin;
     } else if (found != nullptr && found->found()) {
       stat = found->stat();
-    } else if (!zip.loadFileStatSlim(pathScratch.c_str(), &stat)) {
+    } else if (batched && spineSizesUnread_) {
+      // The card already failed to give the directory; asking for each of a web novel's chapters would read it up to
+      // the same place each time.
+    } else if (const ZipFile::Lookup listed = zip.lookUp(pathScratch.c_str(), &stat);
+               listed != ZipFile::Lookup::Found) {
       // Not matched by the walk, which compares names byte for byte (an entry stored in another
       // case or with backslashes): looked up on its own, and still unknown if that fails too.
       LOG_ERR("BMC", "Warning: Could not get size for spine item: %s", pathScratch.c_str());
       stat = {};
+      if (listed == ZipFile::Lookup::Unreadable) spineSizesUnread_ = true;
     }
 
     cumSize += stat.uncompressedSize;
@@ -629,6 +649,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     readTocWithSpine(tocScratch);
     writeTocEntry(bookWriter, tocScratch);
   }
+  if (passesUnread()) return abandon();
 
   // Patch tocReliable placeholder in header A. Everything buffered must be on disk before the
   // out-of-band seek writes through the raw file handle.
