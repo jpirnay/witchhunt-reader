@@ -66,6 +66,18 @@ TEST_F(BookmarkLabelTest, AnItemWithNoEntryOfItsOwnIsInTheChapterBefore) {
   EXPECT_EQ(label(3, 4), "The Carpet-Bag - STR_PAGE_PREFIX5");
 }
 
+// Of a file with several chapters it is the last one that goes on in the next file, not the first.
+TEST_F(BookmarkLabelTest, AnItemWithNoEntryOfItsOwnIsInTheLastChapterOfTheItemBefore) {
+  build(big_spine_book::write(dir_ + "/several.epub", 7, 0),
+        {{"One", 1}, {"Two", 1}, {"Three", 1}, {"Four", 4}, {"Five", 6}});
+  EXPECT_EQ(label(1, 0), "One - STR_PAGE_PREFIX1");
+  EXPECT_EQ(label(2, 0), "Three - STR_PAGE_PREFIX1");
+  EXPECT_EQ(label(3, 0), "Three - STR_PAGE_PREFIX1") << "and in the one after that";
+  EXPECT_EQ(label(4, 0), "Four - STR_PAGE_PREFIX1");
+  EXPECT_EQ(label(5, 0), "Four - STR_PAGE_PREFIX1");
+  EXPECT_EQ(label(6, 0), "Five - STR_PAGE_PREFIX1");
+}
+
 TEST_F(BookmarkLabelTest, WithoutAChapterItIsTheSpineItem) {
   EXPECT_EQ(label(0, 4), "STR_SECTION_PREFIX1 - STR_PAGE_PREFIX5");
   EXPECT_EQ(label(40, 4), "STR_SECTION_PREFIX41 - STR_PAGE_PREFIX5") << "a bookmark of a longer book, since replaced";
