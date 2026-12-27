@@ -26,9 +26,10 @@ namespace fs = std::filesystem;
 namespace {
 
 // Minimal EPUB whose OPF declares `coverName` as the cover image. Without `declareCover` the image
-// is still in the manifest but nothing names it the cover, and the file comes out the same size.
+// is still in the manifest but nothing names it the cover, and the file comes out the same size. `compressed`: the
+// cover is a DEFLATE entry, which cannot be decoded where it lies.
 std::string makeEpub(const fs::path& path, const std::string& coverName, const std::string& coverBytes,
-                     const std::string& title, const bool declareCover = true) {
+                     const std::string& title, const bool declareCover = true, const bool compressed = false) {
   const std::string opf =
       "<?xml version=\"1.0\"?><package version=\"2.0\" xmlns=\"http://www.idpf.org/2007/opf\">"
       "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>" +
@@ -46,7 +47,11 @@ std::string makeEpub(const fs::path& path, const std::string& coverName, const s
           "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile "
           "full-path=\"content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>");
   zip.add("content.opf", opf);
-  zip.add(coverName, coverBytes);
+  if (compressed) {
+    zip.addDeflateStoredBlocks(coverName, coverBytes, 4096);
+  } else {
+    zip.add(coverName, coverBytes);
+  }
   zip.add("c1.xhtml", "<html><body><p>x</p></body></html>");
   zip.write(path.string());
   return path.string();
@@ -349,8 +354,8 @@ TEST_F(CoverPipelineFixture, APictureBesideTheBookIsNotKeptInHalfAfterACardError
 }
 
 // Not every picture ends with its format's end mark. Bytes behind it do not trouble the decoders; a JPEG that lost it
-// is refused by ours. Both are all the book has of the cover: cover.img was taken for one cut short, and extracted
-// again for each sleep cover, and by the thumbnails without end.
+// is refused by ours. From a compressed entry either is all there is of the cover: cover.img was taken for one cut
+// short, and extracted again for each sleep cover, and by the thumbnails without end.
 TEST_F(CoverPipelineFixture, ACoverWithoutItsEndMarkIsWhole) {
   const std::string jpeg = readFileString(JPEG_FIXTURE_DIR "/prog_full_420_base.jpg");
   ASSERT_EQ(jpeg.substr(jpeg.size() - 2), "\xFF\xD9");
@@ -366,7 +371,9 @@ TEST_F(CoverPipelineFixture, ACoverWithoutItsEndMarkIsWhole) {
   for (const auto& [name, bytes, decodes] : covers) {
     SCOPED_TRACE(name);
     Epub::clearCoverMetadataMemo();
-    Epub epub(makeEpub(work / (std::string(name) + ".epub"), name, bytes, "T"), (work / name).string());
+    const std::string book = makeEpub(work / (std::string(name) + ".epub"), name, bytes, "T", /*declareCover=*/true,
+                                      /*compressed=*/true);
+    Epub epub(book, (work / name).string());
     ASSERT_TRUE(epub.loadForCover());
     fs::create_directories(epub.getCachePath());
     ASSERT_TRUE(epub.ensureCoverImageCached());
@@ -376,6 +383,17 @@ TEST_F(CoverPipelineFixture, ACoverWithoutItsEndMarkIsWhole) {
               decodes ? ThumbResult::Ok : ThumbResult::TransientFail);
     EXPECT_EQ(epub.generateCoverBmp(false), decodes);
   }
+}
+
+// A plain entry's thumbnail comes straight from the archive, where the decoder finds more bytes behind a JPEG that lost
+// its end mark and takes it. The copy the sleep screen makes must not stand in the way: from that one it fails.
+TEST_F(CoverPipelineFixture, APlainCoverWithoutItsEndMarkIsReadFromTheArchive) {
+  const std::string jpeg = readFileString(JPEG_FIXTURE_DIR "/prog_full_420_base.jpg");
+  Epub epub(makeEpub(work / "book.epub", "cover.jpg", jpeg.substr(0, jpeg.size() - 2), "T"), (work / "p").string());
+  ASSERT_TRUE(epub.loadForCover());
+  fs::create_directories(epub.getCachePath());
+  ASSERT_TRUE(epub.ensureCoverImageCached());
+  EXPECT_EQ(epub.generateThumbBmp(60, 90, /*allowExtract=*/false), ThumbResult::Ok);
 }
 
 // Before 2.60 a cover was written under its own name, so a power cut could leave the first part of one on the card.
