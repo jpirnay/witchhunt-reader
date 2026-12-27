@@ -14,7 +14,8 @@ class BuildArena;
 // book is read (books of thousands of entries exist; a C3 has no room for a table of them).
 //
 // protect.bin: a header pinning the archive's content fingerprint and the cipher (AES-128 or
-// AES-256; one per book, as Free-Ink's ProtectedBook has it), then runs of 12-byte records, each
+// AES-256; one per book, as Free-Ink's ProtectedBook has it) and telling whether the archive has the
+// name of an encrypted entry twice (the first one is listed), then runs of 12-byte records, each
 // sorted by the entry's local-header offset: the plaintext's size and whether it is deflated. One
 // run unless the transient table that sorts them does not fit the memory at hand.
 //

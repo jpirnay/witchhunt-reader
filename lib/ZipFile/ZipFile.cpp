@@ -347,6 +347,13 @@ void ZipFile::applyProtection(FileStatSlim* stat) const {
   *stat = encryptedStat(*stat, entry);
 }
 
+bool ZipFile::hasEncryptedNameTwice() const {
+  if (g_protectedCount.load(std::memory_order_acquire) == 0) return false;
+  std::lock_guard<BssMutex> hold(g_protectionLock);
+  const Protection* const protection = protectionFor(filePath);
+  return protection != nullptr && protection->hasNameTwice();
+}
+
 static std::string normalizeZipPath(const char* filename) {
   std::string normalized;
   normalized.reserve(strlen(filename));
@@ -638,7 +645,8 @@ ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat
   // exactly or ignoring case wins. Only when none does in the whole directory, and the name can have
   // escapes, a second walk looks for one that has them in the archive (isEscapedName): a book whose
   // names are right never pays for it.
-  const uint32_t startPos = lastCentralDirPosValid ? lastCentralDirPos : zipDetails.centralDirOffset;
+  const bool resume = lastCentralDirPosValid && !hasEncryptedNameTwice();
+  const uint32_t startPos = resume ? lastCentralDirPos : zipDetails.centralDirOffset;
   const LookupWindow window(lookupScratch_);
   serialization::BufferedFileReader in(file, window.data(), window.size());
   bool whole = true;  // the card gave all of the directory

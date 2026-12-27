@@ -365,6 +365,44 @@ TEST_F(BookProtectionTest, OfTwoEntriesOfOneNameTheFirstCounts) {
   EXPECT_TRUE(ZipFile::isEncrypted(b->stat()));
 }
 
+// A lookup goes on from the entry found last, so it could come to the second one, which the list does not know: its
+// ciphertext would be shown as text.
+TEST_F(BookProtectionTest, NoLookupTakesTheSecondOfTwoEntriesOfOneName) {
+  const std::pair<const char*, const char*> spellings[] = {{"OEBPS/a b.xhtml", "OEBPS/a b.xhtml"},
+                                                           {"OEBPS/A b.xhtml", "OEBPS/a B.xhtml"},
+                                                           {"OEBPS/a%20b.xhtml", "OEBPS/a%20b.xhtml"}};
+  for (const auto& [first, second] : spellings) {
+    SCOPED_TRACE(first);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a b.xhtml", kAes128}})},
+               {first, encryptAes(small_.stream, key_)},
+               {second, encryptAes(other_.stream, key_)}});
+    ASSERT_EQ(build(key_), ManifestStatus::Protected);
+    attach(key_);
+    ZipFile zip(book_);
+    for (int i = 0; i < 3; ++i) EXPECT_EQ(readAll(zip, "OEBPS/a b.xhtml"), small_.plain) << "lookup " << i;
+  }
+}
+
+// Every lookup starting at the front costs time in a long book, so only a book that has a name twice pays for it.
+TEST_F(BookProtectionTest, OnlyANameThatIsThereTwiceMakesLookupsStartAtTheFront) {
+  const auto nameTwice = [&](const std::vector<const char*>& names) {
+    std::vector<EntrySpec> entries = {{"META-INF/encryption.xml", encryptionXml({{"OEBPS/a b.xhtml", kAes128}})}};
+    for (const char* name : names) entries.push_back({name, encryptAes(small_.stream, key_)});
+    writeBook(entries);
+    EXPECT_EQ(build(key_), ManifestStatus::Protected);
+    std::unique_ptr<ZipFile::Protection> protection;
+    EXPECT_EQ(book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection),
+              ManifestStatus::Protected);
+    return protection && protection->hasNameTwice();
+  };
+  EXPECT_FALSE(nameTwice({"OEBPS/a b.xhtml", "OEBPS/c.xhtml", "OEBPS/c.xhtml"}));
+  EXPECT_FALSE(nameTwice({"OEBPS/a%20b.xhtml"})) << "one entry, matched from its start and from behind the folder";
+  EXPECT_FALSE(nameTwice({"OEBPS/a%20b.xhtml", "OEBPS/A b.xhtml", "OEBPS/a b.xhtml"}));
+  EXPECT_TRUE(nameTwice({"OEBPS/a b.xhtml", "OEBPS/a b.xhtml"}));
+  EXPECT_TRUE(nameTwice({"OEBPS/a%20b.xhtml", "OEBPS/a%20b.xhtml"}));
+}
+
 // Passed over, an encrypted entry would be shown as its ciphertext.
 TEST_F(BookProtectionTest, AnEncryptedEntryWithoutAUsableAddressFailsTheBook) {
   for (const std::string& uri :

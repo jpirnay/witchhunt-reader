@@ -192,6 +192,9 @@ class ZipFile {
     virtual ~Protection() = default;
     // Whether the entry whose local header sits at `localHeaderOffset` is encrypted, and how.
     virtual bool find(uint32_t localHeaderOffset, EncryptedEntry* out) = 0;
+    // Whether the archive has the name of an encrypted entry twice. find() knows the first one of them only, so every
+    // lookup has to come to that one.
+    virtual bool hasNameTwice() const { return false; }
     // Copies the content key to `out` and returns its length: 16 (AES-128) or 32 (AES-256).
     virtual size_t key(uint8_t out[32]) const = 0;
     virtual const CipherOps& cipher() const = 0;
@@ -222,6 +225,7 @@ class ZipFile {
   bool loadZipDetails() { return findDirectory() == Lookup::Found; }
   Lookup findDirectory();  // the end record, into zipDetails; NotThere: this is no ZIP archive
   Lookup lookUpOnce(const char* filename, FileStatSlim* fileStat);
+  bool hasEncryptedNameTwice() const;  // Protection::hasNameTwice() of this archive's; false without one
   // Turns the central-directory stat of an entry of a registered protected archive into the one
   // callers see (METHOD_ENCRYPTED). A no-op while no archive is registered.
   void applyProtection(FileStatSlim* stat) const;
@@ -253,10 +257,10 @@ class ZipFile {
 
  public:
   // Look up a single entry's stat by scanning the central directory sequentially, from just past
-  // the previous match (wrapping once), through a read window: 4 KB from the lookup scratch when
-  // it has room, else 1 KB of heap, else straight from the file. Names compare in place (slashes
-  // normalised, case ignored as a fallback); nothing is allocated per entry. When no entry has that
-  // name, one that has it with escapes is found (isEscapedName). A look the card did not answer is made once more.
+  // the previous match (wrapping once; from the start when Protection::hasNameTwice()), through a read window: 4 KB
+  // from the lookup scratch when it has room, else 1 KB of heap, else straight from the file. Names compare in place
+  // (slashes normalised, case ignored as a fallback); nothing is allocated per entry. When no entry has that name, one
+  // that has it with escapes is found (isEscapedName). A look the card did not answer is made once more.
   Lookup lookUp(const char* filename, FileStatSlim* fileStat);
   // For a caller that keeps nothing of a "no": lookUp() == Found.
   bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
