@@ -214,9 +214,12 @@ void XtcReaderActivity::loop() {
     return;
   }
 
-  // At end of the book, forward button opens the finished-book flow and back button returns to last page
+  turnPage(!prevTriggered);
+}
+
+void XtcReaderActivity::turnPage(const bool forward) {
   if (currentPage >= xtc->getPageCount()) {
-    if (nextTriggered) {
+    if (forward) {
       progressSave.discard();
       saveProgress(currentPage);
       BookFinished::launchFinishedBookFlow(*this, renderer, mappedInput, xtc->getPath(), std::string(), std::string(),
@@ -228,19 +231,16 @@ void XtcReaderActivity::loop() {
     return;
   }
 
-  if (prevTriggered) {
-    if (currentPage > 0) {
-      currentPage--;
-      globalReadingSessionTracker().onPageTurn();
-      ReaderUtils::powerPanelForTurn();
-      requestUpdate();
-    }
-  } else if (nextTriggered) {
+  if (forward) {
     currentPage++;
-    globalReadingSessionTracker().onPageTurn();
-    ReaderUtils::powerPanelForTurn();
-    requestUpdate();
+  } else if (currentPage > 0) {
+    currentPage--;
+  } else {
+    return;
   }
+  globalReadingSessionTracker().onPageTurn();
+  ReaderUtils::powerPanelForTurn();
+  requestUpdate();
 }
 
 void XtcReaderActivity::render(RenderLock&&) {
@@ -516,29 +516,22 @@ void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
   const uint32_t pageCount = xtc->getPageCount();
   switch (action) {
     case BA::BTN_PAGE_FORWARD:
-      if (currentPage + 1 < pageCount) {
-        currentPage++;
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      turnPage(true);
       break;
     case BA::BTN_PAGE_BACK:
-      if (currentPage > 0) {
-        currentPage--;
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-        requestUpdate();
-      }
+      turnPage(false);
       break;
     case BA::BTN_PAGE_FORWARD_10: {
-      const uint32_t prevPage = currentPage;
+      // The jump stops at the last page. From there on it is a page turn, unless this is the rest of a double press
+      // whose first press has turned already: that one may have just brought the last page or the end screen.
+      if (currentPage + 1 >= pageCount) {
+        if (pagesTurnedAhead == 0) turnPage(true);
+        break;
+      }
       const uint32_t jump = 10 - pagesTurnedAhead;
       currentPage = (currentPage + jump < pageCount) ? currentPage + jump : pageCount - 1;
-      if (currentPage != prevPage) {
-        globalReadingSessionTracker().onPageTurn();
-        ReaderUtils::powerPanelForTurn();
-      }
+      globalReadingSessionTracker().onPageTurn();
+      ReaderUtils::powerPanelForTurn();
       requestUpdate();
       break;
     }

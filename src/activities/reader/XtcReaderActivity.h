@@ -29,6 +29,9 @@ class XtcReaderActivity final : public Activity {
   OpenBookkeeping openBookkeeping;
 
   void renderPage();
+  // One page on or back, for the keys, a touch, a tilt and the Page Forward and Page Back actions. Past the last page
+  // comes the end screen; forward from there opens the finished-book flow, back returns to the last page.
+  void turnPage(bool forward);
   // progress.bin: the page, and a percent byte that only the home screen reads.
   static constexpr size_t RECORD_PAGE_BYTES = sizeof(uint32_t);
   UnreadPlace unreadPlace_;
