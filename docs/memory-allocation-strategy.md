@@ -112,6 +112,11 @@ released, eight decodes each took and returned a 32 KB PNG inflate ring or a 12 
 and the realloc afterwards found 51,188 contiguous bytes against 52,272 needed. The reader
 restarted. That pass now borrows (§9.3).
 
+The largest free block in the logs is rounded down, at this size by up to 2,047 bytes, and the
+allocator looks for a request this large only from the next step up. So a hole of 52,484 bytes was
+logged as 51,188, and the X3's 52,272 bytes were refused although they fit. The SDK now takes
+such a block (`BlockInTightHeap.h` in FreeInkDisplay). A hole that is really too small stays refused.
+
 §9.1 lists who borrows and who still releases.
 
 ---
