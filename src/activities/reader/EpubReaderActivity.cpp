@@ -6487,7 +6487,9 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->pageCount == 0) {
     LOG_DBG("ERS", "No pages to render");
-    drawChapterMessage(chapterNotBuilt_ ? tr(STR_DICT_LOW_MEMORY) : tr(STR_EMPTY_CHAPTER));
+    drawChapterMessage(section->cardRefused() ? tr(STR_SD_CARD_ERROR)
+                       : chapterNotBuilt_     ? tr(STR_DICT_LOW_MEMORY)
+                                              : tr(STR_EMPTY_CHAPTER));
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;

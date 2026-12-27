@@ -936,6 +936,32 @@ TEST(ABuildThatComesToLess, CostsNoPages) {
   }
 }
 
+// The card takes the pages and is full before the tables behind them, or has room for all but the last bytes. The
+// header goes into a sector there is, so such a file said that it was whole, and took the good one's place.
+TEST(ABuildThatComesToLess, OneShortOfItsTablesTakesNoFilesPlace) {
+  Book book("tables");
+  const auto section = book.section();
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  const auto files = book.sectionFiles();
+  const fs::path path = book.sectionPath(files.front());
+  const std::string before = bytesOf(path);
+  const auto size = static_cast<long>(before.size());
+  // Down to the copy of the chapter's text, the largest other file of a build: past it only this one has bytes.
+  const long others = static_cast<long>(body().size()) + 1024;
+  ASSERT_LT(others, size * 3 / 4);
+  for (long room = size - 1; room > others; room -= 37) {
+    SCOPED_TRACE("room for " + std::to_string(room) + " of " + std::to_string(size) + " bytes");
+    HalFile::failWritesFrom = room;
+    EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    HalFile::failWritesFrom = -1;
+    EXPECT_TRUE(section->cardRefused());
+    ASSERT_EQ(book.sectionFiles(), files);
+    ASSERT_TRUE(bytesOf(path) == before);
+  }
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_EQ(lastWord(*section), "end");
+}
+
 // The first build of a chapter has nothing to fall back on. What it gets is kept, and one that fails leaves nothing.
 TEST(ABuildThatComesToLess, LeavesNothingBehindWhereThereWasNoFile) {
   for (const Short why :

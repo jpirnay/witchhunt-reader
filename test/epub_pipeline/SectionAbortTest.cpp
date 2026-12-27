@@ -152,6 +152,8 @@ TEST(SectionAbort, ABuildThatMeasuredAGlyphWithoutMemoryIsNotKept) {
   EXPECT_FALSE(section.createSectionFile(defaultParams(), {}, /*skipEviction=*/true));
   GfxRenderer::starvedCodepoint = 0;
   EXPECT_FALSE(section.hasActiveBuild());
+  EXPECT_EQ(section.pageCount, 0) << "the reader looks for a page of a file that is not there";
+  EXPECT_FALSE(section.cardRefused());
   EXPECT_FALSE(section.loadSectionFile(defaultParams()));
 
   glyph_miss::noteStarved();
