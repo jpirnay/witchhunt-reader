@@ -66,6 +66,7 @@ void CoverThumbLoader::reset() {
   scratch_ = nullptr;
   phase_ = Phase::Start;
   afterSessionFailure_ = false;
+  extracted_ = false;
   jpegSessionFailed_ = false;
 }
 
@@ -97,7 +98,9 @@ CoverThumbLoader::Step CoverThumbLoader::step() {
       const auto status = extract_->continueStep(scratch_ != nullptr ? 16384 : 4096);
       if (status == ReaderActivity::CoverExtractSession::Status::Running) return Step::Working;
       extract_.reset();
-      // Done: cover.img is cached now, so the next attempt can convert it.
+      // Done: cover.img is cached now, so the next attempt can convert it. Whatever it makes of it, the picture is not
+      // extracted again: it would be the same one, and the screen would do nothing else.
+      extracted_ = true;
       if (status == ReaderActivity::CoverExtractSession::Status::Error) {
         LOG_ERR("CTL", "Cover extract failed for %s", book_.c_str());
         afterSessionFailure_ = true;
@@ -176,7 +179,7 @@ CoverThumbLoader::Step CoverThumbLoader::step() {
       phase_ = Phase::Png;
       return Step::Working;
     }
-    extract_ = ReaderActivity::beginCoverExtractSession(book_, scratch_);
+    if (!extracted_) extract_ = ReaderActivity::beginCoverExtractSession(book_, scratch_);
     if (extract_) {
       phase_ = Phase::Extract;
       return Step::Working;

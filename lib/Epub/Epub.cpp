@@ -69,7 +69,8 @@ constexpr size_t OPF_SPINE_MIN_ENTRIES = 128;
 // format we support" becomes a PERMANENT answer rather than "the extractor hasn't got that far yet".
 constexpr uint32_t COVER_FORMAT_SNIFF_BYTES = ImageFormatDetector::kSniffBytes;
 
-bool coverImageComplete(FsFile& imageFile, ImageFormatDetector::Format format) {
+// Whether the picture has its format's end mark at its end. One without may still be whole (Epub::coverImageWhole()).
+bool endsWithItsEndMark(FsFile& imageFile, ImageFormatDetector::Format format) {
   const uint32_t size = imageFile.size();
   if (format == ImageFormatDetector::Format::Jpeg) {
     constexpr uint32_t TAIL_BYTES = 64;
@@ -1761,6 +1762,17 @@ std::string Epub::getCoverItemHref() const {
   return bookMetadataCache->coreMetadata.coverItemHref;
 }
 
+bool Epub::coverImageWhole(FsFile& image) const {
+  const auto format = ImageFormatDetector::detect(image);
+  if (format == ImageFormatDetector::Format::Unknown) return false;
+  if (endsWithItsEndMark(image, format)) return true;
+  // Bytes behind the end mark, or none in the book's own file: decoders take both. cover.img gets its name when it is
+  // whole; before 2.60 it was written in place, and what a power cut left of one is shorter than the archive's entry.
+  size_t entrySize = 0;
+  bool sizeExact = true;
+  return getItemSize(getCoverItemHref(), &entrySize, &sizeExact) && (!sizeExact || image.size() == entrySize);
+}
+
 bool Epub::coverImageCachedValidOnly() const {
   const auto coverCachePath = getCoverImageCachePath();
   if (!Storage.exists(coverCachePath.c_str())) return false;
@@ -1769,10 +1781,9 @@ bool Epub::coverImageCachedValidOnly() const {
     existing.close();
     return true;  // can't open to validate — assume valid, let the decode fail if needed
   }
-  const auto fmt = ImageFormatDetector::detect(existing);
-  const bool complete = coverImageComplete(existing, fmt);
+  const bool whole = coverImageWhole(existing);
   existing.close();
-  return complete;
+  return whole;
 }
 
 bool Epub::coverImageCachedButUnsupported() const {
@@ -1806,10 +1817,9 @@ bool Epub::ensureCoverImageCached() const {
   if (Storage.exists(coverCachePath.c_str())) {
     FsFile existing;
     if (Storage.openFileForRead("EBP", coverCachePath, existing)) {
-      const auto fmt = ImageFormatDetector::detect(existing);
-      const bool complete = coverImageComplete(existing, fmt);
+      const bool whole = coverImageWhole(existing);
       existing.close();
-      if (complete) return true;
+      if (whole) return true;
     } else {
       existing.close();
       return true;  // can't open to validate — assume valid, let generateThumbBmp fail if needed
@@ -1829,7 +1839,10 @@ bool Epub::ensureCoverImageCached() const {
       if (Storage.exists(candidate.c_str())) {
         // Whole or not at all. After a card error the next call tries again: the embedded cover, cached here instead,
         // would stand for the sidecar from then on.
-        const bool copied = Storage.copyFile("EBP", candidate, coverCachePath.c_str());
+        const std::string part = coverCachePath + ".part";
+        const bool copied =
+            Storage.copyFile("EBP", candidate, part.c_str()) && Storage.rename(part.c_str(), coverCachePath.c_str());
+        if (!copied) Storage.remove(part.c_str());
         LOG_DBG("EBP", "Sidecar cover %s: %s", copied ? "cached" : "could not be copied", candidate.c_str());
         return copied;
       }
@@ -1847,18 +1860,12 @@ bool Epub::ensureCoverImageCached() const {
     return false;
   }
 
-  FsFile coverFile;
-  if (!Storage.openFileForWrite("EBP", coverCachePath, coverFile)) return false;
-
-  if (!readItemContentsToStream(coverImageHref, coverFile, 1024)) {
+  if (!extractItemToFile(coverImageHref, coverCachePath)) {
     LOG_ERR("EBP", "Failed to read cover image from EPUB: %s", coverImageHref.c_str());
-    coverFile.close();
-    Storage.remove(coverCachePath.c_str());
     return false;
   }
 
-  coverFile.close();
-
+  FsFile coverFile;
   if (!Storage.openFileForRead("EBP", coverCachePath, coverFile)) return false;
   const bool empty = coverFile.size() == 0;
   const auto fmt = empty ? ImageFormatDetector::Format::Unknown : ImageFormatDetector::detect(coverFile);
