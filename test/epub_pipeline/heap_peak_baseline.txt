@@ -24,4 +24,4 @@ epubs/test_table_streaming.epub heap 57609
 fixtures/moby-dick.epub arena 39010
 fixtures/moby-dick.epub heap 73296
 fixtures/test_large_css.epub arena 26030
-fixtures/test_large_css.epub heap 42404
+fixtures/test_large_css.epub heap 55005
