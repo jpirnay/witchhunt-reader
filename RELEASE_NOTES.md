@@ -143,6 +143,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Footnote texts survive a power cut** while the reader collects them (#1388). The book had lost them until its cache
   was cleared.
 - **XTC books list all their chapters** (#1389). The list and Next Section ended at the 200th.
+- **Go to printed page works in EPUB 2 books too** (#1380), and the status bar shows their printed page numbers. Both
+  came from EPUB 3 books only.
 - **The screen after a book's last page comes at once** (#1391). In a series it searched the folder for the next volume
   first, by calculation about 9 s for 30 books, and took no key meanwhile.
 - **A book that shows its pictures by its own setting**, while **Images** suppresses them for all others, no longer reads
@@ -213,6 +215,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Sync Time** can be set to any button or gesture (#1142).
 - **Lyra Tiles:** the clock opens Reading Stats.
 - **Book Info** shows the picture that lies beside a book, as Home does.
+- **A long description in Book Info** ends at a whole word after 1,000 letters (#1380). It was cut in the middle of a
+  word, in Cyrillic or Chinese after half the text or less.
 - **New and Authors** in the Library notice books you copied onto the card on a computer even when the copy kept its old
   file date, as copies on a Mac do. Until now only **Refresh library** found them.
 - **Search all folders:** a book moved from the results goes into the folder you pick, also from a subfolder (#1354). It
