@@ -155,7 +155,8 @@ class HalStorage {
   }
   void failOpen(const std::string& path) { failedOpens.insert(key(path)); }
   void failRemove(const std::string& path) { failedRemoves.insert(key(path)); }
-  // The card gives an error where it is asked for `path`: neither there nor not there, and it does not open.
+  // The card gives an error where it is asked for `path`: neither there nor not there (exists() says no), and it does
+  // not open.
   void failLookUp(const std::string& path) {
     failedLookUps.insert(key(path));
     failOpen(path);
