@@ -148,7 +148,7 @@ SPINE 1 href=OEBPS/chapter2.xhtml pages=1 truncated=0 cssFallback=0
   FN n=4 href=note4.xhtml#note_4
   FN n=1 href=note1.xhtml#note_1
 SPINE 2 href=OEBPS/note1.xhtml pages=1 truncated=0 cssFallback=0
- PAGE 0 elements=3 footnotes=1
+ PAGE 0 elements=4 footnotes=1
   LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=225 s=1 z=100 t=1
   LINE y=34 x=0 align=0 mult=1.000 hfid=0 words=8
@@ -160,7 +160,7 @@ SPINE 2 href=OEBPS/note1.xhtml pages=1 truncated=0 cssFallback=0
    W x=256 s=0 z=100 t=and
    W x=295 s=0 z=100 t=comprehensive
    W x=423 s=0 z=100 t=view
-  LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=11
+  LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=of
    W x=28 s=0 z=100 t=the
    W x=65 s=0 z=100 t=world,
@@ -171,10 +171,11 @@ SPINE 2 href=OEBPS/note1.xhtml pages=1 truncated=0 cssFallback=0
    W x=255 s=0 z=100 t=a
    W x=273 s=0 z=100 t=short
    W x=330 s=0 z=100 t=one.
-   W x=378 s=4 z=100 t=note_1
+  LINE y=82 x=0 align=0 mult=1.000 hfid=0 words=1
+   W x=18 s=4 z=100 t=note_1
   FN n=note_1 href=chapter1.xhtml#note_1_back
 SPINE 3 href=OEBPS/note2.xhtml pages=1 truncated=0 cssFallback=0
- PAGE 0 elements=3 footnotes=1
+ PAGE 0 elements=4 footnotes=1
   LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=224 s=1 z=100 t=2
   LINE y=34 x=0 align=0 mult=1.000 hfid=0 words=9
@@ -187,14 +188,15 @@ SPINE 3 href=OEBPS/note2.xhtml pages=1 truncated=0 cssFallback=0
    W x=306 s=0 z=100 t=had
    W x=347 s=0 z=100 t=thought
    W x=434 s=0 z=100 t=to
-  LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=0 s=0 z=100 t=ask
    W x=35 s=0 z=100 t=him
    W x=69 s=0 z=100 t=first.
-   W x=128 s=4 z=100 t=note_2
+  LINE y=82 x=0 align=0 mult=1.000 hfid=0 words=1
+   W x=18 s=4 z=100 t=note_2
   FN n=note_2 href=chapter1.xhtml#note_2_back
 SPINE 4 href=OEBPS/note3.xhtml pages=1 truncated=0 cssFallback=0
- PAGE 0 elements=3 footnotes=1
+ PAGE 0 elements=4 footnotes=1
   LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=1
    W x=223 s=1 z=100 t=3
   LINE y=34 x=0 align=0 mult=1.000 hfid=0 words=9
@@ -207,7 +209,7 @@ SPINE 4 href=OEBPS/note3.xhtml pages=1 truncated=0 cssFallback=0
    W x=280 s=0 z=100 t=who
    W x=320 s=0 z=100 t=measure
    W x=398 s=0 z=100 t=height
-  LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=from
    W x=46 s=0 z=100 t=the
    W x=83 s=0 z=100 t=ground
@@ -215,7 +217,8 @@ SPINE 4 href=OEBPS/note3.xhtml pages=1 truncated=0 cssFallback=0
    W x=173 s=0 z=100 t=like
    W x=211 s=0 z=100 t=everyone
    W x=295 s=0 z=100 t=else.
-   W x=347 s=4 z=100 t=note_3
+  LINE y=82 x=0 align=0 mult=1.000 hfid=0 words=1
+   W x=18 s=4 z=100 t=note_3
   FN n=note_3 href=chapter1.xhtml#note_3_back
 SPINE 5 href=OEBPS/note4.xhtml pages=1 truncated=0 cssFallback=0
  PAGE 0 elements=3 footnotes=1
@@ -230,5 +233,5 @@ SPINE 5 href=OEBPS/note4.xhtml pages=1 truncated=0 cssFallback=0
    W x=374 s=0 z=100 t=about
    W x=431 s=0 z=100 t=it.
   LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=1
-   W x=0 s=4 z=100 t=note_4
+   W x=18 s=4 z=100 t=note_4
   FN n=note_4 href=chapter2.xhtml#note_4_back
