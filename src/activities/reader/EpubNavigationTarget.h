@@ -284,6 +284,13 @@ struct EpubNavigationTarget {
     std::optional<uint32_t> text = std::nullopt;
     // The chapter was cut short: its text goes on after those pages (CrossPointPosition::pagesEndEarly).
     bool pagesEndEarly = false;
+
+    // `page` of `pageCount`, starting at `text`. The first page of a layout can start further on in another one: page 0
+    // would claim all the text before it, and in a chapter of one page there is no other. Its share is the text's then.
+    static SyncPlace of(const int page, const int pageCount, const std::optional<uint32_t> text) {
+      if (page <= 0 && text.value_or(0) > 0) return {1, 0, text};
+      return {page, pageCount, text};
+    }
   };
   // The place this target keeps while the chapter is laid out: the page and the count of the layout before, and the
   // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter that share, as
@@ -297,8 +304,6 @@ struct EpubNavigationTarget {
     }
     const bool counted = cachedPageCount > 0 && cachedSpineIdx == spineIndex;
     if (!counted && !text) return std::nullopt;
-    const int shown = kind == Kind::Page ? page : fallbackPage;
-    // Page 0 would claim all the text before it.
-    return SyncPlace{text.value_or(0) > 0 ? std::max(shown, 1) : shown, counted ? cachedPageCount : 0, text};
+    return SyncPlace::of(kind == Kind::Page ? page : fallbackPage, counted ? cachedPageCount : 0, text);
   }
 };

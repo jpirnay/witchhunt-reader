@@ -790,6 +790,37 @@ TEST(RelayoutKeepsPlace, AJumpToATextIsSyncedWithNoPageCount) {
   EXPECT_FALSE(EpubNavigationTarget::makePage(3).placeKept(kSpine).has_value()) << "neither a count nor a text";
 }
 
+// A chapter of one page at the size it was laid out in, read on at a larger one: "page 1 of 1" with a text further on
+// went out as the chapter's start. By its text it has its own share, whatever the count.
+TEST(RelayoutKeepsPlace, ATextOnTheFirstPageIsSyncedByItsOwnShare) {
+  using SyncPlace = EpubNavigationTarget::SyncPlace;
+  for (const int count : {0, 1, 2, 40}) {
+    const SyncPlace place = SyncPlace::of(0, count, 600);
+    EXPECT_EQ(place.page, 1) << count;
+    EXPECT_EQ(place.pageCount, 0) << count;
+    EXPECT_EQ(place.text, 600u) << count;
+  }
+  // The chapter's start is its start, and any other page is told as it is.
+  const SyncPlace start = SyncPlace::of(0, 40, 0);
+  EXPECT_EQ(start.page, 0);
+  EXPECT_EQ(start.pageCount, 40);
+  const SyncPlace unknown = SyncPlace::of(0, 40, std::nullopt);
+  EXPECT_EQ(unknown.page, 0);
+  EXPECT_EQ(unknown.pageCount, 40);
+  const SyncPlace later = SyncPlace::of(7, 40, 600);
+  EXPECT_EQ(later.page, 7);
+  EXPECT_EQ(later.pageCount, 40);
+
+  // The same for a page kept while the chapter is laid out anew.
+  auto landed = EpubNavigationTarget::makeVisibleOffset(600, 0);
+  landed.cachedSpineIdx = kSpine;
+  landed.cachedPageCount = 1;
+  const auto kept = landed.placeKept(kSpine);
+  ASSERT_TRUE(kept.has_value());
+  EXPECT_EQ(kept->page, 1);
+  EXPECT_EQ(kept->pageCount, 0);
+}
+
 // Turned on faster than the chapter is laid out: no text is known for that page. Its number stands, unscaled.
 TEST(RelayoutKeepsPlace, APageNotLaidOutYetKeepsItsNumber) {
   TurnedReader reader("not_laid_out");

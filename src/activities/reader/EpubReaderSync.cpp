@@ -55,8 +55,10 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   // near the chapter's end. Its tables come with its end, and under a page laid out alone they are of the layout
   // before.
   const bool tablesFit = !section->hasActiveBuild() && !sectionStale();
-  return {section->currentPage, section->estimatedTotalPages(), tablesFit ? std::nullopt : readingOffset(),
-          section->endsBeforeItsText()};
+  auto place =
+      SyncPlace::of(section->currentPage, section->estimatedTotalPages(), tablesFit ? std::nullopt : readingOffset());
+  place.pagesEndEarly = section->endsBeforeItsText();
+  return place;
 }
 
 void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
