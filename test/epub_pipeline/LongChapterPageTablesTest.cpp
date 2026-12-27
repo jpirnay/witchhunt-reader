@@ -66,6 +66,12 @@ fs::path freshWorkDir(const std::string& tag) {
   return dir;
 }
 
+// Windows does not delete a file a Section still holds open: the next run clears it (freshWorkDir).
+void dropWorkDir(const fs::path& dir) {
+  std::error_code ignored;
+  fs::remove_all(dir, ignored);
+}
+
 // Every word of every page, in page order. Loading each page goes through the page LUT.
 std::vector<std::string> wordsOfAllPages(Section& section) {
   std::vector<std::string> words;
@@ -148,7 +154,7 @@ TEST(LongChapterPageTables, AChapterFarPastTheReserveBuildsWhole) {
   expectChapterPrefix(wordsOfAllPages(loaded), kParagraphs);
   expectParagraphLutCoversEveryPage(loaded);
   epub.reset();
-  fs::remove_all(work);
+  dropWorkDir(work);
 }
 
 // Refuse the build's table chunks after `allowed` of them, for every early `allowed`: the refusal
@@ -197,7 +203,7 @@ TEST(LongChapterPageTables, ARefusedChunkStopsTheBuildWithBothTablesInStep) {
     EXPECT_EQ(wordsOfAllPages(loaded), words);
     expectParagraphLutCoversEveryPage(loaded);
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
   }
   EXPECT_GT(previousPages, 0) << "no round got far enough to keep a page";
 }
@@ -231,7 +237,7 @@ TEST(LongChapterPageTables, PrintedPageLabelsNeedNoHeap) {
       if (const auto last = loaded.getNearestPrintedPageLabelAtOrBefore(loaded.pageCount - 1)) label = std::stoi(*last);
     }
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
     return label;
   };
 
@@ -271,7 +277,7 @@ TEST(LongChapterPageTables, ResidentAnchorsPastTheHeapAreDroppedNotTheChapter) {
       check(loaded);
     }
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
   };
 
   build(0, 200 * 1024, [](const Section& s) {
@@ -324,7 +330,7 @@ TEST(LongChapterPageTables, FootnoteLinksPastTheHeapAreDroppedNotTheChapter) {
       }
     }
     epub.reset();
-    fs::remove_all(work);
+    dropWorkDir(work);
     return links;
   };
 

@@ -30,6 +30,7 @@
 #include <span>
 #include <utility>
 
+#include "AnchorRecords.h"
 #include "BidiLine.h"
 #include "Epub/css/CssParser.h"
 #include "FootnotePreviews.h"
@@ -45,7 +46,24 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 160;  // v160: a stylesheet's `float: none` and `line-height: normal` take a
+constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
+                                               // where the bool was) and a paragraph all its floats, each
+                                               // below the one before; a table and a rule start below a
+                                               // float; <q> has its marks; a table's cells take Bionic
+                                               // Reading; a block is split by its bytes too; a chapter
+                                               // keeps 32,767 ids; a table's cell in a Chinese or Japanese
+                                               // book has all of its column's width; a chapter's place behind an
+                                               // ornament, before text outside any paragraph, or inside a word starts
+                                               // its page where it stands; a page says whether the book
+                                               // ended the one before it (Page::startsAtBreak);
+                                               // a space that leaves no room for what stands below it gives way;
+                                               // text after a picture keeps the paragraph's indent and alignment;
+                                               // the space above and below a table, a rule and a picture is the
+                                               // book's, and collapses with the one beside it;
+                                               // a picture's own margins count; Extra Paragraph Spacing is
+                                               // below a table and a picture too; a table's column has room
+                                               // for the gap between a Chinese character and a digit;
+                                               // v160: a stylesheet's `float: none` and `line-height: normal` take a
                                                // lower rule's value off;
                                                // v159: a book tagged "zho" is laid out as one tagged "zh" (every
                                                // three-letter code), and by the first dc:language
@@ -3384,14 +3402,16 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
 
   if (anchorMapOffset != 0) {
     f.seek(anchorMapOffset);
-    uint16_t count;
-    serialization::readPod(f, count);
+    uint8_t window[anchor_records::kWindowBytes];
+    serialization::BufferedFileReader records(f, window, sizeof(window));
+    uint16_t count = 0;
+    records.readPod(count);
     std::string key;
     for (uint16_t i = 0; i < count && unresolvedCount > 0; i++) {
-      uint16_t page;
-      serialization::readString(f, key);
-      serialization::readPod(f, page);
-      if (key.empty()) continue;
+      uint16_t page = 0;
+      const bool read = records.readString(key);
+      if (!records.readPod(page)) break;
+      if (!read || key.empty()) continue;  // longer than any id: stepped over
       const uint64_t hash = HashUtils::fnvHash64(key);
       for (uint16_t n = 0; n < totalEntries; n++) {
         if (placeHashes[n] == hash) {
@@ -3630,24 +3650,19 @@ std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) con
   }
 
   f.seek(anchorMapOffset);
-  uint16_t count;
-  serialization::readPod(f, count);
+  uint8_t window[anchor_records::kWindowBytes];
+  serialization::BufferedFileReader records(f, window, sizeof(window));
+  uint16_t count = 0;
+  records.readPod(count);
   for (uint16_t i = 0; i < count; i++) {
-    std::string key;
-    uint16_t page;
-    serialization::readString(f, key);
-    serialization::readPod(f, page);
-    if (key == anchor) {
-      f.close();
-      return page;
-    }
+    bool same = false;
+    uint16_t page = 0;
+    if (!anchor_records::next(records, anchor, same, page)) break;
+    if (same) return page;
   }
 
-  // Say how big the map WAS on a miss. A miss can mean the id is simply not in this document, or
-  // that the chapter had more anchors than MAX_ANCHORS_PER_CHAPTER and this one fell off the end
-  // -- and those want opposite fixes. The count tells them apart: at the cap, suspect the cap.
+  // With the map's size: an id that is missing at the cap (MAX_ANCHORS_PER_CHAPTER) may have been left out.
   LOG_DBG("SCT", "Anchor '%s' not in spine %d's map (%u entries)", anchor.c_str(), spineIndex, count);
-  f.close();
   return std::nullopt;
 }
 

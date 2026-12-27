@@ -553,11 +553,12 @@ TEST_F(VerticalLayout, ACellImageIsTurned) {
           if (e->getTag() != TAG_PageTable) continue;
           for (const auto& row : static_cast<const PageTableFragment&>(*e).getRows()) {
             for (const auto& cell : row.cells) {
-              if (!cell.image) continue;
-              EXPECT_TRUE(cell.image->isTurned());
-              EXPECT_EQ(cell.image->getHeight(), cell.image->drawnWidth());
-              EXPECT_EQ(cell.image->getWidth(), cell.image->drawnHeight());
-              ++cellImages;
+              for (const auto& image : cell.images) {
+                EXPECT_TRUE(image->isTurned());
+                EXPECT_EQ(image->getHeight(), image->drawnWidth());
+                EXPECT_EQ(image->getWidth(), image->drawnHeight());
+                ++cellImages;
+              }
             }
           }
         }

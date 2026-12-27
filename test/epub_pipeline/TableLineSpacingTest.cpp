@@ -126,9 +126,13 @@ TEST_P(TableLineSpacing, KeepsTheTextOffTheRowsLine) {
                 lineTop += pitch * line->maxSizePct() / 100;
                 largerLines += line->maxSizePct() > 100 ? 1 : 0;
               }
-              if (cell.image) {
-                ++pictures;
-                EXPECT_LE(std::max(lineTop, letters) + cell.image->getRenderedHeight() + TABLE_CELL_PADDING, rules[r]);
+              if (!cell.images.empty()) {
+                int bottom = std::max(lineTop, letters);
+                for (const auto& image : cell.images) {
+                  ++pictures;
+                  bottom += image->getRenderedHeight();
+                }
+                EXPECT_LE(bottom + TABLE_CELL_PADDING, rules[r]);
               } else {
                 EXPECT_LE(lineTop + TABLE_CELL_PADDING, rules[r]) << "row " << r;
                 EXPECT_LE(letters + 2, rules[r]) << "row " << r;

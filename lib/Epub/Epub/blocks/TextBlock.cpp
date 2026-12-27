@@ -190,7 +190,7 @@ bool TextBlock::allocArena(const size_t size, BuildArena* scratch, ArenaRoom* ro
       return true;
     }
   }
-  // Neither: an invalid block, which its caller drops, as before 9b (ParsedText's "Dropping line").
+  // Neither: an invalid block, at which its caller stops (ParsedText::emitLine).
   return false;
 }
 
@@ -449,6 +449,7 @@ TextBlock::TextBlock(const WordRange& range, const std::vector<int16_t>& word_xp
                                 static_cast<uint16_t>(annotationBytes), static_cast<uint16_t>(bidiBytes));
   if (!allocArena(size, scratch, room)) {
     LOG_ERR("TXB", "OOM: arena %u bytes", static_cast<uint32_t>(size));
+    refusedForHeap_ = true;
     numWords = 0;
     textBytes = 0;
     sizesPresent = false;
