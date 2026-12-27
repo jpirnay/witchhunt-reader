@@ -93,3 +93,17 @@ cleanups it noticed. Of the suites added since, `ImageFileFaultTest` covers part
 The real-book sweep (`test/web/epub_optimizer_test.mjs`) runs every EPUB in `test/epubs` and
 `test/fixtures`, 70 books now. When it ran 46, 44 of them printed "nothing split". Trim it to the
 structurally distinct books: anchors, TOC edges, footnotes, images, CJK and moby-dick.
+
+## Tests that fail or crawl on Windows only
+
+CI runs on Linux and passes. On the Windows PC, 2026-12-26:
+
+- 17 tests of `epub_pipeline` fail with or without a change. 16 delete their temporary folder with a throwing
+  `fs::remove_all` while a file in it is open (`TableCellTextHeap`, `TableCellLines` and others); one in
+  `OwnedBuildRegionTest` looks for `/spines/` in a path with backslashes. A real failure would hide among them. Next
+  step: close the section and the book first, use the overload with `std::error_code`, and `generic_string()`.
+- 3 of the 6 tests of `EpubProtectedPipelineTest` fail; the cause was not looked for.
+- `BookBinIntegrityTest.OneCutShortAnywhereIsNotLoaded` took 183 of the 199 s of its suite on a busy PC. Next step: see
+  how long it takes in CI. If it is slow there, cut at the records' borders and at a sample of places between them.
+- `epub_pipeline_dump` cannot open a book whose file name is not ASCII: it prints no pages and no error. Next step: a
+  main function with wide characters, or an error message.

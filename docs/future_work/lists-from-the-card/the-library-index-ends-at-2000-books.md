@@ -1,10 +1,12 @@
 # The library index ends at 2,000 books
 
-Part of [Lists that stop or are held whole](../lists-from-the-card.md).
+Part of [Lists that stop or are held whole](../lists-from-the-card.md). Planned for: 2.61, at least the small step.
 
 **What is open.** New and Authors list the first 2,000 books the walk finds. The header then shows `2000+`. Which books
-are left out depends on the order of the folders on the card, so a book added last can be missing from New. The Books tab
-lists every folder whole.
+are left out depends on the order of the folders on the card, so a book added last can be missing from New. The Books
+tab lists every folder whole. An index that left books out also no longer notices books that a computer added
+(`comparable()` in `src/activities/home/LibraryFreshness.cpp`): they come in with the next build, which only a change
+made by the reader itself starts.
 
 **Why it matters.** Cards with more books exist: one with 3,692 was reported in #606.
 
@@ -14,7 +16,8 @@ for 2,000 books), the join before it 16.
 
 **What was tried.** Nothing beyond 2,000. [library.md](../library.md) has the times measured at the limit.
 
-**Next step.** Two ways, the first small:
+**Next step.** The smallest one first: let the walk keep the 2,000 newest books and not the first 2,000 it meets. New is
+right then, whatever the card holds, and the format stays. Beyond that there are two ways:
 
 1. On boards with PSRAM take the sort's memory from there and let the limit follow it, behind a capability check. The
    record numbers are 16 bits, which holds up to 65,535 books. The index then differs from board to board: a card moved

@@ -20,3 +20,17 @@ whoever replaced it; one deleted on the reader, over the web interface or over U
   itself.
 - Clear Reading Cache's "N items removed" also counts folders whose reading state was kept
   (`ClearCacheActivity::clearCache`).
+
+## A waiting place can meet another book
+
+Planned for: 2.61, only if somebody reports it. When a program on the computer sets a book aside to replace it
+(`A.epub` becomes `A.epub.bak`), its place in the book waits under the old name (#1383). A different book that gets the
+name before it was ever opened then opens at that place. Deleting the `.bak` file leaves the waiting place on the card.
+
+- Where: `BookRelocation::bookMoved()` (`src/BookRelocation.cpp`).
+- Next step: keep the book's size with the waiting place and compare it at the first open.
+
+## No host test for a new spelling of a name
+
+Planned for: 2.61. A book sent as `A.epub` where the card has `a.epub` keeps its reading place. USB Transfer and WebDAV
+have a test for that; the browser upload, a plugin's download and the catalog's download have none.
