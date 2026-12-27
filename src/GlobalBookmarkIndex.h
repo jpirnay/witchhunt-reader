@@ -109,11 +109,18 @@ class GlobalBookmarkIndex {
 
   // A book's entry as the bookmarks in the book's own file have it, passed on one by one: replaced, or gone when there
   // are none. In two steps, for a screen that draws from the index: the new one is written beside the old one, and
-  // put() gives it the old one's place, which is a matter of two renames and done under the render lock. False when
-  // there is nothing to put: the index says so already, or one of the files could not be read or written.
-  bool prepareFromCard(const Book& book);
+  // putPrepared() gives it the old one's place, which is a matter of two renames and done under the render lock.
+  enum class Prepared : uint8_t {
+    Ready,         // for put()
+    NothingToPut,  // the index says so already
+    Unread,        // the index, or the book's own file
+    Unwritten,
+  };
+  Prepared prepareFromCard(const Book& book);
   // The entry gone, whatever the book's file has.
-  bool prepareRemoval(const std::string& sourcePath);
+  Prepared prepareRemoval(const std::string& sourcePath);
+  // Whether the index says now what was prepared. False only when the card failed, here or as it was prepared.
+  bool putPrepared(Prepared prepared);
   // False when the card did not take it: the old index stands.
   bool put();
 
@@ -163,19 +170,11 @@ class GlobalBookmarkIndex {
 
   uint16_t preparedCount = 0;  // the entries of the file writeNew() wrote
 
-  enum class Prepared : uint8_t {
-    Ready,         // for put()
-    NothingToPut,  // the index says so already
-    Unread,        // the index, or the book's own file
-    Unwritten,
-  };
-  // For a change no screen asked for. Whether the index has it; one the card refused is noted (FailedSaves).
+  // putPrepared() for a change no screen asked for: one the card refused is noted (FailedSaves).
   bool putIfNeeded(Prepared prepared);
   // An entry with `bookmarks` bookmarks, which `write(to)` writes; none: it goes.
   template <typename Write>
   Prepared prepareEntry(const Book& book, size_t bookmarks, Write&& write);
-  Prepared prepareEntryFromCard(const Book& book);
-  Prepared prepareNoEntry(const std::string& sourcePath);
   // Writes the new file beside the old one: `count` entries, whose bytes `body(old, out)` writes.
   template <typename Body>
   bool writeNew(size_t count, Body&& body);

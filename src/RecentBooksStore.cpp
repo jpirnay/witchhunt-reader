@@ -32,6 +32,9 @@ constexpr uint8_t kPick = 8;
 // seq, a free slot on the card, and the entry opened longest ago.
 struct Scan {
   int found = -1;
+  // An entry with the path's hash whose slot the card failed to read. It does not say that the path is not listed: a
+  // hash of 32 bits among a hundred names the book itself in all but one case of forty million.
+  int unread = -1;
   Entry foundEntry;
   RecentBook foundBook;
   uint32_t maxSeq = 0;
@@ -40,6 +43,7 @@ struct Scan {
   int firstFree = -1;
   uint8_t used = 0;
   uint8_t onCard = 0;
+  int listed() const { return found >= 0 ? found : unread; }
 };
 
 bool scanFor(File& file, const std::string& path, Scan& out) {
@@ -70,10 +74,18 @@ bool scanFor(File& file, const std::string& path, Scan& out) {
   if (!read) return false;
   for (uint8_t i = 0; i < candidateCount && out.found < 0; ++i) {
     RecentBook book;
-    if (file.readSlot(candidates[i], book) && book.path == path) {
-      out.found = candidates[i];
-      out.foundEntry = candidateEntries[i];
-      out.foundBook = std::move(book);
+    switch (file.loadSlot(candidates[i], book)) {
+      case File::Slot::Whole:
+        if (book.path != path) break;
+        out.found = candidates[i];
+        out.foundEntry = candidateEntries[i];
+        out.foundBook = std::move(book);
+        break;
+      case File::Slot::Unread:
+        out.unread = candidates[i];
+        break;
+      case File::Slot::Damaged:
+        break;
     }
   }
   return true;
@@ -229,14 +241,14 @@ void RecentBooksStore::addBook(const std::string& path, const std::string& title
   if (!openList(file, binPath_, legacyJsonPath_) || !scanFor(file, path, scan)) return;
   const uint32_t seq = nextSeq(file, scan);
   const uint32_t hash = pathHash(path);
-  if (scan.found >= 0) {
+  if (const int listed = scan.listed(); listed >= 0) {
     const RecentBook& stored = scan.foundBook;
-    // The slot only when what it keeps changed: an open of a listed book is one entry.
-    if (stored.title != book.title || stored.author != book.author || stored.series != book.series ||
+    // The slot only when what it keeps changed, or cannot be read: an open of a listed book is one entry.
+    if (scan.found < 0 || stored.title != book.title || stored.author != book.author || stored.series != book.series ||
         stored.coverBmpPath != book.coverBmpPath || stored.metadataStamp != book.metadataStamp) {
-      file.writeSlot(static_cast<uint8_t>(scan.found), book);
+      file.writeSlot(static_cast<uint8_t>(listed), book);
     }
-    file.writeEntry(static_cast<uint8_t>(scan.found), Entry{hash, seq});
+    file.writeEntry(static_cast<uint8_t>(listed), Entry{hash, seq});
     return;
   }
   // A free slot on the card, else the next one, else the one of the book opened longest ago.
@@ -277,8 +289,8 @@ void RecentBooksStore::relocate(const std::string& oldPath, const std::string& n
   if (!openList(file, binPath_, legacyJsonPath_) || !scanFor(file, oldPath, scan) || scan.found < 0) return;
   // A row left for a book deleted from the new path would now name this one twice.
   Scan atNew;
-  if (scanFor(file, newPath, atNew) && atNew.found >= 0 && atNew.found != scan.found) {
-    file.writeEntry(static_cast<uint8_t>(atNew.found), Entry{});
+  if (scanFor(file, newPath, atNew) && atNew.listed() >= 0 && atNew.listed() != scan.found) {
+    file.writeEntry(static_cast<uint8_t>(atNew.listed()), Entry{});
   }
   RecentBook book = std::move(scan.foundBook);
   book.path = newPath;
