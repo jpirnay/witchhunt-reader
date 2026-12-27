@@ -9,7 +9,7 @@
 #include <Epub/CjkLineBreak.h>
 #include <Epub/Section.h>
 #include <Epub/WordShapeCache.h>
-#include <FileRespell.h>
+#include <FileReplace.h>
 #include <FirmwareFiles.h>
 #include <FlashArea.h>
 #include <FontCacheManager.h>
@@ -2199,10 +2199,11 @@ void setup() {
   // A settings or password file that a save cut short left under its .bak name goes back before anything loads it.
   // The search reads all of /.crosspoint, so it runs only where a save can have been cut: not after a sleep, nor
   // after a planned restart.
-  if (!previousSessionSlept && !isSilentReboot) {
-    JsonFile::recoverCutSaves("/.crosspoint");
-    FileRespell::recoverCutRename();
-  }
+  if (!previousSessionSlept && !isSilentReboot) JsonFile::recoverCutSaves("/.crosspoint");
+  // So does a book that a replace or a rename left under another name, after any session: the card can have refused
+  // both names, and the File Manager asks for a restart then. It looks for one name in /.crosspoint, which on a card
+  // with hundreds of books takes the X3 up to 24 ms, so a wake does it after its first paint, below.
+  if (!previousSessionSlept) FileReplace::recoverCutRename();
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();
@@ -2455,6 +2456,7 @@ void setup() {
   // attributable to one of these three stores rather than inferred across boots.
   logStartupMemory("before_stores");
   loadDeferredStores();
+  if (previousSessionSlept) FileReplace::recoverCutRename();
   // The recent-books list is not loaded here, nor anywhere: each call reads what it needs from
   // recent-books.bin (RecentBooksStore). Loaded at boot it split the largest free block for the
   // session -- the reader opened every book with 45 KB of it instead of 61 KB (X3).
