@@ -170,7 +170,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A page with only a picture stays on the screen** when you change the font or turn the reader, and when you open the
   book again after such a change (#1375). It went to the text after the picture. A bookmark set on a picture stays on it
   too (#1382); one from before the update does so once you set it again. A page that begins with one of several pictures in
-  a row opens at that picture again (#1427).
+  a row keeps that picture when you change the font or turn the reader (#1427).
 - **Your place is right after a change of the text size** (#1374), also when you switch the reader off at once. Until the
   chapter was laid out again, Home could show 0 % for the book.
 - **The list of a page's footnotes** reads its texts from the card as you scroll (#1366). It held them all in memory, up
