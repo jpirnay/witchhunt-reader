@@ -216,6 +216,9 @@ TEST_F(ChapterStartTest, APlaceInTextOutsideAnyParagraph) {
       "Before the chapter.<br/><a name=\"ch3\"></a><b>HEADING</b><br/>Text of the chapter.<br/>More of it.",
       "<section>Before the chapter.<br/><br/><a id=\"ch3\"></a>" + lines + "</section>",
       kBefore + "<section><a id=\"ch3\"></a>" + lines + "</section>",
+      // Behind a closed paragraph such text is one of its own (LooseTextTest.cpp).
+      "<section>" + kBefore + "<a id=\"ch3\"></a>" + lines + "</section>",
+      "<section>" + kBefore + "<span id=\"ch3\">HEADING</span><br/>Text of the chapter.<br/>More of it.</section>",
   };
   for (const std::string& body : bodies) {
     SCOPED_TRACE(body);
@@ -622,6 +625,11 @@ TEST_F(ChapterStartTest, EveryIdNamesThePageOfItsWord) {
           "<td id=\"i#\"><img src=\"gone.png\" alt=\"W#x\"/></td></tr></table>",
       // Behind one whose text is on the next page.
       "<p>W#x<img id=\"none#\" src=\"line.png\" hidden=\"\"/><a id=\"i#\"></a></p>",
+      // Text behind a closed paragraph, which is one of its own, and the lines of a cell.
+      "<div><p>before</p><a id=\"i#\"></a>W#x and more</div>",
+      "<div><p>before</p>W#x<a id=\"i#\"></a></div>",
+      "<table><tr><td>one<br/><a id=\"i#\"></a>W#x</td><td>" + words + "</td></tr></table>",
+      "<table><tr><td rowspan=\"2\"><p>" + words + "</p><a id=\"i#\"></a>W#x</td></tr></table>",
       // A cell's picture goes under its text.
       "<table><tr><td rowspan=\"2\"><img id=\"picture#\" src=\"small.png\"/><p id=\"i#\">W#x</p></td></tr></table>",
   };
