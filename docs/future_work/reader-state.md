@@ -66,6 +66,11 @@ Left over:
   fingerprint and its page count both match (`standsIn()` in `StarAnchoring.cpp`). A rebuild that keeps both but
   breaks its pages elsewhere leaves bookmarks on their old page numbers. Next step: compare the page's visible-text
   offset (`Section::getVisibleTextOffsetForPage`) with the stored one when the chapter loads.
+- **A bookmark picked in Starred Pages can do nothing.** Planned for: 2.61. The jump is left out when the bookmark is in
+  the chapter on screen and its page number is the page shown, but that number can still be of an older layout. It lasts
+  until the reader is next idle, when the chapter's bookmarks are moved onto their text. Found by reading the code. Next
+  step: compare the numbers only where the bookmark stands in this layout (`EpubReaderActivity::onReaderMenuConfirm()`,
+  `STARRED_PAGES`; `standsIn()` in `StarAnchoring.cpp`).
 - **The X3 has not run it.** The parse borrows the secondary framebuffer at idle (`ScratchLend` in
   `stepStarredPages()`); device results so far are Murphy and Picco. On the X3, check a large chapter's `STAR` parse
   time and the ghosting of the next page turn after a bookmark is named.
@@ -178,3 +183,14 @@ server, and once more after the next wake. The place it sends is right. Found by
 
 The printed page while the saved place could not be read, and "profile not saved". Both need a card that fails, and the
 test command for that damaged a test card once. Host tests cover them.
+
+## A save that fails on the way into sleep is not told
+
+Planned for: 2.61. When the card refuses to take a setting, a place or a bookmark, the reader says so once. A save that
+fails while the reader goes to sleep is not told: the note of it is in memory that the sleep clears. After the wake the
+book can be on an older page without a word. Found by reading the code.
+
+- Where: `FailedSaves` (`lib/FsHelpers/FailedSaves.h`), told by `tellOfFailedSave()` in `main.cpp`, from the main loop
+  only.
+- Next step: carry the note through the sleep, in RTC memory or NVS and not on the card that refused, and tell it after
+  the wake.

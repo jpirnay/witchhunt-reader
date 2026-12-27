@@ -23,8 +23,8 @@ credential stores. The host tools are MicroReader's (USER_GUIDE, "USB Transfer")
 Deleting one takes that name and leaves the files to the other (`HalStorage::removeFolder()`,
 `scripts/sdfat_patches/0005` and `0006`). Three things are left:
 
-- The name that stays keeps the mark that it has a second one. Deleted later, it goes as a name, too: the space of its
-  files stays in use until the card is checked on a computer, and the cache folders of its books stay
+- The name that stays keeps the mark that it has a second one. Deleted later, it goes as a name, too: its own space and
+  that of its files stay in use until the card is checked on a computer, and the cache folders of its books stay
   (`FolderWalk::removeTree()` names no file it did not delete).
 - The Dictionary page deletes a dictionary's folder file by file (`DictionaryPage.html`, `deleteTree()`) and does not
   ask for the folder first. By the other name the dictionary is then empty.
