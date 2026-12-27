@@ -51,6 +51,8 @@ class WebServer {
     headers_.clear();
     code = 0;
     body.clear();
+    ended = false;
+    client_.stopped = false;
   }
   void setHeader(const char* name, const char* value) { headers_[name] = value; }
 
@@ -88,10 +90,14 @@ class WebServer {
   void sendHeader(const char*, const char*) {}
   void setContentLength(size_t) {}
   void sendContent(const char* data, const size_t len) { body.append(data, len); }
-  void sendContent(const char* data) { body += data; }
+  void sendContent(const char* data) {
+    body += data;
+    if (*data == '\0') ended = true;
+  }
 
   int code = 0;
   std::string body;
+  bool ended = false;  // the last, empty chunk was sent: the client takes the body for all of it
 
  private:
   HTTPMethod method_ = HTTP_GET;

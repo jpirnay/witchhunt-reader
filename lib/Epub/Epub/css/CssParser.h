@@ -69,7 +69,8 @@ class CssParser {
   struct ResolveStats {
     uint32_t resolveCalls = 0;
     // Resolves that may have gone without rules the book has: skipped below the heap floor, or its rules cache did not
-    // load, for memory or for the card. Never counted for a book without a rules cache, or whose cache holds no rule.
+    // load, for memory or for the card, or the card did not give a rule of it (counted once a rule and load). Never
+    // counted for a book without a rules cache, or whose cache holds no rule.
     uint32_t lowHeapSkips = 0;
     uint32_t lowHeapRescuedHits = 0;
     uint32_t lowHeapDiskBypasses = 0;
@@ -346,7 +347,8 @@ class CssParser {
   [[nodiscard]] bool lateRulesMissing() const {
     return lateRulesWanted_ && late_.count < lateRuleCount_ && lateRulesNeeded();
   }
-  // What was resolved since resetResolveStats() may lack styles for want of memory: nothing to keep as the book's.
+  // What was resolved since resetResolveStats() may lack styles, for want of memory or because the card did not give
+  // them: nothing to keep as the book's.
   // Skipped lookups say nothing where the rules are resident in the build's region (isArenaResident()).
   [[nodiscard]] bool missedRules() const {
     return lateRulesMissing() || (resolveStats_.lowHeapSkips != 0 && !isArenaResident());
@@ -657,6 +659,8 @@ class CssParser {
     uint32_t hash;    // FNV-1a 32-bit of the normalized selector string
     uint32_t offset;  // byte offset of the rule record (selector + payload) in the cache file
   };
+  // In place of an entry's offset, once the card did not give its record: no record starts there.
+  static constexpr uint32_t UNREAD_RECORD = 0;
   static_assert(sizeof(SelectorEntry) == CSS_INDEX_BYTES_PER_RULE,
                 "SelectorEntry size changed — update CSS_INDEX_BYTES_PER_RULE so heap gates stay calibrated");
   mutable bool cacheIndexLoaded_ = false;
@@ -711,7 +715,8 @@ class CssParser {
     uint32_t poolBytes = 0;   // bytes used by the compressed pool
     const ResidentEntry* resident = nullptr;
     const uint8_t* stylePool = nullptr;  // distinct styles, sparse-compressed, length-prefixed
-    const SelectorEntry* index = nullptr;
+    SelectorEntry* index = nullptr;
+    bool unread = false;  // the index has an UNREAD_RECORD: clearCaches() does not keep it
     std::unique_ptr<SelectorEntry[]> onHeap;
   };
   // Two, so that the late rules come beside the others and nothing is moved, read again or held twice.
@@ -825,8 +830,9 @@ class CssParser {
   // Merges every rule stored for `selector` into `cascade` at `specificity`; true when any matched.
   bool lookupRules(const std::string& selector, uint32_t specificity, Cascade& cascade,
                    bool allowDiskLookup = true) const;
-  bool readRuleFromDiskAtOffset(uint32_t ruleOffset, const std::string& selector, CssStyle& outStyle,
-                                uint16_t& outOrder) const;
+  enum class RuleRead : uint8_t { Rule, OtherSelector, CardFailed };
+  RuleRead readRuleFromDiskAtOffset(uint32_t ruleOffset, const std::string& selector, CssStyle& outStyle,
+                                    uint16_t& outOrder) const;
   static bool readCssStylePayload(FsFile& file, CssStyle& style);
   static bool readCssStylePayload(serialization::BufferedFileReader& in, CssStyle& style);
   // A payload's CSS_FIXED_STYLE_BYTES bytes, as readCssStylePayload reads them, into `style`.

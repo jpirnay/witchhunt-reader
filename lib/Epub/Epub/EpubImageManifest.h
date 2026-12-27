@@ -56,8 +56,6 @@ class EpubImageManifest {
   // inflate ring come from a block in it, released before returning, instead of the heap.
   Resolve resolve(const std::string& epubPath, const std::string& epubEntryPath, ImageDimensions& out,
                   BuildArena* scratch = nullptr);
-  // resolve() == Resolved.
-  bool ensureResolved(const std::string& epubPath, const std::string& epubEntryPath, ImageDimensions& out);
 
   // True when at least one image is queued for the walk.
   bool hasPending() const { return pendingLive_ > 0; }
@@ -100,7 +98,8 @@ class EpubImageManifest {
   // Returns how many were resolved. Meant for a build's end, with the build's now-idle arena
   // (the borrowed secondary framebuffer) as ring storage when the caller has one — on the C3 the
   // heap alone rarely holds a full ring while reading. An image whose walk was short of memory
-  // stays queued (hasPending) for a caller with a bigger region; an unreadable one is dropped.
+  // stays queued (hasPending) for a caller with a bigger region, and so does one that could not be kept; an unreadable
+  // one is dropped.
   // epubPath: the book the queue belongs to, needed when no resolve() has bound one yet (a
   // manifest reloaded from the card); empty keeps the one already open.
   size_t resolvePending(BuildArena* walkArena = nullptr, const std::string& epubPath = std::string());
@@ -131,14 +130,6 @@ class EpubImageManifest {
   static uint64_t keyFor(const std::string& epubEntryPath);
   static uint64_t keyOf(const Record& r) { return (static_cast<uint64_t>(r.keyHi) << 32) | r.keyLo; }
 
-  // What images.pending holds per image: the key and the central-directory stat, so the walk
-  // skips the rescan.
-  struct PendingImage {
-    uint64_t key;
-    ZipFile::FileStatSlim stat;
-  };
-  static constexpr size_t kPendingRecordBytes = 8 + 2 + 4 + 4 + 4;
-
   // Close the SD descriptors that resolve() keeps open across a build's images. Run from
   // persistIfDirty() whatever there is to write, so a build that resolved nothing new (or only
   // failed lookups) still releases them.
@@ -155,6 +146,7 @@ class EpubImageManifest {
   std::unique_ptr<Record[]> added_;
   uint16_t addedRoom_ = 0;
   uint16_t addedCount_ = 0;
+  bool mergeRefused_ = false;  // in this build; its end tries once more
   // The records found there last, for as long as a build runs: a sign set as a picture comes hundreds of times in a
   // chapter, and each time is asked for.
   static constexpr uint8_t kRecentRecords = 32;
@@ -167,16 +159,19 @@ class EpubImageManifest {
   // file as a dead entry until resolvePending() next compacts it; this count excludes it, but for
   // one that a power cut left before that.
   uint16_t pendingLive_ = 0;
+  bool pendingCardError_ = false;  // the last walk could not read the queue to its end
 
   std::string pendingPath() const;
   // Records the dimensions under the key; false when they could not be kept (the caller
   // still has the dimensions -- the image is answered, just not remembered).
   bool insertEntry(uint64_t key, const ImageDimensions& dims, BuildArena* scratch);
-  // `cardError`: none was found, and there may be one, which the card did not give.
-  std::optional<Record> findRecord(uint64_t key, bool& cardError);
+  std::optional<Record> findRecord(uint64_t key);
   void keepRecent(const Record& record);
-  std::optional<Record> findStored(uint64_t key, bool& cardError);
+  std::optional<Record> findStored(uint64_t key);
+  // `cardError`: none was found, and there may be one, which the card did not give.
   std::optional<Record> searchStored(uint64_t key, bool& cardError);
+  // False when as many records wait in memory as there is room for and the card refuses to take them.
+  bool makeRoom(BuildArena* scratch);
   // Writes images.bin anew with the added records in it. They stay in memory where that fails, and images.bin is as it
   // was.
   bool mergeAdded(BuildArena* scratch);
@@ -184,7 +179,8 @@ class EpubImageManifest {
   bool openResolveZip(const std::string& epubPath);
   // Queue the image for the walk (no-op if already queued) and report Deferred.
   Resolve deferFor(uint64_t key, const ZipFile::FileStatSlim& stat);
-  bool findPending(uint64_t key, ZipFile::FileStatSlim* stat) const;
+  // Unknown: the card did not give the queue as far as this image.
+  HalStorage::Found findPending(uint64_t key, ZipFile::FileStatSlim* stat) const;
   // Read chunk + ring for one stage: `outputCap` bytes of the entry, 0 = all of it.
   static size_t walkBytesFor(const ZipFile::FileStatSlim& stat, size_t outputCap);
   // Stream the entry's header through an inflate ring until SOF, stage by stage (see

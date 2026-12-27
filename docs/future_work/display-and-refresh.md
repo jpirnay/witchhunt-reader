@@ -615,3 +615,52 @@ What every merge of upstream's display code must carry, from the review of its c
   merged and unreached: they run only from `beginGrayscale(Overlay)` and the gray window. The review rated `ffbb9a24`
   (gray held across page turns; the first FAST after a text page made a HALF) as not to adopt, so read it again before
   anything opens that session.
+
+## X3 mottling: what #1373 leaves open (#1180)
+
+Planned for: 2.61. After many refreshes in a short time, speckle and a faint trace of old text can appear in the white
+areas of an X3. Since #1373 the reader refreshes the screen once more when it has been awake and idle for 15 minutes.
+All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case unless said otherwise.
+
+- **The first 15 minutes.** The speckle comes a few minutes after about 60 to 90 refreshes in 9 minutes and stays until
+  the extra refresh. A full sync right after the load did not last: mottled again after 5 to 7 minutes, in three rounds.
+  One after 12 minutes of rest or more did, watched for 10 to 15 minutes in four rounds. A plain white sleep screen
+  drawn right after the same load stayed clean for 11 minutes. A guess that nobody has tested: asleep, the panel loses
+  its power right after the sync, awake it keeps it for 120 seconds. Next step: the same load, a full sync, the panel
+  powered off at once with the reader awake on Home, and a look after 7 and 12 minutes. If it stays clean, that could
+  replace the wait.
+- **Whether it helps the reporter** is not known. With Time to Sleep at its default of 10 minutes the extra refresh
+  never comes. Next step: ask in #1180, with Time to Sleep above 15 minutes.
+- **The two limits**, 30 refreshes and 15 minutes, are chosen and not measured. Nobody has looked at a book's page after
+  its extra refresh. Next step: an hour of ordinary reading, then a look at the page before and after it.
+
+## Refresh Screen shows nothing while a chapter is laid out
+
+Planned for: 2.61. On every board, Refresh Screen in an EPUB draws nothing until the chapter is laid out; in a test
+chapter of 542 pages that took about 18 seconds (X3, 2026-12-26). The refresh comes when the layout ends.
+
+- Next step: let the pass that draws a page during a build take the forced refresh.
+
+## The picture viewer spends its full refresh on "Loading"
+
+Planned for: 2.61. In the picture viewer the full refresh asked for by Refresh Screen goes to the "Loading" frame, and
+the picture after it gets a plain one. Found by reading the code.
+
+- Where: `BmpViewerActivity::drawBmpImage()` and `drawDecodedImage()`, which draw the popup first.
+- Next step: ask for the full refresh again before the picture is drawn.
+
+## Four screens ask for the lent framebuffer before they take the lock
+
+Planned for: 2.61. Home, the Library, the dictionary's word selection and the first open of a book borrow the second
+framebuffer for covers, titles, a lookup or the index. They ask `hasSecondaryBuffer()` first and take the `RenderLock`
+after it. If the render task has the block lent for the frame it is drawing just then, the answer is no, and the
+screen does that piece of work on the heap, where an X3 may have no block of the size.
+
+- Where: the `hasSecondaryBuffer()` before the `RenderLock` in `HomeActivity.cpp`, `DictionaryWordSelectActivity.cpp`
+  and `ReaderActivity.cpp` (`lentForIndexing`), and in `FileBrowserActivity::lendForBackgroundWork()`.
+- How sure: found by reading (R213 of the 2.60 review). No fault has been seen from it, and how often the two meet was
+  not measured.
+- Cure: ask under the lock, as `RenderLock` is held for the borrow anyway. A few lines in each place, no format change.
+  #1391 did the same in the search for the next book.
+- Next step: change the four in one pull request, and look for further callers of `hasSecondaryBuffer()` that ask outside
+  the lock.

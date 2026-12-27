@@ -3,7 +3,11 @@
 add_executable(FontInstallerTest
   FontInstallerTest.cpp
   ${REPO_ROOT}/src/FontInstaller.cpp
+  ${REPO_ROOT}/src/CjkUiPack.cpp
   ${REPO_ROOT}/src/util/FontCatalog.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FolderReplace.cpp
+  ${REPO_ROOT}/lib/Utf8/Utf8.cpp
 )
 
 # The real I18n.h, for I18n::PACK_DIR: it includes the generated I18nKeys.h (see test/CMakeLists.txt).
@@ -16,10 +20,12 @@ target_include_directories(FontInstallerTest PRIVATE
   ${REPO_ROOT}/test/flash_lang_partition
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/EpdFont
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/I18n
   ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
+  ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/test/shims
 )
 

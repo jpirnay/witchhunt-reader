@@ -28,6 +28,16 @@ inline constexpr size_t kRootCount = sizeof(kRoots) / sizeof(kRoots[0]);
 // through that page.
 inline constexpr const char* kInstallRoot = kRoots[0];
 
+// Where the files of a plugin `name` that is being installed are collected.
+std::string stagingDir(const char* name);
+// Where the installed plugin `name` waits while the staged one takes its place.
+std::string asideDir(const char* name);
+
+// Puts the staged plugin `name` in its place. What the one there has saved in its folder (a token, its settings, its
+// queued events, the "disabled" marker) moves into the new one; a file the new one brings stands. False leaves the
+// installed plugin as it was.
+bool installStaged(const char* name);
+
 // Directories examined per root before the scan gives up. Each candidate costs
 // two SD stats to classify, and the scan runs inside a single request, so an
 // unbounded loop over a folder that happens to hold hundreds of subdirectories

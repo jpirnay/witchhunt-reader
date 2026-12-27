@@ -393,6 +393,26 @@ TEST_F(RecentBooksStoreTest, ADamagedSlotIsDropped) {
   EXPECT_EQ(1u, RECENT_BOOKS.count());
 }
 
+// Freed as a damaged one is, a slot the card failed to read once took its book off the list for good.
+TEST_F(RecentBooksStoreTest, ASlotTheCardFailsToReadStays) {
+  open("a");
+  open("b");
+  HalFile::failReadAt = RecentBooksFile::kSlotsOffset;
+  EXPECT_EQ((std::vector<std::string>{"b"}), homeNames());
+  HalFile::failReadAt = -1;
+  EXPECT_EQ((std::vector<std::string>{"b", "a"}), homeNames());
+}
+
+// Nor is a book gone from the card because the card did not answer: the Library took it off the list then.
+TEST_F(RecentBooksStoreTest, ABookTheCardDoesNotFindForAnErrorStays) {
+  open("a");
+  open("b");
+  HalStorage::failLookupsOf = (dir / "books" / "a.epub").string();
+  pageNames(RecentBooksStore::kNewest, 10);
+  HalStorage::failLookupsOf.clear();
+  EXPECT_EQ((std::vector<std::string>{"b", "a"}), pageNames(RecentBooksStore::kNewest, 10));
+}
+
 TEST_F(RecentBooksStoreTest, ASidecarChangeIsWrittenBackOnce) {
   open("a");
   int refreshed = 0;

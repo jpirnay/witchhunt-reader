@@ -1,6 +1,6 @@
 # The web page sends all paths to delete at once
 
-Part of [Lists that stop or are held whole](../lists-from-the-card.md).
+Part of [Lists that stop or are held whole](../lists-from-the-card.md). Planned for: 2.61.
 
 **What is open.** Deleting several files in the File Manager sends one request with every path in it. The reader holds
 the request's text, the text once more as an argument, and the parsed JSON, with Wi-Fi up.

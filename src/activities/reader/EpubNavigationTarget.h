@@ -67,6 +67,11 @@ struct EpubNavigationTarget {
   // before it is meant.
   using PicturePage = EpubProgressRecord::PicturePage;
   PicturePage picture;
+  // What that page begins with, where the reader saw it: another layout can put two pictures on a page or one, and the
+  // number then says another picture. Kind::VisibleOffset of a chapter laid out anew only, for no record holds it.
+  PageElementKey pictureShown;
+  // The pages of a build looked at for it so far, the last one's number.
+  mutable int pictureLookedTo = -1;
   // Kind::Page from makeSavedPage(), or that at its text (atItsText): a number of the layout it was saved in.
   bool savedPage = false;
   // The place the book was opened at: progress.bin says it already, with more than a target can, or there is none.
@@ -75,12 +80,18 @@ struct EpubNavigationTarget {
   // against the Back stack (settleFollowedLink). Any other navigation assigns a new target, which
   // clears it.
   bool followedLink = false;
-  // Kind::VisibleOffset of a turn off a page laid out alone (turnOff), whose end the offset is, or for Back its start:
-  // the page to go to is near the offset's, and found by the page left (LayoutPreviewPages::Pages).
+  // Kind::VisibleOffset of a turn off a page laid out alone (turnOff) or of another layout (turnOffPage), whose end the
+  // offset is, or for Back its start: the page to go to is near the offset's, and found by the page left
+  // (LayoutPreviewPages::Pages).
   enum class Turn : uint8_t { None, Forward, Back };
   Turn turn = Turn::None;
   bool turnsFromText = false;  // it has text
   PageElementKey turnsFrom;    // its last element, Back its first
+  // Forward off the last page of a chapter cut short: where that page ends in the text is not known, and the offset is
+  // where it starts.
+  bool turnsFromCut = false;
+  // Pages to go on (back: below 0) from where the turn lands: a jump over several, whose first step it is.
+  int thenPages = 0;
 
   EpubNavigationTarget() : kind(Kind::Page), page(0) {}
 
@@ -176,13 +187,24 @@ struct EpubNavigationTarget {
   // found by its offset alone; for what is no text the page is read for turnsFrom. Not for a turn back from a page that
   // starts with a picture at offset 0: that one is the chapter's first.
   void turnOff(Section& shown, const PagePreview& place, bool startsWithPicture, bool forward);
+  // The turn off the current page of `shown`, a laid-out chapter, into another layout of it: a makeVisibleOffset() made
+  // here. Passes nothing over; where it cannot tell, some of the page is there again. nullopt for a turn out of the
+  // chapter, or where the card does not say where the page is in the text. Reads up to two pages.
+  [[nodiscard]] static std::optional<EpubNavigationTarget> turnOffPage(Section& shown, int spineIndex, bool forward);
+  // This is such a turn within the chapter `spineIndex`, whose other layout is still to be loaded.
+  [[nodiscard]] bool turnsWithin(const int spineIndex) const {
+    return kind == Kind::VisibleOffset && cachedSpineIdx == spineIndex;
+  }
+  // Whether this target's page is in `section`, a loaded chapter that may be cut short: what lies past the cut is on
+  // none of its pages, and its last one answers for that.
+  [[nodiscard]] bool isIn(const Section& section, int spineIndex) const;
   // Whether the page of `section` on screen, which starts with a picture or a rule, starts with the first one after the
   // text before it. The search for its place goes by that text alone (PagePreviewFinder::Starts::Other), and would come
   // to an earlier picture's page. Reads the page before it; false where that fails.
   [[nodiscard]] static bool isFirstAfterText(Section& section);
   // Kind::VisibleOffset: its page in `section`, laid out or being laid out; nullopt until the build has come past it.
   // -1 for a turn back out of the chapter. A turn reads up to six pages for it: asked once, not in a pass that
-  // repeats.
+  // repeats. For a picture it reads the pages around the one placeIn() answers, each once a build.
   std::optional<int> pageIn(Section& section) const;
 
   // Resolves the target into section.currentPage. Must be called on the render task
@@ -222,27 +244,34 @@ struct EpubNavigationTarget {
     return kind == Kind::Page && !awaitsItsText() && (!ofAnotherLayout() || page <= 0 || page < builtPages);
   }
 
-  // Kind::VisibleOffset: its page in `section`, finished or being laid out. nullopt until a build has come to it.
+  // Kind::VisibleOffset: its page in `section`, finished or being laid out, from the numbers alone: a picture's can be
+  // off where the pages hold more of them, or fewer. nullopt until a build has come to it.
   [[nodiscard]] std::optional<int> placeIn(const Section& section) const;
 
   // Where a target of Kind::VisibleOffset landed: the place in the text for as long as that page is not turned.
   struct TextPlace {
     uint32_t offset = 0;
     PicturePage picture;
+    PageElementKey pictureShown = {};
   };
   // `picture` for the page of `section` that starts at `offset`.
   static PicturePage picturePageOf(const Section& section, uint32_t offset, int page);
+  // How many pages past the expected one a picture is looked for, beside as many as came before it.
+  static constexpr int kPicturePagesOn = 8;
+  // pageIn() of a picture: the page that has pictureShown, near `estimate` (placeIn). nullopt while a build may still
+  // come to it.
+  [[nodiscard]] std::optional<int> pageOfPicture(Section& section, int estimate) const;
   // This target once the chapter in `shown`, finished or still being laid out, is given up for another layout of it
   // (an orientation, a font, a status bar of another height): the place the reader is at. `landed` is what they landed
   // on and have not turned from, `pageStart` where the page shown starts in the text; each if known.
-  [[nodiscard]] EpubNavigationTarget acrossRelayout(const Section& shown, int spineIndex,
+  [[nodiscard]] EpubNavigationTarget acrossRelayout(Section& shown, int spineIndex,
                                                     const std::optional<TextPlace>& landed,
                                                     std::optional<uint32_t> pageStart) const;
 
   // This target once the build of `given` is given up, under way or at its end, and the chapter is laid out again with
   // more memory. Lines can break elsewhere in the second layout, so a page counted in the first stands for its text, as
   // in acrossRelayout(). Any other target was not reached in the first build, and is looked for in the second.
-  [[nodiscard]] EpubNavigationTarget acrossRebuild(const Section& given, int spineIndex,
+  [[nodiscard]] EpubNavigationTarget acrossRebuild(Section& given, int spineIndex,
                                                    const std::optional<TextPlace>& landed,
                                                    std::optional<uint32_t> pageStart) const;
 
@@ -289,6 +318,15 @@ struct EpubNavigationTarget {
     int pageCount = 0;  // 0 = the page is of no layout: its share of the chapter is the text's
     // Where the page starts in the chapter's text, if no finished layout has the page.
     std::optional<uint32_t> text = std::nullopt;
+    // The chapter was cut short: its text goes on after those pages (CrossPointPosition::pagesEndEarly).
+    bool pagesEndEarly = false;
+
+    // `page` of `pageCount`, starting at `text`. The first page of a layout can start further on in another one: page 0
+    // would claim all the text before it, and in a chapter of one page there is no other. Its share is the text's then.
+    static SyncPlace of(const int page, const int pageCount, const std::optional<uint32_t> text) {
+      if (page <= 0 && text.value_or(0) > 0) return {1, 0, text};
+      return {page, pageCount, text};
+    }
   };
   // The place this target keeps while the chapter is laid out: the page and the count of the layout before, and the
   // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter that share, as
@@ -302,8 +340,6 @@ struct EpubNavigationTarget {
     }
     const bool counted = cachedPageCount > 0 && cachedSpineIdx == spineIndex;
     if (!counted && !text) return std::nullopt;
-    const int shown = kind == Kind::Page ? page : fallbackPage;
-    // Page 0 would claim all the text before it.
-    return SyncPlace{text.value_or(0) > 0 ? std::max(shown, 1) : shown, counted ? cachedPageCount : 0, text};
+    return SyncPlace::of(kind == Kind::Page ? page : fallbackPage, counted ? cachedPageCount : 0, text);
   }
 };

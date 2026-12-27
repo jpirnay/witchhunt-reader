@@ -466,6 +466,27 @@ TEST_F(BookFontsTest, AnIdpfObfuscatedFaceIsUndoneWithTheUniqueIdentifier) {
   EXPECT_EQ(kTrueType, readFile(fs::path(BookFonts::familyDir(epub->getCachePath())) / "0.ttf"));
 }
 
+// A read the card fails is not a font that ends there: the rest of its start would stay scrambled in a font taken for
+// good. The book is examined again instead.
+TEST_F(BookFontsTest, AnObfuscatedFaceTheCardFailsOnIsCopiedAgain) {
+  const std::string uid = "urn:uuid:9f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9";
+  uint8_t key[20];
+  ASSERT_TRUE(BookFonts::idpfKey(uid, key));
+  const auto epub = book("@font-face { font-family: Body; src: url(../Fonts/b.ttf); }\np { font-family: Body }\n",
+                         {"<body><p>Body text.</p></body>"},
+                         {{"OEBPS/Fonts/b.ttf", "application/vnd.ms-opentype", obfuscated(kTrueType, key, 20, 1040)}},
+                         "<dc:identifier id=\"uid\">" + uid + "</dc:identifier>");
+  HalFile::failReadAt = 64;  // the second piece of the copy's scrambled start
+  HalFile::failReadAtTimes = 1;
+  EXPECT_EQ(BookFonts::State::Pending, BookFonts::prepare(*epub, nullptr));
+  EXPECT_EQ(-1, HalFile::failReadAt);  // the read failed
+  HalFile::failReadAt = -1;
+  HalFile::failReadAtTimes = -1;
+
+  ASSERT_EQ(BookFonts::State::Family, BookFonts::prepare(*epub, nullptr));
+  EXPECT_EQ(kTrueType, readFile(fs::path(BookFonts::familyDir(epub->getCachePath())) / "0.ttf"));
+}
+
 TEST_F(BookFontsTest, AnAdobeObfuscatedFaceIsUndoneWithTheUuid) {
   uint8_t key[16];
   ASSERT_TRUE(BookFonts::adobeKey("urn:uuid:0123456789abcdef0123456789abcdef", key));
@@ -549,6 +570,23 @@ void setVersionByte(const fs::path& file, const char version) {
 const char* const kCffBookCss =
     "@font-face { font-family: Body; src: url(../Fonts/b.otf); }\np { font-family: Body; "
     "font-style: italic }\n";
+
+// Leaves the book as an older firmware did that found no family in it: its caches are of older versions too.
+void examinedAsNoneBefore(const Epub& epub, const char fontsVersion) {
+  const fs::path cache = epub.getCachePath();
+  const char old = static_cast<char>(CssParser::CSS_CACHE_VERSION - 1);
+  setVersionByte(cache / "fonts.bin", fontsVersion);
+  {
+    std::string bytes = readFile(cache / "fonts.bin");
+    bytes[1] = 0;  // None
+    std::ofstream out(cache / "fonts.bin", std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  }
+  fs::remove_all(fs::path(BookFonts::familyDir(epub.getCachePath())));
+  setVersionByte(cache / "book.bin", 1);
+  setVersionByte(cache / "css_rules.cache", old);
+  setVersionByte(cache / "css_fonts.bin", old);
+}
 }  // namespace
 
 // An upgrade that changes the book cache and the CSS cache versions: the book as an older firmware left it.
@@ -582,20 +620,24 @@ TEST_F(BookFontsTest, AStaleCssCacheNeedsFirstOpenIndexing) {
 TEST_F(BookFontsTest, ABookExaminedByAnOlderFirmwareGetsItsCffFontAfterTheUpgrade) {
   const auto first = book(kCffBookCss, {"<body><p>Body text.</p></body>"}, {{"OEBPS/Fonts/b.otf", "font/otf", kCff}});
   ASSERT_EQ(BookFonts::State::Family, BookFonts::prepare(*first, nullptr));
-  const fs::path cache = first->getCachePath();
-  const char old = static_cast<char>(CssParser::CSS_CACHE_VERSION - 1);
-  setVersionByte(cache / "fonts.bin", 5);
-  {
-    std::string bytes = readFile(cache / "fonts.bin");
-    bytes[1] = 0;  // None
-    std::ofstream out(cache / "fonts.bin", std::ios::binary | std::ios::trunc);
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-  }
-  fs::remove_all(fs::path(BookFonts::familyDir(first->getCachePath())));
-  setVersionByte(cache / "book.bin", 1);
-  setVersionByte(cache / "css_rules.cache", old);
-  setVersionByte(cache / "css_fonts.bin", old);
+  examinedAsNoneBefore(*first, 5);
   ASSERT_EQ(BookFonts::State::Pending, BookFonts::read(first->getCachePath()));
+
+  Epub again(first->getPath(), (work / "cache").string());
+  ASSERT_TRUE(again.load(true));
+  again.setupCacheDir();
+  EXPECT_EQ(BookFonts::State::Family, BookFonts::prepare(again, nullptr));
+  EXPECT_EQ(kCff, readFile(fs::path(BookFonts::familyDir(again.getCachePath())) / "0.ttf"));
+}
+
+// Up to 2.60.0-rc.2 a stylesheet over 128 KB was left out, and with it the book's font: "no family" was the answer,
+// and must not outlive the version that reads the sheet.
+TEST_F(BookFontsTest, ABookExaminedWithoutItsLongStylesheetGetsItsFontAfterTheUpgrade) {
+  const auto first = book(kCffBookCss + ("/*" + std::string(129 * 1024, '-') + "*/\n"),
+                          {"<body><p>Body text.</p></body>"}, {{"OEBPS/Fonts/b.otf", "font/otf", kCff}});
+  ASSERT_EQ(BookFonts::State::Family, BookFonts::prepare(*first, nullptr));
+  examinedAsNoneBefore(*first, 7);
+  EXPECT_EQ(BookFonts::State::Pending, BookFonts::read(first->getCachePath()));  // what the open asks before it loads
 
   Epub again(first->getPath(), (work / "cache").string());
   ASSERT_TRUE(again.load(true));

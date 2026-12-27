@@ -28,6 +28,44 @@ std::unique_ptr<Page> readPage(Section& section, const int page) {
   section.currentPage = current;
   return read;
 }
+
+// Whether the page starts, or `ends`, with a line of the chapter's text, as far as the page tells. One short word can
+// be a list item's marker. A bracket at that end of the page can be the name of a picture that is not shown; and as a
+// name can go on over the page break, so can one that closes on this page and did not open on it, or that stays open at
+// its end. A name longer than a page is not seen.
+bool hasTextAt(const Page& page, const bool ends) {
+  const char opens = ends ? ']' : '[';  // met first on the way in from that end of the page
+  const char closes = ends ? '[' : ']';
+  int open = 0;
+  bool anyLine = false;
+  bool anyChar = false;
+  const size_t count = page.elements.size();
+  for (size_t i = 0; i < count; ++i) {
+    const PageElement& element = *page.elements[ends ? count - 1 - i : i];
+    if (element.getTag() == TAG_PageBox) continue;
+    if (element.getTag() != TAG_PageLine) break;
+    const auto& line = static_cast<const PageLine&>(element).getBlock();
+    if (!line) break;
+    if (!anyLine && (line->wordCount() == 0 || (line->wordCount() == 1 && line->wordTextLen(0) <= 4))) return false;
+    anyLine = true;
+    for (uint16_t k = 0; k < line->wordCount(); ++k) {
+      const uint16_t word = ends ? line->wordCount() - 1 - k : k;
+      const char* const text = line->wordText(word);
+      const uint16_t length = line->wordTextLen(word);
+      for (uint16_t n = 0; n < length; ++n) {
+        const char c = text[ends ? length - 1 - n : n];
+        if (c == opens) {
+          if (!anyChar) return false;
+          ++open;
+        } else if (c == closes && --open < 0) {
+          return false;
+        }
+        anyChar = true;
+      }
+    }
+  }
+  return anyLine;
+}
 }  // namespace
 
 EpubNavigationTarget EpubNavigationTarget::makeFromRecord(const EpubProgressRecord& record) {
@@ -61,8 +99,42 @@ void EpubNavigationTarget::turnOff(Section& shown, const PagePreview& place, con
   }
 }
 
+std::optional<EpubNavigationTarget> EpubNavigationTarget::turnOffPage(Section& shown, const int spineIndex,
+                                                                      const bool forward) {
+  const int page = shown.currentPage;
+  const bool last = page + 1 >= shown.pageCount;
+  if (page < 0 || shown.pageCount == 0 || (forward ? last && !shown.isTruncatedCache() : page == 0)) {
+    return std::nullopt;
+  }
+  const auto start = shown.getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+  const auto next = last ? start : shown.getVisibleTextOffsetForPage(static_cast<uint16_t>(page + 1));
+  if (!start || !next) return std::nullopt;
+
+  EpubNavigationTarget t = makeVisibleOffset(forward ? *next : *start, page);
+  t.cachedPageCount = shown.pageCount;
+  t.cachedSpineIdx = spineIndex;
+  if (forward && !last) {
+    // The text the next page starts with is found by its offset. What else it can start with is not, and a line can be
+    // a picture's name in brackets, which the text does not have.
+    const auto after = readPage(shown, page + 1);
+    if (after && hasTextAt(*after, /*ends=*/false)) return t;
+  }
+  t.turn = forward ? Turn::Forward : Turn::Back;
+  t.turnsFromCut = forward && last;
+  t.turnsFromText = *next > *start;
+  if (const auto left = readPage(shown, page)) {
+    const PageLook look(*left);
+    t.turnsFrom = forward ? look.last : look.first;
+    if (last) t.turnsFromText = look.first.kind == TAG_PageLine || look.last.kind == TAG_PageLine;
+  }
+  return t;
+}
+
 std::optional<int> EpubNavigationTarget::pageIn(Section& section) const {
-  if (turn == Turn::None) return placeIn(section);
+  if (turn == Turn::None) {
+    const auto place = placeIn(section);
+    return place && picture.number >= 0 ? pageOfPicture(section, *place) : place;
+  }
 
   const auto pageAt = [&section](const uint32_t offset) {
     return std::optional<int>(section.hasActiveBuild() ? section.activeBuildPageForVisibleOffset(offset)
@@ -70,6 +142,16 @@ std::optional<int> EpubNavigationTarget::pageIn(Section& section) const {
   };
   const auto at = pageAt(visibleOffset);
   if (!at) return std::nullopt;
+  if (turnsFromCut) {
+    // The page left lies on the page with its start and the next, or the next two.
+    LayoutPreviewPages::Pages pages;
+    for (int n = *at; n < section.pageCount && n < *at + LayoutPreviewPages::Pages::kInARow; ++n) {
+      pages.add(n);
+    }
+    const auto end = findElement(turnsFrom, pages, [&](const int page) { return readPage(section, page); });
+    LOG_DBG("ERS", "Turn on from a cut chapter's end, at page %d: %s", *at + 1, end ? "found" : "not found");
+    return end ? end->page + (end->last ? 1 : 0) : *at;
+  }
 
   namespace Rule = LayoutPreviewPages;
   const bool forward = turn == Turn::Forward;
@@ -92,6 +174,12 @@ std::optional<int> EpubNavigationTarget::pageIn(Section& section) const {
   const auto pages =
       forward ? Rule::pagesForward(*before, *at, turnsFromText) : Rule::pagesBack(*before, *at, turnsFromText);
   if (!found) found = findElement(turnsFrom, pages, load);
+  // Its last line is broken otherwise here. A page that ends with text, before the text after the turn, ends with what
+  // was read: what comes next begins the one after it.
+  if (!found && forward && turnsFromText && *before < *at) {
+    const auto textBefore = load(*before);
+    if (textBefore && hasTextAt(*textBefore, /*ends=*/true)) found = Rule::Found{*before, false, true};
+  }
   const int turnedTo =
       forward ? Rule::pageForward(*before, *at, found) : Rule::pageBack(*before, *at, turnsFromText, found);
   LOG_DBG("ERS", "Turn %s at text %lu, between pages %d and %d: %d read in %lu ms, %s, to page %d",
@@ -117,6 +205,32 @@ std::optional<int> EpubNavigationTarget::relaidOutRestorePage(const Section& sec
   LOG_DBG("ERS", "Chapter relaid out (%d -> %d pages): restoring p[%u] -> page %u", cachedPageCount, sec.pageCount,
           restoreParagraph, *p);
   return *p;
+}
+
+bool EpubNavigationTarget::isIn(const Section& section, const int spineIndex) const {
+  if (!section.isTruncatedCache()) return true;
+  const auto beforeTheLast = [&section](const std::optional<int> at) { return at && *at + 1 < section.pageCount; };
+  switch (kind) {
+    case Kind::Page:
+      // A page of this very file, or the chapter's start.
+      if (cachedSpineIdx == spineIndex && cachedPageCount == section.pageCount) return page < section.pageCount;
+      return awaitsItsText() ? beforeTheLast(atItsText().placeIn(section)) : page <= 0;
+    case Kind::VisibleOffset:
+      return turn == Turn::None && beforeTheLast(placeIn(section));
+    // The last page also has the ids of what was read when the memory ran out, and is not in the file.
+    case Kind::Anchor:
+      return beforeTheLast(section.getPageForAnchor(anchorStr));
+    case Kind::TocIndex:
+      return beforeTheLast(section.findPageForTocIndex(tocIndex));
+    case Kind::Paragraph:
+      return beforeTheLast(section.getPageForParagraphIndex(lutIndex));
+    case Kind::ListItem:
+      return beforeTheLast(section.getPageForListItemIndex(lutIndex));
+    case Kind::LastPage:  // the chapter's, not this file's
+    case Kind::Percent:   // of all of it
+      break;
+  }
+  return false;
 }
 
 bool EpubNavigationTarget::pinToText(const Section& sec, const int spineIndex) {
@@ -217,16 +331,19 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
   // The estimate path runs cross-spine rescale + clamp at the end; the precise path
   // skips both because LUT pages are already in the target spine's coordinate system.
   bool isEstimate = false;
+  const int lastPage = sec.pageCount > 0 ? sec.pageCount - 1 : 0;
 
   switch (kind) {
     case Kind::LastPage: {
-      sec.currentPage = (sec.pageCount > 0) ? sec.pageCount - 1 : 0;
+      sec.currentPage = lastPage;
       break;
     }
 
     case Kind::TocIndex: {
       if (const auto p = sec.findPageForTocIndex(tocIndex)) {
         sec.currentPage = *p;
+      } else if (sec.isTruncatedCache()) {
+        sec.currentPage = lastPage;  // where the text stops; from the start, Next Section came back here each time
       }
       break;
     }
@@ -244,8 +361,9 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
         // built 31 pages landed the reader on page 0.
         LOG_ERR("ERS", "Anchor '%s' missing from a TRUNCATED spine cache (%u pages built); the jump is a guess",
                 anchorStr.c_str(), static_cast<uint32_t>(sec.pageCount));
-        sec.currentPage = fallbackPage;
-        isEstimate = true;
+        // A link has no page to fall back to: where the text stops, not the start.
+        isEstimate = fallbackPage > 0;
+        sec.currentPage = isEstimate ? fallbackPage : lastPage;
       } else {
         LOG_DBG("ERS", "Anchor '%s' not found; using fallback page %d", anchorStr.c_str(), fallbackPage);
         sec.currentPage = fallbackPage;
@@ -276,7 +394,7 @@ void EpubNavigationTarget::resolveInto(Section& sec, int spineIndex) const {
 
     case Kind::VisibleOffset: {
       if (const auto p = pageIn(sec)) {
-        sec.currentPage = *p;  // before the chapter: its first page, by the clamp below
+        sec.currentPage = *p + thenPages;  // outside the chapter: its first page or its last, by the clamps below
         LOG_DBG("ERS", "Resolved offset %u -> page %d", visibleOffset, *p);
       } else {
         LOG_DBG("ERS", "No offset LUT for offset %u; using fallback page %d", visibleOffset, fallbackPage);
@@ -414,7 +532,33 @@ std::optional<int> EpubNavigationTarget::placeIn(const Section& section) const {
   return startOfPage(section, picturePage) == visibleOffset ? std::optional<int>(picturePage) : std::nullopt;
 }
 
-EpubNavigationTarget EpubNavigationTarget::acrossRebuild(const Section& given, const int spineIndex,
+std::optional<int> EpubNavigationTarget::pageOfPicture(Section& section, const int estimate) const {
+  if (pictureShown.kind == 0) return estimate;
+  // The build may have begun again, with the pages looked at gone.
+  const auto text = pageOfText(section, visibleOffset);
+  const int first = firstPageFrom(section, visibleOffset).value_or(estimate);
+  const int last = text ? *text : section.activeBuildPageCount() - 1;
+  if (!section.hasActiveBuild() || last < pictureLookedTo) pictureLookedTo = -1;
+  // As far on as twice the pages there were before it, which is where it comes when two pictures shared a page. A
+  // picture that is not found, one that cannot be read now, does not hold up the page for longer.
+  const int furthest = estimate + picture.number + kPicturePagesOn;
+  const int until = std::min(last, furthest);
+  // The nearest one first: a picture can be there twice.
+  for (int step = 0; estimate - step / 2 >= first || estimate + step / 2 <= until; ++step) {
+    const int candidate = step % 2 == 0 ? estimate + step / 2 : estimate - step / 2 - 1;
+    if (candidate < first || candidate > until || candidate <= pictureLookedTo) continue;
+    const auto read = readPage(section, candidate);
+    if (!read) return estimate;
+    if (!PageLook(*read, pictureShown).found) continue;
+    if (candidate != estimate) LOG_DBG("ERS", "The picture shown is on page %d, not %d", candidate + 1, estimate + 1);
+    return candidate;
+  }
+  if (text || last >= furthest) return estimate;
+  pictureLookedTo = last;
+  return std::nullopt;  // it may come on one of the next pages
+}
+
+EpubNavigationTarget EpubNavigationTarget::acrossRebuild(Section& given, const int spineIndex,
                                                          const std::optional<TextPlace>& landed,
                                                          const std::optional<uint32_t> pageStart) const {
   if (kind != Kind::Page || ofAnotherLayout()) return *this;
@@ -423,7 +567,7 @@ EpubNavigationTarget EpubNavigationTarget::acrossRebuild(const Section& given, c
   return acrossRelayout(given, spineIndex, landed, pageStart);
 }
 
-EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, const int spineIndex,
+EpubNavigationTarget EpubNavigationTarget::acrossRelayout(Section& shown, const int spineIndex,
                                                           const std::optional<TextPlace>& landed,
                                                           const std::optional<uint32_t> pageStart) const {
   const bool building = shown.hasActiveBuild();
@@ -437,8 +581,12 @@ EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, 
     // The text, which outlives the layout. The page's number does not: a build shows the page of that number unscaled.
     t = makeVisibleOffset(landed ? landed->offset : *pageStart, shown.currentPage);
     // What was landed on by its picture stays that: turned back, it is the page it was.
-    t.picture = landed && landed->picture.number >= 0 ? landed->picture
-                                                      : picturePageOf(shown, t.visibleOffset, shown.currentPage);
+    const bool byPicture = landed && landed->picture.number >= 0;
+    t.picture = byPicture ? landed->picture : picturePageOf(shown, t.visibleOffset, shown.currentPage);
+    if (byPicture) t.pictureShown = landed->pictureShown;
+    if (t.picture.number >= 0 && t.pictureShown.kind == 0) {
+      if (const auto read = readPage(shown, shown.currentPage)) t.pictureShown = PageLook(*read).first;
+    }
   } else if (const auto paragraph =
                  building ? std::nullopt : shown.getParagraphIndexForPage(static_cast<uint16_t>(shown.currentPage))) {
     // For a cache too old to have the text: it lands where the paragraph starts, and a Calibre book has none.
@@ -454,6 +602,7 @@ EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, 
   } else if (t.kind == Kind::VisibleOffset && t.cachedPageCount == 0) {
     t.cachedPageCount = shown.estimatedTotalPages();
   }
+  t.pictureLookedTo = -1;
   t.cachedSpineIdx = spineIndex;
   return t;
 }

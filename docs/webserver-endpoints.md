@@ -801,6 +801,8 @@ curl http://crosspoint.local/api/stats
 `days` arrays on a calendar. `etaSeconds` is present when an estimate is possible.
 With no history at all the body is `{"totalSeconds":0,"books":[]}`.
 A history that cannot be read answers `500` with `{"error":"Reading stats could not be read"}`.
+A card error at one book's record, after the `200`, breaks the answer off: the connection closes
+without the last chunk, and a client reports a broken transfer.
 
 ### GET `/api/stats/export` - Download a Backup
 
@@ -812,7 +814,9 @@ firmware downgrade.
 curl -OJ http://crosspoint.local/api/stats/export
 ```
 
-`404` with `{}` when there is no history; `500` with `{}` when it cannot be read.
+`404` with `{}` when there is no history; `500` with `{}` when it cannot be read. A card error in
+the middle breaks the download off, as for `/api/stats`. A book whose record is damaged for good is
+in the file without its title, sessions and days.
 
 ### POST `/api/stats/remove` - Remove a Book from the Stats
 
@@ -1029,7 +1033,7 @@ component.
 | --- | --- |
 | `POST /api/plugins/begin?name=` | Starts an install: an empty staging folder `<name>.new` |
 | `POST /api/plugins/file?name=&file=` | One file into the staging folder; the file is sent as `multipart/form-data` (binary-safe, at most 512 KB) |
-| `POST /api/plugins/commit?name=` | Replaces the installed plugin with the staging folder in one rename; `400` without a `plugin.js` or a `device.json` |
+| `POST /api/plugins/commit?name=` | Puts the staging folder in the place of the installed plugin, whose saved files move into it ([sd-plugins.md](sd-plugins.md)); `400` without a `plugin.js` or a `device.json`, `500` with the installed plugin still there when the card refuses |
 | `POST /api/plugins/remove?name=` | Removes the plugin from every plugins folder; `404` if there is none |
 | `POST /api/plugins/enable?name=&on=0` | Switches the plugin off (a `disabled` file in its folder); `on=1` switches it back on |
 
@@ -1401,4 +1405,6 @@ The device can operate in two network modes:
 - These examples use `crosspoint.local`. If your network does not support mDNS or the address does not resolve, replace it with the specific **IP Address** displayed on your device screen (e.g., `http://192.168.1.102/`).
 - All paths on the SD card start with `/`
 - Trailing slashes are automatically stripped (except for root `/`)
-- The webserver uses chunked transfer encoding for file listings
+- The webserver uses chunked transfer encoding for file listings. A listing the SD card breaks off (`/api/files`, WebDAV
+  `PROPFIND`) ends without the last chunk and the connection closes, so the client reports a failed transfer: a list
+  that arrives whole is all there is

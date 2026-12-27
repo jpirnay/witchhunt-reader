@@ -14,7 +14,8 @@ class BuildArena;
 // book is read (books of thousands of entries exist; a C3 has no room for a table of them).
 //
 // protect.bin: a header pinning the archive's content fingerprint and the cipher (AES-128 or
-// AES-256; one per book, as Free-Ink's ProtectedBook has it), then runs of 12-byte records, each
+// AES-256; one per book, as Free-Ink's ProtectedBook has it) and telling whether the archive has the
+// name of an encrypted entry twice (the first one is listed), then runs of 12-byte records, each
 // sorted by the entry's local-header offset: the plaintext's size and whether it is deflated. One
 // run unless the transient table that sorts them does not fit the memory at hand.
 //
@@ -48,8 +49,10 @@ ManifestProbe probeManifest(const std::string& epubPath);
 ManifestStatus buildManifest(const std::string& epubPath, uint64_t fingerprint, const uint8_t* key, size_t keyLen,
                              const std::string& manifestPath, BuildArena* scratch);
 
-// The protection over `manifestPath`, built for this content and a key of its cipher, in `out`.
+// The protection over `manifestPath`, built for this content and a key of its cipher, in `out`. One that an older
+// firmware built for a protected book is Missing, or taken with `older`: it may lack entries whose names differ from
+// encryption.xml's in case, slashes or escapes, so only for a caller that lays out no text and cannot build it anew.
 ManifestStatus openManifest(const std::string& manifestPath, uint64_t fingerprint, const uint8_t* key, size_t keyLen,
-                            std::unique_ptr<ZipFile::Protection>* out);
+                            std::unique_ptr<ZipFile::Protection>* out, bool older = false);
 
 }  // namespace book_protection

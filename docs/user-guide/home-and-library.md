@@ -134,7 +134,8 @@ Open the options menu on the **Books** tab (hold **Right**, or long-press a row 
 
 - **Search** narrows the folder you are currently in to filenames that contain what you typed (case-insensitive across Latin, Greek and Cyrillic). The search text is shown in the header.
 - **Search all folders** searches the current folder and every subfolder below it, listing each match with its relative path (for example `Wonderland/alice-illustrated`) so books in different folders can be told apart. Selecting a match opens it where it lives, and **Go to folder** in its options menu opens the folder that holds it with the book selected.
-- A number with a plus sign in the header means that there are more matches than the list holds: **Search** lists up to 1,024 (`1024+`), **Search all folders** the first 64 it finds (`64+`). Type more of the name to narrow them down.
+- Every match is listed, however many there are. **Search all folders** looks into every folder, which takes up to half a minute on a card with a few thousand books: press **Back** to stop it and see what it has found so far.
+- A number with a plus sign in the header (`64+`) means that there may be more than is listed: the search was stopped, the SD card is full, a folder on it could not be read to its end, or a folder lies more than eight levels down.
 - **Back** ends a search; so does changing folder. **Clear search** in the folder's options menu does the same.
 - The card is searched on demand rather than indexed in advance, so results always reflect what is on the card, including files copied over USB. **Show Hidden Files** applies to search as it does to browsing.
 - Looking for words *inside* an open EPUB instead? See **[Searching the Book](reading.md#searching-the-book)**.

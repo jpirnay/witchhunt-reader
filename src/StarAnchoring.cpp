@@ -1,8 +1,10 @@
 #include "StarAnchoring.h"
 
 #include <Arduino.h>
+#include <FailedSaves.h>
 #include <Logging.h>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -63,12 +65,23 @@ void notePicture(StarAnchor& anchor, const Section& section, const uint32_t offs
   anchor.pictures = static_cast<uint16_t>(picture.of);
 }
 
-// The text of star `index` starts at `offset`, where its page does in `section`, the layout it is counted in.
-void noteOffset(BookmarkStore& store, const size_t index, const Section& section, const uint32_t offset) {
-  StarAnchor anchor;
-  notePicture(anchor, section, offset, store.getAll()[index].pageNumber);
-  store.setOffset(index, offset, Section::formatVersion());
-  store.setPicture(index, anchor.picture, anchor.pictures);
+void setOffset(StarAnchor& anchor, const uint32_t offset) {
+  anchor.offset = offset;
+  anchor.offsetFormat = Section::formatVersion();
+}
+
+// The star's text starts at `offset`, where its page does in `section`, the layout it is counted in.
+void noteOffset(StarAnchor& anchor, const Section& section, const uint32_t offset, const uint16_t page) {
+  setOffset(anchor, offset);
+  notePicture(anchor, section, offset, page);
+}
+
+// Whether `section` can say how many pages of pictures there are with the star's: it was set on `page` in the same
+// layout, which had not come past them (still being built, or cut off among them), and that page still starts at its
+// text.
+bool owesPictureCount(const Section& section, const uint16_t page, const StarAnchor& anchor) {
+  return anchor.picture != StarAnchor::kOnText && anchor.pictures == 0 &&
+         anchor.layout == section.layoutFingerprint() && section.getVisibleTextOffsetForPage(page) == anchor.offset;
 }
 
 // A section whose page numbers are final: loaded, or built to the end.
@@ -79,42 +92,100 @@ bool standsIn(const StarAnchor& anchor, const Section& section) {
   return anchor.layout == section.layoutFingerprint() && anchor.pageCount == section.pageCount;
 }
 
-// Moves star `index` onto the page of `section` holding `offset`, and counts it in that layout.
-void settle(BookmarkStore& store, const size_t index, const Section& section, const int spineIndex,
-            const uint32_t offset) {
-  const Bookmark& star = store.getAll()[index];
-  const auto page = pageHolding(section, star.pageNumber, store.getAnchors()[index], offset);
+void countIn(StarAnchor& anchor, const Section& section) {
+  anchor.layout = section.layoutFingerprint();
+  anchor.pageCount = section.pageCount;
+}
+
+// Moves the star onto the page of `section` holding `offset`, and counts it in that layout. False, and nothing done,
+// when there is none.
+bool settle(Bookmark& star, StarAnchor& anchor, const Section& section, const uint32_t offset) {
+  const auto page = pageHolding(section, star.pageNumber, anchor, offset);
   if (!page) {
-    LOG_ERR("STAR", "Spine %d: no page holds offset %u", spineIndex, static_cast<unsigned>(offset));
-    store.noteMappingFailed(index);
-    return;
+    LOG_ERR("STAR", "Spine %u: no page holds offset %u", static_cast<unsigned>(star.spineIndex),
+            static_cast<unsigned>(offset));
+    return false;
   }
   if (*page != star.pageNumber) {
-    LOG_INF("STAR", "Spine %d: star on page %u moves to page %u", spineIndex, static_cast<unsigned>(star.pageNumber),
-            static_cast<unsigned>(*page));
+    LOG_INF("STAR", "Spine %u: star on page %u moves to page %u", static_cast<unsigned>(star.spineIndex),
+            static_cast<unsigned>(star.pageNumber), static_cast<unsigned>(*page));
   }
-  store.movePage(index, *page, section.layoutFingerprint(), section.pageCount);
+  star.pageNumber = *page;
+  countIn(anchor, section);
+  return true;
 }
 
 // A bookmark from older firmware (no anchor: layout 0, no XPath) whose chapter is shown complete for the first time:
-// its page is taken as counted in this layout, and its text is named from there as a new bookmark's is (parseNext()).
+// its page is taken as counted in this layout, and its text is named from there as a new bookmark's is (parse()).
 // A page past the chapter's end is left as it is: this layout has no such page, and one that has it takes it later.
-// True when anything changed.
-bool anchorOlder(BookmarkStore& store, const size_t index, const Section& section, const int spineIndex) {
-  const uint16_t page = store.getAll()[index].pageNumber;
-  if (page >= section.pageCount) return false;
-  const auto offset = section.getVisibleTextOffsetForPage(page);
-  if (!offset) {
-    store.noteMappingFailed(index);
-    return true;
-  }
-  noteOffset(store, index, section, *offset);
-  store.movePage(index, page, section.layoutFingerprint(), section.pageCount);
-  store.noteNameOwed(index);
-  LOG_INF("STAR", "Spine %d: older bookmark on page %u anchored at offset %u", spineIndex, static_cast<unsigned>(page),
-          static_cast<unsigned>(*offset));
+bool isOlder(const Bookmark& star, const StarAnchor& anchor, const Section& section) {
+  // In a TXT, one TxtStateMigration could not move yet: its page is one of the whole book, not of this chapter.
+  return anchor.layout == 0 && anchor.xpath.empty() && star.pageNumber < section.pageCount && !section.isOfTxt();
+}
+
+bool anchorOlder(const Bookmark& star, StarAnchor& anchor, const Section& section) {
+  const auto offset = section.getVisibleTextOffsetForPage(star.pageNumber);
+  if (!offset) return false;
+  noteOffset(anchor, section, *offset, star.pageNumber);
+  countIn(anchor, section);
+  LOG_INF("STAR", "Spine %u: older bookmark on page %u anchored at offset %u", static_cast<unsigned>(star.spineIndex),
+          static_cast<unsigned>(star.pageNumber), static_cast<unsigned>(*offset));
   return true;
 }
+
+// Whether settleStar() may have something to do for a star of `section`'s chapter: without a look at the section's
+// tables.
+bool mayBeSettled(const Bookmark& star, const StarAnchor& anchor, const Section& section) {
+  if (anchor.layout == 0) return isOlder(star, anchor, section);
+  if (standsIn(anchor, section)) return false;
+  if (knownOffset(anchor)) return true;
+  // With an XPath it is for parse(); without one, and counted in another layout, nothing may say where its text is.
+  return anchor.xpath.empty() && (offsetOfAnotherFormat(anchor) || anchor.layout == section.layoutFingerprint());
+}
+
+// Such a star, as settleKnown() has it: what is known of it is brought to `section`. `isNameOwed`: from here on its
+// text is to be named. False, and nothing changed, when no page has its text.
+bool settleStar(Bookmark& star, StarAnchor& anchor, const Section& section, bool& isNameOwed) {
+  if (anchor.layout == 0) {
+    isNameOwed = anchorOlder(star, anchor, section);
+    return isNameOwed;
+  }
+  StarAnchor settled = anchor;
+  if (const auto old = offsetOfAnotherFormat(anchor)) {
+    setOffset(settled, *old);
+    isNameOwed = true;  // named, it finds its text under the next format too
+  } else if (const auto known = knownOffset(anchor)) {
+    if (owesPictureCount(section, star.pageNumber, anchor)) noteOffset(settled, section, *known, star.pageNumber);
+  } else if (const auto offset = section.getVisibleTextOffsetForPage(star.pageNumber)) {
+    // Starred while this layout was still being built: by a firmware that did not ask the build for the text, or on a
+    // page with nothing but spacing, whose text the build had not come to.
+    noteOffset(settled, section, *offset, star.pageNumber);
+  } else {
+    return false;
+  }
+  if (!settle(star, settled, section, settled.offset)) return false;
+  anchor = std::move(settled);
+  return true;
+}
+
+// BookmarkStore::change() for what no screen asked for, and so none says that the card refused it.
+bool changeStars(BookmarkStore& store, const BookmarkStore::OnEdit edit) {
+  const auto written = store.change(edit);
+  if (written == BookmarkStore::Written::No) FailedSaves::note();
+  return written == BookmarkStore::Written::Yes;
+}
+
+// `edit(bookmark, anchor)` on the star with that number: false when there is nothing to change.
+template <typename Edit>
+bool changeStar(BookmarkStore& store, const size_t index, Edit&& edit) {
+  return changeStars(store, [&](const size_t i, Bookmark& star, StarAnchor& anchor) {
+    return i == index && edit(star, anchor) ? BookmarkStore::Edit::Changed : BookmarkStore::Edit::None;
+  });
+}
+
+// How long settleSome() looks stars up before it leaves the rest for the next call: a few milliseconds each on the X3.
+// Writing the file comes on top, longer the more bookmarks the book has.
+constexpr unsigned long kSettleMs = 500;
 
 }  // namespace
 
@@ -130,156 +201,171 @@ EpubProgressRecord::PicturePage pictureOf(const StarAnchor& anchor) {
   return {anchor.picture, anchor.pictures};
 }
 
-void oweNames(BookmarkStore& store) {
-  const auto& anchors = store.getAnchors();
-  for (size_t i = 0; i < anchors.size(); i++) {
-    if (anchors[i].layout == StarAnchor::kNotLaidOut && anchors[i].xpath.empty()) store.noteNameOwed(i);
-  }
-}
-
-bool parseOwed(const BookmarkStore& store, const Section* section, const int spineIndex) {
-  const auto& stars = store.getAll();
-  const auto& anchors = store.getAnchors();
+std::optional<Owed> owed(const BookmarkStore& store, const Section* const section, const int spineIndex) {
   const bool settling = section != nullptr && completeLayout(*section);
-  for (size_t i = 0; i < stars.size(); i++) {
-    const StarAnchor& anchor = anchors[i];
-    if (anchor.layout == 0 || anchor.mappingFailed) continue;
+  if (!settling && store.namesOwedFrom() >= store.count()) return std::nullopt;
+  std::optional<Owed> found;
+  store.forEach([&](const size_t index, const Bookmark& star, const StarAnchor& anchor) {
+    if (anchor.layout == 0) return true;
     if (anchor.xpath.empty()) {
-      if (anchor.nameOwed && knownOffset(anchor)) return true;  // a new star's text to name
-      continue;
+      if (!found && index >= store.namesOwedFrom() && knownOffset(anchor)) found = Owed{{index, star, anchor}, true};
+      return settling || !found;
     }
-    if (settling && stars[i].spineIndex == spineIndex && !knownOffset(anchor) && !standsIn(anchor, *section)) {
-      return true;  // counted in another layout, and only its XPath says where its text is
+    // Counted in another layout, and only its XPath says where its text is.
+    if (!settling || star.spineIndex != spineIndex || knownOffset(anchor) || standsIn(anchor, *section) ||
+        anchor.isLost(Section::formatVersion())) {
+      return true;
     }
-  }
-  return false;
+    found = Owed{{index, star, anchor}, false};
+    return false;
+  });
+  return found;
 }
 
 StarAnchor forPage(const Section& section, const int page) {
   StarAnchor anchor;
   anchor.layout = section.layoutFingerprint();
-  anchor.nameOwed = true;
-  // While the build runs, its file has no offset table yet: settleKnown() takes it from there once the build is done.
-  if (section.hasActiveBuild() || page < 0) return anchor;
-  anchor.pageCount = section.pageCount;
-  if (const auto offset = section.getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
+  if (page < 0) return anchor;
+  const auto number = static_cast<uint16_t>(page);
+  // While the build runs the number of pages is not known, and its file has no offset table yet: the build says where
+  // its pages start. It need not come to its end in this layout, whose page numbers nobody knows then.
+  const bool building = section.hasActiveBuild();
+  if (!building) anchor.pageCount = section.pageCount;
+  if (const auto offset =
+          building ? section.activeBuildVisibleOffsetForPage(number) : section.getVisibleTextOffsetForPage(number)) {
     anchor.offset = *offset;
     anchor.offsetFormat = Section::formatVersion();
-    notePicture(anchor, section, *offset, static_cast<uint16_t>(page));
+    notePicture(anchor, section, *offset, number);
   }
   return anchor;
 }
 
-bool settleKnown(BookmarkStore& store, const Section& section, const int spineIndex) {
-  if (!completeLayout(section)) return false;
-  const auto& stars = store.getAll();
-  const auto& anchors = store.getAnchors();
-  bool changed = false;
-  for (size_t i = 0; i < stars.size(); i++) {
-    const StarAnchor& anchor = anchors[i];
-    if (stars[i].spineIndex != spineIndex || anchor.mappingFailed) continue;
-    if (anchor.layout == 0) {
-      // In a TXT, one TxtStateMigration could not move yet: its page is one of the whole book, not of this chapter.
-      if (section.isOfTxt()) continue;
-      if (anchor.xpath.empty() && anchorOlder(store, i, section, spineIndex)) changed = true;
-      continue;
-    }
-    if (standsIn(anchor, section)) continue;
-    if (!knownOffset(anchor)) {
-      if (!anchor.xpath.empty()) continue;  // for parseNext()
-      if (const auto old = offsetOfAnotherFormat(anchor)) {
-        store.setOffset(i, *old, Section::formatVersion());
-        store.noteNameOwed(i);  // named, it finds its text under the next format too
-      } else if (anchor.layout != section.layoutFingerprint()) {
-        continue;  // nothing says where its text is
-      } else if (const auto offset = section.getVisibleTextOffsetForPage(stars[i].pageNumber)) {
-        // Starred while this layout was still being built, before the page had an offset in the table.
-        noteOffset(store, i, section, *offset);
-      } else {
-        store.noteMappingFailed(i);
-        changed = true;
-        continue;
-      }
-    }
-    settle(store, i, section, spineIndex, *knownOffset(anchor));
-    changed = true;
+Settled settleSome(BookmarkStore& store, const Section& section, const int spineIndex, size_t& from) {
+  if (!completeLayout(section)) return Settled::None;
+  const unsigned long start = millis();
+  const auto isTimeUp = [start] { return millis() - start > kSettleMs; };
+  const auto isDue = [&](const Bookmark& star, const StarAnchor& anchor) {
+    return star.spineIndex == spineIndex && mayBeSettled(star, anchor, section);
+  };
+  // The first one that can be settled, before a file is written: at most shows of a chapter none is due, and one whose
+  // text no page has stays due. A chapter that was cut short can have hundreds of those.
+  std::optional<BookmarkStore::Star> first;
+  bool isNameOwed = false;
+  bool isCut = false;
+  store.forEach([&](const size_t index, const Bookmark& star, const StarAnchor& anchor) {
+    if (index < from || !isDue(star, anchor)) return true;
+    isNameOwed = false;
+    first = BookmarkStore::Star{index, star, anchor};
+    if (settleStar(first->bookmark, first->anchor, section, isNameOwed)) return false;
+    first.reset();
+    from = index + 1;
+    isCut = isTimeUp();
+    return !isCut;
+  });
+  if (!first) return isCut ? Settled::LookOn : Settled::None;
+  const size_t firstSettled = first->index;
+  size_t firstOwed = isNameOwed ? firstSettled : SIZE_MAX;
+  size_t lookedTo = firstSettled + 1;
+  if (!changeStars(store, [&](const size_t index, Bookmark& star, StarAnchor& anchor) {
+        if (index < firstSettled) return BookmarkStore::Edit::None;
+        if (index == firstSettled) {
+          star = std::move(first->bookmark);
+          anchor = std::move(first->anchor);
+          return BookmarkStore::Edit::Changed;
+        }
+        if (!isDue(star, anchor) || isTimeUp()) return BookmarkStore::Edit::None;
+        lookedTo = index + 1;
+        bool isItsNameOwed = false;
+        if (!settleStar(star, anchor, section, isItsNameOwed)) return BookmarkStore::Edit::None;
+        if (isItsNameOwed) firstOwed = std::min(firstOwed, index);
+        return BookmarkStore::Edit::Changed;
+      })) {
+    return Settled::None;
   }
-  return changed;
+  from = lookedTo;
+  if (firstOwed != SIZE_MAX) store.oweNamesFrom(firstOwed);
+  return Settled::Some;
 }
 
-Work parseNext(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section* section, const int spineIndex,
-               BuildArena* const scratch) {
-  const auto& stars = store.getAll();
-  const auto& anchors = store.getAnchors();
+bool settleKnown(BookmarkStore& store, const Section& section, const int spineIndex) {
+  size_t from = 0;
+  Settled settled;
+  do {
+    settled = settleSome(store, section, spineIndex, from);
+  } while (settled == Settled::LookOn);
+  return settled == Settled::Some;
+}
 
-  if (section != nullptr && completeLayout(*section)) {
-    for (size_t i = 0; i < stars.size(); i++) {
-      const StarAnchor& anchor = anchors[i];
-      if (stars[i].spineIndex != spineIndex || anchor.layout == 0 || anchor.mappingFailed) continue;
-      if (standsIn(anchor, *section) || knownOffset(anchor) || anchor.xpath.empty()) continue;
-      bool searched = false;
-      auto offset = resolveXPath(epub, spineIndex, anchor.xpath, scratch, searched);
-      if (!offset) offset = offsetOfAnotherFormat(anchor);
-      if (offset) {
-        // Not looked for: the star goes by the old offset in this layout, and the next one asks the XPath again.
-        if (searched) store.setOffset(i, *offset, Section::formatVersion());
-        settle(store, i, *section, spineIndex, *offset);
-      } else {
-        store.noteMappingFailed(i);
-      }
-      return Work::Parsed;
-    }
-  }
+void oweNames(BookmarkStore& store, const Epub& epub) {
+  if (epub.txtBook() != nullptr) store.oweNamesFrom(0);
+}
 
-  for (size_t i = 0; i < stars.size(); i++) {
-    const StarAnchor& anchor = anchors[i];
-    if (!anchor.nameOwed || anchor.mappingFailed || !knownOffset(anchor)) continue;
-    store.noteNameTried(i);
+bool parse(BookmarkStore& store, const Owed& owed, const std::shared_ptr<Epub>& epub, const Section* const section,
+           BuildArena* const scratch) {
+  const auto& [index, star, anchor] = owed.star;
+  if (owed.isName) {
+    // Once, whatever comes of it.
+    store.namesTriedTo(index + 1);
     const unsigned long start = millis();
-    std::string xpath =
-        ChapterXPathIndexer::findXPathForVisibleOffset(epub, stars[i].spineIndex, anchor.offset, scratch);
+    std::string xpath = ChapterXPathIndexer::findXPathForVisibleOffset(epub, star.spineIndex, anchor.offset, scratch);
     const unsigned long took = millis() - start;
     if (xpath.empty() || xpath.size() > bookmark_file::kMaxXPathBytes) {
       // Not a failed mapping: the offset still finds the text, so the star still settles by it.
-      LOG_INF("STAR", "Spine %u: no XPath for offset %u (%lu ms)", static_cast<unsigned>(stars[i].spineIndex),
+      LOG_INF("STAR", "Spine %u: no XPath for offset %u (%lu ms)", static_cast<unsigned>(star.spineIndex),
               static_cast<unsigned>(anchor.offset), took);
-    } else {
-      LOG_INF("STAR", "Spine %u: offset %u named %s (%lu ms)", static_cast<unsigned>(stars[i].spineIndex),
-              static_cast<unsigned>(anchor.offset), xpath.c_str(), took);
-      store.setXPath(i, std::move(xpath));
+      return true;
     }
-    return Work::Parsed;
+    LOG_INF("STAR", "Spine %u: offset %u named %s (%lu ms)", static_cast<unsigned>(star.spineIndex),
+            static_cast<unsigned>(anchor.offset), xpath.c_str(), took);
+    return changeStar(store, index, [&xpath](Bookmark&, StarAnchor& its) {
+      its.xpath = std::move(xpath);
+      return true;
+    });
   }
-  return Work::None;
+
+  bool searched = false;
+  auto offset = resolveXPath(epub, star.spineIndex, anchor.xpath, scratch, searched);
+  if (!offset) offset = offsetOfAnotherFormat(anchor);
+  if (!offset && !searched) return false;
+  return changeStar(store, index, [&](Bookmark& its, StarAnchor& itsAnchor) {
+    // Not looked for: the star goes by the old offset in this layout, and the next one asks the XPath again.
+    if (searched) setOffset(itsAnchor, offset.value_or(StarAnchor::kNoOffset));
+    const bool isSettled = offset && settle(its, itsAnchor, *section, *offset);
+    // With no page for it the offset is worth keeping all the same: it is not owed a parse any more.
+    return searched || isSettled;
+  });
 }
 
 Work step(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section* section, const int spineIndex,
           BuildArena* const scratch) {
   if (section != nullptr && settleKnown(store, *section, spineIndex)) return Work::Cheap;
-  return parseNext(store, epub, section, spineIndex, scratch);
+  const auto next = owed(store, section, spineIndex);
+  if (!next) return Work::None;
+  return parse(store, *next, epub, section, scratch) ? Work::Parsed : Work::Refused;
 }
 
-std::optional<uint32_t> textOffset(BookmarkStore& store, const size_t index, const std::shared_ptr<Epub>& epub,
-                                   BuildArena* const scratch) {
-  if (index >= store.getAll().size()) return std::nullopt;
-  const StarAnchor& anchor = store.getAnchors()[index];
+std::optional<uint32_t> textOffset(BookmarkStore& store, const BookmarkStore::Star& star,
+                                   const std::shared_ptr<Epub>& epub, BuildArena* const scratch) {
+  const StarAnchor& anchor = star.anchor;
   if (const auto known = knownOffset(anchor)) return known;
-  if (anchor.mappingFailed) return std::nullopt;
+  if (anchor.isLost(Section::formatVersion())) return std::nullopt;
+  auto offset = offsetOfAnotherFormat(anchor);
   if (anchor.xpath.empty()) {
-    const auto old = offsetOfAnotherFormat(anchor);
-    if (old) {
-      store.setOffset(index, *old, Section::formatVersion());
-      store.noteNameOwed(index);  // as in settleKnown()
+    if (offset && changeStar(store, star.index, [&](Bookmark&, StarAnchor& its) {
+          setOffset(its, *offset);
+          return true;
+        })) {
+      store.oweNamesFrom(star.index);  // as in settleStar()
     }
-    return old;
+    return offset;
   }
   bool searched = false;
-  auto offset = resolveXPath(epub, store.getAll()[index].spineIndex, anchor.xpath, scratch, searched);
-  if (!offset) offset = offsetOfAnotherFormat(anchor);
-  if (!offset) {
-    store.noteMappingFailed(index);
-  } else if (searched) {
-    store.setOffset(index, *offset, Section::formatVersion());
+  if (const auto found = resolveXPath(epub, star.bookmark.spineIndex, anchor.xpath, scratch, searched)) offset = found;
+  if (searched) {
+    changeStar(store, star.index, [&](Bookmark&, StarAnchor& its) {
+      setOffset(its, offset.value_or(StarAnchor::kNoOffset));
+      return true;
+    });
   }
   return offset;
 }

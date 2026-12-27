@@ -74,3 +74,27 @@ Upstream records each successful lookup (word, a definition up to 2 KB, book, po
 `/Vocabulary.txt`: a 340-line store, a setting and a string. It is close to CrossPoint's highlights and clippings
 (`My Clippings.txt`), which this firmware does not have ([../feature-comparison.md](../feature-comparison.md)); open
 PR #300 adds highlights here. Decide whether it is in scope ([SCOPE.md](../../SCOPE.md)). crosspoint-reader #4294.
+
+## Long entries are cut or refused
+
+Planned for: 2.61. An entry is held in memory whole. Large dictionaries have entries of tens of KB for words such as
+"set" or "run".
+
+- On the X3 and X4 an entry of more than about 9 to 19 KB, depending on the memory left, is refused with "Not enough
+  memory" (calculated, not measured).
+- On the other boards an entry ends at 64 KB, and nothing on the screen says so.
+- Where: `Dictionary::MAX_DEFINITION_BYTES`, `DEFINITION_HEAP_HEADROOM_BYTES` and the reads in
+  `src/util/Dictionary.cpp`; `DictionaryDefinitionActivity` lays the text out.
+- Next step: put the text on the card, unpacked, and lay out the page on the screen from there, as a TXT is read. Until
+  then, a line at the end of an entry that was cut. No format changes.
+
+## A card error during a lookup reads as "word not found"
+
+Planned for: 2.61. If the card gives an error while the index is searched, the search ends there as it does at the end of
+the file. The reader then says that the dictionary does not have the word. Found by reading the code.
+
+- Where: `Dictionary::ScanReader::refill()` answers `false` for both, so `readWord()` and `readBytes()` do too.
+  `Dictionary::locate()` therefore leaves `DictLocation::readError` unset on purpose (its comment says why), and
+  `locateSynonym()` does the same without saying so.
+- Next step: let `ScanReader` remember that a read failed (an error, or fewer bytes than the file still has), and set
+  `readError` from it in both. The message for a failed search is there already. No format changes.

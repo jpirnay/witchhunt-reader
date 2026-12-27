@@ -168,6 +168,7 @@ add_executable(EpubPipelineTest
   LowHeapLoadTest.cpp
   LongChapterPageTablesTest.cpp
   LongNamesTest.cpp
+  EscapedNamesTest.cpp
   TableCellTextHeapTest.cpp
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
@@ -273,6 +274,7 @@ add_executable(EpubPipelineTest
   BookFontsTest.cpp
   CssSheetRangesTest.cpp
   CssReadFailureTest.cpp
+  ArchiveReadErrorTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp
@@ -296,6 +298,8 @@ add_executable(EpubPipelineTest
   ${REPO_ROOT}/src/activities/reader/PageLinkBoxes.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp
+  ${REPO_ROOT}/src/BookmarkStore.cpp
+  ${REPO_ROOT}/src/BookmarkFile.cpp
   # The old TXT reader's state, which places its bookmarks by a Section's offsets.
   ${REPO_ROOT}/src/TxtStateMigration.cpp
   # lib/KOReaderSync position mapping: needs only the Epub and the SAX parser, not the network.

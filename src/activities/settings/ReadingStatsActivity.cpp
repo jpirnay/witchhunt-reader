@@ -17,6 +17,7 @@
 #include "ReadingStats.h"
 #include "ReadingStatsBookListActivity.h"
 #include "ReadingStatsDaysActivity.h"
+#include "ReadingStatsText.h"
 #include "components/BookProgressPresentation.h"
 #include "components/CardLayout.h"
 #include "components/UITheme.h"
@@ -39,8 +40,8 @@ constexpr int kChartTarget = 0;
 void ReadingStatsActivity::loadSummary() {
   ReadingStatsStore::Summary summary;
   std::vector<BookReadingStats> top;
-  const bool ok = READING_STATS.querySummary(summary, /*withIndex=*/true) == ReadingStatsStore::ReadResult::Ok;
-  if (ok) {
+  const auto result = READING_STATS.querySummary(summary, /*withIndex=*/true);
+  if (result == ReadingStatsStore::ReadResult::Ok) {
     const size_t shown = std::min<size_t>(summary.index.size(), 3);
     if (READING_STATS.queryBooksAt(summary.index, 0, shown, summary.seq, top) != ReadingStatsStore::ReadResult::Ok) {
       top.clear();
@@ -51,6 +52,7 @@ void ReadingStatsActivity::loadSummary() {
   RenderLock lock(*this);
   summary_ = std::move(summary);
   topBooks_ = std::move(top);
+  emptyText_ = noStatsText(result);
 }
 
 void ReadingStatsActivity::onEnter() {
@@ -156,7 +158,7 @@ void ReadingStatsActivity::render(RenderLock&&) {
   // ---- All-time card ----
   layout.card(tr(STR_READING_STATS_TOTAL_TIME), [&](CardLayout::Body& b) {
     if (summary_.totalSeconds == 0) {
-      b.centeredMessage(tr(STR_READING_STATS_NO_DATA));
+      b.centeredMessage(I18N.get(emptyText_));
       return;
     }
 

@@ -1,12 +1,16 @@
 #pragma once
 
+#include <I18n.h>
+
 #include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "../Activity.h"
+#include "BookmarkEdit.h"
 #include "GlobalBookmarkIndex.h"
 #include "util/ButtonNavigator.h"
 
@@ -20,8 +24,8 @@ struct Rect;
 // Reconciles against the filesystem on entry (drops entries whose source file
 // has disappeared).
 //
-// The display list is a flat vector of rows, where each row is either a book
-// header separator or a bookmark entry belonging to the preceding header.
+// The rows (GlobalBookmarkIndex::View) are a heading for each book and one for each of its bookmarks. What they show is
+// read from the index on the card as they are drawn: neither the books' texts nor their bookmarks are held here.
 class GlobalBookmarksActivity final : public Activity {
  public:
   bool drawsBookText() const override { return true; }
@@ -39,44 +43,59 @@ class GlobalBookmarksActivity final : public Activity {
   void render(RenderLock&&) override;
 
  private:
-  // What an unnamed bookmark shows, kept from the frame that read it from the book's cache.
-  struct DrawnChapter {
+  // What a row shows, kept from the frame that read it from the card.
+  struct DrawnRow {
     int row = -1;
-    std::string chapter;
+    std::string title;
+    // The page of a bookmark that shows its chapter: beside the title, where a long one cannot push it off the row.
+    std::string value;
+  };
+  // A bookmark and its book, read from the index for an action on it.
+  struct Selected {
+    size_t bookmarkIndex = 0;
+    size_t bookmarkCount = 0;  // of the book
+    GlobalBookmarkIndex::Book book;
+    Bookmark bookmark;
   };
 
   ButtonNavigator buttonNavigator;
-  // By row modulo the size. A page with more rows than that only reads some titles again on each frame. Fixed at 0.9 KB
-  // on the C3, however many bookmarks there are.
-  std::array<DrawnChapter, 32> drawnChapters;
-  std::optional<GlobalBookmarkIndex::Hold> indexHold;  // from onEnter to onExit: the rows are read from getEntries()
+  // By row modulo the size. A page with more rows than that only reads some of them again on each frame. Fixed at
+  // 1.7 KB on the C3, however many bookmarks there are.
+  std::array<DrawnRow, 32> drawnRows;
+  // The rows, from onEnter() to onExit(). Changes on the loop task and under the render lock only, as the file does.
+  GlobalBookmarkIndex::View index;
+  // render() and what it calls, under the render lock; and the loop task's own, which need not wait for a frame.
+  GlobalBookmarkIndex::View::Reader drawingRows{index};
+  GlobalBookmarkIndex::View::Reader inputRows{index};
   int selectorIndex = 0;
   ReturnHint restoreHint;
 
-  // The cache the labels of one book are read from, open while a frame is drawn. Null for a book that has none.
-  std::unique_ptr<BookMetadataCache> labelBook;
-  std::optional<size_t> labelBookIndex;
+  // The book the rows are read for, while a frame is drawn, and the cache its chapters are named from. Null for a book
+  // that has none, or whose bookmarks did not ask for a chapter yet.
+  std::optional<uint32_t> rowBookAt;  // GlobalBookmarkIndex::View::Row::book
+  GlobalBookmarkIndex::Book rowBook;
+  std::unique_ptr<BookMetadataCache> rowBookCache;
+  bool rowBookCacheTried = false;
 
-  static int rowCount();
-  // These two read the card for a row not drawn before, and so run under the render lock.
-  std::string getRowTitle(int index);
-  const std::string& chapterOf(int index, size_t bookIndex, const BookmarkStore::Bookmark& bookmark);
-  // The page of a bookmark that shows its chapter: beside the title, where a long one cannot push it off the row.
-  static std::string getRowValue(int index);
-  static bool isSeparatorRow(int index);
+  int rowCount() const;
+  bool isSeparatorRow(int index);  // on the loop task
+  // These read the card for a row not drawn before, and so run under the render lock; closeCard() after the last row.
+  const DrawnRow& drawnRow(int row);
+  std::string chapterOf(const Bookmark& bookmark);
+  void closeCard();
 
+  // The bookmark the selection is on. Nothing on a heading, or when the card does not give it.
+  std::optional<Selected> readSelected();
   void openSelected();
   void deleteSelected();
   void renameSelected();
 
-  // Changes the index in RAM, the drawn chapters and the selection as one step under the render lock, because render()
-  // keeps references into them while it reads the card. Saves the index after it.
-  template <typename Change>
-  void changeIndex(Change&& change);
+  // Puts the index `prepared` (GlobalBookmarkIndex::prepareFromCard()) in place, and the rows and the selection with
+  // it: one step under the render lock, because render() reads the index from the card. Says so when there is none.
+  void changeIndex(bool prepared);
 
-  // Apply a mutation to the underlying per-book BookmarkStore + global index.
-  // `op` is invoked with the loaded store; it should mutate and return true
-  // when something changed worth persisting.
-  template <typename Op>
-  void mutateBook(size_t bookIndex, Op&& op);
+  // After a bookmark was changed in its book's file (BookmarkEdit.h): brings the index up to date, also where the book
+  // had other bookmarks than listed and nothing was done, which the reader is told. `failed` is what they are told when
+  // the card did not take the change.
+  void finishEdit(const Selected& selected, bookmark_file::EditResult result, StrId failed);
 };

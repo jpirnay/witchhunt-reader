@@ -1305,7 +1305,6 @@ class ChapterHtmlSlimParser final : public Print {
   // The markup has an error and no more of it is read (endAtParseError). Not streamFailed, after which nothing is laid
   // out: the text before the error is the chapter's.
   bool parseError_ = false;
-  bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
@@ -1798,8 +1797,8 @@ class ChapterHtmlSlimParser final : public Print {
   void takeTableImage(const std::string& src, const std::string& alt, ImageDimensions declared);
   // "[Image: alt]" as words of the text being taken in.
   void nameTableImage(const std::string& alt);
-  // What the header of the picture at `path` says of it. NoMemory: nothing yet, for want of heap; the section is then
-  // marked for another build (noteImageDroppedForHeap).
+  // What the header of the picture at `path` says of it. NoMemory: nothing yet, for want of heap or after a card error;
+  // the section is then marked for another build (noteImageDroppedForHeap).
   enum class ImageProbe : uint8_t { Sized, Unreadable, NoMemory };
   ImageProbe probeImage(const std::string& path, ImageDimensions& size);
   // The picture as an ImageBlock (lazy-extracted from the EPUB), scaled down to fit maxWidth/maxHeight. nullptr when
@@ -2039,9 +2038,13 @@ class ChapterHtmlSlimParser final : public Print {
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }
-  // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
-  // stop that comes at the same place every time (broken markup, a chapter past the page limit).
-  [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }
+  // The parse stopped where another build need not: the heap refused it something, the card did not read on, or what an
+  // arena build keeps in its block was in the way, which a build on the heap does not have. False for the stops that
+  // come at the same place every time, and they are the ones named here: an error in the markup (parseError_) and the
+  // page limit. Any other counts as one that may pass, or a chapter that can be had whole stays cut for good.
+  [[nodiscard]] bool anotherBuildCanGoOn() const {
+    return streamFailed && (capOverflowFlags_ & kCapPagesPerSection) == 0;
+  }
   // True when at least one image was dropped to alt text because the heap gate refused its
   // header read, or dropped because the heap could not hold its page element — a transient
   // condition, unlike an unreadable or unsupported image. The pages are usable but incomplete,

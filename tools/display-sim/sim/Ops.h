@@ -39,24 +39,26 @@ enum class OpKind : uint8_t {
   BackgroundBorrow,  // Background-B's borrow (beginBackgroundBorrow, endBackgroundBorrow): quiet, or with build-through
                      // pages pushed while it is out (arg % 3 == 0, where BuildThroughGate::mayBegin lets it)
   ImagePage,         // a rendered page with a picture to warm (renderContents): the warm's lend, then RenderedPage
-  PowerDownOn,  // Sunlight Fading Fix on: every later refresh asks for turnOff (GfxRenderer.cpp:2956). Only in hand
-                // cases and under --power-down, so the walks of record stay as they are
-  RestedFrame,  // refreshRestedPanel() on a menu (main.cpp): the frame shown again, HALF with the full sync asked for
-  RestedPage,   // ... in the reader: its page drawn again and pushed the same way through triggerDisplayAsync
+  PowerDownOn,   // Sunlight Fading Fix on: every later refresh asks for turnOff (GfxRenderer.cpp:2956). Only in hand
+                 // cases and under --power-down, so the walks of record stay as they are
+  RestedFrame,   // refreshRestedPanel() on a menu (main.cpp): the frame shown again, HALF with the full sync asked for
+  RestedPage,    // ... in the reader: its page drawn again and pushed the same way through triggerDisplayAsync
+  QuietRelease,  // Background-B's second try (beginBackgroundRelease, endBackgroundBorrow): released behind the page on
+                 // screen with nothing drawn; with an odd arg the buffer stays away for the page turned to after it
   Count
 };
 // Whether the random walks draw it. The rest are in hand cases only, so the walks of record stay as they are.
 inline bool inWalks(OpKind k) {
-  return k != OpKind::PowerDownOn && k != OpKind::RestedFrame && k != OpKind::RestedPage;
+  return k != OpKind::PowerDownOn && k != OpKind::RestedFrame && k != OpKind::RestedPage && k != OpKind::QuietRelease;
 }
 inline const char* name(OpKind k) {
-  static const char* const names[] = {"PageFast",         "PageHalf",          "PageFull",          "PageFastAsync",
-                                      "PageFastDeferred", "RenderedPage",      "GrayPass",          "GrayAbortLsb",
-                                      "GrayAbortMsb",     "GrayOverFrame",     "OnePassPage",       "GrayFramePage",
-                                      "Overlay",          "LendBuildPageGray", "LendSearchStep",    "LendScreen",
-                                      "GlyphLendPage",    "ReleaseSession",    "LendDuringRefresh", "StandingLend",
-                                      "SeedRed",          "InvertToggle",      "ReaderLend",        "BackgroundBorrow",
-                                      "ImagePage",        "PowerDownOn",       "RestedFrame",       "RestedPage"};
+  static const char* const names[] = {
+      "PageFast",     "PageHalf",      "PageFull",       "PageFastAsync",     "PageFastDeferred",
+      "RenderedPage", "GrayPass",      "GrayAbortLsb",   "GrayAbortMsb",      "GrayOverFrame",
+      "OnePassPage",  "GrayFramePage", "Overlay",        "LendBuildPageGray", "LendSearchStep",
+      "LendScreen",   "GlyphLendPage", "ReleaseSession", "LendDuringRefresh", "StandingLend",
+      "SeedRed",      "InvertToggle",  "ReaderLend",     "BackgroundBorrow",  "ImagePage",
+      "PowerDownOn",  "RestedFrame",   "RestedPage",     "QuietRelease"};
   return names[int(k)];
 }
 struct Op {
@@ -262,6 +264,7 @@ class Runner {
       case OpKind::LendScreen:
       case OpKind::GlyphLendPage:
       case OpKind::ReleaseSession:
+      case OpKind::QuietRelease:
       case OpKind::LendDuringRefresh:
       case OpKind::StandingLend:
       case OpKind::ReaderLend:
@@ -352,6 +355,9 @@ class Runner {
         break;
       case OpKind::ReleaseSession:
         releaseSession(op.arg);
+        break;
+      case OpKind::QuietRelease:
+        quietRelease(op.arg);
         break;
       case OpKind::LendDuringRefresh:
         lendDuringRefresh(op.arg);
@@ -499,6 +505,20 @@ class Runner {
     for (int i = 0; i < 1 + arg % 2; ++i) {
       s.draw(fresh(arg));
       s.displayBuffer(Mode::Fast, "push while released");
+    }
+    s.halRealloc();
+    if (s.app != App::Target) s.d.setSingleBufferFastDiff(false);
+#endif
+  }
+  // EpubReaderActivity's second try with the buffer released: no seed from the app, as the HAL and the SDK keep the
+  // frame on the glass (HalDisplay::releaseSecondaryBuffer). A page staged in the write buffer before it is given up.
+  void quietRelease(uint8_t arg) {
+#if SIM_DUAL
+    if (!s.halRelease()) return;
+    if (s.app != App::Target) s.d.setSingleBufferFastDiff(true);
+    if (arg % 2 != 0) {  // it did not come back at once: asked for again at each render
+      s.draw(fresh(arg));
+      s.displayBuffer(Mode::Fast, "page without the buffer");
     }
     s.halRealloc();
     if (s.app != App::Target) s.d.setSingleBufferFastDiff(false);

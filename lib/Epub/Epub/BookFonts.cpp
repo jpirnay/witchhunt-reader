@@ -412,7 +412,11 @@ bool xorPrefix(const std::string& path, const uint8_t* key, const size_t keyLen,
   bool ok = true;
   for (size_t at = 0; ok && at < count;) {
     const int got = file.read(buf, std::min(sizeof(buf), count - at));
-    if (got <= 0) break;  // a font shorter than the obfuscated prefix
+    if (got == 0) break;  // a font shorter than the obfuscated prefix
+    if (got < 0) {
+      LOG_ERR("BKF", "Reading %s failed at %u", path.c_str(), static_cast<unsigned>(at));
+      return false;
+    }
     for (int i = 0; i < got; ++i) buf[i] ^= key[(at + static_cast<size_t>(i)) % keyLen];
     ok = file.seekSet(at) && file.write(buf, static_cast<size_t>(got)) == static_cast<size_t>(got);
     at += static_cast<size_t>(got);
@@ -427,7 +431,9 @@ enum class Copy : uint8_t { Done, Refused, Failed };
 // engine draws (logged). Failed: a read or a write went wrong, which may pass.
 Copy copyFace(const Epub& epub, const std::string& href, const std::string& dest, Keys& keys, BuildArena* scratch) {
   size_t size = 0;
-  if (!epub.getItemSize(href, &size) || size < 12 || size > kMaxFaceBytes) {
+  const ZipFile::Lookup listed = epub.lookUpItem(href, &size);
+  if (listed == ZipFile::Lookup::Unreadable) return Copy::Failed;
+  if (listed != ZipFile::Lookup::Found || size < 12 || size > kMaxFaceBytes) {
     LOG_INF("BKF", "%s: missing or %u bytes", href.c_str(), static_cast<unsigned>(size));
     return Copy::Refused;
   }

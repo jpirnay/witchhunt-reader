@@ -16,6 +16,7 @@ class ContainerParser final : public Print {
   size_t remainingSize;
   SaxParser saxParser_;
   ParserState state = START;
+  bool packageNamed_ = false;  // fullPath is of a rootfile whose media-type says that it is a package document
   XmlPrefix prefix_{"urn:oasis:names:tc:opendocument:xmlns:container"};
 
   static void startElement(void* userData, const char* name, const char** atts);

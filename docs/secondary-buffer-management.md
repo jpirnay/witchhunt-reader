@@ -321,7 +321,8 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
 - **Code that cannot do without it asks first,** with `reclaimSecondaryBuffer()`, which calls the holder's callback.
   `releaseSecondaryBuffer()` and `reallocSecondaryBuffer()` ask on their own. The reader asks when a section is to be
   built, before it chooses how (Background-C needs the buffer home; without it the X3 built the chapter blocking), and
-  `compileSectionCache()` again for the builds that come another way. First-open indexing in `ReaderActivity`, the
+  `compileSectionCache()` again for the builds that come another way, and `SecondTry::memoryNow()` before the build
+  behind the page. First-open indexing in `ReaderActivity`, the
   Wi-Fi memory trim and `SleepActivity` ask before they check `hasSecondaryBuffer()`. The build, Background-C, the
   release and the realloc are where the X3 experiment (E3 in the plan) had its radio step aside; in its soak every
   build got the block. The indexing, the trim and the sleep screen need it for the same reason and were not part of
@@ -404,10 +405,12 @@ Deep sleep: `SleepActivity` releases the secondary for cover and custom screens 
 waking resets the chip. Quick Resume saves `getFrameBuffer()` to the SD card after the sleep screen
 (`saveSleepFrameBuffer()`). Any other sleep screen, sleeping from the reader, saves the page on the glass before
 the sleep screen draws (`saveWakePage()`: synced from the secondary while `secondaryHoldsFrameOnScreen()`, where
-`HalDisplay::cardReadableDuringRefresh()`). On wake `loadSleepFrameBuffer()` loads either
-and pushes it with HALF, started without waiting where the card can be read meanwhile: the book opens during the
-waveform, and the reader's first refresh finishes it. That refresh is a FAST over the page on every board: the wake's
-HALF pays the refresh debt off, so the reader's first frame owes no clean although it follows an activity change
+`HalDisplay::cardReadableDuringRefresh()`). It does so before the plugin events are sent, whose notices go over the
+page; the S3 boards then put the page back for the screens drawn over it, Overlay and Quick Resume
+(`PageUnderNotices`). On wake `loadSleepFrameBuffer()` loads either and pushes it with HALF, started without
+waiting where the card can be read meanwhile: the book opens during the waveform, and the reader's first refresh
+finishes it. That refresh is a FAST over the page on every board: the wake's HALF pays the refresh debt off, so
+the reader's first frame owes no clean although it follows an activity change
 ([activity-manager.md](activity-manager.md), "Refresh hygiene").
 
 ### Code patterns

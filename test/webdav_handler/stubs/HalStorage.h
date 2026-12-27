@@ -57,6 +57,7 @@ class HalFile {
   // A folder's is where its walk goes on, as SdFat's.
   uint32_t position() const;
   bool seekSet(uint32_t position);
+  bool seek(const uint32_t position) { return seekSet(position); }
   // From where it is; as SdFat's, not past the end of a file.
   bool seekCur(int64_t offset) {
     const int64_t to = static_cast<int64_t>(position()) + offset;
@@ -129,11 +130,11 @@ class HalStorage {
   }
 
   void reset() {
+    otherNames.clear();
+    failedFolders.clear();
     entries.clear();
     aliases.clear();
-    failedOpens.clear();
-    failedListings.clear();
-    failedRemoves.clear();
+    clearFailures();
     made_ = 0;
   }
   // Makes the folders on the way as needed.
@@ -151,9 +152,29 @@ class HalStorage {
   }
   void failOpen(const std::string& path) { failedOpens.insert(key(path)); }
   void failRemove(const std::string& path) { failedRemoves.insert(key(path)); }
+  // The card gives an error where it is asked for `path`: neither there nor not there (exists() says no), and it does
+  // not open.
+  void failLookUp(const std::string& path) {
+    failedLookUps.insert(key(path));
+    failOpen(path);
+  }
+  // The entry at `path` cannot be renamed, now or once there is one.
+  void failRename(const std::string& path) { failedRenames.insert(key(path)); }
+  // Everything the card refused works from here on.
+  void clearFailures() {
+    failedOpens.clear();
+    failedListings.clear();
+    failedLookUps.clear();
+    failedRemoves.clear();
+    failedRenames.clear();
+  }
   // The folder's walk finds nothing more from its entry `from` on (0: the first).
   void failListing(const std::string& path, const size_t from = 0) { failedListings[key(path)] = from; }
   void failReadsFrom(const std::string& path, const long offset) { entry(path).failReadsFrom = offset; }
+  // The folder has another name since a cut rename: rmdir() takes this one with files in it, which stay by the other.
+  void haveOtherName(const std::string& path) { otherNames.insert(key(path)); }
+  // The card gives an error when the folder is removed.
+  void failFolder(const std::string& path) { failedFolders.insert(key(path)); }
   // Content of the file at `path`; "<none>" when there is none.
   std::string content(const std::string& path) const {
     const auto found = find(path);
@@ -180,9 +201,12 @@ class HalStorage {
     return at;
   }
 
-  bool exists(const char* path) { return find(path).has_value(); }
+  bool exists(const char* path) { return failedLookUps.count(key(path)) == 0 && find(path).has_value(); }
   enum class Found : uint8_t { Yes, No, Unknown };
-  Found lookUp(const char* path) { return exists(path) ? Found::Yes : Found::No; }
+  Found lookUp(const char* path) {
+    if (failedLookUps.count(key(path)) != 0) return Found::Unknown;
+    return exists(path) ? Found::Yes : Found::No;
+  }
   HalFile open(const char* path, int = 0) {
     HalFile file;
     file.key_ = "?";  // tried, like the HAL's handle on a failed open: close() is legal on it
@@ -237,7 +261,7 @@ class HalStorage {
     const auto source = find(from);
     const auto parent = find(parentOf(to));
     const std::vector<std::string> names = segments(to);
-    if (!source || !parent || names.empty() || exists(to)) return false;
+    if (!source || !parent || names.empty() || exists(to) || failedRenames.count(*source) != 0) return false;
     const std::string target = join(*parent, names.back());
     std::map<std::string, Entry> moved;
     const std::string prefix = *source + "/";
@@ -261,9 +285,18 @@ class HalStorage {
   }
   bool rmdir(const char* path) {
     const auto found = find(path);
-    if (!found || !entries[*found].folder || !childrenOf(*found).empty()) return false;
+    if (!found || !entries[*found].folder || failedFolders.count(*found) != 0) return false;
+    if (otherNames.count(*found) != 0) return removeDir(path);
+    if (!childrenOf(*found).empty()) return false;
     entries.erase(*found);
     return true;
+  }
+  enum class FolderRemoval : uint8_t { Removed, NotEmpty, Failed };
+  FolderRemoval removeFolder(const char* path) {
+    if (rmdir(path)) return FolderRemoval::Removed;
+    const auto found = find(path);
+    if (!found || !entries[*found].folder || failedFolders.count(*found) != 0) return FolderRemoval::Failed;
+    return FolderRemoval::NotEmpty;
   }
   bool removeDir(const char* path) {
     const auto found = find(path);
@@ -305,10 +338,14 @@ class HalStorage {
     std::string key;  // of the entry it opens
     std::string sfn;  // as SdFat prints it
   };
+  std::set<std::string> otherNames;              // keys of folders that rmdir() takes with files in them
+  std::set<std::string> failedFolders;           // keys of folders that rmdir() leaves for a card error
   std::map<std::string, Entry> entries;          // by key: the real path, folded
   std::map<std::string, Alias> aliases;          // by folded alias path
+  std::set<std::string> failedLookUps;           // folded paths lookUp() cannot tell about
   std::set<std::string> failedOpens;             // folded paths whose open() fails
   std::set<std::string> failedRemoves;           // keys of files that remove() leaves there
+  std::set<std::string> failedRenames;           // keys of entries that rename() leaves where they are
   std::map<std::string, size_t> failedListings;  // keys of folders, and the entry whose openNextFile() finds nothing
 
  private:
