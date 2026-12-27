@@ -33,13 +33,15 @@ inline void logReaderMemSnapshot(const char*) {}
 #endif
 }  // namespace
 
-EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
+std::optional<EpubReaderActivity::SyncPlace> EpubReaderActivity::placeForSync() const {
+  // The finished book's screen: past the last chapter, with nothing to wait for.
+  if (currentSpineIndex >= epub->getSpineItemsCount()) return SyncPlace{};
   // No live section, typically because the reader menu dropped it for a relayout (a changed layout
   // override, the orientation, the auto-turn status band) before running the sync it was closed
   // with. The drop kept the page, the chapter's page count and the text in navTarget
   // (resetSectionKeepingPosition() and its siblings), so sync that page. The session used to get
   // 0/0: X3, 2026-10-21, a push from the menu on page 19 of 83 uploaded the first page of the
-  // chapter. A jump to a text (a bookmark, a search hit) has the text alone; one to an anchor keeps 0/0.
+  // chapter. A jump to a text (a bookmark, a search hit) has the text alone.
   // The same for a build that has not come to that page, whose number is of the layout before, as the count is: until
   // then the section is on page 0.
   if (!section || section->hasActiveBuild()) {
@@ -47,10 +49,11 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
       kept->pagesEndEarly = bookGoesOn_ && currentSpineIndex + 1 == epub->getSpineItemsCount();
       LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it, text %s", kept->page,
               kept->pageCount, currentSpineIndex, kept->text ? "known" : "not known");
-      return *kept;
+      return kept;
     }
+    if (!navTarget.isOnBuiltPage(section ? section->activeBuildPageCount() : 0)) return std::nullopt;
   }
-  if (!section) return {};
+  if (!section) return SyncPlace{};
   // Of a chapter still being laid out the estimate: its pageCount is the pages so far, and page 11 of 13 is a place
   // near the chapter's end. Its tables come with its end, and under a page laid out alone they are of the layout
   // before.
@@ -61,18 +64,36 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   return place;
 }
 
-void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
+bool EpubReaderActivity::startOwedSync() {
+  if (!syncOwed_) return false;
+  {
+    RenderLock lock(RenderLock::Mode::Try);
+    if (!lock.ownsLock() || !placeForSync()) return false;
+  }
+  return launchKOReaderSync(*std::exchange(syncOwed_, std::nullopt));
+}
+
+bool EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
                                             const SyncPostAction& postAction) {
   if (!epub || !epub->hasSyncPositions()) {
-    return;
+    return false;
   }
 
   // The render task ends a build and replaces `section` under this lock. Held until the page's text is read too: a
   // build that ended in between would look the page up in a layout its number is not of.
   std::optional<RenderLock> lock;
   if (!positionOverride) lock.emplace(*this);
-  const SyncPlace place =
+  const std::optional<SyncPlace> known =
       positionOverride ? SyncPlace{positionOverride->page, positionOverride->pageCount} : placeForSync();
+  // A pull sends nothing. The reader comes back to the place on the card should it fail (leavesSavedPlace).
+  if (!known && mode != SyncLaunchMode::PULL_REMOTE) {
+    const bool asked = mode != SyncLaunchMode::AUTO_PUSH;
+    if (asked) syncOwed_ = mode;
+    LOG_INF("ERS", "Sync %s: the chapter is not laid out as far as the place jumped to",
+            asked ? "put off" : "left out");
+    return false;
+  }
+  const SyncPlace place = known.value_or(SyncPlace{});
   int currentPage = place.page;
   int totalPages = place.pageCount;
 
@@ -155,6 +176,7 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   LOG_DBG("ERS", "Standalone sync handoff: spine=%d page=%d/%d", sync.spineIndex, currentPage, totalPages);
   logReaderMemSnapshot("before_replace_with_sync");
   activityManager.goToKOReaderSync();
+  return true;
 }
 
 bool EpubReaderActivity::syncAvailable() const {
@@ -241,8 +263,7 @@ bool EpubReaderActivity::tryAutoPushOnClose() {
 #endif  // CROSSPOINT_KOREADER_AUTOSYNC
 
   // Reader-close auto-push has no reader session left to return to once it completes.
-  launchKOReaderSync(SyncLaunchMode::AUTO_PUSH, nullptr, {KOReaderSyncPostAction::Home, {}});
-  return true;
+  return launchKOReaderSync(SyncLaunchMode::AUTO_PUSH, nullptr, {KOReaderSyncPostAction::Home, {}});
 }
 
 namespace {

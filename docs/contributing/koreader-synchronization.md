@@ -269,6 +269,11 @@ for the next push. It does not read the Back stack's depth (`footnoteDepth`): th
 `linkstack.bin` and is reloaded on open, but the session count starts at 0 whatever was loaded, so
 a reopened book still pushes on sleep.
 
+**A place that is not laid out yet.** After a jump to a contents entry or a link's target the page is known only once
+the build of the chapter has come to it. Until then `EpubReaderActivity::placeForSync()` answers none and nothing is
+sent: a sync started from the menu or by its key waits (`syncOwed_`), and the push on closing the book and the sleep
+push are left out. The place is on the card, and the next sync sends it.
+
 ## Constraints and Non-Goals
 
 - No full DOM materialization for entire books.

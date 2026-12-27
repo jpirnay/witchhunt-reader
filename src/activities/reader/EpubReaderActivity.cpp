@@ -1180,6 +1180,8 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  if (startOwedSync()) return;
+
   if (automaticPageTurnActive) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
         mappedInput.wasReleased(MappedInputManager::Button::Back)) {

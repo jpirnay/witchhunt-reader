@@ -1390,10 +1390,18 @@ class EpubReaderActivity final : public Activity {
   void prepareForOverlay(const char* overlay);
   // The deferred AA and the pre-render staged for the page dropped, `by` named in the log. Under RenderLock.
   void dropStagedPageWork(const char* by);
-  // The page a sync sends as the reader's, and its chapter's length. The caller holds the render lock.
+  // The page a sync sends as the reader's, and its chapter's length. nullopt while the build of the chapter has not
+  // come to the place jumped to: nothing is sent then, for all there is to send is the chapter's start. The caller
+  // holds the render lock.
   using SyncPlace = NavigationTarget::SyncPlace;
-  [[nodiscard]] SyncPlace placeForSync() const;
-  void launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
+  [[nodiscard]] std::optional<SyncPlace> placeForSync() const;
+  // A sync the reader asked for before that: started once the place is known. It goes with the reader.
+  std::optional<SyncLaunchMode> syncOwed_;
+  // True when it was started.
+  bool startOwedSync();
+  // False when none was started: there is no book to sync, or the place is not known yet. A sync the reader asked for
+  // is owed then.
+  bool launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
                           const SyncPositionOverride* positionOverride = nullptr,
                           const SyncPostAction& postAction = {});
   // Whether the book can be synced with KOReader: there is an account, and it is no TXT, whose places KOReader names in

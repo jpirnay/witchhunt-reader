@@ -266,8 +266,7 @@ bool EpubReaderActivity::handOffToInteractiveSync() {
     return false;
   }
   LOG_DBG("AutoSync", "Wake pull: progress differs, handing off to the compare screen");
-  launchKOReaderSync(SyncLaunchMode::COMPARE, nullptr, {KOReaderSyncPostAction::Reader, {}});
-  return true;
+  return launchKOReaderSync(SyncLaunchMode::COMPARE, nullptr, {KOReaderSyncPostAction::Reader, {}});
 }
 
 // The caller holds the render lock.
@@ -428,11 +427,11 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // From onExit(), which ActivityManager runs under the exclusive render lock, so the section and
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
-  if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
-  if (savedPlaceAwaited()) return;                // the page shown is not where the reader left off
-  const SyncPlace place = placeForSync();
-  if (epub != nullptr && section != nullptr) {
-    AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, place.page);
+  if (!epub || !epub->hasSyncPositions()) return;  // a TXT is never synced
+  if (savedPlaceAwaited()) return;                 // the page shown is not where the reader left off
+  const std::optional<SyncPlace> known = placeForSync();
+  if (known && section != nullptr) {
+    AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, known->page);
   }
   AUTOSYNC_STATE.flush();
 
@@ -446,9 +445,15 @@ void EpubReaderActivity::maybeAutoPushOnSleep() {
     LOG_DBG("AutoSync", "Footnote open at sleep; push deferred to the next boundary");
     return;
   }
-  if (!epub || !section) {
+  if (!section) {
     return;
   }
+  if (!known) {
+    // onExit() saves on the card what is known of it, and the reader that opens there notes the page it comes to.
+    LOG_INF("AutoSync", "The place jumped to is not laid out at sleep; push deferred to the next boundary");
+    return;
+  }
+  const SyncPlace& place = *known;
   if (place.page < 0 || (place.pageCount <= 0 && !place.text)) {
     return;
   }
