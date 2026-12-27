@@ -255,8 +255,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 
 - **Traditional Chinese** (繁體中文) is the 32nd interface language (#1182), translated by a reader from Taiwan.
 - **The Chinese interface texts** were read through and corrected by notoriouslab (#1435).
-- **Boot Diagnostics reads in English** in Arabic, Belarusian, Greek, Kazakh, Persian, Russian and Ukrainian (#1445), which
-  makes room for the other texts. 20 Greek and 21 Persian texts are shorter for the same reason;
+- **20 Greek and 21 Persian texts are shorter** (#1445), to make room for new ones;
   [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if one reads wrong.
 - **Dates in your language's own format**, such as "Do, 24.12.2026" or "2026/12/24(木)", on Home, in Weather and in the
   statistics.
