@@ -3,6 +3,8 @@
 #include <HalStorage.h>
 #include <WebServer.h>
 
+#include <string_view>
+
 #include "ChunkedResponse.h"
 
 class WebDAVHandler : public RequestHandler {
@@ -40,11 +42,10 @@ class WebDAVHandler : public RequestHandler {
   // Utilities
   String getRequestPath(WebServer& s) const;
   String getDestinationPath(WebServer& s) const;
-  void urlEncodePath(const String& path, String& out) const;
   bool isProtectedPath(const String& path) const;
   int getDepth(WebServer& s) const;
   bool getOverwrite(WebServer& s) const;
-  void sendPropEntry(ChunkedResponse& out, const String& href, bool isDir, size_t size,
-                     const String& lastModified) const;
-  String getMimeType(const String& path) const;
+  // `path` is a path, or the folder of `name`.
+  void sendPropEntry(ChunkedResponse& out, const char* path, const char* name, bool isDir, size_t size) const;
+  const char* getMimeType(std::string_view path) const;
 };

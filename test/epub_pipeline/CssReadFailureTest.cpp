@@ -7,6 +7,8 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 
@@ -238,6 +240,29 @@ TEST_F(CssReadFailureTest, AChapterLaidOutWhenTheRulesDidNotReadIsCachedCssDegra
     ASSERT_EQ(HalFile::failReadAt, -1) << "the read never came";
     EXPECT_TRUE(fs::exists(rulesCache(*epub)));
     EXPECT_TRUE(degraded);
+    noFaults();
+    EXPECT_TRUE(styled(epub, nullptr, &degraded));
+    EXPECT_FALSE(degraded);
+  }
+}
+
+// The rules are loaded, and the card does not give the one the chapter asks for. Taken for a rule the book does not
+// have, it stayed out of the chapter for good. A card that fails once costs nothing: the rule is read again at once.
+TEST_F(CssReadFailureTest, AChapterLaidOutWithoutARuleTheCardRefusedIsCachedCssDegraded) {
+  writeBook(1000);
+  const auto epub = open();
+  std::ifstream in(rulesCache(*epub), std::ios::binary);
+  const std::string cache(std::istreambuf_iterator<char>(in), {});
+  const size_t record = cache.find(std::string("\x05\0.note", 7));  // as writeRuleRecord writes it: its length first
+  ASSERT_NE(std::string::npos, record);
+  for (const int refused : {1, 2}) {
+    SCOPED_TRACE(refused);
+    bool degraded = false;
+    fs::remove_all(Epub::spineCacheRoot(epub->getCachePath()));  // as above
+    failReads(static_cast<uint32_t>(record), refused);
+    EXPECT_EQ(refused == 1, styled(epub, nullptr, &degraded));
+    ASSERT_EQ(HalFile::failReadAt, -1) << "the read never came";
+    EXPECT_EQ(refused == 2, degraded);
     noFaults();
     EXPECT_TRUE(styled(epub, nullptr, &degraded));
     EXPECT_FALSE(degraded);

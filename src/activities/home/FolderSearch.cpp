@@ -37,6 +37,7 @@ bool walk(HalFile& top, const std::string& topPath, const Rules& rules) {
     Level& level = levels.back();
     auto entry = dirOf(level).openNextFile();
     if (!entry) {
+      if (dirOf(level).listingCut()) return true;  // a card error: what it holds is not known
       if (levels.size() > 1) level.owned.close();
       const bool complete = level.complete;
       if (complete && rules.foundNone != nullptr) rules.foundNone(rules.user, level.path);

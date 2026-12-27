@@ -2196,6 +2196,7 @@
 
   <script>
 <!--#include file="shared/FileNames.js.inc" -->
+<!--#include file="shared/EpubFiles.js.inc" -->
 
     // The folder this page lists. URLSearchParams has decoded it: decoding it again threw on a folder named "100%"
     // and took "a%20b" for "a b".
@@ -2779,6 +2780,16 @@
     // Image Picker Functions
     // ============================================================================
 
+    // The one of `images`, all pictures in the zip, that `href` on the page at `pagePath` means: some books give the
+    // name in the zip as it is. Where there is none at that place, one whose path ends like it, for a wrong folder.
+    function findImagePath(images, pagePath, href) {
+      const names = [href, decodeHref(href)];
+      const paths = names.map((name) => resolvePath(pagePath, name));
+      const ends = names.map((name) => '/' + name.replace(/^\/+/, ''));
+      return images.find((image) => paths.includes(image)) ||
+        images.find((image) => ends.some((end) => ('/' + image).endsWith(end)));
+    }
+
     /**
      * Extract images from EPUB for preview
      * Returns array of {path, name, dataUrl, width, height}
@@ -2801,13 +2812,14 @@
       let orderedImages = [];
       let coverImagePath = null; // Track cover image
       try {
-        // Find OPF file
-        let opfPath = null;
-        zip.forEach(p => { if (p.toLowerCase().endsWith('.opf')) opfPath = p; });
+        const opfPath = await findOPFPath(zip);
 
         if (opfPath) {
           const opfContent = await zip.files[opfPath].async('string');
-          const opfDir = opfPath.includes('/') ? opfPath.substring(0, opfPath.lastIndexOf('/')) : '';
+          const pathOf = (href) => {
+            const file = href.split('#')[0];
+            return [file, decodeHref(file)].map((name) => resolvePath(opfPath, name)).find((path) => zip.files[path]);
+          };
 
           // Detect cover image from OPF
           let coverId = null;
@@ -2826,7 +2838,7 @@
           while ((match = manifestRegex.exec(opfContent)) !== null) {
             const id = match[1];
             const href = match[2];
-            const fullPath = opfDir ? opfDir + '/' + href : href;
+            const fullPath = pathOf(href);
             manifest[id] = fullPath;
             if (id === coverId) coverImagePath = fullPath;
           }
@@ -2835,7 +2847,7 @@
           while ((match = manifestRegex2.exec(opfContent)) !== null) {
             const href = match[1];
             const id = match[2];
-            const fullPath = opfDir ? opfDir + '/' + href : href;
+            const fullPath = pathOf(href);
             manifest[id] = fullPath;
             if (id === coverId) coverImagePath = fullPath;
           }
@@ -2848,7 +2860,7 @@
               const guideM = opfContent.match(/<(?:\w+:)?reference[^>]+type=["']cover["'][^>]+href=["']([^"']+)["']/i) ||
                 opfContent.match(/<(?:\w+:)?reference[^>]+href=["']([^"']+)["'][^>]+type=["']cover["']/i);
               if (guideM) {
-                coverXhtmlPath = opfDir ? opfDir + '/' + decodeHref(guideM[1]) : decodeHref(guideM[1]);
+                coverXhtmlPath = pathOf(guideM[1]);
               }
               if (!coverXhtmlPath) {
                 const spineM = opfContent.match(/<(?:\w+:)?itemref[^>]+idref=["']([^"']+)["']/i);
@@ -2858,18 +2870,8 @@
                 const coverXhtml = await zip.files[coverXhtmlPath].async('string');
                 const imgM = coverXhtml.match(/(?:src|xlink:href)=["']([^"']+)["']/i);
                 if (imgM) {
-                  const href = imgM[1];
-                  const xDir = coverXhtmlPath.includes('/') ? coverXhtmlPath.substring(0, coverXhtmlPath.lastIndexOf('/')) : '';
-                  let pageImgPath = href.startsWith('../') ? xDir.split('/').slice(0, -1).join('/') + '/' + href.substring(3)
-                    : href.startsWith('/') ? href.substring(1)
-                      : xDir ? xDir + '/' + href : href;
-                  pageImgPath = pageImgPath.replace(/\/+/g, '/');
-                  for (const realPath of allImages) {
-                    if (realPath === pageImgPath || realPath.endsWith('/' + href) || realPath.endsWith(href)) {
-                      pageImgPath = realPath; break;
-                    }
-                  }
-                  if (pageImgPath !== coverImagePath && allImages.includes(pageImgPath) && zip.files[pageImgPath]) {
+                  const pageImgPath = findImagePath(allImages, coverXhtmlPath, imgM[1]);
+                  if (pageImgPath && pageImgPath !== coverImagePath) {
                     const coverData = await zip.files[coverImagePath].async('arraybuffer');
                     const pageData = await zip.files[pageImgPath].async('arraybuffer');
                     if (coverData.byteLength === pageData.byteLength) {
@@ -2898,39 +2900,18 @@
           for (const xhtmlPath of spineOrder) {
             if (!zip.files[xhtmlPath]) continue;
             const xhtmlContent = await zip.files[xhtmlPath].async('string');
-            const xhtmlDir = xhtmlPath.includes('/') ? xhtmlPath.substring(0, xhtmlPath.lastIndexOf('/')) : '';
 
             // Find all image references
             const imgRegex = /(?:src|xlink:href)=["']([^"']+)["']/gi;
             while ((match = imgRegex.exec(xhtmlContent)) !== null) {
-              let imgHref = match[1];
+              const imgHref = match[1];
               // Skip non-image references
               if (!imageExtensions.some(ext => imgHref.toLowerCase().endsWith(ext))) continue;
 
-              // Resolve relative path
-              let imgPath;
-              if (imgHref.startsWith('../')) {
-                // Go up from xhtmlDir
-                const parts = xhtmlDir.split('/');
-                parts.pop();
-                imgPath = parts.join('/') + '/' + imgHref.substring(3);
-              } else if (imgHref.startsWith('/')) {
-                imgPath = imgHref.substring(1);
-              } else {
-                imgPath = xhtmlDir ? xhtmlDir + '/' + imgHref : imgHref;
-              }
-              // Normalize path
-              imgPath = imgPath.replace(/\/+/g, '/');
-
-              // Check if this is actually an image in our list
-              for (const realPath of allImages) {
-                if (realPath === imgPath || realPath.endsWith('/' + imgHref) || realPath.endsWith(imgHref)) {
-                  if (!seenImages.has(realPath)) {
-                    seenImages.add(realPath);
-                    orderedImages.push(realPath);
-                  }
-                  break;
-                }
+              const realPath = findImagePath(allImages, xhtmlPath, imgHref);
+              if (realPath && !seenImages.has(realPath)) {
+                seenImages.add(realPath);
+                orderedImages.push(realPath);
               }
             }
           }
@@ -4607,15 +4588,6 @@
 
     function escapeRegex(str) { return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
-    /**
-     * Decode a URI-encoded href (e.g., "my%20image.jpg" → "my image.jpg").
-     * Handles double-encoding gracefully.
-     */
-    function decodeHref(href) {
-      try { return decodeURIComponent(href); }
-      catch (e) { return href; }
-    }
-
     // Ported from CrossInk (uxjulia/CrossInk) web/pages/files.js @1b1156027, MIT, by Julia Nguyen.
     // Invisible code points that carry no text: C0/C1 controls (not tab/LF/CR), zero-width
     // space/joiners, bidi marks and embeddings, word joiner and invisible operators, variation
@@ -4771,17 +4743,13 @@
     }
 
     /**
-     * Find the canonical OPF path by parsing META-INF/container.xml.
+     * Find the OPF that META-INF/container.xml names (shared/EpubFiles.js.inc).
      * Falls back to scanning for any .opf file.
      */
     async function findOPFPath(zip) {
       try {
-        const containerPath = Object.keys(zip.files).find(p => p.toLowerCase() === 'meta-inf/container.xml');
-        if (containerPath) {
-          const containerXml = await zip.files[containerPath].async('string');
-          const match = containerXml.match(/<rootfile[^>]+full-path=["']([^"']+)["']/i);
-          if (match && zip.files[match[1]]) return match[1];
-        }
+        const named = await epubPackagePath(zip);
+        if (named) return named;
       } catch (e) { /* fall through */ }
       let fallback = null;
       zip.forEach(p => { if (!fallback && p.toLowerCase().endsWith('.opf')) fallback = p; });
@@ -6992,17 +6960,27 @@
     }
 
     // The names already in `folder` by clash key, each as the card has it, fetched once per upload and
-    // kept up to date as this upload adds to it.
+    // kept up to date as this upload adds to it. Throws where the reader does not list them (a card error, or its
+    // memory is short for a moment): the file then counts as failed. Sent anyway it could overwrite one nobody was
+    // asked about.
     async function namesInFolder(folder) {
       if (!uploadClash.folders.has(folder)) {
-        const names = new Map();
-        try {
+        const list = async () => {
           const response = await fetch('/api/files?path=' + encodeURIComponent(folder) + '&_=' + Date.now());
-          if (response.ok) (await response.json()).forEach(f => names.set(clashKey(f.name), f.name));
+          if (!response.ok) throw new Error('the reader answered ' + response.status);
+          return response.json();
+        };
+        let files;
+        try {
+          files = await list().catch(async () => {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            return list();
+          });
         } catch (e) {
           console.warn('[Upload] Could not list ' + folder + ' for name clashes:', e);
+          throw new Error('The files already in ' + folder + ' could not be listed, so this one was not sent.');
         }
-        uploadClash.folders.set(folder, names);
+        uploadClash.folders.set(folder, new Map(files.map(f => [clashKey(f.name), f.name])));
       }
       return uploadClash.folders.get(folder);
     }

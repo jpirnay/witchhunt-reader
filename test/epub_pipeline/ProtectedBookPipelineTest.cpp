@@ -276,6 +276,36 @@ TEST_F(ProtectedBookPipelineTest, WithoutItsKeyItDoesNotOpen) {
   EXPECT_EQ(openResult(), book_protection::OpenResult::OtherDevice);
 }
 
+// encryption.xml lists obfuscated fonts too. One whose address holds a '%' of its own, or is long, made the book count
+// as a protected one without its key.
+TEST_F(ProtectedBookPipelineTest, ABookOpensWhateverItsObfuscatedFontsAreCalled) {
+  for (const std::string& font : {std::string("100%.otf"), std::string(600, 'f') + ".otf"}) {
+    SCOPED_TRACE(font);
+    book_ = (work_ / ("fonts" + std::to_string(font.size()) + ".epub")).string();
+    test_zip::writeZip(
+        book_,
+        {{"mimetype", "application/epub+zip"},
+         {"META-INF/container.xml",
+          R"(<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile )"
+          R"(full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)"},
+         {"META-INF/encryption.xml",
+          R"(<encryption xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod )"
+          R"(Algorithm="http://www.idpf.org/2008/embedding"/><enc:CipherData><enc:CipherReference URI=")" +
+              font + R"("/></enc:CipherData></enc:EncryptedData></encryption>)"},
+         {"content.opf",
+          R"(<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata )"
+          R"(xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Fonts</dc:title></metadata><manifest>)"
+          R"(<item id="one" href="one.xhtml" media-type="application/xhtml+xml"/></manifest><spine>)"
+          R"(<itemref idref="one"/></spine></package>)"},
+         {"one.xhtml", R"(<html xmlns="http://www.w3.org/1999/xhtml"><body><p>One</p></body></html>)"},
+         {font, "obfuscated"}});
+    Epub epub(book_, (work_ / "cache").string());
+    EXPECT_TRUE(epub.load(true));
+    EXPECT_EQ(epub.protectionResult(), book_protection::OpenResult::Plain);
+    EXPECT_EQ(epub.getSpineItemsCount(), 1);
+  }
+}
+
 TEST_F(ProtectedBookPipelineTest, LoanDates) {
   protect(FIXTURE_EPUB, kToday - 3600);
   EXPECT_EQ(openResult(), book_protection::OpenResult::Expired);

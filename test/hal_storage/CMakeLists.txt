@@ -50,6 +50,7 @@ target_include_directories(CardReadFaultTest PRIVATE
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/hal
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/test/shims
 )
 target_compile_definitions(CardReadFaultTest PRIVATE FREEINK_MCU_C3=1 FREEINK_CAP_USB_MSC=0)
@@ -111,6 +112,7 @@ target_include_directories(SleepPicturesTest PRIVATE
   ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/hal
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/src/activities/boot_sleep
   ${REPO_ROOT}/src/util
   ${REPO_ROOT}/test/shims

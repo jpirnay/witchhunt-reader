@@ -102,6 +102,9 @@ class ReadingStatsStore {
   struct BookQuery {
     bool found = false;
     BookReadingStats book;
+    // Not Ok: the book's own record did not read (IoError) or is damaged (Corrupt). `book` then has only what the
+    // directory holds: time, progress, how often it was finished and when it was last read. The rest is empty or 0.
+    ReadResult record = ReadResult::Ok;
     SecondsPerPercent pooledPace;  // the global pace, for a book without one of its own
   };
 

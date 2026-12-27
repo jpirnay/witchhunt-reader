@@ -147,10 +147,17 @@ CrossPoint.registerPlugin((container, api) => {
     const zip = await JSZip.loadAsync(await r.blob());
     const containerFile = zip.file('META-INF/container.xml');
     if (!containerFile) throw new Error('no container.xml');
-    const rootfile = xml(await containerFile.async('string')).getElementsByTagName('rootfile')[0];
+    // The first one that is called a package document: a PDF of the book may be listed before it.
+    const rootfiles = Array.from(xml(await containerFile.async('string')).getElementsByTagNameNS('*', 'rootfile'));
+    const rootfile = rootfiles.find((r) => r.getAttribute('media-type') === 'application/oebps-package+xml') || rootfiles[0];
     const opfPath = rootfile && rootfile.getAttribute('full-path');
     if (!opfPath) throw new Error('no rootfile');
-    const opfFile = zip.file(opfPath);
+    // The path is an address, in which a space is "%20". Some books give the name in the zip as it is, so that one
+    // is looked for first. The page has a function for this, but not on the firmware this may be installed on.
+    const decoded = opfPath.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+      try { return decodeURIComponent(escapes); } catch (e) { return escapes; }
+    });
+    const opfFile = zip.file(opfPath) || zip.file(decoded);
     if (!opfFile) throw new Error('missing ' + opfPath);
     return opfFile.async('string');
   }

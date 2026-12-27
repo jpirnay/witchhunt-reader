@@ -174,6 +174,52 @@ TEST_F(BookProtectionTest, PlainBooks) {
   EXPECT_FALSE(ZipFile::isProtected(book_));
 }
 
+// A plain book lists its obfuscated fonts here too. The address of one that names nothing, or that the parser does not
+// hold, made such a book count as protected, and it did not open.
+TEST_F(BookProtectionTest, AnObfuscatedFontsAddressMakesNoBookProtected) {
+  for (const std::string& uri : {std::string("OEBPS/100%.otf"), std::string("OEBPS/a%2.otf"), std::string(),
+                                 "OEBPS/" + std::string(600, 'f') + ".otf",      // more than the parser holds
+                                 "OEBPS/" + std::string(3000, 'f') + ".otf"}) {  // more than SaxParser holds
+    SCOPED_TRACE(uri);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{uri, kFontObfuscation}})},
+               {"OEBPS/font.otf", "obfuscated"}});
+    EXPECT_EQ(book_protection::probeManifest(book_).status, ManifestStatus::Plain);
+    EXPECT_EQ(build(key_), ManifestStatus::Plain);
+  }
+}
+
+// A '%' that starts no escape is one of the name, as in every other address of a book.
+TEST_F(BookProtectionTest, AnEncryptedEntryKeepsThePercentSignOfItsName) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"OEBPS/100%.otf", kFontObfuscation},
+                                                        {"OEBPS/100%.xhtml", kAes128},
+                                                        {"OEBPS/5%2g%20%25.xhtml", kAes128}})},
+             {"OEBPS/100%.xhtml", encryptAes(small_.stream, key_)},
+             {"OEBPS/5%2g %.xhtml", encryptAes(css_.stream, key_)}});
+  const auto probe = book_protection::probeManifest(book_);
+  EXPECT_EQ(probe.status, ManifestStatus::Protected);
+  EXPECT_EQ(probe.entries, 2u);
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  EXPECT_EQ(readAll(zip, "OEBPS/100%.xhtml"), small_.plain);
+  EXPECT_EQ(readAll(zip, "OEBPS/5%2g %.xhtml"), css_.plain);
+}
+
+// Passed over, an encrypted entry would be shown as its ciphertext.
+TEST_F(BookProtectionTest, AnEncryptedEntryWithoutAUsableAddressFailsTheBook) {
+  for (const std::string& uri :
+       {std::string(), "OEBPS/" + std::string(600, 'c') + ".xhtml", "OEBPS/" + std::string(3000, 'c') + ".xhtml"}) {
+    SCOPED_TRACE(uri);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{"OEBPS/small.xhtml", kAes128}, {uri, kAes128}})},
+               {"OEBPS/small.xhtml", encryptAes(small_.stream, key_)}});
+    EXPECT_EQ(book_protection::probeManifest(book_).status, ManifestStatus::Failed);
+    EXPECT_EQ(build(key_), ManifestStatus::Failed);
+  }
+}
+
 TEST_F(BookProtectionTest, AdobeBookReadsBack) {
   writeAdobeBook();
   ASSERT_EQ(build(key_), ManifestStatus::Protected);
