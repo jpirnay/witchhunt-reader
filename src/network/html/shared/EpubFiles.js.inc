@@ -16,7 +16,10 @@ async function epubPackagePath(zip) {
   const container = zip.file(/^META-INF\/container\.xml$/i)[0];
   if (!container) return null;
   const doc = new DOMParser().parseFromString((await container.async('string')).trimStart(), 'application/xml');
-  const rootfile = doc.getElementsByTagNameNS('*', 'rootfile')[0];
-  const path = (rootfile && rootfile.getAttribute('full-path')) || '';
+  // The first one that is called a package document, and the first of all where none is: any other is a further rendition
+  // of the book, a PDF for example (EPUB Reading Systems 3.3, 4.1.3; OCF 2.0.1, 3.5.1).
+  const rootfiles = Array.from(doc.getElementsByTagNameNS('*', 'rootfile')).filter((r) => r.getAttribute('full-path'));
+  const rootfile = rootfiles.find((r) => r.getAttribute('media-type') === 'application/oebps-package+xml') || rootfiles[0];
+  const path = rootfile ? rootfile.getAttribute('full-path') : '';
   return [path, decodeHref(path)].find((name) => zip.file(name)) || null;
 }

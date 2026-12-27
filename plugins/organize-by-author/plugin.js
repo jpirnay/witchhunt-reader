@@ -147,7 +147,9 @@ CrossPoint.registerPlugin((container, api) => {
     const zip = await JSZip.loadAsync(await r.blob());
     const containerFile = zip.file('META-INF/container.xml');
     if (!containerFile) throw new Error('no container.xml');
-    const rootfile = xml(await containerFile.async('string')).getElementsByTagName('rootfile')[0];
+    // The first one that is called a package document: a PDF of the book may be listed before it.
+    const rootfiles = Array.from(xml(await containerFile.async('string')).getElementsByTagNameNS('*', 'rootfile'));
+    const rootfile = rootfiles.find((r) => r.getAttribute('media-type') === 'application/oebps-package+xml') || rootfiles[0];
     const opfPath = rootfile && rootfile.getAttribute('full-path');
     if (!opfPath) throw new Error('no rootfile');
     // The path is an address, in which a space is "%20". Some books give the name in the zip as it is, so that one

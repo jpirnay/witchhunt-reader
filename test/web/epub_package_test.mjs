@@ -50,6 +50,8 @@ function resolveIncludes(html) {
 
 // ---- The books ------------------------------------------------------------------------------------------------------
 
+const PACKAGE = (path) => `<rootfile full-path="${path}" media-type="application/oebps-package+xml"/>`;
+
 // Each names its package document's path in container.xml, and holds documents at the paths of `opfs`, each with an
 // author of its own. The right one is "Wanted Author"'s; its spine shows b.png before a.png.
 const BOOKS = [
@@ -63,14 +65,20 @@ const BOOKS = [
     { 'A/other.opf': 'Other', '100%/My Book/content.opf': 'Wanted Author', 'Z/other.opf': 'Other' }],
   ['an & in the XML', 'You &amp; Me/content.opf',
     { 'A/other.opf': 'Other', 'You & Me/content.opf': 'Wanted Author', 'Z/other.opf': 'Other' }],
+  // Other renditions may be listed beside it, before it too (OCF 2.0.1, 3.5.1).
+  ['a PDF of the book listed first', 'O/content.opf', { 'A/other.opf': 'Other', 'O/content.opf': 'Wanted Author', 'Z/other.opf': 'Other' },
+    '<rootfile full-path="book.pdf" media-type="application/pdf"/>' + PACKAGE('O/content.opf')],
+  ['two package documents, the first is the book', 'O/content.opf', { 'A/other.opf': 'Other', 'O/content.opf': 'Wanted Author', 'Z/other.opf': 'Other' },
+    PACKAGE('O/content.opf') + PACKAGE('Z/other.opf')],
+  ['no media-type', 'O/content.opf', { 'A/other.opf': 'Other', 'O/content.opf': 'Wanted Author', 'Z/other.opf': 'Other' },
+    '<rootfile full-path="O/content.opf"/><rootfile full-path="Z/other.opf"/>'],
 ];
 
-async function makeBook(fullPath, opfs) {
+async function makeBook(fullPath, opfs, rootfiles = PACKAGE(fullPath)) {
   const zip = new JSZip();
   zip.file('mimetype', 'application/epub+zip');
   zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" ' +
-    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="' + fullPath + '" ' +
-    'media-type="application/oebps-package+xml"/></rootfiles></container>');
+    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>' + rootfiles + '</rootfiles></container>');
   for (const [name, author] of Object.entries(opfs)) {
     const pictures = author === 'Wanted Author' ? ['b', 'a'] : ['a', 'b'];
     zip.file(name, `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0">
@@ -82,6 +90,7 @@ async function makeBook(fullPath, opfs) {
   }
   zip.file('a.png', 'a');
   zip.file('b.png', 'b');
+  zip.file('book.pdf', '%PDF-');
   return zip.generateAsync({ type: 'uint8array' });
 }
 
@@ -150,9 +159,9 @@ async function pluginAuthor() {
   return row ? row.cells[1].textContent + ', ' + row.cells[2].textContent : container.textContent;
 }
 
-for (const [what, fullPath, opfs] of BOOKS) {
+for (const [what, fullPath, opfs, rootfiles] of BOOKS) {
   console.log('- ' + what);
-  bookBytes = await makeBook(fullPath, opfs);
+  bookBytes = await makeBook(fullPath, opfs, rootfiles);
   const wanted = Object.keys(opfs).find((name) => opfs[name] === 'Wanted Author');
   same(await w.findOPFPath(await JSZip.loadAsync(bookBytes)), wanted, 'the optimizer finds it');
   same((await w.extractImagesForPreview(bookBytes)).map((image) => image.path).join(), 'b.png,a.png',
