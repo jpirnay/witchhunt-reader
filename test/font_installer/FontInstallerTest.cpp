@@ -2,8 +2,10 @@
 // pack's files compared by their CRC as well as their size and a font's by their size alone, and the CRC of a file as
 // computeFileCrc32() reads it, 1 KB at a time.
 
+#include <CjkUiPacks.h>
 #include <FontInstaller.h>
 #include <HalStorage.h>
+#include <SdCardFont.h>
 #include <esp_rom_crc.h>
 #include <gtest/gtest.h>
 
@@ -13,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "CjkUiPack.h"
 #include "CrossPointSettings.h"
 #include "HyphenationPacks.h"
 
@@ -22,6 +25,16 @@ CrossPointSettings CrossPointSettings::instance;
 bool CrossPointSettings::saveToFile() const { return true; }
 bool SdCardFontRegistry::discover() { return false; }
 const SdCardFontFamilyInfo* SdCardFontRegistry::findFamily(const std::string&) const { return nullptr; }
+// CjkUiPack.cpp opens a pack with these; here it is only asked whether one is there.
+SdCardFont::~SdCardFont() = default;
+bool SdCardFont::load(const char*) { return false; }
+bool SdCardFont::isOverflowGlyph(const EpdGlyph*) const { return false; }
+const uint8_t* SdCardFont::getOverflowBitmap(const EpdGlyph*) const { return nullptr; }
+int32_t SdCardFont::findGlobalGlyphIndex(const PerStyle&, uint32_t) const { return -1; }
+const EpdGlyph* SdCardFont::onGlyphMiss(void*, uint32_t) { return nullptr; }
+bool SdCardFont::hasStyle(uint8_t) const { return false; }
+EpdFont* SdCardFont::getEpdFont(uint8_t) { return nullptr; }
+int SdCardFont::prewarm(const char*, uint8_t, bool, bool) { return 0; }
 namespace HyphenationPacks {
 bool codeOfPackFile(const char*, char (&)[3]) { return false; }
 void packInstalled(const char*) {}
@@ -236,6 +249,44 @@ TEST_F(FontInstallerTest, AnInstalledFamilyGivesWayOnlyToACompleteOne) {
     EXPECT_EQ(fails ? "old" : "new", Storage.content("/.crosspoint/fonts/Alpha/Alpha.ttf"));
     EXPECT_FALSE(Storage.exists("/.crosspoint/fonts/Alpha__backup"));
   }
+}
+
+// Without this the folder made for one uploaded file would pass for the whole new family, and the family set aside
+// would go as the old one.
+TEST_F(FontInstallerTest, AnUploadIntoAFamilyThatACutInstallSetAsidePutsItBackFirst) {
+  Storage.putFolder("/.crosspoint/fonts");
+  Storage.putFolder("/.crosspoint/fonts/Alpha__backup");
+  Storage.put("/.crosspoint/fonts/Alpha__backup/Alpha_12.cpfont", "old");
+  SdCardFontRegistry registry;
+  FontInstaller installer(registry);
+  EXPECT_TRUE(installer.ensureFamilyDir("Alpha"));
+  EXPECT_EQ("old", Storage.content("/.crosspoint/fonts/Alpha/Alpha_12.cpfont"));
+  EXPECT_FALSE(Storage.exists("/.crosspoint/fonts/Alpha__backup"));
+}
+
+TEST_F(FontInstallerTest, AnUploadIntoAFamilyThatCannotBePutBackIsRefused) {
+  constexpr char kAside[] = "/.crosspoint/fonts/Alpha__backup";
+  Storage.putFolder("/.crosspoint/fonts");
+  Storage.putFolder(kAside);
+  Storage.put(std::string(kAside) + "/Alpha_12.cpfont", "old");
+  Storage.failRenameFrom = {HalStorage::key(kAside)};
+  SdCardFontRegistry registry;
+  FontInstaller installer(registry);
+  EXPECT_FALSE(installer.ensureFamilyDir("Alpha"));
+  EXPECT_FALSE(Storage.exists("/.crosspoint/fonts/Alpha"));
+  EXPECT_TRUE(Storage.exists(kAside));
+}
+
+// The CJK UI packs are installed as families, but opened by their path: no read of the font list puts them back.
+TEST_F(FontInstallerTest, AnInterfacePackThatACutInstallSetAsideIsFoundAgain) {
+  const std::string file = "/ChineseUI_" + std::to_string(cjk_ui_pack::FILE_POINTS) + ".cpfont";
+  Storage.putFolder("/.crosspoint/fonts/ChineseUI__backup");
+  Storage.put("/.crosspoint/fonts/ChineseUI__backup" + file, "old");
+  CjkUiPack::release();
+  CjkUiPack::setLanguage(Language::ZH);
+  EXPECT_TRUE(CjkUiPack::covers(12, 0x4E00));
+  EXPECT_EQ("old", Storage.content("/.crosspoint/fonts/ChineseUI" + file));
+  CjkUiPack::release();
 }
 
 // The pack set aside was removed before the new one was tried, and after a power cut it is the only copy.

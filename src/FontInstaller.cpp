@@ -56,6 +56,14 @@ bool FontInstaller::isValidFontFileName(const char* name) {
   return true;
 }
 
+bool FontInstaller::recoverFamily(const char* familyName) {
+  char live[128];
+  char backup[128];
+  snprintf(live, sizeof(live), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
+  buildBackupDirPath(familyName, backup, sizeof(backup));
+  return FolderReplace::recover(live, backup);
+}
+
 bool FontInstaller::ensureFamilyDir(const char* familyName) {
   if (!isValidFamilyName(familyName)) {
     LOG_ERR("FONT", "Invalid family name: %s", familyName ? familyName : "<null>");
@@ -80,7 +88,14 @@ bool FontInstaller::ensureFamilyDir(const char* familyName) {
   char dirPath[128];
   snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
 
+  recoverFamily(familyName);
   if (!Storage.exists(dirPath)) {
+    char backupPath[128];
+    buildBackupDirPath(familyName, backupPath, sizeof(backupPath));
+    if (Storage.lookUp(backupPath) != HalStorage::Found::No) {
+      LOG_ERR("FONT", "Not making %s: the family set aside could not be put back", dirPath);
+      return false;
+    }
     if (!Storage.mkdir(dirPath)) {
       LOG_ERR("FONT", "Failed to create family dir: %s", dirPath);
       return false;

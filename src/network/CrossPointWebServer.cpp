@@ -2965,6 +2965,7 @@ void CrossPointWebServer::handleFontUploadData() {
       // A .ttf beside a .cpfont family would never be drawn, and a .cpfont beside .ttf files would hide them.
       char dirPath[128];
       snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, family.c_str());
+      FontInstaller::recoverFamily(family.c_str());
       const SdCardFontRegistry::FolderFonts held = SdCardFontRegistry::folderFonts(dirPath);
       if (!FontDownloadRules::joinsFolder(fontUpload.kind, held.cpfont, held.outline)) {
         LOG_ERR("WEB", "%s does not join the family %s", filename.c_str(), family.c_str());

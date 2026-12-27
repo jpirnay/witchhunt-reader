@@ -32,7 +32,13 @@ class FontInstaller {
   /// "<family>/<file>"-style entries.
   static bool isValidFontFileName(const char* name);
 
-  /// Ensure /.crosspoint/fonts/<family>/ directory exists.
+  /// Puts back the family `familyName` (a CJK UI pack too) that an update set aside, when a power cut left it there
+  /// alone. For whoever looks for its folder without reading the font list, which does this itself. True when it went
+  /// back.
+  static bool recoverFamily(const char* familyName);
+
+  /// Ensure /.crosspoint/fonts/<family>/ directory exists, after recoverFamily(): a folder made beside the one set
+  /// aside would pass for the complete new family. False when that one could not be put back.
   bool ensureFamilyDir(const char* familyName);
 
   /// Validate a downloaded font file on disk by its kind (FontDownloadRules::kindOf and headOk): a .cpfont's magic, a
