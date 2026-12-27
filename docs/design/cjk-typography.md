@@ -320,7 +320,7 @@ Every word carries a boundary record (`TokenBoundary::Boundary`: continues, no s
 - **The whole-em grid** in Chinese and Japanese books.
   - A block's width rounds down to whole ems at the block's own font size, with half the cut on each side.
   - A first-line indent rounds down to whole ems, at least 1.
-  - A block beside a float gets no grid.
+  - A block beside a float gets no grid. Nor does a cell of a table (section version 161): its column is only as wide as its widest word, and the grid cut numbers that fitted.
 - **Section version** 96.
 - **Tests and books.**
   - `test/cjk_layout/CjkTypographyTest.cpp` and `test/typography/`.

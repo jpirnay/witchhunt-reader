@@ -22,8 +22,6 @@ XtcParser::XtcParser()
       m_defaultWidth(DISPLAY_WIDTH),
       m_defaultHeight(DISPLAY_HEIGHT),
       m_bitDepth(1),
-      m_hasChapters(false),
-      m_chaptersLoaded(false),
       m_lastError(XtcError::OK) {
   memset(&m_header, 0, sizeof(m_header));
 }
@@ -83,12 +81,6 @@ XtcError XtcParser::open(const char* filepath) {
     return m_lastError;
   }
 
-  // Defer chapter parsing until actually needed (lazy load).
-  // Chapter strings can use significant heap; keeping them out of memory
-  // during rendering leaves more room for the page bitmap buffer.
-  m_hasChapters = (m_header.hasChapters == 1);
-  m_chaptersLoaded = false;
-
   // Close the source file to free its internal SdFat buffers.
   // It will be reopened on-demand for page table lookups and bitmap reads.
   m_file.close();
@@ -101,11 +93,10 @@ XtcError XtcParser::open(const char* filepath) {
 void XtcParser::close() {
   closeFile();
   m_isOpen = false;
-  m_chaptersLoaded = false;
-  m_chapters.clear();
+  m_chapterCount.reset();
+  m_chaptersInOrder = false;
   m_title.clear();
   m_author.clear();
-  m_hasChapters = false;
   memset(&m_header, 0, sizeof(m_header));
 }
 
@@ -276,135 +267,112 @@ bool XtcParser::readPageTableEntry(uint32_t pageIndex, PageInfo& info) {
   return true;
 }
 
-XtcError XtcParser::readChapters() {
-  m_chapters.clear();
-
-  if (!ensureFileOpen()) {
-    return XtcError::READ_ERROR;
-  }
-
-  uint8_t hasChaptersFlag = 0;
-  if (!m_file.seek64(0x0B)) {
-    return XtcError::READ_ERROR;
-  }
-  if (m_file.read(&hasChaptersFlag, sizeof(hasChaptersFlag)) != sizeof(hasChaptersFlag)) {
-    return XtcError::READ_ERROR;
-  }
-
-  if (hasChaptersFlag != 1) {
-    return XtcError::OK;
-  }
-
-  // chapterOffset is uint32_t in the header struct (at 0x30, followed by 4 bytes padding at 0x34)
-  uint32_t chapterOffset32 = 0;
-  if (!m_file.seek64(0x30)) {
-    return XtcError::READ_ERROR;
-  }
-  if (m_file.read(reinterpret_cast<uint8_t*>(&chapterOffset32), sizeof(chapterOffset32)) != sizeof(chapterOffset32)) {
-    return XtcError::READ_ERROR;
-  }
-  const uint64_t chapterOffset = chapterOffset32;
-
-  if (chapterOffset == 0) {
-    return XtcError::OK;
-  }
-
-  const uint64_t fileSize = m_file.size64();
-  // Minimum valid chapter offset: past all known metadata (title@0x38+128, author@0xB8+64 = 0xF8 = 248)
+void XtcParser::chapterTable(uint64_t& offset, uint64_t& end) {
+  offset = end = 0;
+  // Past all known metadata (title@0x38+128, author@0xB8+64 = 0xF8 = 248).
   constexpr uint64_t kMinChapterOffset = 0xF8;
-  if (chapterOffset < kMinChapterOffset || chapterOffset >= fileSize || chapterOffset + 96 > fileSize) {
-    return XtcError::OK;
+  const uint64_t fileSize = m_file.size64();
+  if (m_header.hasChapters != 1 || m_header.chapterOffset < kMinChapterOffset || m_header.chapterOffset >= fileSize) {
+    return;
   }
-
-  // Clamp maxOffset to fileSize so bogus header values can't inflate chapterCount
-  uint64_t maxOffset = fileSize;
-  if (m_header.pageTableOffset > chapterOffset && m_header.pageTableOffset <= fileSize) {
-    maxOffset = m_header.pageTableOffset;
-  } else if (m_header.dataOffset > chapterOffset && m_header.dataOffset <= fileSize) {
-    maxOffset = m_header.dataOffset;
+  offset = m_header.chapterOffset;
+  // Up to what follows it. Within the file, whatever the header says.
+  if (m_header.pageTableOffset > offset && m_header.pageTableOffset <= fileSize) {
+    end = m_header.pageTableOffset;
+  } else if (m_header.dataOffset > offset && m_header.dataOffset <= fileSize) {
+    end = m_header.dataOffset;
+  } else {
+    end = fileSize;
   }
-
-  if (maxOffset <= chapterOffset) {
-    return XtcError::OK;
-  }
-
-  constexpr size_t chapterSize = 96;
-  constexpr uint64_t kMaxChapters = 200;
-  const uint64_t available = maxOffset - chapterOffset;
-  const uint64_t rawCount = available / chapterSize;
-  const size_t chapterCount = static_cast<size_t>(rawCount > kMaxChapters ? kMaxChapters : rawCount);
-  if (chapterCount == 0) {
-    return XtcError::OK;
-  }
-
-  if (!m_file.seek64(chapterOffset)) {
-    return XtcError::READ_ERROR;
-  }
-
-  m_chapters.reserve(chapterCount);
-  std::vector<uint8_t> chapterBuf(chapterSize);
-  for (size_t i = 0; i < chapterCount; i++) {
-    if (m_file.read(chapterBuf.data(), chapterSize) != chapterSize) {
-      return XtcError::READ_ERROR;
-    }
-
-    char nameBuf[81];
-    memcpy(nameBuf, chapterBuf.data(), 80);
-    nameBuf[80] = '\0';
-    const size_t nameLen = strnlen(nameBuf, 80);
-    std::string name(nameBuf, nameLen);
-
-    uint16_t startPage = 0;
-    uint16_t endPage = 0;
-    memcpy(&startPage, chapterBuf.data() + 0x50, sizeof(startPage));
-    memcpy(&endPage, chapterBuf.data() + 0x52, sizeof(endPage));
-
-    if (name.empty() && startPage == 0 && endPage == 0) {
-      break;
-    }
-
-    if (startPage > 0) {
-      startPage--;
-    }
-    if (endPage > 0) {
-      endPage--;
-    }
-
-    if (startPage >= m_header.pageCount) {
-      continue;
-    }
-
-    if (endPage >= m_header.pageCount) {
-      endPage = m_header.pageCount - 1;
-    }
-
-    if (startPage > endPage) {
-      continue;
-    }
-
-    ChapterInfo chapter{std::move(name), startPage, endPage};
-    m_chapters.push_back(std::move(chapter));
-  }
-
-  m_hasChapters = !m_chapters.empty();
-  LOG_DBG("XTC", "Chapters: %u", static_cast<unsigned int>(m_chapters.size()));
-  return XtcError::OK;
 }
 
-const std::vector<ChapterInfo>& XtcParser::getChapters() {
-  // Lazy load chapters on first access
-  if (!m_chaptersLoaded && m_hasChapters) {
-    const XtcError err = readChapters();
-    if (err != XtcError::OK) {
-      LOG_ERR("XTC", "Failed to lazy-load chapters: %s", errorToString(err));
-      m_hasChapters = false;
-      m_chapters.clear();
-    }
-    m_chaptersLoaded = true;
-    // Close file after chapter read to free buffers for rendering
-    closeFile();
+bool XtcParser::visitChapters(const size_t first, const ChapterVisitor& visit) {
+  bool gaps = false;
+  return scanChapters(first, visit, gaps);
+}
+
+bool XtcParser::scanChapters(const size_t first, const ChapterVisitor& visit, bool& gaps) {
+  constexpr size_t kEntrySize = 96;
+  // A table without its end mark runs into whatever follows it. So many entries in a row that name no page of the book
+  // are not a table any more.
+  constexpr int kMaxBrokenInARow = 32;
+  if (!m_isOpen || m_header.hasChapters != 1) return true;
+  if (!ensureFileOpen()) return false;
+
+  uint64_t at = 0;
+  uint64_t end = 0;
+  chapterTable(at, end);
+  size_t index = 0;
+  if (m_chaptersInOrder) {
+    index = first;
+    at += static_cast<uint64_t>(first) * kEntrySize;
   }
-  return m_chapters;
+  bool readable = at + kEntrySize > end || m_file.seek64(at);  // a seek past the file's end fails
+  for (int broken = 0; readable && broken < kMaxBrokenInARow && at + kEntrySize <= end; at += kEntrySize) {
+    uint8_t entry[kEntrySize];
+    if (m_file.read(entry, kEntrySize) != static_cast<int>(kEntrySize)) {
+      readable = false;
+      break;
+    }
+    ChapterInfo chapter;
+    memcpy(chapter.name, entry, sizeof(chapter.name) - 1);
+    chapter.name[sizeof(chapter.name) - 1] = '\0';
+    memcpy(&chapter.startPage, entry + 0x50, sizeof(chapter.startPage));
+    memcpy(&chapter.endPage, entry + 0x52, sizeof(chapter.endPage));
+    if (chapter.name[0] == '\0' && chapter.startPage == 0 && chapter.endPage == 0) break;  // the end mark
+
+    // 1-based in the file.
+    if (chapter.startPage > 0) chapter.startPage--;
+    if (chapter.endPage > 0) chapter.endPage--;
+    if (chapter.endPage >= m_header.pageCount) chapter.endPage = m_header.pageCount - 1;
+    if (chapter.startPage > chapter.endPage) {  // also one that starts past the book's end
+      broken++;
+      continue;
+    }
+    if (broken > 0) gaps = true;
+    broken = 0;
+    if (index >= first && !visit(index, chapter)) break;
+    index++;
+  }
+  closeFile();  // its buffers are the rendering's
+  if (!readable) {
+    LOG_ERR("XTC", "Failed to read the chapters");
+  }
+  return readable;
+}
+
+size_t XtcParser::chapterCount() {
+  if (m_chapterCount) return *m_chapterCount;
+  size_t count = 0;
+  bool gaps = false;
+  const auto countOne = [&count](size_t, const ChapterInfo&) {
+    count++;
+    return true;
+  };
+  if (!scanChapters(0, countOne, gaps)) return 0;
+  m_chapterCount = count;
+  m_chaptersInOrder = !gaps;
+  LOG_DBG("XTC", "Chapters: %u", static_cast<unsigned>(count));
+  return count;
+}
+
+std::optional<uint16_t> XtcParser::chapterStartAfter(const uint32_t page) {
+  std::optional<uint16_t> start;
+  visitChapters(0, [&](size_t, const ChapterInfo& chapter) {
+    if (chapter.startPage > page) start = chapter.startPage;
+    return !start;
+  });
+  return start;
+}
+
+std::optional<uint16_t> XtcParser::chapterStartBefore(const uint32_t page) {
+  std::optional<uint16_t> start;
+  const bool toItsEnd = visitChapters(0, [&](size_t, const ChapterInfo& chapter) {
+    if (chapter.startPage < page) start = chapter.startPage;
+    return true;
+  });
+  // The last one read before an error may lie far before the one asked for.
+  return toItsEnd ? start : std::nullopt;
 }
 
 bool XtcParser::getPageInfo(uint32_t pageIndex, PageInfo& info) { return readPageTableEntry(pageIndex, info); }

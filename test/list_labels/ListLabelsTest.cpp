@@ -324,6 +324,32 @@ TEST(ListViewport, AScrolledListStaysWhereItIs) {
   }
 }
 
+// The font picker's last row says that fonts are left out, and cannot be selected. Stepping down ended at the last
+// font, the lowest row of the screen, with the note one row further on.
+TEST(ListViewport, ANoteBelowTheLastRowIsShownWithIt) {
+  constexpr int COUNT = 40;
+  std::string labels[COUNT];
+  for (int i = 0; i < COUNT; ++i) labels[i] = "Font number " + std::to_string(i + 1);
+  labels[COUNT - 1] = "Only the first fonts are listed, more than fit are on the card";
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    std::vector<fui::ListItem> items(COUNT);
+    for (int i = 0; i < COUNT; ++i) items[i].label = labels[i].c_str();
+    items[COUNT - 1].enabled = false;
+    fui::ListNav nav;
+    for (int row = 0; row < COUNT - 2; ++row) {
+      nav.requestSelection(row);
+      shown(board, nav, items);
+    }
+    nav.requestSelection(COUNT - 2);
+    const std::set<std::string> now = shown(board, nav, items, {&nav, COUNT - 1});
+    EXPECT_EQ(nav.selected.load(), COUNT - 2);
+    EXPECT_EQ(nav.top + nav.drawnRows, COUNT) << "the note is not on the screen";
+    EXPECT_LE(nav.top, COUNT - 2) << "nor is the font it stands below";
+    EXPECT_EQ(now.count(labels[COUNT - 2]), 1u);
+  }
+}
+
 // Back through a list a page at a time, as UiListActivity::showRowPage() turns one: rows taller than those of the page
 // left were passed over, for as many as the new page held fewer.
 TEST(ListViewport, EveryRowIsSeenOnTheWayBack) {

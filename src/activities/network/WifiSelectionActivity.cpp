@@ -35,6 +35,7 @@
 #include "network/WifiJoinTally.h"
 #include "util/PluginEvents.h"
 #include "util/QrUtils.h"
+#include "util/ToggleNotice.h"
 
 namespace {
 
@@ -265,9 +266,13 @@ void WifiSelectionActivity::onExit() {
 void WifiSelectionActivity::startWifiScan() {
   autoConnecting = false;
   // autoCycleAfterScan intentionally preserved when set by the auto-cycle flow
-  state = WifiSelectionState::SCANNING;
-  networks.clear();
-  realNetworkCount = 0;
+  {
+    // A rescan starts from the list, and a drawing may be reading its rows.
+    RenderLock lock(*this);
+    state = WifiSelectionState::SCANNING;
+    networks.clear();
+    realNetworkCount = 0;
+  }
   requestUpdate();
 
   // Set WiFi mode to station. Abandoned rather than merely disconnected: a reconnect the core
@@ -305,8 +310,7 @@ void WifiSelectionActivity::tryNextAutoCycleCandidate() {
   if (autoCycleCandidateIndex >= autoCycleCandidates.size()) {
     // All candidates exhausted — fall through to manual selection
     LOG_DBG("WIFI", "Auto-cycle exhausted, falling through to network list");
-    state = WifiSelectionState::NETWORK_LIST;
-    selectedNetworkIndex = 0;
+    showListFromTop();
     // Nothing else worked, and a saved password was turned down along the way: ask for it now,
     // with the list behind the keyboard, rather than leaving the user to find the network and
     // pick it first.
@@ -324,17 +328,20 @@ void WifiSelectionActivity::tryNextAutoCycleCandidate() {
 
   LOG_DBG("WIFI", "Auto-cycle trying %s (%zu/%zu)", ssid.c_str(), autoCycleCandidateIndex, autoCycleCandidates.size());
 
-  selectedSSID = cred->ssid;
+  {
+    // The network tried before may still be being drawn, by its name.
+    RenderLock lock(*this);
+    selectedSSID = cred->ssid;
+    connectedIP.clear();
+    connectionError.clear();
+    state = WifiSelectionState::AUTO_CYCLING;
+  }
   enteredPassword = cred->password;
   selectedRequiresPassword = !cred->password.empty();
   usedSavedPassword = true;
   autoConnecting = false;
-
-  state = WifiSelectionState::AUTO_CYCLING;
   connectionStartTime = millis();
   wifiEventConnectionStartMs.store(connectionStartTime, std::memory_order_relaxed);
-  connectedIP.clear();
-  connectionError.clear();
   apChoiceTried = false;
   requestUpdate();
 
@@ -363,6 +370,13 @@ bool WifiSelectionActivity::isAutoConnectInProgress() const {
   return false;
 }
 
+// Both at once: a drawing in between would look for the old selection in the new list.
+void WifiSelectionActivity::showListFromTop() {
+  RenderLock lock(*this);
+  selectedNetworkIndex = 0;
+  state = WifiSelectionState::NETWORK_LIST;
+}
+
 void WifiSelectionActivity::showNetworkListFromAutoConnect() {
   LOG_DBG("WIFI", "User stopped auto-connect, showing network list");
   autoConnecting = false;
@@ -378,8 +392,7 @@ void WifiSelectionActivity::showNetworkListFromAutoConnect() {
   }
 
   abandonConnectAttempt();
-  state = WifiSelectionState::NETWORK_LIST;
-  selectedNetworkIndex = 0;
+  showListFromTop();
   requestUpdate();
 }
 
@@ -396,8 +409,7 @@ void WifiSelectionActivity::processWifiScanResults() {
     realNetworkCount = 0;
     appendHiddenNetworkEntry();
     autoCycleAfterScan = false;
-    state = WifiSelectionState::NETWORK_LIST;
-    selectedNetworkIndex = 0;
+    showListFromTop();
     requestUpdate();
     return;
   }
@@ -474,8 +486,7 @@ void WifiSelectionActivity::processWifiScanResults() {
     return;
   }
 
-  state = WifiSelectionState::NETWORK_LIST;
-  selectedNetworkIndex = 0;
+  showListFromTop();
   requestUpdate();
 }
 
@@ -1060,16 +1071,13 @@ void WifiSelectionActivity::loop() {
 
   // Handle connection failed state
   if (state == WifiSelectionState::CONNECTION_FAILED) {
-    if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
-        mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
-      // If we were auto-connecting or using a saved credential, offer to forget
-      // the network
-      if (autoConnecting || usedSavedPassword) {
-        autoConnecting = false;
-        promptNetworkOptions();
-        return;
-      }
-      // Go back to network list on failure for non-saved credentials
+    const bool confirmPressed = mappedInput.wasPressed(MappedInputManager::Button::Confirm);
+    // Joined with its saved password: the key is labelled Options then, where the password can be forgotten.
+    if (confirmPressed && usedSavedPassword) {
+      promptNetworkOptions();
+      return;
+    }
+    if (confirmPressed || mappedInput.wasPressed(MappedInputManager::Button::Back)) {
       state = WifiSelectionState::NETWORK_LIST;
       requestUpdate();
       return;
@@ -1307,8 +1315,8 @@ void WifiSelectionActivity::renderConnectionFailed() const {
       GUI.drawBodyText(renderer, body, top - 20, tr(STR_CONNECTION_FAILED), {.fontId = UI_12_FONT_ID, .bold = true});
   GUI.drawBodyText(renderer, body, std::max(top + 20, below), connectionError.c_str());
 
-  // Use centralized button hints
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_DONE), "", "");
+  const auto labels =
+      mappedInput.mapLabels(tr(STR_BACK), usedSavedPassword ? tr(STR_OPTIONS_BUTTON) : tr(STR_DONE), "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
@@ -1364,8 +1372,14 @@ void WifiSelectionActivity::renderCaptivePortal() const {
 }
 
 // A network the reader just typed a password for: ask whether to keep it. Either answer finishes
-// the selection connected; Back answers No.
+// the selection connected; Back answers No. With the list full there is nothing to ask: Yes kept
+// nothing and said nothing, and the password was asked for again the next time.
 void WifiSelectionActivity::askToSavePassword() {
+  if (!WIFI_STORE.hasRoomFor(selectedSSID)) {
+    ToggleNotice::showMessage(tr(STR_WIFI_LIST_FULL), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
+    onComplete(true);
+    return;
+  }
   state = WifiSelectionState::SAVE_PROMPT;
   ConfirmationActivity::Question question;
   question.title = tr(STR_CONNECTED);
@@ -1377,7 +1391,10 @@ void WifiSelectionActivity::askToSavePassword() {
                          [this](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              RenderLock lock(*this);
-                             WIFI_STORE.addCredential(selectedSSID, enteredPassword);
+                             if (!WIFI_STORE.addCredential(selectedSSID, enteredPassword)) {
+                               ToggleNotice::showMessage(tr(STR_SD_CARD_ERROR), ToggleNotice::Stays::MustBeSeen,
+                                                         /*afterFrame=*/true);
+                             }
                            }
                            onComplete(true);
                          });

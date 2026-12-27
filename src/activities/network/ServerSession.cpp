@@ -13,6 +13,7 @@
 #include "UiFontScale.h"
 #include "UiLanguage.h"
 #include "activities/NetworkMemoryTrim.h"
+#include "activities/RenderLock.h"
 #include "components/TouchExitButton.h"
 #include "network/WifiSessionEnd.h"
 #include "util/PluginEvents.h"
@@ -52,7 +53,10 @@ void ServerSession::prepareRadio() {
   // the glyph cache, as for every network activity; WifiSelectionActivity trims too, and the
   // hotspot never goes through it.
   LOG_DBG(tag, "Free heap before trim: %d bytes", ESP.getFreeHeap());
-  sdFontSystem.unload(renderer);
+  {
+    RenderLock lock;  // the screen may still be drawing its last frame
+    sdFontSystem.unload(renderer);
+  }
   trimMemoryForNetworkSession(renderer, tag);
   LOG_DBG(tag, "Free heap after trim: %d bytes", ESP.getFreeHeap());
   powerManager.ensureFullSpeed();  // WiFi needs >=80 MHz; see HalPowerManager

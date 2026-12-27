@@ -317,8 +317,8 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=between
    W x=66 s=0 z=100 t=them:
   HR y=292 x=115
-  HR y=317 x=115
-  LINE y=330 x=0 align=0 mult=1.000 hfid=0 words=9
+  HR y=305 x=115
+  LINE y=318 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=18 s=0 z=100 t=Two
    W x=50 s=0 z=100 t=rules
    W x=104 s=0 z=100 t=appeared
@@ -328,11 +328,11 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    W x=304 s=0 z=100 t=rule
    W x=349 s=0 z=100 t=right
    W x=404 s=0 z=100 t=after
-  LINE y=354 x=0 align=0 mult=1.000 hfid=0 words=2
+  LINE y=342 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=the
    W x=37 s=0 z=100 t=heading:
-  HR y=390 x=115
-  LINE y=403 x=0 align=0 mult=1.000 hfid=0 words=7
+  HR y=378 x=115
+  LINE y=391 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=18 s=0 z=100 t=Rule
    W x=67 s=0 z=100 t=appeared
    W x=146 s=0 z=100 t=right
@@ -340,7 +340,7 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    W x=260 s=0 z=100 t=the
    W x=300 s=0 z=100 t=paragraph
    W x=396 s=0 z=100 t=above.
-  LINE y=427 x=0 align=0 mult=1.000 hfid=0 words=11
+  LINE y=415 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=Finally,
    W x=76 s=0 z=100 t=a
    W x=95 s=0 z=100 t=rule
@@ -352,7 +352,7 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    W x=326 s=0 z=100 t=page
    W x=371 s=0 z=100 t=to
    W x=400 s=0 z=100 t=verify
-  LINE y=451 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=439 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=it
    W x=24 s=0 z=100 t=does
    W x=70 s=0 z=100 t=not
@@ -363,11 +363,11 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    W x=313 s=0 z=100 t=break
    W x=364 s=0 z=100 t=when
    W x=410 s=0 z=100 t=there
-  LINE y=475 x=0 align=0 mult=1.000 hfid=0 words=3
+  LINE y=463 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=0 s=0 z=100 t=is
    W x=21 s=0 z=100 t=still
    W x=70 s=0 z=100 t=room:
-  LINE y=499 x=0 align=0 mult=1.000 hfid=0 words=7
+  LINE y=487 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=18 s=0 z=100 t=Lorem
    W x=75 s=0 z=100 t=ipsum
    W x=123 s=0 z=100 t=dolor
@@ -375,7 +375,7 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    W x=209 s=0 z=100 t=amet,
    W x=264 s=0 z=100 t=consectetur
    W x=373 s=0 z=100 t=adipiscing
-  LINE y=523 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=511 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=elit,
    W x=51 s=0 z=100 t=sed
    W x=86 s=0 z=100 t=do
@@ -385,12 +385,12 @@ SPINE 4 href=OEBPS/chapter5.xhtml pages=1 truncated=0 cssFallback=0
    W x=346 s=0 z=100 t=ut
    W x=376 s=0 z=100 t=labore
    W x=441 s=0 z=100 t=et
-  LINE y=547 x=0 align=0 mult=1.000 hfid=0 words=3
+  LINE y=535 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=0 s=0 z=100 t=dolore
    W x=64 s=0 z=100 t=magna
    W x=126 s=0 z=100 t=aliqua.
-  HR y=583 x=115
-  LINE y=596 x=0 align=0 mult=1.000 hfid=0 words=5
+  HR y=571 x=115
+  LINE y=584 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=18 s=0 z=100 t=End
    W x=55 s=0 z=100 t=of
    W x=83 s=0 z=100 t=horizontal

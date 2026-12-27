@@ -22,4 +22,5 @@ class ScriptCount {
   uint32_t han_ = 0, kana_ = 0, hangul_ = 0, otherWords_ = 0, traditional_ = 0, simplified_ = 0;
   std::array<uint32_t, 13> scriptWords_{};  // of otherWords_, those in each script that tells a language
   bool inOtherWord_ = false;
+  bool traditionalOnly_ = false;  // a character of TraditionalHan.h was there
 };

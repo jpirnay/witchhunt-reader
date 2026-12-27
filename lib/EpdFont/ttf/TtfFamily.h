@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "FontBytes.h"
 #include "GlyphStoreFormat.h"
@@ -129,6 +130,27 @@ FileProbe probeFile(const FileSource& file);
 /// file, the italic, else the bold, else the bold italic one serves as the regular instead of its own style (every
 /// missing style falls back to regular). `out[style]` is that file's index, or -1. False when no file can be drawn.
 bool assignStyles(const FileProbe* files, size_t count, int (&out)[4]);
+
+/// The files of a folder that assignStyles() may choose, kept while the folder is read file by file: eight at most,
+/// however many it holds. The choice among them is the choice among all.
+class StyleCandidates {
+ public:
+  struct File {
+    std::string name;
+    uint32_t bytes = 0;
+    FileProbe probe;
+  };
+  /// Files come in any order.
+  void offer(const char* name, uint32_t bytes, const FileProbe& probe);
+  /// assignStyles() among the files kept: `out[style]` is the file, or null. Valid until the next offer().
+  bool assign(const File* (&out)[4]) const;
+
+ private:
+  // What assignStyles() can take for a style: the best file that declares it, and for bold and bold italic the best two
+  // that only weigh as it. Two, as the first of them does not count where it serves its own style.
+  static constexpr size_t kSlots = 8;
+  File slots_[kSlots];
+};
 
 /// SD mode (spec 4.1): what a style's block holds. A font of its own, made of the file's tables the engine reads but
 /// its outlines, each 4-byte aligned, in file order, behind a table directory; FontBytes reads the outlines past the

@@ -406,16 +406,24 @@ bool filterTableBytes(const FileSource& file, uint32_t* bytes) {
   return layout.cpacBytes(file, bytes);
 }
 
+namespace {
+
+// How well a file serves `style`, lower is better: a variable font ranks after every static one, then the distance from
+// the style's weight, then a file declaring the style before one that only weighs as it.
+int styleRank(const FileProbe& file, const int style) {
+  const int target = (style & 1) ? 700 : 400;
+  const int distance = file.weight > target ? file.weight - target : target - file.weight;
+  return (file.variable ? 0x10000 : 0) + 2 * distance + (file.style != style ? 1 : 0);
+}
+
+// Whether a file may serve the bold style beside its own by its weight (see assignStyles()).
+bool weighsAsBold(const FileProbe& file) { return (file.style == 0 || file.style == 2) && file.weight >= 600; }
+
+}  // namespace
+
 bool assignStyles(const FileProbe* files, const size_t count, int (&out)[4]) {
-  // Lower is better: a variable font ranks after every static one, then the distance from the style's weight, then
-  // a file declaring the style before one that only weighs as it (below).
-  const auto rank = [&](const size_t i, const int style) {
-    const int target = (style & 1) ? 700 : 400;
-    const int distance = files[i].weight > target ? files[i].weight - target : target - files[i].weight;
-    return (files[i].variable ? 0x10000 : 0) + 2 * distance + (files[i].style != style ? 1 : 0);
-  };
   const auto offer = [&](const size_t i, const int style) {
-    if (out[style] < 0 || rank(i, style) < rank(static_cast<size_t>(out[style]), style)) {
+    if (out[style] < 0 || styleRank(files[i], style) < styleRank(files[out[style]], style)) {
       out[style] = static_cast<int>(i);
     }
   };
@@ -428,7 +436,7 @@ bool assignStyles(const FileProbe* files, const size_t count, int (&out)[4]) {
   // serves the regular one, since a single heavy face is a regular with no bold.
   for (size_t i = 0; i < count; ++i) {
     const int style = files[i].style;
-    if ((style == 0 || style == 2) && files[i].weight >= 600 && out[style] != static_cast<int>(i)) offer(i, style | 1);
+    if (weighsAsBold(files[i]) && out[style] != static_cast<int>(i)) offer(i, style | 1);
   }
   // No regular face (a script that is only italic, a display face only bold, as books embed them): the nearest style
   // serves as the regular, and the slot it leaves falls back to it. Moved, not shared, so the store holds it once.
@@ -438,6 +446,44 @@ bool assignStyles(const FileProbe* files, const size_t count, int (&out)[4]) {
     out[style] = -1;
   }
   return out[0] >= 0;
+}
+
+void StyleCandidates::offer(const char* const name, const uint32_t bytes, const FileProbe& probe) {
+  if (probe.style < 0 || probe.style > 3) return;
+  // By rank, then by name, as assignStyles() goes through files sorted by name.
+  const auto before = [&](const File& kept, const int style) {
+    if (kept.name.empty()) return true;
+    const int rank = styleRank(probe, style);
+    const int keptRank = styleRank(kept.probe, style);
+    return rank != keptRank ? rank < keptRank : strcmp(name, kept.name.c_str()) < 0;
+  };
+  File& own = slots_[probe.style];
+  if (before(own, probe.style)) own = {name, bytes, probe};
+  if (!weighsAsBold(probe)) return;
+  const int bold = probe.style | 1;
+  File* const best = slots_ + 4 + probe.style;  // 4 and 5 for bold, 6 and 7 for bold italic
+  if (before(best[0], bold)) {
+    best[1] = std::move(best[0]);
+    best[0] = {name, bytes, probe};
+  } else if (before(best[1], bold)) {
+    best[1] = {name, bytes, probe};
+  }
+}
+
+bool StyleCandidates::assign(const File* (&out)[4]) const {
+  const File* files[kSlots];
+  size_t count = 0;
+  for (const File& slot : slots_) {
+    const auto same = [&slot](const File* const file) { return file->name == slot.name; };
+    if (!slot.name.empty() && std::none_of(files, files + count, same)) files[count++] = &slot;
+  }
+  std::sort(files, files + count, [](const File* const a, const File* const b) { return a->name < b->name; });
+  FileProbe probes[kSlots];
+  for (size_t i = 0; i < count; ++i) probes[i] = files[i]->probe;
+  int chosen[4];
+  const bool any = assignStyles(probes, count, chosen);
+  for (int style = 0; style < 4; ++style) out[style] = chosen[style] < 0 ? nullptr : files[chosen[style]];
+  return any;
 }
 
 bool fitsStore(const uint32_t* fileBytes, const uint32_t* sdBytes, const uint8_t count, const uint32_t usableBytes,
