@@ -3261,13 +3261,14 @@ bool CssParser::loadRun(FsFile& file, RuleRun& run) const {
 }
 
 bool CssParser::loadLateRules() {
+  lateRulesWanted_ = true;
+  if (late_.count == lateRuleCount_) return true;
   FsFile file;
   if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) return false;
   const bool loaded = loadRun(file, late_);
   file.close();
   rulesRefused_ = false;  // the others are loaded
   if (!loaded) return false;
-  lateRulesWanted_ = true;  // also when the index goes and is read again in the middle of the build
   hotRuleCache_.clear();
   hotRuleLru_.clear();
   negativeRuleCache_.clear();

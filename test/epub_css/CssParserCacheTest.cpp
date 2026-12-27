@@ -2098,7 +2098,7 @@ TEST(CssSheetScope, TheRulesOfASheetReadLastAreLoadedForTheChaptersThatLinkIt) {
     }
     const size_t before = book.arena.used();
     ASSERT_TRUE(parser.loadLateRules());
-    EXPECT_FALSE(parser.lateRulesNeeded());
+    EXPECT_FALSE(parser.lateRulesMissing());
     EXPECT_EQ(parser.ruleCount(), kLate + 5u);
     EXPECT_EQ(parser.ownRuleCount(), 3u);
     EXPECT_EQ(parser.isArenaResident(), store == Store::Resident);
@@ -2150,6 +2150,7 @@ TEST(CssSheetScope, TheRulesOfASheetReadLastGiveWayToTheOthers) {
       ASSERT_TRUE(book.load(sheets, resident, wanted));
       CssParser& parser = book.parser;
       ASSERT_TRUE(parser.lateRulesNeeded());
+      EXPECT_EQ(parser.missedRules(), wanted == CssParser::LateRules::All);
       const size_t before = book.arena.used();
       EXPECT_FALSE(parser.loadLateRules());
       EXPECT_FALSE(parser.rulesRefused()) << "what the open asks of the whole load";
@@ -2158,10 +2159,9 @@ TEST(CssSheetScope, TheRulesOfASheetReadLastGiveWayToTheOthers) {
       EXPECT_EQ(parser.isArenaResident(), resident);
       EXPECT_EQ(parser.resolveStyle("p", "own l3").fontWeight, CssFontWeight::Bold);
       EXPECT_FALSE(parser.resolveStyle("p", "own l3").hasMarginLeft());
-      // Who asked for all of them is told, also where the others are resident in the region.
-      const bool all = wanted == CssParser::LateRules::All;
-      EXPECT_EQ(parser.lateRulesMissing(), all);
-      EXPECT_EQ(parser.missedRules(), all);
+      // Who asked for them is told, also where the others are resident in the region.
+      EXPECT_TRUE(parser.lateRulesMissing());
+      EXPECT_TRUE(parser.missedRules());
       EXPECT_EQ(scopeTo(parser, {{"../Styles/a.css"}}), 1);
       EXPECT_FALSE(parser.lateRulesMissing()) << "not of this chapter";
     }
@@ -2198,6 +2198,40 @@ TEST(CssSheetScope, TheRulesOfASheetReadLastAreMissedInTheMiddleOfABuild) {
     EXPECT_EQ(parser.resolveStyle("p", "l3").hasMarginLeft(), linked);
     EXPECT_FALSE(parser.lateRulesMissing());
     EXPECT_EQ(parser.missedRules(), linked) << "the lookups before this one";
+  }
+}
+
+// The chapter before linked the long sheet too, and its index was kept with all rules: nothing is left to load for this
+// one. Its build loses the index as well, and reads all of them again.
+TEST(CssSheetScope, TheRulesOfASheetReadLastThatWereKeptAreTheChaptersToo) {
+  std::string late;
+  for (int i = 0; i < 500; ++i) late += ".l" + std::to_string(i) + " { margin-left: " + std::to_string(i) + "px }\n";
+  const std::vector<NamedSheet> sheets = {{"OEBPS/Styles/a.css", ".own { font-weight: bold }\n"},
+                                          {"OEBPS/Styles/long.css", late, /*readLast=*/true}};
+  ScopedBook book;
+  ASSERT_TRUE(book.load(sheets, false, CssParser::LateRules::WhenNeeded));
+  CssParser& parser = book.parser;
+  parser.setLeanResolve(true);
+  for (const bool second : {false, true}) {
+    SCOPED_TRACE(second ? "the second chapter" : "the first chapter");
+    ASSERT_TRUE(parser.loadFromCache(CssParser::LateRules::WhenNeeded));
+    EXPECT_EQ(parser.ruleCount(), second ? 501u : 1u);
+    parser.resetResolveStats();
+    ASSERT_EQ(scopeTo(parser, {{"../Styles/long.css"}}), 1);
+    ASSERT_TRUE(parser.lateRulesNeeded());
+    ASSERT_TRUE(parser.loadLateRules());
+    EXPECT_EQ(parser.ruleCount(), 501u);
+    EXPECT_TRUE(parser.resolveStyle("p", "l3").hasMarginLeft());
+    if (second) {
+      parser.clearCaches(/*evictEverything=*/true);
+      EXPECT_TRUE(parser.resolveStyle("p", "l3").hasMarginLeft());
+      parser.clearCaches(/*evictEverything=*/true);
+      const HostLargestFreeBlock largest(2048);
+      EXPECT_FALSE(parser.resolveStyle("p", "l3").hasMarginLeft());
+      EXPECT_TRUE(parser.missedRules());
+    }
+    parser.clearCaches();  // the end of the build
+    parser.clearSheetScope();
   }
 }
 

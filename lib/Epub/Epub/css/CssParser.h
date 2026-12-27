@@ -333,16 +333,19 @@ class CssParser {
    */
   // LateRules::WhenNeeded leaves out the rules of the sheets that were read last (SheetPlace): up to MAX_RULES of them
   // in a book whose chapters may link none. Once the chapter's sheets are known, lateRulesNeeded() says whether to ask
-  // for them with loadLateRules(). Without the memory for them the others stay as they are, also in a load of All.
+  // for them with loadLateRules(). Also where the index has them from the chapter before: it can be read again in the
+  // middle of the build, and then reads what was asked for. Without the memory for them the others stay as they are,
+  // also in a load of All.
   enum class LateRules : uint8_t { All, WhenNeeded };
   bool loadFromCache(LateRules late = LateRules::All);
   [[nodiscard]] bool lateRulesNeeded() const {
-    return cacheIndexLoaded_ && late_.count < lateRuleCount_ &&
-           (scopedSheets_ == 0 || (scopedSheets_ & lateSheets_) != 0);
+    return cacheIndexLoaded_ && lateRuleCount_ != 0 && (scopedSheets_ == 0 || (scopedSheets_ & lateSheets_) != 0);
   }
   bool loadLateRules();
   // They were asked for, and the index that is loaded has them not: there was no memory for them.
-  [[nodiscard]] bool lateRulesMissing() const { return lateRulesWanted_ && lateRulesNeeded(); }
+  [[nodiscard]] bool lateRulesMissing() const {
+    return lateRulesWanted_ && late_.count < lateRuleCount_ && lateRulesNeeded();
+  }
   // What was resolved since resetResolveStats() may lack styles for want of memory: nothing to keep as the book's.
   // Skipped lookups say nothing where the rules are resident in the build's region (isArenaResident()).
   [[nodiscard]] bool missedRules() const {
