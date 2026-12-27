@@ -299,7 +299,7 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
   const KOReaderPosition koPos{remote.progress, remote.percentage};
   const int total = section ? section->estimatedTotalPages() : 0;
   const CrossPointPosition remotePos = ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, total);
-  if (remotePos.spineIndex < 0 || remotePos.spineIndex >= epub->getSpineItemsCount()) {
+  if (!remotePos.isPlaced() || remotePos.spineIndex < 0 || remotePos.spineIndex >= epub->getSpineItemsCount()) {
     LOG_ERR("AutoSync", "Wake apply: remote position unmappable (spine %d)", remotePos.spineIndex);
     return;
   }
