@@ -13,8 +13,9 @@
 // The same fix upstream: crosspoint-reader PR #4552 (bookPercentAtPageEnd in src/util/BookEnd.h), unmerged.
 namespace BookEnd {
 
-// The last page of the last spine item. `pageCount` is the chapter's final page count; 0, a page turned while the
-// chapter was still being laid out, is no end, nor is a page of a book with no spine items known.
+// The last page of the last spine item. `pageCount` is the chapter's page count, or while it is laid out an estimate
+// above the pages it has so far (Section::estimatedTotalPages); 0, not known, is no end, nor is a page of a book with
+// no spine items known.
 constexpr bool isLastPage(const int spineIndex, const int spineCount, const int page, const int pageCount) {
   return spineCount > 0 && pageCount > 0 && spineIndex + 1 >= spineCount && page + 1 >= pageCount;
 }

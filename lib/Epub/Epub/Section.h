@@ -466,8 +466,8 @@ class Section {
   // Best-known total page count: the exact pageCount when no build is live (finalized) or once
   // the stream is consumed, otherwise a byte-based projection (pages so far scaled by the
   // consumed fraction) so a "page X of ~Y" display doesn't read off the small build watermark.
-  // Never reports fewer than the pages already built. Adapted from crosspoint-reader PR #2452 by
-  // GitHub user itsthisjustin.
+  // While text is to come it is above the number of pages built. Adapted from crosspoint-reader PR
+  // #2452 by GitHub user itsthisjustin.
   uint16_t estimatedTotalPages() const;
   // Load any page that has already been written during an active build, using the
   // in-memory LUT that grows with every onPageComplete(). Opens a temporary read handle
