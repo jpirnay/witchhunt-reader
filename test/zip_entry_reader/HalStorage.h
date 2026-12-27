@@ -15,9 +15,11 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -220,6 +222,12 @@ class HalFile : public Print {
   static inline bool trackOpenPaths = false;
   static inline std::vector<std::string> removedWhileOpen;
   static inline std::map<FILE*, std::string> openPaths;
+  // With trackOpenPaths too: how long the card's directory says a file is. SdFat writes that with a flush or a close,
+  // so a power cut leaves the length of the last one, whatever was written since. And called before each write, with
+  // the file's path and the position: what the card holds at a moment inside the code under test.
+  static inline std::map<std::string, uintmax_t> lengthOnCard;
+  static inline std::function<void(const std::string& path, size_t at)> beforeWrite;
+  static inline std::set<FILE*> writtenSinceSync;
   static bool isOpenPath(const std::string& path) {
     for (const auto& [fp, p] : openPaths) {
       if (p == path) return true;
@@ -340,6 +348,10 @@ class HalFile : public Print {
     ++calls;
     ++writes;
     if (!fp_) return 0;
+    if (trackOpenPaths) {
+      writtenSinceSync.insert(fp_);
+      if (beforeWrite) beforeWrite(openPaths[fp_], position());
+    }
     if (cipher_) {
       RawStdio raw{fp_};
       // The device enciphers a large write in place when the buffer is in RAM (HalStorage.cpp): so does the host, where
@@ -369,6 +381,7 @@ class HalFile : public Print {
   void flush() {
     ++flushes;
     if (fp_) fflush(fp_);
+    noteLengthOnCard();
   }
   size_t getName(char* out, size_t len) {
     if (!out || len == 0) return 0;
@@ -435,7 +448,11 @@ class HalFile : public Print {
 
   // close() without the device-parity check: for the destructor and the open helpers, which must
   // both tolerate a handle that was never opened.
+  void noteLengthOnCard() {
+    if (fp_ && writtenSinceSync.erase(fp_) > 0) lengthOnCard[openPaths[fp_]] = fileSize();
+  }
   bool closeQuiet() {
+    noteLengthOnCard();
     cipher_.reset();
     if (fp_) {
       openPaths.erase(fp_);
@@ -500,8 +517,9 @@ class HalStorage {
  public:
   // Test fault injection: every openFileForRead() fails. exists() and the other opens are not touched (failLookups).
   static inline bool failReadOpens = false;
+  static inline std::string failReadOpensOf;  // the same for one path
   bool openFileForRead(const char*, const std::string& path, HalFile& f) {
-    if (failReadOpens || refuses(path.c_str())) return refuse(f);
+    if (failReadOpens || failReadOpensOf == path || refuses(path.c_str())) return refuse(f);
     return f.openForRead(path) && attach(f, path.c_str(), false);
   }
   bool openFileForRead(const char* m, const char* path, HalFile& f) { return openFileForRead(m, std::string(path), f); }
@@ -512,8 +530,10 @@ class HalStorage {
   bool openFileForWrite(const char* m, const char* path, HalFile& f) {
     return openFileForWrite(m, std::string(path), f);
   }
+  static inline int updateOpensLeft = -1;  // openFileForUpdate() refuses once this many went through; -1: never
   bool openFileForUpdate(const char*, const std::string& path, HalFile& f) {
-    if (refuses(path.c_str())) return refuse(f);
+    if (updateOpensLeft == 0 || refuses(path.c_str())) return refuse(f);
+    if (updateOpensLeft > 0) --updateOpensLeft;
     return f.openForUpdate(path) && attach(f, path.c_str(), true);
   }
   bool openFileForUpdate(const char* m, const char* path, HalFile& f) {
