@@ -33,9 +33,12 @@ namespace {
 //      unchanged.
 // v21: the language is the first dc:language, trimmed; a v20 cache holds all of a book's in a row ("enfr"). Layout
 //      unchanged.
-// v22: a contents list does not end at an entity or an '&' in a title; a v21 cache holds the part before it. Layout
+// v22: an NCX's page list is read into pagelist.bin, written with this file; a book with a v21 cache has none. And the
+//      description ends after 1,000 letters, at a whole word; a v21 cache holds 1,024 bytes of it, tags counted. Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 22;
+// v23: a contents list does not end at an entity or an '&' in a title; a v22 cache holds the part before it. Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 23;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";
@@ -70,6 +73,61 @@ PassTable<ZipFile::StatTarget> sizeLookupTable(BuildArena* scratch, const size_t
   }
   return table;
 }
+
+// The first TOC entry that names each spine item, -1 where none does: read from the entries' spine items
+// (tmpTocSpineFile, two bytes an entry) for a window of spine items at a time, in one pass each. A book has up to
+// MAX_ADDRESSABLE_SPINES of them, so nothing here holds an entry for each.
+class FirstTocEntries {
+ public:
+  // `tocSpines` is null where the TOC pass wrote none: no spine item has an entry then.
+  FirstTocEntries(serialization::BufferedFileReader* tocSpines, const int tocCount, const int spineCount)
+      : tocSpines_(tocCount > 0 ? tocSpines : nullptr), tocCount_(tocCount), spineCount_(spineCount) {
+    if (tocSpines_ != nullptr) {
+      window_ = PassTable<int16_t>::fromHeap(std::min<size_t>(spineCount, WINDOW_SPINES), {});
+    }
+  }
+
+  // False when the heap had no room for the smallest window either.
+  [[nodiscard]] bool ready() const { return tocSpines_ == nullptr || spineCount_ == 0 || window_.capacity() > 0; }
+
+  // Asked for every spine item in turn, from the first.
+  int16_t of(const int spineIndex) {
+    if (tocSpines_ == nullptr) return -1;
+    if (spineIndex == end_) fillFrom(spineIndex);
+    return window_.entries()[spineIndex - begin_];
+  }
+
+  // The spine items that have an entry, among those asked for so far.
+  [[nodiscard]] int found() const { return found_; }
+
+ private:
+  // 2 KB: a book of 1,732 spine items takes two passes, of a few card reads each.
+  static constexpr size_t WINDOW_SPINES = 1024;
+
+  void fillFrom(const int first) {
+    begin_ = first;
+    end_ = first + static_cast<int>(std::min<size_t>(window_.capacity(), spineCount_ - first));
+    int16_t* const entries = window_.entries();
+    std::fill(entries, entries + (end_ - begin_), static_cast<int16_t>(-1));
+    tocSpines_->seek(0);
+    for (int i = 0; i < tocCount_; i++) {
+      int16_t spineIndex = -1;
+      if (!tocSpines_->readPod(spineIndex)) break;
+      if (spineIndex < begin_ || spineIndex >= end_ || entries[spineIndex - begin_] != -1) continue;
+      entries[spineIndex - begin_] = static_cast<int16_t>(i);
+      found_++;
+    }
+  }
+
+  serialization::BufferedFileReader* tocSpines_;
+  int tocCount_;
+  int spineCount_;
+  PassTable<int16_t> window_;
+  // The spine items in the window: [begin_, end_).
+  int begin_ = 0;
+  int end_ = 0;
+  int found_ = 0;
+};
 
 // `text` as writeString would write it once its soft hyphens (U+00AD) are taken out: the length, then the runs between
 // them, so no stripped copy is made. C2 is only ever a lead byte in UTF-8, so a C2 AD found anywhere is U+00AD, and
@@ -395,11 +453,8 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     int16_t spineIndex = -1;
     if (tocSpineReader.has_value() && tocSpineReader->readPod(spineIndex)) entry.spineIndex = spineIndex;
   };
-  const auto rewindTocSpines = [&] {
-    if (tocSpineReader.has_value()) tocSpineReader->seek(0);
-  };
 
-  // Header A. tocReliable is patched at the end once the TOC scan below has computed it.
+  // Header A. tocReliable is patched at the end, once every spine item's TOC entry has been looked up.
   const uint32_t tocReliableHeaderPos =
       sizeof(BOOK_CACHE_VERSION) + sizeof(uint32_t) /* lutOffset */ + sizeof(spineCount) + sizeof(tocCount);
   bookWriter.writePod(BOOK_CACHE_VERSION);
@@ -447,34 +502,19 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   // LUTs complete
   // Loop through spines from spine file matching up TOC indexes, calculating cumulative size and writing to book.bin
 
-  // Build spineIndex->tocIndex mapping in one pass (O(n) instead of O(n*m)).
-  // Also count distinct spines referenced by the TOC so tocReliable can be persisted in the
-  // header below — without this, every first-page load on a large book pays an O(tocCount)
-  // seek-heavy scan in Epub::hasReliableToc().
-  //
-  // Deque, not vector: only ~3.5 KB at 1732 spines, but a vector demands it as ONE contiguous
-  // block, and bare operator new abort()s under -fno-exceptions on a fragmented heap — the
-  // failure class that once aborted the size lookup's tables below.
-  std::deque<int16_t> spineToTocIndex(spineCount, -1);
-  int distinctSpinesReferenced = 0;
-  tocReader.seek(0);
-  rewindTocSpines();
-  for (int j = 0; j < tocCount; j++) {
-    readTocWithSpine(tocScratch);
-    if (tocScratch.spineIndex >= 0 && tocScratch.spineIndex < spineCount) {
-      if (spineToTocIndex[tocScratch.spineIndex] == -1) {
-        spineToTocIndex[tocScratch.spineIndex] = static_cast<int16_t>(j);
-        distinctSpinesReferenced++;
-      }
-    }
-  }
+  const auto abandon = [&] {
+    bookWriter.discard();
+    bookFile.close();
+    spineFile.close();
+    tocFile.close();
+    Storage.remove(bookBinPath.c_str());
+    return false;
+  };
 
-  // Mirrors the heuristic in Epub::hasReliableToc(): require >=25% distinct spine coverage,
-  // with short-circuits for edge cases (no entries, or large book with a single TOC entry).
-  if (spineCount > 0 && tocCount > 0 && !(spineCount >= 8 && tocCount <= 1)) {
-    tocReliable = (distinctSpinesReferenced * 4 >= spineCount);
-  } else {
-    tocReliable = false;
+  FirstTocEntries firstTocEntries(tocSpineReader.has_value() ? &*tocSpineReader : nullptr, tocCount, spineCount);
+  if (!firstTocEntries.ready()) {
+    LOG_ERR("BMC", "No room to look up the chapters of %d spine items", spineCount);
+    return abandon();
   }
 
   // A text has no archive: its spine items are ranges of the file, and their hrefs say how long.
@@ -485,12 +525,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   // (https://github.com/crosspoint-reader/crosspoint-reader/issues/134).
   if (!isTxt && !zip.open()) {
     LOG_ERR("BMC", "Could not open EPUB zip for size calculations");
-    bookWriter.discard();
-    bookFile.close();
-    spineFile.close();
-    tocFile.close();
-    Storage.remove(bookBinPath.c_str());
-    return false;
+    return abandon();
   }
 
   // Each spine item's ZIP stat, a table-full of spine items per central-directory walk (see
@@ -537,7 +572,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     }
     readSpineEntry(spineReader, spineScratch);
 
-    spineScratch.tocIndex = spineToTocIndex[i];
+    spineScratch.tocIndex = firstTocEntries.of(i);
 
     // Not a huge deal if we don't fine a TOC entry for the spine entry, this is expected behaviour for EPUBs
     // Logging here is for debugging
@@ -583,9 +618,15 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   // Close opened zip file
   if (!isTxt) zip.close();
 
+  // Kept in the header: without it, every first-page load on a large book pays an O(tocCount) seek-heavy scan in
+  // Epub::hasReliableToc(). Mirrors the heuristic there: require >=25% distinct spine coverage, with short-circuits for
+  // edge cases (no entries, or large book with a single TOC entry).
+  tocReliable = spineCount > 0 && tocCount > 0 && !(spineCount >= 8 && tocCount <= 1) &&
+                firstTocEntries.found() * 4 >= spineCount;
+
   // Loop through toc entries from toc file writing to book.bin
   tocReader.seek(0);
-  rewindTocSpines();
+  if (tocSpineReader.has_value()) tocSpineReader->seek(0);
   for (int i = 0; i < tocCount; i++) {
     readTocWithSpine(tocScratch);
     writeTocEntry(bookWriter, tocScratch);
@@ -875,7 +916,11 @@ bool BookMetadataCache::load() {
   serialization::readString(bookFile, coreMetadata.textReferenceHref);
   serialization::readString(bookFile, coreMetadata.series);
   serialization::readString(bookFile, coreMetadata.seriesIndex);
-  serialization::readString(bookFile, coreMetadata.description);
+  // The description stays on the card until it is asked for (readDescription()).
+  descriptionAt_ = bookFile.position();
+  uint32_t descriptionBytes = 0;
+  serialization::readPod(bookFile, descriptionBytes);
+  if (descriptionBytes <= bookFile.size()) bookFile.seek(descriptionAt_ + sizeof(descriptionBytes) + descriptionBytes);
   uint8_t pageProgression = 0;
   serialization::readPod(bookFile, pageProgression);
   coreMetadata.pageProgression = pageProgression <= static_cast<uint8_t>(PageProgression::Rtl)
@@ -889,8 +934,26 @@ bool BookMetadataCache::load() {
   }
 
   loaded = true;
+  namedToc_ = -1;
   LOG_DBG("BMC", "Loaded cache data: %d spine, %d TOC entries", spineCount, tocCount);
   return true;
+}
+
+std::string BookMetadataCache::readDescription() const {
+  std::string description;
+  if (descriptionAt_ == 0) return description;
+  // A handle of its own: the book's is another task's, too.
+  FsFile file;
+  // A card that failed for a moment is asked once more.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    if (Storage.openFileForRead("BMC", cachePath + bookBinFile, file) && file.seek(descriptionAt_) &&
+        serialization::readString(file, description)) {
+      return description;
+    }
+    file.close();
+  }
+  LOG_ERR("BMC", "The book's description cannot be read");
+  return {};
 }
 
 BookMetadataCache::SpineEntry BookMetadataCache::getSpineEntry(const int index) {
@@ -983,6 +1046,26 @@ BookMetadataCache::TocEntry BookMetadataCache::getTocEntry(const int index) {
   serialization::readPod(bookFile, tocEntryPos);
   bookFile.seek(tocEntryPos);
   return readTocEntry(bookFile);
+}
+
+int BookMetadataCache::tocIndexForSpine(const int spineIndex) {
+  const int named = getSpineEntry(spineIndex).tocIndex;
+  if (named < 0 || named >= tocCount) return -1;
+  if (named != namedToc_) {
+    const int spine = getTocEntry(named).spineIndex;
+    if (spine < 0) return named;  // the card did not give it
+    namedToc_ = named;
+    namedTocSpine_ = spine;
+    lastTocOfSpine_ = -1;
+  }
+  if (namedTocSpine_ == spineIndex) return named;
+  if (lastTocOfSpine_ < 0) {
+    lastTocOfSpine_ = named;
+    while (lastTocOfSpine_ + 1 < tocCount && getTocEntry(lastTocOfSpine_ + 1).spineIndex == namedTocSpine_) {
+      ++lastTocOfSpine_;
+    }
+  }
+  return lastTocOfSpine_;
 }
 
 void BookMetadataCache::readSpineEntry(FsFile& file, SpineEntry& out) const {

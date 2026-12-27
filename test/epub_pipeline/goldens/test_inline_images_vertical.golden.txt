@@ -280,39 +280,39 @@ SPINE 0 href=OEBPS/text/chapter1.xhtml pages=5 truncated=0 cssFallback=0
    W x=131 s=0 z=100 t=before
   IMG y=167 x=110 w=240 h=180 src=<cache>/epub_<hash>/img_01e57cf3b2c550d7.png
   LINE y=347 x=0 align=0 mult=1.000 hfid=0 words=6
-   W x=18 s=0 z=100 t=after:
-   W x=81 s=0 z=100 t=a
-   W x=99 s=0 z=100 t=picture
-   W x=162 s=0 z=100 t=keeps
-   W x=209 s=0 z=100 t=its
-   W x=240 s=0 z=100 t=block.
+   W x=0 s=0 z=100 t=after:
+   W x=63 s=0 z=100 t=a
+   W x=81 s=0 z=100 t=picture
+   W x=144 s=0 z=100 t=keeps
+   W x=191 s=0 z=100 t=its
+   W x=222 s=0 z=100 t=block.
   LINE y=380 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=0 s=0 z=100 t=CASE13
    W x=62 s=0 z=100 t=BLOCK
    W x=118 s=0 z=100 t=before
   IMG y=404 x=221 w=18 h=18 src=<cache>/epub_<hash>/img_ab3709d6089f64e1.png
   LINE y=422 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=18 s=0 z=100 t=after:
-   W x=81 s=0 z=100 t=the
-   W x=118 s=0 z=100 t=book
-   W x=162 s=0 z=100 t=made
-   W x=207 s=0 z=100 t=it
-   W x=229 s=0 z=100 t=a
-   W x=247 s=0 z=100 t=block.
+   W x=0 s=0 z=100 t=after:
+   W x=63 s=0 z=100 t=the
+   W x=100 s=0 z=100 t=book
+   W x=144 s=0 z=100 t=made
+   W x=189 s=0 z=100 t=it
+   W x=211 s=0 z=100 t=a
+   W x=229 s=0 z=100 t=block.
   LINE y=455 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=CASE14
    W x=63 s=0 z=100 t=FLOAT
   IMG y=479 x=221 w=18 h=18 src=<cache>/epub_<hash>/img_ab3709d6089f64e1.png
   LINE y=497 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=18 s=0 z=100 t=a
-   W x=37 s=0 z=100 t=floated
-   W x=114 s=0 z=100 t=image
-   W x=169 s=0 z=100 t=keeps
-   W x=217 s=0 z=100 t=the
-   W x=255 s=0 z=100 t=float
+   W x=0 s=0 z=100 t=a
+   W x=22 s=0 z=100 t=floated
+   W x=102 s=0 z=100 t=image
+   W x=160 s=0 z=100 t=keeps
+   W x=211 s=0 z=100 t=the
+   W x=252 s=0 z=100 t=float
    W x=315 s=0 z=100 t=path
-   W x=362 s=0 z=100 t=beside
-   W x=416 s=0 z=100 t=this
+   W x=365 s=0 z=100 t=beside
+   W x=422 s=0 z=100 t=this
   LINE y=521 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=text.
   LINE y=554 x=0 align=0 mult=1.000 hfid=0 words=6
@@ -414,10 +414,10 @@ SPINE 2 href=OEBPS/text/chapter3.xhtml pages=1 truncated=0 cssFallback=0
    W x=136 s=0 z=100 t=漢
   IMG y=123 x=224 w=12 h=12 src=<cache>/epub_<hash>/img_54dda108a5b12cd2.png
   LINE y=135 x=0 align=0 mult=1.000 hfid=0 words=4
-   W x=18 s=0 z=100 t=か
-   W x=34 s=0 z=100 t=ん
-   W x=50 s=0 z=100 t=後
-   W x=66 s=0 z=100 t=。
+   W x=0 s=0 z=100 t=か
+   W x=16 s=0 z=100 t=ん
+   W x=32 s=0 z=100 t=後
+   W x=48 s=0 z=100 t=。
 SPINE 3 href=OEBPS/text/chapter4.xhtml pages=2 truncated=0 cssFallback=0 vertical=1
  PAGE 0 elements=8 footnotes=0 turned=460
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=13
@@ -456,8 +456,8 @@ SPINE 3 href=OEBPS/text/chapter4.xhtml pages=2 truncated=0 cssFallback=0 vertica
    W x=131 s=0 z=100 t=前
   IMG y=81 x=290 w=180 h=240 src=<cache>/epub_<hash>/img_01e57cf3b2c550d7.png turned=1
   LINE y=321 x=0 align=0 mult=1.000 hfid=0 words=2
-   W x=18 s=0 z=100 t=後
-   W x=34 s=0 z=100 t=。
+   W x=0 s=0 z=100 t=後
+   W x=16 s=0 z=100 t=。
  PAGE 1 elements=6 footnotes=0 turned=460
   LINE y=23 x=0 align=2 mult=1.400 hfid=0 words=5
    W x=243 s=1 z=100 t=CASE23

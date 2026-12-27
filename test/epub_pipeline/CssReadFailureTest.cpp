@@ -232,6 +232,7 @@ TEST_F(CssReadFailureTest, AChapterLaidOutWhenTheRulesDidNotReadIsCachedCssDegra
     const auto epub = open();
     epub->getCssParser()->clearCaches(/*evictEverything=*/true);
     bool degraded = false;
+    fs::remove_all(Epub::spineCacheRoot(epub->getCachePath()));  // the chapter with its styles, which would stay
     failReads(offset, 1);
     styled(epub, nullptr, &degraded);
     ASSERT_EQ(HalFile::failReadAt, -1) << "the read never came";

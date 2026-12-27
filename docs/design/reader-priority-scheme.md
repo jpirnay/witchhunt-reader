@@ -197,8 +197,8 @@ return once the waveform is fired.
 ## 6. A second core on the S3 boards
 
 The loop task runs on core 1 (`CONFIG_ARDUINO_RUNNING_CORE 1`), the render task is pinned to core 1
-(`ActivityManager::begin`; the comment above it, ported from upstream, still says the loop task is on CPU 0), and so is
-the KOReader sync worker (`KOReaderSyncWorker`). Core 0 has the system and Wi-Fi tasks. The C3 has one core.
+(`ActivityManager::begin`), and so is the KOReader sync worker (`KOReaderSyncWorker`). Core 0 has the system and Wi-Fi
+tasks. The C3 has one core.
 
 Render compute and build slices both hold RL, so two of them never compute at once on any number of cores. A second
 core could overlap only the render's compute with a build or a decode waiting for RL. On the Picco's 2.53 cold open

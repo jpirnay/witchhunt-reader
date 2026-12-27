@@ -240,6 +240,10 @@ void CrossPointWebServerActivity::showServerScreenAndReleaseBuffers() {
   // gone before the radio, which is the invariant worth keeping.
   session.prepareRadio();
 
+  // Painted on this task, not in render(): a frame asked for before (the screen this one came from) must not draw into
+  // the same buffer meanwhile, nor after they are gone. It finds `buffersReleased` set once it gets the lock.
+  RenderLock lock(*this);
+
   // Set running state now so the paint below uses the correct UI branch.
   state = WebServerActivityState::SERVER_RUNNING;
   if (!isApMode) {

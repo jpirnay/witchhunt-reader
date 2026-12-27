@@ -8,8 +8,12 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <string_view>
+#include <utility>
 
+#include "BionicReading.h"
 #include "CjkLineBreak.h"
+#include "CjkPunctuation.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
 
@@ -260,6 +264,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
     r.line_ = 0;
     r.spaceBefore_ = false;
     r.longestBytes_ = 0;
+    r.gaps_ = 0;
     r.wordWidth_ = 0;
     // Counted past the table's most, so that such a row is told from a whole one.
     if (r.kept_->row.columns <= MAX_TABLE_COLS) ++r.kept_->row.columns;
@@ -341,6 +346,7 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   if (codepoint == kSoftHyphen || utf8IsDefaultIgnorable(codepoint)) return;
   if (last_ != 0 && (CjkLineBreak::isGapBetween(last_, codepoint) ||
                      (dashEnds_ && TokenBoundary::mayBreakAfterDash(last_, codepoint)))) {
+    if (cjkLatinGap_ && gaps_ < UINT8_MAX && CjkPunctuation::takesCjkLatinGap(last_, codepoint)) ++gaps_;
     endWord();
   }
   // A dash that opens a word stays on it.
@@ -387,18 +393,31 @@ void TableColumnReader::close() {
   --level_;
 }
 
+int TableColumnReader::advanceOf(const char* text, const bool bold) const {
+  const auto style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+  return marks_ ? verticalTextAdvance(renderer_, fontId_, text, style, TextScale(), *marks_)
+                : renderer_.getTextAdvanceX(fontId_, text, style);
+}
+
 void TableColumnReader::measurePiece() {
   if (wordBytes_ == 0) return;
   word_[wordBytes_] = '\0';
-  const auto style = isBoldNow() ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const bool oneCjk = utf8IsUnspacedCjk(last_) && wordBytes_ <= sizeof(partial_) && wordWidth_ == 0;
   uint16_t& cjk = cjkWidth_[isBoldNow() ? 1 : 0];
   int width = oneCjk ? cjk : 0;
   if (width == 0) {
     // As the layout before it measures: a card font reads a letter it was not told of from the card, one at a time.
     renderer_.ensureFontReady(fontId_, word_);
-    width = marks_ ? verticalTextAdvance(renderer_, fontId_, word_, style, TextScale(), *marks_)
-                   : renderer_.getTextAdvanceX(fontId_, word_, style);
+    if (bionic_ && !isBoldNow()) {
+      bionic_reading::forEachPiece(std::string_view(word_, wordBytes_),
+                                   [&](const size_t start, const size_t end, const bool bold) {
+                                     const char after = std::exchange(word_[end], '\0');
+                                     width += advanceOf(word_ + start, bold);
+                                     word_[end] = after;
+                                   });
+    } else {
+      width = advanceOf(word_, isBoldNow());
+    }
     if (oneCjk) cjk = static_cast<uint16_t>(std::max(width, 0));
   }
   wordWidth_ += static_cast<uint32_t>(std::max(width, 0));
@@ -434,6 +453,9 @@ void TableColumnReader::endCell() {
   if (!inCell_) return;
   if (kept_->row.columns <= MAX_TABLE_COLS) {
     endWord();
+    // Of the character's em, which the characters beside the gaps have shown by now.
+    const uint32_t em = std::max(cjkWidth_[0], cjkWidth_[1]);
+    line_ += gaps_ * ((em * CjkPunctuation::kCjkLatinGap + 4) / 8);
     kept_->row.of[kept_->row.columns - 1].line = static_cast<uint16_t>(std::min<uint32_t>(line_, UINT16_MAX));
   }
   inCell_ = false;

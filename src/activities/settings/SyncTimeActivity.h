@@ -29,9 +29,12 @@ class SyncTimeActivity final : public Activity {
   int32_t driftSeconds = 0;
   bool hadTimeBeforeSync = false;
   bool wifiWasUsed_ = false;
+  bool radioForRetry_ = false;  // on after a failure, since failedAtMs_
+  unsigned long failedAtMs_ = 0;
   char syncErrorMsg[64] = {};
   void onWifiSelectionComplete(bool success);
   void onWifiSelectionCancelled();
+  void joinAndSync();
   void performSync();
   void leave();
   // returnTo_ is the book, and one is recorded as open.

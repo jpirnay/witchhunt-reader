@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <random>
@@ -11,6 +12,7 @@
 
 #include "../../lib/Epub/Epub/BookMetadataCache.h"
 #include "../../lib/Epub/Epub/parsers/ContentOpfParser.h"
+#include "../../lib/Epub/Epub/parsers/DescriptionText.h"
 #include "../../lib/Serialization/BufferedFileIO.h"
 
 namespace {
@@ -886,4 +888,106 @@ TEST(ContentOpfParserIdentifiers, MetadataReadIsSetWhenTheMetadataCloses) {
   ASSERT_EQ(parser.write(reinterpret_cast<const uint8_t*>(rest.data()), rest.size()), rest.size());
   EXPECT_TRUE(*parser.metadataRead());
   EXPECT_EQ(parser.uuidIdentifier, "urn:uuid:01");
+}
+
+// The first 1,024 bytes of a description were kept, its tags counted, and shown as if they were all: half of a long
+// Russian one and a third of a Chinese one, cut inside a word.
+namespace {
+constexpr char kEllipsis[] = "\xE2\x80\xA6";
+
+std::string repeated(const std::string& s, const size_t count) {
+  std::string out;
+  for (size_t i = 0; i < count; ++i) out += s;
+  return out;
+}
+
+// In pieces of `piece` bytes, as the XML parser hands text on wherever its own buffer ends.
+std::string described(const std::string& html, const size_t piece = SIZE_MAX) {
+  DescriptionText text;
+  for (size_t at = 0; at < html.size(); at += std::min(piece, html.size() - at)) {
+    text.add(html.data() + at, std::min(piece, html.size() - at));
+  }
+  return text.finish();
+}
+}  // namespace
+
+TEST(BookDescription, OneOfAThousandLettersIsWhole) {
+  const std::string latin = repeated("abc ", 249) + "abcd";  // 1,000 with its spaces
+  EXPECT_EQ(described(latin), latin);
+  const std::string cyrillic = repeated("\xD0\x96", 1000);
+  EXPECT_EQ(described(cyrillic), cyrillic);
+  const std::string chinese = repeated("\xE4\xB8\xAD", 1000);
+  EXPECT_EQ(described(chinese), chinese);
+}
+
+TEST(BookDescription, ALongerOneEndsAtAWholeWordWithAnEllipsis) {
+  EXPECT_EQ(described(repeated("abc ", 249) + "abcde"), repeated("abc ", 248) + "abc" + kEllipsis) << "inside a word";
+  EXPECT_EQ(described(repeated("abc ", 249) + "abcd more"), repeated("abc ", 249) + "abcd" + kEllipsis)
+      << "between two";
+  // Without spaces: at a letter, never inside one.
+  EXPECT_EQ(described(repeated("\xE4\xB8\xAD", 1001)), repeated("\xE4\xB8\xAD", 1000) + kEllipsis);
+  // No space near the end: the words before the long one are not all there is.
+  EXPECT_EQ(described("abc " + repeated("\xE4\xB8\xAD", 1001)), "abc " + repeated("\xE4\xB8\xAD", 996) + kEllipsis);
+}
+
+TEST(BookDescription, WhatIsNotShownIsNotCounted) {
+  const std::string html = "<div class='" + std::string(2000, 'x') + "'>\n   <p>First.</p>\n\n  <p>Last.</p></div>";
+  EXPECT_EQ(described(html), "First. Last.");
+}
+
+// A mark over or under a letter is not one more letter, and does not stand alone behind the cut.
+TEST(BookDescription, AMarkStaysWithItsLetter) {
+  const std::string acute = "e\xCC\x81";
+  EXPECT_EQ(described(repeated(acute, 1000)), repeated(acute, 1000));
+  EXPECT_EQ(described(repeated(acute, 1001)), repeated(acute, 1000) + kEllipsis);
+}
+
+// book.bin gives back no string of more than 4,096 bytes: with one, the book had no description at all.
+TEST(BookDescription, NoneIsLongerThanBookBinTakes) {
+  const std::string text = described(repeated("\xF0\xA0\x80\x80\xCC\x81\xCC\x82", 1000));
+  EXPECT_LE(text.size(), 4096u);
+  EXPECT_EQ(text.substr(text.size() - 3), kEllipsis);
+}
+
+TEST(BookDescription, IsTheSameWhereverTheTextIsSplit) {
+  const std::string html =
+      "<p>Tom &amp; Jerry &#8212; \xD0\x96\xE4\xB8\xAD &lt; 3 &nbsp; & more; a < b, x<y <br/>AT&T &unknown; &#0; "
+      "&#xD800; "
+      "&#x2019;s &thisnameistoolongforanentity; end &";
+  const std::string expected =
+      "Tom & Jerry \xE2\x80\x94 \xD0\x96\xE4\xB8\xAD < 3 & more; a < b, x AT&T &unknown; &#0; &#xD800; \xE2\x80\x99s "
+      "&thisnameistoolongforanentity; end &";
+  EXPECT_EQ(described(html), expected);
+  for (size_t piece = 1; piece < 30; ++piece)
+    EXPECT_EQ(described(html, piece), expected) << piece << " bytes at a time";
+}
+
+// Bytes that are no UTF-8 neither run on into the next letter nor past the four a letter has.
+TEST(BookDescription, BrokenBytesAreLeftOut) {
+  EXPECT_EQ(described("a\x80\x80\x80\x80\x80\x80"
+                      "b"),
+            "ab");
+  EXPECT_EQ(described("a\xE4\xB8"
+                      "b"),
+            "ab");
+  EXPECT_EQ(described("a\xE4\xD0\x96"
+                      "b"),
+            "a\xD0\x96"
+            "b");
+}
+
+TEST(ContentOpfParser, ALongDescriptionIsCutByItsLetters) {
+  const std::string noCache;
+  const auto parsed = [&noCache](const std::string& descriptions) {
+    const std::string xml = "<?xml version='1.0'?><package xmlns:dc='http://purl.org/dc/elements/1.1/'><metadata>" +
+                            descriptions + "</metadata></package>";
+    ContentOpfParser parser(noCache, noCache, xml.size(), nullptr);
+    EXPECT_TRUE(parseOpfXml(parser, xml));
+    return parser.description;
+  };
+  const std::string word = "\xD0\x96\xD0\x96\xD0\x96 ";  // four letters, seven bytes
+  EXPECT_EQ(parsed("<dc:description>&lt;p&gt;" + repeated(word, 300) + "&lt;/p&gt;</dc:description>"),
+            repeated(word, 249) + word.substr(0, 6) + kEllipsis);
+  EXPECT_EQ(parsed("<dc:description>One</dc:description><dc:description>Two</dc:description>"), "One");
+  EXPECT_EQ(parsed("<dc:description>&lt;p </dc:description><dc:description>Two</dc:description>"), "Two");
 }

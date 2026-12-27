@@ -231,21 +231,22 @@ class BookmarkStore {
     markDirty();
   }
 
-  // The star's text is known, in a chapter not laid out yet: a page of the old TXT reader (TxtStateMigration). It gets
-  // the next page number free among the chapter's stars, which it returns, until StarAnchoring::settleKnown() has the
-  // layout.
+  // The star's text is known, in a chapter not laid out yet: a page of the old TXT reader (TxtStateMigration). Until
+  // StarAnchoring::settleKnown() has the layout it gets a number that is no page (Bookmark::hasPage) and that no other
+  // star of the chapter has, which it returns.
   uint16_t moveUnlaid(size_t index, uint16_t spineIndex, uint32_t offset, uint8_t format) {
     if (index >= bookmarks.size()) return 0;
-    uint16_t page = 0;
+    static_assert(UINT16_MAX - Bookmark::kFirstUnlaid + 1 >= MAX_BOOKMARKS);
+    uint16_t number = Bookmark::kFirstUnlaid;
     for (size_t i = 0; i < bookmarks.size(); i++) {
-      if (i != index && anchors[i].layout != 0 && bookmarks[i].spineIndex == spineIndex) {
-        page = std::max<uint16_t>(page, bookmarks[i].pageNumber + 1);
+      if (i != index && anchors[i].layout != 0 && !bookmarks[i].hasPage() && bookmarks[i].spineIndex == spineIndex) {
+        number = std::max<uint16_t>(number, bookmarks[i].pageNumber + 1);
       }
     }
     bookmarks[index].spineIndex = spineIndex;
-    movePage(index, page, StarAnchor::kNotLaidOut, 0);
+    movePage(index, number, StarAnchor::kNotLaidOut, 0);
     setOffset(index, offset, format);
-    return page;
+    return number;
   }
 
   void setXPath(size_t index, std::string xpath) {

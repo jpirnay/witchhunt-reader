@@ -22,7 +22,7 @@ class SaxParser {
   SaxParser(const SaxParser&) = delete;
   SaxParser& operator=(const SaxParser&) = delete;
 
-  // What the parser keeps of a start tag. Full: the attributes, passed to the start callback.
+  // What the parser keeps of a start tag. Full: the attributes but data-*, passed to the start callback.
   // Lean: none; the start callback always gets an empty list (one null pointer), and the ~5 KB
   // attribute table is never allocated. The parse itself is the same: yxml still reads and checks
   // every attribute, and depth, name stack, text buffer and void-tag repair are unchanged. For
@@ -92,8 +92,9 @@ class SaxParser {
   enum TruncationFlag : uint32_t {
     kTruncElemName = 1u << 0,        // element name longer than kElemNameLen
     kTruncAttrName = 1u << 1,        // attribute name longer than kElemNameLen
-    kTruncAttrValue = 1u << 2,       // attribute value longer than kAttrValueLen
-    kTruncMaxAttrs = 1u << 3,        // more than kMaxAttrs attributes on one element
+    kTruncAttrValue = 1u << 2,       // attribute value longer than kAttrValueShare (an address: kAttrValueMax), or than
+                                     // its tag's pool had room for
+    kTruncMaxAttrs = 1u << 3,        // more than kMaxAttrs attributes on one element, data-* not counted
     kTruncMaxDepth = 1u << 4,        // nesting deeper than kMaxDepth: the excess elements are not
                                      // reported (start or end); their text flows to the deepest
                                      // reported ancestor -- the tree is flattened, never shifted

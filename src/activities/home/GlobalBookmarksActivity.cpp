@@ -192,9 +192,8 @@ void GlobalBookmarksActivity::renameSelected() {
   {
     RenderLock lock(*this);
     initial = getRowTitle(selectorIndex);
-    if (!getRowValue(selectorIndex).empty()) {
-      initial = BookmarkLabel::asName(initial, entries[bookIndex].bookmarks[bookmarkIndex]);
-    }
+    const auto& bm = entries[bookIndex].bookmarks[bookmarkIndex];
+    if (bm.name.empty() && !entries[bookIndex].isTxt) initial = BookmarkLabel::asName(initial, bm);
   }
 
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initial,
