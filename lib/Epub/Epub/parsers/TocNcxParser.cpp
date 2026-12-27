@@ -167,15 +167,8 @@ void TocNcxParser::endElement(void* userData, const char* name) {
     // This is the safest place to push the data, assuming <navLabel> always comes before <content>.
     // NCX spec says navLabel comes before content.
     if (!self->currentLabel.empty() && !self->currentSrc.empty()) {
-      std::string& rawTarget = self->targetScratch_;
-      rawTarget.assign(self->baseContentPath).append(self->currentSrc);
-      const size_t pos = rawTarget.find('#');
-      FsHelpers::decodeUriEscapes(std::string_view(rawTarget).substr(0, pos), self->decodedScratch_);
-      FsHelpers::normalisePath(self->decodedScratch_, self->hrefScratch_);
-      self->anchorScratch_.clear();
-      if (pos != std::string::npos) {
-        FsHelpers::decodeUriEscapes(std::string_view(rawTarget).substr(pos + 1), self->anchorScratch_);
-      }
+      FsHelpers::bookPlaceOf(self->baseContentPath, self->currentSrc, self->hrefScratch_, self->anchorScratch_,
+                             self->decodedScratch_);
 
       if (self->cache) {
         self->cache->createTocEntry(self->currentLabel, self->hrefScratch_, self->anchorScratch_, self->currentDepth);
@@ -201,14 +194,8 @@ void TocNcxParser::endElement(void* userData, const char* name) {
 
   if (self->state == IN_PAGE_TARGET && strcmp(name, "pageTarget") == 0) {
     if (self->pageListSink && !self->currentPageLabel.empty() && !self->currentPageSrc.empty()) {
-      const std::string rawTarget = self->baseContentPath + self->currentPageSrc;
-      const size_t pos = rawTarget.find('#');
-      const std::string rawPath = pos == std::string::npos ? rawTarget : rawTarget.substr(0, pos);
-      std::string href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(rawPath));
-      std::string anchor;
-      if (pos != std::string::npos) {
-        anchor = FsHelpers::decodeUriEscapes(rawTarget.substr(pos + 1));
-      }
+      std::string href, anchor, scratch;
+      FsHelpers::bookPlaceOf(self->baseContentPath, self->currentPageSrc, href, anchor, scratch);
       self->pageListSink->addEntry(href, anchor, self->currentPageLabel);
     }
     self->currentPageLabel.clear();

@@ -22,21 +22,24 @@ int escapedByte(const std::string_view text, const size_t i) {
   if (text[i] != '%' || i + 2 >= text.size() || !isHexDigit(text[i + 1]) || !isHexDigit(text[i + 2])) return -1;
   return (hexValue(text[i + 1]) << 4) | hexValue(text[i + 2]);
 }
-}  // namespace
 
-void decodeUriEscapes(const std::string_view path, std::string& decoded) {
-  decoded.clear();
-  decoded.reserve(path.size());
-
-  for (size_t i = 0; i < path.size(); i++) {
-    if (const int value = escapedByte(path, i); value >= 0) {
-      decoded += static_cast<char>(value);
+void appendDecoded(const std::string_view text, std::string& out) {
+  out.reserve(out.size() + text.size());
+  for (size_t i = 0; i < text.size(); i++) {
+    if (const int value = escapedByte(text, i); value >= 0) {
+      out += static_cast<char>(value);
       i += 2;
       continue;
     }
 
-    decoded += path[i];
+    out += text[i];
   }
+}
+}  // namespace
+
+void decodeUriEscapes(const std::string_view path, std::string& decoded) {
+  decoded.clear();
+  appendDecoded(path, decoded);
 }
 
 std::string decodeUriEscapes(const std::string& path) {
@@ -115,6 +118,22 @@ std::string normalisePath(const std::string& path) {
   std::string result;
   normalisePath(path, result);
   return result;
+}
+
+std::string bookPathOf(const std::string_view folder, const std::string_view href) {
+  std::string joined(folder);
+  appendDecoded(href, joined);
+  return normalisePath(joined);
+}
+
+void bookPlaceOf(const std::string_view folder, const std::string_view href, std::string& path, std::string& place,
+                 std::string& scratch) {
+  const size_t hash = href.find('#');
+  scratch.assign(folder);
+  appendDecoded(href.substr(0, hash), scratch);
+  normalisePath(scratch, path);
+  place.clear();
+  if (hash != std::string_view::npos) appendDecoded(href.substr(hash + 1), place);
 }
 
 bool checkFileExtension(std::string_view fileName, const char* extension) {

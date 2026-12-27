@@ -139,6 +139,7 @@ add_executable(EpubPipelineTest
   LostTocRetryTest.cpp
   TocSourceTest.cpp
   LinkTargetTest.cpp
+  BookPathsTest.cpp
   PageListSinkTest.cpp
   MetadataSidecarTest.cpp
   SidecarFilesTest.cpp

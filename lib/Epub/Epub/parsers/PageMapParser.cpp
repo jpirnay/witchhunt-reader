@@ -65,13 +65,7 @@ void PageMapParser::startElement(void* userData, const char* name, const char** 
     return;
   }
 
-  const std::string rawTarget = self->baseContentPath + rawHref;
-  const size_t pos = rawTarget.find('#');
-  const std::string rawPath = pos == std::string::npos ? rawTarget : rawTarget.substr(0, pos);
-  std::string href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(rawPath));
-  std::string anchor;
-  if (pos != std::string::npos) {
-    anchor = FsHelpers::decodeUriEscapes(rawTarget.substr(pos + 1));
-  }
+  std::string href, anchor, scratch;
+  FsHelpers::bookPlaceOf(self->baseContentPath, rawHref, href, anchor, scratch);
   self->pageListSink->addEntry(href, anchor, label);
 }

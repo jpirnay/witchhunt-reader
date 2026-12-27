@@ -3688,7 +3688,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
               LOG_DBG("ERS", "printed-page jump: label '%s' not found in pagelist", pick.label.c_str());
               return;
             }
-            const int spineIdx = epub->resolveHrefToSpineIndex(entry->href);
+            const int spineIdx = epub->getSpineIndexForPath(entry->href);
             if (spineIdx < 0) {
               LOG_DBG("ERS", "printed-page jump: could not resolve spine for href=%s", entry->href.c_str());
               return;

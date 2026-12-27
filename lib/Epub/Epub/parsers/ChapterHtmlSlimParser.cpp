@@ -4251,7 +4251,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
 
         {
           // Resolve the image path relative to the HTML file
-          std::string resolvedPath = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(self->contentBase + src));
+          std::string resolvedPath = FsHelpers::bookPathOf(self->contentBase, src);
 
           if (isImageCandidate(resolvedPath)) {
             // Determine SD cache path (image will be extracted here lazily at first render).
@@ -7332,7 +7332,7 @@ void ChapterHtmlSlimParser::takeTableImage(const std::string& src, const std::st
   CellPicture picture;
   bool shown = false;
   if (!src.empty() && imageRendering != 1) {
-    picture.path = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(contentBase + src));
+    picture.path = FsHelpers::bookPathOf(contentBase, src);
     picture.alt = alt;
     if (isImageCandidate(picture.path)) {
       const ImageProbe probe = probeImage(picture.path, picture.size);
@@ -7434,21 +7434,22 @@ void ChapterHtmlSlimParser::noteBackgroundImage(const char* name, const std::str
   // </table>, which is why the <table> element itself is let through (currentTable is set after).
   if (currentTable || backgroundImageScopes_.size() >= MAX_BACKGROUND_PICTURE_SCOPES) return;
 
-  std::string path;
+  std::string resolved;
   bool inlineDeclared = false;
   if (!styleAttr.empty()) {
     const CssParser::BackgroundDeclaration bg = CssParser::parseBackground(styleAttr);
     if (bg.declared) {
       inlineDeclared = true;  // outranks the stylesheet, a `none` included
-      if (!bg.url.empty() && bg.noRepeat) path = contentBase + bg.url;
+      if (!bg.url.empty() && bg.noRepeat) resolved = FsHelpers::bookPathOf(contentBase, bg.url);
     }
   }
   if (!inlineDeclared) {
-    if (const std::string* sheetPath = cssParser->backgroundImageFor(name, classAttr, idAttr)) path = *sheetPath;
+    // The sheet's folder and the address in one (CssParser::sheetFolderAddress).
+    if (const std::string* address = cssParser->backgroundImageFor(name, classAttr, idAttr)) {
+      resolved = FsHelpers::bookPathOf({}, *address);
+    }
   }
-  if (path.empty()) return;
-  std::string resolved = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(path));
-  if (!isImageCandidate(resolved)) return;
+  if (resolved.empty() || !isImageCandidate(resolved)) return;
   (void)pushOrStop(backgroundImageScopes_, BackgroundImageScope{depth, std::move(resolved)},
                    "the background picture scopes");
 }
