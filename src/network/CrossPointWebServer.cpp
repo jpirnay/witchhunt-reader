@@ -191,7 +191,7 @@ bool finishUploadPart(FsFile& file, const String& filePath) {
   // upload cut short.
   if (!file.close()) return false;
   const String partPath = filePath + UPLOAD_PART_SUFFIX;
-  return FileReplace::replace(partPath.c_str(), filePath.c_str());
+  return replaceBookFile(partPath.c_str(), filePath.c_str());
 }
 
 String normalizeWebPath(const String& inputPath) {
@@ -2725,42 +2725,43 @@ void CrossPointWebServer::handleFontList() {
   LOG_WEB_MEM("font_list_enter");
   FontInstaller installer(sdFontSystem.registry());
   installer.refreshRegistry();
-  const auto& families = sdFontSystem.registry().getFamilies();
+  const SdCardFontRegistry& registry = sdFontSystem.registry();
 
-  char head[40];
-  snprintf(head, sizeof(head), "{\"maxFamilies\":%d,\"families\":", SdCardFontRegistry::MAX_SD_FAMILIES);
+  char head[64];
+  snprintf(head, sizeof(head), "{\"maxFamilies\":%d,\"leftOut\":%s,\"families\":", SdCardFontRegistry::MAX_SD_FAMILIES,
+           registry.leavesOut() ? "true" : "false");
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  ChunkedJsonArray out(server.get(), head);
-  JsonDocument doc;
-  for (const auto& family : families) {
-    doc.clear();
-    doc["name"] = family.name;
-    doc["outline"] = family.ttf();
+  struct Answer {
+    ChunkedJsonArray out;
+    JsonDocument doc;
+  } answer{ChunkedJsonArray(server.get(), head), JsonDocument()};
+  // One family read and held at a time: the list with every family's files would stand beside Wi-Fi.
+  registry.forEachFamily(
+      [](void* ctx, const SdCardFontFamilyInfo& family) {
+        Answer& answer = *static_cast<Answer*>(ctx);
+        JsonDocument& doc = answer.doc;
+        doc.clear();
+        doc["name"] = family.name;
+        doc["outline"] = family.ttf();
 
-    JsonArray sizes = doc["sizes"].to<JsonArray>();
-    for (uint8_t s : family.availableSizes()) {
-      sizes.add(s);
-    }
+        JsonArray sizes = doc["sizes"].to<JsonArray>();
+        for (uint8_t s : family.availableSizes()) {
+          sizes.add(s);
+        }
 
-    JsonArray files = doc["files"].to<JsonArray>();
-    for (const auto& file : family.files) {
-      JsonObject fileObj = files.add<JsonObject>();
-      const char* name = strrchr(file.path.c_str(), '/');
-      fileObj["name"] = name ? name + 1 : file.path.c_str();
-
-      FsFile f;
-      if (Storage.openFileForRead("WEB", file.path.c_str(), f)) {
-        fileObj["size"] = static_cast<unsigned long>(f.size());
-        f.close();
-      } else {
-        fileObj["size"] = 0;
-      }
-    }
-    JsonText::write(doc, out.nextEntry());
-  }
+        JsonArray files = doc["files"].to<JsonArray>();
+        for (const auto& file : family.files) {
+          JsonObject fileObj = files.add<JsonObject>();
+          const char* name = strrchr(file.path.c_str(), '/');
+          fileObj["name"] = name ? name + 1 : file.path.c_str();
+          fileObj["size"] = file.fileBytes;
+        }
+        JsonText::write(doc, answer.out.nextEntry());
+      },
+      &answer);
   LOG_WEB_MEM("font_list_exit");
-  out.finish("}");
+  answer.out.finish("}");
 }
 
 // The catalog, read off the downloaded manifest a family at a time (FontManifestReader::forEachFamily()) and written
@@ -3169,13 +3170,15 @@ void CrossPointWebServer::handleFontUpload() {
   if (fontUpload.valid) {
     FontInstaller installer(sdFontSystem.registry());
     installer.refreshRegistry();
-    // Whether the reader lists the family now: a TrueType family too large for the font area is on the card but not
+    // Whether the reader can use the family now: a TrueType family too large for the font area is on the card but not
     // listed (FontInstaller::installedButNotListed()). Under its folder's spelling, which FAT matched whatever the
     // case.
-    const auto& families = sdFontSystem.registry().getFamilies();
-    res["listed"] = std::any_of(families.begin(), families.end(), [this](const SdCardFontFamilyInfo& family) {
-      return strcasecmp(family.name.c_str(), fontUpload.familyName.c_str()) == 0;
-    });
+    const SdCardFontRegistry& registry = sdFontSystem.registry();
+    bool listed = false;
+    for (uint8_t i = 0; i < registry.nameCount() && !listed; ++i) {
+      listed = strcasecmp(registry.name(i), fontUpload.familyName.c_str()) == 0;
+    }
+    res["listed"] = listed || installer.isFamilyInstalled(fontUpload.familyName.c_str());
     LOG_DBG("WEB", "Font upload complete: %s", fontUpload.filePath.c_str());
   } else {
     res["error"] = fontUpload.error ? fontUpload.error : "Invalid font file";
@@ -4184,7 +4187,7 @@ void CrossPointWebServer::fetchToSd(const String& plugin, const std::string& url
         },
         HttpDownloader::TlsPolicy::VerifiedThenUnverified);
     const bool closed = file.close();
-    ok = !writeFailed && closed && status >= 200 && status < 300 && FileReplace::replace(temp.c_str(), dest.c_str());
+    ok = !writeFailed && closed && status >= 200 && status < 300 && replaceBookFile(temp.c_str(), dest.c_str());
     if (!ok) Storage.remove(temp.c_str());
   }
 
@@ -4345,7 +4348,7 @@ void CrossPointWebServer::StagedUpload::feed(const HTTPUpload& up) {
       // comes back if it cannot be; it used to be removed first.
       if (!file.close()) {
         fail(500, "could not finish writing file");
-      } else if (!FileReplace::replace(temp.c_str(), path.c_str())) {
+      } else if (!replaceBookFile(temp.c_str(), path.c_str())) {
         fail(500, "could not replace file");
       }
       return;

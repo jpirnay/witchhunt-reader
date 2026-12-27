@@ -7,6 +7,18 @@
 
 class LanguageHyphenator;
 
+// The marks a language sets around a quotation (<q>), and around one inside it. UTF-8, with the no-break space French
+// has inside them.
+struct QuotationMarks {
+  const char* open;
+  const char* close;
+  const char* innerOpen;
+  const char* innerClose;
+};
+// English, and every language without a row of its own (TypographyProfile.cpp).
+inline constexpr QuotationMarks kEnglishQuotationMarks = {"\xE2\x80\x9C", "\xE2\x80\x9D", "\xE2\x80\x98",
+                                                          "\xE2\x80\x99"};
+
 // How a language's text is laid out, chosen once per section build from the book's language tag (OPF
 // dc:language). Layout asks the profile instead of testing for "a CJK book" in several places, so a language
 // added or corrected is one entry in TypographyProfile.cpp.
@@ -54,6 +66,7 @@ struct TypographyProfile {
   // The language is written in a script the shaper shapes (the ten Indic scripts, Arabic and Myanmar). Not a layout
   // rule: the reader asks it whether a chapter's build shapes on the heap (InPlaceBuildGate.h).
   bool shapedScript = false;
+  const QuotationMarks* quotationMarks = &kEnglishQuotationMarks;
   // The language's hyphenation patterns, null when it has none.
   const LanguageHyphenator* hyphenator = nullptr;
   // ot::languageTagsFor(the tag): the OpenType language systems a shaped word tries; null: the script's default.

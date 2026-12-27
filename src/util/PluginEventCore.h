@@ -32,7 +32,7 @@ enum class Event : uint8_t {
 };
 inline constexpr size_t kEventCount = static_cast<size_t>(Event::COUNT);
 
-inline constexpr size_t kMaxOutboxBytes = 4 * 1024;    // then the queue is dropped wholesale: its events are stale
+inline constexpr size_t kMaxOutboxBytes = 4 * 1024;    // a queue over this loses its oldest (PluginOutbox.h)
 inline constexpr size_t kMaxEventLine = 512;           // one queued event
 inline constexpr size_t kMaxManifestBytes = 8 * 1024;  // device.json
 inline constexpr size_t kMaxSmallFile = 2 * 1024;      // token, config and <book>.meta.json files

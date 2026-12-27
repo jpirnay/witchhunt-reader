@@ -49,13 +49,14 @@ wait behind the whole novel's layout for everything past its first page (shown m
 `Page::MAX_PAGES_PER_SECTION` stops at 10,000 pages.
 - **Boundaries:** at each heading, and at a line end once a spine reaches a size cap. 64 KB (about 21,000 CJK characters,
   60-70 pages) is a first guess, to tune on a device. The optimizer's own limit is 32 KB.
-  A line that has not ended after twice that is cut between two characters. The last spine ends with the text, as a
-  broken download can be padded with NULs.
+  A line that has not ended after twice that is cut before its next word, or between two characters where no space
+  comes. The last spine ends with the text, as a broken download can be padded with NULs.
 - **The range lives in the href,** `txt/<begin>-<end>.html` (`<end>h` where its first line is a heading, `TxtRange.h`),
   with the same string in the TOC, so the existing href pass matches TOC to spine and `book.bin` keeps its format.
   Of `SpineEntry`'s `zip*` fields only the size is set. `getSpineItemStat` is false for a TXT.
 - **Many spines are fine:** King's Avatar has 1,732, and `spines/<n / 32>/` was built for that. The limit is 8,000
-  (`kMaxSpines` in `TextBook.cpp`), for the heap `buildBookBin` takes on the C3; the last one holds the rest of the text.
+  (`kMaxSpines` in `TextBook.cpp`); the last one holds the rest of the text. It was set for the heap `buildBookBin`
+  took on the C3, which no longer grows with the book: raising it needs a try with a longer one on a reader.
 - **No headings at all:** size-cut spines and one TOC entry, the title. From eight spines on (about 450 KB) the reader's
   fallback for a TOC that names too little lists them as "Section N", unless it is switched off.
 
@@ -298,3 +299,11 @@ browsers' in places: its Big5 takes a lone 0xFF for a character.
 
 - The size cap and the shape rule: first guesses, to set on real files.
 - The converter's limits were set and tried on the same files, few of them novels.
+- **A text with more than 8,000 chapters** (`kMaxSpines` in `TextBook.cpp`, a Markdown file's sections of 64 KB
+  included) has no contents entries after number 8,000: the rest of the file is that one chapter. It is laid out in one
+  piece, stops at 10,000 pages (`Page::MAX_PAGES_PER_SECTION`), and nothing tells the reader. Read from the code; no
+  such file is known, the longest here has 1,732 chapters. The limit stands for the heap of the C3 boards, where
+  `BookMetadataCache::buildBookBin()` keeps an entry a chapter. Next step: once the file has more chapters than that,
+  several of them share a spine item, as a Markdown file's headings do (`TextFormat::headingsShareItems`), so that the
+  number of items stays under the limit and every chapter has its entry. Until then the book could at least say that its
+  contents list is cut.

@@ -8,9 +8,11 @@
 // As in HalStorage.cpp: FsFile is SdFat's here, which the test mounts and writes through.
 #define HAL_STORAGE_IMPL
 #include <BookCache.h>
+#include <FolderWalk.h>
 #include <HalClock.h>
 #include <HalSpiBus.h>
 #include <HalStorage.h>
+#include <HalSystem.h>
 #include <RecordFile.h>
 #include <SDCardManager.h>
 #include <SdFat.h>
@@ -31,6 +33,8 @@
 
 HalSpiBus::Lock::Lock() {}
 HalSpiBus::Lock::~Lock() {}
+
+void HalSystem::feedWatchdog() {}
 
 namespace HalClock {
 bool isSynced() { return false; }
@@ -1150,6 +1154,129 @@ INSTANTIATE_TEST_SUITE_P(Formats, HeldFolderTest, testing::Values(CardFormat::Fa
                          [](const testing::TestParamInfo<CardFormat>& info) {
                            return info.param == CardFormat::Fat ? std::string("Fat") : std::string("ExFat");
                          });
+
+// The power goes in the middle of a folder's rename, and the folder is there by both names. The user takes one for a
+// copy and deletes it, or the firmware clears it away: that must not empty the folder that the other name still shows.
+class TwoNamesTest : public HeldFolderTest {
+ protected:
+  static constexpr const char* kFiles[] = {"one.epub", "two.epub", "sub/three.epub"};
+
+  void makeFolder(const std::string& folder) {
+    ASSERT_TRUE(Storage.mkdir((folder + "/sub").c_str()));
+    for (const char* file : kFiles) write((folder + "/" + file).c_str(), std::string(3000, file[0]));
+  }
+  void folderIsWhole(const std::string& folder) {
+    for (const char* file : kFiles) {
+      EXPECT_TRUE(contents((folder + "/" + file).c_str()) == std::string(3000, file[0])) << folder << "/" << file;
+    }
+  }
+
+  // On FAT the two names are written at once where they share a sector: this puts one between them.
+  void fillASector(const std::string& folder) {
+    for (int i = 0; i < 16; ++i) write((folder + "/filler " + std::to_string(i) + ".txt").c_str(), "f");
+  }
+
+  // Renames `from`, and calls `act` on the card of each cut that left it by both names. The folder it answers with is
+  // whole then, and after another file was written.
+  void cutRename(const std::string& from, const std::string& to, const std::function<std::string()>& act) {
+    Storage.prepareForSleep();  // no handle held open
+    RamCard cut = card_;
+    card_.writeLog.clear();
+    card_.logWrites = true;
+    ASSERT_TRUE(Storage.rename(from.c_str(), to.c_str()));
+    Storage.prepareForSleep();
+    const auto writes = std::move(card_.writeLog);
+    int byBothNames = 0;
+    for (const auto& [sector, bytes] : writes) {
+      cut.writeSector(sector, bytes.data());
+      card_ = cut;
+      ASSERT_TRUE(vol_.begin(&card_));
+      if (!vol_.exists(from.c_str()) || !vol_.exists(to.c_str())) continue;
+      ++byBothNames;
+      const std::string stays = act();
+      write("/written next.bin", std::string(9000, 'n'));
+      folderIsWhole(stays);
+      Storage.prepareForSleep();
+      if (HasFailure()) return;
+    }
+    EXPECT_GT(byBothNames, 0);
+  }
+
+  // As the web File Manager deletes a folder, a slice for each request, and the reader's own browser in one go.
+  static bool deleteFolder(const std::string& path, const bool inSlices) {
+    FolderWalk::Removal removal;
+    int slices = 0;
+    do {
+      removal = FolderWalk::removeTree(
+          path, [](const std::string&, void* sliced) { return sliced == nullptr; },
+          inSlices ? reinterpret_cast<void*>(1) : nullptr);
+    } while (removal == FolderWalk::Removal::More && ++slices < 100);
+    return removal == FolderWalk::Removal::Done;
+  }
+};
+
+TEST_P(TwoNamesTest, DeletingOneKeepsTheBooksUnderTheOther) {
+  ASSERT_TRUE(Storage.mkdir("/books"));
+  makeFolder("/books/Novels");
+  fillASector("/books");
+  for (const bool oldGoes : {true, false}) {
+    for (const bool inSlices : {true, false}) {
+      const RamCard before = card_;
+      const std::string goes = oldGoes ? "/books/Novels" : "/books/Novels 2";
+      const std::string stays = oldGoes ? "/books/Novels 2" : "/books/Novels";
+      cutRename("/books/Novels", "/books/Novels 2", [&] {
+        EXPECT_TRUE(deleteFolder(goes, inSlices));
+        EXPECT_FALSE(vol_.exists(goes.c_str()));
+        return stays;
+      });
+      card_ = before;
+      ASSERT_TRUE(vol_.begin(&card_));
+    }
+  }
+}
+
+// Moved from one folder into another, and then the whole folder that it came from is deleted.
+TEST_P(TwoNamesTest, DeletingTheFolderAroundItKeepsTheBooksWhereTheyWent) {
+  ASSERT_TRUE(Storage.mkdir("/read"));
+  ASSERT_TRUE(Storage.mkdir("/unread"));
+  makeFolder("/unread/Novels");
+  write("/unread/another.epub", "another");
+  cutRename("/unread/Novels", "/read/Novels", [&] {
+    EXPECT_TRUE(deleteFolder("/unread", false));
+    EXPECT_FALSE(vol_.exists("/unread"));
+    return "/read/Novels";
+  });
+}
+
+// BookRelocation::bookMoved() clears what is under the new name before it moves the cache folder there: after a cut
+// that is the folder itself, with the place and the bookmarks. The user renames the book again.
+TEST_P(TwoNamesTest, ABooksFolderIsMovedOverItsOwnSecondName) {
+  makeBookFolders(1);
+  makeFolder(bookFolder(0));
+  fillASector("/.crosspoint");
+  cutRename(bookFolder(0), bookFolder(1), [&] {
+    EXPECT_TRUE(Storage.removeDir(bookFolder(1).c_str()));
+    EXPECT_TRUE(Storage.rename(bookFolder(0).c_str(), bookFolder(1).c_str()));
+    EXPECT_FALSE(vol_.exists(bookFolder(0).c_str()));
+    return bookFolder(1);
+  });
+}
+
+// A folder set aside to be deleted later is a renamed one, too.
+TEST_P(TwoNamesTest, SweepingWhatWasSetAsideKeepsTheFolderThatStayed) {
+  makeBookFolders(1);
+  makeFolder(bookFolder(0));
+  const std::string setAside = std::string("/.crosspoint/") + BookCache::kSetAsideFolder;
+  ASSERT_TRUE(Storage.mkdir(setAside.c_str()));
+  cutRename(bookFolder(0), setAside + "/epub_1", [&] {
+    EXPECT_EQ(BookCache::sweepSetAside("/.crosspoint", 60000), BookCache::Sweep::Done);
+    EXPECT_FALSE(vol_.exists((setAside + "/epub_1").c_str()));
+    return bookFolder(0);
+  });
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, TwoNamesTest, testing::Values(CardFormat::Fat, CardFormat::ExFat),
+                         [](const auto& info) { return info.param == CardFormat::Fat ? "Fat" : "ExFat"; });
 
 // --- A small file rewritten in place (RecordFile) --------------------------------------------------------------------
 

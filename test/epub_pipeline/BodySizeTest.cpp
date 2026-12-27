@@ -280,6 +280,31 @@ TEST_F(BodySizeTest, WithoutRoomForTheRulesItFails) {
   EXPECT_EQ(89, found.pct);
 }
 
+// The rules of a stylesheet over 128 KB are loaded behind the others, which stay without them. They are rules of the
+// book as well: no answer without them on the heap, and a lent region they do not fit is not used for the rules.
+TEST_F(BodySizeTest, WithoutRoomForTheRulesOfALongStylesheetItFails) {
+  std::string css = ".tx { font-size: small }\n";
+  for (int i = 0; i < 1400; ++i) css += ".x" + std::to_string(i) + " { font-weight: bold }\n";
+  css += "/*" + std::string(129 * 1024, '-') + "*/\n";
+  auto epub = book(css, {paragraphs("tx", kProse, 40)});
+  ASSERT_GT(CssParser::CSS_INDEX_BYTES_PER_RULE * 1400, 4096u);
+  epub->getCssParser()->clearCaches(/*evictEverything=*/true);
+  {
+    const HostLargestFreeBlock tight(4096);
+    EXPECT_TRUE(detect(*epub).failed);
+  }
+  EXPECT_EQ(89, detect(*epub).pct);
+  for (size_t kilobytes = 8; kilobytes <= 64; kilobytes += 4) {
+    SCOPED_TRACE(kilobytes);
+    BuildArena lent(kilobytes * 1024);
+    ASSERT_TRUE(lent.valid());
+    const BodySize::Detected found = detect(*epub, &lent);
+    EXPECT_FALSE(found.failed);
+    EXPECT_EQ(89, found.pct);
+    EXPECT_EQ(0u, lent.used());
+  }
+}
+
 // Decided once and kept: record() writes it, read() gives it back, a CSS compiled again forgets it.
 TEST_F(BodySizeTest, KeptUntilTheCssIsCompiledAgain) {
   auto epub = book(".tx { font-size: small }", {paragraphs("tx", kProse, 6)});

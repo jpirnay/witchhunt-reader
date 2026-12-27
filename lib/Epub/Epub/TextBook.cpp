@@ -29,8 +29,9 @@ constexpr size_t kRecordBytes = 4 + 8 + 1;
 // The scan stops here in a file of another encoding, which is refused each time it is opened.
 constexpr uint32_t kSampleBytes = 64 * 1024;
 static_assert(kSampleBytes % kReadBytes == 0, "the scan is asked at the end of a read");
-// For the heap of the C3 boards: BookMetadataCache::buildBookBin() keeps an entry per spine item, and aborts where that
-// does not fit. A first open of 12,000 took 40 KB of heap at its peak in a host test; an X3 has had 43 KB free there.
+// Set for the heap of the C3 boards when BookMetadataCache::buildBookBin() held an entry per spine item: a first open
+// of 12,000 took 40 KB at its peak in a host test. What it holds is the same for a book of any length now, but no
+// longer one has been tried on a reader. The text after the last one belongs to it.
 constexpr uint32_t kMaxSpines = 8000;
 
 // The scan's spines on their way to book.bin: the spine records at once, the headings into a file, as the TOC is
@@ -152,6 +153,17 @@ bool writeToc(const TextFormat& format, const std::string& titlesPath, BookMetad
   return cache.endTocPass() && ok;
 }
 
+// Tried twice: a book whose record is not to be had is scanned and all its chapters are laid out anew, too much for one
+// read the card did not answer.
+bool readRecord(const std::string& path, uint8_t (&record)[kRecordBytes]) {
+  for (int tries = 0; tries < 2; ++tries) {
+    // A plain open: openFileForRead logs the miss of a first open.
+    FsFile file = Storage.open(path.c_str());
+    if (file && file.read(record, sizeof(record)) == static_cast<int>(sizeof(record))) return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 // Tells another file on the same path from the one the cache was built from: size, modify stamp and the format's
@@ -169,18 +181,14 @@ bool TextBook::fingerprint(uint64_t* out) const {
 }
 
 bool TextBook::cacheIsCurrent() {
-  // A plain open: openFileForRead logs the miss of a first open.
-  FsFile file = Storage.open((cachePath_ + kRecordFile).c_str());
-  if (!file) return false;
   uint8_t record[kRecordBytes];
-  const bool read = file.read(record, sizeof(record)) == static_cast<int>(sizeof(record));
-  file.close();
+  if (!readRecord(cachePath_ + kRecordFile, record)) return false;
   uint32_t magic = 0;
   uint64_t recorded = 0;
   uint64_t now = 0;
   memcpy(&magic, record, sizeof(magic));
   memcpy(&recorded, record + 4, sizeof(recorded));
-  if (!read || magic != kRecordMagic) return false;
+  if (magic != kRecordMagic) return false;
   // A file that cannot be read now says nothing against its cache.
   if (fingerprint(&now) && now != recorded) return false;
   formatByte_ = record[12];

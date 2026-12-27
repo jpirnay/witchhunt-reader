@@ -35,6 +35,16 @@ inline void clearBookCacheIfNeeded(const String& path, const BookCache::Keep kee
   clearBookCacheIfNeeded(std::string(path.c_str(), path.length()), keep);
 }
 
+// FileReplace::replace() for a file somebody sends to the card, before the clear above. "Dune.epub" takes the place of
+// "dune.epub", one name on FAT, but what the reader keeps for a book goes by its path as spelled: it goes along to the
+// new spelling (BookRelocation::bookMoved()). It used to stay behind, and the new copy opened at its first page.
+bool replaceBookFile(const std::string& fromPath, const std::string& destPath);
+
+// The two halves of it, for a caller whose file is put in place elsewhere: `path` as the card spells its last name,
+// empty when there is nothing, asked before; and, after, the move from there to `path`.
+std::string spellingOnCard(const std::string& path);
+void bookRespelled(const std::string& before, const std::string& path);
+
 // Removes the file or the folder at `path`, a folder with everything in it, and clears what the reader kept for each
 // book that went. False when something could not be removed: what is left is still there, its caches too.
 bool removeWithBookCaches(const std::string& path, BookCache::Removal removal = BookCache::Removal::Now);
