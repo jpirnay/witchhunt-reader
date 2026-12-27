@@ -542,9 +542,10 @@ class TurnedReader {
       return;
     }
     ASSERT_EQ(target.kind, EpubNavigationTarget::Kind::VisibleOffset);
-    buildUntil(viewportWidth, [&](const Section& s) { return target.placeIn(s).has_value(); });
+    std::optional<int> page;
+    buildUntil(viewportWidth, [&](const Section&) { return (page = target.pageIn(*section)).has_value(); });
     if (::testing::Test::HasFatalFailure()) return;
-    section->currentPage = *target.placeIn(*section);
+    section->currentPage = *page;
     noteLanded();
     target = EpubNavigationTarget::makePage(section->currentPage);
   }
@@ -589,13 +590,14 @@ class TurnedReader {
   }
 
   // The rest of the chapter.
-  void finishSideways() {
+  void finishSideways() { finish(kSidewaysWidth); }
+  void finish(const uint16_t viewportWidth) {
     const int page = section ? section->currentPage : 0;
     if (!section) section = std::make_unique<Section>(epub_, spine_, renderer_);
     const host_clock::Ticking tick(1);
-    while (section->stepSectionBuild(turnedParams(kSidewaysWidth), /*budgetMs=*/1) == Section::BuildStep::More) {
+    while (section->stepSectionBuild(turnedParams(viewportWidth), /*budgetMs=*/1) == Section::BuildStep::More) {
     }
-    ASSERT_TRUE(section->loadSectionFile(turnedParams(kSidewaysWidth)));
+    ASSERT_TRUE(section->loadSectionFile(turnedParams(viewportWidth)));
     section->currentPage = page;
   }
 
@@ -641,7 +643,7 @@ class TurnedReader {
   void noteLanded() {
     landed_.reset();
     if (target.kind == EpubNavigationTarget::Kind::VisibleOffset) {
-      landed_ = {target.visibleOffset, target.picture};
+      landed_ = {target.visibleOffset, target.picture, target.pictureShown};
     } else if (target.awaitsItsText()) {
       landed_ = {target.restoreOffset, target.picture};
     }
@@ -789,6 +791,37 @@ TEST(RelayoutKeepsPlace, AJumpToATextIsSyncedWithNoPageCount) {
   ASSERT_TRUE(toStart.has_value());
   EXPECT_EQ(toStart->page, 0);
   EXPECT_FALSE(EpubNavigationTarget::makePage(3).placeKept(kSpine).has_value()) << "neither a count nor a text";
+}
+
+// A chapter of one page at the size it was laid out in, read on at a larger one: "page 1 of 1" with a text further on
+// went out as the chapter's start. By its text it has its own share, whatever the count.
+TEST(RelayoutKeepsPlace, ATextOnTheFirstPageIsSyncedByItsOwnShare) {
+  using SyncPlace = EpubNavigationTarget::SyncPlace;
+  for (const int count : {0, 1, 2, 40}) {
+    const SyncPlace place = SyncPlace::of(0, count, 600);
+    EXPECT_EQ(place.page, 1) << count;
+    EXPECT_EQ(place.pageCount, 0) << count;
+    EXPECT_EQ(place.text, 600u) << count;
+  }
+  // The chapter's start is its start, and any other page is told as it is.
+  const SyncPlace start = SyncPlace::of(0, 40, 0);
+  EXPECT_EQ(start.page, 0);
+  EXPECT_EQ(start.pageCount, 40);
+  const SyncPlace unknown = SyncPlace::of(0, 40, std::nullopt);
+  EXPECT_EQ(unknown.page, 0);
+  EXPECT_EQ(unknown.pageCount, 40);
+  const SyncPlace later = SyncPlace::of(7, 40, 600);
+  EXPECT_EQ(later.page, 7);
+  EXPECT_EQ(later.pageCount, 40);
+
+  // The same for a page kept while the chapter is laid out anew.
+  auto landed = EpubNavigationTarget::makeVisibleOffset(600, 0);
+  landed.cachedSpineIdx = kSpine;
+  landed.cachedPageCount = 1;
+  const auto kept = landed.placeKept(kSpine);
+  ASSERT_TRUE(kept.has_value());
+  EXPECT_EQ(kept->page, 1);
+  EXPECT_EQ(kept->pageCount, 0);
 }
 
 // Turned on faster than the chapter is laid out: no text is known for that page. Its number stands, unscaled.
@@ -1332,6 +1365,12 @@ TEST(RelayoutKeepsPlace, APictureIsFoundWhereItsPagesAreMore) {
       const auto shown = reader.look(page).pictures;
       upright = std::max(upright, static_cast<int>(shown.size()));
       reader.giveUpLayout();
+      reader.buildSidewaysToTarget();
+      ASSERT_FALSE(HasFatalFailure());
+      EXPECT_TRUE(share(reader.look(reader.section->currentPage).pictures, shown)) << "during the build";
+      reader.giveUpLayout();
+      EXPECT_EQ(reader.loadUpright(), page) << "turned back during the build";
+      reader.giveUpLayout();
       reader.finishSideways();
       ASSERT_FALSE(HasFatalFailure());
       const int sideways = reader.load(kSidewaysWidth);
@@ -1340,6 +1379,35 @@ TEST(RelayoutKeepsPlace, APictureIsFoundWhereItsPagesAreMore) {
       EXPECT_EQ(reader.loadUpright(), page);
     }
     EXPECT_GE(upright, 2) << "the pictures do not share a page: the test says nothing";
+  }
+}
+
+// And from the narrow page, which has more of them, to the wide one.
+TEST(RelayoutKeepsPlace, APictureIsFoundOnTheWayBack) {
+  TurnedReader reader(picturedBook("wide_pictures_back", "TWWWWWWWWT"), 0);
+  reader.giveUpLayout();
+  reader.finishSideways();
+  ASSERT_FALSE(HasFatalFailure());
+  reader.load(kSidewaysWidth);
+  const auto pages = picturePages(reader);
+  ASSERT_GE(pages.size(), 2u);
+  for (const int page : pages) {
+    SCOPED_TRACE("page " + std::to_string(page));
+    reader.goTo(page);
+    const auto shown = reader.look(page).pictures;
+    reader.giveUpLayout();
+    reader.buildToTarget(kUprightWidth);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_TRUE(share(reader.look(reader.section->currentPage).pictures, shown)) << "during the build";
+    reader.giveUpLayout();
+    EXPECT_EQ(reader.load(kSidewaysWidth), page) << "turned back during the build";
+    reader.giveUpLayout();
+    reader.finish(kUprightWidth);
+    ASSERT_FALSE(HasFatalFailure());
+    const int upright = reader.loadUpright();
+    EXPECT_TRUE(share(reader.look(upright).pictures, shown)) << "laid out";
+    reader.giveUpLayout();
+    EXPECT_EQ(reader.load(kSidewaysWidth), page) << "turned back";
   }
 }
 

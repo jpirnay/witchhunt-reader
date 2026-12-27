@@ -74,6 +74,10 @@ class ZipFile {
     FileStatSlim stat() const { return {method, compressedSize, uncompressedSize, localHeaderOffset}; }
   };
 
+  // What a lookup by name found out. Unreadable: the card, or the memory, did not let it look, twice over. That says
+  // nothing about the archive, so nobody keeps an answer made from it.
+  enum class Lookup : uint8_t { Found, NotThere, Unreadable };
+
   // A few entries' stats a caller noted during a walk it made anyway (contentFingerprint's
   // visitor), which loadFileStatSlim answers from before it walks (seedKnownEntries). Exact names
   // only, up to CAPACITY of them in NAME_BYTES of names: about 1.3 KB, for the handful of package
@@ -181,7 +185,9 @@ class ZipFile {
   const KnownEntries* knownEntries_ = nullptr;
 
   long getDataOffset(const FileStatSlim& fileStat);
-  bool loadZipDetails();
+  bool loadZipDetails() { return findDirectory() == Lookup::Found; }
+  Lookup findDirectory();  // the end record, into zipDetails; NotThere: this is no ZIP archive
+  Lookup lookUpOnce(const char* filename, FileStatSlim* fileStat);
   // Turns the central-directory stat of an entry of a registered protected archive into the one
   // callers see (METHOD_ENCRYPTED). A no-op while no archive is registered.
   void applyProtection(FileStatSlim* stat) const;
@@ -215,8 +221,13 @@ class ZipFile {
   // Look up a single entry's stat by scanning the central directory sequentially, from just past
   // the previous match (wrapping once), through a read window: 4 KB from the lookup scratch when
   // it has room, else 1 KB of heap, else straight from the file. Names compare in place (slashes
-  // normalised, case ignored as a fallback); nothing is allocated per entry.
-  bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat);
+  // normalised, case ignored as a fallback); nothing is allocated per entry. A look the card did not
+  // answer is made once more.
+  Lookup lookUp(const char* filename, FileStatSlim* fileStat);
+  // For a caller that keeps nothing of a "no": lookUp() == Found.
+  bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
+    return lookUp(filename, fileStat) == Lookup::Found;
+  }
   // A region lookups by name may take their window from, a block at a time, released before
   // they return. For a caller holding a lent region (first-open indexing); null by default.
   void setLookupScratch(BuildArena* scratch) { lookupScratch_ = scratch; }
@@ -372,7 +383,7 @@ class ZipFile {
   // a dozen card calls per entry, if the heap refuses the window), names in a 256-byte
   // stack buffer. Safe for large EPUBs (3000+ entries) where loadAllFileStatSlims()
   // would OOM. Callback signature: void(std::string_view filename); the view is valid
-  // for the call only.
+  // for the call only. False when that was not every name.
   template <typename F>
   bool streamCentralDirectoryNames(F&& callback) {
     using Callback = std::remove_reference_t<F>;

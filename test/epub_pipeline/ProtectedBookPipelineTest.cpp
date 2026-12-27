@@ -42,6 +42,7 @@ class ProtectedBookPipelineTest : public testing::Test {
     Storage.setCacheKeySource(book_protection::cacheFolderKey);  // as main.cpp installs it
   }
   void TearDown() override {
+    HalFile::badFrom = HalFile::badTo = -1;
     ZipFile::unprotect(book_);
     Storage.setCacheKeySource(nullptr);
     fs::remove_all(work_);
@@ -92,6 +93,31 @@ class ProtectedBookPipelineTest : public testing::Test {
     Epub epub(book_, (work_ / "cache").string());
     EXPECT_FALSE(epub.load(true));
     return epub.protectionResult();
+  }
+
+  // A comment of `length` bytes at the end of the book's archive, which had none.
+  void addArchiveComment(const uint16_t length) const {
+    std::fstream book(book_, std::ios::binary | std::ios::in | std::ios::out);
+    book.seekp(-2, std::ios::end);
+    const char size[2] = {static_cast<char>(length & 0xff), static_cast<char>(length >> 8)};
+    book.write(size, sizeof(size));
+    book << std::string(length, 'c');
+    ASSERT_TRUE(book.good());
+  }
+
+  // The card does not read the first byte of the archive's directory, and then it does.
+  void waitsForItsDirectory() {
+    {
+      ZipFile zip(book_);
+      ASSERT_NE(zip.loadDetails(), nullptr);
+      HalFile::badFrom = zip.details().centralDirOffset;
+      HalFile::badTo = HalFile::badFrom + 1;
+    }
+    EXPECT_EQ(openResult(), book_protection::OpenResult::Unreadable);
+    HalFile::badFrom = HalFile::badTo = -1;
+    Epub epub(book_, (work_ / "cache").string());
+    EXPECT_TRUE(epub.load(true));
+    EXPECT_EQ(epub.protectionResult(), book_protection::OpenResult::Protected);
   }
 
   fs::path work_;
@@ -223,6 +249,21 @@ TEST_F(ProtectedBookPipelineTest, AFolderWithoutItsKeyOpensNothing) {
   EXPECT_FALSE(Storage.openFileForWrite("TEST", (folder / "progress.bin").string(), file));
   Storage.setCacheKeySource(book_protection::cacheFolderKey);
   EXPECT_TRUE(Storage.openFileForRead("TEST", (folder / "book.bin").string(), file));
+}
+
+// A card that does not give the archive's directory does not say that the book is protected either. Taken for a plain
+// one, it was laid out from its ciphertext, at that open and, by the note made of it, at every later one.
+TEST_F(ProtectedBookPipelineTest, WithADirectoryTheCardDoesNotGiveItWaits) {
+  protect(FIXTURE_EPUB);
+  waitsForItsDirectory();
+}
+
+// The book's directory lies within the last 4 KB, where the reader looks for its end: there the end is not found
+// either. Behind a comment it begins ahead of them, and only the walk through it meets the bad place.
+TEST_F(ProtectedBookPipelineTest, WithADirectoryTheCardCutsShortItWaits) {
+  protect(FIXTURE_EPUB);
+  addArchiveComment(3000);
+  waitsForItsDirectory();
 }
 
 TEST_F(ProtectedBookPipelineTest, WithoutItsKeyItDoesNotOpen) {

@@ -549,6 +549,23 @@ void setVersionByte(const fs::path& file, const char version) {
 const char* const kCffBookCss =
     "@font-face { font-family: Body; src: url(../Fonts/b.otf); }\np { font-family: Body; "
     "font-style: italic }\n";
+
+// Leaves the book as an older firmware did that found no family in it: its caches are of older versions too.
+void examinedAsNoneBefore(const Epub& epub, const char fontsVersion) {
+  const fs::path cache = epub.getCachePath();
+  const char old = static_cast<char>(CssParser::CSS_CACHE_VERSION - 1);
+  setVersionByte(cache / "fonts.bin", fontsVersion);
+  {
+    std::string bytes = readFile(cache / "fonts.bin");
+    bytes[1] = 0;  // None
+    std::ofstream out(cache / "fonts.bin", std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  }
+  fs::remove_all(fs::path(BookFonts::familyDir(epub.getCachePath())));
+  setVersionByte(cache / "book.bin", 1);
+  setVersionByte(cache / "css_rules.cache", old);
+  setVersionByte(cache / "css_fonts.bin", old);
+}
 }  // namespace
 
 // An upgrade that changes the book cache and the CSS cache versions: the book as an older firmware left it.
@@ -582,20 +599,24 @@ TEST_F(BookFontsTest, AStaleCssCacheNeedsFirstOpenIndexing) {
 TEST_F(BookFontsTest, ABookExaminedByAnOlderFirmwareGetsItsCffFontAfterTheUpgrade) {
   const auto first = book(kCffBookCss, {"<body><p>Body text.</p></body>"}, {{"OEBPS/Fonts/b.otf", "font/otf", kCff}});
   ASSERT_EQ(BookFonts::State::Family, BookFonts::prepare(*first, nullptr));
-  const fs::path cache = first->getCachePath();
-  const char old = static_cast<char>(CssParser::CSS_CACHE_VERSION - 1);
-  setVersionByte(cache / "fonts.bin", 5);
-  {
-    std::string bytes = readFile(cache / "fonts.bin");
-    bytes[1] = 0;  // None
-    std::ofstream out(cache / "fonts.bin", std::ios::binary | std::ios::trunc);
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-  }
-  fs::remove_all(fs::path(BookFonts::familyDir(first->getCachePath())));
-  setVersionByte(cache / "book.bin", 1);
-  setVersionByte(cache / "css_rules.cache", old);
-  setVersionByte(cache / "css_fonts.bin", old);
+  examinedAsNoneBefore(*first, 5);
   ASSERT_EQ(BookFonts::State::Pending, BookFonts::read(first->getCachePath()));
+
+  Epub again(first->getPath(), (work / "cache").string());
+  ASSERT_TRUE(again.load(true));
+  again.setupCacheDir();
+  EXPECT_EQ(BookFonts::State::Family, BookFonts::prepare(again, nullptr));
+  EXPECT_EQ(kCff, readFile(fs::path(BookFonts::familyDir(again.getCachePath())) / "0.ttf"));
+}
+
+// Up to 2.60.0-rc.2 a stylesheet over 128 KB was left out, and with it the book's font: "no family" was the answer,
+// and must not outlive the version that reads the sheet.
+TEST_F(BookFontsTest, ABookExaminedWithoutItsLongStylesheetGetsItsFontAfterTheUpgrade) {
+  const auto first = book(kCffBookCss + ("/*" + std::string(129 * 1024, '-') + "*/\n"),
+                          {"<body><p>Body text.</p></body>"}, {{"OEBPS/Fonts/b.otf", "font/otf", kCff}});
+  ASSERT_EQ(BookFonts::State::Family, BookFonts::prepare(*first, nullptr));
+  examinedAsNoneBefore(*first, 7);
+  EXPECT_EQ(BookFonts::State::Pending, BookFonts::read(first->getCachePath()));  // what the open asks before it loads
 
   Epub again(first->getPath(), (work / "cache").string());
   ASSERT_TRUE(again.load(true));
