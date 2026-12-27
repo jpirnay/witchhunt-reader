@@ -340,6 +340,11 @@ every board, when the panel gets a cleaning refresh (`lib/GfxRenderer/RefreshPol
     `notePicture()` (Home's cover buffer, the carousel's frame cache).
   - It follows the "Refresh after image pages" setting (`setCleanAfterPictures()`, set by the render pass), which is
     off by default where a HALF flashes black (the Picco), and it does not depend on Refresh Frequency.
+- **A panel at rest (X3).** After heavy use a full sync lasts only if the panel has rested before it (#1180). So after
+  30 refreshes with no 15-minute rest between them, and then 15 minutes without one, `refreshRestedPanel()` (`main.cpp`)
+  shows the screen on top again with one full sync (`src/PanelRest.h`). The minute tick counts neither as use nor
+  against the rest. Only where `HalCapabilities::panelNeedsHalfRefreshSettle()` holds, and only with Thorough full
+  refresh on. Design: `docs/superpowers/specs/2026-12-26-x3-rest-refresh-design.md`.
 - **Frames that may not pay.** Popups and the busy indicator ship under a `GfxRenderer::CheckpointHold`, and a mode
   armed with `setNextDisplayRefreshMode()` ships as asked. Neither uses up a pending checkpoint, so the screen's own
   first frame pays.
