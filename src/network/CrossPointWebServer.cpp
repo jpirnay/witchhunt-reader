@@ -978,13 +978,19 @@ void CrossPointWebServer::handleStatsApi() const {
   ChunkedResponse response(server.get());
   ChunkedPrint out(response);
   // The 200 goes out only once the history is open and its buffers are allocated, so a failure
-  // still reaches the browser as one.
-  const auto result = READING_STATS.writeDashboard(out, currentLocalDayIndex(), [this] {
+  // still reaches the browser as one. A card error after that breaks the answer off.
+  bool started = false;
+  const auto result = READING_STATS.writeDashboard(out, currentLocalDayIndex(), [this, &started] {
+    started = true;
     server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     server->send(200, "application/json", "");
   });
   if (result != ReadingStatsStore::ReadResult::Ok) {
-    server->send(500, "application/json", "{\"error\":\"Reading stats could not be read\"}");
+    if (started) {
+      response.fail();
+    } else {
+      server->send(500, "application/json", "{\"error\":\"Reading stats could not be read\"}");
+    }
     return;
   }
   response.finish();
@@ -1098,15 +1104,21 @@ void CrossPointWebServer::handleStatsExport() const {
   }
   ChunkedResponse response(server.get());
   ChunkedPrint out(response);
-  // As for the dashboard: the headers only once nothing can fail, or the browser would save a
-  // truncated backup as if it were whole.
-  const auto result = READING_STATS.writeExport(out, [this] {
+  // As for the dashboard. Finished in the ordinary way after a card error, the browser would save a
+  // backup without some of the books as if it were whole.
+  bool started = false;
+  const auto result = READING_STATS.writeExport(out, [this, &started] {
+    started = true;
     server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     server->sendHeader("Content-Disposition", "attachment; filename=\"reading-stats.json\"");
     server->send(200, "application/json", "");
   });
   if (result != ReadingStatsStore::ReadResult::Ok) {
-    server->send(500, "application/json", "{}");
+    if (started) {
+      response.fail();
+    } else {
+      server->send(500, "application/json", "{}");
+    }
     return;
   }
   response.finish();

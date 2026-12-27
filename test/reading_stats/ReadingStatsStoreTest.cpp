@@ -787,6 +787,60 @@ TEST_F(StoreTest, DamagedSlotKeepsItsDirectoryFiguresUntilTheNextSession) {
   EXPECT_EQ(query.book.totalSeconds, 660u);
 }
 
+// The backup is needed when the history is gone: one that lacks a book's title, sessions and days and looks whole is
+// found out too late. The handler breaks the download off instead.
+TEST_F(StoreTest, WebPayloadsSayWhenABooksRecordDidNotRead) {
+  ReadingStatsStore store(path_, legacy_);
+  ASSERT_NO_FATAL_FAILURE(twoBooks(store));
+  bool started = false;
+  StringPrint backup;
+  StringPrint dashboard;
+
+  HalFile::failReadsFrom = static_cast<long>(ReadingStatsSlotFile::kSlotsOffset);
+  const ReadResult exported = store.writeExport(backup, [&] { started = true; });
+  const ReadResult shown = store.writeDashboard(dashboard, 0);
+  HalFile::failReadsFrom = -1;
+
+  EXPECT_EQ(exported, ReadResult::IoError);
+  EXPECT_TRUE(started);  // the 200 is out by then
+  EXPECT_NE(backup.text.substr(backup.text.size() - 2), "]}");
+  EXPECT_EQ(shown, ReadResult::IoError);
+}
+
+TEST_F(StoreTest, OneFailedReadDoesNotCostTheBackup) {
+  ReadingStatsStore store(path_, legacy_);
+  ASSERT_NO_FATAL_FAILURE(twoBooks(store));
+  StringPrint before;
+  ASSERT_EQ(store.writeExport(before), ReadResult::Ok);
+  StringPrint after;
+
+  HalFile::failOneReadFrom = static_cast<long>(ReadingStatsSlotFile::kSlotsOffset);
+  const ReadResult result = store.writeExport(after);
+  const bool failed = HalFile::failOneReadFrom == -1;  // it turned itself off, so a read did fail
+  HalFile::failOneReadFrom = -1;
+
+  EXPECT_TRUE(failed);
+  EXPECT_EQ(result, ReadResult::Ok);
+  EXPECT_EQ(after.text, before.text);
+}
+
+// A record that is damaged for good does not read better next time: without its book's figures from the directory there
+// would never be a backup of the others again.
+TEST_F(StoreTest, ExportGoesOnPastADamagedRecord) {
+  ReadingStatsStore store(path_, legacy_);
+  ASSERT_NO_FATAL_FAILURE(twoBooks(store));
+  std::string bytes = readBytes(path_);
+  bytes[ReadingStatsSlotFile::kSlotsOffset + 100] ^= 0x01;
+  writeBytes(path_, bytes);
+  StringPrint out;
+
+  EXPECT_EQ(store.writeExport(out), ReadResult::Ok);
+
+  EXPECT_NE(out.text.find(id(1)), std::string::npos);
+  EXPECT_NE(out.text.find(id(2)), std::string::npos);
+  EXPECT_EQ(out.text.substr(out.text.size() - 2), "]}");
+}
+
 TEST_F(StoreTest, WebPayloadsStartOnlyOnceTheHistoryIsOpen) {
   {
     ReadingStatsStore store(path_, legacy_);
