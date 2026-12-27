@@ -199,7 +199,7 @@ The firmware then runs on what the area's consumers do without it (the backends 
   Full install from the web flasher (its address and QR code) is strongly recommended; the SD card keeps everything.
   `state.json`'s `flashLayoutNoticeFor` remembers the layout it was shown for (the partition's KB plus 1), so a
   different layout later shows it again. Its strings are English only: the notice must read even when the language
-  pack cannot be loaded, which is likely on such a board, and the Cyrillic packs are within 2 KB of the slot's 15-bit
+  pack cannot be loaded, which is likely on such a board, and the longest packs are within 2 KB of the slot's 15-bit
   offsets;
 - System Information's Flash section, an "Emergency mode" row;
 - the web flasher, when it reads such a table from an X3 or X4 (`flasher/lib.js`, `layoutNote()`): the notice's
