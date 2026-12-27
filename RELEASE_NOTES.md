@@ -335,8 +335,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A power cut while Optimize or the text converter replaces a book** no longer makes it vanish from the lists (#1409). It
   was on the card only as `.bak`; now the next start gives it its name back.
 - **Optimize keeps pictures with unusual names** (#1433), such as `zwei Bild.jpg`, and both of `x.png` and `x.jpg`. They
-  were missing from the optimized book. One optimized before is not repaired: optimize the original again, which lies
-  beside it with `.bak` behind its name, or on your computer if you optimized it while uploading.
+  were missing from the optimized book. One optimized before is not repaired. In the File Manager, rename it, for example
+  to `Book.epub.old`, take `.bak` off the name of the original beside it, and optimize that one again: your place and your
+  bookmarks stay. Deleting the book would delete them too. If you optimized it while uploading, the original is on your
+  computer.
 - **An upload never replaces a file without asking** (#1395). When the reader could not list the folder, the web page sent
   the file over the one on the card.
 - **A list of files that breaks off** is reported as an error, on the web page and over WebDAV (#1395). It looked complete,
