@@ -19,6 +19,7 @@
 #include <UnreadPlace.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -121,8 +122,15 @@ class RamCard final : public FsBlockDeviceInterface {
   bool writeSector(const Sector_t sector, const uint8_t* src) override {
     const size_t number = writes_++;
     if (sector >= sectors_ || (number >= failWrite && number - failWrite < failCount)) return false;
-    memcpy(data_[sector].data(), src, 512);
-    if (logWrites) writeLog.emplace_back(sector, data_[sector]);
+    std::array<uint8_t, 512> bytes;
+    memcpy(bytes.data(), src, bytes.size());
+    if (logWrites) writeLog.emplace_back(sector, bytes);
+    // A sector never written reads as zeros: most of a FAT32 table is that, and the tests copy the card often.
+    if (std::all_of(bytes.begin(), bytes.end(), [](const uint8_t b) { return b == 0; })) {
+      data_.erase(sector);
+    } else {
+      data_[sector] = bytes;
+    }
     return true;
   }
   bool writeSectors(const Sector_t sector, const uint8_t* src, const size_t count) override {
@@ -630,13 +638,14 @@ TEST_F(CacheCipherStorageTest, ARemovedMarkerIsForgotten) {
 
 // --- The held folder (HeldFolder, HalStorage.cpp) ------------------------------------------------------------------
 
-enum class CardFormat : uint8_t { Fat, ExFat };
+enum class CardFormat : uint8_t { Fat, Fat32, ExFat };
 
 // On FAT (FAT16 at this card's 64 MB) and on exFAT, whose handles keep a folder's length.
 class HeldFolderTest : public HalStorageTest, public testing::WithParamInterface<CardFormat> {
  protected:
   bool formatCard(uint8_t* buffer) override {
-    if (GetParam() == CardFormat::Fat) return HalStorageTest::formatCard(buffer);
+    if (GetParam() == CardFormat::Fat32) card_.setSectorCount(0x800000);  // 4 GB; SdFat formats no 2 GB as FAT32
+    if (GetParam() != CardFormat::ExFat) return HalStorageTest::formatCard(buffer);
     card_.setSectorCount(0x100000);  // 512 MB, the least SdFat formats as exFAT
     ExFatFormatter formatter;
     return formatter.format(&card_, buffer, nullptr);
@@ -1357,6 +1366,17 @@ TEST_P(TwoNamesTest, ACardErrorDoesNotEmptyTheFolderThatStays) {
   EXPECT_GT(refused, 1000u);
 }
 
+// The longest names a card has are 255 characters, three bytes each in UTF-8 for these.
+TEST_P(TwoNamesTest, AFolderGoesWithTheLongestNamesInIt) {
+  std::string longest;
+  for (int i = 0; i < 250; ++i) longest += "\xE6\x9C\xAC";
+  ASSERT_TRUE(Storage.mkdir(("/shelf/" + longest).c_str()));
+  write(("/shelf/" + longest + "/" + longest + ".txt").c_str(), "text");
+  write("/shelf/after it.txt", "text");
+  EXPECT_TRUE(Storage.removeDir("/shelf"));
+  EXPECT_FALSE(vol_.exists("/shelf"));
+}
+
 // Any other folder has its files to lose: refused a read or a write, its removal is done or can be asked for again.
 TEST_P(TwoNamesTest, AFolderWithOneNameIsRemovedAllTheSame) {
   const std::string folder = "/.crosspoint/library";
@@ -1390,8 +1410,12 @@ TEST_P(TwoNamesTest, AFolderWithOneNameIsRemovedAllTheSame) {
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(Formats, TwoNamesTest, testing::Values(CardFormat::Fat, CardFormat::ExFat),
-                         [](const auto& info) { return info.param == CardFormat::Fat ? "Fat" : "ExFat"; });
+INSTANTIATE_TEST_SUITE_P(Formats, TwoNamesTest, testing::Values(CardFormat::Fat, CardFormat::Fat32, CardFormat::ExFat),
+                         [](const auto& info) {
+                           return info.param == CardFormat::Fat     ? "Fat"
+                                  : info.param == CardFormat::Fat32 ? "Fat32"
+                                                                    : "ExFat";
+                         });
 
 // --- A small file rewritten in place (RecordFile) --------------------------------------------------------------------
 

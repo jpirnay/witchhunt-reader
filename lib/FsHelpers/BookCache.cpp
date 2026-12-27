@@ -116,6 +116,8 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
     return false;
   }
 
+  // Not asked whether this folder has another name since a cut rename (HalStorage::removeFolder()): that would be the
+  // same book's, moved, and what goes here is made again at its next open or is what the reader asked to forget.
   char name[128];
   bool allRemoved = true;
   bool anyKept = false;

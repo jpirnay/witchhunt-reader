@@ -6,6 +6,7 @@
 #include <HalCapabilities.h>
 #include <HalClock.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <SDCardManager.h>
 #include <SdFat.h>
 #if FREEINK_CAP_USB_MSC
@@ -1157,9 +1158,9 @@ FolderRemoval removeOpenFolder(FsFile& folder) {
   return folder.getError() == 0 ? FolderRemoval::NotEmpty : FolderRemoval::Failed;
 }
 
-// Removes the folder at `path` with everything in it. `name` is a buffer for the names in it, one for the whole tree.
-// Not SDCardManager::removeDir(): that deletes the files of a folder inside without asking whether another name has
-// them.
+// Removes the folder at `path` with everything in it. `name` is a buffer for the names in it, one for the whole tree
+// and long enough for any. Not SDCardManager::removeDir(): that deletes the files of a folder inside without asking
+// whether another name has them.
 bool removeTree(std::string& path, char* name, const size_t nameSize) {
   FsFile folder = SDCard.open(path.c_str(), O_RDONLY);
   const FolderRemoval removal = removeOpenFolder(folder);
@@ -1167,7 +1168,7 @@ bool removeTree(std::string& path, char* name, const size_t nameSize) {
   folder.rewind();
   const size_t end = path.size();
   for (FsFile entry = folder.openNextFile(); entry; entry = folder.openNextFile()) {
-    // A name longer than the buffer comes back empty, and "<folder>/" would be this folder again.
+    // A name the card did not give comes back empty, and "<folder>/" would be this folder again.
     if (entry.getName(name, nameSize) == 0) return false;
     const bool isFolder = entry.isDirectory();
     entry.close();
@@ -1279,9 +1280,14 @@ bool HalStorage::removeDir(const char* path) {
   StorageLock lock;
   cipherFolders_.forget(path);
   heldFolder.forget();
+  constexpr size_t kNameBytes = 768;  // for any name: up to 255 UTF-16 units, three bytes each in UTF-8
+  const auto name = makeUniqueNoThrow<char[]>(kNameBytes);
+  if (!name) {
+    LOG_ERR("SD", "OOM: %u byte name buffer to remove %s", static_cast<unsigned>(kNameBytes), path);
+    return false;
+  }
   std::string at = path;
-  char name[128];
-  return removeTree(at, name, sizeof(name));
+  return removeTree(at, name.get(), kNameBytes);
 }
 
 bool HalStorage::copyFile(const char* moduleName, const std::string& srcPath, const char* dstPath) {

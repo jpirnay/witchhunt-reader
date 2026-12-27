@@ -38,3 +38,20 @@ folders recursively and lets the file browsers delete dot entries.
 - Leave both as they are.
 
 matcha-reader #186, Eszter Schuffert (eszter007).
+
+## A folder that had two names after a cut rename: what its deletion leaves
+
+**Open, rare.** A power cut in the middle of a rename can leave a folder by two names, which both show its files.
+Deleting one takes that name and leaves the files to the other (`HalStorage::removeFolder()`,
+`scripts/sdfat_patches/0005` and `0006`). Two things are left:
+
+- The name that stays keeps the mark that it has a second one. Deleted later, it goes as a name, too: the space of its
+  files stays in use until the card is checked on a computer, and the cache folders of its books stay
+  (`FolderWalk::removeTree()` names no file it did not delete).
+- The Dictionary page deletes a dictionary's folder file by file (`DictionaryPage.html`, `deleteTree()`) and does not
+  ask for the folder first. By the other name the dictionary is then empty.
+
+**Next step.** For the first, look for the other name when a marked folder is to be deleted: an entry with the same
+first cluster. With none, the mark goes and the folder is one like any other. That reads every folder of the card, but
+only after such a cut. For the second, send the folder alone to `/delete` before its files: the answer "folder not
+empty" says that they are its own.
