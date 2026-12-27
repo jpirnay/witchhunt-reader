@@ -20,10 +20,11 @@ namespace {
 
 constexpr const char* ENCRYPTION_XML = "META-INF/encryption.xml";
 constexpr uint32_t MANIFEST_MAGIC = 0x31525057;  // "WPR1"
-constexpr uint16_t MANIFEST_VERSION = 1;
-// A record that says the book is plain. Version 1 was also written when the card did not give the archive's directory,
-// and the book was then laid out from its ciphertext for good: one is taken for missing, and the book asked again.
-constexpr uint16_t PLAIN_MANIFEST_VERSION = 2;
+// Version 1 is taken for missing, and the book asked again. One that says the book is plain was also written when the
+// card did not give the archive's directory, and the book was then laid out from its ciphertext for good. One of a
+// protected book lacks the entries whose names have their escapes in the archive.
+constexpr uint16_t MANIFEST_VERSION = 2;
+constexpr uint16_t OLDER_MANIFEST_VERSION = 1;
 constexpr uint32_t MAX_RUNS = 16;
 constexpr uint8_t FLAG_DEFLATED = 1;
 constexpr uint8_t FLAG_SIZE_KNOWN = 2;
@@ -151,17 +152,26 @@ struct RunWalk {
 
 void noteEntry(void* ctx, const std::string_view name, const ZipFile::FileStatSlim& stat) {
   auto* walk = static_cast<RunWalk*>(ctx);
-  Pending key{};
-  const auto target = ZipFile::StatTarget::named(name);
-  key.hash = target.hash;
-  key.len = target.len;
-  for (Pending* it = std::lower_bound(walk->begin, walk->end, key, byName);
-       it != walk->end && it->hash == key.hash && it->len == key.len; ++it) {
-    // A zip entry stored in another way (deflated by the archive) cannot be decrypted: ZipFile
-    // refuses it when read (ENCRYPTED_UNREADABLE), so it is kept, never measured.
-    it->localHeaderOffset = stat.localHeaderOffset;
-    it->compressedSize = stat.method == 0 ? stat.compressedSize : 0;
-  }
+  const auto note = [&](const ZipFile::StatTarget& target, const bool veryName) {
+    Pending key{};
+    key.hash = target.hash;
+    key.len = target.len;
+    bool listed = false;
+    for (Pending* it = std::lower_bound(walk->begin, walk->end, key, byName);
+         it != walk->end && it->hash == key.hash && it->len == key.len; ++it) {
+      listed = true;
+      if (!veryName && it->localHeaderOffset != 0) continue;
+      // A zip entry stored in another way (deflated by the archive) cannot be decrypted: ZipFile
+      // refuses it when read (ENCRYPTED_UNREADABLE), so it is kept, never measured.
+      it->localHeaderOffset = stat.localHeaderOffset;
+      it->compressedSize = stat.method == 0 ? stat.compressedSize : 0;
+    }
+    return listed;
+  };
+  if (note(ZipFile::StatTarget::named(name), true)) return;
+  // ZipFile finds an entry by what its escapes stand for when none has the very name. One not known as encrypted would
+  // be shown as its ciphertext.
+  if (const auto unescaped = ZipFile::StatTarget::unescaped(name)) note(*unescaped, false);
 }
 
 // A protection holding only the key: lets the build decrypt the stats it makes itself.
@@ -306,7 +316,7 @@ ManifestStatus writePlain(const std::string& manifestPath, const uint64_t finger
   const std::string tmpPath = manifestPath + ".tmp";
   HalFile out;
   if (!Storage.openFileForWrite("PRT", tmpPath, out)) return ManifestStatus::Failed;
-  const Header header{MANIFEST_MAGIC, PLAIN_MANIFEST_VERSION, 0, fingerprint, 0, 0};
+  const Header header{MANIFEST_MAGIC, MANIFEST_VERSION, 0, fingerprint, 0, 0};
   const bool ok = writeAll(out, &header, sizeof(header));
   out.close();
   if (ok && (!Storage.exists(manifestPath.c_str()) || Storage.remove(manifestPath.c_str())) &&
@@ -323,7 +333,8 @@ class ManifestProtection final : public ZipFile::Protection {
  public:
   ~ManifestProtection() override { memset(key_, 0, sizeof(key_)); }
 
-  ManifestStatus open(const std::string& path, const uint64_t fingerprint, const uint8_t* key, const size_t keyLen) {
+  ManifestStatus open(const std::string& path, const uint64_t fingerprint, const uint8_t* key, const size_t keyLen,
+                      const bool older) {
     if (!Storage.exists(path.c_str())) return ManifestStatus::Missing;
     if (!Storage.openFileForRead("PRT", path, file_)) {
       // Gone since: an enciphered cache folder removes a file of it that is not its own (HalStorage), damaged as a
@@ -332,10 +343,11 @@ class ManifestProtection final : public ZipFile::Protection {
     }
     Header header{};
     if (file_.read(&header, sizeof(header)) != static_cast<int>(sizeof(header)) || header.magic != MANIFEST_MAGIC ||
-        header.version != (header.cipherBits == 0 ? PLAIN_MANIFEST_VERSION : MANIFEST_VERSION) ||
         header.fingerprint != fingerprint || header.runs > MAX_RUNS) {
       return ManifestStatus::Missing;
     }
+    const bool olderOne = header.version == OLDER_MANIFEST_VERSION && header.cipherBits != 0;
+    if (header.version != MANIFEST_VERSION && !(older && olderOne)) return ManifestStatus::Missing;
     if (header.cipherBits == 0) return ManifestStatus::Plain;
     if (keyLen * 8 != header.cipherBits) {
       LOG_ERR("PRT", "A %u-bit key for a book encrypted with %u bits", static_cast<unsigned>(keyLen * 8),
@@ -523,10 +535,10 @@ ManifestStatus buildManifest(const std::string& epubPath, const uint64_t fingerp
 }
 
 ManifestStatus openManifest(const std::string& manifestPath, const uint64_t fingerprint, const uint8_t* key,
-                            const size_t keyLen, std::unique_ptr<ZipFile::Protection>* out) {
+                            const size_t keyLen, std::unique_ptr<ZipFile::Protection>* out, const bool older) {
   auto protection = makeUniqueNoThrow<ManifestProtection>();
   if (!protection) return ManifestStatus::Failed;
-  const ManifestStatus status = protection->open(manifestPath, fingerprint, key, keyLen);
+  const ManifestStatus status = protection->open(manifestPath, fingerprint, key, keyLen, older);
   if (status == ManifestStatus::Protected) *out = std::move(protection);
   return status;
 }

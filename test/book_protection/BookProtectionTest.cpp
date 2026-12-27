@@ -207,6 +207,43 @@ TEST_F(BookProtectionTest, AnEncryptedEntryKeepsThePercentSignOfItsName) {
   EXPECT_EQ(readAll(zip, "OEBPS/5%2g %.xhtml"), css_.plain);
 }
 
+// Some books have the escapes of their names in the archive too. ZipFile finds such an entry by the name they stand
+// for, so it has to be known as encrypted.
+TEST_F(BookProtectionTest, AnEncryptedEntryMayHaveItsNameInEscapes) {
+  writeBook({{"mimetype", "application/epub+zip"},
+             {"META-INF/encryption.xml", encryptionXml({{"My%20Book/chapter%20one.xhtml", kAes128},
+                                                        {"My%20Book/small.xhtml", kAes128},
+                                                        {"My%20Book/Gr%C3%B6%C3%9Fe.jpg", kAes128}})},
+             {"My%20Book/chapter%20one.xhtml", encryptAes(big_.stream, key_)},
+             {"My%20Book/small.xhtml", encryptAes(small_.stream, key_)},
+             {"My%20Book/Gr%c3%b6%c3%9fe.jpg", encryptAes(other_.stream, key_)}});
+  ASSERT_EQ(build(key_), ManifestStatus::Protected);
+  attach(key_);
+  ZipFile zip(book_);
+  EXPECT_EQ(readAll(zip, "My Book/chapter one.xhtml"), big_.plain);
+  EXPECT_EQ(readAll(zip, "My Book/small.xhtml"), small_.plain);
+  EXPECT_EQ(readAll(zip, "My Book/Größe.jpg"), other_.plain);
+}
+
+// Beside an entry of that very name the one in escapes is another file, whichever comes first.
+TEST_F(BookProtectionTest, OnlyTheEntryOfTheVeryNameIsEncryptedThen) {
+  const EntrySpec listed{"OEBPS/a b.xhtml", encryptAes(small_.stream, key_)};
+  const EntrySpec other{"OEBPS/a%20b.xhtml", "not encrypted"};
+  for (const bool otherFirst : {true, false}) {
+    SCOPED_TRACE(otherFirst);
+    ZipFile::unprotect(book_);
+    writeBook({{"mimetype", "application/epub+zip"},
+               {"META-INF/encryption.xml", encryptionXml({{"OEBPS/a%20b.xhtml", kAes128}})},
+               otherFirst ? other : listed,
+               otherFirst ? listed : other});
+    ASSERT_EQ(build(key_), ManifestStatus::Protected);
+    attach(key_);
+    ZipFile zip(book_);
+    EXPECT_EQ(readAll(zip, "OEBPS/a b.xhtml"), small_.plain);
+    EXPECT_EQ(readAll(zip, "OEBPS/a%20b.xhtml"), "not encrypted");
+  }
+}
+
 // Passed over, an encrypted entry would be shown as its ciphertext.
 TEST_F(BookProtectionTest, AnEncryptedEntryWithoutAUsableAddressFailsTheBook) {
   for (const std::string& uri :
@@ -290,22 +327,39 @@ TEST_F(BookProtectionTest, ACardErrorIsNoPlainBook) {
   EXPECT_EQ(build(key_), ManifestStatus::Protected);
 }
 
-// Version 1 of a record that says "plain" was also written after such an error: the book is asked again.
-TEST_F(BookProtectionTest, AnOldPlainRecordIsNotTrusted) {
-  writeBook({{"mimetype", "application/epub+zip"}, {"OEBPS/content.opf", "<package/>"}});
-  ASSERT_EQ(build(key_), ManifestStatus::Plain);
+// Version 1 of a record that says "plain" was also written after such an error, and one of a protected book lacks the
+// entries whose names have their escapes in the archive. The book is asked again, once.
+TEST_F(BookProtectionTest, AnOldRecordIsNotTrusted) {
   std::unique_ptr<ZipFile::Protection> protection;
   const auto open = [&] {
     return book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection);
   };
-  EXPECT_EQ(open(), ManifestStatus::Plain);
-  {
-    std::fstream record(manifest_, std::ios::in | std::ios::out | std::ios::binary);
-    record.seekp(4);  // the version, behind the magic
-    const uint16_t old = 1;
-    record.write(reinterpret_cast<const char*>(&old), sizeof(old));
+  for (const ManifestStatus kind : {ManifestStatus::Plain, ManifestStatus::Protected}) {
+    SCOPED_TRACE(kind == ManifestStatus::Plain ? "plain" : "protected");
+    if (kind == ManifestStatus::Plain) {
+      writeBook({{"mimetype", "application/epub+zip"}, {"OEBPS/content.opf", "<package/>"}});
+    } else {
+      writeAdobeBook();
+    }
+    ASSERT_EQ(build(key_), kind);
+    EXPECT_EQ(open(), kind);
+    protection.reset();
+    {
+      std::fstream record(manifest_, std::ios::in | std::ios::out | std::ios::binary);
+      record.seekp(4);  // the version, behind the magic
+      const uint16_t old = 1;
+      record.write(reinterpret_cast<const char*>(&old), sizeof(old));
+    }
+    EXPECT_EQ(open(), ManifestStatus::Missing);
+    // Home and the Library build none, and a cover they cannot read is one the book does not have.
+    EXPECT_EQ(book_protection::openManifest(manifest_, fingerprint_, key_.data(), key_.size(), &protection,
+                                            /*older=*/true),
+              kind == ManifestStatus::Protected ? kind : ManifestStatus::Missing);
+    protection.reset();
+    ASSERT_EQ(build(key_), kind);
+    EXPECT_EQ(open(), kind);
+    protection.reset();
   }
-  EXPECT_EQ(open(), ManifestStatus::Missing);
 }
 
 // A wrong key does not inflate: the build fails, writes nothing and leaves nothing registered.

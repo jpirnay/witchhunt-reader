@@ -48,8 +48,10 @@ ManifestProbe probeManifest(const std::string& epubPath);
 ManifestStatus buildManifest(const std::string& epubPath, uint64_t fingerprint, const uint8_t* key, size_t keyLen,
                              const std::string& manifestPath, BuildArena* scratch);
 
-// The protection over `manifestPath`, built for this content and a key of its cipher, in `out`.
+// The protection over `manifestPath`, built for this content and a key of its cipher, in `out`. One that an older
+// firmware built for a protected book is Missing, or taken with `older`: it may lack entries whose names have their
+// escapes in the archive, so only for a caller that lays out no text and cannot build it anew.
 ManifestStatus openManifest(const std::string& manifestPath, uint64_t fingerprint, const uint8_t* key, size_t keyLen,
-                            std::unique_ptr<ZipFile::Protection>* out);
+                            std::unique_ptr<ZipFile::Protection>* out, bool older = false);
 
 }  // namespace book_protection
