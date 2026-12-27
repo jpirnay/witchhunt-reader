@@ -6048,7 +6048,8 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
   //   - a table row was written as paragraphs, or elements were cached without their styles
   //     (memory audit 2026-09, F3);
   //   - a shaped-script run was laid out unshaped (no memory for it, or the font could not shape it), or for want of
-  //     memory a word was not split or words were left without Bionic Reading's bold starts.
+  //     memory a word was not split or words were left without Bionic Reading's bold starts;
+  //   - the notes that stand in the text are missing, because memory or the card did not give them.
   // All were once baked in for good. One rebuild per spine per session (ChapterRebuilds): if that
   // one comes out no better, reading on beats rebuilding on every entry.
   //
@@ -6072,8 +6073,9 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
             : section->isEmbeddedStyleFallback() ? "without the book's style"
             : section->isImageHeaderDegraded()   ? "without images the heap could not size"
             : section->isTableRowDegraded()      ? "with a table row demoted to paragraphs"
-            : section->isShapingDegraded()       ? "with a run laid out unshaped, or words not split or not bolded"
-                                                 : "with CSS lookups skipped");
+            : section->isShapingDegraded() ? "with a run laid out unshaped, words not split or not bolded, or notes "
+                                             "missing"
+                                           : "with CSS lookups skipped");
     if (section->isCutForHeap()) {
       cacheHit = !section->noteCutTry();
       if (!cacheHit) forceBlockingBuildSpine_ = currentSpineIndex;
