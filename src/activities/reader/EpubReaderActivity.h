@@ -1395,7 +1395,8 @@ class EpubReaderActivity final : public Activity {
   // holds the render lock.
   using SyncPlace = NavigationTarget::SyncPlace;
   [[nodiscard]] std::optional<SyncPlace> placeForSync() const;
-  // A sync the reader asked for before that: started once the place is known. It goes with the reader.
+  // A sync the reader asked for before that: started once the place is known. It goes with the reader, with the book
+  // marked as read, and with a chapter that could not be laid out.
   std::optional<SyncLaunchMode> syncOwed_;
   // True when it was started.
   bool startOwedSync();

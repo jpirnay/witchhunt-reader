@@ -11,6 +11,8 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
+#include <algorithm>
+
 #include "CrossPointState.h"
 #include "EpubReaderActivity.h"
 #include "KOReaderCredentialStore.h"
@@ -34,8 +36,8 @@ inline void logReaderMemSnapshot(const char*) {}
 }  // namespace
 
 std::optional<EpubReaderActivity::SyncPlace> EpubReaderActivity::placeForSync() const {
-  // The finished book's screen: past the last chapter, with nothing to wait for.
-  if (currentSpineIndex >= epub->getSpineItemsCount()) return SyncPlace{};
+  // Past the last chapter, as the finished book's screen leaves the reader: the last chapter's end.
+  if (currentSpineIndex >= epub->getSpineItemsCount()) return SyncPlace{1, 2};
   // No live section, typically because the reader menu dropped it for a relayout (a changed layout
   // override, the orientation, the auto-turn status band) before running the sync it was closed
   // with. The drop kept the page, the chapter's page count and the text in navTarget
@@ -43,8 +45,9 @@ std::optional<EpubReaderActivity::SyncPlace> EpubReaderActivity::placeForSync() 
   // 0/0: X3, 2026-10-21, a push from the menu on page 19 of 83 uploaded the first page of the
   // chapter. A jump to a text (a bookmark, a search hit) has the text alone.
   // The same for a build that has not come to that page, whose number is of the layout before, as the count is: until
-  // then the section is on page 0.
-  if (!section || section->hasActiveBuild()) {
+  // then the section is on page 0. And for a chapter without a page: between two builds, or when none came to anything.
+  const bool noPages = section && !section->hasActiveBuild() && section->pageCount == 0;
+  if (!section || section->hasActiveBuild() || noPages) {
     if (auto kept = navTarget.placeKept(currentSpineIndex)) {
       kept->pagesEndEarly = bookGoesOn_ && currentSpineIndex + 1 == epub->getSpineItemsCount();
       LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it, text %s", kept->page,
@@ -53,7 +56,7 @@ std::optional<EpubReaderActivity::SyncPlace> EpubReaderActivity::placeForSync() 
     }
     if (!navTarget.isOnBuiltPage(section ? section->activeBuildPageCount() : 0)) return std::nullopt;
   }
-  if (!section) return SyncPlace{};
+  if (!section || noPages) return SyncPlace{};
   // Of a chapter still being laid out the estimate: its pageCount is the pages so far, and page 11 of 13 is a place
   // near the chapter's end. Its tables come with its end, and under a page laid out alone they are of the layout
   // before.
@@ -68,7 +71,19 @@ bool EpubReaderActivity::startOwedSync() {
   if (!syncOwed_) return false;
   {
     RenderLock lock(RenderLock::Mode::Try);
-    if (!lock.ownsLock() || !placeForSync()) return false;
+    if (!lock.ownsLock()) return false;
+    // Marked as read since: the finished book has a sync of its own, and one from here would come before its 100 %
+    // record and its screen.
+    const bool pastTheEnd = currentSpineIndex >= epub->getSpineItemsCount();
+    const bool known = !pastTheEnd && placeForSync();
+    // The chapter could not be laid out, so its page will not be known: nothing is owed for a place the reader leaves.
+    const bool neverKnown = !known && chapterNotBuilt_ && section && !section->hasActiveBuild();
+    if (pastTheEnd || neverKnown) {
+      LOG_INF("ERS", "Sync put off before is dropped: %s",
+              pastTheEnd ? "past the last chapter" : "chapter not laid out");
+      syncOwed_.reset();
+    }
+    if (!known) return false;
   }
   return launchKOReaderSync(*std::exchange(syncOwed_, std::nullopt));
 }
@@ -128,7 +143,10 @@ bool EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   sync.active = true;
   sync.epubPath =
       (positionOverride && !positionOverride->bookPath.empty()) ? positionOverride->bookPath : epub->getPath();
-  sync.spineIndex = positionOverride ? positionOverride->spineIndex : currentSpineIndex;
+  const bool pastTheEnd = !positionOverride && currentSpineIndex >= epub->getSpineItemsCount();
+  sync.spineIndex = positionOverride ? positionOverride->spineIndex
+                    : pastTheEnd     ? std::max(0, epub->getSpineItemsCount() - 1)
+                                     : currentSpineIndex;
   sync.page = currentPage;
   sync.totalPagesInSpine = totalPages;
   // Populate the paragraph indices from the section LUT if available. Not applicable
@@ -147,7 +165,7 @@ bool EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
     sync.visibleOffsetAtPage = *place.text;
     sync.visibleOffsetAtNextPage = *place.text + 1;
     sync.hasVisibleOffset = true;
-  } else if (section && !section->hasActiveBuild() && !positionOverride) {
+  } else if (section && !section->hasActiveBuild() && !positionOverride && !pastTheEnd) {
     if (const auto pIdx = section->getParagraphIndexForPage(static_cast<uint16_t>(currentPage))) {
       sync.paragraphIndex = *pIdx;
       sync.hasParagraphIndex = true;

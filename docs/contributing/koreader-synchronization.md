@@ -276,7 +276,10 @@ a reopened book still pushes on sleep.
 **A place that is not laid out yet.** After a jump to a contents entry or a link's target the page is known only once
 the build of the chapter has come to it. Until then `EpubReaderActivity::placeForSync()` answers none and nothing is
 sent: a sync started from the menu or by its key waits (`syncOwed_`), and the push on closing the book and the sleep
-push are left out. The place is on the card, and the next sync sends it.
+push are left out. The place is on the card, and the next sync sends it. The same goes for a chapter that could not be
+laid out at all, unless the jump kept a text or a share of the chapter, which is then sent. A waiting sync is dropped
+when that build fails with neither, and when the book is marked as read: the finished book has a sync of its own. Past
+the last chapter the place is the last chapter's end.
 
 ## Constraints and Non-Goals
 
