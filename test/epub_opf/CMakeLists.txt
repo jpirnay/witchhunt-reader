@@ -10,7 +10,6 @@ add_executable(ContentOpfParserTest
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContentOpfParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/DescriptionText.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContainerParser.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
 )
 

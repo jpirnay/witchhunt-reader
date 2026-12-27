@@ -36,7 +36,9 @@ namespace {
 // v22: an NCX's page list is read into pagelist.bin, written with this file; a book with a v21 cache has none. And the
 //      description ends after 1,000 letters, at a whole word; a v21 cache holds 1,024 bytes of it, tags counted. Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 22;
+// v23: a contents list does not end at an entity or an '&' in a title; a v22 cache holds the part before it. Layout
+//      unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 23;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";
