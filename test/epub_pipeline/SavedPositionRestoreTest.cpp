@@ -1127,9 +1127,30 @@ TEST(RelayoutKeepsPlace, AChapterThatCouldNotBeLaidOutKeepsThePlace) {
   EXPECT_EQ(reopenedAfterFailure(), 0);
 
   // The place the book was opened at stays as the card has it.
-  reader.target = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, /*paragraph=*/0, 500);
-  reader.target.asOpened = true;
+  auto opened = EpubNavigationTarget::makeSavedPage(kSpine, page, pages, /*paragraph=*/0, 500);
+  opened.asOpened = true;
+  reader.target = opened;
   EXPECT_EQ(reopenedAfterFailure(), -1);
+
+  // A smaller font is what one tries then, and it can fail, too.
+  const auto reopenedAfterTwoFailures = [&] {
+    reader.failToLayOut();
+    reader.giveUpLayout();
+    return reopenedAfterFailure();
+  };
+  reader.target = opened;
+  EXPECT_EQ(reopenedAfterTwoFailures(), -1);
+  reader.target = EpubNavigationTarget::makeLastPage();
+  EXPECT_EQ(reopenedAfterTwoFailures(), pages - 1);
+  reader.goTo(page);
+  reader.giveUpLayout();
+  EXPECT_EQ(reopenedAfterTwoFailures(), page);
+  // Or it works.
+  reader.goTo(page);
+  reader.giveUpLayout();
+  reader.failToLayOut();
+  reader.giveUpLayout();
+  EXPECT_EQ(reader.loadUpright(), page);
 
   reader.section.reset();
   EXPECT_FALSE(EpubNavigationTarget::isLaidOut(reader.section.get()));
