@@ -210,6 +210,51 @@ TEST_F(FontInstallerTest, ADeletedFamilyIsNoLongerChosen) {
   EXPECT_STREQ("Beta", SETTINGS.backupFontFamilyName);
 }
 
+// What the deleted family's last update could not clear away would come back as the family itself.
+TEST_F(FontInstallerTest, ADeletedFamilyLeavesNothingSetAside) {
+  Storage.putFolder("/.crosspoint/fonts/Alpha");
+  Storage.put("/.crosspoint/fonts/Alpha/Alpha.ttf", "new");
+  Storage.putFolder("/.crosspoint/fonts/Alpha__backup");
+  Storage.put("/.crosspoint/fonts/Alpha__backup/Alpha.ttf", "old");
+  SdCardFontRegistry registry;
+  FontInstaller installer(registry);
+  EXPECT_EQ(FontInstaller::Error::OK, installer.deleteFamily("Alpha"));
+  EXPECT_TRUE(Storage.entries.empty());
+}
+
+TEST_F(FontInstallerTest, AnInstalledFamilyGivesWayOnlyToACompleteOne) {
+  constexpr char kStaging[] = "/.crosspoint/fonts/Alpha__staging";
+  for (const bool fails : {true, false}) {
+    SCOPED_TRACE(fails ? "the new folder cannot be moved" : "it can");
+    Storage.reset();
+    Storage.putFolder("/.crosspoint/fonts/Alpha");
+    Storage.put("/.crosspoint/fonts/Alpha/Alpha.ttf", "old");
+    Storage.putFolder(kStaging);
+    Storage.put(std::string(kStaging) + "/Alpha.ttf", "new");
+    if (fails) Storage.failRenameFrom = {HalStorage::key(kStaging)};
+    EXPECT_EQ(!fails, FontInstaller::installStagedFamily("Alpha", kStaging));
+    EXPECT_EQ(fails ? "old" : "new", Storage.content("/.crosspoint/fonts/Alpha/Alpha.ttf"));
+    EXPECT_FALSE(Storage.exists("/.crosspoint/fonts/Alpha__backup"));
+  }
+}
+
+// The pack set aside was removed before the new one was tried, and after a power cut it is the only copy.
+TEST_F(FontInstallerTest, APackThatACutInstallSetAsideOutlivesAFailedOne) {
+  constexpr char kPack[] = "/.crosspoint/lang/de.cplang";
+  FontCatalog catalog;
+  build(catalog, "German", Kind::Language, {{"German/de.cplang", 3, 0, false}});
+  Storage.putFolder("/.crosspoint/lang");
+  Storage.put(std::string(kPack) + ".old", "old");
+  Storage.putFolder("/staging");
+  EXPECT_FALSE(FontInstaller::installStagedPack(catalog, 0, "/staging"));  // nothing was staged
+  EXPECT_EQ("old", Storage.content(kPack));
+
+  Storage.put("/staging/de.cplang", "new");
+  EXPECT_TRUE(FontInstaller::installStagedPack(catalog, 0, "/staging"));
+  EXPECT_EQ("new", Storage.content(kPack));
+  EXPECT_FALSE(Storage.exists("/.crosspoint/lang/de.cplang.old"));
+}
+
 TEST_F(FontInstallerTest, AMissingFileHasNoCrc) {
   uint32_t crc = 0;
   EXPECT_FALSE(FontInstaller::computeFileCrc32("/missing.bin", crc));

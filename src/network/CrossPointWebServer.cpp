@@ -2554,22 +2554,9 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
     }
   }
 
-  char liveDir[128];
   char stagingDir[128];
-  char backupDir[128];
-  int n;
-  n = snprintf(liveDir, sizeof(liveDir), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
-  if (n < 0 || static_cast<size_t>(n) >= sizeof(liveDir)) {
-    outError = "Family path too long";
-    return false;
-  }
-  n = snprintf(stagingDir, sizeof(stagingDir), "%s/%s__staging", SdCardFontRegistry::FONTS_DIR, familyName);
+  const int n = snprintf(stagingDir, sizeof(stagingDir), "%s/%s__staging", SdCardFontRegistry::FONTS_DIR, familyName);
   if (n < 0 || static_cast<size_t>(n) >= sizeof(stagingDir)) {
-    outError = "Family path too long";
-    return false;
-  }
-  n = snprintf(backupDir, sizeof(backupDir), "%s/%s__backup", SdCardFontRegistry::FONTS_DIR, familyName);
-  if (n < 0 || static_cast<size_t>(n) >= sizeof(backupDir)) {
     outError = "Family path too long";
     return false;
   }
@@ -2684,27 +2671,10 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
     return true;
   }
 
-  const bool hadLiveDir = Storage.exists(liveDir);
-  if (Storage.exists(backupDir) && !Storage.removeDir(backupDir)) {
-    Storage.removeDir(stagingDir);
-    outError = "Failed to prepare backup area";
-    return false;
-  }
-  if (hadLiveDir && !Storage.rename(liveDir, backupDir)) {
-    Storage.removeDir(stagingDir);
-    outError = "Failed to replace installed font";
-    return false;
-  }
-  if (!Storage.rename(stagingDir, liveDir)) {
-    if (hadLiveDir && Storage.exists(backupDir)) {
-      Storage.rename(backupDir, liveDir);
-    }
+  if (!FontInstaller::installStagedFamily(familyName, stagingDir)) {
     Storage.removeDir(stagingDir);
     outError = "Failed to finalize font install";
     return false;
-  }
-  if (Storage.exists(backupDir)) {
-    Storage.removeDir(backupDir);
   }
 
   return true;

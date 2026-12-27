@@ -88,6 +88,10 @@ class FontInstaller {
   /// restarts on exit).
   static bool installStagedPack(const FontCatalog& families, size_t family, const char* stagingDir);
 
+  /// Puts the downloaded family in `stagingDir` in the place of the installed `family`, which waits as
+  /// buildBackupDirPath() until then. False leaves the installed family, and `stagingDir` for the caller.
+  static bool installStagedFamily(const char* family, const char* stagingDir);
+
   /// Deletes the files of the pack `family` and tells HyphenationPacks of a hyphenation pack.
   static Error deletePack(const FontCatalog& families, size_t family);
 

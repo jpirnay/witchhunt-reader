@@ -1,6 +1,7 @@
 #pragma once
 // The card for HyphenationPacksTest: the firmware's paths ("/.crosspoint/hyphenation/...") under a host folder the
-// test chooses (HalStorage::root), read through stdio. Only what HyphenationPacks.cpp and FlashFontPartition.cpp call.
+// test chooses (HalStorage::root), read through stdio. Only what HyphenationPacks.cpp, FlashFontPartition.cpp and
+// FileReplace.cpp call.
 
 #include <cstdint>
 #include <cstdio>
@@ -28,6 +29,7 @@ class HalFile {
     return fp_ != nullptr;
   }
   bool isOpen() const { return fp_ != nullptr; }
+  bool isDirectory() const { return false; }
   explicit operator bool() const { return isOpen(); }
   size_t fileSize() const {
     if (!fp_) return 0;
@@ -71,6 +73,13 @@ class HalStorage {
     HalFile f;
     return f.openForRead(root + path);
   }
+
+  enum class Found : uint8_t { Yes, No, Unknown };
+  Found lookUp(const char* path) { return exists(path) ? Found::Yes : Found::No; }
+  bool rename(const char* from, const char* to) {
+    return !exists(to) && std::rename((root + from).c_str(), (root + to).c_str()) == 0;
+  }
+  bool remove(const char* path) { return std::remove((root + path).c_str()) == 0; }
 
   static HalStorage& getInstance() {
     static HalStorage inst;

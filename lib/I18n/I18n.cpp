@@ -1,5 +1,6 @@
 #include "I18n.h"
 
+#include <FileReplace.h>
 #include <FlashLangPartition.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -80,7 +81,9 @@ struct CardPack {
 };
 
 bool openCardPack(const char* path, const char* code, CardPack& pack) {
-  if (!Storage.exists(path) || !Storage.openFileForRead("I18N", path, pack.file)) return false;
+  // recover(): an update that a power cut stopped leaves the pack set aside (FontInstaller::installStagedPack()).
+  if (!Storage.exists(path) && !FileReplace::recover(path)) return false;
+  if (!Storage.openFileForRead("I18N", path, pack.file)) return false;
   uint8_t bytes[langpack::HEADER_BYTES];
   if (pack.file.read(bytes, sizeof(bytes)) != static_cast<int>(sizeof(bytes)) ||
       !langpack::parseHeader(bytes, sizeof(bytes), pack.header)) {
