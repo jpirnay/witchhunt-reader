@@ -369,10 +369,11 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   without Bionic Reading's bold starts (applyBionicReadingTransform); the reader rebuilds once per spine per session,
 //   as for the table-row bit. Also set for a file one of whose pages did not load (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
-//   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
-//   to its end (Section::isCutForHeap). The reader
-//   builds the chapter once more, beside this file, and sets kStatusParseComplete here as well before it does: both
-//   bits are a cut chapter that has been tried again (noteCutTry). A file cut for another reason has neither.
+//   kStatusCutForHeap: not complete, because the heap ran out during the parse, the chapter's text could not be read
+//   to its end, or the build stopped for another reason that the next one need not meet (Section::isCutForHeap). The
+//   reader builds the chapter once more, beside this file, and sets kStatusParseComplete here as well before it does:
+//   both bits are a cut chapter that has been tried again (noteCutTry). A file cut for another reason has
+//   neither.
 constexpr uint8_t kStatusCutForHeap = 1 << 7;
 
 // What a build is called while there is a file under its name, until it takes its place (Section::keepBuild). Not a
@@ -2791,8 +2792,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->imageHeaderDegraded()) {
     imageHeaderDegraded_ = true;
   }
-  // Both can go better the next time, a stop in the chapter's own markup cannot.
-  if (st.visitor->stoppedForHeap() || readFailed) {
+  // Both can go better the next time, a stop in the chapter's own markup or at the page limit cannot.
+  if (st.visitor->anotherBuildCanGoOn() || readFailed) {
     cutForHeap_ = true;
   }
   if (st.visitor->tableRowDegraded()) {

@@ -231,6 +231,43 @@ TEST(CutChapterRebuild, AChapterNotReadToItsEndIsBuiltAgain) {
   EXPECT_EQ(lastWord(*section), "lead399");
 }
 
+// Nor is any other stop the book's fault, but the two that come at the same place every time. Here the card, once the
+// columns of a table were measured from the text ahead of it: the parse cannot go back to where it was. Taken for an
+// error in the markup, the chapter stayed cut for good.
+TEST(CutChapterRebuild, AStopAfterATableWasMeasuredIsBuiltAgain) {
+  std::string table = "<table>";
+  for (int row = 0; row < 40; ++row) {
+    table += "<tr><td>cell " + std::to_string(row) + "</td><td>and the one beside it</td></tr>\n";
+  }
+  table += "</table>\n";
+  Book book("table_ahead", paragraphs("lead", kLeadParagraphs) + table + paragraphs("tail", kTailParagraphs));
+  uint16_t wholePages = 0;
+  {
+    const auto whole = book.section();
+    ASSERT_TRUE(whole->createSectionFile(pages(), {}, /*skipEviction=*/true));
+    ASSERT_FALSE(whole->isTruncatedCache());
+    wholePages = whole->pageCount;
+    ASSERT_TRUE(whole->clearCache());
+  }
+  // The parse is fed whole blocks of the file, so where it goes back to is the end of one of them.
+  int cuts = 0;
+  for (long at = 1024; at < 64 * 1024; at += 1024) {
+    SCOPED_TRACE("seeks to " + std::to_string(at) + " fail");
+    const auto section = book.section();
+    HalFile::failSeekAt = at;
+    const bool built = section->createSectionFile(pages(), {}, /*skipEviction=*/true);
+    HalFile::failSeekAt = -1;
+    if (built && section->isTruncatedCache()) {
+      ++cuts;
+      EXPECT_LT(section->pageCount, wholePages);
+      EXPECT_EQ(section->cut(), Section::Cut::Memory);
+      EXPECT_TRUE(ChapterRebuilds::canComeOutBetter(*section));
+    }
+    if (built) ASSERT_TRUE(section->clearCache());
+  }
+  EXPECT_GT(cuts, 0) << "no seek back was hit: the test checks nothing";
+}
+
 TEST(CutChapterRebuild, ACutChapterIsDueOncePerSession) {
   Book book("once");
   book.buildCut();
