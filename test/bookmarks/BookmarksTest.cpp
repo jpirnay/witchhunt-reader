@@ -179,6 +179,12 @@ std::vector<Entry> entries() {
   return all;
 }
 
+using Prepared = GlobalBookmarkIndex::Prepared;
+
+bool prepareFromCard(const GlobalBookmarkIndex::Book& book) {
+  return GLOBAL_BOOKMARKS.prepareFromCard(book) == Prepared::Ready;
+}
+
 // A book's entry in the index, from a file of these bookmarks in its folder; none: the entry goes.
 bool prepareBook(const GlobalBookmarkIndex::Book& book, const std::vector<Bookmark>& bookmarks) {
   std::string body;
@@ -186,7 +192,7 @@ bool prepareBook(const GlobalBookmarkIndex::Book& book, const std::vector<Bookma
     putBookmark(body, bookmark.spineIndex, bookmark.pageNumber, bookmark.name);
   }
   Storage.put(bookmark_file::starsPath(book.cacheDir), storeFile(static_cast<uint16_t>(bookmarks.size()), body));
-  return GLOBAL_BOOKMARKS.prepareFromCard(book);
+  return prepareFromCard(book);
 }
 void listBook(const GlobalBookmarkIndex::Book& book, const std::vector<Bookmark>& bookmarks) {
   if (prepareBook(book, bookmarks)) GLOBAL_BOOKMARKS.put();
@@ -440,6 +446,26 @@ TEST_F(Bookmarks, AnIndexTheCardDoesNotFindForAnErrorIsLookedForAgain) {
   Storage.failOpen.clear();
   Storage.failLookup.clear();
   EXPECT_TRUE(GLOBAL_BOOKMARKS.hasAny());
+}
+
+// The list of all bookmarks said "SD card error" for a change the index had already.
+TEST_F(Bookmarks, AChangeTheIndexHasAlreadyIsNoCardError) {
+  const std::string file = indexFile(1, indexEntry("/a.epub", {"mine"}));
+  Storage.put(kIndexPath, file);
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.putPrepared(GLOBAL_BOOKMARKS.prepareRemoval("/gone.epub")));
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.putPrepared(GLOBAL_BOOKMARKS.prepareFromCard({"/b.epub", kCache, "B", false})));
+  EXPECT_EQ(Storage.content(kIndexPath), file);
+
+  Storage.failOpen.insert(kIndexPath);
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.putPrepared(GLOBAL_BOOKMARKS.prepareRemoval("/a.epub"))) << "not read";
+  Storage.failOpen.clear();
+  Storage.writeBudget = 1;
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.putPrepared(GLOBAL_BOOKMARKS.prepareRemoval("/a.epub"))) << "not written";
+  Storage.writeBudget = -1;
+  EXPECT_FALSE(FailedSaves::take()) << "the screen says it";
+  EXPECT_EQ(Storage.content(kIndexPath), file);
+  EXPECT_TRUE(GLOBAL_BOOKMARKS.putPrepared(GLOBAL_BOOKMARKS.prepareRemoval("/a.epub")));
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.hasAny());
 }
 
 // The new file is written, and the card does not take the rename.
@@ -1367,7 +1393,7 @@ TEST_F(Bookmarks, ABookmarkThatIsNotWhereItWasListedIsLeftAlone) {
 // the next one's now. Each further press on Delete took one more.
 TEST_F(Bookmarks, DeleteAgainAfterTheIndexWasNotWrittenTakesNoOther) {
   Storage.put(kStorePath, storeFile(3, std::string("\x01\0\x01\0\0\0\x01\0\x05\0\0\0\x01\0\x09\0\0\0", 18)));
-  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  ASSERT_TRUE(prepareFromCard(kBook));
   GLOBAL_BOOKMARKS.put();
   const auto deleteFirstListed = [] {
     GlobalBookmarkIndex::View view;
@@ -1381,14 +1407,14 @@ TEST_F(Bookmarks, DeleteAgainAfterTheIndexWasNotWrittenTakesNoOther) {
   };
   EXPECT_EQ(deleteFirstListed(), EditResult::Done);
   Storage.writeBudget = 10;
-  EXPECT_FALSE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  EXPECT_FALSE(prepareFromCard(kBook));
   Storage.writeBudget = -1;
 
   EXPECT_EQ(deleteFirstListed(), EditResult::Changed);
   const auto left = storedBookmarks();
   ASSERT_EQ(left.size(), 2u);
   EXPECT_EQ(left[0].pageNumber, 5);
-  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  ASSERT_TRUE(prepareFromCard(kBook));
   GLOBAL_BOOKMARKS.put();
   EXPECT_EQ(entries()[0].bookmarks.size(), 2u);
   EXPECT_EQ(deleteFirstListed(), EditResult::Done);
@@ -1406,7 +1432,7 @@ TEST_F(Bookmarks, AChangeAmongManyBookmarksAsksForNoBlockThatGrowsWithThem) {
     EXPECT_TRUE(store.wasRead());
     EXPECT_EQ(bookmark_file::renameBookmark(kCache, {700, 1000, listed}, "new"), EditResult::Done);
     EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {700, 1000, {1, 700, "new"}}), EditResult::Done);
-    ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+    ASSERT_TRUE(prepareFromCard(kBook));
     GLOBAL_BOOKMARKS.put();
     GlobalBookmarkIndex::View view;
     view.load();
@@ -1467,7 +1493,7 @@ TEST_F(Bookmarks, ADamagedFileIsChangedOnceTheListKnows) {
   const std::vector<Bookmark> all = storedBookmarks();
   Storage.put(kStorePath, whole.substr(0, whole.size() - 1));
   EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {1, 4, all[1]}), EditResult::Changed);
-  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  ASSERT_TRUE(prepareFromCard(kBook));
   GLOBAL_BOOKMARKS.put();
   ASSERT_EQ(entries()[0].bookmarks.size(), 3u);
   EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {1, 3, all[1]}), EditResult::Done);
@@ -1485,22 +1511,22 @@ TEST_F(Bookmarks, TheIndexTakesABooksBookmarksFromItsFile) {
   ASSERT_NE(wanted, before);
 
   Storage.put(kIndexPath, before);
-  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  ASSERT_TRUE(prepareFromCard(kBook));
   EXPECT_EQ(Storage.content(kIndexPath), before) << "with put()";
   GLOBAL_BOOKMARKS.put();
   EXPECT_EQ(Storage.content(kIndexPath), wanted);
 
   // A file that is not read says nothing about the bookmarks.
   Storage.put(kStorePath, starsOfVersion('\x09'));
-  EXPECT_FALSE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  EXPECT_FALSE(prepareFromCard(kBook));
   Storage.failOpen.insert(kStorePath);
-  EXPECT_FALSE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  EXPECT_FALSE(prepareFromCard(kBook));
   Storage.failOpen.clear();
   EXPECT_EQ(Storage.content(kIndexPath), wanted);
 
   // A book without the file has none.
   Storage.remove(kStorePath);
-  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  ASSERT_TRUE(prepareFromCard(kBook));
   GLOBAL_BOOKMARKS.put();
   EXPECT_EQ(Storage.content(kIndexPath), indexFile(1, indexEntry("/b.epub", {"b0"})));
 }
@@ -1939,7 +1965,7 @@ TEST_F(Bookmarks, AnyNumberOfBookmarksTakesTheSameMemory) {
         for (size_t i = 0; i < count; ++i) ASSERT_TRUE(rows.at(i)) << i;
       }
       for (const auto& change : kChanges) change.make(store);
-      ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard({"/a.epub", kCache, "A", false}) || count == 0);
+      ASSERT_TRUE(prepareFromCard({"/a.epub", kCache, "A", false}) || count == 0);
       GLOBAL_BOOKMARKS.put();
     }
     EXPECT_LE(g_largestRequest, 2048u);
@@ -2393,7 +2419,7 @@ TEST_F(Bookmarks, AListTheCardDoesNotTakeIsNoted) {
   putStars(3);
   Storage.put(kIndexPath, file);
   Storage.failRenameFrom.insert(HalStorage::key(std::string(kIndexPath) + ".part"));
-  EXPECT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard({"/a.epub", kCache, "A", false}));
+  EXPECT_TRUE(prepareFromCard({"/a.epub", kCache, "A", false}));
   EXPECT_FALSE(GLOBAL_BOOKMARKS.put());
   EXPECT_FALSE(FailedSaves::take());
 }
