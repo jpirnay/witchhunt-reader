@@ -96,6 +96,36 @@ struct CellTextsLeft {
 
 }  // namespace
 
+// A cell's word lists grow to 256 tokens for the grid. Set as paragraphs it goes on by the part, and a chapter in one
+// cell would hold them to its end. Without room for the smaller lists beside them it keeps them.
+TEST(TableCellTextHeap, ACellSetAsParagraphsGivesTheListsOfItsGridBack) {
+  const uint32_t heap = ESP.getMaxAllocHeap();
+  constexpr size_t kPart = 97;
+  for (const bool room : {true, false}) {
+    ParsedText text(/*extraParagraphSpacing=*/false);
+    const auto fillTo = [&text](const size_t tokens) {
+      while (text.size() < tokens && !text.wordGrowthRefused()) {
+        text.addWord("word", EpdFontFamily::REGULAR, false, false, ParsedText::DEFAULT_WORD_SIZE_PCT, 0);
+      }
+    };
+    fillTo(250);
+    text.setSplitCapacity(kPart);
+    if (!room) ESP.setMaxAllocHeap(1024);
+    GfxRenderer renderer;
+    EXPECT_TRUE(text.layoutAndExtractLines(
+        renderer, 0, 300,
+        [](std::unique_ptr<TextBlock>, bool, bool) { return ParsedText::LineProcessResult::Accepted; },
+        /*includeLastLine=*/false));
+    ESP.setMaxAllocHeap(1024);  // from here on the lists cannot grow
+    ASSERT_LT(text.size(), kPart);
+    fillTo(kPart);
+    EXPECT_FALSE(text.wordGrowthRefused());
+    fillTo(kPart + 1);
+    EXPECT_EQ(text.wordGrowthRefused(), room);
+    ESP.setMaxAllocHeap(heap);
+  }
+}
+
 TEST(TableCellTextHeap, EveryCellWithItsTextBuildsTheWholeChapter) {
   const auto work = freshWorkDir("whole");
   auto epub = syntheticBook(work, 0, body());

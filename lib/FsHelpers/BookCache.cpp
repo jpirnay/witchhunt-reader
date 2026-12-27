@@ -6,6 +6,7 @@
 #include <HalSystem.h>
 #include <Logging.h>
 
+#include "FileReplace.h"
 #include "FsHelpers.h"
 
 namespace BookCache {
@@ -15,7 +16,7 @@ namespace {
 // Moves the folder at `path` (a book's cache folder or one in it) to the set-aside folder of `cacheRoot`.
 bool setAside(const std::string& cacheRoot, const std::string& path) {
   const std::string folder = cacheRoot + "/" + kSetAsideFolder;
-  if (!Storage.exists(folder.c_str()) && !Storage.mkdir(folder.c_str())) return false;
+  if (!Storage.ensureDirectoryExists(folder.c_str())) return false;
   // "epub_123/spines" becomes "epub_123.spines"; numbered when an earlier one still waits there.
   std::string name = path.substr(cacheRoot.size() + 1);
   for (char& c : name) {
@@ -36,6 +37,11 @@ bool removeFolder(const std::string& cacheRoot, const std::string& path, const R
 }
 
 Sweep sweepFolder(const std::string& path, const unsigned long startMs, const unsigned long budgetMs) {
+  // Before the files in it are touched: another name may have them.
+  const HalStorage::FolderRemoval removal = Storage.removeFolder(path.c_str());
+  if (removal != HalStorage::FolderRemoval::NotEmpty) {
+    return removal == HalStorage::FolderRemoval::Removed ? Sweep::Done : Sweep::Failed;
+  }
   HalFile folder = Storage.open(path.c_str());
   if (!folder || !folder.isDirectory()) return Sweep::Failed;
   char name[128];
@@ -59,13 +65,25 @@ Sweep sweepFolder(const std::string& path, const unsigned long startMs, const un
   return Storage.rmdir(path.c_str()) ? Sweep::Done : Sweep::Failed;
 }
 
+// What a file's name was before the firmware set it aside: the old one while a new one moves in, and alone after a save
+// that was cut there (the next load puts it back), or a record the card would not give (RecordFile::setAside()).
+std::string_view nameBeforeSetAside(const std::string_view name) {
+  constexpr std::string_view kAside = FileReplace::kAsideSuffix;
+  if (name.size() > kAside.size() && name.substr(name.size() - kAside.size()) == kAside) {
+    return name.substr(0, name.size() - kAside.size());
+  }
+  return name.substr(0, name.find(".unread"));
+}
+
 }  // namespace
 
 // kosync_push.bin says which record on the sync server is this reader's own: without it, a reader who went back in the
 // book is thrown forward to that record at the next sync.
-bool isReadingState(const std::string_view name) {
+bool isReadingState(const std::string_view fileName) {
+  const std::string_view name = nameBeforeSetAside(fileName);
   return name == "progress.bin" || name == "linkstack.bin" || name == "bookmarks.bin" || name == "kosync_push.bin" ||
-         name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin";
+         name == "koreader_syncmethod.txt" || name == "overrides.bin" || name == "index.bin" ||
+         name == kPlainStateFolder;
 }
 
 bool isCoverImage(const std::string_view name) {
@@ -74,7 +92,15 @@ bool isCoverImage(const std::string_view name) {
 }
 
 bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, const Removal removal) {
-  if (!Storage.exists(cacheDir.c_str())) return true;
+  switch (Storage.lookUp(cacheDir.c_str())) {
+    case HalStorage::Found::Yes:
+      break;
+    case HalStorage::Found::No:
+      return true;
+    case HalStorage::Found::Unknown:
+      LOG_ERR("BKC", "%s: the card does not say whether it is there", cacheDir.c_str());
+      return false;
+  }
   const std::string cacheRoot = cacheDir.substr(0, cacheDir.find_last_of('/'));
 
   if (keep == Keep::Nothing && !keepCovers) {
@@ -90,9 +116,12 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
     return false;
   }
 
+  // Not asked whether this folder has another name since a cut rename (HalStorage::removeFolder()): that would be the
+  // same book's, moved, and what goes here is made again at its next open or is what the reader asked to forget.
   char name[128];
   bool allRemoved = true;
   bool anyKept = false;
+  bool marked = false;
   for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
     HalSystem::feedWatchdog();
     entry.getName(name, sizeof(name));
@@ -106,7 +135,10 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
     // marker they read as noise, which the book's next open takes for an older cache's reading state and enciphers
     // once more under a new salt (book_protection::encipherCache): the position and the bookmarks lost for good. It
     // stays while anything else does; with nothing else kept it goes with the folder below.
-    if (std::string_view(name) == cache_cipher::kMarkerName) continue;
+    if (std::string_view(name) == cache_cipher::kMarkerName) {
+      marked = true;
+      continue;
+    }
     // A subdirectory (spines/, img/, fonts/) goes as a whole: a plain file remove refuses one.
     const std::string path = cacheDir + "/" + name;
     if (!(isDir ? removeFolder(cacheRoot, path, removal) : Storage.remove(path.c_str()))) {
@@ -114,10 +146,18 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
       allRemoved = false;
     }
   }
+  // Cut short, the listing says nothing about what is behind the cut: position and bookmarks may be.
+  if (dir.listingCut()) {
+    LOG_ERR("BKC", "%s: its listing was cut short, not all of it is cleared", cacheDir.c_str());
+    allRemoved = false;
+  }
   dir.close();
 
-  // A book never opened has no reading state, and a folder with nothing in it is no use to keep.
-  if (!anyKept && !Storage.removeDir(cacheDir.c_str())) {
+  // A book never opened has no reading state, and a folder with nothing in it is no use to keep. rmdir(), which refuses
+  // a folder that holds something: what is in it now is what the listing did not name.
+  if (!anyKept && allRemoved &&
+      !((!marked || Storage.remove((cacheDir + "/" + cache_cipher::kMarkerName).c_str())) &&
+        Storage.rmdir(cacheDir.c_str()))) {
     LOG_ERR("BKC", "Failed to remove %s", cacheDir.c_str());
     allRemoved = false;
   }
@@ -126,7 +166,7 @@ bool clear(const std::string& cacheDir, const Keep keep, const bool keepCovers, 
 
 Sweep sweepSetAside(const std::string& cacheRoot, const unsigned long budgetMs) {
   const std::string folder = cacheRoot + "/" + kSetAsideFolder;
-  if (!Storage.exists(folder.c_str())) return Sweep::Done;
+  if (Storage.lookUp(folder.c_str()) == HalStorage::Found::No) return Sweep::Done;
   return sweepFolder(folder, millis(), budgetMs);
 }
 

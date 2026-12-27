@@ -58,11 +58,35 @@ TEST(ToggleNoticeGate, IsGivenUpAfterWaitingTooLong) {
   EXPECT_EQ(step(asked(false), now(late, 20, /*busy=*/true)), Step::Drop);
 }
 
+// A message to be read ("Could not delete") has no age: it waits as long as the screen it is about is there.
+TEST(ToggleNoticeGate, AMessageToBeReadWaitsOutALongBusyTime) {
+  const unsigned long late = 1000 + ToggleNoticeGate::kMaxWaitMs + 1;
+  Asked a = asked(false);
+  a.untilPress = true;
+  EXPECT_EQ(step(a, now(late, 20, /*busy=*/true)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 20, /*busy=*/false)), Step::Paint);
+  EXPECT_EQ(step(a, now(late, 20, /*busy=*/true, /*activityChanges=*/8)), Step::Drop);
+}
+
 // millis() runs over after 49 days: the wait is measured across it.
 TEST(ToggleNoticeGate, MeasuresTheWaitAcrossTheClockWrapping) {
   Asked a = asked(false);
   a.atMs = static_cast<unsigned long>(-500);
   EXPECT_EQ(step(a, now(100)), Step::Paint);
+}
+
+// A profile that was not saved: nothing else says so, so the message waits out the screen the bars closed to open, and
+// a chapter laid out for longer than an ordinary message waits.
+TEST(ToggleNoticeGate, AMessageThatMustBeSeenIsNeverGivenUp) {
+  Asked a = asked(true);
+  a.mustBeSeen = true;
+  const unsigned long late = 1000 + ToggleNoticeGate::kMaxWaitMs + 1;
+  EXPECT_EQ(step(a, now(late, 20)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 21, /*busy=*/true)), Step::Wait);
+  EXPECT_EQ(step(a, now(late, 21)), Step::Paint);
+  EXPECT_EQ(step(a, now(1100, 21, false, /*activityChanges=*/8)), Step::Paint);
+  // Not before the new screen's first frame, which would draw over it.
+  EXPECT_EQ(step(a, now(1100, 20, false, /*activityChanges=*/8)), Step::Wait);
 }
 
 // The frame on the panel is lent to a chapter build (the C3s): it cannot be painted over.
@@ -82,6 +106,20 @@ TEST(ToggleNoticeGate, IsHandedToAScreenThatCanDrawItWhileTheFrameIsLent) {
   EXPECT_EQ(step(asked(true), lent(1200, true, /*renderPasses=*/20)), Step::Wait) << "the frame it is about first";
   EXPECT_EQ(step(asked(true), lent(1200, true, /*renderPasses=*/21)), Step::Hand);
   EXPECT_EQ(step(asked(false), lent(1000 + ToggleNoticeGate::kMaxWaitMs + 1, false)), Step::Drop);
+}
+
+// A Bluetooth remote linked on the C3s has the frame lent for hours: "Could not delete" is not to come up at its end.
+// Lent to a chapter build for as long, the frame comes back, and the reader is busy meanwhile.
+TEST(ToggleNoticeGate, AMessageToBeReadIsGivenUpWhereTheFrameStaysOutOfReach) {
+  Asked a = asked(false);
+  a.untilPress = true;
+  const unsigned long late = 1000 + ToggleNoticeGate::kMaxOutOfReachMs + 1;
+  EXPECT_EQ(step(a, lent(late - 1, /*screenDraws=*/false)), Step::Wait);
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/false)), Step::Drop);
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/true)), Step::Hand);
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/false, 20, /*busy=*/true)), Step::Wait);
+  a.mustBeSeen = true;
+  EXPECT_EQ(step(a, lent(late, /*screenDraws=*/false)), Step::Wait);
 }
 
 using ToggleNoticeGate::Clear;
@@ -227,6 +265,34 @@ TEST(ToggleNoticeGate, AMessageUntilAPressIsNotPaintedAgainAfterAPassThatPutNoth
   Now read = drewAhead(1000 + 5000);
   read.presses = 5;
   EXPECT_EQ(clear(untilPress(), read), Clear::Redraw);
+}
+
+// The reader bars opened over a page with "Profile: Large" on it kept half of the message beside them (Murphy M3).
+TEST(ToggleNoticeGate, IsOnTheFrameUntilTheScreenDrawsAnother) {
+  ToggleNoticeGate::Shown shown;
+  shown.activityChanges = 7;
+  shown.framePasses = 20;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown, 7, 20));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 7, 21)) << "a frame of the screen's own has drawn over it";
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(shown, 8, 20)) << "another screen has replaced the one it went up over";
+}
+
+// "Touch Lock: On" over the open reader bars stayed until they closed: the pass that was to take it down painted
+// nothing, as the bars had not changed. That pass still finds it on the frame.
+TEST(ToggleNoticeGate, IsStillOnTheFrameInThePassThatTakesItDown) {
+  const Now due = now(1000 + kShowMs);
+  ASSERT_EQ(clear(shown(), due), Clear::Redraw);
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(shown(), due.activityChanges, due.framePasses));
+}
+
+// A message the page itself is to draw, during a chapter's build: the bars opened before the loop noted which frame it
+// came with.
+TEST(ToggleNoticeGate, IsOnTheFrameFromTheHandover) {
+  Shown handed = shown();
+  handed.awaitsFrame = true;
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses));
+  EXPECT_TRUE(ToggleNoticeGate::onFrame(handed, handed.activityChanges, handed.framePasses + 1));
+  EXPECT_FALSE(ToggleNoticeGate::onFrame(handed, handed.activityChanges + 1, handed.framePasses + 1));
 }
 
 }  // namespace

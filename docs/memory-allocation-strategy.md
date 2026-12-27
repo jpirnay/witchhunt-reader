@@ -112,6 +112,11 @@ released, eight decodes each took and returned a 32 KB PNG inflate ring or a 12 
 and the realloc afterwards found 51,188 contiguous bytes against 52,272 needed. The reader
 restarted. That pass now borrows (§9.3).
 
+The largest free block in the logs is rounded down, at this size by up to 2,047 bytes, and the
+allocator looks for a request this large only from the next step up. So a hole of 52,484 bytes was
+logged as 51,188, and the X3's 52,272 bytes were refused although they fit. The SDK now takes
+such a block (`BlockInTightHeap.h` in FreeInkDisplay). A hole that is really too small stays refused.
+
 §9.1 lists who borrows and who still releases.
 
 ---
@@ -232,7 +237,7 @@ Arena instances:
 | Font selector previews | lent framebuffer | the framebuffer size | one preview font | `FontSelectionActivity::lendPreviewArena`, `SdCardFont::useArena` |
 | Dictzip lookup | lent framebuffer | the framebuffer size | one dictionary lookup | `LentLookupScratch` (`DictionaryWordSelectActivity`), `Dictionary::useInflateArena` |
 | Book search | lent framebuffer | the framebuffer size | one chapter | `BookSearchActivity` (`BookSearch::ChapterSearch`) |
-| Bookmark text anchors | lent framebuffer | the framebuffer size | one chapter parse | `ScratchLend` in `EpubReaderActivity`, `StarAnchoring::parseNext` / `textOffset` (`ChapterXPathIndexer`) |
+| Bookmark text anchors | lent framebuffer | the framebuffer size | one chapter parse | `ScratchLend` in `EpubReaderActivity`, `StarAnchoring::parse` / `textOffset` (`ChapterXPathIndexer`) |
 | TrueType miss memory | a build's arena, lent | the scratch block and page cache (§9.7) | one glyph lookup | `glyph_miss::Scope`: `Section::stepSectionBuild`, `EpubReaderActivity::displayBuildPage`, the ladder's light relief |
 | Word-shaping cache | the free tail of a lent build arena | `WordShapeCache::kWordCacheBytes` (16 KB), 128 sets of two 64 B ways; 128 KB on the S3 boards' 256 KB PSRAM arena (`kLargeWordCacheBytes`) | one parse, emptied whenever an allocation reaches it | `WordShapeCache`, owned by `ChapterHtmlSlimParser` |
 
@@ -647,7 +652,9 @@ The build is still released in two cases:
 - **The Background-C failure latch** (`forceBlockingBuildSpine_`). C already ran borrowed and
   failed on the heap, so borrowing again would repeat it; the extra framebuffer of general heap is
   the cure. `fallbackToReleasedRebuild` also escalates on purpose when a borrowed build came out
-  truncated, CSS-degraded or with a table row demoted, so that layout is not cached.
+  truncated, CSS-degraded or with a table row demoted, so that layout is not cached. A blocking
+  build that ran in the lent buffer goes on to the released one for the same reason where it had to
+  leave out the book's style.
 - **Nothing to lend**: no secondary buffer, or one already lent elsewhere.
 
 A released build on the owned arena claims its inflate ring first, before the arena and before
@@ -833,19 +840,14 @@ Each has a fault-injection host test that walks a refusal over a fixture and che
 stopped build keeps its pages, marked truncated, or a refused setup leaves no section file
 (`ELEMENT_FAULT_INJECTION`, `SECTION_SETUP_FAULT_INJECTION`, `STACK_FAULT_INJECTION`, `TABLE_CELL_FAULT_INJECTION`).
 What is left, the parser's `std::string` growth, is the item [throwing allocations left on the section-build path](future_work/memory-and-parsing/throwing-allocations-left-on-the-section-build-path.md).
-Two refusals still drop a line and let the build go on: [a line the allocators refuse is dropped while the build goes
-on](future_work/memory-and-parsing/a-line-the-allocators-refuse-is-dropped-while-the-build-goes-on.md).
+A line whose `TextBlock` or `PageLine` the allocators refuse stops the build too: `ParsedText::layoutAndExtractLines`
+returns false at a refused line, and its callers call `stopForHeap`. Both used to drop the line and go on, and the
+chapter was kept without it.
 
-What would otherwise grow without bound is not held in memory: anchors stream to a spill file
-during the parse (`Section::getAnchorSpillPath`) and are copied into the section file at the end,
-and the page-list anchors are packed into one pool reserved at setup
-(`ChapterHtmlSlimParser::addExternalPageBreakAnchor`).
-
-The tables a chapter can lose entries from without losing the chapter stay `std` containers and
-grow only when the heap holds the block (`heapReserveFor`, `HeapFit.h`): the page-list pool, the
-printed-page label record and the resident anchors used when the spill will not open. Past that
-their entries are dropped, the section is marked simplified (`kCapPageLabels`,
-`kCapAnchorsPerChapter`), and the chapter builds whole.
+What would otherwise grow without bound is not held in memory: a chapter's ids and printed pages
+stream to a file on the card during the parse (`Section::getMarkSpillPath`), from which the section
+file's two maps are made at the end, and the book's page list is looked up on the card
+(`ChapterPageList`). At most 16 marks wait in memory for the text or the picture behind them.
 
 ### 9.7 TrueType miss memory
 

@@ -31,13 +31,14 @@ set(PIPELINE_SOURCES
   ${REPO_ROOT}/lib/Epub/Epub/FootnotePreviews.cpp
   ${REPO_ROOT}/lib/Epub/Epub/FootnoteShape.cpp
   ${REPO_ROOT}/lib/Epub/Epub/EpubImageManifest.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearch.cpp
   ${REPO_ROOT}/lib/Epub/Epub/BookSearchHitFile.cpp
   ${REPO_ROOT}/lib/Epub/Epub/css/CssParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ChapterHtmlSlimParser.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/ChapterPageList.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContainerParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContentOpfParser.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/DescriptionText.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageListSink.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/PageMapParser.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/TocNavParser.cpp
@@ -139,7 +140,9 @@ add_executable(EpubPipelineTest
   LostTocRetryTest.cpp
   TocSourceTest.cpp
   LinkTargetTest.cpp
+  BookPathsTest.cpp
   PageListSinkTest.cpp
+  PrintedPagesTest.cpp
   MetadataSidecarTest.cpp
   SidecarFilesTest.cpp
   SectionAbortTest.cpp
@@ -151,6 +154,7 @@ add_executable(EpubPipelineTest
   FootnotePageTest.cpp
   ParagraphAnchorTest.cpp
   PageLineCoverTest.cpp
+  PageTextLinesTest.cpp
   PagePreviewTest.cpp
   PreviewTurnTest.cpp
   SavedPositionRestoreTest.cpp
@@ -163,13 +167,21 @@ add_executable(EpubPipelineTest
   ParsedTextOffsetTest.cpp
   LowHeapLoadTest.cpp
   LongChapterPageTablesTest.cpp
+  LongNamesTest.cpp
+  EscapedNamesTest.cpp
   TableCellTextHeapTest.cpp
   TableLineSpacingTest.cpp
   TableRowInCellTest.cpp
+  LostInChapterTest.cpp
+  TableLinksTest.cpp
+  AfterPictureTest.cpp
+  LooseTextTest.cpp
+  SpaceAroundTest.cpp
   BlockImageHeapTest.cpp
   PageHeapTest.cpp
   StackHeapTest.cpp
   SectionSetupHeapTest.cpp
+  SectionTablesTest.cpp
   TableRowFallbackArenaTest.cpp
   AnchorMapTest.cpp
   AnchorPageAccuracyTest.cpp
@@ -202,7 +214,9 @@ add_executable(EpubPipelineTest
   PrefixedPackageTest.cpp
   BlockElementsTest.cpp
   CapitalTagsTest.cpp
+  EntityTest.cpp
   CellAlignmentLayoutTest.cpp
+  CellLinesTest.cpp
   DashBreakTest.cpp
   WhiteSpaceLayoutTest.cpp
   CodeStyleLayoutTest.cpp
@@ -260,6 +274,7 @@ add_executable(EpubPipelineTest
   BookFontsTest.cpp
   CssSheetRangesTest.cpp
   CssReadFailureTest.cpp
+  ArchiveReadErrorTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp
@@ -269,6 +284,7 @@ add_executable(EpubPipelineTest
   LentTableLayoutTest.cpp
   GridTablePageFlowTest.cpp
   TableColumnsTest.cpp
+  StyleMemoLayoutTest.cpp
   PageLineArenaTest.cpp
   # A book's embedded body font (Publisher Fonts): the probe and the extraction. Its SHA-1 comes from
   # test/shims/wolfssl, standing in for wolfCrypt.
@@ -278,8 +294,12 @@ add_executable(EpubPipelineTest
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
   ${REPO_ROOT}/src/activities/reader/ChapterJump.cpp
   ${REPO_ROOT}/src/activities/reader/PageElementKey.cpp
+  # Where a page's links stand, for the taps on them.
+  ${REPO_ROOT}/src/activities/reader/PageLinkBoxes.cpp
   # Starred pages through a relayout, by the KOReader mappers below.
   ${REPO_ROOT}/src/StarAnchoring.cpp
+  ${REPO_ROOT}/src/BookmarkStore.cpp
+  ${REPO_ROOT}/src/BookmarkFile.cpp
   # The old TXT reader's state, which places its bookmarks by a Section's offsets.
   ${REPO_ROOT}/src/TxtStateMigration.cpp
   # lib/KOReaderSync position mapping: needs only the Epub and the SAX parser, not the network.
@@ -316,6 +336,8 @@ target_compile_definitions(EpubPipelineTest PRIVATE
   # and a table's row, cell-list and fragment growth (reserveRowCell, layoutTableRow, reservePackerRows,
   # flushTableFragment). Inert otherwise.
   TABLE_CELL_FAULT_INJECTION
+  # LostInChapterTest refuses the n-th line of text (ParsedText::emitLine). Inert otherwise.
+  LINE_FAULT_INJECTION
   # BlockImageHeapTest refuses block images their ImageBlock (ChapterHtmlSlimParser::placeImageWithBlockSpacing).
   BLOCK_IMAGE_FAULT_INJECTION
   # PageHeapTest refuses the build its pages (ChapterHtmlSlimParser::ensurePage). Inert otherwise.

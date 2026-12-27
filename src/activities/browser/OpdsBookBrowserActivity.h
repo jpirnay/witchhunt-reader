@@ -13,6 +13,9 @@
 #include "OpdsServerStore.h"
 #include "network/HttpDownloader.h"
 #include "network/LcpClient.h"
+#include "util/OpdsEntryList.h"
+#include "util/OpdsLoan.h"
+#include "util/OpdsWayBack.h"
 
 /**
  * Activity for browsing and downloading books from an OPDS server, OPDS 1.x (Atom) or 2.0 (JSON).
@@ -52,15 +55,17 @@ class OpdsBookBrowserActivity final : public Activity {
 
  private:
   BrowserState state = BrowserState::LOADING;
-  std::vector<uint32_t> entryOffsets;
-  std::vector<std::string> navigationHistory;
+  OpdsEntryList entries;  // the page on screen
+  OpdsWayBack wayBack;    // to the pages before it
   std::string currentPath;
+  bool backFromLoading = false;  // Back came while a page arrived: loop() goes back
+  bool errorOverList = false;    // the error on screen stands over `entries`: Back returns to them
   std::string searchTemplate;
   bool memoryTrimmed = false;
   bool coverAvailable = false;
-  int selectorIndex = 0;
+  std::atomic<int> selectorIndex{0};
   int selectedBookIndex = -1;
-  int formatSelectorIndex = 0;
+  std::atomic<int> formatSelectorIndex{0};
   std::vector<std::string> formatSelectionLabels;
   std::string errorMessage;
   std::string statusMessage;
@@ -74,9 +79,11 @@ class OpdsBookBrowserActivity final : public Activity {
   OpdsBackTo backTo;
   // Set by leave() on its way to File Transfer, so onExit()'s reboot lands there and not on Home.
   bool leavingToFileTransfer = false;
+  // The search the browser was opened for (an author's other books): loop() starts it once a page has named the
+  // template for it.
   std::string initialQuery_;
+  bool initialSearchReady() const { return !initialQuery_.empty() && !searchTemplate.empty(); }
 
-  OpdsEntry getEntry(size_t index) const;
   void drawFormatNotice() const;
   // The TLS policy of every request to this catalog (see the definition).
   crosspoint::TlsPolicy catalogTlsPolicy() const;
@@ -91,11 +98,15 @@ class OpdsBookBrowserActivity final : public Activity {
   void checkAndConnectWifi();
   void launchWifiSelection();
   void onWifiSelectionComplete(bool connected);
+  // The page at currentPath, under "Loading".
+  void loadFeed();
   void fetchFeed(const std::string& path);
-  void navigateToEntry(const OpdsEntry& entry);
+  void navigateTo(const std::string& address);
   void navigateBack();
   // Back from the top of the catalog: to backTo.
   void leave();
+  // For work that holds loop(): whether Back was pressed, or its label tapped, since the last look.
+  bool backAsked();
   void downloadBook(const OpdsEntry& book, const OpdsAcquisitionLink& acquisition);
   // A download's progress callback: zeroes the bar, redraws it every 3 s, and stops the download when Back is
   // pressed.
@@ -104,16 +115,18 @@ class OpdsBookBrowserActivity final : public Activity {
 
   // A library loan between its download and its unlock (network/LcpClient.h).
   struct PendingLoan {
-    std::string license;   // as the catalog sent it: the unlock passes it on whole
-    std::string provider;  // the library, whose passphrase LcpStore remembers
-    std::string hint;      // the library's prompt for that passphrase
-    std::string bookPath;
+    OpdsLoan file;          // the encrypted EPUB, and the earlier loan of it that stays until this one opens
+    std::string license;    // as the catalog sent it: the unlock passes it on whole
+    std::string provider;   // the library, whose passphrase LcpStore remembers
+    std::string hint;       // the library's prompt for that passphrase
     std::string imageHref;  // the cover, fetched once the loan opens
   };
   PendingLoan pendingLoan;
   // The license at licenseUrl, fulfilled by the LCP service into the encrypted EPUB at bookPath.
   HttpDownloader::DownloadError fulfilLoan(const std::string& licenseUrl, const std::string& bookPath);
   void unlockLoan();
+  // The loan was not unlocked: what stays of it (dropOpdsLoan()). False when there was none or it went.
+  bool dropPendingLoan(bool neverOpens);
   LcpClient::Unlock requestUnlock(const std::string& userKeyHex);
   void promptLoanPassphrase(bool retry);
   void finishLoan(LcpClient::Unlock result);
@@ -133,7 +146,12 @@ class OpdsBookBrowserActivity final : public Activity {
   std::atomic<int> catalogTop{0};
   std::atomic<int> formatTop{0};
   void showBookDetail(const OpdsEntry& entry);
-  void closeFormatPicker();
+  // What render() reads changes under the RenderLock, a state together with what it draws: the render task takes turns
+  // with this one, and a frame on its way would draw from a text or a list being changed.
+  void showList();  // the page of the catalog, the format picker closed
+  void showError(const char* message, bool overList = false);
+  // The caller asks for the frame: at once, or waiting for it.
+  void setStatus(BrowserState next, const std::string& message);
 
   // Short Left/Right on the catalog: Search where the feed offers one, Info on a book, and never a
   // step (an action that does not apply leaves its side doing nothing). The format picker keeps

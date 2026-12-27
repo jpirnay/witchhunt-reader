@@ -2,16 +2,21 @@
 
 #include <GfxRenderer.h>
 #include <Logging.h>
+#include <SaxParser/HtmlEntities.h>
 #include <Utf8.h>
 
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <string_view>
+#include <utility>
 
+#include "BionicReading.h"
 #include "CjkLineBreak.h"
+#include "CjkPunctuation.h"
 #include "TokenBoundary.h"
 #include "VerticalDraw.h"
-#include "htmlEntities.h"
+#include "VisibleText.h"
 
 namespace {
 
@@ -99,9 +104,12 @@ bool isBold(const char* name) { return isOneOf(name, {"b", "strong"}) || isHeadi
 // As the layout does: the grid sets a cell's text in the weight of the elements in the cell and around the rows, not in
 // the row's or the cell's own.
 bool weighsText(const char* name) { return !isOneOf(name, {"tr", "td", "th"}); }
-// The tags that end a word without white space.
-bool endsWord(const char* name) {
-  return isHeading(name) || isOneOf(name, {"p", "br", "div", "li", "dt", "dd", "pre", "blockquote", "hr"});
+// The tags that start a line of the cell, where they open and where they close: the layout's blocks, <br> and <hr>.
+bool endsLine(const char* name) {
+  return isHeading(name) ||
+         isOneOf(name, {"p",          "br",         "div",    "li",     "dt",     "dd",     "dl",      "pre",
+                        "blockquote", "hr",         "center", "figure", "header", "footer", "address", "details",
+                        "summary",    "figcaption", "nav",    "hgroup", "form",   "legend", "fieldset"});
 }
 
 }  // namespace
@@ -247,6 +255,20 @@ bool TableColumnReader::feed(const uint8_t* data, const size_t size) {
 void TableColumnReader::onStart(void* self, const char* name, const char** atts) {
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_) return;
+  CellStyles::Style style;
+  if (r.skippedAt_ == 0 && r.styles_ != nullptr && r.level_ > 0) {
+    if (weighsText(name)) {
+      style = r.styles_->styleOf(name, atts, r.level_);
+    } else {
+      r.styles_->goesInto(name, atts, r.level_);
+    }
+  }
+  // As if it were not there, it does not even end a word: hidden by the book, or a tag the page leaves out.
+  if (r.skippedAt_ != 0 || style.hidden || VisibleText::isSkippedTag(name)) {
+    r.nest(r.isBoldNow());
+    if (r.skippedAt_ == 0) r.skippedAt_ = r.level_;
+    return;
+  }
   if (strcmp(name, "table") == 0) {
     if (r.parser_.elementStart() != 0) {  // one inside it: from here the layout sets paragraphs
       r.done_ = true;
@@ -258,8 +280,10 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
     r.endCell();
     r.inCell_ = true;
     r.line_ = 0;
+    r.widestLine_ = 0;
     r.spaceBefore_ = false;
     r.longestBytes_ = 0;
+    r.gaps_ = 0;
     r.wordWidth_ = 0;
     // Counted past the table's most, so that such a row is told from a whole one.
     if (r.kept_->row.columns <= MAX_TABLE_COLS) ++r.kept_->row.columns;
@@ -267,18 +291,24 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
     r.endWord();
     TableColumnNeeds& row = r.kept_->row;
     if (row.columns <= MAX_TABLE_COLS) row.pictures |= static_cast<uint8_t>(1u << (row.columns - 1));
-  } else if (endsWord(name)) {
-    r.endWord();
-    r.spaceBefore_ = true;
+  } else if (endsLine(name)) {
+    r.endLine();
   } else if (strcmp(name, "code") == 0) {
     r.wordWidth_ += r.codePad_;  // of the word it opens before
   }
-  r.open(name, atts);
+  r.open(name, style.weight);
+  if (style.wordsHidden && r.wordsSkippedAt_ == 0) r.wordsSkippedAt_ = r.level_;
+  if (r.preAt_ == 0 && strcmp(name, "pre") == 0) r.preAt_ = r.level_;
 }
 
 void TableColumnReader::onEnd(void* self, const char* name) {
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_) return;
+  if (r.skippedAt_ != 0) {
+    r.close();
+    if (r.level_ < r.skippedAt_) r.skippedAt_ = 0;
+    return;
+  }
   if (isOneOf(name, {"td", "th"})) {
     r.endCell();
   } else if (strcmp(name, "tr") == 0) {
@@ -286,13 +316,14 @@ void TableColumnReader::onEnd(void* self, const char* name) {
   } else if (strcmp(name, "table") == 0) {
     r.done_ = true;
     r.parser_.stop();
-  } else if (endsWord(name)) {
-    r.endWord();
-    r.spaceBefore_ = true;
+  } else if (endsLine(name)) {
+    r.endLine();
   } else if (strcmp(name, "code") == 0) {
     r.wordWidth_ += r.codePad_;
   }
   r.close();
+  if (r.level_ < r.wordsSkippedAt_) r.wordsSkippedAt_ = 0;
+  if (r.level_ < r.preAt_) r.preAt_ = 0;
 }
 
 void TableColumnReader::onEntity(void* self, const char* text, const int size) {
@@ -308,11 +339,14 @@ void TableColumnReader::onEntity(void* self, const char* text, const int size) {
 void TableColumnReader::onText(void* self, const char* text, const int size) {
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_ || !r.inCell_ || r.kept_->row.columns > MAX_TABLE_COLS) return;
+  if (r.skippedAt_ != 0 || r.wordsSkippedAt_ != 0) return;
   for (int i = 0; i < size; ++i) {
     const auto byte = static_cast<unsigned char>(text[i]);
     if (byte < 0x80) {
       r.partialBytes_ = 0;
-      if (byte == ' ' || byte == '\n' || byte == '\t' || byte == '\r') {
+      if (byte == '\n' && r.preAt_ != 0) {
+        r.endLine();
+      } else if (byte == ' ' || byte == '\n' || byte == '\t' || byte == '\r') {
         r.endWord();
         r.spaceBefore_ = true;
       } else {
@@ -341,6 +375,7 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   if (codepoint == kSoftHyphen || utf8IsDefaultIgnorable(codepoint)) return;
   if (last_ != 0 && (CjkLineBreak::isGapBetween(last_, codepoint) ||
                      (dashEnds_ && TokenBoundary::mayBreakAfterDash(last_, codepoint)))) {
+    if (cjkLatinGap_ && gaps_ < UINT8_MAX && CjkPunctuation::takesCjkLatinGap(last_, codepoint)) ++gaps_;
     endWord();
   }
   // A dash that opens a word stays on it.
@@ -356,25 +391,27 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   digit_ = digit_ || (codepoint >= '0' && codepoint <= '9');
 }
 
+bool TableColumnReader::looksUp(const char* name) { return weighsText(name); }
+
 bool TableColumnReader::isBoldByCssOnly(const char* name, const CssFontWeight weight) {
   return weight == CssFontWeight::Bold && weighsText(name) && !isBold(name);
 }
 
-void TableColumnReader::open(const char* name, const char** atts) {
+void TableColumnReader::open(const char* name, const std::optional<CssFontWeight> weight) {
   bool bold = isBoldNow();
   if (level_ > 0 && weighsText(name)) {
-    const std::optional<CssFontWeight> weight =
-        styles_ != nullptr ? styles_->weightOf(name, atts, level_) : std::nullopt;
     if (weight.value_or(CssFontWeight::Inherit) != CssFontWeight::Inherit) {
       bold = *weight == CssFontWeight::Bold;
     } else if (!weight && isBold(name)) {
       bold = true;
     }
-  } else if (level_ > 0 && styles_ != nullptr) {
-    styles_->goesInto(name, atts, level_);
   }
   // The letters before the tag are in the weight they were read in: a word is still open where its </b> stands.
   if (bold != isBoldNow()) measurePiece();
+  nest(bold);
+}
+
+void TableColumnReader::nest(const bool bold) {
   bold_ = bold_ << 1 | (bold ? 1 : 0);
   ++level_;
 }
@@ -387,18 +424,31 @@ void TableColumnReader::close() {
   --level_;
 }
 
+int TableColumnReader::advanceOf(const char* text, const bool bold) const {
+  const auto style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+  return marks_ ? verticalTextAdvance(renderer_, fontId_, text, style, TextScale(), *marks_)
+                : renderer_.getTextAdvanceX(fontId_, text, style);
+}
+
 void TableColumnReader::measurePiece() {
   if (wordBytes_ == 0) return;
   word_[wordBytes_] = '\0';
-  const auto style = isBoldNow() ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const bool oneCjk = utf8IsUnspacedCjk(last_) && wordBytes_ <= sizeof(partial_) && wordWidth_ == 0;
   uint16_t& cjk = cjkWidth_[isBoldNow() ? 1 : 0];
   int width = oneCjk ? cjk : 0;
   if (width == 0) {
     // As the layout before it measures: a card font reads a letter it was not told of from the card, one at a time.
     renderer_.ensureFontReady(fontId_, word_);
-    width = marks_ ? verticalTextAdvance(renderer_, fontId_, word_, style, TextScale(), *marks_)
-                   : renderer_.getTextAdvanceX(fontId_, word_, style);
+    if (bionic_ && !isBoldNow()) {
+      bionic_reading::forEachPiece(std::string_view(word_, wordBytes_),
+                                   [&](const size_t start, const size_t end, const bool bold) {
+                                     const char after = std::exchange(word_[end], '\0');
+                                     width += advanceOf(word_ + start, bold);
+                                     word_[end] = after;
+                                   });
+    } else {
+      width = advanceOf(word_, isBoldNow());
+    }
     if (oneCjk) cjk = static_cast<uint16_t>(std::max(width, 0));
   }
   wordWidth_ += static_cast<uint32_t>(std::max(width, 0));
@@ -407,9 +457,9 @@ void TableColumnReader::measurePiece() {
 
 void TableColumnReader::endWord() {
   if (last_ == 0) return;
-  // Once the line is as wide as the table only a wider word tells anything new, and one of half the bytes is not. A
+  // Once a line is as wide as the table only a wider word tells anything new, and one of half the bytes is not. A
   // cell with a paragraph in it then costs little more than its reading.
-  const bool counts = line_ < total_ || wordWidth_ != 0 || 2 * wordBytes_ > longestBytes_;
+  const bool counts = std::max(line_, widestLine_) < total_ || wordWidth_ != 0 || 2 * wordBytes_ > longestBytes_;
   if (counts) {
     longestBytes_ = std::max(longestBytes_, wordBytes_);
     measurePiece();
@@ -430,11 +480,21 @@ void TableColumnReader::endWord() {
   digit_ = false;
 }
 
+void TableColumnReader::endLine() {
+  endWord();
+  // Of the character's em, which the characters beside the gaps have shown by now.
+  const uint32_t em = std::max(cjkWidth_[0], cjkWidth_[1]);
+  widestLine_ = std::max(widestLine_, line_ + gaps_ * ((em * CjkPunctuation::kCjkLatinGap + 4) / 8));
+  line_ = 0;
+  gaps_ = 0;
+  spaceBefore_ = false;
+}
+
 void TableColumnReader::endCell() {
   if (!inCell_) return;
   if (kept_->row.columns <= MAX_TABLE_COLS) {
-    endWord();
-    kept_->row.of[kept_->row.columns - 1].line = static_cast<uint16_t>(std::min<uint32_t>(line_, UINT16_MAX));
+    endLine();
+    kept_->row.of[kept_->row.columns - 1].line = static_cast<uint16_t>(std::min<uint32_t>(widestLine_, UINT16_MAX));
   }
   inCell_ = false;
 }

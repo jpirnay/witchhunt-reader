@@ -79,8 +79,11 @@ class File {
 
   // How many slots the file holds: it grows a slot at a time, and only by the one after its last.
   uint8_t slotsOnCard();
+  // How a slot's read went. Unread: the card gave an error, which says nothing of what the slot holds.
+  enum class Slot : uint8_t { Whole, Damaged, Unread };
   // The slot's book, its CRC held. Says nothing of the entry: the caller checks the path against it.
-  bool readSlot(uint8_t slot, RecentBook& out);
+  Slot loadSlot(uint8_t slot, RecentBook& out);
+  bool readSlot(uint8_t slot, RecentBook& out) { return loadSlot(slot, out) == Slot::Whole; }
   // Writes the book into the slot: one already on the card, or the next one. False when the path is longer than a slot
   // keeps, or the write failed.
   bool writeSlot(uint8_t slot, const RecentBook& book);

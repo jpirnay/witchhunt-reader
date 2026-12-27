@@ -15,9 +15,11 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,7 +47,8 @@ class HalFile : public Print {
         entries_(std::move(o.entries_)),
         next_(o.next_),
         dirPath_(std::move(o.dirPath_)),
-        cipher_(std::move(o.cipher_)) {
+        cipher_(std::move(o.cipher_)),
+        unreadableFrom_(o.unreadableFrom_) {
     o.fp_ = nullptr;
     o.hasImpl_ = false;
     o.isDir_ = false;
@@ -68,6 +71,7 @@ class HalFile : public Print {
       next_ = o.next_;
       dirPath_ = std::move(o.dirPath_);
       cipher_ = std::move(o.cipher_);
+      unreadableFrom_ = o.unreadableFrom_;
       o.fp_ = nullptr;
       o.hasImpl_ = false;
       o.isDir_ = false;
@@ -94,6 +98,8 @@ class HalFile : public Print {
     hasImpl_ = true;
     ++opens;
     fp_ = fopen(path.c_str(), "rb");
+    const bool fails = !failReadsOf.empty() && std::filesystem::path(path).filename() == failReadsOf;
+    unreadableFrom_ = fails ? failReadsOfFrom : -1;
     applyStdioPolicy(fp_);
     if (fp_ && trackOpenPaths) openPaths[fp_] = path;
     // SdFat reads the stamp from the directory entry the open found.
@@ -106,6 +112,7 @@ class HalFile : public Print {
 
   bool openForWrite(const std::string& path) {
     closeQuiet();
+    unreadableFrom_ = -1;
     hasImpl_ = true;
     const auto parent = std::filesystem::path(path).parent_path();
     if (!parent.empty()) {
@@ -125,6 +132,7 @@ class HalFile : public Print {
   // Mirrors HalStorage::openFileForUpdate: existing file, read+write, no truncation.
   bool openForUpdate(const std::string& path) {
     closeQuiet();
+    unreadableFrom_ = -1;
     hasImpl_ = true;
     ++opens;
     fp_ = fopen(path.c_str(), "r+b");
@@ -143,7 +151,7 @@ class HalFile : public Print {
       std::fprintf(stderr, "HalFile::close() on a handle that was never opened — this aborts on device\n");
       std::abort();
     }
-    return closeQuiet();
+    return closeQuiet() && !failClose;
   }
 
   // Directory handle, so tests can exercise code that walks the SD card
@@ -180,12 +188,26 @@ class HalFile : public Print {
   // The same for one read only: the first read starting at or past this offset fails, and the
   // hook turns itself off -- a single bad sector, with everything after it readable again.
   static inline long failOneReadFrom = -1;
+  // Every read of the file of this name fails, in the handles opened for reading while it is set. A rename takes the
+  // fault along, as it is the file's. Empty turns it off.
+  static inline std::string failReadsOf;
+  // Where in that file it begins, for its reads and seeks: past 0, a chain of clusters that ends before the file does.
+  static inline long failReadsOfFrom = 0;
   // Every read that starts exactly at this offset fails, reads elsewhere do not: hits one known
   // record (a ZIP entry's data) even when the reader visits later offsets first (the central
   // directory at the end of the archive). -1 turns it off.
   static inline long failReadAt = -1;
   // How many reads failReadAt still fails before it turns itself off. -1: every one.
   static inline int failReadAtTimes = -1;
+  // A bad sector: every read that takes in a byte from the first offset up to the second fails, wherever it starts. In
+  // every file, so a test puts it behind the end of the ones it does not mean. -1 turns it off.
+  static inline long badFrom = -1;
+  static inline long badTo = -1;
+  // Counts down with each read, whatever the file. The read that brings it to 0 fails, and only that one, so a test can
+  // fail every read of a pass in turn. -1 turns it off, and it is -1 again after that read.
+  static inline long failReadIn = -1;
+  // How many reads in a row fail from there.
+  static inline int failReadInTimes = 1;
   // The same for seeks: every seek to exactly this offset fails, seeks elsewhere do not -- a card
   // error inside the file, where SdFat's seekSet fails when the FAT read of its cluster-chain walk
   // does. -1 turns it off.
@@ -196,6 +218,9 @@ class HalFile : public Print {
   // A card with no room left: a write stores what fits below this offset of its file and reports only that, as SdFat's
   // write does when it finds no free cluster. -1 turns it off.
   static inline long failWritesFrom = -1;
+  // close() reports a failure: what was written last did not reach the card. SdFat writes a file's last sector and its
+  // size only then.
+  static inline bool failClose = false;
   // Test instrumentation: when set, every seek within a file appends its target offset, so a test
   // can fail each offset a pass seeks to in turn.
   static inline std::vector<size_t>* seekLog = nullptr;
@@ -217,6 +242,12 @@ class HalFile : public Print {
   static inline bool trackOpenPaths = false;
   static inline std::vector<std::string> removedWhileOpen;
   static inline std::map<FILE*, std::string> openPaths;
+  // With trackOpenPaths too: how long the card's directory says a file is. SdFat writes that with a flush or a close,
+  // so a power cut leaves the length of the last one, whatever was written since. And called before each write, with
+  // the file's path and the position: what the card holds at a moment inside the code under test.
+  static inline std::map<std::string, uintmax_t> lengthOnCard;
+  static inline std::function<void(const std::string& path, size_t at)> beforeWrite;
+  static inline std::set<FILE*> writtenSinceSync;
   static bool isOpenPath(const std::string& path) {
     for (const auto& [fp, p] : openPaths) {
       if (p == path) return true;
@@ -233,7 +264,15 @@ class HalFile : public Print {
   int read(void* buf, size_t n) {
     ++calls;
     if (!fp_) return -1;
+    if (unreadableFrom_ >= 0 && static_cast<long>(position() + n) > unreadableFrom_) return -1;
+    if (failReadIn > 0 && --failReadIn == 0) {
+      const bool another = --failReadInTimes > 0;
+      failReadIn = another ? 1 : -1;
+      if (!another) failReadInTimes = 1;
+      return -1;
+    }
     if (failReadsFrom >= 0 && ftell(fp_) >= failReadsFrom) return -1;
+    if (badFrom >= 0 && ftell(fp_) < badTo && ftell(fp_) + static_cast<long>(n) > badFrom) return -1;
     if (failReadAt >= 0 && ftell(fp_) == failReadAt) {
       if (failReadAtTimes > 0 && --failReadAtTimes == 0) {
         failReadAt = -1;
@@ -279,6 +318,7 @@ class HalFile : public Print {
       return true;
     }
     if (fp_ && seekLog) seekLog->push_back(pos);
+    if (unreadableFrom_ >= 0 && static_cast<long>(pos) >= unreadableFrom_) return false;
     if (failSeekAt >= 0 && static_cast<long>(pos) == failSeekAt) return false;
     if (failSeeksFrom >= 0 && static_cast<long>(pos) >= failSeeksFrom) return false;
     return fp_ && fseek(fp_, static_cast<long>(pos + header()), SEEK_SET) == 0;
@@ -337,6 +377,10 @@ class HalFile : public Print {
     ++calls;
     ++writes;
     if (!fp_) return 0;
+    if (trackOpenPaths) {
+      writtenSinceSync.insert(fp_);
+      if (beforeWrite) beforeWrite(openPaths[fp_], position());
+    }
     if (cipher_) {
       RawStdio raw{fp_};
       // The device enciphers a large write in place when the buffer is in RAM (HalStorage.cpp): so does the host, where
@@ -366,6 +410,7 @@ class HalFile : public Print {
   void flush() {
     ++flushes;
     if (fp_) fflush(fp_);
+    noteLengthOnCard();
   }
   size_t getName(char* out, size_t len) {
     if (!out || len == 0) return 0;
@@ -432,7 +477,11 @@ class HalFile : public Print {
 
   // close() without the device-parity check: for the destructor and the open helpers, which must
   // both tolerate a handle that was never opened.
+  void noteLengthOnCard() {
+    if (fp_ && writtenSinceSync.erase(fp_) > 0) lengthOnCard[openPaths[fp_]] = fileSize();
+  }
   bool closeQuiet() {
+    noteLengthOnCard();
     cipher_.reset();
     if (fp_) {
       openPaths.erase(fp_);
@@ -467,6 +516,7 @@ class HalFile : public Print {
   size_t next_ = 0;
   std::string dirPath_;
   std::unique_ptr<cache_cipher::CipherStream> cipher_;
+  long unreadableFrom_ = -1;  // see failReadsOf
 
   // An enciphered file's header, which sizes, positions and seeks leave out.
   size_t header() const { return cipher_ ? cache_cipher::kHeaderBytes : 0; }
@@ -497,8 +547,9 @@ class HalStorage {
  public:
   // Test fault injection: every openFileForRead() fails. exists() and the other opens are not touched (failLookups).
   static inline bool failReadOpens = false;
+  static inline std::string failReadOpensOf;  // the same for one path
   bool openFileForRead(const char*, const std::string& path, HalFile& f) {
-    if (failReadOpens || refuses(path.c_str())) return refuse(f);
+    if (failReadOpens || failReadOpensOf == path || refuses(path.c_str())) return refuse(f);
     return f.openForRead(path) && attach(f, path.c_str(), false);
   }
   bool openFileForRead(const char* m, const char* path, HalFile& f) { return openFileForRead(m, std::string(path), f); }
@@ -509,8 +560,10 @@ class HalStorage {
   bool openFileForWrite(const char* m, const char* path, HalFile& f) {
     return openFileForWrite(m, std::string(path), f);
   }
+  static inline int updateOpensLeft = -1;  // openFileForUpdate() refuses once this many went through; -1: never
   bool openFileForUpdate(const char*, const std::string& path, HalFile& f) {
-    if (refuses(path.c_str())) return refuse(f);
+    if (updateOpensLeft == 0 || refuses(path.c_str())) return refuse(f);
+    if (updateOpensLeft > 0) --updateOpensLeft;
     return f.openForUpdate(path) && attach(f, path.c_str(), true);
   }
   bool openFileForUpdate(const char* m, const char* path, HalFile& f) {
@@ -551,7 +604,10 @@ class HalStorage {
   // directory (it opens the path). -1: all of them, until reset to 0.
   static inline int failLookups = 0;
   static inline std::string failLookupsOf;  // and every one of this path
+  // Test instrumentation: when set, every path exists() or lookUp() is asked for is appended.
+  static inline std::vector<std::string>* lookUpLog = nullptr;
   bool exists(const char* path) {
+    if (lookUpLog) lookUpLog->emplace_back(path);
     if (failLookupsOf == path) return false;
     if (failLookups != 0) {
       if (failLookups > 0) --failLookups;
@@ -633,11 +689,18 @@ class HalStorage {
     std::error_code ec;
     return std::filesystem::remove(path, ec) && !ec;
   }
+  // Test fault injection: after this many renames more, every one fails, until reset to -1.
+  static inline int failRenamesAfter = -1;
   bool rename(const char* oldPath, const char* newPath) {
+    if (failRenamesAfter == 0) return false;
+    if (failRenamesAfter > 0) --failRenamesAfter;
     folders_.forget(oldPath);
     folders_.forget(newPath);
     std::error_code ec;
     std::filesystem::rename(oldPath, newPath, ec);
+    if (!ec && !HalFile::failReadsOf.empty() && std::filesystem::path(oldPath).filename() == HalFile::failReadsOf) {
+      HalFile::failReadsOf = std::filesystem::path(newPath).filename().string();
+    }
     return !ec;
   }
   bool removeDir(const char* path) {
@@ -651,6 +714,12 @@ class HalStorage {
     folders_.forget(path);
     std::error_code ec;
     return std::filesystem::is_directory(path, ec) && std::filesystem::remove(path, ec);
+  }
+  enum class FolderRemoval : uint8_t { Removed, NotEmpty, Failed };
+  FolderRemoval removeFolder(const char* path) {
+    if (rmdir(path)) return FolderRemoval::Removed;
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec) ? FolderRemoval::NotEmpty : FolderRemoval::Failed;
   }
   using oflag_t = int;
   // Opens as SdFat does with `flags`: created or emptied for O_CREAT | O_TRUNC, read-write for

@@ -435,8 +435,8 @@ refusal for a style whose words are all Latin latches nothing.
 The latch (`ParsedText::setShapingLatch`) sets `ChapterHtmlSlimParser::shapingDegraded()`, and the section writes
 status bit 6, `kStatusShapingDegraded`, and logs `spine=<n> shaping degraded`. As for a demoted table row
 (memory strategy §6, invariant 6):
-- a cache read with the bit is rebuilt once per spine per session (`EpubReaderActivity::buildSection`,
-  `ChapterRebuilds`); a rebuild that degrades again is read as it is;
+- a cache read with the bit is rebuilt once per spine per session, behind the page on screen (`ChapterRebuilds`,
+  `SecondTry`, `docs/background-rendering.md`); a rebuild that degrades again is read as it is;
 - Background-B discards such a build for a foreground rebuild, and the current section's build falls back to the
   released rebuild;
 - a degraded build's page count is not recorded.

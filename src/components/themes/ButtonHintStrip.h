@@ -135,6 +135,14 @@ bool takesTap(const Input& input) {
   return input.peekScreenTapIn(touchtransform::Portrait, x, y) && hitTest(x, y) >= 0;
 }
 
+// The same for the hint of one raw hardware button, for work that holds the loop, and with it the dispatch.
+template <typename Input>
+bool takesTapFor(const Input& input, const int rawButton) {
+  int x = 0;
+  int y = 0;
+  return input.peekScreenTapIn(touchtransform::Portrait, x, y) && hitTest(x, y) == rawButton;
+}
+
 // Same seqlock scheme as above, published/consumed independently of the bottom strip so a
 // screen carrying both (the common case) does not have one draw's write torn by the other's.
 namespace Side {
@@ -204,6 +212,10 @@ inline int hitTestIn(const Strip&, int, int) { return -1; }
 inline int hitTest(int, int) { return -1; }
 template <typename Input>
 bool takesTap(const Input&) {
+  return false;
+}
+template <typename Input>
+bool takesTapFor(const Input&, int) {
   return false;
 }
 

@@ -1,5 +1,6 @@
 #include "JsonFile.h"
 
+#include <FailedSaves.h>
 #include <HalStorage.h>
 #include <JsonText.h>
 #include <Logging.h>
@@ -60,8 +61,8 @@ Loaded readOnce(const char* tag, const char* path, JsonDocument& doc) {
     case Bytes::None:
       return Loaded::None;
     case Bytes::TooLong:
-      LOG_ERR(tag, "%s is too long to be ours", path);
-      return Loaded::Broken;
+      LOG_ERR(tag, "%s not read: over %u bytes", path, static_cast<unsigned>(MAX_SIZE));
+      return Loaded::Unread;
     case Bytes::NoMemory:
       LOG_ERR(tag, "%s not read: out of memory", path);
       return Loaded::Unread;
@@ -114,8 +115,8 @@ void note(const char* tag, const char* path, const bool unread) {
   LOG_ERR(tag, "No room to guard %s", path);
 }
 
-// Whether `path`, which could not be read, is out of the way of a new file: its content cannot be read now either, and
-// it has been moved aside.
+// Whether `path`, which could not be read, is out of the way of a new file: its content cannot be read now either, or
+// is too long to read, and it has been moved aside.
 bool clearTheWay(const char* tag, const char* path) {
   Bytes now = readBytes(tag, path, nullptr);
   // An open that fails for want of memory looks the same, and passes sooner than a bad sector.
@@ -128,8 +129,8 @@ bool clearTheWay(const char* tag, const char* path) {
     case Bytes::Unknown:  // the card fails as a whole: that says nothing about this file
       return false;
     case Bytes::None:
-    case Bytes::TooLong:
       return true;
+    case Bytes::TooLong:
     case Bytes::CardError:
       break;
   }
@@ -210,7 +211,10 @@ bool readToChange(const char* tag, const char* path, JsonDocument& doc) {
 
 bool save(const char* tag, const char* path, const JsonDocument& doc) {
   String json;
-  return serializeWhole(tag, path, doc, json) && mayWrite(tag, path) && Storage.writeFile(path, json);
+  if (!serializeWhole(tag, path, doc, json)) return false;
+  if (mayWrite(tag, path) && Storage.writeFile(path, json)) return true;
+  FailedSaves::note();
+  return false;
 }
 
 }  // namespace JsonFile

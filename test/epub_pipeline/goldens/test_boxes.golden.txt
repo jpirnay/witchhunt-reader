@@ -206,7 +206,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=3 truncated=0 cssFallback=0
    W x=220 s=0 z=100 t=the
    W x=257 s=0 z=100 t=padding
    W x=325 s=0 z=100 t=kept.
-  BOX y=239 x=0 w=460 h=210 edges=2/2,2/2,2/2,2/2 shaded=0
+  BOX y=239 x=0 w=460 h=203 edges=2/2,2/2,2/2,2/2 shaded=0
   LINE y=248 x=9 align=0 mult=1.000 hfid=0 words=3
    W x=0 s=0 z=100 t=An
    W x=25 s=0 z=100 t=outer
@@ -228,8 +228,8 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=3 truncated=0 cssFallback=0
    W x=33 s=0 z=100 t=outer
    W x=89 s=0 z=100 t=box
    W x=120 s=0 z=100 t=again.
-  HR y=396 x=119
-  LINE y=409 x=9 align=0 mult=1.000 hfid=0 words=7
+  HR y=389 x=119
+  LINE y=402 x=9 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=A
    W x=14 s=0 z=100 t=rule
    W x=57 s=0 z=100 t=above,
@@ -237,38 +237,38 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=3 truncated=0 cssFallback=0
    W x=190 s=0 z=100 t=in
    W x=213 s=0 z=100 t=the
    W x=250 s=0 z=100 t=box.
-  BOX y=459 x=54 w=352 h=5 edges=1/2,0/0,0/0,0/0 shaded=0
-  BOX y=474 x=0 w=460 h=34 edges=1/2,1/2,1/2,1/2 shaded=0
-  LINE y=479 x=5 align=0 mult=1.000 hfid=0 words=2
+  BOX y=452 x=54 w=352 h=5 edges=1/2,0/0,0/0,0/0 shaded=0
+  BOX y=467 x=0 w=460 h=34 edges=1/2,1/2,1/2,1/2 shaded=0
+  LINE y=472 x=5 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=thin
    W x=45 s=0 z=100 t=solid
-  BOX y=513 x=0 w=460 h=36 edges=2/3,2/3,2/3,2/3 shaded=0
-  LINE y=519 x=6 align=0 mult=1.000 hfid=0 words=2
+  BOX y=506 x=0 w=460 h=36 edges=2/3,2/3,2/3,2/3 shaded=0
+  LINE y=512 x=6 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=medium
    W x=60 s=0 z=100 t=double
-  BOX y=554 x=0 w=460 h=38 edges=3/4,3/4,3/4,3/4 shaded=0
-  LINE y=561 x=7 align=0 mult=1.000 hfid=0 words=2
+  BOX y=547 x=0 w=460 h=38 edges=3/4,3/4,3/4,3/4 shaded=0
+  LINE y=554 x=7 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=thick
    W x=49 s=0 z=100 t=dotted
-  BOX y=597 x=0 w=460 h=38 edges=3/5,3/5,3/5,3/5 shaded=0
-  LINE y=604 x=7 align=0 mult=1.000 hfid=0 words=2
+  BOX y=590 x=0 w=460 h=38 edges=3/5,3/5,3/5,3/5 shaded=0
+  LINE y=597 x=7 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=0.2em
    W x=54 s=0 z=100 t=dashed
-  BOX y=640 x=0 w=460 h=38 edges=3/2,3/2,3/2,3/2 shaded=0
-  LINE y=647 x=7 align=0 mult=1.000 hfid=0 words=4
+  BOX y=633 x=0 w=460 h=38 edges=3/2,3/2,3/2,3/2 shaded=0
+  LINE y=640 x=7 align=0 mult=1.000 hfid=0 words=4
    W x=0 s=0 z=100 t=2pt
    W x=29 s=0 z=100 t=groove,
    W x=107 s=0 z=100 t=drawn
    W x=158 s=0 z=100 t=solid
-  BOX y=683 x=0 w=460 h=34 edges=1/2,0/1,1/2,0/1 shaded=0
-  LINE y=688 x=3 align=0 mult=1.000 hfid=0 words=5
+  BOX y=676 x=0 w=460 h=34 edges=1/2,0/1,1/2,0/1 shaded=0
+  LINE y=681 x=3 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=solid
    W x=50 s=0 z=100 t=above
    W x=107 s=0 z=100 t=and
    W x=144 s=0 z=100 t=below
    W x=192 s=0 z=100 t=only
-  BOX y=722 x=2 w=456 h=31 edges=1/2,1/2,0/2,1/2 shaded=0
-  LINE y=729 x=16 align=0 mult=1.000 hfid=0 words=1
+  BOX y=715 x=2 w=456 h=31 edges=1/2,1/2,0/2,1/2 shaded=0
+  LINE y=722 x=16 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=Fieldset
  PAGE 2 elements=2 footnotes=0
   BOX y=0 x=2 w=456 h=43 edges=0/2,1/2,1/2,1/2 shaded=0
@@ -356,7 +356,7 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    W x=391 s=0 z=100 t=that
   LINE y=234 x=8 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=passed.
-  BOX y=283 x=54 w=352 h=103 edges=2/2,2/2,2/2,2/2 shaded=0
+  BOX y=283 x=54 w=352 h=110 edges=2/2,2/2,2/2,2/2 shaded=0
   LINE y=289 x=60 align=2 mult=1.000 hfid=0 words=7
    W x=26 s=0 z=100 t=A
    W x=40 s=0 z=100 t=block
@@ -366,27 +366,27 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    W x=250 s=0 z=100 t=its
    W x=281 s=0 z=100 t=box:
   IMG y=320 x=190 w=80 h=60 src=<cache>/epub_<hash>/img_1d4d5ffb3eb10210.png
-  BOX y=396 x=0 w=460 h=84 edges=1/2,1/2,1/2,1/2 shaded=0
-  LINE y=402 x=37 align=0 mult=1.000 hfid=0 words=6
+  BOX y=403 x=0 w=460 h=84 edges=1/2,1/2,1/2,1/2 shaded=0
+  LINE y=409 x=37 align=0 mult=1.000 hfid=0 words=6
    W x=18 s=0 z=100 t=•
    W x=31 s=0 z=100 t=A
    W x=45 s=0 z=100 t=list
    W x=85 s=0 z=100 t=in
    W x=108 s=0 z=100 t=a
    W x=126 s=0 z=100 t=box,
-  LINE y=426 x=37 align=0 mult=1.000 hfid=0 words=6
+  LINE y=433 x=37 align=0 mult=1.000 hfid=0 words=6
    W x=18 s=0 z=100 t=•
    W x=31 s=0 z=100 t=its
    W x=62 s=0 z=100 t=markers
    W x=132 s=0 z=100 t=inside
    W x=187 s=0 z=100 t=the
    W x=224 s=0 z=100 t=frame,
-  LINE y=450 x=37 align=0 mult=1.000 hfid=0 words=3
+  LINE y=457 x=37 align=0 mult=1.000 hfid=0 words=3
    W x=18 s=0 z=100 t=•
    W x=31 s=0 z=100 t=three
    W x=85 s=0 z=100 t=items.
-  BOX y=490 x=0 w=460 h=87 edges=1/5,1/5,1/5,1/5 shaded=0
-  TABLE y=498 x=8 w=444 h=71 cols=2 border=1 rows=2
+  BOX y=497 x=0 w=460 h=87 edges=1/5,1/5,1/5,1/5 shaded=0
+  TABLE y=505 x=8 w=444 h=71 cols=2 border=1 rows=2
    ROW h=34 hdr=1 cells=2
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
@@ -404,7 +404,7 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
       W x=0 s=0 z=100 t=in
       W x=23 s=0 z=100 t=a
       W x=41 s=0 z=100 t=box
-  TABLE y=577 x=0 w=460 h=36 cols=2 border=1 rows=1 widths=283,177
+  TABLE y=594 x=0 w=460 h=36 cols=2 border=1 rows=1 widths=283,177
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=7
@@ -419,15 +419,15 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
      LN words=2
       W x=0 s=0 z=100 t=its
       W x=31 s=0 z=100 t=neighbour
-  BOX y=627 x=0 w=460 h=40 edges=0/0,0/0,2/2,0/0 shaded=0
-  LINE y=627 x=0 align=2 mult=1.400 hfid=0 words=6
+  BOX y=644 x=0 w=460 h=40 edges=0/0,0/0,2/2,0/0 shaded=0
+  LINE y=644 x=0 align=2 mult=1.400 hfid=0 words=6
    W x=53 s=1 z=100 t=A
    W x=74 s=1 z=100 t=heading
    W x=188 s=1 z=100 t=with
    W x=249 s=1 z=100 t=a
    W x=275 s=1 z=100 t=rule
    W x=340 s=1 z=100 t=below
-  LINE y=674 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=691 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=Text
    W x=38 s=0 z=100 t=under
    W x=91 s=0 z=100 t=the

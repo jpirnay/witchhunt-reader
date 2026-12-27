@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <optional>
 #include <string>
-#include <unordered_map>
 
 #include "ChapterXPathIndexerInternal.h"
 #include "ChapterXPathIndexerState.h"
@@ -112,41 +111,35 @@ struct ForwardState : StackState {
   }
 };
 
-std::string makeSpineCacheKey(const std::shared_ptr<Epub>& epub, const int spineIndex) {
-  if (!epub || spineIndex < 0 || spineIndex >= epub->getSpineItemsCount()) {
-    return "";
-  }
-  const auto spineItem = epub->getSpineItem(spineIndex);
-  return epub->getCachePath() + "|" + std::to_string(spineIndex) + "|" + spineItem.href;
-}
+// The chapter counted last, for the next sync from the same one. A table of all of them kept about 150 bytes a chapter
+// until another book was synced.
+struct CountedChapter {
+  std::string cachePath;
+  int spineIndex = -1;
+  size_t textBytes = 0;
+};
+CountedChapter lastCounted;
 
 std::optional<size_t> getTotalTextBytesCached(const std::shared_ptr<Epub>& epub, const int spineIndex) {
-  static std::unordered_map<std::string, size_t> sTotalBytesBySpine;
-  static std::string sCachedBookPath;
-
-  const std::string currentBookPath = epub ? epub->getCachePath() : std::string();
-  if (currentBookPath != sCachedBookPath) {
-    sTotalBytesBySpine.clear();
-    sCachedBookPath = currentBookPath;
+  const bool known = epub && spineIndex >= 0 && spineIndex < epub->getSpineItemsCount();
+  if (known && lastCounted.spineIndex == spineIndex && lastCounted.cachePath == epub->getCachePath()) {
+    return lastCounted.textBytes;
   }
 
-  const std::string key = makeSpineCacheKey(epub, spineIndex);
-  if (!key.empty()) {
-    const auto it = sTotalBytesBySpine.find(key);
-    if (it != sTotalBytesBySpine.end()) {
-      return it->second;
-    }
-  }
-
-  // A failed read is not cached: it may be transient (heap, SD), and the next call should retry.
+  // A failed read is not kept: it may be transient (heap, SD), and the next call should retry.
   const auto totalTextBytes = countTotalTextBytes(epub, spineIndex);
-  if (totalTextBytes && !key.empty()) {
-    sTotalBytesBySpine[key] = *totalTextBytes;
-  }
+  if (known && totalTextBytes) lastCounted = {epub->getCachePath(), spineIndex, *totalTextBytes};
   return totalTextBytes;
 }
 
 }  // namespace
+
+std::optional<ProgressPpb> shareOfVisibleOffsetInternal(const std::shared_ptr<Epub>& epub, const int spineIndex,
+                                                        const uint32_t visibleOffset) {
+  const auto counted = getTotalTextBytesCached(epub, spineIndex);
+  if (!counted || *counted == 0) return std::nullopt;
+  return ProgressPpb::of(visibleOffset, static_cast<int64_t>(*counted));
+}
 
 std::string findXPathForProgressInternal(const std::shared_ptr<Epub>& epub, const int spineIndex,
                                          const ProgressPpb intraSpineProgress) {

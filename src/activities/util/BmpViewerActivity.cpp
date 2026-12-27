@@ -15,11 +15,9 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/ScreenshotUtil.h"
+#include "util/SleepBmp.h"
 
 namespace {
-constexpr const char* SLEEP_BMP_PATH = "/sleep.bmp";
-constexpr const char* SLEEP_BMP_TMP_PATH = "/sleep.bmp.tmp";
-constexpr const char* SLEEP_BMP_BACKUP_PATH = "/sleep.bmp.bak";
 
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
 uint8_t normalizeImageDitherModeValue(uint8_t mode) { return static_cast<uint8_t>(imageDitherModeFromSetting(mode)); }
@@ -59,33 +57,6 @@ void computeCenteredImagePlacement(const int imageWidth, const int imageHeight, 
   y = std::max(0, (pageHeight - renderHeight) / 2);
 }
 
-bool replaceSleepBmpFromTemp() {
-  const bool hadExistingTarget = Storage.exists(SLEEP_BMP_PATH);
-  bool movedExistingToBackup = false;
-
-  if (Storage.exists(SLEEP_BMP_BACKUP_PATH)) {
-    Storage.remove(SLEEP_BMP_BACKUP_PATH);
-  }
-
-  if (hadExistingTarget) {
-    movedExistingToBackup = Storage.rename(SLEEP_BMP_PATH, SLEEP_BMP_BACKUP_PATH);
-    if (!movedExistingToBackup) {
-      return false;
-    }
-  }
-
-  if (Storage.rename(SLEEP_BMP_TMP_PATH, SLEEP_BMP_PATH)) {
-    if (movedExistingToBackup) {
-      Storage.remove(SLEEP_BMP_BACKUP_PATH);
-    }
-    return true;
-  }
-
-  if (movedExistingToBackup) {
-    Storage.rename(SLEEP_BMP_BACKUP_PATH, SLEEP_BMP_PATH);
-  }
-  return false;
-}
 }  // namespace
 
 BmpViewerActivity::BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path)
@@ -242,7 +213,7 @@ bool BmpViewerActivity::drawBmpImage(const bool showControls) {
   return true;
 }
 
-bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
+bool BmpViewerActivity::drawDecodedImage(bool* const savedForSleep) {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
@@ -277,7 +248,6 @@ bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
   // Helper to draw the on-screen control hints. The btn3 label shows the *other* mode
   // (i.e. what pressing it would switch to).
   const auto drawHints = [&]() {
-    if (!showControls) return;
     const char* modeLabel = grayscaleDisplay ? tr(STR_IMAGE_DISPLAY_BW) : tr(STR_IMAGE_DISPLAY_GRAYSCALE);
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
     const char* btn3Label = grayscaleDisplay ? I18N.get(getCurrentDitherModeLabel()) : "";
@@ -295,13 +265,19 @@ bool BmpViewerActivity::drawDecodedImage(const bool showControls) {
     return decoder->decodeToFramebuffer(filePath, renderer, config) &&
            image_scratch::decodeFailedCount() == failedBefore;
   };
-  if (!grayscaleDisplay) {
+  if (!grayscaleDisplay || savedForSleep) {
     // Pure black-and-white path: single decode with 1-bit Atkinson dither.
     config.monochromeOutput = true;
     renderer.setRenderMode(GfxRenderer::BW);
     renderer.clearScreen();
     if (!decodeChecked()) {
       return false;
+    }
+    if (savedForSleep) {
+      // Before the hints, which are no part of the picture, and before the refresh, after which the write buffer holds
+      // an older frame.
+      *savedForSleep = ScreenshotUtil::saveFramebufferAsBmp(SleepBmp::kTempPath, renderer, GfxRenderer::Portrait);
+      grayscaleDisplay = false;  // the view that stays on the panel, and what its button switches to
     }
     drawHints();
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
@@ -388,7 +364,7 @@ void BmpViewerActivity::drawError(const char* message) {
 }
 
 bool BmpViewerActivity::setBmpFileAsSleepScreen(const std::string& filePath) {
-  const bool success = (filePath == SLEEP_BMP_PATH) ? true : Storage.copyFile("BMP", filePath, SLEEP_BMP_PATH);
+  const bool success = SleepBmp::setFrom(filePath);
   if (success) {
     SETTINGS.sleepScreen = CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM;
     SETTINGS.saveToFile();
@@ -407,7 +383,7 @@ ConfirmationActivity::Question BmpViewerActivity::sleepScreenQuestion(const std:
   return question;
 }
 
-// One press used to replace /sleep.bmp, and replaceSleepBmpFromTemp() drops the backup once the
+// One press used to replace /sleep.bmp, and SleepBmp::replaceFromTemp() drops the backup once the
 // new image is in, so a stray press lost the previous sleep image for good.
 // Ported from crosspoint-reader commit 6d649b66f (PR #3994, Uri Tauber).
 void BmpViewerActivity::confirmSetAsSleepScreen() {
@@ -430,22 +406,19 @@ void BmpViewerActivity::setAsSleepScreen() {
   sleepScreenOutcome = success ? SleepScreenOutcome::Set : SleepScreenOutcome::Failed;
 }
 
-// A JPG or PNG: the picture as the panel shows it, without the button hints.
+// A JPG or PNG becomes a black-and-white BMP. The passes of the grayscale view are no source for one: its first draws
+// every gray black, the others hold one gray plane each.
 bool BmpViewerActivity::captureAsSleepScreen() {
   bool success = false;
   {
     RenderLock lock(*this);
-    pictureOnPanel = drawDecodedImage(false);
-    if (pictureOnPanel) {
-      Storage.remove(SLEEP_BMP_TMP_PATH);
-      if (ScreenshotUtil::saveFramebufferAsBmp(SLEEP_BMP_TMP_PATH, renderer, GfxRenderer::Portrait)) {
-        success = replaceSleepBmpFromTemp();
-      }
-    }
+    bool saved = false;
+    pictureOnPanel = drawDecodedImage(&saved);
+    success = saved && SleepBmp::replaceFromTemp();
   }
 
-  if (!success && Storage.exists(SLEEP_BMP_TMP_PATH)) {
-    Storage.remove(SLEEP_BMP_TMP_PATH);
+  if (!success && Storage.exists(SleepBmp::kTempPath)) {
+    Storage.remove(SleepBmp::kTempPath);
   }
 
   if (success) {

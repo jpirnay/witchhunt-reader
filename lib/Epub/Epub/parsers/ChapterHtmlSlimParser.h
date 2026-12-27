@@ -18,7 +18,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -41,9 +40,13 @@
 #include "../WordShapeCache.h"
 #include "../blocks/ImageBlock.h"
 #include "../blocks/TextBlock.h"
+#include "../converters/ImageToFramebufferDecoder.h"
 #include "../css/CssParser.h"
 #include "../css/CssStyle.h"
+#include "../css/StyleMemo.h"
+#include "ChapterPageList.h"
 #include "Epub/VisibleText.h"
+#include "PlaceMark.h"
 
 // Page, PageImage and PageLine all come from ../Page.h above.
 class GfxRenderer;
@@ -274,6 +277,7 @@ class ChapterHtmlSlimParser final : public Print {
     PageBox::Edge edges[4];
     bool shaded = false;
     bool continued = false;      // an earlier page drew part of it
+    int16_t spaceAbove = 0;      // the margin and the blank lines above the frame
     int16_t top = 0;             // the frame's y on the current page
     int16_t contentBottom = -1;  // the lowest content of the box on this page; -1: none yet
     uint16_t firstElement = 0;   // where its PageBox goes in the page's elements: before what it frames
@@ -291,12 +295,14 @@ class ChapterHtmlSlimParser final : public Print {
   // The glyphs of the last line placed on this page reach down to here: under a tight line spacing below the line's
   // advance. A box opening under it starts its frame below them. 0 on a fresh page.
   int16_t lastGlyphBottom_ = 0;
-  // The extra paragraph spacing (setting) the last laid-out block added, and where it ended: a box closing right there
-  // keeps it out of its frame, which its top does not have either. Only a block laid out inside the box marks it:
-  // openBox clears what the block above it left.
-  // The line after a <br> takes it back (applyBlockTopSpacing).
+  // The extra paragraph spacing (setting) under what was placed last, and where it ended: a box closing right there
+  // keeps it out of its frame, which its top does not have either. Only what stands inside the box marks it: openBox
+  // clears what the block above it left.
+  // The line after a <br> takes a paragraph's back (applyBlockTopSpacing), a picture takes back one under a picture.
+  enum class GapUnder : uint8_t { Paragraph, Picture, Table };
   int16_t extraGap_ = 0;
   int16_t extraGapEnd_ = -1;
+  GapUnder extraGapUnder_ = GapUnder::Paragraph;
   // Whether `name`, with this style, is drawn as a box, and its plan: the pads, and `style`'s padding with the border
   // in it (its vertical padding goes to the frame, out of the block's style).
   BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, BlockStyle& style) const;
@@ -316,7 +322,7 @@ class ChapterHtmlSlimParser final : public Print {
   void placeBoxSegment(const BoxScope& box, int top, int bottom, bool closing);
   // emitPage's two halves: the open boxes' frames on the page that ends, then their seats on the page that begins.
   void sliceBoxesAtPageEnd();
-  void seatBoxesOnNewPage();
+  void seatBoxesOnNewPage(bool atBreak = false);
   // Where the next page's content starts: 0, or under the tops of the boxes that have nothing on a page yet.
   [[nodiscard]] int nextPageTop() const;
   // The x of a picture placed as a block, `width` wide: centred on the page, or in the innermost open box.
@@ -402,6 +408,30 @@ class ChapterHtmlSlimParser final : public Print {
     partWordBufferIndex = 0;
     partWordControlsOnly_ = false;
   }
+  // The open <q> elements, the innermost last, as deep as they get marks. A quotation's opening mark waits for its
+  // first letter: it stands at the word, whatever elements and spaces come first, and not at all in an empty one or
+  // where the book writes its own.
+  struct OpenQuote {
+    enum class State : uint8_t {
+      Waiting,
+      Marked,
+      Plain,    // the book's own marks
+      Resumed,  // begun on a page before this one, laid out alone (resumeAt)
+    };
+    int depth;
+    State state;
+  };
+  static constexpr uint8_t kMaxQuotes = 8;
+  OpenQuote openQuotes_[kMaxQuotes] = {};
+  uint8_t openQuoteCount_ = 0;
+  uint8_t waitingQuotes_ = 0;  // how many of them wait: always the innermost
+  void openQuote();
+  // Writes the marks of the waiting quotations, `next` the first letter of their text, at `offset`.
+  void markQuotes(uint32_t next, uint32_t offset);
+  // Ends the quotations of the element at `elementDepth` and of those inside it.
+  void closeQuotes(int elementDepth);
+  // The last character of the text so far where the next one follows it without a space, else 0.
+  uint32_t adjacentCodepoint() const;
   // A no-break space (U+00A0 or U+202F) at `offset`, a token of its own glued to both neighbours (consumeText). False
   // when the stream failed.
   bool addNoBreakSpace(uint32_t offset);
@@ -454,8 +484,10 @@ class ChapterHtmlSlimParser final : public Print {
   // <ruby>: a group is made when an <rt> closes, over the tokens the target got since the last group (see
   // startElement).
   static constexpr size_t kNoRubyGroup = SIZE_MAX;
-  static constexpr size_t kSplitRegrowth = 48;  // tokens past the last split's kept line before the next split
-  size_t splitKeptTokens_ = 0;                  // tokens the current block kept after its last long-block split
+  static constexpr size_t kSplitRegrowth = 48;       // tokens past the last split's kept line before the next split
+  size_t splitKeptTokens_ = 0;                       // tokens the current block kept after its last long-block split
+  static constexpr uint32_t kSplitTextBytes = 4096;  // text since the last split that brings the next one on
+  uint32_t splitTextBytes_ = 0;                      // text the current block took since its last split
   // The token count past which the block splits (flushPartWordBuffer), and the word-array capacity it implies
   // (ParsedText::setSplitCapacity), applied wherever splitKeptTokens_ changes.
   size_t splitThreshold() const;
@@ -488,6 +520,12 @@ class ChapterHtmlSlimParser final : public Print {
   uint16_t pageStartsAwaitingElement_ = 0;
   // Records the page's start from its first element; later calls on the same page are ignored.
   void noteElementOnPage(uint32_t offset);
+  // The text before this is on the pages there are, the one in hand included.
+  uint32_t textLaidOutTo_ = 0;
+  uint32_t textOnPagesTo_ = 0;  // the same without the page in hand: what the section has
+  // The page that text is on, by the rule the finished section goes by (Section::copyMarks). nullopt while it is not
+  // laid out, or not known to be.
+  std::optional<uint16_t> pageOfLaidOutText(uint32_t offset) const;
   // The offset an element placed now stands before. Between SAX chunks that is
   // visibleTextOffset_; inside one the counter already holds the chunk's end, so the text path
   // pins the offset of the word in hand (PinnedPlacement) while it runs code that places
@@ -522,7 +560,9 @@ class ChapterHtmlSlimParser final : public Print {
   std::unique_ptr<ParsedText> currentTextBlock = nullptr;
   std::unique_ptr<Page> currentPage = nullptr;
   int16_t currentPageNextY = 0;
-  int16_t lastBlockMarginBottom = 0;  // tracks previous block's marginBottom for CSS margin collapsing
+  // The margin the page ends in so far, which the next block's margin-top collapses with: the last block's
+  // margin-bottom, 0 under a line, a table, a rule or a picture.
+  int16_t lastBlockMarginBottom = 0;
 
   // CSS page-break-before / page-break-after: a break waiting for the next content. It is taken
   // once the text before it is laid out (applyPendingPageBreak), not at the tag: at a start tag
@@ -542,6 +582,8 @@ class ChapterHtmlSlimParser final : public Print {
   const PagePreview* resume_ = nullptr;
   uint8_t resumedTags_ = 0;
   bool resumeTop_ = false;
+  bool resumedAtBreak_ = false;    // PagePreview::startsAtBreak
+  bool resumedAtLineEnd_ = false;  // PagePreview::atLineEnd, until that <br>
   // Where a page laid out alone ends early (PagePreview::breakAt, ::shorter): the bottom its lines are fitted to, and
   // whether it ends before the line that starts at `offset`. The page after it, the build's last, is like any other.
   uint32_t previewBreakAt_ = UINT32_MAX;
@@ -549,6 +591,8 @@ class ChapterHtmlSlimParser final : public Print {
   // The page being laid out: with a line of the chapter's text and no picture in it, or a drop cap.
   bool pageStartsWithText_ = false;
   bool secondPageStartsWithText_ = false;
+  bool pageStartsAtBreak_ = false;  // currentPage's flag, asked for when finalize() has dropped the page
+  bool secondPageStartsAtBreak_ = false;
   // The offset of the last picture's name set after other content of its paragraph. It starts a block, but a page is
   // looked for from the start of its paragraph or from the text after the name, never from the name.
   uint32_t nameInText_ = UINT32_MAX;
@@ -580,7 +624,11 @@ class ChapterHtmlSlimParser final : public Print {
     // epubFilePath is not stored — epub->getPath() is read at ImageBlock construction time
     // to avoid a redundant heap copy of a constant string.
   };
-  PendingInlineImage pendingInlineImage_;   // active=true when a float-context image is deferred
+  PendingInlineImage pendingInlineImage_;  // active=true when a float-context image is deferred
+  // Those that came before it in the paragraph that is being read: each is placed on its side, above the next, once the
+  // paragraph is laid out. Never more than kMaxEarlierFloats: a chapter can have any number of them.
+  static constexpr size_t kMaxEarlierFloats = 4;
+  std::vector<PendingInlineImage> earlierFloats_;
   PageImage* deferredPageImage_ = nullptr;  // borrowed from currentPage; its yPos needs updating
 
   // Line images: small images set in their line of text as a word is (takesLineImage). Each is a token of
@@ -594,6 +642,11 @@ class ChapterHtmlSlimParser final : public Print {
     int8_t shift = 0;  // CssStyle::verticalAlignShift: 1/16 em, or percent of the line height with shiftPercent
     bool shiftPercent = false;
   };
+  // An image's own margin-top and margin-bottom, in pixels: on a line of its own they collapse with those around it.
+  struct ImageMargins {
+    int16_t top = 0;
+    int16_t bottom = 0;
+  };
   struct PendingLineImage {
     uint16_t id = 0;
     int16_t width = 0;
@@ -601,6 +654,7 @@ class ChapterHtmlSlimParser final : public Print {
     // The size it has on a line of its own: a column makes it smaller (addLineImage).
     int16_t blockWidth = 0;
     int16_t blockHeight = 0;
+    ImageMargins margins;
     LineImageAlign align;
     uint32_t visibleOffset = 0;
     uint32_t linkHash = 0;  // the internal link it is inside (linkHrefHash), 0: none
@@ -608,7 +662,9 @@ class ChapterHtmlSlimParser final : public Print {
     std::string alt;  // capped as ImageBlock caps it
   };
   std::vector<PendingLineImage> pendingLineImages_;
-  uint16_t nextLineImageId_ = 1;
+  uint16_t nextImageId_ = 1;
+  // The number of a picture that is placed later than it is read: in its line, its paragraph or its table's row.
+  uint16_t nextImageId() { return std::exchange(nextImageId_, nextImageId_ == kNextLine - 1 ? 1 : nextImageId_ + 1); }
   // The records a long-block split triggered by line images left (the split keeps the last line): the next waits for
   // kLineImageRegrowth more, as the token split waits for kSplitRegrowth.
   size_t lineImagesKeptAtSplit_ = 0;
@@ -817,17 +873,25 @@ class ChapterHtmlSlimParser final : public Print {
   // (TableColumns.h). The column count is not taken from there, a colspan being unknown to it:
   // widening rows flush the fragment and start a new one at the wider count; narrower rows still
   // pad, which keeps a ragged row aligned with its neighbours.
+  // A picture of a table, from its <img> until it is laid out.
+  struct CellPicture {
+    std::string path;  // its entry in the EPUB
+    std::string alt;
+    ImageDimensions size = {0, 0};  // the picture's own
+    uint32_t linkHash = 0;          // the internal link it is inside (linkOpenAtImage), 0: none
+    uint16_t id = 0;                // nextImageId()
+  };
   struct BufferedTableCell {
     std::unique_ptr<ParsedText> text;
-    std::string imageSrc;  // first image found in this cell (empty if none)
-    std::string imageAlt;
+    std::vector<CellPicture> pictures;  // in their order; a cell laid out as paragraphs holds one at a time
     bool isHeader = false;
     uint8_t colSpan = 1;
-    // Opened by openStreamedCell (a nested table's cell, or a cell's rest after one): never a grid cell, so a second
-    // picture streams the cell so far instead of waiting for the one slot.
+    // Opened by openStreamedCell (a nested table's cell, or a cell's rest after one): never a grid cell.
     bool streamed = false;
     // Tokens its text kept after the last part of it went out (layOutParagraphCell): the next part's threshold.
     uint16_t splitKept = 0;
+    uint16_t links = 0;           // how many of pendingFootnotes are the cell's; they stand there cell by cell
+    uint32_t splitTextBytes = 0;  // splitTextBytes_ for the cell
   };
   struct BufferedTableRow {
     std::vector<BufferedTableCell> cells;
@@ -851,13 +915,16 @@ class ChapterHtmlSlimParser final : public Print {
     uint16_t totalWidth = 0;
     int16_t xInset = 0;  // left edge of the table box; non-zero when the <table> carries a left inset
     bool hasBorder = true;
+    bool rtl = false;                          // as the table's
     uint32_t firstVisibleOffset = UINT32_MAX;  // first word of the fragment's first row with words
+    uint32_t textTo = 0;                       // the text before this is in its rows, or before them
     // Empty for the next fragment, once the rows are placed or dropped.
     void reset() {
       rows.clear();
       height = 0;
       cols = 0;
       firstVisibleOffset = UINT32_MAX;
+      textTo = 0;
     }
   };
   struct BufferedTable {
@@ -892,6 +959,10 @@ class ChapterHtmlSlimParser final : public Print {
       packer.widths = widths;
       if (rtl) std::reverse(packer.widths.begin(), packer.widths.begin() + widthCols);
     }
+    int16_t marginBottom = 0;  // the <table>'s own, for its end
+    // The page its tag stood on and what that held then (tableBegun).
+    int startPage = 0;
+    size_t startElements = 0;
     int depth = 0;  // nesting depth; > 1 means we're inside a nested table
     // Bit d - 2: the table nested at depth d opened inside a cell, whose rest (its text after the
     // inner table) is a cell of its own. Past the mask, a table is taken to sit in a cell.
@@ -938,6 +1009,11 @@ class ChapterHtmlSlimParser final : public Print {
   // progress (on an arena build in its block, which emitPage() rewinds), so until flushTableFragment places them
   // nothing else may go into the page's flow, nor the page be emitted.
   bool tableRowsWait() const { return currentTable && !currentTable->packer.rows.empty(); }
+  // Something of the open table is placed already, or waits to be: what comes goes on in it.
+  bool tableBegun() const {
+    return tableRowsWait() || completedPageCount != currentTable->startPage ||
+           (currentPage && currentPage->elements.size() != currentTable->startElements);
+  }
 
   struct ListEntry {
     int depth = 0;
@@ -987,6 +1063,9 @@ class ChapterHtmlSlimParser final : public Print {
   // MAX_HORIZONTAL_INSET_EM so deep nesting cannot squeeze the text column away. Only those opened above `belowDepth`
   // (the elements around the one at that depth), when given.
   void addAncestorInsets(BlockStyle& style, int emSize, int belowDepth = INT_MAX) const;
+  // The indents of an empty block, for text that comes loose in the elements open around `elementDepth`: theirs alone,
+  // not those of the element whose text the block held last.
+  void takeInsetsAround(BlockStyle& style, int elementDepth) const;
 
   // Bottom spacing (margin-bottom, padding-bottom) of the block-level elements currently open. A
   // block element's style starts only its FIRST text block -- child blocks and <br> lines follow
@@ -1006,103 +1085,97 @@ class ChapterHtmlSlimParser final : public Print {
   void holdBottomSpacing(BlockStyle& style, bool floated);
   void applyHeldBottomSpacing(const HeldBottomSpacing& held);
 
-  // Anchor-to-page mapping: tracks which page each HTML id attribute lands on
   int completedPageCount = 0;
-  // Resident anchors. Empty on the normal path -- see setAnchorSpillPath -- and used only as
-  // the fallback when the spill file could not be opened.
-  std::vector<std::pair<std::string, uint16_t>> anchorData;
-  // Anchors whose element has been opened but whose first line has not been placed yet. The page
-  // an anchor names has to be the page its content lands on, and that is not known when the block
-  // STARTS: if the block's first line does not fit on the page in progress, addLineToPage emits
-  // that page first and the content goes to the next one. Recording at block start therefore put
-  // anything beginning exactly at a page boundary one page early -- the reader arrived at the page
-  // BEFORE the note. Held until addLineToPage has placed a line, then recorded against the page
-  // that line actually went on.
+
+  // Where the chapter's ids and its printed pages are (PlaceMark): written to a file on the card as they come, for a
+  // chapter that is the whole book has one for each printed page, and an endnotes file one for each note. The file is
+  // made at the first.
   //
-  // Small by construction: an entry lives only from an element's start tag to its line, so it holds
-  // more than one only for id'd elements that produce no text at all, or for several ids inside one
-  // paragraph. Past MAX_ANCHORS_AWAITING_LINE an id is recorded at once, at the page reached so far,
-  // rather than queued: approximate, never lost.
+  // A place is what is shown behind the element's start, so its mark waits for that: for text, which says where in the
+  // chapter it stands, past any the book hides (a printed page's number, as a rule), or for a picture, which says on
+  // which page. The page is not known when the element starts: what follows may go to the next one, and the reader
+  // arrived at the page BEFORE the note. In the text's order, and written in it.
   //
-  // An id on an inline element in the middle of a block carries the index of the next word (as a
-  // footnote link carries the index of the word it follows), so the line that reaches that word
-  // records it, not the block's first line. A block's own id, an inline id before the block's
-  // first word and an id in a table cell, carry 0: the block's first line (a table's, the row's page).
-  // Queued by word index after crosspoint-reader #4328 (Mikalai Kryvusha, @MikalaiKryvusha).
-  // Where an anchor belongs when its block ends before the word it waits for.
+  // What an id names when its block ends with nothing more of it to show.
   enum class AfterBlock : uint8_t {
     LastLine,   // the block's last line
-    WhatComes,  // the next thing placed: an <img>'s id, its picture
+    WhatComes,  // the next thing placed
     NewPage,  // that, on a page of its own: a contents entry's place at the end of a paragraph (placeTocAnchorInBlock)
   };
-  struct AnchorAwaitingLine {
-    std::string id;
-    int wordIndex;
-    AfterBlock afterBlock = AfterBlock::LastLine;
+  struct WaitingMark {
+    PlaceMark mark;
+    uint16_t image = kNoImage;  // the picture that is to follow it (nextImageId()), or kNextLine
+    AfterBlock afterBlock = AfterBlock::WhatComes;
+    bool placed = false;
   };
-  std::vector<AnchorAwaitingLine> anchorsAwaitingLine_;
-  // Records the queued anchors whose index lies in [firstIndex, lastIndex] at `completedPageCount`, the rest wait.
-  // After a line is placed: [0, wordsExtractedInBlock], the words its lines have reached (the page is then known).
-  // After a block is laid out: [1, INT_MAX], an id after its last word names the last line's page; a block's own id
-  // (index 0) waits on for its first line. Neither takes -1, an id startNewTextBlock sets aside for the next block.
-  void flushAnchorsInRange(int firstIndex, int lastIndex);
-  // Records every queued anchor at `page`: for a grid row (its page), and at the end of the parse for anchors that
-  // never got a line (the last page).
-  void flushAnchorsAwaitingLine(int page);
-  // Holds an anchor until the line that reaches word `wordIndex` of the block settles its page.
-  void queueAnchorForNextLine(std::string id, int wordIndex = 0, AfterBlock afterBlock = AfterBlock::LastLine);
-  // The index to queue an inline element's id with: that of the next word of the block in progress, or 0 when the
-  // block has no word yet or the id is not in a plain block (a table cell lays out apart).
-  int inlineAnchorWordIndex() const;
-  // Records the id of a <span>, within MAX_SPAN_ANCHORS_PER_CHAPTER and never counted against the
-  // general cap: see the definition.
-  void recordSpanAnchor(const std::string& id);
-  // Span ids taken so far (recordSpanAnchor). The general cap is checked against anchorCount less
-  // these, so a chapter whose spans fill their budget keeps every slot it had for the rest.
-  uint16_t spanAnchorCount_ = 0;
+  static constexpr uint16_t kNoImage = 0;
+  static constexpr uint16_t kNextLine = UINT16_MAX;  // no picture, but the next line, which has no text of the chapter
+  // As many as the pictures a paragraph holds back. Past it the first goes by the text it stands in.
+  static constexpr size_t kMaxWaitingMarks = 16;
+  std::vector<WaitingMark> waitingMarks_;
+  void addMark(std::string label, std::string id, AfterBlock afterBlock = AfterBlock::WhatComes,
+               uint16_t page = PlaceMark::kPageOfOffset);
+  // Records an element's id, within the bounds of its kind (MAX_ANCHORS_PER_CHAPTER, MAX_SPAN_ANCHORS_PER_CHAPTER).
+  void takeId(const char* name, const std::string& id, bool atTocAnchor);
+  // Whether the block or cell in progress has text before the parse's place.
+  bool textBeforeInBlock() const;
+  void placeMarksAtText(const char* s, int len, uint32_t offset, bool source);
+  // The marks before a picture that is placed later, in its line or its row.
+  void holdMarksForImage(uint16_t image);
+  // `image` is about to be placed on the page in hand: kNoImage where it is placed as it is read. A line comes with its
+  // place: the cells of a row are laid out one after the other when all of them have been read.
+  void placeMarksAtImage(uint16_t image, uint32_t offset = UINT32_MAX);
+  // The block's lines or pictures are all placed: see AfterBlock.
+  void settleMarksAfterBlock();
+  // The same for a table's cell, or a paragraph of one that is laid out so. Its lines come later: its last text stands
+  // for the last of them.
+  void settleMarksOfCell();
+  uint32_t cellTextStart_ = 0;  // where the text of that cell or paragraph starts
+  void writePlacedMarks();
+  void writeMark(const PlaceMark& mark);
+  std::string markSpillPath_;
+  FsFile markSpill_;
+  std::optional<serialization::BufferedFileWriter> markWriter_;  // behind the file it writes to
+  uint32_t marksWritten_ = 0;
+  uint16_t pageLabelCount_ = 0;
+  uint16_t idCount_ = 0;
+  // Of the two bounds of takeId(): a chapter whose spans fill theirs keeps every place it had for the rest.
+  uint16_t idsTaken_ = 0;
+  uint16_t spanIdsTaken_ = 0;
+  bool marksLost_ = false;  // the card refused one: the chapter goes without
+  bool idsLost_ = false;    // there were ids among them
+  void loseMarks();
+  // How far lookupAnchorInActiveBuild has read the marks for the id it is asked for.
+  std::string searchedId_;
+  uint32_t searchedTo_ = 0;
+  uint32_t marksSearched_ = 0;
 
-  std::string anchorSpillPath;
-  FsFile anchorSpillFile;
-  std::optional<serialization::BufferedFileWriter> anchorSpillWriter;
-  uint16_t anchorCount = 0;
-  // Latched when a spill write or flush failed. The spill is then a truncated record stream that
-  // cannot be trusted, so the map is abandoned rather than half-written -- and this stops the
-  // resident fallback from picking up the remaining anchors and producing a map that silently
-  // begins in the middle of the chapter.
-  bool anchorSpillFailed = false;
-  // Appends one anchor, to the spill file when it is open and to anchorData otherwise.
-  void recordAnchor(std::string id, uint16_t page);
-  // How many anchors this chapter may still record: the spilled cap when the spill is open, the
-  // much smaller resident one when it is not. Defined in the .cpp beside the two constants.
-  size_t anchorLimit() const;
-  // The ids that wait for the next block (or table row) to start, once the block before it is laid out, packed
-  // "id\0id\0...". Several often stand in a row: <section id="c3"><h2 id="t3">, a page marker between the two. With
-  // room for one, the last was kept, and a contents entry that named another opened the file's first page.
-  std::string pendingAnchors_;
-  bool pendingTocAnchor_ = false;  // one of them starts a chapter
-  void addPendingAnchor(const std::string& id);
-  // Queues them for the next line placed, behind the page break a chapter's start takes.
-  void queuePendingAnchors();
-  // Hands each to `take`; none waits afterwards.
-  template <typename Take>
-  void takePendingAnchors(const Take take) {
-    std::string ids;
-    ids.swap(pendingAnchors_);  // the memory goes with it
-    pendingTocAnchor_ = false;
-    for (size_t at = 0; at < ids.size();) {
-      std::string id = ids.substr(at, ids.find('\0', at) - at);
-      at += id.size() + 1;
-      take(std::move(id));
-    }
-  }
+  // An element that starts a chapter has opened, and the page break it takes waits for the block before it to be laid
+  // out: for the next block, or the table's row.
+  bool pendingTocAnchor_ = false;
+  void breakAtPendingTocAnchor();
+  // While one stands, the text before that element is laid out, and does not take its break.
+  struct TocBreakHeld {
+    explicit TocBreakHeld(ChapterHtmlSlimParser& parser)
+        : parser(parser), held(std::exchange(parser.pendingTocAnchor_, false)) {}
+    ~TocBreakHeld() { parser.pendingTocAnchor_ = parser.pendingTocAnchor_ || held; }
+    TocBreakHeld(const TocBreakHeld&) = delete;
+    TocBreakHeld& operator=(const TocBreakHeld&) = delete;
+    ChapterHtmlSlimParser& parser;
+    const bool held;
+  };
+  // What comes next is no block but text or a picture straight in the body or a section, which is the chapter's start
+  // then. Text converted line by line has its chapters start so: "...<br/><a name="c3"></a>Chapter 3<br/>...". Waiting
+  // for the next block, the break came after the title.
+  void breakAtPendingTocAnchorHere();
   // The spine's TOC anchors, packed "id\0id\0...", owned by whoever built the parser (Section: the build arena or a
   // heap block, both outliving the parser). Empty when the spine has none.
   std::string_view tocAnchorPool;
   // False for a book whose headings share pages (Epub::tocAnchorsStartPages): the pool then only tells where they are.
   bool tocAnchorsStartPages_ = true;
-  // The page each of them starts on, by its place in the pool, kNoTocStart until the parse has come to it. The pool's
-  // owner has it, in the pool's block.
-  std::span<uint16_t> tocStarts_;
+  // Where each of them starts, by its place in the pool, kNoTocStart until the parse has come to it. The pool's owner
+  // has it, in the pool's block.
+  std::span<uint32_t> tocStarts_;
   // Calls fn(place) for each of them that is `id`, until it returns false: a part and its first chapter can name the
   // same one. Walks the pool.
   template <typename Fn>
@@ -1112,33 +1185,32 @@ class ChapterHtmlSlimParser final : public Print {
   // The page break a TOC anchor takes before its block, so that its chapter starts on a fresh page: none on a page that
   // shows nothing yet, nor while tableRowsWait().
   void breakPageBeforeTocAnchor();
+  // Ends the page for a break of the book's own: what follows keeps the space above it (Page::startsAtBreak).
+  void emitPageAtBreak();
   // A contents entry's place on an inline element of the block in progress, <h2><a id="c3"></a>Chapter 3</h2> being the
   // usual form of older books. The chapter starts with this block, not with the next one: that put the heading on the
   // page before, and the jump on the text under it.
   void placeTocAnchorInBlock(const std::string& id);
+  // Puts the links that wait for a token up to `reached` on the current page, those of later cells excepted.
+  void placeFootnotes(int reached);
+  // One of them, unless it has no text and only a page before shows its picture.
+  void placeFootnote(const std::pair<int, FootnoteEntry>& link);
+  // The links of the block just laid out that no line took go to the current page.
+  void placeLeftoverFootnotes();
+  // The token a link that ends here waits for: the last one read, of the paragraph or of the table cell.
+  int tokenOfLink() const;
+  // At the page's end: each picture on it that is inside a link has that link among the page's, where a tap looks for
+  // it. The link itself goes to the page of its last word, or of the last picture of its paragraph.
+  void linkPicturesOnPage();
+  bool pageShowsPictureOf(uint32_t linkHash) const;
 
   // External printed-page labels sourced from NCX <pageList> or EPUB 3 nav page-list.
   // Keyed by HTML id (anchor fragment). When the parser encounters an element whose id
   // matches one of these, it records the label as if the element were an inline
   // doc-pagebreak marker. Anchors already labeled this way are not re-recorded if the
   // same element also carries an inline pagebreak attribute.
-  //
-  // Packed: each entry is "id\0label\0", back to back (memory audit 2026-09, build inventory: the
-  // vector of std::string pairs this replaces held ~3.5 KB of heap for the whole build on a
-  // 72-anchor chapter; the same entries are ~0.9 KB here). Scanned linearly, as the vector was.
-  std::string externalPageBreakAnchorPool;
-  uint16_t externalPageBreakAnchorCount = 0;
-  size_t externalPageBreakLabelBytes = 0;  // sum of label lengths + NULs, to size pageBreakLabelPool
-  // Optional label for the start of this XHTML file (NCX entries with no fragment).
-  std::string topOfFilePageLabel;
-  bool topOfFilePageLabelEmitted = false;
-
-  // Page break label mapping: stores the printed page label from EPUB pagebreak markers
-  // and the section page index where that printed page begins. Packed like the anchors above:
-  // the page indices in one vector, the labels NUL-separated in one string, in the same order
-  // (was a vector of {uint16_t, std::string}, 28 B per entry on the device before any text).
-  std::vector<uint16_t> pageBreakLabelPages;
-  std::string pageBreakLabelPool;
+  ChapterPageList pageList_;
+  bool topOfFilePageLabelEmitted = false;  // pageList_.startLabel()
 
   // Paragraph index tracking for XPath-to-page lookup table.
   // Counts <p> sibling indices (1-based, matching XPath convention) during page building.
@@ -1203,12 +1275,12 @@ class ChapterHtmlSlimParser final : public Print {
   // The markup has an error and no more of it is read (endAtParseError). Not streamFailed, after which nothing is laid
   // out: the text before the error is the chapter's.
   bool parseError_ = false;
-  bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
-  // Set when the heap, not the book, chose a table's layout: a row demoted to paragraphs (degradeRow), a grid cut in
-  // two or left without its repeated header, columns not measured. The pages are usable. See tableRowDegraded().
+  // Set when the heap or the card, not the book, chose a table's layout: a row demoted to paragraphs (degradeRow), a
+  // grid cut in two or left without its repeated header, columns not measured or, after a card error, only by the rows
+  // before it. The pages are usable. See tableRowDegraded().
   bool tableRowDegradedAny_ = false;
   // Set by any ParsedText of this parse that laid a shaped-script run out unshaped. See shapingDegraded().
   bool shapingDegradedAny_ = false;
@@ -1241,10 +1313,13 @@ class ChapterHtmlSlimParser final : public Print {
   // A fragment of the document it is in, or a document of the spine (an XHTML file by its name, found in the spine):
   // not an image, media or any other file, which a reader has nowhere to go to.
   bool linkLeadsToDocument(const char* href) const;
-  // The link an image of this size placed now is inside, as its page image names it (linkHrefHash): its tap target.
-  // 0 outside an internal link, for a link that leads to no document (a Project Gutenberg picture linked to its
-  // full-size file), which is not listed either, and for an image over half the page, which a tap target would cover
-  // the page-turn zones with: its link is listed all the same.
+  // The link an image placed now is inside (linkHrefHash), which is listed for it: 0 outside an internal link, and for
+  // a link that leads to no document (a Project Gutenberg picture linked to its full-size file).
+  uint32_t linkOpenAtImage();
+  // Whether an image of this size may be the tap target of its link: over half the page, it would cover the page-turn
+  // zones.
+  bool leavesRoomToTurn(int width, int height) const;
+  // The link an image of this size placed now is the tap target of, 0: none.
   uint32_t imageLinkHash(int width, int height);
   // Non-owning; the Section's BuildState keeps the lookup alive across build slices.
   // Membership in the book's preview store is the sole expansion gate: it already encodes
@@ -1253,34 +1328,36 @@ class ChapterHtmlSlimParser final : public Print {
   FootnotePreviews::Lookup* inlineFootnotePreviews = nullptr;
   std::string pendingInlineFootnotePreview;
   std::vector<std::pair<int, FootnoteEntry>> pendingFootnotes;  // <wordIndex, entry>
+  // The wordIndex of a link without text that linkPicturesOnPage() has put on its picture's page.
+  static constexpr int kOnPicturePage = -1;
+  // What a link around a picture alone waits for in a cell: the picture, which comes after the cell's text.
+  static constexpr int kLinkOfPicture = INT_MAX;
+  // Of these the last so many belong to later cells of the row being set as paragraphs: no line takes them yet.
+  size_t laterCellsLinks_ = 0;
   int wordsExtractedInBlock = 0;
   bool bionicReadingEnabled = false;
   bool layoutFailed = false;
 
   // Per-chapter caches: resolveStyle and parseInlineStyle are called for every HTML element;
   // caching by (tag|classAttr) and styleAttr avoids repeated string operations and hash lookups.
-  std::unordered_map<std::string, CssStyle> cssStyleCache_;
-  std::unordered_map<std::string, CssStyle> inlineStyleCache_;
-  // Both are pure memos of deterministic resolves, so they are BOUNDED: once a memo holds
-  // kStyleMemoMaxEntries, later misses are resolved and used but not inserted, which changes
-  // nothing but time. A reflowable chapter has tens of unique keys and never reaches the cap.
-  // A PDF-derived chapter does not: every text run carries its own left/top in style="...", so
-  // every key is unique, the hit rate is 0%, and an unbounded memo grew one ~250 B node per
-  // element -- ~120 KB on a 66 KB chapter of Deckhand, 70% of the build's peak, against ~29 KB
-  // of contiguous heap while reading on the C3. The node cost is the key string plus the
-  // CssStyle payload, so it does not shrink on a 32-bit target.
+  StyleMemo cssStyleCache_;
+  StyleMemo inlineStyleCache_;
+  // Both are pure memos of deterministic resolves, so they are BOUNDED (rememberStyle): once a memo is
+  // full, later misses are resolved and used but not inserted, which changes nothing but time. A
+  // reflowable chapter has tens of unique keys and never reaches the cap. A PDF-derived chapter does
+  // not: every text run carries its own left/top in style="...", so every key is unique, the hit rate
+  // is 0%, and an unbounded memo grew one ~250 B node per element -- ~120 KB on a 66 KB chapter of
+  // Deckhand, 70% of the build's peak, against ~29 KB of contiguous heap while reading on the C3.
   //
-  // On an arena build the cap is much lower. Two full memos are up to 32 KB of heap held for the
-  // whole chapter, and a borrowed build has ~40 KB to begin with: the Roosevelt appendix (many
-  // class combinations and per-cell inline styles) went from 38 KB free after extraction to
-  // 12 KB at its first table row with nothing else growing (device run 13). The memo buys little
-  // there anyway -- the ruleset is arena-resident and a resolve is an in-RAM hash lookup -- so
-  // eight entries keep the common keys hot and bound the heap at a few KB.
-  static constexpr size_t kStyleMemoMaxEntries = 64;
+  // On an arena build the cap is much lower. Two full memos are 19 KB of heap held for the whole
+  // chapter, and a borrowed build has ~40 KB to begin with: the Roosevelt appendix (many class
+  // combinations and per-cell inline styles) went from 38 KB free after extraction to 12 KB at its
+  // first table row with nothing else growing (device run 13). The memo buys little there anyway --
+  // the ruleset is arena-resident and a resolve is an in-RAM hash lookup -- so eight entries keep the
+  // common keys hot and bound the heap at 2.4 KB.
   static constexpr size_t kStyleMemoMaxEntriesArena = 8;
-  bool styleMemoHasRoom(const std::unordered_map<std::string, CssStyle>& memo) const {
-    return memo.size() < (buildArena_ != nullptr ? kStyleMemoMaxEntriesArena : kStyleMemoMaxEntries);
-  }
+  // Keeps `style` in `memo` while there is room, and heap to spare for it.
+  void rememberStyle(StyleMemo& memo, const StyleMemo::Key& key, const CssStyle& style) const;
   // parseInlineStyle(styleAttr), memoised while there is room. Returned by value: CssStyle is a
   // flat struct with no heap members, and a reference into the memo would dangle on the
   // no-insert path.
@@ -1336,19 +1413,26 @@ class ChapterHtmlSlimParser final : public Print {
   // in at its end tag. An element nested past the eighth, or whose opener a run of held controls has no room for
   // (kMaxHeldControlBytes), inserts nothing, neither opener nor closer. Where a paragraph ends, the open ones are spent
   // (count 0): the next paragraph gets no closer whose opener it does not hold. Where a <br> or a <pre> newline starts
-  // the next block within the same elements, they open its text again (startNewTextBlockWithinElements).
+  // the next block within the same elements, or text follows a block that stood in them, they open its text again
+  // (startNewTextBlockWithinElements). Not the text of a block in the element, which is none of its lines.
   struct BidiEdge {
     int16_t depth = 0;
-    uint8_t count = 0;  // closers still to go in; 0 once spent
+    int16_t blockDepth = 0;  // of the outermost block open in the element; 0: none, the text here is its own
+    uint8_t count = 0;       // closers still to go in; 0 once spent
     uint8_t openerCount = 0;
     uint16_t openers[2] = {};  // in the order they went in
     uint32_t closers[2] = {};  // in the order they go in
   };
   BidiEdge bidiEdges_[kMaxFlowEntries] = {};
   uint8_t bidiEdgeCount_ = 0;
-  // startNewTextBlock for a <br> or a <pre> newline, which splits a block, not the elements open in it: the open
-  // elements' markup goes on, outermost first, at the new block's start. An edge whose openers the held run has no room
-  // for is spent, and every edge inside it with it.
+  // A block starts at the current depth, in the open elements (BidiEdge::blockDepth). closeBidiEdges sees its end.
+  void enterBlockInBidiEdges();
+  // The markup of the open elements whose own text goes on here, held for its first word, outermost first. They are
+  // spent before (dropHeldBidiControls). An edge whose openers the held run has no room for stays so, and every edge
+  // inside it with it.
+  void reopenBidiEdges();
+  // startNewTextBlock for a <br> or a <pre> newline, which splits a block, not the elements open in it, and for text
+  // after a block that stood in them: their markup goes on at the new block's start.
   void startNewTextBlockWithinElements(const BlockStyle& blockStyle);
   // The style of the block a kept line feed starts (a <pre>'s): the next line of the paragraph it splits. It keeps that
   // block's style but for what CSS gives a block once: its top and bottom spacing (the bottom is held for the end tag)
@@ -1512,11 +1596,13 @@ class ChapterHtmlSlimParser final : public Print {
     lastTextCodepoint_ = 0;
   }
   void clearSpentBlockHeadingStyle();
+  void clearSpentFirstLineIndent();
   // The empty block a rule or a table drains and keeps hands the next paragraph what is around the element at
   // `elementDepth`, not what the spent paragraph had: the next paragraph merges into it (startNewTextBlock), and the
   // merge takes the parent's direction, alignment, size and first-line indent when the child sets none
   // (BlockStyle::getCombinedBlockStyle). The size and the indent stay while the element that set the block up is open
-  // (<div>text<hr/>text</div>), and in a heading all but the direction does.
+  // (<div>text<hr/>text</div>), and in a heading all but the direction does. The insets are those of the elements
+  // around (takeInsetsAround).
   void clearSpentBlockStyle(int elementDepth);
   // Depth of the header/block element whose start tag set up the current text block, or -1 once
   // that element has closed. A <br> inside it splits the element into more blocks, which keep its
@@ -1533,6 +1619,14 @@ class ChapterHtmlSlimParser final : public Print {
   int lineTokensSoFar() const;
   bool closeEndsLine(const char* name) const;
   void markLineStart();
+  // Where a block closes, the depth of the element around it: text that comes there without a block of its own
+  // (<div><p>a</p> b</div>) is a paragraph in that element. -1 once a block starts, and after a float or a block the
+  // book shows in the line, which the text goes on beside.
+  int looseTextOwnerDepth_ = -1;
+  int inlineBlockDepth_ = INT_MAX;  // the outermost open block with display: inline
+  // Before such text's first word, and a picture in its line: false where the build cannot go on.
+  bool startLooseText();
+  BlockStyle looseTextStyle() const;
   // The current block's own font-size is body-relative (rem/px/pt): its size then ignores the
   // sizes of the inline containers it sits in. Set where a block or heading starts, cleared when
   // it ends, as the single block-style slot did before blocks went onto the style stack.
@@ -1602,8 +1696,8 @@ class ChapterHtmlSlimParser final : public Print {
   // are even, and the layout counts as one the heap chose (tableRowDegraded). With too little to ask the book's CSS for
   // a word's weight it counts as one only when the CSS sets a word of the table in bold (startElement).
   void measureTable();
-  // The font-weight the book's CSS gives an element of a table read ahead, `level` below the element opening now.
-  std::optional<CssFontWeight> cssWeightBelow(const char* name, const char** atts, int level);
+  // What the book's CSS says of an element of a table read ahead, `level` below the element opening now.
+  CellStyles::Style cellStyleBelow(const char* name, const char** atts, int level);
   // For an element whose weight is not asked: its slot in cssAncestorMasks_ alone, for the rules that name it.
   void cssAncestorBelow(const char* name, const char** atts, int level);
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
@@ -1619,7 +1713,8 @@ class ChapterHtmlSlimParser final : public Print {
   bool emitRowAsParagraphs(BufferedTableRow& row);
   // Paragraph path only: emit each cell's image as a full-width block image, then drop the cells.
   void emitRowImagesAsBlocks(BufferedTableRow& row);
-  // Emit one buffered cell as a paragraph (plus its image, when emitImage) and free the cell's
+  void placePicturesAsBlocks(std::vector<CellPicture>& pictures);
+  // Emit one buffered cell as a paragraph (plus its images, when emitImage) and free the cell's
   // ParsedText before returning. Shared by the row fallback and the degraded path so both
   // produce identical output. Returns false when the heap guard stopped the parse.
   bool emitCellAsParagraph(BufferedTableCell& cell, bool emitImage);
@@ -1635,6 +1730,12 @@ class ChapterHtmlSlimParser final : public Print {
   // long block's do (splitLongBlock), once it holds more than the split threshold. A nested table's cell could hold a
   // chapter in one text, its paragraphs run together (#832). False when the heap guard stopped the parse.
   bool layOutParagraphCell(bool whole);
+  // The next word of the open cell starts a line, or a paragraph (ParsedText::breakLine), as startNewTextBlock() has it
+  // for the page's text. The word before is flushed. Nothing outside a cell.
+  void breakCellLine(TokenBoundary::LineStart start);
+  // The paragraph of the open cell ends: it goes to the page where the cell is laid out as the page's paragraphs, and
+  // the next word starts one. False when the heap guard stopped the parse.
+  bool endCellParagraph();
   // The pending row's cell list and the fragment's row list grow through these: false when the heap holds no block for
   // the growth, and nothing changed.
   bool reserveRowCell(BufferedTableRow& row);
@@ -1662,16 +1763,19 @@ class ChapterHtmlSlimParser final : public Print {
   // A table cell's text: no paragraph spacing, no hyphenation, the block's typography, shaping latch and writing mode.
   // Null when the heap cannot hold it; the parse then stops, as any low-heap stop does (the pages so far are kept).
   std::unique_ptr<ParsedText> makeCellText();
-  // Resolve an image src to a sized ImageBlock (lazy-extracted from the EPUB), scaled to fit
-  // maxWidth/maxHeight. Returns nullptr when the image is unsupported or its dimensions
-  // cannot be resolved. The cache path is derived from the archive entry, not from parse order.
-  std::unique_ptr<ImageBlock> buildCellImage(const std::string& src, const std::string& alt, uint16_t maxWidth,
-                                             uint16_t maxHeight);
-  // buildCellImage for a path already resolved inside the EPUB. `nativeWidth`/`nativeHeight`, when
-  // given, receive the picture's own size.
-  std::unique_ptr<ImageBlock> buildImageFromEpubPath(const std::string& resolvedPath, const std::string& alt,
-                                                     uint16_t maxWidth, uint16_t maxHeight,
-                                                     uint16_t* nativeWidth = nullptr, uint16_t* nativeHeight = nullptr);
+  // An <img> of a table: its picture goes to the open cell, below whose text it is laid out, or, between the cells of a
+  // table inside a table, on the page below the text so far. One that cannot be shown leaves its name in its place.
+  // `declared`: the size the tag gives it, 0 where it gives none.
+  void takeTableImage(const std::string& src, const std::string& alt, ImageDimensions declared);
+  // "[Image: alt]" as words of the text being taken in.
+  void nameTableImage(const std::string& alt);
+  // What the header of the picture at `path` says of it. NoMemory: nothing yet, for want of heap or after a card error;
+  // the section is then marked for another build (noteImageDroppedForHeap).
+  enum class ImageProbe : uint8_t { Sized, Unreadable, NoMemory };
+  ImageProbe probeImage(const std::string& path, ImageDimensions& size);
+  // The picture as an ImageBlock (lazy-extracted from the EPUB), scaled down to fit maxWidth/maxHeight. nullptr when
+  // the heap refused it. The cache path is derived from the archive entry, not from parse order.
+  std::unique_ptr<ImageBlock> buildImage(const CellPicture& picture, uint16_t maxWidth, uint16_t maxHeight);
   // Background pictures (CssParser::backgroundImageFor). The renderer cannot draw text over a
   // picture, so a block's background picture becomes a picture of its own, placed after the
   // block's content: noteBackgroundImage opens the scope on the element, endElement places the
@@ -1681,19 +1785,19 @@ class ChapterHtmlSlimParser final : public Print {
   // `elementDepth`: the depth of the element whose picture it is.
   void placeBackgroundImage(const std::string& resolvedPath, int elementDepth);
   // Place an already-built ImageBlock as a centered, full-width block element, page-breaking if needed.
-  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image);
+  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image, uint16_t imageId = kNoImage);
   // An image whose page element (ImageBlock, PageImage, the page) the heap could not hold is dropped. That says no more
   // about the image than a refused header read does: the same chapter built with more headroom places it. So it takes
   // the same latch, and the section is rebuilt as for a refused header (imageHeaderDegraded()) instead of being cached
   // without the image for good.
   void noteImageDroppedForHeap() { imageHeaderSkippedForHeap = true; }
-  // An image of the flow on a line of its own, centred, with the spacing of the empty block it stands in (a figure's or
-  // a paragraph's margins), which it uses up: the block's style is reset for the text after it. A page break pending
-  // goes first, and a page that has no room for it ends. False when no page or image could be had.
-  // linkHash: the link the image is inside (PageImage::linkHash).
+  // An image of the flow on a line of its own, centred, under the space the empty block it stands in holds (a figure's
+  // or a paragraph's margins; placeSpaceAbove). A page break pending goes first, and a page that has no room for it
+  // ends. False when no page or image could be had.
+  // linkHash: the link the image is inside (ImageBlock::linkHash).
   bool placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
-                                  const std::string& alt, int displayWidth, int displayHeight, uint32_t visibleOffset,
-                                  uint32_t linkHash = 0);
+                                  const std::string& alt, int displayWidth, int displayHeight, ImageMargins margins,
+                                  uint32_t visibleOffset, uint32_t linkHash = 0, uint16_t imageId = kNoImage);
   // Whether an <img> of this style and display size is set in its line (PendingLineImage): at most kLineImageMaxLines
   // of the paragraph's lines tall (across them: in a vertical section the size is the content frame's, the image
   // turned), or at most kColumnImageMaxLines of them along a column; not floated or made a block by the book, and not
@@ -1706,7 +1810,7 @@ class ChapterHtmlSlimParser final : public Print {
   // foot of a paragraph it gives way when that keeps the paragraph to one column (ParsedText::yieldEdgeObjects). False,
   // nothing added, when the heap holds no room for its record: the image is then placed as a block.
   bool addLineImage(const std::string& entryPath, std::string alt, int displayWidth, int displayHeight,
-                    LineImageAlign align);
+                    LineImageAlign align, ImageMargins margins);
   const PendingLineImage* pendingLineImage(uint16_t id) const;
   // A line's text as its images are placed against it, from the text's top: its height, its baseline (the annotation
   // band and the ascent TextBlock::render draws at), its font's ascent and the descent below the baseline.
@@ -1748,6 +1852,32 @@ class ChapterHtmlSlimParser final : public Print {
   // in lockstep. Every page break MUST go through this helper; open-coded completePageFn
   // calls risk desynchronising paragraphLutPerPage and failing the size check in Section.cpp.
   void emitPage();
+  // Whether `height` more belongs on the next page, this one ending at `bottom`. Where nothing but space is on the page
+  // yet (a margin, blank lines, the tops of boxes) it does not: the space gives way, as at every page break, and the
+  // page is used from its top. Ended there it was an empty page; what was placed all the same lay past the edge, never
+  // seen. What is taller than the page is cut by its edge on any page.
+  bool needsNextPage(int height, int bottom);
+  // The page has room for `height` more, the next one if this has not. `under` is the block whose space above comes
+  // between: what is placed before that space is and moves down with the block's first line (a floated picture, a drop
+  // cap) needs the room below it. False: no page could be had.
+  [[nodiscard]] bool makeRoomFor(int height, BlockStyle* under = nullptr);
+  // What a block's margin-top and padding-top add to the page, below the block above it.
+  [[nodiscard]] int spaceAbove(const BlockStyle& style) const;
+  // Puts the space on the page that belongs above what is no text (a table, a rule, a picture): what the empty block
+  // holds of the elements around it, those closed before it and blank lines, and `ownMargin`, its own margin-top, which
+  // collapses with theirs. The block keeps none of it. Called after a pending page break and before the room is asked
+  // for, so that the space is lost at a page's end as a paragraph's is. False when no page could be had.
+  [[nodiscard]] bool placeSpaceAbove(int ownMargin = 0);
+  // And what is below a block, a table or a picture.
+  void placeSpaceBelow(const BlockStyle& style);
+  // The reader's extra paragraph spacing, below the book's own space: half a line of `lineHeight`, or of the body's.
+  void placeExtraGap(GapUnder under, int lineHeight);
+  void placeExtraGap(GapUnder under);
+  // Two pictures the book sets with nothing between them stay together: one picture may be cut into strips. Whether
+  // there was such a gap right above.
+  bool takeBackGapUnderPicture();
+  // Moves the place of what comes next down the page. A book's CSS can name any space: the sum stays an int16_t.
+  void goDown(int by);
   // The page the next element goes on: the current one, else a new one at y 0. False when the heap holds no Page: the
   // build then stops as any build the heap refuses stops (streamFailed, layoutFailed, the parser stopped), the pages
   // so far kept and the section marked truncated, and the caller places nothing. A bare `new Page()` aborted the
@@ -1793,10 +1923,18 @@ class ChapterHtmlSlimParser final : public Print {
   // Take a pending page break (pageBreakPending_): emit the page if anything is on it. Called
   // where the content before the break has been laid out and the next is about to be placed.
   void applyPendingPageBreak();
-  void recordPageBreakLabel(const std::string& label);
-  // Attach the pending inline float image to `bs` and place it on the current page.
+  // Attach the pending inline float image to `bs` and place it on the current page, below the ones before it.
   // Clears pendingInlineImage_ on return.  No-op if pendingInlineImage_ is not active.
   void attachPendingFloatImage(BlockStyle& bs);
+  // Before what does not stand beside a floated picture (a table, a picture of its own line, the chapter's end): places
+  // the one still waiting for text, and goes on below those that stand.
+  void moveBelowFloats();
+  // Before another float takes the place of the one that waits (pendingInlineImage_).
+  void letGoOfWaitingFloat();
+  // Puts a floated picture on the page at its side, on the next one if it does not fit below what is there;
+  // `besideText`: it goes down to the first line of `bs`'s block, below that block's space above. The page's element,
+  // or nullptr when it was refused.
+  PageImage* placeFloatImage(const PendingInlineImage& image, BlockStyle& bs, bool besideText);
   // Begin drop-cap capture when a left-floated large-font inline element, or one with an initial-letter, opens at the
   // start of an empty paragraph. Returns true when capture started (the element must
   // then not push an inline style entry).
@@ -1872,9 +2010,13 @@ class ChapterHtmlSlimParser final : public Print {
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }
-  // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
-  // stop that comes at the same place every time (broken markup, a chapter past the page limit).
-  [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }
+  // The parse stopped where another build need not: the heap refused it something, the card did not read on, or what an
+  // arena build keeps in its block was in the way, which a build on the heap does not have. False for the stops that
+  // come at the same place every time, and they are the ones named here: an error in the markup (parseError_) and the
+  // page limit. Any other counts as one that may pass, or a chapter that can be had whole stays cut for good.
+  [[nodiscard]] bool anotherBuildCanGoOn() const {
+    return streamFailed && (capOverflowFlags_ & kCapPagesPerSection) == 0;
+  }
   // True when at least one image was dropped to alt text because the heap gate refused its
   // header read, or dropped because the heap could not hold its page element — a transient
   // condition, unlike an unreadable or unsupported image. The pages are usable but incomplete,
@@ -1882,7 +2024,8 @@ class ChapterHtmlSlimParser final : public Print {
   // noteImageDroppedForHeap().
   [[nodiscard]] bool imageHeaderDegraded() const { return imageHeaderSkippedForHeap; }
   // True when for want of memory at least one table row was emitted as paragraphs instead of a grid, or a table was
-  // cut in two, went on without its repeated header or has columns that were not measured. Latched into
+  // cut in two, went on without its repeated header or has columns that were not measured, or when a card error left
+  // columns measured by a part of their rows. Latched into
   // the section status byte so the reader can rebuild the chapter once when memory allows, instead of keeping the
   // demoted layout for good (memory audit 2026-09, F3/R3).
   [[nodiscard]] bool tableRowDegraded() const { return tableRowDegradedAny_; }
@@ -1894,9 +2037,9 @@ class ChapterHtmlSlimParser final : public Print {
   [[nodiscard]] size_t wordCacheBytes() const { return wordCache_.bytes(); }
   enum CapOverflow : uint8_t {
     kCapFootnotesPerPage = 1u << 0,   // Page::MAX_FOOTNOTES_PER_PAGE, or no heap to grow them: links dropped
-    kCapAnchorsPerChapter = 1u << 1,  // MAX_ANCHORS_PER_CHAPTER, or no heap for resident ones: ids dropped
+    kCapAnchorsPerChapter = 1u << 1,  // MAX_ANCHORS_PER_CHAPTER: ids dropped
     kCapPageElements = 1u << 2,       // Page::MAX_ELEMENTS: a page's tail elements not written
-    kCapPageLabels = 1u << 3,         // 65535 printed-page labels, or no heap to grow them: labels dropped
+    kCapPageLabels = 1u << 3,         // 65535 printed-page labels, or a card that refused one: labels dropped
     kCapFootnoteHref = 1u << 4,       // FOOTNOTE_HREF_LEN: a link too long to navigate, kept as text
     kCapSaxDepth = 1u << 5,           // SaxParser kMaxDepth: nesting flattened past 64
     kCapPagesPerSection = 1u << 6,    // Page::MAX_PAGES_PER_SECTION: parse stopped (truncated cache)
@@ -1911,44 +2054,46 @@ class ChapterHtmlSlimParser final : public Print {
 
   ParsedText::LineProcessResult addLineToPage(std::unique_ptr<TextBlock> line, bool lineEndsWithHyphenatedWord,
                                               bool suppressHyphenationRetry, uint32_t lineVisibleOffset,
-                                              uint32_t lineNextOffset, uint32_t lineTokenCount);
-  // Anchors reach the section cache through the spill file, not through this vector: see
-  // setAnchorSpillPath. Non-empty only when the spill could not be opened, in which case these
-  // are all the anchors there are and the finalizer writes them itself.
-  const std::vector<std::pair<std::string, uint16_t>>& getAnchors() const { return anchorData; }
-  // Mid-build lookup of an anchor this parse has already recorded: the spill's buffered tail is
-  // flushed and the file scanned through a read handle (or the resident fallback vector when
-  // there is no spill). False while the anchor has not been reached -- the caller asks again
-  // after the next slice. This is what lets a chapter-list jump (a TOC entry with a fragment) or
-  // a link into an unbuilt spine show its page as soon as it exists, instead of waiting for the
-  // whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
+                                              uint32_t lineNextOffset, uint32_t lineTextEnd, uint32_t lineTokenCount);
+  // Mid-build lookup of an anchor this parse has already recorded: the marks' buffered tail is
+  // flushed and the file scanned through a read handle. False while the anchor has not been
+  // reached, or its text is not laid out yet -- the caller asks again after the next slice. The page
+  // may be the one in hand, which is not finished. This is what lets a
+  // chapter-list jump (a TOC entry with a fragment) or a link into an unbuilt spine show its page as soon as it exists,
+  // instead of waiting for the whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
   // 50 ms).
   bool lookupAnchorInActiveBuild(const std::string& id, uint16_t& page);
-  // Before the parse: where it keeps the page each TOC anchor starts on, one for each in the pool, all kNoTocStart.
-  static constexpr uint16_t kNoTocStart = UINT16_MAX;
-  void setTocStarts(const std::span<uint16_t> starts) { tocStarts_ = starts; }
+  // Whether the chapter will have `page`: it is laid out, or something stands on it. One that has only begun goes when
+  // nothing follows, though an id can be recorded there by then (addMark).
+  [[nodiscard]] bool hasPage(const int page) const {
+    return page < completedPageCount || (currentPage && !currentPage->elements.empty());
+  }
+  // Before the parse: where it keeps the start of each TOC anchor, one for each in the pool, all kNoTocStart: the place
+  // in the chapter's text (PlaceMark::offset), or the page behind kTocStartIsPage.
+  static constexpr uint32_t kNoTocStart = UINT32_MAX;
+  static constexpr uint32_t kTocStartIsPage = 0x80000000u;
+  void setTocStarts(const std::span<uint32_t> starts) { tocStarts_ = starts; }
   // The last of the spine's TOC anchors to start on `page` or before it, by its place among them (the TOC's order).
   // nullopt when none of those recorded so far does.
   std::optional<uint16_t> lastTocAnchorUpTo(uint16_t page) const;
   // Before the parse: whether a TOC anchor starts a page (the default), or is an anchor like any other.
   void setTocAnchorsStartPages(const bool startPages) { tocAnchorsStartPages_ = startPages; }
-  // Total anchors recorded, spilled and resident together. This is the count the section
-  // cache's anchor map is written with.
-  uint16_t getAnchorCount() const { return anchorCount; }
-  // Where to stream anchors as they are found. Must be set before setup(); an empty path (or a
-  // file that will not open) falls the parser back to holding them in `anchorData`.
+  // The ids recorded. This is the count the section cache's anchor map is written with.
+  uint16_t getAnchorCount() const { return idCount_; }
+  // After finalize(): where the text begins that was read and is on no page, the layout having stopped before it.
+  // UINT32_MAX when all of it is on one.
+  uint32_t textMissingFrom() const { return streamFailed || layoutFailed ? textOnPagesTo_ : UINT32_MAX; }
+  uint16_t pageLabelCount() const { return pageLabelCount_; }
+  // The card refused a part of the marks: both counts are 0. Whether there were ids among them.
+  bool anchorsLost() const { return idsLost_; }
+  // Where the marks go while the chapter is laid out, before setup(). The file is there only where hasMarkSpill(), and
+  // whole after the parse. Without a path none are recorded.
   //
-  // Anchors are append-only during the parse and read exactly once at the end, in document
-  // order, so nothing needs them resident -- and holding them was the single largest
-  // chapter-scaled allocation in the build. A 549-anchor chapter (an ordinary endnotes
-  // document) grew this vector to a 1024-entry capacity: 28.7 KB held for the whole parse,
-  // reached through a 43 KB contiguous peak while the doubling had both blocks live. That is
-  // more than the entire ~20 KB the build's heap gates budget for the parse working set, and a
-  // plain push_back has no way to fail softly -- under -fno-exceptions it aborts.
-  //
-  // Streaming makes the cost O(1) in the number of anchors. The bytes written here are exactly
-  // the section cache's anchor-map encoding, so the finalizer copies them in verbatim.
-  void setAnchorSpillPath(std::string path) { anchorSpillPath = std::move(path); }
+  // They are read once at the end, in the text's order, so nothing needs them in memory. Held there, the ids alone were
+  // the largest allocation of a build that grew with the chapter: an ordinary endnotes document of 549 took 28.7 KB for
+  // the whole parse, by way of a 43 KB block while the vector doubled.
+  void setMarkSpillPath(std::string path) { markSpillPath_ = std::move(path); }
+  bool hasMarkSpill() const { return marksWritten_ > 0 || marksLost_; }
   // The build's arena, when the caller has one worth the space (the borrowed secondary
   // framebuffer): setup() places the SAX parser's ~10 KB state in it instead of the heap. A
   // background build runs with ~46 KB of heap, and this state plus the build's other
@@ -1973,34 +2118,14 @@ class ChapterHtmlSlimParser final : public Print {
     // The line images' records, once a paragraph has placed them all: a book with none never grew them.
     if (pendingLineImages_.empty()) std::vector<PendingLineImage>().swap(pendingLineImages_);
   }
-  const std::string& getAnchorSpillPath() const { return anchorSpillPath; }
-  size_t pageBreakLabelCount() const { return pageBreakLabelPages.size(); }
-  // Heap held by the label record (for the SCT heap trace).
-  size_t pageBreakLabelHeapBytes() const {
-    return pageBreakLabelPages.capacity() * sizeof(uint16_t) + pageBreakLabelPool.capacity();
-  }
-  // Calls f(pageIndex, label, labelLength) for every recorded printed-page label, in document order.
-  template <typename F>
-  void forEachPageBreakLabel(F&& f) const {
-    const char* label = pageBreakLabelPool.c_str();
-    for (const uint16_t page : pageBreakLabelPages) {
-      const size_t len = std::strlen(label);
-      f(page, label, len);
-      label += len + 1;
-    }
-  }
   // The page `offset` falls on, once a later page starts past it: until then a page still to come may hold it.
   bool lookupVisibleOffsetInActiveBuild(uint32_t offset, uint16_t& page) const;
   // The other way round: where `page` starts. False for a page not laid out yet, or still without its first element.
   bool lookupPageStartInActiveBuild(uint16_t page, uint32_t& offset) const;
   const ParagraphLut& getParagraphLutPerPage() const { return paragraphLutPerPage; }
 
-  // Supplies printed-page labels from NCX <pageList> for this chapter. `anchors` maps
-  // HTML id -> label; an entry with an empty id applies to the first page of this file.
-  // Filled entry by entry (no intermediate container): begin, one add per anchor, end.
-  void beginExternalPageBreakAnchors();
-  void addExternalPageBreakAnchor(const std::string& id, const std::string& label);
-  void endExternalPageBreakAnchors();
+  // The printed pages of this chapter that the book's page list names, for the caller to open.
+  ChapterPageList& pageList() { return pageList_; }
 
   // Supplies the body font's sibling-size ladder (see FontSizeLadder). Blocks whose
   // effective font size differs from the body resolve to the nearest real font on it.

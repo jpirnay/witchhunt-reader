@@ -42,7 +42,8 @@ std::string enrollRequest(const char* releaseKey, const uint8_t (&publicKey)[32]
 // plain token (letters, digits, '.', '_', '-'; at most 64): it goes into later requests as it is.
 bool parseEnrollResponse(const std::string& response, std::string* deviceId);
 
-// {"device_id": ..., "user_key": "<hex>", "license": <the license document as it came>}.
+// {"device_id": ..., "user_key": "<hex>", "license": <the license document as it came>}. Empty where the heap has no
+// room for it beside the license.
 std::string unlockRequest(const std::string& deviceId, const std::string& userKeyHex, const std::string& license);
 
 // /unlock's answer: {"content_key": {"epk", "iv", "ct", "tag"}, "expires": <epoch seconds>}.

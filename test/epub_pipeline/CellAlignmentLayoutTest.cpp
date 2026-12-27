@@ -4,9 +4,12 @@
 //   2. Left and justify give way to the reader's setting there, as in running text; under the book's own, they stand.
 //   3. align is markup: it holds with the book's styles off. CSS on the same element beats it.
 //   4. A row that is no grid is set as paragraphs, and those know no column to be aligned in.
+//   5. A justified line of Chinese or Japanese text is not spread over the part of a character its column has left.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <numeric>
@@ -35,8 +38,12 @@ std::ostream& operator<<(std::ostream& out, const Stands stands) {
 
 struct CellLine {
   std::string text;
-  int left = 0;   // from the cell's inner edge to the first word
-  int right = 0;  // from the last word to the cell's other inner edge
+  int left = 0;       // from the cell's inner edge to the first word
+  int right = 0;      // from the last word to the cell's other inner edge
+  int inner = 0;      // the cell's width between the two
+  int gap = 0;        // the widest between two of its words, numbers aside
+  int em = 0;         // a Chinese character's width in the size and style of its first word
+  bool last = false;  // the cell's last line
 
   [[nodiscard]] Stands stands() const {
     if (left == 0) return Stands::Left;
@@ -48,6 +55,7 @@ struct CellLine {
 struct CellAlignmentLayout : testing::Test {
   fs::path work;
   int books = 0;
+  std::string language = "en";
   pipeline_harness::Profile profile;
 
   void SetUp() override {
@@ -60,7 +68,7 @@ struct CellAlignmentLayout : testing::Test {
 
   template <typename OnElement>
   void eachElement(const std::string& body, const OnElement& onElement) {
-    const std::string epub = syntheticBook(work, books, body)->getPath();
+    const std::string epub = syntheticBook(work, books, body, {}, language)->getPath();
     const std::string cache = (work / ("cache" + std::to_string(books++))).string();
     EXPECT_TRUE(pipeline_harness::forEachPage(epub, cache, profile,
                                               [&](int, const Section&, const Page& page, GfxRenderer& renderer) {
@@ -87,9 +95,21 @@ struct CellAlignmentLayout : testing::Test {
               found.text += line->wordText(w);
             }
             const uint16_t last = line->wordCount() - 1;
+            const auto widthOf = [&](const uint16_t w, const char* const text) {
+              const TextScale ofLine = line->getRenderStyle().fontSizeMultiplier;
+              const TextScale scale = ofLine * TextScale::percent(line->wordSizePct(w));
+              return scale.apply(renderer.getTextAdvanceX(1, text, line->wordStyle(w)));
+            };
+            const auto endOf = [&](const uint16_t w) { return line->wordXpos(w) + widthOf(w, line->wordText(w)); };
             found.left = line->wordXpos(0);
-            found.right =
-                inner - line->wordXpos(last) - renderer.getTextAdvanceX(1, line->wordText(last), line->wordStyle(last));
+            found.right = inner - endOf(last);
+            found.inner = inner;
+            found.em = widthOf(0, "\xE4\xB8\x80");
+            found.last = &line == &cell.lines.back();
+            const auto isNumber = [&](const uint16_t w) { return std::isdigit(line->wordText(w)[0]) != 0; };
+            for (uint16_t w = 1; w <= last; ++w) {
+              if (!isNumber(w - 1) && !isNumber(w)) found.gap = std::max(found.gap, line->wordXpos(w) - endOf(w - 1));
+            }
             out.push_back(std::move(found));
           }
         }
@@ -153,8 +173,8 @@ TEST_F(CellAlignmentLayout, ABlockThatOpensTheCellAlignsIt) {
                "<table><tr><td>Provisions</td><td>Ounces</td></tr><tr><td>Rice</td>"
                "<td align=\"right\"><p style=\"text-align: left\">16</p></td></tr></table>"),
             Stands::Left);
-  EXPECT_EQ(of("16 oz", holding("16 <p style=\"text-align: right\">oz</p>")), Stands::Left)
-      << "a cell's text is one paragraph, aligned as its start is";
+  EXPECT_EQ(of("oz", holding("16 <p style=\"text-align: right\">oz</p>")), Stands::Left)
+      << "a cell's text is aligned as its start is";
 }
 
 TEST_F(CellAlignmentLayout, HtmlsAlignIsMarkup) {
@@ -228,6 +248,71 @@ TEST_F(CellAlignmentLayout, ARowSetAsParagraphsKnowsNoColumn) {
   const std::vector<int> plain = starts("");
   EXPECT_EQ(plain.size(), 9u);
   EXPECT_EQ(starts("style=\"text-align: right\""), plain);
+}
+
+// 孫悟空與須菩提祖師在靈台方寸山, and the same with numbers in it.
+constexpr const char* kHan =
+    "\xE5\xAD\xAB\xE6\x82\x9F\xE7\xA9\xBA\xE8\x88\x87\xE9\xA0\x88\xE8\x8F\xA9\xE6\x8F\x90\xE7\xA5\x96\xE5\xB8\xAB\xE5"
+    "\x9C\xA8\xE9\x9D\x88"
+    "\xE5\x8F\xB0\xE6\x96\xB9\xE5\xAF\xB8\xE5\xB1\xB1";
+constexpr const char* kHanAndNumbers =
+    "\xE5\xAD\xAB\xE6\x82\x9F\xE7\xA9\xBA"
+    "1234"
+    "\xE5\xB9\xB4\xE8\x88\x87\xE9\xA0\x88\xE8\x8F\xA9\xE6\x8F\x90"
+    "56789"
+    "\xE9\x87\x8C\xE7\xA5\x96\xE5\xB8\xAB\xE5\x9C\xA8\xE9\x9D\x88\xE5\x8F\xB0\xE6\x96\xB9\xE5\xAF\xB8\xE5\xB1\xB1";
+
+// The columns of a page `width` px wide, the widths a column has at 17 pt and, with larger type, at 22 pt among them.
+std::string hanTable(const char* const text, const char* const tag, const char* const size) {
+  const std::string open = std::string("<") + tag + " style=\"font-size: " + size + "\">";
+  const std::string close = std::string("</") + tag + ">";
+  return "<table><tr>" + open + "\xE7\x94\xB2" + close + open + text + close + open + "1234" + close + "</tr></table>";
+}
+
+// Point 5. A column is as wide as its words need, not a whole number of characters (setGridCell). What it has left over
+// went between the characters: "孫 悟 空 與 須 菩". Found by notoriouslab on an X4 (pull request #1377).
+TEST_F(CellAlignmentLayout, ChineseTextInACellIsNotSpread) {
+  for (const char* const of : {"zh-TW", "zh-CN", "ja"}) {
+    language = of;
+    for (const char* const tag : {"td", "th"}) {
+      for (const char* const size : {"1em", "1.375em"}) {
+        size_t full = 0;
+        for (uint16_t width = 200; width <= 460; width += 7) {
+          SCOPED_TRACE(std::string(of) + " " + tag + " " + size + ", " + std::to_string(width) + " px");
+          profile.viewportWidth = width;
+          for (const CellLine& line : gridLines(hanTable(kHan, tag, size))) {
+            EXPECT_EQ(line.gap, 0) << line.text;
+            EXPECT_EQ(line.left, 0) << line.text;
+            if (!line.last && line.right > 0) ++full;
+          }
+        }
+        EXPECT_GT(full, 10u) << "lines with a part of a character left over";
+      }
+    }
+  }
+}
+
+// A number goes to the next line whole, and the line it left has room for characters: that is shared out as in running
+// text, up to the last whole character of the column.
+TEST_F(CellAlignmentLayout, ALineThatANumberLeftIsSpreadToItsLastWholeCharacter) {
+  for (const char* const of : {"zh-TW", "ja"}) {
+    language = of;
+    for (const char* const size : {"1em", "1.375em"}) {
+      size_t spread = 0;
+      for (uint16_t width = 200; width <= 460; width += 7) {
+        SCOPED_TRACE(std::string(of) + " " + size + ", " + std::to_string(width) + " px");
+        profile.viewportWidth = width;
+        for (const CellLine& line : gridLines(hanTable(kHanAndNumbers, "td", size))) {
+          EXPECT_GE(line.right, 0) << line.text;
+          if (line.gap <= 0) continue;
+          ++spread;
+          EXPECT_FALSE(line.last) << line.text;
+          EXPECT_GE(line.right, line.inner % line.em) << line.text;
+        }
+      }
+      EXPECT_GT(spread, 5u);
+    }
+  }
 }
 
 }  // namespace

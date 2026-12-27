@@ -1,17 +1,13 @@
 #include "OpdsBookBrowserActivity.h"
 
-#include <ArduinoJson.h>
 #include <BookKey.h>
 #include <Epub.h>
-#include <FileReplace.h>
 #include <FreePath.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
 #include <I18n.h>
 #include <JpegToBmpConverter.h>
-#include <JsonFile.h>
-#include <JsonText.h>
 #include <LcpLicense.h>
 #include <LcpService.h>
 #include <Logging.h>
@@ -25,7 +21,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <cstring>
 #include <memory>
 
@@ -40,6 +35,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
+#include "components/themes/ButtonHintStrip.h"
 #include "components/themes/ListTouchBand.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
@@ -48,6 +44,7 @@
 #include "util/OpdsFilename.h"
 #include "util/OpdsLoginScope.h"
 #include "util/OpdsOlderCopy.h"
+#include "util/OpdsScratch.h"
 #include "util/StringUtils.h"
 #include "util/UrlUtils.h"
 
@@ -56,31 +53,9 @@ namespace {
 // (UITheme::getBodyRect) down to its foot; catalogRowsPerPage() turns that into the page both the
 // render and paging use.
 constexpr int CATALOG_ROW_HEIGHT = 30;
-// Entries reserved before a fetch: about one portrait page, plus the prev/next navigation entries.
-constexpr size_t FEED_RESERVE_ENTRIES = 25;
-
-// Hard ceiling on entries held from a single feed. Each entry costs 4 bytes in
-// the in-RAM entryOffsets index; the bodies live on the SD cache file. Well-behaved
-// OPDS servers paginate (we follow the next/prev links), so this only bites on a
-// server returning one giant unpaginated feed — where we'd otherwise grow the
-// offset vector until the heap OOMs. 2000 entries ≈ 8 KB, a safe bound on 380 KB RAM.
-constexpr size_t MAX_FEED_ENTRIES = 2000;
 constexpr int FORMAT_ITEM_HEIGHT = 30;
 constexpr int FORMAT_LIST_TOP_OFFSET = 20;
 constexpr int FORMAT_LIST_BOTTOM_PADDING = 20;
-
-// The cover the book detail shows: downloaded as a JPEG, converted to the BMP its render draws.
-// Scratch files of this browser alone, at the card root, so removed when it closes, and when it
-// opens: a power cut or a crash mid-session leaves them.
-constexpr char OPDS_COVER_JPG[] = "/.tmp_opds_cover.jpg";
-constexpr char OPDS_COVER_BMP[] = "/.tmp_opds_cover.bmp";
-
-// Only what is there: a remove outside /.crosspoint notes a change to the card's content (HalStorage)
-// even when it finds nothing.
-void removeCoverFiles() {
-  if (Storage.exists(OPDS_COVER_JPG)) Storage.remove(OPDS_COVER_JPG);
-  if (Storage.exists(OPDS_COVER_BMP)) Storage.remove(OPDS_COVER_BMP);
-}
 
 int formatItemsPerPage(const Rect& body) {
   const int midY = body.y + body.height / 2;
@@ -103,86 +78,6 @@ bool takeTapOrSwipe(const MappedInputManager& input) {
   return true;
 }
 
-void writeString(HalFile& f, const std::string& s) {
-  if (s.length() > UINT16_MAX) {
-    LOG_ERR("OPDS", "writeString: string truncated from %zu to %u bytes", s.length(), UINT16_MAX);
-  }
-  const uint16_t len = static_cast<uint16_t>(std::min<size_t>(s.length(), UINT16_MAX));
-  f.write(reinterpret_cast<const uint8_t*>(&len), sizeof(len));
-  if (len > 0) f.write(reinterpret_cast<const void*>(s.data()), len);
-}
-
-// Reads a length-prefixed string. Sets ok=false and returns "" on any read failure;
-// subsequent calls with ok=false are no-ops, preserving the error state for the caller.
-std::string readString(HalFile& f, bool& ok) {
-  if (!ok) return {};
-  uint16_t len = 0;
-  if (f.read(&len, sizeof(len)) != sizeof(len)) {
-    ok = false;
-    return {};
-  }
-  if (len == 0) return {};
-  std::string s(len, '\0');
-  if (f.read(s.data(), len) != static_cast<int>(len)) {
-    ok = false;
-    return {};
-  }
-  return s;
-}
-
-// Binary cache entry format (/.tmp_opds_cache.dat):
-//   uint8_t  type (OpdsEntryType)
-//   u16+str  title | author | href | id | summary | imageHref
-//   uint16_t numLinks
-//   per link: u16+str href | mimeType | formatKey | fileExtension
-// All multi-byte integers are native-endian. The file is session-scoped and
-// never persisted across reboots, so no versioning is needed.
-void writeEntryToCache(HalFile& f, const OpdsEntry& entry) {
-  uint8_t type = static_cast<uint8_t>(entry.type);
-  f.write(&type, sizeof(type));
-  writeString(f, entry.title);
-  writeString(f, entry.author);
-  writeString(f, entry.href);
-  writeString(f, entry.id);
-  writeString(f, entry.summary);
-  writeString(f, entry.imageHref);
-  uint16_t numLinks = entry.acquisitionLinks.size();
-  f.write(reinterpret_cast<const uint8_t*>(&numLinks), sizeof(numLinks));
-  for (const auto& link : entry.acquisitionLinks) {
-    writeString(f, link.href);
-    writeString(f, link.mimeType);
-    writeString(f, link.formatKey);
-    writeString(f, link.fileExtension);
-  }
-}
-
-OpdsEntry readEntryFromCache(HalFile& f) {
-  OpdsEntry entry;
-  uint8_t type = 0;
-  if (f.read(&type, sizeof(type)) != sizeof(type)) return {};
-  entry.type = static_cast<OpdsEntryType>(type);
-  bool ok = true;
-  entry.title = readString(f, ok);
-  entry.author = readString(f, ok);
-  entry.href = readString(f, ok);
-  entry.id = readString(f, ok);
-  entry.summary = readString(f, ok);
-  entry.imageHref = readString(f, ok);
-  if (!ok) return {};
-  uint16_t numLinks = 0;
-  if (f.read(&numLinks, sizeof(numLinks)) != sizeof(numLinks)) return {};
-  for (uint16_t i = 0; i < numLinks; ++i) {
-    OpdsAcquisitionLink link;
-    link.href = readString(f, ok);
-    link.mimeType = readString(f, ok);
-    link.formatKey = readString(f, ok);
-    link.fileExtension = readString(f, ok);
-    if (!ok) return {};
-    entry.acquisitionLinks.push_back(std::move(link));
-  }
-  return entry;
-}
-
 // A feed's relative links are relative to the feed (RFC 3986 5.2), not to the catalog's first URL:
 // a feed in another folder names its siblings as "next.json". Made absolute before the entry is
 // cached, so every later use (open, download, cover) has the right one.
@@ -194,106 +89,16 @@ void resolveEntryLinks(OpdsEntry& entry, const std::string& feedUrl) {
   resolve(entry.imageHref);
   for (auto& link : entry.acquisitionLinks) resolve(link.href);
 }
-
-// Per-server discovery cache (/.crosspoint/opds_XXXXXXXX_disc.json):
-// Stores the root feed's nav entries and search template so the browser can
-// open instantly without a network round-trip. The filename is derived from a
-// 32-bit FNV-1a hash of the server URL. Format:
-//   { "v": 2, "st": "<search-template>", "nav": [{"t":"<title>","h":"<href>"}] }
-// Increment "v" if the schema changes so old caches are automatically discarded.
-// Version 2: "st" from an OpenSearch description is its Atom template (OpenSearch::searchTemplate());
-// a version 1 cache may hold the description's suggestions or HTML one, which no search can follow.
-constexpr int OPDS_DISCOVERY_VERSION = 2;
-
-std::string opdsDiscoveryPath(const std::string& serverUrl) {
-  uint32_t h = 2166136261u;
-  for (unsigned char c : serverUrl) {
-    h ^= c;
-    h *= 16777619u;
-  }
-  char buf[48];
-  snprintf(buf, sizeof(buf), "/.crosspoint/opds_%08lx_disc.json", static_cast<unsigned long>(h));
-  return buf;
-}
-
-// Reads the discovery cache for serverUrl. On success, writes the cached nav
-// entries into an already-open cacheFile and appends their offsets to entryOffsets.
-// Sets searchTemplateOut. Returns false if the cache is absent or unusable.
-bool loadOpdsDiscovery(const std::string& serverUrl, std::string& searchTemplateOut, HalFile& cacheFile,
-                       std::vector<uint32_t>& entryOffsets) {
-  const std::string path = opdsDiscoveryPath(serverUrl);
-  if (!Storage.savedFileExists(path.c_str())) return false;
-  const String json = Storage.readFile(path.c_str());
-  if (json.isEmpty()) return false;
-
-  JsonDocument doc;
-  if (JsonText::parse(doc, json)) return false;
-
-  if (doc["v"].as<int>() != OPDS_DISCOVERY_VERSION) return false;  // unknown or pre-versioned format — discard
-
-  searchTemplateOut = doc["st"] | std::string{};
-
-  const JsonArray arr = doc["nav"].as<JsonArray>();
-  if (arr.isNull()) return false;
-
-  for (JsonObject obj : arr) {
-    const char* t = obj["t"] | "";
-    const char* h = obj["h"] | "";
-    if (!t[0] || !h[0]) continue;
-    OpdsEntry entry;
-    entry.type = OpdsEntryType::NAVIGATION;
-    entry.title = t;
-    entry.href = h;
-    const uint32_t offset = cacheFile.position();
-    entryOffsets.push_back(offset);
-    writeEntryToCache(cacheFile, entry);
-  }
-
-  // A search-only server may have no nav entries but a valid search template — still a usable cache.
-  return !entryOffsets.empty() || !searchTemplateOut.empty();
-}
-
-void saveOpdsDiscovery(const std::string& serverUrl, const std::string& searchTemplate,
-                       const std::vector<std::pair<std::string, std::string>>& navEntries) {
-  if (navEntries.empty() && searchTemplate.empty()) return;
-  Storage.mkdir("/.crosspoint");
-
-  JsonDocument doc;
-  doc["v"] = OPDS_DISCOVERY_VERSION;
-  doc["st"] = searchTemplate;
-  JsonArray arr = doc["nav"].to<JsonArray>();
-  for (const auto& [title, href] : navEntries) {
-    JsonObject obj = arr.add<JsonObject>();
-    obj["t"] = title;
-    obj["h"] = href;
-  }
-
-  const std::string path = opdsDiscoveryPath(serverUrl);
-  if (!JsonFile::save("OPDS", path.c_str(), doc)) {
-    LOG_ERR("OPDS", "Failed to save discovery cache: %s", path.c_str());
-  } else {
-    LOG_DBG("OPDS", "Saved discovery cache: %zu nav entries, search=%s", navEntries.size(),
-            searchTemplate.empty() ? "none" : "yes");
-  }
-}
 }  // namespace
-
-OpdsEntry OpdsBookBrowserActivity::getEntry(size_t index) const {
-  if (index >= entryOffsets.size()) return {};
-  HalFile f;
-  if (!Storage.openFileForRead("OPDS", "/.tmp_opds_cache.dat", f)) return {};
-  f.seek(entryOffsets[index]);
-  OpdsEntry entry = readEntryFromCache(f);
-  return entry;
-}
 
 void OpdsBookBrowserActivity::onEnter() {
   Activity::onEnter();
-  removeCoverFiles();  // left by a session that ended without onExit()
 
   state = BrowserState::CHECK_WIFI;
-  entryOffsets.clear();
-  navigationHistory.clear();
+  entries.clear();
+  OpdsScratch::prepare();
+  wayBack.clear();
+  backFromLoading = false;
   currentPath = "";  // Root path - user provides full URL in settings
   searchTemplate.clear();
   selectorIndex = 0;
@@ -305,28 +110,14 @@ void OpdsBookBrowserActivity::onEnter() {
   statusMessage = tr(STR_CHECKING_WIFI);
   requestUpdate();
 
-  // Try the per-server discovery cache so the browser opens instantly without
-  // a network round-trip. Nav entries and search template from the last
-  // successful root-feed fetch are written into the tmp cache file so the
-  // existing BROWSING render path works unchanged.
-  {
-    HalFile cacheFile;
-    if (Storage.openFileForWrite("OPDS", "/.tmp_opds_cache.dat", cacheFile)) {
-      if (loadOpdsDiscovery(server.url, searchTemplate, cacheFile, entryOffsets)) {
-        LOG_DBG("OPDS", "Discovery cache hit: %zu nav entries", entryOffsets.size());
-        cacheFile.flush();
-        cacheFile.close();
-        state = BrowserState::BROWSING;
-        requestUpdate();
-        if (!initialQuery_.empty() && !searchTemplate.empty()) {
-          performSearch(std::move(initialQuery_));
-          initialQuery_.clear();
-        }
-        return;  // WiFi connects lazily on first navigation
-      }
-      cacheFile.close();
-      Storage.remove("/.tmp_opds_cache.dat");
-    }
+  // The root page of an earlier visit opens at once, without a network round-trip: Wi-Fi connects at the first step
+  // from it. Not where a search waits and the kept page names none: its description may have failed to load that day.
+  if (OpdsRootPage::open(server.url, entries, searchTemplate) && (initialQuery_.empty() || initialSearchReady())) {
+    LOG_DBG("OPDS", "Root page from the card: %u entries", static_cast<unsigned>(entries.size()));
+    if (initialSearchReady()) return;  // loop() starts it
+    state = BrowserState::BROWSING;
+    requestUpdate();
+    return;
   }
 
   checkAndConnectWifi();
@@ -335,14 +126,14 @@ void OpdsBookBrowserActivity::onEnter() {
 void OpdsBookBrowserActivity::onExit() {
   Activity::onExit();
 
-  entryOffsets.clear();
-  navigationHistory.clear();
+  entries.clear();
   formatSelectionLabels.clear();
-  Storage.remove("/.tmp_opds_cache.dat");
   // Before the restart below, which does not return where it happens. Every way out ends here: Back
   // to the server list or File Transfer, Home, sleep, and a browser buried under a child when the
   // stack is replaced (ActivityManager calls onExit() on those too).
-  removeCoverFiles();
+  OpdsScratch::clear();
+  // Left at the passphrase, by sleep for one: as cancelled there.
+  dropPendingLoan(false);
 
   if (WiFi.getMode() != WIFI_MODE_NULL) {
     // Where the heap allows (the PSRAM boards), the navigation leave() queued runs in this boot.
@@ -357,6 +148,18 @@ void OpdsBookBrowserActivity::onExit() {
 
 void OpdsBookBrowserActivity::loop() {
   if (state == BrowserState::WIFI_SELECTION || state == BrowserState::SEARCH_INPUT) {
+    return;
+  }
+
+  if (std::exchange(backFromLoading, false)) {
+    navigateBack();
+    return;
+  }
+
+  if (initialSearchReady()) {
+    // Taken out first: the page of results names a template too, and would start the search anew.
+    const std::string query = std::exchange(initialQuery_, {});
+    performSearch(query);
     return;
   }
 
@@ -377,11 +180,6 @@ void OpdsBookBrowserActivity::loop() {
   }
 
   if (state == BrowserState::FORMAT_SELECTION) {
-    if (selectedBookIndex < 0 || selectedBookIndex >= static_cast<int>(entryOffsets.size()) ||
-        getEntry(selectedBookIndex).acquisitionLinks.empty()) {
-      closeFormatPicker();
-      return;
-    }
     formatList.update();
     return;
   }
@@ -398,7 +196,7 @@ void OpdsBookBrowserActivity::loop() {
         return;
       }
       if (button == MappedInputManager::Button::Back) {
-        navigateBack();
+        errorOverList ? showList() : navigateBack();
         return;
       }
     } else if (state == BrowserState::CHECK_WIFI || state == BrowserState::LOADING) {
@@ -409,17 +207,13 @@ void OpdsBookBrowserActivity::loop() {
     } else if (state == BrowserState::BOOK_DETAIL) {
       if (button == MappedInputManager::Button::Back ||
           MappedInputManager::isDirection(button, MappedInputManager::Direction::Right)) {
-        state = BrowserState::BROWSING;
-        requestUpdate();
+        showList();
         return;
       }
       if (button == MappedInputManager::Button::Confirm) {
-        const auto entry = getEntry(selectorIndex);
+        const auto entry = entries.at(selectorIndex);
         // A book the reader cannot open keeps its detail screen under the notice.
-        if (!entry.acquisitionLinks.empty()) {
-          state = BrowserState::BROWSING;
-          requestUpdate();
-        }
+        if (!entry.acquisitionLinks.empty()) showList();
         chooseBookFormat(entry);
         return;
       }
@@ -457,22 +251,44 @@ int OpdsBookBrowserActivity::catalogRowsPerPage() const {
 }
 
 void OpdsBookBrowserActivity::showBookDetail(const OpdsEntry& entry) {
-  state = BrowserState::LOADING;
-  statusMessage = tr(STR_LOADING);
+  setStatus(BrowserState::LOADING, tr(STR_LOADING));
   requestUpdateAndWait();
   fetchCoverForEntry(entry);
   state = BrowserState::BOOK_DETAIL;
   requestUpdate();
 }
 
-void OpdsBookBrowserActivity::closeFormatPicker() {
-  state = BrowserState::BROWSING;
-  selectedBookIndex = -1;
-  formatSelectionLabels.clear();
+void OpdsBookBrowserActivity::showList() {
+  {
+    RenderLock lock(*this);
+    state = BrowserState::BROWSING;
+    selectedBookIndex = -1;
+    formatSelectionLabels.clear();
+  }
   requestUpdate();
 }
 
-int OpdsBookBrowserActivity::CatalogHost::listCount() const { return static_cast<int>(browser.entryOffsets.size()); }
+void OpdsBookBrowserActivity::showError(const char* message, const bool overList) {
+  errorOverList = overList;
+  {
+    RenderLock lock(*this);
+    state = BrowserState::ERROR;
+    errorMessage = message;
+    selectedBookIndex = -1;
+    formatSelectionLabels.clear();
+  }
+  requestUpdate();
+}
+
+void OpdsBookBrowserActivity::setStatus(const BrowserState next, const std::string& message) {
+  RenderLock lock(*this);
+  state = next;
+  statusMessage = message;
+  downloadProgress = 0;
+  downloadTotal = 0;
+}
+
+int OpdsBookBrowserActivity::CatalogHost::listCount() const { return static_cast<int>(browser.entries.size()); }
 
 ListWindow OpdsBookBrowserActivity::CatalogHost::listWindow() const {
   ListWindow window;
@@ -491,13 +307,17 @@ void OpdsBookBrowserActivity::CatalogHost::listSelect(const int row) {
 bool OpdsBookBrowserActivity::CatalogHost::listActionAvailable(const ListGrammar::Side side, const int row) const {
   if (side == ListGrammar::Side::Left) return !browser.searchTemplate.empty();
   // Bounds first: an empty feed has no entry to read.
-  return row >= 0 && row < listCount() && browser.getEntry(row).type == OpdsEntryType::BOOK;
+  return row >= 0 && row < listCount() && browser.entries.at(row).type == OpdsEntryType::BOOK;
 }
 
 void OpdsBookBrowserActivity::CatalogHost::onListActivate(const int row, bool /*longPress*/) {
   if (row < 0 || row >= listCount()) return;
-  const auto entry = browser.getEntry(row);
-  entry.type == OpdsEntryType::BOOK ? browser.chooseBookFormat(entry) : browser.navigateToEntry(entry);
+  const auto entry = browser.entries.at(row);
+  if (entry.href.empty()) {  // every entry leads somewhere: the card did not give this one
+    browser.showError(tr(STR_SD_CARD_ERROR), /*overList=*/true);
+    return;
+  }
+  entry.type == OpdsEntryType::BOOK ? browser.chooseBookFormat(entry) : browser.navigateTo(entry.href);
 }
 
 void OpdsBookBrowserActivity::CatalogHost::onListBack() { browser.navigateBack(); }
@@ -509,7 +329,7 @@ void OpdsBookBrowserActivity::CatalogHost::onListAction(const ListGrammar::Side 
     browser.launchSearch();
     return;
   }
-  browser.showBookDetail(browser.getEntry(row));
+  browser.showBookDetail(browser.entries.at(row));
 }
 
 int OpdsBookBrowserActivity::FormatHost::listCount() const {
@@ -531,12 +351,16 @@ void OpdsBookBrowserActivity::FormatHost::listSelect(const int row) {
 }
 
 void OpdsBookBrowserActivity::FormatHost::onListActivate(const int row, bool /*longPress*/) {
-  const auto entry = browser.getEntry(browser.selectedBookIndex);
-  if (row < 0 || row >= static_cast<int>(entry.acquisitionLinks.size())) return;
+  const auto entry = browser.entries.at(browser.selectedBookIndex);
+  if (row < 0) return;
+  if (row >= static_cast<int>(entry.acquisitionLinks.size())) {  // the card did not give the entry
+    browser.showError(tr(STR_SD_CARD_ERROR), /*overList=*/true);
+    return;
+  }
   browser.downloadBook(entry, entry.acquisitionLinks[row]);
 }
 
-void OpdsBookBrowserActivity::FormatHost::onListBack() { browser.closeFormatPicker(); }
+void OpdsBookBrowserActivity::FormatHost::onListBack() { browser.showList(); }
 
 void OpdsBookBrowserActivity::FormatHost::onListHome() { browser.onGoHome(); }
 
@@ -599,7 +423,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   }
 
   if (state == BrowserState::FORMAT_SELECTION) {
-    const auto entry = getEntry(selectedBookIndex);
+    const auto entry = entries.at(selectedBookIndex);
     auto title = renderer.truncatedText(UI_10_FONT_ID, entry.title.c_str(), body.width - 40);
     renderer.drawCenteredText(UI_10_FONT_ID, midY - 40, title.c_str(), true, EpdFontFamily::BOLD);
     if (!entry.author.empty()) {
@@ -610,7 +434,8 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
     const int listTop = midY + 20;
     const int itemsPerPage = formatItemsPerPage(body);
     formatPageRows.store(itemsPerPage);
-    const int pageStartIndex = formatSelectorIndex / itemsPerPage * itemsPerPage;
+    const int selected = formatSelectorIndex;  // one for the frame: a press may move it meanwhile
+    const int pageStartIndex = selected / itemsPerPage * itemsPerPage;
     formatTop.store(pageStartIndex);
     // Format rows published for touch. This screen has TWO lists in two different states, and
     // only one is on screen at a time; the recorders are cleared at the top of each render pass,
@@ -618,14 +443,14 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
     ListTouchBand::recordUniformRows(
         body.x, body.width - 1, listTop - 2, FORMAT_ITEM_HEIGHT, pageStartIndex,
         std::min(itemsPerPage, static_cast<int>(entry.acquisitionLinks.size()) - pageStartIndex));
-    renderer.fillRect(body.x, listTop + (formatSelectorIndex - pageStartIndex) * FORMAT_ITEM_HEIGHT - 2, body.width - 1,
+    renderer.fillRect(body.x, listTop + (selected - pageStartIndex) * FORMAT_ITEM_HEIGHT - 2, body.width - 1,
                       FORMAT_ITEM_HEIGHT);
     for (int i = pageStartIndex;
          i < static_cast<int>(entry.acquisitionLinks.size()) && i < pageStartIndex + itemsPerPage; i++) {
       const char* label = i < static_cast<int>(formatSelectionLabels.size()) ? formatSelectionLabels[i].c_str() : "";
       auto item = renderer.truncatedText(UI_10_FONT_ID, label, body.width - 40);
       renderer.drawText(UI_10_FONT_ID, body.x + 20, listTop + (i - pageStartIndex) * FORMAT_ITEM_HEIGHT, item.c_str(),
-                        i != formatSelectorIndex);
+                        i != selected);
     }
 
     formatList.drawHints(renderer, tr(STR_BACK), tr(STR_DOWNLOAD));
@@ -634,7 +459,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
   }
 
   if (state == BrowserState::BOOK_DETAIL) {
-    const auto entry = getEntry(selectorIndex);
+    const auto entry = entries.at(selectorIndex);
     const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
     const int fmtY = body.y + body.height - lineH - 4;
 
@@ -642,7 +467,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
     int coverColW = 0;
     if (coverAvailable) {
       HalFile bmpFile;
-      if (Storage.openFileForRead("OPDS", OPDS_COVER_BMP, bmpFile)) {
+      if (Storage.openFileForRead("OPDS", OpdsScratch::kCoverBmp, bmpFile)) {
         Bitmap bmp(bmpFile);
         if (bmp.parseHeaders() == BmpReaderError::Ok && bmp.getWidth() > 0 && bmp.getHeight() > 0) {
           const int coverAreaH = fmtY - body.y - 4;
@@ -710,10 +535,12 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
 
   // Browsing state. The selected entry's type decides the Confirm label; the Left/Right labels
   // come from the catalog's declaration (Search / Info, or the page glyph alone).
-  const bool selectedIsBook = !entryOffsets.empty() && getEntry(selectorIndex).type == OpdsEntryType::BOOK;
+  const int selected = selectorIndex;  // one for the frame: a press may move it meanwhile
+  OpdsEntryList::Reader page(entries);
+  const bool selectedIsBook = !entries.empty() && page.at(selected).type == OpdsEntryType::BOOK;
   catalogList.drawHints(renderer, tr(STR_BACK), selectedIsBook ? tr(STR_DOWNLOAD) : tr(STR_OPEN));
 
-  if (entryOffsets.empty()) {
+  if (entries.empty()) {
     GUI.drawBodyText(renderer, body, midY, tr(STR_NO_ENTRIES));
     renderer.displayBuffer();
     return;
@@ -721,18 +548,17 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
 
   const int rowsPerPage = catalogRowsPerPage();
   catalogPageRows.store(rowsPerPage);
-  const auto pageStartIndex = selectorIndex / rowsPerPage * rowsPerPage;
+  const auto pageStartIndex = selected / rowsPerPage * rowsPerPage;
   catalogTop.store(pageStartIndex);
   // Entry rows published for touch, from the same top as the fill below, which is where the row
   // visibly is.
   ListTouchBand::recordUniformRows(body.x, body.width - 1, body.y - 2, CATALOG_ROW_HEIGHT, pageStartIndex,
-                                   std::min<int>(rowsPerPage, static_cast<int>(entryOffsets.size()) - pageStartIndex));
-  renderer.fillRect(body.x, body.y + (selectorIndex % rowsPerPage) * CATALOG_ROW_HEIGHT - 2, body.width - 1,
+                                   std::min<int>(rowsPerPage, static_cast<int>(entries.size()) - pageStartIndex));
+  renderer.fillRect(body.x, body.y + (selected % rowsPerPage) * CATALOG_ROW_HEIGHT - 2, body.width - 1,
                     CATALOG_ROW_HEIGHT);
 
-  for (size_t i = pageStartIndex; i < entryOffsets.size() && i < static_cast<size_t>(pageStartIndex + rowsPerPage);
-       i++) {
-    const auto entry = getEntry(i);
+  for (size_t i = pageStartIndex; i < entries.size() && i < static_cast<size_t>(pageStartIndex + rowsPerPage); i++) {
+    const auto entry = page.at(i);
 
     // Format display text with type indicator
     std::string displayText;
@@ -752,7 +578,7 @@ void OpdsBookBrowserActivity::render(RenderLock&&) {
 
     auto item = renderer.truncatedText(UI_10_FONT_ID, displayText.c_str(), body.width - 40);
     renderer.drawText(UI_10_FONT_ID, body.x + 20, body.y + (i % rowsPerPage) * CATALOG_ROW_HEIGHT, item.c_str(),
-                      i != static_cast<size_t>(selectorIndex));
+                      i != static_cast<size_t>(selected));
   }
 
   drawFormatNotice();
@@ -795,9 +621,7 @@ void OpdsBookBrowserActivity::dismissFormatNotice() {
 
 void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   if (server.url.empty()) {
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_NO_SERVER_URL);
-    requestUpdate();
+    showError(tr(STR_NO_SERVER_URL));
     return;
   }
 
@@ -808,16 +632,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
     memoryTrimmed = true;
   }
 
-  entryOffsets.clear();
-  // Reserve up front so the per-entry push_back loop doesn't repeatedly realloc
-  // (2x grow + copy) and fragment the heap mid-fetch. One page-ish worth covers
-  // the common case; larger feeds grow once or twice up to MAX_FEED_ENTRIES.
-  entryOffsets.reserve(FEED_RESERVE_ENTRIES);
-  bool feedCapped = false;
-
   // Root feed: path is empty (first open or back-to-root navigation).
   const bool isRootFeed = path.empty();
-  std::vector<std::pair<std::string, std::string>> capturedNavEntries;
 
   std::string url = (path.find("http") == 0) ? path : UrlUtils::buildUrl(server.url, path);
   LOG_DBG("OPDS", "Fetching: %s", url.c_str());
@@ -825,50 +641,50 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   OpdsFeedParser parser;
   // Without the release key the LCP service enrols no reader, so a loan is not offered at all.
   parser.offerLoans = LcpClient::officialBuild();
-  HalFile cacheFile;
 
-  if (!Storage.openFileForWrite("OPDS", "/.tmp_opds_cache.dat", cacheFile)) {
-    LOG_ERR("OPDS", "Could not open cache file");
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_SD_CARD_ERROR);
-    requestUpdate();
+  // Nothing draws the list from here on: the screen is on "Loading" (loadFeed()).
+  const auto fail = [this](const char* message) {
+    entries.clear();
+    showError(message);
+  };
+
+  if (!entries.begin()) {
+    fail(tr(STR_SD_CARD_ERROR));
     return;
   }
 
   parser.onEntryParsed = [&](OpdsEntry entry) {
-    if (entryOffsets.size() >= MAX_FEED_ENTRIES) {
-      if (!feedCapped) {
-        feedCapped = true;
-        LOG_ERR("OPDS", "Feed exceeds %zu entries; ignoring the rest. Use a paginated catalog.", MAX_FEED_ENTRIES);
-      }
-      return;  // drop the excess rather than grow the offset index unbounded
-    }
     resolveEntryLinks(entry, url);
-    uint32_t offset = cacheFile.position();
-    entryOffsets.push_back(offset);
-    writeEntryToCache(cacheFile, entry);
-    if (isRootFeed && entry.type == OpdsEntryType::NAVIGATION) {
-      capturedNavEntries.push_back({entry.title, entry.href});
-    }
+    entries.add(entry);
   };
 
   {
-    OpdsParserStream stream{parser};
+    // A page may be megabytes long: it is left on Back, and not loaded to its end for a card that takes no more of it.
+    OpdsParserStream stream{parser, [this] {
+                              backFromLoading = backFromLoading || backAsked();
+                              return !backFromLoading && !entries.failed();
+                            }};
     const CatalogLogin login = loginFor(url);
     const HttpDownloader::DownloadError fetched =
         HttpDownloader::fetchUrl(url, stream, login.username, login.password, catalogTlsPolicy());
+    if (backFromLoading) {
+      // loop() goes back, under "Loading" as it stands. The press is answered with that.
+      buttonEvents.drain();
+      entries.clear();
+      return;
+    }
+    if (entries.failed()) {
+      fail(tr(STR_SD_CARD_ERROR));
+      return;
+    }
     if (fetched != HttpDownloader::OK) {
-      state = BrowserState::ERROR;
-      errorMessage = fetched == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_FETCH_FEED_FAILED);
-      requestUpdate();
+      fail(fetched == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_FETCH_FEED_FAILED));
       return;
     }
   }
 
   if (parser.error()) {
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_PARSE_FEED_FAILED);
-    requestUpdate();
+    fail(tr(STR_PARSE_FEED_FAILED));
     return;
   }
 
@@ -886,55 +702,58 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   searchTemplate = parser.getSearchTemplate();
   if (searchTemplate.empty() && !parser.getOsdUrl().empty()) {
     fetchOsdTemplate(UrlUtils::buildUrl(url, parser.getOsdUrl()));
-  } else if (!initialQuery_.empty() && !searchTemplate.empty()) {
-    performSearch(std::move(initialQuery_));
-    initialQuery_.clear();
-  }
-
-  if (isRootFeed) {
-    saveOpdsDiscovery(server.url, searchTemplate, capturedNavEntries);
   }
 
   const auto& nextUrl = parser.getNextPageUrl();
   const auto& prevUrl = parser.getPrevPageUrl();
-
   if (!prevUrl.empty()) {
-    std::string resolvedPrevUrl = UrlUtils::buildUrl(url, prevUrl);
-    OpdsEntry prevEntry{OpdsEntryType::NAVIGATION, tr(STR_PREV_PAGE), "", resolvedPrevUrl, ""};
-    entryOffsets.insert(entryOffsets.begin(), cacheFile.position());
-    writeEntryToCache(cacheFile, prevEntry);
+    entries.addInFront(
+        OpdsEntry{OpdsEntryType::NAVIGATION, tr(STR_PREV_PAGE), "", UrlUtils::buildUrl(url, prevUrl), ""});
   }
   if (!nextUrl.empty()) {
-    std::string resolvedNextUrl = UrlUtils::buildUrl(url, nextUrl);
-    OpdsEntry nextEntry{OpdsEntryType::NAVIGATION, tr(STR_NEXT_PAGE), "", resolvedNextUrl, ""};
-    entryOffsets.push_back(cacheFile.position());
-    writeEntryToCache(cacheFile, nextEntry);
+    entries.add(OpdsEntry{OpdsEntryType::NAVIGATION, tr(STR_NEXT_PAGE), "", UrlUtils::buildUrl(url, nextUrl), ""});
   }
+  if (!entries.finish(searchTemplate)) {
+    fail(tr(STR_SD_CARD_ERROR));
+    return;
+  }
+  if (isRootFeed) OpdsRootPage::keep(server.url, entries);
 
+  if (initialSearchReady()) return;  // loop() starts it: from here it would run inside this page's own fetch
+  initialQuery_.clear();             // the catalog offers no search: not on a later page either, one opened by hand
+
+  if (entries.empty()) {
+    showError(tr(STR_NO_ENTRIES));
+    return;
+  }
   selectorIndex = 0;
-  state = entryOffsets.empty() ? BrowserState::ERROR : BrowserState::BROWSING;
-  if (entryOffsets.empty()) errorMessage = tr(STR_NO_ENTRIES);
-  requestUpdate();
+  showList();
 }
 
-void OpdsBookBrowserActivity::navigateToEntry(const OpdsEntry& entry) {
-  navigationHistory.push_back(currentPath);
-  currentPath = entry.href;
-  entryOffsets.clear();
-  selectorIndex = 0;
+void OpdsBookBrowserActivity::navigateTo(const std::string& address) {
+  if (!wayBack.push(currentPath)) {
+    showError(tr(STR_SD_CARD_ERROR), /*overList=*/true);
+    return;
+  }
+  currentPath = address;
   checkAndConnectWifi();
 }
 
 void OpdsBookBrowserActivity::navigateBack() {
-  if (navigationHistory.empty()) {
+  if (wayBack.empty()) {
     leave();
-  } else {
-    currentPath = navigationHistory.back();
-    navigationHistory.pop_back();
-    entryOffsets.clear();
-    selectorIndex = 0;
-    checkAndConnectWifi();
+    return;
   }
+  wayBack.pop(currentPath);  // the catalog's first page where the card does not give the one before
+  checkAndConnectWifi();
+}
+
+bool OpdsBookBrowserActivity::backAsked() {
+  // Keys keep their events through this (ButtonEventManager reads the sampler's edges). A tap is seen for one update()
+  // only, and it becomes a key press in ActivityManager, which does not run meanwhile.
+  mappedInput.update();
+  return mappedInput.wasPressed(MappedInputManager::Button::Back) ||
+         ButtonHintStrip::takesTapFor(mappedInput, mappedInput.rawIndex(MappedInputManager::Button::Back));
 }
 
 void OpdsBookBrowserActivity::leave() {
@@ -966,10 +785,14 @@ void OpdsBookBrowserActivity::chooseBookFormat(const OpdsEntry& book) {
     return;
   }
 
-  selectedBookIndex = selectorIndex;
-  formatSelectorIndex = 0;
-  formatSelectionLabels = buildOpdsFormatSelectionLabels(book.acquisitionLinks, server.url);
-  state = BrowserState::FORMAT_SELECTION;
+  auto labels = buildOpdsFormatSelectionLabels(book.acquisitionLinks, server.url);
+  {
+    RenderLock lock(*this);
+    selectedBookIndex = selectorIndex;
+    formatSelectorIndex = 0;
+    formatSelectionLabels = std::move(labels);
+    state = BrowserState::FORMAT_SELECTION;
+  }
   requestUpdate();
 }
 
@@ -978,16 +801,11 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   const bool loan = acquisition.formatKey == "lcp";
   if (loan && !LcpClient::officialBuild()) {
     // Said before anything is fetched: the LCP service enrols no reader whose build carries no release key.
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_LCP_OFFICIAL_BUILD);
-    requestUpdate();
+    showError(tr(STR_LCP_OFFICIAL_BUILD), /*overList=*/true);
     return;
   }
 
-  state = BrowserState::DOWNLOADING;
-  statusMessage = book.title;
-  downloadProgress = 0;
-  downloadTotal = 0;
+  setStatus(BrowserState::DOWNLOADING, book.title);
   requestUpdate(true);
 
   std::string downloadUrl =
@@ -1015,9 +833,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   std::string filename = FreePath::of(wantedName);
   if (filename.empty()) {
     LOG_ERR("OPDS", "No free name for %s", wantedName.c_str());
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_DOWNLOAD_FAILED);
-    requestUpdate();
+    showError(tr(STR_DOWNLOAD_FAILED), /*overList=*/true);
     return;
   }
   LOG_DBG("OPDS", "Downloading: %s -> %s", downloadUrl.c_str(), filename.c_str());
@@ -1042,9 +858,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
         downloadedFile.close();
       }
       Storage.remove(filename.c_str());
-      state = BrowserState::ERROR;
-      errorMessage = tr(STR_DOWNLOAD_FAILED);
-      requestUpdate();
+      showError(tr(STR_DOWNLOAD_FAILED), /*overList=*/true);
       return;
     }
     downloadedFile.close();
@@ -1052,16 +866,17 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
     // The package documents are read off the heap with the Wi-Fi up: without a block for them both copies stay.
     LOG_DBG("OPDS", "Before the look for an older copy: largest free block %u",
             static_cast<unsigned>(ESP.getMaxAllocHeap()));
-    const std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
-    const bool replaced = !olderCopy.empty() && FileReplace::replace(filename.c_str(), olderCopy.c_str());
+    std::string olderCopy = opdsOlderCopy(filename, wantedName, loan);
+    // A loan takes the earlier one's place once it is unlocked (finishLoan()).
+    const bool replaced = !loan && !olderCopy.empty() && replaceBookFile(filename, olderCopy);
     if (replaced) filename = olderCopy;
     LOG_DBG("OPDS", "Download complete: %s", filename.c_str());
 
     if (loan) {
-      // The key of an earlier loan of this book opens nothing of the new file.
+      // A key left under this name is of a loan that is gone, and opens nothing of the new file.
       const std::string oldKey = bookkey::keyPath(filename);
       if (Storage.exists(oldKey.c_str())) Storage.remove(oldKey.c_str());
-      pendingLoan.bookPath = filename;
+      pendingLoan.file = {filename, std::move(olderCopy)};
       // Its cover once it is unlocked: a loan the service cannot open is deleted again.
       pendingLoan.imageHref = book.imageHref;
     } else if (acquisition.mimeType == "application/epub+zip") {
@@ -1075,21 +890,11 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
       unlockLoan();
       return;
     }
-    selectedBookIndex = -1;
-    formatSelectionLabels.clear();
-    state = BrowserState::BROWSING;
-    requestUpdate();
+    showList();
   } else if (result == HttpDownloader::ABORTED) {
-    selectedBookIndex = -1;
-    formatSelectionLabels.clear();
-    state = BrowserState::BROWSING;
-    requestUpdate();
+    showList();
   } else {
-    selectedBookIndex = -1;
-    formatSelectionLabels.clear();
-    state = BrowserState::ERROR;
-    errorMessage = result == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_DOWNLOAD_FAILED);
-    requestUpdate();
+    showError(result == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_DOWNLOAD_FAILED), /*overList=*/true);
   }
 }
 
@@ -1097,7 +902,6 @@ HttpDownloader::ProgressCallback OpdsBookBrowserActivity::downloadProgressCallba
   downloadProgress = 0;
   downloadTotal = 0;
   return [this, lastUpdateMs = uint32_t{0}](const unsigned int downloaded, const unsigned int total) mutable {
-    mappedInput.update();
     downloadProgress = downloaded;
     downloadTotal = total;
     const uint32_t now = millis();
@@ -1105,7 +909,7 @@ HttpDownloader::ProgressCallback OpdsBookBrowserActivity::downloadProgressCallba
       lastUpdateMs = now;
       requestUpdate(true);
     }
-    return !mappedInput.wasPressed(MappedInputManager::Button::Back);
+    return !backAsked();
   };
 }
 
@@ -1223,11 +1027,9 @@ void OpdsBookBrowserActivity::unlockLoan() {
 }
 
 LcpClient::Unlock OpdsBookBrowserActivity::requestUnlock(const std::string& userKeyHex) {
-  statusMessage = tr(STR_LCP_UNLOCKING);
-  downloadProgress = 0;
-  downloadTotal = 0;
+  setStatus(BrowserState::DOWNLOADING, tr(STR_LCP_UNLOCKING));
   requestUpdate(true);
-  return LcpClient::unlock(pendingLoan.license, userKeyHex, pendingLoan.bookPath);
+  return LcpClient::unlock(pendingLoan.license, userKeyHex, pendingLoan.file.path);
 }
 
 void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
@@ -1244,12 +1046,9 @@ void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
   }
   startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
     if (result.isCancelled) {
-      // The book stays, locked: downloading it again asks again.
-      pendingLoan = {};
-      selectedBookIndex = -1;
-      formatSelectionLabels.clear();
-      state = BrowserState::BROWSING;
-      requestUpdate();
+      // Downloading it again asks again.
+      dropPendingLoan(false);
+      showList();
       return;
     }
     const std::string userKeyHex = LcpClient::userKeyHex(std::get<KeyboardResult>(result.data).text);
@@ -1264,29 +1063,48 @@ void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
   });
 }
 
+bool OpdsBookBrowserActivity::dropPendingLoan(const bool neverOpens) {
+  const bool stayed = !pendingLoan.file.path.empty() && dropOpdsLoan(pendingLoan.file, neverOpens);
+  pendingLoan = {};
+  return stayed;
+}
+
 void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
+  const char* error = nullptr;
   switch (result) {
-    case LcpClient::Unlock::OK:
-      downloadCoverSidecar(pendingLoan.imageHref, pendingLoan.bookPath);
+    case LcpClient::Unlock::OK: {
+      const std::string& older = pendingLoan.file.older;
+      const std::string olderOnCard = older.empty() ? std::string() : spellingOnCard(older);
+      const std::string path = keepOpdsLoan(pendingLoan.file);
+      // As for any newer copy: the layout and the covers were about the old bytes, the reading place stays.
+      if (path != pendingLoan.file.path) {
+        bookRespelled(olderOnCard, older);
+        clearBookCacheIfNeeded(older, BookCache::Keep::ReadingState);
+      }
+      if (!path.empty()) {
+        downloadCoverSidecar(pendingLoan.imageHref, path);
+      } else {
+        error = tr(STR_LCP_NOT_UNLOCKED);
+      }
+      pendingLoan = {};
       break;
+    }
     case LcpClient::Unlock::UNSUPPORTED_PROFILE:
       // No passphrase opens it: the book goes.
-      Storage.remove(pendingLoan.bookPath.c_str());
-      errorMessage = tr(STR_LCP_UNSUPPORTED);
+      dropPendingLoan(true);
+      error = tr(STR_LCP_UNSUPPORTED);
       break;
     case LcpClient::Unlock::NOT_OFFICIAL_BUILD:
-      errorMessage = tr(STR_LCP_OFFICIAL_BUILD);
+      dropPendingLoan(false);
+      error = tr(STR_LCP_OFFICIAL_BUILD);
       break;
     case LcpClient::Unlock::WRONG_PASSPHRASE:  // asked again before it gets here
     case LcpClient::Unlock::FAILED:
-      errorMessage = tr(STR_LCP_NOT_UNLOCKED);
+      // Beside an earlier loan nothing of this one was saved.
+      error = dropPendingLoan(false) ? tr(STR_LCP_NOT_UNLOCKED) : tr(STR_DOWNLOAD_FAILED);
       break;
   }
-  pendingLoan = {};
-  selectedBookIndex = -1;
-  formatSelectionLabels.clear();
-  state = result == LcpClient::Unlock::OK ? BrowserState::BROWSING : BrowserState::ERROR;
-  requestUpdate();
+  error ? showError(error, /*overList=*/true) : showList();
 }
 
 void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {
@@ -1302,10 +1120,6 @@ void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {
     return;
   }
   searchTemplate = UrlUtils::buildUrl(osdUrl, templateUrl);
-  if (!initialQuery_.empty()) {
-    performSearch(std::move(initialQuery_));
-    initialQuery_.clear();
-  }
 }
 
 void OpdsBookBrowserActivity::launchSearch() {
@@ -1314,18 +1128,14 @@ void OpdsBookBrowserActivity::launchSearch() {
 
   auto keyboard = std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_SEARCH));
   startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
-    state = BrowserState::BROWSING;
-    if (!result.isCancelled) {
-      performSearch(std::get<KeyboardResult>(result.data).text);
-    } else {
-      requestUpdate();
-    }
+    showList();
+    if (!result.isCancelled) performSearch(std::get<KeyboardResult>(result.data).text);
   });
 }
 
 void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   coverAvailable = false;
-  Storage.remove(OPDS_COVER_BMP);
+  Storage.remove(OpdsScratch::kCoverBmp);
   if (entry.imageHref.empty()) return;
 
   const std::string coverUrl =
@@ -1333,7 +1143,7 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   LOG_DBG("OPDS", "Fetching cover: %s", coverUrl.c_str());
 
   const CatalogLogin login = loginFor(coverUrl);
-  if (HttpDownloader::downloadToFile(coverUrl, OPDS_COVER_JPG, nullptr, login.username, login.password,
+  if (HttpDownloader::downloadToFile(coverUrl, OpdsScratch::kCoverJpg, nullptr, login.username, login.password,
                                      catalogTlsPolicy()) != HttpDownloader::OK) {
     LOG_DBG("OPDS", "Cover download failed");
     return;
@@ -1343,9 +1153,9 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   const int coverMaxH = coverMaxW * 4 / 3;
 
   HalFile src;
-  if (!Storage.openFileForRead("OPDS", OPDS_COVER_JPG, src)) return;
+  if (!Storage.openFileForRead("OPDS", OpdsScratch::kCoverJpg, src)) return;
   HalFile dst;
-  if (!Storage.openFileForWrite("OPDS", OPDS_COVER_BMP, dst)) {
+  if (!Storage.openFileForWrite("OPDS", OpdsScratch::kCoverBmp, dst)) {
     src.close();
     return;
   }
@@ -1353,40 +1163,46 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   const bool ok = JpegToBmpConverter::jpegFileToBmpStreamWithSize(src, dst, coverMaxW, coverMaxH);
   src.close();
   dst.close();
-  Storage.remove(OPDS_COVER_JPG);
+  Storage.remove(OpdsScratch::kCoverJpg);
 
   if (ok) {
     coverAvailable = true;
     LOG_DBG("OPDS", "Cover ready");
   } else {
-    Storage.remove(OPDS_COVER_BMP);
+    Storage.remove(OpdsScratch::kCoverBmp);
     LOG_INF("OPDS", "Cover JPEG conversion failed (progressive JPEG unsupported; see JPG log for details)");
   }
 }
 
 void OpdsBookBrowserActivity::performSearch(const std::string& query) {
   if (query.empty() || searchTemplate.empty()) {
-    state = BrowserState::BROWSING;
-    requestUpdate();
+    showList();
     return;
   }
 
   // An OpenSearch template from an Atom feed or its description, or an OPDS 2.0 URI template.
-  navigationHistory.push_back(currentPath);
-  currentPath = OpdsSearchTemplate::expand(searchTemplate, OpdsSearchTemplate::percentEncode(query));
-  checkAndConnectWifi();
+  navigateTo(OpdsSearchTemplate::expand(searchTemplate, OpdsSearchTemplate::percentEncode(query)));
 }
 
 void OpdsBookBrowserActivity::checkAndConnectWifi() {
   // Already connected? Verify connection is valid by checking IP
   if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0)) {
-    state = BrowserState::LOADING;
-    statusMessage = tr(STR_LOADING);
-    requestUpdate();
-    fetchFeed(currentPath);
+    loadFeed();
     return;
   }
   launchWifiSelection();
+}
+
+void OpdsBookBrowserActivity::loadFeed() {
+  setStatus(BrowserState::LOADING, tr(STR_LOADING));
+  // Now: the fetch holds this task for seconds, and the page before it stood there as if nothing had been pressed. The
+  // first one also gives the fonts' caches and the second framebuffer away, which this frame is drawn with.
+  if (memoryTrimmed) {
+    requestUpdate(true);
+  } else {
+    requestUpdateAndWait();
+  }
+  fetchFeed(currentPath);
 }
 
 void OpdsBookBrowserActivity::launchWifiSelection() {
@@ -1399,15 +1215,10 @@ void OpdsBookBrowserActivity::launchWifiSelection() {
 
 void OpdsBookBrowserActivity::onWifiSelectionComplete(const bool connected) {
   if (connected) {
-    state = BrowserState::LOADING;
-    statusMessage = tr(STR_LOADING);
-    requestUpdate(true);
-    fetchFeed(currentPath);
+    loadFeed();
   } else {
     // Leave WiFi up; onExit's session end (wifi_session::end()) tears it down.
-    state = BrowserState::ERROR;
-    errorMessage = tr(STR_WIFI_CONN_FAILED);
-    requestUpdate();
+    showError(tr(STR_WIFI_CONN_FAILED));
   }
 }
 

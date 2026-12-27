@@ -35,6 +35,11 @@ enum class Removal : uint8_t {
 // (HeldFolder): beside 300 book folders on the X3 a file goes in 20 ms instead of 50.
 inline constexpr char kSetAsideFolder[] = "aside_0";
 
+// A folder in a protected book's cache folder, there only while an older one is being enciphered: copies of the
+// reader's own files in the clear (book_protection::encipherCache()). After a cut they can be the only ones, so a clear
+// that keeps the reading state keeps it too.
+inline constexpr char kPlainStateFolder[] = "plain";
+
 // The reader's own files: where the book was left (progress.bin) and the link Back stack that
 // leads back from there (linkstack.bin), its bookmarks (bookmarks.bin), which document id the
 // KOReader sync server keeps it under (koreader_syncmethod.txt), learned from the server, and the
@@ -45,6 +50,7 @@ inline constexpr char kSetAsideFolder[] = "aside_0";
 // None of them needs what a clear removes. A position and a bookmark name a page of the book's layout, and
 // the next open lays the book out again the same way from the same book and settings; a position
 // also carries its page's paragraph, which finds it in a layout that did change.
+// The same files set aside (".old", ".unread"): after a save cut short that is the only copy.
 bool isReadingState(std::string_view name);
 
 // Covers and thumbnails. They are derived from the book, but slow to make again (an inflate and an
@@ -54,7 +60,8 @@ bool isCoverImage(std::string_view name);
 // Clears `cacheDir` as `keep` says, and also leaves the covers when `keepCovers` is set. An
 // enciphered folder's marker (cipher.bin) stays with whatever is left, which is enciphered under
 // it. The folder itself goes when nothing is left in it. True when it is clear: there was no
-// folder, or every removal succeeded.
+// folder, or every removal succeeded. False too when the card gave an error in the folder's listing: what
+// it did not name is still there, and may be the reader's.
 bool clear(const std::string& cacheDir, Keep keep, bool keepCovers = false, Removal removal = Removal::Now);
 
 enum class Sweep : uint8_t {

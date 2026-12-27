@@ -8,24 +8,18 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/ToggleNotice.h"
 
-std::string StarredPagesActivity::getDefaultTitle(int index) const {
-  const auto& bm = bookmarkStore.getAll()[index];
-  if (!epub) return BookmarkLabel::page(bm);
-  const int tocIndex = epub->getTocIndexForSpineIndex(bm.spineIndex);
-  return BookmarkLabel::chapter(tocIndex != -1 ? epub->getTocItem(tocIndex).title : std::string(), bm);
+namespace {
+void say(const StrId text) {
+  ToggleNotice::showMessage(I18N.get(text), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
 }
+}  // namespace
 
-std::string StarredPagesActivity::getItemTitle(int index) const {
-  char prefix[16];
-  snprintf(prefix, sizeof(prefix), "%d. ", index + 1);
-  const auto& bm = bookmarkStore.getAll()[index];
-  return std::string(prefix) + (bm.name.empty() ? getDefaultTitle(index) : bm.name);
-}
-
-std::string StarredPagesActivity::getItemValue(int index) const {
-  const auto& bm = bookmarkStore.getAll()[index];
-  return epub && bm.name.empty() ? BookmarkLabel::page(bm) : std::string();
+std::string StarredPagesActivity::getDefaultTitle(const Bookmark& bookmark) const {
+  if (!epub) return BookmarkLabel::page(bookmark);
+  const int tocIndex = epub->getTocIndexForSpineIndex(bookmark.spineIndex);
+  return BookmarkLabel::chapter(tocIndex != -1 ? epub->getTocItem(tocIndex).title : std::string(), bookmark);
 }
 
 void StarredPagesActivity::onEnter() {
@@ -33,71 +27,73 @@ void StarredPagesActivity::onEnter() {
   requestUpdate();
 }
 
-void StarredPagesActivity::onExit() {
-  bookmarkStore.save();
-  Activity::onExit();
+std::optional<Bookmark> StarredPagesActivity::readSelected() {
+  if (selectorIndex >= rowCount()) return std::nullopt;
+  RenderLock lock(*this);
+  BookmarkStore::Rows rows(bookmarkStore);
+  if (const Bookmark* const selected = rows.at(selectorIndex)) return *selected;
+  say(StrId::STR_SD_CARD_ERROR);
+  return std::nullopt;
 }
 
 void StarredPagesActivity::startRename() {
-  const auto& all = bookmarkStore.getAll();
-  if (all.empty() || selectorIndex >= static_cast<int>(all.size())) return;
-  const int renamingIndex = selectorIndex;
-  std::string initial = all[renamingIndex].name;
+  const auto selected = readSelected();
+  if (!selected) return;
+  std::string initial = selected->name;
   if (initial.empty()) {
     RenderLock lock(*this);
-    initial = getDefaultTitle(renamingIndex);
-    if (epub) initial = BookmarkLabel::asName(initial, all[renamingIndex]);
+    initial = getDefaultTitle(*selected);
+    if (epub) initial = BookmarkLabel::asName(initial, *selected);
   }
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initial,
                                                                  BookmarkStore::MAX_NAME_LENGTH, InputType::Text),
-                         [this, renamingIndex](const ActivityResult& result) {
+                         [this, renamed = selectorIndex](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              const auto& kr = std::get<KeyboardResult>(result.data);
                              RenderLock lock(*this);
-                             bookmarkStore.rename(renamingIndex, kr.text);
+                             if (!bookmarkStore.rename(renamed, kr.text)) say(StrId::STR_BOOKMARKS_NOT_SAVED);
                            }
                            requestUpdate();
                          });
 }
 
 void StarredPagesActivity::deleteSelected() {
-  const auto& all = bookmarkStore.getAll();
-  if (all.empty() || selectorIndex >= static_cast<int>(all.size())) return;
-  int remaining = 0;
+  if (selectorIndex >= rowCount()) return;
   {
     RenderLock lock(*this);
-    bookmarkStore.removeAt(selectorIndex);
-    remaining = static_cast<int>(bookmarkStore.getAll().size());
-    if (remaining > 0 && selectorIndex >= remaining) selectorIndex = remaining - 1;
+    if (!bookmarkStore.removeAt(selectorIndex)) say(StrId::STR_DELETE_FAILED);
+    if (selectorIndex > 0 && selectorIndex >= rowCount()) selectorIndex = rowCount() - 1;
   }
-  if (remaining == 0) {
-    ActivityResult result;
-    result.isCancelled = true;
-    setResult(std::move(result));
-    finish();
+  if (rowCount() == 0) {
+    leave();
     return;
   }
   requestUpdate();
 }
 
+void StarredPagesActivity::leave() {
+  ActivityResult result;
+  result.isCancelled = true;
+  setResult(std::move(result));
+  finish();
+}
+
 void StarredPagesActivity::loop() {
-  const int totalItems = static_cast<int>(bookmarkStore.getAll().size());
+  const int totalItems = rowCount();
 
   ButtonEventManager::ButtonEvent ev;
   while (buttonEvents.consumeEvent(ev)) {
     if (ev.button == MappedInputManager::Button::Back && ev.type == ButtonEventManager::PressType::Short) {
-      ActivityResult result;
-      result.isCancelled = true;
-      setResult(std::move(result));
-      finish();
+      leave();
       return;
     }
 
     if (totalItems > 0 && ev.button == MappedInputManager::Button::Confirm &&
         ev.type == ButtonEventManager::PressType::Short) {
-      const auto& bm = bookmarkStore.getAll()[selectorIndex];
-      setResult(StarredPageResult{bm.spineIndex, bm.pageNumber});
-      finish();
+      if (const auto selected = readSelected()) {
+        setResult(StarredPageResult{selected->spineIndex, selected->pageNumber});
+        finish();
+      }
       return;
     }
 
@@ -141,15 +137,30 @@ void StarredPagesActivity::render(RenderLock&&) {
 
   GUI.drawHeader(renderer, UITheme::getHeaderRect(renderer, true, true), tr(STR_STARRED_PAGES));
 
-  const int totalItems = static_cast<int>(bookmarkStore.getAll().size());
+  const int totalItems = rowCount();
 
   if (totalItems == 0) {
-    renderer.drawText(UI_10_FONT_ID, body.x + metrics.contentSidePadding, body.y + 20, tr(STR_NO_STARRED_PAGES));
+    GUI.drawBodyText(renderer, body, body.y + 20,
+                     bookmarkStore.wasRead() ? tr(STR_NO_STARRED_PAGES) : tr(STR_BOOKMARKS_UNREADABLE),
+                     {.centered = false});
   } else {
+    // The rows in view, read from the card.
+    BookmarkStore::Rows rows(bookmarkStore);
     GUI.drawList(
         renderer, Rect{body.x, body.y, body.width, body.height - metrics.verticalSpacing}, totalItems, selectorIndex,
-        [this](int index) { return getItemTitle(index); }, nullptr, nullptr,
-        [this](int index) { return getItemValue(index); });
+        [&](const int index) {
+          const Bookmark* const bookmark = rows.at(index);
+          if (bookmark == nullptr) return std::string(tr(STR_SD_CARD_ERROR));
+          char number[16];
+          snprintf(number, sizeof(number), "%d. ", index + 1);
+          return number + (bookmark->name.empty() ? getDefaultTitle(*bookmark) : bookmark->name);
+        },
+        nullptr, nullptr,
+        [&](const int index) {
+          // The page of a star that shows its chapter: beside the title, where a long one cannot push it off the row.
+          const Bookmark* const bookmark = rows.at(index);
+          return bookmark != nullptr && epub && bookmark->name.empty() ? BookmarkLabel::page(*bookmark) : std::string();
+        });
   }
 
   const bool hasItems = totalItems > 0;
@@ -162,7 +173,7 @@ void StarredPagesActivity::render(RenderLock&&) {
 }
 
 ListRowTap::Result StarredPagesActivity::selectListRow(const int index) {
-  return ListRowTap::apply(index, static_cast<int>(bookmarkStore.getAll().size()), selectorIndex);
+  return ListRowTap::apply(index, rowCount(), selectorIndex);
 }
 
 bool StarredPagesActivity::pageList(ListPageDirection /*direction*/) { return true; }

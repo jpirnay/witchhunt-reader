@@ -222,7 +222,7 @@ The firmware runs on two kinds of chip. The Xteink X3 and X4 use an ESP32-C3, a 
 └──────────────────────┘     └──────────────────────────┘
 ```
 
-On the C3 the two tasks alternate: the main task runs `loop()` and, at the end of the iteration, notifies the render task if an update was requested. The render task wakes, takes the mutex, calls `render()`, releases the mutex and blocks again.
+On every board the two tasks take turns on one core (the S3's loop task runs on core 1 as well, `CONFIG_ARDUINO_RUNNING_CORE`), at the same priority: the other one runs wherever one waits, and at the end of a time slice of 1 ms. The main task runs `loop()` and, at the end of the iteration, notifies the render task if an update was requested. The render task wakes, takes the mutex, calls `render()`, releases the mutex and blocks again.
 
 Do not call `xTaskCreate` inside an activity. If a screen seems to need a background task, propose a lifecycle-aware worker abstraction first.
 
@@ -340,6 +340,11 @@ every board, when the panel gets a cleaning refresh (`lib/GfxRenderer/RefreshPol
     `notePicture()` (Home's cover buffer, the carousel's frame cache).
   - It follows the "Refresh after image pages" setting (`setCleanAfterPictures()`, set by the render pass), which is
     off by default where a HALF flashes black (the Picco), and it does not depend on Refresh Frequency.
+- **A panel at rest (X3).** After heavy use a full sync lasts only if the panel has rested before it (#1180). So after
+  30 refreshes with no 15-minute rest between them, and then 15 minutes without one, `refreshRestedPanel()` (`main.cpp`)
+  shows the screen on top again with one full sync (`src/PanelRest.h`). The minute tick counts neither as use nor
+  against the rest. Only where `HalCapabilities::panelNeedsHalfRefreshSettle()` holds, and only with Thorough full
+  refresh on. Design: `docs/superpowers/specs/2026-12-26-x3-rest-refresh-design.md`.
 - **Frames that may not pay.** Popups and the busy indicator ship under a `GfxRenderer::CheckpointHold`, and a mode
   armed with `setNextDisplayRefreshMode()` ships as asked. Neither uses up a pending checkpoint, so the screen's own
   first frame pays.

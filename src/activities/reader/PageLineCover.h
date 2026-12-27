@@ -15,16 +15,14 @@ struct PageLineCover {
                           const int top, const int bottom) {
     PageLineCover cover{top, bottom};
     if (page.isVertical()) return cover;
-    for (const auto& element : page.elements) {
-      if (!element || element->getTag() != TAG_PageLine) continue;
-      const int line = pageY + element->yPos;  // its top
-      if (line >= bottom) continue;
+    page.forEachTextLine(renderer, fontId, 0, pageY, [&](const PageTextLine& text) {
+      const int line = text.y;  // its top
+      if (line >= bottom) return;
       // Each line's own height: a heading's is not the running text's.
-      const TextBlock* const text = static_cast<const PageLine&>(*element).getBlock();
-      const int end = line + (text ? text->textHeight(renderer, fontId) : 0);
+      const int end = line + text.block.textHeight(renderer, fontId);
       if (line < top && end > top) cover.top = std::min(cover.top, line);
       if (end > bottom) cover.bottom = std::max(cover.bottom, end);
-    }
+    });
     return cover;
   }
 };

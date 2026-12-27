@@ -15,12 +15,31 @@ constexpr size_t MAX_FILE_NAME_BYTES = 768;
 std::string decodeUriEscapes(const std::string& path);
 // Out-parameter overload: decodes into `out`, reusing its capacity (for per-entry loops).
 void decodeUriEscapes(std::string_view path, std::string& out);
+// Copies the link `href` into `out`, its NUL included: as written where it fits, else with its escapes decoded, which
+// takes a Chinese character from nine bytes to three. An escaped '%', '#', '?', NUL or hex digit stays, so that
+// decodeUriEscapes() makes the same of the copy as of the link. False: it fits neither way, and `out` is empty.
+bool fitHref(std::string_view href, char* out, size_t capacity);
+// What the name of a place in a chapter is compared by: an id, and the fragment of a link, a contents entry or a
+// printed page. Decoded until nothing changes, as books escape the id's letters in the link, in the id and the link
+// alike, or an id that is itself written in escapes once more in the link, as the rules ask. Ids of one chapter that
+// differ only in that become one, and the first of them stands for all.
+std::string placeName(std::string name);
 
 std::string normalisePath(const std::string& path);
 // Out-parameter overload that reuses `out`'s capacity and performs the
 // normalisation in-place without allocating a temporary components vector.
 // Use inside hot loops to keep heap fragmentation bounded.
 void normalisePath(const std::string& path, std::string& out);
+
+// The archive path that the address `href` leads to, written in a document of `folder` ("", or a path ending in '/').
+// Every address of a book goes through here or bookPlaceOf(). Only the address is decoded: the folder is a path
+// already, and decoded with it one named "50%41" became "50A".
+std::string bookPathOf(std::string_view folder, std::string_view href);
+// The same for an address that may name a place: what follows its first '#', decoded, is `place`, else that is empty.
+// The '#' is looked for in the address as written: the folder, and a file name in escapes, may hold one. `scratch`
+// keeps its capacity, for loops over a book's lists.
+void bookPlaceOf(std::string_view folder, std::string_view href, std::string& path, std::string& place,
+                 std::string& scratch);
 
 /**
  * Check if the given filename ends with the specified extension (case-insensitive).

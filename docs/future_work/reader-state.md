@@ -52,7 +52,7 @@ device test should `IDLE` after a page turn before rebooting.
 
 Each bookmark (a "starred page" in the code: `BookmarkStore`, `StarAnchoring`) keeps the KOReader XPath of its page's
 first text, that text's visible-text offset with the section format it was counted under, and the layout it was counted
-in (`bookmarks.bin` v4, [../file-formats.md](../file-formats.md)). It moves onto its text in another layout, at idle
+in (`bookmarks.bin`, [../file-formats.md](../file-formats.md)). It moves onto its text in another layout, at idle
 (`EpubReaderActivity::stepStarredPages()`, [../background-rendering.md](../background-rendering.md), *Starred pages*).
 Left over:
 
@@ -69,18 +69,6 @@ Left over:
 - **The X3 has not run it.** The parse borrows the secondary framebuffer at idle (`ScratchLend` in
   `stepStarredPages()`); device results so far are Murphy and Picco. On the X3, check a large chapter's `STAR` parse
   time and the ghosting of the next page turn after a bookmark is named.
-
-## Reading profiles that cannot be read look like none
-
-`ReadingProfiles::load()` gives an empty list for a `profiles.bin` it could not read: one of a newer firmware, one it
-had no memory for, or a card error (`ReadingProfiles::locked_`). Nothing is lost, as such a file is never written over.
-But Settings then says there are no reading profiles and how to make one, Next Profile says "No reading profiles"
-(`EpubReaderActivity::pickNextProfile()`), the books are shown without their profiles, and an attempt to save one ends
-with "Could not save the profile". A damaged file is another case: what can still be read of it is listed, and the next
-change replaces it.
-
-- Next step: a way to ask the object whether it is locked, and a message of its own in the two places. That is a new
-  text in 32 languages.
 
 ## Publisher Fonts that only the language's profile turns on are examined on the heap
 
@@ -128,3 +116,65 @@ table of contents, a chapter skip, Go to % or a bookmark. Back then still return
 (a) keep that (today), (b) clear the stack on such a jump (upstream), or (c) push the jump's origin, as KOReader's "go
 back" does. The return-on-backlink part of the PR we have (`EpubLinkBackStack::returnDepth`). crosspoint-reader #4239,
 Erica Jensen (@hooligan333).
+
+## The Profile row does not say that the profiles cannot be read
+
+Planned for: 2.61. When `profiles.bin` cannot be read, the reader menu's Profile row offers only Automatic and None, and
+the book's own profile is not shown. The Settings screen and the Next Profile action say so since #1384. Found by
+reading the code.
+
+- Where: `item()` and `label()` in `src/activities/reader/ProfileRow.cpp`; `ReadingProfiles::unreadable()` knows it.
+- Next step: a last entry that cannot be chosen, or the row's value, with the text of #1384. No new translation.
+
+## A renamed book can lose sight of its reading history
+
+Planned for: 2.61. When a book is renamed to a name that already has a reading history, its place and bookmarks move,
+but its history stays under the old name and is not shown (left by #1383).
+
+- Where: `ReadingStatsStore::renameBook()` answers `Failed` on purpose, and `BookRelocation::bookMoved()` only logs it.
+- Next step: decide whether the two histories are added up or the history of the book that was opened wins, as #1383
+  does for the place.
+
+## The printed page on the sleep screen can come from another layout
+
+Planned for: 2.61. The sleep screen's book information can show a printed page number that is a few pages off. It takes
+a record without a saved printed page (an older record, one after a sync or after a jump to a bookmark) and a chapter
+that is on the card in several layouts. Found by reading the code.
+
+- Where: `Section::getPrintedPageLabelFromCache()` takes the first file of the chapter it finds. The files share the
+  printed pages, but not the page numbers these stand on. Called from `SleepActivity.cpp`.
+- Next step: take the file whose page count is the one in the record, or show no number.
+
+## Printed pages listed only in a book's NCX
+
+Planned for: 2.61. A book can hold two tables of contents, a navigation document and an NCX. When only the NCX lists the
+printed pages, "Go to printed page" is missing: the NCX is read only where the navigation document names fewer than half
+of the chapters ([../epub-toc-navigation.md](../epub-toc-navigation.md)).
+
+- Where: the choice between the two in `Epub::load()` (`lib/Epub/Epub.cpp`); tests in `TocSourceTest`.
+- Next step: read the NCX for its page list alone when the navigation document has none, and measure what that adds to a
+  first open. An NCX of 117 KB took about 240 ms on the X3.
+
+## Layout tab: a slow preview near the end of a long chapter, and pages that differ
+
+Planned for: 2.61.
+
+- **Slow.** At 95 % of a chapter of 350 KB the preview page took 1.45 s (measured on the X3, #1329). The search for the
+  place is in `EpubReaderLayoutPreview.cpp`; the processor goes in and out of low power between its steps. Next step:
+  keep it at full speed for the search, then measure again.
+- **Pages that differ.** In rare cases the previewed page begins or ends a line away from the page that is then laid
+  out: 75 pages in the test books after #1374 (`PagePreviewTest`, `PreviewTurnTest`). Next step: sort the 75 by cause.
+
+## One push too many after a sleep
+
+Planned for: 2.61. A book put to sleep right after a jump to a search hit or a bookmark sends its place to the KOReader
+server, and once more after the next wake. The place it sends is right. Found by reading the code.
+
+- Where: `EpubReaderActivity::maybeAutoPushOnSleep()` hands over a stand-in page number while the chapter is not laid
+  out, and `AUTOSYNC_STATE.markSynced()` keeps that number.
+- Next step: note such a push without a page number, as the sync screen does since #1372.
+
+## Not run on a reader: a place or a profile that cannot be read (#1368)
+
+The printed page while the saved place could not be read, and "profile not saved". Both need a card that fails, and the
+test command for that damaged a test card once. Host tests cover them.

@@ -14,6 +14,11 @@ eight widths of its words, each in the weight the book's tags and CSS give it. I
 - **CSS that takes bold off a `<b>` or a heading, when there was no memory to ask the stylesheet** and the tags alone
   were read. The column is then a few pixels wider than its words need. The chapter is not laid out again for that, as
   it is where the CSS makes a word bold.
+- **That a whole row or cell is hidden** (`display: none`, `hidden`). Hidden text in a cell is left out, but the style of
+  rows and cells themselves is not looked up: they are most of a table's tags, and on the X3 it took a 16 KB table from
+  324 to 751 ms. The words of a hidden row count; a hidden column leaves the others even.
+- **Text hidden by the `hidden` attribute with the book's style off.** Only the tags are read then, not their attributes.
+- **Ruby.** A reading counts as text beside its base, so the column of a cell with ruby gets more than it needs.
 - **How much longer one long cell is than another.** A line is measured up to the table's width, so two columns of
   paragraphs, one of 100 characters and one of 1,000, get about the same width.
 
@@ -24,4 +29,7 @@ counting as three, but it does cut: at 224 px (the Murphy in portrait) numbers i
 
 **Next step.** None planned. The first three have what they need at hand since the reader asks the stylesheet for a
 word's weight: a tag's attributes, and its style by `CellStyles`. Take them up when a book shows the need. For a narrow
-page, a smaller font inside the table is the other way out.
+page, a smaller font inside the table is the other way out. For hidden rows and cells: the `hidden` attribute is at hand
+wherever the stylesheet is asked, and the style of rows and cells need only be looked up in a book with a rule that
+hides something, which the compile of the stylesheet could note in its cache's flags as it does for `::first-letter`
+(not built, not measured).

@@ -5,6 +5,8 @@
 
 #include <algorithm>
 
+#include "FailedSaves.h"
+
 namespace RecordFile {
 
 bool write(const char* moduleName, const std::string& path, const uint8_t* record, const size_t size) {
@@ -12,13 +14,17 @@ bool write(const char* moduleName, const std::string& path, const uint8_t* recor
   HalFile file = Storage.open(path.c_str(), O_RDWR | O_CREAT);
   if (!file) {
     LOG_ERR(moduleName, "Failed to open %s for writing", path.c_str());
+    FailedSaves::note();
     return false;
   }
   // Shortened first: cut here the old record has lost its end, where the new one would have got the old one's.
   bool ok = file.fileSize64() <= size || file.truncate(size);
   ok = ok && file.seekSet(0) && file.write(record, size) == size;
   ok = file.close() && ok;
-  if (!ok) LOG_ERR(moduleName, "Failed to write %s", path.c_str());
+  if (!ok) {
+    LOG_ERR(moduleName, "Failed to write %s", path.c_str());
+    FailedSaves::note();
+  }
   return ok;
 }
 
@@ -42,7 +48,7 @@ Read read(const char* moduleName, const std::string& path, uint8_t* record, cons
 bool setAside(const char* moduleName, const std::string& path) {
   bool moved = false;
   bool taken = true;
-  for (const char* const suffix : {".unread", ".unread2", ".unread3"}) {
+  for (const char* const suffix : kUnreadSuffixes) {
     const std::string aside = path + suffix;
     const HalStorage::Found found = Storage.lookUp(aside.c_str());
     if (found == HalStorage::Found::Yes) continue;

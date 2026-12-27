@@ -252,3 +252,11 @@ Lists always draw the selected row (`UiListActivity`), also on the touch boards 
 hides the list and tab cursor until a button is pressed, and again on the next touch (one static flag in
 `MappedInputManager`; its #791 keeps the list from jumping without a cursor). UX taste, no bug. Decide whether to take
 it. matcha-reader #719, Eszter Schuffert (eszter007).
+
+## BOOX Picco: a second finger while the first one rests
+
+Planned for: 2.61. The owner held the right thumb on the screen and touched it with the left one (2026-12-26): not every
+such touch did something. [../touch-gestures.md](../touch-gestures.md), "Two fingers", describes only the gestures of
+two fingers.
+
+- Next step: decide what a second finger does while the first one rests on the screen, then log such a run on the Picco.

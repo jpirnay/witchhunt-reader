@@ -128,6 +128,12 @@ constexpr size_t CSS_FINALIZE_WINDOW_BYTES = 2048;
 // the strings of the parse, the windows above and the card's handles.
 constexpr size_t CSS_COMPILE_HEAP_LEFT = 8 * 1024;
 
+// The order a lookup's binary search wants.
+template <typename Entry>
+void sortByHash(Entry* const entries, const size_t count) {
+  std::sort(entries, entries + count, [](const Entry& a, const Entry& b) { return a.hash < b.hash; });
+}
+
 // Specificity, packed so that comparing two values compares (ids, classes, element names) in that
 // order: five bits each, the element count lowest. resolveStyle ranks a rule as
 // specificity << 16 | source order (CssStyle::applyOver), so a rank is ordered by specificity first.
@@ -1785,9 +1791,9 @@ CssStyle CssParser::parseDeclarations(const std::string_view declBlock) {
 
 void CssParser::mergeIntoRuleBefore(const std::string& selector, const uint32_t hash, const uint16_t order,
                                     CssStyle& style) {
-  for (size_t i = stagedRules_.size(); i-- > 0;) {
+  for (size_t i = stagedRules_.size(); i-- > sheetFirstRule_;) {
     const StagedRule before = stagedRules_[i];
-    if (before.order + 1 < order || before.order < sheetFirstOrder_) return;
+    if (before.order + 1 < order) return;
     if (before.hash != hash) continue;
     // The earlier declaration is read back through a second handle, which sees only what has
     // reached the card. Synced here and only here: a sync writes the data and the directory
@@ -1824,7 +1830,7 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
   if (!style.anyDefined()) {
     return;
   }
-  if (compileModeActive_ && compileModeFailed_) return;  // there will be no cache
+  if (compileModeActive_ && (compileModeFailed_ || lateSheetCut_)) return;  // no cache, or nothing more for it
 
   // Check if we've reached the rule limit before processing
   if (rulesBySelector_.size() >= MAX_RULES) {
@@ -1928,7 +1934,7 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
     // their place: merged, they would take the later position and beat an intervening rule of
     // equal specificity they should lose to (`.a{x} .b{y} .a{z}` on class="a b": y beats x).
     // The adjacency rule is crosspoint-reader PR #3891's (Justin Mitchell, @itsthisjustin).
-    // Nor does a rule merge into one of the sheet before (sheetFirstOrder_): a record's order says
+    // Nor does a rule merge into one of the sheet before (sheetFirstRule_): a record's order says
     // which sheet it came from (sheetRanges), so it must not carry another sheet's declarations. The
     // two records resolve as the merged one did.
     if (compileModeActive_) {
@@ -1938,17 +1944,22 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
       }
 
       // Asked before the rule is taken: what is read must be written too, and a plain operator new that is refused
-      // restarts the reader. No cache then, rather than one with a part of the rules: the next open tries again.
+      // restarts the reader. No cache then, rather than one with a part of the rules: the next open tries again. A
+      // sheet that is read last ends here instead, and the others keep theirs (cutLateSheet).
+      const auto refused = [this] {
+        const bool late = lastRuleOrder_ != UINT16_MAX;
+        LOG_ERR("CSS", "No memory for more than %zu rules: %s", stagedRules_.size(),
+                late ? "the rest of this long stylesheet is left out" : "the stylesheets are not compiled");
+        (late ? lateSheetCut_ : compileModeFailed_) = true;
+      };
       const size_t indexBytes = (stagedRules_.size() + 1) * sizeof(SelectorEntry);
+      if (!heapHasFree(indexBytes + CSS_COMPILE_HEAP_LEFT)) return refused();
       CssStyle merged = style;
       const uint32_t hash = selectorHash(key);
       mergeIntoRuleBefore(key, hash, order, merged);
       const auto offset = static_cast<uint32_t>(compileTempFile_.position());
-      if (!heapHasFree(indexBytes + CSS_COMPILE_HEAP_LEFT) || !stagedRules_.push_back({hash, offset, order})) {
-        LOG_ERR("CSS", "No memory for more than %zu rules: the stylesheets are not compiled", stagedRules_.size());
-        compileModeFailed_ = true;
-        return;
-      }
+      // Not refused after a merge: that took a rule off, whose place is free.
+      if (!stagedRules_.push_back({hash, offset, order})) return refused();
       writeRuleRecord(compileTempFile_, key, order, merged);
       stored = true;
       continue;
@@ -1968,7 +1979,7 @@ void CssParser::processRuleBlockWithStyle(const std::string_view selectorGroup, 
     }
     stored = true;
   }
-  if (stored && nextRuleOrder_ < UINT16_MAX) ++nextRuleOrder_;
+  if (stored && nextRuleOrder_ < lastRuleOrder_) ++nextRuleOrder_;
 }
 
 bool CssParser::supportsInitialLetter(std::string_view prelude) {
@@ -2159,7 +2170,7 @@ bool CssParser::loadFromStream(FsFile& source) {
           // that only sets a background picture is exactly such a rule.
           if (ruleBackground.declared) {
             const bool picture = !ruleBackground.url.empty() && ruleBackgroundRepeat == 1;
-            recordBackgroundImage(selector.view(), picture ? stylesheetDir_ + ruleBackground.url : std::string());
+            recordBackgroundImage(selector.view(), picture ? sheetFolderAddress() + ruleBackground.url : std::string());
           }
           processRuleBlockWithStyle(selector.view(), currentStyle);
         }
@@ -2265,10 +2276,13 @@ bool CssParser::appendCompiledFromStream(FsFile& source) {
   if (!compileModeActive_) {
     return false;
   }
-  if (!loadFromStream(source)) {
-    compileModeFailed_ = true;
-    return false;
+  const bool read = loadFromStream(source);
+  const bool late = lastRuleOrder_ != UINT16_MAX;
+  if (late) {  // the sheet had its own place: the next one goes on behind the others
+    nextRuleOrder_ = resumeRuleOrder_;
+    lastRuleOrder_ = UINT16_MAX;
   }
+  if (!read) (late ? lateSheetCut_ : compileModeFailed_) = true;
   return !compileModeFailed_;
 }
 
@@ -2366,13 +2380,25 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
       if (region != nullptr) region->release(block);
     }
   } windows(scratch, 2 * CSS_FINALIZE_WINDOW_BYTES);
-  // The index goes the same way, except that nothing is written without it.
-  const size_t ruleCount = stagedRules_.size();
+  // The index goes the same way, except that nothing is written without it: one block, 12 KB for MAX_RULES. The rules
+  // of the sheets read last give way when there is none that long.
+  size_t ruleCount = stagedRules_.size();
+  const size_t ownRules = lateSheets_ != 0 ? std::min<size_t>(firstLateRule_, ruleCount) : ruleCount;
   std::unique_ptr<SelectorEntry[]> indexOnHeap;
-  SelectorEntry* index = windows.region != nullptr ? windows.region->allocArray<SelectorEntry>(ruleCount) : nullptr;
-  if (index == nullptr) {
+  SelectorEntry* index = nullptr;
+  const auto takeIndex = [&] {
+    index = windows.region != nullptr ? windows.region->allocArray<SelectorEntry>(ruleCount) : nullptr;
+    if (index != nullptr) return;
     indexOnHeap = makeUniqueNoThrow<SelectorEntry[]>(ruleCount);
     index = indexOnHeap.get();
+  };
+  takeIndex();
+  if (index == nullptr && ownRules < ruleCount) {
+    LOG_ERR("CSS", "No %zu bytes for the index of %zu rules: %zu of a long stylesheet are left out",
+            ruleCount * sizeof(SelectorEntry), ruleCount, ruleCount - ownRules);
+    lateSheetCut_ = true;
+    ruleCount = ownRules;
+    takeIndex();
   }
   if (index == nullptr) {
     LOG_ERR("CSS", "No %zu bytes for the index of %zu rules: the stylesheets are not compiled",
@@ -2396,8 +2422,12 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
   out.writePod(totalSelectorCandidates_);
   out.writePod(unsupportedSelectorSkips_);
   out.writePod(static_cast<uint8_t>((hasIdSelectors_ ? 1 : 0) | (rulesTruncated_ ? 2 : 0) |
-                                    (hasFirstLetterRules_ ? 4 : 0)));  // v17 flags byte
+                                    (hasFirstLetterRules_ ? 4 : 0) | (lateSheetCut_ ? 8 : 0) |
+                                    (lateSheetCut_ && lateSheetRetried_ ? 16 : 0)));  // v17 flags byte
   out.writePod(complexBytes_);
+  out.writePod(static_cast<uint16_t>(ruleCount - ownRules));
+  out.writePod(lateSheets_);
+  out.writePod(uint32_t{0});  // lateRecords, patched below
   if (complexBytes_ > 0) out.write(complexTable(), complexBytes_);
   // v10: index immediately after the header — write zeroed placeholder, patch below.
   {
@@ -2425,8 +2455,15 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
   if (!out.flush()) return false;
   const uint32_t recordsEnd = out.position();
 
-  // Sort and patch the index placeholder, in one write.
-  std::sort(index, index + ruleCount, [](const SelectorEntry& a, const SelectorEntry& b) { return a.hash < b.hash; });
+  // Sort and patch the index placeholder, in one write. Two runs, for a load that leaves the second one out.
+  const uint32_t lateRecords = ownRules < ruleCount ? index[ownRules].offset : 0;
+  sortByHash(index, ownRules);
+  sortByHash(index + ownRules, ruleCount - ownRules);
+  if (lateRecords != 0 &&
+      (!outFile.seek(CSS_CACHE_HEADER_BYTES - sizeof(lateRecords)) ||
+       outFile.write(reinterpret_cast<const uint8_t*>(&lateRecords), sizeof(lateRecords)) != sizeof(lateRecords))) {
+    return false;
+  }
   const size_t indexBytes = ruleCount * sizeof(SelectorEntry);
   if (!outFile.seek(CssParser::CSS_CACHE_HEADER_BYTES + complexBytes_) ||
       (indexBytes != 0 && outFile.write(reinterpret_cast<const uint8_t*>(index), indexBytes) != indexBytes)) {
@@ -2439,14 +2476,13 @@ bool CssParser::writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena
 
 bool CssParser::empty() const { return ruleCount() == 0; }
 
+size_t CssParser::ownRuleCount() const { return rulesBySelector_.empty() ? own_.count : rulesBySelector_.size(); }
+
 size_t CssParser::ruleCount() const {
   if (!rulesBySelector_.empty()) {
     return rulesBySelector_.size();
   }
-  if (cacheIndexLoaded_) {
-    return cachedRuleCount_;
-  }
-  return 0;
+  return own_.count + late_.count;
 }
 
 void CssParser::clearCaches(const bool evictEverything) {
@@ -2473,8 +2509,10 @@ void CssParser::clearCaches(const bool evictEverything) {
     return;
   }
   // Retain the sorted disk index if it fits in 10 KB — avoids a cold SD re-read
-  // (~240 ms) at the start of each section build. Evict if larger to protect heap.
-  if (cacheRuleOffsets_.size() * CSS_INDEX_BYTES_PER_RULE > 10 * 1024) {
+  // (~240 ms) at the start of each section build. Evict if larger to protect heap. One that lacks a
+  // rule the card did not give goes too: who resolves next is to ask for the rule again, or to be
+  // told that it was missed.
+  if (own_.unread || late_.unread || ruleCount() * CSS_INDEX_BYTES_PER_RULE > 10 * 1024) {
     dropIndex();
   }
 }
@@ -2505,10 +2543,21 @@ void CssParser::clear() {
   rulesTruncated_ = false;
   stagedRules_.clear();
   nextRuleOrder_ = 0;
+  lastRuleOrder_ = UINT16_MAX;
   sheetTableDropped_ = false;  // the table itself went with the index
   sheetTableLostToHeap_ = false;
   sheetFirstOrder_ = 0;
+  sheetFirstRule_ = 0;
+  currentSheet_ = 0;
   scopedSheets_ = 0;
+  placesToRead_ = 0;
+  firstLateRule_ = 0;
+  fileRuleCount_ = 0;
+  lateRuleCount_ = 0;
+  lateSheets_ = 0;
+  lateRecords_ = 0;
+  lateRulesWanted_ = true;
+  lateSheetCut_ = false;  // lateSheetRetried_ stays: it is told before the compile, which starts with this
   totalSelectorCandidates_ = 0;
   unsupportedSelectorSkips_ = 0;
   // Cleared to FALSE, unlike its conservative default: what follows is either a parse, which
@@ -2537,7 +2586,7 @@ void CssParser::logResolveStats(const char* context) const {
           context ? context : "n/a", s.resolveCalls, s.lowHeapSkips, s.lowHeapRescuedHits, s.lowHeapDiskBypasses,
           s.mapHits, s.hotHits, s.diskHits, s.misses, s.negativeHits,
           static_cast<unsigned long>(unsupportedSelectorSkips_), static_cast<unsigned long>(totalSelectorCandidates_),
-          static_cast<unsigned>(hotRuleCache_.size()), static_cast<unsigned>(cachedRuleCount_));
+          static_cast<unsigned>(hotRuleCache_.size()), static_cast<unsigned>(ruleCount()));
   (void)context;
   (void)s;
 }
@@ -2843,6 +2892,9 @@ size_t CssParser::encodeCssStylePayload(const CssStyle& style, uint8_t* const pa
 
 void CssParser::writeComplexTable(FsFile& file) const {
   file.write(reinterpret_cast<const uint8_t*>(&complexBytes_), sizeof(complexBytes_));
+  // No late rules, of no sheet: only a compile reads a sheet after the others.
+  constexpr std::array<uint8_t, sizeof(lateRuleCount_) + sizeof(lateSheets_) + sizeof(lateRecords_)> kNoLateRules{};
+  file.write(kNoLateRules.data(), kNoLateRules.size());
   if (complexBytes_ > 0) file.write(complexTable(), complexBytes_);
 }
 
@@ -2905,26 +2957,27 @@ void CssParser::cacheHotRule(const std::string& selector, const OrderedStyle& ru
 
 // Reads the rule record at ruleOffset and returns its style only if the stored
 // selector matches `selector` exactly. A mismatch is not an error — it means the
-// 32-bit index hash collided and the caller should try the next candidate.
-bool CssParser::readRuleFromDiskAtOffset(const uint32_t ruleOffset, const std::string& selector, CssStyle& outStyle,
-                                         uint16_t& outOrder) const {
+// 32-bit index hash collided and the caller should try the next candidate. A read
+// that fails says nothing about the rule: it is the caller's to tell the two apart.
+CssParser::RuleRead CssParser::readRuleFromDiskAtOffset(const uint32_t ruleOffset, const std::string& selector,
+                                                        CssStyle& outStyle, uint16_t& outOrder) const {
   FsFile file;
-  if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) {
-    return false;
-  }
+  if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) return RuleRead::CardFailed;
+  const auto read = [&file](void* const out, const size_t bytes) {
+    return file.read(out, bytes) == static_cast<int>(bytes);
+  };
 
   // 256 B stack buffer (bounded by MAX_SELECTOR_LENGTH): render-path code, so no
   // heap; not live at the same time as the index-load buffer — both are reached
   // sequentially from lookupRules, so peak stack on this chain stays ~256 B.
   char selectorBuf[MAX_SELECTOR_LENGTH];
   uint16_t selectorLen = 0;
-  bool ok = file.seek(ruleOffset) && file.read(&selectorLen, sizeof(selectorLen)) == sizeof(selectorLen) &&
-            selectorLen == selector.size() && selectorLen <= MAX_SELECTOR_LENGTH &&
-            file.read(selectorBuf, selectorLen) == selectorLen &&
-            std::string_view(selectorBuf, selectorLen) == selector;
-  ok = ok && file.read(&outOrder, sizeof(outOrder)) == sizeof(outOrder) && readCssStylePayload(file, outStyle);
-  file.close();
-  return ok;
+  if (!file.seek(ruleOffset) || !read(&selectorLen, sizeof(selectorLen))) return RuleRead::CardFailed;
+  if (selectorLen != selector.size() || selectorLen > MAX_SELECTOR_LENGTH) return RuleRead::OtherSelector;
+  if (!read(selectorBuf, selectorLen)) return RuleRead::CardFailed;
+  if (std::string_view(selectorBuf, selectorLen) != selector) return RuleRead::OtherSelector;
+  return read(&outOrder, sizeof(outOrder)) && readCssStylePayload(file, outStyle) ? RuleRead::Rule
+                                                                                  : RuleRead::CardFailed;
 }
 
 struct CssParser::Cascade {
@@ -2964,69 +3017,9 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
     return false;
   }
 
-  const auto byHash = [](const SelectorEntry& e, uint32_t key) { return e.hash < key; };
-  // Every record of the selector: a selector redeclared further down has one per declaration
-  // (see processRuleBlockWithStyle). Equal hashes are adjacent after the sort; each candidate's
-  // stored selector is compared, so a 32-bit collision costs a read, not a wrong style.
-  const auto readAll = [&](const SelectorEntry* begin, const SelectorEntry* end, const bool cacheIfSingle) {
-    const uint32_t h = selectorHash(selector);
-    OrderedStyle rule;
-    int matched = 0;
-    for (auto it = std::lower_bound(begin, end, h, byHash); it != end && it->hash == h; ++it) {
-      if (readRuleFromDiskAtOffset(it->offset, selector, rule.style, rule.order)) {
-        cascade.apply(rule.style, specificity, rule.order);
-        resolveStats_.diskHits++;
-        ++matched;
-      }
-    }
-    if (matched == 1 && cacheIfSingle) cacheHotRule(selector, rule);
-    if (matched > 0) return true;
-    if (negativeRuleCache_.size() >= NEGATIVE_CACHE_SIZE) {
-      negativeRuleCache_.clear();
-    }
-    negativeRuleCache_.insert(selector);
-    return false;
-  };
-
-  // --- Arena mode (Phase 2) ---
-  // The ruleset lives in arena memory (a heap-free fill), so load it even under heap pressure.
-  if (indexArena_) {
-    if (!ensureCacheIndexLoaded()) {
-      if (!cacheMissing_) resolveStats_.lowHeapSkips++;
-      return false;
-    }
-
-    // RESIDENT: the whole ruleset is in RAM — resolve by hash with no disk read and no caching
-    // (FreeInkBook's model). A hash collision between two distinct selectors is astronomically
-    // unlikely at these rule counts and costs at most one wrong style; upstream accepts that
-    // rather than paying a disk read to verify the selector string, and so do we. No low-heap
-    // guard applies — nothing here touches SD or grows the heap.
-    if (arenaResident_) {
-      const uint32_t h = selectorHash(selector);
-      const ResidentEntry* begin = arenaResident_;
-      const ResidentEntry* end = arenaResident_ + cachedRuleCount_;
-      auto it = std::lower_bound(begin, end, h, [](const ResidentEntry& e, uint32_t key) { return e.hash < key; });
-      bool matched = false;
-      for (; it != end && it->hash == h; ++it) {
-        CssStyle style;
-        decompressStyle(arenaStylePool_ + it->styleOff + 1, style);  // +1 skips the length prefix
-        cascade.apply(style, specificity, it->order);
-        resolveStats_.diskHits++;  // resolved from the (in-RAM) ruleset
-        matched = true;
-      }
-      return matched;  // a miss is a cheap re-scan next time; no negative cache needed in RAM
-    }
-
-    // Index-only fallback: payloads are on disk, so honor the low-heap bypass.
-    if (!allowDiskLookup) {
-      resolveStats_.lowHeapDiskBypasses++;
-      return false;
-    }
-    return readAll(arenaIndex_, arenaIndex_ + cachedRuleCount_, false);
-  }
-
-  // --- Heap mode (disk index + hot cache) ---
-  if (!allowDiskLookup) {
+  // On the heap (the disk index, with the hot cache) nothing is loaded when memory is short. In arena mode (Phase 2)
+  // the ruleset lives in arena memory (a heap-free fill), so load it even under heap pressure.
+  if (indexArena_ == nullptr && !allowDiskLookup) {
     resolveStats_.lowHeapDiskBypasses++;
     return false;
   }
@@ -3034,7 +3027,71 @@ bool CssParser::lookupRules(const std::string& selector, const uint32_t specific
     if (!cacheMissing_) resolveStats_.lowHeapSkips++;
     return false;
   }
-  return readAll(cacheRuleOffsets_.data(), cacheRuleOffsets_.data() + cacheRuleOffsets_.size(), true);
+
+  // Every record of the selector: a selector redeclared further down has one per declaration
+  // (see processRuleBlockWithStyle). Equal hashes are adjacent after the sort.
+  const uint32_t h = selectorHash(selector);
+  const auto byHash = [](const auto& e, const uint32_t key) { return e.hash < key; };
+  OrderedStyle rule;
+  int matched = 0;
+  bool bypassed = false;
+  bool unread = false;  // now or at an element before
+  for (RuleRun* const run : {&own_, &late_}) {
+    if (run->resident != nullptr) {
+      // RESIDENT: the rules are in RAM — resolve by hash with no disk read and no caching
+      // (FreeInkBook's model). A hash collision between two distinct selectors is astronomically
+      // unlikely at these rule counts and costs at most one wrong style; upstream accepts that
+      // rather than paying a disk read to verify the selector string, and so do we. No low-heap
+      // guard applies — nothing here touches SD or grows the heap.
+      const ResidentEntry* const end = run->resident + run->count;
+      for (auto it = std::lower_bound(run->resident, end, h, byHash); it != end && it->hash == h; ++it) {
+        CssStyle style;
+        decompressStyle(run->stylePool + it->styleOff + 1, style);  // +1 skips the length prefix
+        cascade.apply(style, specificity, it->order);
+        resolveStats_.diskHits++;  // resolved from the (in-RAM) ruleset
+        ++matched;
+      }
+    } else if (run->index != nullptr) {
+      // Payloads are on disk, so honor the low-heap bypass. Each candidate's stored selector is
+      // compared, so a 32-bit collision costs a read, not a wrong style.
+      if (!allowDiskLookup) {
+        resolveStats_.lowHeapDiskBypasses++;
+        bypassed = true;
+        continue;
+      }
+      SelectorEntry* const end = run->index + run->count;
+      for (auto it = std::lower_bound(run->index, end, h, byHash); it != end && it->hash == h; ++it) {
+        if (it->offset == UNREAD_RECORD) {
+          unread = true;
+          continue;
+        }
+        const auto read = [&] { return readRuleFromDiskAtOffset(it->offset, selector, rule.style, rule.order); };
+        RuleRead result = read();
+        if (result == RuleRead::CardFailed) result = read();  // a card fails one now and then
+        if (result == RuleRead::Rule) {
+          cascade.apply(rule.style, specificity, rule.order);
+          resolveStats_.diskHits++;
+          ++matched;
+        } else if (result == RuleRead::CardFailed) {
+          // Missed, and not asked for again in this build: a place that never reads would cost its time at
+          // every element of the chapter.
+          LOG_ERR("CSS", "The card did not give a rule for %s", selector.c_str());
+          it->offset = UNREAD_RECORD;
+          run->unread = unread = true;
+          resolveStats_.lowHeapSkips++;
+        }
+      }
+    }
+  }
+  if (matched == 1 && !unread && indexArena_ == nullptr) cacheHotRule(selector, rule);
+  if (matched > 0) return true;
+  // A miss in RAM is a cheap re-scan next time, and one that did not look everywhere is none.
+  if (bypassed || isArenaResident()) return false;
+  if (negativeRuleCache_.size() >= NEGATIVE_CACHE_SIZE) {
+    negativeRuleCache_.clear();
+  }
+  negativeRuleCache_.insert(selector);
+  return false;
 }
 
 bool CssParser::ensureCacheIndexLoaded() const {
@@ -3084,23 +3141,34 @@ bool CssParser::ensureCacheIndexLoaded() const {
   uint32_t unsupportedSkips = 0;
   uint8_t flags = 0;
   uint16_t complexBytes = 0;
+  uint16_t lateRules = 0;
+  uint64_t lateSheets = 0;
+  uint32_t lateRecords = 0;
   if (file.read(reinterpret_cast<uint8_t*>(&totalCandidates), sizeof(totalCandidates)) != sizeof(totalCandidates) ||
       file.read(reinterpret_cast<uint8_t*>(&unsupportedSkips), sizeof(unsupportedSkips)) != sizeof(unsupportedSkips) ||
       file.read(&flags, 1) != 1 || file.read(&complexBytes, sizeof(complexBytes)) != sizeof(complexBytes) ||
-      complexBytes > MAX_COMPLEX_BYTES) {
+      complexBytes > MAX_COMPLEX_BYTES || file.read(&lateRules, sizeof(lateRules)) != sizeof(lateRules) ||
+      lateRules > ruleCount || file.read(&lateSheets, sizeof(lateSheets)) != sizeof(lateSheets) ||
+      file.read(&lateRecords, sizeof(lateRecords)) != sizeof(lateRecords)) {
     file.close();
     return false;
   }
   hasIdSelectors_ = (flags & 0x01) != 0;
   rulesTruncated_ = (flags & 0x02) != 0;
   hasFirstLetterRules_ = (flags & 0x04) != 0;
+  lateSheetCut_ = (flags & 0x08) != 0;
+  lateSheetRetried_ = (flags & 0x10) != 0;
+  fileRuleCount_ = ruleCount;
+  lateRuleCount_ = lateRules;
+  lateSheets_ = lateSheets;
+  lateRecords_ = lateRecords;
   if (rulesTruncated_) {
     LOG_ERR("CSS", "This book's stylesheets exceed %zu rules; the rules past the cap are not applied", MAX_RULES);
   }
 
   // v10: index is immediately after the header (v23: and the complex-rule table); read after the
   // sheet table at the file's end (v36).
-  dropIndex();  // clears the heap vector and any arena view; resets cachedRuleCount_
+  dropIndex();  // clears both runs, on the heap or in an arena
   hotRuleCache_.clear();
   hotRuleLru_.clear();
   negativeRuleCache_.clear();
@@ -3144,68 +3212,84 @@ bool CssParser::ensureCacheIndexLoaded() const {
     dropIndex();
     return false;
   }
-  if (!file.seek(CSS_CACHE_HEADER_BYTES + complexBytes)) {
-    file.close();
-    dropIndex();
-    return false;
-  }
-
-  // Arena mode (Phase 2): prefer the resident {hash, CssStyle} ruleset (in-RAM resolve, no
-  // disk reads — see loadArenaResident); fall back to an arena-backed offset index when the
-  // resident array won't fit. loadArenaResident leaves the file open for that fallback read.
-  if (indexArena_) {
-    if (loadArenaResident(file, ruleCount, totalCandidates, unsupportedSkips)) {
-      file.close();
-      return true;
-    }
-    // Resident didn't fit — rewind to just past the 11-byte header and read the offset index
-    // into the arena instead. Payloads stay on disk (readRuleFromDiskAtOffset).
-    const size_t indexBytes = static_cast<size_t>(ruleCount) * sizeof(SelectorEntry);
-    if (ruleCount > 0) {
-      auto* idx = static_cast<SelectorEntry*>(indexArena_->alloc(indexBytes, alignof(SelectorEntry)));
-      if (!idx || !file.seek(CssParser::CSS_CACHE_HEADER_BYTES + complexBytes_) ||
-          file.read(reinterpret_cast<uint8_t*>(idx), indexBytes) != static_cast<int>(indexBytes)) {
-        rulesRefused_ = idx == nullptr;
-        file.close();
-        return false;  // arena exhausted or short read — caller falls back to a released build
-      }
-      arenaIndex_ = idx;
-    }
-    file.close();
-    cachedRuleCount_ = ruleCount;
-    totalSelectorCandidates_ = totalCandidates;
-    unsupportedSelectorSkips_ = unsupportedSkips;
-    cacheIndexLoaded_ = true;
-    LOG_DBG("CSS", "Loaded CSS index (arena, disk payloads): %u selectors", static_cast<unsigned>(ruleCount));
-    return true;
-  }
-
-  if (ruleCount > 0) {
-    const size_t indexBytes = static_cast<size_t>(ruleCount) * sizeof(SelectorEntry);
-    if (ruleCount > cacheRuleOffsets_.capacity() && !heapHasBlockFor(indexBytes)) {
-      LOG_ERR("CSS", "No %zu bytes for the index of %u rules", indexBytes, static_cast<unsigned>(ruleCount));
-      rulesRefused_ = true;
-      file.close();
-      dropIndex();
-      return false;
-    }
-    cacheRuleOffsets_.resize(ruleCount);
-    if (file.read(reinterpret_cast<uint8_t*>(cacheRuleOffsets_.data()), indexBytes) != static_cast<int>(indexBytes)) {
-      file.close();
-      dropIndex();
-      return false;
-    }
-  }
-
-  file.close();
-
-  cachedRuleCount_ = cacheRuleOffsets_.size();
   totalSelectorCandidates_ = totalCandidates;
   unsupportedSelectorSkips_ = unsupportedSkips;
+  bool loaded = loadRun(file, own_);
+  if (loaded && lateRulesWanted_ && !loadRun(file, late_)) {
+    // The memory that is not there for these costs the chapter no other style.
+    LOG_ERR("CSS", "Without the %u rules of a long stylesheet", static_cast<unsigned>(lateRules));
+    loaded = rulesRefused_;
+    rulesRefused_ = false;
+  }
+  file.close();
+  if (!loaded) {
+    own_ = RuleRun{};
+    if (indexArena_ == nullptr) dropIndex();
+    return false;  // from a lent region the caller falls back to a released build
+  }
   cacheIndexLoaded_ = true;
-  LOG_DBG("CSS", "Loaded CSS index: %u selectors (hot cache size=%u, unsupported=%lu/%lu)",
-          static_cast<unsigned>(cachedRuleCount_), static_cast<unsigned>(HOT_RULE_CACHE_SIZE),
+  // Counted, as the next lookup that reads the index again may find the memory (missedRules).
+  if (indexArena_ == nullptr && lateRulesMissing()) resolveStats_.lowHeapSkips++;
+  return true;
+}
+
+bool CssParser::loadRun(FsFile& file, RuleRun& run) const {
+  rulesRefused_ = false;
+  run = RuleRun{};
+  const bool late = &run == &late_;
+  const auto ownRules = static_cast<uint16_t>(fileRuleCount_ - lateRuleCount_);
+  const uint16_t count = late ? lateRuleCount_ : ownRules;
+  if (count == 0) return true;
+  const uint32_t indexStart = CSS_CACHE_HEADER_BYTES + complexBytes_;
+  // Arena mode (Phase 2): prefer the resident {hash, CssStyle} ruleset (in-RAM resolve, no
+  // disk reads — see loadArenaResident); fall back to an arena-backed offset index when the
+  // resident array won't fit. Payloads stay on disk then (readRuleFromDiskAtOffset).
+  if (indexArena_ != nullptr &&
+      loadArenaResident(file, run, count, late ? lateRecords_ : indexStart + fileRuleCount_ * sizeof(SelectorEntry))) {
+    return true;
+  }
+  const size_t bytes = count * sizeof(SelectorEntry);
+  BuildArena::Block block;
+  std::unique_ptr<SelectorEntry[]> onHeap;
+  SelectorEntry* index = nullptr;
+  if (indexArena_ != nullptr) {
+    block = indexArena_->reserveBlock();
+    index = indexArena_->allocArray<SelectorEntry>(count);
+  } else if (heapHasBlockFor(bytes)) {
+    onHeap = makeUniqueNoThrow<SelectorEntry[]>(count);
+    index = onHeap.get();
+  }
+  rulesRefused_ = index == nullptr;
+  if (index == nullptr) {
+    LOG_ERR("CSS", "No %zu bytes for the index of %u rules", bytes, static_cast<unsigned>(count));
+  }
+  if (index == nullptr || !file.seek(indexStart + (late ? ownRules * sizeof(SelectorEntry) : 0)) ||
+      file.read(reinterpret_cast<uint8_t*>(index), bytes) != static_cast<int>(bytes)) {
+    if (block.valid()) indexArena_->release(block);
+    return false;
+  }
+  if (block.valid()) indexArena_->commit(block);
+  run.count = count;
+  run.index = index;
+  run.onHeap = std::move(onHeap);
+  LOG_DBG("CSS", "Loaded CSS index (%s, disk payloads): %u selectors (unsupported=%lu/%lu)",
+          indexArena_ != nullptr ? "arena" : "heap", static_cast<unsigned>(count),
           static_cast<unsigned long>(unsupportedSelectorSkips_), static_cast<unsigned long>(totalSelectorCandidates_));
+  return true;
+}
+
+bool CssParser::loadLateRules() {
+  lateRulesWanted_ = true;
+  if (late_.count == lateRuleCount_) return true;
+  FsFile file;
+  if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) return false;
+  const bool loaded = loadRun(file, late_);
+  file.close();
+  rulesRefused_ = false;  // the others are loaded
+  if (!loaded) return false;
+  hotRuleCache_.clear();
+  hotRuleLru_.clear();
+  negativeRuleCache_.clear();
   return true;
 }
 
@@ -3491,14 +3575,13 @@ static void decompressStyle(const uint8_t* in, CssStyle& out) {
 // far smaller than a flat CssStyle, so a large/repetitive sheet that a flat array couldn't hold
 // still fits. Returns false without disturbing arena state when even this won't fit; the caller
 // then tries the smaller offset index.
-bool CssParser::loadArenaResident(FsFile& file, const uint16_t ruleCount, const uint32_t totalCandidates,
-                                  const uint32_t unsupportedSkips) const {
+bool CssParser::loadArenaResident(FsFile& file, RuleRun& run, const uint16_t count, const uint32_t records) const {
   // Reserve a block so a failed attempt (won't fit, or a stream error) leaves the arena
   // cursor exactly where it was — the caller then reuses that space for the smaller offset
   // index. The file stays open; the caller (ensureCacheIndexLoaded) owns closing it.
   auto block = indexArena_->reserveBlock();
-  ResidentEntry* index = ruleCount > 0 ? indexArena_->allocArray<ResidentEntry>(ruleCount) : nullptr;
-  if (ruleCount > 0 && index == nullptr) {
+  auto* const index = indexArena_->allocArray<ResidentEntry>(count);
+  if (index == nullptr) {
     indexArena_->release(block);
     return false;  // even the index won't fit — caller falls back to the offset index
   }
@@ -3510,113 +3593,98 @@ bool CssParser::loadArenaResident(FsFile& file, const uint16_t ruleCount, const 
   size_t poolBytes = 0;
   uint16_t poolCount = 0;
 
-  if (ruleCount > 0) {
-    // Skip the sorted offset index (11-byte header + ruleCount * 8) to reach the payload block,
-    // then stream it in one sequential pass (fixed-size payloads → no per-record seeking).
-    if (!file.seek(static_cast<uint32_t>(CssParser::CSS_CACHE_HEADER_BYTES + complexBytes_ +
-                                         static_cast<size_t>(ruleCount) * sizeof(SelectorEntry)))) {
+  // The records are streamed in one sequential pass (fixed-size payloads → no per-record seeking).
+  if (!file.seek(records)) {
+    indexArena_->release(block);
+    return false;
+  }
+  char selectorBuf[MAX_SELECTOR_LENGTH];
+  uint8_t rec[kMaxCompressedStyle];
+  // The records through a window on the stack: a rule is four reads (its selector's length, the selector, its order
+  // and its payload), some 1,800 SdFat calls for a book's stylesheet at every section build (X3, 2026-11-13).
+  uint8_t window[512];
+  serialization::BufferedFileReader in(file, window, sizeof(window));
+  for (uint16_t i = 0; i < count; ++i) {
+    uint16_t selectorLen = 0;
+    uint16_t order = 0;
+    if (!in.readPod(selectorLen) || selectorLen > MAX_SELECTOR_LENGTH || !in.read(selectorBuf, selectorLen) ||
+        !in.readPod(order)) {
       indexArena_->release(block);
       return false;
     }
-    char selectorBuf[MAX_SELECTOR_LENGTH];
-    uint8_t rec[kMaxCompressedStyle];
-    // The records through a window on the stack: a rule is four reads (its selector's length, the selector, its order
-    // and its payload), some 1,800 SdFat calls for a book's stylesheet at every section build (X3, 2026-11-13).
-    uint8_t window[512];
-    serialization::BufferedFileReader in(file, window, sizeof(window));
-    for (uint16_t i = 0; i < ruleCount; ++i) {
-      uint16_t selectorLen = 0;
-      uint16_t order = 0;
-      if (!in.readPod(selectorLen) || selectorLen > MAX_SELECTOR_LENGTH || !in.read(selectorBuf, selectorLen) ||
-          !in.readPod(order)) {
-        indexArena_->release(block);
-        return false;
-      }
-      CssStyle style;
-      if (!readCssStylePayload(in, style)) {
-        indexArena_->release(block);
-        return false;
-      }
-      const size_t recLen = compressStyle(style, rec);
-
-      // Intern: reuse an identical record if we've already stored one (memcmp over the canonical
-      // compressed bytes), else append a new [len][bytes] record to the pool.
-      uint32_t off = 0;
-      bool found = false;
-      for (size_t scan = 0; scan < poolBytes;) {
-        const size_t existingLen = poolBase[scan];
-        if (existingLen == recLen && std::memcmp(poolBase + scan + 1, rec, recLen) == 0) {
-          off = static_cast<uint32_t>(scan);
-          found = true;
-          break;
-        }
-        scan += 1 + existingLen;
-      }
-      if (!found) {
-        auto* slot = static_cast<uint8_t*>(indexArena_->alloc(1 + recLen, 1));
-        // The pool grew past the arena even after dedup, or past what a 16-bit styleOff addresses
-        // (no arena is that large today) — fall back to the index.
-        if (slot == nullptr || (poolBase != nullptr && slot - poolBase > UINT16_MAX)) {
-          indexArena_->release(block);
-          return false;
-        }
-        if (poolBase == nullptr) poolBase = slot;  // first record anchors the pool
-        off = static_cast<uint32_t>(slot - poolBase);
-        slot[0] = static_cast<uint8_t>(recLen);
-        std::memcpy(slot + 1, rec, recLen);
-        poolBytes = static_cast<size_t>(off) + 1 + recLen;
-        ++poolCount;
-      }
-      index[i] =
-          ResidentEntry{selectorHash(std::string_view(selectorBuf, selectorLen)), static_cast<uint16_t>(off), order};
+    CssStyle style;
+    if (!readCssStylePayload(in, style)) {
+      indexArena_->release(block);
+      return false;
     }
-    // Sort by hash so lookupRules can binary-search, matching the on-disk index ordering.
-    std::sort(index, index + ruleCount, [](const ResidentEntry& a, const ResidentEntry& b) { return a.hash < b.hash; });
-    arenaResident_ = index;
-    arenaStylePool_ = poolBase;
-    arenaStyleCount_ = poolCount;
-    arenaPoolBytes_ = static_cast<uint32_t>(poolBytes);
-  }
+    const size_t recLen = compressStyle(style, rec);
 
+    // Intern: reuse an identical record if we've already stored one (memcmp over the canonical
+    // compressed bytes), else append a new [len][bytes] record to the pool.
+    uint32_t off = 0;
+    bool found = false;
+    for (size_t scan = 0; scan < poolBytes;) {
+      const size_t existingLen = poolBase[scan];
+      if (existingLen == recLen && std::memcmp(poolBase + scan + 1, rec, recLen) == 0) {
+        off = static_cast<uint32_t>(scan);
+        found = true;
+        break;
+      }
+      scan += 1 + existingLen;
+    }
+    if (!found) {
+      auto* slot = static_cast<uint8_t*>(indexArena_->alloc(1 + recLen, 1));
+      // The pool grew past the arena even after dedup, or past what a 16-bit styleOff addresses
+      // (no arena is that large today) — fall back to the index.
+      if (slot == nullptr || (poolBase != nullptr && slot - poolBase > UINT16_MAX)) {
+        indexArena_->release(block);
+        return false;
+      }
+      if (poolBase == nullptr) poolBase = slot;  // first record anchors the pool
+      off = static_cast<uint32_t>(slot - poolBase);
+      slot[0] = static_cast<uint8_t>(recLen);
+      std::memcpy(slot + 1, rec, recLen);
+      poolBytes = static_cast<size_t>(off) + 1 + recLen;
+      ++poolCount;
+    }
+    index[i] =
+        ResidentEntry{selectorHash(std::string_view(selectorBuf, selectorLen)), static_cast<uint16_t>(off), order};
+  }
+  // Sort by hash so lookupRules can binary-search, matching the on-disk index ordering.
+  sortByHash(index, count);
   indexArena_->commit(block);
-  cachedRuleCount_ = ruleCount;
-  totalSelectorCandidates_ = totalCandidates;
-  unsupportedSelectorSkips_ = unsupportedSkips;
-  cacheIndexLoaded_ = true;
+  run.count = count;
+  run.styleCount = poolCount;
+  run.poolBytes = static_cast<uint32_t>(poolBytes);
+  run.resident = index;
+  run.stylePool = poolBase;
   LOG_DBG("CSS", "Loaded CSS RESIDENT in arena: %u selectors -> %u distinct styles, %u index + %u pool bytes",
-          static_cast<unsigned>(ruleCount), static_cast<unsigned>(poolCount),
-          static_cast<unsigned>(static_cast<size_t>(ruleCount) * sizeof(ResidentEntry)),
-          static_cast<unsigned>(poolBytes));
+          static_cast<unsigned>(count), static_cast<unsigned>(poolCount),
+          static_cast<unsigned>(static_cast<size_t>(count) * sizeof(ResidentEntry)), static_cast<unsigned>(poolBytes));
   return true;
 }
 
-// Forget the current ruleset view — heap vector or either arena layout — and reset the
+// Forget the current ruleset view — on the heap or either arena layout — and reset the
 // loaded flag so ensureCacheIndexLoaded() reloads. Arena memory is owned by the arena
 // (reset per build), so we only drop the non-owning pointers here.
 void CssParser::dropIndex() const {
-  // swap, not clear(): clear() keeps the capacity, and the index is up to MAX_RULES x 8 B.
-  std::vector<SelectorEntry>().swap(cacheRuleOffsets_);
-  arenaResident_ = nullptr;
-  arenaStylePool_ = nullptr;
-  arenaStyleCount_ = 0;
-  arenaPoolBytes_ = 0;
-  arenaIndex_ = nullptr;
+  own_ = RuleRun{};
+  late_ = RuleRun{};
   complexHeap_.reset();
   complexArena_ = nullptr;
   complexBytes_ = 0;
   complexCapacity_ = 0;
   freeSheetTable();
   cacheIndexLoaded_ = false;
-  cachedRuleCount_ = 0;
 }
 
 CssParser::ResidentFootprint CssParser::getResidentFootprint() const {
   ResidentFootprint f;
-  if (arenaResident_ == nullptr) return f;  // only the RESIDENT layout has a pooled footprint
-  f.ruleCount = static_cast<uint16_t>(cachedRuleCount_);
-  f.distinctStyles = arenaStyleCount_;
-  f.indexBytes = static_cast<uint32_t>(cachedRuleCount_) * sizeof(ResidentEntry);
-  f.poolBytes = arenaPoolBytes_;
+  if (!isArenaResident()) return f;  // only the RESIDENT layout has a pooled footprint
+  f.ruleCount = static_cast<uint16_t>(own_.count + late_.count);
+  f.distinctStyles = static_cast<uint16_t>(own_.styleCount + late_.styleCount);
+  f.indexBytes = static_cast<uint32_t>(f.ruleCount) * sizeof(ResidentEntry);
+  f.poolBytes = own_.poolBytes + late_.poolBytes;
   return f;
 }
 
@@ -3822,11 +3890,11 @@ CssStyle CssParser::resolve(const std::string& tagName, const std::string& class
       // harmless: say so rather than warning about missing styles that cannot happen.
       LOG_DBG("CSS", "Low heap (%u bytes) below %s floor (%u), skipping disk CSS lookups (%s)", freeHeap,
               leanResolve_ ? "LEAN" : "full", static_cast<unsigned>(resolveHeapFloor()),
-              arenaResident_ ? "harmless: ruleset is arena-resident" : "styles may be missing");
+              isArenaResident() ? "harmless: ruleset is arena-resident" : "styles may be missing");
     }
     // Nothing is missed where there is nothing to look up: no rules cache, or one of a book without rules (every text
     // file). Counted, it had the reader lay such a chapter out again. Rules that are only not loaded are missed.
-    const bool noRules = cacheMissing_ || (cacheIndexLoaded_ && cachedRuleCount_ == 0);
+    const bool noRules = cacheMissing_ || (cacheIndexLoaded_ && own_.count + late_.count == 0);
     if (!noRules) resolveStats_.lowHeapSkips++;
   }
   // Every matching rule is merged in ranked by specificity, then stylesheet order, so the
@@ -4056,14 +4124,15 @@ void CssParser::parseFontFace(const std::string_view declarations) {
       best = url;
     }
   }
-  const size_t hrefLen = stylesheetDir_.size() + best.size();
+  const std::string folder = sheetFolderAddress();
+  const size_t hrefLen = folder.size() + best.size();
   if (best.empty() || hrefLen > MAX_FONT_FACE_TEXT) return;
   const char head[] = {static_cast<char>(weight), static_cast<char>(weight >> 8), static_cast<char>(italic),
                        static_cast<char>(family.size())};
   fontFaces_.append(head, sizeof(head));
   fontFaces_.append(family.data(), family.size());
   fontFaces_ += static_cast<char>(hrefLen);
-  fontFaces_ += stylesheetDir_;
+  fontFaces_ += folder;
   fontFaces_.append(best.data(), best.size());
   ++fontFaceCount_;
 }
@@ -4113,11 +4182,47 @@ bool CssParser::nextFontFace(std::string_view& records, FontFace& face) {
   return true;
 }
 
-void CssParser::setStylesheetPath(const std::string& sheetPathInEpub) {
+std::string CssParser::sheetFolderAddress() const {
+  std::string address;
+  address.reserve(stylesheetDir_.size());
+  for (const char c : stylesheetDir_) {
+    if (c == '%') {
+      address += "%25";
+    } else {
+      address += c;
+    }
+  }
+  return address;
+}
+
+void CssParser::setStylesheetPath(const std::string& sheetPathInEpub, const SheetPlace* const place) {
   const size_t slash = sheetPathInEpub.rfind('/');
   stylesheetDir_ = slash == std::string::npos ? std::string() : sheetPathInEpub.substr(0, slash + 1);
+  if (place != nullptr) {
+    resumeRuleOrder_ = nextRuleOrder_;
+    nextRuleOrder_ = place->firstOrder;
+    lastRuleOrder_ = place->endOrder - 1;
+    currentSheet_ = place->sheet;
+    if (lateSheets_ == 0) firstLateRule_ = static_cast<uint16_t>(stagedRules_.size());
+    lateSheets_ |= uint64_t{1} << place->sheet;
+    --placesToRead_;
+  } else {
+    beginSheetRange(sheetPathHash(sheetPathInEpub));
+  }
   sheetFirstOrder_ = nextRuleOrder_;
+  sheetFirstRule_ = static_cast<uint16_t>(stagedRules_.size());
+}
+
+CssParser::SheetPlace CssParser::keepPlaceForStylesheet(const std::string& sheetPathInEpub) {
   beginSheetRange(sheetPathHash(sheetPathInEpub));
+  ++placesToRead_;
+  SheetPlace place;
+  // The last orders tie, as nextRuleOrder_ says, and then there is no table of the sheets either (writeSheetTable).
+  place.firstOrder = std::min<uint16_t>(nextRuleOrder_, UINT16_MAX - KEPT_ORDERS);
+  nextRuleOrder_ = place.firstOrder + KEPT_ORDERS;
+  place.endOrder = nextRuleOrder_;
+  place.sheet = currentSheet_;
+  return place;
 }
 
 // --- The sheet table (see CssParser.h, sheetRanges) ---
@@ -4159,16 +4264,9 @@ bool CssParser::resolveStylesheetHref(const std::string_view baseDir, std::strin
       href.substr(0, 2) == "//") {
     return false;
   }
-  std::string joined;
-  if (href.front() == '/') {
-    while (!href.empty() && href.front() == '/') href.remove_prefix(1);
-  } else {
-    joined.assign(baseDir);
-  }
-  joined.append(href);
-  FsHelpers::decodeUriEscapes(joined, out);  // as the manifest's hrefs are (ContentOpfParser)
-  FsHelpers::normalisePath(out, joined);
-  out.swap(joined);
+  const bool fromRoot = href.front() == '/';
+  while (!href.empty() && href.front() == '/') href.remove_prefix(1);
+  out = FsHelpers::bookPathOf(fromRoot ? std::string_view{} : baseDir, href);
   return !out.empty();
 }
 
@@ -4183,12 +4281,14 @@ void CssParser::beginSheetRange(const uint32_t pathHash) {
               MAX_SHEETS);
       sheetRanges_[MAX_SHEETS - 1].pathHash = kFoldedSheets;
     }
+    currentSheet_ = MAX_SHEETS - 1;
     return;
   }
   if (!growSheetArray(sheetRanges_, sheetCapacity_, sheetCount_, MAX_SHEETS)) {
     loseSheetTableToHeap();
     return;
   }
+  currentSheet_ = sheetCount_;
   sheetRanges_[sheetCount_++] = SheetRange{pathHash, nextRuleOrder_, nextRuleOrder_};
 }
 
@@ -4218,7 +4318,7 @@ bool CssParser::noteImport(const std::string_view prelude) {
   }
   std::string path;
   if (!resolveStylesheetHref(stylesheetDir_, href, path)) return true;
-  const SheetImport edge{sheetPathHash(path), static_cast<uint8_t>(sheetCount_ - 1)};
+  const SheetImport edge{sheetPathHash(path), currentSheet_};
   for (uint8_t i = 0; i < importCount_; ++i) {
     if (sheetImports_[i].importer == edge.importer && sheetImports_[i].importedHash == edge.importedHash) return true;
   }
@@ -4426,15 +4526,22 @@ void CssParser::recordBackgroundImage(const std::string_view selectorGroup, cons
     if (key.empty() || key.size() > MAX_SELECTOR_LENGTH || !isSelectorUsableByResolver(key)) continue;
     auto existing = std::find_if(backgroundImages_.begin(), backgroundImages_.end(),
                                  [&](const BackgroundImageRule& r) { return r.selector == key; });
+    // The later rule wins, a `none` included, and takes the later place: the list is kept in
+    // stylesheet order, which settles ties between selectors in backgroundImageFor. The later is not
+    // always the one read later (SheetPlace).
     if (existing != backgroundImages_.end()) {
-      // The later rule wins, a `none` included, and takes the later place: the list is kept in
-      // stylesheet order, which settles ties between selectors in backgroundImageFor.
-      BackgroundImageRule redeclared{std::move(existing->selector), path};
+      if (existing->order > nextRuleOrder_) continue;
       backgroundImages_.erase(existing);
-      backgroundImages_.push_back(std::move(redeclared));
-    } else if (!path.empty() && backgroundImages_.size() < MAX_BACKGROUND_IMAGE_RULES) {
-      backgroundImages_.push_back({key, path});
+    } else if (path.empty() && placesToRead_ == 0) {
+      continue;  // no rule before it has a picture, and none will come
+    } else if (std::count_if(backgroundImages_.begin(), backgroundImages_.end(), [&](const BackgroundImageRule& r) {
+                 return r.path.empty() == path.empty();
+               }) >= static_cast<std::ptrdiff_t>(MAX_BACKGROUND_IMAGE_RULES)) {
+      continue;
     }
+    const auto behind = std::find_if(backgroundImages_.begin(), backgroundImages_.end(),
+                                     [&](const BackgroundImageRule& r) { return r.order > nextRuleOrder_; });
+    backgroundImages_.insert(behind, {key, path, nextRuleOrder_});
   }
 }
 
@@ -4574,8 +4681,7 @@ bool CssParser::saveToCache() const {
   const uint32_t recordsEnd = file.position();
 
   // Sort and patch the index placeholder at position 11.
-  std::sort(indexEntries.begin(), indexEntries.end(),
-            [](const SelectorEntry& a, const SelectorEntry& b) { return a.hash < b.hash; });
+  sortByHash(indexEntries.data(), indexEntries.size());
   file.seek(CssParser::CSS_CACHE_HEADER_BYTES + complexBytes_);
   for (const auto& entry : indexEntries) {
     file.write(reinterpret_cast<const uint8_t*>(&entry), sizeof(entry));
@@ -4596,10 +4702,11 @@ bool CssParser::saveToCache() const {
   return true;
 }
 
-bool CssParser::loadFromCache() {
+bool CssParser::loadFromCache(const LateRules late) {
   if (cachePath.empty()) {
     return false;
   }
+  lateRulesWanted_ = late == LateRules::All;
 
   // A build starts here: it resolves against every sheet until it is scoped (scopeToSheets).
   scopedSheets_ = 0;
@@ -4612,12 +4719,8 @@ bool CssParser::loadFromCache() {
   // Arena mode: any view from a previous build points into an arena that has since been reset,
   // so force a fresh load into the current arena. Heap mode: if clearCaches() retained the disk
   // index, ensureCacheIndexLoaded() short-circuits — don't evict it here.
-  if (indexArena_) {
-    dropIndex();
-  } else if (!cacheIndexLoaded_) {
-    cacheRuleOffsets_.clear();
-    cachedRuleCount_ = 0;
-  }
+  // One kept without the late rules is not what a load of All asks for.
+  if (indexArena_ != nullptr || (lateRulesWanted_ && late_.count < lateRuleCount_)) dropIndex();
   const bool indexKept = cacheIndexLoaded_;
 
   if (!ensureCacheIndexLoaded()) {
@@ -4627,7 +4730,7 @@ bool CssParser::loadFromCache() {
   // has room. A fresh load has just asked.
   if (indexKept && sheetTableRefused_) retrySheetTable();
 
-  LOG_DBG("CSS", "Loaded %u rules from cache index", static_cast<unsigned>(cachedRuleCount_));
+  LOG_DBG("CSS", "Loaded %zu rules from cache index", ruleCount());
   return true;
 }
 
@@ -4635,7 +4738,7 @@ void CssParser::retrySheetTable() const {
   FsFile file;
   if (!Storage.openFileForRead("CSS", cachePath + rulesCache, file)) return;
   // Where the index loaded with it ends (ensureCacheIndexLoaded), which the table must not reach below.
-  const size_t indexEnd = CSS_CACHE_HEADER_BYTES + complexBytes_ + cachedRuleCount_ * sizeof(SelectorEntry);
+  const size_t indexEnd = CSS_CACHE_HEADER_BYTES + complexBytes_ + fileRuleCount_ * sizeof(SelectorEntry);
   const SheetTableLoad load = loadSheetTable(file, indexEnd);
   file.close();
   if (load == SheetTableLoad::Loaded) {

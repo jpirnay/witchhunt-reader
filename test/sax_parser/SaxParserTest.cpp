@@ -222,6 +222,144 @@ TEST(SaxParser, HtmlEntitySpanningChunks) {
   EXPECT_TRUE(sawEntity) << "cross-chunk &nbsp; not delivered to defaultCb";
 }
 
+namespace {
+// What the callbacks of one parse get, as one line: <name attribute=[value]>text{what defaultCb got}</name>.
+struct Line {
+  std::string out;
+  static void onStart(void* ud, const char* name, const char** atts) {
+    std::string& out = static_cast<Line*>(ud)->out;
+    out += "<" + std::string(name);
+    for (; atts[0] != nullptr; atts += 2) out += " " + std::string(atts[0]) + "=[" + atts[1] + "]";
+    out += ">";
+  }
+  static void onEnd(void* ud, const char* name) { static_cast<Line*>(ud)->out += "</" + std::string(name) + ">"; }
+  static void onChar(void* ud, const char* s, const int len) { static_cast<Line*>(ud)->out.append(s, len); }
+  static void onDefault(void* ud, const char* s, const int len) {
+    static_cast<Line*>(ud)->out += "{" + std::string(s, len) + "}";
+  }
+};
+
+// `resolves`: with a defaultCb, as the chapters' parser has one; the parsers of the contents and the OPF have none.
+std::string lineOf(const std::string& doc, const bool resolves) {
+  Line line;
+  SaxParser p;
+  if (!p.init(&line, Line::onStart, Line::onEnd, Line::onChar, resolves ? Line::onDefault : nullptr, resolves)) {
+    return "no parser";
+  }
+  if (!p.feed(reinterpret_cast<const uint8_t*>(doc.data()), doc.size()) || !p.finalize()) line.out += "!error";
+  return line.out;
+}
+}  // namespace
+
+// The start of the tag was reported at the entity, with the attributes read so far, and the entity itself as text.
+TEST(SaxParser, AnEntityInAnAttributeIsPartOfItsValue) {
+  for (const bool resolves : {true, false}) {
+    EXPECT_EQ(lineOf("<p><img alt=\"Caf&eacute; &ldquo;A&rdquo;\" src=\"x.jpg\"/>b</p>", resolves),
+              "<p><img alt=[Caf\xC3\xA9 \xE2\x80\x9C"
+              "A\xE2\x80\x9D] src=[x.jpg]></img>b</p>");
+    EXPECT_EQ(lineOf("<p><a title='a&nbsp;b' href='n.html#e1'>1</a></p>", resolves),
+              "<p><a title=[a\xC2\xA0"
+              "b] href=[n.html#e1]>1</a></p>");
+    // The five of XML and numbers, as before.
+    EXPECT_EQ(lineOf("<a t=\"&lt;&amp;&quot;&#233;&#x4E2D;\" h=\"1\">x</a>", resolves),
+              "<a t=[<&\"\xC3\xA9\xE4\xB8\xAD] h=[1]>x</a>");
+  }
+}
+
+// A value is kept up to some length. One with entities is cut where the same value with the characters themselves is,
+// and what stands behind it is not lost.
+TEST(SaxParser, AnEntityAtTheCutOfALongValueIsCutLikeItsCharacter) {
+  for (const size_t limit : {383, 2295}) {
+    for (size_t before = limit - 8; before <= limit + 2; ++before) {
+      const std::string start = "<a title=\"" + std::string(before, 't');
+      const std::string end = "\" href=\"n.html\" id=\"i\">x</a>";
+      const std::string twin = lineOf(start + "\xC3\xA9\xE2\x80\xA6&amp;foo;&amp;\xE4\xB8\xAD" + end, true);
+      EXPECT_EQ(lineOf(start + "&eacute;&hellip;&foo;&&#x4E2D;" + end, true), twin) << before;
+      EXPECT_NE(twin.find(" href=[n.html] id=[i]>x</a>"), std::string::npos) << before;
+    }
+  }
+}
+
+TEST(SaxParser, AnEntityNobodyKnowsStaysAsItIsWritten) {
+  EXPECT_EQ(lineOf("<p><a title=\"&foo;\" href=\"h\">t</a>&foo;</p>", true),
+            "<p><a title=[&foo;] href=[h]>t</a>{&foo;}</p>");
+  EXPECT_EQ(lineOf("<p><a title=\"&foo;\" href=\"h\">t</a>&foo;</p>", false),
+            "<p><a title=[&foo;] href=[h]>t</a>&foo;</p>");
+}
+
+// It ended the parse, and with it the contents list or the chapter.
+TEST(SaxParser, AnAmpersandThatBeginsNoEntityIsOne) {
+  for (const bool resolves : {true, false}) {
+    EXPECT_EQ(lineOf("<p><a href=\"a?b=1&c=2&d\" id=\"i\">Q&A, AT&T & more && &</a>x</p>", resolves),
+              "<p><a href=[a?b=1&c=2&d] id=[i]>Q&A, AT&T & more && &</a>x</p>");
+    EXPECT_EQ(lineOf("<p>a&&amp;b&&#65;</p>", resolves), "<p>a&&b&A</p>");
+    // Longer than any name.
+    EXPECT_EQ(lineOf("<p>&" + std::string(40, 'n') + "; b</p>", resolves), "<p>&" + std::string(40, 'n') + "; b</p>");
+  }
+}
+
+// Each of these ended the parse. U+E000 to U+E7FD are characters: fonts keep signs of their own there.
+TEST(SaxParser, ANumberIsReadHoweverItIsWritten) {
+  for (const bool resolves : {true, false}) {
+    EXPECT_EQ(lineOf("<p t=\"&#xE000;\">&#xE001;&#59389;</p>", resolves),
+              "<p t=[\xEE\x80\x80]>\xEE\x80\x81\xEE\x9F\xBD</p>");
+    EXPECT_EQ(lineOf("<p>&#x0001F600;&#00000233;&#XE9;&#x10FFFD;</p>", resolves),
+              "<p>\xF0\x9F\x98\x80\xC3\xA9\xC3\xA9\xF4\x8F\xBF\xBD</p>");
+    EXPECT_EQ(lineOf("<p>&#60;&#x26;&#0065;</p>", resolves), "<p><&A</p>");
+    // No characters: U+FFFD, as in a browser.
+    EXPECT_EQ(lineOf("<p>&#0;-&#xD83D;-&#x110000;-&#99999999999999999;</p>", resolves),
+              "<p>\xEF\xBF\xBD-\xEF\xBF\xBD-\xEF\xBF\xBD-\xEF\xBF\xBD</p>");
+    // Numbers of a Windows PC's characters, as HTML reads them. 129 is none there.
+    EXPECT_EQ(lineOf("<p>&#147;It&#146;s&#x94; &#151; &#128;5&#133; &#0159;&#160;&#129;</p>", resolves),
+              "<p>\xE2\x80\x9CIt\xE2\x80\x99s\xE2\x80\x9D \xE2\x80\x94 \xE2\x82\xAC"
+              "5\xE2\x80\xA6 \xC5\xB8\xC2\xA0\xC2\x81</p>");
+    // No numbers.
+    EXPECT_EQ(lineOf("<p>&#; &#x; &#12a; &#xyz; &#5</p>", resolves), "<p>&#; &#x; &#12a; &#xyz; &#5</p>");
+  }
+}
+
+TEST(SaxParser, AParserWithoutAResolverReadsEntitiesInText) {
+  EXPECT_EQ(lineOf("<text>Caf&eacute;&nbsp;1 &mdash; 2</text>", false),
+            "<text>Caf\xC3\xA9\xC2\xA0"
+            "1 \xE2\x80\x94 2</text>");
+}
+
+// In a comment or a CDATA section they are not entities. They reached defaultCb, which put them on the page.
+TEST(SaxParser, EntitiesInCommentsAndCdataAreLeftAlone) {
+  for (const bool resolves : {true, false}) {
+    EXPECT_EQ(lineOf("<!-- &nbsp; & --><p>a<!-- &eacute; &foo; R&D --><![CDATA[ &nbsp; & x ]]>b</p>", resolves),
+              "<p>a &nbsp; & x b</p>");
+  }
+}
+
+// Between attributes and around the document they mean nothing. The attributes behind one stay.
+TEST(SaxParser, AnEntityWhereNoneCanStandIsPassedOver) {
+  EXPECT_EQ(lineOf("&nbsp;<p>a</p>&nbsp;", true), "<p>a</p>");
+  EXPECT_EQ(lineOf("<p id=\"1\" &nbsp; class=\"c\">a</p>", true), "<p id=[1] class=[c]>a</p>");
+}
+
+// A search shows where in the book a hit is by these bytes, and a font probe ends after so many of them.
+TEST(SaxParser, EntitiesDoNotShiftTheBytePosition) {
+  const std::string before = "<a t=\"&eacute;&foo;&\">&amp; &nbsp; &hellip; &#233; & c";
+  const std::string doc = before + "<b>x</b></a>";
+  for (const bool resolves : {true, false}) {
+    struct Where {
+      SaxParser p;
+      uint32_t atB = 0;
+    } w;
+    ASSERT_TRUE(w.p.init(
+        &w,
+        [](void* ud, const char* name, const char**) {
+          auto* where = static_cast<Where*>(ud);
+          if (name[0] == 'b') where->atB = where->p.byteOffset();
+        },
+        [](void*, const char*) {}, nullptr, resolves ? [](void*, const char*, int) {} : nullptr));
+    ASSERT_TRUE(w.p.feed(reinterpret_cast<const uint8_t*>(doc.data()), doc.size()));
+    ASSERT_TRUE(w.p.finalize());
+    EXPECT_EQ(w.atB, before.size() + strlen("<b>x"));  // reported with the byte after the tag
+  }
+}
+
 TEST(SaxParser, XmlBuiltinEntitiesPassThrough) {
   // XML built-ins must still be expanded by yxml (not routed to defaultCb).
   const char* xml = "<r>&amp;&lt;&gt;&quot;&apos;</r>";
@@ -272,22 +410,120 @@ TEST(SaxParser, TruncationFlagsClearForWellSizedDoc) {
   EXPECT_EQ(p.truncationFlags(), 0u);
 }
 
+// The attributes of a document's first element, and what the parser says was cut.
+struct FirstTag {
+  std::vector<std::pair<std::string, std::string>> atts;
+  uint32_t cut = 0;
+
+  explicit FirstTag(const std::string& xml, const size_t step = std::string::npos, const bool html = false) {
+    SaxParser p;
+    if (!p.init(this, onStart, [](void*, const char*) {}, nullptr, nullptr, html)) return;
+    for (size_t i = 0; i < xml.size(); i += std::min(step, xml.size() - i)) {
+      const size_t n = std::min(step, xml.size() - i);
+      EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(xml.data()) + i, n));
+    }
+    EXPECT_TRUE(p.finalize());
+    cut = p.truncationFlags();
+  }
+
+  [[nodiscard]] std::string operator[](const std::string& name) const {
+    for (const auto& [n, v] : atts) {
+      if (n == name) return v;
+    }
+    return "(none)";
+  }
+
+  static void onStart(void* ud, const char*, const char** atts) {
+    auto& self = *static_cast<FirstTag*>(ud);
+    if (!self.atts.empty()) return;
+    for (int i = 0; atts[i]; i += 2) self.atts.emplace_back(atts[i], atts[i + 1]);
+  }
+};
+
 TEST(SaxParser, TruncationFlagsReportMaxAttrs) {
-  // 13 attributes — one more than kMaxAttrs (12). The 13th is dropped and the
-  // overflow is recorded so callers can log it.
-  const char* xml =
-      "<e a1='1' a2='2' a3='3' a4='4' a5='5' a6='6' a7='7' a8='8' a9='9' "
-      "a10='10' a11='11' a12='12' a13='13'/>";
+  // 17 attributes, one more than kMaxAttrs (16): the last one is dropped, and the flag says so.
+  std::string xml = "<e";
+  for (int i = 1; i <= 17; ++i) xml += " a" + std::to_string(i) + "='" + std::to_string(i) + "'";
+  const FirstTag tag(xml + "/>");
+  EXPECT_EQ(tag.atts.size(), 16u);
+  EXPECT_EQ(tag["a16"], "16");
+  EXPECT_EQ(tag.cut, SaxParser::kTruncMaxAttrs);
+}
 
-  Collector c;
-  SaxParser p;
-  ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar));
+// A file name in a book is percent-encoded: 9 bytes a Chinese character, 6 a Cyrillic letter. Cut at 383 bytes, it
+// named no file of the book, and the chapter did not open.
+TEST(SaxParser, ALongFileNameIsNotCut) {
+  std::string name;
+  while (name.size() < 255 * 9) name += "%E4%B8%AD";
+  const std::string xml = "<item id='c1' href='" + name + "' media-type='application/xhtml+xml'/>";
+  for (const size_t step : {std::string::npos, size_t{1}, size_t{100}}) {
+    const FirstTag tag(xml, step);
+    EXPECT_EQ(tag["id"], "c1");
+    EXPECT_EQ(tag["href"], name) << "in steps of " << step;
+    EXPECT_EQ(tag["media-type"], "application/xhtml+xml");
+    EXPECT_EQ(tag.cut, 0u);
+  }
+}
 
-  const auto* bytes = reinterpret_cast<const uint8_t*>(xml);
-  ASSERT_TRUE(p.feed(bytes, strlen(xml)));
-  ASSERT_TRUE(p.finalize());
+// Only an address may be longer than 383 bytes. The chapter parser copies the others into strings and keeps the styles
+// and classes it has seen, so what they can take has to stay as small as it was.
+TEST(SaxParser, OnlyAnAddressMayBeLong) {
+  const std::string blob(6000, 'x');
+  for (const char* const name : {"src", "href", "xlink:href", "full-path", "URI", "template"}) {
+    const FirstTag tag("<e " + std::string(name) + "='" + blob + "'/>");
+    EXPECT_EQ(tag[name], blob.substr(0, 255 * 9)) << name;
+    EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+  }
+  for (const char* const name : {"style", "class", "id", "title", "alt", "aria-label", "content", "srcset"}) {
+    const FirstTag tag("<e " + std::string(name) + "='" + blob + "'/>");
+    EXPECT_EQ(tag[name], blob.substr(0, 383)) << name;
+    EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+  }
+}
 
-  EXPECT_TRUE(p.truncationFlags() & SaxParser::kTruncMaxAttrs);
+// What an address takes beyond its share leaves enough for the attributes after it.
+TEST(SaxParser, OverlongValuesAreCutAndLeaveTheOthersWhole) {
+  const std::string blob(6000, 'x');
+  const std::string share(383, 'y');
+  const FirstTag tag("<image href='" + blob + "' style='" + blob + "' xlink:href='" + share + "' alt='" + share +
+                     "' class='c' id='i'/>");
+  EXPECT_EQ(tag["href"], blob.substr(0, 255 * 9));
+  EXPECT_EQ(tag["style"], blob.substr(0, 383));
+  EXPECT_EQ(tag["xlink:href"], share);
+  EXPECT_EQ(tag["alt"], share);
+  EXPECT_EQ(tag["class"], "c");
+  EXPECT_EQ(tag["id"], "i");
+  EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+}
+
+// As many values as there are places, each far too long: every name arrives, every value is the start of its own.
+TEST(SaxParser, ATagThatFillsTheTableStaysInIt) {
+  std::vector<std::string> names = {"src", "href", "xlink:href", "full-path", "URI", "template"};
+  while (names.size() < 16) names.push_back("a" + std::to_string(names.size()));
+  std::string xml = "<e";
+  for (int i = 0; i < 16; ++i) xml += " " + names[i] + "='" + std::string(5000, static_cast<char>('a' + i)) + "'";
+  const FirstTag tag(xml + "/>");
+  ASSERT_EQ(tag.atts.size(), 16u);
+  for (int i = 0; i < 16; ++i) {
+    const std::string& v = tag.atts[i].second;
+    EXPECT_EQ(tag.atts[i].first, names[i]);
+    EXPECT_EQ(v, std::string(v.size(), static_cast<char>('a' + i)));
+  }
+  EXPECT_EQ(tag.cut, SaxParser::kTruncAttrValue);
+}
+
+// A page saved from the web can have a dozen data- attributes before a picture's address. Nothing here reads them.
+TEST(SaxParser, DataAttributesTakeNoPlace) {
+  std::string xml = "<img";
+  for (int i = 0; i < 20; ++i) xml += " data-a" + std::to_string(i) + "='" + std::string(500, 'd') + "'";
+  xml += " src='p.jpg' aria-label='A picture' DATA-LAST='1' alt='words'/>";
+  for (const size_t step : {std::string::npos, size_t{1}, size_t{7}}) {
+    const FirstTag tag(xml, step, /*html=*/true);
+    const std::vector<std::pair<std::string, std::string>> kept = {
+        {"src", "p.jpg"}, {"aria-label", "A picture"}, {"alt", "words"}};
+    EXPECT_EQ(tag.atts, kept) << "in steps of " << step;
+    EXPECT_EQ(tag.cut, 0u) << "nothing that anyone reads was cut";
+  }
 }
 
 // Nesting past kMaxDepth (64) flattens the tree instead of shifting it. Before this, the 65th
@@ -775,6 +1011,45 @@ TEST(SaxParser, TextBeforeAnErrorIsReported) {
   std::string text;
   for (const Event& e : c.events) text += e.text;
   EXPECT_EQ("onetwo words", text);
+}
+
+// So is a start tag read to its '>': it is held back until the next token, and an error or the end of the file came
+// instead. A tag the error is in is none yet: its attributes may be cut short.
+TEST(SaxParser, AStartTagBeforeAnErrorOrTheEndIsReported) {
+  const auto onStart = [](void* ud, const char* name, const char** atts) {
+    std::string& out = *static_cast<std::string*>(ud);
+    out += name;
+    for (size_t i = 0; atts[i]; i += 2) out += std::string(" ") + atts[i] + "=" + atts[i + 1];
+    out += ";";
+  };
+  const std::pair<const char*, const char*> kCases[] = {
+      {"<html><p>one</p><h2 id=\"x\"></oops>", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2 id=\"x\" ></oops>", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2></oops>", "html;p;h2;"},
+      {"<html><p>one</p><h2 id=\"x\"><$", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2 id=\"x\"><b$", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2 id=\"x\">", "html;p;h2 id=x;"},
+      {"<html><p>one</p><h2>", "html;p;h2;"},
+      {"<html><p>one</p><h2 id=\"x\"", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x\" <b>two</b>", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x\"class=\"y\">", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x\" $>", "html;p;"},
+      {"<html><p>one</p><h2 id=\"x<b>two</b>", "html;p;"},
+  };
+  for (const auto& [xml, expected] : kCases) {
+    SCOPED_TRACE(xml);
+    for (const size_t step : {strlen(xml), size_t{1}}) {
+      std::string started;
+      SaxParser p;
+      ASSERT_TRUE(p.init(&started, onStart, nullptr, nullptr, nullptr, /*htmlVoidTagRepair=*/true));
+      bool good = true;
+      for (size_t at = 0; good && at < strlen(xml); at += step) {
+        good = p.feed(reinterpret_cast<const uint8_t*>(xml) + at, step);
+      }
+      EXPECT_FALSE(good && p.finalize()) << "no whole document";
+      EXPECT_EQ(started, expected);
+    }
+  }
 }
 
 TEST(SaxParser, SiblingAfterRootCloseIsIgnoredNotParsed) {

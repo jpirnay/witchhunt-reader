@@ -6,6 +6,7 @@
 
 #include "activities/Activity.h"
 #include "activities/ListController.h"
+#include "components/ListViewport.h"
 #include "components/UiAppHost.h"
 #include "util/ButtonNavigator.h"
 
@@ -129,6 +130,12 @@ class UiListActivity : public Activity, protected UiAppHost {
   void moveSelectionTo(int index);
   // A page turn: select `row` with the screen starting at `top` (ListGrammar::page() decides both).
   void showRowPage(int row, int top);
+  // The next drawing scrolls on until `row` is on the screen too, a row below the selection that cannot be selected
+  // itself. With the RenderLock held.
+  void showRowBelow(const int row) { pageBack = {&activeNav(), row}; }
+  // The list just drawn has moved and has to be drawn again (ListViewport::moved()). For render(), a few times at most:
+  // asked only where another drawing can follow, as it moves the list's top itself.
+  bool listMoved();
 
   freeink::ui::ListNav nav;
   // Used only by the file browser's own navigateButtons() until it moves to the controller (PR 6).
@@ -163,6 +170,10 @@ class UiListActivity : public Activity, protected UiAppHost {
   // The window the last render drew (top row, rows drawn), for paging from the loop task.
   std::atomic<int> windowTop{0};
   std::atomic<int> windowDrawn{1};
+  // Under the RenderLock: set by a page turned back, or by showRowBelow(), until the list has been drawn.
+  ListViewport::PageBack pageBack;
+  // The render moved the selection with the page: loop() says so to onSelectionChanged().
+  std::atomic<bool> selectionMoved{false};
   ControllerHost controllerHost{*this};
   ListController listController;
 };

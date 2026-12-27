@@ -30,6 +30,7 @@ class BookBinIntegrityTest : public testing::Test {
 
   void TearDown() override {
     HalFile::failWritesFrom = -1;
+    HalFile::failReadIn = -1;
     std::error_code ec;
     fs::remove_all(dir_, ec);
   }
@@ -131,6 +132,34 @@ TEST_F(BookBinIntegrityTest, OneWhoseBookCannotBeOpenedIsNotKept) {
   EXPECT_FALSE(fs::exists(bookBin()));
 }
 
+// One read of the build fails, each in its turn. What it brought is a name, a chapter or a size, and book.bin is used
+// as it is on every later open: it is the same as ever, or there is none.
+TEST_F(BookBinIntegrityTest, OneMadeWithoutAFailedReadsBytesIsNotKept) {
+  BookMetadataCache cache(cacheDir_);
+  writePasses(cache, 1500);  // more spine numbers and TOC records than one read of each brings
+  ASSERT_TRUE(cache.buildBookBin(book_.path, metadata()));
+  const std::string whole = bytes();
+  int refused = 0;
+  long read = 1;
+  for (;; read++) {
+    SCOPED_TRACE(read);
+    fs::remove(bookBin());
+    HalFile::failReadIn = read;
+    const bool built = cache.buildBookBin(book_.path, metadata());
+    const bool failed = HalFile::failReadIn < 0;
+    HalFile::failReadIn = -1;
+    if (built) {
+      EXPECT_TRUE(bytes() == whole);
+    } else {
+      refused++;
+      EXPECT_FALSE(fs::exists(bookBin()));
+    }
+    if (!failed) break;  // there are not that many
+  }
+  std::printf("[ bookbin  ] %ld reads, %d of them needed\n", read - 1, refused);
+  EXPECT_GT(refused, 10);
+}
+
 // What book.bin is made from: a spine or a TOC the card took half of is a book with chapters missing.
 TEST_F(BookBinIntegrityTest, APassTheCardHasNoRoomForFails) {
   {
@@ -163,6 +192,32 @@ TEST_F(BookBinIntegrityTest, APassWithOneRefusedWriteFails) {
   HalFile::failWritesFrom = -1;
   for (const std::string& href : book_.spineHrefs) cache.createSpineEntry(href);
   EXPECT_FALSE(cache.endContentOpfPass());
+}
+
+// One screen shows the description, and the book is open for hours: it stays on the card until it is asked for.
+TEST_F(BookBinIntegrityTest, TheDescriptionIsReadWhenItIsAskedFor) {
+  const std::string text = std::string(4000, 'd') + "end";
+  {
+    BookMetadataCache cache(cacheDir_);
+    writePasses(cache, 4);
+    BookMetadataCache::BookMetadata m = metadata();
+    m.description = text;
+    m.pageProgression = PageProgression::Rtl;  // the field behind it
+    ASSERT_TRUE(cache.buildBookBin(book_.path, m));
+  }
+  BookMetadataCache cache(cacheDir_);
+  EXPECT_EQ(cache.readDescription(), "") << "nothing loaded";
+  ASSERT_TRUE(cache.load());
+  EXPECT_TRUE(cache.coreMetadata.description.empty());
+  EXPECT_EQ(cache.coreMetadata.pageProgression, PageProgression::Rtl);
+  EXPECT_EQ(cache.readDescription(), text);
+  EXPECT_EQ(cache.getTocEntry(3).title, "Chapter 3") << "the open book's own reads go on where they were";
+
+  std::error_code ec;
+  fs::remove(bookBin(), ec);
+  if (!ec) {
+    EXPECT_EQ(cache.readDescription(), "");
+  }
 }
 
 }  // namespace

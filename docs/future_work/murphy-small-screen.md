@@ -130,3 +130,11 @@ bookmarks: `useWeather` and every `show*OnHome` default to 1 (`CrossPointSetting
 | S2 | `BaseTheme::drawStatusBar` | `titleMarginLeft/Right = cluster + 30` | P defaults: left cluster 53 + 30, right cluster 71 + 30, leaves 230-83-101 = 46 px, about 7 chars of chapter title. With a left clock (+40) about 6 px, so the title is reduced to an ellipsis. No overlap, it truncates cleanly. | Local: drop the 30 on compact |
 | S1 | `QrDisplayActivity::render`, `QrUtils::drawQrCode` | `px = max(1, maxDim/size)` | L: bounds height 103. A payload above about version 21 (over 101 modules) is forced to 1 px and exceeds the bounds: it overlaps the header and is clipped at the bottom, so it will not scan. P: bounds 200, fits up to version 40 at 1 px; dense codes at 1 px are probably unscannable (S3). | Local: refuse or truncate payload so `size <= maxDim` |
 | S3 | `screenMarginHorizontal` in `SettingsList.h` | `{SCREEN_MARGIN_MIN, SCREEN_MARGIN_MAX, SCREEN_MARGIN_STEP}` = `{5, 40, 5}` (`CrossPointSettings.h`) | At 40 the column is 160 px: 10 chars at 14 pt. | Murphy: cap at 20 |
+
+## A value on its own line although it would fit beside its label
+
+Planned for: 2.61. A settings row whose label fits only in the smaller font keeps its value on a line of its own, also
+where label and value would fit beside each other in the smaller font. Seen on the Murphy.
+
+- Where: the SDK's list row, where it goes down to `fitFont`.
+- Next step: measure label and value again with the smaller font before the value gets its own line.

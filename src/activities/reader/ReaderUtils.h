@@ -1,7 +1,6 @@
 #pragma once
 
 #include <CrossPointSettings.h>
-#include <Epub/ProgressPpb.h>
 #include <GfxRenderer.h>
 #include <HalCapabilities.h>
 #include <HalTiltSensor.h>
@@ -24,12 +23,6 @@ constexpr unsigned long GO_HOME_MS = 1000;
 // per-book badge without re-loading the document: 100 on the last page only (BookEnd::pagesPercent), as EPUB.
 inline uint8_t pageProgressPercentByte(int currentPage, int totalPages) {
   return static_cast<uint8_t>(BookEnd::pagesPercent(currentPage, totalPages));
-}
-
-// Round-half-up percent of a pre-computed progress (used by EPUB, where progress is byte-weighted
-// across spine items rather than a simple page ratio).
-inline uint8_t fractionProgressPercentByte(const ProgressPpb progress) {
-  return static_cast<uint8_t>(progress.percentHalfUp());
 }
 
 // The reader's margins, Top & Bottom and Left & Right, added to the panel's viewable insets (getOrientedViewableTRBL)

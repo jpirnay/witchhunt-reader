@@ -1,0 +1,82 @@
+Subject: [PATCH] ExFatPartition: free no more and no less than asked
+
+Not from upstream SdFat: the exFAT half of what 0004 does in freeChain().
+
+A removal that a power cut had ended between the bitmap and the entry left
+a file whose clusters were free, and freeing them again failed: the file
+could never be removed or rewritten. bitmapModify() still refuses to take
+a cluster that is taken.
+
+It also does nothing for a count of 0, which it took for 2^32, and refuses
+what goes past the end of the bitmap: the first files are behind it.
+
+bitmapFind() never ended on a full card when it began at the first cluster:
+it compared the end of the search with its start only before it went back
+to the first cluster. Taking the last cluster of a card makes the first one
+the start of the next search.
+
+freeChain() stops at a cluster whose FAT entry is 0, and frees only those
+before it. The cluster can belong to a later file in one piece, about which
+the FAT says nothing.
+
+---
+--- a/src/ExFatLib/ExFatPartition.cpp
++++ b/src/ExFatLib/ExFatPartition.cpp
+@@ -63,6 +63,10 @@ Cluster_t ExFatPartition::bitmapFind(Cluster_t cluster, uint32_t count) {
+           return 1;
+         }
+         if (endAlloc >= m_clusterCount) {
++          if (start == 0) {
++            // All of them seen. The check above never holds for this start.
++            return 1;
++          }
+           endAlloc = bgnAlloc = 0;
+           i = sectorSize;
+           break;
+@@ -83,10 +87,14 @@ bool ExFatPartition::bitmapModify(Cluster_t cluster, uint32_t count,
+   uint8_t* cache;
+   uint8_t mask;
+   cluster -= 2;
+-  if ((start + count) > m_clusterCount) {
++  // Never past the end of the bitmap: what follows it is the first files.
++  if (count > m_clusterCount || start > m_clusterCount - count) {
+     DBG_FAIL_MACRO;
+     goto fail;
+   }
++  if (count == 0) {
++    return true;
++  }
+   if (value) {
+     if (start <= m_bitmapStart && m_bitmapStart < (start + count)) {
+       m_bitmapStart = (start + count) < m_clusterCount ? start + count : 0;
+@@ -108,10 +116,15 @@ bool ExFatPartition::bitmapModify(Cluster_t cluster, uint32_t count,
+     for (; i < m_bytesPerSector; i++) {
+       for (; mask; mask <<= 1) {
+         if (value == static_cast<bool>(cache[i] & mask)) {
+-          DBG_FAIL_MACRO;
+-          goto fail;
++          // A cluster to be freed that is free already: a removal that a power
++          // cut ended before the entry. One to be taken must be free.
++          if (value) {
++            DBG_FAIL_MACRO;
++            goto fail;
++          }
++        } else {
++          cache[i] ^= mask;
+         }
+-        cache[i] ^= mask;
+         if (--count == 0) {
+           return true;
+         }
+@@ -216,6 +229,11 @@ bool ExFatPartition::freeChain(Cluster_t cluster) {
+       DBG_FAIL_MACRO;
+       goto fail;
+     }
++    if (status && next == 0) {
++      // Free already: a removal that a power cut ended before the entry. Or it
++      // belongs to a later file in one piece, about which the FAT says nothing.
++      return bitmapModify(start, cluster - start, 0);
++    }
+     if (!fatPut(cluster, 0)) {
+       DBG_FAIL_MACRO;
+       goto fail;

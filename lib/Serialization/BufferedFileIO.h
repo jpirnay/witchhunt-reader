@@ -47,17 +47,23 @@ class BufferedFileReader {
   uint32_t position() const { return windowStart_ + static_cast<uint32_t>(pos_); }
 
   // Repositions the logical cursor. A target inside the current window is free (no I/O);
-  // anything else drops the window and seeks the file.
-  void seek(const uint32_t target) {
-    if (target >= windowStart_ && target <= windowStart_ + fill_) {
+  // anything else drops the window and seeks the file. False when the file did not take it: every read
+  // fails then, until a seek works.
+  bool seek(const uint32_t target) {
+    if (placed_ && target >= windowStart_ && target <= windowStart_ + fill_) {
       pos_ = target - windowStart_;
-      return;
+      return true;
     }
-    file_.seek(target);
+    placed_ = file_.seek(target);
+    if (!placed_ && target <= file_.size()) cardFailed_ = true;
     windowStart_ = target;
     pos_ = 0;
     fill_ = 0;
+    return placed_;
   }
+
+  // A read or a seek failed on the card: what came back short is not the end of the file. Stays set.
+  bool cardFailed() const { return cardFailed_; }
 
   // Reads exactly n bytes; false on a short read (logical position still advances by the
   // bytes actually consumed).
@@ -78,12 +84,15 @@ class BufferedFileReader {
       windowStart_ += static_cast<uint32_t>(fill_);
       pos_ = 0;
       fill_ = 0;
+      if (!placed_) return false;  // the file still stands where it stood before the seek that failed
       if (n >= cap_) {
         const int got = file_.read(out, n);
+        if (got < 0) cardFailed_ = true;
         if (got > 0) windowStart_ += static_cast<uint32_t>(got);
         return got == static_cast<int>(n);
       }
       const int got = file_.read(bufferBase(), cap_);
+      if (got < 0) cardFailed_ = true;
       if (got <= 0) return false;
       fill_ = static_cast<size_t>(got);
     }
@@ -138,6 +147,8 @@ class BufferedFileReader {
   size_t fill_ = 0;           // valid bytes in the buffer
   size_t pos_ = 0;            // consumed bytes in the buffer
   uint32_t windowStart_ = 0;  // file offset of the buffer's first byte
+  bool placed_ = true;        // the last seek of the file worked
+  bool cardFailed_ = false;
 };
 
 class BufferedFileWriter {
@@ -212,6 +223,9 @@ class BufferedFileWriter {
     return !refused_;
   }
 
+  // As flush() would answer, without writing: for a file that is given up.
+  bool refused() const { return refused_; }
+
   // Drops what is buffered, for a file about to be removed: the destructor's flush would write it
   // into a handle that is closed by then.
   void discard() { fill_ = 0; }
@@ -252,5 +266,16 @@ class BufferedFileWriter {
   uint32_t base_ = 0;  // file offset the buffer starts at
   bool refused_ = false;
 };
+
+// copyBytes() (Serialization.h) into a writer, among what else it is given.
+[[maybe_unused]] static bool copyBytes(FsFile& in, BufferedFileWriter& out, uint32_t bytes) {
+  uint8_t chunk[COPY_CHUNK_BYTES];
+  while (bytes > 0) {
+    const size_t want = bytes < COPY_CHUNK_BYTES ? static_cast<size_t>(bytes) : COPY_CHUNK_BYTES;
+    if (in.read(chunk, want) != static_cast<int>(want) || !out.write(chunk, want)) return false;
+    bytes -= static_cast<uint32_t>(want);
+  }
+  return true;
+}
 
 }  // namespace serialization

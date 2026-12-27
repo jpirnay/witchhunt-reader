@@ -4,7 +4,6 @@
 #include <HalStorage.h>
 
 #include <algorithm>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -27,6 +26,8 @@ class BookMetadataCache {
     std::string textReferenceHref;
     std::string series;
     std::string seriesIndex;
+    // Of a fresh OPF parse only: load() leaves it on the card (readDescription()), for one screen shows it and the book
+    // is open for hours.
     std::string description;
     PageProgression pageProgression = PageProgression::Default;  // the spine's page-progression-direction (v18)
     // Not stored in book.bin: its version would have to go up and every book be cached again. Set by
@@ -74,11 +75,17 @@ class BookMetadataCache {
  private:
   std::string cachePath;
   uint32_t lutOffset;
+  uint32_t descriptionAt_ = 0;  // in book.bin; 0 until load()
   uint16_t spineCount;
   uint16_t tocCount;
   bool tocReliable;
   bool loaded;
   bool buildMode;
+  // tocIndexForSpine's last answer for an item without an entry: a chapter can take up a long run of them. The entry
+  // their records name, its item, and the last entry of that item, or -1 while nobody has asked for it.
+  int namedToc_ = -1;
+  int namedTocSpine_ = -1;
+  int lastTocOfSpine_ = -1;
 
   FsFile bookFile;
   // Temp file handles during build
@@ -158,6 +165,7 @@ class BookMetadataCache {
   // so even moderate books (e.g. 105 spine items) take the O(n·log m) batch path instead of
   // O(n·m) per-item scans.
   static constexpr uint16_t LARGE_SPINE_THRESHOLD = 16;
+  bool spineSizesUnread_ = false;  // see spineSizesUnread()
 
   // A spine record in book.bin: the href, then BOOK_SPINE_FIXED_BYTES of cumulativeSize, tocIndex
   // and the ZIP stat, read in one call. The spine temp file's records stop after tocIndex.
@@ -224,6 +232,9 @@ class BookMetadataCache {
   // themselves.
   bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata, BuildArena* scratch = nullptr,
                     BookFormat format = BookFormat::Epub);
+  // True when the card did not give the archive's directory for some spine item: its size in the book.bin just written
+  // is 0, which places every page behind it at the wrong share of the book.
+  bool spineSizesUnread() const { return spineSizesUnread_; }
 
   // True when the spine/TOC cache file (book.bin) already exists for this cachePath,
   // i.e. load() can read it instead of rebuilding. Cheap (a single Storage.exists).
@@ -237,6 +248,8 @@ class BookMetadataCache {
 
   // Reading phase (read mode)
   bool load();
+  // The book's description, from the card; empty when it has none or cannot be read. After load().
+  std::string readDescription() const;
   SpineEntry getSpineEntry(int index);
   // The first spine item, in spine order, whose href is `target`; failing that, the first whose href
   // is `alternate` (when given); with `byFilename`, failing both, the first that names the same file
@@ -248,6 +261,10 @@ class BookMetadataCache {
   // window; -1 when there is none or every size is 0. Read mode only.
   int largestSpineIndex();
   TocEntry getTocEntry(int index);
+  // The TOC entry a spine item belongs to: the first of its own, or, without one, the last of the item before it that
+  // has any. -1 when there is none before it either. A record names the first in both cases (SpineEntry::tocIndex).
+  // Read mode only.
+  int tocIndexForSpine(int spineIndex);
   int getSpineCount() const { return spineCount; }
   int getTocCount() const { return tocCount; }
   // Build-pass only (see tocMappedCount_); 0 in read mode. Looks up the spine items of the entries

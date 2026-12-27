@@ -91,9 +91,9 @@ bool PageImage::serialize(serialization::BufferedFileWriter& out) {
   out.writePod(xPos);
   out.writePod(yPos);
   // A flags byte, and the link's hash after it when it has one: a block image costs one byte.
-  const uint8_t flags = static_cast<uint8_t>((inLine_ ? kInLine : 0) | (linkHash_ != 0 ? kLinked : 0));
+  const uint8_t flags = static_cast<uint8_t>((inLine_ ? kInLine : 0) | (linkHash() != 0 ? kLinked : 0));
   out.writePod(flags);
-  if (linkHash_ != 0) out.writePod(linkHash_);
+  if (linkHash() != 0) out.writePod(linkHash());
 
   // serialize ImageBlock
   return imageBlock->serialize(out);
@@ -275,7 +275,11 @@ std::unique_ptr<PageBox> PageBox::deserialize(serialization::BufferedFileReader&
 int PageTableFragment::cellContentHeight(const GfxRenderer& renderer, const TableCell& cell, const int fontId,
                                          const uint16_t lineHeight) {
   const CellTextEnd end = walkCellLines(renderer, cell, fontId, lineHeight, 0, [](const TextBlock&, int) {});
-  if (cell.image) return end.graphic() + cell.image->getRenderedHeight();
+  if (!cell.images.empty()) {
+    int bottom = end.graphic();
+    for (const auto& image : cell.images) bottom += image->getRenderedHeight();
+    return bottom;
+  }
   return std::max(end.nextLine, end.letters - (TABLE_CELL_PADDING - kClearAboveRowLine));
 }
 
@@ -286,6 +290,86 @@ std::array<int, MAX_TABLE_COLS + 1> PageTableFragment::columnEdges(const int dra
   return colX;
 }
 
+template <typename OnCell>
+void PageTableFragment::walkCells(const int drawX, const int drawY, OnCell&& onCell) const {
+  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(drawX);
+  int rowY = drawY;  // the line above the row, if any
+  for (const TableRow& row : rows) {
+    std::array<uint8_t, MAX_TABLE_COLS> firstCol = {};
+    size_t count = 0;
+    for (uint8_t col = 0; count < row.cells.size() && col < columnCount; ++count) {
+      firstCol[count] = col;
+      const uint8_t span = row.cells[count].colSpan ? row.cells[count].colSpan : 1;
+      col = static_cast<uint8_t>(col + std::min<uint8_t>(span, columnCount - col));
+    }
+    for (size_t k = 0; k < count; ++k) {
+      const size_t c = rtl ? count - 1 - k : k;
+      onCell(row.cells[c], colX[firstCol[c]] + TABLE_CELL_PADDING, rowY + rowLine() + TABLE_CELL_PADDING,
+             k + 1 == count);
+    }
+    rowY += rowLine() + row.height;
+  }
+}
+
+void PageTableFragment::visitContents(const GfxRenderer& renderer, const int fontId, const int xOffset,
+                                      const int yOffset, const ContentVisitor& visitor) const {
+  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y, const bool lastOfRow) {
+    int imageY = walkCellLines(renderer, cell, fontId, lineHeight, y, [&](const TextBlock& line, const int lineY) {
+                   visitor.line(visitor.ctx, line, x, lineY);
+                 }).graphic();
+    for (const auto& image : cell.images) {
+      visitor.picture(visitor.ctx, *image, x, imageY);
+      imageY += image->getRenderedHeight();
+    }
+    visitor.cellEnd(visitor.ctx, lastOfRow);
+  });
+}
+
+void Page::visitTextLines(const GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
+                          void* const ctx, const TextLineVisitor visit) const {
+  using Start = PageTextLine::Start;
+  struct Walk {
+    void* ctx;
+    TextLineVisitor visit;
+    Start next;
+    void line(const TextBlock& block, const int x, const int y) {
+      if (!block.valid()) return;
+      visit(ctx, {block, x, y, next});
+      next = Start::Follows;
+    }
+  } walk{ctx, visit, Start::Follows};
+  const PageTableFragment::ContentVisitor cells{
+      &walk, [](void* w, const TextBlock& line, const int x, const int y) { static_cast<Walk*>(w)->line(line, x, y); },
+      [](void*, const ImageBlock&, int, int) {},
+      [](void* w, const bool lastOfRow) {
+        // A cell without text leaves the row's start to the next one.
+        Start& next = static_cast<Walk*>(w)->next;
+        if (lastOfRow) {
+          next = Start::TableRow;
+        } else if (next == Start::Follows) {
+          next = Start::Cell;
+        }
+      }};
+  for (const auto& element : elements) {
+    switch (element->getTag()) {
+      case TAG_PageLine: {
+        const auto& line = static_cast<const PageLine&>(*element);
+        if (line.getBlock()) walk.line(*line.getBlock(), line.xPos + xOffset, line.yPos + yOffset);
+        break;
+      }
+      case TAG_PageTable:
+        walk.next = Start::TableRow;
+        static_cast<const PageTableFragment&>(*element).visitContents(renderer, fontId, xOffset, yOffset, cells);
+        walk.next = Start::Below;
+        break;
+      case TAG_PageImage:
+      case TAG_PageHR:
+      case TAG_PageBox:
+        break;
+    }
+  }
+}
+
 void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
   const int drawX = xPos + xOffset;
   const int drawY = yPos + yOffset;
@@ -294,10 +378,24 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
     renderer.drawRect(drawX, drawY, totalWidth, totalHeight, true);
   }
 
-  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(drawX);
+  walkCells(drawX, drawY, [&](const TableCell& cell, const int x, const int y, bool) {
+    const CellTextEnd textEnd =
+        walkCellLines(renderer, cell, fontId, lineHeight, y,
+                      [&](const TextBlock& line, const int lineY) { line.render(renderer, fontId, x, lineY); });
+    // In-cell graphics, drawn below the cell text. Always 1-bit (BW) thumbnails:
+    // the decode/cache machinery lives in ImageBlock; the BW cache is built during
+    // the warm pass and simply blitted here (and again in grayscale strip passes).
+    int imageY = textEnd.graphic();
+    for (const auto& image : cell.images) {
+      image->render(renderer, x, imageY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+      imageY += image->getRenderedHeight();
+    }
+  });
+  if (!hasBorder) return;
 
-  // Rows: text content + separators. Column separators are drawn per row rather than as full-height
-  // lines, because a colspan cell has no internal boundaries to draw. rowY: the line above the row, if any.
+  // The lines between. Column separators are drawn per row rather than as full-height
+  // lines, because a colspan cell has no internal boundaries to draw. rowY: the line above the row.
+  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(drawX);
   int rowY = drawY;
   for (size_t r = 0; r < rows.size(); r++) {
     const TableRow& row = rows[r];
@@ -307,25 +405,12 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
     uint8_t col = 0;
     for (const TableCell& cell : row.cells) {
       if (col >= columnCount) break;
-      const uint8_t span = std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col);
-      const int x = colX[col] + TABLE_CELL_PADDING;
-      const CellTextEnd textEnd =
-          walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
-                        [&](const TextBlock& line, const int y) { line.render(renderer, fontId, x, y); });
-      // In-cell graphic, drawn below the cell text. Always 1-bit (BW) thumbnails:
-      // the decode/cache machinery lives in ImageBlock; the BW cache is built during
-      // the warm pass and simply blitted here (and again in grayscale strip passes).
-      if (cell.image) {
-        cell.image->render(renderer, x, textEnd.graphic(), /*forceLoad=*/true, /*monochromeOutput=*/true);
-      }
-      col = static_cast<uint8_t>(col + span);
-      if (hasBorder && col < columnCount) {
-        renderer.drawLine(colX[col], rowY, colX[col], sepBottom, true);
-      }
+      col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col));
+      if (col < columnCount) renderer.drawLine(colX[col], rowY, colX[col], sepBottom, true);
     }
     rowY = nextRowY;
     // Draw horizontal separator between rows (skip after last row)
-    if (hasBorder && r + 1 < rows.size()) {
+    if (r + 1 < rows.size()) {
       const int sepLineWidth = row.isHeaderRow ? 2 : 1;
       renderer.drawLine(drawX, rowY, drawX + totalWidth - 1, rowY, sepLineWidth, true);
     }
@@ -335,30 +420,21 @@ void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const in
 void PageTableFragment::renderImagesGray8(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
                                           uint8_t* canvas, const uint16_t stride, Gray8Pictures& count) const {
   if (!HalDisplay::kMayLendGray8Canvas) return;  // no canvas in this build
-  const std::array<int, MAX_TABLE_COLS + 1> colX = columnEdges(xPos + xOffset);
-  int rowY = yPos + yOffset;
-  for (const TableRow& row : rows) {
-    uint8_t col = 0;
-    for (const TableCell& cell : row.cells) {
-      if (col >= columnCount) break;
-      if (cell.image) {
-        const int x = colX[col] + TABLE_CELL_PADDING;
-        const int imageY = walkCellLines(renderer, cell, fontId, lineHeight, rowY + rowLine() + TABLE_CELL_PADDING,
-                                         [](const TextBlock&, int) {})
-                               .graphic();
-        count.offered++;
-        if (cell.image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
-      }
-      col = static_cast<uint8_t>(col + std::min<uint8_t>(cell.colSpan ? cell.colSpan : 1, columnCount - col));
+  walkCells(xPos + xOffset, yPos + yOffset, [&](const TableCell& cell, const int x, const int y, bool) {
+    if (cell.images.empty()) return;
+    int imageY = walkCellLines(renderer, cell, fontId, lineHeight, y, [](const TextBlock&, int) {}).graphic();
+    for (const auto& image : cell.images) {
+      count.offered++;
+      if (image->renderGray8(renderer, x, imageY, canvas, stride)) count.inGray++;
+      imageY += image->getRenderedHeight();
     }
-    rowY += rowLine() + row.height;
-  }
+  });
 }
 
 bool PageTableFragment::hasImages() const {
   for (const auto& row : rows) {
     for (const auto& cell : row.cells) {
-      if (cell.image) return true;
+      if (!cell.images.empty()) return true;
     }
   }
   return false;
@@ -368,11 +444,12 @@ bool PageTableFragment::hasUncachedImages(const bool forceLoad, const bool monoc
                                           const bool alsoWarmGrayscale) const {
   for (const auto& row : rows) {
     for (const auto& cell : row.cells) {
-      if (!cell.image) continue;
-      if (cell.image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
-      const bool cached = monochromeOutput ? cell.image->hasPixelCache() : cell.image->hasGrayscaleCache();
-      if (!cached) return true;
-      if (alsoWarmGrayscale && monochromeOutput && !cell.image->hasGrayVariantCache()) return true;
+      for (const auto& image : cell.images) {
+        if (image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
+        const bool cached = monochromeOutput ? image->hasPixelCache() : image->hasGrayscaleCache();
+        if (!cached) return true;
+        if (alsoWarmGrayscale && monochromeOutput && !image->hasGrayVariantCache()) return true;
+      }
     }
   }
   return false;
@@ -382,23 +459,24 @@ bool PageTableFragment::warmCellImages(GfxRenderer& renderer, const bool forceLo
                                        const bool alsoWarmGrayscale) const {
   for (const auto& row : rows) {
     for (const auto& cell : row.cells) {
-      if (!cell.image) continue;
-      if (cell.image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
-      const bool cached = monochromeOutput ? cell.image->hasPixelCache() : cell.image->hasGrayscaleCache();
-      // The decode is the heap-hungry work; do it now (caller has freed the secondary buffer).
-      // The cache is position-independent, so warm at the origin — the framebuffer write is
-      // discarded by the caller's clearScreen().
-      if (!cached) {
-        const uint32_t shortBefore = image_scratch::heapShortCount();
-        cell.image->render(renderer, 0, 0, forceLoad, monochromeOutput);
-        if (CooperativeAbort::wasAborted()) return false;  // see Page::warmImageCaches
-        if (refusalEndsWarm(*cell.image, shortBefore, monochromeOutput)) return false;
-      }
-      if (alsoWarmGrayscale && monochromeOutput && !cell.image->hasGrayVariantCache()) {
-        const uint32_t shortBefore = image_scratch::heapShortCount();
-        cell.image->warmGrayVariant(renderer, 0, 0, forceLoad);
-        if (CooperativeAbort::wasAborted()) return false;
-        if (refusalEndsWarm(*cell.image, shortBefore, /*monochromeOutput=*/false)) return false;
+      for (const auto& image : cell.images) {
+        if (image->wouldShowPlaceholder(forceLoad, monochromeOutput)) continue;
+        const bool cached = monochromeOutput ? image->hasPixelCache() : image->hasGrayscaleCache();
+        // The decode is the heap-hungry work; do it now (caller has freed the secondary buffer).
+        // The cache is position-independent, so warm at the origin — the framebuffer write is
+        // discarded by the caller's clearScreen().
+        if (!cached) {
+          const uint32_t shortBefore = image_scratch::heapShortCount();
+          image->render(renderer, 0, 0, forceLoad, monochromeOutput);
+          if (CooperativeAbort::wasAborted()) return false;  // see Page::warmImageCaches
+          if (refusalEndsWarm(*image, shortBefore, monochromeOutput)) return false;
+        }
+        if (alsoWarmGrayscale && monochromeOutput && !image->hasGrayVariantCache()) {
+          const uint32_t shortBefore = image_scratch::heapShortCount();
+          image->warmGrayVariant(renderer, 0, 0, forceLoad);
+          if (CooperativeAbort::wasAborted()) return false;
+          if (refusalEndsWarm(*image, shortBefore, /*monochromeOutput=*/false)) return false;
+        }
       }
     }
   }
@@ -412,7 +490,7 @@ bool PageTableFragment::serialize(serialization::BufferedFileWriter& out) {
   out.writePod(totalWidth);
   out.writePod(totalHeight);
   out.writePod(lineHeight);
-  out.writePod(hasBorder);
+  out.writePod(static_cast<uint8_t>((hasBorder ? kBorder : 0) | (rtl ? kRtl : 0)));
   for (uint8_t c = 0; c < columnCount; c++) out.writePod(columnWidths[c]);
   const uint16_t rowCount = static_cast<uint16_t>(rows.size());
   out.writePod(rowCount);
@@ -429,9 +507,12 @@ bool PageTableFragment::serialize(serialization::BufferedFileWriter& out) {
       for (const auto& line : cell.lines) {
         if (!line->serialize(out)) return false;
       }
-      const bool hasImage = static_cast<bool>(cell.image);
-      out.writePod(hasImage);
-      if (hasImage && !cell.image->serialize(out)) return false;
+      const uint8_t imageCount = static_cast<uint8_t>(cell.images.size());  // MAX_CELL_IMAGES at most
+      out.writePod(imageCount);
+      for (const auto& image : cell.images) {
+        out.writePod(image->linkHash());
+        if (!image->serialize(out)) return false;
+      }
     }
   }
   return true;
@@ -455,8 +536,12 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
     return nullptr;
   }
 
-  bool hasBorder;
-  in.readPod(hasBorder);
+  uint8_t flags = 0;
+  in.readPod(flags);
+  if ((flags & ~(kBorder | kRtl)) != 0) {
+    LOG_ERR("PGE", "TableFragment: unknown flags 0x%02X", flags);
+    return nullptr;
+  }
 
   TableColumnWidths columnWidths{};
   uint32_t widthSum = 0;
@@ -512,14 +597,26 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
         }
         cell.lines.push_back(std::move(tb));
       }
-      bool hasImage = false;
-      in.readPod(hasImage);
-      if (hasImage) {
-        cell.image = ImageBlock::deserialize(in);
-        if (!cell.image) {
+      uint8_t imageCount = 0;
+      in.readPod(imageCount);
+      if (imageCount > MAX_CELL_IMAGES) {
+        LOG_ERR("PGE", "TableFragment: invalid imageCount %u at row %u cell %u", imageCount, r, c);
+        return nullptr;
+      }
+      if (imageCount > 0 && !heapReserveFor(cell.images, imageCount)) {
+        LOG_ERR("PGE", "TableFragment: no heap for %u images at row %u cell %u", imageCount, r, c);
+        return nullptr;
+      }
+      for (uint8_t i = 0; i < imageCount; i++) {
+        uint32_t linkHash = 0;
+        in.readPod(linkHash);
+        auto image = ImageBlock::deserialize(in);
+        if (!image) {
           LOG_ERR("PGE", "TableFragment: ImageBlock deserialize failed at row %u cell %u", r, c);
           return nullptr;
         }
+        image->setLinkHash(linkHash);
+        cell.images.push_back(std::move(image));
       }
       row.cells.push_back(std::move(cell));
     }
@@ -527,7 +624,8 @@ std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(serialization:
   }
 
   return std::unique_ptr<PageTableFragment>(new PageTableFragment(columnCount, columnWidths, totalWidth, totalHeight,
-                                                                  lineHeight, std::move(rows), xPos, yPos, hasBorder));
+                                                                  lineHeight, std::move(rows), xPos, yPos,
+                                                                  (flags & kBorder) != 0, (flags & kRtl) != 0));
 }
 
 void Page::render(GfxRenderer& renderer, const int fontId, const int xOffsetIn, const int yOffsetIn,
@@ -696,6 +794,7 @@ bool Page::serialize(serialization::BufferedFileWriter& out) const {
   const uint16_t count = static_cast<uint16_t>(std::min<size_t>(elements.size(), MAX_ELEMENTS));
   out.writePod(count);
   out.writePod(verticalBlockExtent);
+  out.writePod(static_cast<uint8_t>(startsAtBreak));
 
   for (uint16_t i = 0; i < count; ++i) {
     const auto& el = elements[i];
@@ -742,6 +841,12 @@ std::unique_ptr<Page> Page::deserialize(serialization::BufferedFileReader& in, B
     LOG_ERR("PGE", "Deserialization failed: missing block extent");
     return nullptr;
   }
+  uint8_t startsAtBreak = 0;
+  if (!in.read(&startsAtBreak, sizeof(startsAtBreak))) {
+    LOG_ERR("PGE", "Deserialization failed: missing page start");
+    return nullptr;
+  }
+  page->startsAtBreak = startsAtBreak != 0;
 
   page->elements.reserve(count);
   for (uint16_t i = 0; i < count; i++) {

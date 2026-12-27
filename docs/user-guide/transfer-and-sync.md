@@ -216,7 +216,7 @@ Press **Confirm** and open **Progress** (the dial) in the reader bars: **Pull** 
 
 - **Pull progress from other devices** — jump to the position stored on the server.
 - **Push progress from this device** — send the current position to the server.
-- **Compare progress with other devices** — show which side is further on and let you choose. A long **Confirm** while reading does the same.
+- **Compare progress with other devices** — show which side is further on and let you choose. A long **Confirm** while reading does the same; in a text file, or without an account, it says why it cannot.
 
 On every device but the X3 and X4 the **Sync** tab is there before an account is set up: its one row, **KOReader Sync**, opens the KOReader settings over the book, and with an account entered the tab offers the three rows above.
 

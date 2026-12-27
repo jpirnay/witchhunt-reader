@@ -61,6 +61,10 @@ DEFLATE_WINDOW_BITS = 12
 # bounds one language's translated text, not the total.
 MAX_BLOB_BYTES = 0x8000
 
+# A language with less room than this is named at every build. Pull requests that each stay within the limit can go past
+# it together, and then master does not build (#1421).
+LOW_ROOM_BYTES = 500
+
 
 # ---------------------------------------------------------------------------
 # Language packs on the SD card (.cplang)
@@ -257,8 +261,9 @@ def pack_file_name(code: str) -> str:
 
 
 def language_packs(translations_dir: str) -> List[Tuple[str, str, bytes]]:
-    """Every language's pack but English's, from the YAML files with every key (packs serve firmware that use keys
-    this tree's code no longer does): (family folder, file name, file bytes)."""
+    """Every language's pack but English's, from the YAML files with every key: (family folder, file name, file bytes).
+    Unused keys count too, as an older firmware may show them. One taken out of the YAML files is English there once
+    that firmware loads a new pack."""
     languages, names, keys, translations, _ = load_translations(translations_dir)
     check_key_hashes(keys)
     stems = {}
@@ -266,6 +271,7 @@ def language_packs(translations_dir: str) -> List[Tuple[str, str, bytes]]:
         stems[parse_yaml_file(str(path))["_language_code"]] = path.stem
     en_values = [translations[k][0] for k in keys]
     packs = []
+    over = []
     for idx, code in enumerate(languages):
         if idx == 0:
             continue
@@ -274,7 +280,8 @@ def language_packs(translations_dir: str) -> List[Tuple[str, str, bytes]]:
         # The slot addresses a string with 15 bits, and holds no more than the pack's strings.
         string_bytes = len(payload) - 4 * entries
         if string_bytes >= MAX_BLOB_BYTES:
-            raise ValueError(f"Language {code}: {string_bytes} B of strings, past the 15-bit offset limit")
+            over.append(f"{stems[code]}.yaml has {string_bytes - (MAX_BLOB_BYTES - 1)} bytes of text too many")
+            continue
         data = build_pack_file(code, names[idx], payload, entries)
         # What the device will read back, checked here so a format mistake fails the build.
         header, decoded, _ = read_pack_file(data)
@@ -282,7 +289,31 @@ def language_packs(translations_dir: str) -> List[Tuple[str, str, bytes]]:
         if decoded != expected or header["code"] != code.lower() or header["name"] != names[idx]:
             raise ValueError(f"Language {code}: the pack does not read back as written")
         packs.append((pack_family_name(stems[code]), pack_file_name(code), data))
+    if over:
+        raise ValueError(f"{'; '.join(over)}. A language may have {MAX_BLOB_BYTES - 1:,}: shorten texts there, or take"
+                         " unused ones out of every language")
     return packs
+
+
+def pack_room(data: bytes) -> int:
+    """How many more bytes of text the language of this pack may have."""
+    _, strings, _ = read_pack_file(data)
+    return MAX_BLOB_BYTES - 1 - sum(len(s.encode("utf-8")) + 1 for s in strings.values())
+
+
+def low_room_warnings(packs: List[Tuple[str, str, bytes]], yaml_files: Dict[str, str], github: bool = False) -> List[str]:
+    """One line for each language that has less than LOW_ROOM_BYTES left. `yaml_files` names a pack family's YAML file.
+    With `github`, in the form that GitHub shows on the pull request."""
+    lines = []
+    for family, _, data in packs:
+        room = pack_room(data)
+        if room >= LOW_ROOM_BYTES:
+            continue
+        name = yaml_files[family]
+        text = (f"{name} has room for {room} more bytes of text, of {MAX_BLOB_BYTES - 1:,}. Past that no build runs:"
+                " keep new texts short there, or take unused ones out of every language.")
+        lines.append(f"::warning file=lib/I18n/translations/{name},line=1::{text}" if github else f"  WARNING: {text}")
+    return lines
 
 
 def _same_pack(path: Path, data: bytes) -> bool:
@@ -1345,7 +1376,8 @@ def main(
 
         # What each language costs AS SHIPPED: English its raw blob in the image,
         # every other language its pack file on the card.
-        pack_sizes = {name.split(".")[0]: len(data) for _, name, data in language_packs(translations_dir)}
+        packs = language_packs(translations_dir)
+        pack_sizes = {name.split(".")[0]: len(data) for _, name, data in packs}
         data_sizes = [sum(len(translations[k][0].encode("utf-8")) + 1 for k in string_keys)]
         data_sizes += [pack_sizes[code.lower()] for code in languages[1:]]
 
@@ -1358,6 +1390,12 @@ def main(
             data_sizes,
         )
         print()
+
+        # The firmware builds strip unused keys, the host tests' run does not: one job puts the note on the pull request.
+        yaml_files = {pack_family_name(path.stem): path.name for path in Path(translations_dir).glob("*.yaml")}
+        on_github = os.environ.get("GITHUB_ACTIONS") == "true" and not strip_unused
+        for line in low_room_warnings(packs, yaml_files, on_github):
+            print(line)
 
         if verbose and unused_set:
             print(f"  Unused keys ({len(unused_set)}):")

@@ -98,7 +98,7 @@ LibraryBuilder::Phase LibraryBuilder::step(BuildArena* arena) {
 
 bool LibraryBuilder::startWalk() {
   started_ = true;
-  if (!Storage.exists(config_.workDir.c_str())) Storage.mkdir(config_.workDir.c_str());
+  Storage.ensureDirectoryExists(config_.workDir.c_str());
   if (!Storage.openFileForWrite("LIB", work("stage.bin"), stage_) ||
       !Storage.openFileForWrite("LIB", work("paths.bin"), paths_)) {
     return false;
@@ -154,6 +154,13 @@ void LibraryBuilder::walkStep() {
     Level& level = levels_.back();
     HalFile entry = level.dir.openNextFile();
     if (!entry) {
+      if (level.dir.listingCut()) {  // a card error ends a folder as its last entry does
+        cut_ = true;
+        if (!config_.publishCut) return fail("a folder was not read to its end");
+        LOG_ERR("LIB", "%s was not read to its end", level.path.c_str());
+        partial_ = true;
+        level.overflow = true;  // a book without a sidecar here may have one
+      }
       if (!level.booksPass) {
         level.booksPass = true;  // the folder's sidecars are known: now its books
         level.dir.rewindDirectory();
@@ -180,11 +187,12 @@ void LibraryBuilder::walkStep() {
       continue;
     }
     if (config_.isBook == nullptr || !config_.isBook(name_)) continue;
-    if (!stageBook(level, entry)) return fail("cannot stage a book");
-    if (found_ >= config_.maxBooks) {
+    if (found_ >= config_.maxBooks) {  // asked at the book after the last it holds: as many as that is not partial
       partial_ = true;
       levels_.clear();
+      continue;
     }
+    if (!stageBook(level, entry)) return fail("cannot stage a book");
   }
   if (!levels_.empty()) return;
   if (!stage_.close() || !paths_.close()) return fail("cannot finish the walk");

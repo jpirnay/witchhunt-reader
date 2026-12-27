@@ -91,10 +91,10 @@ FileContextMenuActivity::ListSource listSourceFor(const FileBrowserModel::Mode m
 }
 
 // Whether a folder holds anything at all, hidden entries included: removing it takes all of that,
-// so the question has to say so.
+// so the question has to say so. One the card does not read counts as holding something.
 bool folderHasEntries(const std::string& path) {
   auto dir = Storage.open(path.c_str());
-  if (!dir || !dir.isDirectory()) return false;
+  if (!dir || !dir.isDirectory()) return true;
   dir.rewindDirectory();
   char name[8];  // only "." and ".." matter; a longer name may come back cut short and still counts
   bool any = false;
@@ -105,6 +105,7 @@ bool folderHasEntries(const std::string& path) {
     entry.close();
     any = strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
   }
+  any = any || dir.listingCut();
   dir.close();
   return any;
 }
@@ -268,23 +269,32 @@ FileBrowserActivity::CoverGrid FileBrowserActivity::coverGrid() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   CoverGrid g;
   g.content = UITheme::getContentRect(renderer, true, true);
-  const Rect body = UITheme::getBodyRect(renderer, true, true, indexingSubtitle());
   const CoverGridLayout::Placement placed =
       CoverGridLayout::place({.contentWidth = g.content.width,
-                              .contentBottom = body.y + body.height,
+                              .contentBottom = g.content.y + g.content.height,
                               .topPadding = metrics.topPadding,
                               .headerHeight = metrics.headerHeight,
                               .verticalSpacing = metrics.verticalSpacing,
-                              .tabBarHeight = libraryTabs() ? ListTabBar::HEIGHT : 0});
+                              .tabBarHeight = libraryTabs() ? ListTabBar::HEIGHT : 0,
+                              .subtitleLine = metrics.headerSubtitleLine,
+                              .hasSubtitle = !headerStatus().empty()});
   g.top = placed.top;
   g.cells = placed.cells;
   g.perPage = std::max(1, g.cells.cols * g.cells.rows);
   return g;
 }
 
-const char* FileBrowserActivity::indexingSubtitle() const {
+std::string FileBrowserActivity::headerStatus() const {
   const Mode mode = model.getMode();
-  return indexing && (mode == Mode::Added || mode == Mode::Authors) ? tr(STR_INDEXING) : nullptr;
+  if (indexing && (mode == Mode::Added || mode == Mode::Authors)) {  // their rows are still arriving
+    std::string status = tr(STR_INDEXING);
+    const uint16_t total = indexTotal;
+    if (total > 0) status += " " + std::to_string(indexResolved.load()) + "/" + std::to_string(total);
+    return status;
+  }
+  if (model.resultsLost()) return "";  // the list says why it is empty
+  const std::optional<size_t> cutOffAt = model.cutOffAt();
+  return cutOffAt ? std::to_string(*cutOffAt) + "+" : std::string();
 }
 
 void FileBrowserActivity::afterUiRender() {
@@ -1026,11 +1036,11 @@ void FileBrowserActivity::materializeListWindow() {
 
 void FileBrowserActivity::buildScreen(UiScreen& screen) {
   if (libraryTabs()) {
-    layoutListArea(screen, 0, 0, /*spacer=*/false, indexingSubtitle());
+    layoutListArea(screen, 0, 0, /*spacer=*/false, headerStatus().c_str());
     composeLibraryTabBar(screen);
     screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
   } else {
-    layoutListArea(screen, 0, 0, /*spacer=*/true, indexingSubtitle());
+    layoutListArea(screen, 0, 0, /*spacer=*/true, headerStatus().c_str());
   }
 
   if (listCount() == 0) {
@@ -1038,7 +1048,9 @@ void FileBrowserActivity::buildScreen(UiScreen& screen) {
     // New and Authors are empty until the first build publishes: say that one is under way.
     const Mode mode = model.getMode();
     const bool fromIndex = mode == Mode::Added || mode == Mode::Authors;
-    if (mode == Mode::PickFirmware) {
+    if (model.resultsLost()) {
+      empty.text = tr(STR_SD_CARD_ERROR);
+    } else if (mode == Mode::PickFirmware) {
       empty.text = tr(STR_NO_BIN_FILES);
     } else if (mode == Mode::Recents) {
       empty.text = tr(STR_NO_RECENT_BOOKS);
@@ -1096,15 +1108,7 @@ void FileBrowserActivity::drawChrome() {
   if (model.isFiltered()) {
     folderName += ": \"" + model.filter() + "\"";
   }
-  // While New and Authors are being indexed the header says so: their rows are still arriving.
-  std::string status;
-  if (indexingSubtitle()) {
-    status = tr(STR_INDEXING);
-    const uint16_t total = indexTotal;
-    if (total > 0) status += " " + std::to_string(indexResolved.load()) + "/" + std::to_string(total);
-  }
-  GUI.drawHeader(renderer, UITheme::getHeaderRect(renderer), folderName.c_str(),
-                 status.empty() ? nullptr : status.c_str());
+  GUI.drawHeader(renderer, UITheme::getHeaderRect(renderer), folderName.c_str(), headerStatus().c_str());
 }
 
 void FileBrowserActivity::drawFooter() {
@@ -1387,12 +1391,16 @@ void FileBrowserActivity::startSearch(const bool everywhere) {
           return;
         }
         // The walk reads the card and takes a moment on a full one, so say so
-        // rather than looking frozen.
+        // rather than looking frozen. Back ends it, and lists what it has found.
         {
           RenderLock lock(*this);
           GUI.drawPopup(renderer, tr(STR_SEARCHING));
           renderer.displayBuffer(HalDisplay::RefreshMode::FAST_REFRESH);
-          model.searchEverywhere(kb.text);
+          const auto backPressed = [](void* input) {
+            return static_cast<const MappedInputManager*>(input)->hasPendingPress(MappedInputManager::Button::Back);
+          };
+          // The press is answered with that: it does not leave the results too.
+          if (model.searchEverywhere(kb.text, backPressed, &mappedInput)) buttonEvents.drain();
           resetNavigation(0);
         }
         requestUpdate();
@@ -1660,22 +1668,20 @@ void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
   }
   LOG_INF("FBR", "Marked as read: %s", fullPath.c_str());
 
-  // Series/index/author unknown without loading — findNextBook falls back to alphabetical order.
-  const std::string nextBookPath = BookFinished::findNextBookInDirectory(fullPath, {}, {});
-  startActivityForResult(std::make_unique<FinishedBookActivity>(renderer, mappedInput, fullPath, nextBookPath),
-                         [this, fullPath, nextBookPath](const ActivityResult& result) {
+  // Series/index/author unknown without loading: the next book is the next file by name.
+  startActivityForResult(std::make_unique<FinishedBookActivity>(renderer, mappedInput, fullPath),
+                         [this, fullPath](const ActivityResult& result) {
                            if (result.isCancelled) {
                              requestUpdate();
                              return;
                            }
-                           const auto& menuResult = std::get<MenuResult>(result.data);
-                           if (menuResult.action == static_cast<int>(BookFinished::FinishedBookAction::GoHome)) {
+                           const auto& [action, nextBookPath] = std::get<FinishedBookResult>(result.data);
+                           if (action == BookFinished::FinishedBookAction::GoHome) {
                              BookFinished::applyFinishedBookSettings(fullPath, false);
                              onGoHome();
                              return;
                            }
-                           if (menuResult.action == static_cast<int>(BookFinished::FinishedBookAction::OpenNextBook) &&
-                               !nextBookPath.empty()) {
+                           if (action == BookFinished::FinishedBookAction::OpenNextBook && !nextBookPath.empty()) {
                              BookFinished::applyFinishedBookSettings(fullPath, false);
                              activityManager.replaceWithReader(nextBookPath, returnHint({}));
                              return;
@@ -1808,6 +1814,7 @@ void FileBrowserActivity::startLibraryBuild(const bool resolveAll) {
   config.showHidden = SETTINGS.showHiddenFiles;
   config.isBook = &FileBrowserModel::isBookName;
   config.resolve = &resolveAuthor;
+  config.publishCut = LibraryFreshness::takesCutWalk(model.index());
   libraryBuilder = makeUniqueNoThrow<LibraryBuilder>(std::move(config));
   libraryBuildGeneration = Storage.contentGeneration();
   libraryBuildStartMs = millis();
@@ -1881,7 +1888,11 @@ bool FileBrowserActivity::stepLibraryBuild() {
             static_cast<unsigned>(libraryBuilder->toResolve()), static_cast<unsigned long>(esp_get_free_heap_size()),
             static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
             static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT)));
-    if (phase == LibraryBuilder::Phase::Done) LibraryFreshness::built(libraryBuildGeneration);
+    if (libraryBuilder->walkWasCut()) {
+      LibraryFreshness::walkWasCut();
+    } else if (phase == LibraryBuilder::Phase::Done) {
+      LibraryFreshness::built(libraryBuildGeneration);
+    }
     libraryBuilder.reset();
     indexing = false;
   }

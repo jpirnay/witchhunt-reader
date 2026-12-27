@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <numeric>
@@ -25,7 +26,8 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kPad = 2 * TABLE_CELL_PADDING;
-constexpr int kSpace = 6;  // the stub's
+constexpr int kSpace = 6;        // the stub's
+constexpr int kCjkLatinGap = 4;  // a quarter of its em
 
 int widthOf(const std::string& text, const EpdFontFamily::Style style = EpdFontFamily::REGULAR) {
   return GfxRenderer().getTextAdvanceX(1, text.c_str(), style);
@@ -248,10 +250,12 @@ struct Read {
   TableColumnNeeds needs;
   size_t bytes = 0;  // that it took before it had enough
 };
-Read read(const std::string& xhtml, const size_t piece = 512, const uint16_t total = 1000, const uint8_t codePad = 0) {
+Read read(const std::string& xhtml, const size_t piece = 512, const uint16_t total = 1000, const uint8_t codePad = 0,
+          const bool cjkLatinGap = false) {
   std::vector<std::max_align_t> state(TableColumnReader::stateBytes() / sizeof(std::max_align_t) + 1);
   const GfxRenderer renderer;
-  TableColumnReader reader(renderer, 1, std::nullopt, codePad, total);
+  TableColumnReader reader(renderer, 1, std::nullopt, codePad, total, /*bold=*/false, /*styles=*/nullptr,
+                           /*bionic=*/false, cjkLatinGap);
   EXPECT_TRUE(reader.begin(state.data()));
   Read out;
   bool more = true;
@@ -311,14 +315,62 @@ TEST(TableColumnReaderTest, GivesTheSameWhateverThePieces) {
 TEST(TableColumnReaderTest, EndsAWordWhereTheLayoutMayBreakIt) {
   const auto word = [](const std::string& cell) { return read("<table><tr><td>" + cell + "</td></tr></table>").needs; };
   EXPECT_EQ(column("known", "well-known") + "p0", shown(word("well-known")));
-  EXPECT_EQ(column("three", "onethree", 1) + "p0", shown(word("one<br/>three")));
-  EXPECT_EQ(column("three", "onethree", 1) + "p0", shown(word("<p>one</p><p>three</p>")));
+  EXPECT_EQ(column("three", "three") + "p0", shown(word("one<br/>three")));
+  EXPECT_EQ(column("three", "three") + "p0", shown(word("<p>one</p><p>three</p>")));
   // The space of &nbsp; does not break, a soft hyphen takes no room, inline markup ends no word.
   EXPECT_EQ(column("10 km", "10 km") + "p0", shown(word("10&nbsp;km")));
   EXPECT_EQ(column("softened", "softened") + "p0", shown(word("soft&shy;ened")));
   EXPECT_EQ(column("H2O", "H2O") + "p0", shown(word("H<sub>2</sub>O")));
   // Between two ideographs a line may break.
   EXPECT_EQ(column("\xE6\x97\xA5", "\xE6\x97\xA5\xE6\x9C\xAC") + "p0", shown(word("\xE6\x97\xA5\xE6\x9C\xAC")));
+}
+
+// A style sheet or a script some books have in a cell, and the brackets around a ruby's reading.
+TEST(TableColumnReaderTest, LeavesOutWhatThePageDoesNotShow) {
+  const auto cell = [](const std::string& what) {
+    return shown(read("<table><tr><td>" + what + "</td><td>7</td></tr></table>").needs);
+  };
+  const std::string plain = cell("one three");
+  EXPECT_EQ(plain, cell("one <style>.averylongclassname { color: red }</style>three"));
+  EXPECT_EQ(plain, cell("<script>var <b>averylongname</b> = 1;</script>one three"));
+  EXPECT_EQ(plain, cell("one three<rp>(averylongreading)</rp>"));
+}
+
+// A column wants the longest of its cells' lines, not all of a cell's in one (CellLinesTest.cpp). Of a table with an
+// address in each cell the columns were divided as if none of them had lines.
+TEST(TableColumnReaderTest, MeasuresEachLineOfACellForItself) {
+  const auto cell = [](const std::string& what, const uint16_t total = 1000) {
+    return shown(read("<table><tr><td>" + what + "</td></tr></table>", 512, total).needs);
+  };
+  const std::string longest = column("three", "twothreefour", 2) + "p0";
+  EXPECT_EQ(longest, cell("one<br/>two three four<br/>five"));
+  EXPECT_EQ(longest, cell("<p>two three four</p><p>five one</p>"));
+  EXPECT_EQ(longest, cell("one<div>two <b></b>three four</div>five"));
+  EXPECT_EQ(longest, cell("<h3></h3>one<hr/>two three four"));
+  EXPECT_EQ(longest, cell("<center>one</center><center>two three four</center>"));
+  EXPECT_EQ(longest, cell("<pre>one\ntwo three four\nfive</pre>"));
+  EXPECT_EQ(longest, cell("<pre>one</pre>two three\nfour"));
+  // No line is measured past the table's width, but each up to it.
+  const std::string words = "alpha bravo charlie delta echo foxtrot golf hotel";
+  EXPECT_EQ(cell(words, 100), cell(words + "<br/>one", 100));
+  EXPECT_EQ(cell(words, 100), cell("one<br/>" + words, 100));
+}
+
+// Chinese and Japanese text has a quarter em between a character and a letter or digit.
+TEST(TableColumnReaderTest, CountsTheGapsBesideDigitsInALine) {
+  const std::string year = "\xE5\xB9\xB4";
+  const std::string month = "\xE6\x9C\x88";
+  const std::string date = "2024" + year + "12" + month;
+  const auto cell = [](const std::string& what, const bool gap) {
+    return read("<table><tr><td>" + what + "</td></tr></table>", 512, 1000, 0, gap).needs.of[0];
+  };
+  EXPECT_EQ(widthOf(date), cell(date, false).line);
+  EXPECT_EQ(widthOf(date) + 3 * kCjkLatinGap, cell(date, true).line);
+  EXPECT_EQ(widthOf("2024"), cell(date, true).word);
+  EXPECT_EQ(widthOf("2024" + year) + kCjkLatinGap, cell("2024<b></b>" + year, true).line);
+  EXPECT_EQ(widthOf(year + month), cell(year + month, true).line);
+  EXPECT_EQ(widthOf("2024" + year) + kSpace, cell("2024 " + year, true).line);
+  EXPECT_EQ(widthOf(date) + 3 * kCjkLatinGap, cell("12" + month + "<br/>" + date, true).line);
 }
 
 TEST(TableColumnReaderTest, MeasuresEachLetterInTheWeightItIsSetIn) {
@@ -407,9 +459,9 @@ TEST(TableColumnReaderTest, AsksForNoWeightThatIsNotDrawn) {
   struct Styles final : CellStyles {
     std::string asked;
     std::string around;
-    std::optional<CssFontWeight> weightOf(const char* name, const char** atts, const int level) override {
+    Style styleOf(const char* name, const char** atts, const int level) override {
       asked += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
-      return std::nullopt;
+      return {};
     }
     void goesInto(const char* name, const char** atts, const int level) override {
       around += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
@@ -466,6 +518,7 @@ class TableColumnsLayout : public testing::Test {
   size_t arenaBytes = 48 * 1024;
   bool degraded = false;    // the last build's
   size_t wordsOnPages = 0;  // the last build's, outside its tables
+  size_t linesOnPages = 0;  // likewise
 
   void SetUp() override {
     work = fs::temp_directory_path() / ("epub_columns_" + std::to_string(getpid()) + "_" +
@@ -479,13 +532,15 @@ class TableColumnsLayout : public testing::Test {
   }
   void TearDown() override { fs::remove_all(work); }
 
+  static std::string styledDocument(const std::string& body) {
+    return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html "
+           "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C</title>"
+           "<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>" +
+           body + "</body></html>";
+  }
+
   std::shared_ptr<Epub> styledBook(const std::string& body) {
-    return syntheticBookFromDocument(work, books++,
-                                     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html "
-                                     "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C</title>"
-                                     "<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>" +
-                                         body + "</body></html>",
-                                     {{"style.css", "text/css", css}}, language);
+    return syntheticBookFromDocument(work, books++, styledDocument(body), {{"style.css", "text/css", css}}, language);
   }
 
   enum class Build { Heap, Arena, Slices };
@@ -511,7 +566,7 @@ class TableColumnsLayout : public testing::Test {
     degraded = section.isTableRowDegraded();
     EXPECT_TRUE(section.loadSectionFile(params));
     std::vector<Table> tables;
-    wordsOnPages = 0;
+    wordsOnPages = linesOnPages = 0;
     for (uint16_t i = 0; i < section.pageCount; ++i) {
       section.currentPage = i;
       const auto page = section.loadPageFromSectionFile();
@@ -521,7 +576,10 @@ class TableColumnsLayout : public testing::Test {
       }
       for (const auto& el : page->elements) {
         if (el->getTag() == TAG_PageTable) tables.push_back(tableOf(static_cast<const PageTableFragment&>(*el)));
-        if (el->getTag() == TAG_PageLine) wordsOnPages += static_cast<const PageLine&>(*el).getBlock()->wordCount();
+        if (el->getTag() == TAG_PageLine) {
+          wordsOnPages += static_cast<const PageLine&>(*el).getBlock()->wordCount();
+          ++linesOnPages;
+        }
       }
     }
     return tables;
@@ -560,6 +618,99 @@ TEST_F(TableColumnsLayout, GivesTheRoomToTheColumnWithTheText) {
   EXPECT_EQ(460, std::accumulate(tables[0].widths.begin(), tables[0].widths.end(), 0));
   EXPECT_GE(tables[0].widths[0], widthOf("Dehydratedpotatoesandonions") + 3 * kSpace + kPad);
   EXPECT_EQ("Dehydrated potatoes and onions", tables[0].rows[0][0]);
+}
+
+// The card does not give one piece of the table while it is measured. The rows before it set the columns, and the
+// chapter is marked to be laid out again: kept without a word, it had those columns for good.
+TEST_F(TableColumnsLayout, ACardErrorWhileMeasuringMarksTheChapter) {
+  constexpr size_t kPiece = 512;  // what one read of measureTable() asks for
+  css = "td { font-weight: normal }";
+  params.viewportHeight = 3000;  // one page
+  std::string table = "<table>";
+  while (table.size() < 2 * kPiece) table += "<tr><td>Tea</td><td>5</td><td>6</td></tr>";
+  table += "<tr><td>Dehydrated potatoes and onions</td><td>1</td><td>2</td></tr></table>";
+  const std::string body = "<p>Before.</p>" + table + "<p>After.</p>";
+  const std::vector<Table> whole = layout(body);
+  ASSERT_EQ(1u, whole.size());
+  ASSERT_FALSE(degraded);
+
+  const size_t start = styledDocument(body).find("<table");
+  for (size_t at = 0; at < table.size(); at += kPiece) {
+    SCOPED_TRACE("no bytes from " + std::to_string(at) + " of the table on");
+    HalFile::failReadAt = static_cast<long>(start + at);
+    HalFile::failReadAtTimes = 1;
+    const std::vector<Table> tables = layout(body);
+    const bool failed = HalFile::failReadAt == -1;
+    HalFile::failReadAt = HalFile::failReadAtTimes = -1;
+    ASSERT_TRUE(failed) << "no read began there";
+    ASSERT_EQ(1u, tables.size());
+    EXPECT_EQ(whole[0].rows.size(), tables[0].rows.size()) << "the text is all there";
+    EXPECT_NE(whole[0].widths, tables[0].widths);
+    EXPECT_TRUE(degraded);
+  }
+
+  EXPECT_EQ(whole[0].widths, layout(body)[0].widths);
+  EXPECT_FALSE(degraded);
+}
+
+// A column is given the width of its widest word. The whole-em grid of a Chinese or Japanese book's lines took up to a
+// character off that, and the number went over two lines. The table is notoriouslab's (discussion #1304).
+TEST_F(TableColumnsLayout, DoesNotCutANumberInAChineseOrJapaneseBook) {
+  const std::string table =
+      "<table>\n<tr><td>項目</td><td>人物</td><td>數量</td></tr>\n"
+      "<tr><td>甲</td><td>孫悟空與須菩提祖師</td><td>1234</td></tr>\n"
+      "<tr><td>乙</td><td>孫悟空與須菩提祖師</td><td>56789</td></tr>\n</table>";
+  for (const char* const of : {"zh-TW", "ja", "en"}) {
+    language = of;
+    for (uint16_t width = 240; width <= 460; width += 5) {
+      SCOPED_TRACE(std::string(of) + ", " + std::to_string(width) + " px");
+      params.viewportWidth = width;
+      const std::vector<Table> tables = layout(table);
+      ASSERT_EQ(1u, tables.size());
+      ASSERT_EQ(3u, tables[0].rows.size());
+      ASSERT_EQ(3u, tables[0].rows[1].size());
+      EXPECT_EQ("1234", tables[0].rows[1][2]);
+      EXPECT_EQ("56789", tables[0].rows[2][2]);
+    }
+  }
+}
+
+// Nor one with a point, a separator, a percent sign or a unit, from the width on that holds every column's widest. The
+// quarter em before the year's character counts: without it that went to a line of its own.
+TEST_F(TableColumnsLayout, KeepsANumberWithWhatBelongsToIt) {
+  const std::vector<std::vector<std::string>> rows = {{"2020", "5.6%", "12kg", "2024\xE5\xB9\xB4"},
+                                                      {"2021", "12.34%", "1,234.5", "998\xE5\xB9\xB4"},
+                                                      {"2022", "-7.5%", "1,234.5kg", "56789\xE5\xB9\xB4"}};
+  std::string table =
+      "<table>\n<tr><td>\xE5\xB9\xB4</td><td>\xE6\xAF\x94\xE4\xBE\x8B</td>"
+      "<td>\xE9\x87\x8D\xE9\x87\x8F</td><td>\xE6\x97\xA5\xE6\x9C\x9F</td></tr>\n";
+  std::vector<int> needs(4);
+  for (const auto& row : rows) {
+    table += "<tr>";
+    for (size_t c = 0; c < row.size(); ++c) {
+      table += "<td>" + row[c] + "</td>";
+      needs[c] = std::max(needs[c], widthOf(row[c]) + kPad + (c == 3 ? kCjkLatinGap : 0));
+    }
+    table += "</tr>\n";
+  }
+  table += "</table>";
+  const int least = std::accumulate(needs.begin(), needs.end(), 0);
+  ASSERT_LT(least, 300);
+  for (const char* const of : {"zh-TW", "ja", "en"}) {
+    language = of;
+    for (int width = least; width <= least + 80; width += 4) {
+      SCOPED_TRACE(std::string(of) + ", " + std::to_string(width) + " px");
+      params.viewportWidth = static_cast<uint16_t>(width);
+      const std::vector<Table> tables = layout(table);
+      ASSERT_EQ(1u, tables.size());
+      ASSERT_EQ(rows.size() + 1, tables[0].rows.size());
+      for (size_t r = 0; r < rows.size(); ++r) {
+        std::vector<std::string> cells = tables[0].rows[r + 1];
+        for (std::string& cell : cells) std::erase(cell, ' ');  // between the words of a line, a number and its year
+        EXPECT_EQ(rows[r], cells);
+      }
+    }
+  }
 }
 
 TEST_F(TableColumnsLayout, IsTheSameHoweverTheChapterIsBuilt) {
@@ -711,6 +862,120 @@ TEST_F(TableColumnsLayout, HasRoomForAWordTheStylesheetSetsInBold) {
   }
 }
 
+// Tables taken from Wikipedia carry the key they are sorted by in front of a cell's text, hidden.
+TEST_F(TableColumnsLayout, GivesNoRoomToTextThatIsNotShown) {
+  params.viewportWidth = 300;
+  const auto only = [this](const std::string& hidden, const Build build) {
+    const std::vector<Table> tables =
+        layout("<table><tr><td>" + hidden + "7</td><td>Boiled with salt every second evening at the camp</td></tr>" +
+                   "<tr><td>16</td><td>Rice</td></tr></table>",
+               build);
+    EXPECT_EQ(1u, tables.size());
+    return tables.empty() ? Table{} : tables[0];
+  };
+  css =
+      ".key { display: none } .unseen { visibility: hidden } .clear { opacity: 0 } td > i { display: none } "
+      ".glass { color: transparent } .mark { font-size: 1px }";
+  const Table none = only("", Build::Heap);
+  ASSERT_NE(none.widths, only("<span>00000000007</span> ", Build::Heap).widths) << "a key that needs no room";
+  ASSERT_EQ("7", none.rows[0][0]);
+
+  const std::string key = "00000000007";
+  const std::vector<std::string> all = {
+      "<span style=\"display:none\">" + key + "</span>",
+      "<span class=\"key\">" + key + "</span>",
+      "<span class=\"unseen\">" + key + "</span>",
+      "<span class=\"clear\">" + key + "</span>",
+      "<i>" + key + "</i>",
+      "<span hidden=\"hidden\">" + key + "</span>",
+      "<p class=\"key\">" + key + "</p>",
+      "<span class=\"glass\">" + key + "</span>",
+      "<span class=\"mark\"><b>" + key + "</b></span>",
+      // What stands in it is hidden with it, and its end shows no more than its start.
+      "<span class=\"key\"><b>" + key + "</b> " + key + "</span>",
+      "<div class=\"key\"><table><tr><td>" + key + "</td></tr></table></div>",
+      "<span class=\"key\"><img src=\"x.png\"/></span>",
+      "<p style=\"margin:0; border:0; height:0\">" + key + "</p>",
+  };
+  for (const std::string& hidden : all) {
+    for (const Build build : {Build::Heap, Build::Arena, Build::Slices}) {
+      const Table got = only(hidden, build);
+      EXPECT_EQ(none.rows, got.rows) << hidden << ": what is drawn";
+      EXPECT_EQ(none.widths, got.widths) << hidden;
+      EXPECT_FALSE(degraded) << hidden;
+    }
+  }
+
+  // The words around it keep their room, whole where it stands inside one.
+  const auto with = [&](const std::string& cell) { return only(cell + "<br/>", Build::Heap); };
+  const Table shown = with("Ingredients of it");
+  ASSERT_NE(none.widths, shown.widths);
+  for (const char* const by : {"<span class=\"key\">", "<span class=\"glass\">", "<span hidden=\"\">"}) {
+    const std::string hidden = by + key + "</span>";
+    for (const std::string& cell : {hidden + "Ingredients of it", "Ingredients of it" + hidden,
+                                    "Ingredients " + hidden + "of it", "Ingre" + hidden + "dients of it"}) {
+      const Table got = with(cell);
+      EXPECT_EQ(shown.rows, got.rows) << cell << ": what is drawn";
+      EXPECT_EQ(shown.widths, got.widths) << cell;
+    }
+  }
+}
+
+// Its end tags closed the table around it: the rest of that one went on as one paragraph.
+TEST_F(TableColumnsLayout, StaysWholeAroundATableThatIsNotShown) {
+  params.viewportWidth = 300;
+  css = ".key { display: none }";
+  const auto inTable = [](const std::string& row) {
+    return "<p>Before.</p><table>" + row + "<tr><td>Tea</td><td>Boiled every second evening</td></tr>" +
+           "<tr><td>Rice</td><td>16</td></tr></table><p>After.</p>";
+  };
+  const std::string cells = "<tr><td>0000</td><td>0000</td></tr>";
+  const std::string table = "<table>" + cells + "</table>";
+  const std::string hiddenTable = "<table class=\"key\">" + cells + "</table>";
+  const std::string nested = "<table><tr><td>in " + hiddenTable + " it</td><td>two</td></tr></table>";
+  // Without where the lines end: a row or a cell that is hidden as a whole still counts for the columns' widths.
+  const auto textOf = [](const std::vector<Table>& tables) {
+    std::string text;
+    for (const Table& each : tables) {
+      text += "[table]";
+      for (const auto& row : each.rows) {
+        for (const std::string& cell : row) text += " " + cell + ";";
+        text += " /";
+      }
+    }
+    std::replace(text.begin(), text.end(), '|', ' ');
+    return text;
+  };
+  struct Case {
+    std::string with;
+    std::string without;
+  };
+  const std::vector<Case> all = {
+      {"<tr><td>one <div class=\"key\">" + table + "</div> two</td><td>7</td></tr>",
+       "<tr><td>one two</td><td>7</td></tr>"},
+      {"<tr><td>one " + hiddenTable + " two</td><td>7</td></tr>", "<tr><td>one two</td><td>7</td></tr>"},
+      {"<tr><td>one <table hidden=\"\">" + cells + "</table></td><td>7</td></tr>", "<tr><td>one</td><td>7</td></tr>"},
+      // A row and a cell of the table itself.
+      {"<tr class=\"key\"><td>" + table + "</td><td>0</td></tr>", ""},
+      {"<tr><td>one</td><td class=\"key\">" + table + "</td><td>7</td></tr>", "<tr><td>one</td><td>7</td></tr>"},
+      // In a table in a cell, whose cells are set as paragraphs.
+      {"<tr><td>one " + nested + " two</td><td>7</td></tr>",
+       "<tr><td>one <table><tr><td>in it</td><td>two</td></tr></table> two</td><td>7</td></tr>"},
+  };
+  for (const Case& c : all) {
+    SCOPED_TRACE(c.with);
+    const std::vector<Table> without = layout(inTable(c.without));
+    const size_t words = wordsOnPages;
+    const size_t lines = linesOnPages;
+    for (const Build build : {Build::Heap, Build::Arena, Build::Slices}) {
+      const std::vector<Table> with = layout(inTable(c.with), build);
+      EXPECT_EQ(textOf(without), textOf(with));
+      EXPECT_EQ(words, wordsOnPages);
+      EXPECT_EQ(lines, linesOnPages);
+    }
+  }
+}
+
 // On the heap a build without the room for it reads no CSS at all. In a lent region the CSS can have its place and the
 // attributes none.
 TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysSoWithoutTheMemoryToReadAttributes) {
@@ -770,7 +1035,7 @@ TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysNothingWhereTheyTellAll) {
   params.viewportWidth = 300;
   css =
       ".hd, b, strong, h4 { font-weight: bold } .cell { font-weight: bold } .thin { font-weight: normal } "
-      ".room { padding: 0 }";
+      ".room { padding: 0 } .key { display: none } .glass { color: transparent }";
   struct Kind {
     BoldBy by;
     bool told;
@@ -783,7 +1048,9 @@ TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysNothingWhereTheyTellAll) {
                            Kind{{"a cell", "", "<td class=\"cell\">", "", ""}, true},
                            Kind{{"a class", "", "<td>", "<span class=\"hd\">", "</span>"}, false},
                            Kind{{"a paragraph", "", "<td>", "<p class=\"hd\">", "</p>"}, false},
-                           Kind{{"a style", "", "<td>", "<i style=\"font-weight: bold\">", "</i>"}, false}}) {
+                           Kind{{"a style", "", "<td>", "<i style=\"font-weight: bold\">", "</i>"}, false},
+                           Kind{{"a hidden key", "", "<td>", "<i class=\"key\">0000000</i>", ""}, false},
+                           Kind{{"clear text", "", "<td>", "<i class=\"glass\">0000000</i>", ""}, false}}) {
     SCOPED_TRACE(kind.by.name);
     const std::string body = headed(kind.by);
     const std::vector<Table> styled = layout(body);

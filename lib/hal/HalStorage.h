@@ -85,6 +85,9 @@ class HalStorage {
   bool ensureDirectoryExists(const char* path);
 
   HalFile open(const char* path, const oflag_t oflag = O_RDONLY);
+  // False also when the folder is there already. Inside /.crosspoint an empty file where the folder, or one above it,
+  // goes makes way for it: what a power cut inside a mkdir() leaves. exists() and lookUp() say of such a file by the
+  // name of a book's folder that there is none.
   bool mkdir(const char* path, const bool pFlag = true);
   bool exists(const char* path);
   // What exists() cannot say: it answers false for a file that is not there and for a card that gave an error, and
@@ -104,7 +107,16 @@ class HalStorage {
   Found lookUpSaved(const char* path);
   bool remove(const char* path);
   bool rename(const char* oldPath, const char* newPath);
-  bool rmdir(const char* path);
+  bool rmdir(const char* path) { return removeFolder(path) == FolderRemoval::Removed; }
+  // rmdir(), and why the folder stayed. A power cut in the middle of a rename can leave a folder by two names, which
+  // both show its files. This takes the one name and leaves the files to the other, so whoever deletes a folder with
+  // what is in it asks this first, for every folder on the way down.
+  enum class FolderRemoval : uint8_t {
+    Removed,
+    NotEmpty,  // it has no other name: what is in it may be deleted
+    Failed,    // no folder, or a card error, which says nothing about its files: another name may have them
+  };
+  FolderRemoval removeFolder(const char* path);
   // Whether two paths name one file or folder. FAT compares names without case, so
   // "/Books/a.epub" and "/books/A.EPUB" are the same file, which comparing the strings misses.
   // False when either cannot be opened, `same` then false as well.

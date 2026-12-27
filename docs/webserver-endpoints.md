@@ -470,7 +470,9 @@ Folder created: NewFolder
 
 Renames an item in place. Books keep their reading position, bookmarks, place in
 the recent list and reading history: everything the reader keeps under a book's
-path moves with it (`BookRelocation::bookMoved()`). Protection sidecars (`.epub.key`,
+path moves with it (`BookRelocation::bookMoved()`). A new name that is no book's, or another
+kind of book's (`novel.epub.bak`), leaves the position, bookmarks and settings waiting under the
+old name: renamed back, the book has them again. Protection sidecars (`.epub.key`,
 `.epub.rights`) are renamed with the book (`SidecarFiles::moveProtection()`); cover
 and `.opf` metadata sidecars stay behind.
 
@@ -799,6 +801,8 @@ curl http://crosspoint.local/api/stats
 `days` arrays on a calendar. `etaSeconds` is present when an estimate is possible.
 With no history at all the body is `{"totalSeconds":0,"books":[]}`.
 A history that cannot be read answers `500` with `{"error":"Reading stats could not be read"}`.
+A card error at one book's record, after the `200`, breaks the answer off: the connection closes
+without the last chunk, and a client reports a broken transfer.
 
 ### GET `/api/stats/export` - Download a Backup
 
@@ -810,7 +814,9 @@ firmware downgrade.
 curl -OJ http://crosspoint.local/api/stats/export
 ```
 
-`404` with `{}` when there is no history; `500` with `{}` when it cannot be read.
+`404` with `{}` when there is no history; `500` with `{}` when it cannot be read. A card error in
+the middle breaks the download off, as for `/api/stats`. A book whose record is damaged for good is
+in the file without its title, sessions and days.
 
 ### POST `/api/stats/remove` - Remove a Book from the Stats
 
@@ -838,7 +844,7 @@ from the font server over TLS.
 
 | Method | Path                  | Request                                                 | Response                                                                 |
 | ------ | --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------ |
-| GET    | `/api/fonts`          | -                                                       | `{"maxFamilies":N,"families":[{"name","outline","sizes":[pt...],"files":[{"name","size"}]}]}` |
+| GET    | `/api/fonts`          | -                                                       | `{"maxFamilies":N,"leftOut":false,"families":[{"name","outline","sizes":[pt...],"files":[{"name","size"}]}]}` |
 | GET    | `/api/fonts/manifest` | -                                                       | `{"families":[{"name","description","installed","hasUpdate","ownFiles","hyphenation","language","interfacePack","inUse","totalSize","fileCount"}],"ok":true}` |
 | POST   | `/api/fonts/download` | `{"family":"Name"}`, or `{"all":true}` with an optional `"list":"fonts"` or `"packs"` | `{"ok":true,"installedCount":N,"notListed":["Name",...]}` |
 | POST   | `/api/fonts/upload`   | multipart: one `.ttf`, `.otf` or `.cpfont` file; `?family=Name` in the URL | `{"ok":true,"listed":true}`                         |
@@ -849,7 +855,8 @@ Notes:
   answer, and `manifest` reads the downloaded manifest off the card family by family instead of holding it.
   `manifest` answers 500 when the manifest cannot be fetched or is not one the reader reads; a read that breaks off
   once the list has started ends it with `"ok":false,"error"`, so read `ok` after the families.
-- `/api/fonts` rescans the SD card first. `maxFamilies` is the registry's limit on installed SD families.
+- `/api/fonts` rescans the SD card first and sends the families in the order the card has their folders. The reader
+  lists `maxFamilies` at most, the first in alphabetical order; `leftOut` is true when the card holds more.
 - `/api/fonts` marks an outline (TrueType or OpenType) family with `"outline":true`; its `sizes` are empty.
 - `manifest` marks a hyphenation pack `"hyphenation":true`, an interface language pack `"language":true` and a
   CJK interface pack (ChineseUI and the like) `"interfacePack":true`; the Font Manager page lists these three
@@ -1026,7 +1033,7 @@ component.
 | --- | --- |
 | `POST /api/plugins/begin?name=` | Starts an install: an empty staging folder `<name>.new` |
 | `POST /api/plugins/file?name=&file=` | One file into the staging folder; the file is sent as `multipart/form-data` (binary-safe, at most 512 KB) |
-| `POST /api/plugins/commit?name=` | Replaces the installed plugin with the staging folder in one rename; `400` without a `plugin.js` or a `device.json` |
+| `POST /api/plugins/commit?name=` | Puts the staging folder in the place of the installed plugin, whose saved files move into it ([sd-plugins.md](sd-plugins.md)); `400` without a `plugin.js` or a `device.json`, `500` with the installed plugin still there when the card refuses |
 | `POST /api/plugins/remove?name=` | Removes the plugin from every plugins folder; `404` if there is none |
 | `POST /api/plugins/enable?name=&on=0` | Switches the plugin off (a `disabled` file in its folder); `on=1` switches it back on |
 
@@ -1398,4 +1405,6 @@ The device can operate in two network modes:
 - These examples use `crosspoint.local`. If your network does not support mDNS or the address does not resolve, replace it with the specific **IP Address** displayed on your device screen (e.g., `http://192.168.1.102/`).
 - All paths on the SD card start with `/`
 - Trailing slashes are automatically stripped (except for root `/`)
-- The webserver uses chunked transfer encoding for file listings
+- The webserver uses chunked transfer encoding for file listings. A listing the SD card breaks off (`/api/files`, WebDAV
+  `PROPFIND`) ends without the last chunk and the connection closes, so the client reports a failed transfer: a list
+  that arrives whole is all there is

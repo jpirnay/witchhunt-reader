@@ -98,7 +98,11 @@ void XtcReaderActivity::onExit() {
 }
 
 bool XtcReaderActivity::openChapterSelection() {
-  if (!xtc || !xtc->hasChapters() || xtc->getChapters().empty()) return false;
+  if (!xtc) return false;
+  {
+    RenderLock lock(*this);  // render() reads the same file
+    if (xtc->chapterCount() == 0) return false;
+  }
   ReaderUtils::enforceExitFullRefresh(renderer);
   startActivityForResult(std::make_unique<XtcReaderChapterSelectionActivity>(renderer, mappedInput, xtc, currentPage),
                          [this](const ActivityResult& result) {
@@ -393,6 +397,7 @@ void XtcReaderActivity::saveProgress(const uint32_t page) {
   size_t oldSize = 0;
   switch (unreadPlace_.beforeSave("XTR", xtc->getCachePath() + "/progress.bin", old, sizeof(old), oldSize)) {
     case UnreadPlace::Save::Write:
+    case UnreadPlace::Save::Lost:
       break;
     case UnreadPlace::Save::PutOff:
       return;
@@ -549,34 +554,22 @@ void XtcReaderActivity::onButtonAction(const CrossPointSettings::BUTTON_ACTION a
       break;
     }
     case BA::BTN_NEXT_SECTION:
-      if (xtc->hasChapters()) {
-        const auto& chapters = xtc->getChapters();
-        const auto it = std::find_if(chapters.begin(), chapters.end(),
-                                     [this](const auto& ch) { return ch.startPage > currentPage; });
-        if (it != chapters.end()) {
-          currentPage = it->startPage;
-          unreadPlace_.settle();
-          globalReadingSessionTracker().onPageTurn();
-          ReaderUtils::powerPanelForTurn();
-          requestUpdate();
-        }
+    case BA::BTN_PREV_SECTION: {
+      std::optional<uint16_t> start;
+      {
+        RenderLock lock(*this);  // render() reads the same file
+        start =
+            action == BA::BTN_NEXT_SECTION ? xtc->chapterStartAfter(currentPage) : xtc->chapterStartBefore(currentPage);
+      }
+      if (start) {
+        currentPage = *start;
+        unreadPlace_.settle();
+        globalReadingSessionTracker().onPageTurn();
+        ReaderUtils::powerPanelForTurn();
+        requestUpdate();
       }
       break;
-    case BA::BTN_PREV_SECTION:
-      if (xtc->hasChapters()) {
-        const auto& chapters = xtc->getChapters();
-        const auto prevChapter = std::find_if(chapters.rbegin(), chapters.rend(),
-                                              [this](const auto& ch) { return ch.startPage < currentPage; });
-
-        if (prevChapter != chapters.rend()) {
-          currentPage = prevChapter->startPage;
-          unreadPlace_.settle();
-          globalReadingSessionTracker().onPageTurn();
-          ReaderUtils::powerPanelForTurn();
-          requestUpdate();
-        }
-      }
-      break;
+    }
     case BA::BTN_EXIT_READER:
       ReaderUtils::enforceExitFullRefresh(renderer);
       finish();

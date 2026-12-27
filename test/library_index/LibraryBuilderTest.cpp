@@ -58,7 +58,10 @@ class LibraryBuilderTest : public ::testing::Test {
     fs::remove_all(card_);
     fs::create_directories(card_);
   }
-  void TearDown() override { fs::remove_all(card_); }
+  void TearDown() override {
+    HalFile::cutListings.clear();
+    fs::remove_all(card_);
+  }
 
   void file(const std::string& rel, const size_t bytes = 100) const {
     const fs::path path = fs::path(card_) / rel;
@@ -289,6 +292,75 @@ TEST_F(LibraryBuilderTest, TheCapStopsTheWalkAndMarksTheIndexPartial) {
   ASSERT_TRUE(index.open(indexPath()));
   EXPECT_EQ(index.header().bookCount, 2);
   EXPECT_TRUE(index.partial());
+}
+
+// A card error ends a folder as its last entry does. The short index was published for a whole one, and stood until
+// something on the card changed; the books it had lost then came back as new ones.
+TEST_F(LibraryBuilderTest, AWalkTheCardBreaksOffLeavesTheIndex) {
+  file("Books/a.epub");
+  file("Books/Series/b.epub");
+  file("Other/c.epub");
+  ASSERT_EQ(build(config()), LibraryBuilder::Phase::Done);
+  const auto index = [this] {
+    std::ifstream in(indexPath(), std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const std::string before = index();
+  for (const char* folder : {"", "/Books", "/Books/Series", "/Other"}) {
+    HalFile::cutListings = {{card_ + folder, 0}};
+    LibraryBuilder builder(config());
+    BuildArena framebuffer(48000);
+    while (!builder.finished()) builder.step(&framebuffer);
+    EXPECT_EQ(builder.phase(), LibraryBuilder::Phase::Failed) << folder;
+    EXPECT_TRUE(builder.walkWasCut()) << folder;
+    EXPECT_FALSE(builder.takePublished()) << folder;
+    EXPECT_TRUE(index() == before) << folder;
+  }
+}
+
+// Without an index to keep, or when the folder stays unreadable: what there is to read is listed, and says that it is
+// not all.
+TEST_F(LibraryBuilderTest, AWalkTheCardBreaksOffCanBePublishedAsPartial) {
+  file("Books/a.epub");
+  file("Books/a.opf");
+  file("Books/Series/b.epub");
+  file("Other/c.epub");
+  HalFile::cutListings = {{card_ + "/Books/Series", 0}};
+  auto cut = config();
+  cut.publishCut = true;
+  LibraryBuilder builder(cut);
+  BuildArena framebuffer(48000);
+  while (!builder.finished()) builder.step(&framebuffer);
+  EXPECT_EQ(builder.phase(), LibraryBuilder::Phase::Done);
+  EXPECT_TRUE(builder.walkWasCut());
+  {
+    LibraryIndexReader index;
+    ASSERT_TRUE(index.open(indexPath()));
+    EXPECT_EQ(index.header().bookCount, 2);
+    EXPECT_TRUE(index.partial());
+  }
+
+  HalFile::cutListings.clear();
+  LibraryBuilder whole(cut);
+  while (!whole.finished()) whole.step(&framebuffer);
+  EXPECT_FALSE(whole.walkWasCut());
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_EQ(index.header().bookCount, 3);
+  EXPECT_FALSE(index.partial());
+}
+
+TEST_F(LibraryBuilderTest, AsManyBooksAsTheIndexHoldsAreAllOfThem) {
+  file("Books/a.epub");
+  file("Books/b.epub");
+  file("Books/no book.txt.bak");
+  auto capped = config();
+  capped.maxBooks = 2;
+  ASSERT_EQ(build(capped), LibraryBuilder::Phase::Done);
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_EQ(index.header().bookCount, 2);
+  EXPECT_FALSE(index.partial());
 }
 
 TEST_F(LibraryBuilderTest, AuthorsArePublishedAsTheyAreResolved) {

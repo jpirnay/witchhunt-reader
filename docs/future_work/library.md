@@ -35,15 +35,6 @@ not repeat it.
   light-sleeps about 50 ms between build steps. If the first build is slow, hold the loop awake while
   New or Authors builds.
 
-## "Library too large"
-
-The index's partial flag (`library::FLAG_PARTIAL`, more than 2,000 books) is set and tested, but nothing
-on screen uses it: past 2,000 books, the books the walk did not reach never appear in New, and nothing
-says so. `LibraryIndexReader::partial()` exists and has no caller in `src/`; only
-`LibraryFreshness::checkListedEntry` reads the flag.
-
-- Next step: a notice on Authors when the header is partial ("Library too large").
-
 ## Changes made in a computer's card reader
 
 The index is kept across boots and rebuilt for a reason (design record, "When it rebuilds"). A card
@@ -157,3 +148,21 @@ matcha-reader #487, Eszter Schuffert (eszter007).
   only. Its Authors side has no host test and no host harness links `FileBrowserActivity`: tab
   switching, the Authors drill-in, return hints and the selection kept across a republish were checked
   on a device only.
+
+## A tap does not stop a search in all folders
+
+Planned for: 2.61. "Searching..." can stand for up to half a minute with a few thousand books. The Back key stops the
+search, a tap on the Back button at the foot of the screen does not. Found by reading the code.
+
+- Where: `FileBrowserActivity::startSearch()`.
+- Next step: ask `ButtonHintStrip::takesTapFor()` where the key is asked.
+
+## A BMP cover beside the book is copied without looking whether the card took it
+
+Planned for: 2.61. A `.bmp` cover that already fits its place is copied into the book's cache folder as it is. If the
+card takes only a part of it, for example because it is full, the short copy is handed on as a good one. The next
+time it is recognised as incomplete and made again, so nothing stays wrong for good. Found by reading the code.
+
+- Where: `ReaderActivity::convertSidecarToBmp()` passes over what `dst.write()` and `dst.close()` answer.
+- Next step: `Storage.copyFile()`, which removes a failed copy, as the function of the same name in
+  `FinishedBookActivity.cpp` does. The check that the picture fits stays before it.

@@ -95,11 +95,11 @@ void ActivityManager::begin() {
   // also warns (RENDER_STACK_WARN_BYTES) if the live margin ever gets thin again.
   // Pin the render task to CPU 1 on dual-core parts (S3), CPU 0 on single-core
   // (C3, where this is the only choice and the call is equivalent to
-  // xTaskCreate). Ported from upstream/develop, whose comment gives the reason:
-  // keep long renders and cover decodes off CPU 0's idle watchdog. CPU 0 also
-  // runs the Arduino loop task and the system/WiFi tasks, so a multi-second page
-  // build or JPEG decode landing there can starve the idle task and trip the
-  // watchdog. On the C3 this changes nothing.
+  // xTaskCreate). Ported from upstream/develop, for its reason: CPU 0 has the
+  // system and WiFi tasks and the idle task its watchdog looks after, which a
+  // multi-second page build or JPEG decode there can starve. The Arduino loop task
+  // runs on CPU 1 too (CONFIG_ARDUINO_RUNNING_CORE), at the same priority: the two
+  // take turns on every board. On the C3 this changes nothing.
 #if defined(configNUM_CORES) && configNUM_CORES > 1
   constexpr BaseType_t renderTaskCore = 1;
 #else
@@ -706,6 +706,8 @@ void ActivityManager::goToKOReaderSync() {
   local.visibleOffsetAtPage = sync.visibleOffsetAtPage;
   local.visibleOffsetAtNextPage = sync.visibleOffsetAtNextPage;
   local.hasVisibleOffset = sync.hasVisibleOffset;
+  local.savedPlaceUnread = sync.savedPlaceUnread;
+  local.pagesEndEarly = sync.pagesEndEarly;
   replaceActivity(std::make_unique<KOReaderSyncActivity>(renderer, mappedInput, sync.epubPath, local, sync.intent));
 }
 
@@ -975,7 +977,7 @@ const char* ActivityManager::busyReason(const bool includeBackground, const bool
   // A frame is queued (requestedUpdate, or a notification the render task has not taken), is
   // being drawn (renderPassActive covers the stretch where render() lets go of the mutex), has a
   // task waiting on it, or is still going onto the panel. The waiter is read under the mux its
-  // writers hold: on the dual-core S3 the render task can clear it while this runs.
+  // writers hold: the render task can clear it while this runs.
   taskENTER_CRITICAL(&activityStateMux);
   const bool renderAwaited = waitingTaskHandle != nullptr;
   taskEXIT_CRITICAL(&activityStateMux);

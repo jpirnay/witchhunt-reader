@@ -166,6 +166,13 @@ struct SyntheticLutFixture : testing::Test {
     return syntheticBook(work, bookCount++, body, extra);
   }
 
+  // A page that holds nothing but a picture, and the chapter's text after it.
+  std::shared_ptr<Epub> pictureThenText() {
+    return book(
+        "<div><img src=\"full.png\" alt=\"\"/></div>\n<p>Opening paragraph after a picture.</p>\n" + paragraphs(20),
+        {{"full.png", "image/png", syntheticPngHeader(480, 800)}});
+  }
+
   // Each run of two or more consecutive pages sharing one start, as {first page, last page}.
   static std::vector<std::pair<uint16_t, uint16_t>> tiedRuns(const Section& section) {
     std::vector<std::pair<uint16_t, uint16_t>> runs;
@@ -527,15 +534,14 @@ TEST_F(SyntheticLutFixture, KeptJoinersMoveNoPageStart) {
   }
 }
 
-TEST_F(SyntheticLutFixture, EmptyPageStartsWhereTheNextElementDoes) {
-  // A top margin taller than the page pushes the opening paragraph's first line off page 0, which
-  // goes out with nothing on it. That happens while the paragraph is laid out, after its text was
-  // counted, so the counter is already past the line that opens page 1; the empty page must start
-  // where that line does. Inline styles need embedded CSS.
-  const auto section =
-      build(book("<p style=\"margin-top: 2000px\">Opening paragraph below a tall margin.</p>\n" + paragraphs(20)),
-            /*embeddedStyle=*/true);
+TEST_F(SyntheticLutFixture, APageWithoutTextStartsWhereTheNextElementDoes) {
+  // A picture as tall as the page leaves the opening paragraph's first line no room on page 0, which
+  // goes out without any text. That happens while the paragraph is laid out, after its text was
+  // counted, so the counter is already past the line that opens page 1; the picture's page must start
+  // where that line does.
+  const auto section = build(pictureThenText());
   ASSERT_GT(section->pageCount, 2);
+  ASSERT_TRUE(holdsImage(*section, 0));
   EXPECT_EQ(*section->getVisibleTextOffsetForPage(1), 0u) << "page 1 no longer opens the chapter's text";
   EXPECT_EQ(*section->getVisibleTextOffsetForPage(0), 0u);
   for (uint16_t page = 1; page < section->pageCount; ++page) {
@@ -545,11 +551,9 @@ TEST_F(SyntheticLutFixture, EmptyPageStartsWhereTheNextElementDoes) {
 }
 
 TEST_F(SyntheticLutFixture, OffsetAfterAPageSkipsPagesThatShareItsStart) {
-  // The window of a page is [start(p), after(p)). Pages 0 and 1 tie (the empty page is back-filled
+  // The window of a page is [start(p), after(p)). Pages 0 and 1 tie (the picture's page is back-filled
   // with the next element's offset), so neither may report the other's start as its end.
-  const auto section =
-      build(book("<p style=\"margin-top: 2000px\">Opening paragraph below a tall margin.</p>\n" + paragraphs(20)),
-            /*embeddedStyle=*/true);
+  const auto section = build(pictureThenText());
   ASSERT_GE(section->pageCount, 3);
   const uint32_t tied = *section->getVisibleTextOffsetForPage(0);
   ASSERT_EQ(*section->getVisibleTextOffsetForPage(1), tied) << "the fixture no longer produces a tie";
@@ -621,7 +625,7 @@ TEST_F(SyntheticLutFixture, TiesResolveToTheLastPageOfTheRun) {
   // single rule lands mid-page; a run of them long enough to fill a page always makes a rule-only
   // page.
   std::string rules;
-  for (int i = 0; i < 60; ++i) rules += "<hr/>\n";
+  for (int i = 0; i < 120; ++i) rules += "<hr/>\n";
   const auto epub = book(paragraphs(40) + rules + paragraphs(40));
   const auto section = build(epub);
   const auto runs = tiedRuns(*section);

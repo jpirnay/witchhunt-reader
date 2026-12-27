@@ -97,6 +97,18 @@ TEST_F(PageListSinkTest, ManyEntriesReadBackInOrder) {
   EXPECT_EQ(labels.back(), std::to_string(kEntries));
 }
 
+// A list without its count reads as an empty one, and the book's other sources are asked only where there is no list.
+TEST_F(PageListSinkTest, AListWhoseCountIsNotWrittenLeavesNoFile) {
+  {
+    PageListSink sink(dir.string());
+    sink.addEntry("c1.xhtml", "p1", "1");
+    HalFile::failSeekAt = 0;
+    sink.finalize();
+    HalFile::failSeekAt = -1;
+  }
+  EXPECT_FALSE(listExists());
+}
+
 TEST_F(PageListSinkTest, AListWithNoEntriesLeavesNoFile) {
   {
     PageListSink sink(dir.string());

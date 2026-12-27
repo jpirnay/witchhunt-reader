@@ -32,7 +32,13 @@ class FontInstaller {
   /// "<family>/<file>"-style entries.
   static bool isValidFontFileName(const char* name);
 
-  /// Ensure /.crosspoint/fonts/<family>/ directory exists.
+  /// Puts back the family `familyName` (a CJK UI pack too) that an update set aside, when a power cut left it there
+  /// alone. For whoever looks for its folder without reading the font list, which does this itself. True when it went
+  /// back.
+  static bool recoverFamily(const char* familyName);
+
+  /// Ensure /.crosspoint/fonts/<family>/ directory exists, after recoverFamily(): a folder made beside the one set
+  /// aside would pass for the complete new family. False when that one could not be put back.
   bool ensureFamilyDir(const char* familyName);
 
   /// Validate a downloaded font file on disk by its kind (FontDownloadRules::kindOf and headOk): a .cpfont's magic, a
@@ -45,7 +51,7 @@ class FontInstaller {
 
   /// Compute CRC32 of a file (esp_rom_crc32_le accumulator, matches
   /// zlib.crc32 used by scripts/generate-font-manifest.py), reading it 1 KB at a time. Returns false if
-  /// the file cannot be opened. Mirrors the upstream PR #1904 approach so
+  /// the file cannot be opened or read to its end. Mirrors the upstream PR #1904 approach so
   /// our manifests stay binary-compatible.
   static bool computeFileCrc32(const char* path, uint32_t& outCrc);
 
@@ -65,7 +71,8 @@ class FontInstaller {
   /// Re-run registry discovery to pick up new/removed fonts.
   void refreshRegistry();
 
-  /// Check whether a family name already exists in the registry.
+  /// The registry names the family, or would if it had room for all the card holds
+  /// (SdCardFontRegistry::leavesOut()).
   bool isFamilyInstalled(const char* familyName) const;
 
   /// The family is on the card: the registry lists it, or its folder is there. An outline family the glyph store
@@ -87,6 +94,10 @@ class FontInstaller {
   /// the file it would have replaced is put back. A UI language pack is read at the next start (the Font Manager
   /// restarts on exit).
   static bool installStagedPack(const FontCatalog& families, size_t family, const char* stagingDir);
+
+  /// Puts the downloaded family in `stagingDir` in the place of the installed `family`, which waits as
+  /// buildBackupDirPath() until then. False leaves the installed family, and `stagingDir` for the caller.
+  static bool installStagedFamily(const char* family, const char* stagingDir);
 
   /// Deletes the files of the pack `family` and tells HyphenationPacks of a hyphenation pack.
   static Error deletePack(const FontCatalog& families, size_t family);

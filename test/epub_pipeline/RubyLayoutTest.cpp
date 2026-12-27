@@ -335,6 +335,26 @@ TEST_F(RubyLayout, ReadingsPastTheSsoAreChargedToTheTableRowBudget) {
   EXPECT_EQ(tableLines(118), 0u) << "readings over 15 bytes count toward the row budget, as long words do";
 }
 
+// The limit falls on a base before its reading is there, or on the reading. The base stays in the cell for it.
+TEST_F(RubyLayout, ATableRowsLimitTakesNoReadingFromItsBase) {
+  for (const char* const base : {"字", "word "}) {
+    for (int before = 1; before <= 4; ++before) {
+      std::string cell;
+      for (int i = 0; i < before; ++i) cell += "x ";
+      cell += "<ruby>";
+      for (int i = 0; i < 200; ++i) cell += std::string(base) + "<rt>じ</rt>";
+      const auto l = lines("<table><tr><td>" + cell + "</ruby></td></tr></table>");
+      size_t groups = 0;
+      for (const auto& line : l) {
+        EXPECT_FALSE(line.inTable);
+        groups += line.ruby.size();
+        for (const auto& w : line.words) EXPECT_NE(w, "じ") << "a reading drawn inline";
+      }
+      EXPECT_EQ(groups, 200u) << base << ", " << before << " words before";
+    }
+  }
+}
+
 TEST_F(RubyLayout, ARubyLineIsTallerByHalfAnAscender) {
   const auto l = lines("<p>前</p><p><ruby>漢<rt>かん</rt></ruby></p><p>後</p>");
   ASSERT_EQ(l.size(), 3u);

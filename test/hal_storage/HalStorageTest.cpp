@@ -8,15 +8,18 @@
 // As in HalStorage.cpp: FsFile is SdFat's here, which the test mounts and writes through.
 #define HAL_STORAGE_IMPL
 #include <BookCache.h>
+#include <FolderWalk.h>
 #include <HalClock.h>
 #include <HalSpiBus.h>
 #include <HalStorage.h>
+#include <HalSystem.h>
 #include <RecordFile.h>
 #include <SDCardManager.h>
 #include <SdFat.h>
 #include <UnreadPlace.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -31,6 +34,8 @@
 
 HalSpiBus::Lock::Lock() {}
 HalSpiBus::Lock::~Lock() {}
+
+void HalSystem::feedWatchdog() {}
 
 namespace HalClock {
 bool isSynced() { return false; }
@@ -76,7 +81,8 @@ class RamCard final : public FsBlockDeviceInterface {
   bool isBusy() override { return false; }
   bool readSector(const Sector_t sector, uint8_t* dst) override {
     if (sector >= sectors_ || failReads || sector == badSector) return false;
-    ++reads_;
+    const size_t number = reads_++;
+    if (number >= failRead && number - failRead < failCount) return false;
     const auto it = data_.find(sector);
     if (it == data_.end()) {
       memset(dst, 0, 512);
@@ -95,7 +101,11 @@ class RamCard final : public FsBlockDeviceInterface {
   size_t reads() const { return reads_; }  // sectors read from the card so far
   bool failReads = false;                  // every read answers with an error
   static constexpr Sector_t kNone = static_cast<Sector_t>(-1);
-  Sector_t badSector = kNone;  // one that can never be read again
+  Sector_t badSector = kNone;                // one that can never be read again
+  size_t failRead = SIZE_MAX;                // the read, by its number in reads(), that answers with an error
+  size_t writes() const { return writes_; }  // sectors written to the card so far
+  size_t failWrite = SIZE_MAX;               // the write, by its number in writes(), that the card refuses
+  size_t failCount = 1;                      // so many in a row, from that one on
   // The sector that begins with `text`.
   Sector_t sectorHolding(const std::string& text) const {
     for (const auto& [sector, bytes] : data_) {
@@ -110,9 +120,17 @@ class RamCard final : public FsBlockDeviceInterface {
 
   bool syncDevice() override { return true; }
   bool writeSector(const Sector_t sector, const uint8_t* src) override {
-    if (sector >= sectors_) return false;
-    memcpy(data_[sector].data(), src, 512);
-    if (logWrites) writeLog.emplace_back(sector, data_[sector]);
+    const size_t number = writes_++;
+    if (sector >= sectors_ || (number >= failWrite && number - failWrite < failCount)) return false;
+    std::array<uint8_t, 512> bytes;
+    memcpy(bytes.data(), src, bytes.size());
+    if (logWrites) writeLog.emplace_back(sector, bytes);
+    // A sector never written reads as zeros: most of a FAT32 table is that, and the tests copy the card often.
+    if (std::all_of(bytes.begin(), bytes.end(), [](const uint8_t b) { return b == 0; })) {
+      data_.erase(sector);
+    } else {
+      data_[sector] = bytes;
+    }
     return true;
   }
   bool writeSectors(const Sector_t sector, const uint8_t* src, const size_t count) override {
@@ -125,6 +143,7 @@ class RamCard final : public FsBlockDeviceInterface {
  private:
   Sector_t sectors_;
   size_t reads_ = 0;
+  size_t writes_ = 0;
   std::unordered_map<Sector_t, std::array<uint8_t, 512>> data_;
 };
 
@@ -619,13 +638,14 @@ TEST_F(CacheCipherStorageTest, ARemovedMarkerIsForgotten) {
 
 // --- The held folder (HeldFolder, HalStorage.cpp) ------------------------------------------------------------------
 
-enum class CardFormat : uint8_t { Fat, ExFat };
+enum class CardFormat : uint8_t { Fat, Fat32, ExFat };
 
 // On FAT (FAT16 at this card's 64 MB) and on exFAT, whose handles keep a folder's length.
 class HeldFolderTest : public HalStorageTest, public testing::WithParamInterface<CardFormat> {
  protected:
   bool formatCard(uint8_t* buffer) override {
-    if (GetParam() == CardFormat::Fat) return HalStorageTest::formatCard(buffer);
+    if (GetParam() == CardFormat::Fat32) card_.setSectorCount(0x800000);  // 4 GB; SdFat formats no 2 GB as FAT32
+    if (GetParam() != CardFormat::ExFat) return HalStorageTest::formatCard(buffer);
     card_.setSectorCount(0x100000);  // 512 MB, the least SdFat formats as exFAT
     ExFatFormatter formatter;
     return formatter.format(&card_, buffer, nullptr);
@@ -902,6 +922,108 @@ TEST_P(HeldFolderTest, AFileWhereABooksFolderGoesIsThere) {
   EXPECT_TRUE(Storage.exists("/.crosspoint/epub_7"));
 }
 
+// SdFat makes a folder as an empty file first. A power cut leaves that, and so did a full card before our patches. The
+// firmware took it for the book's folder, and nothing could be saved for the book any more.
+TEST_P(HeldFolderTest, AnEmptyFileWhereABooksFolderGoesGivesWayToTheFolder) {
+  makeBookFolders(2);
+  const std::string folder = "/.crosspoint/epub_7";
+  put(folder.c_str(), "");
+  EXPECT_FALSE(Storage.exists((folder + "/book.bin").c_str()));
+  EXPECT_FALSE(Storage.exists(folder.c_str())) << "it is no folder";
+  EXPECT_EQ(Storage.lookUp(folder.c_str()), HalStorage::Found::No);
+
+  EXPECT_TRUE(Storage.mkdir(folder.c_str()));
+
+  EXPECT_TRUE(Storage.exists(folder.c_str()));
+  write((folder + "/progress.bin").c_str(), "page");
+  EXPECT_EQ(contents((folder + "/progress.bin").c_str()), "page");
+}
+
+// The same one deeper, where the chapters go, and for a folder of the firmware's that is no book's.
+TEST_P(HeldFolderTest, AnEmptyFileWhereAnyOfOurFoldersGoesGivesWay) {
+  makeBookFolders(1);
+  put(in(0, "spines").c_str(), "");
+  EXPECT_TRUE(Storage.mkdir(in(0, "spines/0").c_str()));
+  write(in(0, "spines/0/1.bin").c_str(), "laid out");
+  EXPECT_EQ(contents(in(0, "spines/0/1.bin").c_str()), "laid out");
+
+  put("/.crosspoint/library", "");
+  EXPECT_TRUE(Storage.ensureDirectoryExists("/.crosspoint/library"));
+  write("/.crosspoint/library/index.bin", "books");
+  EXPECT_EQ(contents("/.crosspoint/library/index.bin"), "books");
+}
+
+// /.crosspoint itself, which the first start with a new card makes: with a file there, nothing was ever saved on it.
+TEST_P(HeldFolderTest, AnEmptyFileWhereOurOwnFolderGoesGivesWay) {
+  const std::vector<std::pair<const char*, std::function<bool()>>> ways = {
+      {"mkdir", [] { return Storage.mkdir("/.crosspoint"); }},
+      {"ensure", [] { return Storage.ensureDirectoryExists("/.crosspoint"); }},
+      {"a book's folder", [] { return Storage.mkdir("/.crosspoint/epub_7"); }},
+      {"the chapters' folder", [] { return Storage.mkdir("/.crosspoint/epub_7/spines/0"); }},
+      {"a folder of ours", [] { return Storage.ensureDirectoryExists("/.crosspoint/library"); }}};
+  for (const auto& [name, make] : ways) {
+    SCOPED_TRACE(name);
+    put("/.crosspoint", "");
+    EXPECT_FALSE(Storage.exists("/.crosspoint/epub_7"));
+
+    EXPECT_TRUE(make());
+
+    write("/.crosspoint/settings.json", "{}");
+    EXPECT_EQ(contents("/.crosspoint/settings.json"), "{}");
+    ASSERT_TRUE(Storage.removeDir("/.crosspoint"));
+  }
+}
+
+// Nothing that holds something goes, and nothing outside /.crosspoint, where the reader's own files are.
+TEST_P(HeldFolderTest, OnlyAnEmptyFileOfOursGivesWayToAFolder) {
+  put("/.crosspoint", "not a folder");
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint"));
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint/epub_7"));
+  EXPECT_EQ(contents("/.crosspoint"), "not a folder");
+  ASSERT_TRUE(vol_.remove("/.crosspoint"));
+
+  put("/.crosspoint2", "");
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint2"));
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint2/epub_7"));
+  EXPECT_EQ(contents("/.crosspoint2"), "");
+
+  makeBookFolders(1);
+  put("/.crosspoint/epub_7", "not a folder");
+  EXPECT_FALSE(Storage.mkdir("/.crosspoint/epub_7"));
+  EXPECT_FALSE(Storage.ensureDirectoryExists("/.crosspoint/epub_7"));
+  EXPECT_EQ(contents("/.crosspoint/epub_7"), "not a folder");
+
+  put("/Books", "");
+  EXPECT_FALSE(Storage.mkdir("/Books"));
+  EXPECT_FALSE(Storage.mkdir("/Books/Series"));
+  EXPECT_FALSE(Storage.ensureDirectoryExists("/Books"));
+  EXPECT_EQ(contents("/Books"), "");
+
+  EXPECT_FALSE(Storage.mkdir(bookFolder(0).c_str())) << "it is there already";
+  EXPECT_TRUE(Storage.ensureDirectoryExists(bookFolder(0).c_str()));
+}
+
+// A card that gives an error for a name has not shown that the file is empty.
+TEST_P(HeldFolderTest, AFileWithSomethingInItStaysThroughARefusedRead) {
+  makeBookFolders(40);
+  const char* kFile = "/.crosspoint/epub_7";
+  put(kFile, "not a folder");
+  size_t refused = 0;
+  for (size_t read = 0;; ++read) {
+    SCOPED_TRACE("read " + std::to_string(read));
+    ASSERT_TRUE(vol_.begin(&card_));  // nothing in SdFat's cache
+    card_.failRead = card_.reads() + read;
+    EXPECT_FALSE(Storage.mkdir("/.crosspoint/epub_7/spines"));
+    EXPECT_FALSE(Storage.ensureDirectoryExists(kFile));
+    const bool reached = card_.reads() > card_.failRead;
+    card_.failRead = SIZE_MAX;
+    ASSERT_EQ(contents(kFile), "not a folder");
+    if (!reached) break;
+    ++refused;
+  }
+  EXPECT_GT(refused, 5u);
+}
+
 // load() makes the book's folder and writes its caches into it at once. Made from the root, the folder is the last of
 // /.crosspoint's entries, and found again from there it cost a walk of all of them.
 TEST_P(HeldFolderTest, AFolderMadeIsHeld) {
@@ -1048,6 +1170,253 @@ INSTANTIATE_TEST_SUITE_P(Formats, HeldFolderTest, testing::Values(CardFormat::Fa
                            return info.param == CardFormat::Fat ? std::string("Fat") : std::string("ExFat");
                          });
 
+// The power goes in the middle of a folder's rename, and the folder is there by both names. The user takes one for a
+// copy and deletes it, or the firmware clears it away: that must not empty the folder that the other name still shows.
+class TwoNamesTest : public HeldFolderTest {
+ protected:
+  static constexpr const char* kFiles[] = {"one.epub", "two.epub", "sub/three.epub"};
+
+  void makeFolder(const std::string& folder) {
+    ASSERT_TRUE(Storage.mkdir((folder + "/sub").c_str()));
+    for (const char* file : kFiles) write((folder + "/" + file).c_str(), std::string(3000, file[0]));
+  }
+  void folderIsWhole(const std::string& folder) {
+    for (const char* file : kFiles) {
+      EXPECT_TRUE(contents((folder + "/" + file).c_str()) == std::string(3000, file[0])) << folder << "/" << file;
+    }
+  }
+
+  // On FAT the two names are written at once where they share a sector: this puts one between them.
+  void fillASector(const std::string& folder) {
+    for (int i = 0; i < 16; ++i) write((folder + "/filler " + std::to_string(i) + ".txt").c_str(), "f");
+  }
+
+  // Renames `from`, and calls `act` on the card of each cut that left it by both names. The folder it answers with is
+  // whole then, and after another file was written.
+  void cutRename(const std::string& from, const std::string& to, const std::function<std::string()>& act) {
+    Storage.prepareForSleep();  // no handle held open
+    RamCard cut = card_;
+    card_.writeLog.clear();
+    card_.logWrites = true;
+    ASSERT_TRUE(Storage.rename(from.c_str(), to.c_str()));
+    Storage.prepareForSleep();
+    const auto writes = std::move(card_.writeLog);
+    int byBothNames = 0;
+    for (const auto& [sector, bytes] : writes) {
+      cut.writeSector(sector, bytes.data());
+      card_ = cut;
+      ASSERT_TRUE(vol_.begin(&card_));
+      if (!vol_.exists(from.c_str()) || !vol_.exists(to.c_str())) continue;
+      ++byBothNames;
+      const std::string stays = act();
+      write("/written next.bin", std::string(9000, 'n'));
+      folderIsWhole(stays);
+      Storage.prepareForSleep();
+      if (HasFailure()) return;
+    }
+    EXPECT_GT(byBothNames, 0);
+  }
+
+  struct Fault {
+    const char* what;
+    bool reads;
+    size_t count;
+  };
+  static constexpr Fault kFaults[] = {{"a read", true, 1},   {"two reads", true, 2},   {"the reads", true, 1000000},
+                                      {"a write", false, 1}, {"two writes", false, 2}, {"the writes", false, 1000000}};
+  // Runs `act` while the card refuses `count` accesses from number `access` on. Whether it came that far.
+  bool refusing(const bool reads, const size_t access, const size_t count, const std::function<void()>& act) {
+    (reads ? card_.failRead : card_.failWrite) = (reads ? card_.reads() : card_.writes()) + access;
+    card_.failCount = count;
+    act();
+    const bool reached = reads ? card_.reads() > card_.failRead : card_.writes() > card_.failWrite;
+    card_.failRead = card_.failWrite = SIZE_MAX;
+    card_.failCount = 1;
+    return reached;
+  }
+
+  // As the web File Manager deletes a folder, a slice for each request, and the reader's own browser in one go.
+  static bool deleteFolder(const std::string& path, const bool inSlices) {
+    FolderWalk::Removal removal;
+    int slices = 0;
+    do {
+      removal = FolderWalk::removeTree(
+          path, [](const std::string&, void* sliced) { return sliced == nullptr; },
+          inSlices ? reinterpret_cast<void*>(1) : nullptr);
+    } while (removal == FolderWalk::Removal::More && ++slices < 100);
+    return removal == FolderWalk::Removal::Done;
+  }
+};
+
+TEST_P(TwoNamesTest, DeletingOneKeepsTheBooksUnderTheOther) {
+  ASSERT_TRUE(Storage.mkdir("/books"));
+  makeFolder("/books/Novels");
+  fillASector("/books");
+  for (const bool oldGoes : {true, false}) {
+    for (const bool inSlices : {true, false}) {
+      const RamCard before = card_;
+      const std::string goes = oldGoes ? "/books/Novels" : "/books/Novels 2";
+      const std::string stays = oldGoes ? "/books/Novels 2" : "/books/Novels";
+      cutRename("/books/Novels", "/books/Novels 2", [&] {
+        EXPECT_TRUE(deleteFolder(goes, inSlices));
+        EXPECT_FALSE(vol_.exists(goes.c_str()));
+        return stays;
+      });
+      card_ = before;
+      ASSERT_TRUE(vol_.begin(&card_));
+    }
+  }
+}
+
+// Moved from one folder into another, and then the whole folder that it came from is deleted.
+TEST_P(TwoNamesTest, DeletingTheFolderAroundItKeepsTheBooksWhereTheyWent) {
+  ASSERT_TRUE(Storage.mkdir("/read"));
+  ASSERT_TRUE(Storage.mkdir("/unread"));
+  makeFolder("/unread/Novels");
+  write("/unread/another.epub", "another");
+  for (const bool byWalk : {true, false}) {
+    const RamCard before = card_;
+    cutRename("/unread/Novels", "/read/Novels", [&] {
+      EXPECT_TRUE(byWalk ? deleteFolder("/unread", false) : Storage.removeDir("/unread"));
+      EXPECT_FALSE(vol_.exists("/unread"));
+      return "/read/Novels";
+    });
+    card_ = before;
+    ASSERT_TRUE(vol_.begin(&card_));
+  }
+}
+
+// BookRelocation::bookMoved() clears what is under the new name before it moves the cache folder there: after a cut
+// that is the folder itself, with the place and the bookmarks. The user renames the book again.
+TEST_P(TwoNamesTest, ABooksFolderIsMovedOverItsOwnSecondName) {
+  makeBookFolders(1);
+  makeFolder(bookFolder(0));
+  fillASector("/.crosspoint");
+  cutRename(bookFolder(0), bookFolder(1), [&] {
+    EXPECT_TRUE(Storage.removeDir(bookFolder(1).c_str()));
+    EXPECT_TRUE(Storage.rename(bookFolder(0).c_str(), bookFolder(1).c_str()));
+    EXPECT_FALSE(vol_.exists(bookFolder(0).c_str()));
+    return bookFolder(1);
+  });
+}
+
+// A folder set aside to be deleted later is a renamed one, too.
+TEST_P(TwoNamesTest, SweepingWhatWasSetAsideKeepsTheFolderThatStayed) {
+  makeBookFolders(1);
+  makeFolder(bookFolder(0));
+  const std::string setAside = std::string("/.crosspoint/") + BookCache::kSetAsideFolder;
+  ASSERT_TRUE(Storage.mkdir(setAside.c_str()));
+  cutRename(bookFolder(0), setAside + "/epub_1", [&] {
+    EXPECT_EQ(BookCache::sweepSetAside("/.crosspoint", 60000), BookCache::Sweep::Done);
+    EXPECT_FALSE(vol_.exists((setAside + "/epub_1").c_str()));
+    return bookFolder(0);
+  });
+}
+
+// The card refuses a read or a write, two in a row or all from one on, while one of the names is removed. What failed
+// says nothing about what is in the folder: emptied then, file by file, it was empty under the name that stays, too.
+TEST_P(TwoNamesTest, ACardErrorDoesNotEmptyTheFolderThatStays) {
+  const std::string setAside = std::string("/.crosspoint/") + BookCache::kSetAsideFolder;
+  const std::string goes = setAside + "/epub_1";
+  const std::vector<std::pair<const char*, std::function<bool()>>> ways = {
+      {"removeDir", [&] { return Storage.removeDir(goes.c_str()); }},
+      {"removeDir of the folder around it", [&] { return Storage.removeDir(setAside.c_str()); }},
+      {"the web File Manager", [&] { return deleteFolder(goes, true); }},
+      {"the reader's browser", [&] { return deleteFolder(goes, false); }},
+      {"the sweep", [] { return BookCache::sweepSetAside("/.crosspoint", 60000) == BookCache::Sweep::Done; }}};
+  makeBookFolders(1);
+  makeFolder(bookFolder(0));
+  ASSERT_TRUE(Storage.mkdir(setAside.c_str()));
+  size_t refused = 0;
+  // The entries of the name that goes, in one sector or over two.
+  for (int filesBefore = 0; filesBefore < 6; ++filesBefore) {
+    const RamCard before = card_;
+    cutRename(bookFolder(0), goes, [&] {
+      Storage.prepareForSleep();
+      const RamCard both = card_;
+      for (const auto& [name, remove] : ways) {
+        for (const auto& [what, reads, count] : kFaults) {
+          for (size_t access = 0;; ++access) {
+            SCOPED_TRACE(std::to_string(filesBefore) + " files before it, " + name + ", " + what +
+                         " refused from number " + std::to_string(access) + " on");
+            card_ = both;
+            EXPECT_TRUE(vol_.begin(&card_));
+            const bool reached = refusing(reads, access, count, [&, &remove = remove] {
+              if (remove()) EXPECT_FALSE(vol_.exists(goes.c_str()));
+            });
+            folderIsWhole(bookFolder(0));
+            // Asked again, the card gives what it did not give before.
+            EXPECT_TRUE(!vol_.exists(goes.c_str()) || remove());
+            EXPECT_FALSE(vol_.exists(goes.c_str()));
+            folderIsWhole(bookFolder(0));
+            Storage.prepareForSleep();
+            if (HasFailure()) return bookFolder(0);
+            if (!reached) break;
+            ++refused;
+          }
+        }
+      }
+      return bookFolder(0);
+    });
+    card_ = before;
+    ASSERT_TRUE(vol_.begin(&card_));
+    if (HasFailure()) return;
+    write((setAside + "/" + std::to_string(filesBefore) + ".bin").c_str(), "before it");
+  }
+  EXPECT_GT(refused, 1000u);
+}
+
+// The longest names a card has are 255 characters, three bytes each in UTF-8 for these.
+TEST_P(TwoNamesTest, AFolderGoesWithTheLongestNamesInIt) {
+  std::string longest;
+  for (int i = 0; i < 250; ++i) longest += "\xE6\x9C\xAC";
+  ASSERT_TRUE(Storage.mkdir(("/shelf/" + longest).c_str()));
+  write(("/shelf/" + longest + "/" + longest + ".txt").c_str(), "text");
+  write("/shelf/after it.txt", "text");
+  EXPECT_TRUE(Storage.removeDir("/shelf"));
+  EXPECT_FALSE(vol_.exists("/shelf"));
+}
+
+// Any other folder has its files to lose: refused a read or a write, its removal is done or can be asked for again.
+TEST_P(TwoNamesTest, AFolderWithOneNameIsRemovedAllTheSame) {
+  const std::string folder = "/.crosspoint/library";
+  const std::vector<std::pair<const char*, std::function<bool()>>> ways = {
+      {"removeDir", [&] { return Storage.removeDir(folder.c_str()); }},
+      {"the reader's browser", [&] { return deleteFolder(folder, false); }}};
+  makeBookFolders(1);
+  makeFolder(bookFolder(0));
+  makeFolder(folder);
+  Storage.prepareForSleep();
+  const RamCard before = card_;
+  for (const auto& [name, remove] : ways) {
+    for (const auto& [what, reads, count] : kFaults) {
+      for (size_t access = 0;; ++access) {
+        SCOPED_TRACE(std::string(name) + ", " + what + " refused from number " + std::to_string(access) + " on");
+        card_ = before;
+        ASSERT_TRUE(vol_.begin(&card_));
+        bool removed = false;
+        const bool reached = refusing(reads, access, count, [&, &remove = remove] { removed = remove(); });
+        EXPECT_TRUE(reached || removed);
+        if (removed) EXPECT_FALSE(vol_.exists(folder.c_str()));
+        EXPECT_TRUE(!vol_.exists(folder.c_str()) || remove());
+        EXPECT_FALSE(vol_.exists(folder.c_str()));
+        write("/written next.bin", std::string(9000, 'n'));
+        folderIsWhole(bookFolder(0));
+        Storage.prepareForSleep();
+        if (HasFailure()) return;
+        if (!reached) break;
+      }
+    }
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(Formats, TwoNamesTest, testing::Values(CardFormat::Fat, CardFormat::Fat32, CardFormat::ExFat),
+                         [](const auto& info) {
+                           return info.param == CardFormat::Fat     ? "Fat"
+                                  : info.param == CardFormat::Fat32 ? "Fat32"
+                                                                    : "ExFat";
+                         });
+
 // --- A small file rewritten in place (RecordFile) --------------------------------------------------------------------
 
 std::string record(const char fill, const size_t size) { return std::string(size, fill); }
@@ -1184,8 +1553,9 @@ TEST_P(RecordFileTest, WithoutAPlaceToKeepTheSaveGoesOn) {
   size_t size = 0;
   UnreadPlace place;
   place.begin();
-  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Lost);
   EXPECT_FALSE(place.waiting());
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write) << "said once";
   ASSERT_TRUE(writeRecord(kPath, "1234567"));
   place.begin();
   place.settle();
@@ -1207,7 +1577,7 @@ TEST_P(RecordFileTest, APlaceThatCanNeverBeReadIsGivenUp) {
   for (int save = 1; save < UnreadPlace::kPatience; ++save) {
     ASSERT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::PutOff) << save;
   }
-  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Lost);
   EXPECT_FALSE(place.waiting());
   EXPECT_TRUE(Storage.exists((std::string(kPath) + ".unread").c_str()));
   ASSERT_TRUE(writeRecord(kPath, "7654321"));
@@ -1228,7 +1598,7 @@ TEST_P(RecordFileTest, ARecordThatLeadsNowhereIsGivenUpToo) {
     place.again();
     ASSERT_TRUE(place.waiting());
   }
-  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Lost);
   EXPECT_FALSE(place.waiting());
   EXPECT_EQ(read((std::string(kPath) + ".unread").c_str()), "1234567");
 }
@@ -1252,8 +1622,13 @@ TEST_P(RecordFileTest, APlaceThatWasAskedForIsSavedOverAnUnreadOne) {
   write("/other.txt", "elsewhere");
   place.begin();
   place.settle();
+  // Not Lost: it is where the reader went, back too, and a sync has to know it from the start of a book.
   EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
   EXPECT_TRUE(Storage.exists((std::string(kPath) + ".unread").c_str()));
+  // Nor where there is no record after all.
+  place.begin();
+  place.settle();
+  EXPECT_EQ(place.beforeSave("TEST", kPath, bytes, sizeof(bytes), size), UnreadPlace::Save::Write);
   ASSERT_TRUE(writeRecord(kPath, "7654321"));
   EXPECT_EQ(read(kPath), "7654321");
 }

@@ -17,7 +17,8 @@
 #include "WebDAVHandler.h"
 #include "WebServer.h"
 
-extern std::vector<std::pair<std::string, std::string>> bookMoves;  // stubs/BookRelocation.cpp
+extern std::vector<std::pair<std::string, std::string>> bookMoves;        // stubs/BookRelocation.cpp
+extern std::vector<std::pair<std::string, std::string>> singleBookMoves;  // the same
 
 namespace {
 
@@ -172,6 +173,44 @@ TEST_F(WebDAVHandlerTest, PropfindOfAMissingPathIsNotFound) {
   EXPECT_EQ(request(HTTP_PROPFIND, "/Books/missing.epub", "0").code, 404);
 }
 
+// A client that syncs a folder takes what the listing does not name for deleted.
+TEST_F(WebDAVHandlerTest, AListingThatBreaksOffDoesNotLookWhole) {
+  Storage.put("/Many/one.epub", "1");
+  Storage.put("/Many/two.epub", "22");
+  Storage.put("/Many/three.epub", "333");
+  {
+    const WebServer& s = request(HTTP_PROPFIND, "/Many", "1");
+    EXPECT_TRUE(lists(s, "/Many/three.epub"));
+    EXPECT_NE(s.body.find("</D:multistatus>"), std::string::npos);
+    EXPECT_TRUE(s.ended);
+    EXPECT_FALSE(server.client().stopped);
+  }
+  Storage.failListing("/Many", 2);
+  const WebServer& s = request(HTTP_PROPFIND, "/Many", "1");
+  EXPECT_FALSE(lists(s, "/Many/three.epub"));
+  EXPECT_EQ(s.body.find("</D:multistatus>"), std::string::npos);
+  EXPECT_FALSE(s.ended) << "the last chunk would say that this was all";
+  EXPECT_TRUE(server.client().stopped);
+}
+
+// The root answered as a card with nothing on it, and any other folder as one that is not there.
+TEST_F(WebDAVHandlerTest, ACardErrorIsNeitherAnEmptyFolderNorAMissingOne) {
+  Storage.failOpen("/");
+  EXPECT_EQ(request(HTTP_PROPFIND, "/", "1").code, 500);
+  EXPECT_FALSE(lists(server, "/"));
+
+  Storage.failLookUp("/Books");
+  EXPECT_EQ(request(HTTP_PROPFIND, "/Books", "1").code, 500);
+}
+
+TEST_F(WebDAVHandlerTest, AListingEncodesTheNames) {
+  Storage.put("/A & B/100% #1? Käse.epub", "1");
+  const WebServer& s = request(HTTP_PROPFIND, "/A%20%26%20B", "1");
+  EXPECT_TRUE(lists(s, "/A%20%26%20B/"));
+  EXPECT_TRUE(lists(s, "/A%20%26%20B/100%25%20%231%3F%20K%C3%A4se.epub"));
+  EXPECT_NE(s.body.find("<D:getcontenttype>application/epub+zip</D:getcontenttype>"), std::string::npos);
+}
+
 // ── GET ─────────────────────────────────────────────────────────────────────
 
 TEST_F(WebDAVHandlerTest, GetStreamsAnOrdinaryFile) {
@@ -281,6 +320,28 @@ TEST_F(WebDAVHandlerTest, DeleteTakesThePositionWithTheBook) {
   EXPECT_FALSE(hasCache("/Books/novel.epub"));
 }
 
+// Refused, a client deletes the files one by one and then the folder. By the other name of a folder that has two since
+// a cut rename they are the same files: this name goes at once, and only a folder of its own is refused as not empty.
+TEST_F(WebDAVHandlerTest, DeleteTakesOneNameOfAFolderThatHasTwo) {
+  Storage.putFolder("/Books/Novels");
+  Storage.put("/Books/Novels/one.epub", "one");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Novels").code, 409);
+  EXPECT_TRUE(Storage.exists("/Books/Novels/one.epub"));
+
+  Storage.failFolder("/Books/Novels");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Novels").code, 500) << "nothing is known about its files";
+  EXPECT_TRUE(Storage.exists("/Books/Novels/one.epub"));
+  Storage.failedFolders.clear();
+
+  Storage.haveOtherName("/Books/Novels");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Novels").code, 204);
+  EXPECT_FALSE(Storage.exists("/Books/Novels"));
+
+  Storage.putFolder("/Books/Empty");
+  EXPECT_EQ(request(HTTP_DELETE, "/Books/Empty").code, 204);
+  EXPECT_FALSE(Storage.exists("/Books/Empty"));
+}
+
 // A cover written next to a book (novel.jpg beside novel.epub) makes that book's cached covers and thumbnails
 // stale, and Home and the Library would go on drawing the old one. The file manager's upload drops them; WebDAV's
 // PUT and COPY, through a copy of its helper that left this out, did not.
@@ -326,6 +387,31 @@ TEST_F(WebDAVHandlerTest, PutClearsTheBookCacheAndKeepsThePosition) {
     EXPECT_EQ(Storage.content(uri), "new") << uri;
     EXPECT_TRUE(onlyThePositionStays(uri)) << uri;
   }
+}
+
+// "Novel.epub" replaces "novel.epub", one name on FAT, and what the reader keeps for a book goes by its path as
+// spelled: it has to go along, or the new copy opens at its first page.
+TEST_F(WebDAVHandlerTest, ABookSentUnderAnotherSpellingTakesThePlaceAlong) {
+  Storage.put("/Books/source.epub", "new");
+  const std::vector<std::pair<std::string, std::string>> along = {{"/Books/novel.epub", "/Books/Novel.epub"}};
+  const auto sent = [&](const int code) {
+    EXPECT_EQ(code, 204);
+    EXPECT_EQ(Storage.content("/Books/Novel.epub"), "new");
+    EXPECT_EQ(singleBookMoves, along);
+    // Back to the first spelling for the next one.
+    ASSERT_TRUE(Storage.remove("/Books/Novel.epub"));
+    Storage.put("/Books/novel.epub", "novel bytes");
+    singleBookMoves.clear();
+  };
+  singleBookMoves.clear();
+  sent(put("/Books/Novel.epub", "new").code);
+  sent(request(HTTP_COPY, "/Books/source.epub", nullptr, "http://reader.local/Books/Novel.epub").code);
+  sent(request(HTTP_MOVE, "/Books/source.epub", nullptr, "http://reader.local/Books/Novel.epub").code);
+
+  // The same spelling, and a name that was free: nothing to take along.
+  EXPECT_EQ(put("/Books/novel.epub", "new").code, 204);
+  EXPECT_EQ(put("/Books/another.epub", "new").code, 201);
+  EXPECT_TRUE(singleBookMoves.empty());
 }
 
 // ── PUT with Transfer-Encoding: chunked ─────────────────────────────────────

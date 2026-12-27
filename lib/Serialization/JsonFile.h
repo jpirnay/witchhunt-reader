@@ -26,8 +26,9 @@ bool serializeWhole(const char* tag, const char* path, const JsonDocument& doc, 
 enum class Loaded : uint8_t {
   Yes,     // `doc` holds it
   None,    // there is no such file, or it is empty: a first start
-  Broken,  // read to its end, and what it says is not JSON (or it is far too long to be ours)
-  Unread,  // it is there, or may be, and could not be read: the card gave an error, or the heap was short
+  Broken,  // read to its end, and what it says is not JSON
+  Unread,  // it is there, or may be, and could not be read: the card gave an error, the heap was short, or it is longer
+           // than any the firmware saves this way
 };
 
 // Reads the file at `path` into `doc`, a second time when the first one fails. Everything but Yes is logged under tag
@@ -49,7 +50,7 @@ Loaded load(const char* tag, const char* path, JsonDocument& doc);
 bool readToChange(const char* tag, const char* path, JsonDocument& doc);
 
 // serializeWhole(), then Storage.writeFile(path). False when either fails; a refused save leaves the
-// file on the card as it was.
+// file on the card as it was. One that failed for the card is noted (FailedSaves.h), and the reader is told.
 //
 // A file that load() could not read is read once more first. Readable now, it stands and the save is refused: the
 // store does not hold what it says, and the next start does. Its content still unreadable, it is moved to

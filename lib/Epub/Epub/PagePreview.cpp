@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <Logging.h>
+#include <SaxParser/HtmlEntities.h>
 #include <strings.h>
 
 #include <algorithm>
@@ -9,7 +10,6 @@
 #include <iterator>
 
 #include "VisibleText.h"
-#include "htmlEntities.h"
 
 namespace {
 // Within this of the page the file is read byte by byte. More than an entity is long (SaxParser withholds one until its
@@ -74,9 +74,10 @@ void PagePreviewFinder::passPicture() {
 }
 
 bool PagePreviewFinder::begin(const std::string& path, const uint32_t offset, const Starts starts,
-                              const PagePreview* const from) {
+                              const PagePreview* const from, const bool atBreak) {
   target_ = offset;
   starts_ = starts;
+  found_.startsAtBreak = atBreak;
   readOn_ = from != nullptr;
   if (!Storage.openFileForRead("PPV", path, file_)) return false;
   // As the layout parser reads a chapter: HTML's bare void tags repaired. Lean: no attributes are wanted.
@@ -169,14 +170,28 @@ PagePreviewFinder::Step PagePreviewFinder::step(const uint32_t budgetMs) {
   return Step::Found;
 }
 
+int PagePreviewFinder::firstSinceText(const int end) const {
+  int depth = std::max(bodyDepth_ + 1, begunBefore_);
+  while (depth < end && open_[depth].visible < target_) ++depth;
+  return depth;
+}
+
 void PagePreviewFinder::settleAtText(const uint32_t at) {
+  if (looseBegin_ != kNone) {
+    found_.opensParagraph = true;
+    return settle(looseDepth_, looseBegin_, target_);
+  }
   // The outermost element opened since the text before the page starts with it: a paragraph, an item with its number.
   // Not one that opened before: its text goes on. Nor one that a page before has the start of without any text: a
   // wrapper around a picture and the paragraph after it.
-  int depth = std::max(bodyDepth_ + 1, begunBefore_);
-  while (depth < depth_ && open_[depth].visible < target_) ++depth;
+  const int depth = firstSinceText(depth_);
   // The line break before that: what starts the page is a line of its own, which a poem's indent is set on.
-  if (break_ != kNone && breakDepth_ <= depth) return settle(breakDepth_, break_, target_);
+  if (break_ != kNone && breakDepth_ <= depth) {
+    found_.atLineEnd = breakEndsLine_;
+    return settle(breakDepth_, break_, target_);
+  }
+  found_.opensParagraph =
+      blockEnded_ && std::all_of(open_ + depth, open_ + depth_, [](const Open& e) { return e.kind == Kind::Other; });
   if (depth < depth_) return settle(depth, open_[depth].begin, target_);
   // Text alone between the two: from its line's start, with the spaces a <pre> keeps there.
   settle(depth_, textBegin_ != kNone ? textBegin_ : at, target_);
@@ -206,6 +221,7 @@ void PagePreviewFinder::settle(int depth, uint32_t begin, uint32_t offset) {
   found_.offset = offset;
   found_.begin = begin;
   found_.pastPicture = picture_ < begin;  // kNone is not
+  found_.afterLinePicture = found_.pastPicture && pictureBlock_ >= 0;
   found_.tagCount = 0;
   for (int i = bodyDepth_; i < depth; ++i) found_.tags[found_.tagCount++] = {open_[i].begin, open_[i].items};
 }
@@ -228,6 +244,7 @@ void PagePreviewFinder::onStart(void* self, const char* name, const char** /*att
   if (kind != Kind::Other && finder->pictureBlock_ >= 0 && finder->open_[finder->pictureBlock_].kind != Kind::Table) {
     finder->passPicture();
   }
+  if (kind != Kind::Other) finder->looseBegin_ = kNone;
   // Deeper ones are not reported (SaxParser::kTruncMaxDepth, which step() refuses).
   if (depth < PagePreview::kMaxTags) {
     finder->open_[depth] = {finder->elementBegin(), finder->visible_, 0, kind};
@@ -239,13 +256,30 @@ void PagePreviewFinder::onStart(void* self, const char* name, const char** /*att
   }
   finder->textBegin_ = kNone;
   if (finder->visible_ >= finder->target_ && strcmp(name, "br") == 0) {
-    finder->break_ = finder->elementBegin();
-    finder->breakDepth_ = depth;
+    if (finder->break_ == kNone || !finder->found_.startsAtBreak) {
+      finder->break_ = finder->elementBegin();
+      finder->breakDepth_ = depth;
+      finder->breakEndsLine_ = !finder->lineEnded_;
+    }
+    finder->lineEnded_ = true;
   }
-  if (finder->visible_ >= finder->target_ && finder->starts_ == Starts::Text && isPicture(name)) {
+  // A picture is content of its line, which the <br> after it ends (the layout parser's pictureOnLine_).
+  if (kind == Kind::Other && isPicture(name)) finder->lineEnded_ = false;
+  const bool atText = finder->starts_ == Starts::Text || finder->starts_ == Starts::LinePicture;
+  if (finder->visible_ >= finder->target_ && atText && isPicture(name)) {
     if (finder->afterMarker()) return finder->settleAtText(finder->elementBegin());
     finder->picture_ = finder->elementBegin();
     finder->pictureBlock_ = finder->pictureBlock(depth);
+    if (finder->starts_ == Starts::LinePicture && kind == Kind::Other && finder->blockEnded_ &&
+        finder->looseBegin_ == kNone) {
+      // Not in a block that opened since: the page starts at its tag.
+      const int first = finder->firstSinceText(depth);
+      if (std::all_of(finder->open_ + first, finder->open_ + depth,
+                      [](const Open& e) { return e.kind == Kind::Other; })) {
+        finder->looseDepth_ = first;
+        finder->looseBegin_ = finder->open_[first].begin;
+      }
+    }
   }
   if (finder->starts_ == Starts::Other && finder->nonVisible_ == 0 && finder->visible_ == finder->target_) {
     finder->settle(depth, finder->open_[depth].begin, finder->target_);
@@ -259,6 +293,11 @@ void PagePreviewFinder::onEnd(void* self, const char* name) {
   if (VisibleText::isNonVisibleTag(name) && finder->nonVisible_ > 0) finder->nonVisible_--;
   if (finder->depth_ == 0) return;
   const Open& ended = finder->open_[--finder->depth_];
+  if (ended.kind != Kind::Other && finder->visible_ >= finder->target_) {
+    finder->lineEnded_ = true;
+    finder->blockEnded_ = strcmp(name, "br") != 0;
+    finder->looseBegin_ = kNone;
+  }
   if (finder->depth_ < finder->breakDepth_) finder->break_ = kNone;
   finder->begunBefore_ = std::min(finder->begunBefore_, finder->depth_);
   if (finder->depth_ == finder->pictureBlock_) finder->passPicture();

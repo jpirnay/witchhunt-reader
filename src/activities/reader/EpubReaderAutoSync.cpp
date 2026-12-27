@@ -72,21 +72,21 @@ bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads
 // `epub`'s metadata cache.
-KOReaderPosition EpubReaderActivity::currentKoPosition(const int page, const int pageCount,
-                                                       const std::optional<uint32_t> text) const {
+KOReaderPosition EpubReaderActivity::currentKoPosition(const SyncPlace& place) const {
   CrossPointPosition pos{};
   pos.spineIndex = currentSpineIndex;
-  pos.pageNumber = page;
-  pos.totalPages = pageCount;
-  if (text) {
-    pos.visibleTextOffset = *text;
+  pos.pageNumber = place.page;
+  pos.totalPages = place.pageCount;
+  pos.pagesEndEarly = place.pagesEndEarly;
+  if (place.text) {
+    pos.visibleTextOffset = *place.text;
     pos.hasVisibleTextOffset = true;
   } else if (section) {
-    if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
+    if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(place.page))) {
       pos.visibleTextOffset = *off;
       pos.hasVisibleTextOffset = true;
     }
-    if (const auto paragraph = section->getParagraphIndexForPage(static_cast<uint16_t>(page))) {
+    if (const auto paragraph = section->getParagraphIndexForPage(static_cast<uint16_t>(place.page))) {
       pos.paragraphIndex = *paragraph;
       pos.hasParagraphIndex = true;
     }
@@ -187,10 +187,16 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   KOReaderSyncClient::Error result = job.result;
   KOReaderProgress remote = std::move(job.remote);
   std::string remoteHash = std::move(job.primaryHash);
+  const auto alternateIsLive = [&] {
+    const auto further =
+        selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage);
+    return LastPushFile::liveRecord(
+               epub->getCachePath(), further, {remoteHash, remote.progress, remote.percentage, remote.timestamp},
+               {job.altHash, job.altRemote.progress, job.altRemote.percentage, job.altRemote.timestamp}) ==
+           RemoteRecordChoice::Alternate;
+  };
   if (smart && job.altResult == KOReaderSyncClient::OK && !job.altHash.empty() &&
-      (result == KOReaderSyncClient::NOT_FOUND ||
-       selectRemoteRecord(peek(remote), remote.percentage, peek(job.altRemote), job.altRemote.percentage) ==
-           RemoteRecordChoice::Alternate)) {
+      (result == KOReaderSyncClient::NOT_FOUND || alternateIsLive())) {
     const DocumentMatchMethod altMethod = otherMethod(KOReaderAutoSync::effectiveMatchMethod(path));
     LOG_INF("AutoSync", "Wake pull: found remote progress under the alternate id; adopting it");
     KOReaderDocumentId::saveLearnedMatchMethod(path, altMethod);
@@ -217,12 +223,16 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   const int total = section->estimatedTotalPages();
   // The percentage only. The local XPath costs an inflate and two parses of the chapter, and is
   // computed by silentUploadCurrentPosition() if an upload turns out to be needed.
-  const ProgressPpb localPercentage = ProgressMapper::percentageFor(epub, currentSpineIndex, page, total);
+  // Not known in a chapter cut short: by its pages the reader's place would count as further than it is, and be written
+  // over a record that is really ahead. Where nothing better compares the two, the reader is asked.
+  const std::optional<ProgressPpb> localPercentage =
+      section->endsBeforeItsText() ? std::nullopt
+                                   : std::optional(ProgressMapper::percentageFor(epub, currentSpineIndex, page, total));
   const ProgressComparison comparison = compareProgress(localReadingPosition(*section, currentSpineIndex, page),
                                                         localPercentage, peek(remote), remote.percentage);
-  const bool ownRecord =
-      LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress, remote.percentage).has_value();
-  switch (keptPlace(comparison, ownRecord)) {
+  const RecordOwner owner =
+      LastPushFile::matching(epub->getCachePath(), remoteHash, remote.progress, remote.percentage).owner;
+  switch (keptPlace(comparison, owner)) {
     case SyncKeeps::Both:
       AUTOSYNC_STATE.markSynced(path, currentSpineIndex, page);
       LOG_DBG("AutoSync", "Wake pull: remote matches local (%lu ppb at %s); nothing to do",
@@ -231,7 +241,7 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
     case SyncKeeps::Local:
       if (smart) {
         LOG_DBG("AutoSync", "Wake pull: %s, uploading silently",
-                ownRecord ? "the record is our own last push" : "local ahead");
+                owner == RecordOwner::Us ? "the record is our own last push" : "local ahead");
         silentUploadCurrentPosition();
         return false;
       }
@@ -274,7 +284,7 @@ void EpubReaderActivity::silentUploadCurrentPosition() {
   if (page < 0 || total <= 0) {
     return;
   }
-  const KOReaderPosition local = currentKoPosition(page, total);
+  const KOReaderPosition local = currentKoPosition({page, total, std::nullopt, section->endsBeforeItsText()});
   autoSyncPushSeq = KOReaderAutoSync::pushSilentAsync(epub->getPath(), local, currentSpineIndex, page, epub->getTitle(),
                                                       epub->getAuthor());
 }
@@ -297,8 +307,7 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
   currentSpineIndex = remotePos.spineIndex;
   navTarget = NavigationTarget::makeSynced(remotePos);
   section.reset();
-  if (!writeReaderProgressCache(epub->getCachePath(), epub->format(), remotePos.spineIndex, remotePos.pageNumber, 0,
-                                0)) {
+  if (!writeSyncedPlace()) {
     LOG_ERR("AutoSync", "Wake apply: failed to persist remote position; live state still seeded");
   }
   placeWasAskedFor();
@@ -337,7 +346,7 @@ void EpubReaderActivity::maybeAutoPushInterval() {
   if (page < 0 || total <= 0) {
     return;
   }
-  const KOReaderPosition local = currentKoPosition(page, total);
+  const KOReaderPosition local = currentKoPosition({page, total, std::nullopt, section->endsBeforeItsText()});
   autoSyncLastPushAt = millis();
   autoSyncPushSeq = KOReaderAutoSync::pushSilentAsync(epub->getPath(), local, currentSpineIndex, page, epub->getTitle(),
                                                       epub->getAuthor());
@@ -446,8 +455,9 @@ void EpubReaderActivity::maybeAutoPushOnSleep() {
 
   // With the text: of a chapter being laid out anew the page number is the old layout's, and a power cut before
   // onExit() saves would leave the book on it.
-  saveProgress(currentSpineIndex, place.page, place.pageCount, std::nullopt, std::nullopt, place.text);
-  const KOReaderPosition local = currentKoPosition(place.page, place.pageCount, place.text);
+  const auto text = place.text ? std::optional(NavigationTarget::TextPlace{*place.text, {}}) : std::nullopt;
+  saveProgress(currentSpineIndex, place.page, place.pageCount, std::nullopt, std::nullopt, text);
+  const KOReaderPosition local = currentKoPosition(place);
   KOReaderAutoSync::stashSleepPush(epub->getPath(), local, currentSpineIndex, place.page, epub->getTitle(),
                                    epub->getAuthor());
 }

@@ -123,14 +123,21 @@ uint8_t pickBefore(File& file, const uint32_t before, Pick* out, const uint8_t m
   return count;
 }
 
-// The picked entry's book, its slot checked. A slot whose CRC fails is freed. One whose path no longer hashes to its
-// entry -- the table's sector torn by a power cut, or a new book's slot written and its entry not -- is the slot's
+// The picked entry's book, its slot checked. A slot whose CRC fails is freed, not one the card fails to read: that book
+// is back once it does, and freed for one card error it was off the list for good. One whose path no longer hashes to
+// its entry -- the table's sector torn by a power cut, or a new book's slot written and its entry not -- is the slot's
 // book: its entry is put right.
 bool readRow(File& file, const Pick& pick, RecentBook& out) {
-  if (!file.readSlot(pick.slot, out)) {
-    LOG_ERR("RBS", "Recent-books slot %u unreadable: dropped", pick.slot);
-    file.writeEntry(pick.slot, Entry{});
-    return false;
+  switch (file.loadSlot(pick.slot, out)) {
+    case File::Slot::Whole:
+      break;
+    case File::Slot::Unread:
+      LOG_ERR("RBS", "Recent-books slot %u not read: card error", pick.slot);
+      return false;
+    case File::Slot::Damaged:
+      LOG_ERR("RBS", "Recent-books slot %u damaged: dropped", pick.slot);
+      file.writeEntry(pick.slot, Entry{});
+      return false;
   }
   const uint32_t hash = pathHash(out.path);
   if (hash != pick.entry.hash) file.writeEntry(pick.slot, Entry{hash, pick.entry.seq});
@@ -381,7 +388,9 @@ bool RecentBooksStore::Lookup::find(const std::string& path, RecentBook& out) {
   return false;
 }
 
-bool RecentBooksStore::isMissing(const RecentBook& book) { return !Storage.exists(book.path.c_str()); }
+bool RecentBooksStore::isMissing(const RecentBook& book) {
+  return Storage.lookUp(book.path.c_str()) == HalStorage::Found::No;
+}
 
 BookReaderOverrides RecentBooksStore::readerOverrides(const std::string& path) {
   const std::string cacheDir = RecentBookMetadata::overridesCacheDir(path);

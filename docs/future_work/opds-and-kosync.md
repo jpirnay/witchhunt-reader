@@ -15,10 +15,10 @@ Every Gutenberg feed load (root, search, book feed, and their re-fetches) is fol
 ## Gutenberg: "Feed parse truncated some fields (flags=0x4)"
 
 Logged on Gutenberg's root and search feeds (`OpdsBookBrowserActivity::fetchFeed()`). Every list still
-renders. `0x4` is `SaxParser::kTruncAttrValue`: an attribute value longer than the yxml backend's 384
-bytes (`kAttrValueLen` in `lib/SaxParser/SaxParserYxml.cpp`), most likely a link's `href`. Titles and
-summaries are element text, so the flag does not point at them. Find which attribute is cut and whether
-a cut acquisition or navigation link breaks a download or a page.
+renders. `0x4` is `SaxParser::kTruncAttrValue`: an attribute value was cut, most likely a link's `href`.
+Titles and summaries are element text, so the flag does not point at them. The parser kept 383 bytes of a
+value then; now it keeps up to 2,295 of an address (`kAttrValueMax` in `lib/SaxParser/SaxParserYxml.cpp`), and
+nobody has loaded those feeds with it. Next step: load them, and if the line still comes, find which attribute is cut.
 
 ## KOSync
 
@@ -37,3 +37,31 @@ a cut acquisition or navigation link breaks a download or a page.
   `ScratchLend`, `StarAnchoring`); the mappers take that region as their `scratch` argument
   (`ChapterXPathIndexer.h`). Next step: lend it for the push's mapping too. The sync screen's own push
   (`KOReaderSyncActivity::computeLocalProgressAndChapter`) maps on the heap as well.
+
+## A comic says nothing about KOReader Sync
+
+Planned for: 2.61. In a comic (`.xtc`) the action KOReader Sync does nothing, and no message says that comics cannot be
+synced. A text file does say so. Found by reading the code.
+
+- Where: `XtcReaderActivity::onButtonAction()`, which passes over every action it does not name. The text file's message
+  is `STR_SYNC_NOT_FOR_TXT` (`EpubReaderSync.cpp`); it names text files, so a comic needs its own.
+- Next step: answer the action with a message. A new text in all languages, unless one wording is found for both.
+
+## Back waits for a catalog server that does not answer
+
+Planned for: 2.61. While a catalog page is loading, Back is looked at only when data arrives. With a server that takes
+the connection and then says nothing, the reader answers no key until the time limit. Found by reading the code.
+
+- Where: `OpdsBookBrowserActivity::fetchFeed()`. `SecureHttpClient::setCancelCheck()` already asks during a wait; other
+  downloads use it.
+- Next step: set the check for the catalog's requests too.
+
+## The kept first page of a catalog
+
+Planned for: 2.61. The first page of a catalog is kept on the card, so that the catalog opens without waiting for the
+server.
+
+- It is copied at every opening (`OpdsEntryList::loadFrom()`): a long first page opens later. Next step: read the kept
+  file in place.
+- Its row "Next page" stays in the language it was written in. Next step: keep a mark for the row and not its text
+  (`OpdsBookBrowserActivity`).

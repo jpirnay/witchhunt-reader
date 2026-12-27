@@ -30,6 +30,20 @@ namespace IndicShaper {
 enum class Outcome : uint8_t;
 }
 
+#ifdef LINE_FAULT_INJECTION
+// Host tests only (firmware never defines it): how many more lines of text may be made before each one is refused as
+// if the heap were out. SIZE_MAX = never refuse.
+inline size_t& textLinesLeft() {
+  static size_t left = SIZE_MAX;
+  return left;
+}
+// And how many are refused before the heap has room again. SIZE_MAX = every one.
+inline size_t& textLinesToRefuse() {
+  static size_t refusals = SIZE_MAX;
+  return refusals;
+}
+#endif
+
 class ParsedText {
  public:
   enum class LineProcessResult {
@@ -222,11 +236,14 @@ class ParsedText {
   // word after the line. UINT32_MAX where the block has none there. The same as the line's: what is between the two is
   // not in the source.
   uint32_t lastLineNextOffset_ = UINT32_MAX;
+  // Where that line's text ends: the word behind the line starts there, or the block's last word ends.
+  uint32_t lastLineTextEnd_ = 0;
   // The tokens the line most recently handed to processLine consumed: its token range, plus those of controls-only
   // lines before it that never reached processLine. Counted as the parser added them: a merged token counts as its
   // parts (TokenBoundary::Boundary::merged). A bidi line stores pieces, so wordCount() is not this.
   uint32_t lastLineTokenCount_ = 0;
   uint32_t controlsOnlyTokens_ = 0;  // tokens of controls-only lines not yet charged to a handed-over line
+  bool lineRefused_ = false;         // the heap refused a line of the running pass, which ends before it
   // The ruby text of each Leader token (TokenBoundary::RubyRole) of the block, in token order: the n-th Leader owns the
   // n-th text. Moves with the tokens through every erase, snapshot and reset.
   std::vector<std::string> rubyTexts_;
@@ -528,11 +545,22 @@ class ParsedText {
   // kCodeHangSpaces more, at most half of `pageWidth`.
   int16_t hangingIndent(const GfxRenderer& renderer, int fontId, int pageWidth,
                         const std::vector<uint16_t>& wordWidths) const;
-  // What a row `rowWidth` px wide is set in by on its start side: the pass's first row by `firstLineIndent`, the rows
-  // after it by the hang, which beside a float gives way to half of what the float leaves.
-  int rowIndent(const bool firstRow, const int firstLineIndent, const int rowWidth) const {
-    return firstRow ? firstLineIndent : std::min<int>(hang_, rowWidth / 2);
+  // The first-line indent of a paragraph that starts inside the text (breakLine), decided by each pass.
+  int innerIndent_ = 0;
+  // What a row `rowWidth` px wide that starts at token `first` is set in by on its start side: the pass's first row by
+  // `firstLineIndent`, one that starts a paragraph by its indent, the other rows by the hang, which beside a float
+  // gives way to half of what the float leaves.
+  int rowIndent(const size_t first, const bool firstRow, const int firstLineIndent, const int rowWidth) const {
+    if (firstRow) return firstLineIndent;
+    if (TokenBoundary::startsParagraph(wordBoundaries[first])) return innerIndent_;
+    return std::min<int>(hang_, rowWidth / 2);
   }
+  // Whether a line that ends before token `next` is the last one of a paragraph, or of what a <br> ends: not justified.
+  bool endsLine(const size_t next) const {
+    return next >= wordBoundaries.size() || TokenBoundary::startsLine(wordBoundaries[next]);
+  }
+  // What breakLine() asked of the next token.
+  TokenBoundary::LineStart nextLineStart_ = TokenBoundary::LineStart::None;
   // The frame around inline code (addWord's codeRun): each line draws a box around what it holds of a run
   // (TextBlock::AnnotationKind::Frame), kCodePad px wider at either end than the words. That padding is layout's:
   // inside the line in the gap before the token a run starts at and the token after its end (naturalGapBefore), at the
@@ -808,7 +836,8 @@ class ParsedText {
     defaultIndentEms_ = defaultEms;
   }
   // Whether the next pass lays out a cell of a table grid, which takes no default first-line indent
-  // (ParagraphIndent.h). Set per pass, as the same text is laid out again as a paragraph when its row falls back.
+  // (ParagraphIndent.h) and the whole of its column's width, no whole-em grid. Set per pass, as the same text is laid
+  // out again as a paragraph when its row falls back.
   void setGridCell(const bool gridCell) { gridCell_ = gridCell; }
   // Whether the line breaker may split this block's words at hyphenation points. Per block, not per book: a heading
   // never hyphenates. Survives reset(); the parser sets it for every block it starts (ChapterHtmlSlimParser::
@@ -858,6 +887,7 @@ class ParsedText {
   size_t wordCapacity() const { return words.capacity(); }
   uint32_t lastLineVisibleOffset() const { return lastLineVisibleOffset_; }
   uint32_t lastLineNextOffset() const { return lastLineNextOffset_; }
+  uint32_t lastLineTextEnd() const { return lastLineTextEnd_; }
   uint32_t lastLineTokenCount() const { return lastLineTokenCount_; }
   const LinePlace& linePlace() const { return linePlace_; }
   std::optional<uint32_t> firstWordVisibleOffset() const {
@@ -865,6 +895,11 @@ class ParsedText {
     return wordVisibleOffsets.front();
   }
   bool isEmpty() const { return words.empty(); }
+  // The next word starts a line, or a paragraph with its first-line indent: a table's cell has all its text in one of
+  // these. Nothing for a text without words, and once for several in a row, so no line is empty.
+  void breakLine(const TokenBoundary::LineStart start) {
+    if (!words.empty()) nextLineStart_ = std::max(nextLineStart_, start);
+  }
   bool isContinuation() const { return isContinuation_; }
   // The words to come go on in a paragraph that began elsewhere, or (startParagraph) begin one after all. For an empty
   // block: a chapter laid out from the middle of a paragraph (ChapterHtmlSlimParser::resumeAt).
@@ -894,6 +929,7 @@ class ParsedText {
   // indent and bionic transform in place. It costs one copy of the word vectors for the duration
   // of the call, so it is opt-in and only the table grid path uses it. Without room for the copy it returns false: no
   // line was laid out, and the words are all there.
+  // False too where the heap refused a line: the lines before it are out, and the caller stops the build.
   // Test seam: false lays out every gap with GfxRenderer::getSpaceAdvance(), without the pass's memory of its parts.
   inline static bool rememberSpaceParts = true;
 

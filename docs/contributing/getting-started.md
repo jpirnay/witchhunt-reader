@@ -63,6 +63,8 @@ git config core.hooksPath .githooks
 chmod +x .githooks/pre-commit
 ```
 
+The pre-commit hook formats the changed C++ files. It also refuses a commit that would set the `freeink-sdk` pin back, which happens when the folder was not updated after a merge, a pull or a branch switch. Its message gives the two commands that put it right. If the SDK is meant to go back, commit with `SDK_PIN_BACK=1 git commit`.
+
 ## Build
 
 ```sh

@@ -412,7 +412,11 @@ bool xorPrefix(const std::string& path, const uint8_t* key, const size_t keyLen,
   bool ok = true;
   for (size_t at = 0; ok && at < count;) {
     const int got = file.read(buf, std::min(sizeof(buf), count - at));
-    if (got <= 0) break;  // a font shorter than the obfuscated prefix
+    if (got == 0) break;  // a font shorter than the obfuscated prefix
+    if (got < 0) {
+      LOG_ERR("BKF", "Reading %s failed at %u", path.c_str(), static_cast<unsigned>(at));
+      return false;
+    }
     for (int i = 0; i < got; ++i) buf[i] ^= key[(at + static_cast<size_t>(i)) % keyLen];
     ok = file.seekSet(at) && file.write(buf, static_cast<size_t>(got)) == static_cast<size_t>(got);
     at += static_cast<size_t>(got);
@@ -427,7 +431,9 @@ enum class Copy : uint8_t { Done, Refused, Failed };
 // engine draws (logged). Failed: a read or a write went wrong, which may pass.
 Copy copyFace(const Epub& epub, const std::string& href, const std::string& dest, Keys& keys, BuildArena* scratch) {
   size_t size = 0;
-  if (!epub.getItemSize(href, &size) || size < 12 || size > kMaxFaceBytes) {
+  const ZipFile::Lookup listed = epub.lookUpItem(href, &size);
+  if (listed == ZipFile::Lookup::Unreadable) return Copy::Failed;
+  if (listed != ZipFile::Lookup::Found || size < 12 || size > kMaxFaceBytes) {
     LOG_INF("BKF", "%s: missing or %u bytes", href.c_str(), static_cast<unsigned>(size));
     return Copy::Refused;
   }
@@ -589,7 +595,7 @@ uint8_t examine(const Epub& epub, BuildArena* scratch, std::string& records, Fam
     for (uint8_t style = 0; style < 4 && copy != Copy::Failed; ++style) {
       if (picked[style].name.empty()) continue;
       dest[dest.size() - 5] = static_cast<char>('0' + style);
-      const std::string href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(std::string(picked[style].href)));
+      const std::string href = FsHelpers::bookPathOf({}, picked[style].href);
       copy = copyFace(epub, href, dest, keys, scratch);
       // A style refused falls back to regular; regular refused, the family keeps the reader's font.
       if (copy == Copy::Refused && style != 0) copy = Copy::Done;
@@ -764,7 +770,7 @@ Found detectFamilies(const Epub& epub, BuildArena* scratch, bool* failed, const 
   if (resident) {
     rules = scratch->reserveBlock();
     css->setIndexArena(scratch);
-    const size_t room = css->loadFromCache() ? scratch->capacity() - scratch->used() : 0;
+    const size_t room = css->loadFromCache() && !css->missedRules() ? scratch->capacity() - scratch->used() : 0;
     while (cap > kProbeMinItemBytes && Epub::spineReadScratchBytes(cap) > room) {
       cap = std::max(cap / 2, kProbeMinItemBytes);
     }
@@ -801,7 +807,7 @@ Found detectFamilies(const Epub& epub, BuildArena* scratch, bool* failed, const 
           static_cast<unsigned long>(found.bytesRead), millis() - start);
   // Short of heap, the resolver skips the rules it would read from the card: the families found would be
   // wrong, so this counts as a failed attempt rather than an answer.
-  if (css->getResolveStats().lowHeapSkips != 0 && !css->isArenaResident()) {
+  if (css->missedRules()) {
     LOG_ERR("BKF", "Low heap: the probe missed CSS rules");
     *failed = true;
   }

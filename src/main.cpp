@@ -9,7 +9,8 @@
 #include <Epub/CjkLineBreak.h>
 #include <Epub/Section.h>
 #include <Epub/WordShapeCache.h>
-#include <FileRespell.h>
+#include <FailedSaves.h>
+#include <FileReplace.h>
 #include <FirmwareFiles.h>
 #include <FlashArea.h>
 #include <FontCacheManager.h>
@@ -34,6 +35,7 @@
 #include <I18n.h>
 #include <JsonFile.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <PowerWatch.h>
 #include <SPI.h>
 #include <WiFi.h>
@@ -50,6 +52,7 @@
 #include "BleRadio.h"
 #include "BookCacheReset.h"
 #include "BookReaderSettings.h"
+#include "BookmarkStore.h"
 #include "BootDiagnostics.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
@@ -65,6 +68,7 @@
 #include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
+#include "PanelRest.h"
 #include "ReadingSessionTracker.h"
 #include "ReadingStats.h"
 #include "RecentBooksStore.h"
@@ -634,27 +638,62 @@ static void logStartupMemory(const char* stage) {
 // appears at fourteen call sites through setup() and reads better unqualified there.
 using BootDiag::BootPhase;
 
+// One full sync on the X3 once it has come to rest after heavy use (PanelRest.h, #1180). loop() notes the refreshes on
+// every pass; this runs in its idle branch only, so never under a held key or while a screen counts as busy
+// (Activity::preventAutoSleep: a chapter being laid out for the reader to wait on, a web server). It follows the
+// Thorough full refresh setting: who turned the long refresh off gets none here either.
+static PanelRest panelRest;
+
+static void refreshRestedPanel() {
+  if (!HalCapabilities::panelNeedsHalfRefreshSettle() || SETTINGS.thoroughFullRefresh == 0) return;
+  if (!panelRest.due(millis())) return;
+  if (renderer.getFrameBuffer() == nullptr || activityManager.busyReason(false) != nullptr) return;
+  {
+    RenderLock lock(RenderLock::Mode::Try);
+    if (!lock.ownsLock()) return;
+    renderer.requestPanelSync();
+  }
+  panelRest.restart();
+  LOG_INF("MAIN", "Panel at rest after heavy use: one full sync (%s)", activityManager.currentActivityName());
+  // As Force Refresh does it: a reader draws its page again, everything else shows its frame again.
+  if (activityManager.handleForcedRefresh(HalDisplay::HALF_REFRESH)) return;
+  {
+    RenderLock lock;
+    if (activityManager.ensureWriteBufferShowsPanel("Rested panel")) {
+      renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+      return;
+    }
+  }
+  // The frame on the panel is not known (a buffer back from a lend, Home after loading its covers), and nobody asked
+  // for this refresh, so it must not flash an older screen: the screen draws itself.
+  renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
+  activityManager.requestUpdate();
+}
+
 // The panel's booster powered down once the device has gone idle (for the board's
 // HalCapabilities::panelIdlePowerOffAfterMs), and again after each render pass drawn while it stays
 // idle (the minute clock, a cover that finished loading), on the boards whose driver keeps it up
 // after a refresh (HalCapabilities::powersPanelOffWhenIdle). A frame that is
 // still on its way out, or a pass in flight, waits for a later idle tick: the loop never stalls
 // behind a render for this. A frame painted outside render() follows input, which starts a new
-// idle period. Loop task only.
+// idle period, but for refreshRestedPanel()'s: so the frames shipped are asked too. Loop task only.
 static void powerOffPanelWhenIdle(const unsigned long lastActivityMs) {
   if (!HalCapabilities::powersPanelOffWhenIdle()) return;
   if (millis() - lastActivityMs < HalCapabilities::panelIdlePowerOffAfterMs()) return;
   static unsigned long offAfterActivityAt = 0;
   static uint32_t offAfterPass = 0;
+  static uint32_t offAfterFrame = 0;
   static bool off = false;
   const uint32_t passes = activityManager.renderPassCount();
-  if (off && offAfterActivityAt == lastActivityMs && offAfterPass == passes) return;
+  const uint32_t frames = display.framesShipped();
+  if (off && offAfterActivityAt == lastActivityMs && offAfterPass == passes && offAfterFrame == frames) return;
   if (activityManager.busyReason(false) != nullptr) return;
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return;
   display.powerOffPanelBetweenFrames();
   offAfterActivityAt = lastActivityMs;
   offAfterPass = passes;
+  offAfterFrame = frames;
   off = true;
 }
 
@@ -991,13 +1030,43 @@ static void wakeFromSleepEvents(const HalGPIO::WakeVerdict verdict) {
   restartKeepingFlashArea();
 }
 
+// The page on the glass, copied before the sleep's notices go over it and put back once they are done. The Overlay
+// picture is drawn over the page: a notice left there stayed on the panel for the whole sleep. Quick Resume saves the
+// frame shown before its moon, and the wake painted the notice again (both seen on the Murphy M3, 2026-12-27). Only for
+// the boards that join from the sleeping screen: they have PSRAM.
+class PageUnderNotices {
+ public:
+  PageUnderNotices() {
+    RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
+    if (!activityManager.ensureWriteBufferShowsPanel("Sleep events")) return;
+    page_ = makeUniqueNoThrow<uint8_t[]>(renderer.getBufferSize());
+    if (page_) memcpy(page_.get(), renderer.getFrameBuffer(), renderer.getBufferSize());
+  }
+
+  // `onGlass`: on the panel too, for Quick Resume, which saves the frame shown before its moon (saveSleepFrameBuffer).
+  void putBack(const bool onGlass) const {
+    if (!page_) return;
+    RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
+    memcpy(renderer.getFrameBuffer(), page_.get(), renderer.getBufferSize());
+    if (!onGlass) return;
+    // As the notice itself: a clean this page owes stays for the frame that follows.
+    const GfxRenderer::CheckpointHold hold(renderer);
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    // The refresh ended in a swap: this buffer holds the notice again.
+    memcpy(renderer.getFrameBuffer(), page_.get(), renderer.getBufferSize());
+  }
+
+ private:
+  std::unique_ptr<uint8_t[]> page_;
+};
+
 // Queues sleep.enter and sends the queue where it can. True when it must go from a clean boot
 // (HalCapabilities::sendsSleepEventsFromCleanBoot): the caller paints the sleep screen first, so the reader's own
 // reader.exit (queued as goToSleep() closes it) goes along, then restarts into SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS.
 //
 // The other boards join here, with the screen they slept from still up, for 20 s at most. A press the wake gesture
 // accepts, made after the sleep's own hold was let go, calls the sleep off; that does not return.
-static bool deliverSleepPluginEvents() {
+static bool deliverSleepPluginEvents(const bool isQuickResumeSleep) {
   plugin_events::reader::flushSession();
   std::string book;
   int percent = 0;
@@ -1015,23 +1084,27 @@ static bool deliverSleepPluginEvents() {
   }
   plugin_events::emit(plugin_events::Event::SleepEnter, vars, count);
   if (WiFi.status() == WL_CONNECTED) {
-    plugin_events::drain(&renderer);
+    // No toasts: the sleep screens that keep the page would keep them with it, and copying the page first as below
+    // needs a second screen buffer's memory, which the C3 does not have with Wi-Fi up.
+    plugin_events::drain(/*renderer=*/nullptr);
     return false;
   }
   if (!sleepEventsWantJoin(/*backOff=*/true)) return false;
   if (HalCapabilities::sendsSleepEventsFromCleanBoot()) return true;
   PowerWatch::start(wakeGestureFromSettings(), CrossPointSettings::getPowerWakeHoldDuration(),
                     releasedThroughout(HalGPIO::powerPinPressed, [](const unsigned long ms) { delay(ms); }));
+  const PageUnderNotices page;
   GUI.drawPopup(renderer, tr(STR_CONNECTING_SAVED_WIFI));
   const SleepSend sent = joinAndSendSleepEvents(&renderer);
   if (endSleepEventsWatch(sent.woken)) {
-    // The screen left closes as for a sleep (the reader saves its place), with its own restarts held off. A frame an
-    // earlier sleep left would be painted by the wake as if it were this page.
+    // The screen left closes as for a sleep (the reader saves its place), with its own restarts held off. The frame
+    // saved for the wake goes too: no wake from sleep follows, and a later one must not paint an old page.
     deepSleepInProgress = true;
     activityManager.closeForRestart();
     if (Storage.exists(SLEEP_FRAME_FILE)) Storage.remove(SLEEP_FRAME_FILE);
     wakeFromSleepEvents(PowerWatch::verdict());
   }
+  page.putBack(/*onGlass=*/isQuickResumeSleep);
   return false;
 }
 
@@ -1055,7 +1128,7 @@ static void loadDeferredStores() {
 // The sleep join's notice (plugin_events::sleepJoinNoticePending()): asked for once a boot, when the first screen has
 // begun its first frame, which the notice waits out (ToggleNotice's busy screen) rather than waiting for one after it:
 // in a book none comes until a page turn. Left pending in NVS until it is on the panel, so one given up (the screen
-// changed, or stayed busy 5 s) comes at the next boot.
+// changed first) comes at the next boot.
 static bool sleepJoinNoticeAsked = false;
 
 static void askForSleepJoinNotice() {
@@ -1069,6 +1142,21 @@ static void askForSleepJoinNotice() {
   const std::string text = plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), ssid.c_str());
   ToggleNotice::showMessage(text.c_str(), ToggleNotice::Stays::UntilPress, /*afterFrame=*/false,
                             plugin_events::clearSleepJoinNotice);
+}
+
+// A save the card refused (FailedSaves.h): told once a start, for a card that fails does so at every page turned.
+static bool failedSaveTold = false;
+
+static void tellOfFailedSave() {
+  if (!FailedSaves::take() || failedSaveTold) return;
+  ToggleNotice::showMessage(tr(STR_SAVE_FAILED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/false,
+                            [] { failedSaveTold = true; });
+}
+
+// Whoever read them: the book as it opens, a list, the move of a text file's.
+static void tellOfDamagedBookmarks() {
+  if (!BookmarkStore::takeDamage()) return;
+  ToggleNotice::showMessage(tr(STR_BOOKMARKS_DAMAGED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
 }
 
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
@@ -1183,14 +1271,22 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   const bool pushesPosition = KOReaderAutoSync::sleepPushEnabled() && activityManager.isReaderActivity();
   keepRadioUp = keepRadioUp || pushesPosition;
 #endif
+  // The page for the wake to paint while the book opens, saved before the notices of the sends below and the sleep
+  // screen cover it (saveWakePage). Once per sleep: a sleep-events boot that restarted into this function has no reader
+  // to save from, and keeps the file the first pass wrote. Quick Resume saves its own frame after the moon, below.
+  // Otherwise a frame an earlier sleep left goes, so a wake never paints a page older than the one it left.
+  if (sleepEventsPass == SleepEventsPass::Send && !isQuickResumeSleep && !(resumeIntoReader && saveWakePage()) &&
+      Storage.exists(SLEEP_FRAME_FILE)) {
+    Storage.remove(SLEEP_FRAME_FILE);
+  }
   // Before the radio comes down, unless KOReader's sync worker still holds it, and once per sleep.
   bool sendEventsFromCleanBoot = false;
 #if CROSSPOINT_KOREADER_AUTOSYNC
   if (sleepEventsPass == SleepEventsPass::Send && !KOReaderSyncWorker::isBusy()) {
-    sendEventsFromCleanBoot = deliverSleepPluginEvents();
+    sendEventsFromCleanBoot = deliverSleepPluginEvents(isQuickResumeSleep);
   }
 #else
-  if (sleepEventsPass == SleepEventsPass::Send) sendEventsFromCleanBoot = deliverSleepPluginEvents();
+  if (sleepEventsPass == SleepEventsPass::Send) sendEventsFromCleanBoot = deliverSleepPluginEvents(isQuickResumeSleep);
 #endif
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.
   // Wake from deep sleep is effectively a chip reset, so no state needs to survive.
@@ -1212,14 +1308,6 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   const bool paintSleepScreen =
       sleepEventsPass == SleepEventsPass::Send || (sleepEventsPass == SleepEventsPass::SentDownloaded &&
                                                    !isQuickResumeSleep && SleepActivity::showsCustomImageOnly());
-  // The page for the wake to paint while the book opens, saved before the sleep screen covers it (saveWakePage). Once
-  // per sleep: a sleep-events boot that restarted into this function has no reader to save from, and keeps the file
-  // the first pass wrote. Quick Resume saves its own frame after the moon, below. Otherwise a frame an earlier sleep
-  // left goes, so a wake never paints a page older than the one it left.
-  if (sleepEventsPass == SleepEventsPass::Send && !isQuickResumeSleep && !(resumeIntoReader && saveWakePage()) &&
-      Storage.exists(SLEEP_FRAME_FILE)) {
-    Storage.remove(SLEEP_FRAME_FILE);
-  }
 #if CROSSPOINT_KOREADER_AUTOSYNC
   // Up to 15 s in which the device looks asleep, so a press the wake gesture accepts wakes it, as from deep sleep, and
   // calls the push off. The press was lost before: the input sampler is stopped, and deep sleep waits for the release.
@@ -2128,10 +2216,11 @@ void setup() {
   // A settings or password file that a save cut short left under its .bak name goes back before anything loads it.
   // The search reads all of /.crosspoint, so it runs only where a save can have been cut: not after a sleep, nor
   // after a planned restart.
-  if (!previousSessionSlept && !isSilentReboot) {
-    JsonFile::recoverCutSaves("/.crosspoint");
-    FileRespell::recoverCutRename();
-  }
+  if (!previousSessionSlept && !isSilentReboot) JsonFile::recoverCutSaves("/.crosspoint");
+  // So does a book that a replace or a rename left under another name, after any session: the card can have refused
+  // both names, and the File Manager asks for a restart then. It looks for one name in /.crosspoint, which on a card
+  // with hundreds of books takes the X3 up to 24 ms, so a wake does it after its first paint, below.
+  if (!previousSessionSlept) FileReplace::recoverCutRename();
   logStartupMemory("after_storage_begin");
 
   SETTINGS.loadFromFile();
@@ -2384,11 +2473,12 @@ void setup() {
   // attributable to one of these three stores rather than inferred across boots.
   logStartupMemory("before_stores");
   loadDeferredStores();
+  if (previousSessionSlept) FileReplace::recoverCutRename();
   // The recent-books list is not loaded here, nor anywhere: each call reads what it needs from
   // recent-books.bin (RecentBooksStore). Loaded at boot it split the largest free block for the
   // session -- the reader opened every book with 45 KB of it instead of 61 KB (X3).
   logStartupMemory("after_recent_books");
-  // Nor is the bookmark index, for the same reason: GlobalBookmarkIndex::Hold.
+  // Nor is the bookmark index, for the same reason: GlobalBookmarkIndex.
   // READING_STATS holds no history: every consumer streams the file (ReadingStatsStore), so there
   // is nothing to load here. Keeping it resident used to cost, measured on X4 with 36 books,
   // ~15 KB of heap and largest8 65524 -> 26612 before the first book was even opened.
@@ -2604,6 +2694,7 @@ void loop() {
                        static_cast<CrossPointOrientation::Value>(SETTINGS.orientation), SETTINGS.autoRotate != 0,
                        activityManager.isReaderActivity());
   powerManager.serviceGaugeCapacityLoad();
+  powerManager.serviceChargerSetup();
 
   renderer.setFadingFix(SETTINGS.fadingFix);
   display.setThoroughHalfRefresh(SETTINGS.thoroughFullRefresh != 0);
@@ -2734,6 +2825,7 @@ void loop() {
     // stamping it here would pin the CPU at full speed for as long as the activity stays awake.
     sleepTimerStart = millis();
   }
+  panelRest.note(renderer.refreshesCounted(), millis());
 
   // Power-hold timer for sleep. Hoisted above the screenshot block so the
   // screenshot path can clear it and avoid a stale POWER press triggering sleep
@@ -3118,6 +3210,8 @@ void loop() {
   lastActivityTime += activityDuration;
   sleepTimerStart += activityDuration;
   askForSleepJoinNotice();
+  tellOfFailedSave();
+  tellOfDamagedBookmarks();
   confirmUpdateOnFirstScreen();
   // A toggle action's message, once the frame the toggle asked for (if any) is on the panel.
   ToggleNotice::service(renderer);
@@ -3194,6 +3288,7 @@ void loop() {
       // and some decline for as long as they idle (the T5S3 always, the Murphy with its light on). They come out of a
       // slice at the normal clock like the others, and change only when the answer does.
       if (!HalPowerManager::waitsOnBusClock()) powerManager.setPowerSaving(false);
+      refreshRestedPanel();
       powerOffPanelWhenIdle(lastActivityTime);
       if (powerManager.lightSleep(gpio)) {
         powerManager.setPowerSaving(false);

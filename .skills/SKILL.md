@@ -79,8 +79,13 @@ Details: `docs/memory-allocation-strategy.md`, `docs/contributing/heap-and-data-
 - Data per spine item, per page or per book goes on the SD card in one compact file, read in ranges.
   Never hold a RAM table sized by spine count: books with 1,700+ spine items exist. Avoid one file open
   per spine item, because a FAT open scans the directory linearly.
-- A list whose length the card, a book or a server decides is passed on entry by entry, or kept on the card and
-  read by window; a cap that stays must tell the reader that more exists.
+- **Hold nothing that grows unless there is no other way.** "It takes care not to hold more than fits" and "it can deal
+  with any size" are two things: a check before the allocation still cuts, refuses or drops something once a book or a
+  card is large enough. Aim for the second, where more data takes longer and no more memory. For a vector, string list,
+  map or buffer whose length a page, a book, the card or a server decides, ask in this order: must it be held at all?
+  Is it on the card already, or can it be put there, so that only positions are kept and the visible window is read?
+  Can it be passed on entry by entry? Only if none fits, hold it with a limit, say why in the PR, and tell the reader on
+  screen when the limit cuts. A `HeapFit` check is the safety net, not the answer.
 - Stacks: the loop task has 16 KB (it also runs sliced background section builds) and the render task
   10 KB. The render task's stack abuts the heap, so an overflow looks like heap corruption. Keep large
   buffers off the stack. A function-local `static` with a constructor takes a guard mutex on first use,
@@ -159,9 +164,13 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
   the X3. It also remembers the one it last found missing, which a first open asks after a dozen times. Inside
   `HalStorage.cpp`, anything that removes or moves such a folder, or makes something at, above or in it from the
   root, tells `HeldFolder` first (`forget*()`); a new card call there goes through the `card*` helpers.
+- After a power cut in the middle of a rename a folder can have two names, which both show its files. Delete a folder
+  with `Storage.removeDir()` or `FolderWalk::removeTree()`. Code that walks one itself asks `Storage.removeFolder()` for
+  each folder first and deletes files only after `NotEmpty`: after a card error another name may still need them.
 - To replace a file, use `FileReplace::replace()` (`lib/FsHelpers/FileReplace.h`), or `replaceOwn()` for one only the
   firmware writes. It never leaves the card with neither copy, but a cut can leave the old one set aside, alone: a
-  loader asks `FileReplace::recover()` when the file is missing. JSON goes through `JsonFile::save()`; what a cut save
+  loader asks `FileReplace::recover()` when the file is missing. `FolderReplace` does the same for a folder the firmware
+  installs (a plugin, a font family). JSON goes through `JsonFile::save()`; what a cut save
   of it left is put back at the next boot (`JsonFile::recoverCutSaves()`). A small record saved over and over
   (`progress.bin`) goes through
   `RecordFile::write()`: `openFileForWrite()` empties the file first, and a cut then loses it. When firmware code moves or renames a book, call `BookRelocation`
@@ -276,7 +285,7 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
   the step count is > 1.
 - **Formatting**: CI checks clang-format 21. `-g` skips new untracked files: format those with
   `clang-format-21 -style=file -i <file>`. The pre-commit hook (`core.hooksPath=.githooks`) formats and
-  then re-stages each staged path whole, so a partial `git add -p` does not survive. To split a commit,
+  then re-stages each staged file whole, so a partial `git add -p` does not survive. To split a commit,
   make the working tree match the commit.
 - **cppcheck**: CI runs `pio check` (cppcheck 2.20) and fails on any defect in `src/` and in the `lib/`
   headers that `src/` includes. A file that "checks" in about 0.1 s was skipped, not passed. A local
@@ -316,6 +325,9 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
   (`.gitmodules` → `jpirnay/freeink-sdk`). Land SDK commits there before a pin reaches master; CI's
   `sdk-pin` job checks this (`scripts/check_sdk_pin.sh`). In a pull request a pin on a pushed fork branch
   passes with a warning until `witchhunt` takes it. Resyncs merge upstream into `witchhunt` and never rebase.
+  After a merge, pull or branch switch run `git submodule update freeink-sdk`: git leaves the folder where it
+  was, and `git add -A` or `git commit -a` then stages the old pin. The pre-commit hook refuses such a commit;
+  `SDK_PIN_BACK=1 git commit` is for a step back that is meant (`test/scripts/pre_commit_test.sh`).
 
 ## Scope
 

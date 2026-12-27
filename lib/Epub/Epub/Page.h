@@ -37,6 +37,8 @@ static constexpr uint8_t MAX_CELL_LINES = 64;
 // Cap on the rendered height of an in-cell graphic, so a single image never blows
 // a row past the viewport (which would force the paragraph fallback and drop it).
 static constexpr uint16_t MAX_CELL_IMAGE_HEIGHT = 240;
+// The pictures of one cell in a grid row; a cell with more goes out as paragraphs.
+static constexpr uint8_t MAX_CELL_IMAGES = 32;
 
 enum PageElementTag : uint8_t {
   TAG_PageLine = 1,
@@ -122,18 +124,19 @@ class PageImage final : public PageElement {
   std::unique_ptr<ImageBlock> imageBlock;
   // Set in a line of text (an inline image), not a block of its own.
   bool inLine_ = false;
-  // The internal link the image is inside (linkHrefHash of its href); 0: none.
-  uint32_t linkHash_ = 0;
   // The serialized flags byte.
   static constexpr uint8_t kInLine = 0x01;
   static constexpr uint8_t kLinked = 0x02;
 
  public:
+  // linkHash: the link it is inside, where the block does not have it yet.
   PageImage(std::unique_ptr<ImageBlock> block, const int16_t xPos, const int16_t yPos, const bool inLine = false,
             const uint32_t linkHash = 0)
-      : PageElement(xPos, yPos), imageBlock(std::move(block)), inLine_(inLine), linkHash_(linkHash) {}
+      : PageElement(xPos, yPos), imageBlock(std::move(block)), inLine_(inLine) {
+    if (linkHash != 0) imageBlock->setLinkHash(linkHash);
+  }
   bool isInLine() const { return inLine_; }
-  uint32_t linkHash() const { return linkHash_; }
+  uint32_t linkHash() const { return imageBlock->linkHash(); }
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   void renderWithForceLoad(GfxRenderer& renderer, int xOffset, int yOffset, bool forceLoad,
                            bool monochromeOutput = true, bool alsoCacheOtherVariant = false);
@@ -198,7 +201,7 @@ class PageBox final : public PageElement {
 
 struct TableCell {
   std::vector<std::unique_ptr<TextBlock>> lines;
-  std::unique_ptr<ImageBlock> image;  // optional in-cell graphic, drawn below any cell text
+  std::vector<std::unique_ptr<ImageBlock>> images;  // in-cell graphics, drawn below any cell text, one under the other
   bool isHeader = false;
   // Number of grid columns this cell occupies. A row's spans always sum to the fragment's
   // columnCount (layout pads short rows), so the renderer can walk cells and accumulate.
@@ -221,13 +224,22 @@ class PageTableFragment final : public PageElement {
 
   // Each column's left edge, and the table's right edge last, for the table drawn at drawX.
   std::array<int, MAX_TABLE_COLS + 1> columnEdges(int drawX) const;
+  // The one walk over the cells, for the drawing and for what asks where they stand: `onCell(cell, x, y, lastOfRow)`
+  // for each in the order they are read, with the place of its first line in the table drawn at (drawX, drawY).
+  template <typename OnCell>
+  void walkCells(int drawX, int drawY, OnCell&& onCell) const;
   // In a bordered table each row stands under a line of its own, the first under the box's.
   int rowLine() const { return hasBorder ? 1 : 0; }
   bool hasBorder = true;
+  bool rtl = false;  // each row's cells stand here from left to right, and are read from the right
+  // The serialized flags byte.
+  static constexpr uint8_t kBorder = 0x01;
+  static constexpr uint8_t kRtl = 0x02;
 
  public:
   PageTableFragment(uint8_t colCount, const TableColumnWidths& columnWidths, uint16_t totalWidth, uint16_t totalHeight,
-                    uint16_t lineHeight, std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true)
+                    uint16_t lineHeight, std::vector<TableRow> rows, int16_t xPos, int16_t yPos, bool hasBorder = true,
+                    bool rtl = false)
       : PageElement(xPos, yPos),
         columnCount(colCount),
         columnWidths(columnWidths),
@@ -235,11 +247,12 @@ class PageTableFragment final : public PageElement {
         totalHeight(totalHeight),
         lineHeight(lineHeight),
         rows(std::move(rows)),
-        hasBorder(hasBorder) {}
+        hasBorder(hasBorder),
+        rtl(rtl) {}
 
   void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
-  // The height a cell's lines and its graphic take between its paddings, as render() places them: what its row's height
-  // is made of. `lineHeight` as above.
+  // The height a cell's lines and its graphics take between its paddings, as render() places them: what its row's
+  // height is made of. `lineHeight` as above.
   static int cellContentHeight(const GfxRenderer& renderer, const TableCell& cell, int fontId, uint16_t lineHeight);
   bool serialize(serialization::BufferedFileWriter& out) override;
   static std::unique_ptr<PageTableFragment> deserialize(serialization::BufferedFileReader& in,
@@ -253,6 +266,17 @@ class PageTableFragment final : public PageElement {
   // Read-only view of the laid-out cells. Exists for the pipeline dump: without it no golden can
   // see table text, which is how a cell-truncation bug once survived a full corpus of goldens.
   const std::vector<TableRow>& getRows() const { return rows; }
+
+  // What the cells hold, where render() draws it for the same offsets: cell by cell as they are read, the lines of each
+  // and then its pictures, and cellEnd after them.
+  struct ContentVisitor {
+    void* ctx;
+    void (*line)(void* ctx, const TextBlock& line, int x, int y);
+    void (*picture)(void* ctx, const ImageBlock& picture, int x, int y);
+    void (*cellEnd)(void* ctx, bool lastOfRow);
+  };
+  void visitContents(const GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
+                     const ContentVisitor& visitor) const;
 
   // In-cell graphics participate in the Page-level image passes below.
   bool hasImages() const;
@@ -269,6 +293,21 @@ class PageTableFragment final : public PageElement {
                          Gray8Pictures& count) const;
 };
 
+// A line of a page's text, where the page draws it (Page::forEachTextLine).
+struct PageTextLine {
+  // Whether the text before the line can run on into it: a word split at the line's end, or a phrase.
+  enum class Start : uint8_t {
+    Follows,   // it may; the page does not tell a paragraph's next line from the first line of another
+    TableRow,  // no: the first line of a table's row
+    Cell,      // no: the first line of a cell further on in the row, which stands beside the one before
+    Below,     // no: the first line under a table
+  };
+  const TextBlock& block;
+  int x;
+  int y;
+  Start start;
+};
+
 class Page {
  public:
   // the list of block index and line numbers on this page
@@ -282,6 +321,10 @@ class Page {
   // horizontal page. Such a page draws in the turned frame (spec 5.2).
   uint16_t verticalBlockExtent = 0;
   bool isVertical() const { return verticalBlockExtent != 0; }
+  // The book ended the page before it: a page break of its CSS, or a chapter of the contents list that starts here. The
+  // space above the first block then stands, which is lost where the page before was full. Laid out alone, the page
+  // cannot tell by itself (PagePreview::startsAtBreak).
+  bool startsAtBreak = false;
   // Footnote links kept per page. 16 -> 64 (memory audit 2026-09, R4): an endnotes page can
   // carry a link per line, and the 17th used to be dropped without a word. A FootnoteEntry is
   // 128 B, so a full page costs 8 KB on load -- only pages that have that many links pay it.
@@ -398,6 +441,19 @@ class Page {
     if (!isImageOnly() || !getImageBoundingBox(imgX, imgY, imgW, imgH) || imgH >= extent) return 0;
     return std::max(0, (extent - imgH) / 2 - imgY);
   }
+
+  // Every line of the page's text in the order it is read, those in the cells of its tables too, where render() draws
+  // them for the same offsets (a vertical page's in the turned frame): onLine(const PageTextLine&). What looks for the
+  // page's words asks here: a walk over the elements passes the tables by.
+  template <typename OnLine>
+  void forEachTextLine(const GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
+                       OnLine onLine) const {
+    visitTextLines(renderer, fontId, xOffset, yOffset, &onLine,
+                   [](void* ctx, const PageTextLine& line) { (*static_cast<OnLine*>(ctx))(line); });
+  }
+  using TextLineVisitor = void (*)(void* ctx, const PageTextLine& line);
+  void visitTextLines(const GfxRenderer& renderer, int fontId, int xOffset, int yOffset, void* ctx,
+                      TextLineVisitor visit) const;
 
   // Get bounding box of all images on the page (union of image rects)
   // Returns false if no images. Coordinates are relative to page origin.

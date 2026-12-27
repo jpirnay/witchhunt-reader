@@ -5,6 +5,7 @@
 #include <Epub/hyphenation/HyphenationStore.h>
 #include <Epub/hyphenation/Hyphenator.h>
 #include <Epub/hyphenation/LanguageRegistry.h>
+#include <FileReplace.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -92,6 +93,11 @@ bool openPack(const char* code, SdPackSource& src, hyphpack::Header& header) {
     packPath(dir, code, path);
     opened = src.open(path);
     if (opened) break;
+  }
+  if (!opened) {
+    // An update that a power cut stopped leaves the pack set aside (FontInstaller::installStagedPack()).
+    packPath(DIR, code, path);
+    opened = FileReplace::recover(path) && src.open(path);
   }
   if (!opened) return false;
   if (!readPackHeader(src, header)) {

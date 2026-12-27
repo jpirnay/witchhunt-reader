@@ -161,6 +161,9 @@ constexpr size_t MAX_NOTE_MARKUP_BYTES = 4096;
 // a link after it), or memory ran out; outMarkup is then empty.
 bool captureNote(Epub& epub, int fromSpineIndex, const char* href, std::string& outMarkup, BuildArena* arena = nullptr);
 
+// What Lookup::locate() answers for a link the store has no note for. No text stands there: the file's header does.
+constexpr uint32_t NO_TEXT = 0;
+
 // Disk-backed lookup used during a section build. Holds NOTHING but an open read handle: the
 // sorted index is binary-searched in the file itself, and the text is read on a hit.
 class Lookup {
@@ -174,7 +177,12 @@ class Lookup {
   // returns true.
   bool find(const char* href, std::string& outText);
 
+  // The same question without reading the text: where it stands in the file, for a TextReader, or NO_TEXT.
+  uint32_t locate(const char* href);
+
   bool isOpen() const { return entryCount_ > 0; }
+  // After an open() that failed: the card gave an error, so the book may well have notes.
+  bool unreadable() const { return unreadable_; }
 
  private:
   // Resolves the file part of a cross-file href to a spine index, remembering the last answer.
@@ -195,12 +203,28 @@ class Lookup {
   // that runs for seconds. It also removes the allocation that could fail: Section falls back to
   // building WITHOUT previews when the lookup will not open, yet still caches that chapter under
   // the previews-ON hash, so one unlucky allocation used to cost a chapter its previews for good.
-  static constexpr uint32_t INDEX_ENTRY_BYTES = 8;  // u32 keyHash + u32 blobOffset
   uint32_t indexOffset_ = 0;
   uint16_t entryCount_ = 0;
+  bool unreadable_ = false;
   FsFile file_;
+  FsFile parkedIndex_;  // open while the index is not in the store itself: a resolve pass is writing there
   const Epub* epub_ = nullptr;
   int currentSpineIndex_ = -1;
+};
+
+// Note texts by their places (Lookup::locate), for a list that reads those of the rows it draws: a page can carry 64
+// notes, which is 15 KB of text. A place stays good while the book's cache does, because a resolve pass writes behind
+// the texts that are there, never over them. Opens the file at the first place asked for and closes it with itself.
+class TextReader {
+ public:
+  explicit TextReader(const std::string& bookCachePath) : path_(bookCachePath + CACHE_FILENAME) {}
+  // False, and nothing to be used in outText, for NO_TEXT and where the card gives no text.
+  bool read(uint32_t place, std::string& outText);
+
+ private:
+  std::string path_;
+  FsFile file_;
+  bool opened_ = false;  // asked for, whether or not the card gave it
 };
 
 }  // namespace FootnotePreviews

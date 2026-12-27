@@ -29,6 +29,17 @@ struct PagePreview {
   // Set by the search for a page that starts with text: `begin` comes after a picture or a rule that stands before that
   // text. Not so where they are in one paragraph, which the page then begins with, the picture with it.
   bool pastPicture = false;
+  // And that picture is in the paragraph the text goes on in: a small one, set in the text's own line or in the one
+  // before it. The names of the elements do not tell which.
+  bool afterLinePicture = false;
+  // The page starts at a break of the book's own (Page::startsAtBreak, or ::endsAtBreak of the one before it): the
+  // space above its first block is on it, and the blank lines before that.
+  bool startsAtBreak = false;
+  // Then: `begin` is the <br> that ends the line of the text before, which leaves no blank one.
+  bool atLineEnd = false;
+  // `begin` is text that comes after a block's end without a block of its own, or a small picture in that text's line:
+  // a paragraph starts with it.
+  bool opensParagraph = false;
 
   // How the page ends, set before its build, for a page that goes on from one laid out alone and is to bring the reader
   // back to the chapter's own pages. `breakAt`: before the line that starts at this offset, where one of those begins.
@@ -43,6 +54,8 @@ struct PagePreview {
   // footnote's text shown in the line). Where a marker or a name starts its paragraph, text after it on the line will
   // do: that leads to the paragraph's start.
   bool endsAtText = false;
+  // And whether the book ended this one: the next one's startsAtBreak.
+  bool endsAtBreak = false;
   // Whether any of the chapter's text is on the page: `end` does not tell where the chapter ends on it.
   bool hasText = false;
 
@@ -72,10 +85,11 @@ class PagePreviewFinder {
  public:
   enum class Step : uint8_t { More, Found, Failed };
   // What the page's first element is: a line of text, so that a picture or a rule standing before it as a block of its
-  // own is on a page before; rows of a table, which start on the page whole; or a picture or a rule, whose place is the
-  // first tag after the text before it. The line can be a list item's marker, and the item's picture then stands after
-  // it. Not where the page is read on to (`from`): that is done to a line of the chapter's text (endsAtText).
-  enum class Starts : uint8_t { Text, Table, Other };
+  // own is on a page before; one with a small picture before its words; rows of a table, which start on the page whole;
+  // or a picture or a rule, whose place is the first tag after the text before it. The line can be a list item's
+  // marker, and the item's picture then stands after it. Not where the page is read on to (`from`): that is done to a
+  // line of the chapter's text (endsAtText).
+  enum class Starts : uint8_t { Text, LinePicture, Table, Other };
 
   PagePreviewFinder() = default;
   PagePreviewFinder(const PagePreviewFinder&) = delete;
@@ -84,8 +98,9 @@ class PagePreviewFinder {
   // `path`: the chapter's XHTML on the card (Section::sectionHtmlCachePath). `offset`: the page's
   // (Section::getVisibleTextOffsetForPage). False without the file or the memory for the parser's state (~5 KB, freed
   // with this object). `from`: the place of a page before it, which is read on from, not the chapter from its start;
-  // unused after the call.
-  bool begin(const std::string& path, uint32_t offset, Starts starts, const PagePreview* from = nullptr);
+  // unused after the call. `atBreak`: what the page has for PagePreview::startsAtBreak.
+  bool begin(const std::string& path, uint32_t offset, Starts starts, const PagePreview* from = nullptr,
+             bool atBreak = false);
   // Reads for about `budgetMs` (0: to the end). Failed: the offset is past the chapter's text, or the chapter does not
   // parse.
   Step step(uint32_t budgetMs);
@@ -120,6 +135,8 @@ class PagePreviewFinder {
   void passPicture();
   // The page starts at `begin`, in the element at `depth` of the stack: the elements under it are open there.
   void settle(int depth, uint32_t begin, uint32_t offset);
+  // The outermost of the elements open below `end` that began since the text before the page; `end` if none did.
+  int firstSinceText(int end) const;
   // The page's first text is the character at `at`, just read.
   void settleAtText(uint32_t at);
   // The elements open at `from` opened again, by their start tags, and the file at its text.
@@ -155,11 +172,19 @@ class PagePreviewFinder {
   static constexpr uint32_t kNone = UINT32_MAX;
   uint32_t ampersand_ = kNone;  // the open entity's '&', read byte by byte
   uint32_t textBegin_ = kNone;  // past the text before the page, or the last line feed since, while no tag came
-  uint32_t break_ = kNone;      // the last <br> since that text, while the element it is in is open
+  // The last <br> since that text, while the element it is in is open; the first one where the page starts at a break
+  // of the book's own, for those after it are blank lines on it.
+  uint32_t break_ = kNone;
   int breakDepth_ = 0;
-  // Starts::Text: the last picture or rule since the text before the page, and its pictureBlock(), -1 once it is
-  // passed.
+  bool breakEndsLine_ = false;  // that <br> ends the line the text is on
+  bool lineEnded_ = false;      // a <br> or a block's end came since the text or a picture
+  bool blockEnded_ = false;     // and it was a block's end, the last of them
+  // Starts::Text and ::LinePicture: the last picture or rule since the text before the page, and its pictureBlock(), -1
+  // once it is passed.
   uint32_t picture_ = kNone;
   int pictureBlock_ = -1;
+  // Starts::LinePicture: where a paragraph without a tag of its own (opensParagraph) begins, if it does with a picture.
+  uint32_t looseBegin_ = kNone;
+  int looseDepth_ = 0;
   PagePreview found_;
 };

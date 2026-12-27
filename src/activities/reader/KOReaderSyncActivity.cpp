@@ -15,6 +15,7 @@
 #include <new>
 
 #include "CrossPointSettings.h"
+#include "EpubProgressRecord.h"
 #include "KOReaderAutoSync.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderDocumentId.h"
@@ -78,7 +79,7 @@ bool shouldSyncNtpNow() {
 // A record's percentage for a log line, in billionths; 0 for one that is no usable number.
 unsigned long logPpb(const std::optional<ProgressPpb> percentage) { return percentage ? percentage->ppb() : 0; }
 
-// A percentage as the "%.2f" of STR_PAGE_OVERALL_FORMAT and STR_PAGE_TOTAL_OVERALL_FORMAT takes it.
+// A percentage as the "%.2f" of STR_PAGE_OVERALL_FORMAT and its siblings takes it.
 double overallPercentArg(const std::optional<ProgressPpb> percentage) {
   return printfDouble(percentage ? percentage->basisPointsHalfEven() : 0, 100);
 }
@@ -213,6 +214,8 @@ void KOReaderSyncActivity::applyRemoteAndFinish() {
   requestUpdate(true);
 }
 
+bool KOReaderSyncActivity::localPageKnown() const { return EpubProgressRecord::pagesCounted(totalPagesInSpine) > 0; }
+
 LocalReadingPosition KOReaderSyncActivity::localReadingPosition() const {
   LocalReadingPosition local;
   local.spineIndex = currentSpineIndex;
@@ -228,8 +231,7 @@ LocalReadingPosition KOReaderSyncActivity::localReadingPosition() const {
 SyncKeeps KOReaderSyncActivity::keptOfTheTwo() const {
   return keptPlace(
       compareProgress(localReadingPosition(), localProgress.percentage, remotePosition, remoteProgress.percentage),
-      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage)
-          .has_value());
+      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage).owner);
 }
 
 bool KOReaderSyncActivity::smartSyncEnabled() const {
@@ -260,15 +262,22 @@ bool KOReaderSyncActivity::probeAlternateDocumentId(const bool havePrimaryRecord
   // which-one-is-live question. Only move if the other device is genuinely further along;
   // otherwise ours stands and we keep writing where we already were. Judged by spine and
   // paragraph from the two XPaths before the two percentages, which are in different units.
-  if (havePrimaryRecord &&
-      selectRemoteRecord(ProgressMapper::peekRemote({remoteProgress.progress, remoteProgress.percentage}, spineCount),
-                         remoteProgress.percentage,
-                         ProgressMapper::peekRemote({altProgress.progress, altProgress.percentage}, spineCount),
-                         altProgress.percentage) == RemoteRecordChoice::Primary) {
-    LOG_DBG("KOSync", "Alternate %s id is not ahead (%lu ppb at %s vs %lu ppb at %s); keeping the %s id",
-            matchMethodName(altMethod), logPpb(altProgress.percentage), altProgress.progress.c_str(),
-            logPpb(remoteProgress.percentage), remoteProgress.progress.c_str(), matchMethodName(effectiveMatchMethod));
-    return false;
+  if (havePrimaryRecord) {
+    const auto further = selectRemoteRecord(
+        ProgressMapper::peekRemote({remoteProgress.progress, remoteProgress.percentage}, spineCount),
+        remoteProgress.percentage,
+        ProgressMapper::peekRemote({altProgress.progress, altProgress.percentage}, spineCount), altProgress.percentage);
+    if (LastPushFile::liveRecord(
+            bookCachePath, further,
+            {documentHash, remoteProgress.progress, remoteProgress.percentage, remoteProgress.timestamp},
+            {altHash, altProgress.progress, altProgress.percentage, altProgress.timestamp}) ==
+        RemoteRecordChoice::Primary) {
+      LOG_DBG("KOSync", "Alternate %s id is not the live one (%lu ppb at %s vs %lu ppb at %s); keeping the %s id",
+              matchMethodName(altMethod), logPpb(altProgress.percentage), altProgress.progress.c_str(),
+              logPpb(remoteProgress.percentage), remoteProgress.progress.c_str(),
+              matchMethodName(effectiveMatchMethod));
+      return false;
+    }
   }
 
   // Proof of which id the server holds this book under. Adopt it for this session and
@@ -311,9 +320,11 @@ bool KOReaderSyncActivity::handleAutoPushPreflight() {
   // a higher percentage than our byte count gives the next ten pages of that chapter. Our own last push is known to the
   // byte (spine, page, content offset), so it compares at the offset tier. Any other record is judged from its XPath
   // string as before: auto-push never inflates the chapter, so it never needs the radio down.
+  // A further record that may be our own (its note cannot be read) stands as another reader's does: nobody can be
+  // asked.
   SyncKeeps kept = SyncKeeps::Unknown;
   if (warmupResult == KOReaderSyncClient::OK) {
-    const auto own =
+    const auto [owner, own] =
         LastPushFile::matching(bookCachePath, documentHash, warmupProgress.progress, warmupProgress.percentage);
     if (own) {
       LOG_DBG("KOSync", "AUTO_PUSH: the server holds our last push; comparing from the cache");
@@ -324,7 +335,8 @@ bool KOReaderSyncActivity::handleAutoPushPreflight() {
             ? own->position()
             : ProgressMapper::peekRemote({warmupProgress.progress, warmupProgress.percentage}, spineCount),
         warmupProgress.percentage);
-    kept = keptPlace(againstServer, own.has_value());
+    kept = keptPlace(againstServer, owner);
+    if (kept == SyncKeeps::Unknown && owner == RecordOwner::NotKnown) kept = SyncKeeps::Remote;
   }
   if (syncIntent == KOReaderSyncIntentState::AUTO_PUSH && (kept == SyncKeeps::Remote || kept == SyncKeeps::Both)) {
     LOG_DBG("KOSync", "AUTO_PUSH skipped: server is %s (remote %lu ppb at %s, local %lu ppb spine=%d page=%d)",
@@ -474,7 +486,9 @@ void KOReaderSyncActivity::performFetchAndCompare() {
 
   const SyncKeeps kept = keptOfTheTwo();
 
-  if (smartSyncEnabled()) {
+  // Not with the saved place unread: the page on screen is behind it as a rule, and what the server has went over a
+  // place that may be further on than both.
+  if (smartSyncEnabled() && !savedPlaceUnread) {
     // Resolve it rather than asking. The chooser only ever had one sensible answer in these
     // cases, and it was already preselected — this just stops making the user confirm it.
     // Unknown (neither side has a usable percentage and the XPath settles nothing) is the one
@@ -483,7 +497,7 @@ void KOReaderSyncActivity::performFetchAndCompare() {
       case SyncKeeps::Both:
         LOG_DBG("KOSync", "Smart sync: the two sides agree, nothing to do");
 #if CROSSPOINT_KOREADER_AUTOSYNC
-        AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, currentPage);
+        AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, localPageKnown() ? currentPage : -1);
 #endif
         {
           RenderLock lock(*this);
@@ -509,8 +523,7 @@ void KOReaderSyncActivity::performFetchAndCompare() {
   {
     RenderLock lock(*this);
     state = SHOWING_RESULT;
-    // Default to the option "Use furthest" would take.
-    selectedOption = kept == SyncKeeps::Local ? 1 /* Upload local */ : 0 /* Apply remote */;
+    selectedOption = preselected(kept);
   }
   requestUpdate(true);
 }
@@ -642,7 +655,7 @@ void KOReaderSyncActivity::performUpload() {
   APP_STATE.koReaderSyncSession.outcome = KOReaderSyncOutcomeState::UPLOAD_COMPLETE;
   APP_STATE.saveToFile();
 #if CROSSPOINT_KOREADER_AUTOSYNC
-  AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, currentPage);
+  AUTOSYNC_STATE.markSynced(epubPath, currentSpineIndex, localPageKnown() ? currentPage : -1);
 #endif
   if (syncIntent == KOReaderSyncIntentState::AUTO_PUSH) {
     // Auto-push doesn't need user acknowledgement on success; resume immediately
@@ -926,8 +939,13 @@ void KOReaderSyncActivity::render(RenderLock&&) {
       drawRow(y, remoteChapterStr);
     }
     char remotePageStr[64];
-    snprintf(remotePageStr, sizeof(remotePageStr), tr(STR_PAGE_OVERALL_FORMAT), remotePosition.pageNumber + 1,
-             overallPercentArg(remoteProgress.percentage));
+    if (remotePosition.totalPages > 0) {
+      snprintf(remotePageStr, sizeof(remotePageStr), tr(STR_PAGE_OVERALL_FORMAT), remotePosition.pageNumber + 1,
+               overallPercentArg(remoteProgress.percentage));
+    } else {  // nothing to estimate a page from
+      snprintf(remotePageStr, sizeof(remotePageStr), tr(STR_PERCENT_OVERALL_FORMAT),
+               overallPercentArg(remoteProgress.percentage));
+    }
     y += rowStep;
     drawRow(y, remotePageStr);
 
@@ -951,11 +969,11 @@ void KOReaderSyncActivity::render(RenderLock&&) {
       drawRow(y, localChapterStr);
     }
     char localPageStr[64];
-    if (totalPagesInSpine > 0) {
+    if (localPageKnown()) {
       snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_TOTAL_OVERALL_FORMAT), currentPage + 1,
                totalPagesInSpine, overallPercentArg(localProgress.percentage));
-    } else {  // synced right after a jump: the chapter is not laid out yet
-      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PAGE_OVERALL_FORMAT), currentPage + 1,
+    } else {
+      snprintf(localPageStr, sizeof(localPageStr), tr(STR_PERCENT_OVERALL_FORMAT),
                overallPercentArg(localProgress.percentage));
     }
     y += rowStep;
@@ -1085,7 +1103,8 @@ bool KOReaderSyncActivity::ensureRemotePositionMapped(const bool closeSessionBef
   if (!ensureEpubLoadedForMapping()) {
     return false;
   }
-  remotePosition = ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, totalPagesInSpine);
+  remotePosition =
+      ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, EpubProgressRecord::pagesCounted(totalPagesInSpine));
   computeRemoteChapter();
   releaseEpubForMapping();
   hasRemoteProgress = true;
@@ -1110,7 +1129,7 @@ void KOReaderSyncActivity::dropRadioForRemoteMapping() {
 
 bool KOReaderSyncActivity::useOwnLastPush() {
   const auto own =
-      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage);
+      LastPushFile::matching(bookCachePath, documentHash, remoteProgress.progress, remoteProgress.percentage).push;
   // Without its page's content offset it is no position known to the byte: mapped like any other record.
   if (!own || !own->hasVisibleOffset) {
     return false;
@@ -1213,6 +1232,7 @@ bool KOReaderSyncActivity::computeLocalProgressAndChapter() {
                                  hasLocalParagraphIndex};
   localPos.visibleTextOffset = localVisibleOffsetAtPage;
   localPos.hasVisibleTextOffset = hasLocalVisibleOffset;
+  localPos.pagesEndEarly = pagesEndEarly;
   localProgress = ProgressMapper::toKOReader(epub, localPos);
 
   const int localTocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);
@@ -1293,7 +1313,7 @@ void KOReaderSyncActivity::loop() {
         // back and shows what "use furthest" actually resolves to for this book.
         {
           RenderLock lock(*this);
-          selectedOption = keptOfTheTwo() == SyncKeeps::Local ? 1 : 0;
+          selectedOption = preselected(keptOfTheTwo());
         }
         requestUpdate();
         return;

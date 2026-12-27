@@ -325,6 +325,30 @@ TEST(FirstOpenIndexing, AProbedEpubLoadsWithoutWalkingForItsFingerprintAgain) {
   fs::remove_all(work);
 }
 
+// Publisher Styles off: load() makes no rules cache then, and a book never opened with styles showed the indexing popup
+// at every open for want of it.
+TEST(FirstOpenIndexing, ABookReadWithoutStylesIsIndexedOnce) {
+  const fs::path work = fs::temp_directory_path() / ("first_open_no_css_" + std::to_string(getpid()));
+  fs::create_directories(work);
+  const big_spine_book::Book book = big_spine_book::write((work / "book.epub").string(), 60, 50);
+  const std::string cacheDir = (work / "cache").string();
+  EXPECT_TRUE(Epub(book.path, cacheDir).needsFirstOpenIndexing(/*skipLoadingCss=*/true));
+  {
+    Epub epub(book.path, cacheDir);
+    ASSERT_TRUE(epub.load(true, /*skipLoadingCss=*/true));
+  }
+  EXPECT_FALSE(Epub(book.path, cacheDir).needsFirstOpenIndexing(true));
+  // Styles turned on: this open compiles them, and needs the popup and the lent framebuffer for it.
+  EXPECT_TRUE(Epub(book.path, cacheDir).needsFirstOpenIndexing(false));
+  {
+    Epub epub(book.path, cacheDir);
+    ASSERT_TRUE(epub.load(true, false));
+  }
+  EXPECT_FALSE(Epub(book.path, cacheDir).needsFirstOpenIndexing(false));
+  EXPECT_FALSE(Epub(book.path, cacheDir).needsFirstOpenIndexing(true));
+  fs::remove_all(work);
+}
+
 // A cache of another version -- book.bin's BOOK_CACHE_VERSION, css_rules.cache's CSS_CACHE_VERSION
 // -- is rebuilt by load(), and the open that does so needs the popup and the lent framebuffer as
 // much as a first one: King's Avatar's rebuild on the heap alone is the one that lost its TOC.

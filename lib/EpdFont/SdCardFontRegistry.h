@@ -6,6 +6,10 @@
 #include <string>
 #include <vector>
 
+namespace ttf {
+class StyleCandidates;  // ttf/TtfFamily.h
+}
+
 struct SdCardFontFileInfo {
   std::string path;   // v4 on-disk naming: "/.crosspoint/fonts/<Family>/<Family>_<size>.cpfont"
                       // e.g. "/.crosspoint/fonts/NotoSansCJK/NotoSansCJK_14.cpfont"
@@ -24,7 +28,7 @@ struct SdCardFontFamilyInfo {
   // A TrueType or OpenType CFF family: one .ttf or .otf file per style, regular among them, every size drawn from
   // them on the device (TtfFont). A directory with any .cpfont file is a .cpfont family, whatever else it holds.
   // Derived, not stored: a TTF file is listed with pointSize 0, which no .cpfont name can give, and a field
-  // here would cost the registry's 128 reserved records heap for good.
+  // here would cost heap in every record of the list.
   bool ttf() const { return !files.empty() && files.front().pointSize == 0; }
   // Which family this is: FNV-1a over its name and its files' paths. A book's family is named as the book declares
   // it, so two books' families can share a name; their files, in each book's cache, tell them apart.
@@ -41,16 +45,24 @@ struct SdCardFontFamilyInfo {
   const SdCardFontFileInfo* pickClosestSize(uint8_t targetPtSize) const;
 };
 
-// The registry reserves MAX_SD_FAMILIES records at every discovery and keeps them: a field here is that many times
-// permanent heap, so whether a family is TTF is derived from its files instead.
+// The registry holds up to MAX_SD_FAMILIES records: a field here is that many times heap, so whether a family is TTF is
+// derived from its files instead.
 static_assert(sizeof(SdCardFontFamilyInfo) == sizeof(std::string) + sizeof(std::vector<SdCardFontFileInfo>),
               "a family record costs only its name and its files");
 
+// A card can hold more families than the reader can: somebody copies a whole collection. Every read goes through the
+// folders one family at a time and keeps the first MAX_SD_FAMILIES names in alphabetical order (name(), what the menus
+// and settings offer) and, when the list is asked for, the records with their files as far as the heap has room. The
+// list follows the same order, but an index is not the same in both: read at another time than the names it can lack
+// one of them, so a name's family is asked for by the name (findFamily()).
 class SdCardFontRegistry {
  public:
   static constexpr int MAX_SD_FAMILIES = 128;
   // Primary (writable) location. All installs/downloads/deletes target this root.
   static constexpr const char* FONTS_DIR = "/.crosspoint/fonts";
+  // "<family>__backup" in FONTS_DIR: the installed family while an update takes its place (FontInstaller). After a
+  // power cut in between it is the only copy, and a read of the list or of that family puts it back.
+  static constexpr const char* BACKUP_SUFFIX = "__backup";
   // Read-only fallback roots for upstream crosspoint-reader compatibility.
   // Upstream uses "/.fonts" (preferred, hidden) and "/fonts" (visible). Both are
   // scanned after the primary; primary wins on family-name conflicts.
@@ -64,7 +76,8 @@ class SdCardFontRegistry {
   SdCardFontRegistry(const SdCardFontRegistry&) = delete;
   SdCardFontRegistry& operator=(const SdCardFontRegistry&) = delete;
 
-  // Reads the list from the card again. True if it holds any family.
+  // Reads the names again, as after an install, and drops the list: whoever asks for it next reads it. True if the card
+  // holds any family.
   bool discover();
   // The list is read when first asked for (getFamilies(), findFamily(), getFamilyIndex(), getFamilyCount()) and kept
   // until release(). It cost the X3 ~12 KB of heap and 0.75 s of its boot for 23 families (2026-11-15), and a book
@@ -73,6 +86,9 @@ class SdCardFontRegistry {
   void release();
   // The list is in memory: asking for it reads nothing.
   bool listed() const { return listed_.load(std::memory_order_acquire); }
+  // The list holds every family of the card. Not when the heap or MAX_SD_FAMILIES cut it: findOnCard() tells then
+  // whether a family it lacks is there.
+  bool wholeList() const { return !leavesOut() && getFamilyCount() == nameCount(); }
   // Rises at each discover(), the read an install or a removal asks for: a family read from the card before a rise may
   // be out of date. The read on first use leaves it.
   uint32_t generation() const { return generation_.load(std::memory_order_acquire); }
@@ -82,6 +98,9 @@ class SdCardFontRegistry {
   // Calls `visit(ctx, name)` for each folder the list is read from, until it returns false, and reads no file: a folder
   // that holds no font the reader draws is visited too. A name more than one root holds comes once per root.
   void forEachFamilyFolder(bool (*visit)(void* ctx, const char* name), void* ctx) const;
+  // Calls `visit(ctx, family)` for each named family (name()) with its files, one read and held at a time, in the order
+  // the card has the folders: for an answer written as it is read.
+  void forEachFamily(void (*visit)(void* ctx, const SdCardFontFamilyInfo& family), void* ctx) const;
 
   // Asked at discovery whether a TTF family with these styles can be installed, from their file sizes and their
   // SD-mode blocks' (ttf::FileProbe::sdBytes); one that cannot is not listed, since picking it would only fall back to
@@ -123,16 +142,22 @@ class SdCardFontRegistry {
   // first, the list is read for them and not kept.
   uint8_t nameCount() const {
     ensureNamed();
-    return static_cast<uint8_t>(nameOffsets_.size());
+    return static_cast<uint8_t>(names_.starts.size());
   }
   // Family `i`'s name, "" past the end. Valid until discover(): a read of the list on first use keeps the names it
   // finds, which are the same while the card is.
   const char* name(uint8_t i) const {
     ensureNamed();
-    return i < nameOffsets_.size() ? nameAt(i) : "";
+    return i < names_.starts.size() ? nameAt(i) : "";
   }
   // The index of the family called `name`, -1 when there is none.
   int nameIndex(const char* name) const;
+  // The card holds more families than the names have room for (MAX_SD_FAMILIES): the last in alphabetical order are
+  // left out, and a list of them says so. A family chosen before is still found by its name (findOnCard()).
+  bool leavesOut() const {
+    ensureNamed();
+    return leavesOut_;
+  }
   // The TrueType and OpenType families among them (SdCardFontFamilyInfo::ttf()), in the same order, for a list that
   // offers only those: how many, the name of the `i`th, "" past the end, and the index of `name` or -1.
   uint8_t outlineCount() const;
@@ -142,8 +167,8 @@ class SdCardFontRegistry {
   // good (X3: Home's 61,428 B one fell to 49,140 B after a visit to the font picker, 2026-11-16). More names than it
   // holds grow it then.
   void reserveNames(size_t bytes, size_t count) const {
-    names_.reserve(bytes);
-    nameOffsets_.reserve(count);
+    names_.text.reserve(bytes);
+    names_.starts.reserve(count);
   }
 
  private:
@@ -154,13 +179,25 @@ class SdCardFontRegistry {
   mutable std::atomic<bool> listed_{false};
   mutable std::atomic<uint32_t> generation_{0};
   mutable std::mutex mutex_;  // the first use, from the loop or the render task
-  // name(): the names one after another, each with its NUL, and where each starts, with kOutline set for a TrueType or
-  // OpenType family. 128 names of 127 bytes (the folder walk's
-  // buffer) keep the bit free.
+  // name(): the names one after another, each with its NUL, and where each starts, in alphabetical order, with kOutline
+  // set for a TrueType or OpenType family. 128 names of 127 bytes (the folder walk's buffer) keep the bit free.
   static constexpr uint16_t kOutline = 0x8000;
-  mutable std::string names_;
-  mutable std::vector<uint16_t> nameOffsets_;
-  const char* nameAt(const uint8_t i) const { return names_.c_str() + (nameOffsets_[i] & ~kOutline); }
+  struct Names {
+    std::string text;
+    std::vector<uint16_t> starts;
+    size_t limit = MAX_SD_FAMILIES;  // less where the heap had no room for more
+    const char* at(const size_t i) const { return text.c_str() + (starts[i] & ~kOutline); }
+    size_t placeOf(const char* name) const;
+    bool holds(const char* name) const;
+    // Whether insert() would keep `name`: there is room, or it comes before the last one.
+    bool takes(const char* name) const;
+    // False when a name had to give way, the last one or `name` itself.
+    bool insert(const char* name, bool outline);
+    void removeLast();
+  };
+  mutable Names names_;
+  mutable bool leavesOut_ = false;
+  const char* nameAt(const uint8_t i) const { return names_.at(i); }
   mutable std::atomic<bool> named_{false};
 
   void ensureListed() const;
@@ -168,13 +205,14 @@ class SdCardFontRegistry {
     if (!named_.load(std::memory_order_acquire)) readNames();
   }
   void readNames() const;
-  // With mutex_ held: families_ read from the card, and the names when there are none yet or `rename` (discover()).
-  // `keep`: the list is in memory from here (listed()), else families_ is emptied again before anyone else may look.
+  // With mutex_ held: the card read once, for families_ when `keep`, else dropping it, and for the names when there are
+  // none yet or `rename` (discover()).
   void readList(bool keep, bool rename) const;
+  struct Reading;
+  void readFamily(Reading& reading, const char* name) const;
+  void addRecord(Reading& reading, SdCardFontFamilyInfo&& family) const;
   static bool parseFilename(const char* filename, uint8_t& size, uint8_t& style);
   void scanDirectory(const char* dirPath, SdCardFontFamilyInfo& family) const;
-  void addTtfFiles(const char* dirPath, const std::vector<std::string>& names, const std::vector<uint32_t>& bytes,
-                   SdCardFontFamilyInfo& family) const;
+  void addTtfFiles(const char* dirPath, const ttf::StyleCandidates& candidates, SdCardFontFamilyInfo& family) const;
   TtfFits ttfFits_ = nullptr;
-  void scanRoot(const char* rootPath) const;
 };

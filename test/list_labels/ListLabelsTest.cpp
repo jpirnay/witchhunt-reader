@@ -18,6 +18,7 @@
 #include "components/UiTextRoom.h"
 #include "ui_faces/FaceTarget.h"
 #include "ui_faces/UiFaces.h"
+#include "util/ListGrammar.h"
 
 namespace fui = freeink::ui;
 using namespace uifaces;
@@ -161,7 +162,8 @@ std::vector<std::string> cutOn(const Board& board, const Draw& draw) {
 
 // The texts a list has on the board's screen once it stands, as UiListActivity::render() draws it: again as long as the
 // list asks for it.
-std::set<std::string> shown(const Board& board, fui::ListNav& nav, const std::vector<fui::ListItem>& items) {
+std::set<std::string> shown(const Board& board, fui::ListNav& nav, const std::vector<fui::ListItem>& items,
+                            ListViewport::PageBack back = {}) {
   struct Shown final : FaceTarget {
     using FaceTarget::FaceTarget;
     std::set<std::string> texts;
@@ -185,7 +187,8 @@ std::set<std::string> shown(const Board& board, fui::ListNav& nav, const std::ve
     props = screen.resolveListProps(props);
     ListViewport::sync(nav, screen.body(), static_cast<int>(items.size()), props);
     screen.list(props);
-    if (!nav.consumeRebuildNeeded() || pass == 8) return target.texts;
+    const auto selectable = [&](const int row) { return !items[row].isHeader; };
+    if (!ListViewport::moved(nav, back, selectable) || pass == 8) return target.texts;
   }
 }
 
@@ -318,5 +321,77 @@ TEST(ListViewport, AScrolledListStaysWhereItIs) {
     ASSERT_EQ(nav.top, 2);
     EXPECT_EQ(shown(board, nav, items).count(labels[0]), 0u);
     EXPECT_EQ(nav.top, 2);
+  }
+}
+
+// The font picker's last row says that fonts are left out, and cannot be selected. Stepping down ended at the last
+// font, the lowest row of the screen, with the note one row further on.
+TEST(ListViewport, ANoteBelowTheLastRowIsShownWithIt) {
+  constexpr int COUNT = 40;
+  std::string labels[COUNT];
+  for (int i = 0; i < COUNT; ++i) labels[i] = "Font number " + std::to_string(i + 1);
+  labels[COUNT - 1] = "Only the first fonts are listed, more than fit are on the card";
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    std::vector<fui::ListItem> items(COUNT);
+    for (int i = 0; i < COUNT; ++i) items[i].label = labels[i].c_str();
+    items[COUNT - 1].enabled = false;
+    fui::ListNav nav;
+    for (int row = 0; row < COUNT - 2; ++row) {
+      nav.requestSelection(row);
+      shown(board, nav, items);
+    }
+    nav.requestSelection(COUNT - 2);
+    const std::set<std::string> now = shown(board, nav, items, {&nav, COUNT - 1});
+    EXPECT_EQ(nav.selected.load(), COUNT - 2);
+    EXPECT_EQ(nav.top + nav.drawnRows, COUNT) << "the note is not on the screen";
+    EXPECT_LE(nav.top, COUNT - 2) << "nor is the font it stands below";
+    EXPECT_EQ(now.count(labels[COUNT - 2]), 1u);
+  }
+}
+
+// Back through a list a page at a time, as UiListActivity::showRowPage() turns one: rows taller than those of the page
+// left were passed over, for as many as the new page held fewer.
+TEST(ListViewport, EveryRowIsSeenOnTheWayBack) {
+  constexpr int COUNT = 60;
+  std::string labels[COUNT];
+  for (int i = 0; i < COUNT; ++i) labels[i] = "Setting number " + std::to_string(i + 1);
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    std::vector<fui::ListItem> items(COUNT);
+    for (int i = 0; i < COUNT; ++i) {
+      items[i].label = labels[i].c_str();
+      items[i].isHeader = i % 13 == 0;
+      if (!items[i].isHeader && i / 7 % 2) items[i].value = "A value far too long for its place";
+    }
+    fui::ListNav nav;
+    nav.requestSelection(COUNT - 1);
+    std::set<std::string> seen = shown(board, nav, items);
+    for (int turn = 0; nav.top > 0 && turn < COUNT; ++turn) {
+      ListGrammar::Rows rows;
+      rows.count = COUNT;
+      rows.top = nav.top;
+      rows.drawn = nav.drawnRows;
+      rows.ctx = &items;
+      rows.selectable = [](const void* ctx, const int row) {
+        return !(*static_cast<const std::vector<fui::ListItem>*>(ctx))[row].isHeader;
+      };
+      const ListGrammar::PageTurn page = ListGrammar::page(rows, nav.selected.load(), -1);
+      const ListViewport::PageBack back{&nav, nav.top - 1};
+      const int left = nav.top;
+      nav.requestSelection(page.row);
+      nav.followPending = false;
+      nav.top = page.top;
+      const std::set<std::string> now = shown(board, nav, items, back);
+      ASSERT_LT(nav.top, left);
+      EXPECT_EQ(now.count(labels[nav.selected.load()]), 1u) << "the selection is not on the page";
+      EXPECT_FALSE(items[nav.selected.load()].isHeader);
+      seen.insert(now.begin(), now.end());
+    }
+    std::string missed;
+    for (const std::string& label : labels) {
+      if (!seen.count(label)) missed += "\n  " + label;
+    }
+    EXPECT_TRUE(missed.empty()) << missed;
   }
 }

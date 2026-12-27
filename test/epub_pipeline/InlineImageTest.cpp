@@ -65,6 +65,7 @@ struct Laid {
   std::vector<bool> pageHasImages;
   std::vector<bool> pageImageOnly;
   std::vector<FootnoteEntry> links;  // every page's, in page order
+  std::vector<int> linkPages;        // the page of each
   uint16_t pages = 0;
 };
 
@@ -128,6 +129,7 @@ struct InlineImageFixture : testing::Test {
       laid.pageHasImages.push_back(page->hasImages());
       laid.pageImageOnly.push_back(page->isImageOnly());
       laid.links.insert(laid.links.end(), page->footnotes.begin(), page->footnotes.end());
+      laid.linkPages.resize(laid.links.size(), p);
       for (const auto& el : page->elements) {
         if (el->getTag() == TAG_PageImage) {
           const auto& pageImage = static_cast<const PageImage&>(*el);
@@ -662,6 +664,86 @@ TEST_F(InlineImageFixture, ASmallLinkedPictureToAChapterIsListedAndTapped) {
   ASSERT_EQ(1u, laid.links.size());
   EXPECT_STREQ("chapter.xhtml#n7", laid.links[0].href);
   EXPECT_EQ(linkHrefHash("chapter.xhtml#n7"), laid.images[0].linkHash);
+}
+
+TEST_F(InlineImageFixture, ALinkedPictureKeepsItsLinkOnItsPage) {
+  // A tap looks for the picture's link among the links of the picture's own page. What follows the picture starts the
+  // next page: behind a break of its own, behind the picture's, or because it does not fit below.
+  const std::string first = "<a href=\"#n8\"><img src=\"big.png\" alt=\"\"/></a>";
+  const std::string second = "<a href=\"#n9\"><img src=\"big.png\" alt=\"\"/></a>";
+  const std::string notes = "<p id=\"n8\">x</p><p id=\"n9\">y</p>";
+  const std::string before = "<div style=\"page-break-before: always\">";
+  const std::string after = "<div style=\"page-break-after: always\">";
+  const struct {
+    const char* name;
+    std::string body;
+    uint16_t height;
+  } cases[] = {
+      {"a break before each",
+       "<p>Text.</p>" + before + first + "</div>" + before + second + "</div>" + before + notes + "</div>", 800},
+      {"a break after each", after + first + "</div>" + after + second + "</div>" + notes, 800},
+      {"no room for two, in blocks", "<div>" + first + "</div><div>" + second + "</div>" + notes, 150},
+      {"no room for two, in one block", "<p>" + first + second + "</p>" + notes, 150},
+      {"a small one alone in its paragraph",
+       "<p style=\"page-break-before: always\"><a href=\"#n8\"><img src=\"icon.png\" alt=\"\"/></a></p>"
+       "<p style=\"page-break-before: always\"><a href=\"#n9\"><img src=\"icon.png\" alt=\"\"/></a></p>" +
+           before + notes + "</div>",
+       800},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    const Laid laid = build(c.body, "", c.height);
+    ASSERT_EQ(2u, laid.images.size());
+    ASSERT_EQ(2u, laid.links.size());
+    EXPECT_NE(laid.images[0].page, laid.images[1].page) << "both on one page: the case does not test";
+    for (size_t i = 0; i < 2; ++i) {
+      EXPECT_EQ(linkHrefHash(laid.links[i].href), laid.images[i].linkHash) << "picture " << i;
+      EXPECT_EQ(laid.images[i].page, laid.linkPages[i]) << "picture " << i;
+    }
+  }
+}
+
+TEST_F(InlineImageFixture, EveryPageWithALinkedPictureHasItsLink) {
+  // The other ways a linked picture and the end of its link part: small pictures that make up a paragraph, placed one
+  // below the other over two pages; a caption in the link that has no room below its picture; two pictures in one link.
+  const std::string notes = "<div style=\"page-break-before: always\"><p id=\"n8\">x</p><p id=\"n9\">y</p></div>";
+  const struct {
+    const char* name;
+    std::string body;
+    uint16_t height;
+    std::vector<std::string> links;  // every page's, in page order
+  } cases[] = {
+      {"small ones that make up a paragraph",
+       "<p><a href=\"#n8\"><img src=\"tall.png\" alt=\"\"/></a><a href=\"#n9\"><img src=\"tall.png\" "
+       "alt=\"\"/></a></p>",
+       60,
+       {"#n8", "#n9"}},
+      {"a caption on the next page",
+       "<p><a href=\"#n8\"><img src=\"big.png\" alt=\"\"/><br/>Caption</a></p>",
+       130,
+       {"#n8", "#n8"}},
+      {"two in one link",
+       "<p><a href=\"#n8\"><img src=\"big.png\" alt=\"\"/><img src=\"big.png\" alt=\"\"/></a></p>",
+       150,
+       {"#n8", "#n8"}},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    const Laid laid = build(c.body + notes, "", c.height);
+    std::vector<std::string> links;
+    for (const FootnoteEntry& link : laid.links) links.emplace_back(link.href);
+    EXPECT_EQ(c.links, links);
+    ASSERT_EQ(c.links.size(), laid.linkPages.size());
+    EXPECT_EQ(0, laid.linkPages[0]);
+    EXPECT_EQ(1, laid.linkPages[1]);
+    for (const PlacedImage& image : laid.images) {
+      bool found = false;
+      for (size_t i = 0; i < laid.links.size(); ++i) {
+        found = found || (laid.linkPages[i] == image.page && linkHrefHash(laid.links[i].href) == image.linkHash);
+      }
+      EXPECT_TRUE(found) << "the picture of page " << image.page << " has no link there";
+    }
+  }
 }
 
 TEST_F(InlineImageFixture, AnImageOutsideALinkNamesNone) {

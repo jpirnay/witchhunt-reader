@@ -44,6 +44,7 @@
 #include "ChunkedResponse.h"
 #include "CrossPointSettings.h"
 #include "DeviceSecret.h"
+#include "FolderListing.h"
 #include "FontInstaller.h"
 #include "GlobalBookmarkIndex.h"
 #include "HttpFileStreamer.h"
@@ -191,7 +192,7 @@ bool finishUploadPart(FsFile& file, const String& filePath) {
   // upload cut short.
   if (!file.close()) return false;
   const String partPath = filePath + UPLOAD_PART_SUFFIX;
-  return FileReplace::replace(partPath.c_str(), filePath.c_str());
+  return replaceBookFile(partPath.c_str(), filePath.c_str());
 }
 
 String normalizeWebPath(const String& inputPath) {
@@ -977,13 +978,19 @@ void CrossPointWebServer::handleStatsApi() const {
   ChunkedResponse response(server.get());
   ChunkedPrint out(response);
   // The 200 goes out only once the history is open and its buffers are allocated, so a failure
-  // still reaches the browser as one.
-  const auto result = READING_STATS.writeDashboard(out, currentLocalDayIndex(), [this] {
+  // still reaches the browser as one. A card error after that breaks the answer off.
+  bool started = false;
+  const auto result = READING_STATS.writeDashboard(out, currentLocalDayIndex(), [this, &started] {
+    started = true;
     server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     server->send(200, "application/json", "");
   });
   if (result != ReadingStatsStore::ReadResult::Ok) {
-    server->send(500, "application/json", "{\"error\":\"Reading stats could not be read\"}");
+    if (started) {
+      response.fail();
+    } else {
+      server->send(500, "application/json", "{\"error\":\"Reading stats could not be read\"}");
+    }
     return;
   }
   response.finish();
@@ -1097,15 +1104,21 @@ void CrossPointWebServer::handleStatsExport() const {
   }
   ChunkedResponse response(server.get());
   ChunkedPrint out(response);
-  // As for the dashboard: the headers only once nothing can fail, or the browser would save a
-  // truncated backup as if it were whole.
-  const auto result = READING_STATS.writeExport(out, [this] {
+  // As for the dashboard. Finished in the ordinary way after a card error, the browser would save a
+  // backup without some of the books as if it were whole.
+  bool started = false;
+  const auto result = READING_STATS.writeExport(out, [this, &started] {
+    started = true;
     server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     server->sendHeader("Content-Disposition", "attachment; filename=\"reading-stats.json\"");
     server->send(200, "application/json", "");
   });
   if (result != ReadingStatsStore::ReadResult::Ok) {
-    server->send(500, "application/json", "{}");
+    if (started) {
+      response.fail();
+    } else {
+      server->send(500, "application/json", "{}");
+    }
     return;
   }
   response.finish();
@@ -1379,65 +1392,6 @@ void CrossPointWebServer::handleBootDiagnostics() const {
   response.finish();
 }
 
-void CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor, void* context) const {
-  FsFile root = Storage.open(path);
-  if (!root) {
-    LOG_DBG("WEB", "Failed to open directory: %s", path);
-    return;
-  }
-
-  if (!root.isDirectory()) {
-    LOG_DBG("WEB", "Not a directory: %s", path);
-    root.close();
-    return;
-  }
-
-  LOG_DBG("WEB", "Scanning files in: %s", path);
-
-  auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
-  if (!name) {
-    LOG_ERR("WEB", "OOM: name buffer for %s", path);
-    root.close();
-    return;
-  }
-
-  FsFile file = root.openNextFile();
-  while (file) {
-    file.getName(name.get(), FsHelpers::MAX_FILE_NAME_BYTES);
-    auto fileName = String(name.get());
-
-    // Dot items only when the user has asked for hidden files; the system folders never.
-    // The same rules isProtectedWebPath() enforces, so nothing listed here is refused
-    // when clicked, bar the credential stores and, while hidden files are off, what a
-    // dot folder named by its path lists (handleFileListData).
-    const std::string_view entryName(fileName.c_str(), fileName.length());
-    const bool shouldHide =
-        (!hiddenAllowed() && ProtectedPaths::isDotName(entryName)) || ProtectedPaths::isSystemName(entryName);
-
-    if (!shouldHide) {
-      FileInfo info;
-      info.name = fileName;
-      info.isDirectory = file.isDirectory();
-
-      if (info.isDirectory) {
-        info.size = 0;
-        info.isEpub = false;
-      } else {
-        info.size = file.size();
-        info.isEpub = isEpubFile(info.name);
-      }
-
-      visitor(info, context);
-    }
-
-    file.close();
-    yield();                    // Yield to allow WiFi and other tasks to process during long scans
-    HalSystem::feedWatchdog();  // Reset watchdog to prevent timeout on large directories
-    file = root.openNextFile();
-  }
-  root.close();
-}
-
 bool CrossPointWebServer::isEpubFile(const String& filename) const { return FsHelpers::hasEpubExtension(filename); }
 
 void CrossPointWebServer::handleFileListData() const {
@@ -1463,34 +1417,61 @@ void CrossPointWebServer::handleFileListData() const {
 
   LOG_WEB_MEM("files_enter");
   HalSystem::feedWatchdog();
+  // What can fail does before the status line, and a listing that breaks off after it is ended as failed. The pages,
+  // the plugins and whoever syncs a folder take the list for all there is.
+  FsFile folder = Storage.open(currentPath.c_str());
+  if (!folder && Storage.lookUp(currentPath.c_str()) != HalStorage::Found::No) {
+    LOG_ERR("WEB", "Failed to open directory: %s", currentPath.c_str());
+    server->send(500, "text/plain", "Failed to open folder");
+    return;
+  }
+  const auto name = makeUniqueNoThrow<char[]>(FsHelpers::MAX_FILE_NAME_BYTES);
+  if (!name) {
+    LOG_ERR("WEB", "OOM: name buffer for %s", currentPath.c_str());
+    server->send(500, "text/plain", "Out of memory");
+    return;
+  }
+
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
   HalSystem::feedWatchdog();
   ChunkedJsonArray out(server.get());
   JsonDocument doc;
-
-  struct FileListContext {
-    ChunkedJsonArray* out;
-    JsonDocument* doc;
-  } context{&out, &doc};
-
-  scanFiles(
-      currentPath.c_str(),
-      [](const FileInfo& info, void* rawContext) {
-        auto& ctx = *static_cast<FileListContext*>(rawContext);
-        HalSystem::feedWatchdog();
-        ctx.doc->clear();
-        (*ctx.doc)["name"] = info.name;
-        (*ctx.doc)["size"] = info.size;
-        (*ctx.doc)["isDirectory"] = info.isDirectory;
-        (*ctx.doc)["isEpub"] = info.isEpub;
-        // Straight into the reply: through a buffer, a name of ~150 CJK characters did not fit and
-        // was left out of the list. Found by Arthur Tazhitdinov (crosspoint-reader #4285).
-        JsonText::write(*ctx.doc, ctx.out->nextEntry());
-      },
-      &context);
+  bool whole = true;
+  // A folder that is not there, or a file, is an empty list: the pages count on it (HomeScreenPage's ensureFolder()).
+  if (folder && folder.isDirectory()) {
+    LOG_DBG("WEB", "Scanning files in: %s", currentPath.c_str());
+    const bool read = readWholeFolder(folder, name.get(), [&](FsFile& entry, const char* entryName) {
+      // Dot items only when the user has asked for hidden files; the system folders never.
+      // The same rules isProtectedWebPath() enforces, so nothing listed here is refused
+      // when clicked, bar the credential stores and, while hidden files are off, what a
+      // dot folder named by its path lists (above).
+      if ((!hiddenAllowed() && ProtectedPaths::isDotName(entryName)) || ProtectedPaths::isSystemName(entryName)) return;
+      const bool isFolder = entry.isDirectory();
+      doc.clear();
+      doc["name"] = entryName;
+      doc["size"] = isFolder ? size_t{0} : static_cast<size_t>(entry.size());
+      doc["isDirectory"] = isFolder;
+      doc["isEpub"] = !isFolder && FsHelpers::hasEpubExtension(std::string_view(entryName));
+      // Out of memory, the document drops what it has no room for: an entry without its name.
+      if (doc.overflowed()) {
+        whole = false;
+        return;
+      }
+      // Straight into the reply: through a buffer, a name of ~150 CJK characters did not fit and
+      // was left out of the list. Found by Arthur Tazhitdinov (crosspoint-reader #4285).
+      JsonText::write(doc, out.nextEntry());
+    });
+    whole = whole && read;
+  }
+  if (folder) folder.close();
 
   HalSystem::feedWatchdog();
+  if (!whole) {
+    LOG_ERR("WEB", "The listing of %s broke off", currentPath.c_str());
+    out.fail();
+    return;
+  }
   out.finish();
   LOG_WEB_MEM("files_exit");
   LOG_DBG("WEB", "Served file listing page for path: %s", currentPath.c_str());
@@ -2180,12 +2161,11 @@ void CrossPointWebServer::handleDelete() const {
     bool success = false;
     FsFile f = Storage.open(itemPath.c_str());
     if (f && f.isDirectory()) {
-      FsFile entry = f.openNextFile();
-      const bool empty = !entry;
-      if (entry) entry.close();
       f.close();
-      if (empty) {
-        success = Storage.rmdir(itemPath.c_str());
+      // Not refused for the files in it before the card was asked: they may be another name's, too.
+      const HalStorage::FolderRemoval folder = Storage.removeFolder(itemPath.c_str());
+      if (folder != HalStorage::FolderRemoval::NotEmpty) {
+        success = folder == HalStorage::FolderRemoval::Removed;
       } else if (!recursive) {
         failedItems += itemPath + " (folder not empty); ";
         allSuccess = false;
@@ -2554,22 +2534,9 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
     }
   }
 
-  char liveDir[128];
   char stagingDir[128];
-  char backupDir[128];
-  int n;
-  n = snprintf(liveDir, sizeof(liveDir), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
-  if (n < 0 || static_cast<size_t>(n) >= sizeof(liveDir)) {
-    outError = "Family path too long";
-    return false;
-  }
-  n = snprintf(stagingDir, sizeof(stagingDir), "%s/%s__staging", SdCardFontRegistry::FONTS_DIR, familyName);
+  const int n = snprintf(stagingDir, sizeof(stagingDir), "%s/%s__staging", SdCardFontRegistry::FONTS_DIR, familyName);
   if (n < 0 || static_cast<size_t>(n) >= sizeof(stagingDir)) {
-    outError = "Family path too long";
-    return false;
-  }
-  n = snprintf(backupDir, sizeof(backupDir), "%s/%s__backup", SdCardFontRegistry::FONTS_DIR, familyName);
-  if (n < 0 || static_cast<size_t>(n) >= sizeof(backupDir)) {
     outError = "Family path too long";
     return false;
   }
@@ -2659,7 +2626,12 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
 
     if (hasCrc32) {
       uint32_t actualCrc = 0;
-      if (!FontInstaller::computeFileCrc32(stagedPath, actualCrc) || actualCrc != expectedCrc32) {
+      if (!FontInstaller::computeFileCrc32(stagedPath, actualCrc)) {
+        // The file stays: it may be whole, and the next try checks it before it downloads it again.
+        outError = std::string("SD card error: ") + fileName;
+        return false;
+      }
+      if (actualCrc != expectedCrc32) {
         Storage.remove(stagedPath);
         outError = std::string("Checksum mismatch: ") + fileName;
         return false;
@@ -2684,27 +2656,10 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
     return true;
   }
 
-  const bool hadLiveDir = Storage.exists(liveDir);
-  if (Storage.exists(backupDir) && !Storage.removeDir(backupDir)) {
-    Storage.removeDir(stagingDir);
-    outError = "Failed to prepare backup area";
-    return false;
-  }
-  if (hadLiveDir && !Storage.rename(liveDir, backupDir)) {
-    Storage.removeDir(stagingDir);
-    outError = "Failed to replace installed font";
-    return false;
-  }
-  if (!Storage.rename(stagingDir, liveDir)) {
-    if (hadLiveDir && Storage.exists(backupDir)) {
-      Storage.rename(backupDir, liveDir);
-    }
+  if (!FontInstaller::installStagedFamily(familyName, stagingDir)) {
     Storage.removeDir(stagingDir);
     outError = "Failed to finalize font install";
     return false;
-  }
-  if (Storage.exists(backupDir)) {
-    Storage.removeDir(backupDir);
   }
 
   return true;
@@ -2725,42 +2680,43 @@ void CrossPointWebServer::handleFontList() {
   LOG_WEB_MEM("font_list_enter");
   FontInstaller installer(sdFontSystem.registry());
   installer.refreshRegistry();
-  const auto& families = sdFontSystem.registry().getFamilies();
+  const SdCardFontRegistry& registry = sdFontSystem.registry();
 
-  char head[40];
-  snprintf(head, sizeof(head), "{\"maxFamilies\":%d,\"families\":", SdCardFontRegistry::MAX_SD_FAMILIES);
+  char head[64];
+  snprintf(head, sizeof(head), "{\"maxFamilies\":%d,\"leftOut\":%s,\"families\":", SdCardFontRegistry::MAX_SD_FAMILIES,
+           registry.leavesOut() ? "true" : "false");
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  ChunkedJsonArray out(server.get(), head);
-  JsonDocument doc;
-  for (const auto& family : families) {
-    doc.clear();
-    doc["name"] = family.name;
-    doc["outline"] = family.ttf();
+  struct Answer {
+    ChunkedJsonArray out;
+    JsonDocument doc;
+  } answer{ChunkedJsonArray(server.get(), head), JsonDocument()};
+  // One family read and held at a time: the list with every family's files would stand beside Wi-Fi.
+  registry.forEachFamily(
+      [](void* ctx, const SdCardFontFamilyInfo& family) {
+        Answer& answer = *static_cast<Answer*>(ctx);
+        JsonDocument& doc = answer.doc;
+        doc.clear();
+        doc["name"] = family.name;
+        doc["outline"] = family.ttf();
 
-    JsonArray sizes = doc["sizes"].to<JsonArray>();
-    for (uint8_t s : family.availableSizes()) {
-      sizes.add(s);
-    }
+        JsonArray sizes = doc["sizes"].to<JsonArray>();
+        for (uint8_t s : family.availableSizes()) {
+          sizes.add(s);
+        }
 
-    JsonArray files = doc["files"].to<JsonArray>();
-    for (const auto& file : family.files) {
-      JsonObject fileObj = files.add<JsonObject>();
-      const char* name = strrchr(file.path.c_str(), '/');
-      fileObj["name"] = name ? name + 1 : file.path.c_str();
-
-      FsFile f;
-      if (Storage.openFileForRead("WEB", file.path.c_str(), f)) {
-        fileObj["size"] = static_cast<unsigned long>(f.size());
-        f.close();
-      } else {
-        fileObj["size"] = 0;
-      }
-    }
-    JsonText::write(doc, out.nextEntry());
-  }
+        JsonArray files = doc["files"].to<JsonArray>();
+        for (const auto& file : family.files) {
+          JsonObject fileObj = files.add<JsonObject>();
+          const char* name = strrchr(file.path.c_str(), '/');
+          fileObj["name"] = name ? name + 1 : file.path.c_str();
+          fileObj["size"] = file.fileBytes;
+        }
+        JsonText::write(doc, answer.out.nextEntry());
+      },
+      &answer);
   LOG_WEB_MEM("font_list_exit");
-  out.finish("}");
+  answer.out.finish("}");
 }
 
 // The catalog, read off the downloaded manifest a family at a time (FontManifestReader::forEachFamily()) and written
@@ -2995,6 +2951,7 @@ void CrossPointWebServer::handleFontUploadData() {
       // A .ttf beside a .cpfont family would never be drawn, and a .cpfont beside .ttf files would hide them.
       char dirPath[128];
       snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, family.c_str());
+      FontInstaller::recoverFamily(family.c_str());
       const SdCardFontRegistry::FolderFonts held = SdCardFontRegistry::folderFonts(dirPath);
       if (!FontDownloadRules::joinsFolder(fontUpload.kind, held.cpfont, held.outline)) {
         LOG_ERR("WEB", "%s does not join the family %s", filename.c_str(), family.c_str());
@@ -3169,13 +3126,15 @@ void CrossPointWebServer::handleFontUpload() {
   if (fontUpload.valid) {
     FontInstaller installer(sdFontSystem.registry());
     installer.refreshRegistry();
-    // Whether the reader lists the family now: a TrueType family too large for the font area is on the card but not
+    // Whether the reader can use the family now: a TrueType family too large for the font area is on the card but not
     // listed (FontInstaller::installedButNotListed()). Under its folder's spelling, which FAT matched whatever the
     // case.
-    const auto& families = sdFontSystem.registry().getFamilies();
-    res["listed"] = std::any_of(families.begin(), families.end(), [this](const SdCardFontFamilyInfo& family) {
-      return strcasecmp(family.name.c_str(), fontUpload.familyName.c_str()) == 0;
-    });
+    const SdCardFontRegistry& registry = sdFontSystem.registry();
+    bool listed = false;
+    for (uint8_t i = 0; i < registry.nameCount() && !listed; ++i) {
+      listed = strcasecmp(registry.name(i), fontUpload.familyName.c_str()) == 0;
+    }
+    res["listed"] = listed || installer.isFamilyInstalled(fontUpload.familyName.c_str());
     LOG_DBG("WEB", "Font upload complete: %s", fontUpload.filePath.c_str());
   } else {
     res["error"] = fontUpload.error ? fontUpload.error : "Invalid font file";
@@ -3243,8 +3202,6 @@ void CrossPointWebServer::handleGetWifiNetworks() const {
   server->send(200, "application/json", "");
   ChunkedJsonArray out(server.get());
 
-  char output[320];
-  constexpr size_t outputSize = sizeof(output);
   JsonDocument doc;
 
   for (size_t i = 0; i < credentials.size(); i++) {
@@ -3254,11 +3211,7 @@ void CrossPointWebServer::handleGetWifiNetworks() const {
     // Never expose Wi-Fi passwords over the API — only indicate whether one is set
     doc["hasPassword"] = !credentials[i].password.empty();
     doc["isLastConnected"] = credentials[i].ssid == lastConnectedSsid;
-
-    const size_t written = JsonText::write(doc, output, outputSize);
-    if (written >= outputSize) continue;
-
-    out.addEntry(output, written);
+    JsonText::write(doc, out.nextEntry());
   }
 
   out.finish();
@@ -3385,8 +3338,6 @@ void CrossPointWebServer::handleGetOpdsServers() const {
   server->send(200, "application/json", "");
   ChunkedJsonArray out(server.get());
 
-  char output[512];
-  constexpr size_t outputSize = sizeof(output);
   JsonDocument doc;
 
   for (size_t i = 0; i < servers.size(); i++) {
@@ -3397,11 +3348,8 @@ void CrossPointWebServer::handleGetOpdsServers() const {
     doc["username"] = servers[i].username;
     // Never expose passwords over the API — only indicate whether one is set
     doc["hasPassword"] = !servers[i].password.empty();
-
-    const size_t written = JsonText::write(doc, output, outputSize);
-    if (written >= outputSize) continue;
-
-    out.addEntry(output, written);
+    // Straight into the reply: through a buffer of 512 bytes, a catalog with a long address was left out.
+    JsonText::write(doc, out.nextEntry());
   }
 
   out.finish();
@@ -3547,14 +3495,6 @@ void CrossPointWebServer::handleDeleteOpdsServer() {
 void CrossPointWebServer::handlePluginList() const {
   if (rejectIfLowMemory(server.get())) return;
 
-  // An entry with a description and a host list can pass 1 KB; on the heap, not the stack.
-  constexpr size_t kEntryBytes = 1536;
-  auto output = makeUniqueNoThrow<char[]>(kEntryBytes);
-  if (!output) {
-    server->send(500, "application/json", "{\"error\":\"OOM\"}");
-    return;
-  }
-
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
   ChunkedJsonArray out(server.get());
@@ -3603,17 +3543,8 @@ void CrossPointWebServer::handlePluginList() const {
       for (size_t i = 0; i < wantCount; i++) list.add(std::string(wants[i]));
     }
 
-    size_t written = JsonText::write(doc, output.get(), kEntryBytes);
-    if (written >= kEntryBytes && wantCount > 0) {
-      // Listed without its requests rather than not at all.
-      doc.remove("wants");
-      written = JsonText::write(doc, output.get(), kEntryBytes);
-    }
-    if (written >= kEntryBytes) {
-      LOG_DBG("WEB", "Plugin %s: entry too long, skipped", e.name.c_str());
-      continue;
-    }
-    out.addEntry(output.get(), written);
+    // Straight into the reply, however long its description and its host lists are.
+    JsonText::write(doc, out.nextEntry());
     listed++;
   }
 
@@ -4184,7 +4115,7 @@ void CrossPointWebServer::fetchToSd(const String& plugin, const std::string& url
         },
         HttpDownloader::TlsPolicy::VerifiedThenUnverified);
     const bool closed = file.close();
-    ok = !writeFailed && closed && status >= 200 && status < 300 && FileReplace::replace(temp.c_str(), dest.c_str());
+    ok = !writeFailed && closed && status >= 200 && status < 300 && replaceBookFile(temp.c_str(), dest.c_str());
     if (!ok) Storage.remove(temp.c_str());
   }
 
@@ -4345,7 +4276,7 @@ void CrossPointWebServer::StagedUpload::feed(const HTTPUpload& up) {
       // comes back if it cannot be; it used to be removed first.
       if (!file.close()) {
         fail(500, "could not finish writing file");
-      } else if (!FileReplace::replace(temp.c_str(), path.c_str())) {
+      } else if (!replaceBookFile(temp.c_str(), path.c_str())) {
         fail(500, "could not replace file");
       }
       return;
@@ -4397,19 +4328,13 @@ void CrossPointWebServer::handlePluginFsData() {
 //
 // The browser does the fetching and unpacking (from a .zip the user picked, or from the catalog on
 // GitHub, which allows cross-origin reads); the device only stores what it is sent. An install goes
-// into a staging folder file by file and replaces the plugin in one rename, so a half-sent plugin
-// never runs.
+// into a staging folder file by file and takes the plugin's place whole, so a half-sent plugin never
+// runs (PluginLocations::installStaged()).
 
 namespace {
 
 constexpr size_t PLUGIN_FILE_MAX_BYTES = 512u * 1024u;
 constexpr char PLUGIN_DISABLED_MARKER[] = "disabled";
-
-std::string pluginInstallDir(const String& name) {
-  return std::string(PluginLocations::kInstallRoot) + "/" + name.c_str();
-}
-
-std::string pluginStagingDir(const String& name) { return pluginInstallDir(name) + ".new"; }
 
 }  // namespace
 
@@ -4490,7 +4415,13 @@ void CrossPointWebServer::handleBookReplace() {
   std::string backup;
   if (!FileReplace::replaceKeeping(fresh.c_str(), path.c_str(), backup)) {
     Storage.remove(fresh.c_str());
-    server->send(500, "application/json", "{\"error\":\"could not replace the book\"}");
+    JsonDocument doc;
+    // Not even putting it back worked: say where the book is. The next replace or start tries again
+    // (recoverCutRename()).
+    doc["error"] = Storage.exists(path.c_str())
+                       ? std::string("could not replace the book")
+                       : "could not replace the book, which is on the card as " + backup + " now; restart the reader";
+    sendJson(server.get(), 500, doc);
     return;
   }
 
@@ -4531,7 +4462,7 @@ void CrossPointWebServer::handlePluginInstallBegin() const {
     server->send(400, "application/json", "{\"error\":\"invalid plugin name\"}");
     return;
   }
-  const std::string staging = pluginStagingDir(name);
+  const std::string staging = PluginLocations::stagingDir(name.c_str());
   Storage.mkdir(PluginLocations::kInstallRoot);
   if (Storage.exists(staging.c_str())) Storage.removeDir(staging.c_str());  // left by a cut install
   if (!Storage.mkdir(staging.c_str())) {
@@ -4554,7 +4485,7 @@ void CrossPointWebServer::handlePluginInstallFileData() {
     // Flat files only: /plugin serves single path components, so a nested one could never load.
     const String name = server->arg("name");
     const String fileName = server->arg("file");
-    const std::string staging = pluginStagingDir(name);
+    const std::string staging = PluginLocations::stagingDir(name.c_str());
     const bool valid = isSafePathComponent(name) && isSafePathComponent(fileName) && Storage.exists(staging.c_str());
     stagedUpload.start(valid ? String((staging + "/" + fileName.c_str()).c_str()) : String(), PLUGIN_FILE_MAX_BYTES);
     return;
@@ -4568,15 +4499,13 @@ void CrossPointWebServer::handlePluginInstallCommit() const {
     server->send(400, "application/json", "{\"error\":\"invalid plugin name\"}");
     return;
   }
-  const std::string staging = pluginStagingDir(name);
+  const std::string staging = PluginLocations::stagingDir(name.c_str());
   // A plugin is a web part (plugin.js), upstream's catalog manifest (device.json), or both.
   if (!Storage.exists((staging + "/plugin.js").c_str()) && !Storage.exists((staging + "/device.json").c_str())) {
     server->send(400, "application/json", "{\"error\":\"no plugin.js or device.json was sent\"}");
     return;
   }
-  const std::string live = pluginInstallDir(name);
-  if ((Storage.exists(live.c_str()) && !Storage.removeDir(live.c_str())) ||
-      !Storage.rename(staging.c_str(), live.c_str())) {
+  if (!PluginLocations::installStaged(name.c_str())) {
     server->send(500, "application/json", "{\"error\":\"could not replace the plugin\"}");
     return;
   }
@@ -4591,7 +4520,13 @@ void CrossPointWebServer::handlePluginRemove() const {
     server->send(400, "application/json", "{\"error\":\"invalid plugin name\"}");
     return;
   }
-  bool removed = false;
+  // First what an update could not clear away: the next listing would bring the plugin back from it.
+  const std::string aside = PluginLocations::asideDir(name.c_str());
+  bool removed = Storage.exists(aside.c_str());
+  if (removed && !Storage.removeDir(aside.c_str())) {
+    server->send(500, "application/json", "{\"error\":\"could not remove the plugin\"}");
+    return;
+  }
   for (const char* root : PluginLocations::kRoots) {
     const std::string dir = std::string(root) + "/" + name.c_str();
     if (!Storage.exists(dir.c_str())) continue;

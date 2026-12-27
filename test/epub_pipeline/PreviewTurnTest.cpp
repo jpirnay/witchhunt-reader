@@ -27,6 +27,7 @@
 #include "src/activities/reader/EpubNavigationTarget.h"
 #include "src/activities/reader/LayoutPreviewPages.h"
 #include "src/activities/reader/PageElementKey.h"
+#include "src/activities/reader/PageStart.h"
 
 namespace fs = std::filesystem;
 
@@ -77,7 +78,7 @@ Tokens tokensOf(const Page& page) {
         for (const auto& row : static_cast<const PageTableFragment&>(*el).getRows()) {
           for (const auto& cell : row.cells) {
             for (const auto& line : cell.lines) addWords(*line);
-            if (cell.image) addPicture(*cell.image);
+            for (const auto& image : cell.images) addPicture(*image);
           }
         }
         break;
@@ -152,16 +153,6 @@ uint32_t textBefore(const std::string& body, const std::string& element) {
   return text;
 }
 
-// What a page starts with, as the reader asks it.
-Starts startOf(const Page& page) {
-  for (const auto& el : page.elements) {
-    if (el->getTag() == TAG_PageBox) continue;
-    if (el->getTag() == TAG_PageLine) return Starts::Text;
-    return el->getTag() == TAG_PageTable ? Starts::Table : Starts::Other;
-  }
-  return Starts::Other;
-}
-
 class PreviewTurn : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -202,9 +193,9 @@ class PreviewTurn : public ::testing::Test {
     shown_ = tokensOf(*page);
   }
   // The page that starts with `starts` at the text offset, as the reader looks for it when the tab opens.
-  void findPlace(const uint32_t offset, const Starts starts) {
+  void findPlace(const uint32_t offset, const Starts starts, const bool atBreak = false) {
     PagePreviewFinder finder;
-    ASSERT_TRUE(finder.begin(html_, offset, starts));
+    ASSERT_TRUE(finder.begin(html_, offset, starts, nullptr, atBreak));
     ASSERT_EQ(PagePreviewFinder::Step::Found, finder.step(0));
     place_ = finder.found();
     startsWithPicture_ = starts == Starts::Other;
@@ -237,8 +228,8 @@ class PreviewTurn : public ::testing::Test {
     // LayoutPreview::leadsTo
     if (place_.end > 0 && chapter_->getPageForVisibleTextOffset(place_.end - 1) != at) return std::nullopt;
     PagePreviewFinder finder;
-    if (!finder.begin(html_, place_.end, Starts::Text, &place_) || finder.step(0) != PagePreviewFinder::Step::Found ||
-        finder.found().offset != place_.end) {
+    if (!finder.begin(html_, place_.end, Starts::Text, &place_, place_.endsAtBreak) ||
+        finder.step(0) != PagePreviewFinder::Step::Found || finder.found().offset != place_.end) {
       ADD_FAILURE() << "no place for the text after [" << joined(shown_) << "]";
       return std::nullopt;
     }
@@ -255,11 +246,15 @@ class PreviewTurn : public ::testing::Test {
   struct Walked {
     int books = 0;
     int pages = 0;
-    int onByElement = 0;    // turns on that looked for the page's last element
-    int backByElement = 0;  // and back for its first
+    int onByElement = 0;             // turns on that looked for the page's last element
+    int backByElement = 0;           // and back for its first
+    int whileBuilding = 0;           // turns answered by a build that had not come to its end
+    std::vector<std::string> again;  // turns on to a page with nothing new
   };
   void walk(const std::string& body, const std::vector<SyntheticFile>& files, const Section::BuildParams& before,
             const Section::BuildParams& after, Walked& out);
+  void walkPages(const std::string& body, const std::vector<SyntheticFile>& files, const Section::BuildParams& before,
+                 const Section::BuildParams& after, Walked& out);
 
   fs::path work_;
   int books_ = 0;
@@ -347,6 +342,14 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
   starts.push_back(all.size());
   ASSERT_EQ(joined(source.tokens), joined(all)) << "the chapter's pages hold the chapter";
 
+  struct Turned {
+    EpubNavigationTarget target;
+    std::optional<int> landed;
+    std::string from;
+    std::optional<int> whileBuilding;
+  };
+  std::vector<Turned> turned;
+
   Section old(epub_, 0, renderer_);
   ASSERT_TRUE(old.createSectionFile(before, {}, /*skipEviction=*/true) && old.loadSectionFile(before));
   for (int n = 0; n < old.pageCount; ++n) {
@@ -357,8 +360,8 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
       place_ = PagePreview();
       startsWithPicture_ = false;
     } else {
-      ASSERT_NO_FATAL_FAILURE(
-          findPlace(old.getVisibleTextOffsetForPage(static_cast<uint16_t>(n)).value_or(0), startOf(*page)));
+      ASSERT_NO_FATAL_FAILURE(findPlace(old.getVisibleTextOffsetForPage(static_cast<uint16_t>(n)).value_or(0),
+                                        PageStart(*page).starts, page->startsAtBreak));
     }
     ASSERT_NO_FATAL_FAILURE(layOut());
     out.pages++;
@@ -373,6 +376,7 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
       out.backByElement += target.turn == EpubNavigationTarget::Turn::Back;
       const auto landed = target.pageIn(*chapter_);
       ASSERT_TRUE(landed);
+      turned.push_back({target, landed, "back from [" + joined(shown_) + "]", std::nullopt});
       back = *landed;
     }
     ASSERT_LT(back, chapter_->pageCount);
@@ -402,6 +406,7 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
       out.onByElement += target.turn == EpubNavigationTarget::Turn::Forward;
       const auto landed = target.pageIn(*chapter_);
       ASSERT_TRUE(landed);
+      turned.push_back({target, landed, "on from [" + joined(shown_) + "]", std::nullopt});
       ASSERT_TRUE(*landed >= 0 && *landed < chapter_->pageCount) << *landed;
       EXPECT_LE(starts[*landed], covered)
           << "on from [" << joined(shown_) << "] to [" << textOf(*chapter_, *landed) << "]";
@@ -409,6 +414,82 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
     }
     if (place_.end == UINT32_MAX) {
       EXPECT_EQ(source.tokens.size(), covered) << "[" << joined(shown_) << "] ends the chapter";
+    }
+  }
+
+  // The same turns while the chapter is still being laid out, as when a change of the layout is a moment old: the
+  // first answer takes the reader there, so it has to be the finished chapter's.
+  chapter_.reset();
+  Section live(epub_, 0, renderer_);
+  auto step = Section::BuildStep::More;
+  int pages = -1;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step != Section::BuildStep::Done && step != Section::BuildStep::Failed; ++i) {
+      step = live.stepSectionBuild(after, /*budgetMs=*/1);
+      if (!live.hasActiveBuild() || live.activeBuildPageCount() == pages) continue;
+      pages = live.activeBuildPageCount();
+      for (Turned& turn : turned) {
+        if (!turn.whileBuilding) turn.whileBuilding = turn.target.pageIn(live);
+      }
+    }
+  }
+  ASSERT_EQ(Section::BuildStep::Done, step);
+  for (const Turned& turn : turned) {
+    if (!turn.whileBuilding) continue;
+    out.whileBuilding++;
+    EXPECT_EQ(turn.landed, turn.whileBuilding) << turn.from << " while the chapter is laid out";
+  }
+}
+
+// Every page of the chapter laid out as `before`, turned off into the chapter laid out as `after`, on and back
+// (EpubNavigationTarget::turnOffPage).
+void PreviewTurn::walkPages(const std::string& body, const std::vector<SyntheticFile>& files,
+                            const Section::BuildParams& before, const Section::BuildParams& after, Walked& out) {
+  ASSERT_NO_FATAL_FAILURE(open(body, files, after));
+  out.books++;
+  const auto startsOf = [](Section& section) {
+    std::vector<size_t> starts = {0};
+    for (int n = 0; n < section.pageCount; ++n) {
+      const auto page = pageOf(section, n);
+      starts.push_back(starts.back() + (page ? tokensOf(*page).size() : 0));
+    }
+    return starts;
+  };
+  const std::vector<size_t> starts = startsOf(*chapter_);
+  Section old(epub_, 0, renderer_);
+  ASSERT_TRUE(old.createSectionFile(before, {}, /*skipEviction=*/true) && old.loadSectionFile(before));
+  const std::vector<size_t> oldStarts = startsOf(old);
+  ASSERT_EQ(starts.back(), oldStarts.back()) << "both layouts hold the chapter";
+
+  for (int n = 0; n < old.pageCount; ++n) {
+    const std::string left = "page " + std::to_string(n) + " [" + textOf(old, n) + "]";
+    SCOPED_TRACE(left);
+    out.pages++;
+    for (const bool on : {true, false}) {
+      old.currentPage = n;
+      const auto target = EpubNavigationTarget::turnOffPage(old, 0, on);
+      EXPECT_EQ(old.currentPage, n);
+      if (on ? n + 1 == old.pageCount : n == 0) {
+        EXPECT_FALSE(target) << "leaves the chapter";
+        continue;
+      }
+      ASSERT_TRUE(target);
+      (on ? out.onByElement : out.backByElement) += target->turn != EpubNavigationTarget::Turn::None;
+      target->resolveInto(*chapter_, 0);
+      const int landed = chapter_->currentPage;
+      const std::string way = std::string(on ? "on" : "back") + " to [" + textOf(*chapter_, landed) + "]";
+      if (on) {
+        EXPECT_LE(starts[landed], oldStarts[n + 1]) << way << " passes something over";
+        EXPECT_GT(starts[landed + 1], oldStarts[n]) << way << " goes back";
+        if (starts[landed + 1] <= oldStarts[n + 1]) {
+          EXPECT_NE(target->turn, EpubNavigationTarget::Turn::None) << way << " shows nothing new, though it is text";
+          out.again.push_back(left + " " + way);
+        }
+      } else {
+        EXPECT_GE(starts[landed + 1], oldStarts[n]) << way << " passes something over";
+        EXPECT_LE(starts[landed], oldStarts[n + 1]) << way << " goes on";
+      }
     }
   }
 }
@@ -520,12 +601,14 @@ TEST_F(PreviewTurn, OnFromAnOrnamentThatComesTwice) {
 // The name starts a line, with the text of its paragraph after it on that line. The text has the name's offset, and a
 // page begun at the text would leave the name out.
 TEST_F(PreviewTurn, OnToAPicturesNameInsideAParagraph) {
-  ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 9) + "<p>aaa " + missing("x") + " bbb</p>"));
-  ASSERT_EQ(words("l", 1, 9) + " aaa | [Image: x] bbb", shape(*chapter_));
-  ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
-  ASSERT_EQ(words("l", 1, 9) + " aaa", joined(shown_));
-  EXPECT_FALSE(place_.endsAtText);
-  EXPECT_EQ(1, turn(kOn));
+  for (const std::string space : {" ", ""}) {
+    ASSERT_NO_FATAL_FAILURE(open(lines("l", 1, 9) + "<p>aaa" + space + missing("x") + space + "bbb</p>"));
+    ASSERT_EQ(words("l", 1, 9) + " aaa | [Image: x] bbb", shape(*chapter_));
+    ASSERT_NO_FATAL_FAILURE(aloneFromTheStart());
+    ASSERT_EQ(words("l", 1, 9) + " aaa", joined(shown_));
+    EXPECT_FALSE(place_.endsAtText);
+    EXPECT_EQ(1, turn(kOn));
+  }
 }
 
 // So has the text after a footnote's text that is shown behind its link, where the first page ends inside that.
@@ -837,10 +920,17 @@ TEST(PageElementKeys, LooksNoFurtherThanAPageItCannotRead) {
 
 // --- any chapter -------------------------------------------------------------------------------
 
+namespace {
+
+struct AnyChapter {
+  std::string name;
+  std::string body;
+};
+
 // Runs of one to eight lines with something between them, so that it stands at many heights of a page, and at the
 // chapter's start. Left out is what a turn back is known to pass over (docs/design/layout-preview.md): the same picture
 // twice with no text between, and one that starts a line inside a paragraph.
-TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
+std::vector<AnyChapter> anyChapters(std::vector<SyntheticFile>& files) {
   constexpr int kUnits = 8;
   struct Kind {
     const char* name;
@@ -887,14 +977,14 @@ TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
                 words("s" + u + "x", 1, 20) + "</p>";
        }},
   };
-  std::vector<SyntheticFile> files = {png("orn", 100, 60)};
+  files = {png("orn", 100, 60)};
   for (int i = 0; i <= kUnits; ++i) {
     const std::string unit = std::to_string(i);
     for (const char* name : {"a", "b"}) files.push_back(png(name + unit, 100, 96));
     for (const char* name : {"f", "g"}) files.push_back(png(name + unit, 300, 240));
     for (const char* name : {"r", "s", "t"}) files.push_back(png(name + unit, 70, 70));
   }
-  Walked all;
+  std::vector<AnyChapter> chapters;
   for (const Kind& kind : kinds) {
     std::string body = kind.between("0");
     for (int i = 1; i <= kUnits; ++i) {
@@ -902,15 +992,72 @@ TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
       body += lines("l" + unit + "x", 1, i) + kind.between(unit);
     }
     body += lines("e", 1, 3);
+    chapters.push_back({kind.name, std::move(body)});
+  }
+  return chapters;
+}
+
+}  // namespace
+
+TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
+  std::vector<SyntheticFile> files;
+  const auto chapters = anyChapters(files);
+  Walked all;
+  for (const AnyChapter& chapter : chapters) {
     for (const bool wider : {false, true}) {
-      SCOPED_TRACE(std::string(kind.name) + (wider ? ", laid out wider" : ", laid out narrower"));
+      SCOPED_TRACE(chapter.name + (wider ? ", laid out wider" : ", laid out narrower"));
       const Section::BuildParams wide = params();
       const Section::BuildParams narrow = params(260, 110);
-      ASSERT_NO_FATAL_FAILURE(walk(body, files, wider ? narrow : wide, wider ? wide : narrow, all));
+      ASSERT_NO_FATAL_FAILURE(walk(chapter.body, files, wider ? narrow : wide, wider ? wide : narrow, all));
     }
   }
-  EXPECT_EQ(2 * static_cast<int>(std::size(kinds)), all.books);
+  EXPECT_EQ(2 * static_cast<int>(chapters.size()), all.books);
   EXPECT_GT(all.pages, 200);
   EXPECT_GT(all.onByElement, 30);
   EXPECT_GT(all.backByElement, 50);
+  EXPECT_GT(all.whileBuilding, 200);
+}
+
+// The same for a turn off a page of the chapter laid out whole, into another layout of it: what a second try has made
+// behind the page (SecondTry). That one differs by what the first had no memory for; two layouts of other widths differ
+// at every page.
+TEST_F(PreviewTurn, FromOneLayoutIntoAnotherPassesNothingOver) {
+  std::vector<SyntheticFile> files;
+  const auto chapters = anyChapters(files);
+  Walked all;
+  for (const AnyChapter& chapter : chapters) {
+    for (const bool wider : {false, true}) {
+      SCOPED_TRACE(chapter.name + (wider ? ", laid out wider" : ", laid out narrower"));
+      const Section::BuildParams wide = params();
+      const Section::BuildParams narrow = params(260, 110);
+      ASSERT_NO_FATAL_FAILURE(walkPages(chapter.body, files, wider ? narrow : wide, wider ? wide : narrow, all));
+    }
+  }
+  EXPECT_EQ(2 * static_cast<int>(chapters.size()), all.books);
+  EXPECT_GT(all.pages, 200);
+  EXPECT_GT(all.onByElement, 30);
+  EXPECT_GT(all.backByElement, 50);
+}
+
+// The page ends with text and a picture comes next, which has no place in the text of its own. The last line is broken
+// otherwise in the other layout, so it is not found there; the page it is on ends with text too, and all of it was
+// read.
+TEST_F(PreviewTurn, FromTextIntoAnotherLayoutGoesStraightToThePicture) {
+  std::vector<SyntheticFile> files;
+  std::string body;
+  for (int i = 1; i <= 6; ++i) {
+    const std::string unit = std::to_string(i);
+    files.push_back(png("f" + unit, 300, 240));
+    body += "<p>" + words("word" + unit + "x", 1, 11 + 7 * i) + "</p>" + picture("f" + unit);
+  }
+  body += "<p>" + words("end", 1, 20) + "</p>";
+  for (const bool wider : {false, true}) {
+    SCOPED_TRACE(wider ? "laid out wider" : "laid out narrower");
+    Walked all;
+    const Section::BuildParams wide = params();
+    const Section::BuildParams narrow = params(260, 110);
+    ASSERT_NO_FATAL_FAILURE(walkPages(body, files, wider ? narrow : wide, wider ? wide : narrow, all));
+    EXPECT_GE(all.onByElement, 6);
+    EXPECT_TRUE(all.again.empty()) << ::testing::PrintToString(all.again);
+  }
 }

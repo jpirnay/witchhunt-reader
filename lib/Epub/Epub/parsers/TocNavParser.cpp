@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "../BookMetadataCache.h"
+#include "../FootnoteShape.h"
 #include "PageListSink.h"
 
 bool TocNavParser::setup() {
@@ -59,12 +60,12 @@ void TocNavParser::startElement(void* userData, const char* name, const char** a
       strcmp(name, "nav") == 0) {
     for (int i = 0; atts[i]; i += 2) {
       if (strcmp(atts[i], "epub:type") == 0 || strcmp(atts[i], "type") == 0) {
-        if (strcmp(atts[i + 1], "toc") == 0) {
+        if (FootnoteShape::hasAttributeToken(atts[i + 1], "toc")) {
           self->state = IN_NAV_TOC;
           LOG_DBG("NAV", "Found nav toc element");
           return;
         }
-        if (strcmp(atts[i + 1], "page-list") == 0) {
+        if (FootnoteShape::hasAttributeToken(atts[i + 1], "page-list")) {
           self->state = IN_NAV_PAGE_LIST;
           LOG_DBG("NAV", "Found nav page-list element");
           return;
@@ -149,14 +150,8 @@ void TocNavParser::endElement(void* userData, const char* name) {
   // sort after IN_NAV_TOC, but we want exact-state matching either way).
   if (strcmp(name, "a") == 0 && self->state == IN_PL_ANCHOR) {
     if (self->pageListSink && !self->currentPageLabel.empty() && !self->currentPageHref.empty()) {
-      const std::string rawTarget = self->baseContentPath + self->currentPageHref;
-      const size_t pos = rawTarget.find('#');
-      const std::string rawPath = pos == std::string::npos ? rawTarget : rawTarget.substr(0, pos);
-      std::string href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(rawPath));
-      std::string anchor;
-      if (pos != std::string::npos) {
-        anchor = FsHelpers::decodeUriEscapes(rawTarget.substr(pos + 1));
-      }
+      std::string href, anchor, scratch;
+      FsHelpers::bookPlaceOf(self->baseContentPath, self->currentPageHref, href, anchor, scratch);
       self->pageListSink->addEntry(href, anchor, self->currentPageLabel);
     }
     self->currentPageLabel.clear();
@@ -191,15 +186,8 @@ void TocNavParser::endElement(void* userData, const char* name) {
   if (strcmp(name, "a") == 0 && self->state == IN_ANCHOR) {
     // Create TOC entry when closing anchor tag (we have all data now)
     if (!self->currentLabel.empty() && !self->currentHref.empty()) {
-      const std::string rawTarget = self->baseContentPath + self->currentHref;
-      const size_t pos = rawTarget.find('#');
-      const std::string rawPath = pos == std::string::npos ? rawTarget : rawTarget.substr(0, pos);
-      std::string href = FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(rawPath));
-      std::string anchor;
-
-      if (pos != std::string::npos) {
-        anchor = FsHelpers::decodeUriEscapes(rawTarget.substr(pos + 1));
-      }
+      std::string href, anchor, scratch;
+      FsHelpers::bookPlaceOf(self->baseContentPath, self->currentHref, href, anchor, scratch);
 
       if (self->cache) {
         // olDepth gives us the nesting level (1-based from the outer ol)

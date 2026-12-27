@@ -3,11 +3,13 @@
 #include <Epub.h>
 #include <Epub/Section.h>
 #include <Epub/TextBook.h>
+#include <FailedSaves.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <RecordFile.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -138,36 +140,80 @@ std::optional<OldProgress> oldProgress(const uint8_t* data, const size_t got, co
   return old;
 }
 
+// What a bookmark goes by until its chapter is laid out and its page known (StarAnchoring::settleKnown): no two of a
+// book have the same. There are as many as the old readers kept bookmarks.
+class UnlaidNumbers {
+ public:
+  void take(const uint16_t number) {
+    if (!Bookmark::isPage(number)) taken_.set(number - Bookmark::kFirstUnlaid);
+  }
+  // None left: that bookmark waits until some of the others have their pages.
+  std::optional<uint16_t> next() {
+    while (next_ < taken_.size() && taken_.test(next_)) ++next_;
+    if (next_ == taken_.size()) return std::nullopt;
+    return static_cast<uint16_t>(Bookmark::kFirstUnlaid + next_++);
+  }
+
+ private:
+  std::bitset<UINT16_MAX - Bookmark::kFirstUnlaid + 1> taken_;
+  size_t next_ = 0;
+};
+
+// Moved by 2.60.0-rc.1, which numbered such stars from 0 and so showed "p1": it has its place, and gets a number.
+bool needsNumberOnly(const Bookmark& star, const StarAnchor& anchor) {
+  return anchor.layout == StarAnchor::kNotLaidOut && star.hasPage();
+}
+
 // False when an old bookmark is still there: the file could not be read or written, or a place not found.
-bool moveBookmarks(const Epub& epub, OldPages& pages, Jump* jump,
-                   const std::function<void(const BookmarkStore&)>& moving) {
+bool moveBookmarks(const Epub& epub, OldPages& pages, Jump* jump, const std::function<void()>& moving) {
   BookmarkStore store;
   store.load(epub.getCachePath());
-  if (!store.isWritable()) return false;
+  if (!store.wasRead()) return false;
+  UnlaidNumbers numbers;
+  bool isAny = false;
+  if (!store.forEach([&](size_t, const Bookmark& star, const StarAnchor& anchor) {
+        isAny = isAny || anchor.layout == 0 || needsNumberOnly(star, anchor);
+        numbers.take(star.pageNumber);
+        return true;
+      })) {
+    return false;
+  }
+  if (!isAny) return true;
+
   bool all = true;
   size_t moved = 0;
-  const Jump asked = jump != nullptr ? *jump : Jump{};
-  for (size_t i = 0; i < store.getAll().size(); ++i) {
-    if (store.getAnchors()[i].layout != 0) continue;
-    const Bookmark& old = store.getAll()[i];
-    const uint16_t oldPage = old.pageNumber;
-    const bool isAsked = jump != nullptr && asked.spineIndex == old.spineIndex && asked.pageNumber == oldPage;
-    const auto place = placeOf(epub, pages.offsetOf(oldPage));
-    if (!place) {
+  std::optional<Jump> newJump;
+  store.beforeWriting(moving);
+  const auto written = store.change([&](size_t, Bookmark& star, StarAnchor& anchor) {
+    const bool renumber = needsNumberOnly(star, anchor);
+    if (anchor.layout != 0 && !renumber) return BookmarkStore::Edit::None;
+    const auto place = renumber ? std::optional<Place>(Place{star.spineIndex, anchor.offset})
+                                : placeOf(epub, pages.offsetOf(star.pageNumber));
+    const auto number = place ? numbers.next() : std::nullopt;
+    if (!number) {
       all = false;
-      continue;
+      return BookmarkStore::Edit::None;
     }
-    // Its page is known when the chapter is laid out (StarAnchoring::settleKnown). Until then each star of the chapter
-    // has a number of its own.
-    const uint16_t page = store.moveUnlaid(i, place->spineIndex, place->visibleOffset, Section::formatVersion());
-    if (isAsked) *jump = {place->spineIndex, page};
+    if (jump != nullptr && jump->spineIndex == star.spineIndex && jump->pageNumber == star.pageNumber) {
+      newJump = Jump{place->spineIndex, *number};
+    }
+    star.spineIndex = place->spineIndex;
+    star.pageNumber = *number;
+    if (!renumber) {
+      anchor = StarAnchor{};
+      anchor.layout = StarAnchor::kNotLaidOut;
+      anchor.offset = place->visibleOffset;
+      anchor.offsetFormat = Section::formatVersion();
+    }
     ++moved;
+    return BookmarkStore::Edit::Changed;
+  });
+  if (written == BookmarkStore::Written::No) {
+    FailedSaves::note();  // no screen asked for this
+    return false;
   }
-  if (moved == 0) return all;
-  moving(store);
-  store.save();
-  if (store.isDirty()) return false;
-  LOG_INF("TXM", "%u bookmarks moved", static_cast<unsigned>(moved));
+  if (newJump) *jump = *newJump;
+  if (moved > 0) LOG_INF("TXM", "%u bookmarks moved", static_cast<unsigned>(moved));
   return all;
 }
 
@@ -184,7 +230,7 @@ bool moveProgress(const Epub& epub, OldPages& pages, const OldProgress& old, con
   const size_t size = record.encode(data, epub.format());
   // RecordFile, which writes over the old record, only where there is no room for a second file: cut short, it can
   // leave the new one at the old one's length, and so in the old form.
-  const auto write = [&](FsFile& file) { return file.write(data, size) == size; };
+  const auto write = [&](bookmark_file::CardOut& file) { return file.write(data, size) == size; };
   if (!bookmark_file::replaceFile("TXM", path, write) && !RecordFile::write("TXM", path, data, size)) return false;
   LOG_INF("TXM", "Progress moved: byte %u is spine %u, offset %u", static_cast<unsigned>(offset),
           static_cast<unsigned>(place->spineIndex), static_cast<unsigned>(place->visibleOffset));
@@ -193,7 +239,7 @@ bool moveProgress(const Epub& epub, OldPages& pages, const OldProgress& old, con
 
 }  // namespace
 
-bool run(const Epub& epub, Jump* jump, const std::function<void(const BookmarkStore&)>& moving) {
+bool run(const Epub& epub, Jump* jump, const std::function<void()>& moving) {
   const std::string progressPath = epub.getCachePath() + "/progress.bin";
   const std::string indexPath = epub.getCachePath() + "/index.bin";
   if (epub.txtBook() == nullptr) return true;

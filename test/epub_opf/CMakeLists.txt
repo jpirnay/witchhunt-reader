@@ -1,5 +1,6 @@
 add_executable(ContentOpfParserTest
   ContentOpfParserTest.cpp
+  ContainerParserTest.cpp
   MetadataSidecarReadTest.cpp
   stubs.cpp
   ${REPO_ROOT}/lib/Epub/Epub/MetadataSidecar.cpp
@@ -7,7 +8,8 @@ add_executable(ContentOpfParserTest
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
   ${REPO_ROOT}/lib/Epub/Epub/parsers/ContentOpfParser.cpp
-  ${REPO_ROOT}/lib/Epub/Epub/htmlEntities.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/DescriptionText.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/parsers/ContainerParser.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
 )
 
@@ -21,6 +23,7 @@ target_include_directories(ContentOpfParserTest PRIVATE
   ${REPO_ROOT}/lib/Epub/Epub/parsers
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Serialization
+  ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/ZipFile
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/test/zip_entry_reader

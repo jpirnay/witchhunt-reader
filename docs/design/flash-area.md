@@ -60,6 +60,11 @@ trie maps. A reserved page costs the log about 650 Latin glyphs at ~100 B (Germa
 4: about 2,600). A store installed before is installed again once, at its next load, when a plan made then gives a
 smaller log; one whose log cannot spare the pages is planned without them, and kept.
 
+A store keeps the size it was planned with, and the next firmware may take more pages: one planned under 2.60.0-rc.2
+(33 free) leaves nothing free under a build with 31. So nothing that must work may need a page of its own. ESP-IDF's
+calls that read the boot record do (`esp_ota_mark_app_valid_cancel_rollback()`, `esp_ota_get_state_partition()`):
+`ota_boot::readRecord()` reads it instead.
+
 Every consumer is a **cache of an original on the SD card** (the .cpfont files, the TTF files, the .cphyph packs, the
 .cplang packs), and each one already survives a power cut at any instant: headers are written last, the language slot
 and the hyphenation store check CRCs, the glyph store has its torn-write rules (`NorFlash.h`).
@@ -199,7 +204,7 @@ The firmware then runs on what the area's consumers do without it (the backends 
   Full install from the web flasher (its address and QR code) is strongly recommended; the SD card keeps everything.
   `state.json`'s `flashLayoutNoticeFor` remembers the layout it was shown for (the partition's KB plus 1), so a
   different layout later shows it again. Its strings are English only: the notice must read even when the language
-  pack cannot be loaded, which is likely on such a board, and the Cyrillic packs are within 2 KB of the slot's 15-bit
+  pack cannot be loaded, which is likely on such a board, and the longest packs are within 2 KB of the slot's 15-bit
   offsets;
 - System Information's Flash section, an "Emergency mode" row;
 - the web flasher, when it reads such a table from an X3 or X4 (`flasher/lib.js`, `layoutNote()`): the notice's

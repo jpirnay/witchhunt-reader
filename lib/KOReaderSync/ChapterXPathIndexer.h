@@ -47,6 +47,13 @@ class ChapterXPathIndexer {
                                                uint32_t visibleOffset, BuildArena* scratch = nullptr);
 
   /**
+   * The share of the chapter's text that stands before a visible-text offset. Reads the chapter through to count it,
+   * but not again for the chapter counted last. nullopt when it cannot be read to its end, or has no text.
+   */
+  static std::optional<ProgressPpb> shareOfVisibleOffset(const std::shared_ptr<Epub>& epub, int spineIndex,
+                                                         uint32_t visibleOffset);
+
+  /**
    * Resolve a KOReader XPath to an intra-spine progress ratio.
    *
    * Matching strategy:

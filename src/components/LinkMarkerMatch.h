@@ -111,6 +111,16 @@ inline bool cjkSplit(const uint32_t before, const uint32_t after) {
   return utf8IsUnspacedCjk(before) || utf8IsUnspacedCjk(after);
 }
 
+// Where a page word stands on its line: the layout splits a word at the end of one.
+enum class LineEnd : uint8_t {
+  No,    // another word follows it there
+  Yes,   // it is the last word
+  Alone  // and the first
+};
+
+// A dash a line may end after inside a word: "Jean-" and "Luc". No hyphen is added there.
+inline bool isDash(const uint32_t cp) { return cp == '-' || (cp >= 0x2010 && cp <= 0x2015); }
+
 // Consume one token of `marker` with one page word.
 //
 // `markerPos` is how much of the marker earlier words already accounted for; it advances past the
@@ -124,11 +134,16 @@ inline bool cjkSplit(const uint32_t before, const uint32_t after) {
 // caller says the next page word is glued to this one with no space (`nextGlued`: a styled run that changes
 // mid-word). So a "1" and a separate "2" never make a link "12".
 //
+// `lineEnd`: nor does the end of a line give the token away unless the layout can have split it there: with a hyphen
+// the link does not have ("Chap-" and "ter"), after a dash of its own, or, in a column too narrow for the word,
+// anywhere, the front then being alone on its line. Two digits are not taken for such a cut: they are two numbers.
+//
 // `markerCut`: the marker may be the front of a longer link text (the parser keeps FOOTNOTE_NUMBER_LEN - 1 bytes), and
 // its last token then the front of the word: "The Adventure of the Speckled B" for "... Speckled Band". Such a link is
 // complete at the word the text was cut in.
 inline bool consumeToken(const char* marker, const size_t markerLen, size_t& markerPos, const char* word,
-                         const size_t wordLen, const bool nextGlued = false, const bool markerCut = false) {
+                         const size_t wordLen, const bool nextGlued = false, const bool markerCut = false,
+                         const LineEnd lineEnd = LineEnd::No) {
   if (marker == nullptr) return false;
 
   size_t wordStart = 0;
@@ -152,7 +167,10 @@ inline bool consumeToken(const char* marker, const size_t markerLen, size_t& mar
   tokenCoreEnd += tokenStart;
 
   const size_t tokenLen = tokenCoreEnd - tokenCoreStart;
-  const size_t coreLen = wordEnd - wordStart;
+  size_t coreLen = wordEnd - wordStart;
+  const bool hyphenated = lineEnd != LineEnd::No && coreLen > 1 && coreLen <= tokenLen && word[wordEnd - 1] == '-' &&
+                          marker[tokenCoreStart + coreLen - 1] != '-';
+  if (hyphenated) --coreLen;
   const bool cutHere = coreLen > tokenLen && markerCut && pos == markerLen;
   if (coreLen > tokenLen && !cutHere) return false;
   const size_t compared = cutHere ? tokenLen : coreLen;
@@ -167,9 +185,13 @@ inline bool consumeToken(const char* marker, const size_t markerLen, size_t& mar
   // point.
   const size_t splitAt = tokenCoreStart + coreLen;
   if ((static_cast<unsigned char>(marker[splitAt]) & 0xC0) == 0x80) return false;
-  if (!nextGlued &&
-      !cjkSplit(codepointBefore(marker, tokenCoreStart, splitAt), codepointAt(marker, splitAt, tokenCoreEnd))) {
-    return false;
+  if (!nextGlued && !hyphenated) {
+    const uint32_t before = codepointBefore(marker, tokenCoreStart, splitAt);
+    const uint32_t after = codepointAt(marker, splitAt, tokenCoreEnd);
+    const auto isDigit = [](const uint32_t cp) { return cp >= '0' && cp <= '9'; };
+    const bool cutThere = lineEnd == LineEnd::Alone && !(isDigit(before) && isDigit(after));
+    const bool afterDash = lineEnd != LineEnd::No && isDash(before);
+    if (!cutThere && !afterDash && !cjkSplit(before, after)) return false;
   }
   markerPos = splitAt;
   return true;

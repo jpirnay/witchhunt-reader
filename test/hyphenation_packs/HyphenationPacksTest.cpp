@@ -139,6 +139,16 @@ TEST_F(HyphenationPacksTest, TheNextBookOpenTriesTheStoreAgain) {
   EXPECT_EQ(1u, area.mappings()) << "the trie is mapped from the store again";
 }
 
+// An update of the pack moves the old one aside first. After a power cut before the new one is in place that is the
+// only copy.
+TEST_F(HyphenationPacksTest, APackThatACutUpdateSetAsideIsFoundAgain) {
+  const fs::path pack = root / ".crosspoint/hyphenation/hyph-de.cphyph";
+  fs::rename(pack, pack.string() + ".old");
+  openGermanBook();
+  EXPECT_NE(Hyphenator::layoutKey("de", true), kNoPatternsLayoutKey);
+  EXPECT_TRUE(fs::exists(pack));
+}
+
 // The offer of a pack names its language.
 TEST(HyphenationPackNames, EveryPackLanguageHasAName) {
   for (const LanguageEntry& entry : getLanguageEntries()) {

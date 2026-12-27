@@ -32,7 +32,8 @@ struct Rules {
   void* user = nullptr;
 };
 
-// True when `dirPath` or a folder below it holds a file `wanted` accepts, or the search gave up.
+// True when `dirPath` or a folder below it holds a file `wanted` accepts, or the search gave up or met a folder the
+// card did not read to its end.
 bool anyBelow(const std::string& dirPath, const Rules& rules);
 // The same, for a folder whose handle the caller already has open: the entry a listing's openNextFile() returned. It
 // is rewound and walked, and left open. Opening the folder by path instead searches its parent from the first entry:

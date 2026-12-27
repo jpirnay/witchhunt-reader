@@ -583,12 +583,8 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
   // subsequent files reuse the open keep-alive connection. If the server
   // dropped the connection during the idle gap (user browsing the family
   // list), the Session layer transparently reinitialises and retries once.
-  char liveDir[128];
   char stagingDir[128];
-  char backupDir[128];
-  snprintf(liveDir, sizeof(liveDir), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
   FontInstaller::buildStagingDirPath(familyName, stagingDir, sizeof(stagingDir));
-  FontInstaller::buildBackupDirPath(familyName, backupDir, sizeof(backupDir));
 
   // Resume-aware staging: if a __staging dir is left over from a previous
   // interrupted download, keep it so files already on disk can be reused.
@@ -712,8 +708,8 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     if (hasCrc32) {
       uint32_t actualCrc = 0;
       if (!FontInstaller::computeFileCrc32(stagedPath, actualCrc)) {
+        // The file stays: it may be whole, and the next try checks it before it downloads it again.
         LOG_ERR("FONT", "Failed to read for CRC: %s", stagedPath);
-        Storage.remove(stagedPath);
         family.setHasResumableDownload(0, !family.installed(0));
         RenderLock lock(*this);
         state_ = ERROR;
@@ -770,10 +766,8 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     return;
   }
 
-  const bool hadLiveDir = Storage.exists(liveDir);
-
-  if (Storage.exists(backupDir) && !Storage.removeDir(backupDir)) {
-    LOG_ERR("FONT", "Failed to clean backup dir: %s", backupDir);
+  if (!FontInstaller::installStagedFamily(familyName, stagingDir)) {
+    LOG_ERR("FONT", "Failed to put %s in place", stagingDir);
     Storage.removeDir(stagingDir);
     RenderLock lock(*this);
     state_ = ERROR;
@@ -781,35 +775,6 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     downloadingFamilyIndex_ = familyIdx;
     errorMessage_ = tr(STR_SD_CARD_ERROR);
     return;
-  }
-
-  if (hadLiveDir && !Storage.rename(liveDir, backupDir)) {
-    LOG_ERR("FONT", "Failed to move live family to backup: %s", liveDir);
-    Storage.removeDir(stagingDir);
-    RenderLock lock(*this);
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = tr(STR_SD_CARD_ERROR);
-    return;
-  }
-
-  if (!Storage.rename(stagingDir, liveDir)) {
-    LOG_ERR("FONT", "Failed to activate staged family: %s", stagingDir);
-    if (hadLiveDir && Storage.exists(backupDir)) {
-      Storage.rename(backupDir, liveDir);
-    }
-    Storage.removeDir(stagingDir);
-    RenderLock lock(*this);
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = tr(STR_SD_CARD_ERROR);
-    return;
-  }
-
-  if (Storage.exists(backupDir) && !Storage.removeDir(backupDir)) {
-    LOG_INF("FONT", "Failed to remove backup dir after successful install: %s", backupDir);
   }
 
   // A batch discovers once, at its end (finishBatch()), and nothing in it reads the registry before then.

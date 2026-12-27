@@ -1,5 +1,6 @@
 #include "EpubReaderFootnotesActivity.h"
 
+#include <Epub/FootnotePreviews.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
 
@@ -147,6 +148,8 @@ void EpubReaderFootnotesActivity::render(RenderLock&&) {
   ListTouchBand::recordUniformRows(contentRect.x, contentRect.width, body.y, lineHeight, scrollOffset,
                                    std::min(visibleCount, static_cast<int>(order.size()) - scrollOffset));
 
+  FootnotePreviews::TextReader texts(bookCachePath);
+  std::string text;
   for (int i = scrollOffset; i < static_cast<int>(order.size()) && i < scrollOffset + visibleCount; i++) {
     const int y = body.y + (i - scrollOffset) * lineHeight;
     const bool isSelected = (i == selectedIndex);
@@ -174,9 +177,9 @@ void EpubReaderFootnotesActivity::render(RenderLock&&) {
       label += "  ";
       label += tr(STR_LINK);
     }
-    if (note && entry < previews.size() && !previews[entry].empty()) {
+    if (note && entry < textAt.size() && texts.read(textAt[entry], text)) {
       label += ": ";
-      label += previews[entry];
+      label += text;
     }
     label = renderer.truncatedText(UI_10_FONT_ID, label.c_str(), contentRect.width - 2 * marginLeft);
     renderer.drawText(UI_10_FONT_ID, contentRect.x + marginLeft, y + 4, label.c_str(), !isSelected);

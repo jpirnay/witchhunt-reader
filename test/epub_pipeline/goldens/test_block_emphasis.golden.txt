@@ -1,13 +1,14 @@
 BOOK title=Block Emphasis lang=en spine=8 toc=0 reliableToc=0
 SPINE 0 href=OEBPS/chapter1.xhtml pages=1 truncated=0 cssFallback=0
- PAGE 0 elements=2 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=5
+ PAGE 0 elements=3 footnotes=0
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=2 z=100 t=DIVINNER
    W x=80 s=2 z=100 t=slanted.
-   W x=164 s=2 z=100 t=DIVTAIL
-   W x=233 s=2 z=100 t=slanted
-   W x=307 s=2 z=100 t=too.
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=2
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=3
+   W x=18 s=2 z=100 t=DIVTAIL
+   W x=87 s=2 z=100 t=slanted
+   W x=161 s=2 z=100 t=too.
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=AFTERDIV
    W x=77 s=0 z=100 t=upright.
 SPINE 1 href=OEBPS/chapter2.xhtml pages=1 truncated=0 cssFallback=0
