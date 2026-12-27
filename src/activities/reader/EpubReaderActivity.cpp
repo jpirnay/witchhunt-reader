@@ -5035,7 +5035,9 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
     } else if (hasPages && holdTurnAtCut()) {
       return false;
     } else {
-      switch (BookEnd::pastLastPage(currentSpineIndex, epub->getSpineItemsCount(), section->endsBeforeItsText())) {
+      switch (BookEnd::pastLastPage(
+          currentSpineIndex, epub->getSpineItemsCount(),
+          BookEnd::textStillAhead(section->pageCount, section->endsBeforeItsText(), chapterNotBuilt_))) {
         case BookEnd::PastLastPage::NextChapter:
           navTarget = NavigationTarget::makePage(0);
           currentSpineIndex++;
