@@ -1369,7 +1369,8 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
 
   const int starWidth = isStarred ? renderer.getTextWidth(SMALL_FONT_ID, "*") : 0;
 
-  // The label is the book's text, of any length: it takes a share of the line at most, and never another item's room.
+  // The label is the book's text, of any length. It takes a third of the line at most, or what two long numbers need on
+  // a narrow panel, and never another item's room.
   std::string printedLabel;
   if (!printedPageLabel.empty()) {
     const int lineWidth = rightEdge - leftEdge;
@@ -1379,7 +1380,7 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
           syncIndicator != SyncIndicator::None ? SYNC_INDICATOR_SIZE : 0, lowMemory ? SYNC_INDICATOR_SIZE : 0}) {
       if (width > 0) room -= width + statusItemGap;
     }
-    room = std::min(room, lineWidth / (PanelMetrics::COMPACT ? 2 : 3));
+    room = std::min(room, std::max(lineWidth / 3, renderer.getTextWidth(SMALL_FONT_ID, "(xxxviii/xxxix)")));
     printedLabel = renderer.truncatedText(SMALL_FONT_ID, printedPageLabel.c_str(), room);
   }
   const int printedLabelWidth = printedLabel.empty() ? 0 : renderer.getTextWidth(SMALL_FONT_ID, printedLabel.c_str());
