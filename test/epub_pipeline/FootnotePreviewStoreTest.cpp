@@ -674,16 +674,27 @@ TEST(FootnotePreviewStore, AChapterLaidOutWithoutItsNotesIsBuiltAgain) {
   ASSERT_TRUE(after.loadSectionFile(params));
   EXPECT_FALSE(ChapterRebuilds().due(after, 0));
 
-  // Laid out without them once more, for whatever reason, it does not take the place of the one that has them.
-  Section worse(epub, 0, renderer);
-  HalStorage::failLookupsOf = parkedIndex(*epub).string();
-  const bool kept = worse.createSectionFile(params, {}, /*skipEviction=*/true);
-  HalStorage::failLookupsOf.clear();
-  EXPECT_FALSE(kept);
-  Section still(epub, 0, renderer);
-  ASSERT_TRUE(still.loadSectionFile(params));
-  EXPECT_EQ(still.pageCount, after.pageCount);
-  EXPECT_FALSE(ChapterRebuilds().due(still, 0));
+  // Laid out without them once more, for whatever reason, it does not take the place of the one that has them. Not
+  // where that one lacks something else either, which its file says with the same bit.
+  for (const bool marked : {false, true}) {
+    if (marked) after.noteUnreadablePage();
+    Section worse(epub, 0, renderer);
+    HalStorage::failLookupsOf = parkedIndex(*epub).string();
+    const bool kept = worse.createSectionFile(params, {}, /*skipEviction=*/true);
+    HalStorage::failLookupsOf.clear();
+    EXPECT_FALSE(kept) << marked;
+    Section still(epub, 0, renderer);
+    ASSERT_TRUE(still.loadSectionFile(params));
+    EXPECT_EQ(still.pageCount, after.pageCount) << marked;
+    EXPECT_EQ(ChapterRebuilds().due(still, 0), marked);
+  }
+
+  // One that has them does.
+  Section better(epub, 0, renderer);
+  ASSERT_TRUE(better.createSectionFile(params, {}, /*skipEviction=*/true));
+  Section last(epub, 0, renderer);
+  ASSERT_TRUE(last.loadSectionFile(params));
+  EXPECT_FALSE(ChapterRebuilds().due(last, 0));
 }
 
 namespace {

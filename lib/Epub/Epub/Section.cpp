@@ -402,6 +402,9 @@ struct KeptLayout {
   uint8_t status = 0;
   uint32_t reach = 0;   // the visible text before its last page; of a whole one it is not asked for
   bool unread = false;  // there is a file, and the card does not give what it says
+  // Note texts were left out. Known of a layout just built only: a file has one bit for this and for words left
+  // unshaped (kStatusShapingDegraded).
+  bool withoutNotes = false;
 
   bool whole() const { return (status & kStatusParseComplete) != 0; }
   // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
@@ -413,10 +416,11 @@ struct KeptLayout {
   // Whether this one, just built, is no worse a chapter than `there`. Only one that nothing is better than takes the
   // place of an unread one. Of two that are cut short, the text tells which got further: with the book's style and
   // without it a page holds more or less of it. One the heap cut at the same place is worse: it would ask for the build
-  // again that `there` may have had (kStatusCutForHeap).
+  // again that `there` may have had (kStatusCutForHeap). One without its notes replaces no whole one: that may have
+  // them, whatever its bits say.
   bool mayReplace(const KeptLayout& there, const bool withStyle) const {
     if (there.unread) return whole() && losses(withStyle) == 0;
-    if (there.whole()) return whole() && (losses(withStyle) & ~there.losses(withStyle)) == 0;
+    if (there.whole()) return whole() && !withoutNotes && (losses(withStyle) & ~there.losses(withStyle)) == 0;
     if (whole()) return true;
     if (reach != there.reach) return reach > there.reach;
     return pages > there.pages || (pages == there.pages && (status & kStatusCutForHeap) == 0);
@@ -3083,7 +3087,10 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 
 bool Section::keepBuild(const BuildState& st, const uint8_t status) {
   const auto& pageStarts = st.visitor->getParagraphLutPerPage();
-  const KeptLayout built{pageCount, status, pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset};
+  const KeptLayout built{.pages = pageCount,
+                         .status = status,
+                         .reach = pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset,
+                         .withoutNotes = footnotePreviewsUnresolved_};
   std::optional<KeptLayout> better;
 
   // The chapter in the other of the two layouts, with the book's style or without. The one with it is loaded first: cut
