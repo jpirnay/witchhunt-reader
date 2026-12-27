@@ -1,5 +1,7 @@
 #pragma once
 
+#include <I18n.h>
+
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -8,6 +10,7 @@
 #include <vector>
 
 #include "../Activity.h"
+#include "BookmarkEdit.h"
 #include "GlobalBookmarkIndex.h"
 #include "util/ButtonNavigator.h"
 
@@ -50,6 +53,7 @@ class GlobalBookmarksActivity final : public Activity {
   // A bookmark and its book, read from the index for an action on it.
   struct Selected {
     size_t bookmarkIndex = 0;
+    size_t bookmarkCount = 0;  // of the book
     GlobalBookmarkIndex::Book book;
     Bookmark bookmark;
   };
@@ -86,12 +90,12 @@ class GlobalBookmarksActivity final : public Activity {
   void deleteSelected();
   void renameSelected();
 
-  // Gives a book these bookmarks in the index, and the rows and the selection with it: one step under the render lock,
-  // because render() reads the index from the card.
-  void changeIndex(const GlobalBookmarkIndex::Book& book, const std::vector<Bookmark>& bookmarks);
+  // Puts the index `prepared` (GlobalBookmarkIndex::prepare()) in place, and the rows and the selection with it: one
+  // step under the render lock, because render() reads the index from the card. Says so when there is none.
+  void changeIndex(bool prepared);
 
-  // Applies `op(store, place in it)` to the bookmark in its book's BookmarkStore, then to the index. A bookmark that is
-  // no longer where the index has it is left alone, and the index brought up to date.
-  template <typename Op>
-  void mutateBookmark(const Selected& selected, Op&& op);
+  // After a bookmark was changed in its book's file (BookmarkEdit.h): brings the index up to date, also where the book
+  // had other bookmarks than listed and nothing was done. `failed` is what the reader is told when the card did not
+  // take the change.
+  void finishEdit(const Selected& selected, bookmark_file::EditResult result, StrId failed);
 };

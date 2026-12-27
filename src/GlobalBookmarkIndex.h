@@ -38,6 +38,7 @@ class GlobalBookmarkIndex {
       uint32_t book = 0;         // tells the books apart: where the book's entry starts in the file
       bool isHeading = false;    // the book's title
       size_t bookmarkIndex = 0;  // among that book's bookmarks (0 for a heading)
+      size_t bookmarkCount = 0;  // how many the book has
     };
 
     View() = default;
@@ -48,6 +49,8 @@ class GlobalBookmarkIndex {
     void load();
     void clear();
     [[nodiscard]] int rowCount() const { return static_cast<int>(rows); }
+    // False when the last load() could not read the index: no rows then says nothing about the bookmarks.
+    [[nodiscard]] bool wasRead() const { return read; }
     // The row of one bookmark of the book at `sourcePath`, by a walk through the file; nothing when it is not listed.
     [[nodiscard]] std::optional<int> find(const std::string& sourcePath, size_t bookmarkIndex) const;
 
@@ -94,6 +97,7 @@ class GlobalBookmarkIndex {
     size_t markCount = 0;
     size_t booksPerMark = 1;
     uint32_t rows = 0;
+    bool read = true;
     uint32_t loads = 0;  // tells a Reader that its place is of an older file
 
     [[nodiscard]] const Mark& markBefore(uint32_t row) const;
@@ -111,6 +115,8 @@ class GlobalBookmarkIndex {
   // put() gives it the old one's place, which is a matter of two renames and done under the render lock. False when
   // there is nothing to put: the index says so already, or could not be read or written.
   bool prepare(const Book& book, const std::vector<BookmarkStore::Bookmark>& bookmarks);
+  // The bookmarks the book's own file has, passed on one by one. False too when that file could not be read.
+  bool prepareFromCard(const Book& book);
   void put();
 
   // Per-book removal. No-op if not indexed.
@@ -148,6 +154,9 @@ class GlobalBookmarkIndex {
 
   uint16_t preparedCount = 0;  // the entries of the file prepare() wrote
 
+  // prepare() for a book with `bookmarks` bookmarks, which `write(to)` writes.
+  template <typename Write>
+  bool prepareEntry(const Book& book, size_t bookmarks, Write&& write);
   // Writes the new file beside the old one: `count` entries, whose bytes `body(old, out)` writes.
   template <typename Body>
   bool writeNew(size_t count, Body&& body);

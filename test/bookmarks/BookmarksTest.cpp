@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "BookmarkEdit.h"
 #include "BookmarkStore.h"
 #include "GlobalBookmarkIndex.h"
 #include "HalStorage.h"
@@ -516,6 +517,35 @@ TEST_F(Bookmarks, ARowTheCardDoesNotGiveIsNone) {
   EXPECT_FALSE(reader.at(1));
   Storage.failOpen.clear();
   EXPECT_TRUE(reader.at(1));
+}
+
+// A card error in the middle of the index: the rows before it would pass for all there are.
+TEST_F(Bookmarks, AnIndexTheCardBreaksOffHasNoRows) {
+  const std::string first = indexEntry("/a.epub", {"a0", "a1"});
+  Storage.put(kIndexPath, indexFile(2, first + indexEntry("/b.epub", {"b0"})));
+  GlobalBookmarkIndex::View view;
+  HalFile::failReadsFrom = static_cast<long>(3 + first.size());
+  view.load();
+  EXPECT_EQ(view.rowCount(), 0);
+  EXPECT_FALSE(view.wasRead());
+  HalFile::failReadsFrom = -1;
+  view.load();
+  EXPECT_EQ(view.rowCount(), 5);
+  EXPECT_TRUE(view.wasRead());
+}
+
+// A text read into a string that held a shorter one takes twice that one's room when that is more: what the heap is
+// asked about is what is then taken.
+TEST_F(Bookmarks, ATextThatFollowsAShorterOneAsksForAllItTakes) {
+  const std::string path = "/" + std::string(200, 'a');
+  const std::string longer = "/" + std::string(250, 'b');
+  Storage.put(kIndexPath, indexFile(2, indexEntry(path, {"x"}) + indexEntry(longer, {"y"})));
+  constexpr size_t kBlock = 340;  // enough for the longer path, not for twice the shorter one
+  const HostLargestFreeBlock tight(kBlock);
+  GlobalBookmarkIndex::View view;
+  g_largestRequest = 0;
+  view.load();
+  EXPECT_LE(g_largestRequest, kBlock);
 }
 
 // Rows are read in any order: back up the list, across books, one twice.
@@ -1060,7 +1090,7 @@ TEST_F(Bookmarks, EveryStarOfABookCanBeMovedIntoOneChapter) {
   }
 }
 
-// What the bookmark screens do to a book's stars (StarredPagesActivity, GlobalBookmarksActivity::mutateBook): each
+// What the bookmark screens do to a book's stars (StarredPagesActivity): each
 // star keeps its own anchor through a delete and a rename, and a load and save in between.
 TEST_F(Bookmarks, EachStarKeepsItsAnchorThroughADeleteAndARename) {
   BookmarkStore store;
@@ -1084,6 +1114,261 @@ TEST_F(Bookmarks, EachStarKeepsItsAnchorThroughADeleteAndARename) {
   EXPECT_EQ(again.getAnchors()[0].layout, 11u);
   EXPECT_EQ(again.getAnchors()[1].layout, 33u);
   EXPECT_EQ(again.getAnchors()[1].xpath, "/body/DocFragment[4]/body/p[3]/text()[1].0");
+}
+
+// ---- One bookmark changed in the book's file (BookmarkEdit.h)
+
+namespace {
+using bookmark_file::EditResult;
+
+// Four bookmarks in each version there was, with and without a name; in the last one two are on pictures.
+std::string starsOfVersion(const char version) {
+  std::string body;
+  for (uint16_t i = 0; i < 4; ++i) {
+    put16(body, 1);
+    put16(body, i);
+    if (version >= 2) putString(body, i % 2 == 0 ? "" : "star " + std::to_string(i));
+    if (version >= 3) putAnchor(body, 7u + i, 30, i == 2 ? "" : kXPath + std::to_string(i));
+    if (version >= 4) putOffset(body, 123, 99u + i);
+  }
+  std::string file = storeFile(4, body, version);
+  if (version >= 4) {
+    file += '\x01';
+    put16(file, 12);
+    for (const uint16_t v : {1, 2, 4, 3, 0, 4}) put16(file, v);
+  }
+  return file;
+}
+// What the store makes of the same change.
+template <typename Change>
+std::string changedByStore(const std::string& file, Change&& change) {
+  Storage.put(kStorePath, file);
+  BookmarkStore store;
+  store.load(kCache);
+  change(store);
+  store.save();
+  return Storage.content(kStorePath);
+}
+std::vector<Bookmark> storedBookmarks() {
+  BookmarkStore store;
+  store.load(kCache);
+  return store.getAll();
+}
+// Many bookmarks with a long name and XPath, and which of them are on pictures.
+std::string manyStars(const uint16_t count) {
+  std::string body;
+  std::string pictures;
+  for (uint16_t i = 0; i < count; ++i) {
+    putBookmark(body, 1, i, std::string(100, 'n') + std::to_string(i));
+    putAnchor(body, 7, 30, std::string(300, 'x') + std::to_string(i));
+    putOffset(body, 123, i);
+    for (const uint16_t v : {i, uint16_t{1}, uint16_t{3}}) put16(pictures, v);
+  }
+  std::string file = storeFile(count, body, '\x04') + '\x01';
+  put16(file, static_cast<uint16_t>(pictures.size()));
+  return file + pictures;
+}
+const GlobalBookmarkIndex::Book kBook{"/a.epub", kCache, "Title of /a.epub", false};
+}  // namespace
+
+TEST_F(Bookmarks, AChangeInTheFileIsTheOneTheStoreMakes) {
+  for (const char version : {'\x01', '\x02', '\x03', '\x04'}) {
+    const std::string file = starsOfVersion(version);
+    Storage.put(kStorePath, file);
+    const std::vector<Bookmark> all = storedBookmarks();
+    ASSERT_EQ(all.size(), 4u);
+    for (size_t i = 0; i < all.size(); ++i) {
+      SCOPED_TRACE(std::to_string(version) + ", bookmark " + std::to_string(i));
+      const std::string deleted = changedByStore(file, [&](BookmarkStore& store) { store.removeAt(i); });
+      const std::string name(200, 'q');  // longer than one may be
+      const std::string renamed = changedByStore(file, [&](BookmarkStore& store) { store.rename(i, name); });
+      ASSERT_NE(deleted, file);
+      ASSERT_NE(renamed, file);
+
+      Storage.put(kStorePath, file);
+      EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {i, all.size(), all[i]}), EditResult::Done);
+      EXPECT_TRUE(Storage.content(kStorePath) == deleted);
+      Storage.put(kStorePath, file);
+      EXPECT_EQ(bookmark_file::renameBookmark(kCache, {i, all.size(), all[i]}, name), EditResult::Done);
+      EXPECT_TRUE(Storage.content(kStorePath) == renamed);
+    }
+  }
+}
+
+TEST_F(Bookmarks, TheOnlyBookmarkOfABookCanGo) {
+  Storage.put(kStorePath, storeFile(1, std::string("\x01\0\x02\0\0\0", 6)));
+  const Bookmark only{1, 2, {}};
+  EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {0, 1, only}), EditResult::Done);
+  EXPECT_TRUE(storedBookmarks().empty());
+}
+
+// The place in the list says which one is meant, so the rest has to fit: most bookmarks have no name, and the next one
+// of the chapter would pass for the one that is gone.
+TEST_F(Bookmarks, ABookmarkThatIsNotWhereItWasListedIsLeftAlone) {
+  const std::string file = starsOfVersion('\x04');
+  Storage.put(kStorePath, file);
+  const std::vector<Bookmark> all = storedBookmarks();
+  const auto isLeftAlone = [&](const bookmark_file::Listed& listed) {
+    return bookmark_file::deleteBookmark(kCache, listed) == EditResult::Changed &&
+           bookmark_file::renameBookmark(kCache, listed, "new") == EditResult::Changed &&
+           Storage.content(kStorePath) == file;
+  };
+  EXPECT_TRUE(isLeftAlone({0, 5, all[0]})) << "one was deleted since";
+  EXPECT_TRUE(isLeftAlone({0, 3, all[0]})) << "one was made since";
+  EXPECT_TRUE(isLeftAlone({4, 4, all[3]})) << "no such place";
+  Bookmark other = all[1];
+  other.pageNumber++;
+  EXPECT_TRUE(isLeftAlone({1, 4, other})) << "another page";
+  other = all[1];
+  other.spineIndex++;
+  EXPECT_TRUE(isLeftAlone({1, 4, other})) << "another chapter";
+  other = all[1];
+  other.name += "?";
+  EXPECT_TRUE(isLeftAlone({1, 4, other})) << "another name";
+  Storage.remove(kStorePath);
+  EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {0, 4, all[0]}), EditResult::Changed) << "no file";
+}
+
+// The bookmark is gone from the book, and the card then takes no new index: it stays on the list, at a place that is
+// the next one's now. Each further press on Delete took one more.
+TEST_F(Bookmarks, DeleteAgainAfterTheIndexWasNotWrittenTakesNoOther) {
+  Storage.put(kStorePath, storeFile(3, std::string("\x01\0\x01\0\0\0\x01\0\x05\0\0\0\x01\0\x09\0\0\0", 18)));
+  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  GLOBAL_BOOKMARKS.put();
+  const auto deleteFirstListed = [] {
+    GlobalBookmarkIndex::View view;
+    GlobalBookmarkIndex::View::Reader reader(view);
+    view.load();
+    const auto at = reader.at(1);
+    Bookmark listed;
+    if (!at || !reader.readBookmark(1, listed)) return EditResult::Failed;
+    reader.close();
+    return bookmark_file::deleteBookmark(kCache, {at->bookmarkIndex, at->bookmarkCount, listed});
+  };
+  EXPECT_EQ(deleteFirstListed(), EditResult::Done);
+  Storage.writeBudget = 10;
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  Storage.writeBudget = -1;
+
+  EXPECT_EQ(deleteFirstListed(), EditResult::Changed);
+  const auto left = storedBookmarks();
+  ASSERT_EQ(left.size(), 2u);
+  EXPECT_EQ(left[0].pageNumber, 5);
+  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  GLOBAL_BOOKMARKS.put();
+  EXPECT_EQ(entries()[0].bookmarks.size(), 2u);
+  EXPECT_EQ(deleteFirstListed(), EditResult::Done);
+  EXPECT_EQ(storedBookmarks()[0].pageNumber, 9);
+}
+
+// As many as a file holds, with a heap whose largest block is 1 KB: the store takes 72 KB for these, and more for their
+// texts.
+TEST_F(Bookmarks, AChangeAmongManyBookmarksAsksForNoBlockThatGrowsWithThem) {
+  Storage.put(kStorePath, manyStars(1000));
+  const Bookmark listed{1, 700, std::string(100, 'n') + "700"};
+  {
+    const HostLargestFreeBlock tight(1024);
+    BookmarkStore store;
+    store.load(kCache);
+    EXPECT_FALSE(store.wasRead());
+    EXPECT_EQ(bookmark_file::renameBookmark(kCache, {700, 1000, listed}, "new"), EditResult::Done);
+    EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {700, 1000, {1, 700, "new"}}), EditResult::Done);
+    ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+    GLOBAL_BOOKMARKS.put();
+    GlobalBookmarkIndex::View view;
+    view.load();
+    EXPECT_EQ(view.rowCount(), 1000);
+  }
+  BookmarkStore store;
+  store.load(kCache);
+  ASSERT_EQ(store.getAll().size(), 999u);
+  EXPECT_EQ(store.getAll()[699].pageNumber, 699);
+  EXPECT_EQ(store.getAll()[700].pageNumber, 701);
+  EXPECT_EQ(store.getAnchors()[700].offset, 701u);
+  EXPECT_EQ(store.getAnchors()[998].picture, 1);
+}
+
+TEST_F(Bookmarks, AChangeTheCardDoesNotTakeLeavesTheFile) {
+  const std::string file = starsOfVersion('\x04');
+  Storage.put(kStorePath, file);
+  const std::vector<Bookmark> all = storedBookmarks();
+  const auto fails = [&] {
+    return bookmark_file::deleteBookmark(kCache, {1, 4, all[1]}) == EditResult::Failed &&
+           bookmark_file::renameBookmark(kCache, {1, 4, all[1]}, "new") == EditResult::Failed &&
+           Storage.content(kStorePath) == file && Storage.entries.size() == 1;
+  };
+  int read = 0;
+  for (long from = 0;; ++from) {
+    HalFile::failedReads = 0;
+    HalFile::failReadsFrom = from;
+    const bool failed = fails();
+    HalFile::failReadsFrom = -1;
+    if (HalFile::failedReads == 0) break;  // past the start of the last read
+    EXPECT_TRUE(failed) << "reads fail from byte " << from;
+    ++read;
+    Storage.put(kStorePath, file);
+  }
+  EXPECT_GT(read, static_cast<int>(file.size()) - 10);
+  Storage.put(kStorePath, file);
+  // A delete writes a shorter file.
+  const auto written = static_cast<long>(changedByStore(file, [](BookmarkStore& store) { store.removeAt(1); }).size());
+  Storage.put(kStorePath, file);
+  for (Storage.writeBudget = 0; Storage.writeBudget < written; ++Storage.writeBudget) {
+    EXPECT_TRUE(fails()) << "room for " << Storage.writeBudget << " bytes";
+  }
+  Storage.writeBudget = -1;
+  Storage.failOpen.insert(kStorePath);
+  EXPECT_TRUE(fails()) << "does not open";
+  Storage.failOpen.clear();
+  Storage.failLookup.insert(kStorePath);
+  Storage.failOpen.insert(kStorePath);
+  EXPECT_TRUE(fails()) << "not found for an error";
+}
+
+// What is behind the damage is lost to the store too. The list says more than is left, so the first press brings it up
+// to date, and the next one deletes.
+TEST_F(Bookmarks, ADamagedFileIsChangedOnceTheListKnows) {
+  const std::string whole = starsOfVersion('\x03');
+  Storage.put(kStorePath, whole);
+  const std::vector<Bookmark> all = storedBookmarks();
+  Storage.put(kStorePath, whole.substr(0, whole.size() - 1));
+  EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {1, 4, all[1]}), EditResult::Changed);
+  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  GLOBAL_BOOKMARKS.put();
+  ASSERT_EQ(entries()[0].bookmarks.size(), 3u);
+  EXPECT_EQ(bookmark_file::deleteBookmark(kCache, {1, 3, all[1]}), EditResult::Done);
+  EXPECT_EQ(storedBookmarks().size(), 2u);
+}
+
+TEST_F(Bookmarks, TheIndexTakesABooksBookmarksFromItsFile) {
+  Storage.put(kIndexPath, indexFile(2, indexEntry("/a.epub", {"old"}) + indexEntry("/b.epub", {"b0"})));
+  const std::string before = Storage.content(kIndexPath);
+  Storage.put(kStorePath, starsOfVersion('\x04'));
+  BookmarkStore store;
+  store.load(kCache);
+  GLOBAL_BOOKMARKS.syncFromStore(store, kBook.sourcePath, kCache, kBook.title, false);
+  const std::string wanted = Storage.content(kIndexPath);
+  ASSERT_NE(wanted, before);
+
+  Storage.put(kIndexPath, before);
+  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  EXPECT_EQ(Storage.content(kIndexPath), before) << "with put()";
+  GLOBAL_BOOKMARKS.put();
+  EXPECT_EQ(Storage.content(kIndexPath), wanted);
+
+  // A file that is not read says nothing about the bookmarks.
+  Storage.put(kStorePath, starsOfVersion('\x09'));
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  Storage.failOpen.insert(kStorePath);
+  EXPECT_FALSE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  Storage.failOpen.clear();
+  EXPECT_EQ(Storage.content(kIndexPath), wanted);
+
+  // A book without the file has none.
+  Storage.remove(kStorePath);
+  ASSERT_TRUE(GLOBAL_BOOKMARKS.prepareFromCard(kBook));
+  GLOBAL_BOOKMARKS.put();
+  EXPECT_EQ(Storage.content(kIndexPath), indexFile(1, indexEntry("/b.epub", {"b0"})));
 }
 
 // ---- The text's offset and the format it was counted under (version 4)

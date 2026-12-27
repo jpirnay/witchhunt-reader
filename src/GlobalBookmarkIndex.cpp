@@ -149,12 +149,11 @@ bool writeTexts(FsFile& f, const Book& book) {
          bookmark_file::writeString(f, book.title, MAX_FIELD_BYTES);
 }
 
-bool writeEntry(FsFile& f, const Book& book, const std::vector<Bookmark>& bookmarks) {
+// An entry up to its bookmarks.
+bool writeBookHead(FsFile& f, const Book& book, const size_t bookmarks) {
   const uint8_t isTxtByte = book.isTxt ? 1 : 0;
-  const auto count = static_cast<uint16_t>(std::min<size_t>(bookmarks.size(), UINT16_MAX));
-  bool ok = writeTexts(f, book) && bookmark_file::writePod(f, isTxtByte) && bookmark_file::writePod(f, count);
-  for (uint16_t i = 0; ok && i < count; ++i) ok = bookmark_file::writeBookmark(f, bookmarks[i]);
-  return ok;
+  return writeTexts(f, book) && bookmark_file::writePod(f, isTxtByte) &&
+         bookmark_file::writePod(f, static_cast<uint16_t>(bookmarks));
 }
 }  // namespace
 
@@ -164,13 +163,14 @@ void GlobalBookmarkIndex::View::clear() {
   markCount = 0;
   booksPerMark = 1;
   rows = 0;
+  read = true;
   ++loads;
 }
 
 void GlobalBookmarkIndex::View::load() {
   clear();
   size_t books = 0;  // with bookmarks: the others have no rows
-  walkIndex([this, &books](const Book&, const EntryPlace& place) {
+  const bool walked = walkIndex([this, &books](const Book&, const EntryPlace& place) {
     if (place.bookmarks == 0) return true;
     if (books % booksPerMark == 0 && markCount == marks.size()) {
       // Full: every second one goes, and from here on one is made half as often.
@@ -183,6 +183,10 @@ void GlobalBookmarkIndex::View::load() {
     rows += 1u + place.bookmarks;
     return true;
   });
+  if (walked) return;
+  // The rows so far would pass for all there are.
+  clear();
+  read = false;
 }
 
 const GlobalBookmarkIndex::View::Mark& GlobalBookmarkIndex::View::markBefore(const uint32_t row) const {
@@ -248,28 +252,28 @@ bool GlobalBookmarkIndex::View::Reader::goTo(const uint32_t row) {
   place.reset();
   if (!open() || !file.seekSet(from.offset)) return false;
   for (;;) {
-    Place at;
-    at.start = static_cast<uint32_t>(file.position());
-    at.firstRow = from.firstRow;
-    if (skipBookHead(file, at.bookmarks) != ReadResult::Ok) return false;
-    at.firstBookmark = static_cast<uint32_t>(file.position());
-    if (at.bookmarks != 0) {
-      if (row <= at.firstRow + at.bookmarks) {
-        place = at;
-        nextAt = at.firstBookmark;
+    Place here;
+    here.start = static_cast<uint32_t>(file.position());
+    here.firstRow = from.firstRow;
+    if (skipBookHead(file, here.bookmarks) != ReadResult::Ok) return false;
+    here.firstBookmark = static_cast<uint32_t>(file.position());
+    if (here.bookmarks != 0) {
+      if (row <= here.firstRow + here.bookmarks) {
+        place = here;
+        nextAt = here.firstBookmark;
         nextIndex = 0;
         return true;
       }
-      from.firstRow += 1 + at.bookmarks;
+      from.firstRow += 1 + here.bookmarks;
     }
-    if (skipBookmarks(file, at.bookmarks) != ReadResult::Ok) return false;
+    if (skipBookmarks(file, here.bookmarks) != ReadResult::Ok) return false;
   }
 }
 
 std::optional<GlobalBookmarkIndex::View::Row> GlobalBookmarkIndex::View::Reader::at(const int row) {
   if (row < 0 || row >= view.rowCount() || !goTo(static_cast<uint32_t>(row))) return std::nullopt;
   const uint32_t inBook = static_cast<uint32_t>(row) - place->firstRow;
-  return Row{place->start, inBook == 0, inBook == 0 ? 0 : inBook - 1};
+  return Row{place->start, inBook == 0, inBook == 0 ? 0 : inBook - 1, place->bookmarks};
 }
 
 bool GlobalBookmarkIndex::View::Reader::readBook(const int row, Book& out) {
@@ -321,7 +325,8 @@ void GlobalBookmarkIndex::put() {
   }
 }
 
-bool GlobalBookmarkIndex::prepare(const Book& book, const std::vector<BookmarkStore::Bookmark>& bookmarks) {
+template <typename Write>
+bool GlobalBookmarkIndex::prepareEntry(const Book& book, const size_t bookmarks, Write&& write) {
   std::optional<Span> old;
   uint32_t end = HEADER_BYTES;
   size_t count = 0;
@@ -333,16 +338,42 @@ bool GlobalBookmarkIndex::prepare(const Book& book, const std::vector<BookmarkSt
       })) {
     return false;
   }
-  if (!old && bookmarks.empty()) return false;
+  if (!old && bookmarks == 0) return false;
   if (!old) {
     old = Span{end, end};
     ++count;
-  } else if (bookmarks.empty()) {
+  } else if (bookmarks == 0) {
     --count;
   }
   return writeNew(count, [&](FsFile& from, FsFile& to) {
-    return copy(from, {HEADER_BYTES, old->start}, to) && (bookmarks.empty() || writeEntry(to, book, bookmarks)) &&
-           copy(from, {old->end, end}, to);
+    return copy(from, {HEADER_BYTES, old->start}, to) &&
+           (bookmarks == 0 || (writeBookHead(to, book, bookmarks) && write(to))) && copy(from, {old->end, end}, to);
+  });
+}
+
+bool GlobalBookmarkIndex::prepare(const Book& book, const std::vector<BookmarkStore::Bookmark>& bookmarks) {
+  return prepareEntry(book, bookmarks.size(), [&bookmarks](FsFile& to) {
+    return std::all_of(bookmarks.begin(), bookmarks.end(),
+                       [&to](const Bookmark& bookmark) { return bookmark_file::writeBookmark(to, bookmark); });
+  });
+}
+
+bool GlobalBookmarkIndex::prepareFromCard(const Book& book) {
+  const std::string path = bookmark_file::starsPath(book.cacheDir);
+  size_t count = 0;
+  const auto countOne = [&count](size_t, const Bookmark&) {
+    ++count;
+    return true;
+  };
+  if (!bookmark_file::forEachStar(path, countOne)) return false;
+  return prepareEntry(book, count, [&](FsFile& to) {
+    size_t written = 0;
+    return bookmark_file::forEachStar(path,
+                                      [&](size_t, const Bookmark& bookmark) {
+                                        ++written;
+                                        return bookmark_file::writeBookmark(to, bookmark);
+                                      }) &&
+           written == count;
   });
 }
 
@@ -365,37 +396,41 @@ void GlobalBookmarkIndex::removeBySourcePath(const std::string& sourcePath) {
 void GlobalBookmarkIndex::relocate(const std::string& oldPath, const std::string& newPath,
                                    const std::string& newCacheDir) {
   if (oldPath == newPath) return;
-  std::optional<EntryPlace> moved;
-  Book book;
-  bool taken = false;
-  uint32_t end = HEADER_BYTES;
-  size_t count = 0;
-  const auto find = [&](const Book& other, const EntryPlace& place) {
-    if (other.sourcePath == oldPath) {
-      moved = place;
-      book = other;
-    } else if (other.sourcePath == newPath) {
-      taken = true;
-    }
-    end = place.span.end;
-    ++count;
-    return true;
+  struct Found {
+    std::optional<EntryPlace> moved;
+    Book book;
+    bool isTaken = false;  // the new path has an entry
+    uint32_t end = HEADER_BYTES;
+    size_t count = 0;
   };
-  if (!walkIndex(find) || !moved) return;
-  if (taken) {
+  // Nothing when there is nothing to move, or the index was not read.
+  const auto look = [&]() -> std::optional<Found> {
+    Found found;
+    const bool read = walkIndex([&](const Book& other, const EntryPlace& place) {
+      if (other.sourcePath == oldPath) {
+        found.moved = place;
+        found.book = other;
+      } else if (other.sourcePath == newPath) {
+        found.isTaken = true;
+      }
+      found.end = place.span.end;
+      ++found.count;
+      return true;
+    });
+    return read && found.moved ? std::optional<Found>(std::move(found)) : std::nullopt;
+  };
+  auto found = look();
+  if (found && found->isTaken) {
     // Of a book that was at that path before, and is gone or was replaced by this one.
     removeBySourcePath(newPath);
-    moved.reset();
-    taken = false;
-    end = HEADER_BYTES;
-    count = 0;
-    if (!walkIndex(find) || !moved || taken) return;
+    found = look();
   }
-  book.sourcePath = newPath;
-  book.cacheDir = newCacheDir;
-  if (writeNew(count, [&](FsFile& from, FsFile& to) {
-        return copy(from, {HEADER_BYTES, moved->span.start}, to) && writeTexts(to, book) &&
-               copy(from, {moved->afterTexts, end}, to);
+  if (!found || found->isTaken) return;  // two entries for one path would be worse than none moved
+  found->book.sourcePath = newPath;
+  found->book.cacheDir = newCacheDir;
+  if (writeNew(found->count, [&found](FsFile& from, FsFile& to) {
+        return copy(from, {HEADER_BYTES, found->moved->span.start}, to) && writeTexts(to, found->book) &&
+               copy(from, {found->moved->afterTexts, found->end}, to);
       })) {
     put();
   }

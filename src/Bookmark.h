@@ -14,6 +14,8 @@ struct Bookmark {
   static constexpr uint16_t kFirstUnlaid = UINT16_MAX - 1023;
   static constexpr bool isPage(const uint16_t number) { return number < kFirstUnlaid; }
   [[nodiscard]] bool hasPage() const { return isPage(pageNumber); }
+
+  bool operator==(const Bookmark&) const = default;
 };
 
 // What finds a starred page's text again once the chapter is laid out anew (another font, size, margin, spacing):

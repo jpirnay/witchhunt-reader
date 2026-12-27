@@ -11,8 +11,8 @@
 #include <algorithm>
 
 #include "../ActivityManager.h"
+#include "BookmarkEdit.h"
 #include "BookmarkLabel.h"
-#include "BookmarkStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "GlobalBookmarkIndex.h"
@@ -20,6 +20,13 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/ToggleNotice.h"
+
+namespace {
+void sayFailed(const StrId message) {
+  ToggleNotice::showMessage(I18N.get(message), ToggleNotice::Stays::UntilPress, /*afterFrame=*/true);
+}
+}  // namespace
 
 GlobalBookmarksActivity::~GlobalBookmarksActivity() = default;
 
@@ -119,7 +126,10 @@ std::optional<GlobalBookmarksActivity::Selected> GlobalBookmarksActivity::readSe
   Selected selected;
   const bool read = at && inputRows.readBook(selectorIndex, selected.book) &&
                     inputRows.readBookmark(selectorIndex, selected.bookmark);
-  if (at) selected.bookmarkIndex = at->bookmarkIndex;
+  if (at) {
+    selected.bookmarkIndex = at->bookmarkIndex;
+    selected.bookmarkCount = at->bookmarkCount;
+  }
   inputRows.close();
   if (!read) {
     LOG_ERR("GBA", "Cannot read the bookmark of row %d", selectorIndex);
@@ -128,12 +138,11 @@ std::optional<GlobalBookmarksActivity::Selected> GlobalBookmarksActivity::readSe
   return selected;
 }
 
-void GlobalBookmarksActivity::changeIndex(const GlobalBookmarkIndex::Book& book,
-                                          const std::vector<Bookmark>& bookmarks) {
-  const bool changed = GLOBAL_BOOKMARKS.prepare(book, bookmarks);
+void GlobalBookmarksActivity::changeIndex(const bool prepared) {
+  if (!prepared) sayFailed(StrId::STR_SD_CARD_ERROR);
   {
     RenderLock lock(*this);
-    if (changed) GLOBAL_BOOKMARKS.put();
+    if (prepared) GLOBAL_BOOKMARKS.put();
     index.load();
     drawnRows = {};
     const int total = rowCount();
@@ -154,7 +163,7 @@ void GlobalBookmarksActivity::openSelected() {
 
   if (Storage.lookUp(path.c_str()) == HalStorage::Found::No) {
     LOG_ERR("GBA", "Source file missing, reconciling: %s", path.c_str());
-    changeIndex(selected->book, {});
+    changeIndex(GLOBAL_BOOKMARKS.prepare(selected->book, {}));
     requestUpdate();
     return;
   }
@@ -174,33 +183,28 @@ void GlobalBookmarksActivity::openSelected() {
   activityManager.replaceWithReader(path, std::move(hint));
 }
 
-template <typename Op>
-void GlobalBookmarksActivity::mutateBookmark(const Selected& selected, Op&& op) {
-  BookmarkStore store;
-  store.load(selected.book.cacheDir);
-  if (!store.wasRead()) return;
-
-  // The store is saved while a book is read, the index as it closes: a restart in between leaves them apart. The page
-  // alone may differ, it follows the layout.
-  const size_t at = selected.bookmarkIndex;
-  const auto& all = store.getAll();
-  if (at < all.size() && all[at].spineIndex == selected.bookmark.spineIndex && all[at].name == selected.bookmark.name) {
-    op(store, at);
-    store.save();
-    if (store.isDirty()) return;  // not on the card: the row stays as well
-  } else {
-    LOG_INF("GBA", "The bookmarks of %s changed since they were listed", selected.book.sourcePath.c_str());
+void GlobalBookmarksActivity::finishEdit(const Selected& selected, const bookmark_file::EditResult result,
+                                         const StrId failed) {
+  switch (result) {
+    case bookmark_file::EditResult::Failed:
+      sayFailed(failed);
+      break;
+    case bookmark_file::EditResult::Done:
+    case bookmark_file::EditResult::Changed:
+      changeIndex(GLOBAL_BOOKMARKS.prepareFromCard(selected.book));
+      break;
   }
-  changeIndex(selected.book, all);
 }
 
 void GlobalBookmarksActivity::deleteSelected() {
   const auto selected = readSelected();
   if (!selected) return;
 
-  mutateBookmark(*selected, [](BookmarkStore& store, const size_t at) { store.removeAt(at); });
+  const auto result = bookmark_file::deleteBookmark(
+      selected->book.cacheDir, {selected->bookmarkIndex, selected->bookmarkCount, selected->bookmark});
+  finishEdit(*selected, result, StrId::STR_DELETE_FAILED);
 
-  if (rowCount() == 0) {
+  if (rowCount() == 0 && index.wasRead()) {
     onGoHome();
     return;
   }
@@ -225,8 +229,10 @@ void GlobalBookmarksActivity::renameSelected() {
                          [this, selected = std::move(*selected)](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              const auto& kr = std::get<KeyboardResult>(result.data);
-                             mutateBookmark(
-                                 selected, [&kr](BookmarkStore& store, const size_t at) { store.rename(at, kr.text); });
+                             const auto renamed = bookmark_file::renameBookmark(
+                                 selected.book.cacheDir,
+                                 {selected.bookmarkIndex, selected.bookmarkCount, selected.bookmark}, kr.text);
+                             finishEdit(selected, renamed, StrId::STR_SD_CARD_ERROR);
                            }
                            requestUpdate();
                          });
@@ -279,7 +285,7 @@ void GlobalBookmarksActivity::render(RenderLock&&) {
   bool onBookmark = false;
   if (total == 0) {
     renderer.drawText(UI_10_FONT_ID, contentRect.x + metrics.contentSidePadding, contentTop + 20,
-                      tr(STR_NO_GLOBAL_BOOKMARKS));
+                      index.wasRead() ? tr(STR_NO_GLOBAL_BOOKMARKS) : tr(STR_SD_CARD_ERROR));
   } else {
     GUI.drawList(
         renderer, Rect{contentRect.x, contentTop, contentRect.width, contentHeight}, total, selectorIndex,
