@@ -521,13 +521,15 @@ class TableColumnsLayout : public testing::Test {
   }
   void TearDown() override { fs::remove_all(work); }
 
+  static std::string styledDocument(const std::string& body) {
+    return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html "
+           "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C</title>"
+           "<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>" +
+           body + "</body></html>";
+  }
+
   std::shared_ptr<Epub> styledBook(const std::string& body) {
-    return syntheticBookFromDocument(work, books++,
-                                     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html "
-                                     "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C</title>"
-                                     "<link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>" +
-                                         body + "</body></html>",
-                                     {{"style.css", "text/css", css}}, language);
+    return syntheticBookFromDocument(work, books++, styledDocument(body), {{"style.css", "text/css", css}}, language);
   }
 
   enum class Build { Heap, Arena, Slices };
@@ -605,6 +607,39 @@ TEST_F(TableColumnsLayout, GivesTheRoomToTheColumnWithTheText) {
   EXPECT_EQ(460, std::accumulate(tables[0].widths.begin(), tables[0].widths.end(), 0));
   EXPECT_GE(tables[0].widths[0], widthOf("Dehydratedpotatoesandonions") + 3 * kSpace + kPad);
   EXPECT_EQ("Dehydrated potatoes and onions", tables[0].rows[0][0]);
+}
+
+// The card does not give one piece of the table while it is measured. The rows before it set the columns, and the
+// chapter is marked to be laid out again: kept without a word, it had those columns for good.
+TEST_F(TableColumnsLayout, ACardErrorWhileMeasuringMarksTheChapter) {
+  constexpr size_t kPiece = 512;  // what one read of measureTable() asks for
+  css = "td { font-weight: normal }";
+  params.viewportHeight = 3000;  // one page
+  std::string table = "<table>";
+  while (table.size() < 2 * kPiece) table += "<tr><td>Tea</td><td>5</td><td>6</td></tr>";
+  table += "<tr><td>Dehydrated potatoes and onions</td><td>1</td><td>2</td></tr></table>";
+  const std::string body = "<p>Before.</p>" + table + "<p>After.</p>";
+  const std::vector<Table> whole = layout(body);
+  ASSERT_EQ(1u, whole.size());
+  ASSERT_FALSE(degraded);
+
+  const size_t start = styledDocument(body).find("<table");
+  for (size_t at = 0; at < table.size(); at += kPiece) {
+    SCOPED_TRACE("no bytes from " + std::to_string(at) + " of the table on");
+    HalFile::failReadAt = static_cast<long>(start + at);
+    HalFile::failReadAtTimes = 1;
+    const std::vector<Table> tables = layout(body);
+    const bool failed = HalFile::failReadAt == -1;
+    HalFile::failReadAt = HalFile::failReadAtTimes = -1;
+    ASSERT_TRUE(failed) << "no read began there";
+    ASSERT_EQ(1u, tables.size());
+    EXPECT_EQ(whole[0].rows.size(), tables[0].rows.size()) << "the text is all there";
+    EXPECT_NE(whole[0].widths, tables[0].widths);
+    EXPECT_TRUE(degraded);
+  }
+
+  EXPECT_EQ(whole[0].widths, layout(body)[0].widths);
+  EXPECT_FALSE(degraded);
 }
 
 // A column is given the width of its widest word. The whole-em grid of a Chinese or Japanese book's lines took up to a

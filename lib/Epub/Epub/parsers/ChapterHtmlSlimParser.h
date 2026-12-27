@@ -1309,8 +1309,9 @@ class ChapterHtmlSlimParser final : public Print {
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
-  // Set when the heap, not the book, chose a table's layout: a row demoted to paragraphs (degradeRow), a grid cut in
-  // two or left without its repeated header, columns not measured. The pages are usable. See tableRowDegraded().
+  // Set when the heap or the card, not the book, chose a table's layout: a row demoted to paragraphs (degradeRow), a
+  // grid cut in two or left without its repeated header, columns not measured or, after a card error, only by the rows
+  // before it. The pages are usable. See tableRowDegraded().
   bool tableRowDegradedAny_ = false;
   // Set by any ParsedText of this parse that laid a shaped-script run out unshaped. See shapingDegraded().
   bool shapingDegradedAny_ = false;
@@ -2048,7 +2049,8 @@ class ChapterHtmlSlimParser final : public Print {
   // noteImageDroppedForHeap().
   [[nodiscard]] bool imageHeaderDegraded() const { return imageHeaderSkippedForHeap; }
   // True when for want of memory at least one table row was emitted as paragraphs instead of a grid, or a table was
-  // cut in two, went on without its repeated header or has columns that were not measured. Latched into
+  // cut in two, went on without its repeated header or has columns that were not measured, or when a card error left
+  // columns measured by a part of their rows. Latched into
   // the section status byte so the reader can rebuild the chapter once when memory allows, instead of keeping the
   // demoted layout for good (memory audit 2026-09, F3/R3).
   [[nodiscard]] bool tableRowDegraded() const { return tableRowDegradedAny_; }

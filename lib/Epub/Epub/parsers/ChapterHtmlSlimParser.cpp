@@ -8297,6 +8297,10 @@ void ChapterHtmlSlimParser::measureTable() {
     bool more = reader.begin(memory);
     while (more) {
       const int got = sourceAhead_->read(at, piece, kPiece);
+      if (got < 0) {
+        LOG_ERR("EHP", "A table cannot be read on to measure its columns");
+        tableRowDegradedAny_ = true;
+      }
       if (got <= 0) break;  // the rows read so far count
       at += static_cast<uint32_t>(got);
       more = reader.feed(piece, static_cast<size_t>(got));
