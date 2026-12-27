@@ -307,7 +307,9 @@ enum class BookRead : uint8_t { Ok, Damaged, IoError };
 // (Damaged) or the card did not give it back (IoError). Queries show either; an update must not
 // build on an IoError, which says nothing about the slot.
 BookRead readBook(FsFile& file, const Entry& entry, uint8_t* image, BookReadingStats& book) {
-  if (!ReadingStatsSlotFile::readSlot(file, entry.slot, image)) {
+  // A second try: one read that fails would cost a session, or the whole of a backup.
+  if (!ReadingStatsSlotFile::readSlot(file, entry.slot, image) &&
+      !ReadingStatsSlotFile::readSlot(file, entry.slot, image)) {
     LOG_ERR("RST", "Slot %u could not be read", static_cast<unsigned>(entry.slot));
     book = bookFromEntry(entry);
     return BookRead::IoError;
@@ -844,7 +846,8 @@ ReadingStatsStore::ReadResult ReadingStatsStore::writeJson(Print& out, const uin
   if (result != ReadResult::Ok) return result;
   Summary summary;
   if (exists) summarize(*meta, summary, /*withIndex=*/false);
-  // Nothing below can fail: a damaged slot degrades to its directory figures.
+  // Below only a card error ends it. A damaged slot degrades to its directory figures: it will not read better another
+  // time, and the other books would have no backup either.
   if (ready) ready();
   if (dashboard) {
     ReadingStatsJson::writeDashboardHead(out, summary, summary.bookCount, summary.finishedBookCount, today);
@@ -858,7 +861,7 @@ ReadingStatsStore::ReadResult ReadingStatsStore::writeJson(Print& out, const uin
     const Entry entry = meta->entry(i);
     if (!entry.used()) continue;
     BookReadingStats book;
-    readBook(file, entry, image.get(), book);
+    if (readBook(file, entry, image.get(), book) == BookRead::IoError) return ReadResult::IoError;
     if (!first) ReadingStatsJson::writeBookSeparator(out);
     first = false;
     if (dashboard) {
