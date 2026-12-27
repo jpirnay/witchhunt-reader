@@ -1221,21 +1221,27 @@ TEST_F(BidiLayout, ACloserGoesInPastTheHeldControlsCap) {
 
 TEST_F(BidiLayout, AParagraphEndSpendsTheOpenMarkup) {
   // An isolate open where its paragraph ends closes with it: a block inside the span is a paragraph of its own (CSS
-  // wraps no block in an inline's isolate), and it gets no PDI for an isolate it does not hold. ("ghi" joins the inner
-  // block's line, as text after a </p> does.)
-  const std::pair<const char*, size_t> cases[] = {
-      {"<div><span dir=\"rtl\">abc<p>def</p>ghi</span></div>", 2},
-      {"<div dir=\"rtl\">שלום <span dir=\"ltr\">one 1.<p dir=\"rtl\">mid</p>two 2.</span> עולם</div>", 2},
+  // wraps no block in an inline's isolate), and it gets no PDI for an isolate it does not hold. The text after the
+  // block is a paragraph too, and in the span again: it lays out as its twin, which closes the span before the block
+  // and opens it anew after it.
+  const std::pair<const char*, const char*> cases[] = {
+      {"<div><span dir=\"rtl\">abc<p>def</p>ghi 1.</span></div>",
+       "<div><span dir=\"rtl\">abc</span><p dir=\"rtl\">def</p><span dir=\"rtl\">ghi 1.</span></div>"},
+      {"<div dir=\"rtl\">שלום <span dir=\"ltr\">one 1.<p dir=\"rtl\">mid</p>two 2.</span> עולם</div>",
+       "<div dir=\"rtl\">שלום <span dir=\"ltr\">one 1.</span><p dir=\"rtl\">mid</p><span dir=\"ltr\">two 2.</span> "
+       "עולם</div>"},
+      {"<div style=\"unicode-bidi: bidi-override; direction: rtl\">abc<p>def</p>ghi jkl</div>",
+       "<div dir=\"rtl\"><bdo dir=\"rtl\">abc</bdo><p>def</p><bdo dir=\"rtl\">ghi jkl</bdo></div>"},
   };
-  for (const auto& [body, lineCount] : cases) {
+  for (const auto& [body, twin] : cases) {
     const std::string out = dump("", document(body), bookAlignment());
     const auto lines = parseLines(out);
-    ASSERT_EQ(lineCount, lines.size()) << out;
-    for (size_t i = 0; i < lines.size(); ++i) {
+    ASSERT_EQ(3u, lines.size()) << out;
+    EXPECT_EQ(positions(parseLines(dump("", document(twin), bookAlignment()))), positions(lines)) << out;
+    for (const size_t i : {0, 1}) {
       std::string text;
       for (const Word& word : lines[i].words) text += word.text;
-      // The span's opener goes out with its first line's paragraph.
-      EXPECT_EQ(i == 0 ? 1u : 0u, occurrences(text, kLri) + occurrences(text, kRli)) << body << " line " << i;
+      EXPECT_LE(occurrences(text, kLri) + occurrences(text, kRli), 1 - i) << body << " line " << i;
       EXPECT_EQ(0u, occurrences(text, kPdi)) << body << " line " << i;
     }
   }

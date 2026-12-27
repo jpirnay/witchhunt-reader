@@ -3449,11 +3449,11 @@ void ChapterHtmlSlimParser::takeInsetsAround(BlockStyle& style, const int elemen
   addAncestorInsets(style, renderer.getFontAscenderSize(fontId), elementDepth);
 }
 
-void ChapterHtmlSlimParser::startNewTextBlockWithinElements(const BlockStyle& blockStyle) {
+void ChapterHtmlSlimParser::startNewTextBlockWithinElements(const BlockStyle& blockStyle, const bool spentToo) {
   static_assert(kMaxFlowEntries <= 8, "one bit of `live` per edge");
   uint8_t live = 0;  // bit i: edge i still had its closers to put in
   for (uint8_t i = 0; i < bidiEdgeCount_; ++i) {
-    if (bidiEdges_[i].count > 0) live = static_cast<uint8_t>(live | (1u << i));
+    if (spentToo || bidiEdges_[i].count > 0) live = static_cast<uint8_t>(live | (1u << i));
   }
   startNewTextBlock(blockStyle);  // spends them, as at any block's start
   for (uint8_t i = 0; i < bidiEdgeCount_; ++i) {
@@ -3499,7 +3499,7 @@ bool ChapterHtmlSlimParser::startLooseText() {
   if (owner < 0 || currentTable || lineTokensSoFar() != lineStartTokens_) return true;
   if (partWordHasText() && !flushPartWordBuffer()) return false;
   if (!currentTextBlock || currentTextBlock->isEmpty()) return true;
-  startNewTextBlockWithinElements(looseTextStyle());
+  startNewTextBlockWithinElements(looseTextStyle(), /*spentToo=*/true);
   currentBlockOwnerDepth_ = owner;
   return !layoutFailed && !streamFailed;
 }
