@@ -106,6 +106,7 @@
 #include "SilentRestart.h"
 #include "StarAnchoring.h"
 #include "StarredPagesActivity.h"
+#include "SyncKey.h"
 #include "TxtStateMigration.h"
 #include "WordOutline.h"
 #include "activities/home/BookInfoActivity.h"
@@ -1206,8 +1207,10 @@ void EpubReaderActivity::loop() {
     // A search hit on the page: its strip takes Back, Confirm, Left and Right (handleBookSearchKey).
     if (handleBookSearchKey(ev)) return;
     if (ev.button == MappedInputManager::Button::Confirm) {
-      if (ev.type == ButtonEventManager::PressType::Long && syncAvailable()) {
-        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (ev.type == ButtonEventManager::PressType::Long) {
+        // The default of a long Confirm, named KOReader Sync in the settings: the action itself, so that it answers as
+        // an assigned key does where there is nothing to sync. It did nothing then (reported by notoriouslab, #1304).
+        onButtonAction(BA::BTN_KOREADER_SYNC, 0);
         return;
       }
       if (ev.type == ButtonEventManager::PressType::Short) {
@@ -10645,10 +10648,12 @@ void EpubReaderActivity::carryOutButtonAction(const CrossPointSettings::BUTTON_A
       }
       break;
     case BA::BTN_KOREADER_SYNC:
-      if (epub && !epub->hasSyncPositions()) {
-        showNoSyncNotice();
-      } else {
-        launchKOReaderSync(SyncLaunchMode::COMPARE);
+      if (epub) {
+        if (const auto why = SyncKey::refusal(epub->hasSyncPositions(), KOREADER_STORE.hasCredentials())) {
+          showNoSyncNotice(*why);
+        } else {
+          launchKOReaderSync(SyncLaunchMode::COMPARE);
+        }
       }
       break;
     case BA::BTN_QUICK_OVERRIDES:
