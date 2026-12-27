@@ -30,7 +30,8 @@ constexpr uint32_t CACHE_MAGIC = 0x31504E46;  // "FNP1"
 // store holds "notes" made of U+2005 alone (The Sea Captain's Wife, #388).
 // 4: a caller's href resolves against its chapter's folder. A v3 store can hold, for a book with same-named note files
 // in two folders, the other folder's note under a caller's key.
-constexpr uint16_t CACHE_VERSION = 4;
+// 5: a pass does not end at an entity. A v4 store has no notes from behind the first one, and calls the chapter done.
+constexpr uint16_t CACHE_VERSION = 5;
 constexpr size_t STREAM_CHUNK_BYTES = 1024;
 constexpr size_t MAX_HREF_BYTES = 191;
 constexpr uint32_t HEADER_BYTES = 12;    // magic + version + count + indexOffset

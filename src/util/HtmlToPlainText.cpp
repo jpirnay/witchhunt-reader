@@ -1,6 +1,6 @@
 #include "HtmlToPlainText.h"
 
-#include <Epub/htmlEntities.h>
+#include <SaxParser/HtmlEntities.h>
 
 #include <cctype>
 #include <cstdint>
@@ -122,7 +122,7 @@ bool decodeNumericEntity(const char* entity, size_t len, char* out, size_t* outL
     if (value > (0x10FFFF - digit) / base) return false;
     value = value * base + digit;
   }
-  *outLen = encodeCodepoint(out, value);
+  *outLen = encodeCodepoint(out, characterOfNumber(value));
   return true;
 }
 
