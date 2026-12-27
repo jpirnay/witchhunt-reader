@@ -384,8 +384,9 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
     (`settleHeldLayout()`). The turn goes by the text: to the page of the new layout that begins with what the page on
     screen did not have yet, or ends where it began (`turnIntoNewLayout()`, `NavigationTarget::turnOffPage()`). The
     place is saved by its text as soon as the new layout is there.
-    If the card refuses the move, the chapter is built once more before its page: the file there was may be cut short,
-    and a turn past its end would leave the chapter.
+    If the card refuses the move, or did not let the file there be read (`Held::stays`: which has more of the book is
+    not known then), the chapter is built once more before its page: the file there was may be cut short, and a turn
+    past its end would leave the chapter.
   - **A turn off the last page of a chapter cut short,** before the try is through, waits for the build as before: the
     page after it is not there yet.
 - **Lean CSS resolver:** every build uses the disk-backed resolver (`setLeanResolve`). The hot-rule

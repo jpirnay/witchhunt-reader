@@ -58,6 +58,7 @@ class Section {
     uint32_t other = 0;  // that of the chapter's file with the book's style, which goes for this one without
     bool moves = false;  // the new file is beside the one it replaces, not under its own name yet
     bool drops = false;  // `other` is there
+    bool stays = false;  // the one it would replace could not be read, and is not replaced unseen
   };
 
   // Forward-declared so the by-reference build/hash API below can name it; defined fully below.
@@ -422,13 +423,14 @@ class Section {
   void holdBeside() { holdBeside_ = true; }
   const Held& held() const { return held_; }
   // Does what `held` leaves to be done. The chapter's file must not be open. False when the card does not move the new
-  // one: the one there was stays.
+  // one, or did not let the one there be read (Held::stays): that one stays.
   static bool takePlace(const Epub& epub, const Held& held);
   // Around a build of this loaded chapter while its pages are being read. begin marks a chapter cut for want of memory
   // as tried (noteCutTry()); false when it has no such mark to take, or the card does not take it, and the build is not
   // to begin. The mark stands once the try has come to nothing (endTry()), and after a crash. A try given up, or one
   // whose result only waits (takeBackTry(), and the destructor), leaves the chapter to be tried again: with the power
-  // gone before the new file has its place, a chapter marked as tried would stay cut for good.
+  // gone before the new file has its place, a chapter marked as tried would stay cut for good. A chapter that is whole
+  // and lacks only style, pictures or tables has no mark: it is tried again whenever the book is opened, as ever.
   bool beginTry();
   void endTry() { tryMarked_ = false; }
   void takeBackTry();

@@ -1627,6 +1627,43 @@ TEST(ASecondTry, ThatTheCardDoesNotMoveIsMadeOnceMore) {
   }
 }
 
+// The card does not give the file that is to be replaced, and the new one gets further without being whole. Nobody can
+// say which has more of the book, so the new one does not take its place: the chapter is built once more, too.
+TEST(ASecondTry, BesideAFileThatCannotBeReadIsMadeOnceMore) {
+  Book book("second_unread");
+  const uint16_t cutPages = book.buildCut();
+  const auto files = book.sectionFiles();
+  const fs::path path = book.sectionPath(files.front());
+  const std::string before = bytesOf(path);
+  ChapterRebuilds session;
+  const auto shown = shownOf(book);
+  ASSERT_TRUE(session.due(*shown, 0));
+
+  HalFile::failReadsOf = files.front();
+  auto tried = tryOf(book);
+  tableCellTextsLeft() = kCellsPerTable;
+  EXPECT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  tableCellTextsLeft() = SIZE_MAX;
+  EXPECT_TRUE(tried->isTruncatedCache());
+  EXPECT_GT(tried->pageCount, cutPages);
+  EXPECT_TRUE(SecondTry::better(*tried, *shown));
+  const Section::Held held = tried->held();
+  EXPECT_EQ(held.spine, 0) << "the reader waits for a layout of this chapter";
+  tried.reset();
+  EXPECT_FALSE(Section::takePlace(*book.epub, held));
+  HalFile::failReadsOf.clear();
+  EXPECT_TRUE(bytesOf(path) == before);
+
+  session.owe(0);
+  const auto section = shownOf(book);
+  EXPECT_EQ(section->pageCount, cutPages);
+  EXPECT_TRUE(session.due(*section, 0));
+  section->dropLayout();
+  EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  EXPECT_EQ(lastWord(*section), "end");
+  EXPECT_EQ(book.sectionFiles(), files);
+}
+
 // Moved half-way, and the build after it is broken off as well: its start has put back what there was.
 TEST(ASecondTry, MovedHalfWayIsPutBackByTheNextBuildsStart) {
   Book book("second_half_way");

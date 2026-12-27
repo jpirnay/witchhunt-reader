@@ -1504,6 +1504,10 @@ void Section::noteUnreadablePage() {
 
 bool Section::takePlace(const Epub& epub, const Held& held) {
   if (held.spine < 0) return true;
+  if (held.stays) {
+    LOG_ERR("SCT", "spine=%d: the file there is could not be read; the new one does not take its place", held.spine);
+    return false;
+  }
   if (held.moves) {
     const std::string path = sectionFilePath(epub, held.spine, held.file);
     if (!FileReplace::replaceOwn((path + kRebuildSuffix).c_str(), path.c_str())) {
@@ -3211,9 +3215,9 @@ bool Section::keepBuild(const BuildState& st, const uint8_t status) {
     return false;
   }
 
-  if (holdBeside_ && moves == st.beside) {
+  if (holdBeside_) {
     const uint32_t key = carriesHeading_ ? carryingHash(st.propertyHash) : st.propertyHash;
-    held_ = {spineIndex, key, styledKey, moves, !styled.empty()};
+    held_ = {spineIndex, key, styledKey, moves, !styled.empty(), /*stays=*/st.beside && !moves};
     madeFile_ = true;
     return true;
   }
