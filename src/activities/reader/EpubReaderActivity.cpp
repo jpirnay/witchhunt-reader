@@ -3715,14 +3715,12 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       }
       if (p) {
         std::string fullText;
-        for (const auto& el : p->elements) {
-          if (el->getTag() == TAG_PageLine) {
-            const auto& line = static_cast<const PageLine&>(*el);
-            // In reading order: a right-to-left line stores its words left to right, and a token split into
-            // glued pieces, or CJK text, reads without a space inside it.
-            if (line.getBlock()) line.getBlock()->appendReadingText(fullText);
-          }
-        }
+        p->forEachTextLine(renderer, getEffectiveReaderFontId(), 0, 0, [&](const PageTextLine& line) {
+          if (line.start != PageTextLine::Start::Follows && !fullText.empty()) fullText.push_back(' ');
+          // In reading order: a right-to-left line stores its words left to right, and a token split into
+          // glued pieces, or CJK text, reads without a space inside it.
+          line.block.appendReadingText(fullText);
+        });
         if (!fullText.empty()) {
           startActivityForResult(std::make_unique<QrDisplayActivity>(renderer, mappedInput, fullText),
                                  [this](const ActivityResult& result) {});
@@ -8965,22 +8963,19 @@ bool EpubReaderActivity::pageHasWordAt(const int x, const int y) {
   const auto near = [&](const turnedframe::Rect& r) {
     return x >= r.x - slop && x < r.x + r.width + slop && y >= r.y - slop && y < r.y + r.height + slop;
   };
-  for (const auto& element : page->elements) {
-    if (element->getTag() != TAG_PageLine) continue;
-    const auto* line = static_cast<const PageLine*>(element.get());
-    const auto& block = line->getBlock();
-    if (!block || !block->valid()) continue;
-    for (uint16_t i = 0; i < block->wordCount(); i++) {
-      const TextBlock::WordBox box = block->wordBox(renderer, i, fontId, line->xPos + origin.x, line->yPos + origin.y);
+  bool found = false;
+  page->forEachTextLine(renderer, fontId, origin.x, origin.y, [&](const PageTextLine& line) {
+    for (uint16_t i = 0; !found && i < line.block.wordCount(); i++) {
+      const TextBlock::WordBox box = line.block.wordBox(renderer, i, fontId, line.x, line.y);
       if (box.width <= 0 || box.height <= 0) continue;
       turnedframe::Rect r{box.x, box.y, box.width, box.height};
       if (vertical) r = turnedframe::toReader(screenW, r);
       // Every word is measured: a raised marker or a larger inline size gives a word a band of its own, so no one word
       // speaks for its line.
-      if (near(r)) return true;
+      found = near(r);
     }
-  }
-  return false;
+  });
+  return found;
 }
 #endif  // CP_TOUCH_UI
 
@@ -10139,26 +10134,31 @@ bool EpubReaderActivity::handleBookSearchKey(const ButtonEventManager::ButtonEve
 
 void EpubReaderActivity::drawBookSearchOverlay(const Page& page, const int marginLeft, const int contentTop) const {
   if (!bookSearchShown()) return;
-  // The page's words in reading order, each numbered: fn(line, word index in its block, last on its line, number).
+  const int fontId = getEffectiveReaderFontId();
+  const GfxRenderer::Orientation held = renderer.getHeldOrientation();
+  const int screenW = renderer.getScreenWidth(held);
+  const int screenH = renderer.getScreenHeight(held);
+  const bool vertical = page.isVertical();
+  const turnedframe::Offsets origin =
+      vertical ? turnedframe::contentOffsets(screenW, marginLeft, contentTop, page.verticalBlockExtent)
+               : turnedframe::Offsets{marginLeft, contentTop};
+  // The page's words in reading order, each numbered: fn(line, word index in its block, its place on the line, number).
   constexpr uint16_t kMaxWords = 1024;
-  const auto forEachWord = [&page](auto&& fn) {
+  const auto forEachWord = [&](auto&& fn) {
     uint16_t number = 0;
-    for (const auto& element : page.elements) {
-      if (element->getTag() != TAG_PageLine) continue;
-      const auto* line = static_cast<const PageLine*>(element.get());
-      const auto& block = line->getBlock();
-      if (!block || !block->valid()) continue;
+    page.forEachTextLine(renderer, fontId, origin.x, origin.y, [&](const PageTextLine& line) {
+      const TextBlock& block = line.block;
       uint16_t order[TextBlock::kMaxOrderedWords];
-      const bool ordered = block->hasLogicalOrder() && block->wordCount() <= TextBlock::kMaxOrderedWords;
-      if (ordered) block->readingOrder(order);
-      for (uint16_t k = 0; k < block->wordCount() && number < kMaxWords; ++k) {
-        fn(*line, ordered ? order[k] : k, k + 1 == block->wordCount(), number++);
+      const bool ordered = block.hasLogicalOrder() && block.wordCount() <= TextBlock::kMaxOrderedWords;
+      if (ordered) block.readingOrder(order);
+      for (uint16_t k = 0; k < block.wordCount() && number < kMaxWords; ++k) {
+        fn(line, ordered ? order[k] : k, k, number++);
       }
-    }
+    });
   };
   // Which of them a match covers. The words are folded as the search folds the book, a space between two that are not
   // glued, so a match runs over several words as it did in the book. A line ending in a hyphen runs on into the next
-  // one, the hyphen dropped: a hyphenated word was found whole.
+  // one, the hyphen dropped: a hyphenated word was found whole. Not into the next cell of a table.
   uint8_t outlined[kMaxWords / 8] = {};
   const BookSearch::Pattern pattern(search_->query);
   if (!pattern.empty()) {
@@ -10167,13 +10167,14 @@ void EpubReaderActivity::drawBookSearchOverlay(const Page& page, const int margi
       for (uint32_t w = first; w <= last && w < kMaxWords; ++w) outlined[w / 8] |= static_cast<uint8_t>(1u << (w % 8));
     };
     bool joinNext = false;
-    forEachWord([&](const PageLine& line, const uint16_t i, const bool lastOnLine, const uint16_t number) {
-      const auto& block = line.getBlock();
-      if (number > 0 && !joinNext && !block->wordContinues(i)) matcher.push(' ', number - 1u, found);
+    forEachWord([&](const PageTextLine& line, const uint16_t i, const uint16_t place, const uint16_t number) {
+      const TextBlock& block = line.block;
+      if (place == 0 && line.start != PageTextLine::Start::Follows) joinNext = false;
+      if (number > 0 && !joinNext && !block.wordContinues(i)) matcher.push(' ', number - 1u, found);
       joinNext = false;
-      const char* text = block->wordText(i);
-      size_t length = block->wordTextLen(i);
-      if (lastOnLine && length > 1 && text[length - 1] == '-') {
+      const char* text = block.wordText(i);
+      size_t length = block.wordTextLen(i);
+      if (place + 1 == block.wordCount() && length > 1 && text[length - 1] == '-') {
         --length;
         joinNext = true;
       }
@@ -10188,15 +10189,7 @@ void EpubReaderActivity::drawBookSearchOverlay(const Page& page, const int margi
     matcher.end(found);
   }
   // One outline round each run of covered words on a line, in the reader's frame.
-  const int fontId = getEffectiveReaderFontId();
-  const GfxRenderer::Orientation held = renderer.getHeldOrientation();
-  const int screenW = renderer.getScreenWidth(held);
-  const int screenH = renderer.getScreenHeight(held);
-  const bool vertical = page.isVertical();
-  const turnedframe::Offsets origin =
-      vertical ? turnedframe::contentOffsets(screenW, marginLeft, contentTop, page.verticalBlockExtent)
-               : turnedframe::Offsets{marginLeft, contentTop};
-  const PageLine* runLine = nullptr;
+  const TextBlock* runLine = nullptr;
   int left = INT_MAX;
   int top = INT_MAX;
   int right = INT_MIN;
@@ -10211,15 +10204,14 @@ void EpubReaderActivity::drawBookSearchOverlay(const Page& page, const int margi
     left = top = INT_MAX;
     right = bottom = INT_MIN;
   };
-  forEachWord([&](const PageLine& line, const uint16_t i, bool, const uint16_t number) {
+  forEachWord([&](const PageTextLine& line, const uint16_t i, uint16_t, const uint16_t number) {
     if ((outlined[number / 8] & (1u << (number % 8))) == 0) {
       closeRun();
       return;
     }
-    if (runLine != &line) closeRun();
-    runLine = &line;
-    const TextBlock::WordBox content =
-        line.getBlock()->wordBox(renderer, i, fontId, line.xPos + origin.x, line.yPos + origin.y);
+    if (runLine != &line.block) closeRun();
+    runLine = &line.block;
+    const TextBlock::WordBox content = line.block.wordBox(renderer, i, fontId, line.x, line.y);
     if (content.width <= 0 || content.height <= 0) return;
     turnedframe::Rect box{content.x, content.y, content.width, content.height};
     if (vertical) box = turnedframe::toReader(screenW, box);

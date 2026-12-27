@@ -136,7 +136,10 @@ class DictionaryWordSelectActivity final : public Activity {
     // are derived from it: fragments up to and including it sit on `row`, the rest on the row
     // below.
     uint8_t hyphenFragment;
-    uint16_t row;
+    // Cells of a table side by side share their rows.
+    uint16_t row : 15;
+    // The text before it does not run on into it: the first word of a table's cell, or under a table.
+    uint16_t startsText : 1;
     // Extent along `row` (down the column on a vertical page) -- the part of the word the cursor navigates by. A
     // hyphen-joined word's tail on the next row is highlighted but does not steer navigation.
     int16_t x;
@@ -192,7 +195,8 @@ class DictionaryWordSelectActivity final : public Activity {
   // The script of word `index`'s first kept codepoint: Han or kana and Hangul take the prefix
   // search (spec 5.1), anything else the exact lookup.
   CjkLookupRun::Script scriptAt(int index) const;
-  // Feeds `run` the words from `index` on, in reading order and so across a line end, until it closes.
+  // Feeds `run` the words from `index` on, in reading order and so across a line end, until it closes or a table's
+  // cell ends.
   void buildRun(int index, CjkLookupRun& run) const;
   // Searches `run`, built from `selected`, for its dictionary prefixes and records the outcome as
   // the speculation for `selected`: the hits, the verdict, and the words the longest hit covers.

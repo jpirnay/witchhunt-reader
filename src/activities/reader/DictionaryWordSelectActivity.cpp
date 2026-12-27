@@ -156,16 +156,14 @@ ColumnMarks columnMarksOf(const uint8_t flags) {
 // The run a shaped piece is drawn as: the glyph form of the word whose text the piece points at (a shaped word is one
 // whole piece, never cut). A fragment keeps that text and no more, so the word is found again on the page, by a walk
 // over its words for each shaped piece a highlight draws; count 0 when none is found.
-GlyphRun glyphFormOf(const Page& page, const char* text) {
-  for (const auto& element : page.elements) {
-    if (element->getTag() != TAG_PageLine) continue;
-    const TextBlock* block = static_cast<const PageLine*>(element.get())->getBlock();
-    if (!block || !block->valid()) continue;
-    for (uint16_t i = 0; i < block->wordCount(); i++) {
-      if (block->wordText(i) == text) return block->glyphForm(i);
+GlyphRun glyphFormOf(const GfxRenderer& renderer, const Page& page, const int fontId, const char* text) {
+  GlyphRun glyphs{};
+  page.forEachTextLine(renderer, fontId, 0, 0, [&](const PageTextLine& line) {
+    for (uint16_t i = 0; glyphs.count == 0 && i < line.block.wordCount(); i++) {
+      if (line.block.wordText(i) == text) glyphs = line.block.glyphForm(i);
     }
-  }
-  return {};
+  });
+  return glyphs;
 }
 
 // Where the page's lines are measured from: the reader's margins, or on a vertical page the turned frame's origin, the
@@ -401,18 +399,15 @@ uint8_t DictionaryWordSelectActivity::internDrawStyle(const TextBlock::WordBox& 
 size_t DictionaryWordSelectActivity::countPageTokens(size_t& wordEstimate) const {
   size_t tokens = 0;
   wordEstimate = 0;
-  for (const auto& element : activePage_->elements) {
-    if (element->getTag() != TAG_PageLine) continue;
-    const auto& block = static_cast<const PageLine*>(element.get())->getBlock();
-    if (!block || !block->valid()) continue;
-    const uint16_t count = block->wordCount();
+  activePage_->forEachTextLine(renderer, activeFontId_, 0, 0, [&](const PageTextLine& line) {
+    const uint16_t count = line.block.wordCount();
     tokens += count;
     // One group per token that does not continue the one before it. Reading the continuation
     // bits costs a byte each -- no text scan, no measurement.
     for (uint16_t i = 0; i < count; i++) {
-      if (i == 0 || !block->wordContinues(i)) wordEstimate++;
+      if (i == 0 || !line.block.wordContinues(i)) wordEstimate++;
     }
-  }
+  });
   return tokens;
 }
 
@@ -473,12 +468,31 @@ void DictionaryWordSelectActivity::extractWords() {
 
   // The boxes are in the frame the page draws in, so a vertical page's are the turned frame's.
   const turnedframe::Offsets origin = pageOrigin(renderer, *activePage_, activeLeft_, activeTop_);
-  for (const auto& element : activePage_->elements) {
-    if (element->getTag() != TAG_PageLine) continue;
-    const auto* line = static_cast<const PageLine*>(element.get());
-    const auto& block = line->getBlock();
-    if (!block || !block->valid()) continue;
+  // Cells side by side share their rows, line by line: Up and Down go over the page as it is seen, while the words are
+  // in the order they are read, cell after cell.
+  uint16_t row = 0;
+  uint16_t tableRowTop = 0;
+  bool textEnded = false;  // the next word starts a text of its own (PageTextLine::Start)
+  activePage_->forEachTextLine(renderer, activeFontId_, origin.x, origin.y, [&](const PageTextLine& line) {
+    const TextBlock* const block = &line.block;
     const bool vertical = block->isVertical();
+    switch (line.start) {
+      case PageTextLine::Start::Follows:
+        break;
+      case PageTextLine::Start::TableRow:
+        tableRowTop = rowCount;
+        row = tableRowTop;
+        textEnded = true;
+        break;
+      case PageTextLine::Start::Cell:
+        row = tableRowTop;
+        textEnded = true;
+        break;
+      case PageTextLine::Start::Below:
+        row = rowCount;
+        textEnded = true;
+        break;
+    }
 
     bool rowHasWords = false;
     bool openGroup = false;           // words.back() is a group still being extended
@@ -492,6 +506,7 @@ void DictionaryWordSelectActivity::extractWords() {
       if (!openGroup) return;
       if (openSelectable) {
         rowHasWords = true;
+        textEnded = false;
       } else {
         fragments.resize(words.back().firstFragment);
         words.pop_back();
@@ -531,7 +546,8 @@ void DictionaryWordSelectActivity::extractWords() {
         word.firstFragment = static_cast<uint16_t>(fragments.size() - 1);
         word.fragmentCount = 1;
         word.hyphenFragment = NO_HYPHEN;
-        word.row = rowCount;
+        word.row = row;
+        word.startsText = textEnded;
         word.x = fragment.x;
         word.width = fragment.width;
         words.push_back(word);
@@ -546,8 +562,7 @@ void DictionaryWordSelectActivity::extractWords() {
       fragmentSourceWord = i;
       const char* text = block->wordText(i);
       const size_t textLength = block->wordTextLen(i);
-      const TextBlock::WordBox geometry =
-          block->wordBox(renderer, i, activeFontId_, line->xPos + origin.x, line->yPos + origin.y);
+      const TextBlock::WordBox geometry = block->wordBox(renderer, i, activeFontId_, line.x, line.y);
       // A token with no ink of its own -- the visible space that holds a no-break group
       // together -- is not part of any word, and it separates the words on either side of it.
       if (geometry.width <= 0 || geometry.height <= 0) {
@@ -620,8 +635,8 @@ void DictionaryWordSelectActivity::extractWords() {
       }
     }
     closeGroup();
-    if (rowHasWords) rowCount++;
-  }
+    if (rowHasWords) rowCount = std::max(rowCount, ++row);
+  });
 
   joinHyphenatedWords();
 
@@ -669,8 +684,8 @@ void DictionaryWordSelectActivity::joinHyphenatedWords() {
     Word& prefix = words[i];
     const Word& suffix = words[i + 1];
     // Words are in reading order, so a suffix one row down is by construction the last word of
-    // its line meeting the first word of the next.
-    if (suffix.row != prefix.row + 1) continue;
+    // its line meeting the first word of the next. A cell's text does not go on in the next cell.
+    if (suffix.row != prefix.row + 1 || suffix.startsText) continue;
     // The fragments have to be adjacent for the joined word to stay one contiguous run.
     if (suffix.firstFragment != prefix.firstFragment + prefix.fragmentCount) continue;
     if (prefix.fragmentCount + suffix.fragmentCount > UINT8_MAX) continue;
@@ -932,6 +947,7 @@ CjkLookupRun::Script DictionaryWordSelectActivity::scriptAt(const int index) con
 void DictionaryWordSelectActivity::buildRun(const int index, CjkLookupRun& run) const {
   char text[WORD_TEXT_CAPACITY];
   for (int i = index; i < static_cast<int>(words.size()); i++) {
+    if (i > index && words[i].startsText) return;
     const size_t length = buildWordText(i, text, sizeof(text), true);
     if (!run.append(text, length)) return;
   }
@@ -1707,7 +1723,9 @@ bool DictionaryWordSelectActivity::drawHighlightWithSnapshot() {
       const DrawStyle& drawStyle = drawStyleOf(piece);
       char scratch[WORD_TEXT_CAPACITY];
       const char* text = fragmentText(piece, scratch, sizeof(scratch));
-      const GlyphRun glyphs = (drawStyle.flags & DRAW_GLYPHS) != 0 ? glyphFormOf(*activePage_, piece.text) : GlyphRun{};
+      const GlyphRun glyphs = (drawStyle.flags & DRAW_GLYPHS) != 0
+                                  ? glyphFormOf(renderer, *activePage_, activeFontId_, piece.text)
+                                  : GlyphRun{};
       drawPiece(renderer, drawStyle.fontId, piece.x, piece.y, text, glyphs, piece.style, drawStyle.scale,
                 drawStyle.flags, knownMissing);
     }
