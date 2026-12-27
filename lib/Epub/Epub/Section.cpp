@@ -767,59 +767,48 @@ std::string Section::getSectionHtmlCachePath() const { return sectionHtmlCachePa
 
 // Scratch, not a cache: written during the parse and consumed by the finalizer a moment later.
 // Keyed on the spine alone because only one build runs at a time, and removed on both the
-// success and the abort path -- a leftover is harmless (the next build truncates it on open)
-// but there is no reason to leave one.
-std::string Section::getAnchorSpillPath() const {
-  return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + "/anchors_" + std::to_string(spineIndex) + ".tmp";
+// success and the abort path. What a power cut leaves is harmless: a build reads the file only
+// after it has made it anew.
+std::string Section::getMarkSpillPath() const {
+  return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + "/marks_" + std::to_string(spineIndex) + ".tmp";
 }
 
-std::string Section::getPageLabelSpillPath() const {
-  return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + "/labels_" + std::to_string(spineIndex) + ".tmp";
-}
-
-// Appends the spill's bytes to the open section file. The parser wrote them in the map's
-// own encoding, so this is a copy, not a re-serialisation -- which is the point: re-encoding
-// would mean reading the records back into memory, the exact cost the spill exists to avoid.
-//
-// serialization::copyBytes is shared with the footnote preview store, which parks and splices its
-// hash index the same way and for the same reason.
-bool Section::copySpill(serialization::BufferedFileWriter& out, const std::string& spillPath) {
-  FsFile in;
-  if (!Storage.openFileForRead("SCT", spillPath, in)) {
-    return false;
-  }
-  const bool ok = serialization::copyBytes(in, out, static_cast<uint32_t>(in.size()));
-  in.close();
-  return ok;
-}
-
-bool Section::copyPrintedPages(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor,
-                               const PrintedPageText what, uint16_t count) const {
+bool Section::copyMarks(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor,
+                        const MarkText what) const {
+  uint16_t count = what == MarkText::Id ? visitor.getAnchorCount() : visitor.pageLabelCount();
+  out.writePod(count);
   if (count == 0) return true;
   FsFile in;
-  if (!Storage.openFileForRead("SCT", getPageLabelSpillPath(), in)) return false;
+  if (!Storage.openFileForRead("SCT", getMarkSpillPath(), in)) return false;
   uint8_t window[256];
   serialization::BufferedFileReader reader(in, window, sizeof(window));
   const auto& starts = visitor.getParagraphLutPerPage();
-  PrintedPageMark mark;
-  uint16_t page = 0;
+  PlaceMark mark;
+  size_t textPage = 0;
+  uint16_t labelPage = 0;
   bool ok = true;
   while (count > 0 && ok) {
     if (!mark.read(reader)) {
       ok = false;
       break;
     }
-    // In the text's order, so the page never goes back: the last that starts at the mark's place or before it.
-    if (mark.page != PrintedPageMark::kPageOfOffset) {
-      page = std::max(page, mark.page);
-    } else {
-      while (static_cast<size_t>(page) + 1 < starts.size() && starts[page + 1].visibleTextOffset <= mark.offset) ++page;
+    // The last page that starts at the mark's place or before it, looked for from the mark before: they come in the
+    // text's order, but for one whose text was held up behind another's.
+    if (mark.page == PlaceMark::kPageOfOffset) {
+      while (textPage > 0 && starts[textPage].visibleTextOffset > mark.offset) --textPage;
+      while (textPage + 1 < starts.size() && starts[textPage + 1].visibleTextOffset <= mark.offset) ++textPage;
     }
-    const std::string& text = what == PrintedPageText::Id ? mark.id : mark.label;
+    const std::string& text = what == MarkText::Id ? mark.id : mark.label;
     if (text.empty()) continue;
+    uint16_t page = mark.page == PlaceMark::kPageOfOffset ? static_cast<uint16_t>(textPage) : mark.page;
+    if (what == MarkText::Label) {
+      // The numbers are looked up by their pages, which go up. In a table's cell laid out as paragraphs a picture goes
+      // under the text that follows it.
+      labelPage = page = std::max(page, labelPage);
+    }
     // The entries of the two maps: an id and its page, a page and its number.
-    ok = what == PrintedPageText::Id ? out.writeString(text) && out.writePod(page)
-                                     : out.writePod(page) && out.writeString(text);
+    ok = what == MarkText::Id ? out.writeString(text) && out.writePod(page)
+                              : out.writePod(page) && out.writeString(text);
     --count;
   }
   in.close();
@@ -1427,8 +1416,8 @@ struct Section::BuildState {
   const char* tocAnchorPool = nullptr;
   size_t tocAnchorPoolBytes = 0;
   std::unique_ptr<char[]> tocAnchorHeap;
-  // The page each of them starts on, as the parse finds it (ChapterHtmlSlimParser::setTocStarts), in the pool's block.
-  std::span<uint16_t> tocStarts;
+  // Where each of them starts, as the parse finds it (ChapterHtmlSlimParser::setTocStarts), in the pool's block.
+  std::span<uint32_t> tocStarts;
   // The entry activeBuildTocIndexForPage() last found for an anchor of the pool, by the anchor's place in it.
   int namedAnchor = -1;
   int namedTocIndex = -1;
@@ -1503,7 +1492,7 @@ struct Section::BuildState {
     tocAnchorPoolBytes = bytes;
     if (bytes == 0) return true;
     // Before the ids, where the block's own alignment is theirs.
-    const size_t startsBytes = anchors * sizeof(uint16_t);
+    const size_t startsBytes = anchors * sizeof(uint32_t);
     const size_t blockBytes = startsBytes + bytes;
     char* pool = nullptr;
     BuildArena* const region = this->region();
@@ -1521,7 +1510,7 @@ struct Section::BuildState {
 #endif
     if (poolInRegion && region && !arenaRefused && blockBytes <= region->capacity() / 4) {
       tocPoolBlock = region->reserveBlock();
-      pool = static_cast<char*>(region->alloc(blockBytes, alignof(uint16_t)));
+      pool = static_cast<char*>(region->alloc(blockBytes, alignof(uint32_t)));
       inArena = pool != nullptr;
       if (!pool) region->release(tocPoolBlock);
     }
@@ -1530,7 +1519,7 @@ struct Section::BuildState {
       pool = tocAnchorHeap.get();
     }
     if (!pool) return false;
-    tocStarts = {reinterpret_cast<uint16_t*>(pool), anchors};
+    tocStarts = {reinterpret_cast<uint32_t*>(pool), anchors};
     std::fill(tocStarts.begin(), tocStarts.end(), ChapterHtmlSlimParser::kNoTocStart);
     pool += startsBytes;
     // The second pass writes no further than the first one counted, whatever the TOC does between them.
@@ -2009,11 +1998,9 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);
   if (p.embeddedStyle && p.fontFamilies) st.visitor->setFontFamilies(*p.fontFamilies);
   if (p.backupFonts && p.backupFonts->count != 0) st.visitor->setBackupFonts(*p.backupFonts);
-  // Anchors stream to SD as they are found rather than accumulating in the parser; the
-  // finalizer below copies the spill into the section file's anchor map. Set before setup(),
-  // which is where the parser opens it.
-  st.visitor->setAnchorSpillPath(getAnchorSpillPath());
-  st.visitor->setPageLabelSpillPath(getPageLabelSpillPath());
+  // The ids and the printed pages stream to the card as they are found rather than accumulating in the parser; the
+  // finalizer below makes the section file's two maps of them.
+  st.visitor->setMarkSpillPath(getMarkSpillPath());
   // Only the lent framebuffer region has room for the parser's SAX state (~10 KB) on top of the
   // build's own use; the owned heap arena is 10 KB in total and would just move the block.
   if (st.region()) st.visitor->setBuildArena(st.region());
@@ -2724,7 +2711,6 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 
   // Write anchor-to-page map for fragment navigation (TOC + footnote targets)
   const uint32_t anchorMapOffset = out.position();
-  const auto& anchors = visitor.getAnchors();
 
 #if SCT_HEAP_TRACE
   // Which retained container accounts for the parse's growth? The per-page trace shows the parse
@@ -2733,9 +2719,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   // chapter rather than with the page being laid out; sizes are logged once, at the only point
   // where all of them are still alive. Temporary, same lifetime as SCT_HEAP_TRACE.
   {
-    // anchors is empty on the normal path now that they spill to SD -- which is the answer to
-    // the question this trace was added to ask. Reported via getAnchorCount() so the line still
-    // says how many the chapter had, next to the bytes they would have cost resident.
+    // The ids are on the card (ChapterHtmlSlimParser::setMarkSpillPath): what they would have cost in memory.
     const size_t anchorBytes = visitor.getAnchorCount() * sizeof(std::pair<std::string, uint16_t>);
     const size_t lutBytes = visitor.getParagraphLutPerPage().size() * 8;
     LOG_INF("HEAP",
@@ -2747,33 +2731,13 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   }
 #endif
 
-  // Spilled records first, then any the parser held resident, which is the order they were
-  // recorded in. Normally one of the two is empty -- everything spills, or (if the spill would
-  // not open) everything is resident -- but writing both unconditionally means the map is right
-  // even if a build ever splits between them, rather than silently dropping one side.
-  const auto printedPageIds =
-      std::min(visitor.printedPageIdCount(), static_cast<uint16_t>(UINT16_MAX - visitor.getAnchorCount()));
-  out.writePod(static_cast<uint16_t>(visitor.getAnchorCount() + printedPageIds));
-  const uint16_t spilled = static_cast<uint16_t>(visitor.getAnchorCount() - anchors.size());
-  if (spilled > 0 && !copySpill(out, visitor.getAnchorSpillPath())) {
-    // The records the count promises are not there. Anything downstream would read the printed
-    // page map that follows as anchor entries, so fail the build rather than cache a file whose
-    // anchor map runs off its own end.
-    LOG_ERR("SCT", "Failed to copy anchor spill into the section cache");
-    dropRefusedFile();
-    return BuildPhaseResult::Failed;
-  }
-  for (const auto& [anchor, page] : anchors) {
-    out.writeString(anchor);
-    out.writePod(page);
-  }
-  const bool idsWritten = copyPrintedPages(out, visitor, PrintedPageText::Id, printedPageIds);
+  // Fewer records than the count promises, and a reader takes the map behind it for ids: no file then.
+  const bool idsWritten = copyMarks(out, visitor, MarkText::Id);
 
   // Write printed page label map for EPUB pagebreak markers.
   const uint32_t pageBreakMapOffset = out.position();
-  out.writePod(visitor.pageLabelCount());
-  if (!idsWritten || !copyPrintedPages(out, visitor, PrintedPageText::Label, visitor.pageLabelCount())) {
-    LOG_ERR("SCT", "Failed to copy the printed pages into the section cache");
+  if (!idsWritten || !copyMarks(out, visitor, MarkText::Label)) {
+    LOG_ERR("SCT", "Failed to copy the ids and printed pages of spine %d into the section cache", spineIndex);
     dropRefusedFile();
     return BuildPhaseResult::Failed;
   }
@@ -2852,9 +2816,8 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
     return BuildPhaseResult::Failed;
   }
 
-  // The spills have been copied into the cache; they are scratch and nothing reads them again.
-  Storage.remove(getAnchorSpillPath().c_str());
-  if (visitor.hasPageLabelSpill()) Storage.remove(getPageLabelSpillPath().c_str());
+  // The marks have been copied into the cache; the file is scratch and nothing reads it again.
+  if (visitor.hasMarkSpill()) Storage.remove(getMarkSpillPath().c_str());
 
   // Cache the LUT in memory. The read handle is NOT reopened here: HalFile heap-allocates its
   // FsFile (~92 B) on every open, and this one lives as long as the section. Taken now, while a
@@ -3118,10 +3081,11 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
       continue;
     }
 
+    const bool markSpill = buildState_->visitor && buildState_->visitor->hasMarkSpill();
     buildState_.reset();
     if (fin != BuildPhaseResult::Done) {
       // After the parser, whose destructor writes what it still holds of them (abortSectionBuild()).
-      Storage.remove(getAnchorSpillPath().c_str());
+      if (markSpill) Storage.remove(getMarkSpillPath().c_str());
       return BuildStep::Failed;
     }
     // Recorded under the variant the reader asked for (requestedHash), also when the no-CSS
@@ -3192,15 +3156,14 @@ void Section::abortSectionBuild() {
   if (buildState_->cssParser) {
     buildState_->cssParser->clear();
   }
-  const bool pageLabelSpill = buildState_->visitor && buildState_->visitor->hasPageLabelSpill();
+  const bool markSpill = buildState_->visitor && buildState_->visitor->hasMarkSpill();
   buildState_.reset();
-  // Unlike the extraction temp above, the anchor spill is worth nothing to a retry: it belongs to
-  // the parse that just died, and the next attempt rewrites it from the first anchor. Removed only
+  // Unlike the extraction temp above, the marks are worth nothing to a retry: they belong to
+  // the parse that just died, and the next attempt writes them anew. Removed only
   // now: the parser's spill writer flushes its buffer in its destructor, and a flush into a file
   // that is already removed writes through a freed cluster chain on SdFat (cluster 0 when the tail
   // crosses a cluster boundary, which is below the data region).
-  Storage.remove(getAnchorSpillPath().c_str());
-  if (pageLabelSpill) Storage.remove(getPageLabelSpillPath().c_str());
+  if (markSpill) Storage.remove(getMarkSpillPath().c_str());
 }
 
 std::unique_ptr<Page> Section::loadPageFromSectionFile() {

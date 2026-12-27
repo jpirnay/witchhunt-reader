@@ -46,7 +46,7 @@
 #include "../css/CssStyle.h"
 #include "ChapterPageList.h"
 #include "Epub/VisibleText.h"
-#include "PrintedPageMark.h"
+#include "PlaceMark.h"
 
 // Page, PageImage and PageLine all come from ../Page.h above.
 class GfxRenderer;
@@ -520,6 +520,11 @@ class ChapterHtmlSlimParser final : public Print {
   uint16_t pageStartsAwaitingElement_ = 0;
   // Records the page's start from its first element; later calls on the same page are ignored.
   void noteElementOnPage(uint32_t offset);
+  // The text before this is on the pages there are, the one in hand included.
+  uint32_t textLaidOutTo_ = 0;
+  // The page that text is on, by the rule the finished section goes by (Section::copyMarks). nullopt while it is not
+  // laid out, or not known to be.
+  std::optional<uint16_t> pageOfLaidOutText(uint32_t offset) const;
   // The offset an element placed now stands before. Between SAX chunks that is
   // visibleTextOffset_; inside one the counter already holds the chunk's end, so the text path
   // pins the offset of the word in hand (PinnedPlacement) while it runs code that places
@@ -658,7 +663,7 @@ class ChapterHtmlSlimParser final : public Print {
   std::vector<PendingLineImage> pendingLineImages_;
   uint16_t nextImageId_ = 1;
   // The number of a picture that is placed later than it is read: in its line, its paragraph or its table's row.
-  uint16_t nextImageId() { return std::exchange(nextImageId_, nextImageId_ == UINT16_MAX ? 1 : nextImageId_ + 1); }
+  uint16_t nextImageId() { return std::exchange(nextImageId_, nextImageId_ == kNextLine - 1 ? 1 : nextImageId_ + 1); }
   // The records a long-block split triggered by line images left (the split keeps the last line): the next waits for
   // kLineImageRegrowth more, as the token split waits for kSplitRegrowth.
   size_t lineImagesKeptAtSplit_ = 0;
@@ -1066,111 +1071,87 @@ class ChapterHtmlSlimParser final : public Print {
   void holdBottomSpacing(BlockStyle& style, bool floated);
   void applyHeldBottomSpacing(const HeldBottomSpacing& held);
 
-  // Anchor-to-page mapping: tracks which page each HTML id attribute lands on
   int completedPageCount = 0;
-  // Resident anchors. Empty on the normal path -- see setAnchorSpillPath -- and used only as
-  // the fallback when the spill file could not be opened.
-  std::vector<std::pair<std::string, uint16_t>> anchorData;
-  // Anchors whose element has been opened but whose first line has not been placed yet. The page
-  // an anchor names has to be the page its content lands on, and that is not known when the block
-  // STARTS: if the block's first line does not fit on the page in progress, addLineToPage emits
-  // that page first and the content goes to the next one. Recording at block start therefore put
-  // anything beginning exactly at a page boundary one page early -- the reader arrived at the page
-  // BEFORE the note. Held until addLineToPage has placed a line, then recorded against the page
-  // that line actually went on.
+
+  // Where the chapter's ids and its printed pages are (PlaceMark): written to a file on the card as they come, for a
+  // chapter that is the whole book has one for each printed page, and an endnotes file one for each note. The file is
+  // made at the first.
   //
-  // Small by construction: an entry lives only from an element's start tag to its line, so it holds
-  // more than one only for id'd elements that produce no text at all, or for several ids inside one
-  // paragraph. Past MAX_ANCHORS_AWAITING_LINE an id is recorded at once, at the page reached so far,
-  // rather than queued: approximate, never lost.
+  // A place is what is shown behind the element's start, so its mark waits for that: for text, which says where in the
+  // chapter it stands, past any the book hides (a printed page's number, as a rule), or for a picture, which says on
+  // which page. The page is not known when the element starts: what follows may go to the next one, and the reader
+  // arrived at the page BEFORE the note. In the text's order, and written in it.
   //
-  // An id on an inline element in the middle of a block carries the index of the next word (as a
-  // footnote link carries the index of the word it follows), so the line that reaches that word
-  // records it, not the block's first line. A block's own id, an inline id before the block's
-  // first word and an id in a table cell, carry 0: the block's first line (a table's, the row's page).
-  // Queued by word index after crosspoint-reader #4328 (Mikalai Kryvusha, @MikalaiKryvusha).
-  // Where an anchor belongs when its block ends before the word it waits for.
+  // What an id names when its block ends with nothing more of it to show.
   enum class AfterBlock : uint8_t {
     LastLine,   // the block's last line
-    WhatComes,  // the next thing placed: an <img>'s id, its picture
+    WhatComes,  // the next thing placed
     NewPage,  // that, on a page of its own: a contents entry's place at the end of a paragraph (placeTocAnchorInBlock)
   };
-  struct AnchorAwaitingLine {
-    std::string id;
-    int wordIndex;
-    AfterBlock afterBlock = AfterBlock::LastLine;
+  struct WaitingMark {
+    PlaceMark mark;
+    uint16_t image = kNoImage;  // the picture that is to follow it (nextImageId()), or kNextLine
+    AfterBlock afterBlock = AfterBlock::WhatComes;
+    bool placed = false;
   };
-  std::vector<AnchorAwaitingLine> anchorsAwaitingLine_;
-  // Records the queued anchors whose index lies in [firstIndex, lastIndex] at `completedPageCount`, the rest wait.
-  // After a line is placed: [0, wordsExtractedInBlock], the words its lines have reached (the page is then known).
-  // After a block is laid out: [1, INT_MAX], an id after its last word names the last line's page; a block's own id
-  // (index 0) waits on for its first line. Neither takes -1, an id startNewTextBlock sets aside for the next block.
-  void flushAnchorsInRange(int firstIndex, int lastIndex);
-  // Records every queued anchor at `page`: for a grid row (its page), and at the end of the parse for anchors that
-  // never got a line (the last page).
-  void flushAnchorsAwaitingLine(int page);
-  // Holds an anchor until the line that reaches word `wordIndex` of the block settles its page.
-  void queueAnchorForNextLine(std::string id, int wordIndex = 0, AfterBlock afterBlock = AfterBlock::LastLine);
-  // The index to queue an inline element's id with: that of the next word of the block in progress, or 0 when the
-  // block has no word yet or the id is not in a plain block (a table cell lays out apart).
-  int inlineAnchorWordIndex() const;
-  // Records the id of a <span>, within MAX_SPAN_ANCHORS_PER_CHAPTER and never counted against the
-  // general cap: see the definition.
-  void recordSpanAnchor(const std::string& id);
-  // Span ids taken so far (recordSpanAnchor). The general cap is checked against anchorCount less
-  // these, so a chapter whose spans fill their budget keeps every slot it had for the rest.
-  uint16_t spanAnchorCount_ = 0;
+  static constexpr uint16_t kNoImage = 0;
+  static constexpr uint16_t kNextLine = UINT16_MAX;  // no picture, but the next line, which has no text of the chapter
+  // As many as the pictures a paragraph holds back. Past it the first goes by the text it stands in.
+  static constexpr size_t kMaxWaitingMarks = 16;
+  std::vector<WaitingMark> waitingMarks_;
+  void addMark(std::string label, std::string id, AfterBlock afterBlock = AfterBlock::WhatComes,
+               uint16_t page = PlaceMark::kPageOfOffset);
+  // Records an element's id, within the bounds of its kind (MAX_ANCHORS_PER_CHAPTER, MAX_SPAN_ANCHORS_PER_CHAPTER).
+  void takeId(const char* name, const std::string& id, bool atTocAnchor);
+  // Whether the block or cell in progress has text before the parse's place.
+  bool textBeforeInBlock() const;
+  void placeMarksAtText(const char* s, int len, uint32_t offset, bool source);
+  // The marks before a picture that is placed later, in its line or its row.
+  void holdMarksForImage(uint16_t image);
+  // `image` is about to be placed on the page in hand: kNoImage where it is placed as it is read. A line comes with its
+  // place: the cells of a row are laid out one after the other when all of them have been read.
+  void placeMarksAtImage(uint16_t image, uint32_t offset = UINT32_MAX);
+  // The block's lines or pictures are all placed: see AfterBlock.
+  void settleMarksAfterBlock();
+  // The same for a table's cell, or a paragraph of one that is laid out so. Its lines come later: its last text stands
+  // for the last of them.
+  void settleMarksOfCell();
+  uint32_t cellTextStart_ = 0;  // where the text of that cell or paragraph starts
+  void writePlacedMarks();
+  void writeMark(const PlaceMark& mark);
+  std::string markSpillPath_;
+  FsFile markSpill_;
+  std::optional<serialization::BufferedFileWriter> markWriter_;  // behind the file it writes to
+  uint32_t marksWritten_ = 0;
+  uint16_t pageLabelCount_ = 0;
+  uint16_t idCount_ = 0;
+  // Of the two bounds of takeId(): a chapter whose spans fill theirs keeps every place it had for the rest.
+  uint16_t idsTaken_ = 0;
+  uint16_t spanIdsTaken_ = 0;
+  bool marksLost_ = false;  // the card refused one: the chapter goes without
+  bool idsLost_ = false;    // there were ids among them
+  void loseMarks();
+  // How far lookupAnchorInActiveBuild has read the marks for the id it is asked for.
+  std::string searchedId_;
+  uint32_t searchedTo_ = 0;
+  uint32_t marksSearched_ = 0;
 
-  std::string anchorSpillPath;
-  FsFile anchorSpillFile;
-  std::optional<serialization::BufferedFileWriter> anchorSpillWriter;
-  uint16_t anchorCount = 0;
-  // How far lookupAnchorInActiveBuild has read the spill for the id it is asked for.
-  std::string anchorSearchId_;
-  uint32_t anchorSearchAt_ = 0;
-  uint16_t anchorsSearched_ = 0;
-  // Latched when a spill write or flush failed. The spill is then a truncated record stream that
-  // cannot be trusted, so the map is abandoned rather than half-written -- and this stops the
-  // resident fallback from picking up the remaining anchors and producing a map that silently
-  // begins in the middle of the chapter.
-  bool anchorSpillFailed = false;
-  // Appends one anchor, to the spill file when it is open and to anchorData otherwise.
-  void recordAnchor(std::string id, uint16_t page);
-  // How many anchors this chapter may still record: the spilled cap when the spill is open, the
-  // much smaller resident one when it is not. Defined in the .cpp beside the two constants.
-  size_t anchorLimit() const;
-  // The ids that wait for the next block (or table row) to start, once the block before it is laid out, packed
-  // "id\0id\0...". Several often stand in a row: <section id="c3"><h2 id="t3">, a page marker between the two. With
-  // room for one, the last was kept, and a contents entry that named another opened the file's first page.
-  std::string pendingAnchors_;
-  bool pendingTocAnchor_ = false;  // one of them starts a chapter
-  void addPendingAnchor(const std::string& id);
-  // Queues them for the next line placed, behind the page break a chapter's start takes.
-  void queuePendingAnchors();
-  // What comes next is no block but text or a picture straight in the body or a section, which the ids then name. Text
-  // converted line by line has its chapters start so: "...<br/><a name="c3"></a>Chapter 3<br/>...". Waiting for the
-  // next block, they named the line after the title, and the break came there.
-  void queuePendingAnchorsHere();
-  // Hands each to `take`; none waits afterwards.
-  template <typename Take>
-  void takePendingAnchors(const Take take) {
-    std::string ids;
-    ids.swap(pendingAnchors_);  // the memory goes with it
-    pendingTocAnchor_ = false;
-    for (size_t at = 0; at < ids.size();) {
-      std::string id = ids.substr(at, ids.find('\0', at) - at);
-      at += id.size() + 1;
-      take(std::move(id));
-    }
-  }
+  // An element that starts a chapter has opened, and the page break it takes waits for the block before it to be laid
+  // out: for the next block, or the table's row.
+  bool pendingTocAnchor_ = false;
+  void breakAtPendingTocAnchor();
+  // What comes next is no block but text or a picture straight in the body or a section, which is the chapter's start
+  // then. Text converted line by line has its chapters start so: "...<br/><a name="c3"></a>Chapter 3<br/>...". Waiting
+  // for the next block, the break came after the title.
+  void breakAtPendingTocAnchorHere();
   // The spine's TOC anchors, packed "id\0id\0...", owned by whoever built the parser (Section: the build arena or a
   // heap block, both outliving the parser). Empty when the spine has none.
   std::string_view tocAnchorPool;
   // False for a book whose headings share pages (Epub::tocAnchorsStartPages): the pool then only tells where they are.
   bool tocAnchorsStartPages_ = true;
-  // The page each of them starts on, by its place in the pool, kNoTocStart until the parse has come to it. The pool's
-  // owner has it, in the pool's block.
-  std::span<uint16_t> tocStarts_;
+  // Where each of them starts, by its place in the pool, kNoTocStart until the parse has come to it. The pool's owner
+  // has it, in the pool's block.
+  std::span<uint32_t> tocStarts_;
   // Calls fn(place) for each of them that is `id`, until it returns false: a part and its first chapter can name the
   // same one. Walks the pool.
   template <typename Fn>
@@ -1186,13 +1167,6 @@ class ChapterHtmlSlimParser final : public Print {
   // usual form of older books. The chapter starts with this block, not with the next one: that put the heading on the
   // page before, and the jump on the text under it.
   void placeTocAnchorInBlock(const std::string& id);
-  // One was queued behind the word in progress, for the word after it. Text that goes on without a space is the same
-  // word ("chap<a id="c3"></a>ter"), and the place is inside it.
-  bool placeBehindPartWord_ = false;
-  void takePlaceIntoPartWord();
-  // The block's lines or pictures are all placed: a place that waits for a word it does not have goes on to what comes
-  // next, or names the page they reached (AfterBlock).
-  void settleAnchorsAfterBlock();
   // The links of the block just laid out that no line took go to the current page.
   void placeLeftoverFootnotes();
 
@@ -1203,37 +1177,6 @@ class ChapterHtmlSlimParser final : public Print {
   // same element also carries an inline pagebreak attribute.
   ChapterPageList pageList_;
   bool topOfFilePageLabelEmitted = false;  // pageList_.startLabel()
-
-  // The marks of printed pages, their numbers and ids: written to a file as they come, for a chapter that is the whole
-  // book has one for each printed page. The file is made at the first.
-  std::string pageLabelSpillPath_;
-  FsFile pageLabelSpill_;
-  uint16_t pageLabelCount_ = 0;
-  uint16_t printedPageIdCount_ = 0;
-  bool pageLabelsLost_ = false;  // the card refused one: the chapter goes without
-  void losePageLabels();
-  // A printed page starts with what is shown behind its mark. So the mark waits for it: for text, which says where in
-  // the chapter it stands, past any the book hides (the number itself, as a rule), or for a picture, which says on
-  // which page. In the text's order, and written in it.
-  struct WaitingMark {
-    PrintedPageMark mark;
-    uint16_t image = kNoImage;  // the picture that is to follow it (nextImageId())
-    bool placed = false;
-  };
-  static constexpr uint16_t kNoImage = 0;
-  // As many as the pictures a paragraph holds back. Past it the first goes by the text it stands in.
-  static constexpr size_t kMaxWaitingMarks = 16;
-  std::vector<WaitingMark> waitingMarks_;
-  void addPrintedPage(std::string label, std::string id);
-  void placeMarksAtText(const char* s, int len, uint32_t offset, bool source);
-  // The marks before a picture that is placed later, in its line or its row.
-  void holdMarksForImage(uint16_t image);
-  // `image` is about to be placed on the page in hand: kNoImage where it is placed as it is read.
-  void placeMarksAtImage(uint16_t image);
-  void writePlacedMarks();
-  void writeMark(const PrintedPageMark& mark);
-  // lookupAnchorInActiveBuild() for the id of a mark.
-  bool lookupPrintedPageInActiveBuild(const std::string& id, uint16_t& page);
 
   // Paragraph index tracking for XPath-to-page lookup table.
   // Counts <p> sibling indices (1-based, matching XPath convention) during page building.
@@ -2047,45 +1990,37 @@ class ChapterHtmlSlimParser final : public Print {
   ParsedText::LineProcessResult addLineToPage(std::unique_ptr<TextBlock> line, bool lineEndsWithHyphenatedWord,
                                               bool suppressHyphenationRetry, uint32_t lineVisibleOffset,
                                               uint32_t lineNextOffset, uint32_t lineTokenCount);
-  // Anchors reach the section cache through the spill file, not through this vector: see
-  // setAnchorSpillPath. Non-empty only when the spill could not be opened, in which case these
-  // are all the anchors there are and the finalizer writes them itself.
-  const std::vector<std::pair<std::string, uint16_t>>& getAnchors() const { return anchorData; }
-  // Mid-build lookup of an anchor this parse has already recorded: the spill's buffered tail is
-  // flushed and the file scanned through a read handle (or the resident fallback vector when
-  // there is no spill). False while the anchor has not been reached -- the caller asks again
-  // after the next slice. This is what lets a chapter-list jump (a TOC entry with a fragment) or
-  // a link into an unbuilt spine show its page as soon as it exists, instead of waiting for the
-  // whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
+  // Mid-build lookup of an anchor this parse has already recorded: the marks' buffered tail is
+  // flushed and the file scanned through a read handle. False while the anchor has not been
+  // reached, or its text is not laid out yet -- the caller asks again after the next slice. The page
+  // may be the one in hand, which is not finished. This is what lets a
+  // chapter-list jump (a TOC entry with a fragment) or a link into an unbuilt spine show its page as soon as it exists,
+  // instead of waiting for the whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
   // 50 ms).
   bool lookupAnchorInActiveBuild(const std::string& id, uint16_t& page);
-  // Before the parse: where it keeps the page each TOC anchor starts on, one for each in the pool, all kNoTocStart.
-  static constexpr uint16_t kNoTocStart = UINT16_MAX;
-  void setTocStarts(const std::span<uint16_t> starts) { tocStarts_ = starts; }
+  // Before the parse: where it keeps the start of each TOC anchor, one for each in the pool, all kNoTocStart: the place
+  // in the chapter's text (PlaceMark::offset), or the page behind kTocStartIsPage.
+  static constexpr uint32_t kNoTocStart = UINT32_MAX;
+  static constexpr uint32_t kTocStartIsPage = 0x80000000u;
+  void setTocStarts(const std::span<uint32_t> starts) { tocStarts_ = starts; }
   // The last of the spine's TOC anchors to start on `page` or before it, by its place among them (the TOC's order).
   // nullopt when none of those recorded so far does.
   std::optional<uint16_t> lastTocAnchorUpTo(uint16_t page) const;
   // Before the parse: whether a TOC anchor starts a page (the default), or is an anchor like any other.
   void setTocAnchorsStartPages(const bool startPages) { tocAnchorsStartPages_ = startPages; }
-  // Total anchors recorded, spilled and resident together. This is the count the section
-  // cache's anchor map is written with.
-  uint16_t getAnchorCount() const { return anchorCount; }
-  // The card refused a part of the spill: the count is 0 or what came after, and the ids are gone.
-  bool anchorsLost() const { return anchorSpillFailed; }
-  // Where to stream anchors as they are found. Must be set before setup(); an empty path (or a
-  // file that will not open) falls the parser back to holding them in `anchorData`.
+  // The ids recorded. This is the count the section cache's anchor map is written with.
+  uint16_t getAnchorCount() const { return idCount_; }
+  uint16_t pageLabelCount() const { return pageLabelCount_; }
+  // The card refused a part of the marks: both counts are 0. Whether there were ids among them.
+  bool anchorsLost() const { return idsLost_; }
+  // Where the marks go while the chapter is laid out, before setup(). The file is there only where hasMarkSpill(), and
+  // whole after the parse. Without a path none are recorded.
   //
-  // Anchors are append-only during the parse and read exactly once at the end, in document
-  // order, so nothing needs them resident -- and holding them was the single largest
-  // chapter-scaled allocation in the build. A 549-anchor chapter (an ordinary endnotes
-  // document) grew this vector to a 1024-entry capacity: 28.7 KB held for the whole parse,
-  // reached through a 43 KB contiguous peak while the doubling had both blocks live. That is
-  // more than the entire ~20 KB the build's heap gates budget for the parse working set, and a
-  // plain push_back has no way to fail softly -- under -fno-exceptions it aborts.
-  //
-  // Streaming makes the cost O(1) in the number of anchors. The bytes written here are exactly
-  // the section cache's anchor-map encoding, so the finalizer copies them in verbatim.
-  void setAnchorSpillPath(std::string path) { anchorSpillPath = std::move(path); }
+  // They are read once at the end, in the text's order, so nothing needs them in memory. Held there, the ids alone were
+  // the largest allocation of a build that grew with the chapter: an ordinary endnotes document of 549 took 28.7 KB for
+  // the whole parse, by way of a 43 KB block while the vector doubled.
+  void setMarkSpillPath(std::string path) { markSpillPath_ = std::move(path); }
+  bool hasMarkSpill() const { return marksWritten_ > 0 || marksLost_; }
   // The build's arena, when the caller has one worth the space (the borrowed secondary
   // framebuffer): setup() places the SAX parser's ~10 KB state in it instead of the heap. A
   // background build runs with ~46 KB of heap, and this state plus the build's other
@@ -2110,14 +2045,6 @@ class ChapterHtmlSlimParser final : public Print {
     // The line images' records, once a paragraph has placed them all: a book with none never grew them.
     if (pendingLineImages_.empty()) std::vector<PendingLineImage>().swap(pendingLineImages_);
   }
-  const std::string& getAnchorSpillPath() const { return anchorSpillPath; }
-  // Where the marks of printed pages go while the chapter is laid out (PrintedPageMark). The file is there only where
-  // hasPageLabelSpill(), and whole after the parse. Without a path none are recorded.
-  void setPageLabelSpillPath(std::string path) { pageLabelSpillPath_ = std::move(path); }
-  uint16_t pageLabelCount() const { return pageLabelCount_; }
-  // The marks with an id, which getAnchorCount() leaves out.
-  uint16_t printedPageIdCount() const { return printedPageIdCount_; }
-  bool hasPageLabelSpill() const { return pageLabelCount_ > 0 || printedPageIdCount_ > 0 || pageLabelsLost_; }
   // The page `offset` falls on, once a later page starts past it: until then a page still to come may hold it.
   bool lookupVisibleOffsetInActiveBuild(uint32_t offset, uint16_t& page) const;
   // The other way round: where `page` starts. False for a page not laid out yet, or still without its first element.

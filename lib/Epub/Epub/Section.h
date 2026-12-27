@@ -250,18 +250,12 @@ class Section {
   // spine alone (NOT on render properties), so it is reused across settings changes and rebuilds
   // to skip ZIP inflation. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin.
   std::string getSectionHtmlCachePath() const;
-  // Path of the per-build anchor spill: where the parser streams the anchor map as it finds it,
-  // instead of holding every anchor in RAM until finalize. See
-  // ChapterHtmlSlimParser::setAnchorSpillPath for why.
-  std::string getAnchorSpillPath() const;
-  // The same for the marks of printed pages (ChapterHtmlSlimParser::setPageLabelSpillPath).
-  std::string getPageLabelSpillPath() const;
-  // Appends the spill at `spillPath` to the open section file `out`, verbatim.
-  static bool copySpill(serialization::BufferedFileWriter& out, const std::string& spillPath);
-  // Appends the ids or the numbers of the chapter's printed pages, `count` of them, each with the page its mark is on.
-  enum class PrintedPageText : uint8_t { Id, Label };
-  bool copyPrintedPages(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor,
-                        PrintedPageText what, uint16_t count) const;
+  // Where the parser puts the chapter's ids and printed pages as it finds them, for the length of a build
+  // (ChapterHtmlSlimParser::setMarkSpillPath).
+  std::string getMarkSpillPath() const;
+  // Appends the map of the chapter's ids, or of its printed pages' numbers, each with the page its mark is on.
+  enum class MarkText : uint8_t { Id, Label };
+  bool copyMarks(serialization::BufferedFileWriter& out, const ChapterHtmlSlimParser& visitor, MarkText what) const;
   // Computes the image base path for extract images related to this specific section variant
   // Directory prefix for extracted source images. Content-keyed by the caller (see
   // ChapterHtmlSlimParser), so one extraction serves every layout variant.
