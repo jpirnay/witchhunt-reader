@@ -216,3 +216,16 @@ the book opens at the place before the jump. No saved place is lost, only the ju
   a build under way, as if the reader were in it already.
 - Next step: let `savePlaceInText()` save the target as long as `navTarget` is not resolved, also with a finished
   section.
+
+## The end of a book whose last file cannot be read
+
+Planned for: 2.61. Next no longer finishes a book at a last chapter that could not be laid out (#1453), and a last
+chapter without text counts as an empty one, at which it does. Two rare cases are left. Both found by reading the code.
+
+- **The last file is missing from the book or cannot be unpacked.** That looks like a card error, so Next stays there
+  and the screen after the last page never comes. **Mark as read** ends the book.
+- **The last file holds only a picture without a description, and its markup breaks after it.** Without the memory to
+  read the picture's size, the chapter counts as empty, and Next ends the book although the picture was not shown.
+- Where: `Section::runBuildFinalize()`, where `hasNoText_` is set; `BookEnd::textStillAhead()`.
+- Next step: for the first, a check of its own whether the book holds the file at all. For the second, one more
+  condition where `hasNoText_` is set.
