@@ -129,7 +129,9 @@ class HalStorage {
       if (!exists(path) && (flags & O_CREAT) != 0) put(path, "");
       const auto file = entries.find(key(path));
       if (file == entries.end() || file->second.folder) return {};
-      return HalFile(true, false, &file->second.content, writeBudget);
+      HalFile atItsEnd(true, false, &file->second.content, writeBudget);
+      atItsEnd.seekSet(atItsEnd.fileSize());
+      return atItsEnd;
     }
     const auto it = entries.find(key(path));
     return it == entries.end() ? HalFile() : HalFile(true, it->second.folder);
