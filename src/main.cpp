@@ -1028,9 +1028,10 @@ static void wakeFromSleepEvents(const HalGPIO::WakeVerdict verdict) {
   restartKeepingFlashArea();
 }
 
-// The page on the glass, copied before the sleep's notices go over it and put back once they are done: the Overlay
-// picture and Quick Resume's moon are drawn over what the write buffer holds, so a notice left in it stayed on the
-// panel for the whole sleep. Only for the boards that join from the sleeping screen: they have PSRAM.
+// The page on the glass, copied before the sleep's notices go over it and put back once they are done. The Overlay
+// picture is drawn over the page: a notice left there stayed on the panel for the whole sleep. Quick Resume saves the
+// frame shown before its moon, and the wake painted the notice again (both seen on the Murphy M3, 2026-12-27). Only for
+// the boards that join from the sleeping screen: they have PSRAM.
 class PageUnderNotices {
  public:
   PageUnderNotices() {
