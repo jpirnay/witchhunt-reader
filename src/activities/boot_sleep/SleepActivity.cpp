@@ -794,13 +794,13 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
             // render parameters.
             const auto& shown = record->shown;
             const bool shownChapter = shown && shown->chapterTotal > 0;
-            std::string printedPagePrefix;
+            std::string printedPage;
             if (shown) {
-              if (!shown->printedPage.empty()) printedPagePrefix = shown->printedPage + " ";
+              printedPage = shown->printedPage;
             } else if (const auto label = Section::getPrintedPageLabelFromCache(epub.getCachePath(), currentSpineIndex,
                                                                                 static_cast<uint16_t>(currentPage));
                        label && label->size() <= EpubProgressRecord::kMaxPrintedPage) {
-              printedPagePrefix = *label + " ";
+              printedPage = *label;
             }
 
             const int tocIndex = epub.getTocIndexForSpineIndex(currentSpineIndex);
@@ -812,13 +812,14 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
               char suffix[64];
               snprintf(suffix, sizeof(suffix), tr(STR_OVERLAY_CHAPTER_PAGE_SUFFIX), chapterPage, chapterTotal,
                        bookPercent);
-              info.progressSuffix = printedPagePrefix + suffix;
+              // The translated suffix brings its own space, the printed page has none.
+              info.progressSuffix = (printedPage.empty() ? "" : " " + printedPage) + suffix;
               info.progressText = info.chapterName + info.progressSuffix;
             } else {
               char buf[80];
               snprintf(buf, sizeof(buf), tr(STR_OVERLAY_READING_PROGRESS), (unsigned long)currentPage + 1,
                        (unsigned)pageCount, bookPercent);
-              info.progressText = printedPagePrefix + buf;
+              info.progressText = (printedPage.empty() ? "" : printedPage + " ") + buf;
             }
           } else {
             char buf[64];
