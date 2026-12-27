@@ -1010,6 +1010,8 @@ class PageUnderNotices {
     RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
     memcpy(renderer.getFrameBuffer(), page_.get(), renderer.getBufferSize());
     if (!onGlass) return;
+    // As the notice itself: a clean this page owes stays for the frame that follows.
+    const GfxRenderer::CheckpointHold hold(renderer);
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     // The refresh ended in a swap: this buffer holds the notice again.
     memcpy(renderer.getFrameBuffer(), page_.get(), renderer.getBufferSize());
@@ -1043,7 +1045,9 @@ static bool deliverSleepPluginEvents(const bool isQuickResumeSleep) {
   }
   plugin_events::emit(plugin_events::Event::SleepEnter, vars, count);
   if (WiFi.status() == WL_CONNECTED) {
-    plugin_events::drain(&renderer);
+    // No toasts: the sleep screens that keep the page would keep them with it, and copying the page first as below
+    // needs a second screen buffer's memory, which the C3 does not have with Wi-Fi up.
+    plugin_events::drain(/*renderer=*/nullptr);
     return false;
   }
   if (!sleepEventsWantJoin(/*backOff=*/true)) return false;
@@ -1054,8 +1058,8 @@ static bool deliverSleepPluginEvents(const bool isQuickResumeSleep) {
   GUI.drawPopup(renderer, tr(STR_CONNECTING_SAVED_WIFI));
   const SleepSend sent = joinAndSendSleepEvents(&renderer);
   if (endSleepEventsWatch(sent.woken)) {
-    // The screen left closes as for a sleep (the reader saves its place), with its own restarts held off. A frame an
-    // earlier sleep left would be painted by the wake as if it were this page.
+    // The screen left closes as for a sleep (the reader saves its place), with its own restarts held off. The frame
+    // saved for the wake goes too: no wake from sleep follows, and a later one must not paint an old page.
     deepSleepInProgress = true;
     activityManager.closeForRestart();
     if (Storage.exists(SLEEP_FRAME_FILE)) Storage.remove(SLEEP_FRAME_FILE);

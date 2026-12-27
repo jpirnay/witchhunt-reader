@@ -433,8 +433,8 @@ an hour, or every 10th sleep where the clock did not keep time through the sleep
 (an X4 with Clock off wakes on the time saved before it), until a join succeeds or
 the reader is online on any network (any drain), and the next wake shows one
 notice naming the network. At most 4 events go per drain. A `toast` shows as a popup after its
-request succeeded. The subscriptions are read at boot and reloaded whenever a
-File Transfer session ends without a restart (as on ESP32-S3 boards).
+request succeeded, but not at a sleep that finds Wi-Fi already up. The subscriptions are read at
+boot and reloaded whenever a File Transfer session ends without a restart (as on ESP32-S3 boards).
 
 **X3 and X4.** With two framebuffers allocated, joining Wi-Fi leaves the C3 too
 little for TLS (`HalCapabilities::sendsSleepEventsFromCleanBoot`). There the
