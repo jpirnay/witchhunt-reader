@@ -185,7 +185,8 @@ class FileBrowserModel {
   [[nodiscard]] const LibraryIndexReader& index() const { return bookIndex; }
   // Set when the list ends before what there is to list: how many entries it ends after. A search was stopped, or the
   // card did not take all it found; a folder without an index was listed only as far as the heap had room; or the book
-  // index left books out, and then the count is the index's books, not New's or Authors' rows.
+  // index left books out, and then the count is the index's books, not New's or Authors' rows; in an opened author's
+  // list, that author's books.
   [[nodiscard]] std::optional<size_t> cutOffAt() const;
   // A card-wide search found books and the card took none of them: not the same as finding none.
   [[nodiscard]] bool resultsLost() const { return deepSearch && deepResults.cut() && deepResults.size() == 0; }

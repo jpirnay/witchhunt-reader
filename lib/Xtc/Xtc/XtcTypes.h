@@ -96,8 +96,9 @@ struct PageInfo {
   uint8_t padding;   // Alignment padding
 };  // 20 bytes total
 
+// One entry of the chapter table, its pages 0-based.
 struct ChapterInfo {
-  std::string name;
+  char name[81];  // 80 bytes in the file, NUL-terminated only when shorter
   uint16_t startPage;
   uint16_t endPage;
 };

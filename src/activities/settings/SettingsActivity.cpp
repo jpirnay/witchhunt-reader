@@ -278,9 +278,8 @@ void SettingsActivity::onExit() {
 }
 
 void SettingsActivity::onTabSelected(const int slot) {
-  // The render task may be drawing the tab before: its rows and their count change together, or it reads past the end
-  // of the shorter list.
-  RenderLock lock(*this);
+  // Under the render lock (enterTab): the rows and their count change together, or a frame of the tab before reads past
+  // the end of the shorter list.
   enterCategory(slot);
 }
 

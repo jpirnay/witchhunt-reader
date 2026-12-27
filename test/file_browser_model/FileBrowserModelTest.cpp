@@ -902,11 +902,15 @@ TEST_F(FileBrowserModelTest, NewAndAuthorsSayWhenTheIndexLeftBooksOut) {
     header.version = library::VERSION;
     header.flags = flags;
     header.bookCount = 2;
-    header.recordsOff = header.newOff = header.authorsOff = header.authorBooksOff = header.blobOff = sizeof(header);
+    header.authorCount = 1;
+    header.recordsOff = header.newOff = header.authorBooksOff = header.blobOff = sizeof(header);
+    header.authorsOff = sizeof(header) + header.bookCount * sizeof(library::BookRecord);
+    const library::AuthorRecord author{.hash = 1, .nameOff = 0, .firstBook = 0, .count = 1};
     fs::create_directories(library::DIR);
     std::ofstream out(library::INDEX_PATH, std::ios::binary);
     out.write(reinterpret_cast<const char*>(&header), sizeof(header));
     out << std::string(header.bookCount * sizeof(library::BookRecord), '\0');
+    out.write(reinterpret_cast<const char*>(&author), sizeof(author));
   };
   for (const auto mode : {FileBrowserModel::Mode::Added, FileBrowserModel::Mode::Authors}) {
     FileBrowserModel model(mode);
@@ -914,11 +918,24 @@ TEST_F(FileBrowserModelTest, NewAndAuthorsSayWhenTheIndexLeftBooksOut) {
     model.load();
     EXPECT_TRUE(model.index().isOpen());
     EXPECT_FALSE(model.cutOffAt().has_value());
+    const bool authors = mode == FileBrowserModel::Mode::Authors;
+    if (authors) {
+      ASSERT_TRUE(model.openAuthor(0));
+      EXPECT_FALSE(model.cutOffAt().has_value());
+      model.closeAuthor();
+    }
 
     model.releaseIndex();
     writeIndex(library::FLAG_PARTIAL);
     model.load();
     EXPECT_EQ(model.cutOffAt(), 2u);
+    if (authors) {
+      ASSERT_TRUE(model.openAuthor(0));
+      ASSERT_EQ(model.entryCount(), 1u);
+      EXPECT_EQ(model.cutOffAt(), 1u) << "one of the books left out may be this author's";
+      model.closeAuthor();
+      EXPECT_EQ(model.cutOffAt(), 2u);
+    }
     model.releaseIndex();
   }
 }

@@ -3,27 +3,21 @@
 #include <Bitmap.h>
 #include <BuildArena.h>
 #include <Epub.h>
-#include <FirmwareFiles.h>
 #include <FreePath.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
-#include <HalSystem.h>  // feedWatchdog()
 #include <I18n.h>
 #include <ImageToBmp.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <SeriesIndex.h>
 #include <SidecarFiles.h>
 #include <Txt.h>
 #include <Xtc.h>
 
 #include <algorithm>
-#include <cstdlib>
 #include <memory>
-#include <optional>
 #include <string>
-#include <vector>
 
 #include "BookRelocation.h"
 #include "KOReaderCredentialStore.h"
@@ -32,19 +26,12 @@
 #include "ReadingSessionTracker.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
+#include "activities/home/BookDetails.h"
 #include "components/CoverGridLayout.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
 namespace {
-std::string extractFolderPath(const std::string& filePath) {
-  const auto lastSlash = filePath.find_last_of('/');
-  if (lastSlash == std::string::npos || lastSlash == 0) {
-    return "/";
-  }
-  return filePath.substr(0, lastSlash);
-}
-
 std::string getFilename(const std::string& filePath) {
   const auto lastSlash = filePath.find_last_of('/');
   if (lastSlash == std::string::npos) {
@@ -128,7 +115,7 @@ struct NextBookMetadata {
   std::string coverPath;
 };
 
-// `scratch` (may be null) backs the cover decoders; see LentCoverScratch.
+// `scratch` (may be null) backs the cover decoders; see LentScratch.
 NextBookMetadata loadNextBookMetadata(const std::string& nextBookPath, BuildArena* scratch) {
   NextBookMetadata metadata;
   if (nextBookPath.empty()) {
@@ -191,18 +178,20 @@ NextBookMetadata loadNextBookMetadata(const std::string& nextBookPath, BuildAren
   return metadata;
 }
 
-// The secondary framebuffer, lent to the cover decoders for one preview load. The reader this screen sits on
-// still holds its fonts, caches and both framebuffers, and without a scratch region the JPEG decoder asks for
-// 40 KB of free heap: on the X3 it found 39,684 B and the next book's cover was skipped. With the region its heap
-// floor is 8 KB. The lend is the one HomeActivity and FileBrowserActivity make: the write buffer is brought up to
-// the frame on the panel and, on the X4, RED RAM seeded with it, which single-buffer fast diff requires. Nothing
-// is drawn from the region, so giving it back cannot fail. Without a secondary buffer to lend (a caller that has
-// it lent already), the decoders use the heap as before.
-class LentCoverScratch {
+// The secondary framebuffer, lent to the cover decoders for one preview load, or to the parse of one book the search
+// for the next one looks into. The reader this screen sits on still holds its fonts, caches and both framebuffers, and
+// without a scratch region the JPEG decoder asks for 40 KB of free heap: on the X3 it found 39,684 B and the next
+// book's cover was skipped. With the region its heap floor is 8 KB. The lend is the one HomeActivity and
+// FileBrowserActivity make: the write buffer is brought up to the frame on the panel and, on the X4, RED RAM seeded
+// with it, which single-buffer fast diff requires. Nothing is drawn from the region, so giving it back cannot fail.
+// Without a secondary buffer to lend (a caller that has it lent already), decoders and parse use the heap as before.
+class LentScratch {
  public:
-  LentCoverScratch(Activity& activity, GfxRenderer& renderer) : activity_(activity), renderer_(renderer) {
-    if (!renderer_.hasSecondaryBuffer()) return;
+  LentScratch(Activity& activity, GfxRenderer& renderer) : activity_(activity), renderer_(renderer) {
+    // Asked under the lock: a pass that is drawing may have the buffer lent for its glyphs, and has given it back by
+    // then. Without it the parse can fail for want of memory, and the search would pass the right book over.
     RenderLock lock(activity_);
+    if (!renderer_.hasSecondaryBuffer()) return;
     renderer_.syncWriteBufferFromDisplayed();
     renderer_.syncRedRamFromFrameBuffer();
     size_t size = 0;
@@ -215,11 +204,11 @@ class LentCoverScratch {
       return;
     }
     renderer_.setSingleBufferFastDiff(true);
-    LOG_INF("FIN", "Lent secondary framebuffer for the next book's cover (%u bytes, free=%lu)",
-            static_cast<unsigned>(size), static_cast<unsigned long>(esp_get_free_heap_size()));
+    LOG_INF("FIN", "Lent secondary framebuffer (%u bytes, free=%lu)", static_cast<unsigned>(size),
+            static_cast<unsigned long>(esp_get_free_heap_size()));
   }
 
-  ~LentCoverScratch() {
+  ~LentScratch() {
     if (!arena_) return;
     RenderLock lock(activity_);
     arena_.reset();
@@ -228,8 +217,8 @@ class LentCoverScratch {
     LOG_INF("FIN", "Returned secondary framebuffer (free=%lu)", static_cast<unsigned long>(esp_get_free_heap_size()));
   }
 
-  LentCoverScratch(const LentCoverScratch&) = delete;
-  LentCoverScratch& operator=(const LentCoverScratch&) = delete;
+  LentScratch(const LentScratch&) = delete;
+  LentScratch& operator=(const LentScratch&) = delete;
 
   BuildArena* arena() const { return arena_.get(); }
 
@@ -238,193 +227,6 @@ class LentCoverScratch {
   GfxRenderer& renderer_;
   std::unique_ptr<BuildArena> arena_;
 };
-
-bool isSupportedBookFile(const std::string& fileName) {
-  return FsHelpers::hasEpubExtension(fileName) || FsHelpers::hasXtcExtension(fileName) ||
-         FsHelpers::hasTextBookExtension(fileName);
-}
-
-bool caseInsensitiveEqual(const std::string& left, const std::string& right) {
-  if (left.size() != right.size()) return false;
-  for (size_t i = 0; i < left.size(); ++i) {
-    if (std::tolower(static_cast<unsigned char>(left[i])) != std::tolower(static_cast<unsigned char>(right[i]))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool naturalLess(const std::string& str1, const std::string& str2) {
-  const char* s1 = str1.c_str();
-  const char* s2 = str2.c_str();
-  while (*s1 && *s2) {
-    if (std::isdigit(static_cast<unsigned char>(*s1)) && std::isdigit(static_cast<unsigned char>(*s2))) {
-      while (*s1 == '0') s1++;
-      while (*s2 == '0') s2++;
-      int len1 = 0;
-      int len2 = 0;
-      while (std::isdigit(static_cast<unsigned char>(s1[len1]))) len1++;
-      while (std::isdigit(static_cast<unsigned char>(s2[len2]))) len2++;
-      if (len1 != len2) return len1 < len2;
-      for (int i = 0; i < len1; ++i) {
-        if (s1[i] != s2[i]) return s1[i] < s2[i];
-      }
-      s1 += len1;
-      s2 += len2;
-    } else {
-      const char c1 = std::tolower(static_cast<unsigned char>(*s1));
-      const char c2 = std::tolower(static_cast<unsigned char>(*s2));
-      if (c1 != c2) return c1 < c2;
-      s1++;
-      s2++;
-    }
-  }
-  return *s1 == '\0' && *s2 != '\0';
-}
-
-std::optional<SeriesIndex> parseSeriesIndex(const std::string& rawIndex) {
-  return SeriesIndex::parse(rawIndex.c_str());
-}
-
-std::string pathWithFilename(const std::string& directory, const std::string& fileName) {
-  if (directory.empty() || directory == "/") {
-    return std::string("/") + fileName;
-  }
-  return directory + "/" + fileName;
-}
-
-// Finds the next book in the series: the candidate whose series index is the SMALLEST one still
-// greater than the current book's.
-//
-// Streams the directory and keeps only the running best — one path string of state, no file list, no
-// sort. That matters more than it looks: this runs inside the reader with the secondary framebuffer
-// restored (~10.7 KB largest contiguous block, measured on X4), so materialising and sorting a vector
-// of every filename was the single largest allocation on the path. Streaming makes peak memory O(1)
-// in the folder size, which removed the need for a heap gate and a listing cap.
-//
-// Exhaustive over the folder, deliberately and without a candidate cap. Two earlier revisions tried
-// to bound the work and both were silently WRONG rather than merely incomplete:
-//   - skipping everything before the current file in sorted order breaks whenever filenames disagree
-//     with series numbering;
-//   - stopping after the first N entries breaks too, because directory order is filesystem order, so
-//     "the first N" is arbitrary — in a 30-book folder the real sequel can sit at position 25 and
-//     never be examined. That fails precisely on the large series folders this feature is for.
-// Exhaustive is affordable because each candidate is a metadata-only parse (~300 ms) rather than the
-// full load (~2 s) this used to do — see Epub::loadForMetadata(). A very large folder still costs
-// real time; the answer to that is moving the scan off the main loop, not truncating it into a wrong
-// answer. The watchdog feed below keeps a long scan from rebooting the device.
-std::string findSeriesSequel(const std::string& directory, const std::string& currentFilename,
-                             const std::string& currentSeries, const std::string& currentSeriesIndex) {
-  const auto currentIndex = parseSeriesIndex(currentSeriesIndex);
-  if (!currentIndex.has_value() || currentSeries.empty()) {
-    return {};
-  }
-
-  auto root = Storage.open(directory.c_str());
-  if (!root || !root.isDirectory()) {
-    if (root) root.close();
-    return {};
-  }
-
-  std::string bestPath;
-  std::optional<SeriesIndex> bestIndex;
-  size_t examined = 0;
-
-  root.rewindDirectory();
-  char name[512];
-  for (auto file = root.openNextFile(); file; file = root.openNextFile()) {
-    file.getName(name, sizeof(name));
-    const bool isDir = file.isDirectory();
-    file.close();
-    if (isDir) continue;
-
-    const std::string fileName = name;
-    if (fileName.empty() || fileName[0] == '.' || !FsHelpers::hasEpubExtension(fileName) ||
-        FirmwareFiles::isEntry(directory, fileName, /*isDir=*/false)) {
-      continue;
-    }
-    // The current book is in this directory too; skip it rather than spending a parse on a book that
-    // can never be its own sequel.
-    if (fileName == currentFilename) {
-      continue;
-    }
-
-    ++examined;
-
-    // The scan runs synchronously in the main loop, so it blocks input and the idle task throughout,
-    // and it is unbounded in the folder size. Each candidate is a ZIP open + OPF parse, so a big
-    // folder is many seconds — feed the watchdog and let other tasks run between candidates. The
-    // pre-fix scan full-loaded every EPUB (~2 s each) with no yield at all, the suspected cause of
-    // the issue #104 reboot.
-    HalSystem::feedWatchdog();
-    yield();
-
-    const std::string candidatePath = pathWithFilename(directory, fileName);
-    Epub epub(candidatePath, "/.crosspoint");
-    epub.setSyntheticTocFallbackEnabled(SETTINGS.syntheticTocFallback != 0);
-    // Metadata-only: no spine/TOC book.bin build, no manifest index, no CSS parse.
-    if (!epub.loadForMetadata()) {
-      continue;
-    }
-    if (!caseInsensitiveEqual(epub.getSeries(), currentSeries)) {
-      continue;
-    }
-    const auto candidateIndex = parseSeriesIndex(epub.getSeriesIndex());
-    if (!candidateIndex.has_value() || candidateIndex.value() <= currentIndex.value()) {
-      continue;
-    }
-    if (!bestIndex || candidateIndex.value() < *bestIndex) {
-      bestIndex = candidateIndex.value();
-      bestPath = candidatePath;
-    }
-  }
-  root.close();
-
-  LOG_DBG("FIN", "Series-sequel scan: examined %zu candidate(s), next=%s", examined,
-          bestPath.empty() ? "(none)" : bestPath.c_str());
-  return bestPath;
-}
-
-// Finds the book immediately after currentFilename in natural filename order — i.e. the SMALLEST
-// filename still greater than the current one.
-//
-// Like findSeriesSequel, this streams the directory keeping only the running best rather than listing
-// and sorting every entry, so peak memory is two short strings regardless of folder size. Opens no
-// files at all: filenames alone decide the answer.
-std::string findNextAlphabeticalBook(const std::string& directory, const std::string& currentFilename) {
-  auto root = Storage.open(directory.c_str());
-  if (!root || !root.isDirectory()) {
-    if (root) root.close();
-    return {};
-  }
-
-  std::string best;
-  root.rewindDirectory();
-  char name[512];
-  for (auto file = root.openNextFile(); file; file = root.openNextFile()) {
-    file.getName(name, sizeof(name));
-    const bool isDir = file.isDirectory();
-    file.close();
-    if (isDir) continue;
-
-    const std::string fileName = name;
-    if (fileName.empty() || fileName[0] == '.' || !isSupportedBookFile(fileName) ||
-        FirmwareFiles::isEntry(directory, fileName, /*isDir=*/false)) {
-      continue;
-    }
-    // Strictly after the current book, and the earliest such name seen so far.
-    if (!naturalLess(currentFilename, fileName)) {
-      continue;
-    }
-    if (best.empty() || naturalLess(fileName, best)) {
-      best = fileName;
-    }
-  }
-  root.close();
-
-  if (best.empty()) return {};
-  return pathWithFilename(directory, best);
-}
 
 bool pathIsInCompleted(const std::string& bookPath) {
   return bookPath.rfind("/COMPLETED/", 0) == 0 || bookPath == "/COMPLETED";
@@ -438,21 +240,6 @@ std::string buildCompletedTargetPath(const std::string& currentBookPath) {
 }  // namespace
 
 namespace BookFinished {
-
-std::string findNextBookInDirectory(const std::string& currentBookPath, const std::string& currentBookSeries,
-                                    const std::string& currentBookSeriesIndex) {
-  const std::string directory = extractFolderPath(currentBookPath);
-  const std::string currentFilename = getFilename(currentBookPath);
-
-  if (!currentBookSeries.empty() && !currentBookSeriesIndex.empty()) {
-    const std::string sequel = findSeriesSequel(directory, currentFilename, currentBookSeries, currentBookSeriesIndex);
-    if (!sequel.empty() && sequel != currentBookPath) {
-      return sequel;
-    }
-  }
-
-  return findNextAlphabeticalBook(directory, currentFilename);
-}
 
 bool moveFinishedBookToCompleted(const std::string& currentBookPath, std::string& outMovedPath,
                                  const bool openInReader) {
@@ -515,13 +302,12 @@ void launchFinishedBookFlow(Activity& host, GfxRenderer& renderer, MappedInputMa
                             bool (*onSyncToKOReader)(void*, const std::string&, KOReaderSyncPostAction,
                                                      const std::string&),
                             void* onSyncToKOReaderCtx) {
-  const std::string nextBookPath = findNextBookInDirectory(bookPath, series, seriesIndex);
   const bool koReaderSyncAvailable = onSyncToKOReader != nullptr && KOREADER_STORE.hasCredentials();
   Activity* hostPtr = &host;
   host.startActivityForResult(
-      std::make_unique<FinishedBookActivity>(renderer, mappedInput, bookPath, nextBookPath, author,
+      std::make_unique<FinishedBookActivity>(renderer, mappedInput, bookPath, series, seriesIndex, author,
                                              koReaderSyncAvailable),
-      [hostPtr, bookPath, nextBookPath, author, onMenuClosed, onMenuClosedCtx, onSyncToKOReader,
+      [hostPtr, bookPath, author, onMenuClosed, onMenuClosedCtx, onSyncToKOReader,
        onSyncToKOReaderCtx](const ActivityResult& result) {
         if (onMenuClosed) {
           onMenuClosed(onMenuClosedCtx);
@@ -533,12 +319,10 @@ void launchFinishedBookFlow(Activity& host, GfxRenderer& renderer, MappedInputMa
         // User confirmed they're done with this book — credit a finish to the
         // in-flight session before any tear-down side effects.
         globalReadingSessionTracker().markFinished();
-        const auto& menuResult = std::get<MenuResult>(result.data);
-        const bool goHome = menuResult.action == static_cast<int>(FinishedBookAction::GoHome);
-        const bool openNext =
-            menuResult.action == static_cast<int>(FinishedBookAction::OpenNextBook) && !nextBookPath.empty();
-        const bool searchOpds =
-            menuResult.action == static_cast<int>(FinishedBookAction::SearchOpdsForAuthor) && !author.empty();
+        const auto& [action, nextBookPath] = std::get<FinishedBookResult>(result.data);
+        const bool goHome = action == FinishedBookAction::GoHome;
+        const bool openNext = action == FinishedBookAction::OpenNextBook && !nextBookPath.empty();
+        const bool searchOpds = action == FinishedBookAction::SearchOpdsForAuthor && !author.empty();
         if (!goHome && !openNext && !searchOpds) {
           hostPtr->requestUpdate();
           return;
@@ -584,17 +368,27 @@ void launchFinishedBookFlow(Activity& host, GfxRenderer& renderer, MappedInputMa
 namespace fui = freeink::ui;
 
 FinishedBookActivity::FinishedBookActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                                           std::string currentBookPath, std::string nextBookPath,
-                                           std::string currentBookAuthor, bool koReaderSyncAvailable)
+                                           std::string currentBookPath, std::string series,
+                                           const std::string& seriesIndex, std::string currentBookAuthor,
+                                           bool koReaderSyncAvailable)
     : UiListActivity("FinishedBook", renderer, mappedInput),
       currentBookPath_(std::move(currentBookPath)),
-      nextBookPath_(std::move(nextBookPath)),
       currentBookAuthor_(std::move(currentBookAuthor)),
-      nextBookAvailable_(!nextBookPath_.empty()),
-      nextBookMetadataLoaded_(nextBookPath_.empty()),
+      nextBookTitle_(tr(STR_SEARCHING)),
       koReaderSyncAvailable_(koReaderSyncAvailable) {
-  // Until the preview has loaded, the next-book row names the file.
-  if (nextBookAvailable_) nextBookTitle_ = getFilename(nextBookPath_);
+  search_.emplace(
+      currentBookPath_, std::move(series), seriesIndex,
+      NextBookSearch::Details{&FinishedBookActivity::recordedDetails, &FinishedBookActivity::parseDetails, this});
+}
+
+bool FinishedBookActivity::recordedDetails(void*, const std::string& path, const uint32_t size, BookDetails& out) {
+  return BookDetailsLookup::cached(path, size, out);
+}
+
+bool FinishedBookActivity::parseDetails(void* ctx, const std::string& path, const uint32_t size, BookDetails& out) {
+  auto& self = *static_cast<FinishedBookActivity*>(ctx);
+  const LentScratch scratch(self, self.renderer);
+  return BookDetailsLookup::parse(path, size, out, scratch.arena());
 }
 
 void FinishedBookActivity::onEnter() {
@@ -602,8 +396,9 @@ void FinishedBookActivity::onEnter() {
   UiListActivity::onEnter();
 }
 
-// The rows that apply, in display order. None of the conditions changes while the screen is open,
-// so this runs once, in onEnter(), before the first render; it allocates only the OPDS label.
+// The rows that apply, in display order. Of the conditions only nextBookAvailable_ changes while the screen is open:
+// this runs in onEnter(), before the first render, and again when the search found no next book. It allocates only the
+// OPDS label.
 void FinishedBookActivity::rebuildRows() {
   int count = 0;
   actions_[count++] = Row::GoHome;
@@ -636,7 +431,7 @@ void FinishedBookActivity::provideRow(void* ctx, const uint16_t index, fui::List
     case Row::OpenNext:
       // The panel above shows the next book's author, series and cover; the row names the book.
       item.label = self->nextBookTitle_.empty() ? tr(STR_OPEN_NEXT_BOOK) : self->nextBookTitle_.c_str();
-      item.value = tr(STR_OPEN);
+      if (!self->search_) item.value = tr(STR_OPEN);
       break;
     case Row::SearchOpds:
       item.label = self->opdsLabel_.c_str();
@@ -667,6 +462,7 @@ void FinishedBookActivity::activateIndex(const int index) {
       finishWith(BookFinished::FinishedBookAction::GoHome);
       return;
     case Row::OpenNext:
+      if (search_) return;  // "Searching...": nothing to open yet
       finishWith(BookFinished::FinishedBookAction::OpenNextBook);
       return;
     case Row::SearchOpds:
@@ -694,27 +490,59 @@ void FinishedBookActivity::homeFromList() { onBackButton(); }
 
 void FinishedBookActivity::finishWith(const BookFinished::FinishedBookAction action) {
   app.clearTapFlash();
-  MenuResult menuResult;
-  menuResult.action = static_cast<int>(action);
-  ActivityResult result(menuResult);
-  setResult(std::move(result));
+  setResult(FinishedBookResult{action, nextBookPath_});
   finish();
 }
 
-// The next book's preview is read from SD here, on the loop task, once: an OPF parse and maybe a
-// cover conversion, which nothing interrupts. It starts only on a tick with no press in flight or
-// queued, so it never sits in front of one; presses made during it reach the list on the next tick.
-// Returning false hands the tick to the list as usual.
+// The search for the next book and then its preview read the card here, on the loop task: one step of the search a
+// tick, an OPF parse at most, and the preview once, an OPF parse and maybe a cover conversion, which nothing
+// interrupts. They run only on a tick with no press in flight or queued, so they never sit in front of one; presses
+// made during them reach the list on the next tick. Returning false hands the tick to the list as usual. Leaving the
+// screen ends the search.
 bool FinishedBookActivity::handleCustomInput() {
-  if (!nextBookMetadataLoaded_ && !buttonEvents.isGestureInFlight()) loadNextBookPreview();
+  if (buttonEvents.isGestureInFlight()) return false;
+  if (search_) {
+    if (!search_->step()) takeSearchResult();
+  } else if (!nextBookMetadataLoaded_) {
+    loadNextBookPreview();
+  }
   return false;
+}
+
+// With a book found, the next tick reads its preview, and the screen is drawn again after that. With none, its panel
+// and its row go, and the selection stays on the row it was on.
+void FinishedBookActivity::takeSearchResult() {
+  const std::string found = search_->found();
+  // A press made during the last step was made on "Searching...", which does nothing. Taken now it would open a book
+  // the reader has not seen, or, with none found, act on the row that comes to stand there: Home, which finishes this
+  // one.
+  buttonEvents.drain();
+  {
+    // The render task reads these.
+    RenderLock lock(*this);
+    search_.reset();
+    if (!found.empty()) {
+      nextBookPath_ = found;
+      nextBookTitle_ = getFilename(found);
+      return;
+    }
+    const Row* const rows = actions_;
+    const int openRow = static_cast<int>(std::find(rows, rows + actionCount_, Row::OpenNext) - rows);
+    const int selected = nav.selected.load();
+    nextBookAvailable_ = false;
+    nextBookMetadataLoaded_ = true;
+    nextBookTitle_.clear();
+    rebuildRows();
+    if (selected >= openRow) nav.requestSelection(selected - 1);  // Home is above it: never below 0
+  }
+  requestUpdate();
 }
 
 void FinishedBookActivity::loadNextBookPreview() {
   NextBookMetadata metadata;
   {
     // Lent only while the decoders run: the region goes back before the panel below is drawn.
-    const LentCoverScratch scratch(*this, renderer);
+    const LentScratch scratch(*this, renderer);
     metadata = loadNextBookMetadata(nextBookPath_, scratch.arena());
   }
   // The panel places the text beside the cover, so it needs the cover's size on every layout pass.
