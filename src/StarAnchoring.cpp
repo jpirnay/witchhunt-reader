@@ -167,17 +167,16 @@ bool settleStar(Bookmark& star, StarAnchor& anchor, const Section& section, bool
   return true;
 }
 
-// `edit(bookmark, anchor)` on the star with that number.
+// `edit(bookmark, anchor)` on the star with that number: false when there is nothing to change.
 template <typename Edit>
 bool changeStar(BookmarkStore& store, const size_t index, Edit&& edit) {
   return store.change([&](const size_t i, Bookmark& star, StarAnchor& anchor) {
-    if (i != index) return BookmarkStore::Edit::None;
-    edit(star, anchor);
-    return BookmarkStore::Edit::Changed;
+    return i == index && edit(star, anchor) ? BookmarkStore::Edit::Changed : BookmarkStore::Edit::None;
   }) == BookmarkStore::Written::Yes;
 }
 
 // How long settleKnown() looks stars up before it leaves the rest for the next call: a few milliseconds each on the X3.
+// Writing the file comes on top, longer the more bookmarks the book has.
 constexpr unsigned long kSettleMs = 500;
 
 }  // namespace
@@ -238,25 +237,37 @@ bool settleKnown(BookmarkStore& store, const Section& section, const int spineIn
   const auto isDue = [&](const Bookmark& star, const StarAnchor& anchor) {
     return star.spineIndex == spineIndex && mayBeSettled(star, anchor, section);
   };
-  // A look first: at most shows of a chapter there is none, and then nothing is written.
-  bool isAny = false;
-  store.forEach([&](size_t, const Bookmark& star, const StarAnchor& anchor) {
-    isAny = isDue(star, anchor);
-    return !isAny;
+  // The first one that can be settled, before a file is written: at most shows of a chapter none is due, and one whose
+  // text no page has stays due.
+  std::optional<BookmarkStore::Star> first;
+  bool isNameOwed = false;
+  store.forEach([&](const size_t index, const Bookmark& star, const StarAnchor& anchor) {
+    if (!isDue(star, anchor)) return true;
+    isNameOwed = false;
+    first = BookmarkStore::Star{index, star, anchor};
+    if (settleStar(first->bookmark, first->anchor, section, isNameOwed)) return false;
+    first.reset();
+    return true;
   });
-  if (!isAny) return false;
+  if (!first) return false;
+  const size_t firstSettled = first->index;
+  size_t firstOwed = isNameOwed ? firstSettled : SIZE_MAX;
   const unsigned long start = millis();
-  size_t settled = 0;
-  size_t firstOwed = SIZE_MAX;
-  const auto written = store.change([&](const size_t index, Bookmark& star, StarAnchor& anchor) {
-    if (!isDue(star, anchor) || (settled > 0 && millis() - start > kSettleMs)) return BookmarkStore::Edit::None;
-    bool isNameOwed = false;
-    if (!settleStar(star, anchor, section, isNameOwed)) return BookmarkStore::Edit::None;
-    ++settled;
-    if (isNameOwed) firstOwed = std::min(firstOwed, index);
-    return BookmarkStore::Edit::Changed;
-  });
-  if (written != BookmarkStore::Written::Yes) return false;
+  if (store.change([&](const size_t index, Bookmark& star, StarAnchor& anchor) {
+        if (index < firstSettled) return BookmarkStore::Edit::None;
+        if (index == firstSettled) {
+          star = std::move(first->bookmark);
+          anchor = std::move(first->anchor);
+          return BookmarkStore::Edit::Changed;
+        }
+        if (!isDue(star, anchor) || millis() - start > kSettleMs) return BookmarkStore::Edit::None;
+        bool isItsNameOwed = false;
+        if (!settleStar(star, anchor, section, isItsNameOwed)) return BookmarkStore::Edit::None;
+        if (isItsNameOwed) firstOwed = std::min(firstOwed, index);
+        return BookmarkStore::Edit::Changed;
+      }) != BookmarkStore::Written::Yes) {
+    return false;
+  }
   if (firstOwed != SIZE_MAX) store.oweNamesFrom(firstOwed);
   return true;
 }
@@ -278,20 +289,23 @@ bool parse(BookmarkStore& store, const Owed& owed, const std::shared_ptr<Epub>& 
     }
     LOG_INF("STAR", "Spine %u: offset %u named %s (%lu ms)", static_cast<unsigned>(star.spineIndex),
             static_cast<unsigned>(anchor.offset), xpath.c_str(), took);
-    return changeStar(store, index, [&xpath](Bookmark&, StarAnchor& its) { its.xpath = std::move(xpath); });
+    return changeStar(store, index, [&xpath](Bookmark&, StarAnchor& its) {
+      its.xpath = std::move(xpath);
+      return true;
+    });
   }
 
   bool searched = false;
   auto offset = resolveXPath(epub, star.spineIndex, anchor.xpath, scratch, searched);
   if (!offset) offset = offsetOfAnotherFormat(anchor);
   if (!offset && !searched) return false;
-  bool isSettled = true;
-  const bool isWritten = changeStar(store, index, [&](Bookmark& its, StarAnchor& itsAnchor) {
+  return changeStar(store, index, [&](Bookmark& its, StarAnchor& itsAnchor) {
     // Not looked for: the star goes by the old offset in this layout, and the next one asks the XPath again.
     if (searched) setOffset(itsAnchor, offset.value_or(StarAnchor::kNoOffset));
-    if (offset) isSettled = settle(its, itsAnchor, *section, *offset);
+    const bool isSettled = offset && settle(its, itsAnchor, *section, *offset);
+    // With no page for it the offset is worth keeping all the same: it is not owed a parse any more.
+    return searched || isSettled;
   });
-  return isWritten && isSettled;
 }
 
 Work step(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section* section, const int spineIndex,
@@ -309,7 +323,10 @@ std::optional<uint32_t> textOffset(BookmarkStore& store, const BookmarkStore::St
   if (anchor.isLost(Section::formatVersion())) return std::nullopt;
   auto offset = offsetOfAnotherFormat(anchor);
   if (anchor.xpath.empty()) {
-    if (offset && changeStar(store, star.index, [&](Bookmark&, StarAnchor& its) { setOffset(its, *offset); })) {
+    if (offset && changeStar(store, star.index, [&](Bookmark&, StarAnchor& its) {
+          setOffset(its, *offset);
+          return true;
+        })) {
       store.oweNamesFrom(star.index);  // as in settleStar()
     }
     return offset;
@@ -317,8 +334,10 @@ std::optional<uint32_t> textOffset(BookmarkStore& store, const BookmarkStore::St
   bool searched = false;
   if (const auto found = resolveXPath(epub, star.bookmark.spineIndex, anchor.xpath, scratch, searched)) offset = found;
   if (searched) {
-    changeStar(store, star.index,
-               [&](Bookmark&, StarAnchor& its) { setOffset(its, offset.value_or(StarAnchor::kNoOffset)); });
+    changeStar(store, star.index, [&](Bookmark&, StarAnchor& its) {
+      setOffset(its, offset.value_or(StarAnchor::kNoOffset));
+      return true;
+    });
   }
   return offset;
 }

@@ -895,6 +895,92 @@ TEST(StarredPages, OfAChapterMoveAWhileAtATime) {
   }
 }
 
+namespace {
+// The chapter's file cut in the middle, behind the pages: its page numbers stand, where each page starts is gone.
+void cutPageTable(const OpenedBook& book, const Section& section) {
+  for (const auto& entry : fs::recursive_directory_iterator(book.work)) {
+    if (entry.is_regular_file() && entry.path().generic_string().find("/spines/") != std::string::npos) {
+      fs::resize_file(entry.path(), entry.file_size() / 2);
+    }
+  }
+  ASSERT_FALSE(section.getVisibleTextOffsetForPage(1));
+}
+
+// A folder where the new bookmarks file is to be written: the card refuses it.
+struct RefusedFile {
+  fs::path path;
+  explicit RefusedFile(const OpenedBook& book) : path(bookmark_file::starsPath(book.epub->getCachePath()) + ".part") {
+    fs::create_directory(path);
+  }
+  ~RefusedFile() { fs::remove(path); }
+};
+
+// Stars on these pages of `section`, counted in a layout nobody has.
+void starElsewhere(BookmarkStore& store, const OpenedBook& book, const Section& section, const int spine,
+                   const std::vector<uint16_t>& pages, const bool isOffsetKnown) {
+  store.load(book.epub->getCachePath());
+  for (const uint16_t page : pages) {
+    StarAnchor anchor = StarAnchoring::forPage(section, page);
+    ASSERT_NE(anchor.offset, StarAnchor::kNoOffset);
+    anchor.xpath = ChapterXPathIndexer::findXPathForVisibleOffset(book.epub, spine, anchor.offset);
+    ASSERT_FALSE(anchor.xpath.empty());
+    anchor.layout = 2;
+    anchor.pageCount = 1;
+    if (!isOffsetKnown) {
+      anchor.offset = StarAnchor::kNoOffset;
+      anchor.offsetFormat = 0;
+    }
+    ASSERT_TRUE(store.toggle(static_cast<uint16_t>(spine), page, anchor));
+  }
+  ASSERT_TRUE(store.save());
+  store.load(book.epub->getCachePath());
+  ASSERT_EQ(store.count(), pages.size());
+}
+}  // namespace
+
+// Its text is found and no page for it: that is no reason to stop, as a card that takes nothing is, and the chapter's
+// other stars have their turn.
+TEST(StarredPages, OneThatFindsNoPageLeavesTheOthersTheirTurn) {
+  const OpenedBook book("test_wrapped_paragraphs.epub");
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section section(book.epub, kSpine, renderer);
+  ASSERT_TRUE(section.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(section.loadSectionFile(layoutB()));
+  ASSERT_GT(section.pageCount, 2);
+  const auto last = static_cast<uint16_t>(section.pageCount - 1);
+  const auto wanted = std::vector{section.getVisibleTextOffsetForPage(1), section.getVisibleTextOffsetForPage(last)};
+  BookmarkStore store;
+  ASSERT_NO_FATAL_FAILURE(starElsewhere(store, book, section, kSpine, {1, last}, false));
+  ASSERT_NO_FATAL_FAILURE(cutPageTable(book, section));
+
+  EXPECT_EQ(StarAnchoring::step(store, book.epub, &section, kSpine), StarAnchoring::Work::Parsed);
+  EXPECT_EQ(StarAnchoring::step(store, book.epub, &section, kSpine), StarAnchoring::Work::Parsed);
+  EXPECT_EQ(StarAnchoring::step(store, book.epub, &section, kSpine), StarAnchoring::Work::None);
+  const auto stars = starsOf(store);
+  for (size_t i = 0; i < stars.size(); ++i) {
+    EXPECT_EQ(StarAnchoring::knownOffset(stars[i].anchor), wanted[i]) << "and a parse is not needed again";
+    EXPECT_EQ(stars[i].anchor.layout, 2u);
+  }
+}
+
+// It is due at every look, and each time a whole new file was written, only to be thrown away.
+TEST(StarredPages, OneThatFindsNoPageCostsNoFile) {
+  const OpenedBook book("test_wrapped_paragraphs.epub");
+  GfxRenderer renderer;
+  constexpr int kSpine = 1;
+  Section section(book.epub, kSpine, renderer);
+  ASSERT_TRUE(section.createSectionFile(layoutB(), {}, true));
+  ASSERT_TRUE(section.loadSectionFile(layoutB()));
+  BookmarkStore store;
+  ASSERT_NO_FATAL_FAILURE(starElsewhere(store, book, section, kSpine, {1, 2}, true));
+  ASSERT_NO_FATAL_FAILURE(cutPageTable(book, section));
+  FailedSaves::take();
+  const RefusedFile refused(book);
+  EXPECT_FALSE(StarAnchoring::settleKnown(store, section, kSpine));
+  EXPECT_FALSE(FailedSaves::take()) << "a file was begun";
+}
+
 INSTANTIATE_TEST_SUITE_P(Corpus, StarredPageRelayout, testing::ValuesIn(corpusBooks()),
                          [](const testing::TestParamInfo<std::string>& info) {
                            std::string name = fs::path(info.param).stem().string();
