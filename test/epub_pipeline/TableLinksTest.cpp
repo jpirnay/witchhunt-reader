@@ -222,7 +222,7 @@ TEST_F(TableLinks, TextAfterAClosedBlockKeepsThemToo) {
     return "<div><p>" + words(8) + link(n - 3) + "</p>" + link(n - 2) + " " + words(20) + link(n - 1) + "</div>";
   };
   std::string body;
-  for (int i = 0; i < 30; ++i) body += loose();
+  for (int i = 0; i < 60; ++i) body += loose();
   body += "<table><tr>";
   for (int cell = 0; cell < 9; ++cell) body += "<td>" + loose() + "</td>";
   layOut(body + "</tr></table>" + loose());
