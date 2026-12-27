@@ -2,6 +2,8 @@
 // chapter's heading, fed after the next file's <body> start tag. Laid out, it must be what one file holding both would
 // be, while it counts nothing of the file it is laid out in: no visible text, no paragraph, no anchor.
 #include <GfxRenderer.h>
+#include <HalStorage.h>
+#include <Serialization.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -83,6 +85,8 @@ class CarriedDocumentTest : public testing::Test {
     const auto feed = [&parser](const std::string& bytes) {
       EXPECT_EQ(bytes.size(), parser.write(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
     };
+    const std::string labels = (work / "labels").string();
+    parser.setPageLabelSpillPath(labels);
     EXPECT_TRUE(parser.setup(prefix.size() + carried.size() + rest.size()));
     feed(prefix);
     if (!carried.empty()) {
@@ -93,9 +97,17 @@ class CarriedDocumentTest : public testing::Test {
     feed(rest);
     EXPECT_TRUE(parser.finalize());
     for (const auto& [id, page] : parser.getAnchors()) run.anchors.push_back(id);
-    parser.forEachPageBreakLabel([&run](const uint16_t page, const char* label, const size_t len) {
-      run.labels.emplace_back(page, std::string(label, len));
-    });
+    if (parser.hasPageLabelSpill()) {
+      FsFile f;
+      EXPECT_TRUE(Storage.openFileForRead("TST", labels, f));
+      for (uint16_t i = 0; i < parser.pageLabelCount(); ++i) {
+        uint16_t page = 0;
+        std::string label;
+        serialization::readPod(f, page);
+        EXPECT_TRUE(serialization::readString(f, label));
+        run.labels.emplace_back(page, label);
+      }
+    }
     for (size_t i = 0; i < parser.getParagraphLutPerPage().size(); ++i) {
       run.pageOffsets.push_back(parser.getParagraphLutPerPage()[i].visibleTextOffset);
       run.lastParagraph = parser.getParagraphLutPerPage()[i].paragraphIndex;
