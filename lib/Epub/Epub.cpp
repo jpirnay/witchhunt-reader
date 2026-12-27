@@ -23,6 +23,7 @@
 #include <esp_system.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <deque>
@@ -248,7 +249,7 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
   bookMetadata.coverItemHref = opfParser.coverItemHref;
   bookMetadata.series = opfParser.series;
   bookMetadata.seriesIndex = opfParser.seriesIndex;
-  bookMetadata.description = opfParser.description;
+  bookMetadata.description = std::move(opfParser.description);
   bookMetadata.primaryAuthor = opfParser.primaryAuthor;
   bookMetadata.authorSort = opfParser.authorSort;
   bookMetadata.isbn = opfParser.isbn;
@@ -468,7 +469,7 @@ bool Epub::parseTocNcxFile(const bool writePageList) const {
   return true;
 }
 
-bool Epub::parseTocNavFile() const {
+bool Epub::parseTocNavFile(const bool writePageList) const {
   // the nav file should have been specified in the content.opf file (EPUB 3)
   if (tocNavItem.empty()) {
     LOG_DBG("EBP", "No nav file specified");
@@ -479,7 +480,7 @@ bool Epub::parseTocNavFile() const {
 
   size_t navSize = 0;
   if (!getItemSize(tocNavItem, &navSize)) {
-    Storage.remove((getCachePath() + "/pagelist.bin").c_str());
+    if (writePageList) Storage.remove((getCachePath() + "/pagelist.bin").c_str());
     return false;
   }
 
@@ -487,23 +488,25 @@ bool Epub::parseTocNavFile() const {
   // and the HTMLX nav file will have hrefs relative to itself
   const std::string navContentBasePath = tocNavItem.substr(0, tocNavItem.find_last_of('/') + 1);
   // Stream <nav epub:type="page-list"> entries straight to pagelist.bin (see PageListSink).
-  PageListSink navPageListSink(getCachePath());
-  TocNavParser navParser(navContentBasePath, navSize, bookMetadataCache.get(), &navPageListSink);
+  std::optional<PageListSink> navPageListSink;
+  if (writePageList) navPageListSink.emplace(getCachePath());
+  TocNavParser navParser(navContentBasePath, navSize, bookMetadataCache.get(),
+                         navPageListSink ? &*navPageListSink : nullptr);
 
   if (!navParser.setup()) {
     LOG_ERR("EBP", "Could not setup toc nav parser");
-    navPageListSink.discard();
+    if (navPageListSink) navPageListSink->discard();
     return false;
   }
 
   if (!readItemContentsToStream(tocNavItem, navParser, 1024)) {
     LOG_ERR("EBP", "Could not stream toc nav data");
-    navPageListSink.discard();
+    if (navPageListSink) navPageListSink->discard();
     return false;
   }
 
   // Flush u16 count + close pagelist.bin (or remove it if no entries were streamed).
-  navPageListSink.finalize();
+  if (navPageListSink) navPageListSink->finalize();
 
   LOG_DBG("EBP", "Parsed TOC nav items");
   return true;
@@ -937,12 +940,79 @@ void Epub::discoverCssFilesFromZip() {
   }
 }
 
+// What has to be free to compile a stylesheet: the parser's state, the card's buffers and a reserve.
+static constexpr size_t CSS_PARSE_BASE_HEAP_BYTES = 24 * 1024;
+// And to compile a long one whole: with the longest inflate ring on the heap. More than the rules take, all
+// CssParser::MAX_RULES of them (38 KB, see CSS_COMPILE_HEAP_LEFT).
+static constexpr size_t LONG_CSS_HEAP_BYTES = CSS_PARSE_BASE_HEAP_BYTES + 32 * 1024;
+
+bool Epub::compileStylesheet(const std::string& cssPath, const std::optional<size_t> size,
+                             const CssParser::SheetPlace* const place, const char*& lost) const {
+  LOG_DBG("EBP", "Parsing CSS file: %s", cssPath.c_str());
+
+  // The stylesheet's size is not in it, but for the inflate ring it is read through, 32 KB at most, where no lent
+  // region takes that. The parse goes through fixed buffers and stages the rules in a file on the card, and before it
+  // takes the 20 bytes it holds a rule (CssParser::stagedRules_) it asks the heap itself. With the size added, a
+  // stylesheet of 40 KB was skipped at every open of an X3, which has 65 KB free at a first one.
+  const size_t ringOnHeap = size.has_value() && !hostsStreamRead(loadScratch_) ? InflateReader::ringSizeFor(*size) : 0;
+  const uint32_t freeHeap = ESP.getFreeHeap();
+  const size_t neededHeap = CSS_PARSE_BASE_HEAP_BYTES + ringOnHeap;
+  if (freeHeap < neededHeap) {
+    LOG_ERR("EBP", "Insufficient heap for CSS parsing (%u bytes free, need %zu), skipping: %s", freeHeap, neededHeap,
+            cssPath.c_str());
+    lost = "stylesheet skipped on low heap";
+    return true;
+  }
+
+  // Extract CSS file to temp location. A read that fails is tried once more: a card fails one now and then, and what
+  // these rules leave out stays out of the book.
+  const auto tmpCssPath = getCachePath() + "/.tmp.css";
+  FsFile tempCssFile;
+  bool created = false;
+  bool extracted = false;
+  for (int attempt = 0; attempt < 2 && !extracted; attempt++) {
+    created = Storage.openFileForWrite("EBP", tmpCssPath, tempCssFile);
+    if (!created) break;
+    extracted = readItemContentsToStream(cssPath, tempCssFile, 1024);
+    tempCssFile.close();
+  }
+  if (!extracted) {
+    LOG_ERR("EBP", "Could not %s: %s", created ? "read CSS file" : "create temp file for", cssPath.c_str());
+    Storage.remove(tmpCssPath.c_str());
+    if (!created) {
+      lost = "no temp file for a stylesheet";
+    } else if (ringOnHeap > 0 && !heapHasBlockFor(1024 + ringOnHeap)) {
+      lost = "no memory to read a stylesheet";
+    }
+    // Else it is damaged or missing in the book, at this open and at every other.
+    return true;
+  }
+
+  // Parse the CSS file
+  if (!Storage.openFileForRead("EBP", tmpCssPath, tempCssFile)) {
+    LOG_ERR("EBP", "Could not open temp CSS file for reading");
+    Storage.remove(tmpCssPath.c_str());
+    lost = "temp file of a stylesheet does not open";
+    return true;
+  }
+  cssParser->setStylesheetPath(cssPath, place);  // its url()s resolve against its own directory
+  const bool compiledOk = cssParser->appendCompiledFromStream(tempCssFile);
+  tempCssFile.close();
+  Storage.remove(tmpCssPath.c_str());
+  if (!compiledOk) {
+    // Once the compile pipeline fails (the card, or no memory for a rule) it stays failed for the
+    // rest of this session — endCacheCompile() will discard everything below — so parsing
+    // further stylesheets is pure wasted SD I/O.
+    LOG_ERR("EBP", "Failed to compile CSS file: %s, aborting CSS compile", cssPath.c_str());
+  }
+  return compiledOk;
+}
+
 void Epub::parseCssFiles() const {
-  // A longer stylesheet (uncompressed) is left out. Not for the memory: the one this was made for is a publisher's home
-  // page's, 250 KB of rules no chapter uses (crosspoint-reader PR #952), and a book has room for CssParser::MAX_RULES.
-  constexpr size_t MAX_CSS_FILE_SIZE = 128 * 1024;
-  // What has to be free to compile a stylesheet: the parser's state, the card's buffers and a reserve.
-  constexpr size_t CSS_PARSE_BASE_HEAP_BYTES = 24 * 1024;
+  // A longer stylesheet (uncompressed) is read after the others. A book has room for CssParser::MAX_RULES, and a long
+  // sheet can be one no chapter uses: a publisher's home page's, 250 KB of rules (crosspoint-reader PR #952). Its rules
+  // keep the place it has in the book, so what a chapter that links it resolves to does not depend on its length.
+  constexpr size_t LONG_CSS_BYTES = 128 * 1024;
 
   if (cssFiles.empty()) {
     LOG_DBG("EBP", "No CSS files to parse, but CssParser created for inline styles");
@@ -965,75 +1035,34 @@ void Epub::parseCssFiles() const {
   }
 
   const char* lost = nullptr;  // why a stylesheet the book has is not in the rules, when that is
+  struct LongSheet {
+    const std::string* path = nullptr;
+    size_t size = 0;
+    CssParser::SheetPlace place;
+  };
+  std::array<LongSheet, CssParser::MAX_KEPT_PLACES> longSheets;  // one more than these is read where it stands
+  size_t longCount = 0;
+  bool compiling = true;
   for (const auto& cssPath : cssFiles) {
-    LOG_DBG("EBP", "Parsing CSS file: %s", cssPath.c_str());
-
-    // Check CSS file size before decompressing - skip files that are too large
-    size_t cssFileSize = 0;
-    const bool inArchive = getItemSize(cssPath, &cssFileSize);
-    if (inArchive) {
-      if (cssFileSize > MAX_CSS_FILE_SIZE) {
-        LOG_ERR("EBP", "CSS file too large (%zu bytes > %zu max), skipping: %s", cssFileSize, MAX_CSS_FILE_SIZE,
-                cssPath.c_str());
-        continue;
-      }
-    }
-
-    // The stylesheet's size is not in it, but for the inflate ring it is read through, 32 KB at most, where no lent
-    // region takes that. The parse goes through fixed buffers and stages the rules in a file on the card, and before it
-    // takes the 20 bytes it holds a rule (CssParser::stagedRules_) it asks the heap itself. With the size added, a
-    // stylesheet of 40 KB was skipped at every open of an X3, which has 65 KB free at a first one.
-    const size_t ringOnHeap = inArchive && !hostsStreamRead(loadScratch_) ? InflateReader::ringSizeFor(cssFileSize) : 0;
-    const uint32_t freeHeap = ESP.getFreeHeap();
-    const size_t neededHeap = CSS_PARSE_BASE_HEAP_BYTES + ringOnHeap;
-    if (freeHeap < neededHeap) {
-      LOG_ERR("EBP", "Insufficient heap for CSS parsing (%u bytes free, need %zu), skipping: %s", freeHeap, neededHeap,
-              cssPath.c_str());
-      lost = "stylesheet skipped on low heap";
+    size_t size = 0;
+    const bool inArchive = getItemSize(cssPath, &size);
+    if (inArchive && size > LONG_CSS_BYTES && longCount < longSheets.size()) {
+      longSheets[longCount++] = {&cssPath, size, cssParser->keepPlaceForStylesheet(cssPath)};
       continue;
     }
-
-    // Extract CSS file to temp location. A read that fails is tried once more: a card fails one now and then, and what
-    // these rules leave out stays out of the book.
-    const auto tmpCssPath = getCachePath() + "/.tmp.css";
-    FsFile tempCssFile;
-    bool created = false;
-    bool extracted = false;
-    for (int attempt = 0; attempt < 2 && !extracted; attempt++) {
-      created = Storage.openFileForWrite("EBP", tmpCssPath, tempCssFile);
-      if (!created) break;
-      extracted = readItemContentsToStream(cssPath, tempCssFile, 1024);
-      tempCssFile.close();
-    }
-    if (!extracted) {
-      LOG_ERR("EBP", "Could not %s: %s", created ? "read CSS file" : "create temp file for", cssPath.c_str());
-      Storage.remove(tmpCssPath.c_str());
-      if (!created) {
-        lost = "no temp file for a stylesheet";
-      } else if (ringOnHeap > 0 && !heapHasBlockFor(1024 + ringOnHeap)) {
-        lost = "no memory to read a stylesheet";
-      }
-      // Else it is damaged or missing in the book, at this open and at every other.
-      continue;
-    }
-
-    // Parse the CSS file
-    if (!Storage.openFileForRead("EBP", tmpCssPath, tempCssFile)) {
-      LOG_ERR("EBP", "Could not open temp CSS file for reading");
-      Storage.remove(tmpCssPath.c_str());
-      lost = "temp file of a stylesheet does not open";
-      continue;
-    }
-    cssParser->setStylesheetPath(cssPath);  // its url()s resolve against its own directory
-    const bool compiledOk = cssParser->appendCompiledFromStream(tempCssFile);
-    tempCssFile.close();
-    Storage.remove(tmpCssPath.c_str());
-    if (!compiledOk) {
-      // Once the compile pipeline fails (the card, or no memory for a rule) it stays failed for the
-      // rest of this session — endCacheCompile() will discard everything below — so parsing
-      // further stylesheets is pure wasted SD I/O.
-      LOG_ERR("EBP", "Failed to compile CSS file: %s, aborting CSS compile", cssPath.c_str());
-      break;
+    compiling = compileStylesheet(cssPath, inArchive ? std::optional<size_t>(size) : std::nullopt, nullptr, lost);
+    if (!compiling) break;
+  }
+  // One of these that is lost costs the book no style of the others: the cache is written without it, or with what was
+  // read of it, and the next open with the memory for it compiles again (Epub::load).
+  for (size_t i = 0; i < longCount && compiling && !cssParser->lateSheetCut(); i++) {
+    const LongSheet& sheet = longSheets[i];
+    LOG_INF("EBP", "Long stylesheet, %zu bytes, read after the others: %s", sheet.size, sheet.path->c_str());
+    const char* longLost = nullptr;
+    compiling = compileStylesheet(*sheet.path, sheet.size, &sheet.place, longLost);
+    if (longLost != nullptr) {
+      LOG_ERR("EBP", "Going on without it: %s", longLost);
+      cssParser->cutLateSheet();
     }
   }
 
@@ -1113,9 +1142,18 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
       // Rebuild CSS cache when missing or when cache version changed (loadFromCache removes stale file). One whose
       // rules there is no memory for right now is good: it stays, with the chapters laid out by it, and is asked for
       // again by the next build.
-      if (!cssParser->hasCache() || (!cssParser->loadFromCache() && !cssParser->rulesRefused())) {
-        LOG_DBG("EBP", "CSS rules cache missing or stale, attempting to parse CSS files");
+      const bool cached = cssParser->hasCache();
+      const bool loaded = cached && cssParser->loadFromCache(CssParser::LateRules::WhenNeeded);
+      const bool usable = loaded || (cached && cssParser->rulesRefused());
+      // Or when a long stylesheet found no memory at the last compile, and there is enough for it now: by the figure
+      // compileStylesheet goes by. With an S3's PSRAM in it the one more compile was spent where that then refused.
+      const bool again = loaded && cssParser->lateSheetToRetry() && ESP.getFreeHeap() >= LONG_CSS_HEAP_BYTES;
+      cssParser->clearSheetScope();
+      if (!usable || again) {
+        LOG_DBG("EBP", "CSS rules cache %s, attempting to parse CSS files",
+                again ? "without a long stylesheet" : "missing or stale");
         cssParser->deleteCache();
+        if (again) cssParser->retryLateSheet();
 
         bool sheetsKnown = true;
         if (txt_) {
@@ -1131,6 +1169,7 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
           // but are still referenced by HTML files - discover and parse them too
           discoverCssFilesFromZip();
         }
+        std::string().swap(bookMetadataCache->coreMetadata.description);  // read here for the stylesheets alone
         if (sheetsKnown) {
           parseCssFiles();
           // Invalidate section caches so they are rebuilt with the new CSS. Not when the stylesheets did not compile
@@ -1239,9 +1278,10 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
     } else {
       LOG_DBG("EBP", "Falling back to NCX TOC");
     }
-    // The page list stays the nav's: an NCX tried against a parsed nav must not replace or remove
-    // the nav's pagelist.bin.
-    const bool ncxParsed = parseTocNcxFile(/*writePageList=*/!tocParsed);
+    // A page list of the nav's stays: an NCX tried against a parsed nav must not replace or remove
+    // its pagelist.bin.
+    const bool navHasPageList = tocParsed && Storage.exists((getCachePath() + "/pagelist.bin").c_str());
+    const bool ncxParsed = parseTocNcxFile(/*writePageList=*/!navHasPageList);
     const int ncxMappedCount = bookMetadataCache->getTocMappedCount();
     if (toc_fallback::shouldAdoptNcx(tocParsed, navMappedCount, ncxParsed, ncxMappedCount)) {
       if (tocParsed) {
@@ -1255,7 +1295,8 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss, BuildArena
         LOG_ERR("EBP", "Could not reset TOC temp output to restore the nav TOC");
         return false;
       }
-      tocParsed = parseTocNavFile();
+      // The page list stays, the nav's of the first time or the NCX's where the nav has none.
+      tocParsed = parseTocNavFile(/*writePageList=*/false);
     }
   }
 
@@ -1376,7 +1417,7 @@ void Epub::applyMetadataSidecar() const {
   if (!sidecar.language.empty()) md.language = sidecar.language;
   if (!sidecar.series.empty()) md.series = sidecar.series;
   if (!sidecar.seriesIndex.empty()) md.seriesIndex = sidecar.seriesIndex;
-  if (!sidecar.description.empty()) md.description = sidecar.description;
+  // The description is read when it is asked for (getDescription()).
   if (!sidecar.isbn.empty()) md.isbn = sidecar.isbn;
   if (!sidecar.asin.empty()) md.asin = sidecar.asin;
   LOG_DBG("EBP", "Applied metadata sidecar for %s", filepath.c_str());
@@ -1476,6 +1517,7 @@ bool Epub::loadForCover(BuildArena* scratch) {
     g_coverMemo = CoverMetadataMemo{};
     g_coverMemo.path = filepath;
     g_coverMemo.size = memoKey;
+    std::string().swap(bookMetadataCache->coreMetadata.description);  // no cover needs it
     g_coverMemo.meta = bookMetadataCache->coreMetadata;
     g_coverMemo.valid = true;
   }
@@ -1654,12 +1696,14 @@ const std::string& Epub::getSeriesIndex() const {
   return bookMetadataCache->coreMetadata.seriesIndex;
 }
 
-const std::string& Epub::getDescription() const {
-  static std::string blank;
-  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) {
-    return blank;
+std::string Epub::getDescription() const {
+  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return {};
+  MetadataSidecarFields sidecar;
+  if (MetadataSidecar::read(filepath, sidecar) == MetadataSidecar::Result::Read && !sidecar.description.empty()) {
+    return std::move(sidecar.description);
   }
-  return bookMetadataCache->coreMetadata.description;
+  if (!bookMetadataCache->coreMetadata.description.empty()) return bookMetadataCache->coreMetadata.description;
+  return bookMetadataCache->readDescription();
 }
 
 std::string Epub::getCoverBmpPath(bool cropped) const {
@@ -2733,7 +2777,7 @@ int Epub::getTocIndexForSpineIndex(const int spineIndex) const {
   }
 
   if (tocForSpineMemoSpine_ != spineIndex) {
-    tocForSpineMemoToc_ = bookMetadataCache->getSpineEntry(spineIndex).tocIndex;
+    tocForSpineMemoToc_ = bookMetadataCache->tocIndexForSpine(spineIndex);
     tocForSpineMemoSpine_ = spineIndex;
   }
   return tocForSpineMemoToc_;

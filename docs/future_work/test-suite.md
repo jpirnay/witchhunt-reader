@@ -71,8 +71,6 @@ cleanups it noticed. Of the suites added since, `ImageFileFaultTest` covers part
 
 ## Small code cleanups
 
-- `naturalLess` in `FinishedBookActivity.cpp` (a file-local function) is an untested copy of
-  `FsHelpers::naturalCompare`. Use the tested one and delete the copy.
 - CRC-32 is written twice, the same bit-by-bit loop: `FsHelpers::crc32` (`lib/FsHelpers/Crc32.h`, which
   the slot files `ReadingStatsSlotFile` and `RecentBooksFile` share and `Bitmap.cpp` uses) and
   `serialtransfer::crc32Update` (`SerialTransferProtocol.cpp`, which `CjkUiFonts.cpp` and

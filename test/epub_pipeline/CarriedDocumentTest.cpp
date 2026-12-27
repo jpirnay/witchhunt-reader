@@ -2,6 +2,8 @@
 // chapter's heading, fed after the next file's <body> start tag. Laid out, it must be what one file holding both would
 // be, while it counts nothing of the file it is laid out in: no visible text, no paragraph, no anchor.
 #include <GfxRenderer.h>
+#include <HalStorage.h>
+#include <Serialization.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -46,7 +48,7 @@ const std::string kTail = "</body></html>\n";
 struct Laid {
   std::vector<std::unique_ptr<Page>> pages;
   std::vector<std::string> anchors;
-  std::vector<std::pair<uint16_t, std::string>> labels;
+  std::vector<std::pair<uint32_t, std::string>> labels;  // each with the place in the text it stands before
   std::vector<uint32_t> pageOffsets;
   uint16_t lastParagraph = 0;
 };
@@ -65,7 +67,10 @@ class CarriedDocumentTest : public testing::Test {
     css->setLeanResolve(true);
     ASSERT_TRUE(css->loadFromCache());
   }
-  void TearDown() override { fs::remove_all(work); }
+  void TearDown() override {
+    epub.reset();  // holds files of the folder open
+    fs::remove_all(work);
+  }
 
   // Lays out `prefix`, then `carried` in the carried mode (none when empty), then `rest`, as one parse.
   Laid lay(const std::string& prefix, const std::string& carried, const std::string& rest) {
@@ -83,6 +88,8 @@ class CarriedDocumentTest : public testing::Test {
     const auto feed = [&parser](const std::string& bytes) {
       EXPECT_EQ(bytes.size(), parser.write(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
     };
+    const std::string labels = (work / "labels").string();
+    parser.setPageLabelSpillPath(labels);
     EXPECT_TRUE(parser.setup(prefix.size() + carried.size() + rest.size()));
     feed(prefix);
     if (!carried.empty()) {
@@ -93,9 +100,17 @@ class CarriedDocumentTest : public testing::Test {
     feed(rest);
     EXPECT_TRUE(parser.finalize());
     for (const auto& [id, page] : parser.getAnchors()) run.anchors.push_back(id);
-    parser.forEachPageBreakLabel([&run](const uint16_t page, const char* label, const size_t len) {
-      run.labels.emplace_back(page, std::string(label, len));
-    });
+    if (parser.hasPageLabelSpill()) {
+      FsFile f;
+      EXPECT_TRUE(Storage.openFileForRead("TST", labels, f));
+      uint8_t window[64];
+      serialization::BufferedFileReader in(f, window, sizeof(window));
+      for (uint16_t i = 0; i < parser.pageLabelCount(); ++i) {
+        PrintedPageMark mark;
+        EXPECT_TRUE(mark.read(in));
+        run.labels.emplace_back(mark.offset, mark.label);
+      }
+    }
     for (size_t i = 0; i < parser.getParagraphLutPerPage().size(); ++i) {
       run.pageOffsets.push_back(parser.getParagraphLutPerPage()[i].visibleTextOffset);
       run.lastParagraph = parser.getParagraphLutPerPage()[i].paragraphIndex;
@@ -157,7 +172,7 @@ TEST_F(CarriedDocumentTest, CountsNothingOfTheFileItIsLaidOutIn) {
   EXPECT_EQ(alone.anchors, carried.anchors);
   // Its printed page stays, on the first page.
   ASSERT_EQ(1u, carried.labels.size());
-  EXPECT_EQ(0, carried.labels.front().first);
+  EXPECT_EQ(0u, carried.labels.front().first);
   EXPECT_EQ("127", carried.labels.front().second);
 }
 

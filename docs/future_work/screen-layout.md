@@ -48,7 +48,5 @@ audit and left out of that PR.
 - OtaUpdate has hard-coded English strings (not `tr(STR_*)`): the failure reasons in
   `OtaUpdateActivity::render`, except the three already translated (`STR_RELEASE_METADATA_TOO_LARGE`,
   `STR_FIRMWARE_WRONG_DEVICE`, `STR_FIRMWARE_NO_CHECKSUM`).
-- Wrong comment: `ActivityManager::begin()` says CPU 0 runs the Arduino loop task. On the S3 it runs
-  on core 1 (`CONFIG_ARDUINO_RUNNING_CORE=1` in the framework's esp32s3 `sdkconfig`).
 - The SDK widget `freeink::ui::header()` overlaps title and subtitle (`subtitle` starts at
   `y + titleLineH` while the title is centred). This repo does not use it; for freeink-sdk.

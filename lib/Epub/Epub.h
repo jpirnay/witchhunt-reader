@@ -83,11 +83,16 @@ class Epub {
   // The picture behind an EPUB 3 nav document's cover landmark (<a epub:type="cover">), or empty.
   // Streams the document through NavCoverScanner.
   std::string findCoverLandmark(const std::string& navHref) const;
-  // writePageList=false leaves pagelist.bin alone (an NCX tried after a parsed nav).
+  // writePageList=false leaves pagelist.bin alone: an NCX tried after a nav with a page list, a nav parsed again.
   bool parseTocNcxFile(bool writePageList = true) const;
-  bool parseTocNavFile() const;
+  bool parseTocNavFile(bool writePageList = true) const;
   bool parsePageMapFile() const;
   void parseCssFiles() const;
+  // Compiles one stylesheet of `size` bytes for parseCssFiles, in `place` when one was kept for it. False when the
+  // compile has failed, for this sheet and any after it. `lost` takes why a sheet the book has is not in the rules, or
+  // not whole.
+  bool compileStylesheet(const std::string& cssPath, std::optional<size_t> size, const CssParser::SheetPlace* place,
+                         const char*& lost) const;
   void discoverCssFilesFromZip();
 
   // Session cache for the source ZIP's content fingerprint (one central-directory
@@ -351,7 +356,8 @@ class Epub {
   PageProgression pageProgression() const;
   const std::string& getSeries() const;
   const std::string& getSeriesIndex() const;
-  const std::string& getDescription() const;
+  // Read from the card at each call: the open book does not hold it. A metadata sidecar's stands before the book's own.
+  std::string getDescription() const;
   // ISBN and Amazon ASIN, like the primary author not kept in book.bin: set by a fresh OPF parse
   // (loadForMetadata past book.bin) and by the metadata sidecar. Empty when the book gives none.
   const std::string& getIsbn() const;
@@ -538,7 +544,7 @@ class Epub {
   bool persistImageManifest(BuildArena* walkArena = nullptr) {
     if (!imageManifest) return false;
     const bool resolvedDeferred = imageManifest->resolvePending(walkArena, getPath()) > 0;
-    imageManifest->persistIfDirty();
+    imageManifest->persistIfDirty(walkArena);
     return resolvedDeferred;
   }
   // The spine item a href leads to. `href` is relative to `linkBase`, the folder (a book path ending in '/') of the

@@ -12,7 +12,6 @@
 
 #include "../BookMetadataCache.h"
 #include "../HashUtils.h"
-#include "../htmlEntities.h"
 
 namespace {
 constexpr char MEDIA_TYPE_NCX[] = "application/x-dtbncx+xml";
@@ -20,7 +19,7 @@ constexpr char MEDIA_TYPE_CSS[] = "text/css";
 constexpr char MEDIA_TYPE_PAGEMAP[] = "application/oebps-page-map+xml";
 constexpr char MEDIA_TYPE_IMAGE_PREFIX[] = "image/";
 constexpr char itemCacheFile[] = "/.items.bin";
-constexpr size_t MAX_DESCRIPTION_LENGTH = 1024;
+constexpr size_t MAX_SERIES_LENGTH = 1024;
 
 inline bool isTag(const char* name, const char* plainTag, const char* opfTag) {
   return strcmp(name, plainTag) == 0 || strcmp(name, opfTag) == 0;
@@ -86,165 +85,6 @@ bool hasPropertyWord(const char* props, const char* word) {
     p += wordLen;
   }
   return false;
-}
-
-// Append the UTF-8 encoding of a Unicode code point.
-void appendUtf8(std::string& out, uint32_t cp) {
-  if (cp <= 0x7F) {
-    out += static_cast<char>(cp);
-  } else if (cp <= 0x7FF) {
-    out += static_cast<char>(0xC0u | ((cp >> 6) & 0x1Fu));
-    out += static_cast<char>(0x80u | (cp & 0x3Fu));
-  } else if (cp <= 0xFFFF) {
-    out += static_cast<char>(0xE0u | ((cp >> 12) & 0x0Fu));
-    out += static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
-    out += static_cast<char>(0x80u | (cp & 0x3Fu));
-  } else {
-    out += static_cast<char>(0xF0u | ((cp >> 18) & 0x07u));
-    out += static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
-    out += static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
-    out += static_cast<char>(0x80u | (cp & 0x3Fu));
-  }
-}
-
-// Resolve a numeric character reference (&#N; decimal or &#xN; hex) into UTF-8.
-// `entity` points at the leading '&', `len` includes the trailing ';'. Returns
-// false when the reference is malformed or out of range.
-bool appendNumericEntity(std::string& out, const char* entity, size_t len) {
-  // Shortest valid form is "&#0;" (len 4); entity[1] must be '#'.
-  if (len < 4 || entity[1] != '#') {
-    return false;
-  }
-
-  size_t p = 2;
-  int base = 10;
-  if (entity[p] == 'x' || entity[p] == 'X') {
-    base = 16;
-    ++p;
-  }
-  if (p >= len - 1) {  // no digits before ';'
-    return false;
-  }
-
-  uint32_t cp = 0;
-  for (; p < len - 1; ++p) {
-    const char c = entity[p];
-    int digit;
-    if (c >= '0' && c <= '9') {
-      digit = c - '0';
-    } else if (base == 16 && c >= 'a' && c <= 'f') {
-      digit = c - 'a' + 10;
-    } else if (base == 16 && c >= 'A' && c <= 'F') {
-      digit = c - 'A' + 10;
-    } else {
-      return false;
-    }
-    cp = cp * static_cast<uint32_t>(base) + static_cast<uint32_t>(digit);
-    if (cp > 0x10FFFF) {  // beyond Unicode range — bail rather than emit garbage
-      return false;
-    }
-  }
-
-  appendUtf8(out, cp);
-  return true;
-}
-
-bool appendHtmlEntity(std::string& out, const std::string& html, size_t& i) {
-  const size_t semi = html.find(';', i + 1);
-  if (semi == std::string::npos) {
-    return false;
-  }
-
-  const size_t len = semi - i + 1;
-  const char* entity = html.data() + i;
-
-  // Numeric character references (&#8212; / &#x2014;) are not in the named-entity
-  // table; decode them directly. yxml already decodes these when they appear raw,
-  // but Calibre-style descriptions often double-escape them (&amp;#8212;), so the
-  // literal form reaches here after the outer &amp; is resolved.
-  if (len > 3 && entity[1] == '#') {
-    if (appendNumericEntity(out, entity, len)) {
-      i = semi;
-      return true;
-    }
-    return false;
-  }
-
-  // Metadata descriptions should collapse these to normal spaces; the chapter
-  // renderer keeps NBSP because it has layout semantics there.
-  if ((len == 6 && std::memcmp(entity, "&nbsp;", len) == 0) || (len == 6 && std::memcmp(entity, "&ensp;", len) == 0) ||
-      (len == 6 && std::memcmp(entity, "&emsp;", len) == 0) ||
-      (len == 8 && std::memcmp(entity, "&thinsp;", len) == 0)) {
-    out += ' ';
-    i = semi;
-    return true;
-  }
-
-  const char* resolved = lookupHtmlEntity(entity, len);
-  if (resolved == nullptr) {
-    return false;
-  }
-
-  out += resolved;
-  i = semi;
-  return true;
-}
-
-// Strip HTML tags and collapse whitespace from a description string.
-// Expat already decodes XML entities (&lt; → <), so we see raw angle brackets.
-std::string stripHtml(const std::string& html) {
-  std::string result;
-  result.reserve(html.size());
-  bool inTag = false;
-  for (size_t i = 0; i < html.size(); ++i) {
-    const char c = html[i];
-    if (c == '<') {
-      // Only treat as a tag if immediately followed (no space skip) by a tag-like character
-      const size_t j = i + 1;
-      if (j < html.size() &&
-          (isalpha(static_cast<unsigned char>(html[j])) || html[j] == '/' || html[j] == '!' || html[j] == '?')) {
-        inTag = true;
-        // Ensure words don't merge when a tag is removed
-        if (!result.empty() && result.back() != ' ') result += ' ';
-      } else {
-        result += c;
-      }
-    } else if (c == '>') {
-      if (inTag) {
-        inTag = false;
-      } else {
-        result += c;
-      }
-    } else if (!inTag) {
-      if (c == '&') {
-        // Decode HTML entities not covered by XML/Expat.
-        if (!appendHtmlEntity(result, html, i)) {
-          result += c;
-        }
-      } else if (c == '\n' || c == '\r' || c == '\t') {
-        if (!result.empty() && result.back() != ' ') result += ' ';
-      } else {
-        result += c;
-      }
-    }
-  }
-  // Collapse consecutive spaces and trim trailing whitespace
-  std::string out;
-  out.reserve(result.size());
-  bool lastSpace = false;
-  for (char c : result) {
-    if (c == ' ') {
-      if (!lastSpace && !out.empty()) {
-        out += ' ';
-        lastSpace = true;
-      }
-    } else {
-      out += c;
-      lastSpace = false;
-    }
-  }
-  while (!out.empty() && out.back() == ' ') out.pop_back();
-  return out;
 }
 
 std::string trim(const std::string& in) {
@@ -718,10 +558,9 @@ void ContentOpfParser::startElement(void* userData, const char* name, const char
       if (strcmp(metaName, "cover") == 0) {
         self->coverItemId = metaContent;
       } else if (strcmp(metaName, "calibre:series") == 0 && self->series.empty()) {
-        self->series = trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_DESCRIPTION_LENGTH})));
+        self->series = trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_SERIES_LENGTH})));
       } else if (strcmp(metaName, "calibre:series_index") == 0 && self->seriesIndex.empty()) {
-        self->seriesIndex =
-            trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_DESCRIPTION_LENGTH})));
+        self->seriesIndex = trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_SERIES_LENGTH})));
       }
     }
 
@@ -732,7 +571,7 @@ void ContentOpfParser::startElement(void* userData, const char* name, const char
     if (metaProperty) {
       if (strcmp(metaProperty, "belongs-to-collection") == 0 && self->series.empty()) {
         if (metaContent) {
-          self->series = trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_DESCRIPTION_LENGTH})));
+          self->series = trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_SERIES_LENGTH})));
         } else {
           self->state = IN_BOOK_SERIES;
           return;
@@ -740,8 +579,7 @@ void ContentOpfParser::startElement(void* userData, const char* name, const char
       }
       if (strcmp(metaProperty, "group-position") == 0 && self->seriesIndex.empty()) {
         if (metaContent) {
-          self->seriesIndex =
-              trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_DESCRIPTION_LENGTH})));
+          self->seriesIndex = trim(std::string(metaContent, std::min(strlen(metaContent), size_t{MAX_SERIES_LENGTH})));
         } else {
           self->state = IN_BOOK_SERIES_INDEX;
           return;
@@ -935,24 +773,21 @@ void ContentOpfParser::characterData(void* userData, const char* s, const int le
   }
 
   if (self->state == IN_BOOK_DESCRIPTION) {
-    if (self->description.size() < MAX_DESCRIPTION_LENGTH) {
-      const size_t remaining = MAX_DESCRIPTION_LENGTH - self->description.size();
-      self->description.append(s, std::min(static_cast<size_t>(len), remaining));
-    }
+    self->descriptionText_.add(s, static_cast<size_t>(len));
     return;
   }
 
   if (self->state == IN_BOOK_SERIES) {
-    if (self->series.size() < MAX_DESCRIPTION_LENGTH) {
-      const size_t remaining = MAX_DESCRIPTION_LENGTH - self->series.size();
+    if (self->series.size() < MAX_SERIES_LENGTH) {
+      const size_t remaining = MAX_SERIES_LENGTH - self->series.size();
       self->series.append(s, std::min(static_cast<size_t>(len), remaining));
     }
     return;
   }
 
   if (self->state == IN_BOOK_SERIES_INDEX) {
-    if (self->seriesIndex.size() < MAX_DESCRIPTION_LENGTH) {
-      const size_t remaining = MAX_DESCRIPTION_LENGTH - self->seriesIndex.size();
+    if (self->seriesIndex.size() < MAX_SERIES_LENGTH) {
+      const size_t remaining = MAX_SERIES_LENGTH - self->seriesIndex.size();
       self->seriesIndex.append(s, std::min(static_cast<size_t>(len), remaining));
     }
     return;
@@ -1038,7 +873,8 @@ void ContentOpfParser::endElement(void* userData, const char* name) {
   }
 
   if (self->state == IN_BOOK_DESCRIPTION && strcmp(name, "dc:description") == 0) {
-    self->description = stripHtml(self->description);
+    self->description = self->descriptionText_.finish();
+    self->descriptionText_ = {};  // for the next, should this one be empty
     self->state = IN_METADATA;
     return;
   }

@@ -62,7 +62,7 @@ The thresholds are compile-time constants, most of them overridable with a `-D` 
 | `BG_BUILD_BORROW_MIN_FREE_HEAP_BYTES`, `BG_BUILD_BORROW_MIN_CONTIG_HEAP_BYTES` | `EpubReaderActivity.cpp` | starting a Background-B build in the borrowed buffer |
 | `PreRenderGate::kTroughBytes`, `kUnmeasuredAllowanceBytes` | `PreRenderGate.h` | pre-rendering the next page, with the costs the passes measured |
 
-When the embedded-style gate refuses, `Section::startBuild` builds the section without CSS (a different cache variant) rather than failing. On a later entry the reader finds the no-CSS variant (`Section::isEmbeddedStyleFallback`) and rebuilds with CSS.
+When the embedded-style gate refuses, `Section::startBuild` builds the section without CSS (a different cache variant) rather than failing. The file is marked (`kStatusCssDegraded`): an entry finds the no-CSS variant (`Section::isEmbeddedStyleFallback`) and rebuilds with CSS once a session. A no-CSS file without the mark is that of a reader who had the style switched off, and is rebuilt with CSS at the next entry (`ChapterRebuilds::wantsStyle`).
 
 ## Degraded mode (`secondaryBufferDegraded_`)
 
@@ -71,7 +71,7 @@ When the reader has to draw pages without the secondary buffer (a build is runni
 - text AA is off; after a Background-B build-through the page left on screen gets its gray once the buffer is back (`serviceBuildThroughGray()`);
 - page turns use `FULL_REFRESH` instead of the normal cadence. The exception is a Background-B build-through on the X3 and the X4 (the last four pages of a chapter, `BG_BUILD_THROUGH_PAGES`): the X3's controller keeps diffing against its own copy of the frame on screen, the X4's against the RED that B's borrow seeded.
 
-A borrow ends with `returnSecondaryBuffer()`, which cannot fail. After a release the reader recovers on its own: at the start of each render, `recoverSecondaryBufferIfNeeded` calls `reallocSecondaryEvictingCaches` and clears the flag when it succeeds. That function frees what is likely to sit in the hole before each attempt: first the font page slots, then the CSS caches, Background-B's section and the image manifest (reloaded afterwards).
+A borrow ends with `returnSecondaryBuffer()`, which cannot fail. After a release the reader recovers on its own: at the start of each render, `recoverSecondaryBufferIfNeeded` calls `reallocSecondaryEvictingCaches` and clears the flag when it succeeds. That function frees what is likely to sit in the hole before each attempt: first the font page slots and the mapping of the TTF style used last (`FlashGlyphStore::unmapStyle()`: ESP-IDF keeps its record on the heap), then the CSS caches, Background-B's section and the image manifest (reloaded afterwards).
 
 ## Fragmentation recovery: the pre-reboot warm pass
 

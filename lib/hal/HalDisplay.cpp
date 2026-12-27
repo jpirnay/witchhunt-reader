@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <utility>
 
 #include "HalSpiBus.h"
 #include "HalfSettlePlan.h"
@@ -259,15 +260,20 @@ void HalDisplay::armSettleFor(const RefreshMode mode) {
   const uint8_t passes =
       HalfSettlePlan::halfSettlePasses(mode == RefreshMode::HALF_REFRESH, firstSinceBegin,
                                        thoroughHalfRefresh.load(std::memory_order_relaxed), pendingX3SettlePasses);
-  if (passes > 0) {
-    // The request is for the refresh about to start. A refresh still pending, shipped async (an Indexing popup), is
-    // finished first: its finish clears the request (Uc8253X3Driver::displayFinish), and the X3's HALF went out without
-    // its full sync and settle passes (TXT first open after the popup: X3_DRF_half 462 ms against X3_DRF_full 938 ms
-    // and two settle passes, 2026-11-17).
-    einkDisplay.finishDisplayAsync();
-    einkDisplay.requestResync(passes);
-  }
   pendingX3SettlePasses = 0;
+  armSync(passes);
+}
+
+void HalDisplay::armRequestedSync() { armSync(std::exchange(pendingX3SettlePasses, 0)); }
+
+void HalDisplay::armSync(const uint8_t passes) {
+  if (passes == 0) return;
+  // The request is for the refresh about to start. A refresh still pending, shipped async (an Indexing popup), is
+  // finished first: its finish clears the request (Uc8253X3Driver::displayFinish), and the X3's HALF went out without
+  // its full sync and settle passes (TXT first open after the popup: X3_DRF_half 462 ms against X3_DRF_full 938 ms
+  // and two settle passes, 2026-11-17).
+  einkDisplay.finishDisplayAsync();
+  einkDisplay.requestResync(passes);
 }
 
 void HalDisplay::requestResync(uint8_t settlePasses) {
@@ -677,6 +683,7 @@ void HalDisplay::triggerDisplay(RefreshMode mode, bool turnOffScreen) {
   [[maybe_unused]] const unsigned long seq = nextPanelSeq();
   LOG_DBG("DISP", "#%lu triggerDisplay mode=%s", seq,
           mode == RefreshMode::FAST_REFRESH ? "FAST" : (mode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"));
+  armRequestedSync();
   einkDisplay.triggerDisplay(static_cast<EInkDisplay::RefreshMode>(mode), turnOffScreen);
 }
 
@@ -701,6 +708,7 @@ void HalDisplay::triggerDisplayAsync(RefreshMode mode, bool turnOffScreen) {
   [[maybe_unused]] const unsigned long seq = nextPanelSeq();
   LOG_DBG("DISP", "#%lu triggerDisplayAsync mode=%s", seq,
           mode == RefreshMode::FAST_REFRESH ? "FAST" : (mode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"));
+  armRequestedSync();
   einkDisplay.triggerDisplayAsync(convertRefreshMode(mode), turnOffScreen);
 }
 
@@ -793,6 +801,7 @@ void HalDisplay::displayOnePassFrame(const RefreshMode refreshMode, const bool t
   LOG_DBG(
       "DISP", "#%lu displayOnePassFrame mode=%s", seq,
       refreshMode == RefreshMode::FAST_REFRESH ? "FAST" : (refreshMode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"));
+  armRequestedSync();
   einkDisplay.displayOnePassFrame(convertRefreshMode(refreshMode), turnOffScreen);
 }
 
@@ -822,6 +831,7 @@ bool HalDisplay::supportsAbsoluteGrayPlanes() const {
 
 bool HalDisplay::beginAbsoluteGrayPass(const RefreshMode fallback, const bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
+  pendingX3SettlePasses = 0;  // its own scrub cleans the panel, and a request left behind would meet a later FAST
   // The base push happens inside the SDK call, so record the mode the way every
   // other display path does — otherwise the next page summary reports whatever
   // the previous B/W push used. See the note on displayGrayscaleFrame().

@@ -80,7 +80,7 @@ class CssParser {
     uint32_t negativeHits = 0;
   };
 
-  // True when the whole ruleset (index + style pool) is resident in arena memory, so every
+  // True when every loaded rule (index + style pool) is resident in arena memory, so every
   // lookupRules() is served without touching SD. Callers use this to tell a REAL low-heap
   // degradation from a harmless one: under heap pressure resolveStyle() still counts a
   // lowHeapSkip and passes allowDiskLookup=false, but the resident branch in lookupRules()
@@ -88,7 +88,9 @@ class CssParser {
   // Treating those skips as degradation discards correct work (measured on X3: a 14-page
   // background build thrown away, forcing the released-path rebuild that then fails its
   // framebuffer realloc).
-  bool isArenaResident() const { return arenaResident_ != nullptr; }
+  bool isArenaResident() const {
+    return (own_.resident != nullptr || late_.resident != nullptr) && own_.index == nullptr && late_.index == nullptr;
+  }
 
   // Bump when CSS cache format or rules change; section caches are invalidated when this changes
   // v8: v7 builds wrote saveToCache() payloads without the cssFloat byte the reader
@@ -170,10 +172,13 @@ class CssParser {
   //      cache holds it as not declared.
   // v42 also: `line-height: normal` is kept as declared, with a multiple of 0; a v41 cache holds it as not declared.
   // v42 also: text-orientation, which nothing read, is no longer kept: bits 7-8 of the flow word are 0.
-  static constexpr uint8_t CSS_CACHE_VERSION = 42;
+  // v43: a stylesheet over 128 KB is in the rules, with a range of KEPT_ORDERS orders; a v42 cache was saved without
+  // it. Its rules are the last records, and have a run of the index of their own (lateRuleCount_).
+  static constexpr uint8_t CSS_CACHE_VERSION = 43;
   // Bytes before the complex-rule table and the sorted offset index: version(1) + ruleCount(2) +
-  // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2).
-  static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 14;
+  // totalSelectorCandidates(4) + unsupportedSelectorSkips(4) + flags(1) + complexTableBytes(2) + lateRuleCount(2) +
+  // lateSheets(8) + lateRecords(4).
+  static constexpr uint32_t CSS_CACHE_HEADER_BYTES = 28;
 
   // Retained RAM per rule in disk-backed lookup mode (the sorted SelectorEntry index).
   // Heap gates (Section::heapAllowsEmbeddedStyle) size their contiguous-block floor
@@ -279,6 +284,8 @@ class CssParser {
    * Get count of loaded rule sets
    */
   [[nodiscard]] size_t ruleCount() const;
+  // Of these, the ones a chapter's build cannot do without: all but those of a sheet that was read last (LateRules).
+  [[nodiscard]] size_t ownRuleCount() const;
 
   /**
    * Clear all loaded rules
@@ -324,7 +331,26 @@ class CssParser {
    * Clears any existing rules before loading.
    * @return true if cache was loaded successfully
    */
-  bool loadFromCache();
+  // LateRules::WhenNeeded leaves out the rules of the sheets that were read last (SheetPlace): up to MAX_RULES of them
+  // in a book whose chapters may link none. Once the chapter's sheets are known, lateRulesNeeded() says whether to ask
+  // for them with loadLateRules(). Also where the index has them from the chapter before: it can be read again in the
+  // middle of the build, and then reads what was asked for. Without the memory for them the others stay as they are,
+  // also in a load of All.
+  enum class LateRules : uint8_t { All, WhenNeeded };
+  bool loadFromCache(LateRules late = LateRules::All);
+  [[nodiscard]] bool lateRulesNeeded() const {
+    return cacheIndexLoaded_ && lateRuleCount_ != 0 && (scopedSheets_ == 0 || (scopedSheets_ & lateSheets_) != 0);
+  }
+  bool loadLateRules();
+  // They were asked for, and the index that is loaded has them not: there was no memory for them.
+  [[nodiscard]] bool lateRulesMissing() const {
+    return lateRulesWanted_ && late_.count < lateRuleCount_ && lateRulesNeeded();
+  }
+  // What was resolved since resetResolveStats() may lack styles for want of memory: nothing to keep as the book's.
+  // Skipped lookups say nothing where the rules are resident in the build's region (isArenaResident()).
+  [[nodiscard]] bool missedRules() const {
+    return lateRulesMissing() || (resolveStats_.lowHeapSkips != 0 && !isArenaResident());
+  }
   // The last load found the rules cache whole and had no memory for its rules: no block on the heap, or no room in the
   // region lent to the build. That is no cache to compile again (Epub::load): the next load may well have the room.
   [[nodiscard]] bool rulesRefused() const { return rulesRefused_; }
@@ -342,6 +368,14 @@ class CssParser {
   // Persisting a partial compile is poison: an empty/incomplete index loads as VALID on every
   // later open, permanently stripping the book's styles until the cache is manually cleared.
   void abortCacheCompile();
+  // A sheet that is read last gives way to the others: without the memory for it, or when the card does not give it,
+  // the cache holds what was read of it and says so. The next open with the memory for all compiles once more.
+  void cutLateSheet() { lateSheetCut_ = true; }
+  [[nodiscard]] bool lateSheetCut() const { return lateSheetCut_; }
+  // The loaded cache is one to compile once more. Only once (retryLateSheet(), before the compile): each time lays the
+  // book's chapters out again.
+  [[nodiscard]] bool lateSheetToRetry() const { return lateSheetCut_ && !lateSheetRetried_; }
+  void retryLateSheet() { lateSheetRetried_ = true; }
 
   // CSS lookup telemetry helpers for tuning memory/caching behavior on-device.
   void resetResolveStats() const;
@@ -403,8 +437,20 @@ class CssParser {
   [[nodiscard]] static BackgroundDeclaration parseBackground(std::string_view declarations);
   // The stylesheet about to be compiled, as a path inside the EPUB: url() resolves against its
   // directory. Set before each appendCompiledFromStream / loadFromStream. It starts the sheet's
-  // range of rule orders (sheetRanges).
-  void setStylesheetPath(const std::string& sheetPathInEpub);
+  // range of rule orders (sheetRanges), or with `place` goes on in the one that was kept for it.
+  struct SheetPlace {
+    uint16_t firstOrder = 0;  // the rule orders kept: firstOrder <= order < endOrder
+    uint16_t endOrder = 0;
+    uint8_t sheet = 0;  // its index in sheetRanges()
+  };
+  void setStylesheetPath(const std::string& sheetPathInEpub, const SheetPlace* place = nullptr);
+  // Keeps the place a stylesheet has among the others, for one that is compiled after them (Epub::parseCssFiles reads a
+  // long one last): KEPT_ORDERS rule orders, more than MAX_RULES and the complex rules together take. For
+  // MAX_KEPT_PLACES sheets a compile, which leaves the others half of all orders. Such sheets are read in the order
+  // they stand in, so of two the first can take all the room there is.
+  [[nodiscard]] SheetPlace keepPlaceForStylesheet(const std::string& sheetPathInEpub);
+  static constexpr uint16_t KEPT_ORDERS = 4096;
+  static constexpr size_t MAX_KEPT_PLACES = 8;
   // The background picture of an element as an EPUB path (directory of its sheet + url, not yet
   // normalised or unescaped), or nullptr. Same cascade as resolveStyle for the selectors it keeps
   // (tag, .class, tag.class, #id, tag#id): the most specific wins, then the later rule.
@@ -499,8 +545,12 @@ class CssParser {
   // sheets in scope, or 0 when every sheet applies, as before: a chapter that links none, or one the table does not
   // know (an odd path, a sheet the compile skipped), a book with no table, or a chapter that links them all.
   uint8_t scopeToSheets(const SheetLinks& links);
-  // Every sheet applies again; also what clear() and loadFromCache() do, so that a scope ends with its build.
-  void clearSheetScope() { scopedSheets_ = 0; }
+  // Every sheet applies again; also what clear() and loadFromCache() do, so that a scope ends with its build. An index
+  // without the late rules stays, for the next chapter: whoever needs all of them asks loadFromCache() first.
+  void clearSheetScope() {
+    scopedSheets_ = 0;
+    lateRulesWanted_ = true;
+  }
 
  private:
   // The faces recorded so far, as the side file stores them (see fontFacesFile), and their count.
@@ -514,8 +564,12 @@ class CssParser {
   struct BackgroundImageRule {
     std::string selector;
     std::string path;
+    uint16_t order = 0;  // the rule's place in the stylesheets while they are compiled; the list is kept in this order
   };
   static constexpr size_t MAX_BACKGROUND_IMAGE_RULES = 32;
+  // How many sheets with a kept place are still to be read. A `none` counts for as long as one is (its picture can come
+  // yet), beside the pictures and as many of them.
+  uint8_t placesToRead_ = 0;
   mutable std::vector<BackgroundImageRule> backgroundImages_;
   mutable bool backgroundImagesLoaded_ = false;
   std::string stylesheetDir_;
@@ -531,6 +585,10 @@ class CssParser {
   // rules come after an earlier sheet's. Saturates (rule blocks beyond 65535 tie, which only a
   // pathological sheet reaches: MAX_RULES caps the stored rules far below it).
   uint16_t nextRuleOrder_ = 0;
+  // While a sheet is compiled in the place kept for it (SheetPlace): its last order, at which its rules tie, and the
+  // order the compile goes on from after it. Otherwise UINT16_MAX, and unused.
+  uint16_t lastRuleOrder_ = UINT16_MAX;
+  uint16_t resumeRuleOrder_ = 0;
   struct OrderedStyle {
     CssStyle style;
     uint16_t order = 0;
@@ -550,9 +608,12 @@ class CssParser {
   bool sheetTableDropped_ = false;          // a cap or the heap refused it: the compile writes an empty table
   bool sheetTableLostToHeap_ = false;       // see sheetTableLostToHeap()
   mutable bool sheetTableRefused_ = false;  // see sheetTableRefused(); freeSheetTable clears it
-  // Where the sheet being read starts in the rule order. A redeclaration merges only into a rule of its own sheet, so
-  // that a record's order tells the sheet every one of its declarations came from.
+  // Where the sheet being read starts: in the rule order, and in the rules staged by a compile. A redeclaration merges
+  // only into a rule of its own sheet, so that a record's order tells the sheet every one of its declarations came
+  // from.
   uint16_t sheetFirstOrder_ = 0;
+  uint16_t sheetFirstRule_ = 0;
+  uint8_t currentSheet_ = 0;  // its index in the table
   // The sheets the chapter being built resolves against (scopeToSheets): bit i for sheetRanges()[i]; 0, every sheet.
   uint64_t scopedSheets_ = 0;
   void beginSheetRange(uint32_t pathHash);
@@ -610,44 +671,62 @@ class CssParser {
   // the card alone until the next loadFromCache() or compile: each of them, one an element and two more a class,
   // searched the book's folder for it. A file that is there and does not open or load is not missing.
   mutable bool cacheMissing_ = false;
-  mutable size_t cachedRuleCount_ = 0;
-  mutable std::vector<SelectorEntry> cacheRuleOffsets_;  // heap backing (indexArena_ == nullptr)
+  // The sheets that were read last (SheetPlace): the cache holds fileRuleCount_ rules, the last lateRuleCount_ of them
+  // from these sheets (bit i for sheetRanges()[i]), whose records start at lateRecords_.
+  mutable uint16_t fileRuleCount_ = 0;
+  mutable uint16_t lateRuleCount_ = 0;
+  mutable uint64_t lateSheets_ = 0;
+  mutable uint32_t lateRecords_ = 0;
+  bool lateRulesWanted_ = true;        // by the last loadFromCache, and by a loadLateRules after it
+  mutable bool lateSheetCut_ = false;  // see cutLateSheet(); restored by the cache load, as is the next
+  mutable bool lateSheetRetried_ = false;
   mutable uint32_t totalSelectorCandidates_ = 0;
   mutable uint32_t unsupportedSelectorSkips_ = 0;
 
   // Phase-2 arena mode (see setIndexArena/setLeanResolve). When indexArena_ is set,
-  // ensureCacheIndexLoaded() puts the ruleset in arena memory (not the heap vector) using
+  // ensureCacheIndexLoaded() puts the ruleset in arena memory (not on the heap) using
   // one of two layouts, decided by what fits — mirroring FreeInkBook's resident ruleset
   // (libs/book/FreeInkBook/src/css/Css.cpp) as far as witchhunt's ~108 B CssStyle allows:
-  //   - RESIDENT (preferred): a sorted {hash, styleOff} index at arenaResident_ plus a pool of
-  //     DISTINCT styles at arenaStylePool_, each SPARSE-COMPRESSED (only the fields the CSS
+  //   - RESIDENT (preferred): a sorted {hash, styleOff} index (RuleRun::resident) plus a pool of
+  //     DISTINCT styles (RuleRun::stylePool), each SPARSE-COMPRESSED (only the fields the CSS
   //     'defined' mask flags — a real rule sets 1-4 of 24 properties, vs ~108 B for the full
   //     struct). Identical styles are deduplicated (Calibre emits hundreds of differently-named
   //     classes with byte-identical declarations). Compression + dedup together let a large or
   //     repetitive stylesheet that a flat {hash, CssStyle} array couldn't hold resolve in RAM
   //     with zero disk reads; styles decompress on lookup (build-time, ~microseconds).
   //   - INDEX-only (fallback when even the compressed pool won't fit): the sorted 8 B/rule
-  //     SelectorEntry index at arenaIndex_; payloads are read from disk on demand.
+  //     SelectorEntry index (RuleRun::index); payloads are read from disk on demand.
   // All are non-owning views into arena memory (the arena resets per build); the parser
   // drops them on clear()/clearCaches() and reloads on the next resolve.
   struct ResidentEntry {
     uint32_t hash;      // FNV-1a of the normalized selector (same as SelectorEntry::hash)
-    uint16_t styleOff;  // byte offset of this rule's compressed style within arenaStylePool_
+    uint16_t styleOff;  // byte offset of this rule's compressed style within RuleRun::stylePool
     uint16_t order;     // the rule's source order (see nextRuleOrder_)
   };  // 8 B with no padding; a pool past 64 KB cannot be addressed and falls back to INDEX-only
   BuildArena* indexArena_ = nullptr;
-  mutable ResidentEntry* arenaResident_ = nullptr;  // sorted by hash, cachedRuleCount_ entries
-  mutable uint8_t* arenaStylePool_ = nullptr;       // distinct styles, sparse-compressed, length-prefixed
-  mutable uint16_t arenaStyleCount_ = 0;            // distinct style records in the pool
-  mutable uint32_t arenaPoolBytes_ = 0;             // bytes used by the compressed pool
-  mutable SelectorEntry* arenaIndex_ = nullptr;
+  // Loaded rules, `count` entries sorted by hash: `resident` or `index`, never both. In the region, or on the heap.
+  struct RuleRun {
+    uint16_t count = 0;
+    uint16_t styleCount = 0;  // distinct style records in the pool
+    uint32_t poolBytes = 0;   // bytes used by the compressed pool
+    const ResidentEntry* resident = nullptr;
+    const uint8_t* stylePool = nullptr;  // distinct styles, sparse-compressed, length-prefixed
+    const SelectorEntry* index = nullptr;
+    std::unique_ptr<SelectorEntry[]> onHeap;
+  };
+  // Two, so that the late rules come beside the others and nothing is moved, read again or held twice.
+  mutable RuleRun own_;
+  mutable RuleRun late_;
   bool leanResolve_ = false;
 
-  // Stream the whole ruleset into the arena as a sorted {hash, styleIdx} index plus a pool of
-  // distinct CssStyles (RESIDENT mode; identical styles deduplicated). Returns false if the
-  // arena can't hold it (caller then tries INDEX-only).
-  bool loadArenaResident(FsFile& file, uint16_t ruleCount, uint32_t totalCandidates, uint32_t unsupportedSkips) const;
-  // Forget the current ruleset view (heap vector or either arena layout) so
+  // The own or the late rules of the open cache file, whose header and complex rules are read. False leaves the run
+  // empty, and rulesRefused_ says whether it was the memory.
+  bool loadRun(FsFile& file, RuleRun& run) const;
+  // Stream `count` rules, whose records start at `records`, into the arena as a sorted {hash, styleIdx} index plus a
+  // pool of distinct CssStyles (RESIDENT mode; identical styles deduplicated). Returns false if the arena can't hold
+  // it (caller then tries INDEX-only).
+  bool loadArenaResident(FsFile& file, RuleRun& run, uint16_t count, uint32_t records) const;
+  // Forget the current ruleset view (on the heap or either arena layout) so
   // ensureCacheIndexLoaded() reloads it.
   void dropIndex() const;
 
@@ -673,9 +752,9 @@ class CssParser {
   bool compileModeFailed_ = false;
   std::string compileTempPath_;
   FsFile compileTempFile_;
-  // Every rule staged so far, in the order of the records in the staging file, which is the order of `order` too. The
-  // selectors stay in that file: a map of them took 48 to 80 B a rule from the heap of a first open, and 700 rules
-  // restarted the X3 (2026-12-26).
+  // Every rule staged so far, in the order of the records in the staging file: that of `order`, but for the sheets read
+  // last. The selectors stay in that file: a map of them took 48 to 80 B a rule from the heap of a first open, and 700
+  // rules restarted the X3 (2026-12-26).
   struct StagedRule {
     uint32_t hash;    // of its selector
     uint32_t offset;  // of its record
@@ -684,6 +763,7 @@ class CssParser {
   // The most rules a book's stylesheets give; the ones after them are left out (rulesTruncated()).
   static constexpr size_t MAX_RULES = 1500;
   ChunkedVector<StagedRule, 64, 128, MAX_RULES> stagedRules_;
+  uint16_t firstLateRule_ = 0;  // where those of the sheets read last start in it, when lateSheets_ names one
   // Merges `style` onto the rule declared for the same selector right before it, if there is one, and takes that rule
   // off stagedRules_: the caller stages the two as one.
   void mergeIntoRuleBefore(const std::string& selector, uint32_t hash, uint16_t order, CssStyle& style);

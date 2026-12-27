@@ -18,7 +18,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -44,7 +43,10 @@
 #include "../converters/ImageToFramebufferDecoder.h"
 #include "../css/CssParser.h"
 #include "../css/CssStyle.h"
+#include "../css/StyleMemo.h"
+#include "ChapterPageList.h"
 #include "Epub/VisibleText.h"
+#include "PrintedPageMark.h"
 
 // Page, PageImage and PageLine all come from ../Page.h above.
 class GfxRenderer;
@@ -654,7 +656,9 @@ class ChapterHtmlSlimParser final : public Print {
     std::string alt;  // capped as ImageBlock caps it
   };
   std::vector<PendingLineImage> pendingLineImages_;
-  uint16_t nextLineImageId_ = 1;
+  uint16_t nextImageId_ = 1;
+  // The number of a picture that is placed later than it is read: in its line, its paragraph or its table's row.
+  uint16_t nextImageId() { return std::exchange(nextImageId_, nextImageId_ == UINT16_MAX ? 1 : nextImageId_ + 1); }
   // The records a long-block split triggered by line images left (the split keeps the last line): the next waits for
   // kLineImageRegrowth more, as the token split waits for kSplitRegrowth.
   size_t lineImagesKeptAtSplit_ = 0;
@@ -869,6 +873,7 @@ class ChapterHtmlSlimParser final : public Print {
     std::string alt;
     ImageDimensions size = {0, 0};  // the picture's own
     uint32_t linkHash = 0;          // the internal link it is inside (linkOpenAtImage), 0: none
+    uint16_t id = 0;                // nextImageId()
   };
   struct BufferedTableCell {
     std::unique_ptr<ParsedText> text;
@@ -1203,23 +1208,39 @@ class ChapterHtmlSlimParser final : public Print {
   // matches one of these, it records the label as if the element were an inline
   // doc-pagebreak marker. Anchors already labeled this way are not re-recorded if the
   // same element also carries an inline pagebreak attribute.
-  //
-  // Packed: each entry is "id\0label\0", back to back (memory audit 2026-09, build inventory: the
-  // vector of std::string pairs this replaces held ~3.5 KB of heap for the whole build on a
-  // 72-anchor chapter; the same entries are ~0.9 KB here). Scanned linearly, as the vector was.
-  std::string externalPageBreakAnchorPool;
-  uint16_t externalPageBreakAnchorCount = 0;
-  size_t externalPageBreakLabelBytes = 0;  // sum of label lengths + NULs, to size pageBreakLabelPool
-  // Optional label for the start of this XHTML file (NCX entries with no fragment).
-  std::string topOfFilePageLabel;
-  bool topOfFilePageLabelEmitted = false;
+  ChapterPageList pageList_;
+  bool topOfFilePageLabelEmitted = false;  // pageList_.startLabel()
 
-  // Page break label mapping: stores the printed page label from EPUB pagebreak markers
-  // and the section page index where that printed page begins. Packed like the anchors above:
-  // the page indices in one vector, the labels NUL-separated in one string, in the same order
-  // (was a vector of {uint16_t, std::string}, 28 B per entry on the device before any text).
-  std::vector<uint16_t> pageBreakLabelPages;
-  std::string pageBreakLabelPool;
+  // The marks of printed pages, their numbers and ids: written to a file as they come, for a chapter that is the whole
+  // book has one for each printed page. The file is made at the first.
+  std::string pageLabelSpillPath_;
+  FsFile pageLabelSpill_;
+  uint16_t pageLabelCount_ = 0;
+  uint16_t printedPageIdCount_ = 0;
+  bool pageLabelsLost_ = false;  // the card refused one: the chapter goes without
+  void losePageLabels();
+  // A printed page starts with what is shown behind its mark. So the mark waits for it: for text, which says where in
+  // the chapter it stands, past any the book hides (the number itself, as a rule), or for a picture, which says on
+  // which page. In the text's order, and written in it.
+  struct WaitingMark {
+    PrintedPageMark mark;
+    uint16_t image = kNoImage;  // the picture that is to follow it (nextImageId())
+    bool placed = false;
+  };
+  static constexpr uint16_t kNoImage = 0;
+  // As many as the pictures a paragraph holds back. Past it the first goes by the text it stands in.
+  static constexpr size_t kMaxWaitingMarks = 16;
+  std::vector<WaitingMark> waitingMarks_;
+  void addPrintedPage(std::string label, std::string id);
+  void placeMarksAtText(const char* s, int len, uint32_t offset, bool source);
+  // The marks before a picture that is placed later, in its line or its row.
+  void holdMarksForImage(uint16_t image);
+  // `image` is about to be placed on the page in hand: kNoImage where it is placed as it is read.
+  void placeMarksAtImage(uint16_t image);
+  void writePlacedMarks();
+  void writeMark(const PrintedPageMark& mark);
+  // lookupAnchorInActiveBuild() for the id of a mark.
+  bool lookupPrintedPageInActiveBuild(const std::string& id, uint16_t& page);
 
   // Paragraph index tracking for XPath-to-page lookup table.
   // Counts <p> sibling indices (1-based, matching XPath convention) during page building.
@@ -1347,28 +1368,24 @@ class ChapterHtmlSlimParser final : public Print {
 
   // Per-chapter caches: resolveStyle and parseInlineStyle are called for every HTML element;
   // caching by (tag|classAttr) and styleAttr avoids repeated string operations and hash lookups.
-  std::unordered_map<std::string, CssStyle> cssStyleCache_;
-  std::unordered_map<std::string, CssStyle> inlineStyleCache_;
-  // Both are pure memos of deterministic resolves, so they are BOUNDED: once a memo holds
-  // kStyleMemoMaxEntries, later misses are resolved and used but not inserted, which changes
-  // nothing but time. A reflowable chapter has tens of unique keys and never reaches the cap.
-  // A PDF-derived chapter does not: every text run carries its own left/top in style="...", so
-  // every key is unique, the hit rate is 0%, and an unbounded memo grew one ~250 B node per
-  // element -- ~120 KB on a 66 KB chapter of Deckhand, 70% of the build's peak, against ~29 KB
-  // of contiguous heap while reading on the C3. The node cost is the key string plus the
-  // CssStyle payload, so it does not shrink on a 32-bit target.
+  StyleMemo cssStyleCache_;
+  StyleMemo inlineStyleCache_;
+  // Both are pure memos of deterministic resolves, so they are BOUNDED (rememberStyle): once a memo is
+  // full, later misses are resolved and used but not inserted, which changes nothing but time. A
+  // reflowable chapter has tens of unique keys and never reaches the cap. A PDF-derived chapter does
+  // not: every text run carries its own left/top in style="...", so every key is unique, the hit rate
+  // is 0%, and an unbounded memo grew one ~250 B node per element -- ~120 KB on a 66 KB chapter of
+  // Deckhand, 70% of the build's peak, against ~29 KB of contiguous heap while reading on the C3.
   //
-  // On an arena build the cap is much lower. Two full memos are up to 32 KB of heap held for the
-  // whole chapter, and a borrowed build has ~40 KB to begin with: the Roosevelt appendix (many
-  // class combinations and per-cell inline styles) went from 38 KB free after extraction to
-  // 12 KB at its first table row with nothing else growing (device run 13). The memo buys little
-  // there anyway -- the ruleset is arena-resident and a resolve is an in-RAM hash lookup -- so
-  // eight entries keep the common keys hot and bound the heap at a few KB.
-  static constexpr size_t kStyleMemoMaxEntries = 64;
+  // On an arena build the cap is much lower. Two full memos are 19 KB of heap held for the whole
+  // chapter, and a borrowed build has ~40 KB to begin with: the Roosevelt appendix (many class
+  // combinations and per-cell inline styles) went from 38 KB free after extraction to 12 KB at its
+  // first table row with nothing else growing (device run 13). The memo buys little there anyway --
+  // the ruleset is arena-resident and a resolve is an in-RAM hash lookup -- so eight entries keep the
+  // common keys hot and bound the heap at 2.4 KB.
   static constexpr size_t kStyleMemoMaxEntriesArena = 8;
-  bool styleMemoHasRoom(const std::unordered_map<std::string, CssStyle>& memo) const {
-    return memo.size() < (buildArena_ != nullptr ? kStyleMemoMaxEntriesArena : kStyleMemoMaxEntries);
-  }
+  // Keeps `style` in `memo` while there is room, and heap to spare for it.
+  void rememberStyle(StyleMemo& memo, const StyleMemo::Key& key, const CssStyle& style) const;
   // parseInlineStyle(styleAttr), memoised while there is room. Returned by value: CssStyle is a
   // flat struct with no heap members, and a reference into the memo would dangle on the
   // no-insert path.
@@ -1796,7 +1813,7 @@ class ChapterHtmlSlimParser final : public Print {
   // `elementDepth`: the depth of the element whose picture it is.
   void placeBackgroundImage(const std::string& resolvedPath, int elementDepth);
   // Place an already-built ImageBlock as a centered, full-width block element, page-breaking if needed.
-  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image);
+  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image, uint16_t imageId = kNoImage);
   // An image whose page element (ImageBlock, PageImage, the page) the heap could not hold is dropped. That says no more
   // about the image than a refused header read does: the same chapter built with more headroom places it. So it takes
   // the same latch, and the section is rebuilt as for a refused header (imageHeaderDegraded()) instead of being cached
@@ -1808,7 +1825,7 @@ class ChapterHtmlSlimParser final : public Print {
   // linkHash: the link the image is inside (ImageBlock::linkHash).
   bool placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
                                   const std::string& alt, int displayWidth, int displayHeight, ImageMargins margins,
-                                  uint32_t visibleOffset, uint32_t linkHash = 0);
+                                  uint32_t visibleOffset, uint32_t linkHash = 0, uint16_t imageId = kNoImage);
   // Whether an <img> of this style and display size is set in its line (PendingLineImage): at most kLineImageMaxLines
   // of the paragraph's lines tall (across them: in a vertical section the size is the content frame's, the image
   // turned), or at most kColumnImageMaxLines of them along a column; not floated or made a block by the book, and not
@@ -1934,7 +1951,6 @@ class ChapterHtmlSlimParser final : public Print {
   // Take a pending page break (pageBreakPending_): emit the page if anything is on it. Called
   // where the content before the break has been laid out and the next is about to be placed.
   void applyPendingPageBreak();
-  void recordPageBreakLabel(const std::string& label);
   // Attach the pending inline float image to `bs` and place it on the current page, below the ones before it.
   // Clears pendingInlineImage_ on return.  No-op if pendingInlineImage_ is not active.
   void attachPendingFloatImage(BlockStyle& bs);
@@ -2046,7 +2062,7 @@ class ChapterHtmlSlimParser final : public Print {
     kCapFootnotesPerPage = 1u << 0,   // Page::MAX_FOOTNOTES_PER_PAGE, or no heap to grow them: links dropped
     kCapAnchorsPerChapter = 1u << 1,  // MAX_ANCHORS_PER_CHAPTER, or no heap for resident ones: ids dropped
     kCapPageElements = 1u << 2,       // Page::MAX_ELEMENTS: a page's tail elements not written
-    kCapPageLabels = 1u << 3,         // 65535 printed-page labels, or no heap to grow them: labels dropped
+    kCapPageLabels = 1u << 3,         // 65535 printed-page labels, or a card that refused one: labels dropped
     kCapFootnoteHref = 1u << 4,       // FOOTNOTE_HREF_LEN: a link too long to navigate, kept as text
     kCapSaxDepth = 1u << 5,           // SaxParser kMaxDepth: nesting flattened past 64
     kCapPagesPerSection = 1u << 6,    // Page::MAX_PAGES_PER_SECTION: parse stopped (truncated cache)
@@ -2126,33 +2142,21 @@ class ChapterHtmlSlimParser final : public Print {
     if (pendingLineImages_.empty()) std::vector<PendingLineImage>().swap(pendingLineImages_);
   }
   const std::string& getAnchorSpillPath() const { return anchorSpillPath; }
-  size_t pageBreakLabelCount() const { return pageBreakLabelPages.size(); }
-  // Heap held by the label record (for the SCT heap trace).
-  size_t pageBreakLabelHeapBytes() const {
-    return pageBreakLabelPages.capacity() * sizeof(uint16_t) + pageBreakLabelPool.capacity();
-  }
-  // Calls f(pageIndex, label, labelLength) for every recorded printed-page label, in document order.
-  template <typename F>
-  void forEachPageBreakLabel(F&& f) const {
-    const char* label = pageBreakLabelPool.c_str();
-    for (const uint16_t page : pageBreakLabelPages) {
-      const size_t len = std::strlen(label);
-      f(page, label, len);
-      label += len + 1;
-    }
-  }
+  // Where the marks of printed pages go while the chapter is laid out (PrintedPageMark). The file is there only where
+  // hasPageLabelSpill(), and whole after the parse. Without a path none are recorded.
+  void setPageLabelSpillPath(std::string path) { pageLabelSpillPath_ = std::move(path); }
+  uint16_t pageLabelCount() const { return pageLabelCount_; }
+  // The marks with an id, which getAnchorCount() leaves out.
+  uint16_t printedPageIdCount() const { return printedPageIdCount_; }
+  bool hasPageLabelSpill() const { return pageLabelCount_ > 0 || printedPageIdCount_ > 0 || pageLabelsLost_; }
   // The page `offset` falls on, once a later page starts past it: until then a page still to come may hold it.
   bool lookupVisibleOffsetInActiveBuild(uint32_t offset, uint16_t& page) const;
   // The other way round: where `page` starts. False for a page not laid out yet, or still without its first element.
   bool lookupPageStartInActiveBuild(uint16_t page, uint32_t& offset) const;
   const ParagraphLut& getParagraphLutPerPage() const { return paragraphLutPerPage; }
 
-  // Supplies printed-page labels from NCX <pageList> for this chapter. `anchors` maps
-  // HTML id -> label; an entry with an empty id applies to the first page of this file.
-  // Filled entry by entry (no intermediate container): begin, one add per anchor, end.
-  void beginExternalPageBreakAnchors();
-  void addExternalPageBreakAnchor(const std::string& id, const std::string& label);
-  void endExternalPageBreakAnchors();
+  // The printed pages of this chapter that the book's page list names, for the caller to open.
+  ChapterPageList& pageList() { return pageList_; }
 
   // Supplies the body font's sibling-size ladder (see FontSizeLadder). Blocks whose
   // effective font size differs from the body resolve to the nearest real font on it.

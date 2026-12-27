@@ -415,6 +415,10 @@ class TtfFontSet {
   /// Glyphs in the store need none of it, and the next miss makes it again. Only where no glyph record of the set is
   /// in use: as RenderLock is given back, and for the reader's memory ladder before an image decode. The bytes freed.
   uint32_t releaseMissMemory();
+  /// Gives back the mapping of the style used last (FlashGlyphStore::unmapStyle()), whose record lies on the heap: the
+  /// next use of a font file maps it again. Nothing holds a pointer into it between two uses, as another style's use
+  /// moves it as well. False when none is mapped. Only under RenderLock.
+  bool releaseStyleMapping();
   /// What releaseMissMemory() would free now.
   uint32_t missMemoryBytes() const;
 

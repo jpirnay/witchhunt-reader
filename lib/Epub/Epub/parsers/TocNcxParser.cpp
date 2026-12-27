@@ -162,6 +162,12 @@ void TocNcxParser::endElement(void* userData, const char* name) {
     return;
   }
 
+  // <pageList> follows its sibling <navMap>.
+  if (self->state == IN_NAV_MAP && strcmp(name, "navMap") == 0) {
+    self->state = IN_NCX;
+    return;
+  }
+
   if (self->state == IN_NAV_POINT && strcmp(name, "content") == 0) {
     // At this point (end of content tag), we likely have both Label (from previous tags) and Src.
     // This is the safest place to push the data, assuming <navLabel> always comes before <content>.
