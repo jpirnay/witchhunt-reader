@@ -399,14 +399,21 @@ TEST_F(CoverPipelineFixture, APlainCoverWithoutItsEndMarkIsReadFromTheArchive) {
 // Before 2.60 a cover was written under its own name, so a power cut could leave the first part of one on the card.
 TEST_F(CoverPipelineFixture, WhatACutLeftOfACoverIsExtractedAgain) {
   const std::string jpeg = readFileString(JPEG_FIXTURE_DIR "/prog_full_420_base.jpg");
-  Epub epub(makeEpub(work / "book.epub", "cover.jpg", jpeg, "T"), (work / "cut").string());
-  ASSERT_TRUE(epub.loadForCover());
-  fs::create_directories(epub.getCachePath());
-  std::ofstream(epub.getCoverImageCachePath(), std::ios::binary) << jpeg.substr(0, jpeg.size() / 2);
+  for (const bool compressed : {false, true}) {
+    SCOPED_TRACE(compressed ? "a compressed entry" : "a plain entry");
+    Epub::clearCoverMetadataMemo();
+    const std::string stem = compressed ? "compressed" : "plain";
+    const std::string book =
+        makeEpub(work / (stem + ".epub"), "cover.jpg", jpeg, "T", /*declareCover=*/true, compressed);
+    Epub epub(book, (work / stem).string());
+    ASSERT_TRUE(epub.loadForCover());
+    fs::create_directories(epub.getCachePath());
+    std::ofstream(epub.getCoverImageCachePath(), std::ios::binary) << jpeg.substr(0, jpeg.size() / 2);
 
-  EXPECT_FALSE(epub.coverImageCachedValidOnly());
-  EXPECT_TRUE(epub.ensureCoverImageCached());
-  EXPECT_EQ(readFileString(epub.getCoverImageCachePath()), jpeg);
+    EXPECT_FALSE(epub.coverImageCachedValidOnly());
+    EXPECT_TRUE(epub.ensureCoverImageCached());
+    EXPECT_EQ(readFileString(epub.getCoverImageCachePath()), jpeg);
+  }
 }
 
 // The book's own cover and the picture beside it: both get the name cover.img once they are whole, so what goes wrong
