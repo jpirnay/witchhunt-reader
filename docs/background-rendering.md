@@ -65,6 +65,7 @@ if (pendingGrayscale_.active) return;         //    AA still owed → nothing el
 if (serviceBuildThroughGray()) return;        //    gray for a page left BW by a build-through
 if (section && section->hasActiveBuild()) {   // 2. the page on screen's gray and images, then Background C
   if (!InputFirst::mayRunSlice(chapterWork(askedPageDrawn), press)) return;
+  if (saveChangedStars()) return;             //    a star made or removed meanwhile goes to the card
   if (!askBuildPageGray() && !stepImageLaneDuringBuild()) stepCurrentSectionBuild(work, press);
   return;
 }
@@ -114,8 +115,10 @@ writing the file comes on top of that (600 bookmarks 155 ms together, 5,000 abou
 text is on no page of the chapter costs no file and holds up no other. A step with nothing to move reads the file once
 per chapter shown.
 
-A star set or taken off is written one step before (`saveChangedStars()`), without the quiet period: it used to
-wait for the book to close, and a restart, a crash or an empty battery took every star of the session. A restart and a
+A star set or taken off is written one step before (`saveChangedStars()`), without the quiet period, and between two
+slices of the chapter's own layout too, which can take minutes: it used to wait for the book to close, and a restart, a
+crash or an empty battery took every star of the session. The same step writes a damaged `bookmarks.bin` anew
+([file-formats.md](file-formats.md#per-book)). A restart and a
 screen opened over the reader save it too (`saveStateForRestart()`, `settleForScreen()`), because neither is sure to
 pass `onExit()`. A save the card refuses is told on the screen, is due again only with the next change
 (`BookmarkStore::isSaveDue()`), and is tried once more when the book closes. The list of all books' bookmarks (`global_bookmarks.bin`) follows at the close.

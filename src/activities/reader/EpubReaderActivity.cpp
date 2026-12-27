@@ -1481,6 +1481,9 @@ void EpubReaderActivity::serviceBackgroundWork() {
   if (currentSectionBuildActive) {
     const InputFirst::Work work = InputFirst::chapterWork(askedPageDrawn);
     if (!InputFirst::mayRunSlice(work, press)) return;
+    // A star set meanwhile does not wait for the end of a layout that can take minutes: a reset before it lost the
+    // star.
+    if (saveChangedStars()) return;
     // The page being read outranks the pages after it: its gray (BuildPageGray), a picture on it (LaneBeforeBuild).
     if (!askBuildPageGray() && !stepImageLaneDuringBuild()) stepCurrentSectionBuild(work, press);
     return;
