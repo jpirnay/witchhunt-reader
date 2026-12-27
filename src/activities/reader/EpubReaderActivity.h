@@ -1342,8 +1342,8 @@ class EpubReaderActivity final : public Activity {
   // Whether the book can be synced with KOReader: there is an account, and it is no TXT, whose places KOReader names in
   // another way.
   bool syncAvailable() const;
-  // Answers the KOReader Sync key in a book that has no sync, where every other way to it is hidden.
-  void showNoSyncNotice();
+  // Answers the KOReader Sync key where it cannot sync (SyncKey::refusal()) and every other way to it is hidden.
+  void showNoSyncNotice(StrId why);
   // onFinishedBookSyncRequested() for the finished-book screen, null for a book that has no sync.
   auto finishedBookSync() const { return epub && !epub->hasSyncPositions() ? nullptr : &onFinishedBookSyncRequested; }
 
