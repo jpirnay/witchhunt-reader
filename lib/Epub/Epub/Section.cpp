@@ -2129,6 +2129,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   if (file) file.close();
   pageCount = 0;
   this->lut.clear();
+  lutFileOffset_ = 0;  // the old file's: with it the new file's pages were looked up at that place
   forgetPageLabels();
   embeddedStyleFallback = false;
   cssLowHeapDegraded_ = false;
