@@ -66,6 +66,7 @@
 #include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
+#include "PanelRest.h"
 #include "ReadingSessionTracker.h"
 #include "ReadingStats.h"
 #include "RecentBooksStore.h"
@@ -635,27 +636,62 @@ static void logStartupMemory(const char* stage) {
 // appears at fourteen call sites through setup() and reads better unqualified there.
 using BootDiag::BootPhase;
 
+// One full sync on the X3 once it has come to rest after heavy use (PanelRest.h, #1180). loop() notes the refreshes on
+// every pass; this runs in its idle branch only, so never under a held key or while a screen counts as busy
+// (Activity::preventAutoSleep: a chapter being laid out for the reader to wait on, a web server). It follows the
+// Thorough full refresh setting: who turned the long refresh off gets none here either.
+static PanelRest panelRest;
+
+static void refreshRestedPanel() {
+  if (!HalCapabilities::panelNeedsHalfRefreshSettle() || SETTINGS.thoroughFullRefresh == 0) return;
+  if (!panelRest.due(millis())) return;
+  if (renderer.getFrameBuffer() == nullptr || activityManager.busyReason(false) != nullptr) return;
+  {
+    RenderLock lock(RenderLock::Mode::Try);
+    if (!lock.ownsLock()) return;
+    renderer.requestPanelSync();
+  }
+  panelRest.restart();
+  LOG_INF("MAIN", "Panel at rest after heavy use: one full sync (%s)", activityManager.currentActivityName());
+  // As Force Refresh does it: a reader draws its page again, everything else shows its frame again.
+  if (activityManager.handleForcedRefresh(HalDisplay::HALF_REFRESH)) return;
+  {
+    RenderLock lock;
+    if (activityManager.ensureWriteBufferShowsPanel("Rested panel")) {
+      renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+      return;
+    }
+  }
+  // The frame on the panel is not known (a buffer back from a lend, Home after loading its covers), and nobody asked
+  // for this refresh, so it must not flash an older screen: the screen draws itself.
+  renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
+  activityManager.requestUpdate();
+}
+
 // The panel's booster powered down once the device has gone idle (for the board's
 // HalCapabilities::panelIdlePowerOffAfterMs), and again after each render pass drawn while it stays
 // idle (the minute clock, a cover that finished loading), on the boards whose driver keeps it up
 // after a refresh (HalCapabilities::powersPanelOffWhenIdle). A frame that is
 // still on its way out, or a pass in flight, waits for a later idle tick: the loop never stalls
 // behind a render for this. A frame painted outside render() follows input, which starts a new
-// idle period. Loop task only.
+// idle period, but for refreshRestedPanel()'s: so the frames shipped are asked too. Loop task only.
 static void powerOffPanelWhenIdle(const unsigned long lastActivityMs) {
   if (!HalCapabilities::powersPanelOffWhenIdle()) return;
   if (millis() - lastActivityMs < HalCapabilities::panelIdlePowerOffAfterMs()) return;
   static unsigned long offAfterActivityAt = 0;
   static uint32_t offAfterPass = 0;
+  static uint32_t offAfterFrame = 0;
   static bool off = false;
   const uint32_t passes = activityManager.renderPassCount();
-  if (off && offAfterActivityAt == lastActivityMs && offAfterPass == passes) return;
+  const uint32_t frames = display.framesShipped();
+  if (off && offAfterActivityAt == lastActivityMs && offAfterPass == passes && offAfterFrame == frames) return;
   if (activityManager.busyReason(false) != nullptr) return;
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return;
   display.powerOffPanelBetweenFrames();
   offAfterActivityAt = lastActivityMs;
   offAfterPass = passes;
+  offAfterFrame = frames;
   off = true;
 }
 
@@ -1089,7 +1125,7 @@ static void loadDeferredStores() {
 // The sleep join's notice (plugin_events::sleepJoinNoticePending()): asked for once a boot, when the first screen has
 // begun its first frame, which the notice waits out (ToggleNotice's busy screen) rather than waiting for one after it:
 // in a book none comes until a page turn. Left pending in NVS until it is on the panel, so one given up (the screen
-// changed, or stayed busy 5 s) comes at the next boot.
+// changed first) comes at the next boot.
 static bool sleepJoinNoticeAsked = false;
 
 static void askForSleepJoinNotice() {
@@ -2769,6 +2805,7 @@ void loop() {
     // stamping it here would pin the CPU at full speed for as long as the activity stays awake.
     sleepTimerStart = millis();
   }
+  panelRest.note(renderer.refreshesCounted(), millis());
 
   // Power-hold timer for sleep. Hoisted above the screenshot block so the
   // screenshot path can clear it and avoid a stale POWER press triggering sleep
@@ -3229,6 +3266,7 @@ void loop() {
       // and some decline for as long as they idle (the T5S3 always, the Murphy with its light on). They come out of a
       // slice at the normal clock like the others, and change only when the answer does.
       if (!HalPowerManager::waitsOnBusClock()) powerManager.setPowerSaving(false);
+      refreshRestedPanel();
       powerOffPanelWhenIdle(lastActivityTime);
       if (powerManager.lightSleep(gpio)) {
         powerManager.setPowerSaving(false);

@@ -23,6 +23,11 @@
 #include "network/WifiSessionEnd.h"
 #include "util/DecimalFormat.h"
 
+namespace {
+// How long the radio stays on after a failure for Retry, which joins again without it.
+constexpr unsigned long kRadioForRetryMs = 60000;
+}  // namespace
+
 static void formatDuration(char* buf, size_t bufSize, int32_t totalSeconds) {
   const char* sign = totalSeconds < 0 ? "-" : "+";
   int32_t abs = totalSeconds < 0 ? -totalSeconds : totalSeconds;
@@ -73,6 +78,10 @@ void SyncTimeActivity::onEnter() {
     state = CONNECTING;
   }
 
+  joinAndSync();
+}
+
+void SyncTimeActivity::joinAndSync() {
   if (WiFi.status() == WL_CONNECTED) {
     onWifiSelectionComplete(true);
     return;
@@ -158,9 +167,15 @@ void SyncTimeActivity::performSync() {
     driftSeconds = (int32_t)(time(nullptr) - preSyncTime);
   }
 
-  HalClock::wifiOff();
+  // After a failure the connection stays for Retry a while (loop()); onExit() ends the session either way.
+  if (ok) HalClock::wifiOff();
+  radioForRetry_ = !ok;
+  failedAtMs_ = millis();
 
-  state = ok ? SUCCESS : FAILED;
+  {
+    RenderLock lock(*this);
+    state = ok ? SUCCESS : FAILED;
+  }
   requestUpdate();
 }
 
@@ -269,13 +284,16 @@ void SyncTimeActivity::loop() {
       return;
     }
 
+    // Joins again first when the connection has gone meanwhile: without one every further try would fail.
     if (state == FAILED && mappedInput.wasPressed(MappedInputManager::Button::Confirm)) {
-      {
-        RenderLock lock(*this);
-        state = SYNCING;
-      }
-      requestUpdateAndWait();
-      performSync();
+      joinAndSync();
+      return;
+    }
+
+    if (radioForRetry_ && millis() - failedAtMs_ >= kRadioForRetryMs) {
+      radioForRetry_ = false;
+      LOG_DBG("NTP", "No retry: the radio goes off");
+      HalClock::wifiOff();
     }
   }
 }

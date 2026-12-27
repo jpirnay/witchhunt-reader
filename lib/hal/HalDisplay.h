@@ -111,9 +111,10 @@ class HalDisplay {
   // Diagnostics: last X4 displayMode byte (0x0C fast / 0x1C OTP-flash / 0xD4 half / 0x34 full).
   uint8_t getLastDisplayModeByte() const;
 
-  // The sync request GfxRenderer::requestPanelSync() sends: on the X3 the next displayBuffer() / refreshDisplay()
-  // runs the full sync with `settlePasses` `_normal` passes instead of its plain mode, and consumes the request.
-  // No-op on other panels, and for 0 passes.
+  // The sync request GfxRenderer::requestPanelSync() sends: on the X3 the next B/W refresh, displayBuffer(),
+  // refreshDisplay() or a reader's page (triggerDisplay(), triggerDisplayAsync(), displayOnePassFrame()), runs the full
+  // sync with `settlePasses` `_normal` passes instead of its plain mode, and consumes the request. An absolute gray
+  // picture drops it: it scrubs the panel to white itself. No-op on other panels, and for 0 passes.
   void requestResync(uint8_t settlePasses = 0);
   // The Thorough full refresh setting: on the X3 every HALF through displayBuffer() / refreshDisplay() runs the full
   // sync and one pass, not the plain `_half` (HalfSettlePlan::halfSettlePasses). No effect on other panels.
@@ -458,6 +459,11 @@ class HalDisplay {
   // Arms the X3's full sync for the refresh displayBuffer() / refreshDisplay() is about to start, when it is owed
   // (HalfSettlePlan::halfSettlePasses).
   void armSettleFor(RefreshMode mode);
+  // The same for a refresh that starts through a trigger path: only a sync asked for (requestResync()), so a reader's
+  // cleans stay the plain `_half` whatever the Thorough full refresh setting says.
+  void armRequestedSync();
+  // Hands the driver the sync for the refresh about to start; nothing for 0 passes.
+  void armSync(uint8_t passes);
   RefreshMode lastRefreshMode = RefreshMode::FAST_REFRESH;
 
   // How long this panel's last FAST refresh actually took, in ms. Measured rather than derived

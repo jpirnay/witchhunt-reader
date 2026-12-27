@@ -647,7 +647,9 @@ The build is still released in two cases:
 - **The Background-C failure latch** (`forceBlockingBuildSpine_`). C already ran borrowed and
   failed on the heap, so borrowing again would repeat it; the extra framebuffer of general heap is
   the cure. `fallbackToReleasedRebuild` also escalates on purpose when a borrowed build came out
-  truncated, CSS-degraded or with a table row demoted, so that layout is not cached.
+  truncated, CSS-degraded or with a table row demoted, so that layout is not cached. A blocking
+  build that ran in the lent buffer goes on to the released one for the same reason where it had to
+  leave out the book's style.
 - **Nothing to lend**: no secondary buffer, or one already lent elsewhere.
 
 A released build on the owned arena claims its inflate ring first, before the arena and before
@@ -833,8 +835,9 @@ Each has a fault-injection host test that walks a refusal over a fixture and che
 stopped build keeps its pages, marked truncated, or a refused setup leaves no section file
 (`ELEMENT_FAULT_INJECTION`, `SECTION_SETUP_FAULT_INJECTION`, `STACK_FAULT_INJECTION`, `TABLE_CELL_FAULT_INJECTION`).
 What is left, the parser's `std::string` growth, is the item [throwing allocations left on the section-build path](future_work/memory-and-parsing/throwing-allocations-left-on-the-section-build-path.md).
-Two refusals still drop a line and let the build go on: [a line the allocators refuse is dropped while the build goes
-on](future_work/memory-and-parsing/a-line-the-allocators-refuse-is-dropped-while-the-build-goes-on.md).
+A line whose `TextBlock` or `PageLine` the allocators refuse stops the build too: `ParsedText::layoutAndExtractLines`
+returns false at a refused line, and its callers call `stopForHeap`. Both used to drop the line and go on, and the
+chapter was kept without it.
 
 What would otherwise grow without bound is not held in memory: anchors stream to a spill file
 during the parse (`Section::getAnchorSpillPath`) and are copied into the section file at the end,

@@ -40,6 +40,21 @@ a filter on `order`. The rule records do not change, and neither does the index.
   alternative, a gap of two orders at each sheet's start, would have renumbered every rule after the first sheet. The
   winning declaration is the same for every book; each cross-sheet redeclaration costs one more record against
   `MAX_RULES` (1,500).
+- **A long sheet is read last, in its own place.** A sheet over 128 KB used to be left out, for a book that carries its
+  publisher's home page stylesheet, 250 KB of rules no chapter uses (crosspoint-reader PR #952), and `MAX_RULES` is
+  for the whole book. A book whose own sheet is that long had no styles, and a chapter that linked it resolved against
+  every sheet, because the table did not know it. Now `Epub::parseCssFiles` compiles it after the others, so that it
+  takes only the rules they leave, and `CssParser::keepPlaceForStylesheet` keeps it 4,096 orders where it stands in the
+  book: which rule wins does not depend on a sheet's length. There are eight such places (`MAX_KEPT_PLACES`); one more
+  long sheet is read where it stands.
+- **It gives way when memory is short.** Its rules use up what a compile and a build have, so a book with such a sheet
+  could lose the styles it had without it. While the stylesheets are compiled, the first refusal ends the long sheet and
+  not the compile, and the cache says so (`CssParser::lateSheetCut`): `Epub::load` compiles once more when an open finds
+  the memory, once, because that lays the book's chapters out again. A build loads its rules after the chapter's links
+  are read and only when one names it (`CssParser::lateRulesNeeded`), as a second run beside the others' that nothing
+  else moves for; refused, the section is cached CSS-degraded and has the styles of the other sheets. What reads the
+  whole book, for its body size and its fonts, asks for them too and keeps no answer without them
+  (`CssParser::missedRules`).
 - **Limits.** `MAX_SHEETS` (64): a book with more folds its 64th sheet and every later one into one last range with no
   path, which applies to every chapter. Past `MAX_SHEET_IMPORTS` (128) imports, or when the orders run out, the table
   is written empty, and every sheet applies to every chapter. A compile whose heap refuses the table's growth keeps no

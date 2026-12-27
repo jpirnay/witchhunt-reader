@@ -3,6 +3,7 @@
 //
 // The body-font cases are ported from crosspoint-reader PR #3934's PublisherBodyFontTest (Julia Nguyen),
 // asked of the whole book here instead of one chapter's layout.
+#include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -329,6 +330,30 @@ TEST_F(BookFontsTest, TheReadsStayInTheLentRegionBesideTheRules) {
   EXPECT_EQ(family("EBGaramond"), CssFontFamily::identity(families.body));
   EXPECT_GT(arena.highWater(), SaxParser::stateBytes() + 8 * 1024);  // a ring came from the region
   EXPECT_EQ(0u, arena.used());
+}
+
+// The same for the rules of a stylesheet over 128 KB, which are loaded behind the others: the others alone are not the
+// book's rules. Without room for them on the heap either there is no answer.
+TEST_F(BookFontsTest, TheRulesOfALongStylesheetAreNotLeftOutOfTheProbe) {
+  std::string css = kProbeCss;
+  for (int i = 0; i < 1400; ++i) css += ".unused" + std::to_string(i) + " { margin: 0 }\n";
+  css += "/*" + std::string(129 * 1024, '-') + "*/\n";
+  const auto epub = book(css, {prose("indent", 2 * 1024)});
+  for (size_t kilobytes = 2; kilobytes <= 40; kilobytes += 2) {
+    SCOPED_TRACE(kilobytes);
+    BuildArena arena(SaxParser::stateBytes() + kilobytes * 1024);
+    ASSERT_TRUE(arena.valid());
+    bool failed = true;
+    const BookFonts::Found families = BookFonts::detectFamilies(*epub, &arena, &failed);
+    EXPECT_FALSE(failed);
+    EXPECT_EQ(family("EBGaramond"), CssFontFamily::identity(families.body));
+    EXPECT_EQ(0u, arena.used());
+  }
+  epub->getCssParser()->clearCaches(/*evictEverything=*/true);
+  const HostLargestFreeBlock tight(4096);
+  bool failed = false;
+  BookFonts::detectFamilies(*epub, nullptr, &failed);
+  EXPECT_TRUE(failed);
 }
 
 TEST_F(BookFontsTest, RulesThatDoNotFitTheRegionAreLookedUpOnTheCard) {

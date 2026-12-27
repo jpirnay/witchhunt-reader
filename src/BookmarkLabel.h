@@ -17,11 +17,11 @@ std::string chapterTitle(BookMetadataCache& book, int spineIndex, bool sectionsF
 // The title, or "Section 3", the spine item's number, without one.
 std::string chapter(const std::string& chapterTitle, const Bookmark& bookmark);
 
-// "p12"
+// "p12". Empty while its chapter is not laid out (Bookmark::hasPage).
 std::string page(const Bookmark& bookmark);
 
 // "Chapter - p12", what a rename starts from. The chapter is shortened where the whole would be longer than a name may
-// be, so that the page stays.
+// be, so that the page stays. The chapter alone when there is no page to show.
 std::string asName(std::string chapter, const Bookmark& bookmark);
 
 }  // namespace BookmarkLabel

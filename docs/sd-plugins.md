@@ -400,7 +400,7 @@ usual uses.
 
 **The queue.** Each subscribing plugin has its own, `events.jsonl` in its folder,
 one line per event (`{"e", "id", "ts", "vars"}`). A line is at most 512 bytes;
-a queue over 4 KB is dropped whole, as its events are stale by then. Delivery is
+a queue over 4 KB loses its oldest events to each new one. Delivery is
 at least once and in order per plugin: an event leaves the queue when its
 request answers 2xx (a download: when its file is in place), and the first
 failure stops that plugin's queue until the next try. A `sleep.enter` takes the

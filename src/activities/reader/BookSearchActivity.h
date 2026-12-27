@@ -29,6 +29,7 @@ class BookSearchActivity final : public UiListActivity {
   void onEnter() override;
   void onExit() override;
   void loop() override;
+  bool preventAutoSleep() override { return searching; }  // it reads the whole book, no key pressed
   bool drawsBookText() const override { return true; }
 
  private:

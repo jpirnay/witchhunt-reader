@@ -123,6 +123,14 @@ struct BlockStyle {
     if (keepsSpaces && alignment == CssTextAlign::Justify) alignment = CssTextAlign::Start;
   }
 
+  // Of an empty block, once the space is on the page: it is not the next block's too.
+  void clearVerticalSpacing() {
+    marginTop = 0;
+    marginBottom = 0;
+    paddingTop = 0;
+    paddingBottom = 0;
+  }
+
   // Combined horizontal insets (margin + padding)
   [[nodiscard]] int16_t leftInset() const { return marginLeft + paddingLeft; }
   [[nodiscard]] int16_t rightInset() const { return marginRight + paddingRight; }
