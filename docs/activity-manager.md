@@ -222,7 +222,7 @@ The firmware runs on two kinds of chip. The Xteink X3 and X4 use an ESP32-C3, a 
 └──────────────────────┘     └──────────────────────────┘
 ```
 
-On the C3 the two tasks alternate: the main task runs `loop()` and, at the end of the iteration, notifies the render task if an update was requested. The render task wakes, takes the mutex, calls `render()`, releases the mutex and blocks again.
+On every board the two tasks take turns on one core (the S3's loop task runs on core 1 as well, `CONFIG_ARDUINO_RUNNING_CORE`), at the same priority: the other one runs wherever one waits, and at the end of a time slice of 1 ms. The main task runs `loop()` and, at the end of the iteration, notifies the render task if an update was requested. The render task wakes, takes the mutex, calls `render()`, releases the mutex and blocks again.
 
 Do not call `xTaskCreate` inside an activity. If a screen seems to need a background task, propose a lifecycle-aware worker abstraction first.
 

@@ -53,15 +53,19 @@ void TabbedUiListActivity::selectTab(const int slot) { enterTab(slot, true); }
 
 void TabbedUiListActivity::enterTab(const int slot, const bool barFocus) {
   if (slot < 0 || slot >= tabCount()) return;
-  selectedTabSlot = slot;
-  onTabSelected(slot);
-  // A new tab replaces the list: its first frame may pay an owed clean (RefreshPolicy.h), on both paths below.
-  renderer.markRefreshCheckpoint();
-  resetPublishedWindow();
-  if (barFocus) {
-    focusTabs();
-    return;
+  prepareTab(slot);
+  {
+    // A frame may be on its way: it asks for the tab's rows and its ListNav more than once, and with the tab changed
+    // in between it read the new tab's rows by the count of the old one's, past the end of a shorter list.
+    RenderLock lock(*this);
+    selectedTabSlot = slot;
+    if (barFocus) activeNav().requestSelection(-1);
+    onTabSelected(slot);
+    resetPublishedWindow();
   }
+  // A new tab replaces the list: its first frame may pay an owed clean (RefreshPolicy.h).
+  renderer.markRefreshCheckpoint();
+  onSelectionChanged(activeNav().selected.load());
   listTapActivation.reset();
   requestUpdate();
 }

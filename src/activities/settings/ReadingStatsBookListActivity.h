@@ -35,7 +35,8 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   [[nodiscard]] const char* footerConfirmLabel() const override;
   [[nodiscard]] int tabCount() const override;
   [[nodiscard]] const char* tabLabel(int slot) const override;
-  // Reads the new tab's order and decodes the rows it opens on.
+  // Reads the new tab's order; onTabSelected() swaps it in, and onSelectionChanged() decodes the rows it opens on.
+  void prepareTab(int slot) override;
   void onTabSelected(int slot) override;
   // The per-tick coverage check: a render can draw a window the rows were not decoded for.
   bool handleCustomInput() override;
@@ -57,6 +58,13 @@ class ReadingStatsBookListActivity final : public TabbedUiListActivity {
   char labelBuf_[128] = {};
   char valueBuf_[24] = {};
 
+  // A tab's order, read by prepareTab() for onTabSelected(). Loop task only.
+  ReadingStatsStore::Summary prepared_;
+
+  // The history in a tab's order, without books if it cannot be read.
+  ReadingStatsStore::Summary readOrder(int slot) const;
+  // `summary` is the list from now on, and no row of it is decoded. Under the render lock.
+  void showOrder(ReadingStatsStore::Summary&& summary);
   // Reads the selected tab's order afresh and drops the decoded rows.
   void rebuildIndex();
   // Decodes the rows the next render draws, and a window either side, unless they are held.
