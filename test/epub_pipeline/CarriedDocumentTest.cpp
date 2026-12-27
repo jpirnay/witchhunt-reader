@@ -67,7 +67,10 @@ class CarriedDocumentTest : public testing::Test {
     css->setLeanResolve(true);
     ASSERT_TRUE(css->loadFromCache());
   }
-  void TearDown() override { fs::remove_all(work); }
+  void TearDown() override {
+    epub.reset();  // holds files of the folder open
+    fs::remove_all(work);
+  }
 
   // Lays out `prefix`, then `carried` in the carried mode (none when empty), then `rest`, as one parse.
   Laid lay(const std::string& prefix, const std::string& carried, const std::string& rest) {
