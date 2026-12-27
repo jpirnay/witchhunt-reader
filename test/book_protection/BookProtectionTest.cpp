@@ -177,7 +177,8 @@ TEST_F(BookProtectionTest, PlainBooks) {
 // hold, made such a book count as protected, and it did not open.
 TEST_F(BookProtectionTest, AnObfuscatedFontsAddressMakesNoBookProtected) {
   for (const std::string& uri : {std::string("OEBPS/100%.otf"), std::string("OEBPS/a%2.otf"), std::string(),
-                                 "OEBPS/" + std::string(600, 'f') + ".otf"}) {
+                                 "OEBPS/" + std::string(600, 'f') + ".otf",      // more than the parser holds
+                                 "OEBPS/" + std::string(3000, 'f') + ".otf"}) {  // more than SaxParser holds
     SCOPED_TRACE(uri);
     writeBook({{"mimetype", "application/epub+zip"},
                {"META-INF/encryption.xml", encryptionXml({{uri, kFontObfuscation}})},
@@ -207,7 +208,8 @@ TEST_F(BookProtectionTest, AnEncryptedEntryKeepsThePercentSignOfItsName) {
 
 // Passed over, an encrypted entry would be shown as its ciphertext.
 TEST_F(BookProtectionTest, AnEncryptedEntryWithoutAUsableAddressFailsTheBook) {
-  for (const std::string& uri : {std::string(), "OEBPS/" + std::string(600, 'c') + ".xhtml"}) {
+  for (const std::string& uri :
+       {std::string(), "OEBPS/" + std::string(600, 'c') + ".xhtml", "OEBPS/" + std::string(3000, 'c') + ".xhtml"}) {
     SCOPED_TRACE(uri);
     writeBook({{"mimetype", "application/epub+zip"},
                {"META-INF/encryption.xml", encryptionXml({{"OEBPS/small.xhtml", kAes128}, {uri, kAes128}})},
