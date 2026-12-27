@@ -59,7 +59,7 @@ class SerialTransferDevice : public serialtransfer::SerialTransferHost {
   void writeBytes(const uint8_t* data, size_t len) override;
   bool fileBegin(const std::string& path) override;
   bool fileWrite(const uint8_t* data, size_t len) override;
-  void fileEnd(bool keep) override;
+  bool fileEnd(bool keep) override;
   bool fileReadBegin(const std::string& path, uint32_t& outSize) override;
   size_t fileRead(uint8_t* buf, size_t len) override;
   void fileReadEnd() override;
