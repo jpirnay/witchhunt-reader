@@ -1028,6 +1028,11 @@ await test('pictures: the same name in two folders, one converted and one not', 
   check(book.paths.includes('OEBPS/Images/deco/x.png'), 'the one that failed keeps its name');
 });
 
+await test('pictures: a new name that another picture has already', async () => {
+  await checkPictures([picture('x.png'), picture('x.jpg'), picture('x.gif.png'), picture('Y.PNG'), picture('y.jpg'), picture('y.jpeg')]);
+  await checkPictures([{ ...picture('z.jpg'), as: 'split' }, picture('z_part1.jpg'), picture('z_part2.png'), { ...picture('z.png'), as: 'split' }]);
+});
+
 await test('pictures: a name in the text of the book is no address', async () => {
   const pictures = [picture('one.png')];
   const book = await optimizePictures(pictures, { pageOf: (title, body) => xhtml(title, `<p>Open one.png, or src="one.png".</p>${body}`),

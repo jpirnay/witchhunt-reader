@@ -6354,6 +6354,14 @@
         : new Set();
       // Where each picture that gets another name goes: its path in the zip -> [its new path], or the paths of its parts.
       const moved = new Map();
+      // The names there are, without regard to case, as the reader finds them: x.png beside an x.jpg must not take its name.
+      const takenPaths = new Set(Object.keys(zip.files).map((path) => path.toLowerCase()));
+      const freePath = (path) => {
+        let free = path;
+        for (let n = 2; takenPaths.has(free.toLowerCase()); n++) free = path.replace(/(?=\.[^.]+$)/, `-${n}`);
+        takenPaths.add(free.toLowerCase());
+        return free;
+      };
       const xhtmlFiles = {};
       // Rewritten XHTML is held until the whole book has been seen, so later passes can
       // still change the set of files before anything is written.
@@ -6429,7 +6437,8 @@
             log(`<strong>${escapeHtml(imgName)}</strong> <span class="log-detail">kept in color (cover)</span>`, '', 'INFO');
           }
 
-          const newPaths = parts.map((part) => (meta.processingError ? path : baseName + part.suffix + newExt));
+          const keepsName = parts.length === 1 && (meta.processingError || /\.jpg$/i.test(path));
+          const newPaths = parts.map((part) => (keepsName ? path : freePath(baseName + part.suffix + newExt)));
           parts.forEach((part, index) => out.file(newPaths[index], part.data, { compression: 'STORE', createFolders: false }));
           if (newPaths.length > 1 || newPaths[0] !== path) moved.set(path, newPaths);
         } else if (low.match(/\.(xhtml|html|htm)$/)) {
