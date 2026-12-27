@@ -1247,6 +1247,43 @@ TEST_F(BidiLayout, AParagraphEndSpendsTheOpenMarkup) {
   }
 }
 
+TEST_F(BidiLayout, AnOpenElementsMarkupGoesIntoNoBlockInIt) {
+  // An override holds for the lines its element has of its own, not for those of a block in it: neither for the block's
+  // first text nor for what follows a block or a <br> in there. After that block it goes on, past a <br> too. Each lays
+  // out as its twin, which has the element's direction and closes the override before the block.
+  const std::string rtl = "<bdo dir=\"rtl\">";
+  const std::string inner = "x y<p>mid</p>loose one<br/>loose two";
+  const std::string block = "<div dir=\"rtl\">" + inner + "</div>";
+  const std::string table = "<table><tr><td>cell</td></tr></table>";
+  const std::pair<std::string, std::string> cases[] = {
+      {"<div style=\"unicode-bidi: bidi-override; direction: rtl\"><div>" + inner + "</div></div>", block},
+      {rtl + "<div>" + inner + "</div></bdo>", block},
+      {"<div dir=\"rtl\">" + rtl + "<section>" + inner + "</section></bdo></div>",
+       "<div dir=\"rtl\"><section>" + inner + "</section></div>"},
+      {rtl + "one two<div>" + inner + "</div>three four</bdo>",
+       rtl + "one two</bdo>" + block + rtl + "three four</bdo>"},
+      {"<div dir=\"rtl\">" + rtl + "one two" + table + "three four</bdo></div>",
+       "<div dir=\"rtl\">" + rtl + "one two</bdo>" + table + rtl + "three four</bdo></div>"},
+      {rtl + "one two" + block + "<br/>three four</bdo>",
+       rtl + "one two</bdo>" + block + "<br/>" + rtl + "three four</bdo>"},
+  };
+  const auto drawn = [this](const std::string& body) {
+    std::vector<std::string> out;
+    for (const Line& line : parseLines(dump("", document(body), bookAlignment()))) {
+      std::string& text = out.emplace_back(std::to_string(line.y));
+      for (const Word& word : line.words) {
+        text += " " + std::to_string(word.x) + ":" + (word.display.empty() ? word.text : word.display);
+      }
+    }
+    return out;
+  };
+  for (const auto& [body, twin] : cases) {
+    const std::vector<std::string> lines = drawn(body);
+    EXPECT_GE(lines.size(), 2u) << body;
+    EXPECT_EQ(drawn(twin), lines) << body;
+  }
+}
+
 TEST_F(BidiLayout, AnIsolateGoesOnAfterALineBreak) {
   // A <br> or a <pre> newline splits the block, not the elements open in it: their markup opens the next block's text
   // again, so each lays out as its twin, which closes the element before the break and opens it anew after it. Without
