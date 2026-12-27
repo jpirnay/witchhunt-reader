@@ -2780,14 +2780,13 @@
     // Image Picker Functions
     // ============================================================================
 
-    // The one of `images`, all pictures in the zip, that `href` on the page at `pagePath` means: some books give the
-    // name in the zip as it is. Where there is none at that place, one whose path ends like it, for a wrong folder.
-    function findImagePath(images, pagePath, href) {
-      const names = [href, decodeHref(href)];
-      const paths = names.map((name) => resolvePath(pagePath, name));
-      const ends = names.map((name) => '/' + name.replace(/^\/+/, ''));
-      return images.find((image) => paths.includes(image)) ||
-        images.find((image) => ends.some((end) => ('/' + image).endsWith(end)));
+    // The one of `images`, all pictures in the zip, that `href` on the page at `pagePath` means (epubFileAt()). Where there
+    // is none at that place, one whose path ends like it, for a wrong folder.
+    function findImagePath(zip, images, pagePath, href) {
+      const path = epubFileAt(zip, pagePath, href);
+      if (images.includes(path)) return path;
+      const ends = [href, decodeHref(href)].map((name) => '/' + name.replace(/^\/+/, ''));
+      return images.find((image) => ends.some((end) => ('/' + image).endsWith(end)));
     }
 
     /**
@@ -2816,10 +2815,7 @@
 
         if (opfPath) {
           const opfContent = await zip.files[opfPath].async('string');
-          const pathOf = (href) => {
-            const file = href.split('#')[0];
-            return [file, decodeHref(file)].map((name) => resolvePath(opfPath, name)).find((path) => zip.files[path]);
-          };
+          const pathOf = (href) => epubFileAt(zip, opfPath, xmlUnescape(href));
 
           // Detect cover image from OPF
           let coverId = null;
@@ -2870,7 +2866,7 @@
                 const coverXhtml = await zip.files[coverXhtmlPath].async('string');
                 const imgM = coverXhtml.match(/(?:src|xlink:href)=["']([^"']+)["']/i);
                 if (imgM) {
-                  const pageImgPath = findImagePath(allImages, coverXhtmlPath, imgM[1]);
+                  const pageImgPath = findImagePath(zip, allImages, coverXhtmlPath, xmlUnescape(imgM[1]));
                   if (pageImgPath && pageImgPath !== coverImagePath) {
                     const coverData = await zip.files[coverImagePath].async('arraybuffer');
                     const pageData = await zip.files[pageImgPath].async('arraybuffer');
@@ -2904,11 +2900,7 @@
             // Find all image references
             const imgRegex = /(?:src|xlink:href)=["']([^"']+)["']/gi;
             while ((match = imgRegex.exec(xhtmlContent)) !== null) {
-              const imgHref = match[1];
-              // Skip non-image references
-              if (!imageExtensions.some(ext => imgHref.toLowerCase().endsWith(ext))) continue;
-
-              const realPath = findImagePath(allImages, xhtmlPath, imgHref);
+              const realPath = findImagePath(zip, allImages, xhtmlPath, xmlUnescape(match[1]));
               if (realPath && !seenImages.has(realPath)) {
                 seenImages.add(realPath);
                 orderedImages.push(realPath);
@@ -4586,7 +4578,15 @@
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    function escapeRegex(str) { return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+    /** The text that an attribute value in an XML file means, for a file read without a parser. */
+    function xmlUnescape(str) {
+      const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+      return str.replace(/&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (whole, hex, decimal, name) => {
+        if (name) return named[name];
+        const code = hex ? parseInt(hex, 16) : parseInt(decimal, 10);
+        return code <= 0x10FFFF ? String.fromCodePoint(code) : whole;
+      });
+    }
 
     // Ported from CrossInk (uxjulia/CrossInk) web/pages/files.js @1b1156027, MIT, by Julia Nguyen.
     // Invisible code points that carry no text: C0/C1 controls (not tab/LF/CR), zero-width
@@ -4757,24 +4757,6 @@
     }
 
     /**
-     * Resolve a relative href against a base file path.
-     * Handles multiple ../, ./, absolute /, and bare relative paths.
-     */
-    function resolvePath(basePath, href) {
-      if (href.startsWith('/')) return href.substring(1);
-      href = href.replace(/^\.\//, '');
-      const baseDir = basePath.includes('/') ? basePath.substring(0, basePath.lastIndexOf('/')) : '';
-      const baseParts = baseDir ? baseDir.split('/') : [];
-      const hrefParts = href.split('/');
-      while (hrefParts.length > 0 && hrefParts[0] === '..') {
-        hrefParts.shift();
-        if (baseParts.length > 0) baseParts.pop();
-      }
-      const resolved = [...baseParts, ...hrefParts].join('/');
-      return resolved.replace(/\/+/g, '/');
-    }
-
-    /**
      * Serialize an XML doc back to string, preserving the original <?xml?> declaration
      * and cleaning up XMLSerializer namespace prefix noise (xmlns:ns0 etc).
      */
@@ -4825,10 +4807,10 @@
     }
 
     // relativeZipPath as an href: escapes the characters a file name may hold but an href may
-    // not carry raw (%, #, ?, space). Everything else stays as it is in the name. (Not in
+    // not carry raw (%, #, ?, ", space). Everything else stays as it is in the name. (Not in
     // CrossInk, which writes the bare path.)
     function relativeZipHref(fromFile, toPath) {
-      return relativeZipPath(fromFile, toPath).replace(/[%#? ]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+      return relativeZipPath(fromFile, toPath).replace(/[%#?" ]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
     }
 
     // A chapter's identity as a reader sees it: its body id and title. Two consecutive spine
@@ -4855,7 +4837,7 @@
     // same chapter (same body id and title), which the reader would show as a blank page.
     // The stub stays in the manifest; redirects maps its path to the next chapter's so links can
     // follow. Returns { opfContent, redirects }.
-    function collapseReaderEmptySpineItems(xhtmlFiles, opfContent, opfPath) {
+    function collapseReaderEmptySpineItems(zip, xhtmlFiles, opfContent, opfPath) {
       const redirects = new Map();
       if (!opfContent) return { opfContent, redirects };
       const doc = new DOMParser().parseFromString(opfContent, 'application/xml');
@@ -4871,8 +4853,8 @@
         const href = item?.getAttribute('href');
         const nextHref = nextItem?.getAttribute('href');
         if (!href || !nextHref) continue;
-        const path = resolvePath(opfPath, decodeHref(href.split('#')[0]));
-        const nextPath = resolvePath(opfPath, decodeHref(nextHref.split('#')[0]));
+        const path = epubFileAt(zip, opfPath, href);
+        const nextPath = epubFileAt(zip, opfPath, nextHref);
         const content = xhtmlFiles[path];
         const nextContent = xhtmlFiles[nextPath];
         if (!content || !nextContent || hasReaderContent(content) || !hasReaderContent(nextContent)) continue;
@@ -4887,7 +4869,7 @@
 
     // Points every link (href, src, xlink:href) at a collapsed stub to the chapter that replaced
     // it, keeping the fragment. Returns the content unchanged when nothing pointed there.
-    function rewriteCollapsedSpineReferences(content, sourcePath, redirects) {
+    function rewriteCollapsedSpineReferences(zip, content, sourcePath, redirects) {
       if (redirects.size === 0) return content;
       const doc = new DOMParser().parseFromString(content, 'application/xml');
       if (doc.querySelector('parsererror')) return content;
@@ -4897,7 +4879,7 @@
           const value = element.getAttribute(attribute);
           if (!value || value.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(value)) continue;
           const [href, fragment = ''] = value.split(/#(.*)/s, 2);
-          const target = redirects.get(resolvePath(sourcePath, decodeHref(href)));
+          const target = redirects.get(epubFileAt(zip, sourcePath, href));
           if (!target) continue;
           element.setAttribute(attribute, `${relativeZipHref(sourcePath, target)}${fragment ? `#${fragment}` : ''}`);
           changed = true;
@@ -4933,10 +4915,7 @@
     }
 
     // Zip paths of the spine in reading order; DOMParser first, regex fallback.
-    function parseOpfSpineHrefs(opfContent, opfPath) {
-      const opfDir = opfPath.includes('/') ? opfPath.substring(0, opfPath.lastIndexOf('/')) : '';
-      const opfBasePath = opfDir ? `${opfDir}/content.opf` : 'content.opf';
-
+    function parseOpfSpineHrefs(zip, opfContent, opfPath) {
       try {
         const doc = new DOMParser().parseFromString(opfContent, 'application/xml');
         if (!doc.querySelector('parsererror')) {
@@ -4944,7 +4923,7 @@
           for (const item of getElementsByLocalName(doc, 'item')) {
             const id = item.getAttribute('id');
             const href = item.getAttribute('href');
-            if (id && href) manifest[id] = resolvePath(opfBasePath, decodeHref(href.split('#')[0]));
+            if (id && href) manifest[id] = epubFileAt(zip, opfPath, href);
           }
 
           const spineHrefs = [];
@@ -4963,7 +4942,7 @@
         const tag = match[0];
         const idMatch = tag.match(/\bid=["']([^"']+)["']/i);
         const hrefMatch = tag.match(/\bhref=["']([^"']+)["']/i);
-        if (idMatch && hrefMatch) manifest[idMatch[1]] = resolvePath(opfBasePath, decodeHref(hrefMatch[1].split('#')[0]));
+        if (idMatch && hrefMatch) manifest[idMatch[1]] = epubFileAt(zip, opfPath, xmlUnescape(hrefMatch[1]));
       }
 
       const spineHrefs = [];
@@ -4977,21 +4956,21 @@
     // Zip paths of the EPUB 3 navigation documents (manifest items with properties="nav").
     // Not in CrossInk: the reader takes the table of contents from that one file, so it is
     // never split, or every entry after its first part would vanish from the TOC.
-    function parseOpfNavPaths(opfContent, opfPath) {
+    function parseOpfNavPaths(zip, opfContent, opfPath) {
       const paths = new Set();
       const doc = new DOMParser().parseFromString(opfContent, 'application/xml');
       if (doc.querySelector('parsererror')) {
         for (const tag of opfContent.match(/<(?:\w+:)?item\b[^>]*>/gi) || []) {
           const props = tag.match(/\bproperties=["']([^"']+)["']/i);
           const href = tag.match(/\bhref=["']([^"']+)["']/i);
-          if (props && href && props[1].split(/\s+/).includes('nav')) paths.add(resolvePath(opfPath, decodeHref(href[1].split('#')[0])));
+          if (props && href && props[1].split(/\s+/).includes('nav')) paths.add(epubFileAt(zip, opfPath, xmlUnescape(href[1])));
         }
         return paths;
       }
       for (const item of getElementsByLocalName(doc, 'item')) {
         const href = item.getAttribute('href');
         if (href && (item.getAttribute('properties') || '').split(/\s+/).includes('nav')) {
-          paths.add(resolvePath(opfPath, decodeHref(href.split('#')[0])));
+          paths.add(epubFileAt(zip, opfPath, href));
         }
       }
       return paths;
@@ -5205,7 +5184,7 @@
     //   splitSections  chapter path -> [part paths], in reading order
     //   anchorTargets  chapter path -> Map(id or a@name -> part path holding it)
     //   partOrigins    part path -> chapter path, for every part
-    function splitLongXhtmlSections(xhtmlFiles, opfContent, opfPath, enabled) {
+    function splitLongXhtmlSections(zip, xhtmlFiles, opfContent, opfPath, enabled) {
       const none = { files: xhtmlFiles, splitSections: {}, anchorTargets: new Map(), partOrigins: new Map() };
       if (!enabled || !opfContent) return none;
 
@@ -5215,8 +5194,8 @@
       const splitSections = {};
       const anchorTargets = new Map();
       const partOrigins = new Map();
-      const spinePaths = new Set(parseOpfSpineHrefs(opfContent, opfPath));
-      const navPaths = parseOpfNavPaths(opfContent, opfPath);
+      const spinePaths = new Set(parseOpfSpineHrefs(zip, opfContent, opfPath));
+      const navPaths = parseOpfNavPaths(zip, opfContent, opfPath);
       const takenPaths = new Set(Object.keys(xhtmlFiles));
 
       for (const [path, content] of Object.entries(xhtmlFiles)) {
@@ -5364,7 +5343,7 @@
     // Lists each part after its chapter: a manifest item per part, and in the spine an itemref
     // per part right after the chapter's, in order. A chapter marked linear="no" passes that on
     // to its parts (not in CrossInk).
-    function addSplitSectionsToOpf(opfContent, opfPath, splitSections) {
+    function addSplitSectionsToOpf(zip, opfContent, opfPath, splitSections) {
       if (Object.keys(splitSections).length === 0) return opfContent;
 
       const doc = new DOMParser().parseFromString(opfContent, 'application/xml');
@@ -5378,7 +5357,7 @@
       for (const item of items) {
         const id = item.getAttribute('id');
         const href = item.getAttribute('href');
-        if (id && href) byPath.set(resolvePath(opfPath, decodeHref(href.split('#')[0])), { id, item });
+        if (id && href) byPath.set(epubFileAt(zip, opfPath, href), { id, item });
       }
       const usedIds = new Set(items.map((item) => item.getAttribute('id') || ''));
 
@@ -5425,7 +5404,7 @@
     //   - a bare "#id" in a part is looked up in the chapter the part was cut from, so a note
     //     reference in part 2 still reaches its note at the end of part 5;
     //   - a link that already reaches the right document is left as the author wrote it.
-    function rewriteSplitSectionReferences(content, sourcePath, anchorTargets, partOrigins = new Map()) {
+    function rewriteSplitSectionReferences(zip, content, sourcePath, anchorTargets, partOrigins = new Map()) {
       if (anchorTargets.size === 0) return content;
       const doc = new DOMParser().parseFromString(content, 'application/xml');
       if (doc.querySelector('parsererror')) return content;
@@ -5436,7 +5415,7 @@
           if (!value || /^[a-z][a-z0-9+.-]*:/i.test(value)) continue;
           const [href, fragment = ''] = value.split(/#(.*)/s, 2);
           if (!fragment) continue;
-          const reaches = href ? resolvePath(sourcePath, decodeHref(href)) : sourcePath;
+          const reaches = href ? epubFileAt(zip, sourcePath, href) : sourcePath;
           const chapterPath = href ? reaches : (partOrigins.get(sourcePath) || sourcePath);
           const partPath = anchorTargets.get(chapterPath)?.get(decodeHref(fragment));
           if (!partPath || partPath === reaches) continue;
@@ -5445,6 +5424,90 @@
         }
       }
       return changed ? safeSerialize(doc, content) : content;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // Pictures under a new name
+    // Every converted or split picture has one: `moved` maps its path in the book's zip to its path or, for a split one,
+    // the paths of its parts, all of them JPEGs. The functions below change the addresses that mean such a picture, found
+    // with epubFileAt() and written with relativeZipHref(). A picture that keeps its name is not in `moved`.
+    // ═══════════════════════════════════════════════════════════════════
+
+    // The address of the (first) new file for `href` in the file `from`; null when it means no moved picture.
+    function movedHref(zip, from, href, moved) {
+      const paths = moved.get(epubFileAt(zip, from, href));
+      return paths ? relativeZipHref(from, paths[0]) : null;
+    }
+
+    // `css` of the file `from` with the address in every url() that means a moved picture changed.
+    function movePicturesInCss(zip, css, from, moved) {
+      return css.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi, (whole, double, single, bare) => {
+        const href = movedHref(zip, from, double ?? single ?? bare, moved);
+        return href === null ? whole : `url("${href}")`;
+      });
+    }
+
+    // Changes the addresses in the XML document `doc` of the file `from`; true when there were any to change.
+    function movePicturesInDoc(zip, doc, from, moved) {
+      let changed = false;
+      const set = (node, value) => {
+        if (value === null || value === node.nodeValue) return;
+        node.nodeValue = value;
+        changed = true;
+      };
+      for (const element of Array.from(doc.getElementsByTagName('*'))) {
+        for (const attribute of Array.from(element.attributes)) {
+          // localName: an xlink:href too.
+          if (['src', 'href', 'poster', 'data'].includes(attribute.localName)) set(attribute, movedHref(zip, from, attribute.value, moved));
+          else if (attribute.localName === 'style') set(attribute, movePicturesInCss(zip, attribute.value, from, moved));
+        }
+        if (localName(element) === 'style') {
+          for (const node of Array.from(element.childNodes)) if (node.nodeValue) set(node, movePicturesInCss(zip, node.nodeValue, from, moved));
+        }
+      }
+      return changed;
+    }
+
+    // The same in the text of a file no parser takes, an undeclared entity is enough for that: the reader shows such a
+    // page. A split picture's tag is there once for each part then.
+    function movePicturesInText(zip, text, from, moved) {
+      return text.replace(/<[a-z][^<>]*>/gi, (tag) => {
+        const move = (part) => tag.replace(/(\s(?:[\w-]+:)?(src|href|poster|data|style)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (whole, start, name, double, single) => {
+          const value = xmlUnescape(double ?? single);
+          if (name.toLowerCase() === 'style') return `${start}"${xmlEscape(movePicturesInCss(zip, value, from, moved))}"`;
+          const paths = moved.get(epubFileAt(zip, from, value));
+          return paths ? `${start}"${xmlEscape(relativeZipHref(from, paths[part]))}"` : whole;
+        });
+        if (!/^<img\s/i.test(tag)) return move(0);
+        const src = tag.match(/\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+        const paths = src && moved.get(epubFileAt(zip, from, xmlUnescape(src[1] ?? src[2])));
+        return paths ? paths.map((path, part) => move(part).replace(/\s(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi, '')).join('') : tag;
+      });
+    }
+
+    // `text`, the book's XML file `from`, with the addresses of moved pictures changed; as it was when there are none.
+    function movePictures(zip, text, from, moved) {
+      if (moved.size === 0) return text;
+      const doc = new DOMParser().parseFromString(text, 'application/xml');
+      if (doc.querySelector('parsererror')) return movePicturesInText(zip, text, from, moved);
+      return movePicturesInDoc(zip, doc, from, moved) ? safeSerialize(doc, text) : text;
+    }
+
+    // The manifest items for the parts of split pictures after the first, which takes the picture's own item:
+    // [{ id, href }]. `usedIds` holds the ids that are taken.
+    function splitPictureItems(opfPath, moved, usedIds) {
+      const items = [];
+      for (const paths of moved.values()) {
+        for (const path of paths.slice(1)) {
+          // An id must not hold a space and the like, a file name may.
+          const base = `img-${basename(path).replace(/\.[^.]+$/, '').replace(/[^\w.-]/g, '_')}`;
+          let id = base;
+          for (let n = 2; usedIds.has(id); n++) id = `${base}-${n}`;
+          usedIds.add(id);
+          items.push({ id, href: relativeZipHref(opfPath, path) });
+        }
+      }
+      return items;
     }
 
     /**
@@ -5505,10 +5568,10 @@
 
     /**
      * Fix OPF content: fix media-types, strip svg properties,
-     * update split image manifest entries, ensure cover meta.
+     * give moved pictures their new addresses and every part of a split one an item, ensure cover meta.
      * DOMParser with regex fallback.
      */
-    function fixOPF(opfText, opfOriginal, opfDir, splitImages = {}) {
+    function fixOPF(zip, opfText, opfOriginal, opfPath, moved) {
       let t = opfText;
 
       try {
@@ -5523,10 +5586,11 @@
         for (const item of items) {
           const href = item.getAttribute('href') || '';
           const type = item.getAttribute('media-type') || '';
-          if (href.endsWith('.jpg') && type.match(/^image\/(png|gif|webp|bmp)$/)) {
+          if (moved.has(epubFileAt(zip, opfPath, href)) || (href.endsWith('.jpg') && type.match(/^image\/(png|gif|webp|bmp)$/))) {
             item.setAttribute('media-type', 'image/jpeg');
           }
         }
+        movePicturesInDoc(zip, doc, opfPath, moved);
 
         // Remove 'svg' from properties
         for (const item of items) {
@@ -5538,56 +5602,27 @@
           }
         }
 
-        // Update split image hrefs and add manifest entries for parts
-        for (const [splitKey, splitInfo] of Object.entries(splitImages)) {
-          const parts = splitInfo.parts || splitInfo;
-          let origHref = opfDir && splitKey.startsWith(opfDir + '/') ? splitKey.substring(opfDir.length + 1) : splitKey;
-          const origHrefJpg = origHref.replace(/\.(png|gif|webp|bmp|jpeg)$/i, '.jpg');
-          const part1Href = origHrefJpg.replace(/\.jpg$/i, '_part1.jpg');
-
-          for (const item of items) {
-            const h = item.getAttribute('href') || '';
-            if (h === origHref || h === origHrefJpg || decodeHref(h) === origHref || decodeHref(h) === origHrefJpg) {
-              item.setAttribute('href', part1Href);
-              break;
-            }
-          }
-
-          if (manifestEl) {
-            const ns = manifestEl.namespaceURI || 'http://www.idpf.org/2007/opf';
-            for (let j = 1; j < parts.length; j++) {
-              const p = parts[j];
-              const href = opfDir && p.path.startsWith(opfDir + '/') ? p.path.substring(opfDir.length + 1) : p.path;
-              const newItem = doc.createElementNS(ns, 'item');
-              newItem.setAttribute('id', `img-${p.id}`);
-              newItem.setAttribute('href', href);
-              newItem.setAttribute('media-type', 'image/jpeg');
-              manifestEl.appendChild(newItem);
-            }
+        if (manifestEl) {
+          for (const { id, href } of splitPictureItems(opfPath, moved, new Set(items.map((item) => item.getAttribute('id'))))) {
+            const newItem = doc.createElementNS(manifestEl.namespaceURI || OPF_NS, 'item');
+            newItem.setAttribute('id', id);
+            newItem.setAttribute('href', href);
+            newItem.setAttribute('media-type', 'image/jpeg');
+            manifestEl.appendChild(newItem);
           }
         }
 
         t = safeSerialize(doc, opfOriginal);
       } catch (e) {
         // Regex fallback
+        t = movePicturesInText(zip, t, opfPath, moved);
         t = t.replace(/(<(?:\w+:)?item\b[^>]*href="[^"]+\.jpg"[^>]*)media-type="image\/(png|gif|webp|bmp)"/g, '$1media-type="image/jpeg"');
         t = t.replace(/(<(?:\w+:)?item\b[^>]*)media-type="image\/(png|gif|webp|bmp)"([^>]*href="[^"]+\.jpg")/g, '$1media-type="image/jpeg"$3');
         t = t.replace(/\s+svg(?=["'\s>])/g, '');
-        for (const [splitKey, splitInfo] of Object.entries(splitImages)) {
-          const parts = splitInfo.parts || splitInfo;
-          let origHref = opfDir && splitKey.startsWith(opfDir + '/') ? splitKey.substring(opfDir.length + 1) : splitKey;
-          const origHrefJpg = origHref.replace(/\.(png|gif|webp|bmp|jpeg)$/i, '.jpg');
-          const part1Href = origHrefJpg.replace(/\.jpg$/i, '_part1.jpg');
-          const origImgRegex = new RegExp(`(href=["'])(${escapeRegex(origHref)}|${escapeRegex(origHrefJpg)})(["'])`, 'gi');
-          t = t.replace(origImgRegex, `$1${part1Href}$3`);
-          let adds = '';
-          for (let j = 1; j < parts.length; j++) {
-            const p = parts[j];
-            const href = opfDir && p.path.startsWith(opfDir + '/') ? p.path.substring(opfDir.length + 1) : p.path;
-            adds += `<item id="img-${xmlEscape(p.id)}" href="${xmlEscape(href)}" media-type="image/jpeg"/>\n`;
-          }
-          if (adds && t.includes('</manifest>')) t = t.replace('</manifest>', adds + '</manifest>');
-        }
+        const usedIds = new Set([...t.matchAll(/\sid\s*=\s*["']([^"']+)["']/gi)].map((m) => m[1]));
+        const adds = splitPictureItems(opfPath, moved, usedIds)
+          .map(({ id, href }) => `<item id="${id}" href="${xmlEscape(href)}" media-type="image/jpeg"/>\n`).join('');
+        t = t.replace('</manifest>', () => adds + '</manifest>');
       }
 
       // Ensure cover meta
@@ -5651,7 +5686,7 @@
           // Fallback to regex
           const m = content.match(/xlink:href=["']([^"']+)["']/);
           if (!m) return { c: content, fixed: false, count: 0 };
-          imgHref = m[1];
+          imgHref = xmlUnescape(m[1]);
         }
 
         return {
@@ -5659,7 +5694,7 @@
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
 <head><meta content="text/html; charset=UTF-8" http-equiv="default-style"/><title>Cover</title></head>
-<body><section epub:type="cover"><img style="max-width:100%;height:auto" alt="Cover" src="${imgHref}"/></section></body>
+<body><section epub:type="cover"><img style="max-width:100%;height:auto" alt="Cover" src="${xmlEscape(imgHref)}"/></section></body>
 </html>`,
           fixed: true,
           count: 1
@@ -5878,31 +5913,30 @@
             (item.getAttribute('media-type') || '').startsWith('image/') && /cover/i.test(`${id} ${href}`);
         });
       const coverPaths = new Set();
-      const href = coverItem?.getAttribute('href');
-      if (href) coverPaths.add(resolvePath(opfPath, decodeHref(href.split('#')[0])));
+      const add = (set, from, href) => {
+        const path = href && epubFileAt(zip, from, href);
+        if (path) set.add(path);
+      };
+      add(coverPaths, opfPath, coverItem?.getAttribute('href'));
 
-      const coverPagePaths = new Set(
-        items
-          .filter((item) => {
-            const itemHref = item.getAttribute('href') || '';
-            const id = item.getAttribute('id') || '';
-            const mediaType = item.getAttribute('media-type') || '';
-            const hasCoverToken = /(?:^|[-_])cover(?:[-_]|$)/i.test(id) ||
-              /(?:^|\/)cover(?:[-_][^/]*)?\.(?:x?html?)$/i.test(itemHref);
-            return /(?:xhtml|html)/i.test(mediaType) && hasCoverToken;
-          })
-          .map((item) => resolvePath(opfPath, decodeHref((item.getAttribute('href') || '').split('#')[0]))));
+      const coverPagePaths = new Set();
+      for (const item of items) {
+        const itemHref = item.getAttribute('href') || '';
+        const id = item.getAttribute('id') || '';
+        const mediaType = item.getAttribute('media-type') || '';
+        const hasCoverToken = /(?:^|[-_])cover(?:[-_]|$)/i.test(id) ||
+          /(?:^|\/)cover(?:[-_][^/]*)?\.(?:x?html?)$/i.test(itemHref);
+        if (/(?:xhtml|html)/i.test(mediaType) && hasCoverToken) add(coverPagePaths, opfPath, itemHref);
+      }
       for (const reference of Array.from(doc.getElementsByTagName('reference'))) {
         if ((reference.getAttribute('type') || '').toLowerCase() === 'cover') {
-          const pageHref = reference.getAttribute('href');
-          if (pageHref) coverPagePaths.add(resolvePath(opfPath, decodeHref(pageHref.split('#')[0])));
+          add(coverPagePaths, opfPath, reference.getAttribute('href'));
         }
       }
       if (coverPaths.size > 0) {
         const firstSpineId = doc.getElementsByTagName('itemref')[0]?.getAttribute('idref');
         const firstSpineItem = firstSpineId && items.find((item) => item.getAttribute('id') === firstSpineId);
-        const firstSpineHref = firstSpineItem?.getAttribute('href');
-        if (firstSpineHref) coverPagePaths.add(resolvePath(opfPath, decodeHref(firstSpineHref.split('#')[0])));
+        add(coverPagePaths, opfPath, firstSpineItem?.getAttribute('href'));
       }
       for (const pagePath of coverPagePaths) {
         const page = zip.files[pagePath];
@@ -5910,8 +5944,7 @@
         const pageDoc = new DOMParser().parseFromString(await safeReadText(page), 'application/xhtml+xml');
         if (pageDoc.getElementsByTagName('parsererror').length) continue;
         for (const image of Array.from(pageDoc.querySelectorAll('img, image'))) {
-          const imageHref = image.getAttribute('src') || image.getAttribute('href') || image.getAttribute('xlink:href');
-          if (imageHref) coverPaths.add(resolvePath(pagePath, decodeHref(imageHref.split('#')[0])));
+          add(coverPaths, pagePath, image.getAttribute('src') || image.getAttribute('href') || image.getAttribute('xlink:href'));
         }
       }
       return coverPaths;
@@ -6314,20 +6347,13 @@
 
       const zip = await JSZip.loadAsync(file);
       await assertEpubHasNoContentEncryption(zip);
-      const renamed = {};
-      zip.forEach(p => {
-        const l = p.toLowerCase();
-        if (l.match(/\.(png|gif|webp|bmp|jpeg)$/)) {
-          renamed[p] = p.replace(/\.(png|gif|webp|bmp|jpeg)$/i, '.jpg');
-        }
-      });
-
       const out = new JSZip();
       const entries = Object.entries(zip.files);
       const coverImagePaths = document.getElementById('preserveCoverColorToggle')?.checked
         ? await findEpubCoverImagePaths(zip)
         : new Set();
-      const splitImages = {};
+      // Where each picture that gets another name goes: its path in the zip -> [its new path], or the paths of its parts.
+      const moved = new Map();
       const xhtmlFiles = {};
       // Rewritten XHTML is held until the whole book has been seen, so later passes can
       // still change the set of files before anything is written.
@@ -6362,9 +6388,8 @@
             // The original bytes keep their original name. Under the .jpg name a PNG, GIF, WebP or
             // BMP would be mislabelled, and fixOPF() would declare it image/jpeg: this reader
             // decodes by content, other readers go by the declared type. Every later rewrite of
-            // references (XHTML, OPF, CSS, NCX) reads `renamed`, so dropping the entry leaves them
-            // all pointing at the file as it was (idea from cpr-vcodex ed32d7cc, franssjz).
-            delete renamed[path];
+            // references (XHTML, OPF, CSS, NCX) reads `moved`, which does not get this one, so they
+            // all keep pointing at the file as it was (idea from cpr-vcodex ed32d7cc, franssjz).
 
             // Use original image data as fallback
             result = {
@@ -6404,34 +6429,9 @@
             log(`<strong>${escapeHtml(imgName)}</strong> <span class="log-detail">kept in color (cover)</span>`, '', 'INFO');
           }
 
-          if (parts.length === 1 && parts[0].suffix === '') {
-            const newPath = meta.processingError ? path : (renamed[path] || path.replace(/\.[^.]+$/, newExt));
-            out.file(newPath, parts[0].data, { compression: 'STORE', createFolders: false });
-          } else {
-            // Store with full path for collision prevention, but also keep original filename
-            const origName = path.split('/').pop();
-            const origDir = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '';
-
-            // Key by full path to avoid collisions
-            splitImages[path] = {
-              origName: origName,
-              origDir: origDir,
-              parts: []
-            };
-
-            for (const part of parts) {
-              const partName = baseName.split('/').pop() + part.suffix + newExt;
-              const partPath = (path.includes('/') ? path.substring(0, path.lastIndexOf('/') + 1) : '') + partName;
-              out.file(partPath, part.data, { compression: 'STORE', createFolders: false });
-              // Store metadata for XHTML/OPF updates
-              splitImages[path].parts.push({
-                path: partPath,
-                imgName: partName,
-                id: baseName.split('/').pop() + part.suffix,
-                suffix: part.suffix
-              });
-            }
-          }
+          const newPaths = parts.map((part) => (meta.processingError ? path : baseName + part.suffix + newExt));
+          parts.forEach((part, index) => out.file(newPaths[index], part.data, { compression: 'STORE', createFolders: false }));
+          if (newPaths.length > 1 || newPaths[0] !== path) moved.set(path, newPaths);
         } else if (low.match(/\.(xhtml|html|htm)$/)) {
           xhtmlFiles[path] = await safeReadText(fileObj);
         } else if (low.endsWith('.opf')) {
@@ -6465,7 +6465,9 @@
           const doc = parser.parseFromString(t, 'application/xhtml+xml');
           const parseError = doc.querySelector('parsererror');
 
-          if (!parseError) {
+          if (parseError) {
+            t = movePicturesInText(zip, t, xhtmlPath, moved);
+          } else {
             let modified = false;
 
             // Remove width/height attributes from ALL img tags (dimensions may have changed)
@@ -6475,121 +6477,46 @@
               if (img.hasAttribute('width')) { img.removeAttribute('width'); modified = true; }
               if (img.hasAttribute('height')) { img.removeAttribute('height'); modified = true; }
 
-              // Rewrite src for renamed images, handling URL-encoded paths (e.g. %20 spaces).
-              const src = img.getAttribute('src');
-              if (src) {
-                const decodedSrc = decodeHref(src);
-                const resolvedSrc = resolvePath(xhtmlPath, decodedSrc);
-
-                const match = Object.entries(renamed).find(([oldPath]) => resolvedSrc === oldPath);
-
-                if (match) {
-                  const [oldPath, newPath] = match;
-                  img.setAttribute('src', decodedSrc.replace(oldPath.split('/').pop(), newPath.split('/').pop()));
-                  modified = true;
-                }
-              }
             }
 
-            // Handle split images with path collision prevention
-            if (Object.keys(splitImages).length > 0) {
-              // Get XHTML directory for resolving relative paths
-              const xhtmlDir = xhtmlPath.includes('/') ? xhtmlPath.substring(0, xhtmlPath.lastIndexOf('/')) : '';
-              const rootFolders = ['ops', 'oebps', 'epub', 'content'];
+            // The split ones, looked up before their addresses change.
+            const splitImgs = Array.from(allImgElements)
+              .map((img) => [img, moved.get(epubFileAt(zip, xhtmlPath, img.getAttribute('src') || ''))])
+              .filter(([, paths]) => paths && paths.length > 1);
+            if (movePicturesInDoc(zip, doc, xhtmlPath, moved)) modified = true;
 
-              for (const [fullPath, splitInfo] of Object.entries(splitImages)) {
-                const origName = splitInfo.origName;
-                const origDir = splitInfo.origDir;
-                const parts = splitInfo.parts;
-                const newName = origName.replace(/\.(png|gif|webp|bmp|jpeg)$/i, '.jpg');
+            // The first part has the picture's place now, each other one gets a block of its own after it.
+            for (const [img, paths] of splitImgs) {
+              // Strip original class/style that were sized for the unsplit image
+              img.removeAttribute('class');
+              img.setAttribute('style', 'max-width:100%;height:auto');
 
-                // Extract immediate parent directory for collision prevention
-                const splitDirParts = origDir.split('/').filter(p => p);
-                const lastDir = splitDirParts.length > 0 ? splitDirParts[splitDirParts.length - 1].toLowerCase() : null;
-                const immediateParent = (lastDir && !rootFolders.includes(lastDir)) ? splitDirParts[splitDirParts.length - 1] : null;
-
-                // Get XHTML's parent directory parts for relative path resolution
-                const xhtmlDirParts = xhtmlDir.split('/').filter(p => p);
-
-                // Find all img elements
-                const allImgs = doc.querySelectorAll('img');
-                const matchingImgs = [];
-
-                for (const img of allImgs) {
-                  const src = img.getAttribute('src') || '';
-                  const srcParts = src.split('/').filter(p => p && p !== '..' && p !== '.');
-                  const srcName = srcParts.pop() || '';
-
-                  // Check filename match
-                  if (srcName !== origName && srcName !== newName) continue;
-
-                  // Path collision prevention with root folder handling
-                  if (immediateParent) {
-                    // Image is in a specific subfolder (not root like OPS/OEBPS)
-                    if (srcParts.length === 0) {
-                      // src has no path - check if XHTML is in same folder as image
-                      const xhtmlLastDir = xhtmlDirParts.length > 0 ? xhtmlDirParts[xhtmlDirParts.length - 1] : null;
-                      if (xhtmlLastDir !== immediateParent) continue;
-                    } else {
-                      // src has path - verify parent directory matches
-                      if (srcParts[srcParts.length - 1] !== immediateParent) continue;
-                    }
-                  } else {
-                    // Image is in root folder (like OEBPS/cover.jpg)
-                    // Only match if src has NO subfolder path OR points to root folder
-                    if (srcParts.length > 0) {
-                      const srcLastDir = srcParts[srcParts.length - 1].toLowerCase();
-                      if (!rootFolders.includes(srcLastDir)) continue;
-                    }
-                  }
-
-                  matchingImgs.push(img);
-                }
-
-                // Process each matching img — Pro's strip+inject approach
-                for (const img of matchingImgs) {
-                  const src = img.getAttribute('src') || '';
-
-                  // Part 1: update src in-place, strip original sizing
-                  img.setAttribute('src', src.replace(origName, parts[0].imgName).replace(newName, parts[0].imgName));
-
-                  if (parts.length > 1) {
-                    // Strip original width/height/class that were sized for the unsplit image
-                    img.removeAttribute('width');
-                    img.removeAttribute('height');
-                    img.removeAttribute('class');
-                    img.setAttribute('style', 'max-width:100%;height:auto');
-
-                    // Neutralize container height constraints that were sized for the original
-                    let container = img.parentElement;
-                    const safeContainers = ['div', 'p', 'figure', 'aside', 'section', 'body'];
-                    while (container && !safeContainers.includes(container.tagName.toLowerCase())) container = container.parentElement;
-                    const insertTarget = container || img.parentElement;
-                    // Strip constraining classes/styles from container — they were for the unsplit image
-                    if (insertTarget && insertTarget.tagName.toLowerCase() !== 'body') {
-                      insertTarget.removeAttribute('class');
-                      insertTarget.removeAttribute('style');
-                    }
-                    const insertParent = insertTarget.parentElement;
-                    const insertRef = insertTarget.nextSibling;
-                    const ns = doc.documentElement.namespaceURI || 'http://www.w3.org/1999/xhtml';
-
-                    // Insert new minimal wrappers for parts 2+ in reading order
-                    for (let pi = 1; pi < parts.length; pi++) {
-                      const wrapper = doc.createElementNS(ns, 'div');
-                      const newImg = doc.createElementNS(ns, 'img');
-                      const partSrc = src.replace(origName, parts[pi].imgName).replace(newName, parts[pi].imgName);
-                      newImg.setAttribute('src', partSrc);
-                      newImg.setAttribute('alt', '');
-                      newImg.setAttribute('style', 'max-width:100%;height:auto');
-                      wrapper.appendChild(newImg);
-                      if (insertRef) insertParent.insertBefore(wrapper, insertRef);
-                      else insertParent.appendChild(wrapper);
-                    }
-                  }
-                  modified = true;
-                }
+              // Neutralize container height constraints that were sized for the original
+              let container = img.parentElement;
+              const safeContainers = ['div', 'p', 'figure', 'aside', 'section', 'body'];
+              while (container && !safeContainers.includes(container.tagName.toLowerCase())) container = container.parentElement;
+              const insertTarget = container || img.parentElement;
+              // Strip constraining classes/styles from container — they were for the unsplit image
+              if (insertTarget && insertTarget.tagName.toLowerCase() !== 'body') {
+                insertTarget.removeAttribute('class');
+                insertTarget.removeAttribute('style');
               }
+              const insertParent = insertTarget.parentElement;
+              const insertRef = insertTarget.nextSibling;
+              const ns = doc.documentElement.namespaceURI || 'http://www.w3.org/1999/xhtml';
+
+              // Insert new minimal wrappers for parts 2+ in reading order
+              for (const path of paths.slice(1)) {
+                const wrapper = doc.createElementNS(ns, 'div');
+                const newImg = doc.createElementNS(ns, 'img');
+                newImg.setAttribute('src', relativeZipHref(xhtmlPath, path));
+                newImg.setAttribute('alt', '');
+                newImg.setAttribute('style', 'max-width:100%;height:auto');
+                wrapper.appendChild(newImg);
+                if (insertRef) insertParent.insertBefore(wrapper, insertRef);
+                else insertParent.appendChild(wrapper);
+              }
+              modified = true;
             }
 
             // Only serialize if we made changes
@@ -6611,10 +6538,10 @@
 
       // Empty chapter stubs: drop them from the spine and send their links to the chapter that
       // follows (ported from CrossInk, see collapseReaderEmptySpineItems).
-      const collapseResult = collapseReaderEmptySpineItems(processedXhtmlFiles, opfContent, opfPath);
+      const collapseResult = collapseReaderEmptySpineItems(zip, processedXhtmlFiles, opfContent, opfPath);
       opfContent = collapseResult.opfContent;
       for (const [xhtmlPath, content] of Object.entries(processedXhtmlFiles)) {
-        processedXhtmlFiles[xhtmlPath] = rewriteCollapsedSpineReferences(content, xhtmlPath, collapseResult.redirects);
+        processedXhtmlFiles[xhtmlPath] = rewriteCollapsedSpineReferences(zip, content, xhtmlPath, collapseResult.redirects);
       }
       if (collapseResult.redirects.size > 0) {
         logFix('EPUB sections', `Collapsed ${collapseResult.redirects.size} empty chapter stubs`);
@@ -6623,11 +6550,11 @@
       // Long chapters: cut into parts at natural breaks, then point every link with a fragment
       // at the part that now holds its target (ported from CrossInk, see splitLongXhtmlSections).
       const splitLongSections = !!document.getElementById('splitLongSectionsToggle')?.checked;
-      const sectionSplitResult = splitLongXhtmlSections(processedXhtmlFiles, opfContent, opfPath, splitLongSections);
+      const sectionSplitResult = splitLongXhtmlSections(zip, processedXhtmlFiles, opfContent, opfPath, splitLongSections);
       processedXhtmlFiles = sectionSplitResult.files;
       for (const [xhtmlPath, content] of Object.entries(processedXhtmlFiles)) {
         processedXhtmlFiles[xhtmlPath] = rewriteSplitSectionReferences(
-          content, xhtmlPath, sectionSplitResult.anchorTargets, sectionSplitResult.partOrigins);
+          zip, content, xhtmlPath, sectionSplitResult.anchorTargets, sectionSplitResult.partOrigins);
       }
       const splitChapterCount = Object.keys(sectionSplitResult.splitSections).length;
       const splitPartCount = Object.values(sectionSplitResult.splitSections).reduce((sum, parts) => sum + parts.length, 0);
@@ -6641,16 +6568,17 @@
         report.spineChanged = splitChapterCount > 0 || collapseResult.redirects.size > 0;
       }
 
-      // The NCX and other XML/SVG files can point into chapters too: scrub them and redirect
-      // their links here, before the OPF pass; the copy loop below writes them.
+      // The NCX and other XML/SVG files can point into chapters and at pictures too: scrub them and
+      // redirect their links here, before the OPF pass; the copy loop below writes them.
       const extraTextFiles = {};
       for (const [path, fileObj] of entries) {
         if (fileObj.dir || path === 'mimetype') continue;
         const low = path.toLowerCase();
         if (low.endsWith('.ncx') || low.match(/\.(xml|svg)$/)) {
           const content = rewriteCollapsedSpineReferences(
-            scrubEpubTextResource(path, await safeReadText(fileObj)), path, collapseResult.redirects);
-          extraTextFiles[path] = rewriteSplitSectionReferences(content, path, sectionSplitResult.anchorTargets);
+            zip, scrubEpubTextResource(path, await safeReadText(fileObj)), path, collapseResult.redirects);
+          extraTextFiles[path] = movePictures(
+            zip, rewriteSplitSectionReferences(zip, content, path, sectionSplitResult.anchorTargets), path, moved);
         }
       }
 
@@ -6662,13 +6590,9 @@
       // Third pass: update OPF using fixOPF (DOMParser with regex fallback)
       if (opfContent) {
         let t = scrubEpubTextResource(opfPath, opfContent);
-        for (const [o, n] of Object.entries(renamed)) {
-          t = t.split(o.split('/').pop()).join(n.split('/').pop());
-        }
-        const opfDir = opfPath.includes('/') ? opfPath.substring(0, opfPath.lastIndexOf('/')) : '';
-        t = fixOPF(t, opfContent, opfDir, splitImages);
-        t = addSplitSectionsToOpf(t, opfPath, sectionSplitResult.splitSections);
-        t = rewriteSplitSectionReferences(t, opfPath, sectionSplitResult.anchorTargets);
+        t = fixOPF(zip, t, opfContent, opfPath, moved);
+        t = addSplitSectionsToOpf(zip, t, opfPath, sectionSplitResult.splitSections);
+        t = rewriteSplitSectionReferences(zip, t, opfPath, sectionSplitResult.anchorTargets);
         if (t !== opfContent) logFix('OPF', 'manifest updated');
         out.file(opfPath, t, DEFLATE_OPTS);
       }
@@ -6686,16 +6610,10 @@
 
         let data = await fileObj.async('arraybuffer');
         if (low.endsWith('.css')) {
-          let t = scrubEpubTextResource(path, await safeReadText(fileObj));
-          for (const [o, n] of Object.entries(renamed)) {
-            t = t.split(o.split('/').pop()).join(n.split('/').pop());
-          }
+          const t = movePicturesInCss(zip, scrubEpubTextResource(path, await safeReadText(fileObj)), path, moved);
           data = new TextEncoder().encode(t);
         } else if (low.endsWith('.ncx')) {
           let t = extraTextFiles[path];
-          for (const [o, n] of Object.entries(renamed)) {
-            t = t.split(o.split('/').pop()).join(n.split('/').pop());
-          }
           const oldT = t;
           t = syncNCXIdentifier(t, mainIdentifier);
           if (t !== oldT) logFix('NCX identifier', 'Synced with OPF');

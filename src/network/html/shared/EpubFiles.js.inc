@@ -9,6 +9,31 @@ function decodeHref(href) {
   });
 }
 
+// Where `path`, an address without its escapes, leads from the file `from`: a name in the zip.
+function zipPathFrom(from, path) {
+  const parts = path.startsWith('/') ? [] : from.split('/').slice(0, -1);
+  for (const part of path.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+// The file that the address `href` in the book's file `from` means: its name in `zip` (a JSZip), null when it is not
+// there. Every comparison of a name in a book with one in its zip goes through here. The name in the zip should be the
+// address without its escapes; some books have it escaped there too, so the address as it is written comes first. What
+// follows a # or a ? belongs to the name only where the zip has such a name. Last, the name in another case, as the reader
+// finds it (ZipFile::matchEntryName).
+function epubFileAt(zip, from, href) {
+  if (/^data:/i.test(href)) return null;
+  const names = [href, href.split('#')[0], href.split(/[?#]/)[0]]
+    .flatMap((address) => [address, decodeHref(address)]).map((path) => zipPathFrom(from, path));
+  const found = names.find((name) => zip.file(name));
+  if (found || /^[a-z][a-z0-9+.-]*:/i.test(href)) return found || null;
+  const anyCase = names.map((name) => name.toLowerCase());
+  return Object.keys(zip.files).find((name) => !zip.files[name].dir && anyCase.includes(name.toLowerCase())) || null;
+}
+
 // The name in `zip` (a JSZip) of the book's package document, its .opf; null when container.xml names none that is
 // there. It gives the path as an address, in which a space is "%20" (EPUB 3.3). Some books give the name in the zip as
 // it is, so that one is looked for first, as the reader does (Epub::findContentOpfFile).

@@ -11,10 +11,12 @@
 //   * long chapters are split under the size limits, the parts listed in order in the OPF
 //     spine and manifest, no text lost, and every internal link, anchor and TOC entry (NCX
 //     and nav) still resolving to an existing file and id;
+//   * a converted or split picture is still found wherever the book names it, however its name is
+//     escaped there or in the zip;
 //   * optimizing an optimized book again loses nothing.
 //
-// Images are not checked: processImage needs a canvas, which jsdom has not, so the harness
-// swaps it for a pass-through that keeps each image's bytes.
+// What becomes of an image's pixels is not checked: processImage needs a canvas, which jsdom has
+// not, so the harness swaps it for a pass-through that keeps each image's bytes.
 //
 // jsdom and jszip are not repository dependencies; install them once into a folder outside the
 // repo (CI does the same, at the versions pinned in .github/workflows/ci.yml):
@@ -147,15 +149,20 @@ function loadPage() {
   run(main, 'FilesPage.inline.js');
   // jsdom has no canvas: images keep their bytes under the name the optimizer gives them. The
   // calls are recorded so a test can see what the optimizer asked for; a path in
-  // processImageFailPaths throws instead, as a conversion that fails in the browser does.
+  // processImageFailPaths throws instead, as a conversion that fails in the browser does, and one
+  // in processImageSplitPaths comes back as two parts, its bytes with ", part 1" and ", part 2".
   run(`var processImageCalls = [];
   var processImageFailPaths = new Set();
+  var processImageSplitPaths = new Set();
   processImage = async function (data, imageState = 0, imagePath = '', preserveColor = false) {
     processImageCalls.push({ imagePath, imageState, preserveColor });
     if (processImageFailPaths.has(imagePath)) throw new Error('test: conversion failed');
+    const split = processImageSplitPaths.has(imagePath);
+    const part = (n) => new TextEncoder().encode(new TextDecoder().decode(new Uint8Array(data)) + ', part ' + n);
     return {
-      parts: [{ data, suffix: '', width: 0, height: 0, size: data.byteLength }],
-      meta: { origW: 0, origH: 0, origSize: data.byteLength, wasSplit: false, rotated: false,
+      parts: split ? [1, 2].map((n) => ({ data: part(n), suffix: '_part' + n, width: 0, height: 0, size: data.byteLength }))
+        : [{ data, suffix: '', width: 0, height: 0, size: data.byteLength }],
+      meta: { origW: 0, origH: 0, origSize: data.byteLength, wasSplit: split, splitCount: split ? 2 : 0, rotated: false,
               finalW: 0, finalH: 0, finalSize: data.byteLength, imageState, preserveColor },
     };
   };`);
@@ -901,6 +908,226 @@ await test('a chapter held in one big wrapper next to its heading is cut inside 
   check(/href="w__ci_section_\d{3}\.xhtml#w200"/.test(o) && o.includes('href="w.xhtml#txt"'),
     'links follow their anchors; the wrapper\'s own id stays in the first part');
   check(spineIndexOfParts(book.spine, 'OEBPS/list.xhtml').length === 1, 'a long list is not opened (its numbering would restart)');
+});
+
+// --- Pictures by their names -----------------------------------------------------------------
+// The optimizer renames pictures (.png to .jpg, a split one to _part1 and _part2) and has to change every address that
+// means them. An address may be escaped, the name in the zip may be too, and either may hold a % of its own.
+
+// What the reader finds at `address` in the file `from` (ChapterHtmlSlimParser, ContentOpfParser, ZipFile): decoded once,
+// a % that starts no escape as it is, nothing cut off, the name in the zip in any case. Where that is none, what other
+// readers find for a name that is escaped in the zip too: a picture that is not renamed keeps such an address. Each
+// picture here is a file whose text says which one it is.
+async function pictureAt(book, from, address) {
+  const [name, asWritten] = [address.replace(/(?:%[0-9a-f]{2})+/gi, (e) => decodeURIComponent(e)), address].map((a) => resolveZipPath(from, a));
+  const found = book.paths.find((p) => p === name) || book.paths.find((p) => p.toLowerCase() === name.toLowerCase()) ||
+    book.paths.find((p) => p === asWritten);
+  return found ? book.zip.files[found].async('string') : `nothing at ${address}`;
+}
+
+const attr = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+// A book with `pictures`, each { name (in the zip, in OEBPS/Images), at (its address there), as }: `as` is what the
+// conversion makes of it, 'split' (two parts), 'fails' (it stays as it is) or one JPEG when not given. The picture's text
+// is its name. The page OEBPS/Text/ch1.xhtml, the manifest and the stylesheet name them all.
+async function pictureBook(pictures, { pageOf = xhtml, files = {}, items = [], guide = '' } = {}) {
+  const type = (name) => (/\.png$/i.test(name) ? 'image/png' : 'image/jpeg');
+  const body = pictures.map(({ at }) => `<p><img src="../Images/${attr(at)}" alt=""/></p>`).join('\n');
+  return buildEpub({
+    'OEBPS/content.opf': opf([['ch1', 'Text/ch1.xhtml', 'application/xhtml+xml'], ['css', 'Styles/s.css', 'text/css'],
+      ...pictures.map(({ name, at }, i) => [`p${i}`, `Images/${attr(at)}`, type(name)]), ...items], ['ch1'], { guide }),
+    'OEBPS/Text/ch1.xhtml': pageOf('One', `<p>Text.</p>\n${body}`),
+    'OEBPS/Styles/s.css': pictures.map(({ at }, i) => `.p${i} { background-image: url("../Images/${at}"); }`).join('\n'),
+    ...Object.fromEntries(pictures.map(({ name }) => [`OEBPS/Images/${name}`, name])),
+    ...files,
+  });
+}
+
+async function optimizePictures(pictures, options) {
+  const paths = (as) => JSON.stringify(pictures.filter((p) => p.as === as).map((p) => `OEBPS/Images/${p.name}`));
+  run(`processImageFailPaths = new Set(${paths('fails')}); processImageSplitPaths = new Set(${paths('split')});`);
+  try {
+    const { bytes } = await optimize(await pictureBook(pictures, options), 'pictures.epub');
+    return await readBook(bytes);
+  } finally {
+    run('processImageFailPaths.clear(); processImageSplitPaths.clear();');
+  }
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const picturesOn = async (book, p) => Promise.all(
+  [...(await book.text(p)).matchAll(/<img\b[^>]*?\ssrc="([^"]*)"/g)].map((m) => pictureAt(book, p, m[1].replace(/&amp;/g, '&'))));
+
+// Each picture of the book is still shown where it was, in the page, the manifest and the stylesheet.
+async function checkPictures(pictures, options) {
+  const book = await optimizePictures(pictures, options);
+  const parts = pictures.map(({ name, as }) => (as === 'split' ? [`${name}, part 1`, `${name}, part 2`] : [name]));
+
+  const shown = await picturesOn(book, 'OEBPS/Text/ch1.xhtml');
+  check(same(shown, parts.flat()), `page: ${parts.flat().join(' | ')} (got ${shown.join(' | ')})`);
+
+  const items = [...book.manifest.values()].filter((item) => item.mediaType.startsWith('image/'));
+  const listed = await Promise.all(items.map((item) => pictureAt(book, book.opfPath, item.href)));
+  check(same([...listed].sort(), parts.flat().sort()), `manifest: ${parts.flat().sort().join(' | ')} (got ${listed.join(' | ')})`);
+  for (const item of items) {
+    const jpeg = /\.jpe?g$/i.test(item.href);
+    check(item.mediaType === (jpeg ? 'image/jpeg' : 'image/png'), `${item.href} is declared as what it is (${item.mediaType})`);
+  }
+  check(new Set(items.map((item) => item.id)).size === items.length && items.every((item) => /^[\w.-]+$/.test(item.id)),
+    `every picture has an id of its own (${items.map((item) => item.id).join(' | ')})`);
+
+  const styled = await Promise.all([...(await book.text('OEBPS/Styles/s.css')).matchAll(/url\("([^"]*)"\)/g)]
+    .map((m) => pictureAt(book, 'OEBPS/Styles/s.css', m[1])));
+  check(same(styled, parts.map((p) => p[0])), `stylesheet: ${parts.map((p) => p[0]).join(' | ')} (got ${styled.join(' | ')})`);
+  return book;
+}
+
+const picture = (name, at = name) => ({ name, at });
+const pictureNames = [
+  ['plain', 'one', 'one'],
+  ['escaped in the book, not in the zip', 'das Bild', 'das%20Bild'],
+  ['letters beyond ASCII, escaped', 'Größe', 'Gr%C3%B6%C3%9Fe'],
+  ['escaped in the book and in the zip', 'das%20Bild', 'das%20Bild'],
+  ['a % of its own, escaped', '100%', '100%25'],
+  ['a % of its own, as it is', '100%', '100%'],
+  ['a # of its own', 'no#1', 'no%231'],
+  ['a ? of its own', 'what?', 'what%3F'],
+  ['an &', 'a&b', 'a&b'],
+  ['another case than in the zip', 'One', 'oNE'],
+];
+for (const [what, name, at] of pictureNames) {
+  await test(`pictures, ${what}: converted, split and left as it is`, async () => {
+    await checkPictures([
+      picture(`${name}.png`, `${at}.png`),
+      { ...picture(`${name} 2.jpg`, `${at} 2.jpg`), as: 'split' },
+      { ...picture(`${name} 3.png`, `${at} 3.png`), as: 'split' },
+      { ...picture(`${name} 4.png`, `${at} 4.png`), as: 'fails' },
+      picture(`${name} 5.jpg`, `${at} 5.jpg`),
+    ]);
+  });
+}
+
+await test('pictures: two names that differ only in the escaping stay two', async () => {
+  await checkPictures([picture('a b.png'), picture('a%20b.png'), { ...picture('c d.jpg'), as: 'split' }, { ...picture('c%20d.jpg'), as: 'split' }]);
+  // An address that has the escape escaped can only mean the second.
+  await checkPictures([picture('a b.png'), picture('a%20b.png', 'a%2520b.png')]);
+});
+
+await test('pictures: an address with a #part or a ?query', async () => {
+  await checkPictures([picture('one.png', 'one.png#xywh=0,0,9,9'), picture('two.png', 'two.png?v=2'), picture('drei vier.png', 'drei%20vier.png?v=2#top'),
+    { ...picture('five.jpg', 'five.jpg#x'), as: 'split' }, { ...picture('six.jpg', 'six.jpg?v=1'), as: 'split' }]);
+});
+
+await test('pictures: one name at the end of another, one converted and one not', async () => {
+  await checkPictures([picture('1.png'), { ...picture('11.png'), as: 'fails' }, { ...picture('x.jpg'), as: 'split' }, picture('xx.jpg')]);
+});
+
+await test('pictures: the same name in two folders, one converted and one not', async () => {
+  const book = await checkPictures([picture('x.png'), { ...picture('deco/x.png'), as: 'fails' }, { ...picture('y.jpg'), as: 'split' },
+    { ...picture('deco/y.jpg'), as: 'split' }]);
+  check(book.paths.includes('OEBPS/Images/deco/x.png'), 'the one that failed keeps its name');
+});
+
+await test('pictures: a name in the text of the book is no address', async () => {
+  const pictures = [picture('one.png')];
+  const book = await optimizePictures(pictures, { pageOf: (title, body) => xhtml(title, `<p>Open one.png, or src="one.png".</p>${body}`),
+    files: { 'OEBPS/toc.ncx': ncx([['About one.png', 'Text/ch1.xhtml']]) }, items: [['ncx', 'toc.ncx', 'application/x-dtbncx+xml']] });
+  check((await bodyText(book, 'OEBPS/Text/ch1.xhtml')).startsWith('Open one.png, or src="one.png".'), 'the page');
+  check((await book.text('OEBPS/toc.ncx')).includes('About one.png'), 'the table of contents');
+});
+
+await test('pictures: every kind of address on a page, and in the other files', async () => {
+  const pictures = [picture('das Bild.png', 'das%20Bild.png')];
+  const at = '../Images/das%20Bild.png';
+  const book = await optimizePictures(pictures, {
+    pageOf: (title, body) => xhtml(title, `<div style="background-image: url(${at})">x</div><p><a href="${at}">large</a></p>` +
+      `<svg xmlns="http://www.w3.org/2000/svg"><image href="${at}" width="9" height="9"/></svg>${body}`,
+      { head: `<style type="text/css">.a { background: url('${at}') }</style>` }),
+    files: { 'OEBPS/Images/deep.svg': `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="das%20Bild.png"/></svg>` },
+    items: [['svg', 'Images/deep.svg', 'image/svg+xml']],
+    guide: '<guide><reference type="cover" href="Images/das%20Bild.png"/></guide>',
+  });
+  const page = 'OEBPS/Text/ch1.xhtml';
+  for (const [what, from, pattern] of [
+    ['a style attribute', page, /style="background-image: url\((?:&quot;|')?(.*?)(?:&quot;|')?\)/],
+    ['a link', page, /<a href="([^"]*)"/],
+    ['a drawing on the page', page, /<ima?ge?\b[^>]*?(?:href|src)="([^"]*)"[^>]*(?:width|height)=|<svg[^>]*><image[^>]*href="([^"]*)"/],
+    ['a style element', page, /\.a \{ background: url\(["']?(.*?)["']?\)/],
+    ['a drawing in a file of its own', 'OEBPS/Images/deep.svg', /xlink:href="([^"]*)"/],
+    ['the guide', 'OEBPS/content.opf', /<reference[^>]*href="([^"]*)"/],
+  ]) {
+    const m = (await book.text(from)).match(pattern);
+    const got = m ? await pictureAt(book, from, m[1] || m[2]) : 'no such address';
+    check(got === 'das Bild.png', `${what} (got ${got})`);
+  }
+});
+
+await test('pictures: a page and a manifest that are not well-formed', async () => {
+  // Undeclared entities, as many converted books have them: the reader shows such a page, a strict parser does not.
+  const pictures = [picture('das Bild.png', 'das%20Bild.png'), { ...picture('a&b.jpg'), as: 'split' }, { ...picture('c.png'), as: 'fails' }];
+  const book = await optimizePictures(pictures, { pageOf: (title, body) => xhtml(title, `<p>a&nosuch;b</p>${body}`), guide: '<guide>&nosuch;</guide>' });
+  const shown = await picturesOn(book, 'OEBPS/Text/ch1.xhtml');
+  check(same(shown, ['das Bild.png', 'a&b.jpg, part 1', 'a&b.jpg, part 2', 'c.png']), `page (got ${shown.join(' | ')})`);
+  const listed = await Promise.all([...book.opfText.matchAll(/<item\b[^>]*href="(Images[^"]*)"/g)]
+    .map((m) => pictureAt(book, book.opfPath, m[1].replace(/&amp;/g, '&'))));
+  check(same(listed.sort(), [...shown].sort()), `manifest (got ${listed.join(' | ')})`);
+  check(!/das%20Bild[^>]*image\/png/.test(book.opfText), 'the converted one is declared as a JPEG');
+});
+
+await test('pictures: a cover drawn in SVG, with an & in its name', async () => {
+  const pictures = [picture('a&b.png')];
+  const cover = (href) => () => xhtml('Cover', `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="../Images/${href}"/></svg>`);
+  const book = await optimizePictures(pictures, { pageOf: cover('a&amp;b.png') });
+  const shown = await picturesOn(book, 'OEBPS/Text/ch1.xhtml');
+  check(same(shown, ['a&b.png']), `the cover is shown (got ${shown.join(' | ')})`);
+  check(parseXml(await book.text('OEBPS/Text/ch1.xhtml'), 'application/xhtml+xml'), 'the page is well-formed');
+});
+
+await test('chapters whose names are escaped in the zip too: collapsed, split and found as cover pages', async () => {
+  const stub = xhtml('Two', '', { bodyAttrs: ' id="two"' });
+  const files = {
+    'OEBPS/content.opf': opf([['img', 'das%20Bild.png', 'image/png', 'cover-image'], ['c', 'der%20Anfang.xhtml', 'application/xhtml+xml'],
+      ['s', 'zwei%20leer.xhtml', 'application/xhtml+xml'], ['t', 'zwei%20voll.xhtml', 'application/xhtml+xml'],
+      ['l', 'drei%20lang.xhtml', 'application/xhtml+xml']], ['c', 's', 't', 'l']),
+    'OEBPS/das%20Bild.png': 'cover', 'OEBPS/andere%20Seite.png': 'on the cover page',
+    'OEBPS/der%20Anfang.xhtml': xhtml('Cover', '<p><img src="andere%20Seite.png" alt=""/><a href="zwei%20leer.xhtml">two</a><a href="drei%20lang.xhtml#fn30">note</a></p>'),
+    'OEBPS/zwei%20leer.xhtml': stub,
+    'OEBPS/zwei%20voll.xhtml': xhtml('Two', '<p>Here.</p>', { bodyAttrs: ' id="two"' }),
+    'OEBPS/drei%20lang.xhtml': xhtml('Three', longChapter().body),
+  };
+  const bytes = await buildEpub(files);
+  const covers = [...await w.findEpubCoverImagePaths(await w.JSZip.loadAsync(new w.Uint8Array(bytes)))].sort();
+  check(same(covers, ['OEBPS/andere%20Seite.png', 'OEBPS/das%20Bild.png']), `cover pictures (got ${covers.join(' | ')})`);
+
+  const book = await readBook((await optimize(bytes, 'escaped.epub')).bytes);
+  const spine = [...book.opfDoc.getElementsByTagNameNS('*', 'itemref')].map((ref) => ref.getAttribute('idref'));
+  check(!spine.includes('s'), `the empty chapter is out of the spine (${spine.join(' ')})`);
+  check(spine.length > 4, `the long chapter is in parts (${spine.join(' ')})`);
+  const start = await book.text('OEBPS/der%20Anfang.xhtml');
+  const target = async (href) => {
+    const [file, id] = href.split('#');
+    const p = [file, decodeURIComponent(file)].map((name) => `OEBPS/${name}`).find((name) => book.zip.files[name]);
+    return p ? `${p}${id && !(await book.text(p)).includes(`id="${id}"`) ? ', but not there' : ''}` : `nothing at ${href}`;
+  };
+  const links = await Promise.all([...start.matchAll(/<a href="([^"]*)"/g)].map((m) => target(m[1])));
+  check(links[0] === 'OEBPS/zwei%20voll.xhtml', `the link to the empty chapter leads to the next one (got ${links[0]})`);
+  check(/drei%20lang__ci_section_\d+\.xhtml$/.test(links[1]), `the link to a note leads to its part (got ${links[1]})`);
+});
+
+await test('image picker: names with an &, a space or another case are found, in reading order', async () => {
+  run(`var pickerWas = { createObjectURL: URL.createObjectURL, getImageDimensions, isSeparatorImage };
+    URL.createObjectURL = () => 'blob:picture'; getImageDimensions = async () => ({ width: 300, height: 300 }); isSeparatorImage = async () => false;`);
+  try {
+    const book = await buildEpub({
+      'OEBPS/content.opf': opf([['v', 'q&amp;a.jpg', 'image/jpeg', 'cover-image'], ['c', 'c&amp;1.xhtml', 'application/xhtml+xml']], ['c']),
+      'OEBPS/c&1.xhtml': xhtml('One', '<img src="z&amp;z.jpg"/><img src="B.JPG?v=1"/><img src="d%20e.jpg"/>'),
+      'OEBPS/q&a.jpg': 'q', 'OEBPS/z&z.jpg': 'z', 'OEBPS/b.jpg': 'b', 'OEBPS/d e.jpg': 'd',
+    });
+    const shown = (await w.extractImagesForPreview(new w.File([new w.Uint8Array(book)], 'b.epub'))).map((i) => (i.isCover ? '*' : '') + i.name);
+    check(same(shown, ['z&z.jpg', 'b.jpg', 'd e.jpg', '*q&a.jpg']), `z&z.jpg b.jpg d e.jpg *q&a.jpg (got ${shown.join(' ')})`);
+  } finally {
+    run('URL.createObjectURL = pickerWas.createObjectURL; getImageDimensions = pickerWas.getImageDimensions; isSeparatorImage = pickerWas.isSeparatorImage;');
+  }
 });
 
 // --- Upload options --------------------------------------------------------------------------
