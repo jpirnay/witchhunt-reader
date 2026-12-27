@@ -1624,7 +1624,7 @@ SPINE 8 href=OEBPS/chapter9.xhtml pages=1 truncated=0 cssFallback=0
    W x=297 s=0 z=100 t=table
    W x=349 s=0 z=100 t=it
    W x=371 s=0 z=100 t=describes.
-  TABLE y=89 x=0 w=460 h=71 cols=2 border=1 rows=2
+  TABLE y=80 x=0 w=460 h=71 cols=2 border=1 rows=2
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -1639,7 +1639,7 @@ SPINE 8 href=OEBPS/chapter9.xhtml pages=1 truncated=0 cssFallback=0
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=Delta
-  LINE y=160 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=152 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=18 s=0 z=100 t=PASS:
    W x=76 s=0 z=100 t=the
    W x=116 s=0 z=100 t=caption
@@ -1649,7 +1649,7 @@ SPINE 8 href=OEBPS/chapter9.xhtml pages=1 truncated=0 cssFallback=0
    W x=336 s=0 z=100 t=the
    W x=376 s=0 z=100 t=grid,
    W x=426 s=0 z=100 t=and
-  LINE y=184 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=176 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=both
    W x=49 s=0 z=100 t=it
    W x=74 s=0 z=100 t=and
@@ -1659,7 +1659,7 @@ SPINE 8 href=OEBPS/chapter9.xhtml pages=1 truncated=0 cssFallback=0
    W x=330 s=0 z=100 t=render
    W x=392 s=0 z=100 t=at
    W x=423 s=0 z=100 t=body
-  LINE y=208 x=0 align=0 mult=1.000 hfid=0 words=11
+  LINE y=200 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=size
    W x=39 s=0 z=100 t=--
    W x=63 s=0 z=100 t=not

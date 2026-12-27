@@ -1041,6 +1041,52 @@ TEST_F(TtfShapingFace, AFaceRepointedAfterAnotherStyleMappedShapesAlike) {
   EXPECT_EQ(before, regular->current());
 }
 
+TEST_F(TtfShapingFace, AFontWhoseStyleMappingWasGivenBackShapesAndDrawsAlike) {
+  SimNorFlash chip{kFlashBytes};
+  MovingNorFlash moving(chip);  // what still points into the mapping given back reads poison
+  const auto set = load(moving, {subset}, kIdentityA, busy);
+  ASSERT_NE(nullptr, set);
+  TtfFont& font = *set->font(0);
+  const RunSet& runs = runSetOf(kSubsetFiles[kRegular], 1867);
+  ShapingFace* regular = font.shapingFace(kRegular);
+  ASSERT_NE(nullptr, regular);
+  const std::vector<std::unique_ptr<ot::Plan>> plans = plansOf(*regular, runs);
+  const EpdGlyph* const drawn = font.glyph(kRegular, kDevanagari[0]);
+  ASSERT_NE(nullptr, drawn);
+  const EpdGlyph before = *drawn;
+
+  const size_t mapped = moving.liveCopies();
+  EXPECT_TRUE(set->releaseStyleMapping());
+  EXPECT_EQ(mapped - 1, moving.liveCopies());
+  EXPECT_FALSE(set->releaseStyleMapping());
+
+  // A glyph drawn before is the store's: it needs no font file, and nothing is mapped for it.
+  const EpdGlyph* const kept = font.glyph(kRegular, kDevanagari[0]);
+  EXPECT_EQ(drawn, kept);
+  EXPECT_EQ(0, std::memcmp(&before, kept, sizeof before));
+  EXPECT_EQ(mapped - 1, moving.liveCopies());
+
+  // The plans and the face from before, over the file mapped again; and one mapping serves every run.
+  const uint32_t mapsBefore = moving.maps();
+  expectPlansShape(*regular, runs, plans);
+  EXPECT_EQ(mapsBefore + 1, moving.maps());
+
+  // A glyph first drawn after it is the one a font whose mapping stayed draws.
+  EXPECT_TRUE(set->releaseStyleMapping());
+  SimNorFlash otherChip{kFlashBytes};
+  const auto other = load(otherChip, {subset}, kIdentityA, busy);
+  ASSERT_NE(nullptr, other);
+  const EpdGlyph* const late = font.glyph(kRegular, kDevanagari[1]);
+  const EpdGlyph* const expected = other->font(0)->glyph(kRegular, kDevanagari[1]);
+  ASSERT_NE(nullptr, late);
+  ASSERT_NE(nullptr, expected);
+  EXPECT_EQ(expected->width, late->width);
+  EXPECT_EQ(expected->height, late->height);
+  EXPECT_EQ(expected->advanceX, late->advanceX);
+  ASSERT_EQ(expected->dataLength, late->dataLength);
+  EXPECT_GT(late->dataLength, 0u);
+}
+
 TEST_F(TtfShapingFace, MappingAnotherStylesBlockMakesTheNextCallRepoint) {
   SimNorFlash chip{kFlashBytes};
   MovingNorFlash moving(chip);

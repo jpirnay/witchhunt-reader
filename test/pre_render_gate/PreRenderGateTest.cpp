@@ -38,4 +38,34 @@ TEST(PreRenderGate, ACostlierPassRaisesTheFloor) {
   }
 }
 
+// One pass of the reader's loop: a redraw of the page on screen may have been asked for ahead of it (a button action, a
+// gesture, the panel at rest), then the look-ahead may arm the next page's pre-render. The render pass that follows
+// draws the next page off screen when one is armed, whatever was asked for.
+enum class Drawn { Nothing, PageOnScreen, NextPageOffScreen };
+
+Drawn loopPass(const PreRenderGate::PageOnScreen& page) {
+  if (PreRenderGate::mayArm(page)) return Drawn::NextPageOffScreen;
+  return page.redrawAsked ? Drawn::PageOnScreen : Drawn::Nothing;
+}
+
+TEST(PreRenderGate, ARedrawAskedForInTheSameLoopPassIsDrawn) {
+  // Refresh Screen drops the page drawn ahead, and the look-ahead made up for it at once: the first press drew nothing
+  // on the panel, the second one the page (X3, 2026-12-26).
+  PreRenderGate::PageOnScreen page;
+  page.isReadersPage = true;
+  page.redrawAsked = true;
+  EXPECT_EQ(Drawn::PageOnScreen, loopPass(page));
+  page.redrawAsked = false;  // drawn: the next page's turn
+  EXPECT_EQ(Drawn::NextPageOffScreen, loopPass(page));
+}
+
+TEST(PreRenderGate, OnlyThePageOnScreenHasItsNextOneDrawnAhead) {
+  PreRenderGate::PageOnScreen page;
+  EXPECT_FALSE(PreRenderGate::mayArm(page));  // the position moved, its page is not drawn yet (#351)
+  page.isReadersPage = true;
+  EXPECT_TRUE(PreRenderGate::mayArm(page));
+  page.overlayOver = true;  // closed, and still on the panel over the page (#1117)
+  EXPECT_FALSE(PreRenderGate::mayArm(page));
+}
+
 }  // namespace

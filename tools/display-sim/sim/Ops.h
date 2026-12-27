@@ -41,8 +41,14 @@ enum class OpKind : uint8_t {
   ImagePage,         // a rendered page with a picture to warm (renderContents): the warm's lend, then RenderedPage
   PowerDownOn,  // Sunlight Fading Fix on: every later refresh asks for turnOff (GfxRenderer.cpp:2956). Only in hand
                 // cases and under --power-down, so the walks of record stay as they are
+  RestedFrame,  // refreshRestedPanel() on a menu (main.cpp): the frame shown again, HALF with the full sync asked for
+  RestedPage,   // ... in the reader: its page drawn again and pushed the same way through triggerDisplayAsync
   Count
 };
+// Whether the random walks draw it. The rest are in hand cases only, so the walks of record stay as they are.
+inline bool inWalks(OpKind k) {
+  return k != OpKind::PowerDownOn && k != OpKind::RestedFrame && k != OpKind::RestedPage;
+}
 inline const char* name(OpKind k) {
   static const char* const names[] = {"PageFast",         "PageHalf",          "PageFull",          "PageFastAsync",
                                       "PageFastDeferred", "RenderedPage",      "GrayPass",          "GrayAbortLsb",
@@ -50,7 +56,7 @@ inline const char* name(OpKind k) {
                                       "Overlay",          "LendBuildPageGray", "LendSearchStep",    "LendScreen",
                                       "GlyphLendPage",    "ReleaseSession",    "LendDuringRefresh", "StandingLend",
                                       "SeedRed",          "InvertToggle",      "ReaderLend",        "BackgroundBorrow",
-                                      "ImagePage",        "PowerDownOn"};
+                                      "ImagePage",        "PowerDownOn",       "RestedFrame",       "RestedPage"};
   return names[int(k)];
 }
 struct Op {
@@ -374,6 +380,19 @@ class Runner {
         s.triggerAsync(Mode::Fast);
         s.finishAsync();
         break;
+      case OpKind::RestedFrame:
+        if (!s.shownKnown) break;
+        overlayBase("rested base");
+        s.requestPanelSync();
+        s.displayBuffer(Mode::Half, "rested push");
+        break;
+      case OpKind::RestedPage:
+        s.requestPanelSync();
+        prewarmLend();
+        s.draw(fresh(op.arg));
+        s.triggerAsync(Mode::Half, "rested page");
+        s.finishAsync();
+        break;
       case OpKind::Count:
         break;
     }
@@ -586,7 +605,7 @@ inline Outcome runSeq(const BoardFactory& make, App app, const Seq& seq, bool tr
 inline Seq randomSeq(Runner& probe, std::mt19937& rng, int length) {
   std::vector<OpKind> kinds;
   for (int k = 0; k < int(OpKind::Count); ++k)
-    if (OpKind(k) != OpKind::PowerDownOn && probe.supported(OpKind(k))) kinds.push_back(OpKind(k));
+    if (inWalks(OpKind(k)) && probe.supported(OpKind(k))) kinds.push_back(OpKind(k));
   Seq seq;
   for (int i = 0; i < length; ++i) seq.push_back({kinds[rng() % kinds.size()], uint8_t(rng() % 251)});
   return seq;
