@@ -541,8 +541,8 @@ class EpubReaderActivity final : public Activity {
   int pageLoadFailSpine_ = -1;
   int pageLoadFailPage_ = -1;
   uint8_t pageLoadFailStage_ = 0;
-  // No build of the chapter came to anything and there is no file of it: `section` has no page, which is not an empty
-  // chapter.
+  // No build of the chapter came to anything and there is no file of it: `section` has no page, though the chapter has
+  // text for all that is known (Section::hasNoText()).
   bool chapterNotBuilt_ = false;
   // One-shot-per-target probe/settle latch so idle ticks don't re-hit the SD every loop:
   //   Probe    — not yet checked whether the target's cache already exists

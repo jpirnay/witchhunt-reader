@@ -6811,7 +6811,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
           // renderNormalPass says that the chapter could not be laid out; a page turn leaves it, and it is
           // built again when the reader comes back.
           section->dropLayout();  // a failed build may have counted pages
-          chapterNotBuilt_ = true;
+          chapterNotBuilt_ = !section->hasNoText();
           requestUpdate();
           return false;
         }
