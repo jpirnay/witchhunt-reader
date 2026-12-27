@@ -72,21 +72,21 @@ bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads
 // `epub`'s metadata cache.
-KOReaderPosition EpubReaderActivity::currentKoPosition(const int page, const int pageCount,
-                                                       const std::optional<uint32_t> text) const {
+KOReaderPosition EpubReaderActivity::currentKoPosition(const SyncPlace& place) const {
   CrossPointPosition pos{};
   pos.spineIndex = currentSpineIndex;
-  pos.pageNumber = page;
-  pos.totalPages = pageCount;
-  if (text) {
-    pos.visibleTextOffset = *text;
+  pos.pageNumber = place.page;
+  pos.totalPages = place.pageCount;
+  pos.pagesEndEarly = place.pagesEndEarly;
+  if (place.text) {
+    pos.visibleTextOffset = *place.text;
     pos.hasVisibleTextOffset = true;
   } else if (section) {
-    if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page))) {
+    if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(place.page))) {
       pos.visibleTextOffset = *off;
       pos.hasVisibleTextOffset = true;
     }
-    if (const auto paragraph = section->getParagraphIndexForPage(static_cast<uint16_t>(page))) {
+    if (const auto paragraph = section->getParagraphIndexForPage(static_cast<uint16_t>(place.page))) {
       pos.paragraphIndex = *paragraph;
       pos.hasParagraphIndex = true;
     }
@@ -223,7 +223,11 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   const int total = section->estimatedTotalPages();
   // The percentage only. The local XPath costs an inflate and two parses of the chapter, and is
   // computed by silentUploadCurrentPosition() if an upload turns out to be needed.
-  const ProgressPpb localPercentage = ProgressMapper::percentageFor(epub, currentSpineIndex, page, total);
+  // Not known in a chapter cut short: by its pages the reader's place would count as further than it is, and be written
+  // over a record that is really ahead. Where nothing better compares the two, the reader is asked.
+  const std::optional<ProgressPpb> localPercentage =
+      section->endsBeforeItsText() ? std::nullopt
+                                   : std::optional(ProgressMapper::percentageFor(epub, currentSpineIndex, page, total));
   const ProgressComparison comparison = compareProgress(localReadingPosition(*section, currentSpineIndex, page),
                                                         localPercentage, peek(remote), remote.percentage);
   const RecordOwner owner =
@@ -280,7 +284,7 @@ void EpubReaderActivity::silentUploadCurrentPosition() {
   if (page < 0 || total <= 0) {
     return;
   }
-  const KOReaderPosition local = currentKoPosition(page, total);
+  const KOReaderPosition local = currentKoPosition({page, total, std::nullopt, section->endsBeforeItsText()});
   autoSyncPushSeq = KOReaderAutoSync::pushSilentAsync(epub->getPath(), local, currentSpineIndex, page, epub->getTitle(),
                                                       epub->getAuthor());
 }
@@ -342,7 +346,7 @@ void EpubReaderActivity::maybeAutoPushInterval() {
   if (page < 0 || total <= 0) {
     return;
   }
-  const KOReaderPosition local = currentKoPosition(page, total);
+  const KOReaderPosition local = currentKoPosition({page, total, std::nullopt, section->endsBeforeItsText()});
   autoSyncLastPushAt = millis();
   autoSyncPushSeq = KOReaderAutoSync::pushSilentAsync(epub->getPath(), local, currentSpineIndex, page, epub->getTitle(),
                                                       epub->getAuthor());
@@ -453,7 +457,7 @@ void EpubReaderActivity::maybeAutoPushOnSleep() {
   // onExit() saves would leave the book on it.
   const auto text = place.text ? std::optional(NavigationTarget::TextPlace{*place.text, {}}) : std::nullopt;
   saveProgress(currentSpineIndex, place.page, place.pageCount, std::nullopt, std::nullopt, text);
-  const KOReaderPosition local = currentKoPosition(place.page, place.pageCount, place.text);
+  const KOReaderPosition local = currentKoPosition(place);
   KOReaderAutoSync::stashSleepPush(epub->getPath(), local, currentSpineIndex, place.page, epub->getTitle(),
                                    epub->getAuthor());
 }

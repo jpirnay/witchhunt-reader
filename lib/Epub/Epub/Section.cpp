@@ -375,10 +375,11 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   rebuilds once per spine per session, as for the table-row bit. Also set for a file one of whose pages did not load
 //   (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
-//   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
-//   to its end (Section::isCutForHeap). The reader
-//   builds the chapter once more, beside this file, and clears the bit here before it does (noteCutTry). A file
-//   cut for another reason has neither this bit nor kStatusParseComplete; so has one written before the bit existed.
+//   kStatusCutForHeap: not complete, because the heap ran out during the parse, the chapter's text could not be read
+//   to its end, or the build stopped for another reason that the next one need not meet (Section::isCutForHeap). The
+//   reader builds the chapter once more, beside this file, and sets kStatusParseComplete here as well before it does:
+//   both bits are a cut chapter that has been tried again (noteCutTry). A file cut for another reason has
+//   neither.
 constexpr uint8_t kStatusCutForHeap = 1 << 7;
 
 // What a build is called while there is a file under its name, until it takes its place (Section::keepBuild). Not a
@@ -410,7 +411,8 @@ struct KeptLayout {
   // unshaped (kStatusShapingDegraded).
   bool withoutNotes = false;
 
-  bool whole() const { return (status & kStatusParseComplete) != 0; }
+  // Both bits are a chapter cut short that has been tried again (noteCutTry).
+  bool whole() const { return (status & (kStatusParseComplete | kStatusCutForHeap)) == kStatusParseComplete; }
   // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
   // says whether the style was tried.
   uint8_t losses(const bool withStyle) const {
@@ -1187,6 +1189,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   forgetPagesWithoutPictures();
   truncatedCache = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1305,8 +1308,10 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
       return refuse();
     }
 
-    truncatedCache = (fileStatus & kStatusParseComplete) == 0;
-    cutForHeap_ = (fileStatus & kStatusCutForHeap) != 0;
+    const bool ranOut = (fileStatus & kStatusCutForHeap) != 0;
+    triedAgain_ = ranOut && (fileStatus & kStatusParseComplete) != 0;
+    cutForHeap_ = ranOut && !triedAgain_;
+    truncatedCache = ranOut || (fileStatus & kStatusParseComplete) == 0;
     imageHeaderDegraded_ = (fileStatus & kStatusImageHeaderDegraded) != 0;
     tableRowDegraded_ = (fileStatus & kStatusTableRowDegraded) != 0;
     shapingDegraded_ = (fileStatus & kStatusShapingDegraded) != 0;
@@ -1389,6 +1394,24 @@ void Section::forgetPagesWithoutPictures() {
   pagesWithoutPicturesNext_ = 0;
 }
 
+Section::Cut Section::cut() const {
+  if (!truncatedCache) return Cut::None;
+  if (cutForHeap_ || triedAgain_) return Cut::Memory;
+  return pageCount >= Page::MAX_PAGES_PER_SECTION ? Cut::PageLimit : Cut::Markup;
+}
+
+bool Section::endsBeforeItsText() const {
+  switch (cut()) {
+    case Cut::Memory:
+    case Cut::PageLimit:
+      return true;
+    case Cut::None:
+    case Cut::Markup:
+      break;
+  }
+  return false;
+}
+
 void Section::dropLayout() {
   forgetPagesWithoutPictures();
   // Only close a handle we actually opened: a Section whose cache is cleared before it ever
@@ -1406,6 +1429,7 @@ void Section::dropLayout() {
   truncatedCache = false;
   embeddedStyleFallback = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1455,11 +1479,12 @@ void Section::noteStyleTry() {
 
 bool Section::noteCutTry() {
   if (!cutForHeap_ || embeddedStyleFallback) return false;
-  if (!markFile(0, kStatusCutForHeap)) {
+  if (!markFile(kStatusCutForHeap | kStatusParseComplete, 0)) {
     LOG_ERR("SCT", "spine=%d: cannot mark the cut file as tried; not building the chapter again", spineIndex);
     return false;
   }
   cutForHeap_ = false;
+  triedAgain_ = true;
   return true;
 }
 
@@ -2071,6 +2096,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   cssLowHeapDegraded_ = false;
   footnotePreviewsUnresolved_ = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -2794,8 +2820,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->imageHeaderDegraded()) {
     imageHeaderDegraded_ = true;
   }
-  // Both can go better the next time, a stop in the chapter's own markup cannot.
-  if (st.visitor->stoppedForHeap() || readFailed) {
+  // Both can go better the next time, a stop in the chapter's own markup or at the page limit cannot.
+  if (st.visitor->anotherBuildCanGoOn() || readFailed) {
     cutForHeap_ = true;
   }
   if (st.visitor->tableRowDegraded()) {
