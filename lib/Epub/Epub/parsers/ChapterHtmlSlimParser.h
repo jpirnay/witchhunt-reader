@@ -1424,7 +1424,8 @@ class ChapterHtmlSlimParser final : public Print {
   // in at its end tag. An element nested past the eighth, or whose opener a run of held controls has no room for
   // (kMaxHeldControlBytes), inserts nothing, neither opener nor closer. Where a paragraph ends, the open ones are spent
   // (count 0): the next paragraph gets no closer whose opener it does not hold. Where a <br> or a <pre> newline starts
-  // the next block within the same elements, they open its text again (startNewTextBlockWithinElements).
+  // the next block within the same elements, or text follows a block that stood in them, they open its text again
+  // (startNewTextBlockWithinElements).
   struct BidiEdge {
     int16_t depth = 0;
     uint8_t count = 0;  // closers still to go in; 0 once spent
@@ -1436,8 +1437,9 @@ class ChapterHtmlSlimParser final : public Print {
   uint8_t bidiEdgeCount_ = 0;
   // startNewTextBlock for a <br> or a <pre> newline, which splits a block, not the elements open in it: the open
   // elements' markup goes on, outermost first, at the new block's start. An edge whose openers the held run has no room
-  // for is spent, and every edge inside it with it.
-  void startNewTextBlockWithinElements(const BlockStyle& blockStyle);
+  // for is spent, and every edge inside it with it. `spentToo`: for text after a block that stood in the elements,
+  // whose start spent them.
+  void startNewTextBlockWithinElements(const BlockStyle& blockStyle, bool spentToo = false);
   // The style of the block a kept line feed starts (a <pre>'s): the next line of the paragraph it splits. It keeps that
   // block's style but for what CSS gives a block once: its top and bottom spacing (the bottom is held for the end tag)
   // and its first-line indent. A float stays with the block it was attached to.
