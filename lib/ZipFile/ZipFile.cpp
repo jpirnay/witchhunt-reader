@@ -386,14 +386,15 @@ struct CentralDirRecord {
 // whose name fits 255 bytes, until it returns false, the directory ends, or a record starts at or
 // past `stopAt`. Each record is three reads of the window (fixed fields, name, the skip past extra
 // field and comment) where a walk through the file itself was about a dozen card calls per entry.
+// False when the card cut it short: there may be more entries.
 template <typename OnEntry>
-void walkCentralDirectory(serialization::BufferedFileReader& in, OnEntry&& onEntry,
+bool walkCentralDirectory(serialization::BufferedFileReader& in, OnEntry&& onEntry,
                           const uint32_t stopAt = UINT32_MAX) {
   char name[256];
   uint8_t fixed[CENTRAL_DIR_FIXED_BYTES];
   uint32_t sig = 0;
   for (uint32_t offset = in.position(); offset < stopAt; offset = in.position()) {
-    if (!in.readPod(sig) || sig != CENTRAL_DIR_SIGNATURE || !in.read(fixed, sizeof(fixed))) return;
+    if (!in.readPod(sig) || sig != CENTRAL_DIR_SIGNATURE || !in.read(fixed, sizeof(fixed))) break;
     ZIP_SCAN_STAT_ENTRY();
     CentralDirRecord r;
     uint16_t extraLen, commentLen;
@@ -408,11 +409,12 @@ void walkCentralDirectory(serialization::BufferedFileReader& in, OnEntry&& onEnt
     r.offset = offset;
     r.next = offset + sizeof(sig) + CENTRAL_DIR_FIXED_BYTES + r.nameLen + extraLen + commentLen;
     if (r.nameLen < sizeof(name)) {
-      if (!in.read(name, r.nameLen)) return;
-      if (!onEntry(r)) return;
+      if (!in.read(name, r.nameLen)) break;
+      if (!onEntry(r)) return true;
     }
     in.seek(r.next);
   }
+  return !in.cardFailed();
 }
 
 // The read window of one lookup by name: a block of `region` when it has room, released when the
@@ -526,25 +528,31 @@ const ZipFile::StatTarget* ZipFile::StatTarget::find(const StatTarget* const beg
   return it != end && it->hash == key.hash && it->len == key.len ? it : nullptr;
 }
 
-bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
+ZipFile::Lookup ZipFile::lookUp(const char* filename, FileStatSlim* fileStat) {
+  // A card fails a read now and then, and the callers lay out, compile and record by the answer.
+  const Lookup first = lookUpOnce(filename, fileStat);
+  return first == Lookup::Unreadable ? lookUpOnce(filename, fileStat) : first;
+}
+
+ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat) {
   const std::string target = normalizeZipPath(filename);
   if (knownEntries_ != nullptr) {
     if (const FileStatSlim* known = knownEntries_->find(target)) {
       *fileStat = *known;
       applyProtection(fileStat);
-      return true;
+      return Lookup::Found;
     }
   }
 
   const ScopedOpenClose zip{*this};
   if (!zip) {
-    LOG_ERR("ZIP", "loadFileStatSlim: failed to open zip for %s", filename);
-    return false;
+    LOG_ERR("ZIP", "lookUp: failed to open zip for %s", filename);
+    return Lookup::Unreadable;
   }
 
-  if (!loadZipDetails()) {
-    LOG_ERR("ZIP", "loadFileStatSlim: loadZipDetails failed for %s", filename);
-    return false;
+  if (const Lookup directory = findDirectory(); directory != Lookup::Found) {
+    LOG_ERR("ZIP", "lookUp: no central directory for %s", filename);
+    return directory;
   }
 
   // From the cursor (just past the previous match) to the end, then from the start up to the
@@ -552,8 +560,8 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
   // exactly or ignoring case wins.
   const uint32_t startPos = lastCentralDirPosValid ? lastCentralDirPos : zipDetails.centralDirOffset;
   const LookupWindow window(lookupScratch_);
-  file.seek(startPos);
   serialization::BufferedFileReader in(file, window.data(), window.size());
+  in.seek(startPos);
   ZIP_SCAN_STAT_WALK();
   bool found = false;
 #ifdef BENCH_EXTRACT_PROFILE
@@ -566,8 +574,7 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
     const NameMatch m = matchEntryName(r.name, r.nameLen, target);
     if (m == NameMatch::None) return true;
     if (m == NameMatch::IgnoringCase) {
-      LOG_DBG("ZIP", "loadFileStatSlim: case-insensitive match for %s => %.*s", filename, static_cast<int>(r.nameLen),
-              r.name);
+      LOG_DBG("ZIP", "lookUp: case-insensitive match for %s => %.*s", filename, static_cast<int>(r.nameLen), r.name);
     }
     *fileStat = r.stat;
     lastCentralDirPos = r.next;
@@ -575,24 +582,27 @@ bool ZipFile::loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
     found = true;
     return false;
   };
-  walkCentralDirectory(in, match);
+  bool whole = walkCentralDirectory(in, match);
   const bool wrapped = !found && startPos != zipDetails.centralDirOffset;
   if (wrapped) {
     in.seek(zipDetails.centralDirOffset);
-    walkCentralDirectory(in, match, startPos);
+    whole = walkCentralDirectory(in, match, startPos) && whole;
   }
 
   if (found) {
     applyProtection(fileStat);
+  } else if (whole) {
+    LOG_DBG("ZIP", "lookUp: entry not found after scan: %s (normalized=%s)", filename, target.c_str());
   } else {
-    LOG_DBG("ZIP", "loadFileStatSlim: entry not found after scan: %s (normalized=%s)", filename, target.c_str());
+    LOG_ERR("ZIP", "lookUp: the card did not give the whole directory for %s", filename);
   }
 #ifdef BENCH_EXTRACT_PROFILE
   LOG_INF("ZIP", "STATSCAN entries=%lu wrapped=%d found=%d", static_cast<unsigned long>(scanned), wrapped ? 1 : 0,
           found ? 1 : 0);
 #endif
 
-  return found;
+  if (found) return Lookup::Found;
+  return whole ? Lookup::NotThere : Lookup::Unreadable;
 }
 
 bool ZipFile::getStoredEntryRange(const char* filename, uint32_t* offset, uint32_t* size) {
@@ -641,18 +651,18 @@ long ZipFile::getDataOffset(const FileStatSlim& fileStat) {
   return fileOffset + localHeaderSize + filenameLength + extraOffset;
 }
 
-bool ZipFile::loadZipDetails() {
+ZipFile::Lookup ZipFile::findDirectory() {
   if (zipDetails.isSet) {
-    return true;
+    return Lookup::Found;
   }
 
   const ScopedOpenClose zip{*this};
-  if (!zip) return false;
+  if (!zip) return Lookup::Unreadable;
 
   const size_t fileSize = file.size();
   if (fileSize < 22) {
     LOG_ERR("ZIP", "File too small to be a valid zip");
-    return false;  // Minimum EOCD size is 22 bytes
+    return Lookup::NotThere;  // Minimum EOCD size is 22 bytes
   }
 
   // Scan backwards from end-of-file for the EOCD signature (0x06054b50).
@@ -674,7 +684,7 @@ bool ZipFile::loadZipDetails() {
   auto buffer = makeUniqueNoThrow<uint8_t[]>(BUF_SIZE);
   if (!buffer) {
     LOG_ERR("ZIP", "Failed to allocate EOCD scan buffer (%zu bytes)", BUF_SIZE);
-    return false;
+    return Lookup::Unreadable;
   }
 
   const size_t totalScannable = fileSize < MAX_SCAN ? fileSize : MAX_SCAN;
@@ -688,7 +698,7 @@ bool ZipFile::loadZipDetails() {
 
     if (!file.seek(windowStart)) {
       LOG_ERR("ZIP", "EOCD scan: seek to %zu failed", windowStart);
-      return false;
+      return Lookup::Unreadable;
     }
 
     size_t filled = 0;
@@ -697,7 +707,7 @@ bool ZipFile::loadZipDetails() {
       if (n <= 0) {
         LOG_ERR("ZIP", "EOCD scan: read failed in window [%zu, %zu), got %zu/%zu bytes", windowStart, windowEnd, filled,
                 windowLen);
-        return false;
+        return Lookup::Unreadable;
       }
       filled += static_cast<size_t>(n);
     }
@@ -719,7 +729,7 @@ bool ZipFile::loadZipDetails() {
         zipDetails.modified = file.getModifyDateTime(&date, &time) ? (uint32_t{date} << 16) | time : 0;
         zipDetails.isSet = true;
         LOG_DBG("ZIP", "EOCD found at offset %zu in file", windowStart + static_cast<size_t>(i));
-        return true;
+        return Lookup::Found;
       }
     }
 
@@ -728,7 +738,7 @@ bool ZipFile::loadZipDetails() {
   }
 
   LOG_ERR("ZIP", "EOCD signature not found in zip file (scanned last %zu bytes)", totalScannable);
-  return false;
+  return Lookup::NotThere;
 }
 
 bool ZipFile::contentFingerprint(uint64_t* out,
@@ -754,9 +764,9 @@ bool ZipFile::contentFingerprint(uint64_t* out,
   // separate FsFile calls per entry (~1.5 ms each on device — seconds for a
   // 1000+-entry book). Through the 4 KB window they collapse into a few
   // sequential SD reads; the per-entry skips stay inside the window for free.
-  file.seek(zipDetails.centralDirOffset);
   ZIP_SCAN_STAT_WALK();
   serialization::BufferedFileReader reader(file);
+  reader.seek(zipDetails.centralDirOffset);
   char nameBuf[256];
   uint32_t entries = 0;
   uint32_t sig;
@@ -795,6 +805,10 @@ bool ZipFile::contentFingerprint(uint64_t* out,
 
     reader.seek(reader.position() + extraLen + commentLen);
   }
+  if (reader.cardFailed()) {
+    LOG_ERR("ZIP", "The card did not give the whole directory: no fingerprint");
+    return false;
+  }
   mixPod(entries);
   *out = hash;
   return entries > 0;
@@ -832,8 +846,8 @@ int ZipFile::fillFileStats(StatTarget* const targets, const size_t count, uint8_
   const ScopedOpenClose zip{*this};
   if (!zip || !loadZipDetails()) return 0;
 
-  file.seek(zipDetails.centralDirOffset);
   serialization::BufferedFileReader in(file, window, windowBytes);
+  in.seek(zipDetails.centralDirOffset);
   ZIP_SCAN_STAT_WALK();
   int matched = 0;
   walkCentralDirectory(in, [&](const CentralDirRecord& r) {
@@ -862,16 +876,15 @@ bool ZipFile::streamCentralDirectoryNames(void (*const visit)(void* ctx, std::st
   if (!loadZipDetails()) return false;
   const ScopedOpenClose zip{*this};
   if (!zip) return false;
-  file.seek(zipDetails.centralDirOffset);
   // First-open indexing walks every name once for the stylesheets the OPF does not list: King's
   // Avatar's 3300 entries took ~47000 card calls read field by field, about 0.8 s on the X3.
   serialization::BufferedFileReader in(file, CENTRAL_DIR_WINDOW_BYTES);
+  in.seek(zipDetails.centralDirOffset);
   ZIP_SCAN_STAT_WALK();
-  walkCentralDirectory(in, [&](const CentralDirRecord& r) {
+  return walkCentralDirectory(in, [&](const CentralDirRecord& r) {
     visit(ctx, std::string_view{r.name, r.nameLen});
     return true;
   });
-  return true;
 }
 
 uint8_t* ZipFile::readFileToMemory(const char* filename, size_t* size, const bool trailingNullByte) {

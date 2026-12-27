@@ -26,7 +26,8 @@ int hexValue(const char c) {
 }
 
 // `in` percent-decoded into `out` (`cap` bytes with the NUL), without a leading '/': the archive's
-// own name for the entry. False when an escape is malformed or the name does not fit.
+// own name for the entry. A '%' that starts no escape stays, as in FsHelpers::decodeUriEscapes(). False for no name, or
+// one that does not fit.
 bool decodeUri(const char* in, char* out, const size_t cap, size_t* len) {
   while (*in == '/') ++in;
   size_t n = 0;
@@ -35,9 +36,10 @@ bool decodeUri(const char* in, char* out, const size_t cap, size_t* len) {
     if (c == '%') {
       const int hi = hexValue(in[1]);
       const int lo = hi < 0 ? -1 : hexValue(in[2]);
-      if (lo < 0) return false;
-      c = static_cast<char>(hi << 4 | lo);
-      in += 2;
+      if (lo >= 0) {
+        c = static_cast<char>(hi << 4 | lo);
+        in += 2;
+      }
     }
     if (n + 1 >= cap) return false;
     out[n++] = c;
@@ -74,8 +76,9 @@ bool EncryptionXmlParser::finish() {
     LOG_ERR("PRT", "encryption.xml: %s (line %d)", sax_.errorString(), sax_.errorLine());
     return false;
   }
-  // A URI cut short would name another entry, or none, and leave the real one undecrypted.
-  if ((sax_.truncationFlags() & SaxParser::kTruncAttrValue) != 0) {
+  // A URI cut short would name another entry, or none, and leave the real one undecrypted. Where nothing is encrypted
+  // it was a font's.
+  if (encrypted_ && (sax_.truncationFlags() & SaxParser::kTruncAttrValue) != 0) {
     LOG_ERR("PRT", "encryption.xml: a value longer than the parser holds");
     return false;
   }
@@ -94,6 +97,7 @@ void EncryptionXmlParser::startElement(void* userData, const char* name, const c
     self->sizeKnown_ = false;
     self->plainSize_ = 0;
     self->uriLen_ = 0;
+    self->uriUsable_ = true;
     return;
   }
   if (self->dataDepth_ < 0) return;
@@ -109,10 +113,7 @@ void EncryptionXmlParser::startElement(void* userData, const char* name, const c
     if (algorithm != nullptr && strstr(algorithm, "aes128-cbc-uncompressed") != nullptr) self->deflated_ = false;
   } else if (strcmp(local, "CipherReference") == 0) {
     const char* uri = attribute(atts, "URI");
-    if (uri != nullptr && !decodeUri(uri, self->uri_, sizeof(self->uri_), &self->uriLen_)) {
-      LOG_ERR("PRT", "encryption.xml: unusable URI %s", uri);
-      self->failed_ = true;
-    }
+    self->uriUsable_ = uri == nullptr || decodeUri(uri, self->uri_, sizeof(self->uri_), &self->uriLen_);
   } else if (strcmp(local, "Compression") == 0) {
     const char* method = attribute(atts, "Method");
     self->deflated_ = method == nullptr || strcmp(method, "0") != 0;
@@ -133,7 +134,14 @@ void EncryptionXmlParser::endElement(void* userData, const char* /*name*/) {
   const int depth = --self->depth_;
   if (self->failed_ || depth != self->dataDepth_) return;
   self->dataDepth_ = -1;
-  if (self->cipherBits_ == 0 || self->uriLen_ == 0) return;  // not content encryption
+  if (self->cipherBits_ == 0) return;  // not content encryption: an obfuscated font, whatever its address is
+  self->encrypted_ = true;
+  if (!self->uriUsable_) {
+    LOG_ERR("PRT", "encryption.xml: unusable URI of an encrypted entry");
+    self->failed_ = true;
+    return;
+  }
+  if (self->uriLen_ == 0) return;
   const Item item{self->uri_, self->uriLen_, self->cipherBits_, self->deflated_, self->sizeKnown_, self->plainSize_};
   if (!self->visit_(self->ctx_, item)) {
     self->failed_ = true;

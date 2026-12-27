@@ -167,6 +167,25 @@ TEST(ContentOpfParser, ExtractsMetadataManifestAndGuideFields) {
   EXPECT_EQ(parser.guideCoverPageHref, "book/OEBPS/text/cover.xhtml");
 }
 
+// Such a book did not open: the OPF ended there, before the list of its files.
+TEST(ContentOpfParser, AnEntityOrAnAmpersandInTheMetadataDoesNotEndIt) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  TempDirGuard dirGuard(cacheDir);
+  const std::string xml =
+      "<package xmlns:dc='http://purl.org/dc/elements/1.1/'><metadata>"
+      "<dc:title>Tom & Jerry&rsquo;s Caf&eacute;</dc:title><dc:creator>Smith & Sons</dc:creator></metadata>"
+      "<manifest><item id='css' href='R&D.css' media-type='text/css'/>"
+      "<item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/></manifest></package>";
+  ContentOpfParser parser(cacheDir, "/book/", xml.size(), nullptr);
+  ASSERT_TRUE(parseOpfXml(parser, xml));
+  EXPECT_EQ(parser.title, "Tom & Jerry\xE2\x80\x99s Caf\xC3\xA9");
+  EXPECT_EQ(parser.author, "Smith & Sons");
+  ASSERT_EQ(parser.cssFiles.size(), 1u);
+  EXPECT_EQ(parser.cssFiles[0], "book/R&D.css");
+  EXPECT_EQ(parser.tocNcxPath, "book/toc.ncx");
+}
+
 // The spine's page-progression-direction, read with or without a cache: rtl, ltr, or Default when it says nothing or
 // says `default`. Values are case-insensitive; a prefixed spine tag counts.
 TEST(ContentOpfParser, ReadsThePageProgressionDirection) {
@@ -928,6 +947,11 @@ TEST(BookDescription, NoneIsLongerThanBookBinTakes) {
   const std::string text = described(repeated("\xF0\xA0\x80\x80\xCC\x81\xCC\x82", 1000));
   EXPECT_LE(text.size(), 4096u);
   EXPECT_EQ(text.substr(text.size() - 3), kEllipsis);
+}
+
+// Escaped twice, such a number comes to the description's own reader, which takes it as the parser does.
+TEST(BookDescription, TheNumbers128To159AreWindowsCharacters) {
+  EXPECT_EQ(described("It&#146;s here &#150; now&#x85;"), "It\xE2\x80\x99s here \xE2\x80\x93 now\xE2\x80\xA6");
 }
 
 TEST(BookDescription, IsTheSameWhereverTheTextIsSplit) {

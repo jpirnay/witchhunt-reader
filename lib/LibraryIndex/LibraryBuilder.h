@@ -36,6 +36,9 @@ class LibraryBuilder {
     bool resolveAll = false;  // Refresh library
     uint16_t maxBooks = library::MAX_BOOKS;
     uint16_t republishEvery = 100;
+    // For a walk the card broke off (walkWasCut()): publish the books it found, as a partial index. Otherwise the build
+    // fails and leaves the index it found.
+    bool publishCut = false;
     bool (*isBook)(const char* name) = nullptr;
     Resolver resolve = nullptr;
     void* resolveUser = nullptr;
@@ -53,6 +56,8 @@ class LibraryBuilder {
   bool nextStepPublishes() const { return phase_ == Phase::Publish; }
   // True once after each publish, for the screen to reopen the index.
   bool takePublished();
+  // The card gave an error for a folder, and books in it or below it may be missing.
+  bool walkWasCut() const { return cut_; }
   uint16_t booksFound() const { return found_; }
   uint16_t pending() const { return pending_; }
   uint16_t resolved() const { return resolved_; }
@@ -74,7 +79,7 @@ class LibraryBuilder {
     HalFile dir;
     std::string path;
     bool booksPass = false;  // false: noting the folder's sidecars; true: staging books, going down
-    bool overflow = false;   // the folder had more sidecars than MAX_SIDECARS
+    bool overflow = false;   // the folder has more sidecars than these: than MAX_SIDECARS, or not all were read
     std::vector<Sidecar> sidecars{};
   };
 
@@ -99,6 +104,7 @@ class LibraryBuilder {
   Phase phase_ = Phase::Walk;
   bool started_ = false;
   bool partial_ = false;
+  bool cut_ = false;
   bool published_ = false;
   bool resolveOpen_ = false;
   std::vector<Level> levels_;

@@ -815,6 +815,7 @@ void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub, const std::opt
     sync.visibleOffsetAtPage = 0;
     sync.visibleOffsetAtNextPage = UINT32_MAX;
     sync.hasVisibleOffset = false;
+    sync.pagesEndEarly = false;
     sync.intent = KOReaderSyncIntentState::AUTO_PULL;
     sync.outcome = KOReaderSyncOutcomeState::PENDING;
     sync.clearResult();

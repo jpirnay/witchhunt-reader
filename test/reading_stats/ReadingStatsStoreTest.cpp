@@ -768,6 +768,48 @@ TEST_F(StoreTest, SlotReadErrorFailsTheWriteAndKeepsTheBook) {
   EXPECT_EQ(query.book.days.size(), 1u);
 }
 
+TEST_F(StoreTest, IndexReadErrorIsTellableFromNoHistoryAndWritesNothing) {
+  ReadingStatsStore store(path_, legacy_);
+  ASSERT_EQ(store.recordSession(id(1), "Book A", "X", 600, 10, 20, kNoon), WriteResult::Done);
+  const std::string before = readBytes(path_);
+
+  HalFile::failReadsFrom = 0;
+  ReadingStatsStore::Summary summary;
+  const ReadResult whole = store.querySummary(summary, /*withIndex=*/true);
+  ReadingStatsStore::BookQuery query;
+  const ReadResult book = store.queryBook(id(1), query);
+  const WriteResult session = store.recordSession(id(2), "Book B", "Y", 60, 1, 2, kNoon + kDay);
+  HalFile::failReadsFrom = -1;
+
+  EXPECT_EQ(whole, ReadResult::IoError);
+  EXPECT_EQ(book, ReadResult::IoError);
+  EXPECT_FALSE(query.found);
+  EXPECT_EQ(session, WriteResult::Failed);
+  EXPECT_EQ(readBytes(path_), before);
+}
+
+// The directory still names the book then, with its time and progress. The sessions, pages and dates are in the record
+// alone: without a word about it, the book's page showed 0 of each.
+TEST_F(StoreTest, QueryBookSaysWhenTheBooksOwnRecordDidNotRead) {
+  ReadingStatsStore store(path_, legacy_);
+  ASSERT_EQ(store.recordSession(id(1), "Book A", "X", 600, 10, 20, kNoon), WriteResult::Done);
+  EXPECT_EQ(bookOf(store, id(1)).record, ReadResult::Ok);
+
+  HalFile::failReadsFrom = static_cast<long>(ReadingStatsSlotFile::kSlotsOffset);
+  const auto unread = bookOf(store, id(1));
+  HalFile::failReadsFrom = -1;
+  EXPECT_TRUE(unread.found);
+  EXPECT_EQ(unread.book.totalSeconds, 600u);
+  EXPECT_EQ(unread.record, ReadResult::IoError);
+
+  std::string bytes = readBytes(path_);
+  bytes[ReadingStatsSlotFile::kSlotsOffset + 100] ^= 0x01;
+  writeBytes(path_, bytes);
+  const auto damaged = bookOf(store, id(1));
+  EXPECT_TRUE(damaged.found);
+  EXPECT_EQ(damaged.record, ReadResult::Corrupt);
+}
+
 TEST_F(StoreTest, DamagedSlotKeepsItsDirectoryFiguresUntilTheNextSession) {
   ReadingStatsStore store(path_, legacy_);
   ASSERT_EQ(store.recordSession(id(1), "Book A", "X", 600, 10, 20, kNoon), WriteResult::Done);

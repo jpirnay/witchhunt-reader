@@ -12,6 +12,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <MyanmarScript.h>
+#include <SaxParser/HtmlEntities.h>
 #include <SaxParser/SaxParser.h>
 #include <Utf8.h>
 #include <esp_heap_caps.h>
@@ -32,7 +33,6 @@
 #include "../VerticalDraw.h"
 #include "../converters/ImageDecoderFactory.h"
 #include "../converters/ImageToFramebufferDecoder.h"
-#include "../htmlEntities.h"
 #include "HtmlDirectionality.h"
 
 namespace {
@@ -1357,7 +1357,6 @@ bool ChapterHtmlSlimParser::ensureHeapForTextLayout(const char* phase, const Par
     LOG_ERR("EHP", "Word vector growth refused (%u free, %u max alloc), aborting parse before %s", ESP.getFreeHeap(),
             ESP.getMaxAllocHeap(), phase);
     streamFailed = true;
-    stoppedForHeap_ = true;
     layoutFailed = true;
     saxParser_.stop();
     return false;
@@ -1403,7 +1402,6 @@ bool ChapterHtmlSlimParser::ensureHeapForTextLayout(const char* phase, const Par
 
   LOG_ERR("EHP", "Low heap (%u free, %u max alloc), aborting parse before %s", freeHeap, maxAllocHeap, phase);
   streamFailed = true;
-  stoppedForHeap_ = true;
   layoutFailed = true;
   saxParser_.stop();
   return false;
@@ -2636,7 +2634,6 @@ void ChapterHtmlSlimParser::stopForHeap(const char* what, const size_t bytes) {
   if (!streamFailed) {
     LOG_ERR("EHP", "No heap for %s (%u B; %u free, %u max alloc); stopping the parse", what,
             static_cast<unsigned>(bytes), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-    stoppedForHeap_ = true;  // a parse that had stopped for another reason keeps that one
   }
   streamFailed = true;
   layoutFailed = true;
@@ -2671,7 +2668,6 @@ void ChapterHtmlSlimParser::stopOnFullPageTable() {
   LOG_ERR("EHP", "Page table full at %d pages (%u free, %u max alloc); stopping the parse", completedPageCount,
           ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   streamFailed = true;
-  stoppedForHeap_ = true;
   layoutFailed = true;
   saxParser_.stop();
 }

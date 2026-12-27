@@ -1,9 +1,9 @@
 // The book's end in the percent a page reports (src/activities/reader/BookEnd.h).
 //
-// The EPUB reader records the percent of a page's top in progress.bin, which Home, the Library and the sleep screen
-// show. A book left on its last page read short of 100 % there (95 % on the last of 10 pages of a last chapter that is
-// half the book), while rounding read a long book's last pages as 100 % before its end. The plugin events had
-// the rule already: 100 on the last page and on no other.
+// The EPUB reader records the percent of a page's top in progress.bin, which Home and the Library show. A book left on
+// its last page read short of 100 % there (95 % on the last of 10 pages of a last chapter that is half the book), while
+// rounding read a long book's last pages as 100 % before its end. The plugin events had the rule already: 100 on the
+// last page and on no other.
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -57,10 +57,69 @@ TEST(BookEnd, UnknownPageCountOrSpineIsNoEnd) {
   EXPECT_EQ(BookEnd::pagePercent(95, 0, 0, 0, 1), 95);
 }
 
+// A chapter of 3 MB in one file ended at its 10,000th page, and the book read "finished" with a third of it unread.
+TEST(BookEnd, ALastPageWithMoreTextBehindItIsNoEnd) {
+  const int top = lastSpineTop(kLastPages - 1, kLastPages).percentHalfUp();
+  EXPECT_EQ(BookEnd::pagePercent(top, kSpines - 1, kSpines, kLastPages - 1, kLastPages, /*textGoesOn=*/true), 95);
+  EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 1, kSpines, 9999, 10000, /*textGoesOn=*/true), 99);
+}
+
+TEST(BookEnd, ATurnFromTheLastPageOfAChapter) {
+  using BookEnd::PastLastPage;
+  EXPECT_EQ(BookEnd::pastLastPage(0, kSpines, false), PastLastPage::NextChapter);
+  EXPECT_EQ(BookEnd::pastLastPage(0, kSpines, true), PastLastPage::NextChapter) << "the rest of the book is there";
+  EXPECT_EQ(BookEnd::pastLastPage(kSpines - 1, kSpines, false), PastLastPage::BookFinished);
+  EXPECT_EQ(BookEnd::pastLastPage(kSpines - 1, kSpines, true), PastLastPage::Stay);
+  EXPECT_EQ(BookEnd::pastLastPage(kSpines, kSpines, false), PastLastPage::Stay) << "past the end already";
+}
+
 TEST(BookEnd, NoOtherPageReportsHundred) {
   // A page short of the end whose percent rounds up to the whole.
   EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 1, kSpines, kLastPages - 2, kLastPages), 99);
   EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 2, kSpines, 11, 12), 99);
+}
+
+// The book above, with the two calls atPageEnd() makes of an Epub.
+struct ThreeSpines {
+  uint32_t bookBytes = kBookBytes;
+  int getSpineItemsCount() const { return kSpines; }
+  ProgressPpb calculateProgress(const int spineIndex, const ProgressPpb inSpine) const {
+    const uint32_t before[kSpines] = {0, 20000, kBeforeLast};
+    const uint32_t bytes[kSpines] = {20000, 30000, bookBytes - kBeforeLast};
+    return ProgressPpb::across(before[spineIndex], bytes[spineIndex], bookBytes, inSpine);
+  }
+};
+
+// What the status bar shows and the sleep screen repeats: a page counts as read to its end. The sleep screen once
+// counted from the page's top and said 11 % where the bar had said 15.
+TEST(BookEnd, APageCountsToItsEnd) {
+  const ThreeSpines book;
+  EXPECT_EQ(BookEnd::atPageEnd(book, 0, 0, 4), ProgressPpb::of(5, 100));
+  EXPECT_EQ(BookEnd::atPageEnd(book, 1, 2, 3), ProgressPpb::of(50, 100));
+  EXPECT_EQ(BookEnd::atPageEnd(book, 2, 8, 10), ProgressPpb::of(95, 100));
+  EXPECT_EQ(BookEnd::atPageEnd(book, 2, 9, 10), ProgressPpb::of(100, 100));
+}
+
+TEST(BookEnd, NoPageBeforeTheLastEndsAtHundred) {
+  // 400 pages for half the book: the last but one ends at 99.875 %, which every rounding makes 100.
+  const ThreeSpines book;
+  ASSERT_EQ(book.calculateProgress(2, ProgressPpb::of(399, 400)).percentHalfEven(), 100);
+  EXPECT_EQ(BookEnd::atPageEnd(book, 2, 398, 400).percentHalfEven(), 99);
+  EXPECT_EQ(BookEnd::atPageEnd(book, 2, 398, 400).percentHalfUp(), 99);
+  EXPECT_EQ(BookEnd::atPageEnd(book, 2, 399, 400).percentHalfEven(), 100);
+}
+
+// The last page a cut chapter has, in the status bar and on the sleep screen.
+TEST(BookEnd, ALastPageWithMoreTextBehindItEndsShortOfHundred) {
+  const ThreeSpines book;
+  EXPECT_EQ(BookEnd::atPageEnd(book, 2, 9, 10, /*textGoesOn=*/true), ProgressPpb::of(99, 100));
+  EXPECT_EQ(BookEnd::atPageEnd(book, 2, 8, 10, /*textGoesOn=*/true), ProgressPpb::of(95, 100));
+  EXPECT_EQ(BookEnd::atPageEnd(book, 1, 2, 3, /*textGoesOn=*/true), ProgressPpb::of(50, 100));
+}
+
+TEST(BookEnd, NoPageCountYetIsNoEnd) {
+  // Too early in a chapter's layout to say how many pages it gets: where the chapter begins.
+  EXPECT_EQ(BookEnd::atPageEnd(ThreeSpines{}, 2, 3, 0), ProgressPpb::of(50, 100));
 }
 
 // A long book walked page by page as the reader records it (the page's top, rounded half up) and as the plugin events
@@ -105,6 +164,18 @@ TEST(BookEnd, LongBookReachesHundredOnItsLastPageOnly) {
   EXPECT_EQ(shownHundreds, 1);
   // The case the cap is for: without it several pages before the end read 100.
   EXPECT_GT(unruledHundreds, 1);
+}
+
+// "Go to %" starts where the page falls. In a chapter whose text goes on after its last page that is never the end;
+// anywhere else it is as it is.
+TEST(BookEnd, ShownProgressStopsShortOfTheEndWhereTheTextGoesOn) {
+  const ProgressPpb end = ProgressPpb::of(1, 1);
+  EXPECT_EQ(BookEnd::shownProgress(end, true).percentHalfEven(), 99);
+  EXPECT_EQ(BookEnd::shownProgress(end, true).percentHalfUp(), 99);
+  EXPECT_EQ(BookEnd::shownProgress(end, false).percentHalfEven(), 100);
+  // The page before the last of 10,000, from its top, as "Go to %" starts.
+  EXPECT_EQ(BookEnd::shownProgress(ProgressPpb::of(9999, 10000), true).percentHalfUp(), 99);
+  EXPECT_EQ(BookEnd::shownProgress(ProgressPpb::of(1, 2), true), ProgressPpb::of(1, 2));
 }
 
 // A book of pages alone (TXT, Markdown, XTC; ReaderUtils::pageProgressPercentByte): the page's bottom rounded half up,

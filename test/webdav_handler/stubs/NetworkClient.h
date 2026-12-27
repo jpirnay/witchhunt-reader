@@ -12,6 +12,8 @@ class NetworkClient {
  public:
   void setTimeout(unsigned long) {}
   void clear() {}
+  void stop() { stopped = true; }
+  bool stopped = false;
 
   void receive(std::string bytes) { waiting_ = std::move(bytes); }
   size_t readBytes(uint8_t* buffer, const size_t length) {

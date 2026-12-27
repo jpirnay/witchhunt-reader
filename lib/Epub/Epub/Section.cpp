@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 161;  // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
+constexpr uint8_t SECTION_FILE_VERSION = 162;  // v162: a tag keeps its attributes when a value holds an entity, and a
+                                               // chapter does not end at an '&' or a number it could not read;
+                                               // v161: a table cell keeps up to MAX_CELL_IMAGES pictures (a count
                                                // where the bool was) and a paragraph all its floats, each
                                                // below the one before; a table and a rule start below a
                                                // float; <q> has its marks; a table's cells take Bionic
@@ -366,13 +368,16 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   kStatusShapingDegraded: a shaped-script run was laid out as code points (no memory for it, or the font could not
 //   shape it), or as IndicReorder's form because its font's face was refused its memory, or, for want of
 //   memory, a word of any script was not split at a line's end (ParsedText::hyphenateWordAtIndex) or words were left
-//   without Bionic Reading's bold starts (applyBionicReadingTransform); the reader rebuilds once per spine per session,
-//   as for the table-row bit. Also set for a file one of whose pages did not load (Section::noteUnreadablePage).
+//   without Bionic Reading's bold starts (applyBionicReadingTransform), or note texts were left out that memory or the
+//   card did not give (footnotePreviewsUnresolved_; all eight bits are taken, and the answer is the same); the reader
+//   rebuilds once per spine per session, as for the table-row bit. Also set for a file one of whose pages did not load
+//   (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
-//   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
-//   to its end (Section::isCutForHeap). The reader
-//   builds the chapter once more, beside this file, and clears the bit here before it does (noteCutTry). A file
-//   cut for another reason has neither this bit nor kStatusParseComplete; so has one written before the bit existed.
+//   kStatusCutForHeap: not complete, because the heap ran out during the parse, the chapter's text could not be read
+//   to its end, or the build stopped for another reason that the next one need not meet (Section::isCutForHeap). The
+//   reader builds the chapter once more, beside this file, and sets kStatusParseComplete here as well before it does:
+//   both bits are a cut chapter that has been tried again (noteCutTry). A file cut for another reason has
+//   neither.
 constexpr uint8_t kStatusCutForHeap = 1 << 7;
 
 // What a build is called while there is a file under its name, until it takes its place (Section::keepBuild). Not a
@@ -400,8 +405,12 @@ struct KeptLayout {
   uint8_t status = 0;
   uint32_t reach = 0;   // the visible text before its last page; of a whole one it is not asked for
   bool unread = false;  // there is a file, and the card does not give what it says
+  // Note texts were left out. Known of a layout just built only: a file has one bit for this and for words left
+  // unshaped (kStatusShapingDegraded).
+  bool withoutNotes = false;
 
-  bool whole() const { return (status & kStatusParseComplete) != 0; }
+  // Both bits are a chapter cut short that has been tried again (noteCutTry).
+  bool whole() const { return (status & (kStatusParseComplete | kStatusCutForHeap)) == kStatusParseComplete; }
   // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
   // says whether the style was tried.
   uint8_t losses(const bool withStyle) const {
@@ -411,10 +420,11 @@ struct KeptLayout {
   // Whether this one, just built, is no worse a chapter than `there`. Only one that nothing is better than takes the
   // place of an unread one. Of two that are cut short, the text tells which got further: with the book's style and
   // without it a page holds more or less of it. One the heap cut at the same place is worse: it would ask for the build
-  // again that `there` may have had (kStatusCutForHeap).
+  // again that `there` may have had (kStatusCutForHeap). One without its notes replaces no whole one: that may have
+  // them, whatever its bits say.
   bool mayReplace(const KeptLayout& there, const bool withStyle) const {
     if (there.unread) return whole() && losses(withStyle) == 0;
-    if (there.whole()) return whole() && (losses(withStyle) & ~there.losses(withStyle)) == 0;
+    if (there.whole()) return whole() && !withoutNotes && (losses(withStyle) & ~there.losses(withStyle)) == 0;
     if (whole()) return true;
     if (reach != there.reach) return reach > there.reach;
     return pages > there.pages || (pages == there.pages && (status & kStatusCutForHeap) == 0);
@@ -1150,6 +1160,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   forgetPagesWithoutPictures();
   truncatedCache = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1268,8 +1279,10 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
       return refuse();
     }
 
-    truncatedCache = (fileStatus & kStatusParseComplete) == 0;
-    cutForHeap_ = (fileStatus & kStatusCutForHeap) != 0;
+    const bool ranOut = (fileStatus & kStatusCutForHeap) != 0;
+    triedAgain_ = ranOut && (fileStatus & kStatusParseComplete) != 0;
+    cutForHeap_ = ranOut && !triedAgain_;
+    truncatedCache = ranOut || (fileStatus & kStatusParseComplete) == 0;
     imageHeaderDegraded_ = (fileStatus & kStatusImageHeaderDegraded) != 0;
     tableRowDegraded_ = (fileStatus & kStatusTableRowDegraded) != 0;
     shapingDegraded_ = (fileStatus & kStatusShapingDegraded) != 0;
@@ -1352,6 +1365,24 @@ void Section::forgetPagesWithoutPictures() {
   pagesWithoutPicturesNext_ = 0;
 }
 
+Section::Cut Section::cut() const {
+  if (!truncatedCache) return Cut::None;
+  if (cutForHeap_ || triedAgain_) return Cut::Memory;
+  return pageCount >= Page::MAX_PAGES_PER_SECTION ? Cut::PageLimit : Cut::Markup;
+}
+
+bool Section::endsBeforeItsText() const {
+  switch (cut()) {
+    case Cut::Memory:
+    case Cut::PageLimit:
+      return true;
+    case Cut::None:
+    case Cut::Markup:
+      break;
+  }
+  return false;
+}
+
 void Section::dropLayout() {
   forgetPagesWithoutPictures();
   // Only close a handle we actually opened: a Section whose cache is cleared before it ever
@@ -1369,6 +1400,7 @@ void Section::dropLayout() {
   truncatedCache = false;
   embeddedStyleFallback = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1418,11 +1450,12 @@ void Section::noteStyleTry() {
 
 bool Section::noteCutTry() {
   if (!cutForHeap_ || embeddedStyleFallback) return false;
-  if (!markFile(0, kStatusCutForHeap)) {
+  if (!markFile(kStatusCutForHeap | kStatusParseComplete, 0)) {
     LOG_ERR("SCT", "spine=%d: cannot mark the cut file as tried; not building the chapter again", spineIndex);
     return false;
   }
   cutForHeap_ = false;
+  triedAgain_ = true;
   return true;
 }
 
@@ -2061,6 +2094,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   cssLowHeapDegraded_ = false;
   footnotePreviewsUnresolved_ = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -2553,8 +2587,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
           // that some notes in THIS build stay plain markers until the spine is built again.
           // Deliberately not fatal: a chapter that renders with unexpanded markers is worth far
           // more to the reader than a chapter that fails. Latched so a background caller can
-          // throw the result away instead, since nothing would ever rebuild it — the cache is
-          // keyed "previews on" either way.
+          // throw the result away instead, and written into the file, so that the reader builds one
+          // it kept once more — the cache is keyed "previews on" either way.
           footnotePreviewsUnresolved_ = true;
           LOG_ERR("SCT", "Footnote previews unresolved for spine %d; markers stay plain in this build", spineIndex);
         }
@@ -2784,8 +2818,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->imageHeaderDegraded()) {
     imageHeaderDegraded_ = true;
   }
-  // Both can go better the next time, a stop in the chapter's own markup cannot.
-  if (st.visitor->stoppedForHeap() || readFailed) {
+  // Both can go better the next time, a stop in the chapter's own markup or at the page limit cannot.
+  if (st.visitor->anotherBuildCanGoOn() || readFailed) {
     cutForHeap_ = true;
   }
   if (st.visitor->tableRowDegraded()) {
@@ -2996,7 +3030,8 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       (parseComplete ? kStatusParseComplete : 0) | (imageHeaderDegraded_ ? kStatusImageHeaderDegraded : 0) |
       (tableRowDegraded_ ? kStatusTableRowDegraded : 0) | (cssLowHeapDegraded_ ? kStatusCssDegraded : 0) |
       (simplified_ ? kStatusSimplified : 0) | (vertical_ ? kStatusVertical : 0) |
-      (shapingDegraded_ ? kStatusShapingDegraded : 0) | (cutForHeap_ ? kStatusCutForHeap : 0);
+      (shapingDegraded_ || footnotePreviewsUnresolved_ ? kStatusShapingDegraded : 0) |
+      (cutForHeap_ ? kStatusCutForHeap : 0);
   serialization::writePod(file, status);
   serialization::writePod(file, pageCount);
   serialization::writePod(file, lutOffset);
@@ -3094,7 +3129,10 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 
 bool Section::keepBuild(const BuildState& st, const uint8_t status) {
   const auto& pageStarts = st.visitor->getParagraphLutPerPage();
-  const KeptLayout built{pageCount, status, pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset};
+  const KeptLayout built{.pages = pageCount,
+                         .status = status,
+                         .reach = pageStarts.empty() ? 0 : pageStarts.back().visibleTextOffset,
+                         .withoutNotes = footnotePreviewsUnresolved_};
   std::optional<KeptLayout> better;
 
   // The chapter in the other of the two layouts, with the book's style or without. The one with it is loaded first: cut
@@ -3532,15 +3570,17 @@ std::optional<uint16_t> Section::activeBuildPageForTocIndex(const int tocIndex) 
 
 uint16_t Section::estimatedTotalPages() const {
   // No build live -> the on-disk count is exact. While building, project from how much of the
-  // XHTML has been consumed (activeBuildPercent), but never below what's already laid out. At
-  // 100% the stream is exhausted and pageCount is final. Too early (no pages / 0%) -> fall back
-  // to the watermark. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
+  // XHTML has been consumed (activeBuildPercent). At 100% the stream is exhausted and pageCount is
+  // final. Adapted from crosspoint-reader PR #2452 by GitHub user itsthisjustin
   // ("Lazy incremental EPUB indexing").
-  if (!buildState_) return pageCount;
+  if (!buildState_ || pageCount == 0) return pageCount;
   const int pct = activeBuildPercent();
-  if (pct <= 0 || pct >= 100 || pageCount == 0) return pageCount;
-  const uint32_t projected = static_cast<uint32_t>(pageCount) * 100u / static_cast<uint32_t>(pct);
-  return projected > pageCount ? static_cast<uint16_t>(projected) : pageCount;
+  if (pct >= 100 || buildState_->inflatedSize == 0) return pageCount;
+  // Rounded up, and under 1 % taken for 1: there is text to come, so the last page so far is not the chapter's last. In
+  // the book's last chapter the status bar would say 100 % on it.
+  const auto consumed = static_cast<uint32_t>(std::max(pct, 1));
+  const uint32_t projected = (static_cast<uint32_t>(pageCount) * 100u + consumed - 1) / consumed;
+  return static_cast<uint16_t>(std::min<uint32_t>(projected, UINT16_MAX));
 }
 
 bool Section::isVertical() const {

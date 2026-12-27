@@ -166,6 +166,7 @@ while a reason to rebuild holds.
 |---|---|
 | Index missing, wrong version or truncated | Treated as missing; a build starts |
 | A write fails | The index last published stays; the build fails, and runs again on a later visit while a reason to rebuild holds |
+| The card breaks off a folder's listing in the walk | The build fails and the index last published stays: a short one would lose books that then come back as new. When it happens again before a build went through, or when there is no index, what was found is published as a partial index. Either way the next visit builds again (`LibraryFreshness::takesCutWalk`, `walkWasCut`) |
 | Out of memory | Nothrow allocations; the step fails and the old index stays |
 | Power lost mid-build | The old or the new index, never a broken one (rename); working files are rewritten next time |
 | A press during a build | The build yields to input between steps |

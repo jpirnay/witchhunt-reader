@@ -8,8 +8,9 @@
 
 // Which chapters the reader builds again when it opens them from their cache: those whose build ran short of memory
 // and left less than the book has (a chapter cut off, images left out, a table row as paragraphs, styles skipped, a
-// script unshaped). Once each while the reader is open. A build that comes out no better stands until the book is
-// opened again: a chapter the heap can never hold would otherwise be built at every page turn into it.
+// script unshaped), or could not read the texts of its notes. Once each while the reader is open. A build that comes
+// out no better stands until the book is opened again: a chapter the heap can never hold would otherwise be built at
+// every page turn into it.
 //
 // A list of the chapters, not the last one: with only the last remembered, a reader going back and forth over the
 // border of two such chapters had each of them built at every crossing.
@@ -17,11 +18,15 @@
 // The decision alone, apart from the reader, so the host can test it.
 class ChapterRebuilds {
  public:
+  // Whether another build of `section`, just built or loaded, can come out better: with more memory, or when the card
+  // reads. A chapter that its own markup or the page limit ends comes out the same every time.
+  static bool canComeOutBetter(const Section& section) { return lacksOf(section) != 0; }
+
   // True when the loaded `section` wants a build and has not had one yet; the chapter counts as built from then on.
   bool due(const Section& section, const int spine) {
     const bool owed = owed_ == spine;
     if (owed) owed_ = kNone;
-    const bool lacks = lacksOf(section) != 0;
+    const bool lacks = canComeOutBetter(section);
     const bool first = lacks && note(spine);
     return first || (owed && (lacks || section.isTruncatedCache()));
   }

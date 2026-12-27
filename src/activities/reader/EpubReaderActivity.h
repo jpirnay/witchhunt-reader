@@ -23,6 +23,7 @@
 #include "ChapterPageSpan.h"
 #include "ChapterRebuilds.h"
 #include "CrossPointState.h"
+#include "CutChapterNote.h"
 #include "DiagnosticScreens.h"  // ENABLE_BENCHMARKS: the reader menu's Render Benchmark
 #include "EpubLinkBackStack.h"
 #include "EpubNavigationTarget.h"
@@ -271,8 +272,17 @@ class EpubReaderActivity final : public Activity {
   // next page (shouldSkipPeriodicUpdate). Under RenderLock.
   bool grayCanvasOnScreen_ = false;
   bool showTruncatedSectionHintThisRender = false;
-  uint8_t truncatedSectionHintRendersRemaining = 0;
-  int lastWarnedTruncatedSpineIndex = -1;
+  CutChapterNote cutChapterNote_;
+  // The text of the book's last chapter goes on after its last page (Section::endsBeforeItsText()), as it was laid out
+  // last: that page can be saved, or synced, when `section` is another chapter or none.
+  bool bookGoesOn_ = false;
+  // `section` is complete, on whichever path: says so once when it is cut short.
+  void noteIfCutShort();
+  // A turn on from the last page of a chapter that is cut short waits while the page is drawn again with the note.
+  // Under the RenderLock.
+  bool holdTurnAtCut();
+  // The last page there is of a book whose text goes on. Takes the RenderLock.
+  bool atCutOfBook();
   // The chapters built again this session because their cached layout is less than the book's (see the cache probe in
   // buildSection): one retry each, not one per entry.
   ChapterRebuilds chapterRebuilds_;
@@ -632,6 +642,7 @@ class EpubReaderActivity final : public Activity {
     int page = -1;
     uint32_t offset = 0;
     NavigationTarget::PicturePage picture;
+    PageElementKey pictureShown;
   };
   LandedText landedText_;
   // True while pageTurn() waits for the render lock: the one sign the render task can read that a turn is on its way.
@@ -795,8 +806,7 @@ class EpubReaderActivity final : public Activity {
   void pollAutoSyncJob();
   void maybeAutoPushOnSleep();
   void releaseAutoSyncSlot();
-  // `text`: where the page starts in the chapter's text, when `section`'s tables do not have the page (SyncPlace).
-  KOReaderPosition currentKoPosition(int page, int pageCount, std::optional<uint32_t> text = std::nullopt) const;
+  KOReaderPosition currentKoPosition(const NavigationTarget::SyncPlace& place) const;
 #endif  // CROSSPOINT_KOREADER_AUTOSYNC
 
   // What the book is read with: its own settings (a value of -1, the family name empty, for none) over the base.
@@ -1203,6 +1213,8 @@ class EpubReaderActivity final : public Activity {
   void renderStatusBar() const;
   // The book percentage and the chapter title the status bar shows; section must be loaded.
   ProgressPpb statusBarBookProgress() const;
+  // As the status bar writes it, for every other place that names it.
+  int statusBarBookPercent() const { return statusBarBookProgress().percentHalfEven(); }
   std::string chapterTitle() const;
   // The TOC entry of the page shown, -1 for none. Under the render lock.
   int shownTocIndex() const;
@@ -1371,8 +1383,8 @@ class EpubReaderActivity final : public Activity {
   // Whether the book can be synced with KOReader: there is an account, and it is no TXT, whose places KOReader names in
   // another way.
   bool syncAvailable() const;
-  // Answers the KOReader Sync key in a book that has no sync, where every other way to it is hidden.
-  void showNoSyncNotice();
+  // Answers the KOReader Sync key where it cannot sync (SyncKey::refusal()) and every other way to it is hidden.
+  void showNoSyncNotice(StrId why);
   // onFinishedBookSyncRequested() for the finished-book screen, null for a book that has no sync.
   auto finishedBookSync() const { return epub && !epub->hasSyncPositions() ? nullptr : &onFinishedBookSyncRequested; }
 
