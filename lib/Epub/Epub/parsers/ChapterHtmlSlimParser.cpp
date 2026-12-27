@@ -3990,6 +3990,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       // is streamed as a degraded outer cell is (the depth > 1 cell branch below). The open cell's
       // last word goes out with that cell, ahead of the inner table.
       if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) return;
+      self->dropHeldBidiControls();  // as below: they are the outer cell's, not the first inner one's
       const bool inCell = self->currentTableCell != nullptr;
       self->currentTable->depth += 1;
       self->currentTable->noteNestedInCell(inCell);

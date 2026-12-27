@@ -370,6 +370,18 @@ TEST_F(CellLines, GoOnInAForcedDirectionAsFarAsItsElementGoes) {
             "cba|def|ihg");
   // Not into the cells of a table in the element.
   EXPECT_EQ(drawn(rtl + "<table><tr><td>abc<p>def</p>ghi<br/>jkl</td></tr></table></bdo>"), "abc|def|ghi|jkl");
+  // Nor of one in the cell: right after the element's start, a block, a line's end or another table.
+  const std::string abc = "<table><tr><td>abc</td></tr></table>";
+  const std::string def = "<table><tr><td>def</td></tr></table>";
+  const std::pair<std::string, std::string> inner[] = {
+      {"<div style=\"unicode-bidi: bidi-override; direction: rtl\">" + abc + "</div>jkl", "abc|jkl"},
+      {rtl + "one<p>two</p>" + abc + "three</bdo>", "eno|two|abc|eerht"},
+      {rtl + "one<br/>" + abc + "</bdo> jkl", "eno|abc|jkl"},
+      {rtl + abc + def + "ghi</bdo>", "abc|def|ihg"},
+  };
+  for (const auto& [content, want] : inner) {
+    EXPECT_EQ(drawn("<table><tr><td>" + content + "</td></tr></table>"), want) << content;
+  }
 }
 
 // The element's text goes out by the part in a cell set as paragraphs: it goes on over the parts, and not further.
