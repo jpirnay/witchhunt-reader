@@ -89,6 +89,29 @@ TEST_F(FileRespellTest, AFileWithANameOfItsOwnNeedsNoNote) {
   EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
 }
 
+// The power goes after each change to the card in turn: the file has one of the two names after the next start.
+TEST_F(FileRespellTest, WhereverThePowerGoesTheFileHasOneOfItsNames) {
+  bool cut = true;
+  int between = 0;
+  for (int changes = 0; cut; ++changes) {
+    ASSERT_LT(changes, 20);
+    SCOPED_TRACE(changes);
+    Storage.reset();
+    Storage.put(kBook, "the only copy");
+    HalFile::changesLeft = changes;
+    FileRespell::respell(kBook, kCapital);
+    cut = HalFile::changesLeft == 0;
+    HalFile::changesLeft = -1;
+    if (Storage.exists(kBetween)) ++between;
+
+    FileReplace::recoverCutRename();
+    EXPECT_EQ(Storage.content(kBook), "the only copy");
+    EXPECT_FALSE(Storage.exists(kBetween));
+    EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+  }
+  EXPECT_EQ(between, 1);
+}
+
 // The power goes after the second rename, before the note is removed.
 TEST_F(FileRespellTest, ARenameThatWasDoneStays) {
   Storage.failRemove.insert(HalStorage::key(FileReplace::kNotePath));

@@ -2,6 +2,7 @@
 // whichever step fails.
 
 #include <FileReplace.h>
+#include <FileRespell.h>
 #include <gtest/gtest.h>
 
 #include <string>
@@ -218,6 +219,119 @@ TEST_F(FileReplaceTest, AReplaceThatWasDoneStays) {
   FileReplace::recoverCutRename();
   EXPECT_EQ(Storage.content(kBook), "second");
   EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "first");
+  EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+}
+
+// The power goes after each change to the card in turn, in the middle of the note too, and once more while the next
+// start repairs it. After the start that comes through, the book is there under its own name and whole, the new one or
+// the old.
+TEST_F(FileReplaceTest, WhereverThePowerGoesTheBookIsThereAfterTheNextStart) {
+  constexpr int kRepairChanges = 3;  // the rename back, the new file and the note removed
+  int withoutBook = 0;
+  int withNewBook = 0;
+  bool cut = true;
+  for (int changes = 0; cut; ++changes) {
+    ASSERT_LT(changes, 20);
+    for (int repair = 0; repair <= kRepairChanges; ++repair) {
+      SCOPED_TRACE(testing::Message() << "cut after " << changes << " changes, the repair after " << repair);
+      Storage.reset();
+      Storage.put(kBook, "now");
+      Storage.put("/Books/Dune.epub.bak", "older");
+      Storage.put(kFresh, "new");
+      HalFile::changesLeft = changes;
+      std::string kept;
+      FileReplace::replaceKeeping(kFresh, kBook, kept);
+      cut = HalFile::changesLeft == 0;
+      if (!Storage.exists(kBook)) ++withoutBook;
+
+      HalFile::changesLeft = repair;
+      FileReplace::recoverCutRename();
+      HalFile::changesLeft = -1;
+      FileReplace::recoverCutRename();
+
+      const bool isNew = Storage.content(kBook) == "new";
+      if (isNew) ++withNewBook;
+      EXPECT_EQ(Storage.content(kBook), isNew ? "new" : "now");
+      EXPECT_EQ(Storage.content("/Books/Dune.epub.bak2"), isNew ? "now" : "<none>");
+      EXPECT_EQ(Storage.content("/Books/Dune.epub.bak"), "older");
+      EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+    }
+  }
+  EXPECT_EQ(withoutBook, 1 + kRepairChanges) << "one of the cuts comes between the two renames";
+  EXPECT_GT(withNewBook, 0);
+}
+
+// The card took neither name for the first book. The File Manager goes on with the next one, whose note must not take
+// the place of the first one's.
+TEST_F(FileReplaceTest, TheNextBookPutsAStrandedOneBack) {
+  Storage.put(kBook, "now");
+  Storage.put(kFresh, "new");
+  Storage.put("/Books/Emma.epub", "Emma");
+  Storage.put("/Books/Emma.epub.new", "new Emma");
+  Storage.failRenameTo.insert(kBook);
+  std::string kept;
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+  ASSERT_FALSE(Storage.exists(kBook));
+  Storage.failRenameTo.clear();
+
+  EXPECT_TRUE(FileReplace::replaceKeeping("/Books/Emma.epub.new", "/Books/Emma.epub", kept));
+  EXPECT_EQ(Storage.content("/Books/Emma.epub"), "new Emma");
+  EXPECT_EQ(Storage.content("/Books/Emma.epub.bak"), "Emma");
+  EXPECT_EQ(Storage.content(kBook), "now");
+  EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+}
+
+TEST_F(FileReplaceTest, AStrandedBookKeepsItsNoteWhileTheNextOnesAreReplaced) {
+  Storage.put(kBook, "now");
+  Storage.put(kFresh, "new");
+  Storage.put("/Books/Emma.epub", "Emma");
+  Storage.put("/Books/Emma.epub.new", "new Emma");
+  Storage.put("/Books/Ulysses.epub", "Ulysses");
+  Storage.failRenameTo.insert(kBook);
+  std::string kept;
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+
+  EXPECT_TRUE(FileReplace::replaceKeeping("/Books/Emma.epub.new", "/Books/Emma.epub", kept));
+  EXPECT_EQ(Storage.content("/Books/Emma.epub"), "new Emma");
+  EXPECT_TRUE(FileRespell::respell("/Books/Ulysses.epub", "/Books/ULYSSES.epub"));
+  EXPECT_EQ(Storage.spelling("/Books/Ulysses.epub"), "/Books/ULYSSES.epub");
+  EXPECT_FALSE(Storage.exists(kBook));
+  ASSERT_TRUE(Storage.exists(FileReplace::kNotePath));
+
+  Storage.failRenameTo.clear();
+  FileReplace::recoverCutRename();
+  EXPECT_EQ(Storage.content(kBook), "now");
+  EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
+}
+
+// Whatever the card does not answer for, the note waits until it does.
+TEST_F(FileReplaceTest, ACardErrorKeepsTheNote) {
+  Storage.put(kBook, "now");
+  Storage.put(kFresh, "new");
+  Storage.failRenameTo.insert(kBook);
+  std::string kept;
+  EXPECT_FALSE(FileReplace::replaceKeeping(kFresh, kBook, kept));
+  Storage.failRenameTo.clear();
+
+  for (const std::string& unanswered : {std::string(FileReplace::kNotePath), kept, std::string(kBook)}) {
+    SCOPED_TRACE(unanswered);
+    Storage.failLookup.insert(HalStorage::key(unanswered));
+    FileReplace::recoverCutRename();
+    Storage.failLookup.clear();
+    EXPECT_EQ(Storage.content(kept), "now");
+    EXPECT_TRUE(Storage.exists(FileReplace::kNotePath));
+  }
+  HalFile::failReadsFrom = 0;
+  FileReplace::recoverCutRename();
+  HalFile::failReadsFrom = -1;
+  EXPECT_TRUE(Storage.exists(FileReplace::kNotePath));
+  Storage.failOpen.insert(FileReplace::kNotePath);
+  FileReplace::recoverCutRename();
+  Storage.failOpen.clear();
+  EXPECT_TRUE(Storage.exists(FileReplace::kNotePath));
+
+  FileReplace::recoverCutRename();
+  EXPECT_EQ(Storage.content(kBook), "now");
   EXPECT_FALSE(Storage.exists(FileReplace::kNotePath));
 }
 

@@ -15,26 +15,32 @@ namespace {
 static_assert(std::string_view(kNotePath) == ProtectedPaths::FIRMWARE_ONLY_FILES[0],
               "the web server and WebDAV must refuse the rename note");
 
-// Longer than three paths can be: such a note is none of ours.
-constexpr size_t kMaxNoteBytes = 3072;
+// A file in a folder, both with names as long as FAT takes them (255 characters, three bytes each), three times. No
+// longer note is written, and one that is there is none of ours.
+constexpr size_t kMaxNoteBytes = 6144;
 
-// The note's first `count` lines. False for a note cut short, whose rename never began: each path has to end with its
-// line.
-bool readNote(std::string* const lines, const size_t count) {
+enum class Note : uint8_t {
+  Whole,
+  Cut,         // the power went while it was written, so its rename never began
+  Unreadable,  // the card did not give it
+};
+
+// The note's first `count` lines. Each path has to end with its line.
+Note readNote(std::string* const lines, const size_t count) {
   HalFile file;
-  if (!Storage.openFileForRead("FRP", kNotePath, file)) return false;
+  if (!Storage.openFileForRead("FRP", kNotePath, file)) return Note::Unreadable;
   const size_t size = file.fileSize();
-  if (size == 0 || size > kMaxNoteBytes) return false;
+  if (size == 0 || size > kMaxNoteBytes) return Note::Cut;
   std::string text(size, '\0');
-  if (file.read(text.data(), size) != static_cast<int>(size)) return false;
+  if (file.read(text.data(), size) != static_cast<int>(size)) return Note::Unreadable;
   size_t at = 0;
   for (size_t i = 0; i < count; ++i) {
     const size_t end = text.find('\n', at);
-    if (end == std::string::npos) return false;
+    if (end == std::string::npos) return Note::Cut;
     lines[i] = text.substr(at, end - at);
     at = end + 1;
   }
-  return at == size && !lines[0].empty() && !lines[1].empty();
+  return at == size && !lines[0].empty() && !lines[1].empty() ? Note::Whole : Note::Cut;
 }
 
 // The handle closes on return, before anything is renamed.
@@ -84,25 +90,30 @@ bool replaceKeeping(const char* fromPath, const char* destPath, std::string& kep
   const std::string first = std::string(destPath) + ".bak";
   kept = first;
   for (unsigned n = 2; Storage.exists(kept.c_str()); ++n) kept = first + std::to_string(n);
-  noteAside(kept.c_str(), destPath, fromPath);
+  const bool noted = noteAside(kept.c_str(), destPath, fromPath);
   const bool replaced = swapIn(fromPath, destPath, kept);
-  // Neither the new file nor the old one there: the note stays, and the next boot tries again.
-  if (Storage.exists(destPath)) dropNote();
+  // Neither the new file nor the old one there: the note stays, and recoverCutRename() tries again.
+  if (noted && Storage.exists(destPath)) dropNote();
   return replaced;
 }
 
-// Without its note a rename is only less safe against a cut, so nothing is refused for want of one.
-void noteAside(const char* aside, const char* path, const char* incoming) {
+bool noteAside(const char* aside, const char* path, const char* incoming) {
+  recoverCutRename();
+  if (Storage.lookUp(kNotePath) != HalStorage::Found::No) {
+    LOG_ERR("FRP", "No note of the rename of %s: an earlier one is still needed", path);
+    return false;
+  }
   const std::string text = std::string(aside) + "\n" + path + "\n" + incoming + "\n";
   size_t written = 0;
   HalFile file;
-  if (Storage.openFileForWrite("FRP", kNotePath, file)) {
+  if (text.size() <= kMaxNoteBytes && Storage.openFileForWrite("FRP", kNotePath, file)) {
     written = file.write(reinterpret_cast<const uint8_t*>(text.data()), text.size());
     file.close();
   }
-  if (written == text.size()) return;
+  if (written == text.size()) return true;
   LOG_ERR("FRP", "No note of the rename of %s", path);
   dropNote();
+  return false;
 }
 
 void dropNote() {
@@ -112,11 +123,20 @@ void dropNote() {
 }
 
 void recoverCutRename() {
-  if (!Storage.exists(kNotePath)) return;
+  using Found = HalStorage::Found;
+  if (Storage.lookUp(kNotePath) != Found::Yes) return;
   std::string lines[3];
   const auto& [aside, path, incoming] = lines;
+  const Note note = readNote(lines, 3);
+  const Found setAside = note == Note::Whole ? Storage.lookUp(aside.c_str()) : Found::No;
+  const Found inPlace = note == Note::Whole ? Storage.lookUp(path.c_str()) : Found::No;
+  // After a card error nobody knows whether the note is still needed.
+  if (note == Note::Unreadable || setAside == Found::Unknown || inPlace == Found::Unknown) {
+    LOG_ERR("FRP", "Card error: %s stays for the next try", kNotePath);
+    return;
+  }
   // A file under `path` is the new one, whose rename was the last step, or one that came since.
-  if (readNote(lines, 3) && Storage.exists(aside.c_str()) && !Storage.exists(path.c_str())) {
+  if (setAside == Found::Yes && inPlace == Found::No) {
     if (!Storage.rename(aside.c_str(), path.c_str())) {
       LOG_ERR("FRP", "Could not give %s its name %s back", aside.c_str(), path.c_str());
       return;

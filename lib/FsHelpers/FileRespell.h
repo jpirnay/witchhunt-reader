@@ -17,8 +17,8 @@ bool isRespelling(const char* fromPath, const char* toPath);
 
 // Gives it that name, in two renames. False leaves it under the old one, or, should even going back fail, under
 // <toPath>.renaming. It also refuses, touching nothing, when something has that name already. The log says which.
-// After a cut between the two the next boot gives it the old name back (FileReplace::recoverCutRename()): what is kept
-// for a book goes by its path and follows only a finished rename.
+// After a cut between the two, or when even going back failed, the next boot gives it the old name back
+// (FileReplace::recoverCutRename()): what is kept for a book goes by its path and follows only a finished rename.
 bool respell(const char* fromPath, const char* toPath);
 
 }  // namespace FileRespell

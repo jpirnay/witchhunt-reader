@@ -30,19 +30,19 @@ bool respell(const char* fromPath, const char* toPath) {
     LOG_ERR("FRS", "Not renaming %s: %s is in the way", fromPath, between.c_str());
     return false;
   }
-  FileReplace::noteAside(between.c_str(), fromPath);
+  const bool noted = FileReplace::noteAside(between.c_str(), fromPath);
   if (!Storage.rename(fromPath, between.c_str())) {
     LOG_ERR("FRS", "Could not rename %s", fromPath);
-    FileReplace::dropNote();
+    if (noted) FileReplace::dropNote();
     return false;
   }
   if (Storage.rename(between.c_str(), toPath)) {
-    FileReplace::dropNote();
+    if (noted) FileReplace::dropNote();
     return true;
   }
   if (Storage.rename(between.c_str(), fromPath)) {
     LOG_ERR("FRS", "Could not rename %s to %s; it has its old name back", fromPath, toPath);
-    FileReplace::dropNote();
+    if (noted) FileReplace::dropNote();
   } else {
     // The note stays: FileReplace::recoverCutRename() tries again.
     LOG_ERR("FRS", "Could not rename %s to %s; it stays as %s", fromPath, toPath, between.c_str());
