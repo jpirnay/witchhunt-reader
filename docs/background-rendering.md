@@ -520,9 +520,9 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   build: only a whole chapter takes its place, and what a lesser build has is read from beside it, as is a file the
   card does not move. Where it is the file with the book's style that is not given, the load goes on to the one without
   it. A chapter without any file writes straight to its name: the look through its folder before the build
-  (`evictOldVariants()`) has said that there is none. That look also puts back a file a power cut left set aside
-  (`.old`), and gives a file up that the card still does not give: a finished `.new` takes its place, so that the
-  chapter is not built at every entry. Any other `.new` it removes.
+  (`evictOldVariants()`) has said that there is none. That look also clears up. A finished `.new` takes the place of a
+  file that is missing, as its move was cut short, and of one the card still does not give, so that the chapter is not
+  built at every entry. Any other `.new` goes, and then a file left set aside (`.old`) is put back.
 - **A cache that is less than the chapter:** what the blocking path still had to cut short or lay out plainer is kept,
   with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
   spine while the book is open (`ChapterRebuilds`), and once more after a build that was walked out of or came to

@@ -110,6 +110,7 @@ class HalFile : public Print {
 
   bool openForWrite(const std::string& path) {
     closeQuiet();
+    unreadableFrom_ = -1;
     hasImpl_ = true;
     const auto parent = std::filesystem::path(path).parent_path();
     if (!parent.empty()) {
@@ -129,6 +130,7 @@ class HalFile : public Print {
   // Mirrors HalStorage::openFileForUpdate: existing file, read+write, no truncation.
   bool openForUpdate(const std::string& path) {
     closeQuiet();
+    unreadableFrom_ = -1;
     hasImpl_ = true;
     ++opens;
     fp_ = fopen(path.c_str(), "r+b");

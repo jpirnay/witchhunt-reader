@@ -140,6 +140,11 @@ struct FreeHeap {
   uint32_t before;
 };
 
+std::string bytesOf(const fs::path& file) {
+  std::ifstream in(file, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
 }  // namespace
 
 TEST(CutChapterRebuild, AChapterCutForWantOfMemorySaysSoWhenItIsOpenedAgain) {
@@ -401,7 +406,8 @@ TEST(CutChapterRebuild, LeftoversOfARebuildAreRemoved) {
 }
 
 // The power went between the two renames that put a new file in the old one's place: the old one is only there under
-// the name it was set aside with. It goes back, and is there to read if the next build fails.
+// the name it was set aside with. It goes back, and is there to read if the next build fails. A new file that is not
+// all there does not take its place, wherever the writing of it ended.
 TEST(CutChapterRebuild, AFileLeftAsideGoesBack) {
   Book book("aside");
   const auto section = book.section();
@@ -409,16 +415,28 @@ TEST(CutChapterRebuild, AFileLeftAsideGoesBack) {
   const uint16_t whole = section->pageCount;
   const auto files = book.sectionFiles();
   const fs::path file = book.sectionPath(files.at(0));
-  fs::copy_file(file, fs::path(file.string() + ".new"));
-  fs::rename(file, fs::path(file.string() + ".old"));
-  EXPECT_FALSE(section->loadSectionFile(pages()));
-  GfxRenderer::starvedCodepoint = 'e';
-  EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
-  GfxRenderer::starvedCodepoint = 0;
-  EXPECT_EQ(book.sectionFiles(), files);
-  ASSERT_TRUE(section->loadSectionFile(pages()));
-  EXPECT_EQ(section->pageCount, whole);
-  EXPECT_EQ(lastWord(*section), "end");
+  const std::string bytes = bytesOf(file);
+  // Its header says "no pages" until it is finished: the count is written last.
+  std::string begun = bytes;
+  constexpr size_t kPageCountAt = 22;
+  ASSERT_EQ(static_cast<uint8_t>(begun[kPageCountAt]) | static_cast<uint8_t>(begun[kPageCountAt + 1]) << 8, whole);
+  begun[kPageCountAt] = begun[kPageCountAt + 1] = 0;
+  for (const std::string& unfinished :
+       {std::string(), bytes.substr(0, 10), bytes.substr(0, 60), bytes.substr(0, bytes.size() / 2), begun}) {
+    SCOPED_TRACE(unfinished.size());
+    std::ofstream(file.string() + ".new", std::ios::binary) << unfinished;
+    fs::rename(file, fs::path(file.string() + ".old"));
+    EXPECT_FALSE(section->loadSectionFile(pages()));
+    GfxRenderer::starvedCodepoint = 'e';
+    EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    GfxRenderer::starvedCodepoint = 0;
+    EXPECT_EQ(book.sectionFiles(), files);
+    EXPECT_TRUE(bytesOf(file) == bytes);
+    ASSERT_TRUE(section->loadSectionFile(pages()));
+    EXPECT_EQ(section->pageCount, whole);
+    EXPECT_EQ(lastWord(*section), "end");
+    section->dropLayout();
+  }
 }
 
 // Without a page of its own a build fails, and the reader would show an empty chapter where there were pages to read.
@@ -579,11 +597,6 @@ bool entered(Book& book, ChapterRebuilds& session, const Section::BuildParams& p
   const bool builds = ChapterRebuilds::wantsStyle(*section, session.due(*section, 0));
   if (builds) section->noteStyleTry();
   return builds;
-}
-
-std::string bytesOf(const fs::path& file) {
-  std::ifstream in(file, std::ios::binary);
-  return {std::istreambuf_iterator<char>(in), {}};
 }
 
 }  // namespace
@@ -1282,15 +1295,18 @@ TEST(ABuildThatComesToLess, OneTheCardDoesNotMoveIsReadWhereItIs) {
     Book book("no_move_" + std::to_string(moves));
     const uint16_t cutPages = book.buildCut();
     const auto files = book.sectionFiles();
+    uint16_t whole = 0;
     {
       const auto section = book.section();
       HalStorage::failRenamesAfter = moves;
       EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
       HalStorage::failRenamesAfter = -1;
-      EXPECT_GT(section->pageCount, cutPages);
+      whole = section->pageCount;
+      EXPECT_GT(whole, cutPages);
       EXPECT_EQ(lastWord(*section), "end");
     }
-    // The next build comes to nothing, and what was there before is there again.
+    // The next build comes to nothing. What was there before is there still, or, where the replace had begun, the new
+    // file has its place.
     const auto later = book.section();
     later->loadSectionFile(pages());
     later->dropLayout();
@@ -1299,7 +1315,7 @@ TEST(ABuildThatComesToLess, OneTheCardDoesNotMoveIsReadWhereItIs) {
     sectionSetupFaults().refuseParser = false;
     EXPECT_EQ(book.sectionFiles(), files);
     ASSERT_TRUE(later->loadSectionFile(pages()));
-    EXPECT_EQ(later->pageCount, cutPages);
+    EXPECT_EQ(later->pageCount, moves == 0 ? cutPages : whole);
   }
 }
 

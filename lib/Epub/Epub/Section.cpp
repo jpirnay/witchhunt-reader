@@ -921,25 +921,32 @@ void Section::evictOldVariants(const BuildParams& p) {
   }
   nothingThere_ = !ownThere && !dir.listingCut();
   dir.close();
+  if (!leftovers.empty()) nothingThere_ = false;  // one of them may take the name asked for
+  static_assert(sizeof(FileReplace::kAsideSuffix) == sizeof(kRebuildSuffix));
+  const auto baseOf = [&bucketDir](const std::string& name) {
+    return bucketDir + "/" + name.substr(0, name.size() - (sizeof(kRebuildSuffix) - 1));
+  };
+  const auto isAside = [](const std::string& name) {
+    return endsWith(name.c_str(), name.size(), FileReplace::kAsideSuffix);
+  };
+  // The new files first. A finished one takes the place of a file that is missing: its move was cut short, after it had
+  // been found no worse than what is set aside. And of one the card does not give: it was read from here for that
+  // (keepBuild()), and now that file is given up. Else the chapter would be built at every entry, and a build that
+  // fails would leave none of the pages there were.
   for (const std::string& name : leftovers) {
+    if (isAside(name)) continue;
     const std::string path = bucketDir + "/" + name;
-    static_assert(sizeof(FileReplace::kAsideSuffix) == sizeof(kRebuildSuffix));
-    const std::string base = path.substr(0, path.size() - (sizeof(kRebuildSuffix) - 1));
-    if (endsWith(name.c_str(), name.size(), FileReplace::kAsideSuffix)) {
-      if (FileReplace::recover(base.c_str())) nothingThere_ = false;  // it may be the one asked for
-      continue;
-    }
-    // A finished one was shown from here, because the card did not give the file it was to replace (keepBuild()). It
-    // still does not: that file is given up. Else the chapter would be built at every entry, and a build that fails
-    // would leave none of the pages there were.
+    const std::string base = baseOf(name);
     const auto there = keptLayoutAt(base);
     const auto beside = !there || there->unread ? keptLayoutAt(path) : std::nullopt;
     if (beside && !beside->unread && FileReplace::replaceOwn(path.c_str(), base.c_str())) {
-      LOG_INF("SCT", "%s takes the place of a file the card does not give", name.c_str());
-      nothingThere_ = false;
+      LOG_INF("SCT", "%s takes the place of a file that is missing or that the card does not give", name.c_str());
     } else {
       Storage.remove(path.c_str());
     }
+  }
+  for (const std::string& name : leftovers) {
+    if (isAside(name)) FileReplace::recover(baseOf(name).c_str());
   }
 
   // A build in the place of a file adds no variant, and the file it may have to fall back on can be the oldest.
