@@ -276,6 +276,15 @@ class EpubReaderActivity final : public Activity {
   // The chapters built again this session because their cached layout is less than the book's (see the cache probe in
   // buildSection): one retry each, not one per entry.
   ChapterRebuilds chapterRebuilds_;
+  // Such a build behind the chapter's page, which is on screen: Background-B's, with the chapter itself as its target
+  // (backgroundSecondTry_). Under RenderLock, as all of this.
+  SecondTry secondTry_;
+  // What it made, waiting beside the file the pages on screen are read from. It takes that one's place when the chapter
+  // is entered next, or at the next page turn in it (turnIntoNewLayout()): nothing changes under the reader's eyes.
+  std::optional<Section::Held> heldLayout_;
+  // The chapter whose second try gave the secondary buffer to the heap. Should it not come back, the reader goes on
+  // without it to the chapter's end instead of restarting for it: a try nobody asked for must not end in a restart.
+  int noRestartSpine_ = -1;
   struct RenderPhaseStats {
     unsigned long prewarmMs = 0UL;
     unsigned long bwRenderMs = 0UL;
@@ -495,6 +504,9 @@ class EpubReaderActivity final : public Activity {
   // A build-through on such a panel turned single-buffer fast differential on for its pages; turned
   // off when the buffer goes back.
   bool backgroundBuildThroughFastDiff_ = false;
+  bool backgroundNextSettled_ = false;  // the look-ahead is past the next chapter, which is laid out
+  bool backgroundSecondTry_ = false;    // B's target is the chapter on screen (secondTry_), not one after it
+  bool backgroundReleased_ = false;     // its buffer is in the heap, not lent (beginBackgroundRelease)
   // The next chapter, abandoned to BG_BUILD_MAX_PREEMPTIONS while the reader was mid-chapter. It
   // gets one more try once the reader is on its last pages, in build-through mode, instead of
   // being left to the foreground "Indexing". -1 when none; cleared when the reader moves on.
@@ -1057,6 +1069,25 @@ class EpubReaderActivity final : public Activity {
   // Returns false (changing nothing) when there is no secondary buffer to lend or the arena
   // could not be constructed. Requires backgroundSection_ to exist and its build not started.
   bool beginBackgroundBorrow();
+  // For a second try alone (SecondTry::Memory::Released): the secondary buffer goes to the heap, the most memory there
+  // is for a build. Also counts as Background-B's borrow, and ends as one, but the buffer may not come back
+  // (noRestartSpine_). What was staged for the next page is given up.
+  bool beginBackgroundRelease();
+  // Whether Background-B's next build is the second try, before the chapters after this one.
+  [[nodiscard]] bool secondTryDue() const;
+  // Starts the second try in one of the two, by what it is due and what there is. False when it is not to begin now.
+  bool beginSecondTry(uint32_t borrowFreeFloor);
+  // The second try's build has ended: keeps the better of the two layouts, gives the memory back, and says what
+  // follows.
+  void finishSecondTry(Section::BuildStep step);
+  // heldLayout_ takes its place. The chapter's file must not be open.
+  void settleHeldLayout();
+  // The turn off the page on screen into another layout of its chapter: the one that waits (heldLayout_), or at the end
+  // of a chapter cut short the one its second try is still to make, which the reader then waits for. The page is found
+  // by its text (EpubNavigationTarget::turnOffPage). False for every other turn.
+  bool turnIntoNewLayout(bool isForwardTurn);
+  // A hint on the next pages that the chapter is cut short, once each time one is entered.
+  void hintAtCutChapter();
   // Hand the borrowed buffer back to the display and restore the normal AA/fast-diff paths.
   // Discards Background-B's in-flight build first — not optional: the build's live state
   // (parser, inflate ring, CSS index) points into the lent region, which is about to become

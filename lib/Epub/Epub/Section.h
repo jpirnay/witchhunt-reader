@@ -49,6 +49,17 @@ inline SectionSetupFaults& sectionSetupFaults() {
 
 class Section {
  public:
+  // What a build whose file does not take its place at once (holdBeside()) leaves to be done: which files, by the keys
+  // in their names. Numbers alone: the caller keeps it while the memory the build ran in goes back to the display, and
+  // a path taken from the heap during the build would lie in the middle of that.
+  struct Held {
+    int spine = -1;
+    uint32_t file = 0;   // the new file's key
+    uint32_t other = 0;  // that of the chapter's file with the book's style, which goes for this one without
+    bool moves = false;  // the new file is beside the one it replaces, not under its own name yet
+    bool drops = false;  // `other` is there
+  };
+
   // Forward-declared so the by-reference build/hash API below can name it; defined fully below.
   struct BuildParams;
 
@@ -120,6 +131,10 @@ class Section {
   // The last build left a file where there was none, or beside one that stays (keepBuild()): discardBuild() may remove
   // it. Said for that alone, as after a load or a build that failed `filePath` can name a file that is to stay.
   bool madeFile_ = false;
+  bool holdBeside_ = false;  // holdBeside()
+  bool tryMarked_ = false;   // beginTry()'s mark is on the card, and the try has not come to its end
+
+  Held held_;
 
   // Changes the status byte of the loaded file on the card. False when the card does not take it.
   bool markFile(uint8_t set, uint8_t clear);
@@ -398,6 +413,20 @@ class Section {
   // After a build whose result the caller does not want to keep: removes its file, unless it took the place of one that
   // was there. The better of the two stays then.
   void discardBuild();
+  // For a build of a chapter whose file is being read: what it does to that file waits until takePlace().
+  void holdBeside() { holdBeside_ = true; }
+  const Held& held() const { return held_; }
+  // Does what `held` leaves to be done. The chapter's file must not be open. False when the card does not move the new
+  // one: the one there was stays.
+  static bool takePlace(const Epub& epub, const Held& held);
+  // Around a build of this loaded chapter while its pages are being read. begin marks a chapter cut for want of memory
+  // as tried (noteCutTry()); false when it has no such mark to take, or the card does not take it, and the build is not
+  // to begin. The mark stands once the try has come to nothing (endTry()), and after a crash. A try given up, or one
+  // whose result only waits (takeBackTry(), and the destructor), leaves the chapter to be tried again: with the power
+  // gone before the new file has its place, a chapter marked as tried would stay cut for good.
+  bool beginTry();
+  void endTry() { tryMarked_ = false; }
+  void takeBackTry();
   // Before the loaded file, a chapter cut for want of memory, is built again: marks it as tried (isCutForHeap() is
   // false for it from then on). A chapter the heap can never hold opens at once the next time, also after a build that
   // crashed. False when the card does not take the mark, or for a file laid out without the book's style, whose rebuild

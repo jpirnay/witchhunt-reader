@@ -74,12 +74,18 @@ struct EpubNavigationTarget {
   // against the Back stack (settleFollowedLink). Any other navigation assigns a new target, which
   // clears it.
   bool followedLink = false;
-  // Kind::VisibleOffset of a turn off a page laid out alone (turnOff), whose end the offset is, or for Back its start:
-  // the page to go to is near the offset's, and found by the page left (LayoutPreviewPages::Pages).
+  // Kind::VisibleOffset of a turn off a page laid out alone (turnOff) or of another layout (turnOffPage), whose end the
+  // offset is, or for Back its start: the page to go to is near the offset's, and found by the page left
+  // (LayoutPreviewPages::Pages).
   enum class Turn : uint8_t { None, Forward, Back };
   Turn turn = Turn::None;
   bool turnsFromText = false;  // it has text
   PageElementKey turnsFrom;    // its last element, Back its first
+  // Forward off the last page of a chapter cut short: where that page ends in the text is not known, and the offset is
+  // where it starts.
+  bool turnsFromCut = false;
+  // Pages to go on (back: below 0) from where the turn lands: a jump over several, whose first step it is.
+  int thenPages = 0;
 
   EpubNavigationTarget() : kind(Kind::Page), page(0) {}
 
@@ -169,6 +175,17 @@ struct EpubNavigationTarget {
   // found by its offset alone; for what is no text the page is read for turnsFrom. Not for a turn back from a page that
   // starts with a picture at offset 0: that one is the chapter's first.
   void turnOff(Section& shown, const PagePreview& place, bool startsWithPicture, bool forward);
+  // The turn off the current page of `shown`, a laid-out chapter, into another layout of it: a makeVisibleOffset() made
+  // here. Passes nothing over; where it cannot tell, some of the page is there again. nullopt for a turn out of the
+  // chapter, or where the card does not say where the page is in the text. Reads up to two pages.
+  [[nodiscard]] static std::optional<EpubNavigationTarget> turnOffPage(Section& shown, int spineIndex, bool forward);
+  // This is such a turn within the chapter `spineIndex`, whose other layout is still to be loaded.
+  [[nodiscard]] bool turnsWithin(const int spineIndex) const {
+    return kind == Kind::VisibleOffset && cachedSpineIdx == spineIndex;
+  }
+  // Whether this target's page is in `section`, a loaded chapter that may be cut short: what lies past the cut is on
+  // none of its pages, and its last one answers for that.
+  [[nodiscard]] bool isIn(const Section& section, int spineIndex) const;
   // Whether the page of `section` on screen, which starts with a picture or a rule, starts with the first one after the
   // text before it. The search for its place goes by that text alone (PagePreviewFinder::Starts::Other), and would come
   // to an earlier picture's page. Reads the page before it; false where that fails.

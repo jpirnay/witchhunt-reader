@@ -1374,3 +1374,389 @@ TEST(ChapterRebuildsOwed, UntilABuildHasComeToItsEnd) {
   session.owe(5);
   EXPECT_FALSE(session.due(*section, 5));
 }
+
+// The page first, and the build behind it (SecondTry): the file on screen is read on while the chapter is built again,
+// and what comes of that waits until the reader turns a page or enters the chapter anew. Whatever happens in between,
+// the pages there were are there, and a chapter that could be made whole gets another try.
+namespace {
+
+// The chapter as the reader has it on screen.
+std::unique_ptr<Section> shownOf(Book& book, const Section::BuildParams& p = pages()) {
+  auto shown = book.section();
+  EXPECT_TRUE(shown->loadSectionFile(p));
+  return shown;
+}
+
+std::unique_ptr<Section> tryOf(Book& book) {
+  auto tried = book.section();
+  tried->holdBeside();
+  return tried;
+}
+
+bool dueNextTime(Book& book, const Section::BuildParams& p = pages()) {
+  ChapterRebuilds next;
+  return next.due(*shownOf(book, p), 0);
+}
+
+}  // namespace
+
+TEST(ASecondTry, WaitsBesideTheFileThatIsRead) {
+  Book book("second_waits");
+  const uint16_t cutPages = book.buildCut();
+  const auto files = book.sectionFiles();
+  auto shown = shownOf(book);
+  ASSERT_TRUE(shown->beginTry());
+  EXPECT_FALSE(dueNextTime(book)) << "a build that crashes is not begun again at every open";
+  auto tried = tryOf(book);
+  ASSERT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  EXPECT_FALSE(tried->isTruncatedCache());
+  const uint16_t whole = tried->pageCount;
+  EXPECT_TRUE(SecondTry::better(*tried, *shown));
+  const Section::Held held = tried->held();
+  EXPECT_EQ(held.spine, 0);
+  EXPECT_TRUE(held.moves);
+  EXPECT_FALSE(held.drops);
+  tried.reset();
+
+  // On screen nothing has changed.
+  EXPECT_EQ(shown->pageCount, cutPages);
+  EXPECT_NE(lastWord(*shown), "no page");
+  EXPECT_NE(lastWord(*shown), "end");
+  EXPECT_EQ(shownOf(book)->pageCount, cutPages);
+
+  // The power goes now: the file waits under a name nobody looks for, so the chapter has to be due again.
+  shown->takeBackTry();
+  EXPECT_TRUE(shown->isCutForHeap());
+  EXPECT_TRUE(dueNextTime(book));
+
+  shown.reset();
+  ASSERT_TRUE(Section::takePlace(*book.epub, held));
+  EXPECT_EQ(book.sectionFiles(), files) << "one file, under the name a later open looks for";
+  const auto later = shownOf(book);
+  EXPECT_FALSE(later->isTruncatedCache());
+  EXPECT_EQ(later->pageCount, whole);
+  EXPECT_EQ(lastWord(*later), "end");
+}
+
+// The chapter without the book's style, whole, is a file of its own name: there is nothing to move, and the cut one
+// with the style, which would be loaded first, goes only when the reader is off it.
+TEST(ASecondTry, TheCutFileWithTheStyleGoesOnlyThen) {
+  Book book("second_plain");
+  const uint16_t cutPages = book.buildCut(withStyle());
+  auto shown = shownOf(book, withStyle());
+  auto tried = tryOf(book);
+  {
+    const HostLargestFreeBlock tight(kNoRoomForStyle);
+    ASSERT_TRUE(tried->createSectionFile(withStyle(), {}, /*skipEviction=*/false));
+  }
+  EXPECT_TRUE(SecondTry::better(*tried, *shown));
+  const Section::Held held = tried->held();
+  EXPECT_FALSE(held.moves);
+  EXPECT_TRUE(held.drops);
+  tried.reset();
+  EXPECT_EQ(shown->pageCount, cutPages);
+  EXPECT_NE(lastWord(*shown), "no page");
+  EXPECT_EQ(shownOf(book, withStyle())->pageCount, cutPages);
+  shown.reset();
+  ASSERT_TRUE(Section::takePlace(*book.epub, held));
+  EXPECT_EQ(book.sectionFiles().size(), 1u);
+  const auto later = shownOf(book, withStyle());
+  EXPECT_TRUE(later->isEmbeddedStyleFallback());
+  EXPECT_FALSE(later->isTruncatedCache());
+  EXPECT_EQ(lastWord(*later), "end");
+}
+
+TEST(ASecondTry, ThatComesToNoMoreLeavesNothing) {
+  Book book("second_no_more");
+  const uint16_t cutPages = book.buildCut();
+  const auto files = book.sectionFiles();
+  auto shown = shownOf(book);
+  ASSERT_TRUE(shown->beginTry());
+  auto tried = tryOf(book);
+  tableCellTextsLeft() = 0;
+  EXPECT_FALSE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  tableCellTextsLeft() = SIZE_MAX;
+  EXPECT_LT(tried->held().spine, 0);
+  EXPECT_TRUE(Section::takePlace(*book.epub, tried->held())) << "nothing to do";
+  tried.reset();
+  EXPECT_EQ(book.sectionFiles(), files);
+  EXPECT_NE(lastWord(*shown), "no page");
+  // That was all the memory there is: the next open does not try again.
+  shown->endTry();
+  shown.reset();
+  EXPECT_FALSE(dueNextTime(book));
+  EXPECT_EQ(shownOf(book)->pageCount, cutPages);
+}
+
+// A page turn, a press or another screen takes the memory back at any slice. What the build has written so far goes,
+// the pages on screen stay, and the chapter is tried again: here, by the look-ahead's next quiet moment, or at the next
+// open.
+TEST(ASecondTry, InterruptedAnywhereCostsNothing) {
+  // Long enough for many slices: a build stops only between two pieces of the chapter's file.
+  Book book("second_interrupted", paragraphs("lead", kLeadParagraphs) + kTable + paragraphs("tail", 1500));
+  const uint16_t cutPages = book.buildCut();
+  const auto files = book.sectionFiles();
+  const host_clock::Ticking tick(1);
+  auto shown = shownOf(book);
+  int interrupted = 0;
+  for (int slices = 1; slices < 400; slices = slices * 2 + 1) {
+    SCOPED_TRACE(slices);
+    ASSERT_TRUE(shown->beginTry());
+    auto tried = tryOf(book);
+    auto step = Section::BuildStep::More;
+    for (int i = 0; i < slices && step == Section::BuildStep::More; ++i) {
+      step = tried->stepSectionBuild(pages(), /*budgetMs=*/1);
+    }
+    if (step != Section::BuildStep::More) break;
+    interrupted++;
+    tried.reset();
+    EXPECT_EQ(book.sectionFiles(), files);
+    EXPECT_EQ(shown->pageCount, cutPages);
+    EXPECT_NE(lastWord(*shown), "no page");
+    shown->takeBackTry();
+  }
+  EXPECT_GT(interrupted, 2) << "the fixture must take more slices";
+  // Left without another word, as when the reader goes to another chapter or closes the book.
+  ASSERT_TRUE(shown->beginTry());
+  shown.reset();
+  EXPECT_TRUE(dueNextTime(book));
+  EXPECT_EQ(shownOf(book)->pageCount, cutPages);
+}
+
+// The card does not take the mark: the build is not begun, as a crash in it would come back at every open.
+TEST(ASecondTry, IsNotBegunWithoutItsMark) {
+  Book book("second_no_mark");
+  book.buildCut();
+  const auto shown = shownOf(book);
+  HalFile::failWritesFrom = 0;
+  EXPECT_FALSE(shown->beginTry());
+  HalFile::failWritesFrom = -1;
+  EXPECT_NE(lastWord(*shown), "no page");
+  // A chapter that lacks something else has no such mark, and needs none.
+  Book plain("second_plain_no_mark");
+  buildShortOfMemory(plain, withStyle());
+  HalFile::failWritesFrom = 0;
+  EXPECT_TRUE(shownOf(plain, withStyle())->beginTry());
+  HalFile::failWritesFrom = -1;
+}
+
+// The card refuses the move, before it has begun or half-way. The reader then owes the chapter a build and makes it at
+// once (settleHeldLayout()): the whole chapter is shown, whether the card moves files again by then or not.
+TEST(ASecondTry, ThatTheCardDoesNotMoveIsMadeOnceMore) {
+  int books = 0;
+  for (const int moves : {0, 1}) {
+    for (const bool movesAgain : {true, false}) {
+      SCOPED_TRACE(std::to_string(moves) + (movesAgain ? ", then the card moves files again" : ", and none after"));
+      Book book("second_no_move_" + std::to_string(books++));
+      const uint16_t cutPages = book.buildCut();
+      ChapterRebuilds session;
+      ASSERT_TRUE(session.due(*shownOf(book), 0));
+      auto tried = tryOf(book);
+      ASSERT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+      const uint16_t whole = tried->pageCount;
+      const Section::Held held = tried->held();
+      tried.reset();
+      HalStorage::failRenamesAfter = moves;
+      EXPECT_FALSE(Section::takePlace(*book.epub, held));
+      HalStorage::failRenamesAfter = movesAgain ? -1 : 0;
+      session.owe(0);
+
+      const auto section = book.section();
+      const bool there = section->loadSectionFile(pages());
+      EXPECT_EQ(there, moves == 0) << "moved half-way, the chapter has no file under its name";
+      if (there) {
+        EXPECT_EQ(section->pageCount, cutPages);
+        EXPECT_TRUE(session.due(*section, 0));
+        section->dropLayout();
+      }
+      EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/false));
+      HalStorage::failRenamesAfter = -1;
+      EXPECT_EQ(section->pageCount, whole);
+      EXPECT_EQ(lastWord(*section), "end");
+      const auto later = shownOf(book);
+      EXPECT_TRUE(later->pageCount == whole || dueNextTime(book)) << later->pageCount;
+    }
+  }
+}
+
+// Moved half-way, and the build after it is broken off as well: its start has put back what there was.
+TEST(ASecondTry, MovedHalfWayIsPutBackByTheNextBuildsStart) {
+  Book book("second_half_way");
+  book.buildCut();
+  auto tried = tryOf(book);
+  ASSERT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  const uint16_t whole = tried->pageCount;
+  const Section::Held held = tried->held();
+  tried.reset();
+  HalStorage::failRenamesAfter = 1;
+  EXPECT_FALSE(Section::takePlace(*book.epub, held));
+  HalStorage::failRenamesAfter = -1;
+  {
+    const host_clock::Ticking tick(1);
+    EXPECT_EQ(book.section()->stepSectionBuild(pages(), /*budgetMs=*/1), Section::BuildStep::More);
+  }
+  const auto later = shownOf(book);
+  EXPECT_EQ(later->pageCount, whole);
+  EXPECT_EQ(lastWord(*later), "end");
+}
+
+// A result thrown away takes its own file only.
+TEST(ASecondTry, ThrownAwayLeavesTheFileThatIsRead) {
+  Book book("second_thrown_away");
+  book.buildCut();
+  const auto files = book.sectionFiles();
+  const auto shown = shownOf(book);
+  auto tried = tryOf(book);
+  ASSERT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  tried->discardBuild();
+  tried.reset();
+  EXPECT_EQ(book.sectionFiles(), files);
+  EXPECT_NE(lastWord(*shown), "no page");
+}
+
+// Built twice in one go, as when picture headers are read after the first: the second build's file is the one kept.
+TEST(ASecondTry, MadeOnceMoreIsHeldOnce) {
+  Book book("second_twice");
+  book.buildCut();
+  const auto files = book.sectionFiles();
+  auto tried = tryOf(book);
+  ASSERT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  tried->dropLayout();
+  ASSERT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  const Section::Held held = tried->held();
+  EXPECT_TRUE(held.moves);
+  tried.reset();
+  ASSERT_TRUE(Section::takePlace(*book.epub, held));
+  EXPECT_EQ(book.sectionFiles(), files);
+  EXPECT_EQ(lastWord(*shownOf(book)), "end");
+}
+
+// Which memory it gets, and when it is over.
+TEST(ASecondTry, GetsTheMemoryThereIs) {
+  using Memory = SecondTry::Memory;
+  Book book("second_memory");
+  book.buildCut();
+  const auto cut = shownOf(book);
+  SecondTry owed;
+  EXPECT_FALSE(owed.owed(0));
+  EXPECT_FALSE(owed.owed(-1));
+  owed.owe(3, *cut, /*mayRelease=*/true);
+  EXPECT_TRUE(owed.owed(3));
+  EXPECT_FALSE(owed.owed(4));
+  EXPECT_EQ(owed.memory(), Memory::Released) << "cut short with less, so the most there is";
+  owed.ended(/*whole=*/false);
+  EXPECT_FALSE(owed.owed(3)) << "there is no more to give";
+
+  owed.owe(3, *cut, /*mayRelease=*/false);
+  EXPECT_EQ(owed.memory(), Memory::Lent) << "a board that keeps the buffer";
+  EXPECT_FALSE(owed.releaseInstead());
+  EXPECT_TRUE(owed.owed(3)) << "it waits";
+  owed.ended(/*whole=*/false);
+  EXPECT_FALSE(owed.owed(3));
+
+  Book lacking("second_memory_lacking");
+  ASSERT_TRUE(lacking.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  shownOf(lacking)->noteUnreadablePage();
+  const auto shown = shownOf(lacking);
+  ASSERT_NE(ChapterRebuilds::lacksOf(*shown), 0);
+  owed.owe(3, *shown, /*mayRelease=*/true);
+  EXPECT_EQ(owed.memory(), Memory::Lent) << "the buffer that always comes back";
+  owed.ended(/*whole=*/false);
+  EXPECT_TRUE(owed.owed(3));
+  EXPECT_EQ(owed.memory(), Memory::Released);
+  owed.ended(/*whole=*/false);
+  EXPECT_FALSE(owed.owed(3));
+  owed.owe(3, *shown, /*mayRelease=*/true);
+  owed.ended(/*whole=*/true);
+  EXPECT_FALSE(owed.owed(3));
+
+  // Whole now, against the one with a page that did not load.
+  const auto tried = tryOf(lacking);
+  ASSERT_TRUE(tried->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  EXPECT_TRUE(SecondTry::better(*tried, *shown));
+  EXPECT_FALSE(SecondTry::better(*shown, *shown)) << "as much as before is no gain";
+}
+
+// Whether the reader's place is on a page the cut file has: only then is there one to show first.
+TEST(ASecondTry, IsBehindAPageOnlyWhereTheFileHasIt) {
+  using Target = EpubNavigationTarget;
+  Book book("second_is_in", paragraphs("lead", kLeadParagraphs) + "<p id=\"early\">here</p>" + kTable +
+                                paragraphs("tail", kTailParagraphs) + "<p id=\"late\">there</p>" + kTable);
+  const int cutPages = book.buildCut();
+  const auto cut = shownOf(book);
+  const auto lastStart = cut->getVisibleTextOffsetForPage(static_cast<uint16_t>(cutPages - 1));
+  ASSERT_TRUE(lastStart);
+  const auto saved = [&](const int page, const int count) {
+    Target t = Target::makePage(page);
+    t.cachedSpineIdx = 0;
+    t.cachedPageCount = count;
+    return t;
+  };
+  EXPECT_TRUE(Target::makePage(0).isIn(*cut, 0)) << "a chapter turned into";
+  EXPECT_FALSE(Target::makePage(3).isIn(*cut, 0)) << "a number without its layout";
+  EXPECT_TRUE(saved(cutPages - 1, cutPages).isIn(*cut, 0)) << "saved in this very file";
+  EXPECT_FALSE(saved(2, cutPages + 30).isIn(*cut, 0));
+  EXPECT_FALSE(Target::makeLastPage().isIn(*cut, 0)) << "the chapter's last page is not the cut file's";
+  EXPECT_FALSE(Target::makePercent(ProgressPpb::of(1, 2)).isIn(*cut, 0)) << "of all of the chapter";
+  EXPECT_TRUE(Target::makeVisibleOffset(*lastStart - 1).isIn(*cut, 0));
+  EXPECT_FALSE(Target::makeVisibleOffset(*lastStart + 100000).isIn(*cut, 0)) << "on its last page stands for the rest";
+  EXPECT_TRUE(Target::makeAnchor("early").isIn(*cut, 0));
+  EXPECT_FALSE(Target::makeAnchor("late").isIn(*cut, 0));
+
+  const auto whole = book.section();
+  ASSERT_TRUE(whole->createSectionFile(pages(), {}, /*skipEviction=*/false));
+  ASSERT_FALSE(whole->isTruncatedCache());
+  EXPECT_TRUE(Target::makeLastPage().isIn(*whole, 0));
+  EXPECT_TRUE(Target::makeAnchor("late").isIn(*whole, 0));
+}
+
+// The reader is at the cut file's last page and turns on: into the rest of the chapter, which was not there before. The
+// page it lands on starts no later than what is new, and is not one read before it.
+TEST(ASecondTry, TheTurnPastTheCutGoesOnWhereItWas) {
+  int books = 0;
+  for (int lead = kLeadParagraphs; lead < kLeadParagraphs + 16; ++lead) {  // the cut at each height of a page
+    SCOPED_TRACE(lead);
+    Book book("second_past_" + std::to_string(books++),
+              paragraphs("lead", lead) + kTable + paragraphs("tail", kTailParagraphs) + "<p>end</p>\n");
+    const int cutPages = book.buildCut();
+    auto cut = shownOf(book);
+    cut->currentPage = cutPages - 1;
+    const auto target = EpubNavigationTarget::turnOffPage(*cut, 0, /*forward=*/true);
+    ASSERT_TRUE(target);
+    EXPECT_FALSE(target->isIn(*cut, 0)) << "not to be answered by the cut file";
+    cut.reset();  // as the reader does: a file that is open does not give up its place
+
+    const auto whole = book.section();
+    ASSERT_TRUE(whole->createSectionFile(pages(), {}, /*skipEviction=*/false));
+    ASSERT_TRUE(whole->loadSectionFile(pages()));
+    ASSERT_FALSE(whole->isTruncatedCache());
+    target->resolveInto(*whole, 0);
+    const int landed = whole->currentPage;
+    // The same layout up to the cut, so the pages before the cut one's last are the same.
+    EXPECT_GE(landed, cutPages - 1);
+    EXPECT_LE(landed, cutPages);
+
+    EpubNavigationTarget further = *target;
+    further.thenPages = 3;
+    further.resolveInto(*whole, 0);
+    EXPECT_EQ(whole->currentPage, std::min(landed + 3, whole->pageCount - 1));
+    further.thenPages = -1000;
+    further.resolveInto(*whole, 0);
+    EXPECT_EQ(whole->currentPage, 0);
+  }
+}
+
+// Out of the chapter there is no other layout to turn into.
+TEST(ASecondTry, ATurnOutOfTheChapterIsAnOrdinaryOne) {
+  Book book("second_out");
+  ASSERT_TRUE(book.section()->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  const auto whole = shownOf(book);
+  EXPECT_FALSE(EpubNavigationTarget::turnOffPage(*whole, 0, /*forward=*/false));
+  whole->currentPage = whole->pageCount - 1;
+  EXPECT_FALSE(EpubNavigationTarget::turnOffPage(*whole, 0, /*forward=*/true));
+  const auto back = EpubNavigationTarget::turnOffPage(*whole, 0, /*forward=*/false);
+  ASSERT_TRUE(back);
+  EXPECT_TRUE(back->turnsWithin(0));
+  EXPECT_FALSE(back->turnsWithin(1));
+  EXPECT_EQ(whole->currentPage, whole->pageCount - 1) << "the page on screen stays the current one";
+}

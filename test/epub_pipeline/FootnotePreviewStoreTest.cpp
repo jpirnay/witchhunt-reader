@@ -24,6 +24,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "src/activities/reader/ChapterRebuilds.h"
 
 namespace fs = std::filesystem;
 
@@ -607,9 +608,11 @@ TEST(FootnotePreviewStore, ABuildThatCannotReadTheNotesIsMarked) {
   HalStorage::failLookupsOf.clear();
   EXPECT_TRUE(built);
   EXPECT_TRUE(section.isFootnotePreviewsUnresolved());
+  EXPECT_NE(ChapterRebuilds::lacksOf(section), 0) << "a second try like this one is not the last";
 
   ASSERT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
   EXPECT_FALSE(section.isFootnotePreviewsUnresolved());
+  EXPECT_EQ(ChapterRebuilds::lacksOf(section), 0);
 }
 
 // A card with no room left, among the texts of a pass or among the rows of its index.

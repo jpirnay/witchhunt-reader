@@ -21,16 +21,25 @@ class ChapterRebuilds {
   bool due(const Section& section, const int spine) {
     const bool owed = owed_ == spine;
     if (owed) owed_ = kNone;
-    const bool lacks = section.isCutForHeap() || section.isImageHeaderDegraded() || section.isTableRowDegraded() ||
-                       section.isShapingDegraded() || section.isCssLowHeapDegraded();
+    const bool lacks = lacksOf(section) != 0;
     const bool first = lacks && note(spine);
     return first || (owed && (lacks || section.isTruncatedCache()));
+  }
+
+  // What the loaded or just built `section` has less of than the book, for want of memory: a bit for each kind. Its
+  // notes' texts only when just built.
+  static uint8_t lacksOf(const Section& section) {
+    return static_cast<uint8_t>((section.isCutForHeap() ? 1 : 0) | (section.isImageHeaderDegraded() ? 2 : 0) |
+                                (section.isTableRowDegraded() ? 4 : 0) | (section.isShapingDegraded() ? 8 : 0) |
+                                (section.isCssLowHeapDegraded() ? 16 : 0) |
+                                (section.isFootnotePreviewsUnresolved() ? 32 : 0));
   }
 
   // The chapter is owed a build at its next entry though it has had one: that one is under way and may be walked out
   // of, or was given up, failed or came out short and another with more memory is to follow. The chapter's file is then
   // still the one there was. Not where that turns out to lack nothing, as another layout of the chapter may.
   void owe(const int spine) { owed_ = spine; }
+  bool isOwed(const int spine) const { return owed_ == spine; }
   // The build came to its end, and what there is of the chapter now stands.
   void settled(const int spine) {
     if (owed_ == spine) owed_ = kNone;
@@ -51,10 +60,65 @@ class ChapterRebuilds {
     return true;
   }
 
+  // The build the chapter was due never came to its end: it is due again.
+  void forget(const int spine) {
+    const auto end = spines_.begin() + count_;
+    const auto it = std::find(spines_.begin(), end, spine);
+    if (it != end) *it = spines_[--count_];
+  }
+
  private:
   // Far more than a sitting meets. Past it nothing is built again, rather than anything twice.
   std::array<uint16_t, 64> spines_{};
   uint8_t count_ = 0;
   static constexpr int kNone = -1;
   int owed_ = kNone;
+};
+
+// The chapter on screen, opened from a file that lacks something, and the build it is due: that runs behind its page
+// (Background-B's first target), as the reader waited 4 s for it before (X3, 2026-12-27: the page after 1.1 s, the
+// better one at the turn after it). With the display's second buffer lent first, which always comes back; with it
+// released, the most memory there is, where a lent one cannot be enough or was not.
+class SecondTry {
+ public:
+  enum class Memory : uint8_t { Lent, Released };
+
+  // `mayRelease`: false on a board that never gives the buffer to the heap.
+  void owe(const int spine, const Section& shown, const bool mayRelease) {
+    spine_ = spine;
+    mayRelease_ = mayRelease;
+    const bool most = shown.isTruncatedCache() || shown.isEmbeddedStyleFallback();
+    memory_ = most && mayRelease ? Memory::Released : Memory::Lent;
+  }
+  void drop() { spine_ = kNone; }
+  bool owed(const int spine) const { return spine >= 0 && spine_ == spine; }
+  int spine() const { return spine_; }
+  Memory memory() const { return memory_; }
+
+  // The buffer cannot be lent now, or there is not the little heap a build in it needs. False where nothing is left to
+  // give: the try waits.
+  bool releaseInstead() {
+    if (memory_ == Memory::Released || !mayRelease_) return false;
+    memory_ = Memory::Released;
+    return true;
+  }
+  // A build came to its end. `whole`: it lacks nothing. One that does, or that came to nothing, is followed by one
+  // with more memory while there is more to give.
+  void ended(const bool whole) {
+    if (whole || !releaseInstead()) drop();
+  }
+
+  // Whether `built`, which is no worse than the file `shown` was read from (Section::keepBuild), has more of the book:
+  // of the kinds it can lack, one that `shown` does.
+  static bool better(const Section& built, const Section& shown) {
+    if (shown.isTruncatedCache()) return true;  // kept only where it got further
+    if (shown.isEmbeddedStyleFallback() && !built.isEmbeddedStyleFallback()) return true;
+    return (ChapterRebuilds::lacksOf(shown) & ~ChapterRebuilds::lacksOf(built)) != 0;
+  }
+
+ private:
+  static constexpr int kNone = -1;
+  int spine_ = kNone;
+  Memory memory_ = Memory::Lent;
+  bool mayRelease_ = false;
 };

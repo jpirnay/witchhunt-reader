@@ -288,7 +288,7 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
   the build's arena: the parse working set, the inflate ring and the CSS index bump-allocate inside
   it. The block never enters the heap, so returning it cannot fail. There is no heap-backed B: with
   no buffer to lend (a C build holds it, or a release never came back) B waits, and C builds the
-  section when the reader arrives.
+  section when the reader arrives. The one exception is the second try below, which may release it.
   - **Gates:** the image lane is done with its window (see the image lane, *Before B*); the reader
     has been settled for `BG_BUILD_BORROW_QUIET_MS` (**1.5 s**), measured from
     the last page reaching the screen (`lastPageOnScreenMs_`), not the last turn; no button edge is
@@ -361,6 +361,29 @@ cache hit, not a blocking parse. `stepBackgroundSectionBuild()`, one bounded sli
     then has its two attempts again. While it waits B counts as pending for `CMD:IDLE`.
     Neither an overlay opening nor a yield to an image decode counts (`endBackgroundBorrow(false)`):
     they say nothing about whether the parse fits between two turns.
+- **The second try of the chapter on screen comes first.** A chapter opened from a cache that has less than the book
+  (*A cache that is less than the chapter*, below) shows its page at once, and the build it is due is B's first target
+  (`secondTryDue()`, `SecondTry` in `ChapterRebuilds.h`): it took 2.6 to 4.2 s before the page was there (X3,
+  2026-12-27), and now the page is there after 1.0 to 1.2 s. On the chapter's last pages the next chapter goes first,
+  unless this one is cut short.
+  - **Memory:** with the buffer lent, as any B build. *Released* instead, the most memory there is, where the chapter is
+    cut short or without the book's style, and where the lent try came out short, on a board that ever releases it
+    (`HalCapabilities::keepsSecondaryBuffer()`). Same quiet period, no build-through, and no pre-render beside it: the
+    page staged before is given up. A page turn or any other render ends it as it ends a borrow
+    (`recoverSecondaryBufferIfNeeded()`): the build goes, the mark in the file is taken back (`Section::takeBackTry()`),
+    and the chapter is tried again after the next pause.
+  - **The buffer may stay away** after a release, when something small lies in the hole. The reader then goes on without
+    AA and asks again at each render, as after any build with the buffer released, but does not restart for it in that
+    chapter (`noRestartSpine_`): the reader has asked for nothing.
+  - **The page does not change under the reader.** A better layout waits beside the file (`heldLayout_`,
+    `Section::holdBeside()`) until the next page turn, entry or the way out of the book, and takes its place then
+    (`settleHeldLayout()`). The turn goes by the text: to the page of the new layout that begins with what the page on
+    screen did not have yet, or ends where it began (`turnIntoNewLayout()`, `NavigationTarget::turnOffPage()`). The
+    place is saved by its text as soon as the new layout is there.
+    If the card refuses the move, the chapter is built once more before its page: the file there was may be cut short,
+    and a turn past its end would leave the chapter.
+  - **A turn off the last page of a chapter cut short,** before the try is through, waits for the build as before: the
+    page after it is not there yet.
 - **Lean CSS resolver:** every build uses the disk-backed resolver (`setLeanResolve`). The hot-rule
   LRU it gives up cannot hit during a build anyway: the parser memoises on `tag|class|id`, so the
   resolver only sees first occurrences.
@@ -526,12 +549,15 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   file that is missing, as its move was cut short, and of one the card still does not give, so that the chapter is not
   built at every entry. Any other `.new` goes, and then a file left set aside (`.old`) is put back.
 - **A cache that is less than the chapter:** what the blocking path still had to cut short or lay out plainer is kept,
-  with its status bits. When the reader opens such a chapter from its cache, `buildSection()` builds it again, once per
-  spine while the book is open (`ChapterRebuilds`), and once more after a build that was walked out of or came to
-  nothing. One whose style did not fit goes straight to the released blocking build, and so does a chapter cut off where
-  the heap ran out. That build takes no input, so it is tried once per cut file, not per session: the file is marked
-  before the build starts (`Section::noteCutTry()`), and one that gets no further, crashes or is cut by a power loss
-  leaves a chapter that opens at once. A page that twice does not load marks its file too (`noteUnreadablePage()`).
+  with its status bits. When the reader opens such a chapter from its cache, it is built again, once per spine while
+  the book is open (`ChapterRebuilds`), and once more after a build that was walked out of or came to nothing. The page
+  the reader comes for is shown first and the build runs behind it (B, *The second try*), if the file has that page
+  (`NavigationTarget::isIn()`). Where it has not, as for a place past the cut, `buildSection()` builds before the page:
+  one whose style did not fit goes straight to the released blocking build, and so does a chapter cut off where the heap
+  ran out. So it does too where the style was switched on since, as the page would come up without it. A chapter cut
+  off is tried once per cut file, not per session: the file is marked before the build starts (`Section::noteCutTry()`,
+  `beginTry()`), and one that gets no further, crashes or is cut by a power loss leaves a chapter that opens at once. A
+  page that twice does not load marks its file too (`noteUnreadablePage()`).
 - **No build and no file:** only then the page area says that there is not enough memory, or that the card refused
   the file (`Section::cardRefused()`). A page turn leaves the chapter, and it is built again when the reader comes
   back. "Empty chapter" is for one the book has nothing in.
@@ -590,9 +616,15 @@ the first render after the build ends. `onExit()` restores it too if the reader 
   race to page turns on that spine twice: `Background build spine=N abandoned after 2 preemptions;
   look-ahead stopped until a page stays up M ms or the chapter changes` follows, once a chapter at a
   steady pace, and `Background-B: page up for M ms, trying spine N again` when the reader has paused.
+  A `released` in place of `borrowed` is a second try with the most memory, and `ended without the secondary buffer`
+  one after which it did not come back.
   `Background-B: giving the buffer back to the image lane|the page render (spine N, yield K of 4)`
   precedes a discard that is a yield; `Page N: images drawn as placeholders until Background-B's
   build is done` means B had no yields left.
+- **Second try** (`INF`): `Section N: has less than the book (cut=… styled=…); its page first, the second try behind
+  it`, then `Section N: second try behind page P of Q, secondary buffer lent|released` and `Section N: second try
+  done|failed, R pages (had Q); shown from the next turn on|better, not whole|what there is stays`. The turn that takes
+  it: `the turn off page P of Q goes into the second try's layout` and `the second try's layout takes its place`.
 - **Heap gates** (`INF`, off by default — build `-DHEAP_GATE_TRACE=1`): one
   `gate=<name> PASS|REJECT free=…(floor=…) contig=…(floor=…)` line per decision. Several floors
   reject *silently* otherwise, so this is the only way to see which one decided a build's path.
