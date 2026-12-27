@@ -1426,19 +1426,26 @@ class ChapterHtmlSlimParser final : public Print {
   // in at its end tag. An element nested past the eighth, or whose opener a run of held controls has no room for
   // (kMaxHeldControlBytes), inserts nothing, neither opener nor closer. Where a paragraph ends, the open ones are spent
   // (count 0): the next paragraph gets no closer whose opener it does not hold. Where a <br> or a <pre> newline starts
-  // the next block within the same elements, they open its text again (startNewTextBlockWithinElements).
+  // the next block within the same elements, or text follows a block that stood in them, they open its text again
+  // (startNewTextBlockWithinElements). Not the text of a block in the element, which is none of its lines.
   struct BidiEdge {
     int16_t depth = 0;
-    uint8_t count = 0;  // closers still to go in; 0 once spent
+    int16_t blockDepth = 0;  // of the outermost block open in the element; 0: none, the text here is its own
+    uint8_t count = 0;       // closers still to go in; 0 once spent
     uint8_t openerCount = 0;
     uint16_t openers[2] = {};  // in the order they went in
     uint32_t closers[2] = {};  // in the order they go in
   };
   BidiEdge bidiEdges_[kMaxFlowEntries] = {};
   uint8_t bidiEdgeCount_ = 0;
-  // startNewTextBlock for a <br> or a <pre> newline, which splits a block, not the elements open in it: the open
-  // elements' markup goes on, outermost first, at the new block's start. An edge whose openers the held run has no room
-  // for is spent, and every edge inside it with it.
+  // A block starts at the current depth, in the open elements (BidiEdge::blockDepth). closeBidiEdges sees its end.
+  void enterBlockInBidiEdges();
+  // The markup of the open elements whose own text goes on here, held for its first word, outermost first. They are
+  // spent before (dropHeldBidiControls). An edge whose openers the held run has no room for stays so, and every edge
+  // inside it with it.
+  void reopenBidiEdges();
+  // startNewTextBlock for a <br> or a <pre> newline, which splits a block, not the elements open in it, and for text
+  // after a block that stood in them: their markup goes on at the new block's start.
   void startNewTextBlockWithinElements(const BlockStyle& blockStyle);
   // The style of the block a kept line feed starts (a <pre>'s): the next line of the paragraph it splits. It keeps that
   // block's style but for what CSS gives a block once: its top and bottom spacing (the bottom is held for the end tag)
@@ -1625,6 +1632,14 @@ class ChapterHtmlSlimParser final : public Print {
   int lineTokensSoFar() const;
   bool closeEndsLine(const char* name) const;
   void markLineStart();
+  // Where a block closes, the depth of the element around it: text that comes there without a block of its own
+  // (<div><p>a</p> b</div>) is a paragraph in that element. -1 once a block starts, and after a float or a block the
+  // book shows in the line, which the text goes on beside.
+  int looseTextOwnerDepth_ = -1;
+  int inlineBlockDepth_ = INT_MAX;  // the outermost open block with display: inline
+  // Before such text's first word, and a picture in its line: false where the build cannot go on.
+  bool startLooseText();
+  BlockStyle looseTextStyle() const;
   // The current block's own font-size is body-relative (rem/px/pt): its size then ignores the
   // sizes of the inline containers it sits in. Set where a block or heading starts, cleared when
   // it ends, as the single block-style slot did before blocks went onto the style stack.

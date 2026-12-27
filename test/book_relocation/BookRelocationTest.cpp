@@ -208,6 +208,24 @@ TEST_F(BookRelocationTest, AFolderTheCardDoesNotShowGoesAlongWhole) {
   keepsThePlace(BookRelocation::cacheDirFor("/Books/one.epub"), "page 3");
 }
 
+// Nor is a card error where the folder is looked for: the book opened at the place that waits, and its own stayed
+// behind under a name that is gone.
+TEST_F(BookRelocationTest, AFolderTheCardCannotLookUpGoesAlong) {
+  for (const bool waits : {true, false}) {
+    SCOPED_TRACE(waits ? "a place waits" : "a free name");
+    SetUp();
+    if (waits) {
+      readBook("/Books/one.epub", "page 7");
+      rename("/Books/one.epub", "/Books/one.epub.bak");
+    }
+    const std::string two = readBook("/Books/two.epub", "page 3");
+    Storage.failOpen(two);
+    Storage.failLookUp(two);
+    rename("/Books/two.epub", "/Books/one.epub");
+    keepsThePlace(BookRelocation::cacheDirFor("/Books/one.epub"), "page 3");
+  }
+}
+
 // The other book's folder does not go: this one starts afresh, and its place stays under its old name.
 TEST_F(BookRelocationTest, ANameWhoseFolderDoesNotGoCostsNoPlace) {
   const std::string one = readBook("/Books/one.epub", "page 7");

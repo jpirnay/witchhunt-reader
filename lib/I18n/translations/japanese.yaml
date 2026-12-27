@@ -387,6 +387,7 @@ STR_ERROR_NETWORK_NOT_FOUND: "エラー: ネットワークが見つかりませ
 STR_ERROR_CONNECTION_TIMEOUT: "エラー: 接続がタイムアウトしました"
 STR_SD_CARD: "SDカード"
 STR_SD_CARD_ERROR: "SDカードエラー"
+STR_SAVE_FAILED: "SDカードに保存できませんでした"
 STR_BACK: "« 戻る"
 STR_EXIT: "« 終了"
 STR_HOME: "« ホーム"
