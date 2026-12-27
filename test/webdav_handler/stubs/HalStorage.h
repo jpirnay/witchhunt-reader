@@ -57,6 +57,7 @@ class HalFile {
   // A folder's is where its walk goes on, as SdFat's.
   uint32_t position() const;
   bool seekSet(uint32_t position);
+  bool seek(const uint32_t position) { return seekSet(position); }
   // From where it is; as SdFat's, not past the end of a file.
   bool seekCur(int64_t offset) {
     const int64_t to = static_cast<int64_t>(position()) + offset;

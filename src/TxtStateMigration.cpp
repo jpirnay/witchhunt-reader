@@ -189,7 +189,7 @@ bool moveProgress(const Epub& epub, OldPages& pages, const OldProgress& old, con
   const size_t size = record.encode(data, epub.format());
   // RecordFile, which writes over the old record, only where there is no room for a second file: cut short, it can
   // leave the new one at the old one's length, and so in the old form.
-  const auto write = [&](FsFile& file) { return file.write(data, size) == size; };
+  const auto write = [&](bookmark_file::CardOut& file) { return file.write(data, size) == size; };
   if (!bookmark_file::replaceFile("TXM", path, write) && !RecordFile::write("TXM", path, data, size)) return false;
   LOG_INF("TXM", "Progress moved: byte %u is spine %u, offset %u", static_cast<unsigned>(offset),
           static_cast<unsigned>(place->spineIndex), static_cast<unsigned>(place->visibleOffset));

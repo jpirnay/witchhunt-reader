@@ -9,35 +9,29 @@
 namespace bookmark_file {
 namespace {
 
-// Writes the pictures behind the bookmarks (kPicturePages) one by one: a block says its length first, which is known
-// when it ends.
+// Writes the pictures behind the bookmarks (kPicturePages) one by one: the block says its length first, which is known
+// when it ends. One block holds those of kMaxStars bookmarks.
 class PictureWriter {
  public:
-  explicit PictureWriter(FsFile& to) : to(to) {}
+  explicit PictureWriter(CardOut& to) : to(to) {}
 
   bool write(const uint16_t star, const uint16_t picture, const uint16_t pictures) {
-    if (length > UINT16_MAX - kPicturePageBytes && !finish()) return false;
+    static_assert(kMaxStars * kPicturePageBytes <= UINT16_MAX);
     if (length == 0) {
       if (!writePod(to, kPicturePages)) return false;
-      lengthAt = static_cast<uint32_t>(to.position());
+      lengthAt = to.position();
       if (!writePod(to, uint16_t{0})) return false;
     }
     length += kPicturePageBytes;
     return writePod(to, star) && writePod(to, picture) && writePod(to, pictures);
   }
 
-  bool finish() {
-    if (length == 0) return true;
-    const auto end = static_cast<uint32_t>(to.position());
-    const bool ok = to.seekSet(lengthAt) && writePod(to, static_cast<uint16_t>(length)) && to.seekSet(end);
-    length = 0;
-    return ok;
-  }
+  bool finish() { return length == 0 || to.writeOver(lengthAt, &length, sizeof(length)); }
 
  private:
-  FsFile& to;
-  uint32_t lengthAt = 0;
-  size_t length = 0;
+  CardOut& to;
+  size_t lengthAt = 0;
+  uint16_t length = 0;
 };
 
 // With a name the listed bookmark gets it, without one it goes.
@@ -57,7 +51,7 @@ EditResult rewrite(const std::string& cacheDir, const Listed& listed, const std:
     return EditResult::Changed;
   }
 
-  const bool saved = replaceFile("BKM", path, [&](FsFile& to) {
+  const bool saved = replaceFile("BKM", path, [&](CardOut& to) {
     StarReader from;
     if (from.open(path) != ReadResult::Ok) return false;
     bool ok = writePod(to, kStarsVersion) && writePod(to, static_cast<uint16_t>(name != nullptr ? count : count - 1));

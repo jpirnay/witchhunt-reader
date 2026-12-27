@@ -94,7 +94,7 @@ class BookmarkStore {
       return;
     }
 
-    const bool saved = bookmark_file::replaceFile("BKM", getFilePath(), [this](FsFile& f) {
+    const bool saved = bookmark_file::replaceFile("BKM", getFilePath(), [this](bookmark_file::CardOut& f) {
       const auto count = static_cast<uint16_t>(bookmarks.size());
       bool ok = bookmark_file::writePod(f, bookmark_file::kStarsVersion) && bookmark_file::writePod(f, count);
       for (size_t i = 0; ok && i < bookmarks.size(); i++) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <BufferedFileIO.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,54 +42,119 @@ inline constexpr size_t kMaxXPathBytes = 512;
 inline constexpr size_t kMinAnchorBytesV3 = sizeof(uint32_t) + 2 * sizeof(uint16_t);
 inline constexpr size_t kMinAnchorBytes = kMinAnchorBytesV3 + sizeof(uint8_t) + sizeof(uint32_t);
 
-template <typename T>
-bool readPod(FsFile& f, T& value) {
+// ---- Files read and written from front to back
+
+// The names are FsFile's, so what reads a record reads it from either. The fields of a record are a few bytes each, and
+// a change reads one file while it writes another: taken from the card one by one, each field had both files change
+// places in SdFat's one-sector cache.
+class CardIn {
+ public:
+  explicit CardIn(const size_t window = 2048) : window(window) {}
+
+  bool open(const std::string& path) {
+    if (!Storage.openFileForRead("BKM", path, file)) return false;
+    bytes = static_cast<size_t>(file.available());
+    in.emplace(file, window);
+    return true;
+  }
+  void close() {
+    in.reset();
+    file.close();
+  }
+  int read(void* const to, const size_t count) { return in->read(to, count) ? static_cast<int>(count) : -1; }
+  [[nodiscard]] size_t position() const { return in->position(); }
+  [[nodiscard]] size_t available() const { return bytes - std::min<size_t>(bytes, in->position()); }
+  bool seekSet(const size_t to) { return to <= bytes && in->seek(static_cast<uint32_t>(to)); }
+  bool seekCur(const int64_t by) { return seekSet(static_cast<size_t>(static_cast<int64_t>(position()) + by)); }
+
+ private:
+  const size_t window;
+  FsFile file;
+  size_t bytes = 0;
+  std::optional<serialization::BufferedFileReader> in;
+};
+
+class CardOut {
+ public:
+  bool open(const char* const module, const std::string& path) {
+    if (!Storage.openFileForWrite(module, path.c_str(), file)) return false;
+    out.emplace(file, 2048);
+    return true;
+  }
+  size_t write(const void* const from, const size_t count) { return out->write(from, count) ? count : 0; }
+  [[nodiscard]] size_t position() const { return out->position(); }
+  // Over what was written at `at`, and the last there is to write.
+  bool writeOver(const size_t at, const void* const from, const size_t count) {
+    return out->flush() && file.seekSet(at) && file.write(static_cast<const uint8_t*>(from), count) == count;
+  }
+  // False when the card did not take all of it.
+  bool close() {
+    const bool written = out->flush();
+    out.reset();
+    return file.close() && written;
+  }
+
+ private:
+  FsFile file;
+  std::optional<serialization::BufferedFileWriter> out;
+};
+
+// ---- Records
+
+template <typename In, typename T>
+bool readPod(In& f, T& value) {
   return f.read(reinterpret_cast<uint8_t*>(&value), sizeof(value)) == static_cast<int>(sizeof(value));
 }
 
 // Why a read came up short: a file that ends early has nothing left, one the card failed on still has (SdFat's read
 // stops at the block it could not get).
-inline ReadResult shortRead(const FsFile& f) {
+template <typename In>
+ReadResult shortRead(const In& f) {
   return f.available() > 0 ? ReadResult::Unreadable : ReadResult::Damaged;
 }
 
-template <typename T>
-bool writePod(FsFile& f, const T& value) {
+template <typename Out, typename T>
+bool writePod(Out& f, const T& value) {
   return f.write(reinterpret_cast<const uint8_t*>(&value), sizeof(value)) == sizeof(value);
 }
 
 // A 16-bit length and that many bytes.
-inline ReadResult readString(FsFile& f, std::string& out, const size_t maxBytes) {
+template <typename In>
+ReadResult readString(In& f, std::string& out, const size_t maxBytes) {
   uint16_t length = 0;
   if (!readPod(f, length)) return shortRead(f);
   out.clear();
   if (length == 0) return ReadResult::Ok;
-  if (length > maxBytes || length > f.available()) return ReadResult::Damaged;
+  if (length > maxBytes || length > static_cast<size_t>(f.available())) return ReadResult::Damaged;
   if (!heapReserveFor(out, length)) return ReadResult::NoMemory;
   out.resize(length);
   return f.read(reinterpret_cast<uint8_t*>(&out[0]), length) == length ? ReadResult::Ok : shortRead(f);
 }
 
-inline bool writeString(FsFile& f, const std::string& s, const size_t maxBytes) {
+template <typename Out>
+bool writeString(Out& f, const std::string& s, const size_t maxBytes) {
   const auto length = static_cast<uint16_t>(std::min(s.size(), maxBytes));
   if (!writePod(f, length)) return false;
   return length == 0 || f.write(reinterpret_cast<const uint8_t*>(s.data()), length) == length;
 }
 
-inline ReadResult readBookmark(FsFile& f, Bookmark& bookmark, const bool named = true) {
+template <typename In>
+ReadResult readBookmark(In& f, Bookmark& bookmark, const bool named = true) {
   if (!readPod(f, bookmark.spineIndex) || !readPod(f, bookmark.pageNumber)) return shortRead(f);
   bookmark.name.clear();
   return named ? readString(f, bookmark.name, kMaxNameBytes) : ReadResult::Ok;
 }
 
-inline bool writeBookmark(FsFile& f, const Bookmark& bookmark) {
+template <typename Out>
+bool writeBookmark(Out& f, const Bookmark& bookmark) {
   return writePod(f, bookmark.spineIndex) && writePod(f, bookmark.pageNumber) &&
          writeString(f, bookmark.name, kMaxNameBytes);
 }
 
 // What follows each bookmark in a book's bookmarks.bin from version 3 on (`withOffset`: version 4); the session-only
 // fields are not stored. A version 3 anchor has no offset: its XPath finds the text, once.
-inline ReadResult readStarAnchor(FsFile& f, StarAnchor& anchor, const bool withOffset = true) {
+template <typename In>
+ReadResult readStarAnchor(In& f, StarAnchor& anchor, const bool withOffset = true) {
   if (!readPod(f, anchor.layout) || !readPod(f, anchor.pageCount)) return shortRead(f);
   const ReadResult xpath = readString(f, anchor.xpath, kMaxXPathBytes);
   if (xpath != ReadResult::Ok || !withOffset) return xpath;
@@ -95,7 +162,8 @@ inline ReadResult readStarAnchor(FsFile& f, StarAnchor& anchor, const bool withO
   return ReadResult::Ok;
 }
 
-inline bool writeStarAnchor(FsFile& f, const StarAnchor& anchor) {
+template <typename Out>
+bool writeStarAnchor(Out& f, const StarAnchor& anchor) {
   if (!writePod(f, anchor.layout) || !writePod(f, anchor.pageCount)) return false;
   // Never cut (kMaxXPathBytes): one too long is written as none.
   const bool xpath =
@@ -117,8 +185,8 @@ inline bool saysPicture(const StarAnchor& anchor) { return anchor.picture != Sta
 // onPicture(place in the list, picture, pictures) for each of the `stars` bookmarks that says it. Damaged where a block
 // is cut off or says something impossible, which costs no bookmark: what it says of a star that is there stands, the
 // rest is left. Unreadable where the card failed, as for a bookmark.
-template <typename OnPicture>
-ReadResult readBlocks(FsFile& f, const size_t stars, OnPicture&& onPicture) {
+template <typename In, typename OnPicture>
+ReadResult readBlocks(In& f, const size_t stars, OnPicture&& onPicture) {
   while (f.available() > 0) {
     uint8_t kind = 0;
     uint16_t length = 0;
@@ -138,7 +206,8 @@ ReadResult readBlocks(FsFile& f, const size_t stars, OnPicture&& onPicture) {
 }
 
 // Nothing where no star says it.
-inline bool writePicturePages(FsFile& f, const std::vector<StarAnchor>& anchors) {
+template <typename Out>
+bool writePicturePages(Out& f, const std::vector<StarAnchor>& anchors) {
   const auto count = static_cast<size_t>(std::count_if(anchors.begin(), anchors.end(), saysPicture));
   if (count == 0) return true;
   bool ok = writePod(f, kPicturePages) && writePod(f, static_cast<uint16_t>(count * kPicturePageBytes));
@@ -149,12 +218,13 @@ inline bool writePicturePages(FsFile& f, const std::vector<StarAnchor>& anchors)
   return ok;
 }
 
-// A new file for `path`, written beside it: a write that fails, or a card that fills, leaves the old one standing.
+// A new file for `path`, written beside it by `write(CardOut&)`: a write that fails, or a card that fills, leaves the
+// old one standing.
 template <typename Write>
 bool writeNewFile(const char* module, const std::string& path, Write&& write) {
   const std::string part = path + ".part";
-  FsFile f;
-  if (!Storage.openFileForWrite(module, part.c_str(), f)) return false;
+  CardOut f;
+  if (!f.open(module, part)) return false;
   const bool written = std::forward<Write>(write)(f);
   const bool closed = f.close();
   if (written && closed) return true;
@@ -190,7 +260,7 @@ class StarReader {
   // Ok with no bookmarks for a book that has no file. Damaged: nothing in it stands, and it may be written over.
   ReadResult open(const std::string& path) {
     FileReplace::recover(path.c_str());
-    if (!Storage.openFileForRead("BKM", path, f)) {
+    if (!f.open(path)) {
       if (FileReplace::isMissing(path.c_str())) return ReadResult::Ok;
       LOG_ERR("BKM", "Cannot open the bookmarks file");
       return ReadResult::Unreadable;
@@ -251,7 +321,7 @@ class StarReader {
   }
 
  private:
-  FsFile f;
+  CardIn f;
   uint8_t version = 0;
   size_t stars = 0;
   bool isWhole = false;

@@ -47,16 +47,18 @@ class BufferedFileReader {
   uint32_t position() const { return windowStart_ + static_cast<uint32_t>(pos_); }
 
   // Repositions the logical cursor. A target inside the current window is free (no I/O);
-  // anything else drops the window and seeks the file.
-  void seek(const uint32_t target) {
+  // anything else drops the window and seeks the file. False when the file did not take it: what is
+  // read next is then from somewhere else.
+  bool seek(const uint32_t target) {
     if (target >= windowStart_ && target <= windowStart_ + fill_) {
       pos_ = target - windowStart_;
-      return;
+      return true;
     }
-    file_.seek(target);
+    const bool sought = file_.seek(target);
     windowStart_ = target;
     pos_ = 0;
     fill_ = 0;
+    return sought;
   }
 
   // Reads exactly n bytes; false on a short read (logical position still advances by the

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 #include <optional>
 #include <string>
@@ -20,18 +21,52 @@
 #include "GlobalBookmarkIndex.h"
 #include "HalStorage.h"
 
-// The largest single request the code under test makes: what a device's heap would be asked for.
+// What a device's heap would be asked for by the code under test: the largest single request, and the most it holds at
+// a time. Not what the card of these tests takes to hold its files.
 namespace {
 size_t g_largestRequest = 0;
+size_t g_held = 0;
+size_t g_mostHeld = 0;
+
+constexpr size_t kPrefix = 16;  // of each block, with the bytes counted for it
+
+void* take(const size_t bytes) {
+  auto* const block = static_cast<unsigned char*>(std::malloc(kPrefix + bytes));
+  if (block == nullptr) return nullptr;
+  const size_t counted = HalFile::atWork == 0 ? bytes : 0;
+  memcpy(block, &counted, sizeof(counted));
+  g_largestRequest = std::max(g_largestRequest, counted);
+  g_held += counted;
+  g_mostHeld = std::max(g_mostHeld, g_held);
+  return block + kPrefix;
+}
+void giveBack(void* const p) {
+  if (p == nullptr) return;
+  auto* const block = static_cast<unsigned char*>(p) - kPrefix;
+  size_t counted = 0;
+  memcpy(&counted, block, sizeof(counted));
+  g_held -= counted;
+  std::free(block);
 }
 
+// Without their buffers the files are read and written field by field, so a failure can come at every one of them.
+bool g_noBuffers = false;
+struct NoBuffers {
+  NoBuffers() { g_noBuffers = true; }
+  ~NoBuffers() { g_noBuffers = false; }
+};
+}  // namespace
+
 void* operator new(const size_t bytes) {
-  if (bytes > g_largestRequest) g_largestRequest = bytes;
-  if (void* p = std::malloc(bytes ? bytes : 1)) return p;
+  if (void* const p = take(bytes)) return p;
   throw std::bad_alloc();
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, size_t) noexcept { std::free(p); }
+void* operator new[](const size_t bytes) { return operator new(bytes); }
+void* operator new[](const size_t bytes, const std::nothrow_t&) noexcept { return g_noBuffers ? nullptr : take(bytes); }
+void operator delete(void* p) noexcept { giveBack(p); }
+void operator delete(void* p, size_t) noexcept { giveBack(p); }
+void operator delete[](void* p) noexcept { giveBack(p); }
+void operator delete[](void* p, size_t) noexcept { giveBack(p); }
 
 namespace {
 
@@ -276,7 +311,7 @@ TEST_F(Bookmarks, AnIndexOfMoreThanAThousandBooksIsWhole) {
   for (int row = rows - 1; row >= 0; row -= 7) check(row);
   for (int i = 0; i < 200; ++i) check(i * 1009 % rows);
   EXPECT_EQ(wrong, 0);
-  EXPECT_LT(g_largestRequest, 256u);
+  EXPECT_LE(g_largestRequest, 2048u);  // what the file is read through
   EXPECT_LE(sizeof(view), 600u);
   // A jump to any row reads on from a book not far before it, not from the start of the file.
   size_t mostReads = 0;
@@ -537,6 +572,7 @@ TEST_F(Bookmarks, ARowTheCardDoesNotGiveIsNone) {
 TEST_F(Bookmarks, AnIndexTheCardBreaksOffHasNoRows) {
   const std::string first = indexEntry("/a.epub", {"a0", "a1"});
   Storage.put(kIndexPath, indexFile(2, first + indexEntry("/b.epub", {"b0"})));
+  const NoBuffers unbuffered;
   GlobalBookmarkIndex::View view;
   HalFile::failReadsFrom = static_cast<long>(3 + first.size());
   view.load();
@@ -556,6 +592,7 @@ TEST_F(Bookmarks, ATextThatFollowsAShorterOneAsksForAllItTakes) {
   Storage.put(kIndexPath, indexFile(2, indexEntry(path, {"x"}) + indexEntry(longer, {"y"})));
   constexpr size_t kBlock = 340;  // enough for the longer path, not for twice the shorter one
   const HostLargestFreeBlock tight(kBlock);
+  const NoBuffers unbuffered;
   GlobalBookmarkIndex::View view;
   g_largestRequest = 0;
   view.load();
@@ -765,6 +802,7 @@ TEST_F(Bookmarks, AStoreThatCannotBeReadIsNotSavedOver) {
   putBookmark(body, 1, 2, "mine");
   putBookmark(body, 3, 4, "too");
   const std::string file = storeFile(2, body);
+  const NoBuffers unbuffered;
   for (long from = 0;; from++) {
     Storage.put(kStorePath, file);
     BookmarkStore store;
@@ -784,6 +822,7 @@ TEST_F(Bookmarks, AStoreThatCannotBeReadIsNotSavedOver) {
 
 TEST_F(Bookmarks, AnIndexThatCannotBeReadIsNotSavedOver) {
   const std::string file = indexFile(2, indexEntry("/a.epub", {"mine"}) + indexEntry("/c.epub", {"too"}));
+  const NoBuffers unbuffered;
   for (long from = 0;; from++) {
     Storage.put(kIndexPath, file);
     HalFile::failedReads = 0;
@@ -1311,6 +1350,7 @@ TEST_F(Bookmarks, AChangeTheCardDoesNotTakeLeavesTheFile) {
            bookmark_file::renameBookmark(kCache, {1, 4, all[1]}, "new") == EditResult::Failed &&
            Storage.content(kStorePath) == file && Storage.entries.size() == 1;
   };
+  const NoBuffers unbuffered;
   int read = 0;
   for (long from = 0;; ++from) {
     HalFile::failedReads = 0;
@@ -1691,6 +1731,7 @@ TEST_F(Bookmarks, APictureBlockTheCardDoesNotGiveIsNotSavedOver) {
   std::string unknown = pictureBlock(2, {{0, 1, 3}, {1, 2, 3}});
   unknown[0] = '\x02';
   const std::string file = threeStars() + unknown + pictureBlock(2, {{0, 1, 3}, {2, 2, 3}});
+  const NoBuffers unbuffered;
   size_t refusals = 0;
   for (size_t from = threeStars().size();; from++) {
     Storage.put(kStorePath, file);

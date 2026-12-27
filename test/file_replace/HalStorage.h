@@ -39,7 +39,8 @@ class HalFile {
     return static_cast<int>(got);
   }
   size_t write(const uint8_t* buffer, const size_t bytes) {
-    if (data_ == nullptr) return 0;
+    if (data_ == nullptr || !takeStep()) return 0;
+    const AtWork growing;
     size_t put = bytes;
     if (writeBudget_ >= 0) put = std::min(put, static_cast<size_t>(writeBudget_));
     data_->replace(position_, std::min(put, data_->size() - position_), reinterpret_cast<const char*>(buffer), put);
@@ -55,6 +56,7 @@ class HalFile {
     position_ = position;
     return true;
   }
+  bool seek(const size_t position) { return seekSet(position); }
   bool seekCur(const int64_t offset) { return seekSet(static_cast<size_t>(static_cast<int64_t>(position_) + offset)); }
 
   // read() calls on every file, for a test that counts how a file is read.
@@ -64,6 +66,21 @@ class HalFile {
   static inline size_t failedReads = 0;
   // So many of them, then the card reads again.
   static inline size_t failReadsAtMost = SIZE_MAX;
+
+  // A power cut: the card takes this many more steps that change something (a write, a file made or emptied, renamed or
+  // removed) and then none. -1: no cut.
+  static inline long stepsLeft = -1;
+  static bool takeStep() {
+    if (stepsLeft == 0) return false;
+    if (stepsLeft > 0) --stepsLeft;
+    return true;
+  }
+  // Memory is being taken for what the card holds, for a test that watches what the code under test asks for.
+  static inline int atWork = 0;
+  struct AtWork {
+    AtWork() { ++atWork; }
+    ~AtWork() { --atWork; }
+  };
 
  private:
   bool open_ = false;
@@ -102,10 +119,14 @@ class HalStorage {
     HalFile::failReadsFrom = -1;
     HalFile::failedReads = 0;
     HalFile::failReadsAtMost = SIZE_MAX;
+    HalFile::stepsLeft = -1;
     writeBudget = -1;
     freeBytes = 0;
   }
-  void put(const std::string& path, const std::string& content) { entries[key(path)] = {path, content, false}; }
+  void put(const std::string& path, const std::string& content) {
+    const HalFile::AtWork writing;
+    entries[key(path)] = {path, content, false};
+  }
   void putFolder(const std::string& path) { entries[key(path)] = {path, "", true}; }
   // Content of the file at `path`, however it is spelled; "<none>" when there is none.
   std::string content(const std::string& path) const {
@@ -147,6 +168,8 @@ class HalStorage {
   }
   // Truncates, as the real one does.
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
+    if (!HalFile::takeStep()) return false;
+    const HalFile::AtWork making;
     Entry& entry = entries[key(path)];
     entry = {path, "", false};
     file = HalFile(true, false, &entry.content, writeBudget);
@@ -165,7 +188,8 @@ class HalStorage {
   bool rename(const char* from, const char* to) {
     if (failRenameFrom.count(key(from)) != 0 || failRenameTo.count(to) != 0) return false;
     const auto it = entries.find(key(from));
-    if (it == entries.end() || entries.count(key(to)) != 0) return false;
+    if (it == entries.end() || entries.count(key(to)) != 0 || !HalFile::takeStep()) return false;
+    const HalFile::AtWork moving;
     Entry moved = it->second;
     moved.name = to;
     entries.erase(it);
@@ -184,7 +208,7 @@ class HalStorage {
   bool remove(const char* path) {
     if (failRemove.count(key(path)) != 0) return false;
     const auto it = entries.find(key(path));
-    if (it == entries.end() || it->second.folder) return false;
+    if (it == entries.end() || it->second.folder || !HalFile::takeStep()) return false;
     entries.erase(it);
     return true;
   }
