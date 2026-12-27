@@ -1210,6 +1210,7 @@ struct Resolver::State {
   NoThrowArray<Target> missing;
   NoThrowArray<uint16_t> noteSpines;
   size_t noteCursor = 0;
+  bool noteFileMissing = false;  // one of them is not in the archive
   NoThrowArray<uint32_t> wanted;
   std::unique_ptr<NoteCapturer> capturer;
 
@@ -1410,7 +1411,19 @@ Resolver::Step Resolver::step() {
       // has not is streamed from the ZIP and banked on the way past, so the next chapter that
       // points into it pays an SD read instead of an inflate.
       if (!st.doc.open(*st.epub, *st.zip, noteSpine, {}, /*bankIt=*/true, st.arena)) {
-        return fail("Could not read a note document");
+        size_t size = 0;
+        if (!st.epub->getSpineItemInflatedSize(noteSpine, &size) || size > 0) {
+          return fail("Could not read a note document");
+        }
+        // The book lists the file, and its archive has none. Trying again would not bring it, so this is no failure:
+        // the notes of the other files are kept, and these keep their plain markers.
+        LOG_INF("FNP", "Spine %u is not in the archive; its notes keep plain markers",
+                static_cast<unsigned>(noteSpine));
+        st.capturer.reset();
+        st.saxState.release();
+        st.noteFileMissing = true;
+        st.noteCursor++;
+        return Step::More;
       }
       st.docOpen = true;
       st.phase = ResolvePhase::CaptureNote;
@@ -1443,7 +1456,8 @@ Resolver::Step Resolver::step() {
       const size_t added = st.store.added();
       if (st.appending) {
         st.appending = false;  // commit() consumes the append; nothing left to roll back
-        st.store.markResolved(st.spineIndex);
+        // Without its bit, as with a full store, where a note file is missing: a later layout looks again.
+        if (!st.noteFileMissing) st.store.markResolved(st.spineIndex);
         if (!st.store.commit()) {
           return fail("Could not write the preview store");
         }

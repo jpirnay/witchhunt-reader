@@ -8,8 +8,9 @@
 
 // Which chapters the reader builds again when it opens them from their cache: those whose build ran short of memory
 // and left less than the book has (a chapter cut off, images left out, a table row as paragraphs, styles skipped, a
-// script unshaped). Once each while the reader is open. A build that comes out no better stands until the book is
-// opened again: a chapter the heap can never hold would otherwise be built at every page turn into it.
+// script unshaped), or could not read the texts of its notes. Once each while the reader is open. A build that comes
+// out no better stands until the book is opened again: a chapter the heap can never hold would otherwise be built at
+// every page turn into it.
 //
 // A list of the chapters, not the last one: with only the last remembered, a reader going back and forth over the
 // border of two such chapters had each of them built at every crossing.
