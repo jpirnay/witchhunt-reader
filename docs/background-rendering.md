@@ -559,7 +559,9 @@ gap B doesn't cover. The render task **only draws**; the build runs on the loop 
   with its status bits. When the reader opens such a chapter from its cache, it is built again, once per spine while
   the book is open (`ChapterRebuilds`), and once more after a build that was walked out of or came to nothing. The page
   the reader comes for is shown first and the build runs behind it (B, *The second try*), if the file has that page
-  (`NavigationTarget::isIn()`). Where it has not, as for a place past the cut, `buildSection()` builds before the page:
+  (`NavigationTarget::isIn()`). Where it has not, as for a place past the cut, or cannot be told, as for a link to the
+  cut file's last page (the ids of text that was read but is not in the file are on it too), `buildSection()` builds
+  before the page:
   one whose style did not fit goes straight to the released blocking build, and so does a chapter cut off where the heap
   ran out. So it does too where the style was switched on since, as the page would come up without it. A chapter cut
   off is tried once per cut file, not per session: the file is marked before the build starts (`Section::noteCutTry()`,

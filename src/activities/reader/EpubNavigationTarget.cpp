@@ -217,10 +217,11 @@ bool EpubNavigationTarget::isIn(const Section& section, const int spineIndex) co
       return awaitsItsText() ? beforeTheLast(atItsText().placeIn(section)) : page <= 0;
     case Kind::VisibleOffset:
       return turn == Turn::None && beforeTheLast(placeIn(section));
+    // The last page also has the ids of what was read when the memory ran out, and is not in the file.
     case Kind::Anchor:
-      return section.getPageForAnchor(anchorStr).has_value();
+      return beforeTheLast(section.getPageForAnchor(anchorStr));
     case Kind::TocIndex:
-      return section.findPageForTocIndex(tocIndex).has_value();
+      return beforeTheLast(section.findPageForTocIndex(tocIndex));
     case Kind::Paragraph:
       return beforeTheLast(section.getPageForParagraphIndex(lutIndex));
     case Kind::ListItem:

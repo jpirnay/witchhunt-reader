@@ -1838,7 +1838,8 @@ TEST(ASecondTry, HasTheRadioGiveTheBufferBackFirst) {
 
 TEST(ASecondTry, IsBehindAPageOnlyWhereTheFileHasIt) {
   using Target = EpubNavigationTarget;
-  Book book("second_is_in", paragraphs("lead", kLeadParagraphs) + "<p id=\"early\">here</p>" + kTable +
+  Book book("second_is_in", "<p id=\"early\">here</p>" + paragraphs("lead", kLeadParagraphs) +
+                                "<table id=\"refused\">\n<tr><td id=\"cell\">cell</td><td>cell</td></tr>\n</table>\n" +
                                 paragraphs("tail", kTailParagraphs) + "<p id=\"late\">there</p>" + kTable);
   const int cutPages = book.buildCut();
   const auto cut = shownOf(book);
@@ -1860,12 +1861,16 @@ TEST(ASecondTry, IsBehindAPageOnlyWhereTheFileHasIt) {
   EXPECT_FALSE(Target::makeVisibleOffset(*lastStart + 100000).isIn(*cut, 0)) << "on its last page stands for the rest";
   EXPECT_TRUE(Target::makeAnchor("early").isIn(*cut, 0));
   EXPECT_FALSE(Target::makeAnchor("late").isIn(*cut, 0));
+  // Read, but not in the file: that is where the memory ran out.
+  EXPECT_FALSE(Target::makeAnchor("refused").isIn(*cut, 0));
+  EXPECT_FALSE(Target::makeAnchor("cell").isIn(*cut, 0));
 
   const auto whole = book.section();
   ASSERT_TRUE(whole->createSectionFile(pages(), {}, /*skipEviction=*/false));
   ASSERT_FALSE(whole->isTruncatedCache());
   EXPECT_TRUE(Target::makeLastPage().isIn(*whole, 0));
   EXPECT_TRUE(Target::makeAnchor("late").isIn(*whole, 0));
+  EXPECT_TRUE(Target::makeAnchor("cell").isIn(*whole, 0));
 }
 
 // The reader is at the cut file's last page and turns on: into the rest of the chapter, which was not there before. The
