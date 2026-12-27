@@ -1,8 +1,69 @@
 # Interface languages and keyboards
 
-Status: open as of 2026-11-23. How languages and their card packs work is in [../i18n.md](../i18n.md). Which layouts a
+Status: open as of 2026-12-27. How languages and their card packs work is in [../i18n.md](../i18n.md). Which layouts a
 keyboard offers is `src/activities/util/KeyboardLayoutSet.h`; the layouts themselves are the SDK's
 (`freeink-sdk/libs/ui/FreeInkUI/include/components/keyboard/keyboard.h`, `KeyboardLayoutId`).
+
+## How much text a language may have
+
+**Open, planned for 2.61.** One language may hold 32,767 bytes of text. Every new text costs each language its
+translation, and the languages whose letters take two bytes reach the limit first. On 2026-12-27 four pull requests,
+each green alone, took Greek 29 bytes past it, and master did not build until #1421 took out 41 texts nothing showed any
+more. Room left on master b39f98d9f with #1431, #1432, #1426 and #1441 merged in: Greek 534 bytes, Persian 710, Arabic
+1,146, Ukrainian 1,250, Belarusian 1,337, Kazakh 1,611, Russian 1,618. The next is Hebrew with 5,058. Greek had 2,831
+bytes at 2.58, so the texts of one more release like 2.60 do not fit.
+
+**Said earlier now.** `gen_i18n.py` names each language with fewer than 500 bytes left, in CI as a note on the pull
+request (`low_room_warnings()`), and an error past the limit says by how many bytes.
+
+**What sets it.** The reader keeps one `uint16_t` per text, its offset. Bit 15 (`FlashLangPartition::FALLBACK`, 0x8000)
+means "read the English one", which leaves 15 bits for the offset.
+
+**The change.** One value instead of one bit: 0xFFFF means "read the English one", and every other value is an offset.
+The places that hold the limit:
+
+- `lib/hal/FlashLangPartition.h`: `FALLBACK`. `ChunkedSlotWriter::beginKey()` and the size `build()` gives it
+  (`FlashLangPartition.cpp`) compare with it and can stay as they are.
+- `I18n::get()` and `CardStrings::get()` (`LangCardStrings.cpp`) test the bit (`off & FALLBACK`). Both have to compare
+  the whole value.
+- `scripts/gen_i18n.py`: `MAX_BLOB_BYTES`. The table of the built-in English has a check of its own (`0x7FFF`), which can
+  stay: English has 18,994 bytes.
+- `lib/I18n/LangPackConvert.cpp` (`OLD_ENGLISH`) reads the slots that 2.40 and 2.41RC wrote and stays as it is.
+- Tests: `StringsPastTheOffsetLimitOrAnUnknownKeyFailTheBuild` expects 40 KB to fail. `FlashLangPartitionTest`,
+  `LangCardStringsTest`, `LangPackConvertTest` and `LangSlotPsramImageTest` test the bit. New ones: a text that starts
+  past 32 KB reads back, from the slot and from the card.
+- `docs/i18n.md` names 0x8000 and the 32,767 bytes.
+
+**Formats.**
+
+- The pack (`.cplang`) names its texts by the hash of their key and holds no offsets. It stays at format 1.
+- The slot in flash goes from format 3 to 4, the strings file on the card (`/.crosspoint/lang/strings.bin`) from 1 to 2.
+  Without a new number, a reader would take the old 0x8000 for an offset. Both are built anew from the pack, once.
+
+**Cost on the X3, read in the code, not measured.**
+
+- Memory: none. The table has 16 bits a text already, and the texts are read from the mapped flash. Boards without a slot
+  read them from the card in 1 KB chunks, at most 63 of them, and a chunk is only taken while the heap has room.
+- Flash map pages: none up to about 63,400 bytes of text. The slot starts on a 64 KB boundary and is mapped in whole
+  pages, one for a language without CJK faces. The header (40 bytes) and the table (2 bytes a key, 1,028 keys) share that
+  page with the texts. Past it the slot takes a second page, which the font cache then lacks. So set the new limit below
+  that, at 60,000 bytes for example, not at the 65,535 the offset allows.
+- The slot has 128 KB, so it holds that much. The CJK languages also keep two font faces there, about 91 KB in all.
+
+**The catch: released readers.** One pack serves every version from 2.41 on, and a released version keeps the old limit.
+It counts only the texts it knows. If those pass 32,767 bytes, it cannot build the slot, and its whole interface stays
+in English (`PackState::SlotFailed`). Texts added after 2.60 do no harm there; making an existing text longer can. So
+the generator needs a second check: for each language, the texts whose keys 2.60 knows, against the old 32,767. It needs
+the list of those keys for that. Do not put the list into `lib/I18n/legacy/`: `load_legacy_layouts()` takes every
+`.keys` file there for a slot to convert.
+
+**Considered.** A wider offset takes 2 KB more for the table. Offsets in steps of two bytes need padded texts. Both
+change the same formats and gain nothing over 0xFFFF at the size that fits one map page.
+
+**If the room runs out before that.** The 31 texts only the Boot Diagnostics screen shows (`STR_DIAG_*` without
+`STR_DIAG_BOARD_PROFILE`) take about 1.1 KB in each of the seven languages above, and a key a language lacks reads as
+English. Shorter wording gives less: 20 texts in Greek came to 600 bytes, 21 in Persian to 691. One unused text is
+known, `STR_ONE_PASS_AA`, about 45 bytes a language; 2.54 and 2.55 show it.
 
 ## Estonian as an interface language (CrossInk 8ba743e6): decide
 

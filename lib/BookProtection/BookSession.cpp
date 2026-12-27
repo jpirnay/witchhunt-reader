@@ -54,7 +54,9 @@ OpenResult openBook(const std::string& epubPath, const std::string& cacheDir, co
   const size_t keyLen = bookkey::read(epubPath, key, &expires);
   const std::string manifest = manifestPath(cacheDir);
   std::unique_ptr<ZipFile::Protection> protection;
-  ManifestStatus status = openManifest(manifest, fingerprint, key, keyLen, &protection);
+  // Without a build (a cover for Home) an older one serves: with none, a book not opened since the update would lose
+  // its cover there.
+  ManifestStatus status = openManifest(manifest, fingerprint, key, keyLen, &protection, /*older=*/!build);
 
   OpenResult result = OpenResult::Unreadable;
   if (status == ManifestStatus::Plain) {

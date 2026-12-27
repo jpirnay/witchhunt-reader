@@ -9,6 +9,7 @@
 #include <Epub/CjkLineBreak.h>
 #include <Epub/Section.h>
 #include <Epub/WordShapeCache.h>
+#include <FailedSaves.h>
 #include <FileReplace.h>
 #include <FirmwareFiles.h>
 #include <FlashArea.h>
@@ -51,6 +52,7 @@
 #include "BleRadio.h"
 #include "BookCacheReset.h"
 #include "BookReaderSettings.h"
+#include "BookmarkStore.h"
 #include "BootDiagnostics.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
@@ -1140,6 +1142,21 @@ static void askForSleepJoinNotice() {
   const std::string text = plugin_events::sleepJoinNotice(tr(STR_SLEEP_JOIN_FAILED), ssid.c_str());
   ToggleNotice::showMessage(text.c_str(), ToggleNotice::Stays::UntilPress, /*afterFrame=*/false,
                             plugin_events::clearSleepJoinNotice);
+}
+
+// A save the card refused (FailedSaves.h): told once a start, for a card that fails does so at every page turned.
+static bool failedSaveTold = false;
+
+static void tellOfFailedSave() {
+  if (!FailedSaves::take() || failedSaveTold) return;
+  ToggleNotice::showMessage(tr(STR_SAVE_FAILED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/false,
+                            [] { failedSaveTold = true; });
+}
+
+// Whoever read them: the book as it opens, a list, the move of a text file's.
+static void tellOfDamagedBookmarks() {
+  if (!BookmarkStore::takeDamage()) return;
+  ToggleNotice::showMessage(tr(STR_BOOKMARKS_DAMAGED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
 }
 
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
@@ -3193,6 +3210,8 @@ void loop() {
   lastActivityTime += activityDuration;
   sleepTimerStart += activityDuration;
   askForSleepJoinNotice();
+  tellOfFailedSave();
+  tellOfDamagedBookmarks();
   confirmUpdateOnFirstScreen();
   // A toggle action's message, once the frame the toggle asked for (if any) is on the panel.
   ToggleNotice::service(renderer);

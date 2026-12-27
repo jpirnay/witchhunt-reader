@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstddef>
 #include <cstring>
 #include <mutex>
@@ -346,6 +347,13 @@ void ZipFile::applyProtection(FileStatSlim* stat) const {
   *stat = encryptedStat(*stat, entry);
 }
 
+bool ZipFile::hasEncryptedNameTwice() const {
+  if (g_protectedCount.load(std::memory_order_acquire) == 0) return false;
+  std::lock_guard<BssMutex> hold(g_protectionLock);
+  const Protection* const protection = protectionFor(filePath);
+  return protection != nullptr && protection->hasNameTwice();
+}
+
 static std::string normalizeZipPath(const char* filename) {
   std::string normalized;
   normalized.reserve(strlen(filename));
@@ -454,44 +462,86 @@ class LookupWindow {
   size_t size_ = 0;
 };
 
-enum class NameMatch : uint8_t { None, Exact, IgnoringCase };
+// The byte that the escape at `p` stands for ("%20": a space); -1 when none starts there.
+int escapedByte(const char* const p, const char* const end) {
+  const auto digit = [](const char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+  };
+  if (end - p < 3 || *p != '%') return -1;
+  const int high = digit(p[1]);
+  const int low = digit(p[2]);
+  return high < 0 || low < 0 ? -1 : high << 4 | low;
+}
 
-// How an entry's name compares with `target` (already normalised: forward slashes, no leading
-// slash), the entry's name normalised the same way on the fly. No allocation: the old lookup built
-// two strings per entry it passed, thousands per lookup.
-NameMatch matchEntryName(const char* name, size_t len, const std::string& target) {
-  while (len > 0 && (*name == '/' || *name == '\\')) {
-    ++name;
-    --len;
+// The bytes of a name as names are compared, for the lookup and for NameKey: none of the slashes at its start, '/' for
+// a backslash, and what an escape stands for, in an entry's name from `escapesFrom` on.
+class NameBytes {
+ public:
+  NameBytes(const std::string_view name, const size_t escapesFrom)
+      : p_(name.data()),
+        end_(name.data() + name.size()),
+        escapes_(escapesFrom < name.size() ? name.data() + escapesFrom : end_) {
+    while (p_ != end_ && (*p_ == '/' || *p_ == '\\')) ++p_;
   }
-  if (len != target.size()) return NameMatch::None;
+  // -1 at the end.
+  int next() {
+    if (p_ == end_) return -1;
+    int byte = p_ >= escapes_ ? escapedByte(p_, end_) : -1;
+    p_ += byte >= 0 ? 3 : 1;
+    if (byte < 0) byte = static_cast<unsigned char>(p_[-1]);
+    return byte == '\\' ? '/' : byte;
+  }
+
+ private:
+  const char* p_;
+  const char* end_;
+  const char* escapes_;
+};
+
+// How the bytes of an entry's name compare with those of the path asked for. No allocation: the old lookup built two
+// strings per entry it passed, thousands per lookup.
+ZipFile::NameMatch compareNames(NameBytes entry, NameBytes path) {
   bool exact = true;
-  for (size_t i = 0; i < len; ++i) {
-    const char c = name[i] == '\\' ? '/' : name[i];
-    if (c == target[i]) continue;
-    exact = false;
-    if (std::tolower(static_cast<unsigned char>(c)) != std::tolower(static_cast<unsigned char>(target[i]))) {
-      return NameMatch::None;
+  while (true) {
+    const int e = entry.next();
+    const int p = path.next();
+    if (e != p) {
+      if (e < 0 || p < 0 || std::tolower(e) != std::tolower(p)) return ZipFile::NameMatch::None;
+      exact = false;
+    } else if (e < 0) {
+      return exact ? ZipFile::NameMatch::Exact : ZipFile::NameMatch::IgnoringCase;
     }
   }
-  return exact ? NameMatch::Exact : NameMatch::IgnoringCase;
+}
+
+// How an entry's name, as it stands, compares with `target` (already normalised: forward slashes, no leading slash).
+ZipFile::NameMatch matchEntryName(std::string_view name, const std::string& target) {
+  while (!name.empty() && (name.front() == '/' || name.front() == '\\')) name.remove_prefix(1);
+  if (name.size() != target.size()) return ZipFile::NameMatch::None;  // nearly every entry passed on the way
+  return compareNames(NameBytes(name, ZipFile::NO_ESCAPES), NameBytes(target, ZipFile::NO_ESCAPES));
+}
+
+// Whether a name can have escapes at all: it holds more than the characters no address escapes. That is RFC 3986, 2.3
+// without '~', which older encoders do escape.
+bool canBeEscaped(const std::string& target) {
+  return std::any_of(target.begin(), target.end(), [](const char c) {
+    return !std::isalnum(static_cast<unsigned char>(c)) && strchr("/-._", c) == nullptr;
+  });
 }
 
 // A table-full of spine items a walk: the stat a chapter is opened with, and nothing besides.
 static_assert(sizeof(ZipFile::StatTarget) == 24, "StatTarget grew");
 
-// Hands every target that names this entry to `fill`, the targets sorted by StatTarget::before.
-// Returns how many it handed over.
+// Hands every target of that name to `fill`, the targets sorted by StatTarget::before.
 template <typename Fill>
-int forEachTargetNamed(ZipFile::StatTarget* const begin, ZipFile::StatTarget* const end, const char* name,
-                       const uint16_t nameLen, Fill&& fill) {
-  const auto key = ZipFile::StatTarget::named(std::string_view(name, nameLen));
-  int n = 0;
+void forEachTargetNamed(ZipFile::StatTarget* const begin, ZipFile::StatTarget* const end,
+                        const ZipFile::StatTarget& key, Fill&& fill) {
   for (auto* it = std::lower_bound(begin, end, key, ZipFile::StatTarget::before);
-       it != end && it->hash == key.hash && it->len == key.len; ++it, ++n) {
+       it != end && it->hash == key.hash && it->len == key.len; ++it) {
     fill(*it);
   }
-  return n;
 }
 }  // namespace
 
@@ -500,6 +550,21 @@ ZipFile::StatTarget ZipFile::StatTarget::named(const std::string_view path) {
   t.hash = HashUtils::fnvHash64(path.data(), path.size());
   t.len = static_cast<uint16_t>(path.size());
   return t;
+}
+
+std::optional<ZipFile::StatTarget> ZipFile::StatTarget::unescaped(const std::string_view entry) {
+  if (entry.find('%') == std::string_view::npos) return std::nullopt;  // nearly every name
+  StatTarget t = named({});
+  bool any = false;
+  const char* const end = entry.data() + entry.size();
+  for (const char* p = entry.data(); p != end; ++t.len) {
+    const int byte = escapedByte(p, end);
+    const char c = byte >= 0 ? static_cast<char>(byte) : *p;
+    t.hash = HashUtils::fnvHash64(&c, 1, t.hash);
+    p += byte >= 0 ? 3 : 1;
+    any |= byte >= 0;
+  }
+  return any ? std::optional(t) : std::nullopt;
 }
 
 bool ZipFile::KnownEntries::add(const std::string_view name, const FileStatSlim& stat) {
@@ -526,6 +591,26 @@ const ZipFile::StatTarget* ZipFile::StatTarget::find(const StatTarget* const beg
   const StatTarget key = named(path);
   const StatTarget* const it = std::lower_bound(begin, end, key, before);
   return it != end && it->hash == key.hash && it->len == key.len ? it : nullptr;
+}
+
+bool ZipFile::isEscapedName(const std::string_view entry, const std::string_view path) {
+  return anyEscapesFrom(entry, [&](const size_t from) {
+    return compareNames(NameBytes(entry, from), NameBytes(path, NO_ESCAPES)) != NameMatch::None;
+  });
+}
+
+ZipFile::NameKey ZipFile::NameKey::of(const std::string_view name, const size_t escapesFrom) {
+  NameBytes bytes(name, escapesFrom);
+  NameKey key{HashUtils::fnvHash64("", 0), 0};
+  uint64_t exact = key.folded;
+  for (int byte = bytes.next(); byte >= 0; byte = bytes.next()) {
+    const char c = static_cast<char>(byte);
+    const char folded = static_cast<char>(std::tolower(byte));
+    exact = HashUtils::fnvHash64(&c, 1, exact);
+    key.folded = HashUtils::fnvHash64(&folded, 1, key.folded);
+  }
+  key.exact = static_cast<uint16_t>(exact ^ exact >> 16 ^ exact >> 32 ^ exact >> 48);
+  return key;
 }
 
 ZipFile::Lookup ZipFile::lookUp(const char* filename, FileStatSlim* fileStat) {
@@ -557,13 +642,17 @@ ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat
 
   // From the cursor (just past the previous match) to the end, then from the start up to the
   // cursor: the entry wanted next is often the one after the last. The first entry that matches
-  // exactly or ignoring case wins.
-  const uint32_t startPos = lastCentralDirPosValid ? lastCentralDirPos : zipDetails.centralDirOffset;
+  // exactly or ignoring case wins. Only when none does in the whole directory, and the name can have
+  // escapes, a second walk looks for one that has them in the archive (isEscapedName): a book whose
+  // names are right never pays for it.
+  const bool resume = lastCentralDirPosValid && !hasEncryptedNameTwice();
+  const uint32_t startPos = resume ? lastCentralDirPos : zipDetails.centralDirOffset;
   const LookupWindow window(lookupScratch_);
   serialization::BufferedFileReader in(file, window.data(), window.size());
-  in.seek(startPos);
-  ZIP_SCAN_STAT_WALK();
+  bool whole = true;  // the card gave all of the directory
   bool found = false;
+  bool wrapped = false;
+  bool escaped = false;
 #ifdef BENCH_EXTRACT_PROFILE
   uint32_t scanned = 0;
 #endif
@@ -571,10 +660,13 @@ ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat
 #ifdef BENCH_EXTRACT_PROFILE
     ++scanned;
 #endif
-    const NameMatch m = matchEntryName(r.name, r.nameLen, target);
+    const std::string_view name(r.name, r.nameLen);
+    const NameMatch m =
+        escaped ? (isEscapedName(name, target) ? NameMatch::Escaped : NameMatch::None) : matchEntryName(name, target);
     if (m == NameMatch::None) return true;
-    if (m == NameMatch::IgnoringCase) {
-      LOG_DBG("ZIP", "lookUp: case-insensitive match for %s => %.*s", filename, static_cast<int>(r.nameLen), r.name);
+    if (m != NameMatch::Exact) {
+      LOG_DBG("ZIP", "lookUp: %s match for %s => %.*s", escaped ? "escaped" : "case-insensitive", filename,
+              static_cast<int>(r.nameLen), r.name);
     }
     *fileStat = r.stat;
     lastCentralDirPos = r.next;
@@ -582,11 +674,20 @@ ZipFile::Lookup ZipFile::lookUpOnce(const char* filename, FileStatSlim* fileStat
     found = true;
     return false;
   };
-  bool whole = walkCentralDirectory(in, match);
-  const bool wrapped = !found && startPos != zipDetails.centralDirOffset;
-  if (wrapped) {
-    in.seek(zipDetails.centralDirOffset);
-    whole = walkCentralDirectory(in, match, startPos) && whole;
+  const auto walk = [&] {
+    ZIP_SCAN_STAT_WALK();
+    in.seek(startPos);
+    whole = walkCentralDirectory(in, match);
+    wrapped = !found && startPos != zipDetails.centralDirOffset;
+    if (wrapped) {
+      in.seek(zipDetails.centralDirOffset);
+      whole = walkCentralDirectory(in, match, startPos) && whole;
+    }
+  };
+  walk();
+  if (!found && whole && canBeEscaped(target)) {
+    escaped = true;
+    walk();
   }
 
   if (found) {
@@ -847,18 +948,29 @@ int ZipFile::fillFileStats(StatTarget* const targets, const size_t count, uint8_
   if (!zip || !loadZipDetails()) return 0;
 
   serialization::BufferedFileReader in(file, window, windowBytes);
-  in.seek(zipDetails.centralDirOffset);
-  ZIP_SCAN_STAT_WALK();
   int matched = 0;
-  walkCentralDirectory(in, [&](const CentralDirRecord& r) {
-    matched += forEachTargetNamed(targets, targets + count, r.name, r.nameLen, [&](StatTarget& t) {
-      t.method = r.stat.method;
-      t.compressedSize = r.stat.compressedSize;
-      t.uncompressedSize = r.stat.uncompressedSize;
-      t.localHeaderOffset = r.stat.localHeaderOffset;
+  bool escapes = false;  // in some entry's name
+  // The order of lookUp(): an entry of the very name, else one that has it in escapes. Of two of one name the first.
+  const auto walk = [&](const bool unescape) {
+    ZIP_SCAN_STAT_WALK();
+    in.seek(zipDetails.centralDirOffset);
+    return walkCentralDirectory(in, [&](const CentralDirRecord& r) {
+      const std::string_view name(r.name, r.nameLen);
+      escapes |= name.find('%') != std::string_view::npos;
+      const auto key = unescape ? StatTarget::unescaped(name) : std::optional(StatTarget::named(name));
+      if (!key) return true;
+      forEachTargetNamed(targets, targets + count, *key, [&](StatTarget& t) {
+        if (t.found()) return;
+        t.method = r.stat.method;
+        t.compressedSize = r.stat.compressedSize;
+        t.uncompressedSize = r.stat.uncompressedSize;
+        t.localHeaderOffset = r.stat.localHeaderOffset;
+        ++matched;
+      });
+      return matched < static_cast<int>(count);
     });
-    return matched < static_cast<int>(count);
-  });
+  };
+  if (walk(false) && escapes && matched < static_cast<int>(count)) walk(true);
   if (matched > 0 && g_protectedCount.load(std::memory_order_acquire) != 0) {
     for (StatTarget* t = targets; t != targets + count; ++t) {
       if (!t->found()) continue;

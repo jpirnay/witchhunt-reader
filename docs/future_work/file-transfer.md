@@ -21,18 +21,22 @@ credential stores. The host tools are MicroReader's (USER_GUIDE, "USB Transfer")
 
 **Open, rare.** A power cut in the middle of a rename can leave a folder by two names, which both show its files.
 Deleting one takes that name and leaves the files to the other (`HalStorage::removeFolder()`,
-`scripts/sdfat_patches/0005` and `0006`). Two things are left:
+`scripts/sdfat_patches/0005` and `0006`). Three things are left:
 
 - The name that stays keeps the mark that it has a second one. Deleted later, it goes as a name, too: the space of its
   files stays in use until the card is checked on a computer, and the cache folders of its books stay
   (`FolderWalk::removeTree()` names no file it did not delete).
 - The Dictionary page deletes a dictionary's folder file by file (`DictionaryPage.html`, `deleteTree()`) and does not
   ask for the folder first. By the other name the dictionary is then empty.
+- A WebDAV program that deletes the files one by one and the folder last empties the folder by both names. One that
+  asks for the folder first is served as the web page is. Found by reading the code (`WebDAVHandler::handleDelete()`,
+  which sees single files and not that the folder is to go). Planned for: 2.61.
 
 **Next step.** For the first, look for the other name when a marked folder is to be deleted: an entry with the same
 first cluster. With none, the mark goes and the folder is one like any other. That reads every folder of the card, but
 only after such a cut. For the second, send the folder alone to `/delete` before its files: the answer "folder not
-empty" says that they are its own.
+empty" says that they are its own. For the third, refuse to delete a file inside a folder that has the mark, with an
+answer that names the folder.
 
 ## Deleting full folders over WebDAV, and hidden files from both (matcha-reader #186): decide
 

@@ -57,6 +57,7 @@ class HalFile {
   // A folder's is where its walk goes on, as SdFat's.
   uint32_t position() const;
   bool seekSet(uint32_t position);
+  bool seek(const uint32_t position) { return seekSet(position); }
   // From where it is; as SdFat's, not past the end of a file.
   bool seekCur(int64_t offset) {
     const int64_t to = static_cast<int64_t>(position()) + offset;
@@ -133,10 +134,7 @@ class HalStorage {
     failedFolders.clear();
     entries.clear();
     aliases.clear();
-    failedOpens.clear();
-    failedLookUps.clear();
-    failedListings.clear();
-    failedRemoves.clear();
+    clearFailures();
     made_ = 0;
   }
   // Makes the folders on the way as needed.
@@ -154,10 +152,21 @@ class HalStorage {
   }
   void failOpen(const std::string& path) { failedOpens.insert(key(path)); }
   void failRemove(const std::string& path) { failedRemoves.insert(key(path)); }
-  // The card gives an error where it is asked for `path`: neither there nor not there, and it does not open.
+  // The card gives an error where it is asked for `path`: neither there nor not there (exists() says no), and it does
+  // not open.
   void failLookUp(const std::string& path) {
     failedLookUps.insert(key(path));
     failOpen(path);
+  }
+  // The entry at `path` cannot be renamed, now or once there is one.
+  void failRename(const std::string& path) { failedRenames.insert(key(path)); }
+  // Everything the card refused works from here on.
+  void clearFailures() {
+    failedOpens.clear();
+    failedListings.clear();
+    failedLookUps.clear();
+    failedRemoves.clear();
+    failedRenames.clear();
   }
   // The folder's walk finds nothing more from its entry `from` on (0: the first).
   void failListing(const std::string& path, const size_t from = 0) { failedListings[key(path)] = from; }
@@ -192,7 +201,7 @@ class HalStorage {
     return at;
   }
 
-  bool exists(const char* path) { return find(path).has_value(); }
+  bool exists(const char* path) { return failedLookUps.count(key(path)) == 0 && find(path).has_value(); }
   enum class Found : uint8_t { Yes, No, Unknown };
   Found lookUp(const char* path) {
     if (failedLookUps.count(key(path)) != 0) return Found::Unknown;
@@ -252,7 +261,7 @@ class HalStorage {
     const auto source = find(from);
     const auto parent = find(parentOf(to));
     const std::vector<std::string> names = segments(to);
-    if (!source || !parent || names.empty() || exists(to)) return false;
+    if (!source || !parent || names.empty() || exists(to) || failedRenames.count(*source) != 0) return false;
     const std::string target = join(*parent, names.back());
     std::map<std::string, Entry> moved;
     const std::string prefix = *source + "/";
@@ -336,6 +345,7 @@ class HalStorage {
   std::set<std::string> failedLookUps;           // folded paths lookUp() cannot tell about
   std::set<std::string> failedOpens;             // folded paths whose open() fails
   std::set<std::string> failedRemoves;           // keys of files that remove() leaves there
+  std::set<std::string> failedRenames;           // keys of entries that rename() leaves where they are
   std::map<std::string, size_t> failedListings;  // keys of folders, and the entry whose openNextFile() finds nothing
 
  private:

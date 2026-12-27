@@ -3,6 +3,7 @@
 
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -65,6 +66,9 @@ class ZipFile {
     uint16_t method = 0;
 
     static StatTarget named(std::string_view path);
+    // The key of what an entry's name stands for when it has escapes ("das%20Bild.png", see isEscapedName()); none for
+    // a name without any.
+    static std::optional<StatTarget> unescaped(std::string_view entry);
     static bool before(const StatTarget& a, const StatTarget& b) {
       return a.hash < b.hash || (a.hash == b.hash && a.len < b.len);
     }
@@ -73,6 +77,36 @@ class ZipFile {
     bool found() const { return localHeaderOffset != 0; }
     FileStatSlim stat() const { return {method, compressedSize, uncompressedSize, localHeaderOffset}; }
   };
+
+  // How an entry's name fits the path asked for, the better the higher.
+  enum class NameMatch : uint8_t { None, Escaped, IgnoringCase, Exact };
+
+  // From where on "%20" in a name stands for a space: nowhere.
+  static constexpr size_t NO_ESCAPES = std::string_view::npos;
+
+  // A name as lookUp() compares it, for a caller that knows the names it looks for only by a table of these: whoever
+  // tells apart what an entry is has to know it under every name that lookUp() finds it by. `folded` is the same for
+  // two names that match but for their case, `exact` tells whether their case is the same too. Escapes stand for
+  // something from `escapesFrom` on, see anyEscapesFrom().
+  struct NameKey {
+    uint64_t folded = 0;
+    uint16_t exact = 0;
+    static NameKey of(std::string_view name, size_t escapesFrom = NO_ESCAPES);
+  };
+
+  // The places from which on the escapes of an entry's name may count: its start, or behind a folder, because the one
+  // of the package document may be asked for as the archive has it, where the names in it are decoded. Until `visit`
+  // returns true, and then returns true.
+  template <typename Visit>
+  static bool anyEscapesFrom(const std::string_view entry, Visit&& visit) {
+    for (size_t from = 0; entry.find('%', from) != std::string_view::npos;) {
+      if (visit(from)) return true;
+      const size_t slash = entry.find_first_of("/\\", from);
+      if (slash == std::string_view::npos) break;
+      from = slash + 1;
+    }
+    return false;
+  }
 
   // What a lookup by name found out. Unreadable: the card, or the memory, did not let it look, twice over. That says
   // nothing about the archive, so nobody keeps an answer made from it.
@@ -158,6 +192,9 @@ class ZipFile {
     virtual ~Protection() = default;
     // Whether the entry whose local header sits at `localHeaderOffset` is encrypted, and how.
     virtual bool find(uint32_t localHeaderOffset, EncryptedEntry* out) = 0;
+    // Whether the archive has the name of an encrypted entry twice. find() knows the first one of them only, so every
+    // lookup has to come to that one.
+    virtual bool hasNameTwice() const { return false; }
     // Copies the content key to `out` and returns its length: 16 (AES-128) or 32 (AES-256).
     virtual size_t key(uint8_t out[32]) const = 0;
     virtual const CipherOps& cipher() const = 0;
@@ -188,6 +225,7 @@ class ZipFile {
   bool loadZipDetails() { return findDirectory() == Lookup::Found; }
   Lookup findDirectory();  // the end record, into zipDetails; NotThere: this is no ZIP archive
   Lookup lookUpOnce(const char* filename, FileStatSlim* fileStat);
+  bool hasEncryptedNameTwice() const;  // Protection::hasNameTwice() of this archive's; false without one
   // Turns the central-directory stat of an entry of a registered protected archive into the one
   // callers see (METHOD_ENCRYPTED). A no-op while no archive is registered.
   void applyProtection(FileStatSlim* stat) const;
@@ -219,15 +257,18 @@ class ZipFile {
 
  public:
   // Look up a single entry's stat by scanning the central directory sequentially, from just past
-  // the previous match (wrapping once), through a read window: 4 KB from the lookup scratch when
-  // it has room, else 1 KB of heap, else straight from the file. Names compare in place (slashes
-  // normalised, case ignored as a fallback); nothing is allocated per entry. A look the card did not
-  // answer is made once more.
+  // the previous match (wrapping once; from the start when Protection::hasNameTwice()), through a read window: 4 KB
+  // from the lookup scratch when it has room, else 1 KB of heap, else straight from the file. Names compare in place
+  // (slashes normalised, case ignored as a fallback); nothing is allocated per entry. When no entry has that name, one
+  // that has it with escapes is found (isEscapedName). A look the card did not answer is made once more.
   Lookup lookUp(const char* filename, FileStatSlim* fileStat);
   // For a caller that keeps nothing of a "no": lookUp() == Found.
   bool loadFileStatSlim(const char* filename, FileStatSlim* fileStat) {
     return lookUp(filename, fileStat) == Lookup::Found;
   }
+  // Whether an entry's name is `path` written with escapes: "das%20Bild.png" for "das Bild.png", case ignored. By the
+  // standard a name has none in the archive, only in the addresses of the book, but some books have them in both.
+  static bool isEscapedName(std::string_view entry, std::string_view path);
   // A region lookups by name may take their window from, a block at a time, released before
   // they return. For a caller holding a lent region (first-open indexing); null by default.
   void setLookupScratch(BuildArena* scratch) { lookupScratch_ = scratch; }
@@ -264,7 +305,8 @@ class ZipFile {
   // StatTarget::before; a caller with more names than it has table for walks once per table-full.
   // The walk reads through `window` (null: straight from the file, a dozen card calls per entry),
   // which the caller owns so that several walks share one. Returns the number of targets matched;
-  // the walk stops once that reaches `count`.
+  // the walk stops once that reaches `count`. Those not matched are looked for once more among the names
+  // with escapes, if there are any (isEscapedName).
   int fillFileStats(StatTarget* targets, size_t count, uint8_t* window, size_t windowBytes);
   // Due to the memory required to run each of these, it is recommended to not preopen the zip file for multiple
   // These functions will open and close the zip as needed

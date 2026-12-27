@@ -43,7 +43,8 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   // The same for a build that has not come to that page, whose number is of the layout before, as the count is: until
   // then the section is on page 0.
   if (!section || section->hasActiveBuild()) {
-    if (const auto kept = navTarget.placeKept(currentSpineIndex)) {
+    if (auto kept = navTarget.placeKept(currentSpineIndex)) {
+      kept->pagesEndEarly = bookGoesOn_ && currentSpineIndex + 1 == epub->getSpineItemsCount();
       LOG_DBG("ERS", "Sync during a relayout: page %d/%d of spine %d kept from before it, text %s", kept->page,
               kept->pageCount, currentSpineIndex, kept->text ? "known" : "not known");
       return *kept;
@@ -54,8 +55,10 @@ EpubReaderActivity::SyncPlace EpubReaderActivity::placeForSync() const {
   // near the chapter's end. Its tables come with its end, and under a page laid out alone they are of the layout
   // before.
   const bool tablesFit = !section->hasActiveBuild() && !sectionStale();
-  return SyncPlace::of(section->currentPage, section->estimatedTotalPages(),
-                       tablesFit ? std::nullopt : readingOffset());
+  auto place =
+      SyncPlace::of(section->currentPage, section->estimatedTotalPages(), tablesFit ? std::nullopt : readingOffset());
+  place.pagesEndEarly = section->endsBeforeItsText();
+  return place;
 }
 
 void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const SyncPositionOverride* positionOverride,
@@ -116,6 +119,7 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
   sync.visibleOffsetAtNextPage = UINT32_MAX;
   sync.hasVisibleOffset = false;
   sync.savedPlaceUnread = !positionOverride && savedPlaceAwaited();
+  sync.pagesEndEarly = place.pagesEndEarly;
   if (place.text) {
     // Not from the section's tables: they are of another layout than the page, or not there yet. Its end is not known,
     // so only its first character is the same place to a comparison.

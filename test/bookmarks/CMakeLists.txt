@@ -1,6 +1,8 @@
 add_executable(BookmarksTest
   BookmarksTest.cpp
   ${REPO_ROOT}/src/BookmarkEdit.cpp
+  ${REPO_ROOT}/src/BookmarkFile.cpp
+  ${REPO_ROOT}/src/BookmarkStore.cpp
   ${REPO_ROOT}/src/GlobalBookmarkIndex.cpp
   ${REPO_ROOT}/lib/FsHelpers/FileReplace.cpp
 )
@@ -12,6 +14,7 @@ target_include_directories(BookmarksTest PRIVATE
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
+  ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/test/shims
   # esp_heap_caps.h with a settable largest block.
   ${REPO_ROOT}/test/epub_pipeline

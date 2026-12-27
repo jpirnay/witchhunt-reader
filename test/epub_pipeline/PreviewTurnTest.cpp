@@ -246,12 +246,15 @@ class PreviewTurn : public ::testing::Test {
   struct Walked {
     int books = 0;
     int pages = 0;
-    int onByElement = 0;    // turns on that looked for the page's last element
-    int backByElement = 0;  // and back for its first
-    int whileBuilding = 0;  // turns answered by a build that had not come to its end
+    int onByElement = 0;             // turns on that looked for the page's last element
+    int backByElement = 0;           // and back for its first
+    int whileBuilding = 0;           // turns answered by a build that had not come to its end
+    std::vector<std::string> again;  // turns on to a page with nothing new
   };
   void walk(const std::string& body, const std::vector<SyntheticFile>& files, const Section::BuildParams& before,
             const Section::BuildParams& after, Walked& out);
+  void walkPages(const std::string& body, const std::vector<SyntheticFile>& files, const Section::BuildParams& before,
+                 const Section::BuildParams& after, Walked& out);
 
   fs::path work_;
   int books_ = 0;
@@ -436,6 +439,58 @@ void PreviewTurn::walk(const std::string& body, const std::vector<SyntheticFile>
     if (!turn.whileBuilding) continue;
     out.whileBuilding++;
     EXPECT_EQ(turn.landed, turn.whileBuilding) << turn.from << " while the chapter is laid out";
+  }
+}
+
+// Every page of the chapter laid out as `before`, turned off into the chapter laid out as `after`, on and back
+// (EpubNavigationTarget::turnOffPage).
+void PreviewTurn::walkPages(const std::string& body, const std::vector<SyntheticFile>& files,
+                            const Section::BuildParams& before, const Section::BuildParams& after, Walked& out) {
+  ASSERT_NO_FATAL_FAILURE(open(body, files, after));
+  out.books++;
+  const auto startsOf = [](Section& section) {
+    std::vector<size_t> starts = {0};
+    for (int n = 0; n < section.pageCount; ++n) {
+      const auto page = pageOf(section, n);
+      starts.push_back(starts.back() + (page ? tokensOf(*page).size() : 0));
+    }
+    return starts;
+  };
+  const std::vector<size_t> starts = startsOf(*chapter_);
+  Section old(epub_, 0, renderer_);
+  ASSERT_TRUE(old.createSectionFile(before, {}, /*skipEviction=*/true) && old.loadSectionFile(before));
+  const std::vector<size_t> oldStarts = startsOf(old);
+  ASSERT_EQ(starts.back(), oldStarts.back()) << "both layouts hold the chapter";
+
+  for (int n = 0; n < old.pageCount; ++n) {
+    const std::string left = "page " + std::to_string(n) + " [" + textOf(old, n) + "]";
+    SCOPED_TRACE(left);
+    out.pages++;
+    for (const bool on : {true, false}) {
+      old.currentPage = n;
+      const auto target = EpubNavigationTarget::turnOffPage(old, 0, on);
+      EXPECT_EQ(old.currentPage, n);
+      if (on ? n + 1 == old.pageCount : n == 0) {
+        EXPECT_FALSE(target) << "leaves the chapter";
+        continue;
+      }
+      ASSERT_TRUE(target);
+      (on ? out.onByElement : out.backByElement) += target->turn != EpubNavigationTarget::Turn::None;
+      target->resolveInto(*chapter_, 0);
+      const int landed = chapter_->currentPage;
+      const std::string way = std::string(on ? "on" : "back") + " to [" + textOf(*chapter_, landed) + "]";
+      if (on) {
+        EXPECT_LE(starts[landed], oldStarts[n + 1]) << way << " passes something over";
+        EXPECT_GT(starts[landed + 1], oldStarts[n]) << way << " goes back";
+        if (starts[landed + 1] <= oldStarts[n + 1]) {
+          EXPECT_NE(target->turn, EpubNavigationTarget::Turn::None) << way << " shows nothing new, though it is text";
+          out.again.push_back(left + " " + way);
+        }
+      } else {
+        EXPECT_GE(starts[landed + 1], oldStarts[n]) << way << " passes something over";
+        EXPECT_LE(starts[landed], oldStarts[n + 1]) << way << " goes on";
+      }
+    }
   }
 }
 
@@ -865,10 +920,17 @@ TEST(PageElementKeys, LooksNoFurtherThanAPageItCannotRead) {
 
 // --- any chapter -------------------------------------------------------------------------------
 
+namespace {
+
+struct AnyChapter {
+  std::string name;
+  std::string body;
+};
+
 // Runs of one to eight lines with something between them, so that it stands at many heights of a page, and at the
 // chapter's start. Left out is what a turn back is known to pass over (docs/design/layout-preview.md): the same picture
 // twice with no text between, and one that starts a line inside a paragraph.
-TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
+std::vector<AnyChapter> anyChapters(std::vector<SyntheticFile>& files) {
   constexpr int kUnits = 8;
   struct Kind {
     const char* name;
@@ -915,14 +977,14 @@ TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
                 words("s" + u + "x", 1, 20) + "</p>";
        }},
   };
-  std::vector<SyntheticFile> files = {png("orn", 100, 60)};
+  files = {png("orn", 100, 60)};
   for (int i = 0; i <= kUnits; ++i) {
     const std::string unit = std::to_string(i);
     for (const char* name : {"a", "b"}) files.push_back(png(name + unit, 100, 96));
     for (const char* name : {"f", "g"}) files.push_back(png(name + unit, 300, 240));
     for (const char* name : {"r", "s", "t"}) files.push_back(png(name + unit, 70, 70));
   }
-  Walked all;
+  std::vector<AnyChapter> chapters;
   for (const Kind& kind : kinds) {
     std::string body = kind.between("0");
     for (int i = 1; i <= kUnits; ++i) {
@@ -930,16 +992,72 @@ TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
       body += lines("l" + unit + "x", 1, i) + kind.between(unit);
     }
     body += lines("e", 1, 3);
+    chapters.push_back({kind.name, std::move(body)});
+  }
+  return chapters;
+}
+
+}  // namespace
+
+TEST_F(PreviewTurn, PassesNothingOverInAnyChapter) {
+  std::vector<SyntheticFile> files;
+  const auto chapters = anyChapters(files);
+  Walked all;
+  for (const AnyChapter& chapter : chapters) {
     for (const bool wider : {false, true}) {
-      SCOPED_TRACE(std::string(kind.name) + (wider ? ", laid out wider" : ", laid out narrower"));
+      SCOPED_TRACE(chapter.name + (wider ? ", laid out wider" : ", laid out narrower"));
       const Section::BuildParams wide = params();
       const Section::BuildParams narrow = params(260, 110);
-      ASSERT_NO_FATAL_FAILURE(walk(body, files, wider ? narrow : wide, wider ? wide : narrow, all));
+      ASSERT_NO_FATAL_FAILURE(walk(chapter.body, files, wider ? narrow : wide, wider ? wide : narrow, all));
     }
   }
-  EXPECT_EQ(2 * static_cast<int>(std::size(kinds)), all.books);
+  EXPECT_EQ(2 * static_cast<int>(chapters.size()), all.books);
   EXPECT_GT(all.pages, 200);
   EXPECT_GT(all.onByElement, 30);
   EXPECT_GT(all.backByElement, 50);
   EXPECT_GT(all.whileBuilding, 200);
+}
+
+// The same for a turn off a page of the chapter laid out whole, into another layout of it: what a second try has made
+// behind the page (SecondTry). That one differs by what the first had no memory for; two layouts of other widths differ
+// at every page.
+TEST_F(PreviewTurn, FromOneLayoutIntoAnotherPassesNothingOver) {
+  std::vector<SyntheticFile> files;
+  const auto chapters = anyChapters(files);
+  Walked all;
+  for (const AnyChapter& chapter : chapters) {
+    for (const bool wider : {false, true}) {
+      SCOPED_TRACE(chapter.name + (wider ? ", laid out wider" : ", laid out narrower"));
+      const Section::BuildParams wide = params();
+      const Section::BuildParams narrow = params(260, 110);
+      ASSERT_NO_FATAL_FAILURE(walkPages(chapter.body, files, wider ? narrow : wide, wider ? wide : narrow, all));
+    }
+  }
+  EXPECT_EQ(2 * static_cast<int>(chapters.size()), all.books);
+  EXPECT_GT(all.pages, 200);
+  EXPECT_GT(all.onByElement, 30);
+  EXPECT_GT(all.backByElement, 50);
+}
+
+// The page ends with text and a picture comes next, which has no place in the text of its own. The last line is broken
+// otherwise in the other layout, so it is not found there; the page it is on ends with text too, and all of it was
+// read.
+TEST_F(PreviewTurn, FromTextIntoAnotherLayoutGoesStraightToThePicture) {
+  std::vector<SyntheticFile> files;
+  std::string body;
+  for (int i = 1; i <= 6; ++i) {
+    const std::string unit = std::to_string(i);
+    files.push_back(png("f" + unit, 300, 240));
+    body += "<p>" + words("word" + unit + "x", 1, 11 + 7 * i) + "</p>" + picture("f" + unit);
+  }
+  body += "<p>" + words("end", 1, 20) + "</p>";
+  for (const bool wider : {false, true}) {
+    SCOPED_TRACE(wider ? "laid out wider" : "laid out narrower");
+    Walked all;
+    const Section::BuildParams wide = params();
+    const Section::BuildParams narrow = params(260, 110);
+    ASSERT_NO_FATAL_FAILURE(walkPages(body, files, wider ? narrow : wide, wider ? wide : narrow, all));
+    EXPECT_GE(all.onByElement, 6);
+    EXPECT_TRUE(all.again.empty()) << ::testing::PrintToString(all.again);
+  }
 }

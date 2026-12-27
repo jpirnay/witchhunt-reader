@@ -144,30 +144,37 @@ uint8_t File::slotsOnCard() {
   return static_cast<uint8_t>(std::min<size_t>((size - kSlotsOffset) / kSlotSize, kSlotCount));
 }
 
-bool File::readSlot(const uint8_t slot, RecentBook& out) {
-  if (slot >= slotsOnCard()) return false;
+File::Slot File::loadSlot(const uint8_t slot, RecentBook& out) {
+  if (slot >= slotsOnCard()) return Slot::Damaged;
+  // A read that ends early is a file cut short; one the card fails is less than none.
+  const auto take = [&](void* const into, const size_t size) {
+    const int got = file_.read(into, size);
+    return got < 0 ? Slot::Unread : got == static_cast<int>(size) ? Slot::Whole : Slot::Damaged;
+  };
   uint8_t head[kRecordHead];
-  if (!file_.seek(slotOffset(slot)) || file_.read(head, sizeof(head)) != static_cast<int>(sizeof(head)) ||
-      head[0] != kRecordVersion) {
-    return false;
-  }
+  if (!file_.seek(slotOffset(slot))) return Slot::Unread;
+  if (const Slot got = take(head, sizeof(head)); got != Slot::Whole) return got;
+  if (head[0] != kRecordVersion) return Slot::Damaged;
   constexpr size_t kMax[5] = {kPathMax, kTitleMax, kAuthorMax, kSeriesMax, kCoverMax};
   std::string* const fields[5] = {&out.path, &out.title, &out.author, &out.series, &out.coverBmpPath};
   uint16_t lengths[5];
   for (int f = 0; f < 5; ++f) {
     lengths[f] = get16(head + 5 + 2 * f);
-    if (lengths[f] > kMax[f]) return false;
+    if (lengths[f] > kMax[f]) return Slot::Damaged;
   }
   uint32_t crc = FsHelpers::crc32(head, sizeof(head));
   for (int f = 0; f < 5; ++f) {
     fields[f]->resize(lengths[f]);
-    if (lengths[f] > 0 && file_.read(&(*fields[f])[0], lengths[f]) != static_cast<int>(lengths[f])) return false;
+    if (lengths[f] > 0) {
+      if (const Slot got = take(&(*fields[f])[0], lengths[f]); got != Slot::Whole) return got;
+    }
     crc = FsHelpers::crc32(fields[f]->data(), lengths[f], crc);
   }
   uint8_t stored[4];
-  if (file_.read(stored, sizeof(stored)) != static_cast<int>(sizeof(stored)) || get32(stored) != crc) return false;
+  if (const Slot got = take(stored, sizeof(stored)); got != Slot::Whole) return got;
+  if (get32(stored) != crc) return Slot::Damaged;
   out.metadataStamp = get32(head + 1);
-  return true;
+  return Slot::Whole;
 }
 
 bool File::writeSlot(const uint8_t slot, const RecentBook& book) {

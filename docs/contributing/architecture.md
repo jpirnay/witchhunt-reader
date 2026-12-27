@@ -189,6 +189,7 @@ Typical persisted areas on SD:
   library/library.bin           (the Library's book index, for the New and Authors tabs)
   recent-books.bin
   global_bookmarks.bin
+  bookmarks-due.bin             (while a book with changed bookmarks is open)
   flash-area.img                (PSRAM-backed FlashArea image on stock-table S3 boards)
   autosync.json
   settings.json

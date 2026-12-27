@@ -10,6 +10,7 @@ add_executable(TtfFontTest
   TtfShapingTest.cpp
   ShippedFamiliesTest.cpp
   ${REPO_ROOT}/lib/EpdFont/SdCardFontRegistry.cpp
+  ${REPO_ROOT}/lib/FsHelpers/FolderReplace.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFamily.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFont.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfShaping.cpp
@@ -57,6 +58,7 @@ target_include_directories(TtfFontTest PRIVATE
   ${REPO_ROOT}/lib/EpdFont
   ${REPO_ROOT}/lib/EpdFont/ttf
   ${REPO_ROOT}/freeink-sdk/libs/font/FreeInkOpenType/include
+  ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/Logging
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Utf8

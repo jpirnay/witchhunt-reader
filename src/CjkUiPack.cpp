@@ -13,6 +13,8 @@
 #include <cstring>
 #include <memory>
 
+#include "FontInstaller.h"
+
 namespace {
 
 using cjk_ui_pack::Region;
@@ -41,7 +43,11 @@ bool installed(const Region region) {
   if (slot.installed < 0) {
     char path[96];
     pathFor(region, path, sizeof(path));
-    slot.installed = Storage.exists(path) ? 1 : 0;
+    // Opened by its path, not through the font list, which would put back a pack that a cut update set aside.
+    const bool there =
+        Storage.exists(path) ||
+        (FontInstaller::recoverFamily(cjk_ui_pack::PACKS[static_cast<size_t>(region)].family) && Storage.exists(path));
+    slot.installed = there ? 1 : 0;
   }
   return slot.installed == 1;
 }

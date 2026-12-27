@@ -1,6 +1,7 @@
 #include "ReadingSessionTracker.h"
 
 #include <Arduino.h>  // millis()
+#include <FailedSaves.h>
 #include <HalClock.h>
 #include <Logging.h>
 
@@ -92,6 +93,7 @@ void ReadingSessionTracker::markFinished() {
   if (result != ReadingStatsStore::WriteResult::Done) {
     LOG_ERR("RST", "markFinished not recorded (%u) doc=%s wall=%lld", static_cast<unsigned>(result), docId.c_str(),
             (long long)walltime);
+    if (result == ReadingStatsStore::WriteResult::Failed) FailedSaves::note();
   }
   LOG_DBG("RST", "Marked finished doc=%s wall=%lld", docId.c_str(), (long long)walltime);
 }
@@ -124,6 +126,7 @@ void ReadingSessionTracker::end() {
     if (result != ReadingStatsStore::WriteResult::Done) {
       LOG_ERR("RST", "Session not recorded (%u) doc=%s secs=%u pages=%u wall=%lld", static_cast<unsigned>(result),
               docId.c_str(), seconds, pagesTurnedThisSession, (long long)walltime);
+      if (result == ReadingStatsStore::WriteResult::Failed) FailedSaves::note();
     }
   }
 

@@ -245,6 +245,7 @@ The list opens on the chapter you are reading. Sections are indented under their
 - **Every book's bookmarks:** **Bookmarks** on the Home screen lists them all, under each book's title, by chapter and page or by name. **Confirm** opens the book at the page; renaming and deleting work as in the book.
 - **A bookmark stays with its text.** In an EPUB, TXT or Markdown book, a bookmark remembers the text the page starts with. After you change the font, the size, the margins or the spacing, it moves to the page that now holds that text, a moment after the chapter is shown, and the jump from either list lands there too. A page number the Home screen's list shows is updated once you have read in that chapter.
 - **Clearing a book's cache** keeps its bookmarks when you answer **Keep** (see **Clear Reading Cache** under **[System Settings](settings.md#maintenance--reading-stats)**).
+- **"Some bookmarks could not be read"** means that the book's bookmark file on the SD card is damaged. The bookmarks before the damage stay. The damaged file is kept beside the new one in the book's folder under `/.crosspoint`, as `bookmarks.bin.unread`.
 
 ---
 

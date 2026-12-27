@@ -13,6 +13,8 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 class HalFile {
  public:
@@ -20,6 +22,19 @@ class HalFile {
   HalFile(bool open, bool folder, std::string* data = nullptr, long writeBudget = -1)
       : open_(open), folder_(folder), data_(data), writeBudget_(writeBudget) {}
   bool isDirectory() const { return folder_; }
+  // A folder's walk.
+  HalFile openNextFile() {
+    if (next_ >= children_.size()) return HalFile();
+    HalFile child(true, children_[next_].second);
+    child.name_ = children_[next_++].first;
+    return child;
+  }
+  size_t getName(char* name, const size_t size) const {
+    if (name_.empty() || name_.size() >= size) return 0;
+    memcpy(name, name_.c_str(), name_.size() + 1);
+    return name_.size();
+  }
+  bool listingCut() const { return false; }
   bool close() {
     open_ = false;
     return true;
@@ -40,6 +55,7 @@ class HalFile {
   }
   size_t write(const uint8_t* buffer, const size_t bytes) {
     if (data_ == nullptr) return 0;
+    const AtWork growing;
     size_t put = mayChange() ? bytes : 0;
     if (put != 0 && !mayChange()) put = bytes / 2;
     if (writeBudget_ >= 0) put = std::min(put, static_cast<size_t>(writeBudget_));
@@ -50,12 +66,14 @@ class HalFile {
   }
   int available() const { return data_ == nullptr ? 0 : static_cast<int>(data_->size() - position_); }
   size_t fileSize() const { return data_ == nullptr ? 0 : data_->size(); }
+  size_t size() const { return fileSize(); }
   size_t position() const { return position_; }
   bool seekSet(const size_t position) {
     if (data_ == nullptr || position > data_->size()) return false;
     position_ = position;
     return true;
   }
+  bool seek(const size_t position) { return seekSet(position); }
   bool seekCur(const int64_t offset) { return seekSet(static_cast<size_t>(static_cast<int64_t>(position_) + offset)); }
 
   // read() calls on every file, for a test that counts how a file is read.
@@ -76,9 +94,20 @@ class HalFile {
   // So many of them, then the card reads again.
   static inline size_t failReadsAtMost = SIZE_MAX;
 
+  // Memory is being taken for what the card holds, for a test that watches what the code under test asks for.
+  static inline int atWork = 0;
+  struct AtWork {
+    AtWork() { ++atWork; }
+    ~AtWork() { --atWork; }
+  };
+
  private:
+  friend class HalStorage;
   bool open_ = false;
   bool folder_ = false;
+  std::string name_;                                    // set for one from openNextFile()
+  std::vector<std::pair<std::string, bool>> children_;  // of a folder: name, and whether it is one
+  size_t next_ = 0;
   std::string* data_ = nullptr;
   size_t position_ = 0;
   long writeBudget_ = -1;  // bytes a write may still put down; -1: as many as it likes
@@ -117,7 +146,10 @@ class HalStorage {
     writeBudget = -1;
     freeBytes = 0;
   }
-  void put(const std::string& path, const std::string& content) { entries[key(path)] = {path, content, false}; }
+  void put(const std::string& path, const std::string& content) {
+    const HalFile::AtWork writing;
+    entries[key(path)] = {path, content, false};
+  }
   void putFolder(const std::string& path) { entries[key(path)] = {path, "", true}; }
   // Content of the file at `path`, however it is spelled; "<none>" when there is none.
   std::string content(const std::string& path) const {
@@ -146,7 +178,14 @@ class HalStorage {
       return atItsEnd;
     }
     const auto it = entries.find(key(path));
-    return it == entries.end() ? HalFile() : HalFile(true, it->second.folder);
+    if (it == entries.end()) return HalFile();
+    HalFile file(true, it->second.folder);
+    const std::string prefix = key(path) + "/";
+    for (auto in = entries.lower_bound(prefix); in != entries.end() && in->first.rfind(prefix, 0) == 0; ++in) {
+      if (in->first.find('/', prefix.size()) != std::string::npos) continue;
+      file.children_.emplace_back(in->second.name.substr(in->second.name.rfind('/') + 1), in->second.folder);
+    }
+    return file;
   }
   bool openFileForRead(const char*, const char* path, HalFile& file) {
     const auto it = entries.find(key(path));
@@ -160,6 +199,7 @@ class HalStorage {
   // Truncates, as the real one does.
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
     if (!HalFile::mayChange()) return false;
+    const HalFile::AtWork making;
     Entry& entry = entries[key(path)];
     entry = {path, "", false};
     file = HalFile(true, false, &entry.content, writeBudget);
@@ -179,10 +219,19 @@ class HalStorage {
     if (failRenameFrom.count(key(from)) != 0 || failRenameTo.count(to) != 0) return false;
     const auto it = entries.find(key(from));
     if (it == entries.end() || entries.count(key(to)) != 0 || !HalFile::mayChange()) return false;
+    const HalFile::AtWork moving;
     Entry moved = it->second;
     moved.name = to;
     entries.erase(it);
     entries[key(to)] = moved;
+    // What a folder holds goes with it.
+    const std::string prefix = key(from) + "/";
+    for (auto in = entries.lower_bound(prefix); in != entries.end() && in->first.rfind(prefix, 0) == 0;) {
+      Entry inside = in->second;
+      inside.name = to + inside.name.substr(prefix.size() - 1);
+      in = entries.erase(in);
+      entries[key(inside.name)] = inside;
+    }
     return true;
   }
   bool areSameFile(const char* first, const char* second, bool& same) {

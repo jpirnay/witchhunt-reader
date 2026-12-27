@@ -1272,12 +1272,12 @@ class ChapterHtmlSlimParser final : public Print {
   // The markup has an error and no more of it is read (endAtParseError). Not streamFailed, after which nothing is laid
   // out: the text before the error is the chapter's.
   bool parseError_ = false;
-  bool stoppedForHeap_ = false;  // see stoppedForHeap()
   // Set when the heap gate refused an image-header read, or an image was dropped because its page element could not be
   // had (see imageHeaderDegraded(), noteImageDroppedForHeap()).
   bool imageHeaderSkippedForHeap = false;
-  // Set when the heap, not the book, chose a table's layout: a row demoted to paragraphs (degradeRow), a grid cut in
-  // two or left without its repeated header, columns not measured. The pages are usable. See tableRowDegraded().
+  // Set when the heap or the card, not the book, chose a table's layout: a row demoted to paragraphs (degradeRow), a
+  // grid cut in two or left without its repeated header, columns not measured or, after a card error, only by the rows
+  // before it. The pages are usable. See tableRowDegraded().
   bool tableRowDegradedAny_ = false;
   // Set by any ParsedText of this parse that laid a shaped-script run out unshaped. See shapingDegraded().
   bool shapingDegradedAny_ = false;
@@ -2007,9 +2007,13 @@ class ChapterHtmlSlimParser final : public Print {
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }
-  // True when the parse stopped because the heap refused it something: with more memory it gets further. False for a
-  // stop that comes at the same place every time (broken markup, a chapter past the page limit).
-  [[nodiscard]] bool stoppedForHeap() const { return stoppedForHeap_; }
+  // The parse stopped where another build need not: the heap refused it something, the card did not read on, or what an
+  // arena build keeps in its block was in the way, which a build on the heap does not have. False for the stops that
+  // come at the same place every time, and they are the ones named here: an error in the markup (parseError_) and the
+  // page limit. Any other counts as one that may pass, or a chapter that can be had whole stays cut for good.
+  [[nodiscard]] bool anotherBuildCanGoOn() const {
+    return streamFailed && (capOverflowFlags_ & kCapPagesPerSection) == 0;
+  }
   // True when at least one image was dropped to alt text because the heap gate refused its
   // header read, or dropped because the heap could not hold its page element — a transient
   // condition, unlike an unreadable or unsupported image. The pages are usable but incomplete,
@@ -2017,7 +2021,8 @@ class ChapterHtmlSlimParser final : public Print {
   // noteImageDroppedForHeap().
   [[nodiscard]] bool imageHeaderDegraded() const { return imageHeaderSkippedForHeap; }
   // True when for want of memory at least one table row was emitted as paragraphs instead of a grid, or a table was
-  // cut in two, went on without its repeated header or has columns that were not measured. Latched into
+  // cut in two, went on without its repeated header or has columns that were not measured, or when a card error left
+  // columns measured by a part of their rows. Latched into
   // the section status byte so the reader can rebuild the chapter once when memory allows, instead of keeping the
   // demoted layout for good (memory audit 2026-09, F3/R3).
   [[nodiscard]] bool tableRowDegraded() const { return tableRowDegradedAny_; }
@@ -2055,6 +2060,11 @@ class ChapterHtmlSlimParser final : public Print {
   // instead of waiting for the whole build (device run 14: 7.6 s behind the popup for a heading page that existed after
   // 50 ms).
   bool lookupAnchorInActiveBuild(const std::string& id, uint16_t& page);
+  // Whether the chapter will have `page`: it is laid out, or something stands on it. One that has only begun goes when
+  // nothing follows, though an id can be recorded there by then (addMark).
+  [[nodiscard]] bool hasPage(const int page) const {
+    return page < completedPageCount || (currentPage && !currentPage->elements.empty());
+  }
   // Before the parse: where it keeps the start of each TOC anchor, one for each in the pool, all kNoTocStart: the place
   // in the chapter's text (PlaceMark::offset), or the page behind kTocStartIsPage.
   static constexpr uint32_t kNoTocStart = UINT32_MAX;

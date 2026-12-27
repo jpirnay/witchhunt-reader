@@ -206,6 +206,8 @@ class HalFile : public Print {
   // Counts down with each read, whatever the file. The read that brings it to 0 fails, and only that one, so a test can
   // fail every read of a pass in turn. -1 turns it off, and it is -1 again after that read.
   static inline long failReadIn = -1;
+  // How many reads in a row fail from there.
+  static inline int failReadInTimes = 1;
   // The same for seeks: every seek to exactly this offset fails, seeks elsewhere do not -- a card
   // error inside the file, where SdFat's seekSet fails when the FAT read of its cluster-chain walk
   // does. -1 turns it off.
@@ -264,7 +266,9 @@ class HalFile : public Print {
     if (!fp_) return -1;
     if (unreadableFrom_ >= 0 && static_cast<long>(position() + n) > unreadableFrom_) return -1;
     if (failReadIn > 0 && --failReadIn == 0) {
-      failReadIn = -1;
+      const bool another = --failReadInTimes > 0;
+      failReadIn = another ? 1 : -1;
+      if (!another) failReadInTimes = 1;
       return -1;
     }
     if (failReadsFrom >= 0 && ftell(fp_) >= failReadsFrom) return -1;

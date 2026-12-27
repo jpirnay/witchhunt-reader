@@ -24,6 +24,7 @@ struct SyncLocalPosition {
   uint32_t visibleOffsetAtNextPage = UINT32_MAX;
   bool hasVisibleOffset = false;
   bool savedPlaceUnread = false;
+  bool pagesEndEarly = false;
 };
 
 /**
@@ -66,6 +67,7 @@ class KOReaderSyncActivity final : public Activity {
         localVisibleOffsetAtNextPage(local.visibleOffsetAtNextPage),
         hasLocalVisibleOffset(local.hasVisibleOffset),
         savedPlaceUnread(local.savedPlaceUnread),
+        pagesEndEarly(local.pagesEndEarly),
         syncIntent(syncIntent),
         remoteProgress{},
         remotePosition{},
@@ -111,6 +113,7 @@ class KOReaderSyncActivity final : public Activity {
   uint32_t localVisibleOffsetAtNextPage;
   bool hasLocalVisibleOffset;
   bool savedPlaceUnread;
+  bool pagesEndEarly;
   KOReaderSyncIntentState syncIntent = KOReaderSyncIntentState::COMPARE;
   // Known once the Epub was loaded for local mapping; 0 until then. Lets a fetched record's
   // DocFragment be range-checked after the Epub has been released for TLS.

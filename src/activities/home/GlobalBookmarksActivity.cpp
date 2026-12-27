@@ -12,6 +12,7 @@
 
 #include "../ActivityManager.h"
 #include "BookmarkEdit.h"
+#include "BookmarkFile.h"
 #include "BookmarkLabel.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -167,7 +168,7 @@ void GlobalBookmarksActivity::openSelected() {
 
   if (Storage.lookUp(path.c_str()) == HalStorage::Found::No) {
     LOG_ERR("GBA", "Source file missing, reconciling: %s", path.c_str());
-    changeIndex(GLOBAL_BOOKMARKS.prepare(selected->book, {}));
+    changeIndex(GLOBAL_BOOKMARKS.prepareRemoval(path));
     requestUpdate();
     return;
   }
@@ -231,7 +232,7 @@ void GlobalBookmarksActivity::renameSelected() {
   }
 
   startActivityForResult(std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_RENAME), initial,
-                                                                 BookmarkStore::MAX_NAME_LENGTH, InputType::Text),
+                                                                 bookmark_file::kMaxNameBytes, InputType::Text),
                          [this, selected = std::move(*selected)](const ActivityResult& result) {
                            if (!result.isCancelled) {
                              const auto& kr = std::get<KeyboardResult>(result.data);

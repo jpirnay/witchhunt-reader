@@ -80,7 +80,9 @@ And the sheet with the two bars hides most of the page it changes. On the Murphy
    after it. It comes right after the last element of the page on screen, so the turn looks for that one on the
    chapter's pages from there on (`EpubNavigationTarget::pageIn()`, `PageElementKey`: a line by its words, a picture by
    its path, a table by its rows), and goes to the page with what follows it. Not found on three pages, or a page not
-   read, it goes to the first of them: lines are read twice, and nothing is passed over. A turn back looks for the first
+   read, it goes to the first of them: lines are read twice, and nothing is passed over. Where that page ends with the
+   chapter's text all of it was read, as when only the last line is broken otherwise, and it goes to the one after. A
+   picture's name that goes on over the page break is told from text by its bracket. A turn back looks for the first
    element of the page on screen in the same way, and goes to the page with what is before it; not found, to the page
    of its first word. A page without text has none, and the page of its offset can be past it: not found, the turn back
    goes to the page of the text before. Such a page starts with an item's marker as a rule, which is like any other, so

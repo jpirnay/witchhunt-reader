@@ -321,7 +321,8 @@ book or the Bluetooth Remote screen is open (`src/BleRadio.cpp`, step 7 of
 - **Code that cannot do without it asks first,** with `reclaimSecondaryBuffer()`, which calls the holder's callback.
   `releaseSecondaryBuffer()` and `reallocSecondaryBuffer()` ask on their own. The reader asks when a section is to be
   built, before it chooses how (Background-C needs the buffer home; without it the X3 built the chapter blocking), and
-  `compileSectionCache()` again for the builds that come another way. First-open indexing in `ReaderActivity`, the
+  `compileSectionCache()` again for the builds that come another way, and `SecondTry::memoryNow()` before the build
+  behind the page. First-open indexing in `ReaderActivity`, the
   Wi-Fi memory trim and `SleepActivity` ask before they check `hasSecondaryBuffer()`. The build, Background-C, the
   release and the realloc are where the X3 experiment (E3 in the plan) had its radio step aside; in its soak every
   build got the block. The indexing, the trim and the sleep screen need it for the same reason and were not part of

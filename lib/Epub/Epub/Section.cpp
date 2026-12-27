@@ -382,10 +382,11 @@ constexpr uint8_t kStatusVertical = 1 << 5;
 //   rebuilds once per spine per session, as for the table-row bit. Also set for a file one of whose pages did not load
 //   (Section::noteUnreadablePage).
 constexpr uint8_t kStatusShapingDegraded = 1 << 6;
-//   kStatusCutForHeap: not complete, because the heap ran out during the parse, or the chapter's text could not be read
-//   to its end (Section::isCutForHeap). The reader
-//   builds the chapter once more, beside this file, and clears the bit here before it does (noteCutTry). A file
-//   cut for another reason has neither this bit nor kStatusParseComplete; so has one written before the bit existed.
+//   kStatusCutForHeap: not complete, because the heap ran out during the parse, the chapter's text could not be read
+//   to its end, or the build stopped for another reason that the next one need not meet (Section::isCutForHeap). The
+//   reader builds the chapter once more, beside this file, and sets kStatusParseComplete here as well before it does:
+//   both bits are a cut chapter that has been tried again (noteCutTry). A file cut for another reason has
+//   neither.
 constexpr uint8_t kStatusCutForHeap = 1 << 7;
 
 // What a build is called while there is a file under its name, until it takes its place (Section::keepBuild). Not a
@@ -417,7 +418,8 @@ struct KeptLayout {
   // unshaped (kStatusShapingDegraded).
   bool withoutNotes = false;
 
-  bool whole() const { return (status & kStatusParseComplete) != 0; }
+  // Both bits are a chapter cut short that has been tried again (noteCutTry).
+  bool whole() const { return (status & (kStatusParseComplete | kStatusCutForHeap)) == kStatusParseComplete; }
   // What memory was short for, as bits. In a layout without the book's style kStatusCssDegraded is no loss: it only
   // says whether the style was tried.
   uint8_t losses(const bool withStyle) const {
@@ -835,10 +837,16 @@ uint32_t Section::calculatePropertyHash(const BuildParams& p) {
   return fnv1a(buffer, offset);
 }
 
-std::string Section::getSectionFilePath(uint32_t propertyHash) const {
+namespace {
+std::string sectionFilePath(const Epub& epub, const int spineIndex, const uint32_t key) {
   char buf[32];
-  snprintf(buf, sizeof(buf), "/%d_%08x.bin", spineIndex, propertyHash);
-  return Epub::spineCacheDir(epub->getCachePath(), spineIndex) + buf;
+  snprintf(buf, sizeof(buf), "/%d_%08x.bin", spineIndex, static_cast<unsigned>(key));
+  return Epub::spineCacheDir(epub.getCachePath(), spineIndex) + buf;
+}
+}  // namespace
+
+std::string Section::getSectionFilePath(uint32_t propertyHash) const {
+  return sectionFilePath(*epub, spineIndex, propertyHash);
 }
 
 // Not named as a variant (evictOldVariants): no layout is ever looked up in it.
@@ -1183,6 +1191,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   forgetPagesWithoutPictures();
   truncatedCache = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1301,8 +1310,10 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
       return refuse();
     }
 
-    truncatedCache = (fileStatus & kStatusParseComplete) == 0;
-    cutForHeap_ = (fileStatus & kStatusCutForHeap) != 0;
+    const bool ranOut = (fileStatus & kStatusCutForHeap) != 0;
+    triedAgain_ = ranOut && (fileStatus & kStatusParseComplete) != 0;
+    cutForHeap_ = ranOut && !triedAgain_;
+    truncatedCache = ranOut || (fileStatus & kStatusParseComplete) == 0;
     imageHeaderDegraded_ = (fileStatus & kStatusImageHeaderDegraded) != 0;
     tableRowDegraded_ = (fileStatus & kStatusTableRowDegraded) != 0;
     shapingDegraded_ = (fileStatus & kStatusShapingDegraded) != 0;
@@ -1351,7 +1362,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   lutFileOffset_ = lutHeld ? 0 : lutOffset;
   // Build TOC boundaries by scanning anchor data from the still-open file,
   // matching only the TOC anchors we need (avoids loading all anchors into memory).
-  buildTocBoundariesFromFile(file);
+  buildTocBoundariesFromFile(file, !truncatedCache);
   findPageLabelMap(file);
 
   // Under the hash the reader asked for, even when the no-CSS fallback answered: these are the
@@ -1385,6 +1396,24 @@ void Section::forgetPagesWithoutPictures() {
   pagesWithoutPicturesNext_ = 0;
 }
 
+Section::Cut Section::cut() const {
+  if (!truncatedCache) return Cut::None;
+  if (cutForHeap_ || triedAgain_) return Cut::Memory;
+  return pageCount >= Page::MAX_PAGES_PER_SECTION ? Cut::PageLimit : Cut::Markup;
+}
+
+bool Section::endsBeforeItsText() const {
+  switch (cut()) {
+    case Cut::Memory:
+    case Cut::PageLimit:
+      return true;
+    case Cut::None:
+    case Cut::Markup:
+      break;
+  }
+  return false;
+}
+
 void Section::dropLayout() {
   forgetPagesWithoutPictures();
   // Only close a handle we actually opened: a Section whose cache is cleared before it ever
@@ -1402,6 +1431,7 @@ void Section::dropLayout() {
   truncatedCache = false;
   embeddedStyleFallback = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -1451,11 +1481,12 @@ void Section::noteStyleTry() {
 
 bool Section::noteCutTry() {
   if (!cutForHeap_ || embeddedStyleFallback) return false;
-  if (!markFile(0, kStatusCutForHeap)) {
+  if (!markFile(kStatusCutForHeap | kStatusParseComplete, 0)) {
     LOG_ERR("SCT", "spine=%d: cannot mark the cut file as tried; not building the chapter again", spineIndex);
     return false;
   }
   cutForHeap_ = false;
+  triedAgain_ = true;
   return true;
 }
 
@@ -1465,6 +1496,37 @@ void Section::noteUnreadablePage() {
   } else {
     LOG_ERR("SCT", "spine=%d: cannot mark the file as one with a page that does not load", spineIndex);
   }
+}
+
+bool Section::takePlace(const Epub& epub, const Held& held) {
+  if (held.spine < 0) return true;
+  if (held.stays) {
+    LOG_ERR("SCT", "spine=%d: the file there is could not be read; the new one does not take its place", held.spine);
+    return false;
+  }
+  if (held.moves) {
+    const std::string path = sectionFilePath(epub, held.spine, held.file);
+    if (!FileReplace::replaceOwn((path + kRebuildSuffix).c_str(), path.c_str())) {
+      LOG_ERR("SCT", "spine=%d: the new file does not take the place of the one there is", held.spine);
+      FileReplace::recover(path.c_str());
+      return false;
+    }
+  }
+  if (held.drops) Storage.remove(sectionFilePath(epub, held.spine, held.other).c_str());
+  return true;
+}
+
+bool Section::beginTry() {
+  if (!cutForHeap_ || embeddedStyleFallback) return true;  // no mark, or one it has already
+  tryMarked_ = noteCutTry();
+  return tryMarked_;
+}
+
+void Section::takeBackTry() {
+  if (!std::exchange(tryMarked_, false)) return;
+  cutForHeap_ = markFile(kStatusCutForHeap, kStatusParseComplete);  // noteCutTry() set the two together
+  triedAgain_ = !cutForHeap_;
+  if (!cutForHeap_) LOG_ERR("SCT", "spine=%d: the cut file stays marked as tried", spineIndex);
 }
 
 void Section::discardBuild() {
@@ -1883,6 +1945,7 @@ void Section::setOwnedBuildRegionBytes(const size_t bytes) { g_ownedBuildRegionB
 Section::Section(const std::shared_ptr<Epub>& epub, const int spineIndex, GfxRenderer& renderer)
     : epub(epub), spineIndex(spineIndex), renderer(renderer) {}
 Section::~Section() {
+  takeBackTry();
   abortSectionBuild();
   if (preview_ != nullptr && !filePath.empty()) {
     if (file) file.close();
@@ -2067,6 +2130,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   cssLowHeapDegraded_ = false;
   footnotePreviewsUnresolved_ = false;
   cutForHeap_ = false;
+  triedAgain_ = false;
   imageHeaderDegraded_ = false;
   tableRowDegraded_ = false;
   shapingDegraded_ = false;
@@ -2788,8 +2852,8 @@ Section::BuildPhaseResult Section::runBuildParse(BuildState& st, const uint32_t 
   if (st.visitor->imageHeaderDegraded()) {
     imageHeaderDegraded_ = true;
   }
-  // Both can go better the next time, a stop in the chapter's own markup cannot.
-  if (st.visitor->stoppedForHeap() || readFailed) {
+  // Both can go better the next time, a stop in the chapter's own markup or at the page limit cannot.
+  if (st.visitor->anotherBuildCanGoOn() || readFailed) {
     cutForHeap_ = true;
   }
   if (st.visitor->tableRowDegraded()) {
@@ -3006,7 +3070,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
 
   // From the anchor map just written: the parser holds none of the ids. The write handle
   // is read/write, so this opens no second handle (see the LUT note below for why that matters).
-  buildTocBoundariesFromFile(file);
+  buildTocBoundariesFromFile(file, parseComplete);
 
   // The last sectors and the file's length go to the card here at the latest.
   if (!file.close()) {
@@ -3085,6 +3149,7 @@ bool Section::keepBuild(const BuildState& st, const uint8_t status) {
   // The chapter in the other of the two layouts, with the book's style or without. The one with it is loaded first: cut
   // short it would hide a longer one without, so of those two only the better is kept.
   std::string styled;  // the file with the style, where this one goes without
+  uint32_t styledKey = 0;
   if (!nothingThere_ && (st.styleLeftOut || (st.params.embeddedStyle && !built.whole()))) {
     uint32_t hash = st.requestedHash;
     if (!st.styleLeftOut) {
@@ -3092,11 +3157,15 @@ bool Section::keepBuild(const BuildState& st, const uint8_t status) {
       noCss.embeddedStyle = false;
       hash = calculatePropertyHash(noCss);
     }
-    std::string other = getSectionFilePath(carriesHeading_ ? carryingHash(hash) : hash);
+    const uint32_t otherKey = carriesHeading_ ? carryingHash(hash) : hash;
+    std::string other = getSectionFilePath(otherKey);
     const auto there = keptLayoutAt(other);
     const bool unread = there && there->unread;  // under another name than this one, so both stay
     if (there && !unread && !built.mayReplace(*there, /*withStyle=*/false)) better = there;
-    if (st.styleLeftOut && !unread) styled = std::move(other);
+    if (st.styleLeftOut && !unread) {
+      styled = std::move(other);
+      styledKey = otherKey;
+    }
   }
 
   const std::string path =
@@ -3115,6 +3184,12 @@ bool Section::keepBuild(const BuildState& st, const uint8_t status) {
     return false;
   }
 
+  if (holdBeside_) {
+    const uint32_t key = carriesHeading_ ? carryingHash(st.propertyHash) : st.propertyHash;
+    held_ = {spineIndex, key, styledKey, moves, !styled.empty(), /*stays=*/st.beside && !moves};
+    madeFile_ = true;
+    return true;
+  }
   if (moves && FileReplace::replaceOwn(filePath.c_str(), path.c_str())) {
     filePath = path;
   } else {
@@ -3300,6 +3375,7 @@ Section::BuildStep Section::stepSectionBuild(const BuildParams& params, const ui
     }
     nothingThere_ = false;
     madeFile_ = false;
+    held_ = {};
     if (!skipEviction && preview_ == nullptr) {
       evictOldVariants(params);
     }
@@ -3476,8 +3552,9 @@ uint16_t Section::activeBuildPageCount() const {
 
 std::optional<uint16_t> Section::activeBuildPageForAnchor(const std::string& anchor) const {
   if (!buildState_ || !buildState_->visitor || anchor.empty()) return std::nullopt;
+  ChapterHtmlSlimParser& parser = *buildState_->visitor;
   uint16_t page = 0;
-  if (!buildState_->visitor->lookupAnchorInActiveBuild(anchor, page)) return std::nullopt;
+  if (!parser.lookupAnchorInActiveBuild(anchor, page) || !parser.hasPage(page)) return std::nullopt;
   return page;
 }
 
@@ -3652,7 +3729,7 @@ void Section::warmAllImageCaches(const int xOffset, const int yOffset, const boo
 // Caches the small set of TOC anchor strings first (since getTocItem does file I/O to
 // BookMetadataCache), then streams through on-disk anchors matching only those, stopping as
 // soon as all are found.
-void Section::buildTocBoundariesFromFile(FsFile& f) {
+void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
   tocBoundaries.clear();  // of a layout before this one, or this one's, laid out and then loaded
   const int startTocIndex = epub->getTocIndexForSpineIndex(spineIndex);
   if (startTocIndex < 0) return;
@@ -3713,7 +3790,7 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
         if (placeHashes[n] == hash) {
           // And the next one of that id: a part and its first chapter can name the same one. Left at page 0, the
           // chapter led to the start of the file.
-          tocBoundaries[n].startPage = page;
+          tocBoundaries[n].startPage = pageOfId(page, whole);
           placeHashes[n] = 0;
           unresolvedCount--;
         }
@@ -3724,9 +3801,17 @@ void Section::buildTocBoundariesFromFile(FsFile& f) {
   tocEntriesEnd_ = startTocIndex + totalEntries;
   // One whose place the file does not have (a wrong link, or the build stopped before it) starts nowhere. Kept at page
   // 0, it gave the file's first pages its name, and a step from there passed the chapters before it. Only the file's
-  // first entry stays there: what comes before the others' places needs a name.
-  for (uint16_t n = 1; n < totalEntries; n++) {
-    if (placeHashes[n] != 0) tocBoundaries[n].tocIndex = -1;
+  // first entry stays there: what comes before the others' places needs a name. The same for one read when the memory
+  // ran out: its page is the one that was being filled, which the file does not have, and a step to it ended on the
+  // last page each time.
+  for (uint16_t n = 0; n < totalEntries; n++) {
+    const uint16_t page = tocBoundaries[n].startPage;
+    if (placeHashes[n] == 0 && (page == 0 || page < pageCount)) continue;
+    if (n == 0) {
+      tocBoundaries[n].startPage = 0;
+    } else {
+      tocBoundaries[n].tocIndex = -1;
+    }
   }
   std::erase_if(tocBoundaries, [](const TocBoundary& boundary) { return boundary.tocIndex < 0; });
 
@@ -3851,13 +3936,15 @@ std::optional<int> Section::getPageForTocIndex(const int tocIndex) const {
 }
 
 std::optional<int> Section::findPageForTocIndex(const int tocIndex) const {
-  if (const auto page = getPageForTocIndex(tocIndex)) return page;
+  // Page 0 is also where the file's first entry is kept when the file does not have its place.
+  if (const auto page = getPageForTocIndex(tocIndex); page && *page > 0) return page;
   if (tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return std::nullopt;
   const auto entry = epub->getTocItem(tocIndex);
   if (entry.spineIndex != spineIndex) return std::nullopt;
   if (entry.anchor.empty()) return 0;
   const auto page = getPageForAnchor(entry.anchor);
-  return page ? std::optional<int>(*page) : std::nullopt;
+  if (!page || (truncatedCache && *page >= pageCount)) return std::nullopt;  // read when the memory ran out, and lost
+  return *page;
 }
 
 int Section::tocIndexBefore(const int tocIndex) const {
@@ -3930,6 +4017,14 @@ std::optional<Section::TocPageRange> Section::getPageRangeForTocIndex(const int 
   return std::nullopt;
 }
 
+// Behind the last text, more ids can wait than the parser holds (queueAnchorForNextLine). Those over that number have
+// the page a contents entry among them began, which is none of the chapter's when nothing follows. They are on the last
+// page, where the parser puts the others. In a chapter cut short it is the page that was being filled: the file does
+// not have it, and who asks is to see that.
+uint16_t Section::pageOfId(const uint16_t recorded, const bool whole) const {
+  return whole && pageCount > 0 && recorded >= pageCount ? pageCount - 1 : recorded;
+}
+
 std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) const {
   FsFile f;
   if (!Storage.openFileForRead("SCT", filePath, f)) {
@@ -3954,7 +4049,7 @@ std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) con
     bool same = false;
     uint16_t page = 0;
     if (!anchor_records::next(records, anchor, same, page)) break;
-    if (same) return page;
+    if (same) return pageOfId(page, !truncatedCache);
   }
 
   // With the map's size: an id that is missing at the cap (MAX_ANCHORS_PER_CHAPTER) may have been left out.

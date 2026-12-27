@@ -948,7 +948,10 @@ bool Epub::discoverCssFilesFromZip() {
   const auto consider = [&](const std::string_view filePath) {
     if (!opfDir.empty() && filePath.find(opfDir) != 0) return;
     if (FsHelpers::hasCssExtension(filePath)) {
-      if (std::find(cssFiles.begin(), cssFiles.end(), filePath) == cssFiles.end()) {
+      // One of the manifest's too when its name has its escapes in the archive: read once, not twice.
+      if (std::none_of(cssFiles.begin(), cssFiles.end(), [&](const std::string& listed) {
+            return listed == filePath || ZipFile::isEscapedName(filePath, listed);
+          })) {
         LOG_DBG("EBP", "Discovered CSS file via ZIP enumeration: %.*s", (int)filePath.size(), filePath.data());
         cssFiles.push_back(std::string{filePath});
       }
@@ -1824,24 +1827,11 @@ bool Epub::ensureCoverImageCached() const {
     for (const char* ext : {".jpg", ".jpeg", ".png", ".bmp", ".JPG", ".JPEG", ".PNG", ".BMP"}) {
       const std::string candidate = base + ext;
       if (Storage.exists(candidate.c_str())) {
-        LOG_DBG("EBP", "Using sidecar cover: %s", candidate.c_str());
-        FsFile src;
-        if (!Storage.openFileForRead("EBP", candidate, src)) break;
-        FsFile dst;
-        if (!Storage.openFileForWrite("EBP", coverCachePath, dst)) {
-          src.close();
-          break;
-        }
-        uint8_t buf[512];
-        int n;
-        while ((n = src.read(buf, sizeof(buf))) > 0) dst.write(buf, n);
-        src.close();
-        dst.close();
-        if (Storage.exists(coverCachePath.c_str())) {
-          LOG_DBG("EBP", "Sidecar cover cached: %s", coverCachePath.c_str());
-          return true;
-        }
-        break;
+        // Whole or not at all. After a card error the next call tries again: the embedded cover, cached here instead,
+        // would stand for the sidecar from then on.
+        const bool copied = Storage.copyFile("EBP", candidate, coverCachePath.c_str());
+        LOG_DBG("EBP", "Sidecar cover %s: %s", copied ? "cached" : "could not be copied", candidate.c_str());
+        return copied;
       }
     }
   }

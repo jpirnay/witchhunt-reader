@@ -24,7 +24,7 @@
 namespace StarAnchoring {
 
 // The star's text offset while it can be trusted: counted under the section format this firmware has. Under another
-// format the count may differ, and the XPath finds the text again (parseNext(), textOffset()), which refreshes it. A
+// format the count may differ, and the XPath finds the text again (parse(), textOffset()), which refreshes it. A
 // star with no XPath, or one that does not resolve, goes by the old count.
 std::optional<uint32_t> knownOffset(const StarAnchor& anchor);
 
@@ -33,44 +33,57 @@ EpubProgressRecord::PicturePage pictureOf(const StarAnchor& anchor);
 
 // The anchor a new star on `page` of `section` gets: the section's layout, its page count once the build is done (0
 // while it runs), and where the page's text starts, by the section's table or the running build. The XPath is left to
-// parseNext().
+// parse().
 StarAnchor forPage(const Section& section, int page);
-
-enum class Work : uint8_t {
-  None,    // nothing owed
-  Cheap,   // stars moved from offsets already known: no parse
-  Parsed,  // one chapter parsed; more may be owed, for a later call
-};
 
 // The part that parses nothing: `section`'s spine's stars counted in another layout whose text offset is known (or,
 // for one made while that layout was being built, the table gives, with the pictures before it) move onto the page
-// holding it, and bookmarks from older firmware are anchored where they are, their text to be named. True when anything
-// changed. `section` must be complete: loaded, or built to the end.
+// holding it, and bookmarks from older firmware are anchored where they are, their text to be named. `section` must be
+// complete: loaded, or built to the end.
+enum class Settled : uint8_t {
+  None,    // nothing left to do
+  Some,    // on the card; of very many, the rest are for the next call
+  LookOn,  // none found yet that can move, and the time for one call is up
+};
+// `from`: the star to go on with; 0 when the chapter, its layout or the bookmarks are not those of the last call.
+Settled settleSome(BookmarkStore& store, const Section& section, int spineIndex, size_t& from);
+// The same for a caller with time, from the first star on: whether anything changed.
 bool settleKnown(BookmarkStore& store, const Section& section, int spineIndex);
 
-// After a load: the stars TxtStateMigration moved that have no name yet are owed one, as new ones are. Their offset
-// stands for this section format only; named, they outlive it.
-void oweNames(BookmarkStore& store);
+// After store.load(): of a text file, every star without a name is owed one, a second time if need be. Many are moved
+// there at once (TxtStateMigration), and one that got its page before its name looks like one tried before, in a
+// chapter with no text. A text file has none of those.
+void oweNames(BookmarkStore& store, const Epub& epub);
 
-// Whether parseNext() has a chapter to parse: a star of `spineIndex` counted in another layout than `section` (when
-// given) with only its XPath to go by, or a new star's text to name. Looks at the store only, so a caller lends memory
-// for a parse only when one is coming.
-bool parseOwed(const BookmarkStore& store, const Section* section, int spineIndex);
+// A star that takes one parse of its chapter.
+struct Owed {
+  BookmarkStore::Star star;
+  bool isName;  // a new star, whose text is to be named; else one of the chapter shown whose XPath is to be resolved
+};
+// The first there is: a star of `spineIndex` counted in another layout than `section` (when given) with only its XPath
+// to go by, else a new one. Reads the bookmarks only, so a caller lends memory for a parse only when one is coming.
+std::optional<Owed> owed(const BookmarkStore& store, const Section* section, int spineIndex);
 
-// One chapter parse, the first owed: such a star's XPath resolved and the star moved, else a new star's text named.
-// None when nothing is owed. A failed mapping is not tried again this session.
-Work parseNext(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section* section, int spineIndex,
-               BuildArena* scratch = nullptr);
+// That parse. `store` and `section` are the ones owed() was asked with. False when it is owed as before, after a
+// chapter that could not be read or a change the card did not take: not to be tried again right away.
+bool parse(BookmarkStore& store, const Owed& owed, const std::shared_ptr<Epub>& epub, const Section* section,
+           BuildArena* scratch = nullptr);
 
-// settleKnown() when `section` is given, and when it had nothing to do, parseNext(). For the tests, and for a caller
-// that need not choose where a parse works.
+enum class Work : uint8_t {
+  None,     // nothing owed
+  Cheap,    // stars moved from offsets already known: no parse
+  Parsed,   // one chapter parsed; more may be owed, for a later call
+  Refused,  // parse() said false
+};
+// settleKnown() when `section` is given, and when it had nothing to do, owed() and parse(). For the tests, and for a
+// caller that need not choose where a parse works.
 Work step(BookmarkStore& store, const std::shared_ptr<Epub>& epub, const Section* section, int spineIndex,
           BuildArena* scratch = nullptr);
 
-// Where star `index`'s text starts, for a jump to it: what this session knows, else its XPath resolved (one chapter
-// parse; none without an XPath), else its offset of another section format. nullopt: none of them; the jump then goes
-// by the page number.
-std::optional<uint32_t> textOffset(BookmarkStore& store, size_t index, const std::shared_ptr<Epub>& epub,
-                                   BuildArena* scratch = nullptr);
+// Where the text of `star`, one of the store's, starts, for a jump to it: what is known, else its XPath resolved (one
+// chapter parse; none without an XPath), else its offset of another section format. What it finds is kept with the
+// star. nullopt: none of them; the jump then goes by the page number.
+std::optional<uint32_t> textOffset(BookmarkStore& store, const BookmarkStore::Star& star,
+                                   const std::shared_ptr<Epub>& epub, BuildArena* scratch = nullptr);
 
 }  // namespace StarAnchoring

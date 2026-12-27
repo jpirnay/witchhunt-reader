@@ -92,7 +92,7 @@ TEST_F(BookmarkLabelTest, ATocThatNamesTooLittleGivesSectionsAsTheListInTheBookD
   EXPECT_EQ(label(30, 4, false), "Cover - STR_PAGE_PREFIX5") << "the setting is off";
 }
 
-// Its number only names it until the chapter is laid out (BookmarkStore::moveUnlaid).
+// Its number only names it until the chapter is laid out (TxtStateMigration).
 TEST_F(BookmarkLabelTest, ABookmarkWithNoPageYetShowsNone) {
   EXPECT_EQ(BookmarkLabel::page(Bookmark{1, Bookmark::kFirstUnlaid, {}}), "");
   EXPECT_EQ(label(1, Bookmark::kFirstUnlaid), "Loomings");

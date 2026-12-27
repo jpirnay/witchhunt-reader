@@ -90,8 +90,8 @@ class GlobalBookmarksActivity final : public Activity {
   void deleteSelected();
   void renameSelected();
 
-  // Puts the index `prepared` (GlobalBookmarkIndex::prepare()) in place, and the rows and the selection with it: one
-  // step under the render lock, because render() reads the index from the card. Says so when there is none.
+  // Puts the index `prepared` (GlobalBookmarkIndex::prepareFromCard()) in place, and the rows and the selection with
+  // it: one step under the render lock, because render() reads the index from the card. Says so when there is none.
   void changeIndex(bool prepared);
 
   // After a bookmark was changed in its book's file (BookmarkEdit.h): brings the index up to date, also where the book

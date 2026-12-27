@@ -188,6 +188,7 @@ TEST(LongChapterPageTables, ARefusedChunkStopsTheBuildWithBothTablesInStep) {
     }
     ASSERT_GT(built.pageCount, 0);
     EXPECT_TRUE(built.isTruncatedCache()) << "the chapter stopped early and must say so";
+    EXPECT_EQ(built.cut(), Section::Cut::Memory);
     EXPECT_LT(built.pageCount, kParagraphs / 2);
     EXPECT_GE(built.pageCount, previousPages) << "more room never keeps fewer pages";
     previousPages = built.pageCount;
@@ -200,12 +201,41 @@ TEST(LongChapterPageTables, ARefusedChunkStopsTheBuildWithBothTablesInStep) {
     ASSERT_TRUE(loaded.loadSectionFile(p)) << "a truncated chapter is still a readable cache";
     ASSERT_EQ(loaded.pageCount, built.pageCount);
     EXPECT_TRUE(loaded.isTruncatedCache());
+    EXPECT_EQ(loaded.cut(), Section::Cut::Memory);
     EXPECT_EQ(wordsOfAllPages(loaded), words);
     expectParagraphLutCoversEveryPage(loaded);
     epub.reset();
     dropWorkDir(work);
   }
   EXPECT_GT(previousPages, 0) << "no round got far enough to keep a page";
+}
+
+// The build stops at the pages a section may have. The reader tells such a chapter from one an error in the book ends
+// (it said "Error in the book" of both): its text goes on, so its last page is not the end of the book.
+TEST(LongChapterPageTables, AChapterPastThePageLimitSaysThatItsTextGoesOn) {
+  auto p = shortPages();
+  p.viewportHeight = 24;  // one line of the stub font a page, so one paragraph
+  std::string body;
+  for (int i = 0; i < Page::MAX_PAGES_PER_SECTION + 50; ++i) body += "<p>" + word(i) + "</p>\n";
+  const auto work = freshWorkDir("page_limit");
+  auto epub = syntheticBook(work, 0, body);
+  ASSERT_TRUE(epub);
+  GfxRenderer renderer;
+  const auto expectCutAtTheLimit = [](const Section& section) {
+    EXPECT_EQ(section.pageCount, Page::MAX_PAGES_PER_SECTION);
+    EXPECT_EQ(section.cut(), Section::Cut::PageLimit);
+    EXPECT_TRUE(section.endsBeforeItsText());
+  };
+  {
+    Section built(epub, 0, renderer);
+    ASSERT_TRUE(built.createSectionFile(p, {}, /*skipEviction=*/true));
+    expectCutAtTheLimit(built);
+    Section loaded(epub, 0, renderer);
+    ASSERT_TRUE(loaded.loadSectionFile(p));
+    expectCutAtTheLimit(loaded);
+  }
+  epub.reset();
+  dropWorkDir(work);
 }
 
 TEST(LongChapterPageTables, PrintedPageLabelsNeedNoHeap) {

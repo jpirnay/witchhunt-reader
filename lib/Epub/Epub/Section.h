@@ -49,6 +49,18 @@ inline SectionSetupFaults& sectionSetupFaults() {
 
 class Section {
  public:
+  // What a build whose file does not take its place at once (holdBeside()) leaves to be done: which files, by the keys
+  // in their names. Numbers alone: the caller keeps it while the memory the build ran in goes back to the display, and
+  // a path taken from the heap during the build would lie in the middle of that.
+  struct Held {
+    int spine = -1;
+    uint32_t file = 0;   // the new file's key
+    uint32_t other = 0;  // that of the chapter's file with the book's style, which goes for this one without
+    bool moves = false;  // the new file is beside the one it replaces, not under its own name yet
+    bool drops = false;  // `other` is there
+    bool stays = false;  // the one it would replace could not be read, and is not replaced unseen
+  };
+
   // Forward-declared so the by-reference build/hash API below can name it; defined fully below.
   struct BuildParams;
 
@@ -76,9 +88,10 @@ class Section {
   // See layoutFingerprint(). 0 until a load or a build names the variant, and again once the cache is cleared.
   uint32_t layoutFingerprint_ = 0;
   bool truncatedCache = false;
-  // The pages end where the heap ran out, or where the chapter's text could not be read on (isCutForHeap). Persisted in
-  // the status byte (kStatusCutForHeap).
+  // The pages end where the heap ran out, where the chapter's text could not be read on, or at another stop that is not
+  // the book's (isCutForHeap). Persisted in the status byte (kStatusCutForHeap).
   bool cutForHeap_ = false;
+  bool triedAgain_ = false;   // so it was, and the chapter has been built again since (noteCutTry)
   bool cardRefused_ = false;  // see cardRefused()
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
@@ -120,6 +133,10 @@ class Section {
   // The last build left a file where there was none, or beside one that stays (keepBuild()): discardBuild() may remove
   // it. Said for that alone, as after a load or a build that failed `filePath` can name a file that is to stay.
   bool madeFile_ = false;
+  bool holdBeside_ = false;  // holdBeside()
+  bool tryMarked_ = false;   // beginTry()'s mark is on the card, and the try has not come to its end
+
+  Held held_;
 
   // Changes the status byte of the loaded file on the card. False when the card does not take it.
   bool markFile(uint8_t set, uint8_t clear);
@@ -165,7 +182,9 @@ class Section {
   // (carriesPrevious; carriesHeadingFile). In the same padding.
   bool carriesHeading_ = false;
 
-  void buildTocBoundariesFromFile(FsFile& f);
+  void buildTocBoundariesFromFile(FsFile& f, bool whole);  // whole: not a chapter cut short
+  // The page of an id, from the one the finished file has for it.
+  uint16_t pageOfId(uint16_t recorded, bool whole) const;
   void findPageLabelMap(FsFile& f);
   void forgetPageLabels();
   // Null where the chapter has none, and where the card does not give them: nothing is kept of that.
@@ -396,6 +415,21 @@ class Section {
   // After a build whose result the caller does not want to keep: removes its file, unless it took the place of one that
   // was there. The better of the two stays then.
   void discardBuild();
+  // For a build of a chapter whose file is being read: what it does to that file waits until takePlace().
+  void holdBeside() { holdBeside_ = true; }
+  const Held& held() const { return held_; }
+  // Does what `held` leaves to be done. The chapter's file must not be open. False when the card does not move the new
+  // one, or did not let the one there be read (Held::stays): that one stays.
+  static bool takePlace(const Epub& epub, const Held& held);
+  // Around a build of this loaded chapter while its pages are being read. begin marks a chapter cut for want of memory
+  // as tried (noteCutTry()); false when it has no such mark to take, or the card does not take it, and the build is not
+  // to begin. The mark stands once the try has come to nothing (endTry()), and after a crash. A try given up, or one
+  // whose result only waits (takeBackTry(), and the destructor), leaves the chapter to be tried again: with the power
+  // gone before the new file has its place, a chapter marked as tried would stay cut for good. A chapter that is whole
+  // and lacks only style, pictures or tables has no mark: it is tried again whenever the book is opened, as ever.
+  bool beginTry();
+  void endTry() { tryMarked_ = false; }
+  void takeBackTry();
   // Before the loaded file, a chapter cut for want of memory, is built again: marks it as tried (isCutForHeap() is
   // false for it from then on). A chapter the heap can never hold opens at once the next time, also after a build that
   // crashed. False when the card does not take the mark, or for a file laid out without the book's style, whose rebuild
@@ -490,9 +524,10 @@ class Section {
   // Where a navigation target lands in the build in progress, once known: a TOC entry of this
   // spine without a fragment is page 0 immediately; one with a fragment, or a bare anchor, is
   // answered as soon as the parser has recorded it (ChapterHtmlSlimParser::
-  // lookupAnchorInActiveBuild). nullopt while unknown or when no build is live. The answer is
-  // the same one the finished cache gives (tocBoundaries / the anchor map are built from the
-  // same records), so the reader can turn the target into a page target and draw it mid-build.
+  // lookupAnchorInActiveBuild) and its page is sure to come. nullopt while unknown or when no build
+  // is live. The answer is the same one the finished cache gives (tocBoundaries / the anchor map are
+  // built from the same records), so the reader can turn the target into a page target and draw it
+  // mid-build.
   std::optional<uint16_t> activeBuildPageForTocIndex(int tocIndex) const;
   std::optional<uint16_t> activeBuildPageForAnchor(const std::string& anchor) const;
   // The page a visible-text offset falls on, as getPageForVisibleTextOffset() will answer it, once
@@ -533,9 +568,22 @@ class Section {
   void warmAllImageCaches(int xOffset, int yOffset, bool forceLoad, bool monochromeOutput = true,
                           bool alsoWarmGrayscale = false, bool redecodeCoarse = false);
   bool isTruncatedCache() const { return truncatedCache; }
-  // True when the chapter is truncated because the heap ran out while the last build, or the loaded cache's, laid it
-  // out, or because its text could not be read to the end (a card error), and no rebuild of that file was tried:
-  // another build can get further. A chapter cut by its own markup, or by the page limit, is not one of these.
+  // What ended the pages before the chapter's text.
+  enum class Cut : uint8_t {
+    None,
+    Memory,     // the heap ran out, the text could not be read on, or anything else but the two below; also built
+                // again to no avail, where isCutForHeap() is false
+    PageLimit,  // it has more pages than a section may (Page::MAX_PAGES_PER_SECTION)
+    Markup,     // an error in the book, which every build and every setting ends at
+  };
+  Cut cut() const;
+  // The text goes on after the last page: that one is no end of the chapter, nor of the book. Not said of an error in
+  // the book: how much is behind it nobody can tell, often nothing, and there is no way to more.
+  bool endsBeforeItsText() const;
+  // True when the last build, or the loaded cache's, left the chapter truncated and another can get further: the heap
+  // ran out, the text could not be read to the end (a card error), or an arena build could not go on where one on the
+  // heap can (ChapterHtmlSlimParser::anotherBuildCanGoOn()); and no rebuild of that file was tried. A chapter cut by
+  // its own markup, or by the page limit, is not one of these.
   bool isCutForHeap() const { return cutForHeap_; }
   // True when the last build ended without a file because the card did not take what it wrote: a full card, or a
   // failing one. pageCount is 0 then, as for a chapter with nothing in it, and this is what tells the two apart.

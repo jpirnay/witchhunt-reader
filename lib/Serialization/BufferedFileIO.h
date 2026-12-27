@@ -47,17 +47,19 @@ class BufferedFileReader {
   uint32_t position() const { return windowStart_ + static_cast<uint32_t>(pos_); }
 
   // Repositions the logical cursor. A target inside the current window is free (no I/O);
-  // anything else drops the window and seeks the file.
-  void seek(const uint32_t target) {
+  // anything else drops the window and seeks the file. False when the file did not take it: every read
+  // fails then, until a seek works.
+  bool seek(const uint32_t target) {
     if (placed_ && target >= windowStart_ && target <= windowStart_ + fill_) {
       pos_ = target - windowStart_;
-      return;
+      return true;
     }
     placed_ = file_.seek(target);
     if (!placed_ && target <= file_.size()) cardFailed_ = true;
     windowStart_ = target;
     pos_ = 0;
     fill_ = 0;
+    return placed_;
   }
 
   // A read or a seek failed on the card: what came back short is not the end of the file. Stays set.

@@ -44,11 +44,15 @@ void keepReadingStateOnly(const std::string& cacheDir) {
   }
 }
 
+// A folder is not there only where the card says so. Taken for gone after a lookup that failed, the book's place and
+// bookmarks were left behind: the move is tried then, and finds out itself.
+bool mayBeThere(const std::string& cacheDir) { return Storage.lookUp(cacheDir.c_str()) != HalStorage::Found::No; }
+
 // Whether the book was ever opened. Its folder alone does not say so: the library makes one for each book it lists. A
 // folder the card does not show whole counts as holding something, since what is taken for a book never opened goes.
 bool holdsReadingState(const std::string& cacheDir) {
   HalFile dir = Storage.open(cacheDir.c_str());
-  if (!dir || !dir.isDirectory()) return Storage.exists(cacheDir.c_str());
+  if (!dir || !dir.isDirectory()) return mayBeThere(cacheDir);
   char name[128];
   for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
     entry.getName(name, sizeof(name));
@@ -102,14 +106,14 @@ void bookMoved(const std::string& oldPath, const std::string& newPath) {
     // place. For one that never was, the place that waits there stays: mostly it is a newer copy of the same book.
     const bool opened = holdsReadingState(oldCache);
     if (opened) {
-      if (Storage.exists(newCache.c_str())) Storage.removeDir(newCache.c_str());
+      if (mayBeThere(newCache)) Storage.removeDir(newCache.c_str());
       GLOBAL_BOOKMARKS.removeBySourcePath(newPath);
     } else {
       keepReadingStateOnly(newCache);
     }
-    if (!opened && Storage.exists(newCache.c_str())) {
-      if (Storage.exists(oldCache.c_str())) Storage.removeDir(oldCache.c_str());
-    } else if (Storage.exists(oldCache.c_str()) && !Storage.rename(oldCache.c_str(), newCache.c_str())) {
+    if (!opened && mayBeThere(newCache)) {
+      if (mayBeThere(oldCache)) Storage.removeDir(oldCache.c_str());
+    } else if (mayBeThere(oldCache) && !Storage.rename(oldCache.c_str(), newCache.c_str())) {
       LOG_ERR("BKR", "Could not move %s to %s; %s starts afresh", oldCache.c_str(), newCache.c_str(), newPath.c_str());
     }
   }

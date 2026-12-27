@@ -503,6 +503,35 @@ TEST_F(OffsetPushFixture, ATextInAChapterWithNoPageCountPushesItsOwnShare) {
   }
 }
 
+// A chapter cut short has pages for the start of its text only. By them its last page was the chapter's end, and of the
+// last chapter the book's: the server was told 100 %.
+TEST_F(OffsetPushFixture, APageOfAChapterCutShortPushesTheTextsShare) {
+  const auto section = build(kSectionSpine);
+  const int pages = section->pageCount;
+  ASSERT_GT(pages, 8);
+  const int kept = pages / 2;  // as if the build had ended there
+  const auto whole = pageWithOffset(*section, kSectionSpine, kept - 1);
+  ASSERT_TRUE(whole.hasVisibleTextOffset);
+  auto cut = whole;
+  cut.totalPages = kept;
+  const auto byPages = ProgressMapper::toKOReader(epub, cut);
+  ASSERT_EQ(byPages.percentage, percentageInto(kSectionSpine, 1.0)) << "what the mark is for";
+
+  cut.pagesEndEarly = true;
+  const auto ko = ProgressMapper::toKOReader(epub, cut);
+  EXPECT_EQ(ko.xpath, ProgressMapper::toKOReader(epub, whole).xpath);
+  ASSERT_TRUE(ko.percentage.has_value());
+  const uint32_t aPage = percentageInto(kSectionSpine, 1.0 / pages).ppb() - percentageInto(kSectionSpine, 0.0).ppb();
+  EXPECT_NEAR(ko.percentage->ppb(), percentageInto(kSectionSpine, static_cast<double>(kept - 1) / pages).ppb(), aPage);
+
+  // No text known for the page: by the pages, but never the chapter's end, nor its start.
+  cut.hasVisibleTextOffset = false;
+  const auto noText = ProgressMapper::toKOReader(epub, cut);
+  ASSERT_TRUE(noText.percentage.has_value());
+  EXPECT_LT(noText.percentage->ppb(), percentageInto(kSectionSpine, 1.0).ppb());
+  EXPECT_GT(noText.percentage->ppb(), percentageInto(kSectionSpine, 0.5).ppb());
+}
+
 TEST_F(OffsetPushFixture, APageStartingAtAParagraphPushesAsItsFirstCodepoint) {
   const auto section = build(kSectionSpine);
   ASSERT_GT(section->pageCount, 3);

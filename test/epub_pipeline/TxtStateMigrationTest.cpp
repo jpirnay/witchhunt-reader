@@ -9,18 +9,21 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <system_error>
 #include <vector>
 
 #include "Epub.h"
 #include "Epub/Section.h"
+#include "FailedSaves.h"
 #include "GfxRenderer.h"
 #include "src/BookmarkStore.h"
 #include "src/StarAnchoring.h"
 #include "src/TxtStateMigration.h"
 #include "src/activities/reader/EpubProgressRecord.h"
 #include "src/activities/reader/LineIndexHeader.h"
+#include "test/bookmarks/StoreContents.h"
 
 namespace fs = std::filesystem;
 
@@ -42,8 +45,8 @@ struct TxtState : testing::Test {
   std::string text;
   std::shared_ptr<Epub> epub;
   fs::path cache;
-  std::vector<uint32_t> pages;  // where the old pages start
-  std::vector<Bookmark> listed;
+  std::vector<uint32_t> pages;   // where the old pages start
+  std::vector<Bookmark> listed;  // after a run that moved bookmarks
 
   // What a test of Markdown has instead.
   [[nodiscard]] virtual std::string fileName() const { return "Rain.txt"; }
@@ -103,11 +106,25 @@ struct TxtState : testing::Test {
     store.rename(0, "a name");
     store.save();
   }
-  // Whether bookmarks moved: `listed` are their places as the global index gets them.
+  // Whether bookmarks moved. The list of all books' bookmarks is to hear of it while their file is as it was.
   bool migrate(TxtStateMigration::Jump* jump = nullptr) {
     listed.clear();
-    TxtStateMigration::run(*epub, jump, [this](const BookmarkStore& store) { listed = store.getAll(); });
-    return !listed.empty();
+    const Bytes before = readFile(cache / "bookmarks.bin");
+    int told = 0;
+    TxtStateMigration::run(*epub, jump, [&] {
+      ++told;
+      EXPECT_EQ(readFile(cache / "bookmarks.bin"), before) << "told too late";
+    });
+    if (readFile(cache / "bookmarks.bin") == before) return false;
+    EXPECT_EQ(told, 1);
+    for (const auto& star : stars()) listed.push_back(star.bookmark);
+    return true;
+  }
+  // The book's bookmarks as the next open has them.
+  [[nodiscard]] std::vector<BookmarkStore::Star> stars() const {
+    BookmarkStore store;
+    store.load(cache.string());
+    return starsOf(store);
   }
   [[nodiscard]] std::optional<EpubProgressRecord> progress() const {
     const Bytes data = readFile(cache / "progress.bin");
@@ -190,16 +207,17 @@ TEST_F(TxtState, BookmarksGoToTheSameText) {
 
   BookmarkStore store;
   store.load(cache.string());
-  ASSERT_EQ(store.getAll().size(), 4U);
-  EXPECT_EQ(store.getAll()[0].name, "a name");
-  EXPECT_EQ(store.getAll()[0].spineIndex, 1);
-  EXPECT_EQ(store.getAll()[1].spineIndex, 0);
-  EXPECT_EQ(store.getAll()[2].spineIndex, 1);
-  EXPECT_EQ(store.getAll()[3].spineIndex, 2);
-  EXPECT_NE(store.getAll()[0].pageNumber, store.getAll()[2].pageNumber) << "two stars of a chapter are told apart";
-  EXPECT_EQ(textAt(1, store.getAnchors()[0].offset, strlen(kPage17)), kPage17);
+  const auto moved = starsOf(store);
+  ASSERT_EQ(moved.size(), 4U);
+  EXPECT_EQ(moved[0].bookmark.name, "a name");
+  EXPECT_EQ(moved[0].bookmark.spineIndex, 1);
+  EXPECT_EQ(moved[1].bookmark.spineIndex, 0);
+  EXPECT_EQ(moved[2].bookmark.spineIndex, 1);
+  EXPECT_EQ(moved[3].bookmark.spineIndex, 2);
+  EXPECT_NE(moved[0].bookmark.pageNumber, moved[2].bookmark.pageNumber) << "two stars of a chapter are told apart";
+  EXPECT_EQ(textAt(1, moved[0].anchor.offset, strlen(kPage17)), kPage17);
   EXPECT_EQ(jump.spineIndex, 1) << "the jump follows its bookmark";
-  EXPECT_EQ(jump.pageNumber, store.getAll()[2].pageNumber);
+  EXPECT_EQ(jump.pageNumber, moved[2].bookmark.pageNumber);
   EXPECT_FALSE(fs::exists(cache / "index.bin"));
 
   // Laid out, the star is on the page that has its text.
@@ -211,8 +229,39 @@ TEST_F(TxtState, BookmarksGoToTheSameText) {
   ASSERT_TRUE(section.createSectionFile(params, {}, true));
   ASSERT_TRUE(section.loadSectionFile(params));
   EXPECT_TRUE(StarAnchoring::settleKnown(store, section, 1));
-  EXPECT_EQ(store.getAll()[0].pageNumber, section.getPageForVisibleTextOffset(store.getAnchors()[0].offset));
-  EXPECT_EQ(store.getAnchors()[0].layout, section.layoutFingerprint());
+  const auto settled = starsOf(store).at(0);
+  EXPECT_EQ(settled.bookmark.pageNumber, section.getPageForVisibleTextOffset(settled.anchor.offset));
+  EXPECT_EQ(settled.anchor.layout, section.layoutFingerprint());
+}
+
+// The old reader kept up to 1,000 of a book. Each goes to its text, and no two go by the same number.
+TEST_F(TxtState, AsManyBookmarksAsTheOldReaderKeptAreMoved) {
+  constexpr size_t kMany = 1000;
+  const std::string path = bookmark_file::starsPath(cache.string());
+  ASSERT_TRUE(bookmark_file::replaceFile("TST", path, [&](bookmark_file::CardOut& to) {
+    bookmark_file::StarWriter file(to, path, kMany);
+    for (size_t i = 0; i < kMany; ++i) {
+      file.add(Bookmark{0, static_cast<uint16_t>(i % pages.size()), "star " + std::to_string(i)}, StarAnchor{});
+    }
+    return file.finish();
+  }));
+  writeIndex();
+  ASSERT_TRUE(migrate());
+  const auto moved = stars();
+  ASSERT_EQ(moved.size(), kMany);
+  std::set<uint16_t> numbers;
+  for (size_t i = 0; i < kMany; ++i) {
+    const auto& [index, bookmark, anchor] = moved[i];
+    EXPECT_EQ(bookmark.name, "star " + std::to_string(i));
+    EXPECT_FALSE(bookmark.hasPage()) << i;
+    EXPECT_TRUE(numbers.insert(bookmark.pageNumber).second) << i;
+    EXPECT_EQ(anchor.layout, StarAnchor::kNotLaidOut) << i;
+    const auto page = i % pages.size();
+    EXPECT_EQ(bookmark.spineIndex, page / 15) << i;
+    const std::string line = "Itrainedonday" + std::to_string((page / 15 + 1) * 1000 + page % 15 * 20);
+    EXPECT_EQ(textAt(bookmark.spineIndex, anchor.offset, line.size()), line) << i;
+  }
+  EXPECT_FALSE(fs::exists(cache / "index.bin"));
 }
 
 // The old reader wrote its index only once it had laid out the whole book.
@@ -220,21 +269,21 @@ TEST_F(TxtState, BookmarksWithoutAnIndexGoByTheProgress) {
   writeOldBookmarks({17, 34});
   writeOldProgress(34, pages[34], 75);
   EXPECT_TRUE(migrate());
-  BookmarkStore store;
-  store.load(cache.string());
-  EXPECT_EQ(store.getAll()[0].spineIndex, 1);
-  EXPECT_EQ(store.getAll()[1].spineIndex, 2);
-  EXPECT_EQ(store.getAnchors()[1].offset, progress()->visibleOffset);
+  const auto moved = stars();
+  ASSERT_EQ(moved.size(), 2U);
+  EXPECT_EQ(moved[0].bookmark.spineIndex, 1);
+  EXPECT_EQ(moved[1].bookmark.spineIndex, 2);
+  EXPECT_EQ(moved[1].anchor.offset, progress()->visibleOffset);
 }
 
 TEST_F(TxtState, AnIndexOfAnotherFileIsNotUsed) {
   writeOldBookmarks({17});
   writeIndex(static_cast<uint32_t>(text.size()) + 1);
   migrate();
-  BookmarkStore store;
-  store.load(cache.string());
-  EXPECT_EQ(store.getAll()[0].spineIndex, 0);
-  EXPECT_EQ(store.getAnchors()[0].offset, 0U);
+  const auto moved = stars();
+  ASSERT_EQ(moved.size(), 1U);
+  EXPECT_EQ(moved[0].bookmark.spineIndex, 0);
+  EXPECT_EQ(moved[0].anchor.offset, 0U);
 }
 
 TEST_F(TxtState, ASecondRunChangesNothing) {
@@ -276,11 +325,14 @@ TEST_F(TxtState, WhatCannotBeWrittenIsKept) {
   writeOldBookmarks({17});
   writeIndex();
   fs::create_directories(cache / "bookmarks.bin.part" / "in the way");
-  migrate();
+  TxtStateMigration::Jump jump{0, 17};
+  FailedSaves::take();
+  EXPECT_FALSE(migrate(&jump));
+  EXPECT_TRUE(FailedSaves::take()) << "to be told";
   EXPECT_TRUE(fs::exists(cache / "index.bin"));
-  BookmarkStore store;
-  store.load(cache.string());
-  EXPECT_EQ(store.getAll()[0].pageNumber, 17);
+  ASSERT_EQ(stars().size(), 1U);
+  EXPECT_EQ(stars()[0].bookmark.pageNumber, 17);
+  EXPECT_EQ(jump.pageNumber, 17) << "the jump stays with it";
 }
 
 // No room for a second file beside the old record.
@@ -308,11 +360,12 @@ TEST_F(TxtState, ABookmarkNotMovedIsNotTakenForAPageOfTheFirstChapter) {
   BookmarkStore store;
   store.load(cache.string());
   EXPECT_FALSE(StarAnchoring::settleKnown(store, section, 0));
-  EXPECT_EQ(store.getAnchors()[0].layout, 0U);
+  EXPECT_EQ(starsOf(store).at(0).anchor.layout, 0U);
 }
 
-// Power lost between the global index and bookmarks.bin: a jump from the index names a place the bookmark then gets.
-TEST_F(TxtState, TheGlobalIndexHasThePlacesOfTheNextOpen) {
+// Moved again after the old file came back (a restored card, say): a jump by a place of the first time names the
+// bookmark still.
+TEST_F(TxtState, ASecondMoveGivesTheSamePlaces) {
   writeOldBookmarks({17, 18});
   writeIndex();
   const Bytes oldBookmarks = readFile(cache / "bookmarks.bin");
@@ -361,11 +414,10 @@ TEST_F(TxtState, AClearBeforeTheFirstOpenKeepsTheBookmarksPlaces) {
   ASSERT_TRUE(epub->load(true, false));
   ASSERT_TRUE(migrate());
 
-  BookmarkStore store;
-  store.load(cache.string());
-  ASSERT_EQ(store.getAll().size(), 1U);
-  EXPECT_EQ(store.getAll()[0].spineIndex, 1);
-  EXPECT_EQ(textAt(1, store.getAnchors()[0].offset, strlen(kPage17)), kPage17);
+  const auto moved = stars();
+  ASSERT_EQ(moved.size(), 1U);
+  EXPECT_EQ(moved[0].bookmark.spineIndex, 1);
+  EXPECT_EQ(textAt(1, moved[0].anchor.offset, strlen(kPage17)), kPage17);
   EXPECT_FALSE(fs::exists(cache / "index.bin"));
 }
 
@@ -379,36 +431,34 @@ TEST_F(TxtState, ABookmarkMovedByTheFirstCandidateGetsANumberThatIsNoPage) {
   {
     BookmarkStore store;
     store.load(cache.string());
-    ASSERT_EQ(store.getAll().size(), 3U);
-    ASSERT_EQ(store.getAll()[1].spineIndex, 1);
-    ASSERT_EQ(store.getAll()[2].spineIndex, 1);
-    for (size_t i = 0; i < 3; i++) {
-      EXPECT_FALSE(store.getAll()[i].hasPage()) << i;
-      offsets.push_back(store.getAnchors()[i].offset);
-      store.movePage(i, i == 2 ? 1 : 0, StarAnchor::kNotLaidOut, 0);
-    }
-    store.setXPath(1, "/body/DocFragment[2]/body/p[1]/text()[1].0");
-    store.save();
+    ASSERT_EQ(store.count(), 3U);
+    ASSERT_EQ(store.change([&](const size_t i, Bookmark& bookmark, StarAnchor& anchor) {
+      EXPECT_FALSE(bookmark.hasPage()) << i;
+      EXPECT_EQ(bookmark.spineIndex, i == 0 ? 0 : 1);
+      offsets.push_back(anchor.offset);
+      bookmark.pageNumber = i == 2 ? 1 : 0;
+      if (i == 1) anchor.xpath = "/body/DocFragment[2]/body/p[1]/text()[1].0";
+      return BookmarkStore::Edit::Changed;
+    }),
+              BookmarkStore::Written::Yes);
   }
   TxtStateMigration::Jump jump{1, 1};
-  size_t told = 0;
-  TxtStateMigration::run(*epub, &jump, [&told](const BookmarkStore& moved) { told = moved.getAll().size(); });
-  EXPECT_EQ(told, 3U) << "the global index is to follow";
-  BookmarkStore store;
-  store.load(cache.string());
-  ASSERT_EQ(store.getAll().size(), 3U);
+  EXPECT_TRUE(migrate(&jump));
+  const auto moved = stars();
+  ASSERT_EQ(moved.size(), 3U);
   for (size_t i = 0; i < 3; i++) {
-    EXPECT_FALSE(store.getAll()[i].hasPage()) << i;
-    EXPECT_EQ(store.getAnchors()[i].layout, StarAnchor::kNotLaidOut) << i;
-    EXPECT_EQ(store.getAnchors()[i].offset, offsets[i]) << i;
+    EXPECT_FALSE(moved[i].bookmark.hasPage()) << i;
+    EXPECT_EQ(moved[i].anchor.layout, StarAnchor::kNotLaidOut) << i;
+    EXPECT_EQ(moved[i].anchor.offset, offsets.at(i)) << i;
   }
-  EXPECT_EQ(store.getAnchors()[1].xpath, "/body/DocFragment[2]/body/p[1]/text()[1].0");
-  EXPECT_NE(store.getAll()[1].pageNumber, store.getAll()[2].pageNumber);
-  EXPECT_EQ(store.indexOf(jump.spineIndex, jump.pageNumber), std::optional<size_t>(2));
+  EXPECT_EQ(moved[1].anchor.xpath, "/body/DocFragment[2]/body/p[1]/text()[1].0");
+  EXPECT_NE(moved[1].bookmark.pageNumber, moved[2].bookmark.pageNumber);
+  EXPECT_EQ(jump.spineIndex, 1);
+  EXPECT_EQ(jump.pageNumber, moved[2].bookmark.pageNumber);
 
-  told = 0;
-  TxtStateMigration::run(*epub, nullptr, [&told](const BookmarkStore& moved) { told = moved.getAll().size(); });
-  EXPECT_EQ(told, 0U) << "once";
+  int told = 0;
+  TxtStateMigration::run(*epub, nullptr, [&told] { ++told; });
+  EXPECT_EQ(told, 0) << "once";
 }
 
 // The number a moved bookmark has until its chapter is laid out is no page: the page that has it was unstarred, and the
@@ -420,9 +470,10 @@ TEST_F(TxtState, AMovedBookmarkIsNotOnThePageItsNumberNames) {
   BookmarkStore store;
   store.load(cache.string());
   constexpr uint16_t number = 0;
-  store.movePage(0, number, StarAnchor::kNotLaidOut, 0);
+  ASSERT_EQ(editStar(store, 0, [](Bookmark& bookmark, StarAnchor&) { bookmark.pageNumber = number; }),
+            BookmarkStore::Written::Yes);
   EXPECT_FALSE(store.has(1, number));
-  EXPECT_TRUE(store.indexOf(1, number)) << "a jump still finds it";
+  EXPECT_TRUE(store.find(1, number)) << "a jump still finds it";
 
   GfxRenderer renderer;
   Section section(epub, 1, renderer);
@@ -432,13 +483,14 @@ TEST_F(TxtState, AMovedBookmarkIsNotOnThePageItsNumberNames) {
   ASSERT_TRUE(section.createSectionFile(params, {}, true));
   ASSERT_TRUE(section.loadSectionFile(params));
   EXPECT_TRUE(store.toggle(1, number, StarAnchoring::forPage(section, number)));
-  ASSERT_EQ(store.getAll().size(), 2U) << "starred, and the moved one kept";
+  ASSERT_EQ(store.count(), 2U) << "starred, and the moved one kept";
+  ASSERT_TRUE(store.save());
   EXPECT_FALSE(store.toggle(1, number));
-  ASSERT_EQ(store.getAll().size(), 1U);
-  EXPECT_EQ(store.getAnchors()[0].layout, StarAnchor::kNotLaidOut);
+  ASSERT_EQ(store.count(), 1U);
+  EXPECT_EQ(starsOf(store).at(0).anchor.layout, StarAnchor::kNotLaidOut);
 
   ASSERT_TRUE(StarAnchoring::settleKnown(store, section, 1));
-  const uint16_t page = store.getAll()[0].pageNumber;
+  const uint16_t page = starsOf(store).at(0).bookmark.pageNumber;
   EXPECT_NE(page, number);
   EXPECT_TRUE(store.has(1, page));
   EXPECT_FALSE(store.toggle(1, page));
@@ -451,22 +503,46 @@ TEST_F(TxtState, AMovedBookmarkIsNamedOnce) {
   ASSERT_TRUE(migrate());
   const auto parses = [this](BookmarkStore& store) {
     int count = 0;
-    while (StarAnchoring::parseNext(store, epub, nullptr, -1) == StarAnchoring::Work::Parsed) ++count;
+    while (StarAnchoring::step(store, epub, nullptr, -1) == StarAnchoring::Work::Parsed) ++count;
     return count;
   };
   BookmarkStore store;
   store.load(cache.string());
-  StarAnchoring::oweNames(store);
   EXPECT_EQ(parses(store), 3);
-  for (const StarAnchor& anchor : store.getAnchors()) EXPECT_FALSE(anchor.xpath.empty());
-  store.save();
+  for (const StarAnchor& anchor : anchorsOf(store)) EXPECT_FALSE(anchor.xpath.empty());
 
   BookmarkStore reopened;
   reopened.load(cache.string());
-  ASSERT_EQ(reopened.getAnchors()[0].layout, StarAnchor::kNotLaidOut) << "its chapter was not shown";
-  StarAnchoring::oweNames(reopened);
-  EXPECT_FALSE(StarAnchoring::parseOwed(reopened, nullptr, -1));
+  ASSERT_EQ(starsOf(reopened).at(0).anchor.layout, StarAnchor::kNotLaidOut) << "its chapter was not shown";
+  EXPECT_FALSE(StarAnchoring::owed(reopened, nullptr, -1));
   EXPECT_EQ(parses(reopened), 0);
+}
+
+// One that has its page but not its name yet when the reader closes, which has 3 s for the names there: it looked like
+// one tried before, in a chapter with no text, and never got one.
+TEST_F(TxtState, ABookmarkLeftWithoutANameGetsItAtTheNextOpen) {
+  writeOldBookmarks({17});
+  writeIndex();
+  ASSERT_TRUE(migrate());
+  GfxRenderer renderer;
+  Section section(epub, 1, renderer);
+  Section::BuildParams params;
+  params.viewportWidth = 460;
+  params.viewportHeight = 760;
+  ASSERT_TRUE(section.createSectionFile(params, {}, true));
+  ASSERT_TRUE(section.loadSectionFile(params));
+  {
+    BookmarkStore store;
+    store.load(cache.string());
+    ASSERT_TRUE(StarAnchoring::settleKnown(store, section, 1));
+  }
+  BookmarkStore store;
+  store.load(cache.string());
+  ASSERT_TRUE(starsOf(store).at(0).anchor.xpath.empty());
+  StarAnchoring::oweNames(store, *epub);
+  EXPECT_EQ(StarAnchoring::step(store, epub, &section, 1), StarAnchoring::Work::Parsed);
+  EXPECT_FALSE(starsOf(store).at(0).anchor.xpath.empty());
+  EXPECT_EQ(StarAnchoring::step(store, epub, &section, 1), StarAnchoring::Work::None);
 }
 
 TEST_F(TxtState, ATextThatCannotBeOpenedLeavesTheOldStateAlone) {
