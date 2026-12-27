@@ -47,7 +47,7 @@ void operator delete[](void* p, size_t) noexcept { give(p); }
 
 namespace {
 
-// The longest value an attribute reaches the chapter parser with (SaxParserYxml.cpp, kAttrValueLen).
+// The longest style or class that reaches the chapter parser (SaxParserYxml.cpp, kAttrValueShare).
 constexpr size_t kLongestAttribute = 383;
 
 // A run's style as a PDF conversion writes it, no two the same, padded to `length`.

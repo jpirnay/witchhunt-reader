@@ -1,6 +1,7 @@
 // A chapter whose every paragraph has a style of its own, as one made from a PDF has: more styles than the build
 // remembers (StyleMemo), each used twice. Remembered or not, a paragraph is set in its own style; and where the heap is
-// low, nothing is remembered, so that what is left goes to the text.
+// low, nothing is remembered, so that what is left goes to the text. Nor is a style that lacks rules for it.
+#include <Arduino.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -62,31 +63,24 @@ struct StyleMemoLayout : testing::Test {
            ";-epub-place:" + std::string(300, 'x') + number + "\">w" + std::to_string(half) + "n" + number + "</p>\n";
   }
 
-  std::vector<Word> words(size_t& blocks) {
-    std::string body;
-    for (int half = 0; half < 2; ++half) {
-      for (int i = 0; i < kStyles; ++i) body += paragraph(half, i);
-    }
-    auto epub = syntheticBookFromDocument(
-        work, books++,
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C"
-        "</title><link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>\n" +
-            body + "</body></html>\n",
-        {{"style.css", "text/css", "p { margin: 0; text-indent: 0; }\n"}});
+  static Section::BuildParams params() {
     Section::BuildParams params;
     params.viewportWidth = 480;
     params.viewportHeight = 800;
     params.lineCompression = TextScale();
     params.embeddedStyle = true;
-    GfxRenderer renderer;
-    Section section(epub, 0, renderer);
+    return params;
+  }
+  std::shared_ptr<Epub> book(const std::string& body, const std::string& sheet) {
+    return syntheticBookFromDocument(
+        work, books++,
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C"
+        "</title><link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>\n" +
+            body + "</body></html>\n",
+        {{"style.css", "text/css", sheet}});
+  }
+  static std::vector<Word> wordsOf(Section& section) {
     std::vector<Word> out;
-    {
-      const BlockCount count;
-      EXPECT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
-      blocks = count.taken();
-    }
-    EXPECT_TRUE(section.loadSectionFile(params));
     for (uint16_t p = 0; p < section.pageCount; ++p) {
       section.currentPage = p;
       const auto page = section.loadPageFromSectionFile();
@@ -101,6 +95,23 @@ struct StyleMemoLayout : testing::Test {
       }
     }
     return out;
+  }
+
+  std::vector<Word> words(size_t& blocks) {
+    std::string body;
+    for (int half = 0; half < 2; ++half) {
+      for (int i = 0; i < kStyles; ++i) body += paragraph(half, i);
+    }
+    auto epub = book(body, "p { margin: 0; text-indent: 0; }\n");
+    GfxRenderer renderer;
+    Section section(epub, 0, renderer);
+    {
+      const BlockCount count;
+      EXPECT_TRUE(section.createSectionFile(params(), {}, /*skipEviction=*/true));
+      blocks = count.taken();
+    }
+    EXPECT_TRUE(section.loadSectionFile(params()));
+    return wordsOf(section);
   }
 };
 
@@ -131,4 +142,43 @@ TEST_F(StyleMemoLayout, WithLittleHeapItRemembersNoneAndSetsTheSame) {
   EXPECT_TRUE(set == setLow);
   // A full memo of the paragraphs' styles, four to a block, and one of the stylesheet's.
   EXPECT_EQ(StyleMemo::kMaxEntries / 4 + 1, blocks - blocksLow);
+}
+
+// The rule of two classes is held in memory, the one of a single class on the card, which is not read below the
+// resolver's heap floor (CssParser::resolveHeapFloor): the class is bold there and has no margin. Remembered so, it had
+// none on the pages after either, when there was memory again.
+TEST_F(StyleMemoLayout, AStyleThatLacksTheRulesOnTheCardIsNotRemembered) {
+  std::string body;
+  for (int i = 0; i < 400; ++i) body += "<p class=\"in big\">w" + std::to_string(i) + "</p>\n";
+  const auto epub =
+      book(body, "p { margin: 0; text-indent: 0; }\n.in { margin-left: 40px; }\np.in.big { font-weight: bold; }\n");
+  GfxRenderer renderer;
+  std::vector<Word> whole;  // with memory all along
+  {
+    Section section(epub, 0, renderer);
+    ASSERT_TRUE(section.createSectionFile(params(), {}, /*skipEviction=*/true));
+    whole = wordsOf(section);
+    ASSERT_TRUE(section.clearCache());
+  }
+  ASSERT_EQ(400u, whole.size());
+
+  Section section(epub, 0, renderer);
+  const uint32_t heapBefore = ESP.getFreeHeap();
+  ESP.setFreeHeap(20 * 1024);
+  Section::BuildStep step = Section::BuildStep::More;
+  {
+    const host_clock::Ticking tick(1);
+    for (int i = 0; i < 200000 && step == Section::BuildStep::More; ++i) {
+      step = section.stepSectionBuild(params(), /*budgetMs=*/1, {}, /*skipEviction=*/true);
+      if (section.activeBuildPageCount() > 1) ESP.setFreeHeap(heapBefore);
+    }
+  }
+  ESP.setFreeHeap(heapBefore);
+  ASSERT_EQ(Section::BuildStep::Done, step);
+  const std::vector<Word> set = wordsOf(section);
+  ASSERT_EQ(400u, set.size());
+  EXPECT_TRUE(set.front().bold);
+  EXPECT_NE(whole.front().x, set.front().x) << "fixture: the first page is laid out without the rules on the card";
+  EXPECT_EQ(whole.back().x, set.back().x);
+  EXPECT_TRUE(whole.back() == set.back());
 }

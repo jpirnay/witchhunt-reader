@@ -12,7 +12,7 @@
 // What a chapter's elements resolved to, by what they were resolved from: a tag with its class, or the text of a style
 // attribute. A pure memo: a style that is not in it is resolved again, which costs time and changes nothing.
 //
-// It holds a hash of the text, not the text. An attribute may be 383 bytes long (SaxParserYxml.cpp, kAttrValueLen), and
+// It holds a hash of the text, not the text. A style may be 383 bytes long (SaxParserYxml.cpp, kAttrValueShare), and
 // in a chapter made from a PDF every run of text has a style of its own: with the texts as keys two full memos took
 // about 70 KB of the C3's heap for the length of the build.
 class StyleMemo {

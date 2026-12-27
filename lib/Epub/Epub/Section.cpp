@@ -1865,7 +1865,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
       // MIN_FREE_HEAP_FOR_CSS (40 KB) to LEAN_MIN_FREE_HEAP_FOR_CSS (24 KB).
       //
       // The hot LRU cannot hit during a build, structurally: ChapterHtmlSlimParser memoises
-      // resolved styles on `tag|class|id` in cssStyleCache_ BEFORE calling resolveStyle
+      // resolved styles on tag and class in cssStyleCache_ BEFORE calling resolveStyle
       // (ChapterHtmlSlimParser.cpp), so the resolver only ever sees the FIRST occurrence of each
       // distinct key. A second-occurrence cache downstream of a first-occurrence filter has
       // nothing to catch. Measured on three books with the LRU enabled (heap-backed host runs):

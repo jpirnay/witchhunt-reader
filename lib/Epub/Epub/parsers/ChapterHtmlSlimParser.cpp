@@ -1154,6 +1154,12 @@ void ChapterHtmlSlimParser::setBodySizePct(const uint8_t pct) {
   bodyScale_ = usable ? TextScale::percent(pct) : TextScale();
 }
 
+// Resolves so far that may have gone without rules the book has (as Section tells a degraded build). One more after a
+// resolveStyle(): its style is good for the element at hand and not to be kept, as the next resolve may find the rest.
+static uint32_t incompleteResolves(const CssParser& css) {
+  return css.isArenaResident() ? 0 : css.getResolveStats().lowHeapSkips;
+}
+
 void ChapterHtmlSlimParser::rememberStyle(StyleMemo& memo, const StyleMemo::Key& key, const CssStyle& style) const {
   if (buildArena_ != nullptr) {
     if (memo.size() >= kStyleMemoMaxEntriesArena) return;
@@ -1179,8 +1185,11 @@ CssStyle ChapterHtmlSlimParser::resolvedImgStyle(const std::string& classAttr) {
   // `figure img`, `div.illustration > img`: the image is the element opening at `depth`.
   const CssParser::Ancestry ancestry = cssAncestry("img", classAttr, {}, depth);
   bool dependsOnAncestors = false;
+  const uint32_t incomplete = incompleteResolves(*cssParser);
   CssStyle resolved = cssParser->resolveStyle("img", classAttr, {}, &ancestry, &dependsOnAncestors);
-  if (!dependsOnAncestors) rememberStyle(cssStyleCache_, key, resolved);
+  if (!dependsOnAncestors && incompleteResolves(*cssParser) == incomplete) {
+    rememberStyle(cssStyleCache_, key, resolved);
+  }
   return resolved;
 }
 
@@ -1293,13 +1302,18 @@ CssStyle ChapterHtmlSlimParser::elementStyle(const std::string& name, const std:
       cssStyle = *known;
     } else {
       bool dependsOnAncestors = false;
+      const uint32_t incomplete = incompleteResolves(*cssParser);
       CssStyle resolved = cssParser->resolveStyle(name, classAttr, idAttr, &ancestry, &dependsOnAncestors);
       // An empty result stays out so future calls can re-resolve; anything else is memoised
       // while the memo has room (rememberStyle). Either way the element uses `resolved`.
       // A style a descendant or child rule could reach is not memoised at all: the next
       // element with this tag and class may stand elsewhere. Whether that can happen depends
       // on the tag and class alone, so such a key is never in the memo and never hit.
-      if (resolved.anyDefined() && !dependsOnAncestors) rememberStyle(cssStyleCache_, key, resolved);
+      // Nor is one the heap was too low to read the rules on the card for: with those held in memory it is not
+      // empty, and the class would stay without the rest to the chapter's end, however much memory came back.
+      if (resolved.anyDefined() && !dependsOnAncestors && incompleteResolves(*cssParser) == incomplete) {
+        rememberStyle(cssStyleCache_, key, resolved);
+      }
       cssStyle = resolved;
     }
   }
