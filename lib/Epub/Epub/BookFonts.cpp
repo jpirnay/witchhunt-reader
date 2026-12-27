@@ -764,7 +764,7 @@ Found detectFamilies(const Epub& epub, BuildArena* scratch, bool* failed, const 
   if (resident) {
     rules = scratch->reserveBlock();
     css->setIndexArena(scratch);
-    const size_t room = css->loadFromCache() ? scratch->capacity() - scratch->used() : 0;
+    const size_t room = css->loadFromCache() && !css->missedRules() ? scratch->capacity() - scratch->used() : 0;
     while (cap > kProbeMinItemBytes && Epub::spineReadScratchBytes(cap) > room) {
       cap = std::max(cap / 2, kProbeMinItemBytes);
     }
@@ -801,7 +801,7 @@ Found detectFamilies(const Epub& epub, BuildArena* scratch, bool* failed, const 
           static_cast<unsigned long>(found.bytesRead), millis() - start);
   // Short of heap, the resolver skips the rules it would read from the card: the families found would be
   // wrong, so this counts as a failed attempt rather than an answer.
-  if (css->getResolveStats().lowHeapSkips != 0 && !css->isArenaResident()) {
+  if (css->missedRules()) {
     LOG_ERR("BKF", "Low heap: the probe missed CSS rules");
     *failed = true;
   }

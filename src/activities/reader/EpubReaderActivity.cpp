@@ -5462,7 +5462,7 @@ bool EpubReaderActivity::heapAllowsInPlaceBuild(const bool embeddedStyle, const 
   // runs at page-turn time with the secondary buffer (and possibly a pre-rendered page) live.
   if (embeddedStyle) {
     const CssParser* css = epub->getCssParser();
-    if (!Section::heapAllowsEmbeddedStyle(css ? css->ruleCount() : 0)) {
+    if (!Section::heapAllowsEmbeddedStyle(css ? css->ownRuleCount() : 0)) {
       return false;
     }
   }
