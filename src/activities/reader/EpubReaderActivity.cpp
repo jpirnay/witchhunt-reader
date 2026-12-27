@@ -8461,8 +8461,7 @@ ProgressPpb EpubReaderActivity::statusBarBookProgress() const {
   // built so far, not the final chapter length, so show a byte-based estimate ("page X of ~Y")
   // instead of the misleading watermark. estimatedTotalPages() returns 0 while it's still too
   // early to project, which suppresses the fraction/progress (same as a plain pageCount of 0).
-  const int currentPage = section->currentPage + 1;
-  return epub->calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, shownPageCount()));
+  return BookEnd::atPageEnd(*epub, currentSpineIndex, section->currentPage, shownPageCount());
 }
 
 int EpubReaderActivity::shownTocIndex() const {

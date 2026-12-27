@@ -822,11 +822,10 @@ BookOverlayInfo SleepActivity::getBookOverlayInfo(const std::string& bookPath) c
             if (tocIndex != -1) info.chapterName = epub.getTocItem(tocIndex).title;
             info.progressText = info.chapterName;
           } else if (pageCount > 0) {
-            // Rounded as the "%.0f" of the translated strings below rounded the float it was; 100 on the book's last
-            // page only, as Home has it (BookEnd).
-            const int shownPercent = BookEnd::pagePercent(
-                epub.calculateProgress(currentSpineIndex, ProgressPpb::of(currentPage, pageCount)).percentHalfEven(),
-                currentSpineIndex, epub.getSpineItemsCount(), currentPage, pageCount);
+            // As the status bar shows it, the page read to its end; rounded as the "%.0f" of the translated strings
+            // below rounded the float it was.
+            const int shownPercent =
+                BookEnd::atPageEnd(epub, currentSpineIndex, currentPage, pageCount).percentHalfEven();
             const double bookPercent = printfDouble(static_cast<uint32_t>(shownPercent));
 
             // The reader records what its status bar showed when it closed the book: the page within
