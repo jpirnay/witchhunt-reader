@@ -5545,10 +5545,19 @@ EpubReaderActivity::RenderLayout EpubReaderActivity::computeRenderLayout() const
 }
 
 bool EpubReaderActivity::dropStagedWorkIfPositionMoved(const char* where) {
-  if (!pendingGrayscale_.active && !pendingPreRender) return false;
   // pageTurn()'s pre-rendered fast path moves the position on purpose and made the hand-off
-  // itself; the buffer it hands over is the new page.
-  if (usePreRenderedBuffer) return false;
+  // itself; the buffer it hands over is the new page. Unless a second turn or a jump came before this render, out of
+  // the same loop pass: then it is the page between, which was shown under the number of the one landed on.
+  if (usePreRenderedBuffer) {
+    if (section && preRenderedPage.spineIndex == currentSpineIndex &&
+        preRenderedPage.pageIndex == section->currentPage) {
+      return false;
+    }
+    LOG_DBG("ERS", "%s: the pre-rendered page %d is not the one to show", where, preRenderedPage.pageIndex);
+    usePreRenderedBuffer = false;
+    preRenderedPlanesStaged_ = false;
+  }
+  if (!pendingGrayscale_.active && !pendingPreRender) return false;
   const int page = section ? section->currentPage : -1;
   if (currentSpineIndex == stagedForSpine_ && page == stagedForPage_) return false;
   LOG_DBG("ERS", "%s: position moved (spine %d page %d -> spine %d page %d); dropping the%s%s of the page left", where,
