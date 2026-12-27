@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -122,6 +123,34 @@ TEST_F(KOReaderDocumentIdTest, AMissingBookHasNoId) {
   EXPECT_EQ(KOReaderDocumentId::calculate("/books/other.epub"), "");
   EXPECT_TRUE(kodoc_fixture::hashLog.bytes.empty());
   EXPECT_FALSE(hashCached());
+}
+
+// Deleting or renaming a book deals with the folder its own reader keeps for it. A plugin that takes reader.session has
+// the id worked out for every kind of book: kept in an epub_ folder for all of them, it outlived every other book.
+TEST_F(KOReaderDocumentIdTest, TheIdIsKeptInTheFolderOfTheBooksOwnReader) {
+  const struct {
+    const char* book;
+    const char* folder;
+  } kinds[] = {{"/books/a.epub", "epub_"}, {"/books/a.EPUB", "epub_"}, {"/books/a.xtc", "xtc_"},
+               {"/books/a.xtch", "xtc_"},  {"/books/a.txt", "txt_"},   {"/books/a.md", "txt_"}};
+  for (const auto& kind : kinds) {
+    SCOPED_TRACE(kind.book);
+    SetUp();
+    makeBook(1500);
+    kodoc_fixture::state.bookPath = kind.book;
+    const std::string id = KOReaderDocumentId::calculate(kind.book);
+    ASSERT_EQ(id.size(), 32u);
+
+    const std::string expected = std::string("/.crosspoint/") + kind.folder +
+                                 std::to_string(std::hash<std::string>{}(kind.book)) + "/koreader_docid.txt";
+    const auto& files = kodoc_fixture::state.files;
+    ASSERT_EQ(files.size(), 1u);
+    EXPECT_EQ(files.begin()->first, expected);
+
+    kodoc_fixture::hashLog = {};
+    EXPECT_EQ(KOReaderDocumentId::calculate(kind.book), id);
+    EXPECT_TRUE(kodoc_fixture::hashLog.bytes.empty()) << "the kept id was not found again";
+  }
 }
 
 }  // namespace

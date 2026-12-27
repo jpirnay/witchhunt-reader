@@ -133,7 +133,8 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 | `fonts.bin`, `fonts/<style>.ttf`, `fonts/accent<n>/<style>.ttf` | EPUB | `BookFonts::kVersion` (7) | The book's embedded body and accent fonts (Publisher Fonts): [below](#fontsbin) |
 | `bodysize.bin` | EPUB, TXT, Markdown | `BodySize::kVersion` (1) | The size of the book's running text, for Normalize Font Size (`lib/Epub/Epub/BodySize.h`): `u8` version, `u8` body size in percent of the reader's size (0: an older firmware's measurement failed), `u8` its failed attempts. Written by the first chapter build with 8,000 characters of running text (`BodySize::kDecideChars`) while the book has none, removed when the CSS is compiled again |
 | `kosync_push.bin` | EPUB | `LastPush::kVersion` (2) | Our last KOReader push: [below](#kosync_pushbin) |
-| `koreader_docid.txt`, `koreader_syncmethod.txt` | EPUB | none | The KOReader document id, after the file size and fingerprint it was computed for, and the match method learned for the book |
+| `koreader_docid.txt` | all | none | The KOReader document id, after the file size and fingerprint it was computed for. For a book that is not an EPUB only where a plugin takes `reader.session` |
+| `koreader_syncmethod.txt` | EPUB | none | The match method learned for the book |
 | `index.bin` | TXT, Markdown | `TXT_VERSION` (2, magic `TXTI`), `MD_VERSION` (12, `MKDI`), `LineIndexHeader.h` | The page offsets of the reader these files had before the EPUB reader took them. The first open finds the old progress and a TXT's old bookmarks by it and removes it (`TxtStateMigration`) |
 | `page_<n>.bw1`, `page_<n>.gr2` | XTC | none | Up to four pages' planes, transposed for drawing (`Xtc::kPageCacheMax`) |
 
