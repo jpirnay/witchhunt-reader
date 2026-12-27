@@ -268,6 +268,10 @@ TEST_F(ChapterStartTest, EveryIdBeforeTheHeadingNamesItsPage) {
       EXPECT_EQ(shown(1), "HEADING Text of the chapter. More of it.");
       EXPECT_EQ(section->getPageForAnchor("ch3"), 1);
       EXPECT_EQ(section->getPageForTocIndex(1), 1);
+      // And the number of the printed page that starts there.
+      EXPECT_FALSE(section->getPrintedPageLabelForPage(0).has_value());
+      EXPECT_EQ(section->getPrintedPageLabelForPage(1).value_or("none"),
+                start.find("title=\"12\"") == std::string::npos ? "none" : "(12)");
     }
   }
 }

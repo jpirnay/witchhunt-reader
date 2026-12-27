@@ -2487,32 +2487,79 @@ void ChapterHtmlSlimParser::noteCapOverflow(const uint8_t flag, const char* what
   LOG_ERR("EHP", "Fixed-capacity limit exceeded (%s); the chapter is cached simplified", what);
 }
 
-void ChapterHtmlSlimParser::recordPageBreakLabel(const std::string& label) {
-  if (label.empty() || pageLabelsLost_ || pageLabelSpillPath_.empty()) return;
-  if (label.size() > serialization::MAX_STRING_LENGTH) return;  // no reader takes it, nor what is behind it
-  // The section file stores the count as a uint16.
-  if (pageLabelCount_ == UINT16_MAX) {
+void ChapterHtmlSlimParser::addPrintedPage(std::string label, std::string id) {
+  if (pageLabelsLost_ || pageLabelSpillPath_.empty()) return;
+  // No reader takes one so long, nor what is behind it.
+  if (label.size() > serialization::MAX_STRING_LENGTH) label.clear();
+  if (id.size() > serialization::MAX_STRING_LENGTH) id.clear();
+  if (label.empty() && id.empty()) return;
+
+  PrintedPageMark mark;
+  mark.offset = visibleTextOffset_;
+  mark.label = std::move(label);
+  mark.id = std::move(id);
+  if (waitingMarks_.size() >= kMaxWaitingMarks) {
+    waitingMarks_.front().placed = true;
+    writePlacedMarks();
+  }
+  if (!heapReserveFor(waitingMarks_, 1)) {
+    for (WaitingMark& waiting : waitingMarks_) waiting.placed = true;
+    writePlacedMarks();
+    writeMark(mark);
+    return;
+  }
+  waitingMarks_.emplace_back().mark = std::move(mark);
+}
+
+void ChapterHtmlSlimParser::placeMarksAtText(const char* s, const int len, const uint32_t offset, const bool source) {
+  if (waitingMarks_.empty() || VisibleText::visibleBytes(s, len) == 0) return;
+  for (WaitingMark& waiting : waitingMarks_) {
+    if (waiting.placed || waiting.image != kNoImage) continue;
+    waiting.mark.offset = offset;
+    // Text the chapter does not have, a picture's name: pages of nothing else have one place all.
+    if (!source) waiting.mark.page = static_cast<uint16_t>(completedPageCount);
+    waiting.placed = true;
+  }
+  writePlacedMarks();
+}
+
+void ChapterHtmlSlimParser::holdMarksForImage(const uint32_t image) {
+  for (WaitingMark& waiting : waitingMarks_) {
+    if (!waiting.placed && waiting.image == kNoImage) waiting.image = image;
+  }
+}
+
+void ChapterHtmlSlimParser::placeMarksAtImage(const uint32_t image) {
+  if (waitingMarks_.empty()) return;
+  for (WaitingMark& waiting : waitingMarks_) {
+    if (waiting.placed || waiting.image != image) continue;
+    waiting.mark.page = static_cast<uint16_t>(completedPageCount);
+    waiting.placed = true;
+  }
+  writePlacedMarks();
+}
+
+void ChapterHtmlSlimParser::writePlacedMarks() {
+  const auto next = std::find_if(waitingMarks_.begin(), waitingMarks_.end(),
+                                 [](const WaitingMark& waiting) { return !waiting.placed; });
+  for (auto it = waitingMarks_.begin(); it != next; ++it) writeMark(it->mark);
+  waitingMarks_.erase(waitingMarks_.begin(), next);
+}
+
+void ChapterHtmlSlimParser::writeMark(const PrintedPageMark& mark) {
+  if (pageLabelsLost_) return;
+  // The section file stores the counts as uint16.
+  if (pageLabelCount_ == UINT16_MAX || printedPageIdCount_ == UINT16_MAX) {
     noteCapOverflow(kCapPageLabels, "printed-page labels per chapter");
     return;
   }
-  if (!pageLabelSpill_ && !Storage.openFileForWrite("EHP", pageLabelSpillPath_, pageLabelSpill_)) {
+  if ((!pageLabelSpill_ && !Storage.openFileForWrite("EHP", pageLabelSpillPath_, pageLabelSpill_)) ||
+      !mark.write(pageLabelSpill_)) {
     losePageLabels();
     return;
   }
-
-  // Record the printed page label for the current rendered section page.
-  // Do not alter pagination; the reader keeps its own page breaks.
-  const auto page = static_cast<uint16_t>(completedPageCount);
-  const auto length = static_cast<uint32_t>(label.size());
-  uint8_t head[sizeof(page) + sizeof(length)];
-  memcpy(head, &page, sizeof(page));
-  memcpy(head + sizeof(page), &length, sizeof(length));
-  if (pageLabelSpill_.write(head, sizeof(head)) != sizeof(head) ||
-      pageLabelSpill_.write(label.data(), length) != length) {
-    losePageLabels();
-    return;
-  }
-  ++pageLabelCount_;
+  if (!mark.label.empty()) ++pageLabelCount_;
+  if (!mark.id.empty()) ++printedPageIdCount_;
 }
 
 // A record cut short would make the section file's map run off its own end.
@@ -2521,6 +2568,7 @@ void ChapterHtmlSlimParser::losePageLabels() {
           pageLabelCount_);
   if (pageLabelSpill_) pageLabelSpill_.close();
   pageLabelCount_ = 0;
+  printedPageIdCount_ = 0;
   pageLabelsLost_ = true;
   noteCapOverflow(kCapPageLabels, "printed-page labels: the card took no more");
 }
@@ -3383,32 +3431,26 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // out of the anchor map, every jump to one landed on the chapter's first page. Not an id to the book's CSS.
   const std::string& anchorId = idAttr.empty() ? nameAttr : idAttr;
 
-  // Emit any "top-of-file" printed-page label as soon as we see real markup. NCX entries
-  // without a fragment refer to the start of this XHTML; record now so the label lands on
-  // page 0 (completedPageCount is still 0 until the first emitPage()).
+  // Emit any "top-of-file" printed-page label as soon as we see real markup: NCX entries
+  // without a fragment refer to the start of this XHTML.
   if (!self->topOfFilePageLabelEmitted && !self->pageList_.startLabel().empty()) {
-    self->recordPageBreakLabel(self->pageList_.startLabel());
+    self->addPrintedPage(self->pageList_.startLabel(), {});
     self->topOfFilePageLabelEmitted = true;
   }
 
   // A marker names the page it begins, or leaves the number to the book's page list (<span epub:type="pagebreak"
   // id="p12"/>). Any other element in that list is a page break too, and its title is not the number.
-  const std::string& ownLabel = !ariaLabel.empty() ? ariaLabel : titleAttr;
-  if (isPageBreakMarker && !ownLabel.empty()) {
-    self->recordPageBreakLabel(ownLabel);
-  } else if (std::string listed; !anchorId.empty() && self->pageList_.find(anchorId, listed)) {
-    isPageBreakMarker = true;
-    self->recordPageBreakLabel(listed);
-  }
+  std::string printedPage;
+  if (isPageBreakMarker) printedPage = !ariaLabel.empty() ? ariaLabel : titleAttr;
+  if (printedPage.empty() && !anchorId.empty() && self->pageList_.find(anchorId, printedPage)) isPageBreakMarker = true;
   // A contents entry may name one: a chapter's start then, like any other.
   const bool atTocAnchor = !anchorId.empty() && self->isTocAnchor(anchorId);
-  if (isPageBreakMarker && !atTocAnchor && !anchorId.empty() && !self->carried_) {
-    self->recordAnchor(anchorId, static_cast<uint16_t>(self->completedPageCount));
-    self->addPendingAnchor(anchorId);
+  if (isPageBreakMarker) {
+    self->addPrintedPage(std::move(printedPage), atTocAnchor || self->carried_ ? std::string() : anchorId);
   }
 
   // Defer generic anchor recording until startNewTextBlock, after the previous block
-  // is flushed to pages via makePages(). Skip pagebreak anchors since they were already recorded.
+  // is flushed to pages via makePages(). Skip pagebreak anchors: addPrintedPage has them.
   //
   // IDs on <span> take their own path (recordSpanAnchor): reading-system converters inject them
   // by the thousand, so they have a budget of their own and never count against
@@ -3844,6 +3886,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         if (self->currentTableCell && self->currentTableCell->imageSrc.empty()) {
           self->currentTableCell->imageSrc = src;
           self->currentTableCell->imageAlt = alt;
+          self->holdMarksForImage(kRowImage);
         }
         self->depth += 1;
         return;
@@ -4914,6 +4957,8 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
     return;
   }
 
+  self->placeMarksAtText(s, len, baseOffset, source);
+
   // An <rt>'s text is collected whole, its whitespace runs collapsed to one space as it comes (so the byte cap counts
   // the bytes kept); closeRt() decides what it becomes.
   if (self->rtDepth_ >= 0) {
@@ -5717,8 +5762,27 @@ void ChapterHtmlSlimParser::recordSpanAnchor(const std::string& id) {
   queueAnchorForNextLine(id, inlineAnchorWordIndex());
 }
 
+bool ChapterHtmlSlimParser::lookupPrintedPageInActiveBuild(const std::string& id, uint16_t& page) {
+  if (printedPageIdCount_ == 0) return false;
+  pageLabelSpill_.flush();
+  FsFile file;
+  if (!Storage.openFileForRead("EHP", pageLabelSpillPath_, file)) return false;
+  uint8_t window[256];
+  serialization::BufferedFileReader reader(file, window, sizeof(window));
+  PrintedPageMark mark;
+  bool found = false;
+  while (!found && mark.read(reader)) found = mark.id == id;
+  file.close();
+  if (!found) return false;
+  if (mark.page == PrintedPageMark::kPageOfOffset) return lookupVisibleOffsetInActiveBuild(mark.offset, page);
+  page = mark.page;
+  return true;
+}
+
 bool ChapterHtmlSlimParser::lookupAnchorInActiveBuild(const std::string& id, uint16_t& page) {
-  if (id.empty() || anchorCount == 0) return false;
+  if (id.empty()) return false;
+  if (lookupPrintedPageInActiveBuild(id, page)) return true;
+  if (anchorCount == 0) return false;
   if (!anchorSpillWriter.has_value()) {
     for (const auto& [key, val] : anchorData) {
       if (key == id) {
@@ -6118,6 +6182,8 @@ bool ChapterHtmlSlimParser::finalize() {
     }
   }
 
+  for (WaitingMark& waiting : waitingMarks_) waiting.placed = true;  // the chapter ends with them
+  writePlacedMarks();
   if (pageLabelSpill_ && !pageLabelSpill_.close()) losePageLabels();
 
   // The last word is laid out. The section drops the feed-chunk block next (and with it everything this parse took
@@ -6562,6 +6628,7 @@ void ChapterHtmlSlimParser::makePages() {
   // The paragraph is laid out: what a long line or a big store grew would otherwise stay in front of what follows.
   if (currentTextBlock) currentTextBlock->releaseOversizedLayoutBuffers();
   // Every line of the block is placed: a record left is an image whose line was dropped (no memory for it).
+  for (const PendingLineImage& image : pendingLineImages_) placeMarksAtImage(image.id);
   pendingLineImages_.clear();
 
   // Fallback: transfer any remaining pending footnotes to current page.
@@ -6889,6 +6956,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // a grid waited for the next ordinary paragraph instead -- measured ten pages later on a book
   // whose notes are one long table.
   flushAnchorsAwaitingLine(completedPageCount);
+  placeMarksAtImage(kRowImage);
 
   // Free the row's words. Everything above exists to make this possible one row at a time.
   t.pendingRow.cells.clear();
@@ -7007,7 +7075,7 @@ void ChapterHtmlSlimParser::placeBackgroundImage(const std::string& resolvedPath
 bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
                                                        const std::string& alt, const int displayWidth,
                                                        const int displayHeight, const uint32_t visibleOffset,
-                                                       const uint32_t linkHash) {
+                                                       const uint32_t linkHash, const uint32_t imageId) {
   applyPendingPageBreak();
 
   // If the current text block is still empty, it may carry accumulated parent
@@ -7068,6 +7136,7 @@ bool ChapterHtmlSlimParser::placeImageWithBlockSpacing(const std::string& cached
     return false;
   }
   noteElementOnPage(visibleOffset);
+  placeMarksAtImage(imageId);
   if (!addPageElement(std::move(pageImage))) return false;
   // An id that waits for the next thing placed names the picture's page: a figure, or a chapter whose title is one.
   flushAnchorsInRange(0, 0);
@@ -7164,6 +7233,7 @@ bool ChapterHtmlSlimParser::addLineImage(const std::string& entryPath, std::stri
   image.linkHash = imageLinkHash(displayWidth, displayHeight);
   image.entryPath = entryPath;
   image.alt = std::move(alt);
+  holdMarksForImage(id);
   LOG_TRC("EHP", "Line image %u: %dx%d %s", id, displayWidth, displayHeight, entryPath.c_str());
   // Text right after the image is glued to it; whitespace ends that (consumeText).
   nextWordContinues = true;
@@ -7331,6 +7401,7 @@ void ChapterHtmlSlimParser::placeLineImages(const std::span<const ParsedText::Li
       LOG_ERR("EHP", "Inline image %u has no record: not placed", object.id);
       continue;
     }
+    placeMarksAtImage(object.id);
     const int y = textTop + lineImageTop(*it, text);
     auto imageBlock = makeUniqueNoThrow<ImageBlock>(imageCachePathFor(imageBasePath, it->entryPath), it->width,
                                                     it->height, std::move(it->alt), epub->getPath(), it->entryPath);
@@ -7361,10 +7432,12 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
   currentTextBlock->reset(currentTextBlock->getBlockStyle());
   for (const PendingLineImage& image : pendingLineImages_) {
     if (!placeImageWithBlockSpacing(imageCachePathFor(imageBasePath, image.entryPath), image.entryPath, image.alt,
-                                    image.blockWidth, image.blockHeight, image.visibleOffset, image.linkHash)) {
+                                    image.blockWidth, image.blockHeight, image.visibleOffset, image.linkHash,
+                                    image.id)) {
       break;
     }
   }
+  for (const PendingLineImage& image : pendingLineImages_) placeMarksAtImage(image.id);  // one that found no memory
   pendingLineImages_.clear();
   // An id after an image is on the page the images reached, as makePages records an id after a block's last word.
   flushAnchorsInRange(1, INT_MAX);
@@ -7379,8 +7452,11 @@ bool ChapterHtmlSlimParser::placeImageOnlyParagraph() {
   return true;
 }
 
-void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image) {
-  if (!image) return;
+void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image, const uint32_t imageId) {
+  if (!image) {
+    placeMarksAtImage(imageId);
+    return;
+  }
   const int displayWidth = image->getWidth();
   const int displayHeight = image->getRenderedHeight();
 
@@ -7391,6 +7467,7 @@ void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> i
   }
 
   flushAnchorsInRange(0, 0);  // as in placeImageWithBlockSpacing
+  placeMarksAtImage(imageId);
   const int xPos = blockPictureX(displayWidth);
 
   // A turned image was sized to fit the viewport, and is never sliced.
@@ -7639,7 +7716,7 @@ void ChapterHtmlSlimParser::emitRowImagesAsBlocks(BufferedTableRow& row) {
   // below get the heap the text was holding.
   for (auto& cell : row.cells) {
     if (cell.imageSrc.empty()) continue;
-    placeImageBlockAsBlock(buildCellImage(cell.imageSrc, cell.imageAlt, viewportWidth, viewportHeight));
+    placeImageBlockAsBlock(buildCellImage(cell.imageSrc, cell.imageAlt, viewportWidth, viewportHeight), kRowImage);
   }
 }
 
@@ -8053,7 +8130,7 @@ bool ChapterHtmlSlimParser::emitCellAsParagraph(BufferedTableCell& cell, const b
   // text above all of its images, matching the historical fallback order. A cell closed while
   // already degraded has no second pass, so it emits its image inline here.
   if (emitImage && !cell.imageSrc.empty()) {
-    placeImageBlockAsBlock(buildCellImage(cell.imageSrc, cell.imageAlt, viewportWidth, viewportHeight));
+    placeImageBlockAsBlock(buildCellImage(cell.imageSrc, cell.imageAlt, viewportWidth, viewportHeight), kRowImage);
     cell.imageSrc.clear();
     cell.imageSrc.shrink_to_fit();
     cell.imageAlt.clear();

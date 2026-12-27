@@ -45,6 +45,7 @@
 #include "../css/CssStyle.h"
 #include "ChapterPageList.h"
 #include "Epub/VisibleText.h"
+#include "PrintedPageMark.h"
 
 // Page, PageImage and PageLine all come from ../Page.h above.
 class GfxRenderer;
@@ -1126,13 +1127,37 @@ class ChapterHtmlSlimParser final : public Print {
   ChapterPageList pageList_;
   bool topOfFilePageLabelEmitted = false;  // pageList_.startLabel()
 
-  // The printed-page labels found, each with the page it is on: written to a file as they come, for a chapter that is
-  // the whole book has one for each printed page. The file is made at the first.
+  // The marks of printed pages, their numbers and ids: written to a file as they come, for a chapter that is the whole
+  // book has one for each printed page. The file is made at the first.
   std::string pageLabelSpillPath_;
   FsFile pageLabelSpill_;
   uint16_t pageLabelCount_ = 0;
+  uint16_t printedPageIdCount_ = 0;
   bool pageLabelsLost_ = false;  // the card refused one: the chapter goes without
   void losePageLabels();
+  // A printed page starts with what is shown behind its mark. So the mark waits for it: for text, which says where in
+  // the chapter it stands, past any the book hides (the number itself, as a rule), or for a picture, which says on
+  // which page. In the text's order, and written in it.
+  struct WaitingMark {
+    PrintedPageMark mark;
+    uint32_t image = kNoImage;  // the picture that is to follow it
+    bool placed = false;
+  };
+  static constexpr uint32_t kNoImage = 0;
+  static constexpr uint32_t kRowImage = UINT16_MAX + 1;  // of a table's row; the others are PendingLineImage::id
+  // As many as the pictures a paragraph holds back. Past it the first goes by the text it stands in.
+  static constexpr size_t kMaxWaitingMarks = 16;
+  std::vector<WaitingMark> waitingMarks_;
+  void addPrintedPage(std::string label, std::string id);
+  void placeMarksAtText(const char* s, int len, uint32_t offset, bool source);
+  // The marks before a picture that is placed later, in its line or its row.
+  void holdMarksForImage(uint32_t image);
+  // `image` is about to be placed on the page in hand: kNoImage where it is placed as it is read.
+  void placeMarksAtImage(uint32_t image);
+  void writePlacedMarks();
+  void writeMark(const PrintedPageMark& mark);
+  // lookupAnchorInActiveBuild() for the id of a mark.
+  bool lookupPrintedPageInActiveBuild(const std::string& id, uint16_t& page);
 
   // Paragraph index tracking for XPath-to-page lookup table.
   // Counts <p> sibling indices (1-based, matching XPath convention) during page building.
@@ -1675,7 +1700,7 @@ class ChapterHtmlSlimParser final : public Print {
   // `elementDepth`: the depth of the element whose picture it is.
   void placeBackgroundImage(const std::string& resolvedPath, int elementDepth);
   // Place an already-built ImageBlock as a centered, full-width block element, page-breaking if needed.
-  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image);
+  void placeImageBlockAsBlock(std::unique_ptr<ImageBlock> image, uint32_t imageId = kNoImage);
   // An image whose page element (ImageBlock, PageImage, the page) the heap could not hold is dropped. That says no more
   // about the image than a refused header read does: the same chapter built with more headroom places it. So it takes
   // the same latch, and the section is rebuilt as for a refused header (imageHeaderDegraded()) instead of being cached
@@ -1687,7 +1712,7 @@ class ChapterHtmlSlimParser final : public Print {
   // linkHash: the link the image is inside (PageImage::linkHash).
   bool placeImageWithBlockSpacing(const std::string& cachedImagePath, const std::string& entryPath,
                                   const std::string& alt, int displayWidth, int displayHeight, uint32_t visibleOffset,
-                                  uint32_t linkHash = 0);
+                                  uint32_t linkHash = 0, uint32_t imageId = kNoImage);
   // Whether an <img> of this style and display size is set in its line (PendingLineImage): at most kLineImageMaxLines
   // of the paragraph's lines tall (across them: in a vertical section the size is the content frame's, the image
   // turned), or at most kColumnImageMaxLines of them along a column; not floated or made a block by the book, and not
@@ -1787,7 +1812,6 @@ class ChapterHtmlSlimParser final : public Print {
   // Take a pending page break (pageBreakPending_): emit the page if anything is on it. Called
   // where the content before the break has been laid out and the next is about to be placed.
   void applyPendingPageBreak();
-  void recordPageBreakLabel(const std::string& label);
   // Attach the pending inline float image to `bs` and place it on the current page.
   // Clears pendingInlineImage_ on return.  No-op if pendingInlineImage_ is not active.
   void attachPendingFloatImage(BlockStyle& bs);
@@ -1968,11 +1992,13 @@ class ChapterHtmlSlimParser final : public Print {
     if (pendingLineImages_.empty()) std::vector<PendingLineImage>().swap(pendingLineImages_);
   }
   const std::string& getAnchorSpillPath() const { return anchorSpillPath; }
-  // Where the printed-page labels go while the chapter is laid out, in the section file's own encoding. The file is
-  // there only where hasPageLabelSpill(), and whole after the parse. Without a path none are recorded.
+  // Where the marks of printed pages go while the chapter is laid out (PrintedPageMark). The file is there only where
+  // hasPageLabelSpill(), and whole after the parse. Without a path none are recorded.
   void setPageLabelSpillPath(std::string path) { pageLabelSpillPath_ = std::move(path); }
   uint16_t pageLabelCount() const { return pageLabelCount_; }
-  bool hasPageLabelSpill() const { return pageLabelCount_ > 0 || pageLabelsLost_; }
+  // The marks with an id, which getAnchorCount() leaves out.
+  uint16_t printedPageIdCount() const { return printedPageIdCount_; }
+  bool hasPageLabelSpill() const { return pageLabelCount_ > 0 || printedPageIdCount_ > 0 || pageLabelsLost_; }
   // The page `offset` falls on, once a later page starts past it: until then a page still to come may hold it.
   bool lookupVisibleOffsetInActiveBuild(uint32_t offset, uint16_t& page) const;
   // The other way round: where `page` starts. False for a page not laid out yet, or still without its first element.
