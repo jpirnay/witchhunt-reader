@@ -140,7 +140,7 @@ Every file in it has the format given here, behind a 512-byte header, and enciph
 Builds also write scratch files that they remove when done: `toc.txt.tmp` (a TXT's or a Markdown file's headings, `TextBook::index`), `spine.bin.tmp`, `toc.bin.tmp` and
 `toc.spine.tmp` (each TOC entry's spine item, `s16` in TOC order) (`BookMetadataCache`), `.items.bin` (`ContentOpfParser`), `.tmp.css` and `css_rules.compile.tmp` (the
 CSS pass), `spines/<n>/anchors_<spine>.tmp` (a section's anchor map), `spines/<n>/preview_<spine>.tmp` (a page laid out
-alone for a change on the Layout tab, `Section::setPagePreview()`), `footnotes.bin.idx`, `images.pending.tmp`, and an XTC's `*.t2bit` and `page_preview.*`.
+alone for a change on the Layout tab, `Section::setPagePreview()`), `footnotes.bin.idx`, `images.bin.tmp`, `images.pending.tmp`, and an XTC's `*.t2bit` and `page_preview.*`.
 
 ### Elsewhere on the card
 
