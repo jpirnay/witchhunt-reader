@@ -3961,7 +3961,8 @@ std::optional<int> Section::getPageForTocIndex(const int tocIndex) const {
 }
 
 std::optional<int> Section::findPageForTocIndex(const int tocIndex) const {
-  if (const auto page = getPageForTocIndex(tocIndex)) return page;
+  // Page 0 is also where the file's first entry is kept when the file does not have its place.
+  if (const auto page = getPageForTocIndex(tocIndex); page && *page > 0) return page;
   if (tocIndex < 0 || tocIndex >= epub->getTocItemsCount()) return std::nullopt;
   const auto entry = epub->getTocItem(tocIndex);
   if (entry.spineIndex != spineIndex) return std::nullopt;

@@ -14,6 +14,7 @@
 
 #include "Epub.h"
 #include "Epub/Section.h"
+#include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
 #include "src/activities/reader/ChapterJump.h"
@@ -53,6 +54,7 @@ struct ChapterJumpTest : testing::Test {
   int spine = kAll;
   std::unique_ptr<Section> section;
   EpubNavigationTarget target;
+  bool restToCome = false;
 
   void SetUp() override {
     work = fs::temp_directory_path() / ("chapter_jump_" + std::to_string(getpid()) + "_" +
@@ -134,7 +136,7 @@ struct ChapterJumpTest : testing::Test {
   bool press(const bool forward) {
     const auto entry = ChapterJump::entryAt(*epub, spine, section.get(), target);
     if (!entry) return false;
-    const auto jump = ChapterJump::toNeighbour(*epub, spine, section.get(), target, *entry, forward);
+    const auto jump = ChapterJump::toNeighbour(*epub, spine, section.get(), target, *entry, forward, restToCome);
     if (jump) go(*jump);
     return jump.has_value();
   }
@@ -170,6 +172,25 @@ struct ChapterJumpTest : testing::Test {
     ASSERT_FALSE(section->activeBuildPageForTocIndex(kFirst + 1)) << "fixture: the second chapter is still to come";
   }
   int chapterShown() const { return section->getTocIndexForPage(section->currentPage); }
+
+  // The reader's file as a build leaves it that ran out of memory at a table in Chapter 2, loaded again.
+  void openCut(const std::vector<std::pair<std::string, std::string>>& contents) {
+    std::string all =
+        chapter(0) + chapter(1) + chapter(2) + "<table id=\"t\"><tr><td>cell</td><td>cell</td></tr></table>";
+    for (int i = 3; i < kChapters; ++i) all += chapter(i);
+    ASSERT_NO_FATAL_FAILURE(open(contents, all));
+    spine = kAll;
+    section = std::make_unique<Section>(epub, spine, renderer);
+    tableCellTextsLeft() = 0;
+    const bool built = section->createSectionFile(params(), {}, /*skipEviction=*/true);
+    tableCellTextsLeft() = SIZE_MAX;
+    ASSERT_TRUE(built);
+    section = std::make_unique<Section>(epub, spine, renderer);
+    ASSERT_TRUE(section->loadSectionFile(params()));
+    ASSERT_TRUE(section->isTruncatedCache());
+    section->currentPage = 0;
+    target = EpubNavigationTarget::makePage(0);
+  }
 };
 
 }  // namespace
@@ -519,4 +540,75 @@ TEST_F(ChapterJumpTest, AFileOfManyHundredChapters) {
     ASSERT_EQ(section->getTocIndexForPage(i), i);
     ASSERT_EQ(loaded.getTocIndexForPage(i), i);
   }
+}
+
+// A file that ends where the memory ran out, shown while its second layout is still to come: a jump to what is behind
+// the cut enters the file anew, which lays it out, and does not lead to the last page there is.
+TEST_F(ChapterJumpTest, FromACutFileToAChapterItHas) {
+  openCut(
+      {{"front.xhtml", "Front"}, {"all.xhtml#c0", "Chapter 0"}, {"all.xhtml#c1", "Chapter 1"}, {"end.xhtml", "End"}});
+  const auto jump = ChapterJump::toEntry(*epub, spine, section.get(), 2);
+  EXPECT_TRUE(jump.staysInSection);
+  EXPECT_EQ(jump.page, section->getPageForTocIndex(2));
+  EXPECT_TRUE(jump.target.isIn(*section, spine));
+}
+
+TEST_F(ChapterJumpTest, FromACutFileToAChapterBehindTheCut) {
+  openCut({{"front.xhtml", "Front"},
+           {"all.xhtml#c1", "Chapter 1"},
+           {"all.xhtml#t", "The table"},  // read, but not in the file
+           {"all.xhtml#c4", "Chapter 4"},
+           {"end.xhtml", "End"}});
+  for (const int entry : {2, 3}) {
+    SCOPED_TRACE(entry);
+    const auto jump = ChapterJump::toEntry(*epub, spine, section.get(), entry);
+    EXPECT_EQ(jump.spine, kAll);
+    EXPECT_FALSE(jump.staysInSection);
+    EXPECT_FALSE(jump.page);
+    EXPECT_FALSE(jump.target.isIn(*section, spine));
+  }
+  go(ChapterJump::toEntry(*epub, spine, section.get(), 3));
+  layOut();
+  EXPECT_EQ(chapterShown(), 3);
+}
+
+// The pages before a file's first entry have its name, wherever it is.
+TEST_F(ChapterJumpTest, FromACutFileToItsFirstChapterBehindTheCut) {
+  openCut(
+      {{"front.xhtml", "Front"}, {"all.xhtml#c3", "Chapter 3"}, {"all.xhtml#c4", "Chapter 4"}, {"end.xhtml", "End"}});
+  EXPECT_EQ(chapterShown(), 1);
+  const auto jump = ChapterJump::toEntry(*epub, spine, section.get(), 1);
+  EXPECT_FALSE(jump.staysInSection);
+  EXPECT_FALSE(jump.target.isIn(*section, spine));
+  restToCome = true;
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kAll);
+  layOut();
+  EXPECT_EQ(chapterShown(), 1);
+  EXPECT_GT(section->currentPage, 0);
+}
+
+TEST_F(ChapterJumpTest, NextSectionDoesNotPassTheChaptersBehindTheCut) {
+  openCut({{"front.xhtml", "Front"},
+           {"all.xhtml#c0", "Chapter 0"},
+           {"all.xhtml#c1", "Chapter 1"},
+           {"all.xhtml#c3", "Chapter 3"},
+           {"all.xhtml#c4", "Chapter 4"},
+           {"end.xhtml", "End"}});
+  restToCome = true;
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(chapterShown(), 2) << "the file has this one";
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kAll);
+  layOut();
+  EXPECT_EQ(chapterShown(), 3);
+}
+
+// Laid out again to no avail: the file has no more than that, and the step goes on behind it.
+TEST_F(ChapterJumpTest, NextSectionGoesOnBehindAFileThatStaysCut) {
+  openCut(
+      {{"front.xhtml", "Front"}, {"all.xhtml#c1", "Chapter 1"}, {"all.xhtml#c3", "Chapter 3"}, {"end.xhtml", "End"}});
+  section->currentPage = section->pageCount - 1;
+  ASSERT_TRUE(press(true));
+  EXPECT_EQ(spine, kEnd);
 }

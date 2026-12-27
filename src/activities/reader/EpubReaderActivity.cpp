@@ -11000,9 +11000,10 @@ void EpubReaderActivity::carryOutButtonAction(const CrossPointSettings::BUTTON_A
       {
         RenderLock lock(*this);
         const auto entry = chapterAtReader();
-        const auto jump =
-            entry ? ChapterJump::toNeighbour(*epub, currentSpineIndex, section.get(), navTarget, *entry, forward)
-                  : std::nullopt;
+        const bool restToCome = heldLayout_ || secondTry_.owed(currentSpineIndex);
+        const auto jump = entry ? ChapterJump::toNeighbour(*epub, currentSpineIndex, section.get(), navTarget, *entry,
+                                                           forward, restToCome)
+                                : std::nullopt;
         if (!jump) {
           // As a page turn then (stepPageStateLocked): from a chapter that is not the reader's it led to a wrong one.
           LOG_DBG("ERS", "Section step ignored: the reader's chapter in spine %d is not known", currentSpineIndex);

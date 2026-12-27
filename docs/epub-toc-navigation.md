@@ -135,6 +135,10 @@ Navigates by TOC index, not spine index. `ChapterJump` works the jump out and `j
 - **Same spine, still being laid out**: goes to the entry's page if the build has it. Else the target is the entry
   (`EpubNavigationTarget::makeTocIndex`), the build goes on, and `stepCurrentSectionBuild()` finds the page. The reader
   is in that entry from the press on, so a second press leads one further.
+- **Same spine, the file cut short for want of memory**: goes to the entry's page only where the file is sure to have it
+  (`EpubNavigationTarget::isIn()`). Else the file is entered anew, as for any other target, and laid out first if it is
+  still to be (`docs/background-rendering.md`, *A cache that is less than the chapter*). Meanwhile a skip forward does
+  not pass the entries behind the cut (`restToCome`).
 - **Cross-spine skip**: the target is the entry, resolved after the target section loads in `render()`
 - **Forward past last TOC entry**: Jumps to end-of-book (spine index clamped in `render()`)
 - **Backward before first TOC entry**: Jumps to the spine before the current chapter's first spine (clamped to 0 in `render()`)
