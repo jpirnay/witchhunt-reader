@@ -262,7 +262,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **"Connecting to saved Wi-Fi" no longer stays in the sleep picture** or on the page after waking (#1408), when a plugin
   uses Wi-Fi as the reader goes to sleep.
 - **The statistics say when the card failed** (#1422) instead of "no data", which looked as if your reading times were
-  gone.
+  gone. **Download backup** breaks off then (#1438); it saved a file with gaps that looked complete.
 - **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
   long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
   its name stands below it. Held sideways, a question on the Murphy could lose its last answer.
