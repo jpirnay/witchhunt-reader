@@ -432,6 +432,84 @@ async function smallBook(extraFiles = {}, extraItems = []) {
   });
 }
 
+// A zip can hold more than the book's own .opf: a further rendition's, a stray one, or what the Mac's Finder adds. The
+// optimizer took the last one for the book's and left all others out: the book then did not open any more.
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+const PACKAGE_ITEMS = [['ch1', 'ch1.xhtml', 'application/xhtml+xml'], ['pic', 'pic.png', 'image/png']];
+const container = (rootfiles) => '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">' +
+  `<rootfiles>${rootfiles.map((path) => `<rootfile full-path="${path}" media-type="application/oebps-package+xml"/>`).join('')}</rootfiles></container>`;
+
+// Optimizes a book with a picture that gets another name, and with the files `files` beside its own (null takes one of
+// them out). Checks that every file is still there and that `packagePath` is the package file that was worked on.
+async function checkPackage(what, packagePath, files) {
+  const all = { 'OEBPS/ch1.xhtml': xhtml('One', '<p><img src="pic.png" alt=""/></p>'), 'OEBPS/pic.png': PNG,
+    'OEBPS/content.opf': opf(PACKAGE_ITEMS, ['ch1']), ...files };
+  const input = await JSZip.loadAsync(await buildEpub(Object.fromEntries(Object.entries(all).filter(([, content]) => content !== null))));
+  for (const [name, content] of Object.entries(all)) if (content === null) input.remove(name);
+  const { bytes } = await optimize(await input.generateAsync({ type: 'uint8array' }), 'package.epub');
+  const zip = await JSZip.loadAsync(bytes);
+  const names = (z) => Object.keys(z.files).filter((name) => !z.files[name].dir).map((name) => name.replace(/pic\.png$/, 'pic.jpg')).sort();
+  check(JSON.stringify(names(zip)) === JSON.stringify(names(input)), `${what}: every file is still there (${names(zip).join(', ')})`);
+  const doc = zip.files[packagePath] && parseXml(await zip.files[packagePath].async('string'));
+  const item = doc && [...doc.getElementsByTagNameNS('*', 'item')].find((el) => el.getAttribute('id') === 'pic');
+  check(item?.getAttribute('href') === 'pic.jpg' && item?.getAttribute('media-type') === 'image/jpeg',
+    `${what}: ${packagePath} names the picture as it is now (${item?.getAttribute('href')}, ${item?.getAttribute('media-type')})`);
+  return { input, zip };
+}
+
+await test('the package file: the one that container.xml names, every other one is kept', async () => {
+  const other = opf([['x', 'x.xhtml', 'application/xhtml+xml']], ['x']);
+  // JSZip lists the files in the order they were put in, and the strays come first or last.
+  for (const [name, content] of [['__MACOSX/OEBPS/._content.opf', new Uint8Array([0, 5, 0x16, 7, 0, 2, 0, 0, 0x4d, 0x61, 0x63, 0xff, 0xfe, 0x80])],
+    ['metadata.opf', other], ['OEBPS/second.opf', other], ['OEBPS/empty.opf', '']]) {
+    for (const first of [false, true]) {
+      const own = { 'OEBPS/content.opf': opf(PACKAGE_ITEMS, ['ch1']) };
+      const what = `${name} ${first ? 'first' : 'last'}`;
+      const files = first ? { 'OEBPS/ch1.xhtml': null, 'OEBPS/pic.png': null, 'OEBPS/content.opf': null } : {};
+      const { input, zip } = first
+        ? await checkPackage(what, 'BOOK/content.opf', { ...files, 'META-INF/container.xml': container(['BOOK/content.opf']), [name]: content,
+          'BOOK/content.opf': own['OEBPS/content.opf'], 'BOOK/ch1.xhtml': xhtml('One', '<p><img src="pic.png" alt=""/></p>'), 'BOOK/pic.png': PNG })
+        : await checkPackage(what, 'OEBPS/content.opf', { [name]: content });
+      const bytes = async (z) => (z.files[name] ? Buffer.from(await z.files[name].async('uint8array')) : null);
+      const [before, after] = [await bytes(input), await bytes(zip)];
+      check(after !== null && before.equals(after), `${what}: it is kept byte for byte`);
+    }
+  }
+});
+
+await test('the package file: a further rendition with the same picture finds it under its new name', async () => {
+  const { zip } = await checkPackage('two renditions', 'OEBPS/content.opf', {
+    'META-INF/container.xml': container(['OEBPS/content.opf', 'OEBPS/second.opf']), 'OEBPS/second.opf': opf(PACKAGE_ITEMS, ['ch1']) });
+  const second = await zip.files['OEBPS/second.opf']?.async('string');
+  check(/href="pic\.jpg"/.test(second) && !/pic\.png/.test(second), 'the second one names pic.jpg');
+});
+
+await test('the package file: whatever it is called', async () => {
+  // The reader finds a file whose name is in another case (ZipFile::lookUp).
+  await checkPackage('in another case', 'OEBPS/Content.OPF', { 'META-INF/container.xml': container(['oebps/content.opf']),
+    'OEBPS/content.opf': null, 'A/stray.opf': opf([], []), 'OEBPS/Content.OPF': opf(PACKAGE_ITEMS, ['ch1']) });
+  await checkPackage('without .opf', 'OEBPS/package.xml', { 'META-INF/container.xml': container(['OEBPS/package.xml']),
+    'OEBPS/content.opf': null, 'A/stray.opf': opf([], []), 'OEBPS/package.xml': opf(PACKAGE_ITEMS, ['ch1']) });
+});
+
+// The reader does not open such a book, before or after. It has to stay whole all the same.
+await test('the package file: none is named, or one that is not there', async () => {
+  const stray = opf([['x', 'x.xhtml', 'application/xhtml+xml']], ['x']);
+  for (const [what, containerXml] of [['no container.xml', null], ['a container.xml that names nothing', container([])],
+    ['a container.xml that is broken', '<container><rootfiles>'], ['a name that is not there', container(['OEBPS/gone.opf'])]]) {
+    await checkPackage(what, 'OEBPS/content.opf', { 'META-INF/container.xml': containerXml });
+    for (const name of ['A/stray.opf', '__MACOSX/OEBPS/._content.opf']) {
+      await checkPackage(`${what}, ${name} too`, 'OEBPS/content.opf', { 'META-INF/container.xml': containerXml, [name]: stray });
+    }
+  }
+  // What is named need not be a package file, and is not text then.
+  const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a, 0xff, 0, 0x80]);
+  const { bytes } = await optimize(await smallBook({ 'META-INF/container.xml': '<container><rootfiles><rootfile full-path="book.pdf"/></rootfiles></container>',
+    'book.pdf': pdf }), 'pdf.epub');
+  const after = await (await JSZip.loadAsync(bytes)).files['book.pdf']?.async('uint8array');
+  check(after && Buffer.from(after).equals(Buffer.from(pdf)), 'a PDF that is named is kept byte for byte');
+});
+
 await test('DRM: content encryption is refused', async () => {
   const bytes = await smallBook({
     'META-INF/encryption.xml': encryptionXml([['http://www.w3.org/2001/04/xmlenc#aes128-cbc', 'OEBPS/ch1.xhtml']]),

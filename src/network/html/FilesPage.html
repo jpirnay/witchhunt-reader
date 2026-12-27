@@ -6366,7 +6366,13 @@
       // Rewritten XHTML is held until the whole book has been seen, so later passes can
       // still change the set of files before anything is written.
       let processedXhtmlFiles = {};
-      let opfPath = null, opfContent = null;
+      // The book's package file, known before any other: a zip can hold more .opf files, a further rendition's or what the
+      // Mac's Finder adds, and this one need not be called .opf. The others are copied, as is what container.xml names
+      // when it is none, a PDF for example.
+      const named = await findOPFPath(zip);
+      const namedText = named ? await safeReadText(zip.files[named]) : '';
+      const opfPath = /<(?:[\w.-]+:)?package[\s>]/.test(namedText) ? named : null;
+      let opfContent = opfPath && namedText;
       let mainIdentifier = null;
 
       // Write mimetype FIRST per EPUB OCF spec
@@ -6379,7 +6385,7 @@
       for (let i = 0; i < entries.length; i++) {
         if (operationCancelled) throw new Error('Cancelled by user');
         const [path, fileObj] = entries[i];
-        if (fileObj.dir || path === 'mimetype') continue;
+        if (fileObj.dir || path === 'mimetype' || path === opfPath) continue;
         const low = path.toLowerCase();
 
         if (low.match(/\.(png|gif|webp|bmp|jpg|jpeg)$/)) {
@@ -6443,9 +6449,6 @@
           if (newPaths.length > 1 || newPaths[0] !== path) moved.set(path, newPaths);
         } else if (low.match(/\.(xhtml|html|htm)$/)) {
           xhtmlFiles[path] = await safeReadText(fileObj);
-        } else if (low.endsWith('.opf')) {
-          opfPath = path;
-          opfContent = await safeReadText(fileObj);
         }
 
         if (progressCallback) progressCallback((i / entries.length) * 60);
@@ -6582,7 +6585,7 @@
       // redirect their links here, before the OPF pass; the copy loop below writes them.
       const extraTextFiles = {};
       for (const [path, fileObj] of entries) {
-        if (fileObj.dir || path === 'mimetype') continue;
+        if (fileObj.dir || path === 'mimetype' || path === opfPath) continue;
         const low = path.toLowerCase();
         if (low.endsWith('.ncx') || low.match(/\.(xml|svg)$/)) {
           const content = rewriteCollapsedSpineReferences(
@@ -6614,9 +6617,9 @@
       // Copy remaining files
       for (const [path, fileObj] of entries) {
         if (operationCancelled) throw new Error('Cancelled by user');
-        if (fileObj.dir || path === 'mimetype') continue;
+        if (fileObj.dir || path === 'mimetype' || path === opfPath) continue;
         const low = path.toLowerCase();
-        if (low.match(/\.(png|gif|webp|bmp|jpg|jpeg)$/) || low.match(/\.(xhtml|html|htm)$/) || low.endsWith('.opf')) continue;
+        if (low.match(/\.(png|gif|webp|bmp|jpg|jpeg)$/) || low.match(/\.(xhtml|html|htm)$/)) continue;
 
         let data = await fileObj.async('arraybuffer');
         if (low.endsWith('.css')) {
@@ -6628,6 +6631,10 @@
           t = syncNCXIdentifier(t, mainIdentifier);
           if (t !== oldT) logFix('NCX identifier', 'Synced with OPF');
           data = new TextEncoder().encode(t);
+        } else if (low.endsWith('.opf')) {
+          const text = await safeReadText(fileObj);
+          const t = movePictures(zip, text, path, moved);
+          if (t !== text) data = new TextEncoder().encode(t);
         } else if (low.match(/\.(xml|svg)$/)) {
           // Re-encoded only when something changed; otherwise the bytes pass through.
           const t = extraTextFiles[path];

@@ -36,7 +36,7 @@ function epubFileAt(zip, from, href) {
 
 // The name in `zip` (a JSZip) of the book's package document, its .opf; null when container.xml names none that is
 // there. It gives the path as an address, in which a space is "%20" (EPUB 3.3). Some books give the name in the zip as
-// it is, so that one is looked for first, as the reader does (Epub::findContentOpfFile).
+// it is, so that one is looked for first, as the reader does (Epub::findContentOpfFile), and last the one in another case.
 async function epubPackagePath(zip) {
   const container = zip.file(/^META-INF\/container\.xml$/i)[0];
   if (!container) return null;
@@ -45,6 +45,5 @@ async function epubPackagePath(zip) {
   // of the book, a PDF for example (EPUB Reading Systems 3.3, 4.1.3; OCF 2.0.1, 3.5.1).
   const rootfiles = Array.from(doc.getElementsByTagNameNS('*', 'rootfile')).filter((r) => r.getAttribute('full-path'));
   const rootfile = rootfiles.find((r) => r.getAttribute('media-type') === 'application/oebps-package+xml') || rootfiles[0];
-  const path = rootfile ? rootfile.getAttribute('full-path') : '';
-  return [path, decodeHref(path)].find((name) => zip.file(name)) || null;
+  return rootfile ? epubFileAt(zip, '', rootfile.getAttribute('full-path')) : null;
 }
