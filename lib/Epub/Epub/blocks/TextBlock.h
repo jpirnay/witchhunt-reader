@@ -167,15 +167,16 @@ class TextBlock final : public Block {
   bool sizesPresent = false;
   bool isValid = true;
   uint8_t wordFontCount = 0;  // the line's word fonts (see WordFont); 0 on a line in the block's font alone
-  // Seven bits in the struct's pad byte: a line of a vertical-rl page (see setVertical), how its marks are set down
+  // Eight bits in the struct's pad byte: a line of a vertical-rl page (see setVertical), how its marks are set down
   // the column (two bits, setColumnMarks), whether it has a Ruby or Emphasis record (it reserves the band above its
   // base), whether the arena is ours to free (see arena), whether the object itself was built in a build arena (make,
-  // operator delete), and whether the PageLine that holds it was (setHolderInArena).
+  // operator delete), whether the PageLine that holds it was (setHolderInArena), and refusedForHeap().
   bool vertical_ : 1 = false;
   ColumnMarks columnMarks_ : 2 = ColumnMarks::Standard;
   bool annotationBand_ : 1 = false;
   bool arenaOwned_ : 1 = false;
   bool objectInArena_ : 1 = false;
+  bool refusedForHeap_ : 1 = false;
   bool holderInArena_ : 1 = false;
   // The ONLY allocation. Heap by default (nothrow, so OOM yields an invalid block instead of
   // abort() -- bare new is not nothrow with -fno-exceptions). A section build that lends a
@@ -386,6 +387,8 @@ class TextBlock final : public Block {
   const RenderStyle& getRenderStyle() const { return renderStyle; }
   bool isEmpty() override { return numWords == 0; }
   bool valid() const { return isValid; }
+  // An invalid block that more memory would have made.
+  bool refusedForHeap() const { return refusedForHeap_; }
   // The size of the line's arena (its words' texts, offsets, positions, styles, sizes and fonts, its annotations and
   // its bidi region), whether on the heap or in a lent region; the TextBlock object itself is not counted. For the host
   // dump's page figures; 0 when it has none.

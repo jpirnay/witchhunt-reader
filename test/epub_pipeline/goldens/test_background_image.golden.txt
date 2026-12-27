@@ -47,7 +47,7 @@ SPINE 0 href=OEBPS/text/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=149 s=0 z=100 t=of
    W x=177 s=0 z=100 t=the
    W x=214 s=0 z=100 t=box.
-  IMG y=416 x=150 w=160 h=240 src=<cache>/epub_<hash>/img_077f2dab89ad506a.png
+  IMG y=440 x=150 w=160 h=240 src=<cache>/epub_<hash>/img_077f2dab89ad506a.png
   LINE y=680 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=18 s=0 z=100 t=CASE3
    W x=74 s=0 z=100 t=BEFORE
