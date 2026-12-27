@@ -13,6 +13,8 @@
 // bytes with the SHA-1 of the book's unique identifier, the Adobe one the first 1024 bytes with the
 // 16 bytes of its urn:uuid. Real encryption (DRM) is refused. WOFF is unpacked; WOFF2 is not.
 //
+// epubPackagePath() is the page's (shared/EpubFiles.js.inc).
+//
 // The pages are served over plain http, which is not a secure context, so crypto.subtle is missing:
 // SHA-1 is computed here.
 (function () {
@@ -75,13 +77,9 @@
   }
 
   async function readPackage(zip) {
-    const container = zip.file('META-INF/container.xml');
-    if (!container) return null;
-    const rootfile = byLocalName(parseXml(await container.async('string')), 'rootfile')[0];
-    const opfPath = rootfile && rootfile.getAttribute('full-path');
-    const opfFile = opfPath && zip.file(opfPath);
-    if (!opfFile) return null;
-    const opf = parseXml(await opfFile.async('string'));
+    const opfPath = await epubPackagePath(zip);
+    if (!opfPath) return null;
+    const opf = parseXml(await zip.file(opfPath).async('string'));
     const pkg = byLocalName(opf, 'package')[0];
     const uidRef = pkg ? pkg.getAttribute('unique-identifier') : null;
     const identifiers = byLocalName(opf, 'identifier');

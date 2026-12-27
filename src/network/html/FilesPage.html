@@ -2196,6 +2196,7 @@
 
   <script>
 <!--#include file="shared/FileNames.js.inc" -->
+<!--#include file="shared/EpubFiles.js.inc" -->
 
     // The folder this page lists. URLSearchParams has decoded it: decoding it again threw on a folder named "100%"
     // and took "a%20b" for "a b".
@@ -2801,9 +2802,7 @@
       let orderedImages = [];
       let coverImagePath = null; // Track cover image
       try {
-        // Find OPF file
-        let opfPath = null;
-        zip.forEach(p => { if (p.toLowerCase().endsWith('.opf')) opfPath = p; });
+        const opfPath = await findOPFPath(zip);
 
         if (opfPath) {
           const opfContent = await zip.files[opfPath].async('string');
@@ -4607,15 +4606,6 @@
 
     function escapeRegex(str) { return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
-    /**
-     * Decode a URI-encoded href (e.g., "my%20image.jpg" → "my image.jpg").
-     * Handles double-encoding gracefully.
-     */
-    function decodeHref(href) {
-      try { return decodeURIComponent(href); }
-      catch (e) { return href; }
-    }
-
     // Ported from CrossInk (uxjulia/CrossInk) web/pages/files.js @1b1156027, MIT, by Julia Nguyen.
     // Invisible code points that carry no text: C0/C1 controls (not tab/LF/CR), zero-width
     // space/joiners, bidi marks and embeddings, word joiner and invisible operators, variation
@@ -4771,17 +4761,13 @@
     }
 
     /**
-     * Find the canonical OPF path by parsing META-INF/container.xml.
+     * Find the OPF that META-INF/container.xml names (shared/EpubFiles.js.inc).
      * Falls back to scanning for any .opf file.
      */
     async function findOPFPath(zip) {
       try {
-        const containerPath = Object.keys(zip.files).find(p => p.toLowerCase() === 'meta-inf/container.xml');
-        if (containerPath) {
-          const containerXml = await zip.files[containerPath].async('string');
-          const match = containerXml.match(/<rootfile[^>]+full-path=["']([^"']+)["']/i);
-          if (match && zip.files[match[1]]) return match[1];
-        }
+        const named = await epubPackagePath(zip);
+        if (named) return named;
       } catch (e) { /* fall through */ }
       let fallback = null;
       zip.forEach(p => { if (!fallback && p.toLowerCase().endsWith('.opf')) fallback = p; });
