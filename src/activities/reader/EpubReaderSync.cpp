@@ -165,7 +165,8 @@ bool EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
     sync.visibleOffsetAtPage = *place.text;
     sync.visibleOffsetAtNextPage = *place.text + 1;
     sync.hasVisibleOffset = true;
-  } else if (section && !section->hasActiveBuild() && !positionOverride && !pastTheEnd) {
+  } else if (section && !section->hasActiveBuild() && section->pageCount > 0 && !positionOverride && !pastTheEnd) {
+    // Without pages the page is one kept from the layout before, and a file of this one may still be on the card.
     if (const auto pIdx = section->getParagraphIndexForPage(static_cast<uint16_t>(currentPage))) {
       sync.paragraphIndex = *pIdx;
       sync.hasParagraphIndex = true;
