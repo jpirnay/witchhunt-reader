@@ -18,7 +18,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -44,6 +43,7 @@
 #include "../converters/ImageToFramebufferDecoder.h"
 #include "../css/CssParser.h"
 #include "../css/CssStyle.h"
+#include "../css/StyleMemo.h"
 #include "ChapterPageList.h"
 #include "Epub/VisibleText.h"
 
@@ -1327,28 +1327,24 @@ class ChapterHtmlSlimParser final : public Print {
 
   // Per-chapter caches: resolveStyle and parseInlineStyle are called for every HTML element;
   // caching by (tag|classAttr) and styleAttr avoids repeated string operations and hash lookups.
-  std::unordered_map<std::string, CssStyle> cssStyleCache_;
-  std::unordered_map<std::string, CssStyle> inlineStyleCache_;
-  // Both are pure memos of deterministic resolves, so they are BOUNDED: once a memo holds
-  // kStyleMemoMaxEntries, later misses are resolved and used but not inserted, which changes
-  // nothing but time. A reflowable chapter has tens of unique keys and never reaches the cap.
-  // A PDF-derived chapter does not: every text run carries its own left/top in style="...", so
-  // every key is unique, the hit rate is 0%, and an unbounded memo grew one ~250 B node per
-  // element -- ~120 KB on a 66 KB chapter of Deckhand, 70% of the build's peak, against ~29 KB
-  // of contiguous heap while reading on the C3. The node cost is the key string plus the
-  // CssStyle payload, so it does not shrink on a 32-bit target.
+  StyleMemo cssStyleCache_;
+  StyleMemo inlineStyleCache_;
+  // Both are pure memos of deterministic resolves, so they are BOUNDED (rememberStyle): once a memo is
+  // full, later misses are resolved and used but not inserted, which changes nothing but time. A
+  // reflowable chapter has tens of unique keys and never reaches the cap. A PDF-derived chapter does
+  // not: every text run carries its own left/top in style="...", so every key is unique, the hit rate
+  // is 0%, and an unbounded memo grew one ~250 B node per element -- ~120 KB on a 66 KB chapter of
+  // Deckhand, 70% of the build's peak, against ~29 KB of contiguous heap while reading on the C3.
   //
-  // On an arena build the cap is much lower. Two full memos are up to 32 KB of heap held for the
-  // whole chapter, and a borrowed build has ~40 KB to begin with: the Roosevelt appendix (many
-  // class combinations and per-cell inline styles) went from 38 KB free after extraction to
-  // 12 KB at its first table row with nothing else growing (device run 13). The memo buys little
-  // there anyway -- the ruleset is arena-resident and a resolve is an in-RAM hash lookup -- so
-  // eight entries keep the common keys hot and bound the heap at a few KB.
-  static constexpr size_t kStyleMemoMaxEntries = 64;
+  // On an arena build the cap is much lower. Two full memos are 19 KB of heap held for the whole
+  // chapter, and a borrowed build has ~40 KB to begin with: the Roosevelt appendix (many class
+  // combinations and per-cell inline styles) went from 38 KB free after extraction to 12 KB at its
+  // first table row with nothing else growing (device run 13). The memo buys little there anyway --
+  // the ruleset is arena-resident and a resolve is an in-RAM hash lookup -- so eight entries keep the
+  // common keys hot and bound the heap at 2.4 KB.
   static constexpr size_t kStyleMemoMaxEntriesArena = 8;
-  bool styleMemoHasRoom(const std::unordered_map<std::string, CssStyle>& memo) const {
-    return memo.size() < (buildArena_ != nullptr ? kStyleMemoMaxEntriesArena : kStyleMemoMaxEntries);
-  }
+  // Keeps `style` in `memo` while there is room, and heap to spare for it.
+  void rememberStyle(StyleMemo& memo, const StyleMemo::Key& key, const CssStyle& style) const;
   // parseInlineStyle(styleAttr), memoised while there is room. Returned by value: CssStyle is a
   // flat struct with no heap members, and a reference into the memo would dangle on the
   // no-insert path.

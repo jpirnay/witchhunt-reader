@@ -509,9 +509,11 @@ bool FileBrowserModel::openIndex() {
 }
 
 std::optional<size_t> FileBrowserModel::cutOffAt() const {
-  if (mode == Mode::Added || atAuthorList()) {
+  if (mode == Mode::Added || mode == Mode::Authors) {
     if (!bookIndex.partial()) return std::nullopt;
-    return bookIndex.header().bookCount;
+    // One author's list counts its own rows: any book the index left out may be theirs.
+    const bool authorOpen = mode == Mode::Authors && !atAuthorList();
+    return authorOpen ? entryCount() : bookIndex.header().bookCount;
   }
   const bool cut = deepSearch ? deepTruncated : listingCut || (isFiltered() && matchesCut);
   if (!cut) return std::nullopt;

@@ -18,7 +18,8 @@ namespace kodoc_fixture {
 constexpr const char* kBookPath = "/books/book.epub";
 
 struct State {
-  std::vector<uint8_t> book;                 // contents of kBookPath
+  std::string bookPath = kBookPath;
+  std::vector<uint8_t> book;                 // contents of bookPath
   long failSeekTo = -1;                      // seekSet() to this offset fails
   long faultReadAt = -1;                     // a read starting here returns faultReadResult instead
   int faultReadResult = -1;                  // -1: I/O error; 0..n-1: a short read of that many bytes
@@ -86,7 +87,7 @@ using FsFile = HalFile;
 class HalStorage {
  public:
   bool openFileForRead(const char*, const std::string& path, HalFile& file) {
-    return path == kodoc_fixture::kBookPath && file.openBook();
+    return path == kodoc_fixture::state.bookPath && file.openBook();
   }
   bool exists(const char* path) const { return kodoc_fixture::state.files.count(path) != 0; }
   String readFile(const char* path) const {

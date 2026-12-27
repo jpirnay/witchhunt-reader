@@ -88,6 +88,11 @@ class Epub {
   bool parseTocNavFile(bool writePageList = true) const;
   bool parsePageMapFile() const;
   void parseCssFiles() const;
+  // Compiles one stylesheet of `size` bytes for parseCssFiles, in `place` when one was kept for it. False when the
+  // compile has failed, for this sheet and any after it. `lost` takes why a sheet the book has is not in the rules, or
+  // not whole.
+  bool compileStylesheet(const std::string& cssPath, std::optional<size_t> size, const CssParser::SheetPlace* place,
+                         const char*& lost) const;
   void discoverCssFilesFromZip();
 
   // Session cache for the source ZIP's content fingerprint (one central-directory

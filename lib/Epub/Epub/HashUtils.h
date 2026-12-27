@@ -11,9 +11,8 @@ class HashUtils {
   static uint64_t fnvHash64(const std::string& s) { return fnvHash64(s.c_str(), s.length()); }
 
   // FNV-1a 64-bit hash function from raw buffer.
-  // Useful for computing hashes without allocating std::string.
-  static uint64_t fnvHash64(const char* s, size_t len) {
-    uint64_t hash = 14695981039346656037ull;
+  // Useful for computing hashes without allocating std::string. `hash`: what the text before it came to, to go on from.
+  static uint64_t fnvHash64(const char* s, size_t len, uint64_t hash = 14695981039346656037ull) {
     for (size_t i = 0; i < len; i++) {
       hash ^= static_cast<uint8_t>(s[i]);
       hash *= 1099511628211ull;

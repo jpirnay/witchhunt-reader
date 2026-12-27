@@ -282,7 +282,15 @@ const SdCardFontFamilyInfo* SdCardFontSystem::findFamily(const char* name) const
   for (const auto& family : registry_.getFamilies()) {
     if (family.name == name) return &family;
   }
-  return nullptr;
+  return registry_.wholeList() ? nullptr : lookUp(name);
+}
+
+const SdCardFontFamilyInfo* SdCardFontSystem::fromList(const char* name) const {
+  const SdCardFontFamilyInfo* const family = registry_.findFamily(name);
+  if (!family && !registry_.wholeList()) {
+    LOG_DBG("SDFS", "%s is not in the font list, which does not hold every family of the card", name);
+  }
+  return family;
 }
 
 const SdCardFontFamilyInfo* SdCardFontSystem::lookUp(const char* name) const {
@@ -294,6 +302,7 @@ const SdCardFontFamilyInfo* SdCardFontSystem::lookUp(const char* name) const {
     }
     return false;
   };
+  if (lookedUpGeneration_.load(std::memory_order_acquire) != registry_.generation()) return fromList(name);
   const SdCardFontFamilyInfo* family = nullptr;
   if (known(lookedUpCount_.load(std::memory_order_acquire), family)) return family;
   const std::lock_guard<std::mutex> guard(lookedUpMutex_);
@@ -301,7 +310,7 @@ const SdCardFontFamilyInfo* SdCardFontSystem::lookUp(const char* name) const {
   if (known(count, family)) return family;  // read meanwhile by the other task
   if (count == kLookedUp) {
     LOG_DBG("SDFS", "%u families read one at a time; the list answers for %s", static_cast<unsigned>(kLookedUp), name);
-    return registry_.findFamily(name);
+    return fromList(name);
   }
   SdCardFontFamilyInfo& slot = lookedUp_[count];
   const unsigned long startMs = millis();
@@ -317,15 +326,15 @@ void SdCardFontSystem::releaseFamilyList() {
   registry_.release();
   const std::lock_guard<std::mutex> guard(lookedUpMutex_);
   const uint8_t count = lookedUpCount_.load(std::memory_order_relaxed);
-  // An install since they were read may have changed a family (FontInstaller reads the list again); with all taken,
+  // An install since they were read may have changed a family (FontInstaller reads the names again); with all taken,
   // the families of the next book find room.
-  if (count < kLookedUp && lookedUpGeneration_ == registry_.generation()) return;
+  if (count < kLookedUp && lookedUpGeneration_.load(std::memory_order_relaxed) == registry_.generation()) return;
   for (uint8_t i = 0; i < count; ++i) {
     lookedUp_[i].name.clear();
     std::vector<SdCardFontFileInfo>().swap(lookedUp_[i].files);
   }
   lookedUpCount_.store(0, std::memory_order_release);
-  lookedUpGeneration_ = registry_.generation();
+  lookedUpGeneration_.store(registry_.generation(), std::memory_order_release);
 }
 
 void SdCardFontSystem::scanBookFamily(SdCardFontFamilyInfo& family, const std::string& name, const std::string& dir) {

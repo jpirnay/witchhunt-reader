@@ -71,7 +71,7 @@ class KOReaderDocumentId {
 
   // Hash cache helpers
   // Returns the path to the per-book cache file that stores the precomputed hash.
-  // Uses the same directory convention as the Epub cache (/.crosspoint/epub_<hash>/).
+  // It is in the folder the book's own reader keeps for it (/.crosspoint/epub_<hash>/, xtc_ or txt_).
   static std::string getCacheFilePath(const std::string& filePath);
 
   // Returns the cached hash if the file size and fingerprint match, or empty
