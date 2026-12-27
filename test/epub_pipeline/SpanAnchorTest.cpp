@@ -177,25 +177,30 @@ TEST_F(SpanAnchorTest, KoboSentenceSpansAreNotRecorded) {
   }
 }
 
-// Span ids past their budget are dropped, and the ids of other elements after them are still
-// recorded: the spans did not take their slots.
-TEST_F(SpanAnchorTest, SpanIdsHaveABudgetOfTheirOwn) {
-  constexpr int kSpans = 600;  // past the 512 span budget
-  std::string body = "<p>";
-  for (int i = 1; i <= kSpans; ++i) body += "<span id=\"s" + std::to_string(i) + "\">w</span> ";
-  body += "</p>\n";
-  // Enough ordinary ids after them to need the general cap's full 1024 slots minus a few.
-  constexpr int kBlocks = 1000;
-  for (int i = 1; i <= kBlocks; ++i) body += "<p id=\"b" + std::to_string(i) + "\">x</p>\n";
+// Every id is kept, on spans and on other elements, however many a chapter has: a notes file holds thousands. Those
+// past the first 1,024 (512 on spans) were left out once, and a link to one went to the file's first page.
+TEST_F(SpanAnchorTest, EveryIdOfAChapterIsKept) {
+  constexpr int kIds = 3000;
+  std::string body;
+  for (int i = 1; i <= kIds; ++i) {
+    const std::string n = std::to_string(i);
+    body += "<p id=\"b" + n + "\">B" + n + " <span id=\"s" + n + "\">S" + n + "</span></p>\n";
+  }
   auto epub = syntheticBook(work, 0, body);
   const auto section = build(epub);
-
-  EXPECT_TRUE(section->getPageForAnchor("s1").has_value());
-  EXPECT_TRUE(section->getPageForAnchor("s512").has_value());
-  EXPECT_FALSE(section->getPageForAnchor("s513").has_value());
-  EXPECT_FALSE(section->getPageForAnchor("s600").has_value());
-  EXPECT_TRUE(section->getPageForAnchor("b1").has_value());
-  EXPECT_TRUE(section->getPageForAnchor("b" + std::to_string(kBlocks)).has_value());
+  const auto blocks = markerPages(*section, "B");
+  const auto spans = markerPages(*section, "S");
+  ASSERT_EQ(static_cast<size_t>(kIds), blocks.size());
+  for (const int i : {1, 512, 513, 1024, 1025, 2047, kIds}) {
+    const std::string n = std::to_string(i);
+    const auto block = section->getPageForAnchor("b" + n);
+    ASSERT_TRUE(block.has_value()) << "b" << n;
+    EXPECT_EQ(blocks.at("B" + n), *block);
+    const auto span = section->getPageForAnchor("s" + n);
+    ASSERT_TRUE(span.has_value()) << "s" << n;
+    EXPECT_EQ(spans.at("S" + n), *span);
+  }
+  EXPECT_FALSE(section->getPageForAnchor("b" + std::to_string(kIds + 1)).has_value());
 }
 
 // An id between two blocks, after a grid table, a rule or a bordered box (#846). Each lays the paragraph before it out

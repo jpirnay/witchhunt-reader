@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <CrossPointPosition.h>
+#include <Epub.h>
 #include <Epub/PagePreview.h>
 #include <HeapFit.h>
 #include <Logging.h>
@@ -9,6 +10,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <utility>
+
+#include "BookEnd.h"
 
 namespace {
 // A page read only to be looked at. Null where the heap has too little: Page::deserialize() cannot be refused its list
@@ -176,6 +179,17 @@ std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSa
     return PlaceToSave{known, 0};
   }
   return PlaceToSave{0, kParts};
+}
+
+uint8_t EpubNavigationTarget::percentToSave(const Epub& epub, const int spineIndex, const PlaceToSave& place) const {
+  ProgressPpb share;
+  if (fallbackShare) {
+    share = *fallbackShare;
+  } else if (place.pageCount > 0) {
+    share = ProgressPpb::of(place.page, place.pageCount);
+  }
+  const int percent = epub.calculateProgress(spineIndex, share).percentHalfUp();
+  return static_cast<uint8_t>(BookEnd::pagePercent(percent, spineIndex, epub.getSpineItemsCount(), 0, 0));
 }
 
 EpubNavigationTarget EpubNavigationTarget::makeSynced(const CrossPointPosition& remote) {
@@ -398,6 +412,15 @@ std::optional<int> EpubNavigationTarget::placeIn(const Section& section) const {
   // A build that has not come to that text, as in a chapter of pictures: not worth the wait for its end.
   const int picturePage = *first + picture.number;
   return startOfPage(section, picturePage) == visibleOffset ? std::optional<int>(picturePage) : std::nullopt;
+}
+
+EpubNavigationTarget EpubNavigationTarget::acrossRebuild(const Section& given, const int spineIndex,
+                                                         const std::optional<TextPlace>& landed,
+                                                         const std::optional<uint32_t> pageStart) const {
+  if (kind != Kind::Page || ofAnotherLayout()) return *this;
+  // The chapter's start is its start in every layout.
+  if (!landed && (!pageStart || given.currentPage <= 0)) return *this;
+  return acrossRelayout(given, spineIndex, landed, pageStart);
 }
 
 EpubNavigationTarget EpubNavigationTarget::acrossRelayout(const Section& shown, const int spineIndex,

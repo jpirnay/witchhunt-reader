@@ -32,8 +32,12 @@ class TabbedUiListActivity : public UiListActivity {
   // --- supplied by the subclass ---------------------------------------------------------
   [[nodiscard]] virtual int tabCount() const = 0;
   [[nodiscard]] virtual const char* tabLabel(int slot) const = 0;
-  // The selected tab changed: point listCount()/buildScreen() at the new tab's rows. Called
-  // before the repaint.
+  // `slot` is about to be selected, and the tab before it is still being drawn: read here what the new tab shows
+  // from the card. Without the render lock.
+  virtual void prepareTab(int /*slot*/) {}
+  // The selected tab changed: point listCount()/buildScreen() at the new tab's rows. The render lock is held, so that
+  // the bar and the rows change in one step: do not take it, and do not read the card. onSelectionChanged() follows
+  // without it, before the repaint.
   virtual void onTabSelected(int /*slot*/) {}
   // Back pressed while the bar holds focus. Default leaves the screen.
   virtual void onBackFromTabs() { finish(); }

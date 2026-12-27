@@ -71,10 +71,10 @@ void SerialTransferActivity::onEnter() {
   // Under memory pressure, free the secondary framebuffer (the primary stays so
   // we can still paint status updates). We silentRestart() on exit to rebuild it.
   if (ESP.getFreeHeap() < kLowHeapTrimThreshold) {
+    RenderLock lock;  // a status repaint draws from the font cache and uses the bus
     if (auto* cache = renderer.getFontCacheManager()) cache->clearCache();
     // Seed RED RAM with the displayed frame before the release, as the X4's single-buffer fast
-    // diff requires (no-op on X3); the lock keeps a status repaint off the bus meanwhile.
-    RenderLock lock;
+    // diff requires (no-op on X3).
     if (renderer.hasSecondaryBuffer()) renderer.syncRedRamFromFrameBuffer();
     if (renderer.hasSecondaryBuffer() && renderer.releaseSecondaryBuffer()) {
       renderer.setSingleBufferFastDiff(true);
