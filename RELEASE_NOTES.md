@@ -69,6 +69,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Chapters and pictures with long Cyrillic or Chinese file names** are found (#1411). From about 62 Cyrillic letters
   or 41 Chinese characters on, such a chapter did not open. A picture in a page saved from the web is found behind any
   number of `data-` attributes.
+- **A book with obfuscated fonts** opens also when such a font has a percent sign in its name or a very long path (#1415).
 - **A book's language is recognised in more cases** (#1333): when it names several, when the tag has a line break in it,
   and with three-letter codes such as "hun". Such books were not hyphenated, or got no font and reading direction of
   their own.
@@ -99,15 +100,17 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   saved too when you leave the book, or the reader goes to sleep, before it is ready.
 - **While a chapter is still being laid out**, the status bar names the right chapter and keeps its page count, Next and
   Previous Section work, and messages such as the name of the next profile are shown (#1329).
-- **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the place
-  you are at, and one that is cancelled or fails no longer moves you (#1328). While the chapter was still being laid out,
-  the page number of the old layout was sent and saved.
+- **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the
+  place you are at, and one that is cancelled or fails no longer moves you (#1328, #1429). While the chapter was still
+  being laid out, the page number of the old layout was sent and saved.
 - **A KOReader sync keeps the place you went back to** (#1347). With **Use furthest**, the reader's own older upload threw
   you forward again. A place from another device that is further on still wins.
 - **A synced place that is only a percentage**, as a web reader or a Kobo sends it, opens at that share of the chapter
   (#1349). It could open far from it.
 - **The KOReader sync screen shows no page number that does not exist** (#1372). After a jump by percent it said "Page
   6001/10000"; it shows the percentage until the chapter is laid out.
+- **A long press on Confirm says why a book cannot be synced** (#1416): it is a text file, or no KOReader account is set
+  up. It did nothing. Reported by notoriouslab.
 - **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
   (#1311).
 - **A chapter with an error in its markup** is shown up to the error (#1340). The last page before it was lost, with the
@@ -121,6 +124,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   entry.
 - **A chapter the card does not take** says "SD card error" instead of "Empty chapter" (#1393). On a full card, a
   chapter could be kept without its links and page numbers.
+- **A read that the card fails once no longer leaves a gap in a book** (#1420, #1423). A picture, the cover, the styles or
+  a chapter's name was then missing for good, and a copy-protected book could show scrambled text.
 - **A chapter spread over several files keeps its name** in the status bar, the bookmarks and the search (#1385). Next
   and Previous Section went back or skipped chapters there.
 - **A book with thousands of chapters opens with little memory too** (#1387). Where it ran out, the reader restarted at
@@ -138,7 +143,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   table that had to be shown as paragraphs for want of memory gets another try at a later opening.
 - **A page with only a picture stays on the screen** when you change the font or turn the reader, and when you open the
   book again after such a change (#1375). It went to the text after the picture. A bookmark set on a picture stays on it
-  too (#1382); one from before the update does so once you set it again.
+  too (#1382); one from before the update does so once you set it again. A page that begins with one of several pictures in
+  a row opens at that picture again (#1427).
 - **Your place is right after a change of the text size** (#1374), also when you switch the reader off at once. Until the
   chapter was laid out again, Home could show 0 % for the book.
 - **The list of a page's footnotes** reads its texts from the card as you scroll (#1366). It held them all in memory, up
