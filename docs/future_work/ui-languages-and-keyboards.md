@@ -12,11 +12,10 @@ Greek 29 bytes past it, and master did not build until #1421 took out 41 texts n
 Greek 1,081 bytes, Persian 1,126, Arabic 1,561, Ukrainian 1,736. Only one more unused text is known
 (`STR_ONE_PASS_AA`, which 2.54 and 2.55 show), so there is no second round of that.
 
-**First step, small: say it earlier.** `gen_i18n.py` is silent until a language is over. A warning once a language has
-fewer than about 500 bytes left, written so that GitHub shows it on the pull request (`::warning::`), would have shown
-it before the merges.
+**Said earlier now.** `gen_i18n.py` names each language with fewer than 500 bytes left, in CI as a note on the pull
+request (`low_room_warnings()`), and an error past the limit says by how many bytes.
 
-**Then the limit itself.** An offset is a `uint16_t` whose bit 15 means "read English"
+**The limit itself.** An offset is a `uint16_t` whose bit 15 means "read English"
 (`FlashLangPartition::FALLBACK`), which leaves 15 bits. The places that hold it:
 
 - the generator: `MAX_BLOB_BYTES` for the packs, and the table of the built-in English (`0x7FFF`), which has room;
