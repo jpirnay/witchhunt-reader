@@ -204,3 +204,15 @@ Nothing is written from it, so the next opening finds them. Found by reading the
 - Where: `Section::findPageLabelMap()` (`lib/Epub/Epub/Section.cpp`) forgets the numbers first and returns at a refused
   seek or read just as for a chapter without any.
 - Next step: tell the two apart, and look again at the next question for a number.
+
+## A restart right after a chapter was laid out forgets the jump into it
+
+Planned for: 2.61. After a jump (contents, link, percent) into a chapter that has to be laid out first, the X3 and X4
+can lack the memory to take the display buffer back, and restart. When that happens right after the layout ended well,
+the book opens at the place before the jump. No saved place is lost, only the jump. Found by reading the code.
+
+- Where: `EpubReaderActivity::buildSection()` asks `maybeRestartForFragmentedHeap()` before the jump's target is
+  resolved to a page. `saveStateForRestart()` then saves nothing of it: `savePlaceInText()` returns at a section without
+  a build under way, as if the reader were in it already.
+- Next step: let `savePlaceInText()` save the target as long as `navTarget` is not resolved, also with a finished
+  section.
