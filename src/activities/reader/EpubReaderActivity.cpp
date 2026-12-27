@@ -4620,14 +4620,14 @@ void EpubReaderActivity::noteLandedText(const NavigationTarget& target) {
   // A turn can land on the page before those that start at its offset: that one has the text before it.
   const bool turned = target.turn != NavigationTarget::Turn::None && offset > 0;
   if (turned && sectionPageAt(offset - 1) == section->currentPage) offset--;
-  landedText_ = {currentSpineIndex, section->currentPage, offset, target.picture};
+  landedText_ = {currentSpineIndex, section->currentPage, offset, target.picture, target.pictureShown};
 }
 
 std::optional<EpubNavigationTarget::TextPlace> EpubReaderActivity::landedPlace() const {
   if (!section || landedText_.spine != currentSpineIndex || landedText_.page != section->currentPage) {
     return std::nullopt;
   }
-  return NavigationTarget::TextPlace{landedText_.offset, landedText_.picture};
+  return NavigationTarget::TextPlace{landedText_.offset, landedText_.picture, landedText_.pictureShown};
 }
 
 std::optional<uint32_t> EpubReaderActivity::readingOffset() const {
