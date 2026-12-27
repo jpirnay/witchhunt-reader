@@ -157,6 +157,45 @@ TEST(LongChapterPageTables, AChapterFarPastTheReserveBuildsWhole) {
   dropWorkDir(work);
 }
 
+// The reader lays a chapter it has without the book's style out again with it, in the same section. When the page table
+// found no block at the load, the pages are read by the table in the file, and that place is the old file's: the new
+// one has its pages elsewhere.
+TEST(LongChapterPageTables, AChapterLaidOutAgainIsReadByItsOwnPageTable) {
+  const auto work = freshWorkDir("again");
+  auto epub = syntheticBookFromDocument(work, 0,
+                                        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html "
+                                        "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>C</title><link "
+                                        "rel=\"stylesheet\" type=\"text/css\" href=\"style.css\"/></head><body>\n" +
+                                            longChapterBody() + "</body></html>\n",
+                                        {{"style.css", "text/css", "p { page-break-before: always; }"}});
+  ASSERT_TRUE(epub);
+  GfxRenderer renderer;
+  const auto plain = shortPages();
+  auto styled = plain;
+  styled.embeddedStyle = true;
+  {
+    Section built(epub, 0, renderer);
+    ASSERT_TRUE(built.createSectionFile(plain, {}, /*skipEviction=*/true));
+    ASSERT_EQ(built.pageCount, kParagraphs / 2);
+  }
+  {
+    Section section(epub, 0, renderer);
+    {
+      const HostLargestFreeBlock heap(2 * 1024);
+      ASSERT_TRUE(section.loadSectionFile(styled));
+    }
+    ASSERT_TRUE(section.isEmbeddedStyleFallback());
+    expectChapterPrefix(wordsOfAllPages(section), kParagraphs);
+
+    ASSERT_TRUE(section.createSectionFile(styled, {}, /*skipEviction=*/false));
+    EXPECT_FALSE(section.isEmbeddedStyleFallback());
+    ASSERT_EQ(section.pageCount, kParagraphs) << "fixture: the style puts each word on a page of its own";
+    expectChapterPrefix(wordsOfAllPages(section), kParagraphs);
+  }
+  epub.reset();
+  dropWorkDir(work);
+}
+
 // Refuse the build's table chunks after `allowed` of them, for every early `allowed`: the refusal
 // lands alternately on the paragraph LUT (its push comes first in emitPage) and on the page LUT
 // (in Section's page callback, after the paragraph entry was taken and has to be given back).

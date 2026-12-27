@@ -974,6 +974,7 @@ class EpubReaderActivity final : public Activity {
   void renderNormalPass(RenderLock& lock, const RenderLayout& layout);
   // What the page area says where there is no page to draw.
   void drawChapterMessage(const char* text);
+  void dropPageLinks();  // where something takes the page's place on the panel
   // SectionBuilding pass: while Background-C builds the current section, draw the requested
   // page from the in-progress LUT once it's been written (text-only pages only), or an
   // "Indexing" popup until then. Does no build work itself — that's stepCurrentSectionBuild().
