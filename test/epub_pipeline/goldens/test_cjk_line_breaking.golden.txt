@@ -560,7 +560,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=203 s=0 z=100 t=い
    W x=219 s=0 z=100 t=る
    W x=235 s=0 z=100 t=。
- PAGE 1 elements=26 footnotes=0
+ PAGE 1 elements=27 footnotes=0
   LINE y=0 x=0 align=2 mult=1.000 hfid=0 words=2
    W x=193 s=1 z=100 t=5.
    W x=221 s=1 z=100 t=mixed
@@ -921,89 +921,88 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=404 s=0 z=100 t=往
    W x=421 s=0 z=100 t=秋
    W x=438 s=0 z=100 t=收
-  LINE y=546 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=546 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=冬
    W x=22 s=0 z=100 t=藏
-   W x=38 s=0 z=100 t=閏
-   W x=54 s=0 z=100 t=餘
-   W x=70 s=0 z=100 t=成
-   W x=86 s=0 z=100 t=歲
-   W x=102 s=0 z=100 t=律
-   W x=118 s=0 z=100 t=呂
-   W x=134 s=0 z=100 t=調
-  LINE y=570 x=0 align=0 mult=1.000 hfid=0 words=26
-   W x=22 s=0 z=100 t=陽
-   W x=38 s=0 z=100 t=雲
-   W x=55 s=0 z=100 t=騰
-   W x=71 s=0 z=100 t=致
-   W x=88 s=0 z=100 t=雨
-   W x=105 s=0 z=100 t=露
-   W x=121 s=0 z=100 t=結
-   W x=138 s=0 z=100 t=為
-   W x=155 s=0 z=100 t=霜
-   W x=171 s=0 z=100 t=金
-   W x=188 s=0 z=100 t=生
-   W x=205 s=0 z=100 t=麗
-   W x=221 s=0 z=100 t=水
-   W x=238 s=0 z=100 t=玉
-   W x=254 s=0 z=100 t=出
-   W x=271 s=0 z=100 t=崑
-   W x=288 s=0 z=100 t=岡
-   W x=304 s=0 z=100 t=劍
-   W x=321 s=0 z=100 t=號
-   W x=338 s=0 z=100 t=巨
-   W x=354 s=0 z=100 t=闕
-   W x=371 s=0 z=100 t=珠
-   W x=388 s=0 z=100 t=稱
-   W x=404 s=0 z=100 t=夜
-   W x=421 s=0 z=100 t=光
-   W x=438 s=0 z=100 t=果
-  LINE y=594 x=0 align=0 mult=1.000 hfid=0 words=27
-   W x=6 s=0 z=100 t=珍
-   W x=22 s=0 z=100 t=李
-   W x=39 s=0 z=100 t=柰
-   W x=55 s=0 z=100 t=菜
-   W x=72 s=0 z=100 t=重
-   W x=89 s=0 z=100 t=芥
-   W x=105 s=0 z=100 t=薑
-   W x=122 s=0 z=100 t=海
-   W x=138 s=0 z=100 t=鹹
-   W x=155 s=0 z=100 t=河
-   W x=172 s=0 z=100 t=淡
-   W x=188 s=0 z=100 t=鱗
-   W x=205 s=0 z=100 t=潛
-   W x=222 s=0 z=100 t=羽
-   W x=238 s=0 z=100 t=翔
-   W x=255 s=0 z=100 t=龍
-   W x=271 s=0 z=100 t=師
-   W x=288 s=0 z=100 t=火
-   W x=305 s=0 z=100 t=帝
-   W x=321 s=0 z=100 t=鳥
-   W x=338 s=0 z=100 t=官
-   W x=354 s=0 z=100 t=人
-   W x=371 s=0 z=100 t=皇
-   W x=388 s=0 z=100 t=始
-   W x=404 s=0 z=100 t=制
-   W x=421 s=0 z=100 t=文
-   W x=438 s=0 z=100 t=字
-  LINE y=618 x=0 align=0 mult=1.000 hfid=0 words=12
-   W x=6 s=0 z=100 t=乃
-   W x=22 s=0 z=100 t=服
-   W x=38 s=0 z=100 t=衣
-   W x=54 s=0 z=100 t=裳
-   W x=70 s=0 z=100 t=推
-   W x=86 s=0 z=100 t=位
-   W x=102 s=0 z=100 t=讓
-   W x=118 s=0 z=100 t=國
-   W x=134 s=0 z=100 t=有
-   W x=150 s=0 z=100 t=虞
-   W x=166 s=0 z=100 t=陶
-   W x=182 s=0 z=100 t=唐
-  LINE y=660 x=0 align=2 mult=1.000 hfid=0 words=3
+   W x=39 s=0 z=100 t=閏
+   W x=55 s=0 z=100 t=餘
+   W x=72 s=0 z=100 t=成
+   W x=89 s=0 z=100 t=歲
+   W x=105 s=0 z=100 t=律
+   W x=122 s=0 z=100 t=呂
+   W x=138 s=0 z=100 t=調
+   W x=155 s=0 z=100 t=陽
+   W x=172 s=0 z=100 t=雲
+   W x=188 s=0 z=100 t=騰
+   W x=205 s=0 z=100 t=致
+   W x=222 s=0 z=100 t=雨
+   W x=238 s=0 z=100 t=露
+   W x=255 s=0 z=100 t=結
+   W x=271 s=0 z=100 t=為
+   W x=288 s=0 z=100 t=霜
+   W x=305 s=0 z=100 t=金
+   W x=321 s=0 z=100 t=生
+   W x=338 s=0 z=100 t=麗
+   W x=354 s=0 z=100 t=水
+   W x=371 s=0 z=100 t=玉
+   W x=388 s=0 z=100 t=出
+   W x=404 s=0 z=100 t=崑
+   W x=421 s=0 z=100 t=岡
+   W x=438 s=0 z=100 t=劍
+  LINE y=570 x=0 align=0 mult=1.000 hfid=0 words=27
+   W x=6 s=0 z=100 t=號
+   W x=22 s=0 z=100 t=巨
+   W x=39 s=0 z=100 t=闕
+   W x=55 s=0 z=100 t=珠
+   W x=72 s=0 z=100 t=稱
+   W x=89 s=0 z=100 t=夜
+   W x=105 s=0 z=100 t=光
+   W x=122 s=0 z=100 t=果
+   W x=138 s=0 z=100 t=珍
+   W x=155 s=0 z=100 t=李
+   W x=172 s=0 z=100 t=柰
+   W x=188 s=0 z=100 t=菜
+   W x=205 s=0 z=100 t=重
+   W x=222 s=0 z=100 t=芥
+   W x=238 s=0 z=100 t=薑
+   W x=255 s=0 z=100 t=海
+   W x=271 s=0 z=100 t=鹹
+   W x=288 s=0 z=100 t=河
+   W x=305 s=0 z=100 t=淡
+   W x=321 s=0 z=100 t=鱗
+   W x=338 s=0 z=100 t=潛
+   W x=354 s=0 z=100 t=羽
+   W x=371 s=0 z=100 t=翔
+   W x=388 s=0 z=100 t=龍
+   W x=404 s=0 z=100 t=師
+   W x=421 s=0 z=100 t=火
+   W x=438 s=0 z=100 t=帝
+  LINE y=594 x=0 align=0 mult=1.000 hfid=0 words=20
+   W x=6 s=0 z=100 t=鳥
+   W x=22 s=0 z=100 t=官
+   W x=38 s=0 z=100 t=人
+   W x=54 s=0 z=100 t=皇
+   W x=70 s=0 z=100 t=始
+   W x=86 s=0 z=100 t=制
+   W x=102 s=0 z=100 t=文
+   W x=118 s=0 z=100 t=字
+   W x=134 s=0 z=100 t=乃
+   W x=150 s=0 z=100 t=服
+   W x=166 s=0 z=100 t=衣
+   W x=182 s=0 z=100 t=裳
+   W x=198 s=0 z=100 t=推
+   W x=214 s=0 z=100 t=位
+   W x=230 s=0 z=100 t=讓
+   W x=246 s=0 z=100 t=國
+   W x=262 s=0 z=100 t=有
+   W x=278 s=0 z=100 t=虞
+   W x=294 s=0 z=100 t=陶
+   W x=310 s=0 z=100 t=唐
+  LINE y=636 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=160 s=1 z=100 t=9.
    W x=185 s=1 z=100 t=chunk
    W x=245 s=1 z=100 t=seams
-  LINE y=684 x=0 align=0 mult=1.000 hfid=0 words=26
+  LINE y=660 x=0 align=0 mult=1.000 hfid=0 words=26
    W x=22 s=0 z=100 t=漢
    W x=38 s=0 z=100 t=漢
    W x=55 s=0 z=100 t=漢
@@ -1022,6 +1021,34 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=271 s=0 z=100 t=漢
    W x=288 s=0 z=100 t=漢
    W x=304 s=0 z=100 t=漢
+   W x=321 s=0 z=100 t=漢
+   W x=338 s=0 z=100 t=漢
+   W x=354 s=0 z=100 t=漢
+   W x=371 s=0 z=100 t=漢
+   W x=388 s=0 z=100 t=漢
+   W x=404 s=0 z=100 t=漢
+   W x=421 s=0 z=100 t=漢
+   W x=438 s=0 z=100 t=漢
+  LINE y=684 x=0 align=0 mult=1.000 hfid=0 words=27
+   W x=6 s=0 z=100 t=漢
+   W x=22 s=0 z=100 t=漢
+   W x=39 s=0 z=100 t=漢
+   W x=55 s=0 z=100 t=漢
+   W x=72 s=0 z=100 t=漢
+   W x=89 s=0 z=100 t=漢
+   W x=105 s=0 z=100 t=漢
+   W x=122 s=0 z=100 t=漢
+   W x=138 s=0 z=100 t=漢
+   W x=155 s=0 z=100 t=漢
+   W x=172 s=0 z=100 t=漢
+   W x=188 s=0 z=100 t=漢
+   W x=205 s=0 z=100 t=漢
+   W x=222 s=0 z=100 t=漢
+   W x=238 s=0 z=100 t=漢
+   W x=255 s=0 z=100 t=漢
+   W x=271 s=0 z=100 t=漢
+   W x=288 s=0 z=100 t=漢
+   W x=305 s=0 z=100 t=漢
    W x=321 s=0 z=100 t=漢
    W x=338 s=0 z=100 t=漢
    W x=354 s=0 z=100 t=漢
@@ -1058,36 +1085,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=404 s=0 z=100 t=漢
    W x=421 s=0 z=100 t=漢
    W x=438 s=0 z=100 t=漢
- PAGE 2 elements=30 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=27
-   W x=6 s=0 z=100 t=漢
-   W x=22 s=0 z=100 t=漢
-   W x=39 s=0 z=100 t=漢
-   W x=55 s=0 z=100 t=漢
-   W x=72 s=0 z=100 t=漢
-   W x=89 s=0 z=100 t=漢
-   W x=105 s=0 z=100 t=漢
-   W x=122 s=0 z=100 t=漢
-   W x=138 s=0 z=100 t=漢
-   W x=155 s=0 z=100 t=漢
-   W x=172 s=0 z=100 t=漢
-   W x=188 s=0 z=100 t=漢
-   W x=205 s=0 z=100 t=漢
-   W x=222 s=0 z=100 t=漢
-   W x=238 s=0 z=100 t=漢
-   W x=255 s=0 z=100 t=漢
-   W x=271 s=0 z=100 t=漢
-   W x=288 s=0 z=100 t=漢
-   W x=305 s=0 z=100 t=漢
-   W x=321 s=0 z=100 t=漢
-   W x=338 s=0 z=100 t=漢
-   W x=354 s=0 z=100 t=漢
-   W x=371 s=0 z=100 t=漢
-   W x=388 s=0 z=100 t=漢
-   W x=404 s=0 z=100 t=漢
-   W x=421 s=0 z=100 t=漢
-   W x=438 s=0 z=100 t=漢
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=7
+  LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=6 s=0 z=100 t=漢
    W x=22 s=0 z=100 t=漢
    W x=38 s=0 z=100 t=漢
@@ -1095,7 +1093,8 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=70 s=0 z=100 t=字
    W x=86 s=0 z=100 t=字
    W x=102 s=0 z=100 t=字
-  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=26
+ PAGE 2 elements=30 footnotes=0
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=26
    W x=22 s=0 z=100 t=漢
    W x=38 s=0 z=100 t=漢
    W x=55 s=0 z=100 t=漢
@@ -1122,7 +1121,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=404 s=0 z=100 t=漢
    W x=421 s=0 z=100 t=漢
    W x=438 s=0 z=100 t=漢
-  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=漢
    W x=22 s=0 z=100 t=漢
    W x=39 s=0 z=100 t=漢
@@ -1150,7 +1149,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=404 s=0 z=100 t=漢
    W x=421 s=0 z=100 t=漢
    W x=438 s=0 z=100 t=漢
-  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=漢
    W x=22 s=0 z=100 t=漢
    W x=39 s=0 z=100 t=漢
@@ -1178,7 +1177,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=404 s=0 z=100 t=漢
    W x=421 s=0 z=100 t=漢
    W x=438 s=0 z=100 t=漢
-  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=7
+  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=6 s=0 z=100 t=漢
    W x=22 s=0 z=100 t=漢
    W x=38 s=0 z=100 t=漢
@@ -1186,11 +1185,23 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=70 s=0 z=100 t=字
    W x=86 s=0 z=100 t=字
    W x=102 s=0 z=100 t=字
-  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=22 s=0 z=100 t=abcdefghi
    W x=109 s=0 z=100 t=abcdefghi
    W x=196 s=0 z=100 t=abcdefghi
    W x=283 s=0 z=100 t=abcdefghi
+   W x=370 s=0 z=100 t=abcdefghi
+  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=5
+   W x=6 s=0 z=100 t=abcdefghi
+   W x=97 s=0 z=100 t=abcdefghi
+   W x=188 s=0 z=100 t=abcdefghi
+   W x=279 s=0 z=100 t=abcdefghi
+   W x=370 s=0 z=100 t=abcdefghi
+  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=5
+   W x=6 s=0 z=100 t=abcdefghi
+   W x=97 s=0 z=100 t=abcdefghi
+   W x=188 s=0 z=100 t=abcdefghi
+   W x=279 s=0 z=100 t=abcdefghi
    W x=370 s=0 z=100 t=abcdefghi
   LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=6 s=0 z=100 t=abcdefghi
@@ -1204,28 +1215,16 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=188 s=0 z=100 t=abcdefghi
    W x=279 s=0 z=100 t=abcdefghi
    W x=370 s=0 z=100 t=abcdefghi
-  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=6 s=0 z=100 t=abcdefghi
-   W x=97 s=0 z=100 t=abcdefghi
-   W x=188 s=0 z=100 t=abcdefghi
-   W x=279 s=0 z=100 t=abcdefghi
-   W x=370 s=0 z=100 t=abcdefghi
-  LINE y=240 x=0 align=0 mult=1.000 hfid=0 words=5
-   W x=6 s=0 z=100 t=abcdefghi
-   W x=97 s=0 z=100 t=abcdefghi
-   W x=188 s=0 z=100 t=abcdefghi
-   W x=279 s=0 z=100 t=abcdefghi
-   W x=370 s=0 z=100 t=abcdefghi
-  LINE y=264 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=6 s=0 z=100 t=abc
    W x=37 s=0 z=100 t=字
    W x=53 s=0 z=100 t=字
    W x=69 s=0 z=100 t=字
-  LINE y=306 x=0 align=2 mult=1.000 hfid=0 words=3
+  LINE y=258 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=154 s=1 z=100 t=10.
    W x=191 s=1 z=100 t=quote
    W x=251 s=1 z=100 t=seams
-  LINE y=330 x=0 align=0 mult=1.000 hfid=0 words=22
+  LINE y=282 x=0 align=0 mult=1.000 hfid=0 words=22
    W x=22 s=0 z=100 t=到
    W x=38 s=0 z=100 t=那
    W x=54 s=0 z=100 t=富
@@ -1248,7 +1247,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=319 s=0 z=100 t=能
    W x=335 s=0 z=100 t=禁
    W x=351 s=0 z=100 t=。
-  LINE y=354 x=0 align=0 mult=1.000 hfid=0 words=12
+  LINE y=306 x=0 align=0 mult=1.000 hfid=0 words=12
    W x=22 s=0 z=100 t=那
    W x=38 s=0 z=100 t=僧
    W x=54 s=0 z=100 t=笑
@@ -1261,7 +1260,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=206 s=0 z=100 t=說
    W x=222 s=0 z=100 t=也
    W x=238 s=0 z=100 t=。
-  LINE y=378 x=0 align=0 mult=1.000 hfid=0 words=14
+  LINE y=330 x=0 align=0 mult=1.000 hfid=0 words=14
    W x=22 s=0 z=100 t=富
    W x=38 s=0 z=100 t=貴
    W x=54 s=0 z=100 t=場
@@ -1276,7 +1275,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=191 s=0 z=100 t=听
    W x=207 s=0 z=100 t=了
    W x=223 s=0 z=100 t=。
-  LINE y=402 x=0 align=0 mult=1.000 hfid=0 words=13
+  LINE y=354 x=0 align=0 mult=1.000 hfid=0 words=13
    W x=22 s=0 z=100 t=途
    W x=38 s=0 z=100 t=中
    W x=54 s=0 z=100 t=の
@@ -1290,7 +1289,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=167 s=0 z=100 t=文
    W x=183 s=0 z=100 t=字
    W x=199 s=0 z=100 t=。
-  LINE y=426 x=0 align=0 mult=1.000 hfid=0 words=15
+  LINE y=378 x=0 align=0 mult=1.000 hfid=0 words=15
    W x=22 s=0 z=100 t=引
    W x=38 s=0 z=100 t=用
    W x=54 s=0 z=100 t=の
@@ -1306,11 +1305,11 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=190 s=0 z=100 t=同
    W x=206 s=0 z=100 t=じ
    W x=222 s=0 z=100 t=。
-  LINE y=468 x=0 align=2 mult=1.000 hfid=0 words=3
+  LINE y=420 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=158 s=1 z=100 t=11.
    W x=189 s=1 z=100 t=dense
    W x=246 s=1 z=100 t=digits
-  LINE y=492 x=0 align=0 mult=1.000 hfid=0 words=26
+  LINE y=444 x=0 align=0 mult=1.000 hfid=0 words=26
    W x=22 s=0 z=100 t=天
    W x=42 s=0 z=100 t=0
    W x=58 s=0 z=100 t=地
@@ -1337,7 +1336,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=416 s=0 z=100 t=1
    W x=426 s=0 z=100 t=辰
    W x=447 s=0 z=100 t=2
-  LINE y=516 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=468 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=宿
    W x=26 s=0 z=100 t=3
    W x=38 s=0 z=100 t=列
@@ -1365,7 +1364,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=403 s=0 z=100 t=餘
    W x=423 s=0 z=100 t=5
    W x=438 s=0 z=100 t=成
-  LINE y=540 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=492 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=6
    W x=21 s=0 z=100 t=歲
    W x=41 s=0 z=100 t=7
@@ -1393,7 +1392,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=416 s=0 z=100 t=8
    W x=426 s=0 z=100 t=霜
    W x=447 s=0 z=100 t=9
-  LINE y=564 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=516 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=金
    W x=26 s=0 z=100 t=0
    W x=42 s=0 z=100 t=生
@@ -1421,7 +1420,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=406 s=0 z=100 t=珠
    W x=426 s=0 z=100 t=2
    W x=438 s=0 z=100 t=稱
-  LINE y=588 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=540 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=3
    W x=18 s=0 z=100 t=夜
    W x=38 s=0 z=100 t=4
@@ -1449,7 +1448,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=408 s=0 z=100 t=5
    W x=422 s=0 z=100 t=河
    W x=443 s=0 z=100 t=6
-  LINE y=612 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=564 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=淡
    W x=26 s=0 z=100 t=7
    W x=42 s=0 z=100 t=鱗
@@ -1477,7 +1476,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=406 s=0 z=100 t=皇
    W x=426 s=0 z=100 t=9
    W x=438 s=0 z=100 t=始
-  LINE y=636 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=588 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=0
    W x=22 s=0 z=100 t=制
    W x=43 s=0 z=100 t=1
@@ -1505,7 +1504,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=413 s=0 z=100 t=2
    W x=425 s=0 z=100 t=虞
    W x=446 s=0 z=100 t=3
-  LINE y=660 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=612 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=陶
    W x=26 s=0 z=100 t=4
    W x=39 s=0 z=100 t=唐
@@ -1533,7 +1532,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=402 s=0 z=100 t=盈
    W x=422 s=0 z=100 t=6
    W x=438 s=0 z=100 t=昃
-  LINE y=684 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=636 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=7
    W x=22 s=0 z=100 t=辰
    W x=42 s=0 z=100 t=8
@@ -1561,7 +1560,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=410 s=0 z=100 t=9
    W x=421 s=0 z=100 t=閏
    W x=442 s=0 z=100 t=0
-  LINE y=708 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=660 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=餘
    W x=26 s=0 z=100 t=1
    W x=36 s=0 z=100 t=成
@@ -1589,7 +1588,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=405 s=0 z=100 t=結
    W x=425 s=0 z=100 t=3
    W x=438 s=0 z=100 t=為
-  LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=684 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=4
    W x=19 s=0 z=100 t=霜
    W x=39 s=0 z=100 t=5
@@ -1617,8 +1616,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=406 s=0 z=100 t=6
    W x=421 s=0 z=100 t=闕
    W x=442 s=0 z=100 t=7
- PAGE 3 elements=26 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=708 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=珠
    W x=26 s=0 z=100 t=8
    W x=36 s=0 z=100 t=稱
@@ -1646,7 +1644,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=401 s=0 z=100 t=海
    W x=421 s=0 z=100 t=0
    W x=438 s=0 z=100 t=鹹
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=1
    W x=16 s=0 z=100 t=河
    W x=37 s=0 z=100 t=2
@@ -1674,7 +1672,8 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=411 s=0 z=100 t=3
    W x=424 s=0 z=100 t=人
    W x=445 s=0 z=100 t=4
-  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=26
+ PAGE 3 elements=26 footnotes=0
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=26
    W x=6 s=0 z=100 t=皇
    W x=26 s=0 z=100 t=5
    W x=41 s=0 z=100 t=始
@@ -1701,7 +1700,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=405 s=0 z=100 t=6
    W x=421 s=0 z=100 t=國
    W x=442 s=0 z=100 t=7
-  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=有
    W x=26 s=0 z=100 t=8
    W x=36 s=0 z=100 t=虞
@@ -1729,7 +1728,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=401 s=0 z=100 t=日
    W x=421 s=0 z=100 t=0
    W x=438 s=0 z=100 t=月
-  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=1
    W x=16 s=0 z=100 t=盈
    W x=37 s=0 z=100 t=2
@@ -1757,7 +1756,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=411 s=0 z=100 t=3
    W x=424 s=0 z=100 t=冬
    W x=445 s=0 z=100 t=4
-  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=26
+  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=26
    W x=6 s=0 z=100 t=藏
    W x=26 s=0 z=100 t=5
    W x=41 s=0 z=100 t=閏
@@ -1784,7 +1783,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=405 s=0 z=100 t=6
    W x=421 s=0 z=100 t=雨
    W x=442 s=0 z=100 t=7
-  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=露
    W x=26 s=0 z=100 t=8
    W x=36 s=0 z=100 t=結
@@ -1812,7 +1811,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=401 s=0 z=100 t=劍
    W x=421 s=0 z=100 t=0
    W x=438 s=0 z=100 t=號
-  LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=1
    W x=16 s=0 z=100 t=巨
    W x=37 s=0 z=100 t=2
@@ -1840,7 +1839,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=411 s=0 z=100 t=3
    W x=424 s=0 z=100 t=芥
    W x=445 s=0 z=100 t=4
-  LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=26
+  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=26
    W x=6 s=0 z=100 t=薑
    W x=26 s=0 z=100 t=5
    W x=41 s=0 z=100 t=海
@@ -1867,7 +1866,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=405 s=0 z=100 t=6
    W x=421 s=0 z=100 t=帝
    W x=442 s=0 z=100 t=7
-  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=鳥
    W x=26 s=0 z=100 t=8
    W x=36 s=0 z=100 t=官
@@ -1895,7 +1894,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=401 s=0 z=100 t=推
    W x=421 s=0 z=100 t=0
    W x=438 s=0 z=100 t=位
-  LINE y=240 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=1
    W x=16 s=0 z=100 t=讓
    W x=37 s=0 z=100 t=2
@@ -1923,7 +1922,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=411 s=0 z=100 t=3
    W x=424 s=0 z=100 t=洪
    W x=445 s=0 z=100 t=4
-  LINE y=264 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=6 s=0 z=100 t=荒
    W x=26 s=0 z=100 t=5
    W x=40 s=0 z=100 t=日
@@ -1934,11 +1933,11 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=131 s=0 z=100 t=8
    W x=141 s=0 z=100 t=昃
    W x=161 s=0 z=100 t=9
-  LINE y=306 x=0 align=2 mult=1.000 hfid=0 words=3
+  LINE y=258 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=162 s=1 z=100 t=12.
    W x=194 s=1 z=100 t=ruby
    W x=237 s=1 z=100 t=markup
-  LINE y=330 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=282 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=22 s=0 z=100 t=漢
    W x=38 s=0 z=100 t=字
    W x=54 s=0 z=100 t=は
@@ -1951,7 +1950,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    R first=0 count=1 x=22 w=16 t=かん
    R first=1 count=1 x=38 w=16 t=じ
    R first=3 count=1 x=66 w=24 t=むずか
-  LINE y=363 x=0 align=0 mult=1.000 hfid=0 words=16
+  LINE y=315 x=0 align=0 mult=1.000 hfid=0 words=16
    W x=22 s=0 z=100 t=吾
    W x=38 s=0 z=100 t=輩
    W x=54 s=0 z=100 t=は
@@ -1969,7 +1968,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=246 s=0 z=100 t=い
    W x=262 s=0 z=100 t=。
    R first=0 count=2 x=22 w=32 t=わがはい
-  LINE y=396 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=348 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=22 s=0 z=100 t=こ
    W x=38 s=0 z=100 t=れ
    W x=54 s=0 z=100 t=は
@@ -1979,7 +1978,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=118 s=0 z=100 t=す
    W x=134 s=0 z=100 t=。
    R first=3 count=2 x=70 w=32 t=かんじ
-  LINE y=429 x=0 align=0 mult=1.000 hfid=0 words=16
+  LINE y=381 x=0 align=0 mult=1.000 hfid=0 words=16
    W x=22 s=0 z=100 t=漢
    W x=38 s=0 z=100 t=字
    W x=54 s=0 z=100 t=は
@@ -2001,7 +2000,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    R first=3 count=1 x=66 w=24 t=むずか
    R first=10 count=1 x=182 w=16 t=おも
    R first=11 count=1 x=198 w=16 t=しろ
-  LINE y=462 x=0 align=0 mult=1.000 hfid=0 words=13
+  LINE y=414 x=0 align=0 mult=1.000 hfid=0 words=13
    W x=26 s=0 z=100 t=漢
    W x=42 s=0 z=100 t=の
    W x=58 s=0 z=100 t=読
@@ -2016,7 +2015,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=202 s=0 z=100 t=い
    W x=218 s=0 z=100 t=。
    R first=0 count=1 x=22 w=24 t=かんじ
-  LINE y=495 x=0 align=0 mult=1.000 hfid=0 words=14
+  LINE y=447 x=0 align=0 mult=1.000 hfid=0 words=14
    W x=22 s=0 z=100 t=前
    W x=38 s=0 z=100 t=ま
    W x=54 s=0 z=100 t=え
@@ -2031,7 +2030,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=198 s=0 z=100 t=れ
    W x=214 s=0 z=100 t=る
    W x=230 s=0 z=100 t=。
-  LINE y=519 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=471 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=22 s=0 z=100 t=漢
    W x=38 s=0 z=100 t=か
    W x=54 s=0 z=100 t=ん
@@ -2041,12 +2040,12 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=118 s=0 z=100 t=ル
    W x=134 s=0 z=100 t=ビ
    W x=150 s=0 z=100 t=。
-  LINE y=561 x=0 align=2 mult=1.000 hfid=0 words=4
+  LINE y=513 x=0 align=2 mult=1.000 hfid=0 words=4
    W x=151 s=1 z=100 t=13.
    W x=184 s=1 z=100 t=ruby
    W x=227 s=1 z=100 t=at
    W x=257 s=1 z=100 t=edges
-  LINE y=585 x=0 align=0 mult=1.000 hfid=0 words=26
+  LINE y=537 x=0 align=0 mult=1.000 hfid=0 words=26
    W x=22 s=0 z=100 t=あ
    W x=38 s=0 z=100 t=あ
    W x=55 s=0 z=100 t=あ
@@ -2073,7 +2072,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=404 s=0 z=100 t=あ
    W x=421 s=0 z=100 t=あ
    W x=438 s=0 z=100 t=あ
-  LINE y=609 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=561 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=10 s=0 z=100 t=煙
    W x=26 s=0 z=100 t=あ
    W x=42 s=0 z=100 t=あ
@@ -2102,7 +2101,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=あ
    W x=438 s=0 z=100 t=あ
    R first=0 count=1 x=6 w=24 t=けむり
-  LINE y=642 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=594 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=10 s=0 z=100 t=煙
    W x=26 s=0 z=100 t=あ
    W x=42 s=0 z=100 t=あ
@@ -2131,7 +2130,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=あ
    W x=438 s=0 z=100 t=あ
    R first=0 count=1 x=6 w=24 t=けむり
-  LINE y=675 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=627 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=10 s=0 z=100 t=煙
    W x=26 s=0 z=100 t=あ
    W x=42 s=0 z=100 t=あ
@@ -2160,7 +2159,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=あ
    W x=438 s=0 z=100 t=あ
    R first=0 count=1 x=6 w=24 t=けむり
-  LINE y=708 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=660 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=10 s=0 z=100 t=煙
    W x=26 s=0 z=100 t=あ
    W x=42 s=0 z=100 t=あ
@@ -2189,7 +2188,65 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=あ
    W x=438 s=0 z=100 t=あ
    R first=0 count=1 x=6 w=24 t=けむり
- PAGE 4 elements=23 footnotes=0
+  LINE y=693 x=0 align=0 mult=1.000 hfid=0 words=27
+   W x=10 s=0 z=100 t=煙
+   W x=26 s=0 z=100 t=あ
+   W x=42 s=0 z=100 t=あ
+   W x=59 s=0 z=100 t=あ
+   W x=75 s=0 z=100 t=あ
+   W x=92 s=0 z=100 t=あ
+   W x=108 s=0 z=100 t=あ
+   W x=125 s=0 z=100 t=あ
+   W x=141 s=0 z=100 t=あ
+   W x=158 s=0 z=100 t=あ
+   W x=174 s=0 z=100 t=あ
+   W x=191 s=0 z=100 t=あ
+   W x=207 s=0 z=100 t=あ
+   W x=224 s=0 z=100 t=あ
+   W x=240 s=0 z=100 t=あ
+   W x=256 s=0 z=100 t=あ
+   W x=273 s=0 z=100 t=あ
+   W x=289 s=0 z=100 t=あ
+   W x=306 s=0 z=100 t=あ
+   W x=322 s=0 z=100 t=あ
+   W x=339 s=0 z=100 t=あ
+   W x=355 s=0 z=100 t=あ
+   W x=372 s=0 z=100 t=あ
+   W x=388 s=0 z=100 t=あ
+   W x=405 s=0 z=100 t=あ
+   W x=421 s=0 z=100 t=あ
+   W x=438 s=0 z=100 t=あ
+   R first=0 count=1 x=6 w=24 t=けむり
+  LINE y=726 x=0 align=0 mult=1.000 hfid=0 words=27
+   W x=10 s=0 z=100 t=煙
+   W x=26 s=0 z=100 t=あ
+   W x=42 s=0 z=100 t=あ
+   W x=59 s=0 z=100 t=あ
+   W x=75 s=0 z=100 t=あ
+   W x=92 s=0 z=100 t=あ
+   W x=108 s=0 z=100 t=あ
+   W x=125 s=0 z=100 t=あ
+   W x=141 s=0 z=100 t=あ
+   W x=158 s=0 z=100 t=あ
+   W x=174 s=0 z=100 t=あ
+   W x=191 s=0 z=100 t=あ
+   W x=207 s=0 z=100 t=あ
+   W x=224 s=0 z=100 t=あ
+   W x=240 s=0 z=100 t=あ
+   W x=256 s=0 z=100 t=あ
+   W x=273 s=0 z=100 t=あ
+   W x=289 s=0 z=100 t=あ
+   W x=306 s=0 z=100 t=あ
+   W x=322 s=0 z=100 t=あ
+   W x=339 s=0 z=100 t=あ
+   W x=355 s=0 z=100 t=あ
+   W x=372 s=0 z=100 t=あ
+   W x=388 s=0 z=100 t=あ
+   W x=405 s=0 z=100 t=あ
+   W x=421 s=0 z=100 t=あ
+   W x=438 s=0 z=100 t=あ
+   R first=0 count=1 x=6 w=24 t=けむり
+ PAGE 4 elements=22 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=10 s=0 z=100 t=煙
    W x=26 s=0 z=100 t=あ
@@ -2828,36 +2885,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=あ
    W x=438 s=0 z=100 t=あ
    R first=0 count=1 x=6 w=24 t=けむり
-  LINE y=726 x=0 align=0 mult=1.000 hfid=0 words=27
-   W x=10 s=0 z=100 t=煙
-   W x=26 s=0 z=100 t=あ
-   W x=42 s=0 z=100 t=あ
-   W x=59 s=0 z=100 t=あ
-   W x=75 s=0 z=100 t=あ
-   W x=92 s=0 z=100 t=あ
-   W x=108 s=0 z=100 t=あ
-   W x=125 s=0 z=100 t=あ
-   W x=141 s=0 z=100 t=あ
-   W x=158 s=0 z=100 t=あ
-   W x=174 s=0 z=100 t=あ
-   W x=191 s=0 z=100 t=あ
-   W x=207 s=0 z=100 t=あ
-   W x=224 s=0 z=100 t=あ
-   W x=240 s=0 z=100 t=あ
-   W x=256 s=0 z=100 t=あ
-   W x=273 s=0 z=100 t=あ
-   W x=289 s=0 z=100 t=あ
-   W x=306 s=0 z=100 t=あ
-   W x=322 s=0 z=100 t=あ
-   W x=339 s=0 z=100 t=あ
-   W x=355 s=0 z=100 t=あ
-   W x=372 s=0 z=100 t=あ
-   W x=388 s=0 z=100 t=あ
-   W x=405 s=0 z=100 t=あ
-   W x=421 s=0 z=100 t=あ
-   W x=438 s=0 z=100 t=あ
-   R first=0 count=1 x=6 w=24 t=けむり
- PAGE 5 elements=21 footnotes=0
+ PAGE 5 elements=20 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=10 s=0 z=100 t=煙
    W x=26 s=0 z=100 t=あ
@@ -2887,43 +2915,14 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=あ
    W x=438 s=0 z=100 t=あ
    R first=0 count=1 x=6 w=24 t=けむり
-  LINE y=33 x=0 align=0 mult=1.000 hfid=0 words=27
-   W x=10 s=0 z=100 t=煙
-   W x=26 s=0 z=100 t=あ
-   W x=42 s=0 z=100 t=あ
-   W x=59 s=0 z=100 t=あ
-   W x=75 s=0 z=100 t=あ
-   W x=92 s=0 z=100 t=あ
-   W x=108 s=0 z=100 t=あ
-   W x=125 s=0 z=100 t=あ
-   W x=141 s=0 z=100 t=あ
-   W x=158 s=0 z=100 t=あ
-   W x=174 s=0 z=100 t=あ
-   W x=191 s=0 z=100 t=あ
-   W x=207 s=0 z=100 t=あ
-   W x=224 s=0 z=100 t=あ
-   W x=240 s=0 z=100 t=あ
-   W x=256 s=0 z=100 t=あ
-   W x=273 s=0 z=100 t=あ
-   W x=289 s=0 z=100 t=あ
-   W x=306 s=0 z=100 t=あ
-   W x=322 s=0 z=100 t=あ
-   W x=339 s=0 z=100 t=あ
-   W x=355 s=0 z=100 t=あ
-   W x=372 s=0 z=100 t=あ
-   W x=388 s=0 z=100 t=あ
-   W x=405 s=0 z=100 t=あ
-   W x=421 s=0 z=100 t=あ
-   W x=438 s=0 z=100 t=あ
-   R first=0 count=1 x=6 w=24 t=けむり
-  LINE y=66 x=0 align=0 mult=1.000 hfid=0 words=1
+  LINE y=33 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=10 s=0 z=100 t=煙
    R first=0 count=1 x=6 w=24 t=けむり
-  LINE y=117 x=0 align=2 mult=1.000 hfid=0 words=3
+  LINE y=84 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=158 s=1 z=100 t=14.
    W x=192 s=1 z=100 t=longer
    W x=264 s=1 z=100 t=ruby
-  LINE y=141 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=108 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=22 s=0 z=100 t=そ
    W x=38 s=0 z=100 t=れ
    W x=54 s=0 z=100 t=は
@@ -2935,7 +2934,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=206 s=0 z=100 t=。
    R first=3 count=1 x=62 w=72 t=にちじょうさはんじ
    R first=4 count=1 x=134 w=32 t=ほんとう
-  LINE y=174 x=0 align=0 mult=1.000 hfid=0 words=11
+  LINE y=141 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=22 s=0 z=100 t=奥
    W x=38 s=0 z=100 t=様
    W x=54 s=0 z=100 t=は
@@ -2948,7 +2947,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=166 s=0 z=100 t=た
    W x=182 s=0 z=100 t=。
    R first=3 count=3 x=70 w=48 t=おだいどころ
-  LINE y=207 x=0 align=0 mult=1.000 hfid=0 words=12
+  LINE y=174 x=0 align=0 mult=1.000 hfid=0 words=12
    W x=22 s=0 z=100 t=こ
    W x=38 s=0 z=100 t=れ
    W x=54 s=0 z=100 t=は
@@ -2963,12 +2962,12 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=202 s=0 z=100 t=。
    R first=3 count=1 x=70 w=16 t=とう
    R first=4 count=1 x=86 w=24 t=きょう
-  LINE y=258 x=0 align=2 mult=1.000 hfid=0 words=4
+  LINE y=225 x=0 align=2 mult=1.000 hfid=0 words=4
    W x=153 s=1 z=100 t=15.
    W x=188 s=1 z=100 t=ruby
    W x=231 s=1 z=100 t=in
    W x=256 s=1 z=100 t=table
-  TABLE y=282 x=0 w=460 h=69 cols=2 border=1 rows=1 widths=418,42
+  TABLE y=249 x=0 w=460 h=69 cols=2 border=1 rows=1 widths=418,42
    ROW h=67 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=2
      LN words=25
@@ -3009,11 +3008,11 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
      LN words=2
       W x=0 s=0 z=100 t=短
       W x=16 s=0 z=100 t=い
-  LINE y=369 x=0 align=2 mult=1.000 hfid=0 words=3
+  LINE y=336 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=147 s=1 z=100 t=16.
    W x=183 s=1 z=100 t=emphasis
    W x=270 s=1 z=100 t=dots
-  LINE y=393 x=0 align=0 mult=1.000 hfid=0 words=23
+  LINE y=360 x=0 align=0 mult=1.000 hfid=0 words=23
    W x=22 s=0 z=100 t=こ
    W x=38 s=0 z=100 t=れ
    W x=54 s=0 z=100 t=は
@@ -3041,7 +3040,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    E first=9 count=2 m=1
    E first=12 count=2 m=10
    E first=15 count=3 m=3
-  LINE y=426 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=393 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=22 s=0 z=100 t=長
    W x=38 s=0 z=100 t=い
    W x=54 s=0 z=100 t=強
@@ -3070,7 +3069,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=422 s=0 z=100 t=い
    W x=438 s=0 z=100 t=。
    E first=11 count=16 m=5
-  LINE y=459 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=426 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=ど
    W x=22 s=0 z=100 t=こ
    W x=39 s=0 z=100 t=で
@@ -3099,7 +3098,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=じ
    W x=438 s=0 z=100 t=め
    E first=0 count=27 m=5
-  LINE y=492 x=0 align=0 mult=1.000 hfid=0 words=27
+  LINE y=459 x=0 align=0 mult=1.000 hfid=0 words=27
    W x=6 s=0 z=100 t=し
    W x=22 s=0 z=100 t=た
    W x=39 s=0 z=100 t=所
@@ -3128,7 +3127,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=421 s=0 z=100 t=。
    W x=438 s=0 z=100 t=そ
    E first=0 count=26 m=5
-  LINE y=525 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=492 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=6 s=0 z=100 t=の
    W x=22 s=0 z=100 t=後
    W x=38 s=0 z=100 t=は
@@ -3138,7 +3137,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=102 s=0 z=100 t=文
    W x=118 s=0 z=100 t=字
    W x=134 s=0 z=100 t=。
-  LINE y=549 x=0 align=0 mult=1.000 hfid=0 words=25
+  LINE y=516 x=0 align=0 mult=1.000 hfid=0 words=25
    W x=22 s=0 z=100 t=句
    W x=38 s=0 z=100 t=読
    W x=54 s=0 z=100 t=点
@@ -3165,11 +3164,11 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=390 s=0 z=100 t=い
    W x=406 s=0 z=100 t=。
    E first=4 count=14 m=1
-  LINE y=600 x=0 align=2 mult=1.000 hfid=0 words=3
+  LINE y=567 x=0 align=2 mult=1.000 hfid=0 words=3
    W x=167 s=1 z=100 t=17.
    W x=204 s=1 z=100 t=cjk-
    W x=239 s=1 z=100 t=latin
-  LINE y=624 x=0 align=0 mult=1.000 hfid=0 words=19
+  LINE y=591 x=0 align=0 mult=1.000 hfid=0 words=19
    W x=22 s=0 z=100 t=新
    W x=39 s=0 z=100 t=し
    W x=56 s=0 z=100 t=い
@@ -3189,7 +3188,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=403 s=0 z=100 t=子
    W x=420 s=0 z=100 t=が
    W x=438 s=0 z=100 t=付
-  LINE y=648 x=0 align=0 mult=1.000 hfid=0 words=11
+  LINE y=615 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=6 s=0 z=100 t=き
    W x=22 s=0 z=100 t=、
    W x=38 s=0 z=100 t=価
@@ -3201,7 +3200,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=142 s=0 z=100 t=円
    W x=158 s=0 z=100 t=だ
    W x=174 s=0 z=100 t=。
-  LINE y=672 x=0 align=0 mult=1.000 hfid=0 words=20
+  LINE y=639 x=0 align=0 mult=1.000 hfid=0 words=20
    W x=14 s=0 z=100 t=「
    W x=30 s=0 z=100 t=Python
    W x=92 s=0 z=100 t=」
@@ -3222,7 +3221,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=403 s=0 z=100 t=Ｂ
    W x=420 s=0 z=100 t=Ｃ
    W x=438 s=0 z=100 t=全
-  LINE y=696 x=0 align=0 mult=1.000 hfid=0 words=21
+  LINE y=663 x=0 align=0 mult=1.000 hfid=0 words=21
    W x=6 s=0 z=100 t=角
    W x=22 s=0 z=100 t=、
    W x=38 s=0 z=100 t=abc

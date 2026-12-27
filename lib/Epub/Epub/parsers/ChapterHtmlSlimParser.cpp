@@ -1669,8 +1669,8 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
   }
   // A word with CJK characters becomes up to one token per character, reserved at once. Charged only
   // after addWord, a run that takes the row past its budget would first double the cell's word lists
-  // (256 to 512 entries, ~16 KB). Degrade the row before adding it instead; the word then goes into
-  // the open cell's fresh text, as the words after a degrade below do. A word without CJK is one
+  // (256 to 512 entries, ~16 KB). Degrade the row before adding it instead; the word then goes in
+  // behind the line that the open cell has kept. A word without CJK is one
   // token and keeps the check after addWord.
   if (currentTableCell && currentTableCell->text && currentTable && !currentTable->degraded &&
       !currentTable->rowDegraded) {
@@ -7981,12 +7981,11 @@ bool ChapterHtmlSlimParser::degradeRowAtOpenCell(const char* reason) {
   if (!currentTable || currentTable->rowDegraded || currentTable->degraded || !currentTableCell) return true;
   auto& t = *currentTable;
   if (t.pendingRow.cells.empty()) return true;
-  if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // the open cell's words go out, a ruby's bases with them
 
   // degradeRow() cannot be used here: it drains every buffered cell and clears the row, which
   // would destroy the cell we are still filling. Lift the open cell out first, degrade the rest
-  // exactly as the normal path does, then emit the open cell's accumulated words and hand it back
-  // empty so the words still arriving keep flowing into the same cell.
+  // exactly as the normal path does, then hand it back with its words.
+  const size_t openRuby = rubyGroupStart_;  // the paragraphs of the other cells would forget it
   BufferedTableCell open = std::move(t.pendingRow.cells.back());
   t.pendingRow.cells.pop_back();
   currentTableCell = nullptr;  // nothing may route into the detached cell during the drain
@@ -8002,25 +8001,22 @@ bool ChapterHtmlSlimParser::degradeRowAtOpenCell(const char* reason) {
     laterCellsLinks_ = 0;
   }
 
-  // The open cell's words come after everything buffered before it, in document order. Its images
-  // do NOT go out here — a degraded cell emits its images at </td>, and `open` keeps them.
-  bool ok = true;
-  if (open.text && !open.text->isEmpty()) {
-    BufferedTableCell chunk;
-    chunk.text = std::move(open.text);
-    chunk.isHeader = open.isHeader;
-    chunk.links = open.links;
-    ok = emitCellAsParagraph(chunk, /*emitImage=*/false);
-    open.links = chunk.links;
-  }
-  open.text = makeCellText();
+  if (!open.text) open.text = makeCellText();
   if (!open.text) return false;  // the parse stops; the open cell is left out (currentTableCell stays null)
 
   // Cannot grow: the open cell was popped off this list above, so its slot is still there.
   t.pendingRow.cells.push_back(std::move(open));
   t.pendingRow.effectiveCols = 0;
   currentTableCell = &t.pendingRow.cells.back();
-  return ok;
+  rubyGroupStart_ = openRuby;
+  if (streamFailed) return false;
+  // From here on it is a cell set as paragraphs, whose words go out by the part. The last line stays for the words to
+  // come: the limit falls anywhere in a line, and the page would end the line there and begin a paragraph after it.
+  // Its images stay too; a degraded cell emits them at </td>.
+  ParsedText& text = *currentTableCell->text;
+  const size_t threshold = splitThresholdAfter(0);
+  text.setSplitCapacity(threshold + 1);
+  return text.size() <= threshold || layOutParagraphCell(/*whole=*/false);
 }
 
 void ChapterHtmlSlimParser::setFontFamilies(const BlockFontFamilies& families) {
@@ -8543,9 +8539,22 @@ bool ChapterHtmlSlimParser::endCellParagraph() {
 bool ChapterHtmlSlimParser::layOutParagraphCell(const bool whole) {
   BufferedTableCell& cell = *currentTableCell;
   ParsedText& text = *cell.text;
-  if (text.isEmpty()) return true;
-  if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;  // the bases go out with the words before them
+  if (text.isEmpty()) {
+    // A chapter laid out from the middle of the cell (settleResume) takes it for the rest of a paragraph.
+    if (whole) text.startParagraph();
+    return true;
+  }
+  // The bases waiting for their reading are the text's last tokens: the ones in the line that is kept stay the start
+  // of their group (splitLongBlock).
+  size_t pendingBases = kNoRubyGroup;
+  if (rubyDepth_ >= 0) {
+    if (!whole && rubyGroupStart_ <= text.size()) pendingBases = text.size() - rubyGroupStart_;
+    rubyGroupStart_ = kNoRubyGroup;
+    if (pendingBases != kNoRubyGroup) text.keepUnmergedFrom(text.size() - pendingBases);
+  }
   if (!layOutCellText(text, /*includeLastLine=*/whole)) return false;
+  if (pendingBases <= text.size()) rubyGroupStart_ = text.size() - pendingBases;
+  cell.splitTextBytes = 0;
   if (whole) {
     // The next paragraph's, in the cell's direction; the text keeps the capacity its words grew it to.
     const BlockStyle style = text.getBlockStyle();
@@ -8554,6 +8563,7 @@ bool ChapterHtmlSlimParser::layOutParagraphCell(const bool whole) {
   } else {
     cell.splitKept = static_cast<uint16_t>(std::min<size_t>(text.size(), UINT16_MAX));
   }
+  text.setSplitCapacity(splitThresholdAfter(cell.splitKept) + 1);
   return true;
 }
 

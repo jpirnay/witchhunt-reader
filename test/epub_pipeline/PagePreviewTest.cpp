@@ -417,6 +417,47 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
   fs::remove_all(work);
 }
 
+// The lines of a table's cells: in a grid, whose rows a page has whole, and in rows set as paragraphs, whose lines the
+// pages are cut between. The preview starts at any of them, and has to break the cell where the page does.
+TEST(PagePreview, BreaksATablesCellsWhereThePageDoes) {
+  const fs::path work = fs::temp_directory_path() / ("page_preview_cells_" + std::to_string(getpid()));
+  fs::remove_all(work);
+  fs::create_directories(work);
+  const auto numbered = [](const int count, const std::string& start, const std::string& end) {
+    std::string out;
+    for (int i = 0; i < count; ++i) out += start + "l" + std::to_string(i) + " a line of its own" + end;
+    return out;
+  };
+  const std::string breaks = numbered(3, "", "<br/>");
+  const std::string blocks = numbered(3, "<p>", "</p>");
+  const std::string rows = "<tr><td>" + breaks + "</td><td>" + blocks + "</td></tr>";
+  const std::string mixed = numbered(45, "<p>", "<br/>and more of it</p>");
+  struct Case {
+    std::string name;
+    std::string body;
+  };
+  const std::vector<Case> cases = {
+      {"grid", "<table>" + rows + rows + rows + rows + rows + "</table>"},
+      {"breaks past the row's limit", "<table><tr><td>a</td><td>" + numbered(90, "", "<br/>") + "</td></tr></table>"},
+      {"blocks past the row's limit", "<table><tr><td>a</td><td>" + numbered(90, "<p>", "</p>") + "</td></tr></table>"},
+      {"both", "<table><tr><td>" + mixed + "</td><td>b</td></tr></table>"},
+      {"a row too tall for the page", "<table><tr><td>a</td><td>" + numbered(20, "<p>", "</p>") + "</td></tr></table>"},
+      {"a table in a cell", "<table><tr><td>a<table><tr><td>" + numbered(40, "", "<br/>") + "</td><td>" +
+                                numbered(40, "<div>", "</div>") + "</td></tr></table></td></tr></table>"},
+      {"a pre in a cell", "<table><tr><td><pre>" + numbered(60, "  ", "\n") + "</pre></td></tr></table>"},
+  };
+  for (size_t c = 0; c < cases.size(); ++c) {
+    const auto epub = syntheticBook(work, static_cast<int>(c), "<p>before</p>" + cases[c].body + "<p>after</p>");
+    GfxRenderer renderer;
+    Compared here;
+    compare(epub, 0, renderer, here, cases[c].name);
+    if (HasFatalFailure()) return;
+    EXPECT_GT(here.pages, 1) << cases[c].name;
+    EXPECT_EQ(here.pages, here.same) << here.differences;
+  }
+  fs::remove_all(work);
+}
+
 // A small picture is set in the line of its text (takesLineImage), and a page's first line can begin with one straight
 // in a container, after the container's paragraphs or before them. Some of these containers start a block in the layout
 // and some do not (BLOCK_TAGS, INSET_CONTAINER_TAGS); the finder has one list for both.

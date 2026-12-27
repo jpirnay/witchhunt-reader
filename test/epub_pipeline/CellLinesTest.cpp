@@ -6,7 +6,8 @@
 //   3. None of them makes an empty line: not one that nothing stands before or after, nor two in a row.
 //   4. A row too long for the grid is set as paragraphs, with the same lines and every word: a block's first line has
 //      its paragraph's indent there, whether the words were still held for the grid or not.
-//   5. A build that is lent an arena gives the same.
+//   5. Where the row's limit falls inside a line, the line goes on, and so it does where a long cell's parts meet.
+//   6. A build that is lent an arena gives the same.
 // What a preview makes of it is in PagePreviewTest.cpp, the width of the columns in TableColumnsTest.cpp.
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -260,6 +261,52 @@ TEST_F(CellLines, AreTheSameBeforeAndAfterTheRowsLimit) {
     EXPECT_EQ(lines[1 + 2 * i], (PageText{"line" + std::to_string(i) + " a b c", 18}));
     EXPECT_EQ(lines[2 + 2 * i], (PageText{"then" + std::to_string(i), 0}));
   }
+}
+
+// The row's limit falls on any word of a line. The page ended its line there, and set the words after it as a paragraph
+// of their own, with its indent. `before` words in the cell before move the limit along the line.
+TEST_F(CellLines, GoOnWhereTheRowsLimitFalls) {
+  for (const bool glued : {false, true}) {
+    for (int before = 1; before <= 12; ++before) {
+      SCOPED_TRACE(std::to_string(before) + (glued ? " words before, glued" : " words before"));
+      std::string first;
+      for (int i = 0; i < before; ++i) first += "x ";
+      std::string text;
+      for (int i = 0; i < 300; ++i) text += glued ? "wo<i>rd</i> " : "word ";
+      std::vector<PageText> lines =
+          pageLines("<table><tr><td>" + first + "</td><td>" + text + "</td></tr></table><p>after</p>");
+      ASSERT_GT(lines.size(), 10u);
+      EXPECT_EQ(lines.front().text.front(), 'x');
+      lines.erase(lines.begin());
+      EXPECT_EQ(lines.back().text, "after");
+      lines.pop_back();
+      EXPECT_EQ(lines.front().x, 18);
+      // Every line between the first, which is indented, and the last holds the same words.
+      for (size_t i = 1; i + 1 < lines.size(); ++i) {
+        EXPECT_EQ(lines[i], (PageText{lines[1].text, 0})) << "line " << i << " of " << lines.size();
+      }
+      EXPECT_EQ(lines.back().x, 0);
+      size_t words = 0;
+      for (const PageText& line : lines)
+        words += static_cast<size_t>(std::count(line.text.begin(), line.text.end(), ' ')) + 1;
+      EXPECT_EQ(words, glued ? 600u : 300u);
+    }
+  }
+}
+
+// A cell set as paragraphs goes out by the part, as a long paragraph of the page does, and breaks where that breaks. It
+// counted the bytes of its text from its start, not from the last part: past 4 KB every word was a part.
+TEST_F(CellLines, OfALongParagraphAreThoseOfThePages) {
+  std::string text;
+  uint32_t seed = 1;
+  for (int i = 0; i < 1500; ++i) {
+    seed = seed * 1103515245u + 12345u;
+    text += std::string(1 + (seed >> 16) % 11, static_cast<char>('a' + i % 26)) + " ";
+  }
+  const std::vector<PageText> plain = pageLines("<p>" + text + "</p>");
+  ASSERT_GT(plain.size(), 100u);
+  // The words of a table in a cell are never held for a grid.
+  EXPECT_EQ(pageLines("<table><tr><td><table><tr><td>" + text + "</td></tr></table></td></tr></table>"), plain);
 }
 
 // A cell of a table in a cell, whose words are never held for a grid.

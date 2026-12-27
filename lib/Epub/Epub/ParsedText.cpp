@@ -668,6 +668,30 @@ ParsedText::~ParsedText() = default;
 ParsedText::ParsedText(ParsedText&&) noexcept = default;
 ParsedText& ParsedText::operator=(ParsedText&&) noexcept = default;
 
+namespace {
+
+// Whether the heap has a block for the five word lists at `capacity` tokens, plus a header each. Their reserves are
+// unchecked growth (abort() on failure under -fno-exceptions). Conservative, since they need not share a block, but
+// this only bites when the heap is nearly gone, and then a partial-cache abort beats a crash.
+bool heapHoldsWordLists(const size_t capacity) {
+  constexpr size_t ALLOC_HEADER_SLACK = 16;
+  const size_t needed = capacity * (sizeof(std::string) + sizeof(EpdFontFamily::Style) + sizeof(TextBlock::WordSize) +
+                                    sizeof(uint32_t) + sizeof(TokenBoundary::Boundary)) +
+                        5 * ALLOC_HEADER_SLACK;
+  return ESP.getMaxAllocHeap() >= needed;
+}
+
+// Moves the list into a block for `capacity` entries. The caller has asked the heap.
+template <typename T>
+void refit(std::vector<T>& list, const size_t capacity) {
+  std::vector<T> fitted;
+  fitted.reserve(capacity);
+  fitted.assign(std::make_move_iterator(list.begin()), std::make_move_iterator(list.end()));
+  list.swap(fitted);
+}
+
+}  // namespace
+
 bool ParsedText::reserveWords(const size_t additional) {
   const size_t requiredSize = words.size() + additional;
   if (words.capacity() >= requiredSize && wordStyles.capacity() >= requiredSize &&
@@ -685,20 +709,9 @@ bool ParsedText::reserveWords(const size_t additional) {
   if (splitCapacity_ != 0 && newCapacity > splitCapacity_) {
     newCapacity = requiredSize <= splitCapacity_ ? splitCapacity_ : (requiredSize + 15) / 16 * 16;
   }
-  // The five reserves below are unchecked heap growth (abort() on failure under
-  // -fno-exceptions). Require the largest free block to hold all five, plus a header
-  // each -- conservative, since they need not share a block, but this only bites when the
-  // heap is nearly gone, and then a partial-cache abort beats a crash.
-  {
-    constexpr size_t ALLOC_HEADER_SLACK = 16;
-    const size_t needed =
-        newCapacity * (sizeof(std::string) + sizeof(EpdFontFamily::Style) + sizeof(TextBlock::WordSize) +
-                       sizeof(uint32_t) + sizeof(TokenBoundary::Boundary)) +
-        5 * ALLOC_HEADER_SLACK;
-    if (ESP.getMaxAllocHeap() < needed) {
-      wordGrowthRefused_ = true;
-      return false;
-    }
+  if (!heapHoldsWordLists(newCapacity)) {
+    wordGrowthRefused_ = true;
+    return false;
   }
   words.reserve(newCapacity);
   wordStyles.reserve(newCapacity);
@@ -2002,6 +2015,16 @@ bool ParsedText::runLayoutPass(
     wordVisibleOffsets.erase(wordVisibleOffsets.begin(), wordVisibleOffsets.begin() + consumed);
     // The kept tokens keep their records for the next pass; the consumed ones' bytes are reclaimed.
     if (shapingState_) shapingState_->store.dropFront(consumed);
+    // A table's cell filled the lists for its grid, up to 256 tokens in a row, and goes on by the part: a chapter in
+    // one cell would hold them to its end. What its parts never fill goes back, once the heap has the new blocks.
+    if (splitCapacity_ != 0 && words.capacity() > 2 * splitCapacity_ && words.size() <= splitCapacity_ &&
+        heapHoldsWordLists(splitCapacity_)) {
+      refit(words, splitCapacity_);
+      refit(wordStyles, splitCapacity_);
+      refit(wordBoundaries, splitCapacity_);
+      refit(wordSizes, splitCapacity_);
+      refit(wordVisibleOffsets, splitCapacity_);
+    }
     // All remaining words were already transformed before the flush; reset the
     // watermark so that words appended by addWord() are processed next time.
     bionicTransformedUpTo_ = words.size();
