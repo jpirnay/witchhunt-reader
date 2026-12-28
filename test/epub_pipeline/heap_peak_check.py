@@ -9,7 +9,9 @@ put on the heap". Fails when a fixture rises by more than MARGIN bytes: the regr
 pending-image queue never had. Prints a WARNING, without failing, when one falls by more than
 MARGIN, because that baseline has gone stale and no longer guards the fixture.
 
-Re-baseline deliberately, not to make the test pass: UPDATE_HEAP_BASELINE=1 rewrites the file.
+Re-baseline deliberately, not to make the test pass: UPDATE_HEAP_BASELINE=1 writes the new figures over
+the old ones. Everything behind a # stays, such as the last release's figure on a line: MARGIN lets each
+change add a little, so only the release's figure shows what many of them added together.
 """
 import os
 import re
@@ -39,16 +41,25 @@ def run(dump, epub, cache, arena):
     return peak - ARENA if arena else peak
 
 
+def figure(line):
+    """(fixture, mode), figure of a baseline line; None for one that holds only a note or nothing."""
+    fields = line.partition("#")[0].split()
+    if not fields:
+        return None
+    name, mode, value = fields
+    return (name, mode), int(value)
+
+
+def with_figure(line, measured):
+    """The baseline line with its fixture's measured figure in it, its note untouched."""
+    return re.sub(r"^([^#\s]\S*) (\w+) \d+", lambda m: f"{m[1]} {m[2]} {measured[(m[1], m[2])]}", line)
+
+
 def main():
     dump, corpus, baseline_path = sys.argv[1], sys.argv[2], sys.argv[3]
-    baseline = {}
     with open(baseline_path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            name, mode, value = line.split()
-            baseline[(name, mode)] = int(value)
+        lines = f.readlines()
+    baseline = dict(filter(None, map(figure, lines)))
     measured = {}
     tmp = tempfile.mkdtemp(prefix="heap_peak_")
     try:
@@ -61,9 +72,7 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
     if os.environ.get("UPDATE_HEAP_BASELINE"):
         with open(baseline_path, "w", encoding="utf-8") as f:
-            f.write("# fixture mode heap-side-peak-bytes (see heap_peak_check.py; regenerate with UPDATE_HEAP_BASELINE=1)\n")
-            for (name, mode) in sorted(measured):
-                f.write(f"{name} {mode} {measured[(name, mode)]}\n")
+            f.writelines(with_figure(line, measured) for line in lines)
         print(f"baseline rewritten: {baseline_path}")
         return 0
     failed = False

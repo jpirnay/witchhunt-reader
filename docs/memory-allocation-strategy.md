@@ -363,9 +363,10 @@ without a device. Build them with the host suite
   only). `inventory_report.py <binary> <outDir>/spine_N.txt` symbolizes the records, on Linux and on
   64-bit Windows (MinGW). Calibrate `--viewport` so the host paginates like the device
   first (X3: 400 × 430 gave 183 / 145 pages against the device's 180 / 147, 2026-09-26).
-- `HeapPeakRegression` (ctest, `test/epub_pipeline/heap_peak_check.py`) runs the dump on six
+- `HeapPeakRegression` (ctest, `test/epub_pipeline/heap_peak_check.py`) runs the dump on 13
   fixtures in both modes and fails when a heap-side peak rises more than 8 KB above
-  `heap_peak_baseline.txt`. `UPDATE_HEAP_BASELINE=1` re-baselines, on purpose only.
+  `heap_peak_baseline.txt`. `UPDATE_HEAP_BASELINE=1` re-baselines, on purpose only. The last
+  release's figure stands behind each one there.
 - The CI job `alloc-counts` (`test/epub_pipeline/alloc_count_report.py`) builds the dump from a pull
   request and from its base and reports each build's allocation count and heap peak, before and
   after, for *moby-dick* and three table and `<br>` fixtures in both modes, in the job's summary. It

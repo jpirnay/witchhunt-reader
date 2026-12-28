@@ -393,6 +393,9 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*address")
   )
   set_tests_properties(HeapPeakRegression PROPERTIES TIMEOUT 600)
 endif()
+add_test(NAME HeapPeakCheckScript
+  COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR} -v
+)
 
 # Exact allocation inventory of section builds (memory audit 2026-09): the heap profiler's
 # per-build window plus BuildArena's host-only trace hooks, with debug info and frame pointers so

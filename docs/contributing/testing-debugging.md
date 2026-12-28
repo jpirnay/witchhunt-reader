@@ -76,6 +76,8 @@ The first run models a build with nothing lent, the second a build in the X3's b
 UPDATE_HEAP_BASELINE=1 ctest --test-dir $B -R HeapPeakRegression
 ```
 
+The check lets every change add up to 8 KB, so many small rises pass it one by one. The note behind each figure in the file is the last release's: before a release, renew the figures, compare them with these notes and explain what rose, then put the new release's figures into the notes. Take the figures from CI (Linux), since they shift by a few hundred bytes with the toolchain.
+
 A pull request's allocation counts, before and after, are in the summary of its CI job `alloc-counts`. To get the same table locally, give `test/epub_pipeline/alloc_count_report.py` the base's dump tool (or `-`), the change's, and the `test` directory:
 
 ```sh
