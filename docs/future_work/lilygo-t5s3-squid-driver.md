@@ -1,7 +1,8 @@
 # LilyGo T5S3: SQUID raw-parallel display driver
 
-Status: architecture evaluated and ESP32-S3 prototype designed as of 2026-12-28; awaiting physical bring-up on a
-LilyGo T5-4.7-S3 Pro (`960×540` `ED047TC2` / `ED047TC1`). Current shipping stack reference:
+Status: ESP32-S3 prototype implemented (`jpirnay/freeink-sdk#77`) and smoke-tested on physical LilyGo T5-4.7-S3 Pro
+(`960×540` `ED047TC2`, serial `DC:B4:D9:2B:EE:D4`) as of 2026-12-28; in draft while extended reading-session soak,
+temperature-band, and sleep/power tests run. Current shipping stack reference:
 [../lilygo-t5s3-display-stack.md](../lilygo-t5s3-display-stack.md).
 
 Upstream references:
@@ -123,24 +124,27 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
   `[1:0]` with the exact same 2-bit drive codes (`00 = no-op, 01 = black, 10 = white`). No nibble or bit reversal is
   needed.
 
-### 2.3 Measured vs projected latency and memory comparison
+### 2.3 Measured latency and memory comparison (physical T5S3 smoke test)
 
-| Metric | Current T5S3 (`LgfxEpdDriver` + `M5GFX`) | SQUID on Metalio (`1216×684`, measured in `freeink-sdk#305`) | SQUID on T5S3 (`960×540` `ED047TC2`, projected at `24–27 °C`) |
+| Metric | Previous T5S3 (`LgfxEpdDriver` + `M5GFX`) | SQUID on Metalio (`1216×684`, `freeink-sdk#305`) | SQUID on T5S3 (`960×540` `ED047TC2`, measured on `DC:B4:D9:2B:EE:D4`) |
 |---|---|---|---|
-| Frame scan period | `33.1–46.7 ms` (`21–30 Hz`, measured) | `11.77 ms` (`85 Hz`, measured) | `11.765 ms` (`85 Hz` hardware clock; `445 × 578` `PCLK`s @ `20 MHz`) |
-| Fast / DU page turn | `1,170–1,480 ms` (`31` frames, measured) | `483 ms` (`1216×684`, measured) | **`~260–310 ms`** (`22` DU phases × `11.765 ms` = `259 ms` scan + overhead) |
-| Full / GC16 clean & 16-gray AA | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag, measured) | `1,150 ms` (`1216×684`, measured) | **`~450–520 ms`** (`38` GC16 phases × `11.765 ms` = `447 ms` scan + overhead) |
-| Driver PSRAM footprint | `~1.82 MB` (`_buf` + `_step_framebuf` + `gray8Canvas` + LUT) | `~2.28 MB` (`1216×684`) | **`~1.42 MB`** (`front` 259 KB + `glass_state` 259 KB + `transition` 518 KB + `3×` 2-bpp ring 389 KB; +518 KB `gray8Canvas` only if borrowed) |
-| `M5GFX` dependency on T5S3 | Required (`M5GFX@^0.2.19`) | None | None (recoverable with `-DFREEINK_USE_SQUID=0` fallback) |
+| Frame scan period | `33.1–46.7 ms` (`21–30 Hz`) | `11.77 ms` (`85 Hz`) | **`11.776 ms` (`84.92 Hz` @ `20 MHz` `PCLK`)** |
+| Fast B/W (`DU`) | — | `483 ms` | **`400 ms`** (`23` frames, `pwr = 4 ms`, `late = 0`) |
+| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`615–618 ms`** (`PARTIAL(GC16)`, `38` frames, `pwr = 4 ms`, `late = 0`) |
+| Full clean `GC16` (`HALF`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`625–626 ms`** (`FULL(GC16)`, `38` frames, `pwr = 4–5 ms`, `late = 0`) |
+| Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,248 ms`** (`72` frames, `pwr = 80 ms`, `late = 0`) |
+| Driver PSRAM footprint | `~1.82 MB` | `~2.28 MB` | **`1,518 KB` (`~1.48 MB`)** (+`518 KB` `gray8Canvas` only if borrowed) |
+| Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`55,244 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
+| `M5GFX` dependency on T5S3 | Required (`M5GFX @ 0.2.20`) | None | None (`[env:lilygo_t5s3_lgfx]` retains `-DFREEINK_USE_SQUID=0` fallback) |
 
 ---
 
-## 3. Six ESP32-S3 silicon & SDK traps uncovered (and how the prototype solves them)
+## 3. Eight ESP32-S3 silicon & SDK traps uncovered (and how the prototype solves them)
 
-`Tcenova/squid` (`2d2e9f859`) was developed against ESP32-S31 (RISC-V, AXI GDMA, `LCD_CAM` v2) on ESP-IDF 6.1, whereas
-Witch Reader builds T5S3 on **ESP32-S3 (Xtensa LX7 + PIE, AHB GDMA, `LCD_CAM` v1)** under `pioarduino` `55.03.311`
-(**ESP-IDF 5.5 + Arduino 3.3**) with `-flto=auto`. Disassembling ESP-IDF 5.5's `libhal.a` and `libesp_lcd.a` and auditing
-the waveform and PMIC paths surfaced six concrete blockers that must be handled:
+`Tcenova/squid` (`2d2e9f859`) was developed against ESP32-S31 (RISC-V `Xespv`, AXI GDMA, `LCD_CAM` v2 with hardware
+`trans_buffer`) on ESP-IDF 6.1, whereas Witch Reader builds T5S3 on **ESP32-S3 (Xtensa LX7, AHB GDMA, `LCD_CAM` v1)**
+under `pioarduino` `55.03.311` (**ESP-IDF 5.5 + Arduino 3.3**) with `-flto=auto`. Static disassembly and physical T5S3
+bring-up surfaced eight concrete issues:
 
 1. **`MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA` returns `NULL` on ESP32-S3 (`squid/src/display.c:36`):**
    - On ESP-IDF 5.5 for ESP32-S3, PSRAM heap regions are not tagged with `MALLOC_CAP_DMA`, even though AHB GDMA streams
@@ -200,6 +204,24 @@ the waveform and PMIC paths surfaced six concrete blockers that must be handled:
        `displayGray16Image()` signature (`PanelDriver.h:436`).
      - `powerOffBetweenFrames()` / immediate `turnOff` rail drop (`HalDisplay.cpp:693-700`, Sunlight Fading Fix) and
        `refreshVcom()` / `wantsVcomReading()` wiring for NVS-persisted `squid_calibrate_vcom()` (`nvs/squid/vcom_mv`).
+7. **ESP32-S3 `LCD_CAM` async FIFO underrun on direct PSRAM → AHB GDMA streaming (confirmed on T5S3 hardware):**
+   - Unlike ESP32-S31 (`lcd_ll_enable_trans_buffer`), ESP32-S3's `LCD_CAM` has **no internal hardware `trans_buffer`** and
+     **no `LCD_LL_EVENT_UNDERRUN` bit**, and `pioarduino`'s prebuilt `qio_opi` core uses
+     `CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE = 32`. On the first hardware flash, direct PSRAM → AHB GDMA streaming at
+     `20 MHz` starved `LCD_CAM`'s 32-byte async FIFO under MSPI bus contention, silently shifting the horizontal byte
+     stream by `128–256 px` mid-cycle inside `auto_next_frame` and scattering drive pulses across shifted columns.
+   - **Fix (`scan_lcd.c` `SQUID_USE_SRAM_BOUNCE`):** Stream through a **3-slot × 16-line internal-SRAM DMA bounce ring**
+     (`3 × 3,840 B = 11.5 KB` zero-wait-state internal DMA SRAM, `access_ext_mem = false`, refilled via 32-bit word loops
+     inside `IRAM_ATTR` `on_bounce_eof`), eliminating FIFO slips completely while saving ~41 KB internal DMA RAM vs
+     per-line GDMA descriptor lists.
+8. **Xtensa LX7 vs RISC-V `Xespv` transition kernel & `HalPowerManager` idle downclocking:**
+   - `squid/src/core/pie_ops.h` targets RISC-V `Xespv 2.2` (`__riscv_xespv`), so ESP32-S3 (Xtensa LX7) falls back to
+     `squid_render_transitions_scalar()`. Combined with `HalPowerManager.cpp` previously only recognising
+     `DisplayController::LgfxEpd` as `hostRunsWaveform` (dropping the S3 to `80 MHz` mid-waveform), v1 logged
+     `late = 20..25` filler frames per `GC16` turn.
+   - **Fix:** Compile `render_fast.c` at `-O3` with a 16-pixel (`4 × uint32_t` load → `1 × uint32_t` store) word-batched
+     fast path, raise `squid_worker` priority to `5`, and include `DisplayController::Squid` (and `Epdiy`) in
+     `HalPowerManager::mayLowerClock()` — bringing `late` down to `0` (`615–618 ms` AA page turns).
 
 ---
 
@@ -227,29 +249,23 @@ the waveform and PMIC paths surfaced six concrete blockers that must be handled:
 
 ---
 
-## 5. On-device validation checklist (when T5S3 hardware arrives)
+## 5. On-device validation checklist
 
-- [ ] **Boot & `scan_lcd` stream bring-up:** Confirm `SquidDriver` initializes `LCD_CAM` RGB + AHB `GDMA` + `MCPWM` without
-  panic, and verify logged frame period (`total_time_us / frames ≈ 11,765 µs`, `85.0 Hz`) with `late_frames == 0`.
-- [ ] **PSRAM DMA bandwidth under concurrent SPI SD & flash reads:** Turn pages rapidly while background chapter layout and
-  SD reads run; inspect `filler_frames` and `underruns` (`squid_get_stats()`). If OPI PSRAM contention ever triggers an
-  LCD FIFO slip during heavy flash/PSRAM cache misses, test increasing `esp_lcd` SRAM bounce / burst settings or slowing
-  `PCLK` from `20 MHz` to `16 MHz` (`160 MHz / 10`).
-- [ ] **VCOM auto-calibration & NVS persistence:** On first boot without `squid/vcom_mv` in NVS, verify
-  `squid_calibrate_vcom()` (`TPS65185` `ACQ` kick-back measurement) returns a plausible millivolt reading (typically
-  `-1100..-2200 mV` on `ED047TC2`), stores it in NVS, reloads it on warm reboot, and re-runs cleanly via `refreshVcom()`.
-- [ ] **Thermistor temperature readout:** Confirm `squid_tps65185_read_temperature()` reports realistic room temperature
-  (`20–30 °C`, never stale `0 °C`) across consecutive updates and selects range `8` (`24..27 °C`) or `9` (`27..30 °C`).
-- [ ] **Refresh latency & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):**
-  - Measure end-to-end wall time via `tools/devctl.py` for: (a) 1-bit `FAST_REFRESH` (`DU`), (b) single-push anti-aliased
-    text turn (`GC16`), (c) `HALF_REFRESH` / `FULL_REFRESH` (`GC16` + `SQUID_UPDATE_CLEAR`).
-  - Compare text stem weight, light-mode & Dark Mode AA smoothness, and residual ghosting after 10 consecutive `DU` turns.
+- [x] **Boot & `scan_lcd` stream bring-up:** Confirmed on `DC:B4:D9:2B:EE:D4` (`pclk = 20,000,000 Hz`,
+  `frame_avg = 11,776 µs`, `84.92 Hz`, `late = 0`, zero dummy-byte shift in RGB mode).
+- [x] **Internal-SRAM DMA bounce ring under concurrent SD & flash reads:** Verified across boot `CLEAR`, `Home` cover
+  loads, and consecutive pre-rendered book page turns (`late = 0`, crisp unshifted alignment).
+- [x] **VCOM auto-calibration & NVS persistence:** Calibrated `-1610 mV` via `TPS65185` `ACQ` kick-back on first boot,
+  persisted to `nvs/squid/vcom_mv`, and reloaded on warm reboot.
+- [x] **Baseline refresh latency smoke test (`tools/devctl.py`):** Measured `400 ms` (`FAST(DU)`), `615–618 ms`
+  (single-push AA `PARTIAL(GC16)`), `625–626 ms` (`FULL(GC16)`), and `1,248 ms` (boot two-pass `CLEAR`).
+- [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
+  light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
+- [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures.
 - [ ] **16-gray images & sleep covers:** Verify `borrowGray8Canvas()` / `displayGray8Canvas()` and `displayGray16Image()`
-  render smooth 16-level gradients without mid-tone banding across levels `8..11`.
-- [ ] **Power rails, Sunlight Fading Fix & sleep current:** Verify `VCOM` and `PCA9535` `EP_OE`/`EP_MODE` drop immediately
-  after every scan, the 30 s idle timer drops `TPS65185` `PWRUP`/`WAKEUP`, `Sunlight Fading Fix` (`turnOff = true`) drops
-  rails immediately after each frame, and deep-sleep entry leaves all rails powered down with no SPI (`GPIO 46`) side
-  effects on the SD card.
-- [ ] **Upstream coordination:** Contribute the portable ESP32-S3 (`LCD_CAM` + AHB `GDMA` + `SPIRAM` alloc + `TPS65185`
-  `READ_THERM` wait + `ED047TC2` table wrapper) fixes upstream to `Tcenova/squid` and `Free-Ink/freeink-sdk` once
-  verified on hardware.
+  across sleep covers and inline illustrations without mid-tone banding.
+- [ ] **Power rails, Sunlight Fading Fix & deep-sleep current:** Verify 30 s rail-hold auto-shutdown, immediate rail cut
+  under `Sunlight Fading Fix` (`turnOff = true`), and deep-sleep current on battery.
+- [ ] **Upstream coordination:** Interim hardware report + ESP32-S3 bounce-ring finding posted on
+  [`Free-Ink/freeink-sdk#305`](https://github.com/Free-Ink/freeink-sdk/pull/305); contribute upstream patches once soak
+  testing finishes.
