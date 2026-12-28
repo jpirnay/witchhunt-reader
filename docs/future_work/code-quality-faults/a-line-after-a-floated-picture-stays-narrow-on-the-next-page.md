@@ -1,6 +1,6 @@
 # A line after a floated picture stays narrow on the next page
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open (R396).** Where a page ends beside a floated picture, the next line of the paragraph is still broken for the
 narrow column but drawn at the top of the next page, where there is no picture. The line stops in the middle of the

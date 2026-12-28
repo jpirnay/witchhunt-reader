@@ -1,6 +1,6 @@
 # A file with a long name is downloaded as "download"
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** The web interface sends a file whose name is longer than 127 bytes as `download`, without its extension. That
 is about 42 Chinese or Japanese characters. Found by reading the code (2026-12-27); not seen on a reader.

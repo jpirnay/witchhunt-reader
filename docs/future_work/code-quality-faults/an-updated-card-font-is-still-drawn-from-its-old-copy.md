@@ -1,6 +1,6 @@
 # An updated card font is still drawn from its old copy
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** Fonts from the card are copied into flash, and the copy is found by family name and size only. After a font is
 updated or uploaded again under the same name, the reader goes on with the old copy until another family, or a size that

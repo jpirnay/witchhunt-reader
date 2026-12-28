@@ -15,6 +15,9 @@ first; since 2026-12-28 they stand here, by the owner's decision, and come befor
 3. [Some jumps lead to the wrong chapter or leave traces of the old
    page](code-quality-faults/some-jumps-lead-to-the-wrong-chapter-or-leave-traces.md)
 
+**When.** On 2026-12-28 the owner put all of them on the list for 2.61. Where a page says "the decision first", the
+owner has to choose what is right before anybody changes the code.
+
 **How sure they are.** Each was found by reading and looked up a second time in the code. None was reproduced on a
 reader, and it was not checked whether somebody reported one. So the first step of a fix is a failing host test or a try
 on a reader. How often a fault occurs is an estimate from the code.

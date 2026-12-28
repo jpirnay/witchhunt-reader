@@ -1,6 +1,6 @@
 # A small black and white BMP is stretched
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** A BMP with one bit per pixel that is smaller than the screen is drawn larger than it is, with white lines
 through it, and cut off at the right and bottom. Other small BMPs are drawn at their own size, as [Custom sleep images

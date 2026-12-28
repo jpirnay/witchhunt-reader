@@ -1,6 +1,6 @@
 # Two small files lose their content too easily
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** Two small files are emptied before they are written, and read without a look at whether the read worked:
 - `language.bin`: a power cut right after the language is changed leaves it empty. The next start reads a value that was

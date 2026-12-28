@@ -1,6 +1,6 @@
 # A PNG sleep picture sits in the top left corner
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** A PNG used as sleep picture that is smaller than the screen, or has another shape, is drawn in the top left
 corner, with white to the right and below. A BMP is centred, and so is the PNG of Page Overlay. Found by reading the

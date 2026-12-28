@@ -1,6 +1,6 @@
 # The EEGO A4's display controller is shown as Unknown
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** System Information and the web interface's status name the A4's display controller "Unknown". Found by reading
 the code (2026-12-27); not seen on a reader.

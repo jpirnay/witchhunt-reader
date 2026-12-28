@@ -1,6 +1,6 @@
 # Too little memory restarts the reader at a chapter or page
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** Three places end in a restart when a small piece of memory is refused, although the code around them can go on
 without it:

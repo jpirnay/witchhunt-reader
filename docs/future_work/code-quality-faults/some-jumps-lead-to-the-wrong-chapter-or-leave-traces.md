@@ -1,7 +1,6 @@
 # Some jumps lead to the wrong chapter or leave traces of the old page
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, the third of
-three.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61, the third of three.
 
 **Open.** Two faults with one cause:
 - **A link or a jump can lead to the wrong chapter.** Links, jumps by percent and by printed page read `book.bin`

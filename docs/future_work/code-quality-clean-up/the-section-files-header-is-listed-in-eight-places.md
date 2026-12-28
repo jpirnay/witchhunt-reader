@@ -1,6 +1,7 @@
 # The section file's header is listed in eight places
 
-Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after 2.60, not picked yet.
+Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: 2.61 for the fault named here; the
+clean-up itself after 2.60, not picked yet.
 
 **Open.** The fields of a laid-out chapter's header are written out by hand where it is described, written, read,
 compared, patched and documented. A new layout setting has to be added to each, in the same order.

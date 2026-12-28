@@ -1,6 +1,6 @@
 # Page Overlay picks another picture than Custom
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61, the decision first.
 
 **Open.** With a picture in the root folder and a `sleep` folder, the sleep screen Custom shows the one in the root, as
 the user guide says. Page Overlay takes the folder first, although its comment says that both choose the same way. It

@@ -1,6 +1,6 @@
 # Detect Timezone changes its text while it may be drawn
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** The screen writes its result and its text without the render lock, while the frame asked for just before may
 still be drawn. Found by reading the code (2026-12-27); not seen on a reader. Weather had the same fault and is mended

@@ -1,6 +1,6 @@
 # An event its server refuses holds up a plugin's other events
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** The reader sends a plugin's events in order and stops at the first that is not accepted. That is right while
 the server is down. An event the server refuses for good (400, 404, 422) stays at the head, and all later ones wait

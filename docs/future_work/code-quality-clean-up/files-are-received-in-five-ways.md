@@ -1,6 +1,7 @@
 # Files are received in five ways
 
-Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after 2.60, not picked yet.
+Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: 2.61 for the faults named here; the
+clean-up itself after 2.60, not picked yet.
 
 **Open.** The web server takes a file in from the browser, from the font page, over the WebSocket, for a book that is
 replaced or a plugin, and over WebDAV. Each way has its own copy of the work: the part file, the buffer, the check for a

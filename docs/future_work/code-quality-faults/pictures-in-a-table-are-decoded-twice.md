@@ -1,6 +1,6 @@
 # Pictures in a table are decoded twice
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** The first view of a page with pictures in a table decodes each picture a second time, for a gray version that
 nothing reads: a table draws its pictures in black and white, and the gray pass leaves tables out. Found by reading the

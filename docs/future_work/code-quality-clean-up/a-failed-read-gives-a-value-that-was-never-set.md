@@ -1,6 +1,7 @@
 # A failed read gives a value that was never set
 
-Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after 2.60, not picked yet.
+Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: 2.61 for the fault named here; the
+clean-up itself after 2.60, not picked yet.
 
 **Open.** `serialization::readPod()`, `writePod()` and `writeString()` on a file say nothing when the card fails. After
 a failed read the variable keeps whatever was in memory.

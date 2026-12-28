@@ -221,3 +221,25 @@ chapter without text counts as an empty one, at which it does. Two rare cases ar
 - Where: `Section::runBuildFinalize()`, where `hasNoText_` is set; `BookEnd::textStillAhead()`.
 - Next step: for the first, a check of its own whether the book holds the file at all. For the second, one more
   condition where `hasNoText_` is set.
+
+## A bookmark whose old page number is the page on screen does nothing
+
+Planned for: 2.61. A bookmark can still have the page number of an older layout, after a change of the font or the
+margins. When that number happens to be the page on screen, choosing the bookmark in the book's list closes the list and
+the reader stays where it is, although the bookmark's text is on another page. Found by reading the code.
+
+- Where: `EpubReaderActivity.cpp`, `MenuAction::STARRED_PAGES`: no jump when the chapter and the page number are those on
+  screen. It does not ask in which layout the number was counted.
+- Next step: take the numbers as equal only when the bookmark was counted in the layout on screen (`StarAnchor::layout`),
+  else go through `starJumpTarget()` as for any other page.
+
+## A failed save is told without saying what was not saved
+
+Planned for: 2.61. When the card refuses a save, the reader says "Could not save to the SD card", once a start. It does
+not say whether that was the place, a bookmark, the book's settings or the reading statistics. A book that Recent Books
+could not take in is not told at all: it is missing from the list. Found by reading the code.
+
+- Where: `FailedSaves::note()` takes no reason; `tellOfFailedSave()` in `main.cpp` has one text.
+  `RecentBooksStore::addBook()` returns nothing, so `OpenBookkeeping::write()` cannot know.
+- Next step: let `note()` take what was being saved and name it, and let `addBook()` return whether it worked. New texts
+  need every language.

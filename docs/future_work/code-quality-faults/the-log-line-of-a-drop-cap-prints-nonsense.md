@@ -1,6 +1,6 @@
 # The log line of a drop cap prints nonsense
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** The debug line for a drop cap passes a `TextScale` object to `%.2f`. It and the numbers after it are garbage.
 Nothing on the screen. Found by reading the code (2026-12-27); not seen on a reader.

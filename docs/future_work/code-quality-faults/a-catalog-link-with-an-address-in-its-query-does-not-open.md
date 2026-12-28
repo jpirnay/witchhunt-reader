@@ -1,6 +1,6 @@
 # A catalog link with an address in its query does not open
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** A link in a catalog such as `/opds/search?next=https://example.org/` is taken for a full address because it
 holds `://`, and is used without the server's name. The request fails. Found by reading the code (2026-12-27); not seen

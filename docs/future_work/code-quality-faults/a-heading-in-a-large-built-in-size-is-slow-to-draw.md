@@ -1,6 +1,6 @@
 # A heading in a large built-in size is slow to draw
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** The built-in font's sizes above 18 pt are the 18 pt characters, scaled. A page with text at 18 pt or more and
 a heading in a further size keeps its characters in two places, but the search stops after the first. Each character of

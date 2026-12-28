@@ -275,6 +275,12 @@ drawing it again (a refresh saved, the owner's call of 2026-11-15), so such a si
 other way out, the radio left up while the chapter builds, means a build without the secondary block (the soak of the
 single-buffer session above shows what that cost).
 
+Open, both small, planned for 2.61. They were left by the reviews of SDK #73 and #74; no remote that does it is at hand:
+- **Three keys held at once:** the middle one counts twice. No effect is known on a page turner or in the reader.
+- **The first long hold of a link:** on a remote that keeps a byte set in the frame it sends at a release, a button held
+  for longer than 150 ms gives one extra key press. SDK #74 mended it from the first short click on.
+- Where: `BleKeyboardHost` in the SDK. Next step: a host test for each, then the fix there.
+
 Credit for what is ported: Tuan Q. Nguyen (@martinqnguyen) and Justin Mitchell (@itsthisjustin), CrossPoint #3785 and
 #4074.
 

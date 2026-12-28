@@ -1,6 +1,7 @@
 # HTML elements are listed in five places
 
-Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after 2.60, not picked yet.
+Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: 2.61 for the fault named here; the
+clean-up itself after 2.60, not picked yet.
 
 **Open.** The chapter parser, the page preview, the book search, the table measuring and the heading search each have
 their own list of which elements start a block, are a heading or have no end tag. The rule for an unknown entity stands

@@ -1,6 +1,6 @@
 # The "sync failed" mark stays after Apply
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** When a sync failed earlier and the reader then takes the server's place with Apply, the status bar goes on
 showing the failed sync, and the next sleep may join Wi-Fi to send the server its own place. Found by reading the code

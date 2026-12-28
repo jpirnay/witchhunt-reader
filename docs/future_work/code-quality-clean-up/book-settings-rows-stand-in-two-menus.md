@@ -1,6 +1,7 @@
 # Book settings rows stand in two menus
 
-Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after 2.60, not picked yet.
+Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: 2.61 for the fault named here; the
+clean-up itself after 2.60, not picked yet.
 
 **Open.** The reader's menu and Quick Overrides each write out the same rows for the settings of one book, with the same
 rules for "Default".

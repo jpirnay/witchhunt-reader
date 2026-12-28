@@ -1,7 +1,6 @@
 # The page prepared ahead is cleared by hand in ten places
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, the first of
-three.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61, the first of three.
 
 **Open.** The cause of a fault, not only untidy code. What the reader knows about the page it has drawn ahead stands in
 five fields. Ten places clear them, each its own part. One part left standing let two quick page turns show the wrong

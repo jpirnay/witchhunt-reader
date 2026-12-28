@@ -1,6 +1,6 @@
 # Long names and notes are cut inside a character
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** Two texts are shortened byte by byte, so a character of more than one byte can be cut in half and shows as a
 box:

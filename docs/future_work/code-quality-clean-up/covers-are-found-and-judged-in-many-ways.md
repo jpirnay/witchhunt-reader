@@ -1,6 +1,7 @@
 # Covers are found and judged in many ways
 
-Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after 2.60, not picked yet.
+Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: 2.61 for the faults named here; the
+clean-up itself after 2.60, not picked yet.
 
 **Open.** Which picture is a book's cover, whether the copy on the card is good and whether a thumbnail is complete are
 decided in several places each: four functions ask about `cover.img`, five decide whether a BMP is whole, two keep a

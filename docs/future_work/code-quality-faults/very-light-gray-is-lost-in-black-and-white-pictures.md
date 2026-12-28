@@ -1,6 +1,6 @@
 # Very light gray is lost in black and white pictures
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61 (decided 2026-12-28).
 
 **Open (R395).** With **Images** on "Black & White", an area of very light gray comes out white. In a small drawing of
 a lighthouse the two beams of light (gray 225 of 255) were gone but for two stray dots. CrossPoint's black and white
@@ -14,5 +14,5 @@ the pictures in gray.
 enough of it for a dot. That is computed from the formula for a flat area, not measured, and it was so before #1300 too.
 The other side of it is that paper which is not quite white stays clean.
 
-**Next step.** The owner decides whether pictures are to change at all. If so: compare a page of photos and a page of
-drawings before and after, on the glass.
+**Next step.** Let such an area collect its dots without graying paper that is not quite white. Then the owner compares
+a page of photos and a page of drawings before and after, side by side on the glass, before anything is merged.

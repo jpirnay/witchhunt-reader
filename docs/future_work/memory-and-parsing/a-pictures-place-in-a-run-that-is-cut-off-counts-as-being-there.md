@@ -1,6 +1,6 @@
 # A picture's place in a run that is cut off counts as being there
 
-Part of [Memory and parsing](../memory-and-parsing.md).
+Part of [Memory and parsing](../memory-and-parsing.md). Planned for: 2.61.
 
 **Open.** Found by reading the code (2026-12-27, R290); no book has shown it. A chapter cut short for want of memory is
 shown before its second layout where the file has the page the reader comes for (`EpubNavigationTarget::isIn()`). A place

@@ -1,6 +1,6 @@
 # An XTC page the card cannot read is skipped
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** When the card fails while a page of an XTC book is drawn, nothing changes on the screen, and the page is saved
 as read all the same. The next press shows the page after it. When the page cannot be opened at all, the screen says

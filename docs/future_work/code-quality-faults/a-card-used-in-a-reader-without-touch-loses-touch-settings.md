@@ -1,6 +1,6 @@
 # A card used in a reader without touch loses touch settings
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61, the decision first.
 
 **Open.** `settings.json` is written with the settings of this reader only. The first save on an X3 or X4 leaves out
 gestures, touch, brightness, warmth, tilt and Bluetooth. Back in the touch reader they start from their defaults. Found

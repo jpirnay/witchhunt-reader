@@ -1,7 +1,6 @@
 # Layout settings are put together twice
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, the second of
-three.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61, the second of three.
 
 **Open.** The cause of a fault, not only untidy code. The reader and the sleep screen each fill in the settings of a
 chapter's layout (`Section::BuildParams`) by hand. The sleep screen's list lacked the text's measured size, so the page

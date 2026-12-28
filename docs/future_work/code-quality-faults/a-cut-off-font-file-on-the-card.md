@@ -1,6 +1,6 @@
 # A cut-off font file on the card
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** Two things go wrong with a `.cpfont` file that was cut off while it was copied by hand. Files from the Font
 Manager are checked by CRC.

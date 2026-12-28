@@ -1,6 +1,6 @@
 # Weather errors are shown in English
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** When the forecast cannot be fetched, the screen shows an English text ("Network error") or the server's own
 words, whatever the language is. Found by reading the code (2026-12-27); not seen on a reader.

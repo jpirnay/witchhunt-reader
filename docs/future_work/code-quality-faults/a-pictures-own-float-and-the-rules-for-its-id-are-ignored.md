@@ -1,6 +1,6 @@
 # A picture's own float and the rules for its id are ignored
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61, the decision first.
 
 **Open.** Two gaps in how a book's style reaches a picture:
 - A float on the picture itself (`<img style="float: left">`, or a class that floats it) is ignored. The picture stands

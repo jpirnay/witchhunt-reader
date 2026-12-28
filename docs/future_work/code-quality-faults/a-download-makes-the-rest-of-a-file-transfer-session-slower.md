@@ -1,6 +1,6 @@
 # A download makes the rest of a File Transfer session slower
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** Each download turns the Wi-Fi chip's power saving off, and turns it on when it ends, instead of putting back
 what was set. File Transfer had it off for the whole session, so after a download (a font, the web pages, anything a

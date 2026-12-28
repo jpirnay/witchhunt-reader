@@ -1,6 +1,6 @@
 # A table's columns are measured from its plain rows
 
-Part of [Memory and parsing](../memory-and-parsing.md).
+Part of [Memory and parsing](../memory-and-parsing.md). Planned for: 2.61.
 
 **Open.** At the `<table>` tag `TableColumnReader` reads the table once ahead and measures its cells, and
 `divideTableWidth` gives each column what its text needs (`TableColumns.h`). It keeps a column's widest line and up to

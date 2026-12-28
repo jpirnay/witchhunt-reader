@@ -1,6 +1,6 @@
 # A side note the book floats gets no box
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open (R398).** Text in an element with `float: left` or `float: right` is drawn as an ordinary block, without the
 border or the shade the book gives it. A browser draws the box beside the text; CrossPoint draws it in the text's column.

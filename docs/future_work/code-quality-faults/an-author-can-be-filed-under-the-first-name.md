@@ -1,6 +1,6 @@
 # An author can be filed under the first name
 
-Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: after 2.60, not picked yet.
+Part of [Faults found in the code quality review](../code-quality-faults.md). Planned for: 2.61.
 
 **Open.** When the blank in an author's name is a no-break space, the Library does not see it as a blank and files the
 author under the first name. Found by reading the code (2026-12-27); not seen on a reader.
