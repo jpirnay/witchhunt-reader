@@ -466,6 +466,8 @@ void restartToHomeAfterStorageHandoff() {
   globalReadingSessionTracker().end();
   armSilentReboot(SILENT_REBOOT_TARGET_HOME);
   LOG_DBG("MAIN", "Restart after storage handoff (target=home)");
+  // Held to the restart: Back can come while the screen that offers it is still being refreshed.
+  RenderLock lock;
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
   delay(50);
   // Give the shared USB PHY back to Serial/JTAG before resetting, or the host
