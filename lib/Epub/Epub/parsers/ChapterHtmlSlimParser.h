@@ -168,6 +168,17 @@ inline size_t& pagesLeft() {
   static size_t left = SIZE_MAX;
   return left;
 }
+// The same for the page's text block (startNewTextBlock), which one build makes once and uses again for each paragraph.
+inline size_t& textBlocksLeft() {
+  static size_t left = SIZE_MAX;
+  return left;
+}
+inline bool textBlockFault() {
+  size_t& left = textBlocksLeft();
+  if (left == 0) return true;
+  if (left != SIZE_MAX) --left;
+  return false;
+}
 // How many page breaks the fit tests that run before a line or a grid row is laid out (beforeLineHook, the row
 // packer's) take before they skip one, as if it had found room. SIZE_MAX (the default): they never do. Drives the
 // arena build's stop when the later fit test disagrees (stopOnLinesPastTheirPage).
@@ -963,7 +974,8 @@ class ChapterHtmlSlimParser final : public Print {
     // The page its tag stood on and what that held then (tableBegun).
     int startPage = 0;
     size_t startElements = 0;
-    int depth = 0;  // nesting depth; > 1 means we're inside a nested table
+    int depth = 0;     // nesting depth; > 1 means we're inside a nested table
+    int tagDepth = 0;  // the depth of the <table> element, the outermost one's
     // Bit d - 2: the table nested at depth d opened inside a cell, whose rest (its text after the
     // inner table) is a cell of its own. Past the mask, a table is taken to sit in a cell.
     uint32_t nestedInCellBits = 0;
@@ -1006,9 +1018,21 @@ class ChapterHtmlSlimParser final : public Print {
   std::unique_ptr<BufferedTable> currentTable;
   BufferedTableCell* currentTableCell = nullptr;  // non-null while inside <td>/<th>
   // True while laid-out rows wait in currentTable's packer for their fragment. They were laid out for the page in
-  // progress (on an arena build in its block, which emitPage() rewinds), so until flushTableFragment places them
-  // nothing else may go into the page's flow, nor the page be emitted.
+  // progress (on an arena build in its block, which emitPage() rewinds), so nothing else may go into the page's flow,
+  // nor the page be emitted, before flushTableFragment has placed them (placeWaitingRows).
   bool tableRowsWait() const { return currentTable && !currentTable->packer.rows.empty(); }
+  // Broken markup has text and pictures between a table's rows, in none of its cells: they are the page's, and stand
+  // between those rows. placeWaitingRows() is for whatever is about to go into the page's flow: the rows before it go
+  // first. layOutTextAboveRow() is for the row after it. False: the build is over.
+  bool placeWaitingRows();
+  bool layOutTextAboveRow();
+  // Bit n: the element open at depth n is a part of a table that holds others of its parts, not text. Deeper than
+  // this has bits for, none is known.
+  uint64_t tableParts_ = 0;
+  void noteTablePart(const char* name);
+  // The text here stands straight in such an element, between two tags of the table. No book shows white space there,
+  // whatever white-space says of it.
+  bool betweenTableParts() const;
   // Something of the open table is placed already, or waits to be: what comes goes on in it.
   bool tableBegun() const {
     return tableRowsWait() || completedPageCount != currentTable->startPage ||
@@ -2005,8 +2029,8 @@ class ChapterHtmlSlimParser final : public Print {
   //   parser.setup(totalInflatedSize);
   //   epub->readItemContentsToStream(href, parser, ...);
   //   parser.finalize();
-  // Returns false from setup() on parser allocation failure; check streamSucceeded()
-  // after finalize() to detect a parse error mid-stream.
+  // Returns false from setup() when the heap has no room for the SAX parser or the first
+  // text block; check streamSucceeded() after finalize() to detect a parse error mid-stream.
   bool setup(size_t totalInflatedSize);
   bool finalize();
   [[nodiscard]] bool streamSucceeded() const { return !streamFailed && !parseError_; }

@@ -340,7 +340,8 @@ target_compile_definitions(EpubPipelineTest PRIVATE
   LINE_FAULT_INJECTION
   # BlockImageHeapTest refuses block images their ImageBlock (ChapterHtmlSlimParser::placeImageWithBlockSpacing).
   BLOCK_IMAGE_FAULT_INJECTION
-  # PageHeapTest refuses the build its pages (ChapterHtmlSlimParser::ensurePage). Inert otherwise.
+  # PageHeapTest refuses the build its pages (ChapterHtmlSlimParser::ensurePage) and its text block (startNewTextBlock).
+  # Inert otherwise.
   PAGE_FAULT_INJECTION
   # SectionSetupHeapTest refuses the build's setup its parser and its TOC anchor pool (Section::runBuildSetup). Inert otherwise.
   SECTION_SETUP_FAULT_INJECTION

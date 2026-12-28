@@ -1,14 +1,19 @@
 // What a table holds stays out of the page's flow while the table's rows wait in the fragment packer. A packed row is
 // laid out for the page in progress -- on an arena build in that page's block of the lent region, which emitting the
-// page rewinds -- and is placed only when its fragment is flushed. Three things inside a table acted on the page while
-// rows waited:
+// page rewinds -- and is placed only when its fragment is flushed. Several things inside a table acted on the page
+// while rows waited:
 //  - a TOC anchor in a later row (on its <tr> or <td>, or on a block in a cell) took its page break at the next block
 //    in the cell: the page went out without the rows, its block was rewound under them, the next row was laid out over
 //    their bytes, and the fragment was written, and its lines destroyed, from overwritten bytes (a TextBlock's arena
 //    flags read back from them freed an arena address on the heap);
 //  - an <hr> in a cell was drawn in the page's flow, which moved the page down under the packed rows: their fragment
 //    no longer fitted where it had been packed, and an arena build stopped there, the chapter cut at the table;
-//  - a list in a cell put its markers into the page's block, which laid each out as a line of its own there.
+//  - a list in a cell put its markers into the page's block, which laid each out as a line of its own there;
+//  - a line feed between two rows was a blank line of the page's under `white-space: pre-line` and its like, where a
+//    browser makes nothing of the white space between the parts of a table;
+//  - a <p>, bare text, a picture or a second <caption> between two rows was laid out above the rows before it. Such
+//  text
+//    is the page's: the rows before it are placed first, and it stands between those it was written between.
 // A nested table's cell is laid out as the page's paragraphs instead: in parts, and a paragraph per block in it.
 // Each book is built on the heap and in a lent region of the X3's framebuffer size, at several page heights so that
 // page ends fall across the table. This binary fills a rewound block (BUILD_ARENA_TRACE), so a line used or destroyed
@@ -23,6 +28,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -41,14 +47,28 @@ namespace {
 constexpr size_t kLentFramebufferBytes = 52272;  // the X3's secondary framebuffer
 constexpr int kViewportHeights[] = {300, 360, 420, 480, 540, 600, 700, 800};
 
+const std::string kPicture = "<picture>";  // among a page's words, for a picture of the page's own
+
+// One of the page's own lines, as it is set.
+struct SetLine {
+  std::string first;  // its first word
+  int x = 0;          // where that stands
+  int y = 0;
+  TextScale size;
+  int headingFont = 0;
+};
+
 struct PageText {
   std::vector<std::string> words;       // the page's lines' and table cells' words, in element order
   std::vector<std::string> lineStarts;  // the first word of each of the page's own lines (a table's are not)
+  std::vector<SetLine> lines;           // those lines
   int lineMarkers = 0;                  // list markers on the page's own lines
   int rules = 0;                        // its PageHR elements
+  int tables = 0;                       // its table fragments
+  int tablesOverOthers = 0;             // of those, the ones that lie over what is placed before or after them
   bool operator==(const PageText& other) const {
     return words == other.words && lineStarts == other.lineStarts && lineMarkers == other.lineMarkers &&
-           rules == other.rules;
+           rules == other.rules && tables == other.tables;
   }
 };
 
@@ -65,15 +85,32 @@ void collectWords(const TextBlock* block, std::vector<std::string>& out) {
 
 PageText textOf(const Page& page) {
   PageText text;
+  int bottom = 0;  // of what is placed so far; of a line, its top
   for (const auto& el : page.elements) {
+    const bool isTable = el->getTag() == TAG_PageTable;
+    if (isTable) ++text.tables;
+    if (isTable && el->yPos < bottom) ++text.tablesOverOthers;
+    if (!isTable && text.tables > 0 && el->yPos < bottom && el->getTag() == TAG_PageLine) ++text.tablesOverOthers;
+    if (isTable) bottom = el->yPos + static_cast<const PageTableFragment&>(*el).getTotalHeight();
     switch (el->getTag()) {
       case TAG_PageLine: {
         const size_t before = text.words.size();
-        collectWords(static_cast<const PageLine&>(*el).getBlock(), text.words);
-        if (text.words.size() > before) text.lineStarts.push_back(text.words[before]);
+        const auto& block = static_cast<const PageLine&>(*el).getBlock();
+        collectWords(block, text.words);
+        if (text.words.size() > before) {
+          text.lineStarts.push_back(text.words[before]);
+          const auto style = block->getRenderStyle();
+          text.lines.push_back({text.words[before], el->xPos + block->wordXpos(0), el->yPos, style.fontSizeMultiplier,
+                                style.headingFontId});
+        }
         for (size_t w = before; w < text.words.size(); ++w) text.lineMarkers += isListMarker(text.words[w]) ? 1 : 0;
+        bottom = std::max<int>(bottom, el->yPos + 1);
         break;
       }
+      case TAG_PageImage:
+        text.words.push_back(kPicture);
+        bottom = std::max<int>(bottom, el->yPos + static_cast<const PageImage&>(*el).getImageBlock().getHeight());
+        break;
       case TAG_PageTable:
         for (const auto& row : static_cast<const PageTableFragment&>(*el).getRows()) {
           for (const auto& cell : row.cells) {
@@ -124,6 +161,23 @@ struct Built {
     return n;
   }
 
+  // Those of `wanted` in the order they are laid out in.
+  std::vector<std::string> inOrder(const std::vector<std::string>& wanted) const {
+    const std::set<std::string> among(wanted.begin(), wanted.end());
+    std::vector<std::string> out;
+    for (const auto& page : pages) {
+      std::copy_if(page.words.begin(), page.words.end(), std::back_inserter(out),
+                   [&among](const std::string& word) { return among.count(word) != 0; });
+    }
+    return out;
+  }
+
+  int tablesOverOthers() const {
+    int n = 0;
+    for (const auto& page : pages) n += page.tablesOverOthers;
+    return n;
+  }
+
   int lineMarkers() const {
     int n = 0;
     for (const auto& page : pages) n += page.lineMarkers;
@@ -171,7 +225,7 @@ std::string mark(const int row, const char cell) {
 // Builds the book's one chapter at `viewportHeight`, on the heap or in a lent region, into a cache of its own, and
 // reads every page back. A page that does not load is recorded as the single word "<unreadable>".
 Built buildAndRead(const std::string& bookPath, const fs::path& cacheDir, const int viewportHeight, const bool inArena,
-                   const std::vector<std::string>& anchors) {
+                   const std::vector<std::string>& anchors, const bool embeddedStyle = false) {
   Built out;
   fs::create_directories(cacheDir);
   auto epub = std::make_shared<Epub>(bookPath, cacheDir.string());
@@ -185,7 +239,7 @@ Built buildAndRead(const std::string& bookPath, const fs::path& cacheDir, const 
   p.viewportWidth = 480;
   p.viewportHeight = static_cast<uint16_t>(viewportHeight);
   p.fontSizeNormalization = false;
-  p.embeddedStyle = false;
+  p.embeddedStyle = embeddedStyle;
 
   Section section(epub, 0, renderer);
   std::vector<uint8_t> lent(kLentFramebufferBytes);
@@ -215,11 +269,13 @@ struct HeapAndArena {
 };
 
 HeapAndArena buildBothWays(const fs::path& work, const std::string& bookPath, const int viewportHeight,
-                           const std::vector<std::string>& anchors, const std::vector<std::string>& markers) {
+                           const std::vector<std::string>& anchors, const std::vector<std::string>& markers,
+                           const bool embeddedStyle = false) {
   const std::string tag = std::to_string(viewportHeight);
   HeapAndArena both;
-  both.heap = buildAndRead(bookPath, work / ("heap_" + tag), viewportHeight, /*inArena=*/false, anchors);
-  both.arena = buildAndRead(bookPath, work / ("arena_" + tag), viewportHeight, /*inArena=*/true, anchors);
+  both.heap = buildAndRead(bookPath, work / ("heap_" + tag), viewportHeight, /*inArena=*/false, anchors, embeddedStyle);
+  both.arena =
+      buildAndRead(bookPath, work / ("arena_" + tag), viewportHeight, /*inArena=*/true, anchors, embeddedStyle);
   EXPECT_TRUE(both.heap.complete) << "heap build truncated";
   EXPECT_TRUE(both.arena.complete) << "arena build truncated: the chapter is cut at the table";
   EXPECT_GT(both.heap.pages.size(), 1u) << "the fixture must span pages";
@@ -532,6 +588,282 @@ TEST(GridTablePageFlow, ANestedCellsParagraphsEachStartALine) {
     const HeapAndArena both = buildBothWays(work, bookPath, viewportHeight, {}, markers);
     for (const Built* built : {&both.heap, &both.arena}) {
       for (int i = 0; i < kParagraphs; ++i) EXPECT_TRUE(built->startsALine(mark(i, 'p'))) << mark(i, 'p');
+    }
+  }
+  std::error_code ec;
+  fs::remove_all(work, ec);
+}
+
+namespace {
+
+// A table of 40 rows over several pages, `gap` between its tags wherever no cell is open.
+std::string tableWithGaps(const std::string& gap) {
+  std::string out = "<table>" + gap + "<caption>CAPTION</caption>" + gap + "<tbody>" + gap;
+  for (int r = 0; r < 40; ++r) {
+    out += "<tr>" + gap + "<td>" + mark(r, 'a') + "</td>" + gap + "<td>" + mark(r, 'b') + "</td>" + gap + "</tr>" + gap;
+  }
+  return out + "</tbody>" + gap + "</table>";
+}
+
+std::vector<std::string> marksOfRows() {
+  std::vector<std::string> out;
+  for (int r = 0; r < 40; ++r) out.insert(out.end(), {mark(r, 'a'), mark(r, 'b')});
+  return out;
+}
+
+}  // namespace
+
+// Between the tags of a table there is no text, and a browser makes nothing of the white space there whatever the
+// book's white-space keeps. Each line feed was a blank line of the page's: above the rows on a heap build, and on an
+// arena build the end of the chapter as soon as the rows no longer fitted under them. The same table in a cell of
+// another had its blank lines between its rows. A no-break space there shows nothing either.
+TEST(GridTablePageFlow, WhiteSpaceBetweenTheRowsMakesNothingWhateverTheBookKeeps) {
+  const fs::path work = freshWorkDir("white_space_between_rows");
+  int books = 0;
+  const auto book = [&](const std::string& style, const std::string& before, const std::string& gap,
+                        const std::string& after) {
+    const std::string body =
+        "<div style=\"" + style + "\"><p>INTRO</p>" + before + tableWithGaps(gap) + after + "<p>OUTRO</p></div>";
+    return syntheticBook(work, books++, body)->getPath();
+  };
+  const struct {
+    const char* style;
+    const char* gap;
+  } kept[] = {{"white-space: pre-line", "\n  "},
+              {"white-space: pre-wrap", "\n  "},
+              {"white-space: break-spaces", "\n\n"},
+              {"white-space: pre", "\n\t"},
+              {"white-space: normal", "&#160;"}};
+  std::vector<std::string> markers = marksOfRows();
+  markers.insert(markers.end(), {"INTRO", "CAPTION", "OUTRO"});
+  for (const bool nested : {false, true}) {
+    const std::string before = nested ? "<table><tr><td>" : "";
+    const std::string after = nested ? "</td></tr></table>" : "";
+    for (const auto& [style, gap] : kept) {
+      const std::string plain = book(style, before, "", after);
+      const std::string spaced = book(style, before, gap, after);
+      for (const int viewportHeight : kViewportHeights) {
+        SCOPED_TRACE(std::string(nested ? "nested, " : "") + style + ", viewport " + std::to_string(viewportHeight));
+        const HeapAndArena both = buildBothWays(work, spaced, viewportHeight, {}, markers, /*embeddedStyle=*/true);
+        const Built expected = buildAndRead(plain, work / ("plain_" + std::to_string(viewportHeight)), viewportHeight,
+                                            /*inArena=*/false, {}, /*embeddedStyle=*/true);
+        EXPECT_EQ(expected.pages, both.heap.pages);
+      }
+    }
+  }
+  std::error_code ec;
+  fs::remove_all(work, ec);
+}
+
+// What a caption or a paragraph between two rows holds is text, and keeps its line feeds.
+TEST(GridTablePageFlow, ACaptionKeepsItsLineFeeds) {
+  const fs::path work = freshWorkDir("caption_line_feeds");
+  const std::string bookPath =
+      syntheticBook(
+          work, 0,
+          "<div style=\"white-space: pre-line\"><table>\n<caption>CAPa\nCAPb</caption>\n<tr>\n<td>CELLa\nCELLb"
+          "</td></tr>\n<p>PARa\nPARb</p>\n<tr><td>CELLc</td></tr></table></div>")
+          ->getPath();
+  for (const bool inArena : {false, true}) {
+    const Built built = buildAndRead(bookPath, work / (inArena ? "arena" : "heap"), 800, inArena, {}, true);
+    EXPECT_TRUE(built.complete);
+    ASSERT_EQ(1u, built.pages.size());
+    EXPECT_EQ((std::vector<std::string>{"CAPa", "CAPb", "CELLa", "CELLb", "PARa", "PARb", "CELLc"}),
+              built.pages[0].words);
+    EXPECT_EQ((std::vector<std::string>{"CAPa", "CAPb", "PARa", "PARb"}), built.pages[0].lineStarts);
+  }
+  std::error_code ec;
+  fs::remove_all(work, ec);
+}
+
+// What stands between two rows and in no cell is broken markup, and is still read: between the rows it was written
+// between. It was laid out above the rows packed before it, or, with no tag of its own, below all of the table; and
+// where the rows then had no room left on their page, an arena build ended the chapter there.
+TEST(GridTablePageFlow, WhatStandsBetweenTwoRowsIsReadBetweenThem) {
+  const fs::path work = freshWorkDir("between_rows");
+  const std::vector<SyntheticFile> files = {{"pic.png", "image/png", syntheticPngHeader(200, 90)}};
+  std::string manyWords;
+  for (int i = 0; i < 150; ++i) manyWords += " words";
+  const std::string picture = "<img src=\"pic.png\" alt=\"\"/>";
+  const std::string floated = "<img src=\"pic.png\" alt=\"\" style=\"float: left; width: 200px\"/>";
+  struct Between {
+    const char* name;
+    std::string before;  // the marker word
+    std::string after;
+    bool hasPicture = false;
+  };
+  const Between kinds[] = {{"paragraph", "<p>", " stands between the rows</p>"},
+                           {"two paragraphs", "<div><p>", " is the first</p><p>and this the second</p></div>"},
+                           {"bare text", "", " has no tag"},
+                           {"bare text and a line break", "", " has no tag<br/>"},
+                           {"line breaks around it", "<br/>", " has no tag<br/><br/>"},
+                           {"caption", "<caption>", " is not the first</caption>"},
+                           {"heading", "<h2>", "</h2>"},
+                           {"long paragraph", "<p>", manyWords + "</p>"},
+                           {"long bare text", "", manyWords},
+                           {"list", "<ul><li>", " an item</li></ul>"},
+                           {"picture", "<p>", "</p>" + picture, true},
+                           {"picture in a paragraph", "<p>", "</p><p>" + picture + "</p>", true},
+                           {"picture beside text", "", floated, true}};
+  int books = 0;
+  for (const Between& kind : kinds) {
+    std::string body = "<p>INTRO</p><table>";
+    std::vector<std::string> expected = {"INTRO"};
+    const auto between = [&](const std::string& marker) {
+      body += kind.before + marker + kind.after;
+      expected.push_back(marker);
+      if (kind.hasPicture) expected.push_back(kPicture);
+    };
+    between("FIRST");
+    for (int r = 0; r < 40; ++r) {
+      body += "<tr><td>" + mark(r, 'a') + "</td><td>" + mark(r, 'b') + "</td></tr>";
+      expected.insert(expected.end(), {mark(r, 'a'), mark(r, 'b')});
+      if (r % 7 == 5) between(mark(r, 'x'));
+    }
+    between("LAST");
+    body += "</table><p>OUTRO</p>";
+    expected.push_back("OUTRO");
+    std::vector<std::string> markers;
+    std::copy_if(expected.begin(), expected.end(), std::back_inserter(markers),
+                 [](const std::string& word) { return word != kPicture; });
+    const std::string bookPath = syntheticBook(work, books++, body, files)->getPath();
+    for (const int viewportHeight : kViewportHeights) {
+      SCOPED_TRACE(std::string(kind.name) + ", viewport " + std::to_string(viewportHeight));
+      const HeapAndArena both = buildBothWays(work, bookPath, viewportHeight, {}, markers, /*embeddedStyle=*/true);
+      for (const Built* built : {&both.heap, &both.arena}) {
+        EXPECT_EQ(expected, built->inOrder(expected)) << (built == &both.heap ? "heap" : "arena");
+        EXPECT_EQ(0, built->tablesOverOthers()) << (built == &both.heap ? "heap" : "arena");
+      }
+    }
+  }
+  std::error_code ec;
+  fs::remove_all(work, ec);
+}
+
+// The page heights at which an arena build found less than a line of room under the waiting rows for what stood between
+// two of them. It stopped there: the chapter was cut at the table, or, where not even its first page was done, laid out
+// again without the book's styles, or not at all.
+TEST(GridTablePageFlow, NoHeightOfThePageCutsTheChapterBetweenTwoRows) {
+  const fs::path work = freshWorkDir("heights");
+  const auto table = [](const std::string& before, const std::string& between, const int every) {
+    std::string out = "<p>INTRO</p>" + before + "<table>";
+    for (int r = 0; r < 40; ++r) {
+      out += (every == 0 ? between : "") + "<tr><td>" + mark(r, 'a') + "</td><td>" + mark(r, 'b') + "</td></tr>";
+      if (every == 0 || r % every != every - 1) continue;
+      std::string text = between;
+      out += text.replace(text.find('#'), 1, mark(r, 'x'));
+    }
+    return out + "</table>" + (before.empty() ? "" : "</div>") + "<p>OUTRO</p>";
+  };
+  const struct {
+    const char* name;
+    std::string body;
+    std::vector<int> heights;
+  } shapes[] = {
+      // Valid markup, and the most likely of these in a book.
+      {"line feeds the book keeps", table("<div style=\"white-space: pre\">", "\n", 0), {320, 332, 342, 344, 350, 354}},
+      {"a paragraph after every row", table("", "<p>#</p>", 1), {332, 344, 354}},
+      {"a paragraph after every fifth row", table("", "<p>#</p>", 5), {376, 378}},
+      {"a caption after every fifth row", table("", "<caption>#</caption>", 5), {306, 316, 328, 340, 350, 362}},
+  };
+  int books = 0;
+  for (const auto& shape : shapes) {
+    std::vector<std::string> expected = {"INTRO"};
+    for (int r = 0; r < 40; ++r) {
+      expected.insert(expected.end(), {mark(r, 'a'), mark(r, 'b')});
+      if (shape.body.find(mark(r, 'x')) != std::string::npos) expected.push_back(mark(r, 'x'));
+    }
+    expected.push_back("OUTRO");
+    const std::string bookPath = syntheticBook(work, books++, shape.body)->getPath();
+    for (const int viewportHeight : shape.heights) {
+      SCOPED_TRACE(std::string(shape.name) + ", viewport " + std::to_string(viewportHeight));
+      const HeapAndArena both = buildBothWays(work, bookPath, viewportHeight, {}, expected, /*embeddedStyle=*/true);
+      EXPECT_EQ(expected, both.heap.inOrder(expected));
+      EXPECT_EQ(expected, both.arena.inOrder(expected));
+    }
+  }
+  std::error_code ec;
+  fs::remove_all(work, ec);
+}
+
+// In a row and in none of its cells, it is read above the row, which is placed as a whole.
+TEST(GridTablePageFlow, WhatStandsBetweenTwoCellsIsReadAboveTheirRow) {
+  const fs::path work = freshWorkDir("between_cells");
+  std::string body = "<p>INTRO</p><table>";
+  std::vector<std::string> expected = {"INTRO"};
+  for (int r = 0; r < 40; ++r) {
+    const std::string x = mark(r, 'x');
+    const std::string a = mark(r, 'a');
+    const std::string b = mark(r, 'b');
+    const std::string text[] = {x + " bare", "<p>" + x + " in a paragraph</p>", x + " bare<br/>"};
+    const bool has = r % 5 == 3;
+    body += "<tr><td>" + a + "</td>" + (has ? text[r / 5 % 3] : "") + "<td>" + b + "</td></tr>";
+    if (has) expected.push_back(x);
+    expected.insert(expected.end(), {a, b});
+  }
+  body += "</table><p>OUTRO</p>";
+  expected.push_back("OUTRO");
+  const std::string bookPath = syntheticBook(work, 0, body)->getPath();
+  for (const int viewportHeight : kViewportHeights) {
+    SCOPED_TRACE("viewport " + std::to_string(viewportHeight));
+    const HeapAndArena both = buildBothWays(work, bookPath, viewportHeight, {}, expected);
+    EXPECT_EQ(expected, both.heap.inOrder(expected));
+    EXPECT_EQ(expected, both.arena.inOrder(expected));
+  }
+  std::error_code ec;
+  fs::remove_all(work, ec);
+}
+
+// Text between two rows lends what comes after them nothing of its style: neither the paragraph after the row, nor the
+// row where it is set as paragraphs, whose lines would stand as far apart as a heading's.
+TEST(GridTablePageFlow, WhatFollowsTextBetweenTheRowsTakesNothingOfItsStyle) {
+  const fs::path work = freshWorkDir("style_after");
+  const auto row = [](const std::string& word, const int cells) {
+    // The first cell's text takes several lines where the row is no grid's.
+    std::string out = "<tr><td>" + word;
+    for (int i = 0; i < 40; ++i) out += " words";
+    out += "</td>";
+    for (int i = 1; i < cells; ++i) out += "<td>c</td>";
+    return out + "</tr>";
+  };
+  const std::string grid = row("GRID", 2);
+  const auto wide = [&row](const std::string& word) { return row(word, MAX_TABLE_COLS + 1); };
+  const std::string centred = "<p style=\"text-align: center; text-indent: 3em\">MID</p>";
+  const std::string bookPath = syntheticBook(work, 0,
+                                             "<p>PLAIN</p><table>" + grid + wide("WIDEa") + grid +            //
+                                                 "<h2>HEADa</h2>" + grid + "<p>AFTERa</p>" + grid +           //
+                                                 "<h2>HEADb</h2>" + wide("WIDEb") + "<p>AFTERb</p>" + grid +  //
+                                                 centred + grid + "<p>AFTERc</p>" + grid +                    //
+                                                 centred + grid + "AFTERd" + grid + "</table><p>AFTERe</p>")
+                                   ->getPath();
+  for (const bool inArena : {false, true}) {
+    SCOPED_TRACE(inArena ? "arena" : "heap");
+    const Built built = buildAndRead(bookPath, work / (inArena ? "arena" : "heap"), 4000, inArena, {}, true);
+    EXPECT_TRUE(built.complete);
+    ASSERT_EQ(1u, built.pages.size());
+    const std::vector<SetLine>& lines = built.pages[0].lines;
+    const auto at = [&lines](const std::string& word) {
+      const auto line = std::find_if(lines.begin(), lines.end(), [&](const SetLine& l) { return l.first == word; });
+      EXPECT_NE(lines.end(), line) << word;
+      return static_cast<size_t>(line - lines.begin());
+    };
+    const size_t plain = at("PLAIN");
+    ASSERT_LT(plain, lines.size());
+    for (const char* word : {"AFTERa", "AFTERb", "AFTERc", "AFTERd", "AFTERe"}) {
+      const size_t after = at(word);
+      ASSERT_LT(after, lines.size());
+      EXPECT_TRUE(lines[plain].size == lines[after].size) << word;
+      EXPECT_EQ(lines[plain].headingFont, lines[after].headingFont) << word;
+      EXPECT_EQ(lines[plain].x, lines[after].x) << word;
+    }
+    const size_t alone = at("WIDEa");
+    const size_t underHeading = at("WIDEb");
+    ASSERT_LT(alone + 2, lines.size());
+    ASSERT_LT(underHeading + 2, lines.size());
+    ASSERT_EQ("words", lines[alone + 2].first);
+    ASSERT_EQ("words", lines[underHeading + 2].first);
+    for (size_t line = 1; line <= 2; ++line) {
+      EXPECT_EQ(lines[alone + line].y - lines[alone].y, lines[underHeading + line].y - lines[underHeading].y);
     }
   }
   std::error_code ec;
