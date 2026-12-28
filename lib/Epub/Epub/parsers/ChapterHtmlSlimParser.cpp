@@ -744,6 +744,13 @@ bool isTableStructuralTag(const char* name) {
   return strcmp(name, "table") == 0 || strcmp(name, "tr") == 0 || strcmp(name, "td") == 0 || strcmp(name, "th") == 0;
 }
 
+// Of a table, and holds only other parts of it (ChapterHtmlSlimParser::betweenTableParts).
+bool holdsTableParts(const char* name) {
+  if (name[0] == 'c') return strcmp(name, "colgroup") == 0;
+  return name[0] == 't' && (strcmp(name, "table") == 0 || strcmp(name, "tr") == 0 || strcmp(name, "tbody") == 0 ||
+                            strcmp(name, "thead") == 0 || strcmp(name, "tfoot") == 0);
+}
+
 std::string buildTextBlockPreview(const TextBlock* line, const size_t maxLen = 120) {
   if (!line) {
     return {};
@@ -1791,6 +1798,7 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
   }
   if (rubyDepth_ >= 0) rubyGroupStart_ = kNoRubyGroup;
   if (!ensureHeapForTextLayout("long-block split", currentTextBlock.get())) return false;
+  if (!placeWaitingRows()) return false;
   LOG_DBG("EHP", "Text block too long, splitting into multiple pages");
   auto& splitBlockStyle = currentTextBlock->getBlockStyle();
   // First layout of this block happens here, so resolve its font now; the later
@@ -2092,6 +2100,11 @@ void ChapterHtmlSlimParser::deliverSplitTail() {
 }
 
 bool ChapterHtmlSlimParser::addNoBreakSpace(const uint32_t offset) {
+  if (betweenTableParts()) {  // as white space there: a blank line between two rows is nothing to read
+    if (partWordBufferIndex > 0 && !flushPartWordBuffer()) return false;
+    nextWordContinues = false;
+    return true;
+  }
   // Controls held for the next word wait out the space: " " stays the token ParsedText knows as a no-break space. The
   // copy takes all a held run can be, kMaxHeldControlBytes and the closers of the open elements' markup, which go in
   // past it (closeBidiEdges), whatever the buffer holds.
@@ -2299,9 +2312,9 @@ bool ChapterHtmlSlimParser::takeBackGapUnderPicture() {
 void ChapterHtmlSlimParser::emitPage() {
   // Rows packed for a table fragment were laid out for this page, in its arena block, which this emit rewinds: carried
   // over to the next page they would be written and destroyed from overwritten bytes, their lines' arena flags read
-  // back as heap pointers to free. A table keeps what it holds out of the page's flow while they wait (the TOC page
-  // break, the <hr> branch of startElement); markup that still gets here drops them while their bytes are live and
-  // stops the build, its pages kept. A heap build places them on the next page.
+  // back as heap pointers to free. What goes into the page's flow places them first (placeWaitingRows), and a page
+  // break before a TOC anchor and an <hr> are not taken inside a table. Should a page still end above them, they are
+  // dropped while their bytes are live and the build stops, its pages kept. A heap build places them on the next page.
   if (buildArena_ != nullptr && tableRowsWait()) {
     currentTable->packer.reset();
     LOG_ERR("EHP", "On page %d, the page is emitted under a table's packed rows; dropped, stopping the parse",
@@ -2687,6 +2700,7 @@ void ChapterHtmlSlimParser::stopForHeap(const char* what, const size_t bytes) {
 void ChapterHtmlSlimParser::applyPendingPageBreak() {
   if (!pageBreakPending_) return;
   pageBreakPending_ = false;
+  if (!placeWaitingRows()) return;
   if (currentPage && !currentPage->elements.empty()) emitPageAtBreak();
 }
 
@@ -3534,8 +3548,8 @@ void ChapterHtmlSlimParser::holdBottomSpacing(BlockStyle& style, const bool floa
 }
 
 void ChapterHtmlSlimParser::applyHeldBottomSpacing(const HeldBottomSpacing& held) {
-  if (!currentTextBlock) return;
   if (partWordBufferIndex > 0) flushPartWordBuffer();
+  if (!currentTextBlock) return;
   BlockStyle style = currentTextBlock->getBlockStyle();
   if (currentTextBlock->isEmpty()) {
     // Nothing of the element is left to lay out (it was empty, or ended in an image or a table):
@@ -3710,19 +3724,24 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
   if (currentTextBlock) {
     currentTextBlock->reset(blockStyleWithIndent);
   } else {
-    currentTextBlock.reset(new (std::nothrow) ParsedText(extraParagraphSpacing, blockHyphenates(), blockStyleWithIndent,
-                                                         bionicReadingEnabled));
-    if (currentTextBlock) currentTextBlock->lendLayoutScratch(&layoutScratch_);
+#ifdef PAGE_FAULT_INJECTION
+    if (!textBlockFault())
+#endif
+      currentTextBlock.reset(new (std::nothrow) ParsedText(extraParagraphSpacing, blockHyphenates(),
+                                                           blockStyleWithIndent, bionicReadingEnabled));
+    if (!currentTextBlock) {
+      stopForHeap("the text block", sizeof(ParsedText));
+      return;
+    }
+    currentTextBlock->lendLayoutScratch(&layoutScratch_);
   }
-  if (currentTextBlock) {
-    currentTextBlock->setHyphenationEnabled(blockHyphenates());  // the reused block's, too
-    currentTextBlock->setTypography(typography_);
-    currentTextBlock->setShapingLatch(&shapingDegradedAny_);
-    currentTextBlock->setVertical(vertical_);
-    currentTextBlock->setBackupFont(backupFont_.get());
-    currentTextBlock->setCodeHang(codeStyle_);
-    currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
-  }
+  currentTextBlock->setHyphenationEnabled(blockHyphenates());  // the reused block's, too
+  currentTextBlock->setTypography(typography_);
+  currentTextBlock->setShapingLatch(&shapingDegradedAny_);
+  currentTextBlock->setVertical(vertical_);
+  currentTextBlock->setBackupFont(backupFont_.get());
+  currentTextBlock->setCodeHang(codeStyle_);
+  currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
   splitKeptTokens_ = 0;  // a new block has had no split
   splitTextBytes_ = 0;
   applySplitCapacity();
@@ -3748,6 +3767,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->depth += 1;
     return;
   }
+
+  self->noteTablePart(name);
 
   // Track SVG nesting depth. Must be checked before the svgDepth>0 guard below so that
   // nested <svg> elements increment the counter rather than being swallowed as unknowns.
@@ -4056,6 +4077,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       return;
     }
     self->currentTable->depth = 1;
+    self->currentTable->tagDepth = self->depth;
     self->currentTable->startPage = self->completedPageCount;
     self->currentTable->startElements = self->currentPage ? self->currentPage->elements.size() : 0;
     self->currentTable->rtl = self->startSideIsRight();
@@ -4283,6 +4305,10 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
       if (self->currentTable && (self->currentTableCell || self->currentTable->depth > 1)) {
         self->depth += 1;
         self->takeTableImage(src, alt, declaredSize(attrWidth, attrHeight));
+        return;
+      }
+      if (!self->placeWaitingRows()) {
+        self->depth += 1;
         return;
       }
 
@@ -5394,7 +5420,7 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
       self->endJoinerContext();  // a chillu's joiner goes last in the word before the space
       // A line feed the text keeps (CSS white-space pre, pre-wrap, pre-line, break-spaces; <pre>) breaks the line. In a
       // table's cell a blank one gives no line, as a run of <br> there gives none.
-      if (s[i] == '\n' && CssWhiteSpaces::keepsLineFeeds(self->whiteSpace_)) {
+      if (s[i] == '\n' && CssWhiteSpaces::keepsLineFeeds(self->whiteSpace_) && !self->betweenTableParts()) {
         if (self->partWordBufferIndex > 0) {
           if (!self->flushPartWordBuffer()) return;
         }
@@ -5415,11 +5441,12 @@ void ChapterHtmlSlimParser::consumeText(void* userData, const char* s, const int
         self->startNewTextBlockWithinElements(self->lineFeedBlockStyle());
         self->blockEndsAtLineFeed_ = false;
         self->nextWordContinues = false;
+        if (self->streamFailed) return;  // and with the build its text block may be gone
         continue;
       }
       // Spaces and tabs the text keeps (pre, pre-wrap, break-spaces): the run up to the next other character is one
       // token. A run a chunk boundary cuts is two, glued.
-      if (CssWhiteSpaces::keepsSpaces(self->whiteSpace_) && s[i] != '\n') {
+      if (s[i] != '\n' && CssWhiteSpaces::keepsSpaces(self->whiteSpace_) && !self->betweenTableParts()) {
         int end = i + 1;
         while (end < len && (s[end] == ' ' || s[end] == '\t' || s[end] == '\r')) ++end;
         if (!self->addKeptSpaces(s + i, end - i, byteOff)) return;
@@ -6148,6 +6175,7 @@ bool ChapterHtmlSlimParser::setup(const size_t totalInflatedSize) {
                          : static_cast<CssTextAlign>(this->paragraphAlignment);
   paragraphAlignmentBlockStyle.alignment = align;
   startNewTextBlock(paragraphAlignmentBlockStyle);
+  if (!currentTextBlock) return false;
 
   // Handle HTML entities (like &nbsp;) that aren't in XML spec or DTD.
   // Using DefaultHandlerExpand preserves normal entity expansion from DOCTYPE.
@@ -6788,6 +6816,12 @@ void ChapterHtmlSlimParser::makePages() {
     return;
   }
 
+  if (!currentTextBlock->isEmpty() && !placeWaitingRows()) {
+    currentTextBlock.reset();
+    pendingLineImages_.clear();
+    return;
+  }
+
   // Before its top spacing goes on the page: the images take it.
   if (placeImageOnlyParagraph()) return;
 
@@ -7006,6 +7040,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
     return;
   }
   if (t.pendingRow.cells.empty()) return;
+  if (!layOutTextAboveRow()) return;
 
   if (t.rowOverflowed) {
     degradeRow("column overflow");
@@ -7937,6 +7972,7 @@ void ChapterHtmlSlimParser::degradeRow(const char* reason) {
     const PinnedPlacement beforeRow(*this, rowStart);
     flushTableFragment(t.packer);
   }
+  (void)layOutTextAboveRow();
 
   t.rowDegraded = true;
   t.pendingRowBytes = 0;
@@ -8422,6 +8458,47 @@ bool ChapterHtmlSlimParser::layoutTableRow(BufferedTableRow& bufRow, const uint8
 
 uint16_t ChapterHtmlSlimParser::cellLineHeight() const {
   return static_cast<uint16_t>(lineCompression.apply(renderer.getLineHeight(fontId)));
+}
+
+void ChapterHtmlSlimParser::noteTablePart(const char* name) {
+  if (static_cast<unsigned>(depth) >= 64) return;
+  const uint64_t bit = uint64_t{1} << depth;
+  tableParts_ = holdsTableParts(name) ? tableParts_ | bit : tableParts_ & ~bit;
+}
+
+bool ChapterHtmlSlimParser::betweenTableParts() const {
+  const unsigned element = static_cast<unsigned>(depth) - 1;
+  return element < 64 && ((tableParts_ >> element) & 1) != 0;
+}
+
+bool ChapterHtmlSlimParser::placeWaitingRows() {
+  if (!tableRowsWait()) return true;
+  // Rows without a word stand before the text that follows them. The count is past that text already.
+  uint32_t next = placementOffset();
+  if (currentTextBlock) {
+    if (const auto first = currentTextBlock->firstWordVisibleOffset()) next = std::min(next, *first);
+  }
+  if (partWordHasText()) next = std::min(next, partWordVisibleOffset_);
+  const PinnedPlacement beforeNext(*this, next);
+  flushTableFragment(currentTable->packer);
+  return !streamFailed && !layoutFailed;
+}
+
+bool ChapterHtmlSlimParser::layOutTextAboveRow() {
+  if (currentTextBlock && !currentTextBlock->isEmpty()) {
+    // The row's links are read already, and wait for the row.
+    const size_t openCellsLinks = laterCellsLinks_;
+    for (const auto& cell : currentTable->pendingRow.cells) laterCellsLinks_ += cell.links;
+    makePages();
+    laterCellsLinks_ = openCellsLinks;
+    // It keeps the block it drained, as the <table> handler does: what comes after the row, or the row itself where it
+    // is set as paragraphs, merges into it and takes none of that text's size, alignment or indent.
+    clearSpentBlockHeadingStyle();
+    clearSpentBlockStyle(currentTable->tagDepth);
+  }
+  // Nor does the row stand beside a picture that floats there.
+  if (!tableRowsWait()) moveBelowFloats();
+  return !streamFailed && !layoutFailed;
 }
 
 void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {

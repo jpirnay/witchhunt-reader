@@ -15,11 +15,12 @@
 
 namespace {
 
-// A cover sidecar was written or removed: the book's thumbnails were drawn from the old cover. They
-// are rebuilt only when the sidecar is newer than them, which a reader without a set clock cannot
+// A cover sidecar was written or removed: every picture kept for the book was made from the old cover. The
+// thumbnails are rebuilt only when the sidecar is newer than them, which a reader without a set clock cannot
 // tell, and the single-height thumb_<H>.bmp some Home themes draw is never compared at all
-// (docs/sidecar-files.md). Deleting them makes every view draw the new cover.
-void dropThumbnailsForCover(const std::string& imagePath) {
+// (docs/sidecar-files.md). The sleep screen's covers are not compared either, and are made from cover.img, the
+// copy of the old cover. Deleting them all makes every view draw the new cover.
+void dropCoverImages(const std::string& imagePath) {
   static constexpr const char* kCoverExtensions[] = {".jpg", ".jpeg", ".png", ".bmp"};
   static constexpr const char* kBookExtensions[] = {".epub", ".xtc", ".xtch", ".txt", ".md"};
   const char* coverExt = nullptr;
@@ -44,9 +45,7 @@ void dropThumbnailsForCover(const std::string& imagePath) {
     for (FsFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
       entry.getName(name, sizeof(name));
       entry.close();
-      const size_t len = strlen(name);
-      const bool thumb = strncmp(name, "thumb_", 6) == 0 && len > 4 && strcmp(name + len - 4, ".bmp") == 0;
-      if (!thumb && strcmp(name, "cover.bmp") != 0) continue;
+      if (!BookCache::isCoverImage(name)) continue;
       const std::string file = cacheDir + "/" + name;
       if (Storage.remove(file.c_str())) {
         dropped++;
@@ -62,7 +61,7 @@ void dropThumbnailsForCover(const std::string& imagePath) {
 }  // namespace
 
 void clearBookCacheIfNeeded(const std::string& path, const BookCache::Keep keep, const BookCache::Removal removal) {
-  dropThumbnailsForCover(path);
+  dropCoverImages(path);
   // Empty for a file that is not a book. The cache folder as each reader names it, and the clear
   // every cache clear goes through (BookCache): what Epub::clearCache() and Xtc::clearCache() do,
   // and for TXT and Markdown the reading state is kept when asked, as for the others.

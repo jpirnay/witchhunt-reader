@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -123,6 +124,34 @@ TEST_F(KOReaderDocumentIdTest, AMissingBookHasNoId) {
   EXPECT_EQ(KOReaderDocumentId::calculate("/books/other.epub"), "");
   EXPECT_TRUE(kodoc_fixture::hashLog.bytes.empty());
   EXPECT_FALSE(hashCached());
+}
+
+// The id the server was found to hold a book under. A card error while it is read is not "nothing learned": the sync
+// went out under the configured id then, to a record the other device does not read.
+TEST_F(KOReaderDocumentIdTest, ALearnedMethodTheCardCannotGiveIsNotNothingLearned) {
+  const char* const book = kodoc_fixture::kBookPath;
+  std::optional<DocumentMatchMethod> learned = DocumentMatchMethod::BINARY;
+  EXPECT_TRUE(KOReaderDocumentId::loadLearnedMatchMethod(book, learned));
+  EXPECT_EQ(learned, std::nullopt) << "nothing learned yet";
+
+  for (const auto method : {DocumentMatchMethod::BINARY, DocumentMatchMethod::FILENAME}) {
+    KOReaderDocumentId::saveLearnedMatchMethod(book, method);
+    EXPECT_TRUE(KOReaderDocumentId::loadLearnedMatchMethod(book, learned));
+    EXPECT_EQ(learned, method);
+  }
+
+  kodoc_fixture::state.cardFails = true;
+  EXPECT_FALSE(KOReaderDocumentId::loadLearnedMatchMethod(book, learned));
+  EXPECT_EQ(learned, std::nullopt);
+  kodoc_fixture::state.cardFails = false;
+  EXPECT_TRUE(KOReaderDocumentId::loadLearnedMatchMethod(book, learned));
+  EXPECT_EQ(learned, DocumentMatchMethod::FILENAME) << "the next sync has it again";
+
+  ASSERT_EQ(kodoc_fixture::state.files.size(), 1u);
+  kodoc_fixture::state.files.begin()->second = "x";
+  EXPECT_TRUE(KOReaderDocumentId::loadLearnedMatchMethod(book, learned));
+  EXPECT_EQ(learned, std::nullopt) << "no method of ours";
+  EXPECT_EQ(kodoc_fixture::state.openFiles, 0);
 }
 
 // Deleting or renaming a book deals with the folder its own reader keeps for it. A plugin that takes reader.session has

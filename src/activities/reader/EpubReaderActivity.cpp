@@ -954,7 +954,7 @@ void EpubReaderActivity::onExit() {
   // section cache and the page index, and the per-page saves only need to survive a reboot, which
   // comes back to the same layout, or to a cut-off chapter that buildSection() takes the text from first. Past the last
   // spine the finished-book flow has written its own 100% record; leave that alone.
-  if (section && readerPhase_ == ReaderPhase::READING && !section->hasActiveBuild() && section->pageCount > 0 && epub &&
+  if (NavigationTarget::isLaidOut(section.get()) && readerPhase_ == ReaderPhase::READING && epub &&
       currentSpineIndex < epub->getSpineItemsCount()) {
     const auto page = static_cast<uint16_t>(section->currentPage);
     saveProgress(currentSpineIndex, section->currentPage, section->pageCount, section->getParagraphIndexForPage(page),
@@ -1179,6 +1179,8 @@ void EpubReaderActivity::loop() {
     serviceLiveNote();
     return;
   }
+
+  if (startOwedSync()) return;
 
   if (automaticPageTurnActive) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) ||
@@ -5035,7 +5037,9 @@ bool EpubReaderActivity::stepPageStateLocked(const bool isForwardTurn) {
     } else if (hasPages && holdTurnAtCut()) {
       return false;
     } else {
-      switch (BookEnd::pastLastPage(currentSpineIndex, epub->getSpineItemsCount(), section->endsBeforeItsText())) {
+      switch (BookEnd::pastLastPage(
+          currentSpineIndex, epub->getSpineItemsCount(),
+          BookEnd::textStillAhead(section->pageCount, section->endsBeforeItsText(), chapterNotBuilt_))) {
         case BookEnd::PastLastPage::NextChapter:
           navTarget = NavigationTarget::makePage(0);
           currentSpineIndex++;
@@ -6822,7 +6826,7 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
           // renderNormalPass says that the chapter could not be laid out; a page turn leaves it, and it is
           // built again when the reader comes back.
           section->dropLayout();  // a failed build may have counted pages
-          chapterNotBuilt_ = true;
+          chapterNotBuilt_ = !section->hasNoText();
           requestUpdate();
           return false;
         }
@@ -7441,10 +7445,12 @@ bool EpubReaderActivity::savePlaceInText() {
   // A chapter being laid out anew: its pages so far are of the new layout, the record on the card names one of the
   // layout given up, and a book opened on that number is pages off. EEGO A4, 2026-12-16: left at page 181 of 323 right
   // after a change from 17 to 15 pt, opened at page 181 of 256, some 40 pages on. The text is the same in both.
-  if (!epub || currentSpineIndex >= epub->getSpineItemsCount() || (section && !section->hasActiveBuild())) return false;
-  // And a jump whose chapter is not laid out yet is on no card: the book opened again at the place before it.
+  if (!epub || currentSpineIndex >= epub->getSpineItemsCount()) return false;
+  if (NavigationTarget::isLaidOut(section.get())) return false;
+  // And a jump whose chapter is not laid out yet is on no card: the book opened again at the place before it. So it did
+  // from a chapter that could not be laid out, and from an empty one.
   std::optional<NavigationTarget::PlaceToSave> place = navTarget.placeToSave(currentSpineIndex, section.get());
-  if (navTarget.kind == NavigationTarget::Kind::Page && landedPlace()) {
+  if (navTarget.kind == NavigationTarget::Kind::Page && section && section->pageCount > 0 && landedPlace()) {
     place = {section->currentPage, shownPageCount(), std::nullopt, readingPlace()};  // the build has come to it
   }
   if (!place) return false;
@@ -7458,8 +7464,9 @@ void EpubReaderActivity::saveStateForRestart() {
   // (readerPhase_ != READING, or section already reset for one) the saved navTarget has not
   // been applied yet — a fresh Section still sits at currentPage 0 — and saving that would
   // clobber the user's real position in progress.bin, which already holds the correct value
-  // (issue #75: progress reset to the chapter start after a heap-recovery reboot).
-  if (section && readerPhase_ == ReaderPhase::READING) {
+  // (issue #75: progress reset to the chapter start after a heap-recovery reboot). Nor in a chapter that could not be
+  // laid out for want of memory, which is READING, on page 0 of no pages: a restart to get that memory saved this page.
+  if (NavigationTarget::isLaidOut(section.get()) && readerPhase_ == ReaderPhase::READING) {
     // A post is a page drawn before the live one, or a mid-build turn saved without its page count: never more recent,
     // so it goes. A refused restart lets the reader carry on, and loop() would write it over this save; up to the
     // reboot, the RenderLock held here keeps loop() from writing it at all.

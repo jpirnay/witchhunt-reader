@@ -159,6 +159,7 @@ void WeatherActivity::loadAndDisplay() {
     {
       RenderLock lock(*this);
       weatherData = std::move(cached);
+      errorMessage.clear();
       state = State::WEATHER_DISPLAY;
     }
     requestUpdate();
@@ -215,10 +216,19 @@ void WeatherActivity::onWifiSelectionComplete(bool connected) {
     requestUpdate(true);
   } else {
     // Leave WiFi up; onExit's session end (wifi_session::end()) tears it down.
-    state = State::ERROR;
-    errorMessage = tr(STR_WIFI_CONN_FAILED);
-    requestUpdate();
+    showFailure(tr(STR_WIFI_CONN_FAILED));
   }
+}
+
+// No fresh forecast. The one held stays, with its date and time; without one the reason gets a page of its own.
+void WeatherActivity::showFailure(const char* reason) {
+  {
+    RenderLock lock(*this);
+    errorMessage = reason;
+    state = weatherData.valid ? State::WEATHER_DISPLAY : State::ERROR;
+    showRefreshPopup = false;
+  }
+  requestUpdate();
 }
 
 void WeatherActivity::fetchWeather() {
@@ -226,28 +236,27 @@ void WeatherActivity::fetchWeather() {
   if (WiFi.status() != WL_CONNECTED || WiFi.localIP() == IPAddress(0, 0, 0, 0)) {
     LOG_ERR("WEA", "fetchWeather[2] WiFi not ready status=%d ip=%s", (int)WiFi.status(),
             WiFi.localIP().toString().c_str());
-    state = State::ERROR;
-    errorMessage = tr(STR_WIFI_CONN_FAILED);
-    requestUpdate();
+    showFailure(tr(STR_WIFI_CONN_FAILED));
     return;
   }
 
   trimMemoryForNetworkSession(renderer, "WEA");
   LOG_DBG("WEA", "fetchWeather[3] WeatherClient::getWeather before");
   WeatherData fetched = WeatherClient::getWeather(WEATHER_SETTINGS, true);
-  const bool valid = fetched.valid;
-  LOG_DBG("WEA", "fetchWeather[4] WeatherClient::getWeather after valid=%d", valid ? 1 : 0);
+  LOG_DBG("WEA", "fetchWeather[4] WeatherClient::getWeather after valid=%d", fetched.valid ? 1 : 0);
+  if (!fetched.valid) {
+    showFailure(fetched.errorMessage.empty() ? tr(STR_WEATHER_FETCH_FAILED) : fetched.errorMessage.c_str());
+    return;
+  }
   {
     // render() walks the forecast's hours and days: never replaced under it.
     RenderLock lock(*this);
     weatherData = std::move(fetched);
-    state = valid ? State::WEATHER_DISPLAY : State::ERROR;
-    if (!valid) {
-      errorMessage = weatherData.errorMessage.empty() ? tr(STR_WEATHER_FETCH_FAILED) : weatherData.errorMessage.c_str();
-    }
+    errorMessage.clear();
+    state = State::WEATHER_DISPLAY;
     showRefreshPopup = false;
   }
-  if (valid) saveSleepImage();
+  saveSleepImage();
   requestUpdate();
 }
 
@@ -283,6 +292,12 @@ void WeatherActivity::openSettingsActivity() {
                            {
                              RenderLock lock(*this);
                              renderer.setOrientation(GfxRenderer::Orientation::LandscapeClockwise);
+                             // Another place or other units: the forecast held must not stay under their names when no
+                             // new one comes (showFailure()).
+                             if (!WeatherClient::isFor(weatherData, WEATHER_SETTINGS)) {
+                               weatherData = WeatherData{};
+                               state = State::LOADING_CACHE;
+                             }
                            }
                            forceRefresh = true;
                            loadAndDisplay();
@@ -345,9 +360,7 @@ void WeatherActivity::loop() {
 
       if (wifiWaitStartedAtMs > 0 && millis() - wifiWaitStartedAtMs > 15000) {
         LOG_ERR("WEA", "CHECK_WIFI timeout after %lu ms", (unsigned long)(millis() - wifiWaitStartedAtMs));
-        state = State::ERROR;
-        errorMessage = tr(STR_WIFI_CONN_FAILED);
-        requestUpdate();
+        showFailure(tr(STR_WIFI_CONN_FAILED));
         return;
       }
     }
@@ -430,7 +443,7 @@ void WeatherActivity::render(RenderLock&&) {
 //   Sunrise    Sunset    | 24 h temperature line over
 //   Wind       Humidity  | the chance of rain, 0-100 %
 //   UV index   Precip.   |
-//                                   Updated 10:27
+//   (why a refresh failed)          Updated 10:27
 //
 // A compact panel held sideways (Murphy) keeps the top and the days, across the whole width.
 void WeatherActivity::drawForecast(const int left) {
@@ -457,8 +470,13 @@ void WeatherActivity::drawForecast(const int left) {
     snprintf(footer, sizeof(footer), "%s %s", tr(STR_WEATHER_UPDATED), timeBuf);
     const int corner = renderer.getCornerClearance(footerTop, renderer.getLineHeight(FOOTNOTE_FONT_ID)).right;
     const int footerRight = std::min(right, renderer.getScreenWidth() - corner);
-    renderer.drawText(FOOTNOTE_FONT_ID, footerRight - renderer.getTextWidth(FOOTNOTE_FONT_ID, footer), footerTop,
-                      footer);
+    const int updatedLeft = footerRight - renderer.getTextWidth(FOOTNOTE_FONT_ID, footer);
+    renderer.drawText(FOOTNOTE_FONT_ID, updatedLeft, footerTop, footer);
+    if (!errorMessage.empty()) {
+      renderer.drawText(
+          FOOTNOTE_FONT_ID, left, footerTop,
+          renderer.truncatedText(FOOTNOTE_FONT_ID, errorMessage.c_str(), updatedLeft - left - EDGE).c_str());
+    }
   }
 }
 

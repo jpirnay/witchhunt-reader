@@ -158,14 +158,17 @@ void AutoSyncState::seedLastSeen(const int spine, const int page) {
   lastNoteWasTurnFlag = false;
 }
 
-DocumentMatchMethod KOReaderAutoSync::effectiveMatchMethod(const std::string& epubPath) {
-  return KOReaderDocumentId::loadLearnedMatchMethod(epubPath).value_or(KOREADER_STORE.getMatchMethod());
+std::optional<DocumentMatchMethod> KOReaderAutoSync::effectiveMatchMethod(const std::string& epubPath) {
+  std::optional<DocumentMatchMethod> learned;
+  if (!KOReaderDocumentId::loadLearnedMatchMethod(epubPath, learned)) return std::nullopt;
+  return learned.value_or(KOREADER_STORE.getMatchMethod());
 }
 
 std::string KOReaderAutoSync::documentHashFor(const std::string& epubPath) {
-  return effectiveMatchMethod(epubPath) == DocumentMatchMethod::FILENAME
-             ? KOReaderDocumentId::calculateFromFilename(epubPath)
-             : KOReaderDocumentId::calculate(epubPath);
+  const auto method = effectiveMatchMethod(epubPath);
+  if (!method) return {};
+  return *method == DocumentMatchMethod::FILENAME ? KOReaderDocumentId::calculateFromFilename(epubPath)
+                                                  : KOReaderDocumentId::calculate(epubPath);
 }
 
 bool KOReaderAutoSync::jobActive() { return KOReaderSyncWorker::isBusy(); }

@@ -541,8 +541,8 @@ class EpubReaderActivity final : public Activity {
   int pageLoadFailSpine_ = -1;
   int pageLoadFailPage_ = -1;
   uint8_t pageLoadFailStage_ = 0;
-  // No build of the chapter came to anything and there is no file of it: `section` has no page, which is not an empty
-  // chapter.
+  // No build of the chapter came to anything and there is no file of it: `section` has no page, though the chapter has
+  // text for all that is known (Section::hasNoText()).
   bool chapterNotBuilt_ = false;
   // One-shot-per-target probe/settle latch so idle ticks don't re-hit the SD every loop:
   //   Probe    — not yet checked whether the target's cache already exists
@@ -1295,7 +1295,7 @@ class EpubReaderActivity final : public Activity {
   // The page save render() posted and loop() has not written yet, written now unless the book is finished: for
   // onExit() and a restart to the reader when they do not save the live position.
   void writeOwedPageSave();
-  // The place in a chapter that is not laid out, or not to its end, saved for a book left before that is done. False,
+  // The place in a chapter that is not laid out, or not to its end, or has no page, saved for a book left there. False,
   // with nothing written, where the chapter is laid out or the place is the one the book was opened at.
   bool savePlaceInText();
   // What a restart to the reader must save first, since it skips onExit: the position, when it is authoritative (else
@@ -1391,10 +1391,19 @@ class EpubReaderActivity final : public Activity {
   void prepareForOverlay(const char* overlay);
   // The deferred AA and the pre-render staged for the page dropped, `by` named in the log. Under RenderLock.
   void dropStagedPageWork(const char* by);
-  // The page a sync sends as the reader's, and its chapter's length. The caller holds the render lock.
+  // The page a sync sends as the reader's, and its chapter's length. nullopt while the build of the chapter has not
+  // come to the place jumped to: nothing is sent then, for all there is to send is the chapter's start. The caller
+  // holds the render lock.
   using SyncPlace = NavigationTarget::SyncPlace;
-  [[nodiscard]] SyncPlace placeForSync() const;
-  void launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
+  [[nodiscard]] std::optional<SyncPlace> placeForSync() const;
+  // A sync the reader asked for before that: started once the place is known. It goes with the reader, with the book
+  // marked as read, and with a chapter that could not be laid out.
+  std::optional<SyncLaunchMode> syncOwed_;
+  // True when it was started.
+  bool startOwedSync();
+  // False when none was started: there is no book to sync, or the place is not known yet. A sync the reader asked for
+  // is owed then.
+  bool launchKOReaderSync(SyncLaunchMode mode = SyncLaunchMode::COMPARE,
                           const SyncPositionOverride* positionOverride = nullptr,
                           const SyncPostAction& postAction = {});
   // Whether the book can be synced with KOReader: there is an account, and it is no TXT, whose places KOReader names in

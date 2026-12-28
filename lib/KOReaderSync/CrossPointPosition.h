@@ -31,6 +31,9 @@ struct CrossPointPosition {
   // A pull's place as a share of the spine item. pageNumber is that share of totalPages, which is a guess from another
   // chapter's count, or 0 where no chapter was laid out: only the share still says where the place is.
   std::optional<ProgressPpb> spineShare;
+  // Whether a record gave a place at all. One without a usable XPath or percentage does not, and spineIndex and
+  // pageNumber, 0 then, are not the start of the book.
+  [[nodiscard]] bool isPlaced() const { return hasResolvedSpineIndex || spineShare.has_value(); }
   // The item's text goes on after those totalPages pages (a chapter cut short, Section::endsBeforeItsText()): the last
   // of them is not its end, and a page's share of them is not its share of the item. A push takes that from the text.
   bool pagesEndEarly = false;

@@ -246,6 +246,10 @@ bool EpubNavigationTarget::pinToText(const Section& sec, const int spineIndex) {
   return true;
 }
 
+bool EpubNavigationTarget::isLaidOut(const Section* section) {
+  return section && !section->hasActiveBuild() && section->pageCount > 0;
+}
+
 std::optional<EpubNavigationTarget::PlaceToSave> EpubNavigationTarget::placeToSave(const int spineIndex,
                                                                                    const Section* building) const {
   constexpr int kParts = EpubProgressRecord::kShareParts;
@@ -564,12 +568,23 @@ EpubNavigationTarget EpubNavigationTarget::acrossRebuild(Section& given, const i
   if (kind != Kind::Page || ofAnotherLayout()) return *this;
   // The chapter's start is its start in every layout.
   if (!landed && (!pageStart || given.currentPage <= 0)) return *this;
-  return acrossRelayout(given, spineIndex, landed, pageStart);
+  return atPageOf(given, spineIndex, landed, pageStart);
 }
 
 EpubNavigationTarget EpubNavigationTarget::acrossRelayout(Section& shown, const int spineIndex,
                                                           const std::optional<TextPlace>& landed,
                                                           const std::optional<uint32_t> pageStart) const {
+  if (!shown.hasActiveBuild() && shown.pageCount == 0) {
+    EpubNavigationTarget t = *this;
+    t.pictureLookedTo = -1;
+    return t;
+  }
+  return atPageOf(shown, spineIndex, landed, pageStart);
+}
+
+EpubNavigationTarget EpubNavigationTarget::atPageOf(Section& shown, const int spineIndex,
+                                                    const std::optional<TextPlace>& landed,
+                                                    const std::optional<uint32_t> pageStart) const {
   const bool building = shown.hasActiveBuild();
   const bool savedElsewhere = awaitsItsText() || (cachedPageCount > 0 && cachedSpineIdx == spineIndex);
   EpubNavigationTarget t = *this;

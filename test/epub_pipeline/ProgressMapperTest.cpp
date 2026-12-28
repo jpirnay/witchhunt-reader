@@ -338,11 +338,17 @@ TEST_F(ProgressMapperFixture, PercentageAtASpineBoundaryIsTheEndOfTheEarlierSpin
   }
 }
 
-TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveTheStartOfTheBook) {
-  const auto pos = map("", std::nullopt);
-
-  EXPECT_EQ(pos.spineIndex, 0);
-  EXPECT_EQ(pos.pageNumber, 0);
+TEST_F(ProgressMapperFixture, UnusablePercentageAndNoXPathGiveNoPlace) {
+  for (const char* const xpath : {"", "/body/p[3]", "/body/DocFragment[99]/body/p[1]"}) {
+    const auto pos = map(xpath, std::nullopt);
+    // Not the start of the book, which these say.
+    EXPECT_EQ(pos.spineIndex, 0) << xpath;
+    EXPECT_EQ(pos.pageNumber, 0) << xpath;
+    EXPECT_FALSE(pos.isPlaced()) << xpath;
+  }
+  EXPECT_TRUE(map("", ProgressPpb()).isPlaced()) << "0 % is a place";
+  EXPECT_TRUE(map("/body/DocFragment[1]/body/p[3]", std::nullopt).isPlaced());
+  EXPECT_TRUE(map("/body/DocFragment[3]/body/p[30]", std::nullopt, kBrokenSpine).isPlaced());
 }
 
 // --- The forward direction's edges --------------------------------------------------------------
@@ -702,6 +708,35 @@ TEST_F(ElementPullFixture, ATextPointInsideTheSpanCarriesItsOffset) {
   ASSERT_TRUE(pos.hasVisibleTextOffset);
   // "firstparagraphtext" is 18 visible bytes, "sec" 3 more.
   EXPECT_EQ(pos.visibleTextOffset, 21u);
+}
+
+// KOReader may count the text nodes of a paragraph otherwise, or have more text in it. The paragraph it names still
+// stands before the first of its kind: in a <div>, where no paragraph index helps, the pull went back to that one.
+TEST_F(ElementPullFixture, ATextNodeThatIsNotThereGivesTheStartOfItsElement) {
+  const auto offsetOf = [](const std::shared_ptr<Epub>& epub, const std::string& inBody, uint16_t* const li = nullptr) {
+    ProgressPpb intra;
+    bool exact = true;
+    uint32_t offset = UINT32_MAX;
+    bool textPoint = true;
+    EXPECT_TRUE(ChapterXPathIndexer::findProgressForXPath(epub, 0, "/body/DocFragment[1]/body" + inBody, intra, exact,
+                                                          li, &offset, &textPoint))
+        << inBody;
+    EXPECT_FALSE(exact) << inBody;
+    EXPECT_FALSE(textPoint) << inBody;
+    return offset;
+  };
+  const auto plain = book("<div><p>aaaa</p><p>bbbb</p><p>cccc</p></div>");
+  EXPECT_EQ(offsetOf(plain, "/div/p[2]/text()[3].0"), 4u);
+  EXPECT_EQ(offsetOf(plain, "/div/p[2]/text()[1].99"), 4u);
+  EXPECT_EQ(offsetOf(plain, "/div/p[3]/text()[2].1"), 8u);
+  // All its text in a child element, or the first of it.
+  const auto spans = book("<div><p><span>aaaa</span></p><p><span>bbbb</span></p><p><b>cc</b>cc</p></div>");
+  EXPECT_EQ(offsetOf(spans, "/div/p[2]/text()[1].2"), 4u);
+  EXPECT_EQ(offsetOf(spans, "/div/p[3]/text()[4].0"), 8u);
+  // A list item still names its number.
+  uint16_t li = 0;
+  EXPECT_EQ(offsetOf(book("<ul><li>aaaa</li><li>bbbb</li></ul>"), "/ul/li[2]/text()[2].0", &li), 4u);
+  EXPECT_EQ(li, 2u);
 }
 
 TEST_F(ElementPullFixture, AnElementPullOfALongParagraphLandsWhereItStarts) {

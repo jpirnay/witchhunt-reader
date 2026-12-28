@@ -157,6 +157,7 @@ The synchronization strategy therefore combines:
 1. Stream the spine XHTML into the SAX parser while evaluating candidate matches.
 2. Resolve best tier in this order:
    - exact
+   - named element: the one a text point is in, at its start, when it has no such text here
    - exact-no-index
    - ancestor
    - ancestor-no-index
@@ -177,6 +178,9 @@ When XPath mapping fails or is ambiguous:
 - Use paragraph LUT refinement where available.
 
 This guarantees user progress continuity even for malformed or sparse content.
+
+A record without a percentage is not one at 0 %. When its XPath names no chapter of the book either, it has no place
+(`CrossPointPosition::isPlaced()`), and the sync fails instead of opening the book at its start.
 
 ## Which side is further
 
@@ -268,6 +272,14 @@ from (`sessionLinkDepth_`, kept by `EpubLinkBackStack::push` and `pop`); the pos
 for the next push. It does not read the Back stack's depth (`footnoteDepth`): that stack persists in
 `linkstack.bin` and is reloaded on open, but the session count starts at 0 whatever was loaded, so
 a reopened book still pushes on sleep.
+
+**A place that is not laid out yet.** After a jump to a contents entry or a link's target the page is known only once
+the build of the chapter has come to it. Until then `EpubReaderActivity::placeForSync()` answers none and nothing is
+sent: a sync started from the menu or by its key waits (`syncOwed_`), and the push on closing the book and the sleep
+push are left out. The place is on the card, and the next sync sends it. The same goes for a chapter that could not be
+laid out at all, unless the jump kept a text or a share of the chapter, which is then sent. A waiting sync is dropped
+when that build fails with neither, and when the book is marked as read: the finished book has a sync of its own. Past
+the last chapter the place is the last chapter's end.
 
 ## Constraints and Non-Goals
 

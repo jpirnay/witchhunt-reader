@@ -66,8 +66,9 @@ bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
   // the turns since: not the reader's place.
   // Nor is the page shown while the saved place is awaited: compared with it, a server's older place counts as the
   // further one, and would be written over the reader's.
-  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && !sectionStale() &&
-         !savedPlaceAwaited() && readerPhase_ == ReaderPhase::READING;
+  // Nor is a chapter without pages, one that could not be laid out: the section is on page 0, wherever the jump led.
+  return epub != nullptr && section != nullptr && !section->hasActiveBuild() && section->pageCount > 0 &&
+         !sectionStale() && !savedPlaceAwaited() && readerPhase_ == ReaderPhase::READING;
 }
 
 // The caller holds the render lock: this reads `section`'s lookup tables, and ProgressMapper reads
@@ -81,7 +82,7 @@ KOReaderPosition EpubReaderActivity::currentKoPosition(const SyncPlace& place) c
   if (place.text) {
     pos.visibleTextOffset = *place.text;
     pos.hasVisibleTextOffset = true;
-  } else if (section) {
+  } else if (section && section->pageCount > 0) {  // else the page is one kept from the layout before
     if (const auto off = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(place.page))) {
       pos.visibleTextOffset = *off;
       pos.hasVisibleTextOffset = true;
@@ -113,8 +114,8 @@ void EpubReaderActivity::maybeAutoPullOnWake() {
   }
 
   const std::string path = epub->getPath();
-  const DocumentMatchMethod method = KOReaderAutoSync::effectiveMatchMethod(path);
-  std::string primaryHash = hashFor(path, method);
+  const auto method = KOReaderAutoSync::effectiveMatchMethod(path);
+  std::string primaryHash = method ? hashFor(path, *method) : std::string();
   if (primaryHash.empty()) {
     LOG_ERR("AutoSync", "Wake pull: document hash failed for %s", path.c_str());
     autoSyncPullPending = false;
@@ -124,7 +125,7 @@ void EpubReaderActivity::maybeAutoPullOnWake() {
   KOReaderSyncJob job;
   job.kind = KOReaderSyncJob::FETCH_PROGRESS;
   if (KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART) {
-    std::string altHash = hashFor(path, otherMethod(method));
+    std::string altHash = hashFor(path, otherMethod(*method));
     if (!altHash.empty() && altHash != primaryHash) {
       job.smartProbe = true;
       job.altHash = std::move(altHash);
@@ -197,9 +198,10 @@ bool EpubReaderActivity::evaluateAutoSyncPull() {
   };
   if (smart && job.altResult == KOReaderSyncClient::OK && !job.altHash.empty() &&
       (result == KOReaderSyncClient::NOT_FOUND || alternateIsLive())) {
-    const DocumentMatchMethod altMethod = otherMethod(KOReaderAutoSync::effectiveMatchMethod(path));
     LOG_INF("AutoSync", "Wake pull: found remote progress under the alternate id; adopting it");
-    KOReaderDocumentId::saveLearnedMatchMethod(path, altMethod);
+    if (const auto method = KOReaderAutoSync::effectiveMatchMethod(path)) {
+      KOReaderDocumentId::saveLearnedMatchMethod(path, otherMethod(*method));
+    }
     remote = std::move(job.altRemote);
     remoteHash = std::move(job.altHash);
     result = KOReaderSyncClient::OK;
@@ -266,8 +268,7 @@ bool EpubReaderActivity::handOffToInteractiveSync() {
     return false;
   }
   LOG_DBG("AutoSync", "Wake pull: progress differs, handing off to the compare screen");
-  launchKOReaderSync(SyncLaunchMode::COMPARE, nullptr, {KOReaderSyncPostAction::Reader, {}});
-  return true;
+  return launchKOReaderSync(SyncLaunchMode::COMPARE, nullptr, {KOReaderSyncPostAction::Reader, {}});
 }
 
 // The caller holds the render lock.
@@ -299,7 +300,7 @@ void EpubReaderActivity::silentApplyRemote(const KOReaderProgress& remote) {
   const KOReaderPosition koPos{remote.progress, remote.percentage};
   const int total = section ? section->estimatedTotalPages() : 0;
   const CrossPointPosition remotePos = ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, total);
-  if (remotePos.spineIndex < 0 || remotePos.spineIndex >= epub->getSpineItemsCount()) {
+  if (!remotePos.isPlaced() || remotePos.spineIndex < 0 || remotePos.spineIndex >= epub->getSpineItemsCount()) {
     LOG_ERR("AutoSync", "Wake apply: remote position unmappable (spine %d)", remotePos.spineIndex);
     return;
   }
@@ -428,11 +429,11 @@ void EpubReaderActivity::releaseAutoSyncSlot() {
 // From onExit(), which ActivityManager runs under the exclusive render lock, so the section and
 // epub reads here are already covered.
 void EpubReaderActivity::maybeAutoPushOnSleep() {
-  if (epub && !epub->hasSyncPositions()) return;  // a TXT is never synced
-  if (savedPlaceAwaited()) return;                // the page shown is not where the reader left off
-  const SyncPlace place = placeForSync();
-  if (epub != nullptr && section != nullptr) {
-    AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, place.page);
+  if (!epub || !epub->hasSyncPositions()) return;  // a TXT is never synced
+  if (savedPlaceAwaited()) return;                 // the page shown is not where the reader left off
+  const std::optional<SyncPlace> known = placeForSync();
+  if (known && section != nullptr) {
+    AUTOSYNC_STATE.noteProgress(epub->getPath(), currentSpineIndex, known->page);
   }
   AUTOSYNC_STATE.flush();
 
@@ -446,9 +447,15 @@ void EpubReaderActivity::maybeAutoPushOnSleep() {
     LOG_DBG("AutoSync", "Footnote open at sleep; push deferred to the next boundary");
     return;
   }
-  if (!epub || !section) {
+  if (!section) {
     return;
   }
+  if (!known) {
+    // onExit() saves on the card what is known of it, and the reader that opens there notes the page it comes to.
+    LOG_INF("AutoSync", "The place jumped to is not laid out at sleep; push deferred to the next boundary");
+    return;
+  }
+  const SyncPlace& place = *known;
   if (place.page < 0 || (place.pageCount <= 0 && !place.text)) {
     return;
   }

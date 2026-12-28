@@ -214,6 +214,20 @@ TEST_F(TableLinks, ARowSetAsParagraphsKeepsEachWithItsCell) {
   expectEachWhereItIsDrawn(72);
 }
 
+// Text between two rows is laid out ahead of the row after it, whose links are read by then.
+TEST_F(TableLinks, TextBetweenTheRowsLeavesARowItsLinks) {
+  std::string body = "<table>";
+  int n = 0;
+  for (int row = 0; row < 60; ++row) {
+    if (row % 3 == 1) body += (row % 2 == 0 ? "<p>" + link(n++) + "</p>" : link(n++));
+    body += "<tr><td>" + link(n) + "</td><td>" + link(n + 1) + "</td></tr>";
+    n += 2;
+  }
+  layOut(body + "</table>");
+  EXPECT_GT(pageCount, 2);
+  expectEachWhereItIsDrawn(n);
+}
+
 // Such text is a paragraph of its own outside a table, and in a cell set as paragraphs goes on with the cell's.
 TEST_F(TableLinks, TextAfterAClosedBlockKeepsThemToo) {
   int n = 0;

@@ -4,6 +4,8 @@
 #include <JsonText.h>
 #include <Logging.h>
 
+#include <cctype>
+#include <optional>
 #include <string>
 
 #include "KOReaderJsonNumber.h"
@@ -39,7 +41,8 @@ inline KOReaderSyncClient::Error parseProgressReply(const std::string& body, con
   // position it withholds, {"position_kinds_available":[...]}, holds neither. Strings are
   // read through `| ""`: as<std::string>() turns a missing field into "null".
   const char* const progress = doc["progress"] | "";
-  const bool hasPercentage = doc["percentage"].is<float>();
+  const JsonVariantConst percentage = doc["percentage"];
+  const bool hasPercentage = percentage.is<float>();
   if (!doc.is<JsonObject>() || (progress[0] == '\0' && !hasPercentage)) {
     std::string jsonDump;
     JsonText::write(doc, jsonDump);
@@ -49,8 +52,10 @@ inline KOReaderSyncClient::Error parseProgressReply(const std::string& body, con
 
   outProgress.document = documentHash;
   outProgress.progress = progress;
-  // ArduinoJson parses the number into a float; it becomes billionths here, once.
-  outProgress.percentage = progressFromJsonFloat(doc["percentage"].as<float>());
+  // ArduinoJson parses the number into a float, one written as a string too; it becomes billionths here, once. A record
+  // that has none is not one at 0 %: with an XPath that finds nothing, that opened the book on its first page.
+  const bool numberAsText = std::isdigit(static_cast<unsigned char>((percentage | "")[0])) != 0;
+  outProgress.percentage = hasPercentage || numberAsText ? progressFromJsonFloat(percentage.as<float>()) : std::nullopt;
   outProgress.device = doc["device"] | "";
   outProgress.deviceId = doc["device_id"] | "";
   outProgress.timestamp = doc["timestamp"].as<int64_t>();

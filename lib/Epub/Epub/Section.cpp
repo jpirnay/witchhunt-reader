@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 166;  // v166: an id is on the page of the text or the picture behind it, and
+constexpr uint8_t SECTION_FILE_VERSION = 167;  // v167: white space between a table's tags is no line of the page, and
+                                               // text between two rows stands between them;
+                                               // v166: an id is on the page of the text or the picture behind it, and
                                                // a linked picture has its link on its own page; the word before a
                                                // picture's name keeps its own line;
                                                // v165: each page of a table lists the links of its rows;
@@ -2962,6 +2964,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       LOG_ERR("SCT", "Failed to parse XML and build pages (stream=%d finalize=%d parser=%d)", st.streamOk ? 1 : 0,
               st.finalizeOk ? 1 : 0, st.parserStreamOk ? 1 : 0);
       dropFile();
+      hasNoText_ = !cutForHeap_ && !cardRefused_;  // the markup's own end (runBuildParse)
       return BuildPhaseResult::Failed;
     }
   }
@@ -3297,6 +3300,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   BuildParams p = params;
   bodySizeSample_ = {};
   cardRefused_ = false;
+  hasNoText_ = false;
   const CssParser* css = epub->getCssParser();
   // Same predicate runBuildSetup() uses to decide setIndexArena(): an external scratch region
   // (the borrowed framebuffer) means the ruleset lands in the arena, not the heap.

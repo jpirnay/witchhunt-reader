@@ -323,6 +323,57 @@ TEST_F(ChapterJumpTest, EachPressGoesOnBeforeTheFileIsLoaded) {
   EXPECT_EQ(chapterShown(), kFirst + 1);
 }
 
+// Until the layout has the page jumped to, a sync has no place to send: the section stands on the page jumped from, or
+// on the chapter's first, and that one went to the server.
+TEST_F(ChapterJumpTest, ASyncHasNoPlaceBeforeTheLayoutComesToIt) {
+  const auto isKnown = [this] {
+    return target.placeKept(spine) || target.isOnBuiltPage(section ? section->activeBuildPageCount() : 0);
+  };
+  openAll();
+  EXPECT_TRUE(isKnown()) << "the page being read";
+  ASSERT_TRUE(press(true));
+  ASSERT_TRUE(press(true));
+  int slicesBefore = 0;
+  layOut([&] {
+    if (isKnown()) return true;
+    ++slicesBefore;
+    return false;
+  });
+  ASSERT_TRUE(section->hasActiveBuild()) << "fixture: more chapters follow";
+  EXPECT_GT(slicesBefore, 1);
+  const int page = section->currentPage;
+  ASSERT_LT(page, section->activeBuildPageCount());
+  const auto sent = section->activeBuildVisibleOffsetForPage(static_cast<uint16_t>(page));
+  layOut();
+  EXPECT_EQ(page, section->getPageForTocIndex(kFirst + 2));
+  ASSERT_TRUE(sent);
+  EXPECT_GT(*sent, 0u);
+  EXPECT_EQ(sent, section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page)));
+
+  // Nor before the layout begins, but for the chapter's start.
+  section.reset();
+  target = EpubNavigationTarget::makeTocIndex(kFirst + 2);
+  EXPECT_FALSE(isKnown());
+  target = EpubNavigationTarget::makeAnchor("c2");
+  EXPECT_FALSE(isKnown());
+  target = EpubNavigationTarget::makePage(4);
+  EXPECT_FALSE(isKnown());
+  target = EpubNavigationTarget::makePage(0);
+  EXPECT_TRUE(isKnown());
+}
+
+// Back into the chapter before, not laid out yet: its last page is its end, whatever number that will have.
+TEST_F(ChapterJumpTest, TheLastPageOfAChapterIsSyncedAsItsEnd) {
+  target = EpubNavigationTarget::makeLastPage();
+  const auto sent = target.placeKept(kAll);
+  const auto saved = target.placeToSave(kAll, nullptr);
+  ASSERT_TRUE(sent);
+  ASSERT_TRUE(saved);
+  EXPECT_EQ(sent->page, saved->page);
+  EXPECT_EQ(sent->pageCount, saved->pageCount);
+  EXPECT_EQ(sent->page, sent->pageCount - 1);
+}
+
 TEST_F(ChapterJumpTest, ThePressBackTakesTheOneOnBack) {
   openAll();
   ASSERT_TRUE(press(true));

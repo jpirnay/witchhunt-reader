@@ -895,7 +895,7 @@
       try {
         if (typeof JSZip === 'undefined') await loadScript('/js/jszip.min.js');
         const reader = await fontReader();
-        const { fonts, skipped } = await reader.extract(await JSZip.loadAsync(bytes));
+        const { fonts, skipped } = await reader.extract(await openEpub(bytes));
         const variable = fonts.filter((f) => f.variable);
         bookFamilies = reader.byFamily(fonts.filter((f) => !f.variable));
         list.replaceChildren(...bookFamilies.map((family, i) => {
