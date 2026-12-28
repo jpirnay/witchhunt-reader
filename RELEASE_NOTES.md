@@ -245,6 +245,9 @@ Read the upgrade notes at the end of this section before you update.
   the page in 1.88 s instead of 2.15.
 - **Waking up:** the BOOX Picco shows Home 0.3 s sooner after a tap of Power, the Murphy M3 almost 0.5 s and the EEGO A4
   0.2 s.
+- **Books with many small pictures** no longer slow down while the reader prepares their pages in the background
+  (#1465). Since 2.56, on FAT32 cards, it could write to the card dozens of times each time it looked for a picture. On
+  an X3, the sixth page of a test book now takes 2.7 s to prepare instead of 19.5.
 - **Traditional Chinese and other `.cpfont` fonts too large for the font area** no longer show "Loading font" for 10 s at
   every open.
 
@@ -410,6 +413,9 @@ Read the upgrade notes at the end of this section before you update.
 - **Phone hotspots on some mobile networks** let the reader through: every connection timed out there.
 - **WebDAV:** an upload sent in pieces left an empty book, a `+` in a name became a space, and a folder moved into itself
   was lost.
+- **A card without a partition table no longer looks empty after a restart** (X3, X4, T5 S3, EEGO A4 and Sticky, #1465).
+  It could, once the reader had added a file to a main folder that already held some hundred files. Few cards are set up
+  that way. We found this in a test on a computer; nobody has reported it.
 - **USB Transfer** (X3, X4): deleting a book takes its place and bookmarks along, as on the web page. A new book under
   the same name used to open where the old one had been left.
 - **USB Transfer lists every book on the card** (X3, X4, #1350). The list stopped at 500 books without saying so, and a
