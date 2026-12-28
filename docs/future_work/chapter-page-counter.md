@@ -1,7 +1,8 @@
 # The chapter page counter
 
-Status: open, planned for 2.61. Reported in #1463 (X4, 2.58). Found by reading the code at `6ce1bb41d`; not reproduced
-on a reader yet. Which of the cases below the reporter's book is in is not known.
+Status: open, planned for 2.61. Reported in #1463 (X4, 2.58). Found by reading the code at `6ce1bb41d`; cases A, C
+and D seen on an X3 with made-up books (2026-12-28, `23c066aa0`). Which of the cases below the reporter's book is in is
+not known.
 
 ## What one sees
 
@@ -43,6 +44,10 @@ order. The book itself is not needed, so nobody has to send one that is under co
 2. Find the entry of the chapter. Its link has a `#`: case C.
 3. Another entry names the same file: case D.
 
+The title in the status bar tells a book with few entries (case A) apart. With **Create fallback for invalid TOC** on,
+the default (`syntheticTocFallback`), its pages are titled "Section 10", "Section 11". With the chapter's own name on
+both pages, as in #1463, it is case C or D (E when the chapter has more than 256 files), or the setting is off.
+
 On a reader with a development build, `STATE` ([../serial-test-api.md](../serial-test-api.md)) gives `page=` for the
 file and `chapter_page=` for the chapter. In the second file of a chapter the two are the same number when the reader
 has given up. The log line `Chapter span: toc=...` is written only when it has not.
@@ -54,7 +59,8 @@ Each case can be done by itself. C first: it is the smallest, and the counter is
 - **C, the anchor.** Drop the condition when the entry is the only one of its file, which the two lines of case D
   already ask. Pages that stand before the anchor then count to the chapter. That agrees with the title: the status
   bar gives those pages the name of the file's first entry today (`Section::getTocIndexForPage()`,
-  `lib/Epub/Epub/Section.cpp:3946`).
+  `lib/Epub/Epub/Section.cpp:3946`). In seven books with such a chapter, 278 of 283 entries with an anchor lead to the
+  very top of their file.
 - **A, few entries.** Judge the chapter instead of the book: add the files up when the contents have more than one
   entry and the chapter has no more than a set number of files. The number is a decision. Books with a single entry
   for all their files stay as they are.
@@ -79,6 +85,9 @@ None of this is measured; the figures are read from the code.
   been opened again.
 
 ## To check on a reader
+
+Before the fix, on an X3: a chapter of four files went from 9/9 to 1/8 at the border of its first two files with an
+anchor in its entry, and from 9/33 to 10/33 without one.
 
 A book of case C on the X3: step over the border between two files of a chapter in both directions. The page number
 goes on, the total stays, and the `~` goes away once the next file is laid out. The same for a chapter that begins in
