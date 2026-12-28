@@ -6,13 +6,10 @@ User-facing changes only. Full commit history is in git log.
 
 <!-- To finish before the release: the date. -->
 
-**Text and Markdown files open in the same reader as EPUBs, a changed font or margin shows on the page at once, and
-books open faster, above all on the X3.** Reading Profiles give many books the same font, size and layout. Characters
-your font lacks are drawn from a second font, the X3 gets its thorough screen refresh back, Auto Turn keeps going on an
-X4 on battery, and an update that does not start gives way to the version before it.
+**Our biggest release yet: books open faster, your place and bookmarks are better protected, and EPUB, text and Markdown
+share one reader. X4 Pro, X4 Classic, Murphy M3, BOOX Picco and EEGO A4: one Full install brings the full speed.**
 
-Read the upgrade notes at the end of this section before you update. **Five devices need one Full install:** X4 Pro,
-X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
+Read the upgrade notes at the end of this section before you update.
 
 ### Reading Profiles
 
