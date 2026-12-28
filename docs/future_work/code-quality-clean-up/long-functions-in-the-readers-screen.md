@@ -11,8 +11,10 @@ Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after
 
 **Size and risk.** Many PRs that only move code. Medium risk.
 
-**When.** After the jumps and the page prepared ahead have one place each. Cutting earlier would spread the scattered
-state over more files.
+**When.** After [the page prepared
+ahead](../code-quality-faults/the-page-prepared-ahead-is-cleared-by-hand-in-ten-places.md) and [the
+jumps](../code-quality-faults/some-jumps-lead-to-the-wrong-chapter-or-leave-traces.md) have one place each. Cutting
+earlier would spread the scattered state over more files.
 
 **Next step.** First give each of these one owner: the frame buffer that is lent to a build (written out at eight
 places), the pair of chapter and page (eleven pairs compared by hand), and the choice of the refresh (four places). Then

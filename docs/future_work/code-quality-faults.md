@@ -7,6 +7,14 @@ On 2026-12-27 the code (`src/`, `lib/`, the web pages, the tests) was reviewed f
 The aim was duplicated, scattered and unused code; the faults here were found on the way. The clean-up itself is in
 [Code quality clean-up](code-quality-clean-up.md).
 
+**First after 2.60.** Three files here are the cause of faults in the reader's screen. They were taken for clean-up at
+first; since 2026-12-28 they stand here, by the owner's decision, and come before the clean-up, in this order:
+1. [The page prepared ahead is cleared by hand in ten
+   places](code-quality-faults/the-page-prepared-ahead-is-cleared-by-hand-in-ten-places.md)
+2. [Layout settings are put together twice](code-quality-faults/layout-settings-are-put-together-twice.md)
+3. [Some jumps lead to the wrong chapter or leave traces of the old
+   page](code-quality-faults/some-jumps-lead-to-the-wrong-chapter-or-leave-traces.md)
+
 **How sure they are.** Each was found by reading and looked up a second time in the code. None was reproduced on a
 reader, and it was not checked whether somebody reported one. So the first step of a fix is a failing host test or a try
 on a reader. How often a fault occurs is an estimate from the code.

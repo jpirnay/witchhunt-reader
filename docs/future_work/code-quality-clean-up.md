@@ -13,7 +13,8 @@ master `9888182fa`. Faults found on the way are in [Faults found in the code qua
 - Duplicated and scattered code sits in few places: the EPUB reader's screen, the chapter parser, the web server and
   `main.cpp`. Small helpers are written again in each library, because `lib/` cannot use what is in `src/`.
 - The costliest pattern is state that is cleared by hand in many places, each clearing its own part. It gave the worst
-  faults of the review, all in the reader's screen. Clean-up there prevents faults; elsewhere it mostly saves reading.
+  faults of the review, all in the reader's screen. The three places that caused them are therefore listed as faults,
+  not here: [Faults found in the code quality review](code-quality-faults.md). The rest mostly saves reading.
 - About 13,000 lines (4 %) could go, about 3,500 of them unused. This is an estimate.
 
 ## How to work on it
@@ -27,15 +28,17 @@ master `9888182fa`. Faults found on the way are in [Faults found in the code qua
 
 ## Order
 
+The three causes of faults in the reader's screen come before all of this, see [Faults found in the code quality
+review](code-quality-faults.md).
+
 1. Right after a release, while no PR on the layout is open: the version history in front of the section code, unused
    code, wrong comments and documents.
 2. The test cards' `close()`: the tests are the safety net for the rest.
-3. The places that gave faults: the page prepared ahead and the layout settings, then the jumps, the covers, the rows of
-   a book's settings, the receiving of files.
+3. The other places that gave faults: the covers, the rows of a book's settings, the receiving of files.
 4. What needs a new section version, together: HTML elements, the section file's header.
 5. The other items whenever somebody works in the file.
-6. Long functions last, and in the reader's screen only after step 3: cutting earlier spreads the scattered state over
-   more files.
+6. Long functions last, and in the reader's screen only after those three: cutting earlier spreads the scattered state
+   over more files.
 
 ## Counts to start from
 
