@@ -34,6 +34,22 @@ How often it happens: of 80 books looked at, 66 have a chapter of several files.
 case A in 29 (21 of these have a single entry for the whole book, where a count per file is the better one). Counted
 with a script from the contents lists, not with the reader's own parser.
 
+## Seen on an X3
+
+Five made-up books with the same text: 13 files, three chapters of four files each. Only the contents list differs. The
+status bar on the last page of a chapter's first file, and on the page after it:
+
+| Contents list | Last page of the first file | First page of the second |
+|---|---|---|
+| Plain links | Chapter 3, 9/33 | Chapter 3, 10/33 |
+| Chapters on a second level, plain links | Chapter 3, 9/33 | Chapter 3, 10/33 |
+| Case C, an anchor at the top of the file | Chapter 3, 9/9 | Chapter 3, 1/8 |
+| Case A, 3 of 13 files named | Section 10, 9/9 | Section 11, 1/8 |
+| Case A, **Create fallback for invalid TOC** off | Chapter 3, 9/9 | Chapter 3, 1/8 |
+| Case D, two entries for the first file | Part Two, 9/9 | Chapter 3, 1/8 |
+
+Cases B and E were not tried.
+
 ## Which case a book is in
 
 From the book's contents list (`toc.ncx`, or the nav file) and its `.opf` file, which lists the files in reading
@@ -46,7 +62,8 @@ order. The book itself is not needed, so nobody has to send one that is under co
 
 The title in the status bar tells a book with few entries (case A) apart. With **Create fallback for invalid TOC** on,
 the default (`syntheticTocFallback`), its pages are titled "Section 10", "Section 11". With the chapter's own name on
-both pages, as in #1463, it is case C or D (E when the chapter has more than 256 files), or the setting is off.
+both pages, as in #1463, it is case C (E when the chapter has more than 256 files), or the setting is off. In case D the
+name usually changes there as well, from the file's first entry to its last.
 
 On a reader with a development build, `STATE` ([../serial-test-api.md](../serial-test-api.md)) gives `page=` for the
 file and `chapter_page=` for the chapter. In the second file of a chapter the two are the same number when the reader
@@ -85,9 +102,6 @@ None of this is measured; the figures are read from the code.
   been opened again.
 
 ## To check on a reader
-
-Before the fix, on an X3: a chapter of four files went from 9/9 to 1/8 at the border of its first two files with an
-anchor in its entry, and from 9/33 to 10/33 without one.
 
 A book of case C on the X3: step over the border between two files of a chapter in both directions. The page number
 goes on, the total stays, and the `~` goes away once the next file is laid out. The same for a chapter that begins in
