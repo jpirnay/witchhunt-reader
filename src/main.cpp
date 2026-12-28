@@ -466,6 +466,8 @@ void restartToHomeAfterStorageHandoff() {
   globalReadingSessionTracker().end();
   armSilentReboot(SILENT_REBOOT_TARGET_HOME);
   LOG_DBG("MAIN", "Restart after storage handoff (target=home)");
+  // Held to the restart: Back can come while the screen that offers it is still being refreshed.
+  RenderLock lock;
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
   delay(50);
   // Give the shared USB PHY back to Serial/JTAG before resetting, or the host
@@ -2645,6 +2647,14 @@ void loop() {
     BleRadio::Scene bleScene;
     bleScene.exclusiveStorage = true;
     BleRadio::service(bleScene);
+    // A press set to Back is Back here too: the actions run further down, and a board without that key has a double
+    // press of Confirm set to it. Read from the settings in RAM; every other action is dropped.
+    ButtonEventManager::ButtonEvent press;
+    while (buttonEventManager.consumeEvent(press)) {
+      if (ButtonEventManager::configuredAction(press.button, press.type) == CrossPointSettings::BTN_BACK) {
+        mappedInputManager.injectLogicalPress(MappedInputManager::Button::Back);
+      }
+    }
     activityManager.loop();
     restPanelAfterRefresh();
     if (activityManager.preventAutoSleep()) {
