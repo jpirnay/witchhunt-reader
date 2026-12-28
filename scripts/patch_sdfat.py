@@ -38,6 +38,8 @@ Two more are ours (see their headers):
 
   0005  FatFile: a new folder's cluster is zeroed eight sectors a write from a
         zeroed block, not one sector a write through the cache.
+        And a folder that grows is not marked as changed: held open, its entry was
+        written again at every long name a lookup passed.
   0006  ExFatFile: the same for exFAT, whose 128 KB clusters made a new folder
         256 single-sector writes (X4 Pro: 298 and 636 ms for a first open's two).
 
@@ -139,7 +141,7 @@ PATCHES = (
         "0005-zero-new-folder-cluster-fat.patch",
         "src/FatLib/FatFile.cpp",
         "c1757a57ea134df2aab650d2db109b7d731f66cf309e5a070a9b50667c258948",
-        "02c9b68c7194010ee3f1036314bc2c10d06a1de0276daf67564203fc9c24f470",
+        "a819fb925dc7cac8cfdf8f1026cfee44fe2be47b6c034e34e605fbe846f75737",
     ),
     (
         "0006-zero-new-folder-cluster-exfat.patch",
