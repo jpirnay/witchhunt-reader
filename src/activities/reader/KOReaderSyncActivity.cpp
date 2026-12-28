@@ -154,13 +154,14 @@ bool KOReaderSyncActivity::calculateDocumentHash() {
   // A previous sync may have proved the server holds this book under the other method's id
   // (KOReader defaults to binary, we default to filename). That is a fact about the server,
   // so it outranks the local preference for both reads and writes.
-  const auto learned = KOReaderDocumentId::loadLearnedMatchMethod(epubPath);
+  std::optional<DocumentMatchMethod> learned;
+  const bool known = KOReaderDocumentId::loadLearnedMatchMethod(epubPath, learned);
   effectiveMatchMethod = learned.value_or(KOREADER_STORE.getMatchMethod());
   if (learned) {
     LOG_DBG("KOSync", "Using learned %s document id for this book", matchMethodName(effectiveMatchMethod));
   }
 
-  documentHash = hashForMethod(effectiveMatchMethod);
+  documentHash = known ? hashForMethod(effectiveMatchMethod) : std::string();
   if (documentHash.empty()) {
     {
       RenderLock lock(*this);
@@ -1105,6 +1106,11 @@ bool KOReaderSyncActivity::ensureRemotePositionMapped(const bool closeSessionBef
   }
   remotePosition =
       ProgressMapper::toCrossPoint(epub, koPos, currentSpineIndex, EpubProgressRecord::pagesCounted(totalPagesInSpine));
+  if (!remotePosition.isPlaced()) {
+    LOG_ERR("KOSync", "The record names no place in this book: no percentage, and '%s'", koPos.xpath.c_str());
+    releaseEpubForMapping();
+    return false;
+  }
   computeRemoteChapter();
   releaseEpubForMapping();
   hasRemoteProgress = true;

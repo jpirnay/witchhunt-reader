@@ -49,9 +49,11 @@ class KOReaderDocumentId {
    * and mtime, whereas this is a fact about the server. Re-downloading the same book must
    * not discard it.
    *
-   * @return the learned method, or nullopt when nothing has been learned for this book
+   * @param learned the learned method, or nullopt when nothing has been learned for this book
+   * @return false after a card error: something may have been learned, and a sync under the
+   *         configured method could go to the other id. No sync then.
    */
-  static std::optional<DocumentMatchMethod> loadLearnedMatchMethod(const std::string& filePath);
+  static bool loadLearnedMatchMethod(const std::string& filePath, std::optional<DocumentMatchMethod>& learned);
 
   /** Record the matching method a remote record was actually found under. */
   static void saveLearnedMatchMethod(const std::string& filePath, DocumentMatchMethod method);

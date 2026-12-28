@@ -16,7 +16,9 @@ namespace {
 
 // Reverse mapper: translate KOReader XPath to intra-spine progress.
 // Matching preference order is strict and deterministic:
-//   exact > exact-no-index > ancestor > ancestor-no-index.
+//   exact > named element > exact-no-index > ancestor > ancestor-no-index.
+// The named element is the one a /text()[N].M target is in, for when it has no such text here: KOReader may count its
+// text nodes otherwise. It is no exact match: the text can be far behind the start of a long element.
 // For /text()[N].M, N and M count crengine's DOM: N the text node as crengine keeps them, M the
 // codepoint in the text as crengine stores it, whitespace runs collapsed (rules R1-R5 in
 // ChapterXPathForwardMapper.cpp; StackState counts them for both mappers). M is converted back
@@ -27,13 +29,15 @@ enum class MatchTier : int {
   ANCESTOR_NO_IDX = 1,
   ANCESTOR = 2,
   EXACT_NO_IDX = 3,
-  EXACT = 4,
+  NAMED_ELEMENT = 4,
+  EXACT = 5,
 };
 
 struct ReverseState : StackState {
   int spineIndex;
   std::string targetNorm;
   std::string targetNoIndex;
+  std::string targetTag;  // of targetNorm's deepest element
 
   int targetTextNodeIndex = 0;
   int targetCharOffset = 0;
@@ -109,15 +113,11 @@ struct ReverseState : StackState {
     targetNorm = normalizeXPath(xpath);
     targetNoIndex = removeIndices(targetNorm);
 
-    // Detect /li[N] as the deepest segment of targetNorm. normalizeXPath has already
-    // stripped any /text() and /text()[N].M suffix and lower-cased the tag names, so
-    // a simple tail check is enough.
+    // normalizeXPath has already stripped any /text() and /text()[N].M suffix and lower-cased the tag names.
     const size_t lastSlash = targetNorm.rfind('/');
     if (lastSlash != std::string::npos) {
-      const std::string tail = targetNorm.substr(lastSlash + 1);
-      if (tail.size() >= 2 && tail.compare(0, 2, "li") == 0 && (tail.size() == 2 || tail[2] == '[')) {
-        targetEndsInLi = true;
-      }
+      targetTag = targetNorm.substr(lastSlash + 1, targetNorm.find('[', lastSlash) - lastSlash - 1);
+      targetEndsInLi = targetTag == "li";
     }
   }
 
@@ -128,6 +128,18 @@ struct ReverseState : StackState {
     if (!stack.empty() && stack.back().tag == "li") {
       liCount++;
     }
+    noteNamedElement();
+  }
+
+  // Noted at its start tag and not at its first text: that may all be in child elements, and then the element is not
+  // looked at again before its end tag.
+  void noteNamedElement() {
+    if (targetTextNodeIndex <= 0 || bestTier >= MatchTier::NAMED_ELEMENT || stack.empty() ||
+        stack.back().tag != targetTag) {
+      return;
+    }
+    const std::string xpath = normalizeXPath(currentXPath(spineIndex));
+    if (xpath == targetNorm) tryUpdate(MatchTier::NAMED_ELEMENT, pathDepth(xpath), "named-element", false);
   }
 
   void onEndElement() {
@@ -188,17 +200,9 @@ struct ReverseState : StackState {
     const std::string xpath = normalizeXPath(currentXPath(spineIndex));
     const int depth = pathDepth(xpath);
 
-    const bool targetIsTextSelector = targetTextNodeIndex > 0;
-
     if (xpath == targetNorm) {
-      // For /text()[N].M targets, the normalized parent element path is equal to
-      // targetNorm. Treat that as an ancestor-level anchor so text-node exact
-      // matching can still determine the real intra-node offset.
-      if (targetIsTextSelector) {
-        tryUpdate(MatchTier::ANCESTOR, depth, "text-parent", false);
-      } else {
-        tryUpdate(MatchTier::EXACT, depth, "exact", true);
-      }
+      // The element of a /text()[N].M target is noted at its start (noteNamedElement()).
+      if (targetTextNodeIndex <= 0) tryUpdate(MatchTier::EXACT, depth, "exact", true);
       return;
     }
     if (isAncestorPath(xpath, targetNorm)) {
@@ -287,7 +291,8 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
   // captured a count > 0. NO_IDX fallback tiers can match the wrong <li> sibling,
   // so restrict to tiers that imply we were inside the target element itself.
   if (outListItemIndex && state.targetEndsInLi && state.bestLiIndex > 0 &&
-      (state.bestTier == MatchTier::EXACT || state.bestTier == MatchTier::ANCESTOR) &&
+      (state.bestTier == MatchTier::EXACT || state.bestTier == MatchTier::NAMED_ELEMENT ||
+       state.bestTier == MatchTier::ANCESTOR) &&
       state.bestLiIndex <= UINT16_MAX) {
     *outListItemIndex = static_cast<uint16_t>(state.bestLiIndex);
   }

@@ -29,14 +29,6 @@ chosen action: the menu's result applies `applyBookReaderOverrides()`, whose `re
 - Next step: take the position from `navTarget` (as `launchKOReaderSync()` does since #540), or
   run position-reading actions before the relayout.
 
-## A sync right after a jump can send the chapter start
-
-`placeForSync()` (`EpubReaderSync.cpp`) sends the text of the reader's page while its chapter is being laid out. A
-target that names no text has none to send until the build has come to it: a link's or a table-of-contents entry's
-anchor, a share of the chapter (Go to %), a page turned to before it was laid out. The sync then sends page 0/0.
-
-- Next step: defer the sync until the build has come to the target.
-
 ## Front matter skipped after a first-open pull
 
 `EpubReaderActivity::onEnter()` skips the front matter on a book's first open (no `progress.bin`) after

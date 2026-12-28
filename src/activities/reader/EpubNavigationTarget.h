@@ -329,17 +329,24 @@ struct EpubNavigationTarget {
     }
   };
   // The place this target keeps while the chapter is laid out: the page and the count of the layout before, and the
-  // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter that share, as
-  // in the record. nullopt for a target that says none of these.
+  // text. A jump to a text (a bookmark, a search hit) has the text alone, one to a share of the chapter or to its last
+  // page that share, as in the record. nullopt for a target that says none of these.
   [[nodiscard]] std::optional<SyncPlace> placeKept(const int spineIndex) const {
     const std::optional<uint32_t> text = textKept(spineIndex);
+    constexpr int kParts = EpubProgressRecord::kShareParts;
+    if (kind == Kind::LastPage) return SyncPlace{kParts - 1, kParts};
     const std::optional<ProgressPpb> share = kind == Kind::Percent ? ProgressPpb(spineProgress) : fallbackShare;
     if (share && !text && kind != Kind::Page) {
-      constexpr int kParts = EpubProgressRecord::kShareParts;
       return SyncPlace{static_cast<int>(share->partOf(kParts)), kParts};
     }
     const bool counted = cachedPageCount > 0 && cachedSpineIdx == spineIndex;
     if (!counted && !text) return std::nullopt;
     return SyncPlace::of(kind == Kind::Page ? page : fallbackPage, counted ? cachedPageCount : 0, text);
+  }
+  // Whether the page this target names is there, with `builtPages` of the chapter laid out (0 before that begins): the
+  // chapter's start always is. Not for a link's or a contents entry's place, which is a page only once the build has
+  // come to it: until then the section is on page 0, or on the page jumped from.
+  [[nodiscard]] bool isOnBuiltPage(const int builtPages) const {
+    return kind == Kind::Page && (page <= 0 || page < builtPages);
   }
 };
