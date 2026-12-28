@@ -155,8 +155,9 @@ Renders the *next* logical page into the inactive framebuffer so a forward turn 
   plus half again the most a pass cost in the book (13 KB until one is measured), and while the page
   drawn last drew TrueType glyphs the store did not hold yet, at least the most a pass with such
   misses cost; an image page only once **every image replays from
-  its pixel cache**: `.1bit.pxc` always, plus `.bayer.pxc` wherever AA replays it (AA on and the
-  secondary buffer resident, the image lane's `warmGrayscale` rule). The image lane has usually
+  its pixel cache**: `.1bit.pxc` always (`.bw.pxc` under Images: Black & White), plus `.bayer.pxc`
+  wherever AA replays it (AA on and the secondary buffer resident, the image lane's `warmGrayscale`
+  rule). The image lane has usually
   written them pages ahead. The pass never decodes — that is seconds, unabortable, under the render
   lock. Image pages are not pre-rendered on a single-push panel (`supportsGrayFrame()`, T5S3): its
   capture rides the glyph blit and records no image greys. A refusal logs `PreRender skipped: ...`

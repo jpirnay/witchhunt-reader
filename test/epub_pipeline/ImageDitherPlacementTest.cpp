@@ -6,7 +6,8 @@
 // alone. These tests pin that it is shown as it was dithered: at the drawn size, one cached pixel to one screen pixel,
 // never rescaled after the dither; a tall image cut across pages draws each piece's own rows of the one dither; and the
 // gray planes leave such an image as drawn (an image in a table cell is drawn from the same 1-bit cache by the text
-// pass of the AA planes, and must add no gray).
+// pass of the AA planes, and must add no gray). And that the two settings keep a 1-bit cache each: the one under the
+// grays, and the one that is all of the picture.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -59,6 +60,7 @@ struct ImageDitherPlacementFixture : testing::Test {
     renderer.setOrientation(GfxRenderer::LandscapeCounterClockwise);
   }
   void TearDown() override {
+    ImageBlock::setOneBitRule(OneBitRule::UnderGrays);
     renderer.setRenderMode(GfxRenderer::BW);
     fs::remove_all(work);
   }
@@ -317,6 +319,57 @@ TEST_F(ImageDitherPlacementFixture, TheGrayPlanesLeaveTheOneBitImageAsDrawn) {
     grayFromDisplay += bitsSet();
   }
   EXPECT_GT(grayFromDisplay, 0) << "the test image has grays for Display's replay to draw";
+}
+
+// Images: Black & White dithers a picture into a cache of its own. The base under Display's grays is neither shown for
+// it nor written over, and is there again when the setting goes back.
+TEST_F(ImageDitherPlacementFixture, BlackAndWhiteKeepsItsPicturesApartFromTheBaseUnderTheGrays) {
+  for (const bool jpeg : {false, true}) {
+    SCOPED_TRACE(jpeg ? "JPEG" : "PNG");
+    fs::remove_all(work);
+    fs::create_directories(work);
+    ImageBlock::setOneBitRule(OneBitRule::UnderGrays);
+    ImageBlock image = jpeg ? jpegBlock() : block();
+    decodeBoth(image);
+    const fs::path base = image.bwCachePath();
+    ASSERT_EQ(base.filename().string(), "img.120x160.1bit.pxc");
+    {
+      // Marked, all white: a draw from it shows.
+      std::fstream mark(base, std::ios::binary | std::ios::in | std::ios::out);
+      mark.seekp(PixelCache::PXC_HEADER_BYTES);
+      const std::string white(static_cast<size_t>((kWidth + 3) / 4) * kHeight, '\xFF');
+      mark.write(white.data(), static_cast<std::streamsize>(white.size()));
+    }
+
+    ImageBlock::setOneBitRule(OneBitRule::BlackAndWhite);
+    EXPECT_NE(image.bwCachePath(), base.string());
+    EXPECT_FALSE(image.hasPixelCache()) << "the base is not this setting's picture";
+    fill(0xFF);
+    image.render(renderer, kX, kY, /*forceLoad=*/true, /*monochromeOutput=*/true);
+    EXPECT_TRUE(image.hasPixelCache());
+    const CachedImage own = read(image.bwCachePath());
+    ASSERT_EQ(own.height, kHeight);
+    int mismatches = 0;
+    int blacks = 0;
+    for (int row = 0; row < kHeight; ++row) {
+      for (int col = 0; col < kWidth; ++col) {
+        mismatches += black(kX + col, kY + row) != (own.at(col, row) == 0);
+        blacks += own.at(col, row) == 0;
+      }
+    }
+    EXPECT_EQ(mismatches, 0) << "drawn from its own cache";
+    EXPECT_GT(blacks, 0) << "and not from the marked one";
+
+    ImageBlock::setOneBitRule(OneBitRule::UnderGrays);
+    EXPECT_EQ(image.bwCachePath(), base.string());
+    const CachedImage after = read(base);
+    ASSERT_EQ(after.height, kHeight);
+    int touched = 0;
+    for (int row = 0; row < kHeight; ++row) {
+      for (int col = 0; col < kWidth; ++col) touched += after.at(col, row) != 3;
+    }
+    EXPECT_EQ(touched, 0) << "the base is as it was";
+  }
 }
 
 }  // namespace

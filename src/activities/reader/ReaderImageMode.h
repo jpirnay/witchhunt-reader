@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Epub/converters/OneBitRule.h>
+
 #include <cstdint>
 
 #include "CrossPointSettings.h"
@@ -11,7 +13,8 @@
 // draws every image from its 1-bit pixel cache, an Atkinson dither of the decoded grays made at the size the image is
 // drawn (ImageBlock::render, monochromeOutput). Under Display the gray pass then replays the image's 4-level cache over
 // that; under Black & White it does not, so the image stays as the B/W pass drew it and its page is a text page to
-// every gray-pass and refresh decision. Text keeps its anti-aliasing either way.
+// every gray-pass and refresh decision. Text keeps its anti-aliasing either way. The 1-bit cache it shows is its own
+// (oneBitRule).
 namespace ReaderImageMode {
 
 // The value a chapter is laid out with and its section cache keyed by. Black & White is laid out as Display, so
@@ -28,6 +31,12 @@ constexpr uint8_t forOutput(const uint8_t mode, const bool outputInverted) {
   return outputInverted && mode == CrossPointSettings::IMAGES_DISPLAY
              ? static_cast<uint8_t>(CrossPointSettings::IMAGES_DISPLAY_BW)
              : mode;
+}
+
+// What the 1-bit cache of the images is for, by the setting itself, not by forOutput(): Dark Mode shows Display's
+// images from the base under their grays, so switching it on and off decodes none of them a second time.
+constexpr OneBitRule oneBitRule(const uint8_t setting) {
+  return setting == CrossPointSettings::IMAGES_DISPLAY_BW ? OneBitRule::BlackAndWhite : OneBitRule::UnderGrays;
 }
 
 // Whether the gray pass replays the images' 4-level cache, and so whether that cache is worth decoding.

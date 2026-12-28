@@ -69,14 +69,14 @@ struct FlatGray {
   int disagree = 0;  // pixels the 4-level dither has black or white and the 1-bit rendition does not
 };
 
-FlatGray flatGray(const uint8_t gray, const bool underGrays) {
+FlatGray flatGray(const uint8_t gray, const OneBitRule rule) {
   Atkinson1BitDitherer ditherer(kSide);
   EXPECT_TRUE(ditherer.active());
   FlatGray out;
   int whites = 0;
   for (int y = 0; y < kSide; y++) {
     for (int x = 0; x < kSide; x++) {
-      const uint8_t base = dither1Bit(ditherer, underGrays, gray, x, x, y);
+      const uint8_t base = dither1Bit(ditherer, rule, gray, x, x, y);
       const uint8_t level = applyBayerDither4Level(gray, x, y);
       EXPECT_TRUE(base == 0 || base == 3);
       whites += base == 3;
@@ -97,8 +97,8 @@ TEST(Dither1Bit, TakesTheBlacksAndWhitesOverAndKeepsTheBrightness) {
   int disagreeAlone = 0;
   for (int gray = 0; gray < 256; gray++) {
     SCOPED_TRACE(gray);
-    const FlatGray alone = flatGray(static_cast<uint8_t>(gray), false);
-    const FlatGray under = flatGray(static_cast<uint8_t>(gray), true);
+    const FlatGray alone = flatGray(static_cast<uint8_t>(gray), OneBitRule::Itself);
+    const FlatGray under = flatGray(static_cast<uint8_t>(gray), OneBitRule::UnderGrays);
     disagreeAlone += alone.disagree;
     EXPECT_EQ(0, under.disagree);
     EXPECT_LE(std::abs(under.mean - alone.mean), 8);
