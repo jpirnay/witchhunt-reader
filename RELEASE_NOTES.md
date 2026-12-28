@@ -263,8 +263,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A long printed page label**, such as a whole sentence, ends in "…" (#1403). It ran over the title, the clock and the
   battery in the status bar.
 - **The page under a sleep picture keeps its text size** (**Sleep Screen: Page overlay**, #1450). With **Normalize font
-  size** on, a book whose text is not at 100 % was laid out once more on the way to sleep, and stood there smaller or
-  larger than you read it.
+  size** on, a book whose text is not at 100 % was laid out once more when the reader went to sleep outside the book, for
+  example on Home, and stood there smaller or larger than you read it.
 - **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
   light brighter than asked.
 - **BOOX Picco:** the reading light no longer flashes at start with its slide switch off.
