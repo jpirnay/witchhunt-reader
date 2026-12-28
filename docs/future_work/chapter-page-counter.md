@@ -1,8 +1,8 @@
 # The chapter page counter
 
 Status: open, planned for 2.61. Reported in #1463 (X4, 2.58). Found by reading the code at `6ce1bb41d`; cases A, C
-and D seen on an X3 with made-up books (2026-12-28, `23c066aa0`). Which of the cases below the reporter's book is in is
-not known.
+and D seen on an X3 with made-up books (2026-12-28, `23c066aa0`). Case C fits the report best. Case D would need a
+second entry for the first file of the chapter itself. The reporter's contents list, asked for in the issue, will tell.
 
 ## What one sees
 
@@ -62,8 +62,9 @@ order. The book itself is not needed, so nobody has to send one that is under co
 
 The title in the status bar tells a book with few entries (case A) apart. With **Create fallback for invalid TOC** on,
 the default (`syntheticTocFallback`), its pages are titled "Section 10", "Section 11". With the chapter's own name on
-both pages, as in #1463, it is case C (E when the chapter has more than 256 files), or the setting is off. In case D the
-name usually changes there as well, from the file's first entry to its last.
+both pages it is case C (E when the chapter has more than 256 files), or the setting is off. In case D the name usually
+changes there as well, from the file's first entry to its last, but only since `bee63f949`: 2.58, the version in #1463,
+keeps the first entry's name on both pages.
 
 On a reader with a development build, `STATE` ([../serial-test-api.md](../serial-test-api.md)) gives `page=` for the
 file and `chapter_page=` for the chapter. In the second file of a chapter the two are the same number when the reader
