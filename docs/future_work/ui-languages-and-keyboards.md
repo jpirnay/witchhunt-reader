@@ -61,6 +61,26 @@ the list of those keys for that. Do not put the list into `lib/I18n/legacy/`: `l
 **Considered.** A wider offset takes 2 KB more for the table. Offsets in steps of two bytes need padded texts. Both
 change the same formats and gain nothing over 0xFFFF at the size that fits one map page.
 
+**Packing the letters was considered too** (asked by the owner on 2026-12-28): Greek, Cyrillic, Arabic and Hebrew
+letters take two bytes in UTF-8, Chinese and Japanese ones three. Bytes of text, the closing NULs included, measured
+over the 2.60 texts:
+
+| | UTF-8, as now | 12 bits a character | 1 byte a character, with a table per language |
+|---|---|---|---|
+| Greek | 30,490 | 26,372 | 17,292 |
+| Arabic | 30,523 | 26,610 | 17,394 |
+| Japanese | 25,152 | 15,571 | 13,064 |
+| Traditional Chinese | 17,743 | 11,807 | 11,034 |
+| German | 21,039 | 31,753 | 20,721 |
+
+(In the last column a character past the 120 most used takes two bytes, and the table is counted.) So one byte with a
+table would be the better packing. It saves no space that is short, though: on the card the packs are deflated, 13 to 15
+KB in every language, and in flash the slot takes as many map pages as before, one, or two with the CJK faces. Korean
+alone could get from two to one: its slot takes 68 KB, and the texts would shrink by 9. What it costs: `I18n::get()`
+hands out a pointer into the mapped flash, and a packed text has to be unpacked into memory first, for all of the more
+than 900 places that call `tr()`, with a rule for how long it stays there. Worth another look only if a language comes
+near 60,000 bytes.
+
 **What 2.60 did instead, and what to take back.** The 31 texts only the Boot Diagnostics screen shows (`STR_DIAG_*`
 without `STR_DIAG_BOARD_PROFILE`) are out of the seven languages above, about 1.1 KB each: a key a language lacks reads
 as English. No release or dev build has that screen (`ENABLE_BOOT_DIAGNOSTICS_SCREEN`, `src/DiagnosticScreens.h`), so
