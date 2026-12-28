@@ -15,8 +15,9 @@
 // dirIndex() is the index of the entry's short entry in its folder, the same for both handles. A model that gave the
 // long name to an alias-opened handle hid a real hole in the path guard (it read "CROSSP~1" back and let it pass).
 //
-// A file's reads can be made to fail from an offset on (failReadsFrom()), as a card read error does, and an open, a
-// folder walk or a removal can be made to fail (failOpen(), failListing(), failRemove()).
+// A file's reads can be made to fail from an offset on (failReadsFrom()), as a card read error does, and its writes
+// (failWritesFrom()), as a full card does; an open, a close, a folder walk or a removal can be made to fail
+// (failOpen(), failClose(), failListing(), failRemove()).
 
 #include <WString.h>
 
@@ -75,12 +76,14 @@ class HalFile {
       std::fprintf(stderr, "HalFile::close() on a handle that was never opened: this aborts on device\n");
       std::abort();
     }
+    const bool wasOpen = open_;
     open_ = false;
-    return true;
+    return !wasOpen || closes();
   }
 
  private:
   friend class HalStorage;
+  bool closes() const;
   std::string key_;  // the entry, by HalStorage::key; empty when nothing was opened
   std::string sfn_;  // the alias it was opened by; empty when opened by its long name or from a folder walk
   bool open_ = false;
@@ -158,6 +161,10 @@ class HalStorage {
     failedLookUps.insert(key(path));
     failOpen(path);
   }
+  // The file at `path`, now or once there is one, takes no byte at `offset` or after it.
+  void failWritesFrom(const std::string& path, const size_t offset) { failedWrites[key(path)] = offset; }
+  // The card gives an error when the file at `path` is closed, now or once there is one.
+  void failClose(const std::string& path) { failedCloses.insert(key(path)); }
   // The entry at `path` cannot be renamed, now or once there is one.
   void failRename(const std::string& path) { failedRenames.insert(key(path)); }
   // Everything the card refused works from here on.
@@ -167,6 +174,8 @@ class HalStorage {
     failedLookUps.clear();
     failedRemoves.clear();
     failedRenames.clear();
+    failedWrites.clear();
+    failedCloses.clear();
   }
   // The folder's walk finds nothing more from its entry `from` on (0: the first).
   void failListing(const std::string& path, const size_t from = 0) { failedListings[key(path)] = from; }
@@ -346,6 +355,8 @@ class HalStorage {
   std::set<std::string> failedOpens;             // folded paths whose open() fails
   std::set<std::string> failedRemoves;           // keys of files that remove() leaves there
   std::set<std::string> failedRenames;           // keys of entries that rename() leaves where they are
+  std::map<std::string, size_t> failedWrites;    // keys of files, and the offset from which they take no bytes
+  std::set<std::string> failedCloses;            // keys of files whose close() fails
   std::map<std::string, size_t> failedListings;  // keys of folders, and the entry whose openNextFile() finds nothing
 
  private:
@@ -412,9 +423,16 @@ inline int HalFile::read(void* buffer, const size_t bytes) {
 }
 inline size_t HalFile::write(const uint8_t* buffer, const size_t bytes) {
   if (!open_ || isDirectory()) return 0;
-  Storage.entries.at(key_).content.append(reinterpret_cast<const char*>(buffer), bytes);
-  return bytes;
+  std::string& content = Storage.entries.at(key_).content;
+  const auto full = Storage.failedWrites.find(key_);
+  size_t taken = bytes;
+  if (full != Storage.failedWrites.end()) {
+    taken = std::min(bytes, full->second - std::min(full->second, content.size()));
+  }
+  content.append(reinterpret_cast<const char*>(buffer), taken);
+  return taken;
 }
+inline bool HalFile::closes() const { return Storage.failedCloses.count(key_) == 0; }
 inline size_t HalFile::getName(char* name, const size_t len) const {
   const std::string real = key_ == "/" ? "/" : !sfn_.empty() ? sfn_ : Storage.entries.at(key_).name;
   if (!open_ || real.size() + 1 > len) {

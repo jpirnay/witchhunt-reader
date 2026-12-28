@@ -185,8 +185,8 @@ bool SerialTransferDevice::fileWrite(const uint8_t* data, size_t len) {
   return true;
 }
 
-void SerialTransferDevice::fileEnd(bool keep) {
-  if (!uploadOpen_) return;
+bool SerialTransferDevice::fileEnd(bool keep) {
+  if (!uploadOpen_) return false;
   bool ok = keep;
   if (keep) ok = flushCoalesceBuffer();
   // close() writes the last cached sector and the directory entry: a failure there leaves the
@@ -217,6 +217,7 @@ void SerialTransferDevice::fileEnd(bool keep) {
     Storage.remove(partPath.c_str());
     emitStatus("Upload failed: '%s'", uploadName_.c_str());
   }
+  return ok;
 }
 
 bool SerialTransferDevice::fileReadBegin(const std::string& path, uint32_t& outSize) {

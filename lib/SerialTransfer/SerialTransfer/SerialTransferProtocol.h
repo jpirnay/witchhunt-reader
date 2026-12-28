@@ -16,7 +16,8 @@
 //   <u16>/<u32> are little-endian. Text replies are '\n'-terminated ASCII.
 //   Upload: device replies "READY", streams data in 2048-byte chunks, ACKs each
 //   chunk with byte 0x06, then reads a trailing <u32 crc32> and replies
-//   "OK"/"ERR:...". CRC32 is zlib/IEEE (poly 0xEDB88320).
+//   "OK"/"ERR:...". CRC32 is zlib/IEEE (poly 0xEDB88320). "OK" means the file is on the card: "ERR:io" can still come
+//   here, after every chunk had its ACK, when the card refuses the last bytes or the file cannot take its place.
 //   Download   = CMND opcode 'T' + <u16 pathLen> + path. Device replies "READY"
 //   then <u32 size> + data in 2048-byte chunks (host 0x06-ACKs each, flow
 //   control) + <u32 crc32>, or "ERR:...". (ACK-paced unlike MicroReader's 'T',
@@ -87,8 +88,9 @@ class SerialTransferHost {
   virtual bool fileBegin(const std::string& path) = 0;
   // Append a chunk to the in-progress file. Returns false on write failure.
   virtual bool fileWrite(const uint8_t* data, size_t len) = 0;
-  // Finish the file. If `keep` is false the (partial) file must be removed.
-  virtual void fileEnd(bool keep) = 0;
+  // Finish the file. If `keep` is false the (partial) file must be removed. True only when the whole file is on the
+  // card under its name: the host may delete its own copy on the answer.
+  virtual bool fileEnd(bool keep) = 0;
 
   // --- File source for downloads (CMND 'T') ---
   // Open `path` for reading. Returns false if it can't be opened; on success
