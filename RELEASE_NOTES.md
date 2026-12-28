@@ -412,8 +412,9 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   book with a very long file name stood in it without a name.
 - **USB Transfer says when a book was not saved** (X3, X4, #1451). If the card was full at the very end of the transfer,
   the computer was told that all went well, but the book was not on the reader.
-- **The USB Drive screen can be left at the first press** (#1452). While it waited for a computer, Back, Exit and the
-  swipe to Home mostly did nothing; it closed by itself after five minutes.
+- **The USB Drive screen can be left at the first press** (#1452, #1458). While it waited for a computer, Back, Exit and
+  the swipe to Home mostly did nothing; it closed by itself after five minutes. A tap on **« Back** and a double press of
+  Confirm did nothing at all.
 - **A KOReader sync server that answers with a long web page** no longer restarts the X3 and X4 (#1341). A wrong server
   address could do that at every sync; the reader now asks you to check it.
 - **A reader on the cable answers again after the computer was on standby** (#1308). Flashing and USB Transfer found it
