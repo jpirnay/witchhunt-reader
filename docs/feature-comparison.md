@@ -34,10 +34,10 @@ turns pages with anti-aliasing faster; without anti-aliasing the two turn pages 
 BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
 **CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, bold table headings, a font of your choice in the menus, guide lines under the text, file rename and
-multi-delete on the device, 34 interface languages, and somewhat more free memory on the X3. It runs on seven
-boards Witch Reader does not support (M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare
-ESP32-S3-ePaper-3.97 and OnePage Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
+character spacing, bold table headings, a font of your choice in the menus, guide lines under the text, file rename
+and multi-delete on the device, and 34 interface languages. It runs on seven boards Witch Reader does not support
+(M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare ESP32-S3-ePaper-3.97 and OnePage
+Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
@@ -194,7 +194,13 @@ information screen, settings grouped in categories.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Large folders | ✅ indexed on the SD card, bounded RAM | ❌ every name held in RAM |
+| A book's style rules | ✅ on the SD card, 8 bytes a rule in memory | ⚠️ all in memory, by its limits up to about 70 KB |
+| A stylesheet of more than 128 KB | ✅ read after the book's others | ❌ left out |
 | TrueType and OpenType fonts on the X3 and X4 (no PSRAM) | ✅ including shaping for Arabic, Indic and Burmese | ⚠️ `.cpfont` only |
+
+**Both have:** tables laid out row by row, so that the number of rows does not count; room for 1,500 style rules per
+book. The rows on style rules and stylesheets were read in the code on 2026-12-28 (Witch Reader `1aec68062`,
+CrossPoint develop `82bb8a3cb`).
 
 ## Boards
 
@@ -297,10 +303,11 @@ books was not measured.
   needed 1.02 s.
 - **Where Witch Reader is ahead.** Every page turn with AA, and every way to open a chapter. A new installation has AA on
   in both: a page turn then takes 0.99 s in Witch Reader (Fast) and 1.48 s in CrossPoint.
-- **Memory.** CrossPoint has somewhat more free at rest, but less than the heap figures alone suggest. Witch Reader keeps
-  a second framebuffer of 51 KB next to the heap and lends it out, for example to lay out a chapter; with it, 101–116 KB
-  are at hand against 138 KB. A lent block does not go through the heap, so it stays in one piece. CrossPoint has one
-  framebuffer and takes all its work space from the heap, also a copy of the page when a menu opens over it.
+- **Memory.** CrossPoint has more heap free at rest, also with the second framebuffer counted that Witch Reader lends out
+  as work space (51 KB, for example to lay out a chapter). That alone does not say which books open: what counts is what
+  the memory is needed for. Witch Reader uses it to draw the next page and lay out the next chapter ahead, and for
+  TrueType and a book's own fonts, none of which CrossPoint does on the X3. Folder lists, style rules and picture sizes
+  stay on the card and are read in parts ([Memory](#memory)).
 - Both show the first page while the rest of the chapter is being laid out. Every 15th page turn is a full refresh,
   2.6 s without AA in both.
 
@@ -406,9 +413,10 @@ On the X4 Witch Reader turns pages faster in every mode, shows the page of a cha
 sooner, and turns into the next chapter as fast. CrossPoint reopens a chapter a little sooner, and after an open
 without a cache it completes the page with its AA about 2 s sooner: it adds the AA once part of the chapter is laid
 out, Witch Reader in the build measured once the whole chapter is (since #823 a borrowed build's page gets it during
-the build; not measured on the X4). At rest CrossPoint has more free: 150 KB of heap
-against 80 KB, or 127 KB with the second framebuffer Witch Reader lends out. At the lowest point Witch Reader had 5 KB
-more, without counting that framebuffer.
+the build; not measured on the X4). At rest CrossPoint has more free: 150 KB of heap against 80 KB, or 127 KB with the
+second framebuffer Witch Reader lends out. For every page with AA CrossPoint takes another 48 KB from the heap on this
+board and gives them back afterwards (read in the code). At the lowest point Witch Reader had 5 KB more, without
+counting that framebuffer.
 
 **X4 Pro**
 
