@@ -5,6 +5,7 @@ add_executable(GifDecoderTest
   ${REPO_ROOT}/lib/Epub/Epub/converters/GifToFramebufferConverter.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ImageToFramebufferDecoder.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
+  ${REPO_ROOT}/lib/GfxRenderer/BitmapHelpers.cpp
 )
 
 target_include_directories(GifDecoderTest PRIVATE

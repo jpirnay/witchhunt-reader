@@ -176,12 +176,14 @@ std::string sizedPath(const std::string& imagePath, const int width, const int h
 }
 
 // BW-plane cache: 1-bit Atkinson, only values 0/3, one for each use the reader has for it (OneBitRule): the base under
-// the gray passes, and all of the picture under Images: Black & White.
+// the gray passes, and all of the picture under Images: Black & White. A GIF's base has a name of its own: up to 2.60
+// its .1bit.pxc held the 4-level dither, whose grays the B/W pass draws black.
 // Deliberately NOT keyed by the tone filter: tone mapping is applied only to the
 // grayscale variant (see ImageBlock::render), so these pixels are identical whatever
 // the filter is set to. Keying them too would fork every BW cache on SD for nothing.
 std::string getBwCachePath(const std::string& imagePath, const int width, const int height, const OneBitRule rule) {
-  return sizedPath(imagePath, width, height, rule == OneBitRule::BlackAndWhite ? ".bw.pxc" : ".1bit.pxc");
+  if (rule == OneBitRule::BlackAndWhite) return sizedPath(imagePath, width, height, ".bw.pxc");
+  return sizedPath(imagePath, width, height, FsHelpers::hasGifExtension(imagePath) ? ".mono.pxc" : ".1bit.pxc");
 }
 
 // Grayscale cache: 4-level Bayer (0–3), replayed in GRAYSCALE_LSB/MSB passes when AA is on.
