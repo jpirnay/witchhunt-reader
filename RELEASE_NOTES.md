@@ -58,6 +58,11 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   code take in the words of a table too.
 - **A table cell keeps the lines the book gives it** (#1439). An address of three lines came out as one sentence. Hidden
   text no longer makes its column wider.
+- **A chapter no longer ends at a table** whose rows the book keeps apart with line feeds (`white-space: pre` and its
+  like), with text or with a second caption (#1455). Where a page ended behind such a row, the rest of the chapter was
+  missing or the chapter lost the book's styles: for good on the readers with a large memory, while the X3 and X4 laid
+  it out whole at a second try. Such text now stands between its two rows, not above them, and the line feeds no longer
+  leave gaps and empty pages between its rows.
 - **A link, a note or a contents entry opens the page its text stands on** (#1443). Where that text began a new page, in
   tables, and after many marks in one place, it opened the page before.
 - **A picture that is a link** can be tapped on its own page (#1443). Its link was often on the next page's list instead.
@@ -124,6 +129,13 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the
   place you are at, and one that is cancelled or fails no longer moves you (#1328, #1429). While the chapter was still
   being laid out, the page number of the old layout was sent and saved.
+- **A KOReader sync right after a jump** to a chapter, a link or a printed page waits until the reader knows the page
+  (#1448). It could send the start of the chapter; in a book that is one large file, many chapters back. If you close
+  the book or the reader goes to sleep first, the place goes out with the next sync.
+- **A place from another device** could open at the first paragraph of the chapter instead of its own, in books whose
+  paragraphs are in a block of their own (many Calibre books, #1448).
+- **A card error, or a server's answer without a percentage,** no longer makes a sync send or open a wrong place; the sync
+  fails with a message instead (#1448).
 - **A KOReader sync keeps the place you went back to** (#1347). With **Use furthest**, the reader's own older upload threw
   you forward again. A place from another device that is further on still wins.
 - **A synced place that is only a percentage**, as a web reader or a Kobo sends it, opens at that share of the chapter
@@ -152,6 +164,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A chapter that ends early says why** (#1432): little memory, an error in the book, or more than 10,000 pages. If it is
   the book's last chapter and its text goes on, the book is no longer taken for finished at the cut: the status bar
   stops at 99 %, and the finished-book screen does not come.
+- **A book is no longer marked as read when its last chapter could not be opened** (#1453). If the reader said "Not
+  enough memory" or "SD card error" there, Next took the book for finished, and your place was lost.
+- **Your place is kept when a chapter does not fit into the memory** (#1453). On the X3 and X4 the reader could restart
+  to free memory and then open the book at the start of that chapter.
 - **A read that the card fails once no longer leaves a gap in a book** (#1420, #1423). A picture, the cover, the styles or
   a chapter's name was then missing for good, and a copy-protected book could show scrambled text.
 - **A card error in the list of a book's pictures** no longer hangs the reader (#1437). It did so again each time the
@@ -184,6 +200,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **Note texts in the page** (**Inline Footnote Previews**) come back when the card or the memory failed while the chapter
   was laid out (#1418). It kept its bare markers for good.
 - **XTC books list all their chapters** (#1389). The list and Next Section ended at the 200th.
+- **XTC books: Next Page and Skip 10 Pages Forward, given to a key or a gesture, reach the end of the book** (#1454), so
+  that it can be marked as finished. They stopped at the last page.
 - **Go to printed page works in EPUB 2 books too** (#1380), and the status bar shows their printed page numbers. Both
   came from EPUB 3 books only.
 - **A printed page's number stands on the page where that page begins** (#1428). It could stand one page early, and **Go
@@ -303,10 +321,18 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   you keep the one you had. **Sequential** starts once from the first picture after the update.
 - **The book's details on the sleep screen** stand in their white, gray or black band on PNG pictures too (#1405). Black
   text lay straight on the picture and could not be read on dark parts.
+- **A new cover shows on the sleep screen too** (#1452). After a cover was replaced or removed in the File Manager, the
+  sleep screen kept the old one.
+- **A cover with extra bytes at its end, or one that is cut short,** no longer keeps Home and the Library's Covers view
+  busy (#1452). It and the covers behind it never appeared, and the battery drained while the screen stood open. The
+  first kind is shown now; a book with a cut one has no cover picture.
 - **"Connecting to saved Wi-Fi" no longer stays in the sleep picture** or on the page after waking (#1408), when a plugin
   uses Wi-Fi as the reader goes to sleep.
 - **The statistics say when the card failed** (#1422) instead of "no data", which looked as if your reading times were
   gone. **Download backup** breaks off then (#1438); it saved a file with gaps that looked complete.
+- **Weather keeps the last forecast when a new one cannot be fetched** (#1454) and says why in the bottom line. An error
+  page took its place.
+- **Holding Confirm while the keyboard's cursor is being moved** no longer changes the text, or clears it (#1454).
 - **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
   long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
   its name stands below it. Held sideways, a question on the Murphy could lose its last answer.
@@ -350,6 +376,14 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   to `Book.epub.old`, take `.bak` off the name of the original beside it, and optimize that one again: your place and your
   bookmarks stay. Deleting the book would delete them too. If you optimized it while uploading, the original is on your
   computer.
+- **Optimize no longer breaks a book that holds a second package file** (#1447), for example one in two versions or one
+  packed on a Mac. Such a book may not open any more: optimize its original again, as above.
+- **Optimize keeps every picture of a drawing that holds more than one** (#1447). Only the first was left on the page.
+  It also keeps a second picture or text on a cover page.
+- **Books packed by some Windows programs**, with backslashes in their file names or in the addresses of their pictures,
+  keep their pictures when they are optimized, and their details and fonts are found (#1447).
+- **Retry after a dropped folder went up only in part** puts each file into its own subfolder, not all of them into the
+  folder on screen (#1447). The other failed files stay listed after the retry of one.
 - **An upload never replaces a file without asking** (#1395). When the reader could not list the folder, the web page sent
   the file over the one on the card.
 - **A list of files that breaks off** is reported as an error, on the web page and over WebDAV (#1395). It looked complete,
@@ -366,6 +400,7 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   with catalogs whose first page the reader had not kept from an earlier visit.
 - **Catalogs with long lists open whole** (#1378), such as the author list of calibre-web. They ended after 2,000
   entries and, by calculation, could restart the X3 and X4. **Back** ends a page that is still loading.
+- **Search in catalogs that ask for a login on every page** (#1454). It was missing there.
 - **Borrowing a library book again** keeps the earlier loan until the new one is unlocked (#1361). After a wrong or
   cancelled passphrase, no loan was left that opened.
 - **Phone hotspots on some mobile networks** let the reader through: every connection timed out there.
@@ -375,6 +410,10 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
   the same name used to open where the old one had been left.
 - **USB Transfer lists every book on the card** (X3, X4, #1350). The list stopped at 500 books without saying so, and a
   book with a very long file name stood in it without a name.
+- **USB Transfer says when a book was not saved** (X3, X4, #1451). If the card was full at the very end of the transfer,
+  the computer was told that all went well, but the book was not on the reader.
+- **The USB Drive screen can be left at the first press** (#1452). While it waited for a computer, Back, Exit and the
+  swipe to Home mostly did nothing; it closed by itself after five minutes.
 - **A KOReader sync server that answers with a long web page** no longer restarts the X3 and X4 (#1341). A wrong server
   address could do that at every sync; the reader now asks you to check it.
 - **A reader on the cable answers again after the computer was on standby** (#1308). Flashing and USB Transfer found it
@@ -382,6 +421,8 @@ X4 Classic, Murphy M3, BOOX Picco and EEGO A4.
 - **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`. If the power fails in the middle of it,
   the file has its old name back at the next start (#1307).
 - **A wrong Wi-Fi password** says "Authentication failed", and on touch boards a tap on **[abc]** shows what you typed.
+- **The login page of an open network is offered** (#1454), as in a hotel. The reader looked for one only after a typed
+  password. Joining such a network takes longer when it has no internet, for example a hotspot used for File Transfer.
 - **Wi-Fi:** the reader says when no ninth network fits instead of asking to save it and keeping nothing (#1389). After
   a failed join with a saved password, Back returns to the list (#1367).
 - **Sync Time:** Retry works after a failure (#1367).
