@@ -2,6 +2,7 @@
 
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstring>
@@ -93,6 +94,17 @@ static int findEntry(const Entry* entries, uint8_t count, const char* familyName
     if (entries[i].pointSize == pointSize && strncmp(entries[i].familyName, familyName, 31) == 0) return i;
   }
   return -1;
+}
+
+// The one entry, read from the area: the table's 768 bytes are off the stack again when this returns.
+static bool readEntry(const NorFlash* area, const char* familyName, const uint8_t pointSize, Entry& out) {
+  Entry entries[MAX_ENTRIES];
+  uint8_t count = 0;
+  if (!readIndex(area, entries, count)) return false;
+  const int idx = findEntry(entries, count, familyName, pointSize);
+  if (idx < 0) return false;
+  out = entries[idx];
+  return true;
 }
 
 // --- Write API ---
@@ -339,10 +351,46 @@ bool hasValidIndex() {
 bool hasEntry(const char* familyName, uint8_t pointSize) {
   const NorFlash* const area = findArea();
   if (!area) return false;
-  Entry entries[MAX_ENTRIES];
-  uint8_t count = 0;
-  if (!readIndex(area, entries, count)) return false;
-  return findEntry(entries, count, familyName, pointSize) >= 0;
+  Entry entry;
+  return readEntry(area, familyName, pointSize, entry);
+}
+
+bool holdsCopyOf(const char* familyName, const uint8_t pointSize, const char* sdPath) {
+  static constexpr uint32_t PIECES = 8;
+  static constexpr uint32_t PIECE_BYTES = 512;
+
+  const NorFlash* const area = findArea();
+  if (!area) return false;
+  Entry entry;
+  if (!readEntry(area, familyName, pointSize, entry)) return false;
+
+  HalFile file;
+  if (!Storage.openFileForRead("FFP", sdPath, file) || !file) return true;
+  const size_t fileSize = file.fileSize();
+  if (fileSize == 0) return true;
+  if (fileSize != entry.dataSize) {
+    LOG_INF("FFP", "%s@%u: the card's file has %u B, its copy %u B", familyName, pointSize,
+            static_cast<unsigned>(fileSize), static_cast<unsigned>(entry.dataSize));
+    return false;
+  }
+
+  const auto onCard = makeUniqueNoThrow<uint8_t[]>(2 * PIECE_BYTES);
+  if (!onCard) return true;
+  uint8_t* const inFlash = onCard.get() + PIECE_BYTES;
+  const uint32_t length = std::min(PIECE_BYTES, entry.dataSize);
+  const uint32_t lastPiece = entry.dataSize - length;
+  for (uint32_t piece = 0; piece < PIECES; ++piece) {
+    const uint32_t at = static_cast<uint32_t>(static_cast<uint64_t>(lastPiece) * piece / (PIECES - 1));
+    if (!file.seekSet(at) || file.read(onCard.get(), length) != static_cast<int>(length)) return true;
+    if (!area->read(entry.dataOffset + at, inFlash, length)) return true;
+    if (memcmp(onCard.get(), inFlash, length) != 0) {
+      LOG_INF("FFP", "%s@%u: the card's file differs from its copy near %u", familyName, pointSize,
+              static_cast<unsigned>(at));
+      return false;
+    }
+    if (lastPiece == 0) break;
+  }
+  return true;
 }
 
 bool hasFamilyComplete(const char* familyName, const uint8_t* sizes, uint8_t sizeCount) {

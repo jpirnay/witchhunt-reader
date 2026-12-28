@@ -38,6 +38,7 @@
 #include <cstring>
 #include <optional>
 
+#include "AttachmentHeader.h"
 #include "BookCacheReset.h"
 #include "BookRelocation.h"
 #include "BootDiagnostics.h"
@@ -1522,14 +1523,8 @@ void CrossPointWebServer::handleDownload() const {
     contentType = "application/epub+zip";
   }
 
-  char nameBuf[128] = {0};
-  String filename = "download";
-  if (file.getName(nameBuf, sizeof(nameBuf))) {
-    filename = nameBuf;
-  }
-
   server->setContentLength(file.size());
-  server->sendHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
+  server->sendHeader("Content-Disposition", attachmentHeader(itemPath.c_str()));
   server->send(200, contentType.c_str(), "");
 
   NetworkClient client = server->client();

@@ -1,9 +1,16 @@
-# TtfFont (lib/EpdFont/ttf): TrueType families on the glyph store, from the file probe to drawn pages.
+# TtfFont (lib/EpdFont/ttf): TrueType families on the glyph store, from the file probe to drawn pages. And, beside them
+# in the same flash area, the copy of a .cpfont family (CardFontCopyTest), which SdCardFontManager loads.
 
 add_executable(TtfFontTest
   TtfFamilyTest.cpp
   TtfFontTest.cpp
   TtfRegistryTest.cpp
+  CardFontCopyTest.cpp
+  ${REPO_ROOT}/test/flash_area/SimFlashArea.cpp
+  ${REPO_ROOT}/lib/hal/FlashAreaRegion.cpp
+  ${REPO_ROOT}/lib/hal/FlashFontPartition.cpp
+  ${REPO_ROOT}/lib/EpdFont/SdCardFontManager.cpp
+  ${REPO_ROOT}/lib/EpdFont/SdCardFont.cpp
   RegistryOnDemandTest.cpp
   TtfOpenTypeTest.cpp
   TtfMapsCodepointTest.cpp
@@ -49,6 +56,7 @@ target_include_directories(TtfFontTest PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${REPO_ROOT}/test/ttf_rasterizer
   ${REPO_ROOT}/test/glyph_store
+  ${REPO_ROOT}/test/flash_area  # SimFlashArea.h
   ${REPO_ROOT}/test/ot_shaper_port
   ${REPO_ROOT}/test/complex_shaper
   ${REPO_ROOT}/test/text_shaping  # FixtureShapingFace.h
