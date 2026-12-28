@@ -282,13 +282,19 @@ void ActivityManager::loop() {
   framebufferPreparedThisTick = false;
 
   if (currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
-    // The raw SD card belongs to a USB host right now. Run the activity and
-    // flush its renders, and NOTHING else: no list/hint taps, no minute-tick
-    // clock repaint (it reads settings and would race the detached volume), and
-    // above all no pending-action processing — a transition would construct the
-    // next activity, which reads the filesystem that no longer exists. Such an
-    // activity leaves by rebooting, so nothing here needs a transition path.
+    // The raw SD card belongs to a USB host right now. Run the activity, hand it
+    // the taps on its button hints and flush its renders, and NOTHING else: no
+    // list taps, no minute-tick clock repaint (it reads settings and would race
+    // the detached volume), and above all no pending-action processing — a
+    // transition would construct the next activity, which reads the filesystem
+    // that no longer exists. Such an activity leaves by rebooting, so nothing
+    // here needs a transition path.
     currentActivity->loop();
+#if CP_TOUCH_UI
+    // The Back hint is drawn here as on any screen, so a tap on it counts here too. It only queues the key's press,
+    // without a look at the card; the activity's next pass takes it, or ignores it while a host has the card.
+    dispatchHintStripTap();
+#endif
     if (requestedUpdate) {
       taskENTER_CRITICAL(&activityStateMux);
       requestedUpdate = false;
