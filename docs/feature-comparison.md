@@ -262,7 +262,7 @@ Transfer over the serial cable.
 | Bluetooth page-turn remotes | ⚠️ in a book and on its settings screen; away while a new chapter is laid out and for a few seconds after (9 s from the turn on the X3), text without anti-aliasing while on, off while Wi-Fi is on | ✅ linked through background KOReader syncs, off on Wi-Fi screens | ⚠️ in a book only, paused while a chapter indexes | ✅ |
 | Highlights and clippings | ❌ | ❌ | ⚠️ 256 per book | ✅ 1,024 per book |
 | Cover Grid home theme | ✅ cover themes on both | ✅ | ❌ needs PSRAM | ✅ |
-| Font area in flash | ⚠️ 3.0 MB (384 KB hold hyphenation) | ✅ 3.4 MB | — | — |
+| Font area in flash | ✅ 3.0 MB (384 KB hold hyphenation) | ✅ 3.4 MB | — | — |
 | Pages with large pictures when memory is short | ⚠️ coarser picture, fewer book fonts, a box or a restart as a last resort | ✅ PSRAM | not checked | not checked |
 
 Checked in the code of both firmwares (Witch Reader 2820c9562, CrossPoint develop 7f04359f6; the rows on publisher
