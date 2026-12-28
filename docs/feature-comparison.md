@@ -30,7 +30,8 @@ bookmarks across books and printed page numbers, syncs KOReader progress automat
 press be reassigned, keeps a clock on the X4, shows the weather, logs into Wi-Fi login pages and
 transfers books over the USB cable. An update that does not start gives way to the version before it. It runs on the
 Murphy M3. On the X3, measured in December 2026, it opens a chapter in about half the time, laid out before or not, and
-turns pages with anti-aliasing faster; without anti-aliasing the two turn pages alike. On the X4, the X4 Pro and the
+turns pages with anti-aliasing faster; without anti-aliasing the two turn pages alike. A press of Power brings your page
+back after 1.4 s, a second sooner than CrossPoint (2.2 s without a Full install). On the X4, the X4 Pro and the
 BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
 **CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
@@ -294,6 +295,7 @@ books was not measured.
 | Open a chapter, cache deleted, AA in two passes | 2.44 s | 4.55 s |
 | The same: whole chapter laid out, no AA | 3.1 s | 5.5 s |
 | The same: whole chapter laid out, AA in two passes | 3.3 s | 6.4 s |
+| Asleep: from the press of Power to the page you left | 1.4 s; 2.2 s without a Full install | 2.5 s |
 | Reset to Home | 4.4 s | 5.2 s |
 | Free heap in the reader at rest (largest block) | 50–65 KB (40–58 KB) | 138 KB (108 KB) |
 | The same with the second framebuffer, which is lent out as work space | 101–116 KB | 138 KB, it has none |
@@ -303,6 +305,11 @@ books was not measured.
   needed 1.02 s.
 - **Where Witch Reader is ahead.** Every page turn with AA, and every way to open a chapter. A new installation has AA on
   in both: a page turn then takes 0.99 s in Witch Reader (Fast) and 1.48 s in CrossPoint.
+- **Waking up.** Witch Reader saves the page before the sleep screen covers it, and shows that picture of it while the
+  book opens. CrossPoint shows the page once the book is open. Witch Reader's boot loader saves another 0.8 s: it does
+  not check the whole firmware again at every wake. Only a [Full install](user-guide/settings.md#system-update) over USB
+  brings it, of 2.50 or any later release. An update over Wi-Fi or from the card keeps the boot loader that is there, and
+  the page is then back after 2.2 s.
 - **Memory.** CrossPoint has more heap free at rest, also with the second framebuffer counted that Witch Reader lends out
   as work space (51 KB, for example to lay out a chapter). That alone does not say which books open: what counts is what
   the memory is needed for. Witch Reader uses it to draw the next page and lay out the next chapter ahead, and for
@@ -321,6 +328,12 @@ books was not measured.
 - A time runs from the press, or the command that opens the book, until the screen has settled. That includes 250 ms of
   quiet, the same on both. Only "whole chapter laid out" comes from the log of each firmware. "Reset to Home" ends when
   Home is on the panel, with no book in the list on either.
+- Waking up was filmed instead, with a webcam at 16.6 frames a second: on battery, with the book's cover as the sleep
+  screen on both. The time runs from the moment the Power button is pressed down until the page can be read. In Witch
+  Reader that is the saved picture of the page; how soon it takes a button press was not measured. Medians of 5 wakes:
+  1.44 s in Witch Reader (1.38 to 1.50 s), 2.51 s in CrossPoint with its own boot loader (2.40 to 2.71 s). Witch Reader
+  with that same boot loader, the usual one of the chip's maker: 2.23 s in 3 of 3 wakes, on another page of the chapter.
+  The film gives each moment to 0.06 s; with a person pressing the button the times are good to about 0.1 s.
 - *The Odyssey* in Samuel Butler's translation ([Project Gutenberg 1727](https://www.gutenberg.org/ebooks/1727)), Book
   IV, 8,075 words. Medians of 30 page turns, 5 reopenings, 3 of everything else.
 - The same settings on both: Noto Sans 14 pt, justified, hyphenation and the book's style on, margins 5, a full refresh
@@ -361,7 +374,7 @@ CrossPoint, so the two cannot be combined.
 | EEGO A4 | Menu to page | 2.15 s | 1.88 s |
 | EEGO A4 | Asleep to Home, tap of Power | 3.55 s | 3.33 s |
 
-- "New boot loader" needs one [Full install](user-guide/settings.md#devices-that-need-one-full-install-for-260); an update
+- "New boot loader" needs one [Full install](user-guide/settings.md#system-update); an update
   alone does not bring it.
 - On the X3 a first open of *Pride and Prejudice* (a chapter of 55 KB) took about 7 s before these changes and is about
   2.4 s shorter with all of them. That total is the sum of single measurements, not one run.
