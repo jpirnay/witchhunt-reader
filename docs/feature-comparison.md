@@ -12,8 +12,9 @@ sees and does on the device.
 > trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
 > 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
-> again the same day, against the same commit. The bidi, shaping and speed figures were not measured again: they are
-> from November 2026.
+> again the same day, against the same commit. The boards row, the speed on the X3 and the pictures of
+> both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`. The bidi and
+> shaping figures and the speed on the other boards were not measured again: they are from November 2026.
 
 ## At a glance
 
@@ -28,16 +29,15 @@ from a second font you choose. While you read it prepares the next page and the 
 bookmarks across books and printed page numbers, syncs KOReader progress automatically, lets every button
 press be reassigned, keeps a clock on the X4, shows the weather, logs into Wi-Fi login pages and
 transfers books over the USB cable. An update that does not start gives way to the version before it. It runs on the
-LilyGo T5 S3 Pro and the Murphy M3. When both were last measured, in November 2026, it turned pages faster on the X3,
-the X4 and the X4 Pro and as fast on the BOOX Picco, and on all four showed the page of a chapter it had not laid out
-before sooner; CrossPoint reopened chapters a little sooner on the X4 and the Picco. Both have become faster since
-([measured](#measured-speed-and-memory)).
+Murphy M3. On the X3, measured in December 2026, it opens a chapter in about half the time, laid out before or not, and
+turns pages with anti-aliasing faster; without anti-aliasing the two turn pages alike. On the X4, the X4 Pro and the
+BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
 **CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, a font of your choice in the menus, guide lines under the text, file rename and multi-delete on the
-device, 34 interface languages. It runs on four
-boards Witch Reader does not support (M5Stack PaperMono, Metalio E-Ink 4, Waveshare ESP32-S3-ePaper-3.97 and OnePage
-Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
+character spacing, bold table headings, a font of your choice in the menus, guide lines under the text, file rename and
+multi-delete on the device, 34 interface languages, and more free memory on the X3. It runs on seven
+boards Witch Reader does not support (M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare
+ESP32-S3-ePaper-3.97 and OnePage Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
 
 **Since June, CrossPoint has caught up on** small caps, strikethrough, CSS font sizes and headings, drop
 caps, grid tables, GIF images, transparent sleep overlays, named bookmarks, KOReader sign-up on the
@@ -57,11 +57,11 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Floating images, text wrapping beside them | ✅ left and right | ❌ placed as blocks |
-| Tables | ✅ grid up to 8 columns, sized by their text, cells aligned as the book says, `colspan` | ⚠️ grid up to 4 columns, sized by their text; rows with spanning cells stack |
+| Tables | ✅ grid up to 8 columns, sized by their text, cells aligned as the book says, `colspan`; headings not bold | ⚠️ grid up to 4 columns, sized by their text, headings bold; rows with spanning cells stack |
 | Images in table cells | ✅ inside the grid | ⚠️ the row stacks into one column |
 | CSS `line-height` | ✅ ("Book's Style" line spacing) | ❌ |
 | CSS background pictures | ✅ drawn with their box's text | ❌ |
-| Boxed text (CSS borders, shaded backgrounds) | ✅ solid, dashed, dotted and double borders up to 3 px, shading; a box cut by a page stays open at the cut | ✅ borders on all sides, gray fill |
+| Boxed text (CSS borders, shaded backgrounds) | ✅ solid, dashed, dotted and double borders up to 3 px, shading; a box cut by a page stays open at the cut; no box around text the book floats to one side | ✅ borders on all sides, gray fill |
 | Images inside a line of text | ✅ icons and symbols up to twice the line height, CSS `vertical-align` | ❌ placed as blocks |
 | CSS `white-space` | ✅ all six values: kept spaces, tabs and line breaks, `nowrap`, `pre-line` | ⚠️ `pre`, `pre-wrap` and `break-spaces` keep spaces; `nowrap` and `pre-line` ignored |
 | CSS `initial-letter` | ✅ 2 to 6 lines, raised or sunk | ⚠️ 2 to 6 lines, no raise or sink |
@@ -203,12 +203,15 @@ information screen, settings grouped in categories.
 | Xteink X4 (ESP32-C3) | ✅ | ✅ |
 | Xteink X3 (ESP32-C3) | ✅ | ✅ |
 | Xteink X4 Pro (ESP32-S3) | ✅ | ✅ |
-| LilyGo T5 S3 Pro (ESP32-S3) | ✅ | ⚠️ local build profile, no release |
+| LilyGo T5 S3 Pro (ESP32-S3) | ✅ | ✅ on develop; not in release 2.1.0 |
 | Murphy M3 (ESP32-S3) | ✅ | ❌ no build profile |
 | Xteink X4 Classic (ESP32-S3) | ✅ | ✅ |
 | Seeed reTerminal Sticky (ESP32-S3) | ⚠️ experimental (built and published with every release, untested on hardware by maintainers) | ✅ |
 | M5Stack PaperMono (ESP32-S3) | ❌ | ✅ |
+| M5Stack PaperS3 (ESP32-S3) | ❌ | ✅ on develop; not in release 2.1.0 |
+| M5Paper v1.1 (ESP32) | ❌ | ✅ on develop; not in release 2.1.0 |
 | Metalio E-Ink 4 (ESP32-S3) | ❌ | ✅ |
+| Metalio E-Ink 4 Plus (ESP32-S31) | ❌ | ✅ on develop; not in release 2.1.0 |
 | EEGO Reader A4 (ESP32-S3) | ✅ | ✅ |
 | Waveshare ESP32-S3-ePaper-3.97 (ESP32-S3) | ❌ | ✅ |
 | OnePage Reader (ESP32-C61) | ❌ | ✅ |
@@ -268,14 +271,59 @@ books was not measured.
 
 ## Measured speed and memory
 
-> **The tables that compare the two firmwares are from November 2026** (Witch Reader 2.53, CrossPoint of 2026-11-15).
-> Both have become faster since, so read them as the state of that month. They will be replaced when both have been
-> measured again. What changed in Witch Reader up to 2.60 comes first.
+> **The X3 was measured again for 2.60, with both firmwares, on 2026-12-28.** The tables for the X4, the X4 Pro and the
+> BOOX Picco are still from November 2026 (Witch Reader 2.53, CrossPoint of 2026-11-15). Both have become faster since,
+> so read those as the state of that month.
+
+### Compared with CrossPoint on the X3, December 2026
+
+| | Witch Reader | CrossPoint |
+| --- | :---: | :---: |
+| Page turn, no AA | 0.89 s | 0.86 s |
+| Page turn, AA in one pass (Fast) | 0.99 s | ❌ not available |
+| Page turn, AA in two passes | 1.28 s | 1.48 s |
+| Turn into the next chapter, AA in two passes | 1.32 s | 1.43 s |
+| Reopen a chapter, cache kept, AA in two passes | 1.75 s | 3.78 s |
+| Open a chapter, cache deleted, no AA | 1.89 s | 3.62 s |
+| Open a chapter, cache deleted, AA in two passes | 2.44 s | 4.55 s |
+| The same: whole chapter laid out, no AA | 3.1 s | 5.5 s |
+| The same: whole chapter laid out, AA in two passes | 3.3 s | 6.4 s |
+| Reset to Home | 4.4 s | 5.2 s |
+| Free heap in the reader at rest (largest block) | 50–65 KB (40–58 KB) | 138 KB (108 KB) |
+| Lowest free heap since boot | 40 KB | 81 KB |
+
+- **Where the two are alike.** Without AA they turn a page equally fast; CrossPoint was 0.03 s ahead. In November it
+  needed 1.02 s.
+- **Where Witch Reader is ahead.** Every page turn with AA, and every way to open a chapter. A new installation has AA on
+  in both: a page turn then takes 0.99 s in Witch Reader (Fast) and 1.48 s in CrossPoint.
+- **Where CrossPoint is ahead.** It has more than twice as much of the X3's heap free. Witch Reader keeps a second 52 KB
+  framebuffer there, which holds the next page or the page under the AA and serves as work space for layouts and covers.
+- Both show the first page while the rest of the chapter is being laid out. Every 15th page turn is a full refresh,
+  2.6 s without AA in both.
+
+<details>
+<summary>How it was measured</summary>
+
+- One Xteink X3, one script for both, on 2026-12-28. Witch Reader: master `1aec68062`, shortly before 2.60. CrossPoint:
+  develop `82bb8a3cb` (2026-12-27) with two pull requests that are not merged, #4111 and #4458; they add the commands
+  over USB that the script needs. Both are development builds. In both only the name of the folder on the SD card was
+  changed, so that they kept apart from the tester's own data.
+- A time runs from the press, or the command that opens the book, until the screen has settled. That includes 250 ms of
+  quiet, the same on both. Only "whole chapter laid out" comes from the log of each firmware. "Reset to Home" ends when
+  Home is on the panel, with no book in the list on either.
+- *The Odyssey* in Samuel Butler's translation ([Project Gutenberg 1727](https://www.gutenberg.org/ebooks/1727)), Book
+  IV, 8,075 words. Medians of 30 page turns, 5 reopenings, 3 of everything else.
+- The same settings on both: Noto Sans 14 pt, justified, hyphenation and the book's style on, margins 5, a full refresh
+  every 15 pages. The lines are 38 px apart on both, measured on the page. That is Witch Reader's default (100 %) and
+  "+30%" in CrossPoint, whose default is "+20%", 35 px.
+- The times cannot be compared one by one with the November tables: for some rows those took the moment from the log.
+
+</details>
 
 ### What became faster up to 2.60
 
 Our own measurements of Witch Reader before and after single changes, each on one device, with the same book and
-settings on both sides. They were made with different books than the tables further down and do not include
+settings on both sides. They were made with different books than the other tables and do not include
 CrossPoint, so the two cannot be combined.
 
 | Device | What | Before | After |
@@ -310,56 +358,21 @@ CrossPoint, so the two cannot be combined.
 - The X4 was not measured after 2.58: none was at hand. It has the changes that do not depend on the screen.
 - Page turns on the X3, the X4, the X4 Pro and the Picco were not the target of this work.
 
-### Compared with CrossPoint, November 2026
+### Compared with CrossPoint on the X4, X4 Pro and BOOX Picco, November 2026
 
-> Measured on one Xteink X3, one X4, one X4 Pro and one BOOX Picco against CrossPoint develop `36b9430e`
-> (2026-11-15) with its serial test API (PR #4458) and one unmerged fix, measured 2026-11-15 and 2026-11-16. Witch
-> Reader on the X3 and the Picco: master `fbee8fa6f`, a development build after 2.53, measured 2026-11-17. On the X4
-> and the X4 Pro: Witch Reader 2.53, measured 2026-11-15 and 2026-11-16 (the X4's rows marked † again on 2026-11-17
-> with two later fixes; the X4 Pro's page turns on 2.52 and again after each 2.53 change, within 10 ms each time).
-> All builds are development builds. One script drove both firmwares through their serial test APIs: a press, then a
-> wait until the screen has settled, which includes a 250 ms quiet window on both. Same book (*The Odyssey*, Book IV,
-> 8,077 words), the same settings as far as both have them: Noto Sans 14 pt (the one built-in font both have), 38 px
-> line pitch, justified, hyphenation on, a full refresh every 15 pages. Medians of 30 page turns and of 3 to 5 opens.
-> Opens without a cache and turns into the next chapter ran three times each, except CrossPoint's on the X3 and the
-> X4 Pro (once each). "Page on screen" and "page complete" come from each firmware's log, for both alike: the panel
-> refresh that shows the page, and the one that puts its AA on the panel. The screen settles 0.3 to 0.6 s later
-> (CrossPoint on the X4 Pro: 1.3 s later, while it lays out more pages). "Chapter laid out" is when the layout of the
-> whole chapter is done.
-
-**X3**
-
-| | Witch Reader | CrossPoint |
-| --- | :---: | :---: |
-| Page turn, no AA | 0.93 s | 1.02 s |
-| Page turn, AA in two passes | 1.37 s | 1.77 s |
-| Page turn, AA in one pass | 1.08 s | ❌ not available |
-| Turn into the next chapter, AA in two passes | 1.72 s ¹ | 1.94 s |
-| Reopen a chapter, cache kept, AA in two passes | 2.4 s | 4.4 s |
-| Open a chapter, cache deleted: page on screen, no AA | 3.4 s | 5.1 s |
-| Open a chapter, cache deleted: page complete, AA in two passes | 6.56 s | 6.02 s |
-| Open a chapter, cache deleted: chapter laid out, AA in two passes | 6.1 s | not measured ² |
-| Boot to Home | 4.6 s ³ | 6.0 s |
-| Free heap in the reader at rest (largest block) | 69 KB (55 KB) | 103–143 KB (94–115 KB) |
-| Lowest free heap since boot | 45.5 KB | 30.8 KB |
-
-¹ The next chapter was already laid out, during the last pages of this one. The turn waited for the layout of the
-chapter after it, which had started 0.3 s before the press. The same turn without that (one page back, then on):
-1.56 s.
-² CrossPoint shows the page once its first 8 or 9 pages are laid out and lays out the rest as the pages are turned to,
-not while the page is up, so its log gives no time for the whole chapter.
-³ With the tester's own settings and 24 font families on the card; 4.4 s with the benchmark settings.
-
-Witch Reader turns pages, turns into the next chapter and reopens a chapter faster in every mode, and shows the first
-page of a chapter it has not laid out 1.7 s sooner without AA. With AA, CrossPoint completes that page sooner, by
-0.5 s: it adds the AA as soon as the page is on screen. In the build measured, Witch Reader on the X3 added the AA to
-that page once the whole chapter was laid out, 0.4 s after the end of the layout. Since #823 it adds it while the
-chapter is still being laid out (gray on the panel at 4.08 s instead of 6.58 s in #823's bench, two passes).
-
-At rest, CrossPoint has more of the X3's heap free, because Witch Reader keeps a second 52 KB framebuffer. It holds
-the pre-rendered next page and the page under the AA planes, and chapter builds and cover decodes borrow it as
-scratch. CrossPoint runs with one framebuffer and allocates a 48 KB copy of the page for each AA page. At the lowest
-point of its run, CrossPoint had less heap free than Witch Reader.
+> Measured on one Xteink X4, one X4 Pro and one BOOX Picco against CrossPoint develop `36b9430e` (2026-11-15) with its
+> serial test API (PR #4458) and one unmerged fix, measured 2026-11-15 and 2026-11-16. Witch Reader on the Picco:
+> master `fbee8fa6f`, a development build after 2.53, measured 2026-11-17. On the X4 and the X4 Pro: Witch Reader
+> 2.53, measured 2026-11-15 and 2026-11-16 (the X4's rows marked † again on 2026-11-17 with two later fixes; the X4
+> Pro's page turns on 2.52 and again after each 2.53 change, within 10 ms each time). All builds are development
+> builds. One script drove both firmwares through their serial test APIs: a press, then a wait until the screen has
+> settled, which includes a 250 ms quiet window on both. Same book (*The Odyssey*, Book IV, 8,077 words), the same
+> settings as far as both have them: Noto Sans 14 pt (the one built-in font both have), 38 px line pitch, justified,
+> hyphenation on, a full refresh every 15 pages. Medians of 30 page turns and of 3 to 5 opens. Opens without a cache
+> and turns into the next chapter ran three times each, except CrossPoint's on the X4 Pro (once each). "Page on
+> screen" and "page complete" come from each firmware's log, for both alike: the panel refresh that shows the page,
+> and the one that puts its AA on the panel. The screen settles 0.3 to 0.6 s later (CrossPoint on the X4 Pro: 1.3 s
+> later, while it lays out more pages). "Chapter laid out" is when the layout of the whole chapter is done.
 
 **X4**
 
@@ -368,11 +381,11 @@ point of its run, CrossPoint had less heap free than Witch Reader.
 | Page turn, no AA | 1.01 s | 1.17 s |
 | Page turn, AA in two passes | 1.29 s | 1.41 s |
 | Page turn, AA in one pass | 1.05 s | ❌ not available on the X4 |
-| Turn into the next chapter, AA in two passes | 1.96 s † ⁴ | 2.02 s |
+| Turn into the next chapter, AA in two passes | 1.96 s † ² | 2.02 s |
 | Reopen a chapter, cache kept, AA in two passes | 3.2 s | 3.0 s |
 | Open a chapter, cache deleted: page on screen, no AA | 4.2 s † | 4.6 s |
 | Open a chapter, cache deleted: page complete, AA in two passes | 7.0 s † | 5.0 s |
-| Open a chapter, cache deleted: chapter laid out, AA in two passes | 6.6 s † | not measured ² |
+| Open a chapter, cache deleted: chapter laid out, AA in two passes | 6.6 s † | not measured ¹ |
 | Boot to Home | 3.9 s | 3.9 s |
 | Free heap in the reader at rest (largest block) | 80 KB (66 KB) | 150 KB (115 KB) |
 | Lowest free heap since boot | 53.2 KB † | 48.2 KB |
@@ -380,13 +393,17 @@ point of its run, CrossPoint had less heap free than Witch Reader.
 † Measured again on 2026-11-17 with two fixes the bench led to, which come with the release after 2.53: a first open
 lays its chapter out in the borrowed framebuffer from the start (#802), and the next chapter is laid out while you
 read the last pages of this one (#805). 2.53 itself: 3.7 s, 5.0 s, 7.8 s, 7.5 s and 23.0 KB.
-⁴ The new chapter's page is on screen after 1.0 s. Into a chapter laid out already: 1.76 s against 1.53 s.
+
+¹ CrossPoint shows the page once its first 8 or 9 pages are laid out and lays out the rest as the pages are turned to,
+so its log gives no time for the whole chapter.
+
+² The new chapter's page is on screen after 1.0 s. Into a chapter laid out already: 1.76 s against 1.53 s.
 
 On the X4 Witch Reader turns pages faster in every mode, shows the page of a chapter it has not laid out before
 sooner, and turns into the next chapter as fast. CrossPoint reopens a chapter a little sooner, and after an open
 without a cache it completes the page with its AA about 2 s sooner: it adds the AA once part of the chapter is laid
 out, Witch Reader in the build measured once the whole chapter is (since #823 a borrowed build's page gets it during
-the build; not measured on the X4). At rest CrossPoint has more heap free, for the reason given under the X3.
+the build; not measured on the X4). At rest CrossPoint has more heap free, for the reason given above for the X3.
 
 **X4 Pro**
 
@@ -398,17 +415,18 @@ the build; not measured on the X4). At rest CrossPoint has more heap free, for t
 | Reopen a chapter, cache kept, AA (each firmware's default) | 3.5 s | 4.1 s |
 | Open a chapter, cache deleted: page on screen, no AA | 3.7 s | 4.9 s |
 | Open a chapter, cache deleted: page complete, AA | 5.0 s in two passes, 5.0 s in one | 8.7 s |
-| Open a chapter, cache deleted: chapter laid out, AA | 4.5 s | not measured ⁵ |
+| Open a chapter, cache deleted: chapter laid out, AA | 4.5 s | not measured ¹ |
 
-⁵ CrossPoint went on laying out the chapter while the page was up; it had 23 pages laid out when the run left the
+¹ CrossPoint went on laying out the chapter while the page was up; it had 23 pages laid out when the run left the
 reader 1.5 s after the screen had settled, so its log gives no time for the whole chapter.
 
-AA was each firmware's default when measured: two passes on the X3 for both, and two passes on the X4 Pro for Witch Reader while CrossPoint always uses one pass. Since 2.56, Witch Reader defaults to **Fast** (one pass on every X4 Pro panel; **Two-Pass** is an option). On the X4 Pro Witch Reader opens a chapter without
-a cache faster in every mode, and turns AA pages faster; without AA the two turn pages alike. Without AA CrossPoint
-reopened a chapter slightly faster (2.6 s against 2.8 s, measured before the last of 2.53's changes to opening a
-book). Witch Reader's default binds "skip 10 pages" to a double press of the page keys, which then made every single
-press wait out the double-press window (about 0.33 s on the X3); it was set to Ignore for these runs. A single press
-no longer waits for that double (`ButtonEventManager::shortGoesAheadOfDouble()`).
+AA was each firmware's default when measured: two passes for Witch Reader, while CrossPoint always uses one pass on
+the X4 Pro. Since 2.56, Witch Reader defaults to **Fast** (one pass on every X4 Pro panel; **Two-Pass** is an option).
+On the X4 Pro Witch Reader opens a chapter without a cache faster in every mode, and turns AA pages faster; without AA
+the two turn pages alike. Without AA CrossPoint reopened a chapter slightly faster (2.6 s against 2.8 s, measured
+before the last of 2.53's changes to opening a book). Witch Reader's default binds "skip 10 pages" to a double press
+of the page keys, which then made every single press wait out the double-press window; it was set to Ignore for these
+runs. A single press no longer waits for that double (`ButtonEventManager::shortGoesAheadOfDouble()`).
 
 **BOOX Picco**
 
@@ -436,19 +454,107 @@ reach the panel 0.13 and 0.16 s later. Witch Reader keeps more of the internal h
 
 ## Rendering comparisons
 
-Rendering examples from [Alice in Wonderland](https://www.gutenberg.org/ebooks/28885).
+> All pictures of Witch Reader and CrossPoint were taken on one Xteink X3 on 2026-12-28, as screenshots of 528×792
+> pixels, with the settings of the [measurement above](#compared-with-crosspoint-on-the-x3-december-2026): Noto Sans
+> 14 pt, margins 5, justified, hyphenation and the book's style on, lines 38 px apart on both. That is 100 % in Witch
+> Reader, its default, and "+30%" in CrossPoint; with its default of "+20%" CrossPoint sets the lines 3 px closer. A
+> screenshot holds only black and white, so AA was off and pictures were set to black and white on both; with other
+> settings both draw them in gray.
 
-> These screenshots were taken on 2026-06-16 for the original README and have not been retaken. Both
-> firmwares have changed since; the tables above give the current state.
+### From Alice's Adventures in Wonderland
 
-| Item 	|Witch Reader |	Micro Reader 1) 2) | CrossPoint |	
-| --- | --- | --- | --- | 
-| Floating images 1 | <img src="images/comparison/01_leftfig.png">  | <img src="images/comparison/01_leftfig_mr.png"> | <img src="images/comparison/01_leftfig_cpr.png">   |    
-| Floating images 2 | <img src="images/comparison/02_rightfig.png">  | <img src="images/comparison/02_rightfig_mr.png">   | <img src="images/comparison/02_rightfig_cpr.png">   |    
-| CSS Rendering | <img src="images/comparison/03_render.png"> <br> <img width="480" height="800" alt="screen" src="https://github.com/user-attachments/assets/ee11c062-b3cf-4543-8954-7e45f77ba772" /> | <img src="images/comparison/03_render_mr.png">  | <img src="images/comparison/03_render_cpr.png"> |    
-| Graphics | <img src="images/comparison/04_graphic.png">  | <img src="images/comparison/04_graphic_mr.png">  | <img src="images/comparison/04_graphic_cpr.png">  |    
-| Images in tables | <img src="images/comparison/05_tablegraphic.png">  | <img src="images/comparison/05_tablegraphic_mr.png">  | <img src="images/comparison/05_tablegraphic_cpr.png">  |    
+The book is [Project Gutenberg 28885](https://www.gutenberg.org/ebooks/28885), with Arthur Rackham's pictures. Where the
+two break their pages at different places, the page with the same passage is shown.
 
-1) Apologies for the poor image quality of the microreader screenshots, i needed to make photos with my mobile, as I couldn't figure out how to create screenshots from within the reader
+<table>
+<tr><th>Witch Reader</th><th>CrossPoint</th><th>Micro Reader ¹</th></tr>
+<tr><td colspan="3"><b>Side note and picture initial.</b> Chapter II, first page. Witch Reader sets the text beside the picture that stands for the first letter; CrossPoint gives the picture a line of its own. CrossPoint draws the box the book asks for around the side note “Pool of Tears”; Witch Reader leaves it out. The book wants that note beside the text, which neither does.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/01_leftfig.png" width="264" alt="Witch Reader: Side note and picture initial"></td>
+<td><img src="images/comparison/01_leftfig_cpr.png" width="264" alt="CrossPoint: Side note and picture initial"></td>
+<td><img src="images/comparison/01_leftfig_mr.png" width="264" alt="Micro Reader: Side note and picture initial"></td>
+</tr>
+<tr><td colspan="3"><b>Tall picture at the right edge.</b> Witch Reader sets the text beside the picture, as the book asks; CrossPoint sets the picture alone, with the text below it. CrossPoint keeps the caption under the picture; in Witch Reader it stands beside it, above the text. At the top of the next page Witch Reader still breaks one line for the narrow column, a fault found while these pictures were taken.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/02_rightfig.png" width="264" alt="Witch Reader: Tall picture at the right edge"></td>
+<td><img src="images/comparison/02_rightfig_cpr.png" width="264" alt="CrossPoint: Tall picture at the right edge"></td>
+<td><img src="images/comparison/02_rightfig_mr.png" width="264" alt="Micro Reader: Tall picture at the right edge"></td>
+</tr>
+<tr><td colspan="3"><b>The Mouse’s tale.</b> Both make the letters smaller towards the end, as the book does. Witch Reader also follows the winding shape of the tail; CrossPoint sets a straight column.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/03_render.png" width="264" alt="Witch Reader: The Mouse’s tale"></td>
+<td><img src="images/comparison/03_render_cpr.png" width="264" alt="CrossPoint: The Mouse’s tale"></td>
+<td><img src="images/comparison/03_render_mr.png" width="264" alt="Micro Reader: The Mouse’s tale"></td>
+</tr>
+<tr><td colspan="3"><b>Drawing between two paragraphs.</b> No difference worth naming.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/04_graphic.png" width="264" alt="Witch Reader: Drawing between two paragraphs"></td>
+<td><img src="images/comparison/04_graphic_cpr.png" width="264" alt="CrossPoint: Drawing between two paragraphs"></td>
+<td><img src="images/comparison/04_graphic_mr.png" width="264" alt="Micro Reader: Drawing between two paragraphs"></td>
+</tr>
+<tr><td colspan="3"><b>Table with a picture in it.</b> Witch Reader keeps the text and the picture side by side. CrossPoint sets the text at the end of one page and the picture, larger, at the top of the next.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/05_tablegraphic.png" width="264" alt="Witch Reader: Table with a picture in it"></td>
+<td><img src="images/comparison/05_tablegraphic_cpr_text.png" width="264" alt="CrossPoint: Table with a picture in it"><br><br><img src="images/comparison/05_tablegraphic_cpr.png" width="264" alt="CrossPoint: Table with a picture in it"></td>
+<td><img src="images/comparison/05_tablegraphic_mr.png" width="264" alt="Micro Reader: Table with a picture in it"></td>
+</tr>
+</table>
 
-2) The Rendering of the Mouse poem in MicroReader is even more refined, it manages to deal with different font sizes, too
+Witch Reader: master `1aec68062` (2026-12-28, shortly before 2.60). CrossPoint: develop `82bb8a3cb` (2026-12-27); the two pull
+requests named above were in it, which do not touch the layout.
+
+¹ Micro Reader's pictures are photos of June 2026 and were not taken again; it may have changed since. We found no way
+to take screenshots in it.
+
+### Pages that show what is different
+
+These pages were made for this comparison, to show things Witch Reader does and CrossPoint does not. They are not an
+average book: in a novel without tables, pictures and mixed scripts the two look much alike.
+
+<table>
+<tr><th>Witch Reader</th><th>CrossPoint</th></tr>
+<tr><td colspan="2"><b>Table with five columns.</b> Witch Reader draws the grid and lines the numbers up at the right. CrossPoint draws grids of up to 4 columns; a wider table becomes one value under the other. CrossPoint sets the headings bold, as a browser does; Witch Reader does not.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/06_table.png" width="396" alt="Witch Reader: Table with five columns"></td>
+<td><img src="images/comparison/06_table_cpr.png" width="396" alt="CrossPoint: Table with five columns"></td>
+</tr>
+<tr><td colspan="2"><b>Pictures and links in a table.</b> Witch Reader keeps them in the grid. CrossPoint draws the heading row as a grid and stacks the cells of the rows with pictures. Two points go to CrossPoint: the bold headings the book asks for, and the light gray beams of the lighthouse, which Witch Reader loses when it turns the picture into black and white.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/07_marks.png" width="396" alt="Witch Reader: Pictures and links in a table"></td>
+<td><img src="images/comparison/07_marks_cpr.png" width="396" alt="CrossPoint: Pictures and links in a table"></td>
+</tr>
+<tr><td colspan="2"><b>A book’s own fonts.</b> A letter typed on a machine that lacks the “n”, filled in by hand, and signed. Witch Reader uses the two fonts inside the book, here with <b>Publisher Fonts</b> set to “All Text” (it is off by default); the lines around the letter are then typed too, where a browser uses its standard font. CrossPoint uses a book’s own fonts only on boards with PSRAM, so not on the X3.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/08_letter.png" width="396" alt="Witch Reader: A book’s own fonts"></td>
+<td><img src="images/comparison/08_letter_cpr.png" width="396" alt="CrossPoint: A book’s own fonts"></td>
+</tr>
+<tr><td colspan="2"><b>Numbered lists.</b> Witch Reader numbers them as the book says: I, a, i. CrossPoint numbers every level 1, 2, 3.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/09_lists.png" width="396" alt="Witch Reader: Numbered lists"></td>
+<td><img src="images/comparison/09_lists_cpr.png" width="396" alt="CrossPoint: Numbered lists"></td>
+</tr>
+<tr><td colspan="2"><b>Hebrew with English in it.</b> Look at the first line: the book says “(hello world)”. Witch Reader keeps the two words and their brackets in order; CrossPoint swaps the words and breaks the brackets up.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/10_hebrew.png" width="396" alt="Witch Reader: Hebrew with English in it"></td>
+<td><img src="images/comparison/10_hebrew_cpr.png" width="396" alt="CrossPoint: Hebrew with English in it"></td>
+</tr>
+<tr><td colspan="2"><b>Japanese in columns.</b> The book asks for vertical text. Witch Reader sets it, with the readings beside the characters. CrossPoint has no vertical text and sets lines from left to right, with the readings above; the title in its status bar comes out as replacement characters.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/11_vertical.png" width="396" alt="Witch Reader: Japanese in columns"></td>
+<td><img src="images/comparison/11_vertical_cpr.png" width="396" alt="CrossPoint: Japanese in columns"></td>
+</tr>
+<tr><td colspan="2"><b>A Markdown file.</b> Witch Reader sets headings, bold and italic text, lists and tables. CrossPoint opens the file as plain text and shows its marks.</td></tr>
+<tr valign="top">
+<td><img src="images/comparison/12_markdown.png" width="396" alt="Witch Reader: A Markdown file"></td>
+<td><img src="images/comparison/12_markdown_cpr.png" width="396" alt="CrossPoint: A Markdown file"></td>
+</tr>
+</table>
+
+Witch Reader: master `1aec68062` (2026-12-28, shortly before 2.60). CrossPoint: develop `82bb8a3cb` (2026-12-27).
+
+- **Fonts.** The letter uses Special Elite and Homemade Apple, both free fonts. For Hebrew and Japanese, fonts from each
+  project's own catalog were on the card. Witch Reader picks the one that fits the book by itself (Noto Sans Hebrew,
+  Noto Sans JP); in CrossPoint it has to be chosen in the settings (Alef, Noto Sans JP), otherwise it draws replacement
+  characters.
+- **Not shown.** Arabic: with a font for it chosen, CrossPoint drew our Arabic page as well as Witch Reader did. Burmese:
+  CrossPoint's catalog has no font for it.
