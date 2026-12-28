@@ -255,7 +255,7 @@ Transfer over the serial cable.
 | --- | :---: | :---: | :---: | :---: |
 | Touch screen | ❌ no digitiser | ✅ all but the X4 Classic; two fingers on the X4 Pro, T5 S3, BOOX Picco and EEGO A4 | ❌ | ✅ X4 Pro, PaperMono and others |
 | Reading light | ❌ none fitted | ✅ all but the X4 Classic and some EEGO A4 units; warmth on the X4 Pro, BOOX Picco and EEGO A4 | ❌ | ✅ warmth on the X4 Pro |
-| USB Drive | ❌ the C3 has no USB OTG | ✅ all but the experimental Sticky | ❌ | ✅ all but the Sticky |
+| USB Drive | ⚠️ not as a drive (the C3 has no USB OTG); the [plugin for Total Commander and Double Commander](https://github.com/jpirnay/x4-filemanager-plugin) opens the card over USB Transfer | ✅ all but the experimental Sticky | ❌ | ✅ all but the Sticky |
 | USB Transfer over the serial cable | ✅ | ❌ USB Drive instead | ❌ | ❌ |
 | Clock | ⚠️ X3 chip; X4 software clock, uses more battery | ✅ hardware clock chip on every S3 board | ⚠️ X3 only | ✅ boards with a clock chip |
 | KOReader sync in the background | ⚠️ on closing a book only | ✅ also on wake, sleep, while reading | ⚠️ before sleep, when switched on | ⚠️ before sleep, when switched on |
