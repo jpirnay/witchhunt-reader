@@ -91,6 +91,10 @@ std::string WeatherClient::buildRequestSignature(const WeatherSettingsStore& set
   return ::buildRequestSignature(settings);
 }
 
+bool WeatherClient::isFor(const WeatherData& data, const WeatherSettingsStore& settings) {
+  return data.requestSignature == buildRequestSignature(settings);
+}
+
 WeatherData WeatherClient::getWeather(const WeatherSettingsStore& settings, bool forceRefresh) {
   if (!settings.hasLocation()) {
     WeatherData data;
@@ -98,12 +102,10 @@ WeatherData WeatherClient::getWeather(const WeatherSettingsStore& settings, bool
     return data;
   }
 
-  const std::string requestSignature = buildRequestSignature(settings);
-
   if (!forceRefresh) {
     WeatherData cached;
     if (loadCache(cached) && cached.valid) {
-      if (cached.requestSignature != requestSignature) {
+      if (!isFor(cached, settings)) {
         LOG_DBG("WEA", "Ignoring cache with mismatched request signature");
         Storage.remove(WEATHER_CACHE_FILE);
       } else {

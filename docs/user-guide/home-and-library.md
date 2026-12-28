@@ -239,7 +239,7 @@ If the picked image cannot be shown, for example a damaged PNG, the next one in 
 
 **Back** returns to Home, **Confirm** opens Weather Settings, and **Left** or **Right** fetches a new forecast. With no place set the screen says **No location set for weather**, and **Confirm** opens Weather Settings to pick one.
 
-The screen opens on the last forecast fetched. It connects to WiFi for a new one when that forecast is 30 minutes old or more, or when the device cannot be sure of its age: that takes the time from a clock chip, or from the network since the device last started (waking from sleep is a start). The Xteink X4 has no clock chip, so after a sleep or a restart it fetches every time.
+The screen opens on the last forecast fetched. It connects to WiFi for a new one when that forecast is 30 minutes old or more, or when the device cannot be sure of its age: that takes the time from a clock chip, or from the network since the device last started (waking from sleep is a start). The Xteink X4 has no clock chip, so after a sleep or a restart it fetches every time. If no new forecast can be fetched, the last one stays, and the bottom line says why.
 
 Each fetch also saves the screen as a [custom sleep image](#custom-images), `sleep/weather.bmp`.
 

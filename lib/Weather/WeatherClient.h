@@ -13,6 +13,9 @@ class WeatherClient {
   /// CACHE_TTL_SECONDS), or an invalid result when there is none for these settings. With it: a fetch from the API.
   static WeatherData getWeather(const WeatherSettingsStore& settings, bool forceRefresh = false);
 
+  /// Whether `data` was fetched for the place, the units and the days now set.
+  static bool isFor(const WeatherData& data, const WeatherSettingsStore& settings);
+
   /// Search for cities by name via Open-Meteo geocoding API.
   /// Returns up to 5 results.
   static std::vector<GeocodingResult> searchCity(const std::string& query);

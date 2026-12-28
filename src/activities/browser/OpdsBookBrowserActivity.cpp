@@ -1109,7 +1109,9 @@ void OpdsBookBrowserActivity::finishLoan(const LcpClient::Unlock result) {
 
 void OpdsBookBrowserActivity::fetchOsdTemplate(const std::string& osdUrl) {
   std::string content;
-  if (!HttpDownloader::fetchUrl(osdUrl, content, "", "", catalogTlsPolicy())) {
+  // With the catalog's login, as its feeds: a server that asks for one asks here too.
+  const CatalogLogin login = loginFor(osdUrl);
+  if (!HttpDownloader::fetchUrl(osdUrl, content, login.username, login.password, catalogTlsPolicy())) {
     LOG_ERR("OPDS", "Failed to fetch OSD: %s", osdUrl.c_str());
     return;
   }
