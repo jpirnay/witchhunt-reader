@@ -20,6 +20,13 @@ enum class PastLastPage {
   Stay,          // nothing to turn to
 };
 
+// Whether text of a chapter is left where a turn on leaves it: pastLastPage()'s `textGoesOn`. `endsBeforeItsText`: of
+// its layout (Section::endsBeforeItsText()), which says nothing of a chapter without pages. That one is read when it is
+// empty; when it could not be laid out (`notLaidOut`: low memory, a card error) none of its text was.
+constexpr bool textStillAhead(const int pageCount, const bool endsBeforeItsText, const bool notLaidOut) {
+  return pageCount > 0 ? endsBeforeItsText : notLaidOut;
+}
+
 // That for the last page of spine item `spineIndex`. `textGoesOn`: that page is not the end of its text, only the
 // last one that could be laid out (Section::endsBeforeItsText()), so the book is not finished there.
 constexpr PastLastPage pastLastPage(const int spineIndex, const int spineCount, const bool textGoesOn) {

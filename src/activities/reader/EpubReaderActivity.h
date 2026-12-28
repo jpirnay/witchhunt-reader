@@ -541,8 +541,8 @@ class EpubReaderActivity final : public Activity {
   int pageLoadFailSpine_ = -1;
   int pageLoadFailPage_ = -1;
   uint8_t pageLoadFailStage_ = 0;
-  // No build of the chapter came to anything and there is no file of it: `section` has no page, which is not an empty
-  // chapter.
+  // No build of the chapter came to anything and there is no file of it: `section` has no page, though the chapter has
+  // text for all that is known (Section::hasNoText()).
   bool chapterNotBuilt_ = false;
   // One-shot-per-target probe/settle latch so idle ticks don't re-hit the SD every loop:
   //   Probe    — not yet checked whether the target's cache already exists
@@ -1295,7 +1295,7 @@ class EpubReaderActivity final : public Activity {
   // The page save render() posted and loop() has not written yet, written now unless the book is finished: for
   // onExit() and a restart to the reader when they do not save the live position.
   void writeOwedPageSave();
-  // The place in a chapter that is not laid out, or not to its end, saved for a book left before that is done. False,
+  // The place in a chapter that is not laid out, or not to its end, or has no page, saved for a book left there. False,
   // with nothing written, where the chapter is laid out or the place is the one the book was opened at.
   bool savePlaceInText();
   // What a restart to the reader must save first, since it skips onExit: the position, when it is authoritative (else

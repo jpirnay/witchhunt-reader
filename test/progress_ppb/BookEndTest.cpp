@@ -73,6 +73,23 @@ TEST(BookEnd, ATurnFromTheLastPageOfAChapter) {
   EXPECT_EQ(BookEnd::pastLastPage(kSpines, kSpines, false), PastLastPage::Stay) << "past the end already";
 }
 
+// The last chapter could not be laid out, the screen said "low memory", and Next marked the book as read.
+TEST(BookEnd, ATurnFromAChapterWithoutPages) {
+  using BookEnd::PastLastPage;
+  const auto turn = [](const int spineIndex, const bool notLaidOut) {
+    return BookEnd::pastLastPage(spineIndex, kSpines, BookEnd::textStillAhead(0, false, notLaidOut));
+  };
+  EXPECT_EQ(turn(kSpines - 1, /*notLaidOut=*/true), PastLastPage::Stay);
+  EXPECT_EQ(turn(kSpines - 1, /*notLaidOut=*/false), PastLastPage::BookFinished) << "an empty chapter";
+  EXPECT_EQ(turn(0, /*notLaidOut=*/true), PastLastPage::NextChapter) << "the way out of it";
+  EXPECT_EQ(turn(0, /*notLaidOut=*/false), PastLastPage::NextChapter);
+}
+
+TEST(BookEnd, TextIsAheadOfPagesAsTheirLayoutSays) {
+  EXPECT_FALSE(BookEnd::textStillAhead(3, false, false));
+  EXPECT_TRUE(BookEnd::textStillAhead(3, true, false));
+}
+
 TEST(BookEnd, NoOtherPageReportsHundred) {
   // A page short of the end whose percent rounds up to the whole.
   EXPECT_EQ(BookEnd::pagePercent(100, kSpines - 1, kSpines, kLastPages - 2, kLastPages), 99);

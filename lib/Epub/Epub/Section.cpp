@@ -2962,6 +2962,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       LOG_ERR("SCT", "Failed to parse XML and build pages (stream=%d finalize=%d parser=%d)", st.streamOk ? 1 : 0,
               st.finalizeOk ? 1 : 0, st.parserStreamOk ? 1 : 0);
       dropFile();
+      hasNoText_ = !cutForHeap_ && !cardRefused_;  // the markup's own end (runBuildParse)
       return BuildPhaseResult::Failed;
     }
   }
@@ -3297,6 +3298,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   BuildParams p = params;
   bodySizeSample_ = {};
   cardRefused_ = false;
+  hasNoText_ = false;
   const CssParser* css = epub->getCssParser();
   // Same predicate runBuildSetup() uses to decide setIndexArena(): an external scratch region
   // (the borrowed framebuffer) means the ruleset lands in the arena, not the heap.
