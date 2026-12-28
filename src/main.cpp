@@ -2640,7 +2640,7 @@ void loop() {
     // takes screenshots or navigates — all of which need that filesystem — so
     // run the activity and nothing else. It leaves by rebooting, never by
     // transitioning, so there is no path out of here that we need to service.
-    mappedInputManager.update();
+    // The input was read at the top of the pass: read again here, the press was gone before the activity saw it.
     // A Bluetooth LE radio still up stops now, and none starts while the host has the card.
     BleRadio::Scene bleScene;
     bleScene.exclusiveStorage = true;
