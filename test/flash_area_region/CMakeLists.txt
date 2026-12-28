@@ -15,6 +15,7 @@ target_include_directories(FlashAreaRegionTest PRIVATE
   ${REPO_ROOT}/test/shims
   ${REPO_ROOT}/lib/hal
   ${REPO_ROOT}/lib/Logging
+  ${REPO_ROOT}/lib/Memory
 )
 target_link_libraries(FlashAreaRegionTest PRIVATE
   crosspoint_test_common

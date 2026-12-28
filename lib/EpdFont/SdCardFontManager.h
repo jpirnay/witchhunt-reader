@@ -197,6 +197,8 @@ class SdCardFontManager {
   std::string loadedFamilyName_;
   uint8_t loadedPointSize_ = 0;
   std::vector<LoadedFont> loaded_;
+  // A .cpfont copied into flash came out other than its file: without this, every open would copy it again.
+  bool flashDropsWrites_ = false;
   // The scaled alias for the current target size (see ensureSizeAlias); 0 when the loaded face
   // serves the target size itself.
   int aliasFontId_ = 0;

@@ -525,13 +525,17 @@ bool SdCardFontManager::loadFamily(const SdCardFontFamilyInfo& family, GfxRender
   font->useArena(arena);
 
   // --- Flash partition cache ---
-  // If the partition already has this exact entry, mmap directly — no write
-  // needed. Otherwise write the family (or single file) and then mmap.
+  // If the partition already has a copy of this very file, mmap directly — no
+  // write needed. Otherwise, a font updated under its old name included, write
+  // the family (or single file) and then mmap.
   bool loadedFromMmap = false;
   {
     if (FlashFontPartition::isMapped()) FlashFontPartition::unmap();
 
-    const bool alreadyCached = FlashFontPartition::hasEntry(family.name.c_str(), selected->pointSize);
+    const auto cached = [&] {
+      return FlashFontPartition::holdsCopyOf(family.name.c_str(), selected->pointSize, selected->path.c_str());
+    };
+    const bool alreadyCached = cached();
 
     bool readyToMmap = alreadyCached;
     if (!alreadyCached && policy == FlashCachePolicy::ReadOnly) {
@@ -541,6 +545,8 @@ bool SdCardFontManager::loadFamily(const SdCardFontFamilyInfo& family, GfxRender
       // time. Read the one file from SD instead and leave the partition alone.
       LOG_DBG("SDMGR", "Flash cache miss for %s@%u; loading from SD (read-only policy)", family.name.c_str(),
               selected->pointSize);
+    } else if (!alreadyCached && flashDropsWrites_) {
+      LOG_DBG("SDMGR", "Flash did not keep a font; loading %s@%u from SD", family.name.c_str(), selected->pointSize);
     } else if (!alreadyCached && selected->fileBytes != 0 && !FlashFontPartition::fitsAlone(selected->fileBytes)) {
       // A file the font area cannot hold (a full CJK face), or any file on a board with no area: the write would fail
       // at every open, behind the "Loading font" popup, and erase the whole area first (10.6 s on an X4). Read it
@@ -554,6 +560,11 @@ bool SdCardFontManager::loadFamily(const SdCardFontFamilyInfo& family, GfxRender
       readyToMmap = writeFamily(family, selected->pointSize);
       if (!readyToMmap) {
         LOG_ERR("SDMGR", "Flash write failed for %s, falling back to SD load", family.name.c_str());
+      } else if (!cached()) {
+        LOG_ERR("SDMGR", "The copy of %s in flash is not its file; fonts load from SD until the next start",
+                family.name.c_str());
+        flashDropsWrites_ = true;
+        readyToMmap = false;
       }
     } else {
       LOG_DBG("SDMGR", "Flash cache hit for %s@%u", family.name.c_str(), selected->pointSize);
