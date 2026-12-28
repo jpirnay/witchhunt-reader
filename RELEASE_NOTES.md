@@ -106,6 +106,8 @@ Read the upgrade notes at the end of this section before you update.
 - **Pictures in books** have fewer stray dots in light and dark grays.
 - **A card font too large for the font area** no longer restarts the reader when a chapter is laid out in one go, behind
   the "Indexing" message (#1306).
+- **A card font replaced by another file of the same name** no longer leaves pages empty (#1462). The reader went on with
+  its copy of the old file.
 
 ### Reading
 
@@ -281,11 +283,14 @@ Read the upgrade notes at the end of this section before you update.
 - **BOOX Picco: a tap of Power set to Sleep wakes the reader again** (#1157). Units with the AW32001 charger charge, and
   units with the FT6336U touch controller have touch. We have neither kind of unit:
   [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if it does not work.
+- **BOOX Picco: a unit with the AW32001 charger no longer stays without charge** (#1459, Free-Ink SDK #322). The
+  charger's USB input could stay switched off: the battery kept dropping with the cable in, and no charging sign came
+  up. Not tried on such a unit.
 
 ### Home, menus and languages
 
 - **Traditional Chinese** (繁體中文) is the 32nd interface language (#1182), translated by a reader from Taiwan.
-- **The Chinese interface texts** were read through and corrected by notoriouslab (#1435).
+- **The Chinese interface texts** were read through and corrected by notoriouslab (#1435, #1460).
 - **20 Greek and 21 Persian texts are shorter** (#1445), to make room for new ones;
   [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if one reads wrong.
 - **Dates in your language's own format**, such as "Do, 24.12.2026" or "2026/12/24(木)", on Home, in Weather and in the
@@ -387,6 +392,8 @@ Read the upgrade notes at the end of this section before you update.
   and a program that syncs could take the missing files for deleted ones.
 - **The web page finds the files inside a book as the reader does** (#1414). With a space or a special character in their
   names, the Font Manager missed fonts, and the image picker did not know the cover and mixed up the order.
+- **A file with a long name keeps it when you download it** in the File Manager (#1462). From about 62 Cyrillic letters
+  or 41 Chinese characters on, it was saved as "download", without its ending.
 - **Downloads go on where they broke off** instead of starting over.
 - **Before sleep, the reader tries your other saved networks** when the last one is out of range (#1205), and a press of
   Power interrupts it and the KOReader sync.
@@ -483,9 +490,10 @@ Read the upgrade notes at the end of this section before you update.
 
 ### With thanks to
 
-- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268, #1304, #1435): text files in
-  the EPUB reader and their converter, the Traditional Chinese translation and the corrected Chinese texts, large
-  `.cpfont` fonts, the other networks before sleep, the Chinese indent, the bookmark names, and the test of 2.60 on an X4.
+- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268, #1304, #1435, #1460):
+  text files in the EPUB reader and their converter, the Traditional Chinese translation and the corrected Chinese
+  texts, large `.cpfont` fonts, the other networks before sleep, the Chinese indent, the bookmark names, and the test of
+  2.60 on an X4.
 - **sungyachang** (#1180, #1209), who found the mottled X3 screen, tested the fix for days and reported the Chinese
   punctuation.
 - **Utsubo-bit** (#1157, #1158), **apizzio** (#1142, #1188), **Alvitr-Hy** (#1203), **ReachBlueDot** (#1248) and
@@ -500,6 +508,7 @@ Read the upgrade notes at the end of this section before you update.
 - **buftar** (Free-Ink SDK #271) and **Mathias Karstaedt** (Free-Ink SDK #92): saves cut short, and the Keychron keyboard.
 - **Doxxxxxx** (crosspoint-reader #3612): phone hotspots. **hooligan333** (crosspoint-reader #3032): the X4 Pro's light
   in sleep.
+- **Namderman** (Free-Ink SDK #322), who found why their Picco did not charge.
 - **Uri Tauber** (crosspoint-reader #4926, #4954) and **Sichroteph** (YACP): covers, memory, and the idea of an update on
   trial.
 
