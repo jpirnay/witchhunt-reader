@@ -784,6 +784,24 @@ TEST(SdFatDirCluster, ANewFolderIsZeroedEightSectorsAWriteOnFat32) {
   EXPECT_EQ(card.check(), "");
 }
 
+// The root folder has no entry of its own. When it grew by a cluster, SdFat wrote one all the same, into the card's
+// first sector: on a card without a partition table that is the file system's header, and the card then seemed empty.
+TEST(SdFatDirCluster, ARootFolderThatGrowsLeavesTheFirstSectorAlone) {
+  Card card(16 * GB);  // 32 KB clusters: 1,024 entries
+  ASSERT_EQ(card.fatType, 32);
+  card.dev.countWritesOf = 0;
+  char name[48];
+  for (int i = 0; i < 300; ++i) {  // four entries each
+    snprintf(name, sizeof(name), "/A book with a long name %04d.epub", i);
+    ASSERT_TRUE(card.write(name, 1)) << i;
+  }
+  EXPECT_EQ(card.dev.countedWrites, 0u);
+  EXPECT_EQ(card.check(), "");
+  card.remount();
+  EXPECT_TRUE(card.vol.exists("/A book with a long name 0000.epub"));
+  EXPECT_TRUE(card.vol.exists("/A book with a long name 0299.epub"));
+}
+
 TEST(SdFatDirCluster, ANewFolderIsZeroedEightSectorsAWriteOnExFat) {
   SparseCard dev(static_cast<Sector_t>(GB / 512));
   uint8_t buffer[512];

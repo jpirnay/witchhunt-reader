@@ -61,6 +61,16 @@ the card refuses a read or a write there, getError() says so afterwards. It
 answers 0 for a folder that has files in it and no other name, and then only
 may they be deleted.
 
+addCluster() marks the entry as changed, and nothing writes the entry of a
+folder that stays open: the reader holds a book's folder (HeldFolder,
+HalStorage.cpp). open() compares each long name through a copy of the handle,
+and the copy wrote the entry when it was closed. After such a folder grew, a
+lookup in it wrote one sector of /.crosspoint up to hundreds of times and took
+80 to 160 ms on an X3 instead of 5. The root folder has no entry: there the
+card's first sector was written, which on a card without a partition table is
+the header of its file system. A folder that grows is now not marked, since
+nothing in its entry changes but the date. A new one is, for mkdir().
+
 ---
 --- a/src/FatLib/FatFile.cpp
 +++ b/src/FatLib/FatFile.cpp
@@ -73,17 +83,25 @@ may they be deleted.
  #include "../common/DebugMacros.h"
  #include "FatLib.h"
  //------------------------------------------------------------------------------
-@@ -54,6 +56,7 @@ fail:
+@@ -54,6 +56,8 @@ fail:
  // Add a cluster to a directory file and zero the cluster.
  // Return with first sector of cluster in the cache.
  bool FatFile::addDirCluster() {
 +  const Cluster_t last = m_curCluster;
++  const uint8_t marked = m_flags & FILE_FLAG_DIR_DIRTY;
    Sector_t sector;
    uint8_t* pc;
  
-@@ -71,18 +74,45 @@ bool FatFile::addDirCluster() {
+@@ -70,19 +74,52 @@ bool FatFile::addDirCluster() {
+     DBG_FAIL_MACRO;
      goto fail;
    }
++  if (last) {
++    // A folder that grew has nothing new in its entry, only in the FAT. Marked
++    // by addCluster(), every copy of this handle would write the entry again
++    // when it is closed, and the root, which has none, would write sector 0.
++    m_flags = (m_flags & ~FILE_FLAG_DIR_DIRTY) | marked;
++  }
    sector = m_vol->clusterStartSector(m_curCluster);
 -  for (uint8_t i = 0; i < m_vol->sectorsPerCluster(); i++) {
 -    pc = m_vol->dataCachePrepare(sector + i, FsCache::CACHE_RESERVE_FOR_WRITE);
@@ -133,7 +151,7 @@ may they be deleted.
  fail:
    return false;
  }
-@@ -387,7 +417,7 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+@@ -387,7 +424,7 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
    // allocate and zero first cluster
    if (!addDirCluster()) {
      DBG_FAIL_MACRO;
@@ -142,7 +160,7 @@ may they be deleted.
    }
    m_firstCluster = m_curCluster;
    // Set to start of dir
-@@ -395,13 +425,13 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+@@ -395,13 +432,13 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
    // force entry to device
    if (!sync()) {
      DBG_FAIL_MACRO;
@@ -158,7 +176,7 @@ may they be deleted.
    }
    // change directory entry attribute
    dir->attributes = FS_ATTRIB_DIRECTORY;
-@@ -419,7 +449,7 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+@@ -419,7 +456,7 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
    dir = reinterpret_cast<DirFat_t*>(pc);
    if (!dir) {
      DBG_FAIL_MACRO;
@@ -167,7 +185,7 @@ may they be deleted.
    }
    // copy '.' to sector
    memcpy(&dir[0], &dot, sizeof(dot));
-@@ -430,7 +460,24 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
+@@ -430,7 +467,24 @@ bool FatFile::mkdir(FatFile* parent, FatName_t* fname) {
    // copy '..' to sector
    memcpy(&dir[1], &dot, sizeof(dot));
    // write first sector
@@ -193,7 +211,7 @@ may they be deleted.
  
  fail:
    return false;
-@@ -570,6 +617,7 @@ bool FatFile::openCachedEntry(FatFile* dirFile, uint16_t dirIndex,
+@@ -570,6 +624,7 @@ bool FatFile::openCachedEntry(FatFile* dirFile, uint16_t dirIndex,
        break;
  
      case O_WRONLY:
@@ -201,7 +219,7 @@ may they be deleted.
        m_flags = FILE_FLAG_WRITE;
        break;
  
-@@ -594,12 +642,21 @@ bool FatFile::openCachedEntry(FatFile* dirFile, uint16_t dirIndex,
+@@ -594,12 +649,21 @@ bool FatFile::openCachedEntry(FatFile* dirFile, uint16_t dirIndex,
                   getLe16(dir->firstClusterLow);
  
    if (oflag & O_TRUNC) {
@@ -227,7 +245,7 @@ may they be deleted.
    } else {
      m_firstCluster = firstCluster;
      m_fileSize = getLe32(dir->fileSize);
-@@ -671,8 +728,10 @@ bool FatFile::openNext(FatFile* dirFile, oflag_t oflag) {
+@@ -671,8 +735,10 @@ bool FatFile::openNext(FatFile* dirFile, oflag_t oflag) {
        lfnOrd = 0;
      } else if (isFatFileOrSubdir(dir)) {
        if (lfnOrd && checksum != lfnChecksum(dir->name)) {
@@ -240,7 +258,7 @@ may they be deleted.
        }
        if (!openCachedEntry(dirFile, index, oflag, lfnOrd)) {
          DBG_FAIL_MACRO;
-@@ -938,11 +997,34 @@ bool FatFile::rename(const char* newPath) {
+@@ -938,11 +1004,34 @@ bool FatFile::rename(const char* newPath) {
  //------------------------------------------------------------------------------
  bool FatFile::rename(FatFile* dirFile, const char* newPath) {
    DirFat_t entry;
@@ -276,7 +294,7 @@ may they be deleted.
  
    // Must be an open file or subdirectory.
    if (!(isFile() || isSubDir())) {
-@@ -962,27 +1044,20 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
+@@ -962,27 +1051,20 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
    // sync() and cache directory entry
    sync();
    oldFile.copy(this);
@@ -312,7 +330,7 @@ may they be deleted.
    }
    // change to new directory entry
  
-@@ -996,66 +1071,66 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
+@@ -996,66 +1078,66 @@ bool FatFile::rename(FatFile* dirFile, const char* newPath) {
  
    // cache new directory entry
    dir = cacheDirEntry(FsCache::CACHE_FOR_WRITE);
@@ -418,7 +436,7 @@ may they be deleted.
      const DirFat_t* dir = readDirCache();
      if (!dir) {
        // EOF if no error.
-@@ -1082,7 +1157,11 @@ bool FatFile::rmdir() {
+@@ -1082,7 +1164,11 @@ bool FatFile::rmdir() {
    // convert empty directory to normal file for remove
    m_attributes = FILE_ATTR_FILE;
    m_flags |= FILE_FLAG_WRITE;
@@ -431,7 +449,7 @@ may they be deleted.
  
  fail:
    return false;
-@@ -1315,7 +1394,9 @@ fail:
+@@ -1315,7 +1401,9 @@ fail:
  }
  //------------------------------------------------------------------------------
  bool FatFile::truncate() {
@@ -442,7 +460,7 @@ may they be deleted.
    // error if not a normal file or read-only
    if (!isWritable()) {
      DBG_FAIL_MACRO;
-@@ -1325,34 +1406,45 @@ bool FatFile::truncate() {
+@@ -1325,34 +1413,45 @@ bool FatFile::truncate() {
      return true;
    }
    if (m_curCluster) {
