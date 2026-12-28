@@ -126,8 +126,8 @@ A `.cpfont` is a user-supplied file, so the build guards against two malformed c
 
 `SdCardFontManager::loadFamily` loads one file of a `.cpfont` family, the one closest to the requested size (`SdCardFontFamilyInfo::pickClosestSize`, ties to the smaller), and decides whether to read it from flash or SD:
 
-1. Unmap any previous mapping, then check `FlashFontPartition::hasEntry(family, size)`.
-2. On a miss with `FlashCachePolicy::ReadWrite` (the reader), write the family into the partition first (`writeFamily`). With `FlashCachePolicy::ReadOnly` (the font preview), skip the write.
+1. Unmap any previous mapping, then ask `FlashFontPartition::holdsCopyOf(family, size, path)`: whether the partition has that size, and as a copy of the file now on the card. A font updated under its old name is a miss.
+2. On a miss with `FlashCachePolicy::ReadWrite` (the reader), write the family into the partition first (`writeFamily`). With `FlashCachePolicy::ReadOnly` (the font preview), skip the write. The copy is compared with the file once more after a write; if it still differs, the flash does not keep what is written, and fonts load from the SD card until the next start.
 3. If the entry is now in the partition: `FlashFontPartition::mmap(...)`, then `font.loadFromMmap(ptr, sz, sdPath)`. If that fails, unmap.
 4. Otherwise, or if the mapped load failed: `font.load(sdPath)` (SD-based read).
 

@@ -152,6 +152,12 @@ bool hasValidIndex();
 // Returns true if the partition has an entry for (familyName, pointSize).
 bool hasEntry(const char* familyName, uint8_t pointSize);
 
+// Whether the entry for (familyName, pointSize) is still a copy of the .cpfont file at `sdPath`: a font updated on the
+// card keeps its name and point size. Compares the sizes, then eight pieces of 512 bytes spread over the file, its
+// start and its end among them: a change that keeps the size and touches none of the pieces goes unseen. When the file
+// cannot be read or is empty, the entry counts as its copy. False without an entry.
+bool holdsCopyOf(const char* familyName, uint8_t pointSize, const char* sdPath);
+
 // Whether one .cpfont file of `fileBytes` fits the font area on its own, the test appendFile() applies to the first
 // file of a write session. A CJK size of several MB does not: asking first spares the reader the erase of the whole
 // area that beginWrite() would do before appendFile() refuses the file, at every open.

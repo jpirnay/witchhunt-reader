@@ -138,6 +138,7 @@ Falls back to per-row reads if the chunk buffer cannot be allocated.
 ```cpp
 FlashFontPartition::hasValidIndex()          // area has been written at least once and fits below reservations
 FlashFontPartition::hasEntry("Literata", 16) // specific entry present
+FlashFontPartition::holdsCopyOf("Literata", 16, sdPath) // the entry is a copy of that file (size, and eight 512-byte pieces)
 FlashFontPartition::hasFamilyComplete("Literata", sizes, count) // all sizes present
 FlashFontPartition::cachedBytes()            // bytes held by the current .cpfont cache (0 if invalid)
 FlashFontPartition::isMapped()               // .cpfont mmap currently active
