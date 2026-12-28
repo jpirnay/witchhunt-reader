@@ -525,8 +525,8 @@
     if (typeof JSZip === 'undefined') throw new Error('the book could not be read');
     const r = await fetch(dl(path));
     if (!r.ok) throw new Error('download ' + r.status);
-    const zip = await JSZip.loadAsync(await r.blob());
-    // The File Manager's (shared/EpubFiles.js.inc), the page this loads into.
+    // openEpub() and epubPackagePath() are the File Manager's (shared/EpubFiles.js.inc), the page this loads into.
+    const zip = await openEpub(await r.blob());
     const opfPath = await epubPackagePath(zip);
     if (!opfPath) throw new Error('no OPF in the book');
     return zip.file(opfPath).async('string');

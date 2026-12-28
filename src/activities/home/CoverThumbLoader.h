@@ -23,7 +23,7 @@ class BuildArena;
 //      of them goes to ensureCoverThumb(), which also converts a sidecar image or an XTC/TXT cover;
 //   3. a decode that gave way to a button press (CooperativeAbort) simply runs again;
 //   4. a transient failure walks the session ladder: a sliced PNG decode, or first a sliced ZIP
-//      extraction of a large embedded cover; after a failed session the next failure is final;
+//      extraction of a large embedded cover, once; after a failed session the next failure is final;
 //   5. a book with no cover at all -- a structural absence -- gets the 1x1 placeholder at every
 //      size, so no screen opens it again to rediscover that. A transient failure is reported as
 //      Failed and placeholders nothing: the caller decides when to stop retrying (Home keeps a
@@ -90,6 +90,7 @@ class CoverThumbLoader {
   // A sliced session failed for this book: the next one-shot failure is final for now, rather than
   // starting the same session again.
   bool afterSessionFailure_ = false;
+  bool extracted_ = false;  // the cover came out of the archive once already, for this book
   // The sliced two-size JPEG decode failed: the retry runs one-shot.
   bool jpegSessionFailed_ = false;
   int pngIndex_ = 0;  // the size the PNG session is writing

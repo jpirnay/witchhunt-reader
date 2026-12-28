@@ -193,6 +193,44 @@ TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
   EXPECT_EQ(book.sectionFiles().size(), 1u);
 }
 
+// The reader takes a chapter without a page for one it could not lay out, and does not end the book there. One whose
+// file is empty or breaks at once has nothing to lay out: as a book's last, it kept the book from being finished.
+TEST(ChapterWithoutPages, SaysWhetherItHasText) {
+  Book book("no_pages");
+  const std::string head = "<?xml version=\"1.0\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">";
+  int index = 1;
+  for (const std::string& document : {std::string(), head + "<body></b><p>text</p></body></html>", head + "<body>"}) {
+    book.epub = syntheticBookFromDocument(book.work, index++, document);
+    for (const bool styled : {false, true}) {
+      SCOPED_TRACE("document '" + document + (styled ? "' with" : "' without") + " the book's style");
+      auto params = pages();
+      params.embeddedStyle = styled;
+      const auto section = book.section();
+      EXPECT_FALSE(section->createSectionFile(params, {}, /*skipEviction=*/true));
+      EXPECT_EQ(section->pageCount, 0);
+      EXPECT_FALSE(section->loadSectionFile(params));
+      section->dropLayout();
+      EXPECT_TRUE(section->hasNoText()) << "still known when the reader asks";
+    }
+  }
+}
+
+TEST(ChapterWithoutPages, DoesNotTakeAFailureForAnEmptyChapter) {
+  Book book("failed");
+  const auto section = book.section();
+  {
+    const FreeHeap starved(4 * 1024);
+    EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  }
+  EXPECT_FALSE(section->hasNoText()) << "no memory";
+  HalFile::failWritesFrom = 0;
+  EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  HalFile::failWritesFrom = -1;
+  EXPECT_FALSE(section->hasNoText()) << "the card";
+  EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  EXPECT_FALSE(section->hasNoText());
+}
+
 // A read the card fails once ended the chapter there for good. It is built again as one the heap cut is.
 TEST(CutChapterRebuild, AChapterNotReadToItsEndIsBuiltAgain) {
   Book book("unread", paragraphs("lead", 400));

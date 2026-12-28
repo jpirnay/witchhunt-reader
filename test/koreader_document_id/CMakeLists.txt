@@ -3,6 +3,7 @@ add_executable(KOReaderDocumentIdTest
   KOReaderDocumentIdTest.cpp
   ${REPO_ROOT}/lib/KOReaderSync/KOReaderDocumentId.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
+  ${REPO_ROOT}/lib/FsHelpers/RecordFile.cpp
   ${REPO_ROOT}/test/zip_entry_reader/LoggingStub.cpp
 )
 

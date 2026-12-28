@@ -74,7 +74,7 @@ struct OwnedBuildRegionFixture : testing::Test {
     out.pages = section.pageCount;
     // The one section file the build wrote.
     for (const auto& entry : fs::recursive_directory_iterator(cacheDir)) {
-      const std::string path = entry.path().string();
+      const std::string path = entry.path().generic_string();
       if (!entry.is_regular_file() || path.find("/spines/") == std::string::npos) continue;
       if (entry.path().filename().string().rfind(std::to_string(spine) + "_", 0) != 0) continue;
       std::ifstream in(path, std::ios::binary);

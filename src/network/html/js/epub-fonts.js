@@ -1,7 +1,7 @@
 // The fonts embedded in an EPUB, as plain TrueType/OpenType files: for the Font Manager's converter,
 // so a book's own typeface can become a font family on the card.
 //
-//   const { fonts, skipped } = await EpubFonts.extract(zip);   // zip: the book, opened with JSZip
+//   const { fonts, skipped } = await EpubFonts.extract(zip);   // zip: the book, opened with openEpub()
 //   EpubFonts.byFamily(fonts)   // [{ family, styles: { regular, bold, italic, bolditalic } }]
 //   await EpubFonts.read(arrayBuffer)   // one font file (TTF, OTF or WOFF), described the same way
 //
@@ -13,7 +13,7 @@
 // bytes with the SHA-1 of the book's unique identifier, the Adobe one the first 1024 bytes with the
 // 16 bytes of its urn:uuid. Real encryption (DRM) is refused. WOFF is unpacked; WOFF2 is not.
 //
-// epubPackagePath() and epubFileAt() are the page's (shared/EpubFiles.js.inc).
+// openEpub(), epubPackagePath() and epubFileAt() are the page's (shared/EpubFiles.js.inc).
 //
 // The pages are served over plain http, which is not a secure context, so crypto.subtle is missing:
 // SHA-1 is computed here.

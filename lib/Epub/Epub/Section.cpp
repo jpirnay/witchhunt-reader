@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 166;  // v166: an id is on the page of the text or the picture behind it, and
+constexpr uint8_t SECTION_FILE_VERSION = 167;  // v167: white space between a table's tags is no line of the page, and
+                                               // text between two rows stands between them;
+                                               // v166: an id is on the page of the text or the picture behind it, and
                                                // a linked picture has its link on its own page; the word before a
                                                // picture's name keeps its own line;
                                                // v165: each page of a table lists the links of its rows;
@@ -406,6 +408,13 @@ bool endsWith(const char* text, const size_t len, const char* suffix) {
 constexpr uint32_t PARAGRAPH_LUT_ENTRY_SIZE = sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint16_t);
 inline uint32_t paragraphLutEntryOffset(uint32_t lutStart, uint16_t page) {
   return lutStart + page * PARAGRAPH_LUT_ENTRY_SIZE;
+}
+
+// The number at a place of a section file. False where the card refuses it or the file ends before: whoever asks for a
+// place in the chapter then has none, not one made of what stood before it.
+template <typename T>
+bool readAt(FsFile& f, const uint32_t place, T& value) {
+  return f.seek(place) && f.read(&value, sizeof(value)) == static_cast<int>(sizeof(value));
 }
 
 // A layout on the card, by what its file says: how much of the chapter it is.
@@ -1366,7 +1375,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   lutFileOffset_ = lutHeld ? 0 : lutOffset;
   // Build TOC boundaries by scanning anchor data from the still-open file,
   // matching only the TOC anchors we need (avoids loading all anchors into memory).
-  buildTocBoundariesFromFile(file, !truncatedCache);
+  if (!buildTocBoundariesFromFile(file, !truncatedCache)) return leave();
   findPageLabelMap(file);
 
   // Under the hash the reader asked for, even when the no-CSS fallback answered: these are the
@@ -2129,6 +2138,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   if (file) file.close();
   pageCount = 0;
   this->lut.clear();
+  lutFileOffset_ = 0;  // the old file's: with it the new file's pages were looked up at that place
   forgetPageLabels();
   embeddedStyleFallback = false;
   cssLowHeapDegraded_ = false;
@@ -2954,6 +2964,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
       LOG_ERR("SCT", "Failed to parse XML and build pages (stream=%d finalize=%d parser=%d)", st.streamOk ? 1 : 0,
               st.finalizeOk ? 1 : 0, st.parserStreamOk ? 1 : 0);
       dropFile();
+      hasNoText_ = !cutForHeap_ && !cardRefused_;  // the markup's own end (runBuildParse)
       return BuildPhaseResult::Failed;
     }
   }
@@ -3073,7 +3084,8 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   }
 
   // From the anchor map just written: the parser holds none of the ids. The write handle
-  // is read/write, so this opens no second handle (see the LUT note below for why that matters).
+  // is read/write, so this opens no second handle (see the LUT note below for why that matters). Where the card refuses
+  // it, the chapters' pages are not known, as without a block for them.
   buildTocBoundariesFromFile(file, parseComplete);
 
   // The last sectors and the file's length go to the card here at the latest.
@@ -3288,6 +3300,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   BuildParams p = params;
   bodySizeSample_ = {};
   cardRefused_ = false;
+  hasNoText_ = false;
   const CssParser* css = epub->getCssParser();
   // Same predicate runBuildSetup() uses to decide setIndexArena(): an external scratch region
   // (the borrowed framebuffer) means the ruleset lands in the arena, not the heap.
@@ -3733,10 +3746,10 @@ void Section::warmAllImageCaches(const int xOffset, const int yOffset, const boo
 // Caches the small set of TOC anchor strings first (since getTocItem does file I/O to
 // BookMetadataCache), then streams through on-disk anchors matching only those, stopping as
 // soon as all are found.
-void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
+bool Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
   tocBoundaries.clear();  // of a layout before this one, or this one's, laid out and then loaded
   const int startTocIndex = epub->getTocIndexForSpineIndex(spineIndex);
-  if (startTocIndex < 0) return;
+  if (startTocIndex < 0) return true;
 
   // Count TOC entries for this spine, then reserve and populate
   const int tocCount = epub->getTocItemsCount();
@@ -3752,7 +3765,7 @@ void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
   // If no TOC entries have anchors, all chapters start at page 0 and
   // getTocIndexForPage falls back to epub->getTocIndexForSpineIndex,
   // so there's nothing to resolve and no value in storing boundaries.
-  if (totalEntries == 0 || unresolvedCount == 0) return;
+  if (totalEntries == 0 || unresolvedCount == 0) return true;
 
   // The entries' anchors before the scan of the file, since getTocItem() does file I/O. A handful for a chapter,
   // hundreds for an anthology or a Bible that is one XHTML file: as hashes, 8 bytes each in one block. As strings they
@@ -3762,7 +3775,7 @@ void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
   const auto placeHashes = makeUniqueNoThrow<uint64_t[]>(totalEntries);  // 0: none, or found by now
   if (!placeHashes || !heapHasBlockFor(totalEntries * sizeof(TocBoundary))) {
     LOG_ERR("SCT", "No block for %u TOC boundaries; chapter titles fall back to the spine's first", totalEntries);
-    return;
+    return true;
   }
   tocBoundaries.reserve(totalEntries);
   for (int i = startTocIndex; i < startTocIndex + totalEntries; i++) {
@@ -3773,14 +3786,12 @@ void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
 
   // Single pass through on-disk anchors, matching against those.
   // Stop early once all TOC anchors are resolved.
-  f.seek(header::kAnchorMap);
-  uint32_t anchorMapOffset;
-  serialization::readPod(f, anchorMapOffset);
-
-  if (anchorMapOffset != 0) {
-    f.seek(anchorMapOffset);
+  uint32_t anchorMapOffset = 0;
+  bool given = readAt(f, header::kAnchorMap, anchorMapOffset);
+  if (given && anchorMapOffset != 0) {
     uint8_t window[anchor_records::kWindowBytes];
     serialization::BufferedFileReader records(f, window, sizeof(window));
+    records.seek(anchorMapOffset);
     uint16_t count = 0;
     records.readPod(count);
     std::string key;
@@ -3800,6 +3811,13 @@ void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
         }
       }
     }
+    given = !records.cardFailed();
+  }
+  if (!given) {
+    // Without the places that were not read, the entries before them would take those chapters' pages.
+    LOG_ERR("SCT", "spine=%d: the card does not give the ids' pages", spineIndex);
+    tocBoundaries.clear();
+    return false;
   }
 
   tocEntriesEnd_ = startTocIndex + totalEntries;
@@ -3825,6 +3843,7 @@ void Section::buildTocBoundariesFromFile(FsFile& f, const bool whole) {
   std::sort(tocBoundaries.begin(), tocBoundaries.end(), [](const TocBoundary& a, const TocBoundary& b) {
     return a.startPage != b.startPage ? a.startPage < b.startPage : a.tocIndex < b.tocIndex;
   });
+  return true;
 }
 
 void Section::forgetPageLabels() {
@@ -4035,17 +4054,15 @@ std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) con
   }
 
   const uint32_t fileSize = f.size();
-  f.seek(header::kAnchorMap);
-  uint32_t anchorMapOffset;
-  serialization::readPod(f, anchorMapOffset);
-  if (anchorMapOffset == 0 || anchorMapOffset >= fileSize) {
+  uint32_t anchorMapOffset = 0;
+  if (!readAt(f, header::kAnchorMap, anchorMapOffset) || anchorMapOffset == 0 || anchorMapOffset >= fileSize) {
     f.close();
     return std::nullopt;
   }
 
-  f.seek(anchorMapOffset);
   uint8_t window[anchor_records::kWindowBytes];
   serialization::BufferedFileReader records(f, window, sizeof(window));
+  records.seek(anchorMapOffset);
   uint16_t count = 0;
   records.readPod(count);
   for (uint16_t i = 0; i < count; i++) {
@@ -4107,24 +4124,19 @@ std::optional<std::string> Section::getPrintedPageLabelFromCache(const std::stri
 
   // Header version guard — refuse to read a cache written by a different layout.
   uint8_t version = 0;
-  file.seek(header::kVersion);
-  serialization::readPod(file, version);
-  if (version != SECTION_FILE_VERSION) {
+  if (!readAt(file, header::kVersion, version) || version != SECTION_FILE_VERSION) {
     file.close();
     return std::nullopt;
   }
 
-  file.seek(header::kPageBreakMap);
   uint32_t pageBreakMapOffset = 0;
-  serialization::readPod(file, pageBreakMapOffset);
-  if (pageBreakMapOffset == 0 || pageBreakMapOffset >= file.size()) {
+  uint16_t count = 0;
+  if (!readAt(file, header::kPageBreakMap, pageBreakMapOffset) || pageBreakMapOffset == 0 ||
+      !readAt(file, pageBreakMapOffset, count)) {
     file.close();
     return std::nullopt;
   }
 
-  file.seek(pageBreakMapOffset);
-  uint16_t count = 0;
-  serialization::readPod(file, count);
   const auto labels = readPageLabels(file, count, page);
   file.close();
   return labels ? shownAs(labels->first, labels->last) : std::nullopt;
@@ -4148,17 +4160,14 @@ bool Section::readParagraphLutHeader(FsFile& outFile, uint16_t& outCount, uint32
 
   const uint32_t fileSize = outFile.size();
 
-  outFile.seek(header::kParagraphLut);
-  uint32_t paragraphLutOffset;
-  serialization::readPod(outFile, paragraphLutOffset);
-  if (fileSize < sizeof(uint16_t) || paragraphLutOffset == 0 || paragraphLutOffset > fileSize - sizeof(uint16_t)) {
+  uint32_t paragraphLutOffset = 0;
+  if (!readAt(outFile, header::kParagraphLut, paragraphLutOffset) || fileSize < sizeof(uint16_t) ||
+      paragraphLutOffset == 0 || paragraphLutOffset > fileSize - sizeof(uint16_t)) {
     outFile.close();
     return false;
   }
 
-  outFile.seek(paragraphLutOffset);
-  serialization::readPod(outFile, outCount);
-  if (outCount == 0) {
+  if (!readAt(outFile, paragraphLutOffset, outCount) || outCount == 0) {
     outFile.close();
     return false;
   }
@@ -4206,8 +4215,7 @@ std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex)
       f.close();
       return std::nullopt;
     }
-    f.seek(entryOffset);
-    serialization::readPod(f, pagePIdx);
+    if (!readAt(f, entryOffset, pagePIdx)) return std::nullopt;
     if (pagePIdx >= pIndex) {
       f.close();
       return i;
@@ -4241,9 +4249,8 @@ std::optional<uint16_t> Section::getParagraphIndexForPage(const uint16_t page) c
   }
 
   // Seek directly to the paragraphIndex field of the requested entry (skip visibleTextOffset)
-  f.seek(entryOffset);
-  uint16_t pIdx;
-  serialization::readPod(f, pIdx);
+  uint16_t pIdx = 0;
+  if (!readAt(f, entryOffset, pIdx)) return std::nullopt;
 
   f.close();
   // 0 means no <p> had been opened by the time this page broke, so this page has no paragraph
@@ -4279,8 +4286,7 @@ std::optional<uint16_t> Section::getPageForListItemIndex(const uint16_t liIndex)
       f.close();
       return std::nullopt;
     }
-    f.seek(entryOffset);
-    serialization::readPod(f, pageLiIdx);
+    if (!readAt(f, entryOffset, pageLiIdx)) return std::nullopt;
     if (pageLiIdx >= liIndex) {
       f.close();
       return i;
@@ -4308,9 +4314,8 @@ std::optional<uint32_t> Section::getVisibleTextOffsetForPage(const uint16_t page
     f.close();
     return std::nullopt;
   }
-  f.seek(entryOffset);
-  uint32_t offset;
-  serialization::readPod(f, offset);
+  uint32_t offset = 0;
+  if (!readAt(f, entryOffset, offset)) return std::nullopt;
   f.close();
   return offset;
 }
@@ -4329,9 +4334,8 @@ std::optional<uint32_t> Section::getVisibleTextOffsetAfterPage(const uint16_t pa
     if (static_cast<uint64_t>(entryOffset) + sizeof(uint32_t) > fileSize) {
       break;
     }
-    f.seek(entryOffset);
-    uint32_t start;
-    serialization::readPod(f, start);
+    uint32_t start = 0;
+    if (!readAt(f, entryOffset, start)) return std::nullopt;
     if (i == page) {
       own = start;
     } else if (start > *own) {
@@ -4361,9 +4365,8 @@ std::optional<uint16_t> Section::getPageForVisibleTextOffset(const uint32_t offs
     if (static_cast<uint64_t>(entryOffset) + sizeof(uint32_t) > fileSize) {
       break;
     }
-    f.seek(entryOffset);
-    uint32_t start;
-    serialization::readPod(f, start);
+    uint32_t start = 0;
+    if (!readAt(f, entryOffset, start)) return std::nullopt;
     if (start > offset) {
       if (i == 0) found = 0;
       break;

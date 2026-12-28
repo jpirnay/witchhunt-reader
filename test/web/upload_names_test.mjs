@@ -10,7 +10,7 @@
 //     a dropped folder's mkdir and destination; New folder; Rename (whose path, the card's own
 //     name, must stay as it is, and which opens with the name before its extension selected);
 //     the clash check against an NFD name already on the card, and what goes up when the folder
-//     cannot be listed for it;
+//     cannot be listed for it; which folder a file goes to that is sent again after a failed upload;
 //   * Font Manager: a .cpfont upload's filename and the family taken from it;
 //   * Plugins: the names of the files of a plugin installed from a zip.
 //
@@ -75,13 +75,14 @@ function response(status, body) {
 // as in a browser (external scripts are not fetched). `card` maps a folder to its /api/files listing, or to a
 // function that answers the request;
 // `answer(url, init)` may answer any other request (undefined: 404). `ws` is 'ok', 'refused' (by the server) or
-// 'blocked' (by the browser, which throws for a ws:// address on an HTTPS page).
-function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () => undefined, ws = 'ok' } = {}) {
+// 'blocked' (by the browser, which throws for a ws:// address on an HTTPS page). `net.down` true: nothing gets through.
+function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () => undefined, ws = 'ok', net = {} } = {}) {
   const html = resolveIncludes(fs.readFileSync(path.join(HTML_DIR, file), 'utf8'));
   const sent = { requests: [], sockets: [], xhrs: [] };
   const beforeParse = (w) => {
     w.fetch = async (u, init = {}) => {
       sent.requests.push({ url: String(u), init });
+      if (net.down) throw new w.TypeError('Failed to fetch');
       const listing = String(u).match(/^\/api\/files\?path=([^&]*)/);
       if (listing) {
         const held = card[decodeURIComponent(listing[1])] || [];
@@ -96,11 +97,16 @@ function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () =>
         this.readyState = 1;
         this.bufferedAmount = 0;
         sent.sockets.push(this);
-        w.setTimeout(() => (ws === 'refused' ? this.onerror({}) : this.onopen()), 0);
+        w.setTimeout(() => (ws === 'refused' || net.down ? this.onerror({}) : this.onopen()), 0);
       }
       send(message) {
         if (typeof message === 'string') {
           this.start = message;
+          if (net.cutAt && message.includes(net.cutAt)) {
+            net.down = true;
+            w.setTimeout(() => this.onclose({}), 0);
+            return;
+          }
           this.size = Number(message.split(':')[2]);
           this.received = 0;
           w.setTimeout(() => this.onmessage({ data: 'READY' }), 0);
@@ -119,7 +125,7 @@ function loadPage(file, { url = 'http://reader.test/', card = {}, answer = () =>
         this.status = 200;
         this.responseText = 'ok';
         sent.xhrs.push(this);
-        w.setTimeout(() => this.onload && this.onload(), 0);
+        w.setTimeout(() => (net.down ? this.onerror() : this.onload && this.onload()), 0);
       }
       abort() {}
     };
@@ -318,6 +324,101 @@ console.log('- File Manager folders and names');
   same(JSON.stringify(await selectionOf('.hidden', false)), '[0,7]', 'a dot-file whole');
   same(JSON.stringify(await selectionOf('README', false)), '[0,6]', 'a name without a dot whole');
   same(JSON.stringify(await selectionOf('Vol. 2', true)), '[0,6]', 'and a folder whole');
+  dom.window.close();
+}
+
+console.log('- File Manager: a failed upload sent again');
+{
+  // A dropped folder, with a name that is there twice; the connection breaks off after two files.
+  const net = { cutAt: 'START:same.epub:1:/books/Tree/A' };
+  const { w, sent, dom } = loadPage('FilesPage.html', {
+    url: 'http://reader.test/files?path=%2Fbooks', net,
+    answer: (u) => (u === '/mkdir' ? response(200, 'ok') : undefined),
+  });
+  await tick();
+  w.DataTransfer = class {
+    constructor() { this.files = []; this.items = { add: (file) => this.files.push(file) }; }
+  };
+  const input = w.document.getElementById('fileInput');
+  pick(w, 'fileInput', []);
+  Object.defineProperty(input, 'files', { value: [], writable: true, configurable: true });
+  w.document.getElementById('convertBeforeUpload').checked = false;
+  const file = (name) => ({ isFile: true, isDirectory: false, name, file: (resolve) => resolve(new w.File(['x'], name)) });
+  const folder = (name, children) => ({ isFile: false, isDirectory: true, name, createReader: () => {
+    let batch = children;
+    return { readEntries: (resolve) => { resolve(batch); batch = []; } };
+  } });
+  const text = (id) => w.document.getElementById(id).textContent;
+  const open = () => w.document.getElementById('uploadModal').classList.contains('open');
+  const failed = () => [...w.document.querySelectorAll('#failedFilesList .failed-file-name')].map((el) => el.textContent.replace(/^\W+/, '')).join();
+  // Sends what the dialog holds and returns where each file went.
+  const upload = async () => {
+    const before = sent.sockets.length;
+    w.uploadFile();
+    await until(() => /All uploads complete/.test(text('progress-text')) || !open());
+    return sent.sockets.slice(before).map((socket) => (socket.start || '').replace(/^START:|:1(?=:)/g, '')).join();
+  };
+
+  await w.prepareFolderDrop([folder('Tree', [file('one.epub'), folder('A', [file('two.epub'), file('same.epub')]),
+    folder('B', [file('same.epub'), file('three.epub')])])]);
+  same(await upload(), 'one.epub:/books/Tree,two.epub:/books/Tree/A,same.epub:/books/Tree/A', 'the connection breaks off in the third of five files');
+  same(failed(), 'same.epub,same.epub,three.epub', 'the three that are not there are listed as failed');
+
+  net.cutAt = null;
+  net.down = false;
+  w.retrySingleUpload(1);
+  same(text('uploadPathDisplay'), '/books/Tree/B', 'Retry says where the file goes');
+  same(await upload(), 'same.epub:/books/Tree/B', 'Retry sends a file to the folder it was meant for');
+  await until(() => !open(), 1500);
+  check(!open() && w.document.getElementById('failedUploadsBanner').classList.contains('show'), 'the others are still listed after it');
+  same(failed(), 'same.epub,three.epub', 'both of them');
+
+  // A file picked by hand goes into the folder on screen, also after a Retry that was not sent.
+  w.retrySingleUpload(1);
+  input.files = [new w.File(['x'], 'picked.epub')];
+  input.dispatchEvent(new w.Event('change'));
+  same(text('uploadPathDisplay'), '/books', 'a file picked by hand after a Retry: the dialog names the folder on screen again');
+  same(await upload(), 'picked.epub:/books', 'a file picked by hand goes into the folder on screen');
+  await until(() => !open(), 1500);
+
+  net.down = true;
+  w.retryAllFailedUploads();
+  await upload();
+  same(failed(), 'same.epub', 'what fails again is listed again');
+  net.down = false;
+  w.retryAllFailedUploads();
+  same(await upload(), 'same.epub:/books/Tree/A', 'and still knows its folder at the second Retry');
+
+  // A folder that cannot be made: none of its files was tried, and all of them are listed for a Retry.
+  await until(() => !open(), 1500);
+  net.down = true;
+  await w.prepareFolderDrop([folder('New', [file('four.epub'), folder('C', [file('five.epub')])])]);
+  same(await upload(), '', 'no connection as the folders are made: no file is sent');
+  same(failed(), 'four.epub,five.epub', 'and all are listed as failed');
+  net.down = false;
+  w.retryAllFailedUploads();
+  same(await upload(), 'four.epub:/books/New,five.epub:/books/New/C', 'Retry All makes the folders and sends them');
+  same(sent.requests.slice(-20).filter((r) => r.url === '/mkdir').map((r) => r.init.body.get('path') + '/' + r.init.body.get('name')).slice(-2).join(),
+    '/books/New,/books/New/C', 'the folders first');
+  dom.window.close();
+}
+{
+  // Files of the folder on screen, as before.
+  const net = { cutAt: 'START:a.epub' };
+  const page = await uploadThroughFilesPage('a.epub', { url: 'http://reader.test/files?path=%2Fbooks', net });
+  const { w, sent, dom } = page;
+  check(!w.document.getElementById('uploadModal').classList.contains('open'), 'a picked file failed');
+  w.DataTransfer = class {
+    constructor() { this.files = []; this.items = { add: (file) => this.files.push(file) }; }
+  };
+  Object.defineProperty(w.document.getElementById('fileInput'), 'files', { value: [], writable: true, configurable: true });
+  net.cutAt = null;
+  net.down = false;
+  w.retryAllFailedUploads();
+  w.uploadFile();
+  await until(() => sent.sockets.length === 2 && sent.sockets[1].start);
+  same(sent.sockets[1] && sent.sockets[1].start, 'START:a.epub:10:/books', 'Retry All sends it into the folder on screen');
+  check(!sent.requests.some((r) => r.url === '/mkdir'), 'and makes no folder');
   dom.window.close();
 }
 

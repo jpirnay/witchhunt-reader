@@ -93,6 +93,7 @@ class Section {
   bool cutForHeap_ = false;
   bool triedAgain_ = false;   // so it was, and the chapter has been built again since (noteCutTry)
   bool cardRefused_ = false;  // see cardRefused()
+  bool hasNoText_ = false;    // see hasNoText()
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
   // (lowHeapSkips > 0): some elements were cached without their styles. The cache is
@@ -182,7 +183,8 @@ class Section {
   // (carriesPrevious; carriesHeadingFile). In the same padding.
   bool carriesHeading_ = false;
 
-  void buildTocBoundariesFromFile(FsFile& f, bool whole);  // whole: not a chapter cut short
+  // whole: not a chapter cut short. False, and no boundaries, where the card refuses the ids.
+  bool buildTocBoundariesFromFile(FsFile& f, bool whole);
   // The page of an id, from the one the finished file has for it.
   uint16_t pageOfId(uint16_t recorded, bool whole) const;
   void findPageLabelMap(FsFile& f);
@@ -588,6 +590,10 @@ class Section {
   // True when the last build ended without a file because the card did not take what it wrote: a full card, or a
   // failing one. pageCount is 0 then, as for a chapter with nothing in it, and this is what tells the two apart.
   bool cardRefused() const { return cardRefused_; }
+  // True when the last build ended without a file because the chapter's own gives none: empty, or its markup breaks
+  // before the first text. Every build ends like that, so it is read as an empty chapter is. False for a build that
+  // lacked memory, and for one that could not read the chapter.
+  bool hasNoText() const { return hasNoText_; }
   // The chapter was laid out without the book's style, which is asked for. Two ways lead to such a file: the reader had
   // the style switched off, or a build with it was tried and there was no memory for it. Of the second one
   // isCssLowHeapDegraded() is true as well.

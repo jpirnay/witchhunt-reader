@@ -4,6 +4,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <MD5Builder.h>
+#include <RecordFile.h>
 
 #include <functional>
 
@@ -38,37 +39,37 @@ std::string KOReaderDocumentId::getLearnedMethodFilePath(const std::string& file
   return bookCacheDir(filePath) + "/koreader_syncmethod.txt";
 }
 
-std::optional<DocumentMatchMethod> KOReaderDocumentId::loadLearnedMatchMethod(const std::string& filePath) {
+bool KOReaderDocumentId::loadLearnedMatchMethod(const std::string& filePath,
+                                                std::optional<DocumentMatchMethod>& learned) {
+  learned.reset();
   const std::string path = getLearnedMethodFilePath(filePath);
-  if (!Storage.exists(path.c_str())) {
-    return std::nullopt;
+  uint8_t method = 0;
+  size_t size = 0;
+  switch (RecordFile::read("KODoc", path, &method, sizeof(method), size)) {
+    case RecordFile::Read::Unread:
+      return false;
+    case RecordFile::Read::None:
+      return true;
+    case RecordFile::Read::Whole:
+      break;
   }
-  const String content = Storage.readFile(path.c_str());
   // Single character: '0' filename, '1' binary, matching the DocumentMatchMethod values.
-  // Anything else means a truncated or hand-edited file; treat it as nothing learned rather
+  // Anything else means a hand-edited file; treat it as nothing learned rather
   // than guessing, since guessing wrong sends progress to the wrong document id.
-  if (content.length() < 1) {
-    return std::nullopt;
+  if (method == '0') {
+    learned = DocumentMatchMethod::FILENAME;
+  } else if (method == '1') {
+    learned = DocumentMatchMethod::BINARY;
+  } else {
+    LOG_DBG("KODoc", "Learned sync method file %s is malformed; ignoring", path.c_str());
   }
-  switch (content[0]) {
-    case '0':
-      return DocumentMatchMethod::FILENAME;
-    case '1':
-      return DocumentMatchMethod::BINARY;
-    default:
-      LOG_DBG("KODoc", "Learned sync method file %s is malformed; ignoring", path.c_str());
-      return std::nullopt;
-  }
+  return true;
 }
 
 void KOReaderDocumentId::saveLearnedMatchMethod(const std::string& filePath, const DocumentMatchMethod method) {
-  const std::string path = getLearnedMethodFilePath(filePath);
   Storage.ensureDirectoryExists(bookCacheDir(filePath).c_str());
-  const String content(method == DocumentMatchMethod::BINARY ? "1" : "0");
-  if (!Storage.writeFile(path.c_str(), content)) {
-    LOG_DBG("KODoc", "Failed to write learned sync method to %s", path.c_str());
-    return;
-  }
+  const uint8_t record = method == DocumentMatchMethod::BINARY ? '1' : '0';
+  if (!RecordFile::write("KODoc", getLearnedMethodFilePath(filePath), &record, sizeof(record))) return;
   LOG_INF("KODoc", "Learned that this book syncs under the %s document id",
           method == DocumentMatchMethod::BINARY ? "binary" : "filename");
 }

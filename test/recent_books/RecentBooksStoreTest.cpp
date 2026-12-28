@@ -403,6 +403,28 @@ TEST_F(RecentBooksStoreTest, ASlotTheCardFailsToReadStays) {
   EXPECT_EQ((std::vector<std::string>{"b", "a"}), homeNames());
 }
 
+// Its slot not read, a book opened again was taken for one not listed yet, and listed a second time.
+TEST_F(RecentBooksStoreTest, ABookWhoseSlotTheCardFailsToReadIsNotListedTwice) {
+  open("a");
+  open("b");
+  HalFile::failReadAt = RecentBooksFile::kSlotsOffset;
+  RECENT_BOOKS.addBook(bookAt("a"), "T again", "A a", "", "");
+  HalFile::failReadAt = -1;
+  EXPECT_EQ(2u, RECENT_BOOKS.count());
+  EXPECT_EQ((std::vector<std::string>{"a", "b"}), pageNames(RecentBooksStore::kNewest, 10));
+  EXPECT_EQ("T again", RECENT_BOOKS.getBookByPath(bookAt("a")).title) << "its slot was written anew";
+}
+
+TEST_F(RecentBooksStoreTest, ABookMovedOverOneWhoseSlotTheCardFailsToReadIsNotListedTwice) {
+  open("b");
+  open("a");
+  HalFile::failReadAt = RecentBooksFile::kSlotsOffset;
+  RECENT_BOOKS.relocate(bookAt("a"), bookAt("b"), "", "");
+  HalFile::failReadAt = -1;
+  EXPECT_EQ(1u, RECENT_BOOKS.count());
+  EXPECT_EQ((std::vector<std::string>{"b"}), pageNames(RecentBooksStore::kNewest, 10));
+}
+
 // Nor is a book gone from the card because the card did not answer: the Library took it off the list then.
 TEST_F(RecentBooksStoreTest, ABookTheCardDoesNotFindForAnErrorStays) {
   open("a");

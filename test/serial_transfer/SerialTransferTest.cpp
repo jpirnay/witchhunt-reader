@@ -31,6 +31,7 @@ class FakeHost : public SerialTransferHost {
   std::vector<uint8_t> lastData;
   bool fileKept = false;
   bool failCreate = false;
+  bool failEnd = false;  // the card refuses the end of the file
 
   std::vector<std::string> removed;
   bool removeResult = true;
@@ -79,7 +80,10 @@ class FakeHost : public SerialTransferHost {
     lastData.insert(lastData.end(), data, data + len);
     return true;
   }
-  void fileEnd(bool keep) override { fileKept = keep; }
+  bool fileEnd(bool keep) override {
+    fileKept = keep && !failEnd;
+    return fileKept;
+  }
 
   // -- file source (download) --
   bool fileReadBegin(const std::string& path, uint32_t& outSize) override {
@@ -354,6 +358,29 @@ TEST(SerialTransferUpload, BadCrcRejectsAndDeletes) {
   EXPECT_TRUE(proto.poll());
   EXPECT_FALSE(h.fileKept);  // partial file removed
   EXPECT_NE(h.outStr().find("ERR:crc\n"), std::string::npos);
+}
+
+// The host marks a book as sent, or deletes its own copy, on "OK". It used to come although the last bytes were
+// refused.
+TEST(SerialTransferUpload, AFileThatIsNotSavedAtTheEndIsNotOk) {
+  const std::vector<uint8_t> data = {1, 2, 3, 4, 5};
+  for (const char* command : {"EPUB", "CMNDW"}) {
+    FakeHost h;
+    h.failEnd = true;
+    const std::string name = "x.epub";
+    h.push(command);
+    h.pushU16(static_cast<uint16_t>(name.size()));
+    h.push(name);
+    h.pushU32(static_cast<uint32_t>(data.size()));
+    h.push(data.data(), data.size());
+    h.pushU32(zlibCrc(data));
+    SerialTransferProtocol proto(h);
+    EXPECT_TRUE(proto.poll());
+    EXPECT_EQ(h.outStr(),
+              "READY\n\x06"
+              "ERR:io\n")
+        << command;
+  }
 }
 
 TEST(SerialTransferUpload, CreateFailureReportsErr) {

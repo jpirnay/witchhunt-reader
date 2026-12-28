@@ -240,8 +240,7 @@ bool SerialTransferProtocol::receiveFile(const std::string& dest) {
     return true;
   }
 
-  host_.fileEnd(/*keep=*/true);
-  host_.writeLine("OK");
+  host_.writeLine(host_.fileEnd(/*keep=*/true) ? "OK" : "ERR:io");
   return true;
 }
 

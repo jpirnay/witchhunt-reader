@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -90,7 +91,20 @@ class SerialTransferDeviceTest : public ::testing::Test {
     const std::string bytes = "new bytes";
     ASSERT_TRUE(device_.fileBegin(path));
     ASSERT_TRUE(device_.fileWrite(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
-    device_.fileEnd(keep);
+    EXPECT_EQ(device_.fileEnd(keep), keep);
+  }
+
+  // The same through the wire protocol: the reader's last answer to the whole upload.
+  std::string uploadAnswer(const std::string& path, const std::string& bytes) {
+    const auto le = [](const uint32_t value, const int count) {
+      std::string out;
+      for (int i = 0; i < count; ++i) out += static_cast<char>(value >> (8 * i) & 0xFF);
+      return out;
+    };
+    const uint32_t crc = serialtransfer::crc32Update(0, reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+    const std::string last =
+        answer("CMNDW" + le(path.size(), 2) + path + le(bytes.size(), 4) + bytes + le(crc, 4)).back();
+    return last.substr(last.find_first_not_of('\x06'));  // the chunks' ACKs stand before it
   }
 
   SerialTransferDevice device_;
@@ -158,6 +172,42 @@ TEST_F(SerialTransferDeviceTest, AFailedUploadLeavesTheBookAndItsCache) {
   EXPECT_FALSE(Storage.exists("/Books/novel.epub.part"));
   EXPECT_TRUE(has(dir, "book.bin"));
   EXPECT_TRUE(has(dir, "spines/0/html_0.bin"));
+}
+
+// The last bytes go to the card only at the end, after every chunk had its ACK. The host was told "OK" although they,
+// the close or the replace had failed, and could delete its own copy of a book that was not on the reader.
+TEST_F(SerialTransferDeviceTest, AnUploadTheCardRefusesAtTheEndIsNotReportedAsSaved) {
+  constexpr char kPath[] = "/Books/novel.epub";
+  constexpr char kPart[] = "/Books/novel.epub.part";
+  const std::string bytes(20000, 'n');  // one full block during the upload, the rest at its end
+  const std::vector<std::pair<const char*, std::function<void()>>> faults = {
+      {"the last write", [&] { Storage.failWritesFrom(kPart, bytes.size() - 1); }},
+      {"the close", [&] { Storage.failClose(kPart); }},
+      {"the replace", [&] { Storage.failRename(kPart); }},
+  };
+  for (const auto& [what, breakCard] : faults) {
+    SCOPED_TRACE(what);
+    Storage.reset();
+    Storage.putFolder("/.crosspoint");
+    const std::string dir = book(kPath);
+    breakCard();
+    EXPECT_EQ(uploadAnswer(kPath, bytes), "ERR:io");
+    EXPECT_EQ(Storage.content(kPath), "old bytes");
+    EXPECT_FALSE(Storage.exists(kPart));
+    EXPECT_TRUE(has(dir, "progress.bin"));
+    EXPECT_TRUE(has(dir, "book.bin"));
+
+    Storage.clearFailures();
+    EXPECT_EQ(uploadAnswer(kPath, bytes), "OK") << "sent again, it is saved";
+    EXPECT_EQ(Storage.content(kPath), bytes);
+  }
+}
+
+TEST_F(SerialTransferDeviceTest, WithNoUploadThereIsNothingSaved) {
+  EXPECT_FALSE(device_.fileEnd(/*keep=*/true));
+  upload("/Books/novel.epub");
+  EXPECT_FALSE(device_.fileEnd(/*keep=*/true)) << "ended already";
+  EXPECT_EQ(Storage.content("/Books/novel.epub"), "new bytes");
 }
 
 TEST_F(SerialTransferDeviceTest, ARemovedFolderTakesItsBooksCachesWithIt) {

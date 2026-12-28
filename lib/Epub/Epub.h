@@ -371,7 +371,7 @@ class Epub {
   // Returns the raw ZIP entry path for the cover image (empty if none).
   std::string getCoverItemHref() const;
   bool ensureCoverImageCached() const;
-  // True if cover.img is already extracted and a supported format (no ZIP inflate).
+  // True if cover.img is already extracted, whole and a supported format (no ZIP inflate).
   bool coverImageCachedValidOnly() const;
   // True if cover.img is on disk with a complete header that is NOT a format we decode.
   // Distinguishes "not extracted yet" (retry) from "extracted, undecodable" (give up):
@@ -591,6 +591,8 @@ class Epub {
   std::optional<PrintedPageEntry> findPrintedPageByLabel(int target) const;
 
  private:
+  // Whether `image`, the open cover.img, is a picture we decode and all of it.
+  bool coverImageWhole(FsFile& image) const;
   // One extraction attempt. arena==nullptr is the historical heap path (readItemContentsToStream);
   // non-null streams through ZipFile::EntryReader, which carves its buffers from the arena.
   // Removes a partial destination file on failure, so the caller can simply retry.

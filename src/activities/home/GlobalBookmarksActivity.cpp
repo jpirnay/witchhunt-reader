@@ -143,11 +143,10 @@ std::optional<GlobalBookmarksActivity::Selected> GlobalBookmarksActivity::readSe
   return selected;
 }
 
-void GlobalBookmarksActivity::changeIndex(const bool prepared) {
+void GlobalBookmarksActivity::changeIndex(const GlobalBookmarkIndex::Prepared prepared) {
   {
     RenderLock lock(*this);
-    const bool changed = prepared && GLOBAL_BOOKMARKS.put();
-    if (!changed) say(StrId::STR_SD_CARD_ERROR);
+    if (!GLOBAL_BOOKMARKS.putPrepared(prepared)) say(StrId::STR_SD_CARD_ERROR);
     index.load();
     drawnRows = {};
     const int total = rowCount();

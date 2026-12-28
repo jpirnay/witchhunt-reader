@@ -107,9 +107,11 @@ bool saveWanted(const std::string& dir, const std::string& list) {
   const std::string path = wantedPath(dir);
   if (list.empty()) return Storage.lookUp(path.c_str()) == HalStorage::Found::No || Storage.remove(path.c_str());
   const std::string temp = path + ".tmp";
-  if (Storage.writeFile(temp.c_str(), String(list.c_str())) && FileReplace::replaceOwn(temp.c_str(), path.c_str())) {
-    return true;
-  }
+  // Not by way of a String: one that gets no memory is empty, and the empty file took the list's place.
+  HalFile file;
+  bool written = Storage.openFileForWrite("PLG", temp, file) && file.write(list.data(), list.size()) == list.size();
+  if (file) written = file.close() && written;
+  if (written && FileReplace::replaceOwn(temp.c_str(), path.c_str())) return true;
   Storage.remove(temp.c_str());
   return false;
 }
