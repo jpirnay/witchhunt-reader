@@ -2647,6 +2647,14 @@ void loop() {
     BleRadio::Scene bleScene;
     bleScene.exclusiveStorage = true;
     BleRadio::service(bleScene);
+    // A press set to Back is Back here too: the actions run further down, and a board without that key has a double
+    // press of Confirm set to it. Read from the settings in RAM; every other action is dropped.
+    ButtonEventManager::ButtonEvent press;
+    while (buttonEventManager.consumeEvent(press)) {
+      if (ButtonEventManager::configuredAction(press.button, press.type) == CrossPointSettings::BTN_BACK) {
+        mappedInputManager.injectLogicalPress(MappedInputManager::Button::Back);
+      }
+    }
     activityManager.loop();
     restPanelAfterRefresh();
     if (activityManager.preventAutoSleep()) {
