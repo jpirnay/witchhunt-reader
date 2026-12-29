@@ -21,17 +21,17 @@ struct FontManifestCallbacks;
 
 enum class FontManifestStatus : uint8_t { Ok, Invalid, UnsupportedVersion, OutOfMemory };
 
-// Reads the downloaded font manifest into a FontCatalog: the part the Font Manager
-// (FontDownloadActivity) and the web font API (CrossPointWebServer) share.
+// Reads the downloaded font manifest family by family: the part the Font Manager (FontDownloadActivity), Check for
+// updates and the web font API (CrossPointWebServer) share.
 //
-// The file is streamed through FontManifestParser a block at a time; a whole-document parse of the
-// 24 KB manifest aborted the X3 for want of heap. Two passes: the first checks the document and counts
-// what its families hold, so nothing is built for a manifest that is rejected and the catalog's one
-// block is allocated at exactly its final size; the second fills the block. Each family is checked
-// when it closes, as the whole-document parse checked it: its name, then its file names in order. The
-// first that fails is logged (in the second pass) and the family left out; it takes no room. A family of a format this
-// reader does not know (version 3 names each family's) is left out the same way, and so is one with a file that is
-// not of its format.
+// The file is streamed through FontManifestParser a block at a time; a whole-document parse of the 24 KB manifest of
+// the time aborted the X3 for want of heap. Neither the document nor its families are held: what a read takes is the
+// parser and one family's block, however long the manifest is. Two passes: the first checks the document and finds the
+// largest family, so nothing is handed over from a manifest that is rejected; the second builds each family in a block
+// of that size and hands it over. Each family is checked when it closes, as a whole-document parse checked it: its
+// name, then its file names in order. The first that fails is logged (in the second pass) and the family left out. A
+// family of a format this reader does not know (version 3 names each family's) is left out the same way, and so is one
+// with a file that is not of its format.
 class FontManifestReader {
  public:
   using NameCheck = bool (*)(const char* name);
@@ -48,29 +48,25 @@ class FontManifestReader {
   FontManifestReader(const FontManifestReader&) = delete;
   FontManifestReader& operator=(const FontManifestReader&) = delete;
 
-  // Reads `file` from its start. On Ok, `catalog` and `baseUrl` hold the manifest; otherwise both are
-  // left empty. OutOfMemory: the parser or the catalog's block could not be allocated, or the list is too large for
-  // one block.
-  FontManifestStatus read(HalFile& file, FontCatalog& catalog, std::string& baseUrl);
-
   // What forEachFamily() hands over, in order.
   struct FamilyVisitor {
     void* ctx = nullptr;
-    // The document passed the check read() makes: the families follow. Called once, before the first of them.
-    void (*checked)(void* ctx) = nullptr;
-    // One family the manifest keeps, alone in `family` (index 0), which holds it for the call only.
+    // The document passed its check: the families follow, each in a block of `largestBlock` bytes at most
+    // (FontCatalog::blockBytes()). Called once, before the first of them.
+    void (*checked)(void* ctx, size_t largestBlock) = nullptr;
+    // One family the manifest keeps, alone in `family` (index 0). It is the reader's for the call only, unless the
+    // visitor swaps it out.
     void (*family)(void* ctx, FontCatalog& family) = nullptr;
   };
 
-  // read() a family at a time, for an answer written as the file is read: the list is never held whole. The first
-  // pass checks the document as read()'s does and notes the size each family takes (4 bytes a family); the second
-  // gives each family the manifest keeps a block of exactly that size and hands it over. Statuses as read(); a failure
-  // in the second pass comes after `checked` and some families.
+  // Reads `file` from its start and hands its families over. On Ok, `baseUrl` is the manifest's; otherwise it is left
+  // empty. OutOfMemory: the parser or a family's block could not be allocated, or a family is too large for one. A
+  // failure in the second pass comes after `checked` and some families.
   FontManifestStatus forEachFamily(HalFile& file, const FamilyVisitor& visitor, std::string& baseUrl);
 
-  // Why read() did not return Ok, for the log.
+  // Why forEachFamily() did not return Ok, for the log.
   const char* failure() const { return failureReason; }
-  // The manifest's version, once read() has checked the document; 0 if it gives none.
+  // The manifest's version, once the document has been checked; 0 if it gives none.
   int version() const { return manifestVersion; }
 
  private:
@@ -81,7 +77,6 @@ class FontManifestReader {
     return false;
   }
   bool feedFile(HalFile& file);
-  FontManifestStatus firstPass(HalFile& file);
   static FontManifestCallbacks parserCallbacks(FontManifestReader* reader);
 
   void familyBegin();
@@ -92,27 +87,18 @@ class FontManifestReader {
   void fileEntry(const FontManifestFile& f);
   void familyEnd();
   bool keepOrDrop();
-  void visitingBegin();
-  void visitingEnd(bool kept);
+  void familyCounted();
+  void familyBuilt();
 
   const char* logTag;
   NameCheck familyNameOk;
   NameCheck fileNameOk;
   bool takesPacks;
 
-  // Both live only inside read() or forEachFamily().
+  // These live only inside forEachFamily(). `visitor` is set for the second pass.
   Work* work = nullptr;
   FontCatalog::Builder* builder = nullptr;
-  bool filling = false;
-
-  // forEachFamily() alone (`listing`): the next family's place in Work's size table, the visitor (set for the second
-  // pass), where the family started in the first pass's count, and whether a family went wrong.
-  static constexpr uint32_t kDropped = UINT32_MAX;
-  bool listing = false;
-  size_t nextFamily = 0;
   const FamilyVisitor* visitor = nullptr;
-  FontCatalog::Size familyStart;
-  bool visitFailed = false;
 
   const char* failureReason = nullptr;
   int manifestVersion = 0;

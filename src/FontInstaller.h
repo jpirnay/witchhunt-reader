@@ -111,7 +111,12 @@ class FontInstaller {
   /// of the reader's own under a hosted name. Asked of an installed family; installing over it replaces its files.
   static bool holdsOwnFiles(const FontCatalog& families, size_t family);
 
-  /// An outline family just installed that the registry does not list: the glyph store cannot hold it.
+  /// Sets the installed and update flags of `family` as the card holds it. On the card, listed or not: a family too
+  /// large for the glyph store is installed, and is not offered again.
+  void markOnCard(FontCatalog& families, size_t family) const;
+
+  /// An outline family just installed that the registry will not list: the glyph store cannot hold it. Read from its
+  /// folder, so it needs no refreshRegistry() before it.
   bool installedButNotListed(const FontCatalog& families, size_t family) const;
 
  private:

@@ -4,29 +4,31 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <algorithm>
 #include <cstring>
-#include <vector>
 
 #include "FontDownloadRules.h"
 
-// The reader's working state, on the heap while read() runs and freed on return: the parser (its
+// The reader's working state, on the heap while forEachFamily() runs and freed on return: the parser (its
 // 512-byte token buffer, the base URL and one file name), the two passes' builders, the open family's
 // name and first bad file name, which wait for the family to close, and the read block (one SD sector
 // per read). About 1.9 KB plus the format fields, too much for the stack.
 struct FontManifestReader::Work {
-  Work(const FontManifestCallbacks& callbacks, FontCatalog& catalog) : parser(callbacks), filler(catalog) {}
-  // forEachFamily()'s: the filler writes one family at a time into `one`.
-  explicit Work(const FontManifestCallbacks& callbacks) : parser(callbacks), filler(one) {}
+  explicit Work(const FontManifestCallbacks& callbacks) : parser(callbacks) {}
 
   FontManifestParser parser;
-  // forEachFamily(): the block of the family being handed over (declared before the builders, which may point at it),
-  // and each family's size from the first pass, files << 16 | string bytes, kDropped for one left out.
-  FontCatalog one;
-  std::vector<uint32_t> familySizes;
-  // Pass 1 counts what the families that pass their checks hold; pass 2 writes them into the block.
-  // FontManifestReader::builder points at one of them while its pass runs.
+  // Pass 1 counts what the families that pass their checks hold, all of them; pass 2 builds one after the other in
+  // `one`, for which `largest` has room, and counts what it hands over, which must come to the same.
+  // FontManifestReader::builder points at the builder of the pass that runs.
   FontCatalog::Builder counter;
+  FontCatalog::Size counted;  // up to the open family
+  FontCatalog::Size largest;
+  FontCatalog one;
   FontCatalog::Builder filler;
+  FontCatalog::Size built;
+  // Pass 2: why no more families are handed over.
+  bool outOfMemory = false;
+  bool changed = false;
   char familyName[FAMILY_NAME_BUF_SIZE] = {};
   size_t familyNameLen = 0;
   bool familyNameOverflow = false;
@@ -73,80 +75,18 @@ FontManifestCallbacks FontManifestReader::parserCallbacks(FontManifestReader* re
   return callbacks;
 }
 
-FontManifestStatus FontManifestReader::read(HalFile& file, FontCatalog& catalog, std::string& baseUrl) {
-  catalog.clear();
-  baseUrl.clear();
-  failureReason = nullptr;
-  manifestVersion = 0;
-
-  const FontManifestCallbacks callbacks = parserCallbacks(this);
-  const auto state = makeUniqueNoThrow<Work>(callbacks, catalog);
-  if (!state) {
-    LOG_ERR(logTag, "OOM: font manifest parser (%u bytes)", static_cast<unsigned>(sizeof(Work)));
-    failureReason = "out of memory";
-    return FontManifestStatus::OutOfMemory;
-  }
-  // work and builder point into `state`, which this call owns: nothing may hold them after it.
-  struct Detach {
-    FontManifestReader& reader;
-    ~Detach() {
-      reader.work = nullptr;
-      reader.builder = nullptr;
-    }
-  } detach{*this};
-  work = state.get();
-
-  // Pass 1: is this a manifest we read, and how much do the families that pass their checks hold?
-  const FontCatalog::Builder& counter = work->counter;
-  if (const FontManifestStatus checked = firstPass(file); checked != FontManifestStatus::Ok) return checked;
-
-  const FontCatalog::Size size = counter.size();
-  if (!FontCatalog::fits(size)) {
-    LOG_ERR(logTag, "Font list too large: %u families, %u files, %u string bytes", static_cast<unsigned>(size.families),
-            static_cast<unsigned>(size.files), static_cast<unsigned>(size.stringBytes));
-    failureReason = "font list too large";
-    return FontManifestStatus::OutOfMemory;
-  }
-  if (!catalog.allocate(size)) {
-    LOG_ERR(logTag, "OOM: font list (%u bytes)", static_cast<unsigned>(FontCatalog::blockBytesFor(size)));
-    failureReason = "out of memory";
-    return FontManifestStatus::OutOfMemory;
-  }
-
-  // Pass 2: the same events again, into the block.
-  const FontCatalog::Builder& filler = work->filler;
-  builder = &work->filler;
-  filling = true;
-  work->parser.reset();
-  if (!feedFile(file)) {
-    catalog.clear();
-    return FontManifestStatus::Invalid;
-  }
-  if (filler.overflowed() || !(filler.size() == size)) {
-    catalog.clear();
-    failureReason = "changed between passes";
-    return FontManifestStatus::Invalid;
-  }
-  baseUrl = work->parser.baseUrl();
-  return FontManifestStatus::Ok;
-}
-
 FontManifestStatus FontManifestReader::forEachFamily(HalFile& file, const FamilyVisitor& familyVisitor,
                                                      std::string& baseUrl) {
   baseUrl.clear();
   failureReason = nullptr;
   manifestVersion = 0;
-  visitFailed = false;
 
-  const FontManifestCallbacks callbacks = parserCallbacks(this);
-  const auto state = makeUniqueNoThrow<Work>(callbacks);
+  const auto state = makeUniqueNoThrow<Work>(parserCallbacks(this));
   if (!state) {
     LOG_ERR(logTag, "OOM: font manifest parser (%u bytes)", static_cast<unsigned>(sizeof(Work)));
     failureReason = "out of memory";
     return FontManifestStatus::OutOfMemory;
   }
-  // The shipped manifest's 123 families and room to grow: more only reallocates.
-  state->familySizes.reserve(160);
   // work, builder and visitor point into this call's own state: nothing may hold them after it.
   struct Detach {
     FontManifestReader& reader;
@@ -154,45 +94,39 @@ FontManifestStatus FontManifestReader::forEachFamily(HalFile& file, const Family
       reader.work = nullptr;
       reader.builder = nullptr;
       reader.visitor = nullptr;
-      reader.listing = false;
     }
   } detach{*this};
   work = state.get();
-  listing = true;
 
-  // Pass 1, as read()'s, noting each family's size as it closes (visitor still unset).
-  if (const FontManifestStatus checked = firstPass(file); checked != FontManifestStatus::Ok) return checked;
-  if (visitFailed) return FontManifestStatus::OutOfMemory;
-
-  // Pass 2: each kept family into a block of its own, handed over as it closes.
-  visitor = &familyVisitor;
-  filling = true;
-  nextFamily = 0;
-  work->parser.reset();
-  if (visitor->checked) visitor->checked(visitor->ctx);
-  if (!feedFile(file)) return FontManifestStatus::Invalid;
-  if (visitFailed && failureReason) return FontManifestStatus::Invalid;
-  if (visitFailed) {
-    failureReason = "out of memory";
-    return FontManifestStatus::OutOfMemory;
-  }
-  if (nextFamily != work->familySizes.size()) {
-    failureReason = "changed between passes";
-    return FontManifestStatus::Invalid;
-  }
-  baseUrl = work->parser.baseUrl();
-  return FontManifestStatus::Ok;
-}
-
-// The first pass of read() and forEachFamily(): the whole document, counted, and its version.
-FontManifestStatus FontManifestReader::firstPass(HalFile& file) {
+  // Pass 1: is this a manifest we read, and how much does its largest family hold?
   builder = &work->counter;
-  filling = false;
   if (!feedFile(file)) return FontManifestStatus::Invalid;
   manifestVersion = work->parser.version();
   // v1 (legacy, no crc32), v2 (with crc32) and v3 (each family's format) are all read; the crc check is skipped per
   // file when the field is absent. See upstream PR #1904 and scripts/generate-font-manifest.py.
   if (manifestVersion < 1 || manifestVersion > 3) return FontManifestStatus::UnsupportedVersion;
+  if (!FontCatalog::fits(work->largest)) {
+    LOG_ERR(logTag, "Font family too large: %u files, %u string bytes", static_cast<unsigned>(work->largest.files),
+            static_cast<unsigned>(work->largest.stringBytes));
+    failureReason = "font family too large";
+    return FontManifestStatus::OutOfMemory;
+  }
+
+  // Pass 2: the same events again, each family into a block of its own, handed over as it closes.
+  visitor = &familyVisitor;
+  builder = &work->filler;
+  work->parser.reset();
+  if (visitor->checked) visitor->checked(visitor->ctx, FontCatalog::blockBytesFor(work->largest));
+  if (!feedFile(file)) return FontManifestStatus::Invalid;
+  if (work->outOfMemory) {
+    failureReason = "out of memory";
+    return FontManifestStatus::OutOfMemory;
+  }
+  if (work->changed || !(work->built == work->counter.size())) {
+    failureReason = "changed between passes";
+    return FontManifestStatus::Invalid;
+  }
+  baseUrl = work->parser.baseUrl();
   return FontManifestStatus::Ok;
 }
 
@@ -215,7 +149,17 @@ bool FontManifestReader::feedFile(HalFile& file) {
 }
 
 void FontManifestReader::familyBegin() {
-  if (listing) visitingBegin();
+  if (visitor) {
+    // Without a block the family still runs through its checks; nothing is handed over any more.
+    if (!work->outOfMemory && !work->one.allocate({1, work->largest.files, work->largest.stringBytes})) {
+      LOG_ERR(logTag, "OOM: one font family (%u bytes)",
+              static_cast<unsigned>(FontCatalog::blockBytesFor(work->largest)));
+      work->outOfMemory = true;
+    }
+    work->filler = FontCatalog::Builder(work->one);
+  } else {
+    work->counted = work->counter.size();
+  }
   builder->beginFamily();
   work->familyName[0] = '\0';
   work->familyNameLen = 0;
@@ -243,8 +187,7 @@ void FontManifestReader::familyFormat(const char* value, const size_t len) {
 
 void FontManifestReader::familyInDownloadAll(const bool value) { builder->inDownloadAll(value); }
 
-// Each file is checked as it comes, in both passes: the counting pass must leave out what the filling
-// pass will leave out.
+// Each file is checked as it comes, in both passes: the first must leave out what the second will leave out.
 void FontManifestReader::fileEntry(const FontManifestFile& f) {
   // Past a bad file the family is left out whole; only the first is reported.
   if (work->badFile) return;
@@ -258,66 +201,50 @@ void FontManifestReader::fileEntry(const FontManifestFile& f) {
 }
 
 void FontManifestReader::familyEnd() {
-  const bool kept = keepOrDrop();
-  if (listing) visitingEnd(kept);
-}
-
-// forEachFamily(): the first pass notes where a family starts; the second gives a kept one a block of the size the
-// first pass noted, and has a left-out one only counted.
-void FontManifestReader::visitingBegin() {
-  if (!visitor) {
-    familyStart = builder->size();
-    return;
-  }
-  const uint32_t size = nextFamily < work->familySizes.size() ? work->familySizes[nextFamily] : kDropped;
-  ++nextFamily;
-  if (size == kDropped || !work->one.allocate({1, size >> 16, size & 0xFFFFu})) {
-    if (size != kDropped) {
-      LOG_ERR(logTag, "OOM: one font family (%u bytes)", static_cast<unsigned>(size & 0xFFFFu));
-      visitFailed = true;
-    }
-    builder = &work->counter;
-    return;
-  }
-  work->filler = FontCatalog::Builder(work->one);
-  builder = &work->filler;
-}
-
-void FontManifestReader::visitingEnd(const bool kept) {
-  if (!visitor) {
-    const FontCatalog::Size end = builder->size();
-    const size_t files = end.files - familyStart.files;
-    const size_t strings = end.stringBytes - familyStart.stringBytes;
-    if (kept && (files > 0xFFFFu || strings > 0xFFFFu)) {
-      failureReason = "font family too large";
-      visitFailed = true;
-    }
-    work->familySizes.push_back(kept ? static_cast<uint32_t>(files << 16 | strings) : kDropped);
-    return;
-  }
-  if (builder != &work->filler) return;
-  // Kept in the first pass, so it must be kept again, and fill its block exactly.
-  if (kept && !work->filler.overflowed() && work->filler.size().families == 1) {
-    if (visitor->family) visitor->family(visitor->ctx, work->one);
+  if (!keepOrDrop()) return;
+  if (visitor) {
+    familyBuilt();
   } else {
-    failureReason = "changed between passes";
-    visitFailed = true;
+    familyCounted();
   }
-  work->one.clear();
 }
 
-// The checks read() makes as a family closes: true when it is kept.
+// Pass 1: a family that passed its checks.
+void FontManifestReader::familyCounted() {
+  const FontCatalog::Size& all = work->counter.size();
+  FontCatalog::Size& largest = work->largest;
+  largest.families = 1;
+  largest.files = std::max(largest.files, all.files - work->counted.files);
+  largest.stringBytes = std::max(largest.stringBytes, all.stringBytes - work->counted.stringBytes);
+}
+
+// Pass 2: the family that passed its checks, handed over in the block it was built in.
+void FontManifestReader::familyBuilt() {
+  if (work->outOfMemory || work->changed) return;
+  if (work->filler.overflowed()) {
+    work->changed = true;
+    return;
+  }
+  const FontCatalog::Size kept = work->filler.size();
+  work->one.trim(kept);
+  work->built.families += kept.families;
+  work->built.files += kept.files;
+  work->built.stringBytes += kept.stringBytes;
+  if (visitor->family) visitor->family(visitor->ctx, work->one);
+}
+
+// The checks made as a family closes: true when it is kept.
 bool FontManifestReader::keepOrDrop() {
   const Work& w = *work;
   if (w.familyNameOverflow || !familyNameOk(w.familyName)) {
-    if (filling) {
+    if (visitor) {
       LOG_ERR(logTag, "Manifest entry rejected, invalid family name: %s", w.familyName);
     }
     builder->dropFamily();
     return false;
   }
   if (w.badFile) {
-    if (filling) {
+    if (visitor) {
       LOG_ERR(logTag, "Manifest entry rejected, invalid file name in %s: %s", w.familyName, w.badFileName);
     }
     builder->dropFamily();
@@ -327,12 +254,12 @@ bool FontManifestReader::keepOrDrop() {
       w.format == FontDownloadRules::FileKind::HyphenationPack || w.format == FontDownloadRules::FileKind::LanguagePack;
   if (w.format == FontDownloadRules::FileKind::Unknown || (isPack && !takesPacks)) {
     // A format newer than this reader: not an error, the family is for firmware that knows it.
-    if (filling) LOG_INF(logTag, "Manifest entry %s left out: format %s", w.familyName, w.formatName);
+    if (visitor) LOG_INF(logTag, "Manifest entry %s left out: format %s", w.familyName, w.formatName);
     builder->dropFamily();
     return false;
   }
   if (w.fileKinds & ~static_cast<uint8_t>(1u << static_cast<uint8_t>(w.format))) {
-    if (filling) {
+    if (visitor) {
       LOG_ERR(logTag, "Manifest entry rejected, a file of %s is not of its format %s", w.familyName, w.formatName);
     }
     builder->dropFamily();
