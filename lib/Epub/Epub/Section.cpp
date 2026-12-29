@@ -46,7 +46,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 167;  // v167: white space between a table's tags is no line of the page, and
+constexpr uint8_t SECTION_FILE_VERSION = 168;  // v168: a first line's indent gives way before its first word is cut;
+                                               // v167: white space between a table's tags is no line of the page, and
                                                // text between two rows stands between them;
                                                // v166: an id is on the page of the text or the picture behind it, and
                                                // a linked picture has its link on its own page; the word before a
