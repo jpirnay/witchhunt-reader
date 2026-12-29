@@ -194,6 +194,9 @@ size_t ballastBytes = 0;
 // CMD:HEAP:REFUSE: set on the loop task, used up on whichever task climbs the ladder.
 std::atomic<uint8_t> decodeRefusals{0};
 std::atomic<uint8_t> reloadRefusals{0};
+// CMD:HEAP:SCREENS: refused, and let through before that.
+std::atomic<uint8_t> screenRefusals{0};
+std::atomic<uint8_t> screensBefore{0};
 
 bool takeRefusal(std::atomic<uint8_t>& refusals) {
   uint8_t left = refusals.load();
@@ -211,7 +214,7 @@ void replyHeap(const char* head) {
 }  // namespace
 
 // CMD:HEAP (what is free), CMD:HEAP:HOLD=<bytes>[,<blocks>] (hold that much more, in equal blocks), CMD:HEAP:FREE,
-// CMD:HEAP:REFUSE=<decodes>[,<reloads>].
+// CMD:HEAP:REFUSE=<decodes>[,<reloads>], CMD:HEAP:SCREENS=<n>[,<after>].
 void cmdHeap(const std::string_view arg) {
   int decodes = 0;
   int reloads = 0;
@@ -219,6 +222,14 @@ void cmdHeap(const std::string_view arg) {
     decodeRefusals = static_cast<uint8_t>(decodes);
     reloadRefusals = static_cast<uint8_t>(reloads);
     replyf("HEAP_OK:refuse decodes=%d reloads=%d", decodes, reloads);
+    return;
+  }
+  int screens = 0;
+  int after = 0;
+  if (SerialCommandGrammar::parseHeapScreens(arg, screens, after)) {
+    screenRefusals = static_cast<uint8_t>(screens);
+    screensBefore = static_cast<uint8_t>(after);
+    replyf("HEAP_OK:refuse screens=%d after=%d", screens, after);
     return;
   }
   if (arg == "FREE") {
@@ -231,7 +242,7 @@ void cmdHeap(const std::string_view arg) {
     int bytes = 0;
     int blocks = 0;
     if (!SerialCommandGrammar::parseHeapHold(arg, bytes, blocks, kBallastBlocks)) {
-      reply("HEAP_ERROR:expected HOLD=<bytes>[,<blocks>], REFUSE=<decodes>[,<reloads>] or FREE");
+      reply("HEAP_ERROR:expected HOLD=<bytes>[,<blocks>], REFUSE=<decodes>[,<reloads>], SCREENS=<n>[,<after>] or FREE");
       return;
     }
     const size_t each = static_cast<size_t>(bytes / blocks);
@@ -253,6 +264,8 @@ void cmdHeap(const std::string_view arg) {
 bool takeDecodeRefusal() { return takeRefusal(decodeRefusals); }
 
 bool takeReloadRefusal() { return takeRefusal(reloadRefusals); }
+
+bool takeScreenRefusal() { return !takeRefusal(screensBefore) && takeRefusal(screenRefusals); }
 
 // ---- TTF ------------------------------------------------------------------------------------
 

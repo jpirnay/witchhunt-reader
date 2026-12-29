@@ -345,6 +345,20 @@ TEST(SerialCommandGrammar, HeapRefusalsOfDecodesAndReloads) {
   EXPECT_FALSE(SerialCommandGrammar::parseHeapRefuse("REFUSE=256", decodes, reloads));
   EXPECT_FALSE(SerialCommandGrammar::parseHeapRefuse("REFUSE=-1", decodes, reloads));
   EXPECT_FALSE(SerialCommandGrammar::parseHeapRefuse("HOLD=2", decodes, reloads));
+
+  int screens = -1;
+  int after = -1;
+  ASSERT_TRUE(SerialCommandGrammar::parseHeapScreens("SCREENS=2", screens, after));
+  EXPECT_EQ(2, screens);
+  EXPECT_EQ(0, after);
+  ASSERT_TRUE(SerialCommandGrammar::parseHeapScreens("SCREENS=1,3", screens, after));
+  EXPECT_EQ(1, screens);
+  EXPECT_EQ(3, after);
+  ASSERT_TRUE(SerialCommandGrammar::parseHeapScreens("SCREENS=0", screens, after));  // none: clears them
+  EXPECT_EQ(0, screens);
+  EXPECT_FALSE(SerialCommandGrammar::parseHeapScreens("SCREENS=256", screens, after));
+  EXPECT_FALSE(SerialCommandGrammar::parseHeapScreens("SCREENS=1,-1", screens, after));
+  EXPECT_FALSE(SerialCommandGrammar::parseHeapScreens("REFUSE=1", screens, after));
 }
 
 TEST(SerialCommandGrammar, CardFaultsNowOrAtTheNextStart) {

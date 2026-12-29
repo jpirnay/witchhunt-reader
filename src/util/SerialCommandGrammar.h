@@ -65,6 +65,8 @@ bool parseBenchLight(std::string_view arg, int& percent, int& warmth);
 bool parseHeapHold(std::string_view arg, int& bytes, int& blocks, int maxBlocks);
 // CMD:HEAP's refusals: "REFUSE=<decodes>" or "REFUSE=<decodes>,<reloads>", each 0..255.
 bool parseHeapRefuse(std::string_view arg, int& decodes, int& reloads);
+// CMD:HEAP's refused screens: "SCREENS=<n>" or "SCREENS=<n>,<after>", each 0..255: `after` open first.
+bool parseHeapScreens(std::string_view arg, int& screens, int& after);
 
 // CMD:CARDFAULT's "<skip>,<fail>", with "BOOT:" before it for the reads after the next start: `skip` card reads (0 or
 // more) go through, then `fail` of them fail (1 or more, or -1 for every one until CARDFAULT:OFF).
