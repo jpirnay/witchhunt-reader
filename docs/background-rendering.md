@@ -212,6 +212,11 @@ before B; one page per tick.
   and no gesture in flight; `IMAGE_LANE_SETTLE_MS` (300 ms) since the last turn, the last page on
   screen, or the last preempted decode. The scheduler already runs nothing while the deferred AA is
   owed.
+- **A key during it:** the lane holds the render lock for the whole page, so a key waits until it ends. The JPEG and
+  GIF decoders ask for one as they go and stop midway; the PNG decoder does not. The lane also asks before each decode
+  (`Page::warmImageCaches()`, `stopForInput`), so a key waits for one PNG at most, not for the page's. What is left is
+  decoded after the next settle. A page being drawn decodes all its pictures: the draw would decode what is missing, on
+  the heap.
 - **Before B** (`LaneBeforeBuild.h`): the lane reports what it found (`LaneBeforeBuild::Window`), and
   B borrows the buffer only when the lane has looked at the window for the page on screen and found
   nothing to decode (`Clean`), or cannot run at all (`Closed`). While the lane waits for its settle

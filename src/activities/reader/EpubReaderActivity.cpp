@@ -3096,7 +3096,7 @@ ImageMemoryLadder::Action EpubReaderActivity::warmImagesClimbingLadder(const Pag
                 static_cast<unsigned long>(coarse.bytes));
       }
       page.warmImageCaches(renderer, xOffset, yOffset, forceLoad, /*monochromeOutput=*/true, warmGrayscale,
-                           /*redecodeCoarse=*/finer);
+                           /*redecodeCoarse=*/finer, /*stopForInput=*/!drawsPage);
     }
     // The set comes back at once, while the decode's buffers are just freed and the heap least broken up. What the
     // light step freed, the next prewarm and the next miss make again.
