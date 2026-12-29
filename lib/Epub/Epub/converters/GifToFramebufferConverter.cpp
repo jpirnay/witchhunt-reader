@@ -1,5 +1,6 @@
 #include "GifToFramebufferConverter.h"
 
+#include <BitmapHelpers.h>
 #include <CooperativeAbort.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -10,6 +11,7 @@
 
 #include <cstring>
 #include <new>
+#include <optional>
 
 #include "DirectPixelWriter.h"
 #include "DitherUtils.h"
@@ -408,6 +410,20 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     caching = false;
   }
 
+  // The B/W pass draws levels 1 and 2 of the 4-level dither black, a mid gray as a black area: its rendition has two
+  // levels, diffused as in the other formats. Without the error rows, and for an interlaced picture, whose rows come
+  // out of order, the ordered one.
+  std::optional<Atkinson1BitDitherer> oneBit;
+  if (config.monochromeOutput && !st->interlaced) {
+    oneBit.emplace(dstW);
+    if (!oneBit->active()) oneBit.reset();
+  }
+  const auto ditherPixel = [&](const uint8_t gray, const int dstX, const int outX, const int outY) -> uint8_t {
+    if (oneBit) return dither1Bit(*oneBit, config.oneBitRule, gray, dstX, outX, outY);
+    if (config.monochromeOutput) return applyBayerDither1Bit(gray, outX, outY);
+    return applyBayerDither4Level(gray, outX, outY);
+  };
+
   // Paint one destination row from whatever is currently in grayRow.
   const auto emitRow = [&](const int dstY) {
     const int outY = cfgY + dstY;
@@ -429,7 +445,7 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     for (int dstX = 0; dstX < dstW; dstX++) {
       int outX = cfgX + dstX;
       if (outX >= 0 && outX < screenW) {
-        const uint8_t value = applyBayerDither4Level(grayRow[srcX], outX, outY);
+        const uint8_t value = ditherPixel(grayRow[srcX], dstX, outX, outY);
         pw.writePixel(outX, value);
         if (rowCaching) cw.writePixel(outX, value);
       }
@@ -466,7 +482,10 @@ bool GifToFramebufferConverter::decodeToFramebuffer(const std::string& imagePath
     // below the picture to PixelCache's fill; it also skipped rows outright on an upscale.
     int dstYEnd = (int)((int64_t)(actualY + 1) * dstH / srcH);
     if (dstYEnd > dstH) dstYEnd = dstH;
-    for (int dstY = nextDstY; dstY < dstYEnd; dstY++) emitRow(dstY);
+    for (int dstY = nextDstY; dstY < dstYEnd; dstY++) {
+      emitRow(dstY);
+      if (oneBit) oneBit->nextRow();
+    }
     if (dstYEnd > nextDstY) nextDstY = dstYEnd;
     return true;
   });

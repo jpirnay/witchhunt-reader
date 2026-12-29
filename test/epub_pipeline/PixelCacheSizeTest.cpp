@@ -129,6 +129,19 @@ TEST_F(PixelCacheSizeFixture, TheCacheIsNamedByTheDrawnSize) {
   EXPECT_EQ(whole.bwCachePath(), crop->bwCachePath());
 }
 
+// Up to 2.60 the 1-bit cache of a GIF held its 4-level dither, whose grays the B/W pass draws black. Such a file on the
+// card is not taken for the picture: a GIF's base has another name. Every other format keeps the one it has.
+TEST_F(PixelCacheSizeFixture, AGifIsNotDrawnFromTheCacheOfItsFourLevelDither) {
+  const ImageBlock gif((work / "img_1.gif").string(), 18, 31);
+  std::ofstream(work / "img_1.18x31.1bit.pxc") << 'x';
+  EXPECT_FALSE(gif.hasPixelCache());
+  EXPECT_EQ((work / "img_1.18x31.mono.pxc").string(), gif.bwCachePath());
+
+  const ImageBlock jpeg((work / "img_2.jpg").string(), 18, 31);
+  std::ofstream(work / "img_2.18x31.1bit.pxc") << 'x';
+  EXPECT_TRUE(jpeg.hasPixelCache());
+}
+
 // The fixture through the real build, every page drawn as the reader draws it: the image lane's warm (the 1-bit cache
 // and the 4-level one beside it), the B/W pass and the gray replay. Then the whole book again, as a reader leafing
 // back: nothing is decoded a second time, and no draw finds a cache of another size.

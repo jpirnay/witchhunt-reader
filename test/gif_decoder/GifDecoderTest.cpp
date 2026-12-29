@@ -4,12 +4,18 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
 #include <vector>
 
+#include "BitmapHelpers.h"
+#include "DitherUtils.h"
+#include "GfxRenderer.h"
 #include "GifToFramebufferConverter.h"
+#include "PixelCache.h"
 
 // ---------------------------------------------------------------------------
 // Helpers for synthesising minimal GIF files
@@ -740,4 +746,104 @@ TEST(GifDecodeStress, InterlacedLargeRoundTrips) {
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) EXPECT_EQ(out[y * w + x], static_cast<uint8_t>((y & 7) * 36)) << "at " << x << "," << y;
   std::filesystem::remove(path);
+}
+
+// ---------------------------------------------------------------------------
+// decodeToFramebuffer: the 2-bit renditions of a picture
+// ---------------------------------------------------------------------------
+namespace {
+
+constexpr int kSide = 96;
+
+// A GIF of eight vertical stripes, black to white, drawn at (0, 0) at its own size.
+struct DrawnGif {
+  std::vector<uint8_t> frame = std::vector<uint8_t>(60 * 800, 0xFF);
+  std::vector<uint8_t> cache;  // the .pxc's pixels, empty without one
+
+  DrawnGif(const bool monochrome, const OneBitRule rule, const bool interlaced) {
+    std::vector<uint8_t> pixels(kSide * kSide);
+    for (int y = 0; y < kSide; y++)
+      for (int x = 0; x < kSide; x++) pixels[y * kSide + x] = static_cast<uint8_t>(x * 8 / kSide);
+    const std::string gif = writeTempGif(buildGif(kSide, kSide, grayPalette8(), pixels, interlaced));
+    const std::string pxc = gif + ".pxc";
+
+    GfxRenderer renderer;
+    renderer.frame = frame.data();
+    RenderConfig config{};
+    config.maxWidth = kSide;
+    config.maxHeight = kSide;
+    config.useExactDimensions = true;
+    config.monochromeOutput = monochrome;
+    config.oneBitRule = rule;
+    config.cachePath = pxc;
+    EXPECT_TRUE(GifToFramebufferConverter().decodeToFramebuffer(gif, renderer, config));
+
+    std::ifstream in(pxc, std::ios::binary);
+    cache.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    in.close();
+    if (!cache.empty()) cache.erase(cache.begin(), cache.begin() + PixelCache::PXC_HEADER_BYTES);
+    std::filesystem::remove(gif);
+    std::filesystem::remove(pxc);
+  }
+
+  static uint8_t gray(const int x) { return static_cast<uint8_t>(x * 8 / kSide * 36); }
+  bool black(const int x, const int y) const { return (frame[y * 60 + (x >> 3)] & (0x80 >> (x & 7))) == 0; }
+  uint8_t cached(const int x, const int y) const {
+    return (cache[static_cast<size_t>(y) * ((kSide + 3) / 4) + (x >> 2)] >> (6 - (x & 3) * 2)) & 3;
+  }
+  // Black pixels of the stripe that holds column x, in percent.
+  int blackShare(const int stripe) const {
+    int n = 0;
+    for (int y = 0; y < kSide; y++)
+      for (int x = stripe * kSide / 8; x < (stripe + 1) * kSide / 8; x++) n += black(x, y);
+    return n * 100 / (kSide * kSide / 8);
+  }
+};
+
+}  // namespace
+
+// The B/W pass draws levels 1 and 2 black, so its rendition of a GIF is the one PNG and JPEG have, the 1-bit dither
+// under its rule. In the four levels a mid gray (144 here, 180 nearly) came out as a black area.
+TEST(GifOneBit, IsTheDitherOfTheOtherFormats) {
+  for (const OneBitRule rule : {OneBitRule::Itself, OneBitRule::UnderGrays, OneBitRule::BlackAndWhite}) {
+    SCOPED_TRACE(static_cast<int>(rule));
+    const DrawnGif gif(/*monochrome=*/true, rule, /*interlaced=*/false);
+    ASSERT_FALSE(gif.cache.empty());
+    Atkinson1BitDitherer ditherer(kSide);
+    int differs = 0;
+    int cacheDiffers = 0;
+    for (int y = 0; y < kSide; y++) {
+      for (int x = 0; x < kSide; x++) {
+        const uint8_t level = dither1Bit(ditherer, rule, DrawnGif::gray(x), x, x, y);
+        differs += gif.black(x, y) != (level == 0);
+        cacheDiffers += gif.cached(x, y) != level;
+      }
+      ditherer.nextRow();
+    }
+    EXPECT_EQ(differs, 0);
+    EXPECT_EQ(cacheDiffers, 0);
+    EXPECT_NEAR(gif.blackShare(4), 44, 8) << "gray 144";
+  }
+}
+
+// The rows of an interlaced one come out of order, which a dither that carries error down the rows cannot take: two
+// levels all the same, by thresholds.
+TEST(GifOneBit, AnInterlacedOneHasTwoLevelsToo) {
+  const DrawnGif gif(/*monochrome=*/true, OneBitRule::UnderGrays, /*interlaced=*/true);
+  EXPECT_TRUE(gif.cache.empty()) << "never cached";
+  int differs = 0;
+  for (int y = 0; y < kSide; y++)
+    for (int x = 0; x < kSide; x++) differs += gif.black(x, y) != (applyBayerDither1Bit(DrawnGif::gray(x), x, y) == 0);
+  EXPECT_EQ(differs, 0);
+  EXPECT_NEAR(gif.blackShare(4), 44, 8) << "gray 144";
+}
+
+// The rendition of the gray passes keeps its four levels.
+TEST(GifOneBit, TheGrayRenditionKeepsItsFourLevels) {
+  const DrawnGif gif(/*monochrome=*/false, OneBitRule::UnderGrays, /*interlaced=*/false);
+  ASSERT_FALSE(gif.cache.empty());
+  int differs = 0;
+  for (int y = 0; y < kSide; y++)
+    for (int x = 0; x < kSide; x++) differs += gif.cached(x, y) != applyBayerDither4Level(DrawnGif::gray(x), x, y);
+  EXPECT_EQ(differs, 0);
 }

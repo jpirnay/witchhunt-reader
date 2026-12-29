@@ -911,6 +911,7 @@ void EpubReaderActivity::onExit() {
   ImageBlock::setDecodeFailures(nullptr);
   imageDecodeFailures_.clear();
   if constexpr (HalDisplay::kMayLendGray8Canvas) ImageBlock::setGrayVariant(ImageBlock::GrayVariant::Bayer);
+  ImageBlock::setOneBitRule(OneBitRule::UnderGrays);
 
   // Leave the panel a clean baseline for whatever screen comes next.
   //
@@ -4549,6 +4550,15 @@ uint8_t EpubReaderActivity::imageRenderingSetting() const {
   return static_cast<uint8_t>(settings_.value(Field::ImageRendering));
 }
 
+// Here, at the top of every render, because the Images setting changes in several places (the book's menu, a profile,
+// the global setting) and each of them draws the page again. Under the render lock, as every decode is.
+void EpubReaderActivity::takeOneBitRule() {
+  const OneBitRule rule = ReaderImageMode::oneBitRule(imageRenderingSetting());
+  if (rule == ImageBlock::oneBitRule()) return;
+  ImageBlock::setOneBitRule(rule);
+  imageWarmCleanSpine_ = -1;  // the image lane found this window's pictures cached under the other rule
+}
+
 uint8_t EpubReaderActivity::getEffectiveImageRendering() const {
   return ReaderImageMode::forOutput(imageRenderingSetting(), renderer.isOutputInverted());
 }
@@ -7169,6 +7179,8 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   if (!epub) {
     return;
   }
+
+  takeOneBitRule();
 
   // A Dark Mode change since the last pass (ActivityManager::applyOutputPolarity() sets it just before this one) owes
   // the page under the live bars or the footnote sheet, and the overlay over it. A pass with no page due paints only

@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "../converters/OneBitRule.h"
 #include "Block.h"
 #include "DecodeFailures.h"
 
@@ -187,6 +188,7 @@ class ImageBlock final : public Block {
 
   // The image's pixel caches at the size it is drawn at (drawnWidth by drawnHeight), one per size: img_3.png drawn 18
   // by 18 caches as img_3.18x18.1bit.pxc (1-bit, the BW plane) and img_3.18x18.bayer.pxc (4-level, the gray passes).
+  // Under OneBitRule::BlackAndWhite (setOneBitRule) the 1-bit one is img_3.18x18.bw.pxc.
   std::string bwCachePath() const;
   std::string grayscaleCachePath() const;
   // Where a JPEG decode of it at that size, stopped for input, parks (RenderConfig::checkpointPath).
@@ -224,6 +226,11 @@ class ImageBlock final : public Block {
   static void setDecodeFailures(DecodeFailures* failures) { decodeFailures_ = failures; }
   static void setGrayVariant(const GrayVariant variant) { grayVariant_ = variant; }
   static GrayVariant grayVariant() { return grayVariant_; }
+  // What the 1-bit pictures are for: the base under the gray passes, or all of the picture (Images: Black & White).
+  // Each has a cache of its own (bwCachePath). The reader sets it from its setting and puts the base back when it
+  // closes. One for the whole process, as the setting is.
+  static void setOneBitRule(const OneBitRule rule) { oneBitRule_ = rule; }
+  static OneBitRule oneBitRule() { return oneBitRule_; }
   // Whether the gray variant's cache exists, and the decode that writes it. The Bayer one is render()'s, at (x, y).
   bool hasGrayVariantCache() const;
   void warmGrayVariant(GfxRenderer& renderer, int x, int y, bool forceLoad);
@@ -305,6 +312,7 @@ class ImageBlock final : public Block {
   bool drawGray8FromCache(GfxRenderer& renderer, int x, int y, uint8_t* canvas, uint16_t stride, int firstRow,
                           int rows) const;
   static GrayVariant grayVariant_;
+  static OneBitRule oneBitRule_;
   static DecodeFailures* decodeFailures_;
   static bool placeholderOnly_;
   static Placeholder placeholderOnlyKind_;

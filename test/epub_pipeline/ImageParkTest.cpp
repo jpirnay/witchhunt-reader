@@ -252,6 +252,41 @@ TEST_P(ImageParkFixture, AChangedConfigurationStartsOver) {
   EXPECT_EQ(read(c.companionCachePath), read(small.companionCachePath));
 }
 
+// Nor does it go on under another rule for the 1-bit rendition: one half of the picture would be dithered for the grays
+// over it, the other to stand alone. The Images setting can change while a decode is parked, and both settings park at
+// the same path.
+TEST_P(ImageParkFixture, AnotherOneBitRuleStartsOver) {
+  constexpr OneBitRule kRules[] = {OneBitRule::Itself, OneBitRule::UnderGrays, OneBitRule::BlackAndWhite};
+  for (const OneBitRule parked : kRules) {
+    for (const OneBitRule finished : kRules) {
+      const std::string tag =
+          std::to_string(static_cast<int>(parked)) + "_" + std::to_string(static_cast<int>(finished));
+      SCOPED_TRACE("parked under a rule, finished under another: " + tag);
+      RenderConfig ref = config("ref_" + tag);
+      ref.oneBitRule = finished;
+      gPolls = 0;
+      ASSERT_FALSE(decodeOnce(ref, 0));
+      const int wholeDecode = gPolls;
+
+      RenderConfig c = config("rule_" + tag);
+      c.oneBitRule = parked;
+      ASSERT_TRUE(decodeOnce(c, wholeDecode));
+      ASSERT_TRUE(fs::exists(c.checkpointPath));
+      c.oneBitRule = finished;
+      gPolls = 0;
+      ASSERT_FALSE(decodeOnce(c, 0));
+      if (parked == finished) {
+        EXPECT_LT(gPolls, wholeDecode) << "the same decode goes on where it stopped";
+      } else {
+        EXPECT_EQ(gPolls, wholeDecode) << "another one starts over";
+      }
+      EXPECT_FALSE(fs::exists(c.checkpointPath));
+      EXPECT_EQ(read(c.cachePath), read(ref.cachePath));
+      EXPECT_EQ(read(c.companionCachePath), read(ref.companionCachePath));
+    }
+  }
+}
+
 // A partial cache that no longer matches its checkpoint (a crash between the two writes, a
 // card error) fails that one decode and clears the way: the next one starts over.
 TEST_P(ImageParkFixture, ADamagedPartialFileStartsOverNextTime) {

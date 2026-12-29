@@ -1720,6 +1720,8 @@ class EpubReaderActivity final : public Activity {
   bool getEffectiveBionicReading() const;
   // The Images setting for this book: its override, else the setting (CrossPointSettings::IMAGE_RENDERING).
   uint8_t imageRenderingSetting() const;
+  // Tells the pictures what their 1-bit cache is for (ImageBlock::setOneBitRule).
+  void takeOneBitRule();
   // How this page's images are drawn: the setting, Display drawn as Black & White in Dark Mode
   // (ReaderImageMode::forOutput). Every gray-pass and gray-canvas decision reads this one.
   uint8_t getEffectiveImageRendering() const;
