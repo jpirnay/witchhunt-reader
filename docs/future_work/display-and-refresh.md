@@ -641,7 +641,8 @@ All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case u
   although the panel has not rested. Next step, in the same change: keep the count over sleep, and drop it when the
   sleep lasted 15 minutes or longer; the X3 has a clock chip. On battery an X3 wakes as from a power-on, where
   `RTC_NOINIT` memory is lost, so the count would have to go onto the card with the state that `enterDeepSleep()` saves
-  anyway (`APP_STATE.saveToFile()`, `src/main.cpp:1267`).
+  anyway (`APP_STATE.saveToFile()`, `src/main.cpp:1267`). Found by reading: in the one run on 2026-12-29, below, 4
+  minutes of sleep were enough and no refresh at rest was missed. Do the test in the first point before this.
 - **More full syncs when it goes to sleep are not worth it.** Every sleep screen of the X3 asks for one already
   (`requestPanelSync()` in `SleepActivity.cpp`; only the moon over a page in Dark Mode goes out as a fast refresh), and
   the first refresh after waking is one (`Uc8253X3Driver.cpp:200` in the SDK). On 2026-12-23 a Screen Repair right after
@@ -650,8 +651,11 @@ All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case u
   20 minutes before. It fits the first point: a full sync during heavy use does not last.
 - **Awake it grew, the sleep picture was clean** (the owner, 2026-12-29). Later that day the reader stood on Home for 8
   minutes after its last restart, with no test running, and the mottling got stronger. Put to sleep by hand, it showed
-  a sleep picture without residue at the first look. That is the second clean sleep picture right after a load, and it
-  supports the guess in the first point; it does not prove it.
+  a sleep picture without residue at the first look. That is the second clean sleep picture right after a load. Woken
+  on battery after about 4 minutes, it was clean at the first look and still clean 10 minutes later, awake on Home. So
+  after the same heavy use a restart with its full sync did not last, but a short sleep and the full sync at waking
+  did: one run, judged by eye. It fits the guess in the first point, that the panel has to lose its power; that is
+  still untested.
 - **Whether it helps the reporter** is not known. With Time to Sleep at its default of 10 minutes the extra refresh
   never comes. Next step: ask in #1180, with Time to Sleep above 15 minutes.
 - **The two limits**, 30 refreshes and 15 minutes, are chosen and not measured. Nobody has looked at a book's page after
