@@ -330,7 +330,7 @@ TEST_F(ImageDitherPlacementFixture, BlackAndWhiteKeepsItsPicturesApartFromTheBas
     fs::create_directories(work);
     ImageBlock::setOneBitRule(OneBitRule::UnderGrays);
     ImageBlock image = jpeg ? jpegBlock() : block();
-    decodeBoth(image);
+    const CachedImage underGrays = decodeBoth(image);
     const fs::path base = image.bwCachePath();
     ASSERT_EQ(base.filename().string(), "img.120x160.1bit.pxc");
     {
@@ -359,6 +359,7 @@ TEST_F(ImageDitherPlacementFixture, BlackAndWhiteKeepsItsPicturesApartFromTheBas
     }
     EXPECT_EQ(mismatches, 0) << "drawn from its own cache";
     EXPECT_GT(blacks, 0) << "and not from the marked one";
+    EXPECT_NE(own.pixels, underGrays.pixels) << "very light grays have their dots (DitherUtils.h, light_gray)";
 
     ImageBlock::setOneBitRule(OneBitRule::UnderGrays);
     EXPECT_EQ(image.bwCachePath(), base.string());
