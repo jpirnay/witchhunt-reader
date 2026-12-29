@@ -440,10 +440,11 @@ class HalGPIO {
   void startInputSampler();
   void stopInputSampler();
 
-  // True if any button press has been sampled since the last update() drain.
+  // True if any button press has been sampled since the last update() drain, or, with
+  // touchCounts, a tap, long touch or swipe update() has not handed over yet.
   // Safe to call from any context (e.g. mid-stall inside loop()); does not
   // consume the edge — update() will still see it on the next main-loop tick.
-  bool hasPendingInput() const;
+  bool hasPendingInput(bool touchCounts) const;
   // hasPendingInput() for one raw button, under the same contract: any context, non-consuming.
   // For a caller stuck inside a long blocking call that must react to one specific button
   // without draining the rest away from the loop (File Transfer's upload cancel).

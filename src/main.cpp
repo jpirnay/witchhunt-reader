@@ -122,8 +122,10 @@ ButtonEventManager buttonEventManager(mappedInputManager);
 GestureEventManager gestureEventManager(mappedInputManager, renderer);
 
 // Lets lib-layer long tasks (image decoders) bail out mid-work so a queued button
-// press is serviced on the next main-loop pass. Installed once in setup().
-static bool hasPendingButtonInput() { return mappedInputManager.hasPendingInput(); }
+// press is serviced on the next main-loop pass. Installed once in setup(). A tap stops
+// only what is taken up again by itself (CooperativeAbort::TapStopsJob).
+static bool hasPendingKeyInput() { return mappedInputManager.hasPendingKey(); }
+static bool hasPendingTapInput() { return mappedInputManager.hasPendingInput(); }
 
 ButtonEventManager& globalButtonEvents() { return buttonEventManager; }
 ActivityManager activityManager(renderer, mappedInputManager);
@@ -2560,7 +2562,8 @@ void setup() {
   SerialTestApi::begin(renderer);
   // Now that the background sampler is live, let long lib-layer tasks (cover image
   // decoders) poll for queued presses and yield so button input keeps priority.
-  CooperativeAbort::setLongTaskAbortPredicate(&hasPendingButtonInput);
+  CooperativeAbort::setLongTaskAbortPredicate(&hasPendingKeyInput);
+  CooperativeAbort::setTapAbortPredicate(&hasPendingTapInput);
   // Flush any pin state transitions that occurred during boot before entering the main loop
   mappedInputManager.update();
   buttonEventManager.drain();

@@ -122,9 +122,11 @@ class MappedInputManager {
   bool wasReleased(Button button) const;
   bool isPressed(Button button) const;
   bool wasAnyPressed() const;
-  // True if any press has been sampled since the last update(). Safe to call
-  // mid-stall from within loop() to yield expensive work to button input.
-  bool hasPendingInput() const { return gpio.hasPendingInput(); }
+  // True if any press, or any tap or swipe the app would get, has been sampled since the last
+  // update(). Safe to call mid-stall from within loop() to yield expensive work to the user.
+  bool hasPendingInput() const { return gpio.hasPendingInput(touchEventsEnabled_); }
+  // The same for a press alone: for work nothing takes up again after a tap that did nothing.
+  bool hasPendingKey() const { return gpio.hasPendingInput(/*touchCounts=*/false); }
   // Same, for one logical button. Only sees presses since the last update(); one drained before
   // it is in wasPressed() instead, so a caller that cannot call update() itself checks both.
   bool hasPendingPress(Button button) const;

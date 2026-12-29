@@ -702,10 +702,17 @@ void HalGPIO::stopInputSampler() {
   samplerStoppedSemaphore_ = nullptr;
 }
 
-bool HalGPIO::hasPendingInput() const {
+bool HalGPIO::hasPendingInput(const bool touchCounts) const {
   bool pending = false;
   portENTER_CRITICAL_SAFE(const_cast<portMUX_TYPE*>(&inputMux_));
   pending = accumPressed_ != 0;
+#if FREEINK_CAP_TOUCH
+  // Not the two-finger gestures: update() leaves those to GestureEventManager, which does not look at them while no
+  // gesture is bound. A pinch would then hold the work back for good.
+  pending = pending || (touchCounts && touchEventHead_ != touchEventTail_);
+#else
+  static_cast<void>(touchCounts);
+#endif
   portEXIT_CRITICAL_SAFE(const_cast<portMUX_TYPE*>(&inputMux_));
   return pending;
 }
