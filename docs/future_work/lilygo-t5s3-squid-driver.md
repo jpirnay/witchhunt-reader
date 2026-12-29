@@ -8,9 +8,9 @@ temperature-band, and sleep/power tests run. Current shipping stack reference:
 Upstream references:
 - [`Free-Ink/freeink-sdk#305`](https://github.com/Free-Ink/freeink-sdk/pull/305) — introduces `DisplayController::Squid`
   and `SquidDriver` for the Metalio E-Ink 4 Plus (`1216×684` raw parallel panel on ESP32-S31, ESP-IDF 6.1).
-- [`Tcenova/squid`](https://github.com/Tcenova/squid) (`2d2e9f859`) — standalone C11 raw-parallel e-paper scan engine
-  with `LCD_CAM` RGB + `GDMA` + `MCPWM` hardware timing, `(to, from)` waveform planning, ESP32-S3 PIE SIMD pixel loops,
-  and `TPS65185` power/VCOM calibration support.
+- [`Tcenova/squid`](https://github.com/Tcenova/squid) (`83837aa31`) — standalone C11 raw-parallel e-paper scan engine
+  with `LCD_CAM` RGB + `GDMA` + `MCPWM` hardware timing, `(to, from)` waveform planning, ESP32-S3 Xtensa LX7 PIE SIMD
+  assembly kernels (`src/arch/esp32s3/*.S`), and `TPS65185` power/VCOM calibration support.
 
 ---
 
@@ -90,9 +90,10 @@ PMIC (`I2C 0x68`) and gated by a `PCA9535` I/O expander (`I2C 0x20`). Today it u
 4. **True `(to, from)` waveform planner + ESP32-S3 PIE vectorization (`squid/src/core/`):**
    - Maintains `front` (`4-bpp`, `259,200 B`), `glass_state` (`4-bpp`, `259,200 B`), packed `(to << 4) | from`
      `transition_buffer` (`518,400 B`), and a 3-slot 2-bpp `frame_buffer` ring (`3 × 129,600 = 388,800 B`).
-   - Tracks a dirty bounding box (`first_row..last_row`, `first_col_vec..last_col_vec`) and uses ESP32-S3 PIE 128-bit
-     `ee.vld.128.ip` / `ee.xorq` / `ee.andq` assembly (`squid/src/core/pie_ops.h`) for 32-pixel-at-a-time diffing and
-     2-bpp phase emission.
+   - Tracks a dirty bounding box (`first_group..end_group`) per row and uses ESP32-S3 Xtensa LX7 PIE 128-bit
+     `ee.vld.128.ip` / `ee.ldxq.32` / `ee.vzip.8` assembly (`squid/src/arch/esp32s3/build_transitions_s3.S` and
+     `render_transitions_s3.S`) for 32-pixel-at-a-time transition generation and 2-bpp phase emission, lazily zeroing
+     only clean horizontal margins on rendered rows instead of clearing entire frame buffers upfront.
    - Built-in `TPS65185` power manager holds rails live across reading turns with a **30 s idle timer** (dropping VCOM
      and panel outputs immediately after each scan while keeping the charge pumps warm, and shutting `PWRUP`/`WAKEUP`
      down cleanly on `turnOff` / sleep) and supports `ACQ` kick-back VCOM auto-calibration (`squid_calibrate_vcom`).
@@ -214,14 +215,17 @@ bring-up surfaced eight concrete issues:
      (`3 × 3,840 B = 11.5 KB` zero-wait-state internal DMA SRAM, `access_ext_mem = false`, refilled via 32-bit word loops
      inside `IRAM_ATTR` `on_bounce_eof`), eliminating FIFO slips completely while saving ~41 KB internal DMA RAM vs
      per-line GDMA descriptor lists.
-8. **Xtensa LX7 vs RISC-V `Xespv` transition kernel & `HalPowerManager` idle downclocking:**
-   - `squid/src/core/pie_ops.h` targets RISC-V `Xespv 2.2` (`__riscv_xespv`), so ESP32-S3 (Xtensa LX7) falls back to
-     `squid_render_transitions_scalar()`. Combined with `HalPowerManager.cpp` previously only recognising
-     `DisplayController::LgfxEpd` as `hostRunsWaveform` (dropping the S3 to `80 MHz` mid-waveform), v1 logged
-     `late = 20..25` filler frames per `GC16` turn.
-   - **Fix:** Compile `render_fast.c` at `-O3` with a 16-pixel (`4 × uint32_t` load → `1 × uint32_t` store) word-batched
-     fast path, raise `squid_worker` priority to `5`, and include `DisplayController::Squid` (and `Epdiy`) in
-     `HalPowerManager::mayLowerClock()` — bringing `late` down to `0` (`615–618 ms` AA page turns).
+8. **Xtensa LX7 PIE SIMD kernels, lazy margin zeroing & `HalPowerManager` idle downclocking:**
+   - Initial upstream `2d2e9f859` targeted RISC-V `Xespv 2.2` (`__riscv_xespv`), while rebasing onto `83837aa31`
+     brought native 128-bit Xtensa LX7 PIE SIMD assembly (`build_transitions_s3.S` + `render_transitions_s3.S`), backed
+     up by `-O3` word-batched scalar edge handling in `render_fast.c` and gated `transition_buffer` allocation
+     (`squid_vector_kernel_available()`).
+   - Combined with lazy clean-margin zeroing in `engine.c` (replacing upfront `389 KB` `clear_dirty_frame_rows`
+     PSRAM `memset`), trimming redundant trailing `0 V` hold phases before `SQUID_ENGINE_DISCHARGE_FRAMES`, non-flashing
+     `SQUID_REFRESH_CLEAN` (`GL16`) for light-mode `HALF_REFRESH`, fused single-pass 32-bit
+     `composeBwAndGrayToSquid4Bit()`, unlocked async overlap on pre-rendered single-push AA turns
+     (`EpubReaderActivity::renderBufferDisplayPass`), and keeping the CPU at `240 MHz` in
+     `HalPowerManager::mayLowerClock()` during async SQUID scans, `late` stays at `0` with full loop-task overlap.
 
 ---
 

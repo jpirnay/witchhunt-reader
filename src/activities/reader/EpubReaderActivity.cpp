@@ -5634,7 +5634,7 @@ void EpubReaderActivity::serviceFinishedBookLaunch() {
       finishedBookSync(), this);
 }
 
-bool EpubReaderActivity::renderBufferDisplayPass(const RenderLayout& layout) {
+bool EpubReaderActivity::renderBufferDisplayPass(RenderLock& lock, const RenderLayout& layout) {
   // Fast-display pass: frame buffer holds pre-rendered content; superimpose live status bar,
   // flush to display, and run the AA pass — all on the render task with no SD font re-read.
   if (!section) {
@@ -5672,6 +5672,12 @@ bool EpubReaderActivity::renderBufferDisplayPass(const RenderLayout& layout) {
   LOG_DBG("ERS", "Page summary: spine=%d page=%d/%d prerendered=1 refresh=%s mode=0x%02X images=%s", currentSpineIndex,
           lastRenderedPageIndex_, lastRenderedPageCount_, refreshModeName(lastPageRefreshMode_),
           lastPageDisplayModeByte_, ReaderImageMode::logLabel(p->hasImages(), getEffectiveImageRendering()));
+  if (renderer.isRefreshPending()) {
+    waitForBuildRefreshUnlocked(lock);
+    WakeTrace::mark(WakeTrace::Phase::PageVisible);
+    openBookkeeping_.notePageShown();
+    WakeTrace::logSummary();
+  }
   return true;
 }
 
@@ -7311,7 +7317,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       renderPreRenderPass(layout);
       return;
     case RenderPass::BufferDisplay:
-      if (renderBufferDisplayPass(layout)) {
+      if (renderBufferDisplayPass(lock, layout)) {
         return;
       }
       // Fast path could not be taken (load failed / image page) — fall through to Normal.
@@ -8645,7 +8651,7 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     } else {
       mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     }
-    renderer.displayGrayscaleFrame(mode);
+    renderer.triggerGrayscaleFrame(mode);
     LOG_DBG("ERS", "Single-push AA (pre-rendered)");
   } else if (forceHalfRefreshThisPage) {
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
@@ -8659,19 +8665,18 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
       prewarmPageFonts(page, orientedMarginLeft, contentTop);
       composedOnePassThisPage = displayComposedOnePass(page, orientedMarginLeft, contentTop, mode);
     }
-    if (composedOnePassThisPage) {
-      renderer.completeDisplay();
-    } else {
+    if (!composedOnePassThisPage) {
       renderer.displayBuffer(mode);
     }
   }
   // A pre-rendered page can be the first one a book open puts on screen (Background-A having
-  // won the race), so this path closes the trace too. Correct to stamp here without a
-  // completeDisplay(): unlike renderContents()'s trigger/complete split, displayBuffer() is
-  // the blocking variant and has already waited out the waveform by this line.
-  WakeTrace::mark(WakeTrace::Phase::PageVisible);
-  openBookkeeping_.notePageShown();
-  WakeTrace::logSummary();
+  // won the race), so this path closes the trace too. When a single-push or composed one-pass
+  // refresh is still in flight, renderBufferDisplayPass() unlocks and collects it first.
+  if (!renderer.isRefreshPending()) {
+    WakeTrace::mark(WakeTrace::Phase::PageVisible);
+    openBookkeeping_.notePageShown();
+    WakeTrace::logSummary();
+  }
   // Capture before the AA replay below overwrites the renderer's last-mode (see renderContents).
   lastPageRefreshMode_ = renderer.getLastRefreshMode();
   lastPageDisplayModeByte_ = renderer.getLastDisplayModeByte();

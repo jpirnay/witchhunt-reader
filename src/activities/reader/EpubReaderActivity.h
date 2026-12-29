@@ -945,7 +945,7 @@ class EpubReaderActivity final : public Activity {
   // BufferDisplay pass: framebuffer already holds the next page; add status bar + flush.
   // Returns true if the page was displayed (render() should return); false if the fast path
   // could not be taken (load failed / image page) and render() must fall through to Normal.
-  bool renderBufferDisplayPass(const RenderLayout& layout);
+  bool renderBufferDisplayPass(RenderLock& lock, const RenderLayout& layout);
   // Stores the section's page direction for the buttons, taps and bar; every pass that draws a page calls it, a
   // building section included (its flow context answers from the live parser).
   void pinPageProgression();

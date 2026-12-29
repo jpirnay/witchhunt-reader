@@ -950,8 +950,7 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
   // without the panel. The cost is one buffer copy per AA pass on one board; the
   // downside if the reasoning is wrong is the inversion bug coming back. Remove it
   // behind a device test, not behind an argument.
-  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd ||
-      BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::Squid) {
+  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd) {
     einkDisplay.syncWriteBufferFromActive();
   }
   nextPanelSeq();
@@ -959,8 +958,7 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
 }
 
 bool HalDisplay::displayGrayBufferAsync(bool turnOffScreen) {
-  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd ||
-      BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::Squid) {
+  if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd) {
     displayGrayBuffer(turnOffScreen);  // with its reseed (above); its panel task runs the waveform anyway
     return false;
   }
