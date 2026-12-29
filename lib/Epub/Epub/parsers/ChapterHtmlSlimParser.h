@@ -608,6 +608,9 @@ class ChapterHtmlSlimParser final : public Print {
   // looked for from the start of its paragraph or from the text after the name, never from the name.
   uint32_t nameInText_ = UINT32_MAX;
   int textBottom() const;
+  // Of the zones a block is laid out beside, once they are where the page has them: no line that starts too low for the
+  // page is beside one. It goes over to the next page, where the float is not (emitPage), and is broken for that.
+  void endFloatZonesWithThePage(BlockStyle& style, int lineHeight) const;
   bool previewEndsBefore(uint32_t offset) const;
   // A start tag while resume_: one of the open elements', or the first of the page's own.
   void resumeElement(const char* name);

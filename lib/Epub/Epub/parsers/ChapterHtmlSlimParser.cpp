@@ -1860,6 +1860,7 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
     activeFloatBottom_ = static_cast<int16_t>(
         currentPageNextY + (splitBlockStyle.floatZones[0].bottom - splitBlockStyle.floatZones[0].top));
   }
+  endFloatZonesWithThePage(splitBlockStyle, splitLineHeight);
   // The bases are counted from the end below: the pass must not merge them (deviation 7) before their reading
   // makes them a group.
   if (pendingBases != kNoRubyGroup) currentTextBlock->keepUnmergedFrom(currentTextBlock->size() - pendingBases);
@@ -6310,6 +6311,14 @@ int ChapterHtmlSlimParser::textBottom() const {
   return completedPageCount == 0 ? viewportHeight - previewCut_ : viewportHeight;
 }
 
+void ChapterHtmlSlimParser::endFloatZonesWithThePage(BlockStyle& style, const int lineHeight) const {
+  const int tooLow = textBottom() - lineHeight + 1;
+  for (int i = 0; i < style.floatZoneCount; ++i) {
+    FloatZone& zone = style.floatZones[i];
+    zone.bottom = static_cast<int16_t>(std::min<int>(zone.bottom, tooLow));
+  }
+}
+
 bool ChapterHtmlSlimParser::previewEndsBefore(const uint32_t offset) const {
   return offset >= previewBreakAt_ && completedPageCount == 0 && currentPage && !currentPage->elements.empty();
 }
@@ -6917,6 +6926,7 @@ void ChapterHtmlSlimParser::makePages() {
     activeFloatTop_ = static_cast<int16_t>(currentPageNextY);
     activeFloatBottom_ = static_cast<int16_t>(currentPageNextY + (mbs.floatZones[0].bottom - mbs.floatZones[0].top));
   }
+  endFloatZonesWithThePage(currentTextBlock->getBlockStyle(), lineHeightForFloat);
   resolveBackupFont(*currentTextBlock);
   const bool laidOut = currentTextBlock->layoutAndExtractLines(
       renderer, fontId, effectiveWidth,

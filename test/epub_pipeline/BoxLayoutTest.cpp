@@ -808,3 +808,34 @@ TEST_F(BoxLayout, AnEmptyBlockWithNothingDrawnTakesNoRoom) {
   EXPECT_TRUE(pages[0].boxes.empty());
   EXPECT_EQ(kLine + kLine / 2, pages[0].lineWith("below")->y);
 }
+
+// --- A line beside a floated picture that goes over to the next page ------------------------------------------------
+
+// It starts beside the picture's last pixels, but does not fit on the page: the next page has no picture, and the line
+// is as wide as the column. It was broken for the place beside the picture and stopped in the middle of the page.
+TEST_F(BoxLayout, ALineThatGoesOverToTheNextPageIsNoLongerBesideThePicture) {
+  viewportHeight = 590;  // 24 lines and a part of one
+  const std::string css = std::string(kReset) + ".left { float: left; } .right { float: right; }";
+  const std::vector<SyntheticFile> files = {{"pic.png", "image/png", syntheticPngHeader(150, 105)}};
+  std::string above;
+  for (int i = 0; i < 20; ++i) above += "<p>line</p>";
+  for (const char* const side : {"left", "right"}) {
+    const std::string picture = "<div class=\"" + std::string(side) + "\"><img src=\"pic.png\" alt=\"\"/></div>";
+    for (const std::string& text :
+         {"<p>" + words("word", 60) + "</p>", "<p>" + words("word", 220) + "</p>",  // laid out in parts
+          "<p>first</p><p>" + words("word", 60) + "</p>"}) {                        // beside it, not its own
+      SCOPED_TRACE(std::string(side) + ": " + text.substr(0, 30));
+      const auto pages = layout(above + picture + text, css, files);
+      ASSERT_GE(pages.size(), 2u);
+      ASSERT_EQ(1u, pages[0].pictures.size());
+      const PictureView& pic = pages[0].pictures[0];
+      ASSERT_EQ(480, pic.y);
+      ASSERT_GT(pic.y + pic.h, 24 * kLine) << "a line could start beside it";
+      ASSERT_EQ(23 * kLine, pages[0].lines.back().y);
+      EXPECT_LT(pages[0].lines.back().lastWordX - pages[0].lines.back().x, 400 - 150) << "beside the picture";
+      ASSERT_GE(pages[1].lines.size(), 3u);
+      EXPECT_EQ(0, pages[1].lines[0].x);
+      EXPECT_GT(pages[1].lines[0].lastWordX, 400 - 150);
+    }
+  }
+}

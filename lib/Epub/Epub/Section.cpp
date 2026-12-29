@@ -48,7 +48,8 @@
 namespace {
 constexpr uint8_t SECTION_FILE_VERSION = 168;  // v168: a first line's indent gives way before its first word is cut;
                                                // a heading cell is bold, a table's columns are measured in the styles
-                                               // of its rows and cells;
+                                               // of its rows and cells; a line that goes over to the next page is not
+                                               // beside the picture;
                                                // v167: white space between a table's tags is no line of the page, and
                                                // text between two rows stands between them;
                                                // v166: an id is on the page of the text or the picture behind it, and
