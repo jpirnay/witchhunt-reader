@@ -10,11 +10,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "activities/boot_sleep/SleepImagePlacement.h"
 
 namespace {
 
+using SleepImagePlacement::Box;
+using SleepImagePlacement::fitted;
 using SleepImagePlacement::place;
 using SleepImagePlacement::Placement;
 
@@ -124,6 +127,25 @@ TEST(SleepImagePlacement, FitScalesAMixedImageDownAndCentresIt) {
 TEST(SleepImagePlacement, ASmallImageIsCentredUnscaledInEitherMode) {
   for (const bool crop : {false, true}) {
     EXPECT_EQ(drawnFor(200, 100, kX3W, kX3H, crop), (Rect{164, 346, 200, 100})) << (crop ? "crop" : "fit");
+  }
+}
+
+// A PNG takes a BMP's place. It was drawn from the top-left corner, with all the white to the right and below.
+TEST(SleepImagePlacement, APngIsCentredLikeABmp) {
+  const Box small = fitted(200, 100, kX3W, kX3H);
+  EXPECT_EQ((Rect{small.x, small.y, small.width, small.height}), (Rect{164, 346, 200, 100}));
+
+  for (const auto& page : {std::pair{kX3W, kX3H}, {kX4W, kX4H}, {240, 416}, {540, 960}}) {
+    for (const int w : {1, 100, 239, 480, 528, 529, 601, 1999}) {
+      for (const int h : {1, 100, 415, 792, 800, 801, 1203, 2401}) {
+        const Box png = fitted(w, h, page.first, page.second);
+        const Placement bmp = place(w, h, page.first, page.second, /*crop=*/false);
+        EXPECT_EQ(png.x, bmp.x) << w << "x" << h << " on " << page.first << "x" << page.second;
+        EXPECT_EQ(png.y, bmp.y) << w << "x" << h << " on " << page.first << "x" << page.second;
+        EXPECT_LE(png.x + png.width, page.first) << w << "x" << h << " on " << page.first << "x" << page.second;
+        EXPECT_LE(png.y + png.height, page.second) << w << "x" << h << " on " << page.first << "x" << page.second;
+      }
+    }
   }
 }
 

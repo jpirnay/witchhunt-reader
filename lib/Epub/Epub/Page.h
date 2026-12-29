@@ -284,10 +284,10 @@ class PageTableFragment final : public PageElement {
   // Decode any missing cell-image pixel caches. Position is irrelevant to the cache
   // (it is position-independent); images are warmed at the origin and the framebuffer
   // garbage is discarded by the caller's clearScreen(), mirroring the Page warm pass.
-  // False when the page's warm ends here: a decode stopped for input, or one refused for memory beside a section build
-  // (see Page::warmImageCaches).
-  bool warmCellImages(GfxRenderer& renderer, bool forceLoad, bool monochromeOutput,
-                      bool alsoWarmGrayscale = false) const;
+  // False when the page's warm ends here: a decode stopped for input or not begun for it (stopForInput), or one refused
+  // for memory beside a section build (see Page::warmImageCaches).
+  bool warmCellImages(GfxRenderer& renderer, bool forceLoad, bool monochromeOutput, bool alsoWarmGrayscale,
+                      bool stopForInput) const;
   // Page::renderImagesGray8 for the in-cell graphics, each where render() draws it.
   void renderImagesGray8(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t* canvas, uint16_t stride,
                          Gray8Pictures& count) const;
@@ -389,8 +389,12 @@ class Page {
   // (ImageBlock::CoarseRedecodeScope).
   // Beside a section build (image_scratch::canWait) the first image refused for memory ends the warm: the images after
   // it wait with it for the lane after the build.
+  // stopForInput: a waiting key ends the warm before the next decode, with CooperativeAbort::markAborted() as where a
+  // decoder stops midway. For the image lane, which comes back for the rest. Not for a page being drawn: the draw
+  // decodes what it finds missing, on the heap.
   void warmImageCaches(GfxRenderer& renderer, int xOffset, int yOffset, bool forceLoadLargeImages,
-                       bool monochromeOutput = true, bool alsoWarmGrayscale = false, bool redecodeCoarse = false) const;
+                       bool monochromeOutput = true, bool alsoWarmGrayscale = false, bool redecodeCoarse = false,
+                       bool stopForInput = false) const;
   bool hasPlaceholderImages(bool forceLoadLargeImages, bool monochromeOutput) const;
   bool allImagesArePlaceholders(bool forceLoadLargeImages, bool monochromeOutput) const;
   bool serialize(serialization::BufferedFileWriter& out) const;

@@ -248,6 +248,7 @@ add_executable(EpubPipelineTest
   PixelCacheWriteTest.cpp
   PngHeapGateTest.cpp
   WarmRefusalStopTest.cpp
+  WarmStopsForInputTest.cpp
   BufferedPrintTest.cpp
   VerticalPageTest.cpp
   PageWindowReadTest.cpp

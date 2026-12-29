@@ -33,6 +33,15 @@ bool refusalEndsWarm(const ImageBlock& image, const uint32_t shortBefore, const 
   return !(monochromeOutput ? image.hasPixelCache() : image.hasGrayVariantCache());
 }
 
+// Whether a waiting key ends the warm before the next decode (Page::warmImageCaches, stopForInput). The JPEG and GIF
+// decoders ask for one as they go, the PNG decoder does not: a page of 18 small PNGs kept a page turn waiting for all
+// of them, 5.2 s on the Picco (2026-12-29).
+bool inputEndsWarm(const bool stopForInput) {
+  if (!stopForInput || !CooperativeAbort::shouldAbortLongTask()) return false;
+  CooperativeAbort::markAborted();
+  return true;
+}
+
 }  // namespace
 
 std::unique_ptr<PageLine> PageLine::make(std::unique_ptr<TextBlock> block, const int16_t xPos, const int16_t yPos,
@@ -456,7 +465,7 @@ bool PageTableFragment::hasUncachedImages(const bool forceLoad, const bool monoc
 }
 
 bool PageTableFragment::warmCellImages(GfxRenderer& renderer, const bool forceLoad, const bool monochromeOutput,
-                                       const bool alsoWarmGrayscale) const {
+                                       const bool alsoWarmGrayscale, const bool stopForInput) const {
   for (const auto& row : rows) {
     for (const auto& cell : row.cells) {
       for (const auto& image : cell.images) {
@@ -466,12 +475,14 @@ bool PageTableFragment::warmCellImages(GfxRenderer& renderer, const bool forceLo
         // The cache is position-independent, so warm at the origin — the framebuffer write is
         // discarded by the caller's clearScreen().
         if (!cached) {
+          if (inputEndsWarm(stopForInput)) return false;
           const uint32_t shortBefore = image_scratch::heapShortCount();
           image->render(renderer, 0, 0, forceLoad, monochromeOutput);
           if (CooperativeAbort::wasAborted()) return false;  // see Page::warmImageCaches
           if (refusalEndsWarm(*image, shortBefore, monochromeOutput)) return false;
         }
         if (alsoWarmGrayscale && monochromeOutput && !image->hasGrayVariantCache()) {
+          if (inputEndsWarm(stopForInput)) return false;
           const uint32_t shortBefore = image_scratch::heapShortCount();
           image->warmGrayVariant(renderer, 0, 0, forceLoad);
           if (CooperativeAbort::wasAborted()) return false;
@@ -679,7 +690,7 @@ Gray8Pictures Page::renderImagesGray8(GfxRenderer& renderer, const int fontId, c
 
 void Page::warmImageCaches(GfxRenderer& renderer, const int xOffsetIn, const int yOffsetIn,
                            const bool forceLoadLargeImages, const bool monochromeOutput, const bool alsoWarmGrayscale,
-                           const bool redecodeCoarse) const {
+                           const bool redecodeCoarse, const bool stopForInput) const {
   int xOffset = xOffsetIn;
   int yOffset = yOffsetIn;
   const PageFrameScope scope(renderer, *this, xOffset, yOffset);
@@ -697,8 +708,8 @@ void Page::warmImageCaches(GfxRenderer& renderer, const int xOffsetIn, const int
   for (auto& element : elements) {
     if (CooperativeAbort::wasAborted()) return;
     if (element->getTag() == TAG_PageTable) {
-      if (!static_cast<const PageTableFragment&>(*element).warmCellImages(renderer, forceLoadLargeImages,
-                                                                          monochromeOutput, alsoWarmGrayscale)) {
+      if (!static_cast<const PageTableFragment&>(*element).warmCellImages(
+              renderer, forceLoadLargeImages, monochromeOutput, alsoWarmGrayscale, stopForInput)) {
         return;
       }
       continue;
@@ -719,6 +730,7 @@ void Page::warmImageCaches(GfxRenderer& renderer, const int xOffsetIn, const int
     const bool mergeVariants = alsoWarmGrayscale && monochromeOutput && !alreadyCached &&
                                ImageBlock::grayVariant() == ImageBlock::GrayVariant::Bayer && !ib.hasGrayscaleCache();
     if (!alreadyCached) {
+      if (inputEndsWarm(stopForInput)) return;
       const uint32_t shortBefore = image_scratch::heapShortCount();
       static_cast<PageImage&>(*element).renderWithForceLoad(renderer, xOffset, yOffset, forceLoadLargeImages,
                                                             monochromeOutput, mergeVariants);
@@ -732,6 +744,7 @@ void Page::warmImageCaches(GfxRenderer& renderer, const int xOffsetIn, const int
     // failure: the companion is best-effort (JPEG and GIF ignore it, and its cache file can
     // fail to open on its own), so the re-check is what makes it safe to ask for.
     if (alsoWarmGrayscale && monochromeOutput && !ib.hasGrayVariantCache()) {
+      if (inputEndsWarm(stopForInput)) return;
       const uint32_t shortBefore = image_scratch::heapShortCount();
       static_cast<PageImage&>(*element).warmGrayVariant(renderer, xOffset, yOffset, forceLoadLargeImages);
       if (refusalEndsWarm(ib, shortBefore, /*monochromeOutput=*/false)) return;
