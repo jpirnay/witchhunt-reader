@@ -1,6 +1,6 @@
 # Tables of more than 8 columns lose their shape
 
-Part of [Memory and parsing](../memory-and-parsing.md). Planned for: no release set.
+Part of [Memory and parsing](../memory-and-parsing.md). Planned for: 2.61.
 
 **Open.** A table of more than 8 columns is set as one cell below the other, without the names of the columns. No text
 is lost, but which value belongs to which column cannot be seen.

@@ -1,6 +1,6 @@
 # Very deep nesting merges paragraphs
 
-Part of [Memory and parsing](../memory-and-parsing.md). Planned for: no release set.
+Part of [Memory and parsing](../memory-and-parsing.md). Planned for: 2.61.
 
 **Open.** Elements nested more than 64 deep are not reported to the layout, so paragraphs and styles run together there.
 Past about 400 the rest of the chapter is missing, and the reader says so.

@@ -212,7 +212,7 @@ design record [design/cache-cipher.md](design/cache-cipher.md)):
 
 ## `book.bin`
 
-Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 22 (whose layout is version 18's).
+Written by `BookMetadataCache`. The version byte is `BOOK_CACHE_VERSION` in `lib/Epub/Epub/BookMetadataCache.cpp`; it is bumped when the layout or what it resolves changes, and an older cache is rebuilt on the next open. The pattern below matches version 23 (whose layout is version 18's).
 
 A TXT's spine items are ranges of the file, and `href` says which: `txt/<begin>-<end>.html`, byte offsets in decimal, `end` not included, or `txt/<begin>-<end>h.html` where the first line with text is the chapter's heading (`txt_source::hrefOf()`, `lib/Epub/Epub/TxtRange.h`). Its TOC entries have the same hrefs, no anchor. `zipUncompressedSize` is the range's length and the other `zip*` fields are 0. A Markdown file's are `md/<begin>-<end>.html`, or `md/<begin>-<end>s<number>.html` where the range starts inside a code block; the number is its fence (`MdFence::state()`). Only a `#` heading, or the size cap, starts a spine item, so the TOC entry of any other heading has an anchor: `h<offset>`, the heading's place in the file, which is the `id` it gets in the HTML.
 

@@ -37,3 +37,20 @@ offered (fetched at install, never copied here: the Hub and sd-plugins have no l
   again does.
 
 Survey and decisions: `~/.local/state/witchhunt-work/plugin-survey/plugin-survey-2026-11-16.md`.
+
+## What a power cut during an update can leave (fonts and plugins)
+
+Planned for: 2.61. Since 2.60 an update sets the old folder aside, moves the new one in its place and removes the old one
+(`lib/FsHelpers/FolderReplace.cpp`). A cut leaves the old or the new folder whole. Two leftovers, both found by reading
+the code:
+
+- **A folder set aside that the card will not let go is tried each time the fonts or plugins are listed.**
+  `FolderReplace::recoverAll()` reads the folder from the start again after each one it finds, so each that stays costs
+  one more reading, and the list is then made a second time. Nothing is lost. Next step: remember that it was tried,
+  until the next start or the next install.
+- **A plugin copied by hand can lose sight of what it had saved.** `PluginLocations::installStaged()` puts an update under
+  the install folder and then moves the saved files over from a copy in another folder, such as `/plugins`. When the power
+  goes between the two steps, the files stay in the old folder, and no later update looks there: the new folder is found
+  first. Next step: look for a hidden copy in the other folders when the plugins are read, and finish the move.
+- Not shown, only possible: an install and the clean-up after a cut (`recover()`) for the same folder in two tasks at the
+  same moment. `replacing` keeps the clean-up out during a replace, but not a replace out during a clean-up.

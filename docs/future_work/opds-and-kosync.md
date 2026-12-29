@@ -37,6 +37,13 @@ nobody has loaded those feeds with it. Next step: load them, and if the line sti
   `ScratchLend`, `StarAnchoring`); the mappers take that region as their `scratch` argument
   (`ChapterXPathIndexer.h`). Next step: lend it for the push's mapping too. The sync screen's own push
   (`KOReaderSyncActivity::computeLocalProgressAndChapter`) maps on the heap as well.
+- **A failed card read can hide a newer place in the same chapter.** Planned for: 2.61. The comparison with the server
+  needs the text the shown page ends at. `Section::getVisibleTextOffsetAfterPage()` answers the same for the last page
+  of a chapter and for a table it could not read, and both callers (`localReadingPosition()` in
+  `EpubReaderAutoSync.cpp`, the launch of the sync screen in `EpubReaderSync.cpp`) take it for the end of the chapter. A
+  place further on in the chapter then counts as the page shown, and no jump is offered. Found by reading the code. Next
+  step: an answer of its own for the failed read, and then the page's start + 1 as its end, which `EpubReaderSync.cpp`
+  already uses where the end is not known.
 
 ## A comic says nothing about KOReader Sync
 

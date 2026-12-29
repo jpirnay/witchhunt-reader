@@ -1,6 +1,6 @@
 # A link to a very long file name stays text
 
-Part of [Memory and parsing](../memory-and-parsing.md).
+Part of [Memory and parsing](../memory-and-parsing.md). Planned for: 2.61.
 
 **Open.** A page keeps 95 bytes of a link's address (`FOOTNOTE_HREF_LEN`, `lib/Epub/Epub/FootnoteEntry.h`). A longer one
 is kept with its escapes decoded (`FsHelpers::fitHref`), which makes a Chinese character three bytes instead of nine. One

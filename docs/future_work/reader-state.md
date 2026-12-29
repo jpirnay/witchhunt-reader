@@ -58,6 +58,11 @@ Left over:
   fingerprint and its page count both match (`standsIn()` in `StarAnchoring.cpp`). A rebuild that keeps both but
   breaks its pages elsewhere leaves bookmarks on their old page numbers. Next step: compare the page's visible-text
   offset (`Section::getVisibleTextOffsetForPage`) with the stored one when the chapter loads.
+- **A bookmark picked in Starred Pages can do nothing.** Planned for: 2.61. The jump is left out when the bookmark is in
+  the chapter on screen and its page number is the page shown, but that number can still be of an older layout. It lasts
+  until the reader is next idle, when the chapter's bookmarks are moved onto their text. Found by reading the code. Next
+  step: compare the numbers only where the bookmark stands in this layout (`EpubReaderActivity::onReaderMenuConfirm()`,
+  `STARRED_PAGES`; `standsIn()` in `StarAnchoring.cpp`).
 - **The X3 has not run it.** The parse borrows the secondary framebuffer at idle (`ScratchLend` in
   `stepStarredPages()`); device results so far are Murphy and Picco. On the X3, check a large chapter's `STAR` parse
   time and the ghosting of the next page turn after a bookmark is named.
@@ -170,3 +175,71 @@ server, and once more after the next wake. The place it sends is right. Found by
 
 The printed page while the saved place could not be read, and "profile not saved". Both need a card that fails, and the
 test command for that damaged a test card once. Host tests cover them.
+
+## A save that fails on the way into sleep is not told
+
+Planned for: 2.61. When the card refuses to take a setting, a place or a bookmark, the reader says so once. A save that
+fails while the reader goes to sleep is not told: the note of it is in memory that the sleep clears. After the wake the
+book can be on an older page without a word. Found by reading the code.
+
+- Where: `FailedSaves` (`lib/FsHelpers/FailedSaves.h`), told by `tellOfFailedSave()` in `main.cpp`, from the main loop
+  only.
+- Next step: carry the note through the sleep, in RTC memory or NVS and not on the card that refused, and tell it after
+  the wake.
+
+## A failed card read takes a chapter's printed page numbers for one visit
+
+Planned for: 2.61. When the card fails to read the place of the printed page numbers while a chapter is opened, the
+chapter has none until it is opened again: the status bar and Go to printed page do without them, and nothing says why.
+Nothing is written from it, so the next opening finds them. Found by reading the code.
+
+- Where: `Section::findPageLabelMap()` (`lib/Epub/Epub/Section.cpp`) forgets the numbers first and returns at a refused
+  seek or read just as for a chapter without any.
+- Next step: tell the two apart, and look again at the next question for a number.
+
+## A restart right after a chapter was laid out forgets the jump into it
+
+Planned for: 2.61. After a jump (contents, link, percent) into a chapter that has to be laid out first, the X3 and X4
+can lack the memory to take the display buffer back, and restart. When that happens right after the layout ended well,
+the book opens at the place before the jump. No saved place is lost, only the jump. Found by reading the code.
+
+- Where: `EpubReaderActivity::buildSection()` asks `maybeRestartForFragmentedHeap()` before the jump's target is
+  resolved to a page. `saveStateForRestart()` then saves nothing of it: `savePlaceInText()` returns at a section without
+  a build under way, as if the reader were in it already.
+- Next step: let `savePlaceInText()` save the target as long as `navTarget` is not resolved, also with a finished
+  section.
+
+## The end of a book whose last file cannot be read
+
+Planned for: 2.61. Next no longer finishes a book at a last chapter that could not be laid out (#1453), and a last
+chapter without text counts as an empty one, at which it does. Two rare cases are left. Both found by reading the code.
+
+- **The last file is missing from the book or cannot be unpacked.** That looks like a card error, so Next stays there
+  and the screen after the last page never comes. **Mark as read** ends the book.
+- **The last file holds only a picture without a description, and its markup breaks after it.** Without the memory to
+  read the picture's size, the chapter counts as empty, and Next ends the book although the picture was not shown.
+- Where: `Section::runBuildFinalize()`, where `hasNoText_` is set; `BookEnd::textStillAhead()`.
+- Next step: for the first, a check of its own whether the book holds the file at all. For the second, one more
+  condition where `hasNoText_` is set.
+
+## A bookmark whose old page number is the page on screen does nothing
+
+Planned for: 2.61. A bookmark can still have the page number of an older layout, after a change of the font or the
+margins. When that number happens to be the page on screen, choosing the bookmark in the book's list closes the list and
+the reader stays where it is, although the bookmark's text is on another page. Found by reading the code.
+
+- Where: `EpubReaderActivity.cpp`, `MenuAction::STARRED_PAGES`: no jump when the chapter and the page number are those on
+  screen. It does not ask in which layout the number was counted.
+- Next step: take the numbers as equal only when the bookmark was counted in the layout on screen (`StarAnchor::layout`),
+  else go through `starJumpTarget()` as for any other page.
+
+## A failed save is told without saying what was not saved
+
+Planned for: 2.61. When the card refuses a save, the reader says "Could not save to the SD card", once a start. It does
+not say whether that was the place, a bookmark, the book's settings or the reading statistics. A book that Recent Books
+could not take in is not told at all: it is missing from the list. Found by reading the code.
+
+- Where: `FailedSaves::note()` takes no reason; `tellOfFailedSave()` in `main.cpp` has one text.
+  `RecentBooksStore::addBook()` returns nothing, so `OpenBookkeeping::write()` cannot know.
+- Next step: let `note()` take what was being saved and name it, and let `addBook()` return whether it worked. New texts
+  need every language.
