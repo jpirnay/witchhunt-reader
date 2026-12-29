@@ -159,6 +159,12 @@ TEST_F(ArchiveReadErrorTest, TheCoverTheBookNamesIsKept) {
   EXPECT_EQ(open()->getCoverItemHref(), "cover.png");
 }
 
+// Nor is it one that is no picture (Epub::usableAsCover()).
+TEST_F(ArchiveReadErrorTest, ACoverTheCardDoesNotReadIsKept) {
+  cardLoses(syntheticPngHeader(300, 400));
+  EXPECT_EQ(open()->getCoverItemHref(), "cover.png");
+}
+
 TEST_F(ArchiveReadErrorTest, AChapterWithoutASizeGetsItAtTheNextOpen) {
   cardLoses("two.xhtml");
   EXPECT_FALSE(secondChapterHasASize(*open()));

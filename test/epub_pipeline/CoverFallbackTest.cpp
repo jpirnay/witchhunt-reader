@@ -22,6 +22,12 @@ namespace {
 // What cover generation sniffs for: enough of a PNG for ImageFormatDetector to call it one.
 const std::string kPng = std::string("\x89PNG\r\n\x1a\n", 8) + "not-decoded-here";
 const std::string kBigPng = std::string("\x89PNG\r\n\x1a\n", 8) + std::string(4096, 'x');
+// Not decodable here, whatever name it comes under.
+const std::string kAvif = std::string(
+                              "\0\0\0\x20"
+                              "ftypavif",
+                              12) +
+                          std::string(8192, 'x');
 
 struct Book {
   std::string metadataExtra;  // extra <metadata> children, e.g. <meta name="cover" .../>
@@ -271,6 +277,77 @@ TEST_F(CoverFallback, TitlePageTocEntryDoesNotBeatACoverFile) {
                 {"OEBPS/image/cover.png", kPng}};
   writeBook(book);
   EXPECT_EQ(coverViaLoad(), "OEBPS/image/cover.png");
+}
+
+// --- A cover that is no picture ----------------------------------------------------------------
+// The book's cover is in the archive under a picture's name and is an AVIF (seen in the wild as cover.png) or nothing
+// at all. It used to be taken for being there, and the book showed a placeholder with a good picture beside it.
+
+TEST_F(CoverFallback, AnUndecodableManifestCoverGivesWayToTheCoverPage) {
+  for (const std::string& bad : {kAvif, std::string()}) {
+    SCOPED_TRACE(bad.empty() ? "empty file" : "AVIF");
+    fs::remove_all(cacheDir);
+    fs::remove_all(work / "cache_cover_only");
+    Book book;
+    book.manifestExtra =
+        "<item id=\"c\" properties=\"cover-image\" media-type=\"image/png\" href=\"image/cover.png\"/>\n"
+        "<item id=\"cpage\" media-type=\"application/xhtml+xml\" href=\"xhtml/c.xhtml\"/>\n"
+        "<item id=\"img\" media-type=\"image/png\" href=\"image/front.png\"/>\n";
+    book.guide = "<guide><reference type=\"cover\" href=\"xhtml/c.xhtml\"/></guide>\n";
+    book.files = {{"OEBPS/image/cover.png", bad},
+                  {"OEBPS/xhtml/c.xhtml", xhtmlWithImg("<img src=\"../image/front.png\" alt=\"\"/>")},
+                  {"OEBPS/image/front.png", kPng}};
+    writeBook(book);
+    EXPECT_EQ(coverViaLoad(), "OEBPS/image/front.png");
+    EXPECT_EQ(coverViaLoadForCover(), "OEBPS/image/front.png");
+  }
+}
+
+// The search by name would find the refused file again: its name is the best there is.
+TEST_F(CoverFallback, TheSearchByNameGoesOnToTheNextBestName) {
+  Book book;
+  book.manifestExtra =
+      "<item id=\"c\" properties=\"cover-image\" media-type=\"image/png\" href=\"image/cover.png\"/>\n"
+      "<item id=\"i2\" media-type=\"image/png\" href=\"alt/cover.png\"/>\n"
+      "<item id=\"i3\" media-type=\"image/png\" href=\"image/front_cover.png\"/>\n";
+  book.files = {
+      {"OEBPS/image/cover.png", kAvif}, {"OEBPS/alt/cover.png", kAvif}, {"OEBPS/image/front_cover.png", kPng}};
+  writeBook(book);
+  EXPECT_EQ(coverViaLoad(), "OEBPS/image/front_cover.png");
+  EXPECT_EQ(coverViaLoadForCover(), "OEBPS/image/front_cover.png");
+}
+
+TEST_F(CoverFallback, TheLargestPictureOfACoverPageIsOneThatDecodes) {
+  Book book;
+  book.version = "2.0";
+  book.manifestExtra =
+      "<item id=\"cpage\" media-type=\"application/xhtml+xml\" href=\"xhtml/c.xhtml\"/>\n"
+      "<item id=\"i1\" media-type=\"image/png\" href=\"image/a.png\"/>\n"
+      "<item id=\"i2\" media-type=\"image/png\" href=\"image/b.png\"/>\n";
+  book.guide = "<guide><reference type=\"cover\" href=\"xhtml/c.xhtml\"/></guide>\n";
+  book.files = {{"OEBPS/xhtml/c.xhtml",
+                 xhtmlWithImg("<img src=\"../image/a.png\" alt=\"\"/><img src=\"../image/b.png\" alt=\"\"/>")},
+                {"OEBPS/image/a.png", kAvif},
+                {"OEBPS/image/b.png", kPng}};
+  writeBook(book);
+  EXPECT_EQ(coverViaLoad(), "OEBPS/image/b.png");
+}
+
+// None left: the book has no cover, which the home screen may write down for good.
+TEST_F(CoverFallback, OnlyUndecodableCoversMeanNoCover) {
+  Book book;
+  std::string items;
+  for (int i = 0; i < 8; ++i) {  // more than the search by name goes through
+    const std::string name = "image/" + std::to_string(i) + "/cover.png";
+    items += "<item id=\"i" + std::to_string(i) + "\" media-type=\"image/png\" href=\"" + name + "\"/>\n";
+    book.files.emplace_back("OEBPS/" + name, kAvif);
+  }
+  book.manifestExtra = items;
+  writeBook(book);
+  EXPECT_EQ(coverViaLoad(), "");
+  Epub epub(bookPath, (work / "cache_cover_only").string());
+  EXPECT_FALSE(epub.loadForCover());
+  EXPECT_TRUE(epub.coverKnownAbsent());
 }
 
 // --- The landmark scanner on its own ------------------------------------------------------------
