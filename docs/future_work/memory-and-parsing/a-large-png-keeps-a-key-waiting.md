@@ -9,7 +9,8 @@ large one that is still long. Recorded so far: 4.2 s for a full-page cover (446x
 
 Three more waits of this kind:
 
-- A key or tap while a page is being drawn waits for all PNGs of that page. The draw needs them.
+- A key or tap while a page is being drawn waits for all PNGs of that page. The draw needs them. With many small ones
+  that takes seconds: [A page with many small pictures shows late](a-page-with-many-small-pictures-shows-late.md).
 - A tap during the gray pass waits for its end, 0.36 to 1.1 s on the Murphy; a key stops it. That is on purpose: the
   pass runs once, and a tap that means nothing would leave the page without its gray.
 - Before it prepares anything, the reader looks up which pictures of the next pages are ready
