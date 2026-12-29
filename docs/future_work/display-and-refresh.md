@@ -630,6 +630,15 @@ All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case u
   its power right after the sync, awake it keeps it for 120 seconds. Next step: the same load, a full sync, the panel
   powered off at once with the reader awake on Home, and a look after 7 and 12 minutes. If it stays clean, that could
   replace the wait.
+- **A restart forgets the use before it** (R412). `PanelRest` (`src/PanelRest.h`, the static at `src/main.cpp:649`)
+  counts the refreshes in RAM, from the boot. The X3 restarts by itself (`silentRestart()` and its variants) when it
+  leaves File Transfer over USB or a screen that used Wi-Fi: KOReader Sync, Weather, the font download, the time sync.
+  After that the extra refresh does not come unless 30 more refreshes follow. Found by reading, not tried on a reader.
+  Next step: keep the count over such a restart in `RTC_NOINIT` memory, as `silentRebootTarget` in `main.cpp` is. The
+  rest is counted from the restart then, because `millis()` starts again. Then on an X3 the load, one such restart, 15
+  minutes of rest and a look at the glass.
+- **Seen again** by the owner on 2026-12-29: mottling on Home during a test run, although 41 full syncs had run in the
+  20 minutes before. It fits the first point: a full sync during heavy use does not last.
 - **Whether it helps the reporter** is not known. With Time to Sleep at its default of 10 minutes the extra refresh
   never comes. Next step: ask in #1180, with Time to Sleep above 15 minutes.
 - **The two limits**, 30 refreshes and 15 minutes, are chosen and not measured. Nobody has looked at a book's page after
