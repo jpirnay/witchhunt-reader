@@ -188,6 +188,7 @@ Read the upgrade notes at the end of this section before you update.
   book again after such a change (#1375). It went to the text after the picture. A bookmark set on a picture stays on it
   too (#1382); one from before the update does so once you set it again. A page that begins with one of several pictures in
   a row keeps that picture when you change the font or turn the reader (#1427).
+- **A chapter without pages** shows no page counter (#1468). The status bar said "1/0"; the percentage of the book stays.
 - **Your place is right after a change of the text size** (#1374), also when you switch the reader off at once. Until the
   chapter was laid out again, Home could show 0 % for the book.
 - **The list of a page's footnotes** reads its texts from the card as you scroll (#1366). It held them all in memory, up
@@ -246,6 +247,8 @@ Read the upgrade notes at the end of this section before you update.
 - **Books with many small pictures** no longer slow down while the reader prepares their pages in the background
   (#1465). Since 2.56, on FAT32 cards, it could write to the card dozens of times each time it looked for a picture. On
   an X3, the sixth page of a test book now takes 2.7 s to prepare instead of 19.5.
+- **A page key no longer waits for all pictures of the next pages** (#1468). On pages with many small PNG pictures the
+  reader finished them all first: a turn came up to 5 s after the press. It waits for one picture at most now.
 - **Traditional Chinese and other `.cpfont` fonts too large for the font area** no longer show "Loading font" for 10 s at
   every open.
 
@@ -265,6 +268,8 @@ Read the upgrade notes at the end of this section before you update.
 - **The page under a sleep picture keeps its text size** (**Sleep Screen: Page overlay**, #1450). With **Normalize font
   size** on, a book whose text is not at 100 % was laid out once more when the reader went to sleep outside the book, for
   example on Home, and stood there smaller or larger than you read it.
+- **A PNG sleep picture is centred** like a BMP (#1468). One that was smaller than the screen, or had another shape, sat in
+  the top left corner.
 - **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
   light brighter than asked.
 - **BOOX Picco:** the reading light no longer flashes at start with its slide switch off.
