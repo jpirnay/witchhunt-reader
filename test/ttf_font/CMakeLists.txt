@@ -12,11 +12,13 @@ add_executable(TtfFontTest
   ${REPO_ROOT}/lib/EpdFont/SdCardFontManager.cpp
   ${REPO_ROOT}/lib/EpdFont/SdCardFont.cpp
   RegistryOnDemandTest.cpp
+  FamilyLookupsTest.cpp
   TtfOpenTypeTest.cpp
   TtfMapsCodepointTest.cpp
   TtfShapingTest.cpp
   ShippedFamiliesTest.cpp
   ${REPO_ROOT}/lib/EpdFont/SdCardFontRegistry.cpp
+  ${REPO_ROOT}/lib/EpdFont/SdCardFamilyLookups.cpp
   ${REPO_ROOT}/lib/FsHelpers/FolderReplace.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFamily.cpp
   ${REPO_ROOT}/lib/EpdFont/ttf/TtfFont.cpp

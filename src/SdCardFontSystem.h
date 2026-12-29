@@ -1,12 +1,11 @@
 #pragma once
 
 #include <Epub/BookFonts.h>
+#include <SdCardFamilyLookups.h>
 #include <SdCardFontManager.h>
 #include <SdCardFontRegistry.h>
 
-#include <atomic>
 #include <functional>
-#include <mutex>
 #include <string>
 
 #include "ReaderFontSizes.h"
@@ -222,24 +221,9 @@ class SdCardFontSystem {
 
  private:
   bool ready_ = false;
-  // A family on the card, or one of the book's. With the family list in memory its record; else lookUp(), also for a
+  // A family on the card, or one of the book's. With the family list in memory its record; else lookups_, also for a
   // name a list cut short for want of heap or room lacks.
   const SdCardFontFamilyInfo* findFamily(const char* name) const;
-  // The family `name` from lookedUp_, read from the card the first time it is asked for (registry_.findOnCard).
-  const SdCardFontFamilyInfo* lookUp(const char* name) const;
-  // The family `name` from the list, where lookedUp_ cannot take it.
-  const SdCardFontFamilyInfo* fromList(const char* name) const;
-
-  // The families findFamily() read from the card while the list was not in memory: a book's font, the TXT font, a
-  // regional sibling, the Noto family of a script, and the names asked for and not found there (no files). Kept across
-  // books, so a folder is read once and not at every open. Never moved, so what findFamily() returned stays valid until
-  // releaseFamilyList() empties them. Eight cover a book's names; with all taken, the list answers.
-  static constexpr uint8_t kLookedUp = 8;
-  mutable SdCardFontFamilyInfo lookedUp_[kLookedUp];
-  mutable std::atomic<uint8_t> lookedUpCount_{0};
-  // The registry's generation they were read at: from an install until releaseFamilyList() the list answers for them.
-  mutable std::atomic<uint32_t> lookedUpGeneration_{0};
-  mutable std::mutex lookedUpMutex_;  // a read from the loop or the render task
   // Reads a book family's directory as a family directory on the card, named "book:<name>"; else empties `family`.
   void scanBookFamily(SdCardFontFamilyInfo& family, const std::string& name, const std::string& dir);
 
@@ -285,6 +269,7 @@ class SdCardFontSystem {
   uint32_t missingLanguageProbe_ = 0;                     // a character of its script
   uint32_t languageFamilyKey_ = 0;  // what it was decided for: the reader's font and the region; 0: nothing
   SdCardFontRegistry registry_;
+  SdCardFamilyLookups lookups_{registry_};
   SdCardFontManager manager_;
   SdCardFontFamilyInfo bookBody_;                             // the book's body family; empty name: none
   SdCardFontFamilyInfo bookAccents_[BookFonts::kMaxAccents];  // the book's accent families; empty name: none
