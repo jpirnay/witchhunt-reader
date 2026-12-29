@@ -130,10 +130,10 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 | Metric | Previous T5S3 (`LgfxEpdDriver` + `M5GFX`) | SQUID on Metalio (`1216×684`, `freeink-sdk#305`) | SQUID on T5S3 (`960×540` `ED047TC2`, measured on `DC:B4:D9:2B:EE:D4`) |
 |---|---|---|---|
 | Frame scan period | `33.1–46.7 ms` (`21–30 Hz`) | `11.77 ms` (`85 Hz`) | **`11.776 ms` (`84.92 Hz` @ `20 MHz` `PCLK`)** |
-| Fast B/W (`DU`) | — | `483 ms` | **`400 ms`** (`23` frames, `pwr = 4 ms`, `late = 0`) |
-| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`615–618 ms`** (`PARTIAL(GC16)`, `38` frames, `pwr = 4 ms`, `late = 0`) |
-| Full clean `GC16` (`HALF`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`625–626 ms`** (`FULL(GC16)`, `38` frames, `pwr = 4–5 ms`, `late = 0`) |
-| Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,248 ms`** (`72` frames, `pwr = 80 ms`, `late = 0`) |
+| Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,170 ms`** (`11 / 80` frames, `ana = 38 ms`, `rnd = 70 ms`, `late = 0`) |
+| Fast B/W (`DU`) | — | `483 ms` | **`375–384 ms`** (`2 / 26` frames, `pwr = 4–5 ms`, `late = 0`) |
+| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`618–620 ms`** (`PARTIAL(GC16)`, `16 / 44` frames, `late = 0`, unlocked async overlap) |
+| Non-flashing `CLEAN(GL16)` (`HALF`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`640–641 ms`** (`CLEAN(GL16)`, `15–16 / 46` frames, `late = 0`, no white flash) |
 | Driver PSRAM footprint | `~1.82 MB` | `~2.28 MB` | **`1,518 KB` (`~1.48 MB`)** (+`518 KB` `gray8Canvas` only if borrowed) |
 | Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`55,244 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
 | `M5GFX` dependency on T5S3 | Required (`M5GFX @ 0.2.20`) | None | None (`[env:lilygo_t5s3_lgfx]` retains `-DFREEINK_USE_SQUID=0` fallback) |
@@ -261,8 +261,11 @@ bring-up surfaced eight concrete issues:
   loads, and consecutive pre-rendered book page turns (`late = 0`, crisp unshifted alignment).
 - [x] **VCOM auto-calibration & NVS persistence:** Calibrated `-1610 mV` via `TPS65185` `ACQ` kick-back on first boot,
   persisted to `nvs/squid/vcom_mv`, and reloaded on warm reboot.
-- [x] **Baseline refresh latency smoke test (`tools/devctl.py`):** Measured `400 ms` (`FAST(DU)`), `615–618 ms`
-  (single-push AA `PARTIAL(GC16)`), `625–626 ms` (`FULL(GC16)`), and `1,248 ms` (boot two-pass `CLEAR`).
+- [x] **Baseline & PIE SIMD refresh latency smoke test (`tools/devctl.py`):** Verified `squid` `83837aa` ESP32-S3
+  Xtensa LX7 PIE SIMD assembly kernels (`build_transitions_s3.S`, `render_transitions_s3.S`) on silicon: `375–384 ms`
+  (`FAST(DU)`), `618–620 ms` (single-push AA `PARTIAL(GC16)` with unlocked loop-task overlap), `640–641 ms`
+  (non-flashing `CLEAN(GL16)` `HALF_REFRESH`), and `1,170 ms` (boot two-pass `CLEAR`), all with `late = 0` even under
+  concurrent Background-C HTML/CSS layout.
 - [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures.

@@ -309,6 +309,49 @@ void XtcReaderActivity::renderPage() {
     // 2-bit gray plane (LSB/MSB passes), so the two identical BW passes only
     // touch the small plane. Right-to-left column order and bit-plane decoding
     // are handled inside the stream.
+    //
+    // On a single-push panel (supportsGrayFrame() -- e.g. LilyGo T5S3), stage
+    // the LSB and MSB masks first, then draw the 1-bit BW carrier and push base
+    // + grays together in ONE waveform with no intermediate B/W flash.
+    if (renderer.supportsGrayFrame() && !renderer.isOutputInverted()) {
+      const OverlayFullToneScope fullTone(true);
+      bool planeFailed = false;
+      const auto stageMask = [&](const GfxRenderer::RenderMode mode, const xtc::XtcPageRowStream::GrayMask mask) {
+        renderer.clearScreen(0x00);
+        renderer.setRenderMode(mode);
+        for (uint16_t y = 0; y < maxSrcY; y++) {
+          if (!pageStream.readGrayMaskRow(y, mask, row, rowBytes, maxSrcX)) {
+            planeFailed = true;
+            return;
+          }
+          renderer.writePhysicalPortraitPackedRow(y, row, maxSrcX);
+        }
+      };
+      stageMask(GfxRenderer::GRAYSCALE_LSB, xtc::XtcPageRowStream::GrayMask::DarkOnly);
+      if (!planeFailed) renderer.copyGrayscaleLsbBuffers();
+      if (!planeFailed) stageMask(GfxRenderer::GRAYSCALE_MSB, xtc::XtcPageRowStream::GrayMask::LightOrDark);
+      if (!planeFailed) renderer.copyGrayscaleMsbBuffers();
+      renderer.setRenderMode(GfxRenderer::BW);
+      renderer.clearScreen();
+      for (uint16_t y = 0; y < maxSrcY; y++) {
+        bool invertBits = false;
+        if (!pageStream.readBwRow(y, row, rowBytes, &invertBits)) {
+          free(row);
+          return;
+        }
+        renderer.writePhysicalPortraitPackedRow(y, row, maxSrcX, invertBits);
+      }
+      free(row);
+      const HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
+      if (planeFailed) {
+        LOG_ERR("XTR", "Page %lu: a gray row could not be read; shown without its gray", currentPage + 1);
+        renderer.displayBuffer(mode);
+        return;
+      }
+      renderer.displayGrayscaleFrame(mode);
+      LOG_DBG("XTR", "Rendered page %lu/%lu (2-bit single-push grayscale)", currentPage + 1, xtc->getPageCount());
+      return;
+    }
 
     // Pass 1: BW buffer - draw all ink (non-white) pixels as black.
     for (uint16_t y = 0; y < maxSrcY; y++) {
