@@ -8,7 +8,7 @@
 #include <SaxParser/SaxFeedSink.h>
 #include <SaxParser/SaxParser.h>
 #include <strings.h>
-#include <wolfssl/wolfcrypt/hash.h>  // wc_ShaHash: wolfCrypt is linked for TLS already
+#include <wolfssl/wolfcrypt/hash.h>  // wc_ShaHash: wolfCrypt is linked for TLS already; GPL-2.0-or-later
 
 #include <algorithm>
 #include <array>

@@ -3,7 +3,7 @@
 #include <HalStorage.h>
 #include <NetworkUdp.h>
 #include <WebServer.h>
-#include <WebSocketsServer.h>
+#include <WebSocketsServer.h>  // LGPL-2.1-or-later (LICENSES/README.md)
 
 #include <functional>
 #include <memory>

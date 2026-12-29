@@ -262,6 +262,10 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      # The GPL-3.0 and LGPL-2.1 texts, and where the source is, beside the binaries (LICENSES/README.md).
+      - name: Add the licence texts
+        run: python3 scripts/licence_texts.py release-assets/LICENSES.txt
+
       - name: Generate release notes
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -283,5 +287,7 @@ jobs:
           name: CrossPoint ${{ env.RC_TAG }}
           body_path: ${{ env.RELEASE_NOTES_PATH }}
           prerelease: true
-          files: release-assets/*.bin
+          files: |
+            release-assets/*.bin
+            release-assets/LICENSES.txt
           fail_on_unmatched_files: true

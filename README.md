@@ -168,6 +168,12 @@ suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossIn
 
 All of them have their strengths and constraints (as has Witch reader), so they deserve a testrun before you decide which one is right for you
 
+## Licence
+
+The source code is under the [MIT License](LICENSE). A firmware file also contains wolfSSL (GPL) and LGPL libraries, so as
+a whole it is passed on under the [GNU GPL, version 3](LICENSES/GPL-3.0.txt). Which part is under which licence, and where
+to get the source of a firmware file: **[LICENSES](LICENSES/README.md)**.
+
 ## Credits
 
 This firmware stands on the work of others, crosspoint-reader above all; **[CREDITS.md](CREDITS.md)** lists the

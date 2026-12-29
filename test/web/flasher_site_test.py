@@ -7,6 +7,7 @@ scripts/stage_flasher_site.py stages the site deploy_flasher.yml publishes. Chec
   * stage_release: each release in its own folder, every image listed with its size and SHA-256; the
     otadata and partition table taken from the full images, or the table from the release's
     partitions.csv when it has none; two full images with different tables stop the staging;
+  * the licence texts are on the site, from scripts/licence_texts.py, and name every text in LICENSES/;
   * releases.json lists the releases as the page reads them, with paths the page can fetch;
   * --assets (one release) is refused inside GitHub Actions, where only a re-run of an older
     release's deploy-flasher job uses it, and still stages on a desktop.
@@ -110,6 +111,12 @@ def csv_path():
 with tempfile.TemporaryDirectory() as tmp:
     out = os.path.join(tmp, "site")
     site.copy_page(out)
+    with open(os.path.join(out, "LICENSES.txt"), encoding="utf-8") as f:
+        licences = f.read()
+    texts = [n for n in sorted(os.listdir(os.path.join(ROOT, "LICENSES"))) if n.endswith(".txt")]
+    check("GPL-3.0.txt" in texts and all("LICENSES/" + n in licences for n in texts)
+          and "GNU GENERAL PUBLIC LICENSE\n                       Version 3" in licences,
+          "page: the licence texts are on the site, every one in LICENSES/ among them")
     check(os.path.isfile(os.path.join(out, "index.html")) and os.path.isfile(os.path.join(out, "lib.js")),
           "stage: the page's files are at the site's top")
 

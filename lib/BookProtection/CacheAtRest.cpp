@@ -5,7 +5,7 @@
 #include <DeviceSecret.h>
 #include <HalStorage.h>
 #include <Logging.h>
-#include <wolfssl/wolfcrypt/hash.h>
+#include <wolfssl/wolfcrypt/hash.h>  // GPL-2.0-or-later (LICENSES/README.md)
 
 #include <algorithm>
 #include <cstring>

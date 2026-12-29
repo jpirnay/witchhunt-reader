@@ -16,7 +16,7 @@
 // checks the portable one against, so "both are really ChaCha20" is asserted on both sides
 // rather than assumed.
 #if defined(CACHE_CIPHER_WOLFSSL)
-#include <wolfssl/wolfcrypt/chacha.h>
+#include <wolfssl/wolfcrypt/chacha.h>  // GPL-2.0-or-later (LICENSES/README.md)
 #if !defined(HAVE_CHACHA)
 #error "CacheCipher needs HAVE_CHACHA; scripts/patch_wolfssl.py must keep ChaCha20 enabled."
 #endif

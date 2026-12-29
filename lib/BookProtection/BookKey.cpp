@@ -6,7 +6,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <esp_random.h>
-#include <wolfssl/wolfcrypt/aes.h>
+#include <wolfssl/wolfcrypt/aes.h>  // GPL-2.0-or-later (LICENSES/README.md)
 #include <wolfssl/wolfcrypt/hash.h>
 
 #include <cstring>

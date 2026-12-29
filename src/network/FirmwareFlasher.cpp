@@ -6,7 +6,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <spi_flash_mmap.h>
-#include <wolfssl/wolfcrypt/sha256.h>
+#include <wolfssl/wolfcrypt/sha256.h>  // GPL-2.0-or-later (LICENSES/README.md)
 
 #include <algorithm>
 #include <cstring>

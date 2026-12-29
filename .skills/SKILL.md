@@ -211,6 +211,9 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
 - Ported code carries a provenance line naming the upstream project, PR and author: in the file header
   for a whole file (`lib/FsHelpers/FileReplace.h`), at the member for a part
   (`src/activities/Activity.h` at `handleForcedRefresh`).
+- A new library, table or other foreign part gets a line with its licence in `CREDITS.md`. A firmware file as a whole is
+  under the GPL-3.0 (wolfSSL), so the part's licence must be compatible with that. One under the GPL or LGPL also gets
+  its text in `LICENSES/` and a note where it is included or listed (`LICENSES/README.md`).
 - Fix the cause, not the tripwire. When a HAL assert fires, fix the caller and teach the host shims the
   same contract (`abort()`, because host tests build with NDEBUG). Never relax the assert.
 
