@@ -479,8 +479,8 @@ Read the upgrade notes at the end of this section before you update.
   Use the [web flasher](https://jpirnay.github.io/witchhunt-reader/), connect the reader over USB and choose **Full
   install**. Books, settings, Wi-Fi networks and fonts on the card stay. You need to do it only once.
 - **Every book is indexed and laid out again once**, when you open it. Your place and your bookmarks stay. On an X3 the
-  indexing takes 1.4 s for a book with 1,700 chapters. Pictures keep their old dots until you use **Delete Book Cache**
-  on the book.
+  indexing takes 1.4 s for a book with 1,700 chapters. GIFs, and all pictures with **Images** on Black & White, are drawn
+  anew when you come to them; other pictures keep their old dots until you use **Delete Book Cache** on the book.
 - **Do not switch the reader off before the first screen** after an update: that brings the old version back. Install it
   again if it happens.
 - **Text and Markdown files use the reader's font.** Their own font and size settings are gone.
