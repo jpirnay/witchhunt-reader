@@ -138,12 +138,12 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 |---|---|---|---|
 | Frame scan period | `33.1–46.7 ms` (`21–30 Hz`) | `11.77 ms` (`85 Hz`) | **`11.776 ms` (`84.92 Hz` @ `20 MHz` `PCLK`)** |
 | Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,022–1,036 ms`** (`72` frames, `late = 0`; before section 3 item 13) |
-| Fast B/W (`DU`) | — | `483 ms` | **`348 ms`** (`23` frames, `pwr = 4–5 ms`, `late = 0`) |
-| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`510–512 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
+| Fast B/W (`DU`) | — | `483 ms` | **`300 ms`** for a menu step (`23` frames, `pwr = 4–5 ms`, `late = 0`; section 3 item 15) |
+| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`502 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
 | `HALF` (`FULL(GC16)`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`534 ms`** on a text page (`38` frames, `late = 0`) |
-| Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,015–1,023 ms`** (`75–76` frames, `late = 0`: section 3 items 9 and 11) |
-| 2-bit XTC page | `~2.4 s` | — | **`1,012–1,014 ms`** with a large gray area (`CLEAR`, `73–76` frames, `late = 0`), else as a text page |
-| Dark Mode page turn | — | — | **`533–540 ms`** with anti-aliasing, **`385 ms`** without (section 3 item 12) |
+| Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,009–1,020 ms`** (`75–76` frames, `late = 0`: section 3 items 9 and 11) |
+| 2-bit XTC page | `~2.4 s` | — | **`1,009–1,010 ms`** with a large gray area (`CLEAR`, `73–76` frames, `late = 0`), else as a text page |
+| Dark Mode page turn | — | — | **`502 ms`** with anti-aliasing, **`346 ms`** without (section 3 items 12 and 15) |
 | Driver PSRAM footprint | `~1.82 MB` | `~2.28 MB` | **`1,518 KB` (`~1.48 MB`)** (+`518 KB` `gray8Canvas` only if borrowed) |
 | Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`56,912 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
 | `M5GFX` dependency on T5S3 | Required (`M5GFX @ 0.2.20`) | None | None (`[env:lilygo_t5s3_lgfx]` retains `-DFREEINK_USE_SQUID=0` fallback) |
@@ -163,7 +163,7 @@ Refresh times are at 24 °C. After more than 30 s of reading the rails are down;
 | **Scan transport & timing** | `esp_lcd_new_i80_bus` per-scanline CPU/ISR ping-pong (`21–30 Hz`, `33.1–46.7 ms/frame`), dummy `DC` on `T5S3_LORA_CS` (`GPIO 46`) | Continuous `LCD_CAM` RGB + `MCPWM` `CKV` sync + 3-slot × 16-line internal-SRAM `GDMA` bounce ring (`84.92 Hz`, `11.776 ms/frame`), `GPIO 46` untouched | **Done & silicon-verified** |
 | **Waveform model** | 1D destination-only `[step][to]` (`128`-row total cap across all 5 banks; synthesized rail-slamming kicks) | Full 2D `(from, to)` vendor `DU` / `GC16` tables + phase-run merging + dirty-row/span skipping + **128-bit Xtensa LX7 PIE SIMD** | **Done & silicon-verified** |
 | **Async display overlap** | `Panel_EPD` task + `2 ms` `ingestDisplay()` yield; pre-rendered AA turns blocked synchronously under `RenderLock`; forced `syncWriteBufferFromActive()` copy | Prio-5 `squid_worker` + atomic busy flag; **both fresh and pre-rendered single-push AA turns overlap unlocked & off-bus** (`stagingWhileBusy = true`, `late = 0` under Background-C layout) | **Done & silicon-verified** |
-| **One-pass / single-push text AA (EPUB & TXT)** | `supportsGrayFrame() = true` (`1,170–1,480 ms`) | `supportsGrayFrame() = true`, fused single-pass 32-bit `composeBwAndGrayToSquid4Bit()`, **`541–543 ms`** via `PARTIAL(GC16)` (`Off / On` in Settings because native 2D `GC16` lands full-quality AA in one pass) | **Done & silicon-verified** |
+| **One-pass / single-push text AA (EPUB & TXT)** | `supportsGrayFrame() = true` (`1,170–1,480 ms`) | `supportsGrayFrame() = true`, fused single-pass 32-bit `composeBwAndGrayToSquid4Bit()`, **`502 ms`** via `PARTIAL(GC16)` (`Off / On` in Settings because native 2D `GC16` lands full-quality AA in one pass) | **Done & silicon-verified** |
 | **Dark Mode single-push AA** | `invertsGrayFrame() = true`, swaps the 2 fast-bank greys | `invertsGrayFrame() = true`, dedicated dark-background off-plateau tones (`moreInk = 12`, `lessInk = 5`) in single-push `GC16`; the edges of erased text get an extra push (section 3 item 12) | **Done & camera-verified** |
 | **Periodic clean (`HALF_REFRESH`)** | Full-screen flashing `epd_text` + `187 ms` `normalizeForCleanBank()` (`2,640–3,137 ms`) | `FULL(GC16)`, which drives white on white too. `CLEAN(GL16)` was tried in light mode: it never touches the paper, and old text stayed 4.2 % of black to white darker than clean paper; after `FULL` 0.4–0.5 % | **Done & camera-verified** |
 | **16-level grayscale images (EPUB inline & PNG/BMP sleep covers)** | `kMayLendGray8Canvas` + `borrowGray8Canvas()` + plateau-skipping optical `buildGrayResponse()` + `epd_text` (`~2.7–3.0 s`) | `kMayLendGray8Canvas` includes `FREEINK_DRIVER_SQUID`; lazy `518 KB` `g_gray8Canvas`, bytes mapped evenly to the 16 codes (section 3 item 6) + `CLEAR` through black (`1,038–1,060 ms`, section 3 item 11) | **Done & camera-verified, sleep cover included** |
@@ -370,6 +370,31 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     - A picture that uses code 5 takes 1,021–1,023 ms instead of 1,031–1,034: nothing is pushed in the first frame any more.
     - Open: section 8, "Smaller".
 
+15. **The comparison before each refresh went over the whole panel, whatever had changed:**
+    - *Before:* `analyze_rows()` wrote the transition of every pixel into the 518 KB buffer in PSRAM, and the whole image was
+      copied into the glass state at the end. A menu step in portrait is short but touches 483 of the 540 panel rows.
+    - **Fix:** each row is compared from both ends, and only what is between the first and the last changed group is written
+      and copied. The edges of erased text (item 12) are searched 32 pixels at a time, only where a row changed, and the
+      transitions of a row are collected four pixels at a time.
+    - *Trap:* Arduino compiles for the ESP32-S3 with `-fno-builtin-memcpy`, so a 4-byte `memcpy()` is a function call. The first
+      version was slower than the old code for that reason (61 ms instead of 42). The inner loops call `__builtin_memcpy()`.
+    - *Measured at 24 °C,* comparison / whole refresh in ms, medians, `late = 0` before and after:
+
+    | | before | now |
+    |---|---|---|
+    | menu step | 53.8 / 349 | 16.5 / 300 |
+    | step on Home | 50.5 / 347 | 18.8 / 307 |
+    | anti-aliased turn | 41.8 / 510 | 34.4 / 502 |
+    | Dark Mode menu step | 61.8 / 345 | 19.4 / 292 |
+    | Dark Mode turn, anti-aliased | 88.2 / 535 | 55.1 / 502 |
+    | Dark Mode turn, no anti-aliasing | 88.0 / 380 | 54.9 / 346 |
+    | forced refresh | 38.6 / 534 | 37.4 / 534 |
+    | picture | 38.7 / 1,022 | 37.4 / 1,019 |
+
+    - `test/host/changes_only_test.c` and `erased_edges_test.c` check it against the rule pixel by pixel. The host has no vector
+      kernel, so a lab build did the same on the board: 131 updates in light and Dark Mode, none wrong. What is left of old
+      text in Dark Mode is the same as before.
+
 ---
 
 ## 4. Integration architecture and A/B rollback plan
@@ -434,8 +459,8 @@ from our initial review vs what remains local in `freeink-sdk/libs/display/squid
 
 ## 6. Remaining unexploited opportunities (handoff roadmap for next agent)
 
-The refresh of an anti-aliased turn takes 511 ms, 436 ms of it waveform and about 42 ms the comparison with the page
-before. Items 3, 6 and 7 are done (section 3 item 13); item 2 comes next, then 1. Gains marked *estimated* have not been
+The refresh of an anti-aliased turn takes 502 ms, 436 ms of it waveform and about 34 ms the comparison with the page
+before. Items 3, 6, 7 and 9 are done (section 3 items 13 and 15); item 10 comes next, then 1. Gains marked *estimated* have not been
 measured.
 
 1. **Text straight after a picture:** a `FULL` from many levels to a text page still renders through the transition buffer
@@ -444,14 +469,14 @@ measured.
    On the way to a picture the wait is elsewhere: the panel starts 0.77–0.87 s after the press, against 0.25 s for a
    text page, since pictures are not pre-rendered.
 2. **True sub-rectangle window refreshes (`displayWindow` & `displayGrayscaleWindow` via `squid_rect_t`):**
-   - *Measured bottleneck:* `analyze_rows()` walks the full `960×540` buffer in `38–50 ms` even when only `8` rows
-     changed (e.g. Home focus move or status-bar clock tick).
+   - The speed reason is mostly gone: a menu step is compared in 16.5 ms (section 3 item 15), of which reading both images
+     alone takes 8.5 ms. What is left is the gray around the window.
    - *Opportunity:* `squid_engine_update()` already accepts `const squid_rect_t* area` (`8-pixel` horizontal alignment)
      and holds all pixels outside `area` at `0 V` — preserving **existing 16-level grayscale images** outside the
      rectangle! Adding `squid_display_update_area(..., const squid_rect_t* area, ...)` in `squid/src/display.c` and
      implementing `SquidDriver::displayWindow()`, `canUpdateGrayscaleWindow()`, and `displayGrayscaleWindow()` in
-     `SquidDriver.{h,cpp}` will drop small UI/clock-tick `analysis_us` from `~41 ms` to `<4 ms` and allow popups /
-     dictionary cards / frontlight overlays to paint without disturbing 16-gray illustrations elsewhere on the page.
+     `SquidDriver.{h,cpp}` will allow popups / dictionary cards / frontlight overlays to paint without disturbing 16-gray
+     illustrations elsewhere on the page.
 3. **Done: rails up at the press** (section 3 item 13).
 4. **Dedicated fast 4-tone text-AA waveform (`24–28` phases for text-only `PARTIAL`):**
    - *Measured bottleneck:* `PARTIAL(GC16)` scans `36–44` frames (`435–518 ms` raw scan time depending on temperature)
@@ -469,7 +494,11 @@ measured.
    worker's free stack (1,088 of 4,096 bytes at the least so far).
 7. **Done: the scan starts with fewer than three finished frames** where the plan allows it (section 3 item 13).
 8. **Render the next page while the waveform runs** (*estimated* 75–120 ms, only for turns in quick succession).
-9. **A cheaper search for the edges of erased text:** with it the comparison takes 92 ms in Dark Mode, against 42 ms.
+9. **Done: a cheaper search for the edges of erased text** (section 3 item 15). It still adds about 20 ms to a Dark Mode turn.
+10. **Work beside the scan instead of before or after it** (*estimated*): copying the glass state while the last frames are
+    scanned, 10 ms a turn (it changes what holds after a scan that broke off); not writing the transition buffer in the two
+    passes of a `CLEAR`, which render from one image (item 9 of section 3), up to 40 ms a picture; a table for composing
+    anti-aliased pages, 8 ms a turn.
 
 Looked at and not worth it: a higher pixel clock (the waveforms are made for 85 Hz), scanning part of the height, another
 gray code, and breaking an update off for the next one.
@@ -553,4 +582,10 @@ Smaller:
   only; 27–30 °C 1/2, 2/3, 9/10, 12/13 and 13/14; 30–33 °C 1/2, 3/4, 4/5 and 9/10; from 33 °C 1/2, 2/3, 3/4, 4/5, 6/7, 8/9,
   11/12 and 13/14. (0/1 and 14/15 have them in most tables, and at 24 °C no dark mix.) Each delay has to be measured at its
   temperature: one set for 24 °C, calculated from the opposed frames alone, did worse on codes 4 and 5 than the delay in use.
+- Unexplained: within half an hour, 6 of 28 photos of the gray XTC page had both grays too dark, by up to 13 % of black to
+  white, with black, white and the gray card beside the device as always. The log lines were those of a good turn. This was
+  on the build with section 3 item 15; the one before had none in 37 photos. It did not come back in 110 more turns of the
+  new build, and the 20 of those that were checked got the same frames each time.
+- The XTC reader draws its page again when the clock's minute turns, although it shows no clock. A page with a large gray area
+  then goes through a `CLEAR`. This is in the app, on every board.
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
