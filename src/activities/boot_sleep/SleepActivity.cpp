@@ -342,25 +342,23 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   // the native path then clears: a blank sleep screen with only the overlay.
   const bool nativeGray = !monochrome && HalDisplay::kMayLendGray8Canvas && renderer.getGrayLevels() > 4;
 
-  // Mirror the decoder's own output sizing so the cache can be validated against the
-  // geometry a fresh decode would produce (see PngToFramebufferConverter: fit to the
-  // config box, never upscale).
   const std::string cachePath =
       // cppcheck-suppress knownConditionTrueFalse ; false only in builds whose PNG decoder cannot paint a canvas
       nativeGray ? std::string() : sleepPixelCachePath(filename, SETTINGS.sleepScreenCoverFilter);
-  int cacheW = 0, cacheH = 0, cacheX = 0, cacheY = 0;
+  int cacheW = 0, cacheH = 0;
   ImageDimensions srcDims{};
   sleep_pixel_cache::SourceStamp sourceStamp;
-  if (!cachePath.empty() && PngToFramebufferConverter::getDimensionsStatic(filename, srcDims) && srcDims.width > 0 &&
-      srcDims.height > 0 && readSleepSourceStamp(filename, sourceStamp)) {
-    const ImageScale scale =
-        ImageScale::smaller(ImageScale::fit(srcDims.width, srcDims.height, pageWidth, pageHeight), ImageScale());
-    cacheW = std::max(1, scale.apply(srcDims.width));
-    cacheH = std::max(1, scale.apply(srcDims.height));
-    // The decoder draws at config.x/config.y (0,0 here) and caches with that same
-    // origin, so the replay must not re-centre or the image would shift.
-    cacheX = config.x;
-    cacheY = config.y;
+  if (PngToFramebufferConverter::getDimensionsStatic(filename, srcDims) && srcDims.width > 0 && srcDims.height > 0) {
+    // The decode and the replay of its rows both draw at config.x/config.y. The saved rows hold no place of their own.
+    const SleepImagePlacement::Box box =
+        SleepImagePlacement::fitted(srcDims.width, srcDims.height, pageWidth, pageHeight);
+    config.x = box.x;
+    config.y = box.y;
+    // The size a fresh decode would have, to check the saved rows against.
+    if (!cachePath.empty() && readSleepSourceStamp(filename, sourceStamp)) {
+      cacheW = box.width;
+      cacheH = box.height;
+    }
   }
 
   // A cached image is already toned and dithered, so neither the analysis pass nor a
@@ -368,7 +366,7 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   bool useCache = false;
   if (cacheW > 0) {
     renderer.setRenderMode(GfxRenderer::BW);
-    useCache = renderSleepImageFromCache(renderer, cachePath, cacheX, cacheY, cacheW, cacheH, sourceStamp);
+    useCache = renderSleepImageFromCache(renderer, cachePath, config.x, config.y, cacheW, cacheH, sourceStamp);
   }
 
   // Derived once and shared by all three passes below: a PNG cannot be rewound, so
@@ -471,7 +469,7 @@ bool renderPngSleepScreen(const std::string& filename, GfxRenderer& renderer, co
   // Passes 2 and 3 replay the cache when one is available; the render mode selects
   // which bit-plane each cached 2-bit value lands in, so no re-decode is needed.
   const auto renderPass = [&](const char* planeName) -> bool {
-    if (useCache && renderSleepImageFromCache(renderer, cachePath, cacheX, cacheY, cacheW, cacheH, sourceStamp)) {
+    if (useCache && renderSleepImageFromCache(renderer, cachePath, config.x, config.y, cacheW, cacheH, sourceStamp)) {
       return true;
     }
     if (!decoder.decodeToFramebuffer(filename, renderer, config)) {
