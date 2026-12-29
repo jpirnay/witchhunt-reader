@@ -7,7 +7,6 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
-#include <Memory.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 
@@ -194,8 +193,7 @@ bool EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode, const Syn
 
   LOG_DBG("ERS", "Standalone sync handoff: spine=%d page=%d/%d", sync.spineIndex, currentPage, totalPages);
   logReaderMemSnapshot("before_replace_with_sync");
-  activityManager.goToKOReaderSync();
-  return true;
+  return activityManager.goToKOReaderSync();
 }
 
 bool EpubReaderActivity::syncAvailable() const {
@@ -208,11 +206,7 @@ void EpubReaderActivity::showNoSyncNotice(const StrId why) {
   question.message = I18N.get(why);
   question.cancelLabel = StrId::STR_BACK;
   question.acceptLabel = StrId::STR_OK_BUTTON;
-  auto notice = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::move(question));
-  if (!notice) {
-    LOG_ERR("ERS", "OOM: sync notice (%zu bytes)", sizeof(ConfirmationActivity));
-    return;
-  }
+  auto notice = std::make_unique<ConfirmationActivity>(renderer, mappedInput, std::move(question));
   startActivityForResult(std::move(notice), [this](const ActivityResult&) {
     ReaderUtils::enforceExitFullRefresh(renderer);
     requestUpdate();
@@ -236,8 +230,7 @@ bool EpubReaderActivity::onFinishedBookSyncRequested(void* ctx, const std::strin
   }
   const SyncPositionOverride position{self->finishedBookSyncSpineIndex_, self->finishedBookSyncPage_,
                                       self->finishedBookSyncPageCount_, bookPath};
-  self->launchKOReaderSync(SyncLaunchMode::PUSH_LOCAL, &position, {postAction, target});
-  return true;
+  return self->launchKOReaderSync(SyncLaunchMode::PUSH_LOCAL, &position, {postAction, target});
 }
 
 bool EpubReaderActivity::tryAutoPushOnClose() {

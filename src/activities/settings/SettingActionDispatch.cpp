@@ -2,6 +2,7 @@
 
 #include <HalCapabilities.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <WiFi.h>
 
 #include "BleRemoteActivity.h"
@@ -129,8 +130,8 @@ std::unique_ptr<Activity> createSelectorActivity(const SettingInfo& setting, Gfx
   }
 
   if (setting.type != SettingType::ENUM) return nullptr;
-  auto selector = std::make_unique<EnumSelectionActivity>(renderer, mappedInput, setting);
-  if (setting.valueGetter == backupFontDynamicGetter) {
+  auto selector = makeUniqueNoThrow<EnumSelectionActivity>(renderer, mappedInput, setting);
+  if (selector && setting.valueGetter == backupFontDynamicGetter) {
     // A .cpfont reading font has the font area to itself (SdCardFontSystem::ensureLoaded): no family beside it.
     selector->withNote(sdFontSystem.drawsAlone(SETTINGS.sdFontFamilyName) ? StrId::STR_BACKUP_FONT_CPFONT
                                                                           : StrId::STR_BACKUP_FONT_HINT);

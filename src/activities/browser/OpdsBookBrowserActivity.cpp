@@ -1038,12 +1038,7 @@ void OpdsBookBrowserActivity::promptLoanPassphrase(const bool retry) {
                       : !pendingLoan.hint.empty() ? pendingLoan.hint
                                                   : tr(STR_LCP_PASSPHRASE);
   auto keyboard =
-      makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, std::move(title), "", 0, InputType::Password);
-  if (!keyboard) {
-    LOG_ERR("OPDS", "No memory for the passphrase keyboard");
-    finishLoan(LcpClient::Unlock::FAILED);
-    return;
-  }
+      std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, std::move(title), "", 0, InputType::Password);
   startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
     if (result.isCancelled) {
       // Downloading it again asks again.
