@@ -217,6 +217,8 @@ jobs:
     needs: build-release
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
+
       # merge-multiple flattens every leg's artifact into one directory, so the
       # upload below attaches all boards' binaries in a single API call.
       - name: Download board binaries
@@ -225,12 +227,18 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      # The GPL-3.0 and LGPL-2.1 texts, and where the source is, beside the binaries (LICENSES/README.md).
+      - name: Add the licence texts
+        run: python3 scripts/licence_texts.py release-assets/LICENSES.txt
+
       - name: Upload release assets
         if: ${{ env.ACT != 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name }}
-          files: release-assets/*.bin
+          files: |
+            release-assets/*.bin
+            release-assets/LICENSES.txt
           fail_on_unmatched_files: true
 
   # The web flasher on GitHub Pages, with this release among the ones it offers (deploy_flasher.yml).
