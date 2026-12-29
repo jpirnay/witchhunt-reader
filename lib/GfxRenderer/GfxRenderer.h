@@ -611,6 +611,8 @@ class GfxRenderer {
   bool isOutputInverted() const { return display.isInverted(); }
   void setOutputInverted(const bool inverted) const { display.setInverted(inverted); }
   bool invertsGrayFrame() const { return display.invertsGrayFrame(); }
+  // HalDisplay::picturesWantFullRefresh.
+  bool picturesWantFullRefresh() const { return display.picturesWantFullRefresh(); }
 
   // True when triggerDisplayAsync() genuinely overlaps the waveform on this
   // panel. Ask this before spending the async gap on work; see

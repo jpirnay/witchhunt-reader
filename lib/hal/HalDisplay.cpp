@@ -306,6 +306,8 @@ bool HalDisplay::isInverted() const { return einkDisplay.isInverted(); }
 
 bool HalDisplay::invertsGrayFrame() const { return einkDisplay.invertsGrayFrame(); }
 
+bool HalDisplay::picturesWantFullRefresh() const { return einkDisplay.picturesWantFull(); }
+
 uint32_t HalDisplay::framesShipped() const { return panelSeq.load(std::memory_order_relaxed); }
 
 void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen) {

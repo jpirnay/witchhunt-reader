@@ -1591,6 +1591,8 @@ class EpubReaderActivity final : public Activity {
   // The refresh for a pass that puts the bars, the footnote sheet or a search's strip over the page: `mode`, or HALF
   // where a picture's gray is on the glass (pictureGrayOnGlass_) and "Refresh after image pages" is on.
   HalDisplay::RefreshMode overlayRefreshMode(HalDisplay::RefreshMode mode) const;
+  // The refresh for a new page: `mode`, or the one its pictures need (ReaderUtils::pictureRefreshMode).
+  HalDisplay::RefreshMode pictureRefreshMode(HalDisplay::RefreshMode mode, const Page& page);
   // The page's refresh is under way: a HALF or a FULL drives every pixel, so no picture's gray is left on the glass.
   void notePageRefreshSent();
   // The bars into the frame being drawn, over `page`, its top at `pageY`, and its status bar; the page is the one owed.

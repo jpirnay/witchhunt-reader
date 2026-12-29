@@ -15,11 +15,13 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 #include "BookRelocation.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "FinishedBookActivity.h"
+#include "GrayAreaFinder.h"
 #include "KOReaderDocumentId.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
@@ -315,6 +317,7 @@ void XtcReaderActivity::renderPage() {
     // + grays together in ONE waveform with no intermediate B/W flash.
     if (renderer.supportsGrayFrame() && !renderer.isOutputInverted()) {
       const OverlayFullToneScope fullTone(true);
+      GrayAreaFinder grayAreas;
       const auto stageMask = [&](const GfxRenderer::RenderMode mode, const xtc::XtcPageRowStream::GrayMask mask) {
         renderer.clearScreen(0x00);
         renderer.setRenderMode(mode);
@@ -322,6 +325,7 @@ void XtcReaderActivity::renderPage() {
           if (!pageStream.readGrayMaskRow(y, mask, row, rowBytes, maxSrcX)) {
             return false;
           }
+          if (mask == xtc::XtcPageRowStream::GrayMask::LightOrDark) grayAreas.addRow(row, maxSrcX);
           renderer.writePhysicalPortraitPackedRow(y, row, maxSrcX);
         }
         return true;
@@ -345,12 +349,16 @@ void XtcReaderActivity::renderPage() {
         renderer.writePhysicalPortraitPackedRow(y, row, maxSrcX, invertBits);
       }
       free(row);
-      const HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
+      // The gray areas of the page before leave a trace that a FAST does not drive away.
+      if (std::exchange(grayAreasOnScreen_, false)) pagesUntilFullRefresh = std::min(pagesUntilFullRefresh, 1);
+      HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
       if (!planesOk) {
         LOG_ERR("XTR", "Page %lu: a gray row could not be read; shown without its gray", currentPage + 1);
         renderer.displayBuffer(mode);
         return;
       }
+      mode = ReaderUtils::pictureRefreshMode(renderer, mode, grayAreas.found(), pagesUntilFullRefresh);
+      grayAreasOnScreen_ = mode == HalDisplay::FULL_REFRESH;
       renderer.displayGrayscaleFrame(mode);
       LOG_DBG("XTR", "Rendered page %lu/%lu (2-bit single-push grayscale)", currentPage + 1, xtc->getPageCount());
       return;

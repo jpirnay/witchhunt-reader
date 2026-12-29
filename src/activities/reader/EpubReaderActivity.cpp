@@ -7900,6 +7900,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   } else {
     pageRefreshMode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
   }
+  // Not for a clock or battery tick on the page on screen; a refresh the reader forced there is not FAST.
+  if (!statusBarTick || pageRefreshMode != HalDisplay::FAST_REFRESH) {
+    pageRefreshMode = pictureRefreshMode(pageRefreshMode, *page);
+  }
   // The page drawn with the bars, the footnote sheet or a search's strip over it, the first time over a picture's gray.
   if (uiOverPage() && overlayRefreshMode(pageRefreshMode) != pageRefreshMode) {
     pageRefreshMode = overlayRefreshMode(pageRefreshMode);
@@ -8438,6 +8442,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     } else {
       refreshMode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     }
+    if (!drawnForMessage) refreshMode = pictureRefreshMode(refreshMode, page);
     // As in renderContents(): the bars or a search's strip over a picture's gray.
     if (uiOverPage() && overlayRefreshMode(refreshMode) != refreshMode) {
       refreshMode = overlayRefreshMode(refreshMode);
@@ -8665,15 +8670,16 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     } else {
       mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     }
-    renderer.triggerGrayscaleFrame(mode);
+    renderer.triggerGrayscaleFrame(pictureRefreshMode(mode, page));
     LOG_DBG("ERS", "Single-push AA (pre-rendered)");
   } else if (forceHalfRefreshThisPage) {
-    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    renderer.displayBuffer(pictureRefreshMode(HalDisplay::HALF_REFRESH, page));
     pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   } else {
     // The composed one-pass, as in renderContents(): the pre-render drew the page, its gray is
     // drawn here. Not in a fast-forward burst, which this path mostly serves.
-    const HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
+    const HalDisplay::RefreshMode mode =
+        pictureRefreshMode(ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh), page);
     if (mode == HalDisplay::FAST_REFRESH && getEffectiveTextAntiAliasing() && renderer.hasSecondaryBuffer() &&
         !secondaryBufferDegraded_ && onePassComposedFor(page) && !aaPreemptedByNavigation()) {
       prewarmPageFonts(page, orientedMarginLeft, contentTop);
@@ -10432,6 +10438,14 @@ HalDisplay::RefreshMode EpubReaderActivity::overlayRefreshMode(const HalDisplay:
   return mode == HalDisplay::FAST_REFRESH && pictureGrayOnGlass_ && SETTINGS.halfRefreshAfterImagePage
              ? HalDisplay::HALF_REFRESH
              : mode;
+}
+
+HalDisplay::RefreshMode EpubReaderActivity::pictureRefreshMode(const HalDisplay::RefreshMode mode, const Page& page) {
+  // The placeholder test stats each picture's cache, so only on a panel that asks.
+  if (!renderer.picturesWantFullRefresh() || !page.hasImages() || uiOverPage()) return mode;
+  const bool forceLoad = forceLoadLargeImages || !SETTINGS.largeImagePlaceholder;
+  const bool showsPicture = !page.allImagesArePlaceholders(forceLoad, /*monochromeOutput=*/true);
+  return ReaderUtils::pictureRefreshMode(renderer, mode, showsPicture, pagesUntilFullRefresh);
 }
 
 void EpubReaderActivity::notePageRefreshSent() {

@@ -129,6 +129,9 @@ class HalDisplay {
   void setInverted(bool inverted);
   bool isInverted() const;
   bool invertsGrayFrame() const;
+  // Whether a page with a picture or a large gray area should go out with FULL_REFRESH: without it the page before
+  // shows through such areas, and the FULL is short (the LilyGo T5S3 on SQUID).
+  bool picturesWantFullRefresh() const;
 
   // Power management
   // Powers the panel's analog circuits down between frames (HalCapabilities::powersPanelOffWhenIdle),

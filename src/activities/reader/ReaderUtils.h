@@ -283,6 +283,18 @@ inline HalDisplay::RefreshMode nextRefreshCycleMode(int& pagesUntilFullRefresh) 
   return HalDisplay::FAST_REFRESH;
 }
 
+// The refresh of a new page, `mode` unless it shows a picture or a gray area and the panel wants a FULL for those: the
+// gray areas of a 2-bit XTC page, the dithered pictures of Dark Mode and of the Images setting's Black & White.
+// Pictures on the gray canvas always go out with one (GfxRenderer::displayGray8Canvas). The FULL also takes the place
+// of the HALF a book's open armed for its first page, which would leave the screen before in the picture.
+inline HalDisplay::RefreshMode pictureRefreshMode(const GfxRenderer& renderer, const HalDisplay::RefreshMode mode,
+                                                  const bool showsPicture, int& pagesUntilFullRefresh) {
+  if (!showsPicture || !renderer.picturesWantFullRefresh()) return mode;
+  renderer.clearRefreshOverride();
+  pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
+  return HalDisplay::FULL_REFRESH;
+}
+
 // Non-blocking variant: trigger the display refresh and return immediately.
 // completeDisplay() must be called later (on the same task) to wait for the
 // waveform and do post-refresh SPI work.
