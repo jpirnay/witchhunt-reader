@@ -188,6 +188,9 @@ Read the upgrade notes at the end of this section before you update.
   book again after such a change (#1375). It went to the text after the picture. A bookmark set on a picture stays on it
   too (#1382); one from before the update does so once you set it again. A page that begins with one of several pictures in
   a row keeps that picture when you change the font or turn the reader (#1427).
+- **The page counter counts the whole chapter in more books** (#1463, #1467). In a chapter split over several files it
+  started again at 1 in the middle when the table of contents names a place in the file. Some books still count
+  each file by itself.
 - **A chapter without pages** shows no page counter (#1468). The status bar said "1/0"; the percentage of the book stays.
 - **Your place is right after a change of the text size** (#1374), also when you switch the reader off at once. Until the
   chapter was laid out again, Home could show 0 % for the book.
@@ -509,8 +512,8 @@ Read the upgrade notes at the end of this section before you update.
   2.60 on an X4.
 - **sungyachang** (#1180, #1209), who found the mottled X3 screen, tested the fix for days and reported the Chinese
   punctuation.
-- **Utsubo-bit** (#1157, #1158), **apizzio** (#1142, #1188), **Alvitr-Hy** (#1203), **ReachBlueDot** (#1248) and
-  **slickdefault** (#1174) for their reports and ideas.
+- **Utsubo-bit** (#1157, #1158), **apizzio** (#1142, #1188), **Alvitr-Hy** (#1203), **ReachBlueDot** (#1248),
+  **slickdefault** (#1174) and **hqamen** (#1463) for their reports and ideas.
 - **Eszter Schuffert** (matcha-reader), whose fixes led us to a dozen faults of our own, in WebDAV, styles, bookmarks,
   lists and the sync before sleep.
 - **kanavnet** (Free-Ink SDK #250, #286, crosspoint-reader #4428): the A4's light, long list values, the queued page turns.
