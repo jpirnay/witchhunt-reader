@@ -256,8 +256,9 @@ Read the upgrade notes at the end of this section before you update.
 - **Books with many small pictures** no longer slow down while the reader prepares their pages in the background
   (#1465). Since 2.56, on FAT32 cards, it could write to the card dozens of times each time it looked for a picture. On
   an X3, the sixth page of a test book now takes 2.7 s to prepare instead of 19.5.
-- **A page key no longer waits for all pictures of the next pages** (#1468). On pages with many small PNG pictures the
-  reader finished them all first: a turn came up to 5 s after the press. It waits for one picture at most now.
+- **A page key no longer waits for all pictures of the next pages** (#1468). The reader prepares those ahead of time, and
+  finished them all before it took the key: up to 5 s where they were many small PNG pictures. It now stops after the one
+  it is at. A page whose own pictures are not ready yet still appears only once they are.
 - **Taps no longer wait for pictures either** (#1469), on readers with a touch screen. While the reader prepared the
   pictures of the next pages, or covers on Home and in the file list, taps waited for seconds, and after three of them
   the next was lost. The reader now stops that work for a tap. One large PNG can still hold up a key or a tap.
