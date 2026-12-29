@@ -385,7 +385,9 @@ Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log`
   Xtensa LX7 PIE SIMD assembly kernels (`build_transitions_s3.S`, `render_transitions_s3.S`) on silicon, text with
   `late = 0` even under concurrent Background-C HTML/CSS layout. Times at 24 °C: section 2.3.
 - [x] **16-gray pictures in a book:** 16-step chart, ramp, shaded scene and a real cover, photographed on the stand.
-- [ ] **Sleep covers & 2-bit XTC on device:** neither has been looked at since the grays were corrected.
+- [x] **Sleep cover & text on a picture page:** a sleep cover shows its own grays. The same paragraphs on a page with a
+      picture and on one without differ by about 1 % of paper white, so the AA grays match.
+- [ ] **2-bit XTC on device:** not looked at since the grays were corrected.
 - [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures.
@@ -404,7 +406,8 @@ From reading the code unless a measurement is given. In the order they should be
 
 1. **The previous screen shows through pictures (measured).** One `FULL(GC16)` pass leaves the old page visible in dark and
    middle grays, on sleep covers too, and rings in smooth gradients. `CLEAR` (white first) removes nearly all of it and
-   takes a picture from about `0.75 s` to `1.2 s`. `displayGray8Canvas()` ignores the mode it is asked for.
+   takes a picture from about `0.75 s` to `1.2 s`. On a sleep cover the old screen is about 4 of 180 camera levels in light
+   grays: found by comparing two photos, hard to see in one. `displayGray8Canvas()` ignores the mode it is asked for.
 2. **A late or lost scan interrupt goes unnoticed.** `on_bounce_eof` ignores which descriptor ended and advances an index
    of its own; two `EOF`s handled as one shift every following frame by a slot, and the update still ends as `ok`. How
    often it happens is unknown. `tx_eof_desc_addr` would show it, and `missed_decisions` is counted but never read.
@@ -412,8 +415,9 @@ From reading the code unless a measurement is given. In the order they should be
    drivers and count as shown. The worker only logs an update that failed. When `squid_display_create()` fails, every
    later display call does nothing until a restart. After a failed scan the repair is a `FULL` from a baseline the glass
    has left; a `CLEAR` would be safe.
-4. **The first refresh after a wake assumes white glass** while the sleep picture is on it. A cover ghost is plausible and
-   has not been looked at.
+4. **Settled: the first refresh after a start.** The engine starts from a white glass state, but `needs_clear` turns the
+   first update into `CLEAR` whatever was asked for. After a restart from a sleep cover, Home showed no trace of the cover
+   on its white areas (under 0.6 of 180 camera levels). A real deep sleep takes the same path and was not run.
 5. **Pictures run late (measured):** section 6 item 1.
 6. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
    `EpubReaderActivity.cpp` are not limited to SQUID; no run on another board is recorded.
@@ -427,4 +431,6 @@ Smaller:
 - In the 33–38 °C band the `DU` table does not balance the charge of `GC16`; the other bands do.
 - `setOverlayFullTone` is ignored, though the XTC path uses it.
 - Fast page turns leave erased text about 4 % darker than clean paper until the next `HALF` (measured).
+- Neighbouring grays are not evenly spaced: in a 300 px gradient one step out of sixteen comes out about 1.5 % of paper
+  white the wrong way round (measured).
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
