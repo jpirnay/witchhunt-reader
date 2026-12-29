@@ -992,6 +992,23 @@ void ChapterHtmlSlimParser::pushBlockStyleEntry(const CssStyle& cssStyle, const 
   (void)pushOrStop(inlineStyleStack, entry, "the inline style stack");
 }
 
+void ChapterHtmlSlimParser::pushCellStyleEntry(const CssStyle& cssStyle, const bool boldByItself) {
+  StyleStackEntry entry;
+  entry.depth = depth;
+  entry.hasBold = cssStyle.hasFontWeight() || (boldByItself && !cssStyle.inheritsFontWeight());
+  entry.bold = cssStyle.hasFontWeight() ? cssStyle.fontWeight == CssFontWeight::Bold : entry.hasBold;
+  entry.hasItalic = cssStyle.hasFontStyle();
+  entry.italic = entry.hasItalic && cssStyle.fontStyle == CssFontStyle::Italic;
+  if (!entry.hasBold && !entry.hasItalic) return;
+  if (pushOrStop(inlineStyleStack, entry, "the inline style stack")) updateEffectiveInlineStyle();
+}
+
+void ChapterHtmlSlimParser::popStyleEntry() {
+  if (inlineStyleStack.empty() || inlineStyleStack.back().depth != depth) return;
+  inlineStyleStack.pop_back();
+  updateEffectiveInlineStyle();
+}
+
 bool ChapterHtmlSlimParser::applyCssFontFamilyToEntry(StyleStackEntry& entry, const CssStyle& cssStyle) const {
   if (!fontFamilies_ || !cssStyle.defined.fontFamily) return false;
   entry.hasFontFamily = true;
@@ -1648,6 +1665,7 @@ bool ChapterHtmlSlimParser::flushPartWordBuffer() {
     fontStyle = static_cast<EpdFontFamily::Style>(fontStyle | EpdFontFamily::SMALL_CAPS);
   }
 
+  if (waitingBox_) openWaitingBox();
   // The item's first word: its marker goes in front of it.
   emitPendingListMarker();
 
@@ -1843,6 +1861,7 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
     activeFloatBottom_ = static_cast<int16_t>(
         currentPageNextY + (splitBlockStyle.floatZones[0].bottom - splitBlockStyle.floatZones[0].top));
   }
+  endFloatZonesWithThePage(splitBlockStyle, splitLineHeight);
   // The bases are counted from the end below: the pass must not merge them (deviation 7) before their reading
   // makes them a group.
   if (pendingBases != kNoRubyGroup) currentTextBlock->keepUnmergedFrom(currentTextBlock->size() - pendingBases);
@@ -2396,27 +2415,27 @@ void ChapterHtmlSlimParser::emitPage() {
 }
 
 ChapterHtmlSlimParser::BoxPlan ChapterHtmlSlimParser::planBox(const char* name, const CssStyle& cssStyle,
-                                                              const bool floated, BlockStyle& style) const {
+                                                              const bool floated, const BlockStyle& style) const {
   BoxPlan plan;
   // Publisher styling, so only with the book's style on; with it off, only a fieldset's own outline, which is the
   // browser's styling, as a heading's size is, and the bar beside a <pre>, which is the reader's (addCodeBar). Not in a
   // table: its cells are laid out apart from the page, and their text has no place for a frame of its own (the grid
-  // draws theirs). Not for a float: the reader floats pictures only, and a floated wrapper's picture is placed beside
-  // the text after it, outside the wrapper.
+  // draws theirs).
   const bool ownBox = strcmp(name, "fieldset") == 0 || (codeStyle_ && strcmp(name, "pre") == 0);
   if (!embeddedStyle && !ownBox) return plan;
-  if (census_ || currentTable || floated || !cssStyle.box.drawn()) return plan;
+  if (census_ || currentTable || !cssStyle.box.drawn()) return plan;
   if (boxScopes_.size() >= kMaxBoxScopes) return plan;
   // The elements laid out as blocks of their own: headings, block tags, the containers, and a display:block span
   // where startElement opens one (one at a time).
   const bool blockSpan = strcmp(name, "span") == 0 && cssStyle.hasDisplay() && cssStyle.display == CssDisplay::Block &&
-                         blockSpan_.depth == INT_MAX;
+                         !floated && blockSpan_.depth == INT_MAX;
   const bool block = matches(name, HEADER_TAGS, NUM_HEADER_TAGS) ||
                      (matches(name, BLOCK_TAGS, NUM_BLOCK_TAGS) && strcmp(name, "br") != 0) ||
                      matches(name, INSET_CONTAINER_TAGS, NUM_INSET_CONTAINER_TAGS) || blockSpan;
   if (!block) return plan;
   BoxScope& box = plan.scope;
   box.depth = depth;
+  box.floated = floated;
   box.shaded = cssStyle.box.shaded();
   for (uint8_t i = 0; i < 4; ++i) {
     const auto side = static_cast<CssBox::Side>(i);
@@ -2435,12 +2454,56 @@ ChapterHtmlSlimParser::BoxPlan ChapterHtmlSlimParser::planBox(const char* name, 
   box.padRight = pad(style.paddingRight, CssBox::Right);
   plan.extraLeft = static_cast<int16_t>(box.padLeft - style.paddingLeft);
   plan.extraRight = static_cast<int16_t>(box.padRight - style.paddingRight);
-  style.paddingLeft = box.padLeft;
-  style.paddingRight = box.padRight;
-  style.paddingTop = 0;
-  style.paddingBottom = 0;
   plan.boxed = true;
   return plan;
+}
+
+void ChapterHtmlSlimParser::holdBox(const BoxPlan& plan, const BlockStyle& style) {
+  if (!currentTextBlock || !currentTextBlock->isEmpty()) return;
+  WaitingBox box;
+  box.plan = plan;
+  box.y = currentPageNextY;
+  box.page = static_cast<uint16_t>(completedPageCount);
+  const BlockStyle& pending = currentTextBlock->getBlockStyle();
+  box.marginAbove = pending.marginTop;
+  // The element's own is the frame's to place (BoxScope::padTop).
+  box.paddingAbove = static_cast<int16_t>(std::max(0, pending.paddingTop - std::max<int>(style.paddingTop, 0)));
+  waitingBox_ = box;
+}
+
+void ChapterHtmlSlimParser::openWaitingBox() {
+  const WaitingBox box = *waitingBox_;
+  waitingBox_.reset();
+  if (currentTable || !currentTextBlock || !currentTextBlock->isEmpty()) return;
+  if (currentPageNextY != box.y || completedPageCount != box.page) return;
+  // Beside a picture or a drop cap the text has no column of its own to frame.
+  if (pendingInlineImage_.active || !earlierFloats_.empty() || activeFloatBottom_ > currentPageNextY ||
+      deferredPageImage_ || deferredDropCapLine_) {
+    return;
+  }
+  BlockStyle& style = currentTextBlock->getBlockStyle();
+  // An <aside>'s or a <section>'s own text, in no paragraph, stands in the column around it: the frame would run
+  // through the text.
+  const BoxScope& scope = box.plan.scope;
+  const int insideLeft = scope.left + scope.padLeft - box.plan.extraLeft;
+  const int insideRight = scope.right - scope.padRight + box.plan.extraRight;
+  if (style.leftInset() < insideLeft || viewportWidth - style.rightInset() > insideRight) return;
+  style.paddingLeft = static_cast<int16_t>(style.paddingLeft + box.plan.extraLeft);
+  style.paddingRight = static_cast<int16_t>(style.paddingRight + box.plan.extraRight);
+  for (BlockInsetEntry& inset : blockInsetStack_) {
+    if (inset.depth != box.plan.scope.depth) continue;
+    inset.left = static_cast<int16_t>(inset.left + box.plan.extraLeft);
+    inset.right = static_cast<int16_t>(inset.right + box.plan.extraRight);
+  }
+  style.marginTop = box.marginAbove;
+  style.paddingTop = box.paddingAbove;
+  openBox(scope);
+  style.marginTop = box.marginInside;
+  style.paddingTop = box.paddingInside;
+}
+
+void ChapterHtmlSlimParser::dropFloatedBoxes() {
+  std::erase_if(boxScopes_, [](const BoxScope& box) { return box.floated; });
 }
 
 void ChapterHtmlSlimParser::addCodeBar(CssStyle& style) const {
@@ -3670,6 +3733,10 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
       // The block is a <br>'s only while a <br> merges into it: a paragraph that does takes its own first-line indent
       // (ParsedText::applyParagraphIndent), and the mark does not leak to it.
       merged.fromBrElement = blockStyle.fromBrElement;
+      if (waitingBox_) {
+        waitingBox_->marginInside = std::max(waitingBox_->marginInside, blockStyle.marginTop);
+        waitingBox_->paddingInside = static_cast<int16_t>(waitingBox_->paddingInside + blockStyle.paddingTop);
+      }
       // getCombinedBlockStyle drops float zones by design; a float attached to this
       // still-empty block (drop cap or image) must survive the style merge so the
       // text that eventually lands in it wraps beside the float.
@@ -3881,10 +3948,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // For a style that makes its table's columns wrong where the tags alone told their widths (measureTable): too narrow
   // for a bold word, too wide for a hidden one. A mark for every table measured so would have the reader lay out each
   // such chapter twice.
-  const auto noteUnmeasuredStyle = [self, name] {
-    if (self->currentTable && self->currentTable->measuredByTags && TableColumnReader::looksUp(name)) {
-      self->tableRowDegradedAny_ = true;
-    }
+  const auto noteUnmeasuredStyle = [self] {
+    if (self->currentTable && self->currentTable->measuredByTags) self->tableRowDegradedAny_ = true;
   };
   if (self->cssParser) {
     cssStyle = self->elementStyle(name, classAttr, idAttr, styleAttr, self->depth);
@@ -4133,6 +4198,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     t.pendingRowBytes = 0;
     t.rowDegraded = false;
     t.rowOverflowed = false;
+    self->pushCellStyleEntry(cssStyle, /*boldByItself=*/false);
     self->depth += 1;
     return;
   }
@@ -4219,6 +4285,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
     self->currentTableCell = &row.cells.back();
     self->cellTextStart_ = self->visibleTextOffset_;
+    self->pushCellStyleEntry(cssStyle, isHeader);
     self->depth += 1;
     return;
   }
@@ -4229,7 +4296,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   if (self->currentTable && self->currentTable->depth > 1 &&
       (strcmp(name, "td") == 0 || strcmp(name, "th") == 0 || strcmp(name, "caption") == 0)) {
     if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) return;
-    self->openStreamedCell(self->blockDirection(cssStyle), strcmp(name, "th") == 0);
+    const bool isHeader = strcmp(name, "th") == 0;
+    self->openStreamedCell(self->blockDirection(cssStyle), isHeader);
+    self->pushCellStyleEntry(cssStyle, isHeader);
     self->depth += 1;
     return;
   }
@@ -4311,6 +4380,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
         self->depth += 1;
         return;
       }
+      self->dropFloatedBoxes();
 
       const auto handleImageFallback = [&]() {
         // Fallback to alt text if image processing fails.
@@ -4783,8 +4853,16 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   }
 
   // An element drawn as a box (borders, a background shade): its border joins its padding, which its content is laid
-  // out inside, and its vertical padding is the frame's to place (openBox, at the end of this tag).
+  // out inside, and its vertical padding is the frame's to place (openBox, at the end of this tag). A floated one's
+  // block is made without all that until its first word (WaitingBox).
   BoxPlan box = self->planBox(name, cssStyle, isFloated, userAlignmentBlockStyle);
+  const bool boxed = box.boxed && !isFloated;
+  const bool boxWaits = box.boxed && isFloated;
+  if (boxed) {
+    userAlignmentBlockStyle.paddingLeft = box.scope.padLeft;
+    userAlignmentBlockStyle.paddingRight = box.scope.padRight;
+    userAlignmentBlockStyle.paddingTop = userAlignmentBlockStyle.paddingBottom = 0;
+  }
 
   // This element's own inset is what its children inherit; capture it before the ancestors are
   // folded in, or each level would count itself once per descendant.
@@ -4818,7 +4896,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->holdBottomSpacing(userAlignmentBlockStyle, isFloated);
   }
 
-  if ((ownInsetLeft > 0 || ownInsetRight > 0) &&
+  if ((ownInsetLeft > 0 || ownInsetRight > 0 || boxWaits) &&
       self->blockInsetStack_.size() < ChapterHtmlSlimParser::kMaxBlockInsetDepth &&
       matches(name, INSET_CONTAINER_TAGS, NUM_INSET_CONTAINER_TAGS)) {
     if (!self->pushOrStop(self->blockInsetStack_, BlockInsetEntry{self->depth, ownInsetLeft, ownInsetRight},
@@ -4891,7 +4969,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     self->currentBlockSizeFromRoot_ = cssStyle.hasFontSizeMultiplier() && cssStyle.fontSizeRootRelative;
     auto headerBlockStyle =
         BlockStyle::fromCssStyle(cssStyle, emSize, CssTextAlign::Center, self->viewportWidth, self->cssViewport());
-    if (box.boxed) {
+    if (boxed) {
       headerBlockStyle.paddingLeft = static_cast<int16_t>(headerBlockStyle.paddingLeft + box.extraLeft);
       headerBlockStyle.paddingRight = static_cast<int16_t>(headerBlockStyle.paddingRight + box.extraRight);
       headerBlockStyle.paddingTop = headerBlockStyle.paddingBottom = 0;
@@ -5185,7 +5263,12 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   }
 
   // The element's block has started (or the container's, whose first child merges into it): its box opens here.
-  if (box.boxed) self->openBox(box.scope);
+  if (boxed) {
+    self->waitingBox_.reset();  // one around it would have to open first, and what this one holds is not known yet
+    self->openBox(box.scope);
+  } else if (boxWaits) {
+    self->holdBox(box, userAlignmentBlockStyle);
+  }
 
   // Unprocessed tag, just increasing depth and continue forward
   self->depth += 1;
@@ -5815,6 +5898,10 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   if (self->depth == self->headingDepth_) self->headingDepth_ = INT_MAX;
   if (self->depth == self->preDepth_) self->preDepth_ = INT_MAX;
 
+  if (self->waitingBox_ && self->waitingBox_->plan.scope.depth >= self->depth) {
+    if (self->partWordHasText() && !self->flushPartWordBuffer()) return;  // its only word: the box opens
+    self->waitingBox_.reset();
+  }
   // A box closes before its element's held margin-bottom is applied: that margin is below the frame.
   while (!self->boxScopes_.empty() && self->boxScopes_.back().depth >= self->depth) self->closeBox();
 
@@ -5903,7 +5990,10 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   if (!leftOut && self->currentTable && self->currentTable->depth == 1 &&
       (strcmp(name, "td") == 0 || strcmp(name, "th") == 0)) {
     if (!self->closeTableCell()) return;
-    if (self->currentTable->degraded || self->currentTable->rowDegraded) return;
+    if (self->currentTable->degraded || self->currentTable->rowDegraded) {
+      self->popStyleEntry();
+      return;
+    }
   }
 
   // A nested table's cell is complete: laid out and freed now, as a degraded outer cell is.
@@ -5961,10 +6051,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
 
   // Pop from inline style stack if we pushed an entry at this depth
   // This handles all inline elements: b, i, u, span, etc.
-  if (!self->inlineStyleStack.empty() && self->inlineStyleStack.back().depth == self->depth) {
-    self->inlineStyleStack.pop_back();
-    self->updateEffectiveInlineStyle();
-  }
+  self->popStyleEntry();
 
   if (!self->pendingInlineFootnotePreview.empty()) {
     std::string preview = " (";
@@ -6267,6 +6354,7 @@ void ChapterHtmlSlimParser::settleResume() {
   resume_ = nullptr;
   pendingListMarker_[0] = '\0';
   firstLetterDepth_ = -1;
+  waitingBox_.reset();  // whether a picture stands before the page's first word is not known here
   // Their breaks and ids were taken where they opened.
   pageBreakPending_ = false;
   pendingTocAnchor_ = false;
@@ -6289,6 +6377,14 @@ void ChapterHtmlSlimParser::settleResume() {
 
 int ChapterHtmlSlimParser::textBottom() const {
   return completedPageCount == 0 ? viewportHeight - previewCut_ : viewportHeight;
+}
+
+void ChapterHtmlSlimParser::endFloatZonesWithThePage(BlockStyle& style, const int lineHeight) const {
+  const int tooLow = textBottom() - lineHeight + 1;
+  for (int i = 0; i < style.floatZoneCount; ++i) {
+    FloatZone& zone = style.floatZones[i];
+    zone.bottom = static_cast<int16_t>(std::min<int>(zone.bottom, tooLow));
+  }
 }
 
 bool ChapterHtmlSlimParser::previewEndsBefore(const uint32_t offset) const {
@@ -6898,6 +6994,7 @@ void ChapterHtmlSlimParser::makePages() {
     activeFloatTop_ = static_cast<int16_t>(currentPageNextY);
     activeFloatBottom_ = static_cast<int16_t>(currentPageNextY + (mbs.floatZones[0].bottom - mbs.floatZones[0].top));
   }
+  endFloatZonesWithThePage(currentTextBlock->getBlockStyle(), lineHeightForFloat);
   resolveBackupFont(*currentTextBlock);
   const bool laidOut = currentTextBlock->layoutAndExtractLines(
       renderer, fontId, effectiveWidth,
@@ -8163,21 +8260,39 @@ bool hasAttribute(const char** atts, const char* name) {
 }
 }  // namespace
 
-CellStyles::Style ChapterHtmlSlimParser::cellStyleBelow(const char* name, const char** atts, const int level) {
+CellStyles::Style ChapterHtmlSlimParser::cellStyleBelow(const char* name, const char** atts, const int level,
+                                                        CellStyleMemo& memo) {
+  const std::string classAttr = attributeOf(atts, "class");
+  const std::string idAttr = attributeOf(atts, "id");
   const std::string inlineStyle = attributeOf(atts, "style");
-  const CssStyle style =
-      elementStyle(name, attributeOf(atts, "class"), attributeOf(atts, "id"), inlineStyle, depth + level);
+  const int at = depth + level;
+  // All that the answer depends on: the tag as it stands, and which of the sheet's rules name what it stands in.
+  StyleMemo::Key key = StyleMemo::keyOf(name, classAttr);
+  const auto add = [&key](const void* data, const size_t size) {
+    key.hash = HashUtils::fnvHash64(static_cast<const char*>(data), size, key.hash);
+    key.length += static_cast<uint32_t>(size);
+  };
+  add(hasAttribute(atts, "hidden") ? "|h|" : "|-|", 3);
+  add(inlineStyle.data(), inlineStyle.size());
+  add("|", 1);
+  if (cssParser->hasIdSelectors()) add(idAttr.data(), idAttr.size());
+  if (cssParser->hasComplexRules()) {
+    const CssParser::Ancestry ancestry = cssAncestry(name, classAttr, idAttr, at);
+    if (static_cast<size_t>(at) < kMaxCssAncestors) cssAncestorMasks_[at] = ancestry.self;
+    add(ancestry.masks, ancestry.depth * sizeof(uint64_t));
+    add(&ancestry.self, sizeof(ancestry.self));
+  }
+  for (const CellStyleMemo::Entry& entry : memo.entries) {
+    if (entry.key == key) return entry.style;
+  }
+  const CssStyle style = elementStyle(name, classAttr, idAttr, inlineStyle, at);
   CellStyles::Style out;
   if (style.defined.fontWeight) out.weight = style.fontWeight;
   out.hidden = isLeftOut(style, hasAttribute(atts, "hidden"));
   out.wordsHidden = hidesWords(style, name) || isZeroHeightSpacerParagraph(name, inlineStyle);
+  memo.entries[memo.next] = {key, out};
+  memo.next = static_cast<uint8_t>((memo.next + 1) % memo.entries.size());
   return out;
-}
-
-void ChapterHtmlSlimParser::cssAncestorBelow(const char* name, const char** atts, const int level) {
-  const int at = depth + level;
-  if (static_cast<size_t>(at) >= kMaxCssAncestors || !cssParser->hasComplexRules()) return;
-  cssAncestorMasks_[at] = cssAncestry(name, attributeOf(atts, "class"), attributeOf(atts, "id"), at).self;
 }
 
 void ChapterHtmlSlimParser::measureTable() {
@@ -8216,12 +8331,10 @@ void ChapterHtmlSlimParser::measureTable() {
     // written over as it does.
     struct Styles final : CellStyles {
       ChapterHtmlSlimParser& parser;
+      CellStyleMemo memo;
       explicit Styles(ChapterHtmlSlimParser& parser) : parser(parser) {}
       Style styleOf(const char* name, const char** atts, const int level) override {
-        return parser.cellStyleBelow(name, atts, level);
-      }
-      void goesInto(const char* name, const char** atts, const int level) override {
-        parser.cssAncestorBelow(name, atts, level);
+        return parser.cellStyleBelow(name, atts, level, memo);
       }
     } styles(*this);
     const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;

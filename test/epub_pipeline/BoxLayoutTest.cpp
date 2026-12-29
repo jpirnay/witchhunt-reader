@@ -808,3 +808,154 @@ TEST_F(BoxLayout, AnEmptyBlockWithNothingDrawnTakesNoRoom) {
   EXPECT_TRUE(pages[0].boxes.empty());
   EXPECT_EQ(kLine + kLine / 2, pages[0].lineWith("below")->y);
 }
+
+// --- A box the book floats ------------------------------------------------------------------------------------------
+
+namespace {
+// The side note of Project Gutenberg's Alice, without its width, which the reader does not set text in.
+const char* const kSideNote =
+    ".note { float: right; clear: right; padding: 8px; margin: 12px 0 0 16px; text-align: center; border: solid 1px; "
+    "}\n";
+std::string geometry(const std::vector<PageView>& pages) {
+  std::string out;
+  for (const PageView& page : pages) {
+    out += "page\n";
+    for (const LineView& line : page.lines) {
+      out += line.text + " " + std::to_string(line.x) + "," + std::to_string(line.y) + "\n";
+    }
+    for (const PictureView& picture : page.pictures) {
+      out += "picture " + std::to_string(picture.x) + "," + std::to_string(picture.y) + "\n";
+    }
+  }
+  return out;
+}
+std::string boxesOf(const std::vector<PageView>& pages) {
+  std::string out;
+  for (const PageView& page : pages) {
+    out += "page\n";
+    for (const BoxView& box : page.boxes) {
+      out += std::to_string(box.x) + "," + std::to_string(box.y) + " " + std::to_string(box.w) + "x" +
+             std::to_string(box.h) + " before " + std::to_string(box.index) + "\n";
+    }
+  }
+  return out;
+}
+}  // namespace
+
+// Its text stays in the column, and so does its frame: as if the book did not float it.
+TEST_F(BoxLayout, ASideNoteTheBookFloatsIsFramedInTheColumn) {
+  const std::string css = std::string(kReset) + kSideNote;
+  const std::string still = css + ".note { float: none; }";
+  for (const std::string& note :
+       {std::string("<div class=\"note\">Pool of Tears</div>"), std::string("<p class=\"note\">Pool of Tears</p>"),
+        "<div class=\"note\"><p>" + words("one", 12) + "</p><p>" + words("two", 12) + "</p></div>",
+        "<aside class=\"note\"><ul><li>" + words("item", 12) + "</li></ul></aside>",
+        std::string("<div class=\"note\"><b>Pool</b> <i>of</i> Tears</div>"),
+        std::string("<h2 class=\"note\">Pool of Tears</h2>"), std::string("<div class=\"note\">Pool</div>"),
+        // The children's own spacing goes inside the frame.
+        std::string("<div class=\"note\"><p style=\"margin: 5px 0 7px 0\">Pool</p><p>of Tears</p></div>"),
+        std::string("<div class=\"note\"><div style=\"padding: 6px 9px\"><p>Pool of Tears</p></div></div>"),
+        "<div class=\"note\">" + words("long", 220) + "</div>",                       // laid out in parts
+        "<div class=\"note\"><p>" + words("many", 140) + "</p><p>last</p></div>"}) {  // over a page's end
+    SCOPED_TRACE(note.substr(0, 60));
+    const std::string body = "<p>" + words("before", 60) + "</p>" + note + "<p>" + words("after", 20) + "</p>";
+    const auto pages = layout(body, css);
+    const auto want = layout(body, still);
+    EXPECT_FALSE(want.at(0).boxes.empty());
+    EXPECT_EQ(boxesOf(want), boxesOf(pages));
+    EXPECT_EQ(geometry(want), geometry(pages));
+  }
+}
+
+// An <aside>'s own text, in no paragraph, stands in the column around the <aside>: its frame would run through it.
+TEST_F(BoxLayout, ASideNoteWhoseTextStandsOutsideItGetsNoFrame) {
+  const std::string css = std::string(kReset) + kSideNote;
+  for (const std::string note :
+       {"<aside class=\"note\">Pool</aside>", "<section class=\"note\"><b>Pool</b> of Tears</section>",
+        "<aside class=\"note\" style=\"margin: 12px 16px 0 0; padding: 0\">Pool</aside>"}) {
+    SCOPED_TRACE(note);
+    const std::string body = "<p>before</p>" + note + "<p>after</p>";
+    const auto pages = layout(body, css);
+    EXPECT_EQ("page\n", boxesOf(pages));
+    EXPECT_EQ(geometry(layout(body, css + ".note { border: none; }")), geometry(pages));
+  }
+}
+
+// The picture of a floated element stands beside the text after it, outside the element: a frame would stand around
+// nothing, or around the caption alone.
+TEST_F(BoxLayout, AFloatedPictureGetsNoFrame) {
+  const std::vector<SyntheticFile> files = {{"pic.png", "image/png", syntheticPngHeader(100, 100)}};
+  const std::string plain =
+      std::string(kReset) + ".note { float: right; padding: 8px; margin: 12px 0 0 16px; text-align: center; }\n";
+  const std::string css = plain + ".note { border: solid 1px; background: #eee; }";
+  const std::string picture = "<img src=\"pic.png\" alt=\"\"/>";
+  for (const std::string& note :
+       {"<div class=\"note\">" + picture + "</div>", "<div class=\"note\">" + picture + "<p>A caption</p></div>",
+        "<div class=\"note\"><p>" + picture + "</p><p>A caption</p></div>",
+        "<div class=\"note\"><a href=\"#x\">" + picture + "</a> A caption</div>",
+        // One that waits for its text when the note comes keeps its place too.
+        "<div style=\"float: left\">" + picture + "</div><div class=\"note\">A note</div>",
+        // And one that stands beside the note already.
+        "<div style=\"float: left\">" + picture + "</div><p>text</p><div class=\"note\">A note</div>"}) {
+    SCOPED_TRACE(note);
+    const std::string body = "<p>" + words("before", 20) + "</p>" + note + "<p>" + words("after", 60) + "</p>";
+    const auto pages = layout(body, css, files);
+    ASSERT_EQ(1u, pages.at(0).pictures.size());
+    EXPECT_TRUE(pages[0].boxes.empty());
+    EXPECT_EQ(geometry(layout(body, plain, files)), geometry(pages));
+  }
+}
+
+// Known only once its text is in the frame's column: the frame goes, and the picture is placed as without one.
+TEST_F(BoxLayout, ASideNoteWithAPictureUnderItsTextGetsNoFrame) {
+  const auto pages =
+      layout("<p>before</p><div class=\"note\"><p>A title</p><p><img src=\"pic.png\" alt=\"\"/></p></div><p>" +
+                 words("after", 60) + "</p>",
+             std::string(kReset) + kSideNote, {{"pic.png", "image/png", syntheticPngHeader(100, 100)}});
+  ASSERT_EQ(1u, pages.at(0).pictures.size());
+  EXPECT_TRUE(pages[0].boxes.empty());
+  const LineView* title = pages[0].lineWith("A title");
+  const LineView* after = pages[0].lineWith("after0");
+  ASSERT_TRUE(title && after);
+  EXPECT_GE(pages[0].pictures[0].y, title->y + kLine);
+  EXPECT_GE(after->y, pages[0].pictures[0].y);
+}
+
+// A floated letter is a drop cap, or stays in its line: a letter in a frame of its own line would tear the paragraph.
+TEST_F(BoxLayout, AFloatedLetterGetsNoFrame) {
+  const auto pages = layout("<p><span class=\"cap\">O</span>nce upon a time</p>",
+                            std::string(kReset) + ".cap { float: left; display: block; border: 1px solid; }");
+  ASSERT_EQ(1u, pages.size());
+  EXPECT_TRUE(pages[0].boxes.empty());
+}
+
+// --- A line beside a floated picture that goes over to the next page ------------------------------------------------
+
+// It starts beside the picture's last pixels, but does not fit on the page: the next page has no picture, and the line
+// is as wide as the column. It was broken for the place beside the picture and stopped in the middle of the page.
+TEST_F(BoxLayout, ALineThatGoesOverToTheNextPageIsNoLongerBesideThePicture) {
+  viewportHeight = 590;  // 24 lines and a part of one
+  const std::string css = std::string(kReset) + ".left { float: left; } .right { float: right; }";
+  const std::vector<SyntheticFile> files = {{"pic.png", "image/png", syntheticPngHeader(150, 105)}};
+  std::string above;
+  for (int i = 0; i < 20; ++i) above += "<p>line</p>";
+  for (const char* const side : {"left", "right"}) {
+    const std::string picture = "<div class=\"" + std::string(side) + "\"><img src=\"pic.png\" alt=\"\"/></div>";
+    for (const std::string& text :
+         {"<p>" + words("word", 60) + "</p>", "<p>" + words("word", 220) + "</p>",  // laid out in parts
+          "<p>first</p><p>" + words("word", 60) + "</p>"}) {                        // beside it, not its own
+      SCOPED_TRACE(std::string(side) + ": " + text.substr(0, 30));
+      const auto pages = layout(above + picture + text, css, files);
+      ASSERT_GE(pages.size(), 2u);
+      ASSERT_EQ(1u, pages[0].pictures.size());
+      const PictureView& pic = pages[0].pictures[0];
+      ASSERT_EQ(480, pic.y);
+      ASSERT_GT(pic.y + pic.h, 24 * kLine) << "a line could start beside it";
+      ASSERT_EQ(23 * kLine, pages[0].lines.back().y);
+      EXPECT_LT(pages[0].lines.back().lastWordX - pages[0].lines.back().x, 400 - 150) << "beside the picture";
+      ASSERT_GE(pages[1].lines.size(), 3u);
+      EXPECT_EQ(0, pages[1].lines[0].x);
+      EXPECT_GT(pages[1].lines[0].lastWordX, 400 - 150);
+    }
+  }
+}

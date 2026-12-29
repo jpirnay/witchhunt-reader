@@ -343,10 +343,10 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=1
     CELL 0 hdr=1 span=2 lines=1
      LN words=4
-      W x=0 s=0 z=100 t=Header
-      W x=60 s=0 z=100 t=spanning
-      W x=143 s=0 z=100 t=two
-      W x=177 s=0 z=100 t=columns
+      W x=0 s=1 z=100 t=Header
+      W x=66 s=1 z=100 t=spanning
+      W x=157 s=1 z=100 t=two
+      W x=194 s=1 z=100 t=columns
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=3

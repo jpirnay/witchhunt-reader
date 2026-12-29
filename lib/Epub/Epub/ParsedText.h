@@ -261,6 +261,9 @@ class ParsedText {
   size_t objectsBefore(size_t tokenIndex) const;
   // The block's tokens on one line, at their measured widths and natural gaps.
   int oneLineWidth(const GfxRenderer& renderer, int fontId, const std::vector<uint16_t>& wordWidths) const;
+  // The block's first word on a line, with what is glued to it as far as that fits `available`; the token alone if not.
+  int firstWordWidth(const GfxRenderer& renderer, int fontId, const std::vector<uint16_t>& wordWidths,
+                     int available) const;
   // Narrows the yielding objects at the paragraph's two ends (its first and last token) by what it lacks to fit one
   // line `available` wide, each in proportion to what it can give: down to one em of the block. Nothing changes when
   // the paragraph fits as it is, or would not fit even so. For a whole paragraph, its widths measured.

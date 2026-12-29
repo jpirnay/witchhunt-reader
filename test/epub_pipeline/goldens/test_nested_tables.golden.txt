@@ -29,15 +29,15 @@ SPINE 0 href=OEBPS/text/first.xhtml pages=1 truncated=0 cssFallback=0
    W x=233 s=0 z=100 t=inner
    W x=284 s=0 z=100 t=table.
   LINE y=128 x=0 align=0 mult=1.000 hfid=0 words=4
-   W x=18 s=0 z=100 t=FIRSTHEAD
-   W x=107 s=0 z=100 t=Inner
-   W x=161 s=0 z=100 t=header
-   W x=225 s=0 z=100 t=cell.
+   W x=18 s=1 z=100 t=FIRSTHEAD
+   W x=116 s=1 z=100 t=Inner
+   W x=175 s=1 z=100 t=header
+   W x=245 s=1 z=100 t=cell.
   LINE y=152 x=0 align=0 mult=1.000 hfid=0 words=4
-   W x=18 s=0 z=100 t=FIRSTHEAD2
-   W x=114 s=0 z=100 t=Second
-   W x=179 s=0 z=100 t=header
-   W x=243 s=0 z=100 t=cell.
+   W x=18 s=1 z=100 t=FIRSTHEAD2
+   W x=124 s=1 z=100 t=Second
+   W x=195 s=1 z=100 t=header
+   W x=265 s=1 z=100 t=cell.
   LINE y=176 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=FIRSTA
    W x=76 s=0 z=100 t=First

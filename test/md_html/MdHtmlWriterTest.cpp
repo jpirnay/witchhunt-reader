@@ -211,7 +211,7 @@ TEST(MdHtmlWriter, ALineOfCodeLongerThanTheBuffer) {
 
 TEST(MdHtmlWriter, ATableWithItsHeader) {
   EXPECT_EQ(html("| a | **b** |\n|---|:-:|\n| `c` | |\nd"),
-            "<table>\n<tr><th><b>a</b></th><th align=\"center\"><b><b>b</b></b></th></tr>\n"
+            "<table>\n<tr><th>a</th><th align=\"center\"><b>b</b></th></tr>\n"
             "<tr><td><code>c</code></td><td align=\"center\"></td></tr>\n</table>\n"
             "<p>d</p>\n");
 }
@@ -226,27 +226,26 @@ TEST(MdHtmlWriter, ATableWithoutAHeader) {
 // Common in READMEs. Read as text its lines would run together.
 TEST(MdHtmlWriter, ATableWithoutPipesAtItsSides) {
   const std::string table =
-      "<table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n<tr><td>c</td><td>d</td></tr>\n<tr><td></td><td>e</td></"
+      "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td>c</td><td>d</td></tr>\n<tr><td></td><td>e</td></"
       "tr>\n</table>\n";
   EXPECT_EQ(html("a | b\n--- | :-:\nc | d\n| e"),
-            "<table>\n<tr><th><b>a</b></th><th align=\"center\"><b>b</b></th></tr>\n"
+            "<table>\n<tr><th>a</th><th align=\"center\">b</th></tr>\n"
             "<tr><td>c</td><td align=\"center\">d</td></tr>\n"
             "<tr><td>e</td></tr>\n</table>\n");
   EXPECT_EQ(html("| a | b |\n---|---\nc | d\n | | e"), table) << "with them in some lines only";
   EXPECT_EQ(html("one\ntwo\na | b\n---|---\nc | d\n||e\n\nf"), "<p>one\ntwo</p>\n" + table + "<p>f</p>\n");
-  EXPECT_EQ(html("- a | b\n  ---|---"),
-            "<ul>\n<li><table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n</table>\n</li>\n</ul>\n");
+  EXPECT_EQ(html("- a | b\n  ---|---"), "<ul>\n<li><table>\n<tr><th>a</th><th>b</th></tr>\n</table>\n</li>\n</ul>\n");
 }
 
 // `:--`, `:-:` and `--:` under a column, as GitHub writes them: on the header's cell and every one below it.
 TEST(MdHtmlWriter, ATablesColumnsAreAligned) {
   EXPECT_EQ(html("| a | b | c | d |\n| :-- | :-: | --: | --- |\n| e | f | g | h |"),
-            "<table>\n<tr><th align=\"left\"><b>a</b></th><th align=\"center\"><b>b</b></th>"
-            "<th align=\"right\"><b>c</b></th><th><b>d</b></th></tr>\n"
+            "<table>\n<tr><th align=\"left\">a</th><th align=\"center\">b</th>"
+            "<th align=\"right\">c</th><th>d</th></tr>\n"
             "<tr><td align=\"left\">e</td><td align=\"center\">f</td><td align=\"right\">g</td><td>h</td></tr>\n"
             "</table>\n");
   EXPECT_EQ(html("a | b\n:-:|--:\n | c\n|d"),
-            "<table>\n<tr><th align=\"center\"><b>a</b></th><th align=\"right\"><b>b</b></th></tr>\n"
+            "<table>\n<tr><th align=\"center\">a</th><th align=\"right\">b</th></tr>\n"
             "<tr><td align=\"center\">c</td></tr>\n<tr><td align=\"center\">d</td></tr>\n</table>\n")
       << "without pipes at its sides, and under a paragraph's last line";
   EXPECT_EQ(html("| --: |\n| a |"), "<table>\n<tr><td align=\"right\">a</td></tr>\n</table>\n") << "no header";
@@ -254,8 +253,8 @@ TEST(MdHtmlWriter, ATablesColumnsAreAligned) {
 
 TEST(MdHtmlWriter, AnAlignmentIsItsTablesAlone) {
   EXPECT_EQ(html("| a |\n| --: |\n| b |\n\n| c |\n| --- |\n\n| d |\n| e |"),
-            "<table>\n<tr><th align=\"right\"><b>a</b></th></tr>\n<tr><td align=\"right\">b</td></tr>\n</table>\n"
-            "<table>\n<tr><th><b>c</b></th></tr>\n</table>\n"
+            "<table>\n<tr><th align=\"right\">a</th></tr>\n<tr><td align=\"right\">b</td></tr>\n</table>\n"
+            "<table>\n<tr><th>c</th></tr>\n</table>\n"
             "<table>\n<tr><td>d</td></tr>\n<tr><td>e</td></tr>\n</table>\n");
 }
 
@@ -265,7 +264,7 @@ TEST(MdHtmlWriter, ColumnsPastTheEighthHaveNone) {
   for (int i = 0; i < 9; ++i) {
     header += "|a";
     marks += "|--:";
-    cells += i < 8 ? "<th align=\"right\"><b>a</b></th>" : "<th><b>a</b></th>";
+    cells += i < 8 ? "<th align=\"right\">a</th>" : "<th>a</th>";
   }
   EXPECT_EQ(html(header + "|\n" + marks + "|"), "<table>\n<tr>" + cells + "</tr>\n</table>\n");
 }
@@ -294,7 +293,7 @@ TEST(MdHtmlWriter, ARowLongerThanTheBuffer) {
 // Editors pad a table's columns to their widest cell, and its marks with them.
 TEST(MdHtmlWriter, MarksUnderAHeaderLongerThanTheBuffer) {
   const std::string body = "<tr><td>c</td><td>d</td></tr>\n</table>\n<p>After.</p>\n";
-  const std::string header = "<table>\n<tr><th><b>a</b></th><th><b>b</b></th></tr>\n";
+  const std::string header = "<table>\n<tr><th>a</th><th>b</th></tr>\n";
   for (const size_t each : {500, 1100, 2100, 5000}) {
     const std::string marks = std::string(each, '-');
     EXPECT_EQ(html("| a | b |\n| " + marks + " | " + marks + " |\n| c | d |\n\nAfter."), header + body) << each;
@@ -315,8 +314,8 @@ TEST(MdHtmlWriter, APaddedTablesColumnsAreAligned) {
   const std::string marks(1500, '-');
   EXPECT_EQ(html("| a" + pad + "| b" + pad + "| c" + pad + "|\n| :" + marks + " | :" + marks + ": | " + marks +
                  ": |\n| d | e | f |"),
-            "<table>\n<tr><th align=\"left\"><b>a</b></th><th align=\"center\"><b>b</b></th>"
-            "<th align=\"right\"><b>c</b></th></tr>\n"
+            "<table>\n<tr><th align=\"left\">a</th><th align=\"center\">b</th>"
+            "<th align=\"right\">c</th></tr>\n"
             "<tr><td align=\"left\">d</td><td align=\"center\">e</td><td align=\"right\">f</td></tr>\n</table>\n");
 }
 
@@ -346,7 +345,7 @@ TEST(MdHtmlWriter, TextBehindMarksLongerThanTheBufferStays) {
   const std::string fence(5000, '`');
   EXPECT_EQ(html(fence + "\ncode\n" + fence + " text"), "<pre>code</pre>\n<p>text</p>\n");
   const std::string row = html("| a |\n|" + spaced + "| b | c |\n| d |");
-  EXPECT_EQ(row, "<table>\n<tr><th><b>a</b></th></tr>\n<tr><td>b</td><td>c</td></tr>\n<tr><td>d</td></tr>\n</table>\n");
+  EXPECT_EQ(row, "<table>\n<tr><th>a</th></tr>\n<tr><td>b</td><td>c</td></tr>\n<tr><td>d</td></tr>\n</table>\n");
 }
 
 // Data of a web service, say, pasted as ```{...}``` without a line end. Taken for the start of a block, its text went,

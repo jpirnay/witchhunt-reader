@@ -940,6 +940,19 @@ int ParsedText::oneLineWidth(const GfxRenderer& renderer, const int fontId,
   return width;
 }
 
+int ParsedText::firstWordWidth(const GfxRenderer& renderer, const int fontId, const std::vector<uint16_t>& wordWidths,
+                               const int available) const {
+  const int alone = withEdgeTrims(wordWidths[0], 0, 0);
+  int width = wordWidths[0];
+  size_t last = 0;
+  while (last + 1 < words.size() && !TokenBoundary::allowsBreak(wordBoundaries[last + 1])) {
+    ++last;
+    width += naturalGapBefore(renderer, fontId, last) + wordWidths[last];
+    if (width > available) return alone;
+  }
+  return withEdgeTrims(width, 0, last);
+}
+
 void ParsedText::yieldEdgeObjects(const GfxRenderer& renderer, const int fontId, const int available,
                                   std::vector<uint16_t>& wordWidths) {
   if (objects_.empty() || words.empty() || wordWidths.size() != words.size()) return;
@@ -1837,6 +1850,15 @@ bool ParsedText::runLayoutPass(
     if (natural <= available && natural + firstLineIndent > available) {
       firstLineIndent = std::max(0, available - natural);
     }
+  }
+  // Nor is a word cut in two for the indent's sake, a paragraph's own included: the poem's "(with Alice's love)."
+  // became
+  // "(wit" and "h Alice's love)." in a large font. Where the first word, with what is glued to it, fits the line but
+  // not what the indent leaves of it, the indent gives way by what is missing.
+  if (!isContinuation_ && firstLineIndent > 0 && !words.empty()) {
+    const int available = widthForLine(0, lineHeight, blockStartY, pageWidth);
+    const int width = firstWordWidth(renderer, fontId, wordWidths, available);
+    if (width <= available) firstLineIndent = std::min(firstLineIndent, available - width);
   }
   // An ornament above or below a heading gives way before the heading breaks: short by a few pixels, the one below it
   // would go to a line, or a page, of its own.
