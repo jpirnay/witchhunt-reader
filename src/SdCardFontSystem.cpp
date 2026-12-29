@@ -139,12 +139,9 @@ int resolveSdCardFontId(const char* familyName, uint8_t pointSize) {
 
 // --- Font-family dynamic SettingInfo trampolines ---
 //
-// The font-family SettingInfo lives in a namespace-static SettingsList that is
-// initialized at global-static phase, well before sdFontSystem.begin() runs.
-// We therefore cannot bake the SD family list into the SettingInfo at
-// construction; instead the SettingInfo holds these stateless trampolines that
-// consult sdFontSystem at every call. enumLabels is enriched lazily by the
-// consumers (SettingsActivity, CrossPointWebServer) before each iteration.
+// The font-family row (SettingsList.h) is built at every walk over the settings, the one at boot among them, before
+// sdFontSystem.begin() runs. It holds none of the card's families, but these stateless trampolines, which consult
+// sdFontSystem at every call.
 
 // The options are counted and labelled by the families' names alone (SdCardFontRegistry::name()), which are read once:
 // the reader menu and the reader bars build their font rows at every open.

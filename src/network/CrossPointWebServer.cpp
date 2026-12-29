@@ -2224,21 +2224,8 @@ void CrossPointWebServer::handleGetSettings() const {
 
   // Rows are visited one at a time (forEachSetting()), never held as a list: the whole list is
   // one 11.5 KB block, and this runs while Wi-Fi holds most of the heap.
-  forEachSetting([&](const SettingInfo& sBase) {
-    if (!sBase.key) return;  // Skip ACTION-only entries
-
-    // Enrich font-family entries with current SD card families.
-    SettingInfo sLocal;
-    const SettingInfo* sPtr = &sBase;
-    if (std::strcmp(sBase.key, "fontFamily") == 0) {
-      sLocal = sBase;
-      const uint8_t n = fontFamilyOptionCount();
-      sLocal.enumLabels.clear();
-      sLocal.enumLabels.reserve(n);
-      for (uint8_t i = 0; i < n; i++) sLocal.enumLabels.push_back(fontFamilyOptionLabel(i));
-      sPtr = &sLocal;
-    }
-    const SettingInfo& s = *sPtr;
+  forEachSetting([&](const SettingInfo& s) {
+    if (!s.key) return;  // Skip ACTION-only entries
 
     doc.clear();
     doc["key"] = s.key;
@@ -2258,9 +2245,9 @@ void CrossPointWebServer::handleGetSettings() const {
         if (int value; SettingsByKey::readNumber(s, value)) doc["value"] = value;
         JsonArray options = doc["options"].to<JsonArray>();
         // Through the shared accessors, not the vectors. A row may draw its options from
-        // enumValues, from enumLabels, or from a flash-resident literal callback that extends
-        // enumValues (the timezone row's 86 city names), and reading a vector directly renders
-        // an empty dropdown for any form it does not happen to know about.
+        // enumValues, from a flash-resident literal callback that extends them (the timezone row's
+        // 86 city names), or from callbacks alone (the font rows), and reading the vector directly
+        // renders an empty dropdown for any form it does not happen to know about.
         //
         // Flash pointer first: ArduinoJson stores a const char* by reference and copies a
         // std::string, so this keeps the document holding pointers rather than 1.7 KB of copied

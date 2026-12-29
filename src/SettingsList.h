@@ -298,12 +298,12 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::Toggle(StrId::STR_AUTO_ROTATE, &CrossPointSettings::autoRotate, "autoRotate", StrId::STR_CAT_READER)
            .requiring(SettingRequires::TiltSensor));
   // Reader font submenu — family first, then size/AA/darkness.
-  // DynamicEnum so SD card font families can be appended at the consumer
-  // side (SettingsActivity / CrossPointWebServer enrich enumLabels before
-  // iterating). The built-in StrIds are kept as a fallback for code paths that
-  // don't enrich enumLabels.
-  emit(SettingInfo::DynamicEnum(StrId::STR_FONT_FAMILY, {StrId::STR_SERIF, StrId::STR_NOTO_SANS},
-                                fontFamilyDynamicGetter, fontFamilyDynamicSetter, "fontFamily", StrId::STR_CAT_READER)
+  // The families' names are asked for one at a time, as they are shown: a card can hold 128 of them, and this row is
+  // copied for each screen that has it.
+  emit(SettingInfo::DynamicEnum(StrId::STR_FONT_FAMILY, {}, fontFamilyDynamicGetter, fontFamilyDynamicSetter,
+                                "fontFamily", StrId::STR_CAT_READER)
+           .withDynamicOptions([](const void*) { return fontFamilyOptionCount(); },
+                               [](const void*, const uint8_t index) { return fontFamilyOptionLabel(index); })
            .withSubcategory(StrId::STR_MENU_READER_FONT)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());

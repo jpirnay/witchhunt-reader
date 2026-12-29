@@ -482,7 +482,7 @@ void JsonSettingsIO::loadSettings(CrossPointSettings& s, const JsonDocument& doc
         // hardware (or the sleep timer) somewhere the UI would never have offered.
         v = v <= info.persistMax ? v : fieldDefault;
       } else if (info.type == SettingType::ENUM) {
-        // getEnumOptionCount(), not enumValues.size(): a row that carries enumLabels instead of
+        // getEnumOptionCount(), not enumValues.size(): a row that reads its options when asked instead of
         // translated StrIds (the font-size rows) has no enumValues at all, and bounding on that
         // rejected every value including the stored one.
         //
