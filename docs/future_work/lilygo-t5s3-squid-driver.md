@@ -141,8 +141,9 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 | Fast B/W (`DU`) | — | `483 ms` | **`344–355 ms`** (`23` frames, `pwr = 4–5 ms`, `late = 0`) |
 | Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`541–543 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
 | `HALF` (`FULL(GC16)`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`550–552 ms`** on a text page (`38` frames, `late = 0`) |
-| 8-bit picture (`CLEAR`) | `~2.7–3.0 s` | — | **`1,037–1,060 ms`** (`75–77` frames, `late = 0`: section 3 item 9) |
-| 2-bit XTC page (`PARTIAL(GC16)`) | — | — | **`556–585 ms`** (`37` frames, `late = 2–4`) |
+| Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,038–1,060 ms`** (`75–77` frames, `late = 0`: section 3 items 9 and 11) |
+| 2-bit XTC page | `~2.4 s` | — | **`1,013–1,050 ms`** with a large gray area (`CLEAR`, `73–76` frames, `late = 0`), else as a text page |
+| Dark Mode page turn | — | — | **`547–550 ms`** with anti-aliasing, **`393 ms`** without (section 3 item 12) |
 | Driver PSRAM footprint | `~1.82 MB` | `~2.28 MB` | **`1,518 KB` (`~1.48 MB`)** (+`518 KB` `gray8Canvas` only if borrowed) |
 | Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`56,912 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
 | `M5GFX` dependency on T5S3 | Required (`M5GFX @ 0.2.20`) | None | None (`[env:lilygo_t5s3_lgfx]` retains `-DFREEINK_USE_SQUID=0` fallback) |
@@ -155,26 +156,26 @@ Refresh times are at 24 °C with the rails up; a cold start adds about 40 ms. Th
 | Capability | Shipping LovyanGFX (`LgfxEpdDriver` + `M5GFX`) | SQUID Prototype (`SquidDriver` + `squid 83837aa`) | Status |
 |---|---|---|---|
 | **Scan transport & timing** | `esp_lcd_new_i80_bus` per-scanline CPU/ISR ping-pong (`21–30 Hz`, `33.1–46.7 ms/frame`), dummy `DC` on `T5S3_LORA_CS` (`GPIO 46`) | Continuous `LCD_CAM` RGB + `MCPWM` `CKV` sync + 3-slot × 16-line internal-SRAM `GDMA` bounce ring (`84.92 Hz`, `11.776 ms/frame`), `GPIO 46` untouched | **Done & silicon-verified** |
-| **Waveform model** | 1D destination-only `[step][to]` (`128`-row total cap across all 5 banks; synthesized rail-slamming kicks) | Full 2D `(from, to)` vendor `DU` / `GC16` / `GL16` tables + phase-run merging + dirty-row/span skipping + **128-bit Xtensa LX7 PIE SIMD** | **Done & silicon-verified** |
+| **Waveform model** | 1D destination-only `[step][to]` (`128`-row total cap across all 5 banks; synthesized rail-slamming kicks) | Full 2D `(from, to)` vendor `DU` / `GC16` tables + phase-run merging + dirty-row/span skipping + **128-bit Xtensa LX7 PIE SIMD** | **Done & silicon-verified** |
 | **Async display overlap** | `Panel_EPD` task + `2 ms` `ingestDisplay()` yield; pre-rendered AA turns blocked synchronously under `RenderLock`; forced `syncWriteBufferFromActive()` copy | Prio-5 `squid_worker` + atomic busy flag; **both fresh and pre-rendered single-push AA turns overlap unlocked & off-bus** (`stagingWhileBusy = true`, `late = 0` under Background-C layout) | **Done & silicon-verified** |
 | **One-pass / single-push text AA (EPUB & TXT)** | `supportsGrayFrame() = true` (`1,170–1,480 ms`) | `supportsGrayFrame() = true`, fused single-pass 32-bit `composeBwAndGrayToSquid4Bit()`, **`541–543 ms`** via `PARTIAL(GC16)` (`Off / On` in Settings because native 2D `GC16` lands full-quality AA in one pass) | **Done & silicon-verified** |
-| **Dark Mode single-push AA** | `invertsGrayFrame() = true`, swaps the 2 fast-bank greys | `invertsGrayFrame() = true`, dedicated dark-background off-plateau tones (`moreInk = 12`, `lessInk = 5`) in single-push `GC16` | **Done (needs visual soak)** |
+| **Dark Mode single-push AA** | `invertsGrayFrame() = true`, swaps the 2 fast-bank greys | `invertsGrayFrame() = true`, dedicated dark-background off-plateau tones (`moreInk = 12`, `lessInk = 5`) in single-push `GC16`; the edges of erased text get an extra push (section 3 item 12) | **Done & camera-verified** |
 | **Periodic clean (`HALF_REFRESH`)** | Full-screen flashing `epd_text` + `187 ms` `normalizeForCleanBank()` (`2,640–3,137 ms`) | `FULL(GC16)`, which drives white on white too. `CLEAN(GL16)` was tried in light mode: it never touches the paper, and old text stayed 4.2 % of black to white darker than clean paper; after `FULL` 0.4–0.5 % | **Done & camera-verified** |
-| **16-level grayscale images (EPUB inline & PNG/BMP sleep covers)** | `kMayLendGray8Canvas` + `borrowGray8Canvas()` + plateau-skipping optical `buildGrayResponse()` + `epd_text` (`~2.7–3.0 s`) | `kMayLendGray8Canvas` includes `FREEINK_DRIVER_SQUID`; lazy `518 KB` `g_gray8Canvas`, bytes mapped evenly to the 16 codes (section 3 item 6) + `CLEAR`, white first (`1,037–1,060 ms`) | **Done & camera-verified, sleep cover included** |
+| **16-level grayscale images (EPUB inline & PNG/BMP sleep covers)** | `kMayLendGray8Canvas` + `borrowGray8Canvas()` + plateau-skipping optical `buildGrayResponse()` + `epd_text` (`~2.7–3.0 s`) | `kMayLendGray8Canvas` includes `FREEINK_DRIVER_SQUID`; lazy `518 KB` `g_gray8Canvas`, bytes mapped evenly to the 16 codes (section 3 item 6) + `CLEAR` through black (`1,038–1,060 ms`, section 3 item 11) | **Done & camera-verified, sleep cover included** |
 | **Direct 4-bit 16-gray API (`displayGray16Image`)** | Not implemented (`false`) | Implemented (`supportsGray16Image() = true`, nibble/polarity conversion + `PARTIAL`/`FULL`/`CLEAR`) | **Done** |
-| **2-bit grayscale XTC / XTCH comics** | Two sequential refreshes (`B/W` + `displayGray` = `~2.4 s` with B/W flash) | Single-push staging in `XtcReaderActivity::renderPage()` (`GRAYSCALE_LSB` + `GRAYSCALE_MSB` + `BW` → one `displayGrayscaleFrame()` in `~620 ms`, zero B/W flash) | **Done** |
+| **2-bit grayscale XTC / XTCH comics** | Two sequential refreshes (`B/W` + `displayGray` = `~2.4 s` with B/W flash) | Single-push staging in `XtcReaderActivity::renderPage()` (`GRAYSCALE_LSB` + `GRAYSCALE_MSB` + `BW` → one `displayGrayscaleFrame()`); a page with a large gray area (`GrayAreaFinder.h`) goes out as a `CLEAR` | **Done & camera-verified** |
 | **Temperature compensation** | Read once at boot and frozen for the session | Re-read from `TPS65185` every 60 s, selecting among the tables of 7 bands (`15..38 °C`); the update line in the log names it | **Done; seen at 24 °C only** |
 | **VCOM calibration** | Hardcoded `-1600 mV` | `TPS65185` `ACQ` kick-back auto-calibration on first boot (`-1610 mV` measured) persisted in `nvs/squid/vcom_mv` + `refreshVcom()` hook | **Done & silicon-verified** |
 | **Rail hold & Sunlight Fading Fix** | Synchronous rail up/down on every refresh | `30 s` warm charge-pump hold (`VCOM` + `OE` dropped immediately after scan, `pwr = 4–5 ms` on reading turns) + immediate rail cut on `turnOff` / `powerOffBetweenFrames()` / `deepSleep()` | **Done (needs battery meter check)** |
 
 ---
 
-## 3. Eight ESP32-S3 silicon & SDK traps uncovered (and how the prototype solves them)
+## 3. ESP32-S3 silicon, SDK and panel traps uncovered (and how the prototype solves them)
 
 `Tcenova/squid` (`2d2e9f859`) was developed against ESP32-S31 (RISC-V `Xespv`, AXI GDMA, `LCD_CAM` v2 with hardware
 `trans_buffer`) on ESP-IDF 6.1, whereas Witch Reader builds T5S3 on **ESP32-S3 (Xtensa LX7, AHB GDMA, `LCD_CAM` v1)**
 under `pioarduino` `55.03.311` (**ESP-IDF 5.5 + Arduino 3.3**) with `-flto=auto`. Static disassembly and physical T5S3
-bring-up surfaced eight concrete issues:
+bring-up surfaced items 1 to 8, the review and the camera the rest:
 
 1. **`MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA` returns `NULL` on ESP32-S3 (`squid/src/display.c:36`):**
    - On ESP-IDF 5.5 for ESP32-S3, PSRAM heap regions are not tagged with `MALLOC_CAP_DMA`, even though AHB GDMA streams
@@ -288,6 +289,35 @@ bring-up surfaced eight concrete issues:
     part of its waveform out makes the next one a `CLEAR`; the worker tries once more and then
     `SquidDriver::displayCommitted()` is false, which `HalDisplay` logs at the next display call. A display that could not
     be created at boot is tried again at every refresh. Provoked with a refused output enable, once and twice in a row.
+    The same goes for the smaller things: a failed temperature read keeps the last value (25 °C before the first) and is
+    tried again after 5 s, a worker task that could not be created is tried again at the next refresh, a VCOM that could
+    not be saved is logged, and `BoardT5S3::begin()` cuts the panel's supply, which a crash can leave on. The first two were
+    provoked on the board. `test/host/display_test.c` covers the display object, with upstream's `test_display.c` as its base.
+11. **A `CLEAR` goes through black, not white, where the image on the panel is known.** What a pixel showed before leaves
+    less of a trace that way. Measured at 24 °C as the difference a text page before makes, in % of black to white, over
+    the grays of a page:
+
+    | Page | no clear | through white | through black |
+    |---|---|---|---|
+    | 2-bit XTC, gray areas | −1.37 to +0.40 | −1.04 to −0.30 | −0.18 to +0.15 |
+    | Book picture | — | −1.23 to −0.38 | −0.38 to +0.02 |
+
+    It takes 3 frames more. After a scan that broke off (`needs_clear`) the image is not known, and the `CLEAR` goes through
+    white. The app asks `HalDisplay::picturesWantFullRefresh()` and sends pages with a dithered picture or a large gray
+    area as `FULL_REFRESH`, which is this `CLEAR`. In Dark Mode the page before used to show in a picture with 4.4–8.5 %;
+    now at most 0.1 %.
+12. **Erased white text leaves a light outline on a black background.** Fringing fields lighten the black pixels next to a
+    white stroke, and no waveform drives black on black. `PARTIAL` and `DU` now give the black pixels within 2 px of an
+    erased one the end of the white → black drive (`EDGE_SHARE_*` in `engine.c`: the last third in `GC16`, the last seventh in
+    `DU`). At 24 °C, in % of black to white, where the old text was and in its outline:
+
+    | Dark Mode | before | now | turn |
+    |---|---|---|---|
+    | anti-aliasing on, 11 turns | +2.1 / +1.8 | −0.2 / +0.5 | 502 → 547 ms |
+    | anti-aliasing off, 11 turns | +1.8 / +1.4 | −0.4 / +0.6 | 346 → 393 ms |
+
+    A larger share in `DU` made the outline darker than the background from the first turn. The push has no counterpart, so it
+    does not balance the charge: section 8.
 
 ---
 
@@ -336,11 +366,13 @@ from our initial review vs what remains local in `freeink-sdk/libs/display/squid
      duplicate `0 V` frames immediately ahead of `SQUID_ENGINE_DISCHARGE_FRAMES`.
   4. **Non-flashing `SQUID_REFRESH_CLEAN` (`SQUID_MODE_GL16` + `SQUID_UPDATE_DRIVE_ALL_PIXELS` in `src/display.c`):**
      Scrubs all non-white/gray transitions while holding `15 -> 15` white background at `0 V`. `SquidDriver` no longer
-     uses it, because old text stays in that background.
+     uses it, because old text stays in that background. The `GL16` tables are therefore left out of our `ED047TC2` set
+     (19.7 KB), and a `CLEAN` takes `GC16` in their place.
   5. **2 ms wait before the first `READ_THERM` poll (`src/power/tps65185.c`)** and **scanning on through flash writes
      (`src/esp32/frame_pass.h`, S3 bounce ring only):** section 3 items 3 and 7.
      Also from there: late refills (`src/esp32/bounce_ring.h`), the results of `set_output_enable` and `needs_clear` after
-     a broken-off scan (item 10), and the pixel pair kernel (item 9), which has no S31 version.
+     a broken-off scan (item 10), the pixel pair kernel (item 9), which has no S31 version, the way through black (item 11)
+     and the edge push (item 12).
   6. **`ed047tc2_tables.c` / stray `phase_times` in `epdiy_ED047TC2.h`:** Sub-tables `epd_wp_ED047TC2_2_11` (`57`
      phases) and `epd_wp_ED047TC2_5_8` (`38` phases) have stray non-`NULL` `phase_times` pointers in upstream's bundled
      `epdiy_ED047TC2.h` that cause `squid_engine_update()` to reject those two temperature bands unless cleared.
@@ -351,7 +383,8 @@ from our initial review vs what remains local in `freeink-sdk/libs/display/squid
 
 ## 6. Remaining unexploited opportunities (handoff roadmap for next agent)
 
-Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log` on `DC:B4:D9:2B:EE:D4`):
+An anti-aliased turn takes about 572 ms from the press, 436 ms of it waveform. A second review put these in the order in
+which they should be tried: item 3, item 6, item 7, then 2 and 1. Gains marked *estimated* have not been measured.
 
 1. **Text straight after a picture:** a `FULL` from many levels to a text page still renders through the transition buffer
    and gets about 12 late frames (`690 ms` instead of `550 ms`). Black and white text does not show it. Rendering two phases in
@@ -382,6 +415,14 @@ Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log`
    - Override `PanelDriver::imageGrayLevels(uint8_t levels[4])` with the codes the four levels go out as (`0`, `7`, `13`,
      `15`, so `0 / 119 / 221 / 255`), so any path that still quantizes to 4 levels places its thresholds there rather than
      at even `0 / 85 / 170 / 255` spacing.
+6. **Log what SQUID already counts:** the engine's statistics that the update line leaves out, and upstream's frame
+   benchmark. Items 1, 2 and 7 need them to be judged.
+7. **Start the scan with fewer than three finished frames** (*estimated* 15–30 ms a turn). Safe only where the frames that
+   follow render faster than 11.78 ms, so by the numbers of item 6.
+8. **Render the next page while the waveform runs** (*estimated* 75–120 ms, only for turns in quick succession).
+
+Looked at and not worth it: a higher pixel clock (the waveforms are made for 85 Hz), scanning part of the height, another
+gray code, and breaking an update off for the next one.
 
 ---
 
@@ -403,12 +444,12 @@ Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log`
       the `CLEAR`, a picture after a dense text page and after a white one differ no more than two photos of one screen do.
 - [x] **Sleep cover & text on a picture page:** a sleep cover shows its own grays. The same paragraphs on a page with a
       picture and on one without differ by about 1 % of paper white, so the AA grays match.
-- [x] **2-bit XTC:** all four levels are told apart, text pages turn cleanly. Large gray areas show the text of the page
-      before, dark gray more than light gray, as a turn is a `PARTIAL`. In Dark Mode both grays come out white: the reader
-      sends no gray planes there, on any board.
-- [x] **Dark Mode:** menu, page turns (`489–501 ms`, `late = 0`), a forced refresh, pictures and 2-bit XTC. After six turns
-      faint traces of old lines are left, after a forced refresh none. Pictures are drawn as dithered black and white
-      (`ReaderImageMode::forOutput()`), so they do not go through the `CLEAR`, and the screen before shows in them.
+- [x] **2-bit XTC:** all four levels are told apart, text pages turn cleanly, and large gray areas no longer show the text
+      of the page before (section 3 item 11). In Dark Mode both grays come out white: the reader sends no gray planes
+      there, on any board.
+- [x] **Dark Mode:** menu, page turns with and without anti-aliasing, a forced refresh, pictures and 2-bit XTC, with the
+      numbers of section 3 items 11 and 12. Pictures are drawn as dithered black and white
+      (`ReaderImageMode::forOutput()`). Of 300 turns in a row 5 had late frames, as many as before those changes.
 - [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures.
@@ -425,27 +466,32 @@ Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log`
 
 From reading the code unless a measurement is given. In the order they should be settled before the PRs leave draft:
 
-1. **Dark Mode pictures show the screen before (measured).** They go out as dithered black and white with a `FULL`, not
-   with the `CLEAR` that pictures get in light mode. A `CLEAR` would flash the whole screen white in the dark.
-2. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
+1. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
    `EpubReaderActivity.cpp` are not limited to SQUID; no run on another board is recorded.
-3. **Licence.** 48,959 B of `epdiy`-derived `ED047TC2` tables (LGPL-3.0, `third_party/epdiy_waveforms/PROVENANCE.md`) are
-   linked into a firmware whose `LICENSE` is MIT. The LovyanGFX build links no LGPL file (M5GFX is MIT, its `Panel_EPD`
-   FreeBSD), but its table comes from the same vendor waveform: `gen_ed047tc2_waveform.py` took one row of 16 numbers per
-   temperature range from it. What is new is that the tables themselves are in the image. `CREDITS.md` does not name them.
+2. **The edge push of Dark Mode is one-sided (section 3 item 12).** The edges get black drive that
+   nothing takes back. After 300 Dark Mode turns between the same two pages, the worst case, light mode and two forced
+   refreshes, the pushed edges were 0.7 % of black to white lighter than the paper around them, and 0.6 % after two more.
+   The same run without the push left them 0.4 % darker. Neither can be seen; what thousands of turns do is not known.
+   `EDGE_SHARE_GC16` and `EDGE_SHARE_DU` set the size of the push.
 
 Settled since the review: the previous screen in light-mode pictures and sleep covers (`CLEAR`), late or lost scan
-interrupts (section 3 item 7), failures that did not reach the app (item 10), late frames in pictures (item 9), and the
-first refresh after a start: after a restart from a sleep cover, Home showed no trace of the cover on its white areas
-(under 0.7 of 180 camera levels). A real deep sleep takes the same path and was not run.
+interrupts (section 3 item 7), failures that did not reach the app (item 10), late frames in pictures (item 9), the page
+before in 2-bit XTC pages and in Dark Mode (items 11 and 12), and the first refresh after a start: after a restart from a
+sleep cover, Home showed no trace of the cover on its white areas (under 0.7 of 180 camera levels). A real deep sleep takes
+the same path and was not run.
+
+The licence is settled too. The `ED047TC2` tables (29 KB in the image) come from `epdiy` and are LGPL-3.0, which
+`freeink-sdk/NOTICE`, the `PROVENANCE.md` beside them and `CREDITS.md` now say. The firmware as a whole is under GPL-3.0 on
+every board already, because of wolfSSL, and the LGPL-3.0 allows that. Tables of our own, measured on the stand, would
+take about two weeks and change nothing about that.
 
 Smaller:
 
 - The worker task has no fixed core and 4 KB of stack, of which the I2C error path leaves a few hundred bytes.
-- `saveVcomMv()` ignores a failed NVS write, so calibration would repeat at every boot.
 - In the 33–38 °C band the `DU` table does not balance the charge of `GC16`; the other bands do.
 - `setOverlayFullTone` is ignored, though the XTC path uses it.
-- Fast page turns leave erased text about 4 % darker than clean paper until the next `HALF` (measured).
+- Fast page turns leave erased text about 4 % darker than clean paper until the next `HALF` (measured, light mode). In Dark
+  Mode without anti-aliasing, white text that stays from page to page gets up to 4 % darker, also until then.
 - Neighbouring grays are not evenly spaced: in a 300 px gradient one step out of sixteen comes out about 1.5 % of paper
   white the wrong way round (measured).
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
