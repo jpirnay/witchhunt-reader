@@ -89,7 +89,13 @@ static_assert(BoardConfig::XTEINK_X3.display.sclk == BoardConfig::XTEINK_X4.disp
 // panel still shows a frame it knows (the reader, the first open's Indexing popup), and armSettleFor() whether a
 // refresh is the first since begin().
 static std::atomic<uint32_t> panelSeq{0};
-static unsigned long nextPanelSeq() { return ++panelSeq; }
+// Also where a refresh that never got onto the glass shows up in the log: only its driver knows, and nothing asks
+// again until the next one. The driver has tried twice by then and cleans up by itself.
+static unsigned long nextPanelSeq(const EInkDisplay& panel) {
+  const unsigned long seq = ++panelSeq;
+  if (!panel.displayCommitted()) LOG_ERR("DISP", "#%lu: the refresh before did not reach the panel", seq);
+  return seq;
+}
 
 HalDisplay::HalDisplay()
     : einkDisplay(BoardConfig::ACTIVE.display.sclk, BoardConfig::ACTIVE.display.mosi, BoardConfig::ACTIVE.display.cs,
@@ -326,7 +332,7 @@ void HalDisplay::displayBuffer(HalDisplay::RefreshMode mode, bool turnOffScreen)
   }
   const char* const modeName =
       mode == RefreshMode::FAST_REFRESH ? "FAST" : (mode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL");
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
 
   // The X4 differential keeps its previous-frame baseline in the host-managed secondary buffer,
   // so a FAST requested without one is promoted to HALF inside the driver
@@ -364,7 +370,7 @@ void HalDisplay::refreshDisplay(HalDisplay::RefreshMode mode, bool turnOffScreen
 
   const unsigned long refreshStart = millis();
   einkDisplay.refreshDisplay(convertRefreshMode(mode), turnOffScreen);
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
   LOG_DBG("DISP", "#%lu refreshDisplay mode=%s took %lu ms", seq,
           mode == RefreshMode::FAST_REFRESH ? "FAST" : (mode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"),
           millis() - refreshStart);
@@ -684,7 +690,7 @@ void HalDisplay::triggerDisplay(RefreshMode mode, bool turnOffScreen) {
   lastRefreshMode = mode;
   lastDisplayModeByte = refreshModeToByte(mode);
 
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
   LOG_DBG("DISP", "#%lu triggerDisplay mode=%s", seq,
           mode == RefreshMode::FAST_REFRESH ? "FAST" : (mode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"));
   armRequestedSync();
@@ -709,7 +715,7 @@ void HalDisplay::triggerDisplayAsync(RefreshMode mode, bool turnOffScreen) {
   lastRefreshMode = mode;
   lastDisplayModeByte = refreshModeToByte(mode);
 
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
   LOG_DBG("DISP", "#%lu triggerDisplayAsync mode=%s", seq,
           mode == RefreshMode::FAST_REFRESH ? "FAST" : (mode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"));
   armRequestedSync();
@@ -801,7 +807,7 @@ void HalDisplay::displayOnePassFrame(const RefreshMode refreshMode, const bool t
   HalSpiBus::Lock spiLock;
   lastRefreshMode = refreshMode;
   lastDisplayModeByte = refreshModeToByte(refreshMode);
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
   LOG_DBG(
       "DISP", "#%lu displayOnePassFrame mode=%s", seq,
       refreshMode == RefreshMode::FAST_REFRESH ? "FAST" : (refreshMode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"));
@@ -811,7 +817,7 @@ void HalDisplay::displayOnePassFrame(const RefreshMode refreshMode, const bool t
 
 bool HalDisplay::displayLabFrame(const uint8_t* bw, const uint8_t* red, const uint8_t* lut) {
   HalSpiBus::Lock spiLock;
-  nextPanelSeq();
+  nextPanelSeq(einkDisplay);
   return einkDisplay.displayLabFrame(bw, red, lut);
 }
 
@@ -843,7 +849,7 @@ bool HalDisplay::beginAbsoluteGrayPass(const RefreshMode fallback, const bool tu
                                         turnOffScreen)) {
     return false;
   }
-  nextPanelSeq();
+  nextPanelSeq(einkDisplay);
   lastRefreshMode = fallback;
   lastDisplayModeByte = refreshModeToByte(fallback);
   return true;
@@ -853,7 +859,7 @@ void HalDisplay::triggerGrayscaleFrame(const RefreshMode refreshMode, const bool
   HalSpiBus::Lock spiLock;
   lastRefreshMode = refreshMode;
   lastDisplayModeByte = refreshModeToByte(refreshMode);
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
   LOG_DBG(
       "DISP", "#%lu triggerGrayscaleFrame mode=%s", seq,
       refreshMode == RefreshMode::FAST_REFRESH ? "FAST" : (refreshMode == RefreshMode::HALF_REFRESH ? "HALF" : "FULL"));
@@ -862,7 +868,7 @@ void HalDisplay::triggerGrayscaleFrame(const RefreshMode refreshMode, const bool
 
 void HalDisplay::displayGrayscaleFrame(const RefreshMode refreshMode, const bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
-  nextPanelSeq();
+  nextPanelSeq(einkDisplay);
   einkDisplay.displayGrayscaleFrame(convertRefreshMode(refreshMode), turnOffScreen);
   // Record it like every other display path does. Without this the reader's page
   // summary reports whatever mode the last B/W push used — which on a device log
@@ -881,7 +887,7 @@ uint8_t* HalDisplay::borrowGray8Canvas(uint16_t* stride) {
 
 bool HalDisplay::displayGray8Canvas(RefreshMode refreshMode, bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
   LOG_DBG("DISP", "#%lu displayGray8Canvas levels=%u", seq, static_cast<unsigned>(einkDisplay.grayLevels()));
   if (!einkDisplay.displayGray8Canvas(convertRefreshMode(refreshMode), turnOffScreen)) return false;
   // Record it like every other display path: the driver substitutes a clean-bank
@@ -953,7 +959,7 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
   if (BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd) {
     einkDisplay.syncWriteBufferFromActive();
   }
-  nextPanelSeq();
+  nextPanelSeq(einkDisplay);
   einkDisplay.displayGrayBuffer(turnOffScreen);
 }
 
@@ -963,13 +969,13 @@ bool HalDisplay::displayGrayBufferAsync(bool turnOffScreen) {
     return false;
   }
   HalSpiBus::Lock spiLock;
-  nextPanelSeq();
+  nextPanelSeq(einkDisplay);
   return einkDisplay.displayGrayBufferAsync(turnOffScreen);
 }
 
 void HalDisplay::displayWindow(uint16_t x, uint16_t y, uint16_t w, uint16_t h, bool turnOffScreen) {
   HalSpiBus::Lock spiLock;
-  [[maybe_unused]] const unsigned long seq = nextPanelSeq();
+  [[maybe_unused]] const unsigned long seq = nextPanelSeq(einkDisplay);
   LOG_DBG("DISP", "#%lu displayWindow x=%u y=%u w=%u h=%u", seq, x, y, w, h);
   einkDisplay.displayWindow(x, y, w, h, turnOffScreen);
 }
