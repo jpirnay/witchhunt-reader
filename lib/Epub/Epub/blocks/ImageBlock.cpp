@@ -175,12 +175,15 @@ std::string sizedPath(const std::string& imagePath, const int width, const int h
   return withSuffix(imagePath, suffix);
 }
 
-// BW-plane cache: 1-bit Atkinson, only values 0/3, for AA-off rendering.
+// BW-plane cache: 1-bit Atkinson, only values 0/3, one for each use the reader has for it (OneBitRule): the base under
+// the gray passes, and all of the picture under Images: Black & White. A GIF's base has a name of its own: up to 2.60
+// its .1bit.pxc held the 4-level dither, whose grays the B/W pass draws black.
 // Deliberately NOT keyed by the tone filter: tone mapping is applied only to the
 // grayscale variant (see ImageBlock::render), so these pixels are identical whatever
 // the filter is set to. Keying them too would fork every BW cache on SD for nothing.
-std::string getBwCachePath(const std::string& imagePath, const int width, const int height) {
-  return sizedPath(imagePath, width, height, ".1bit.pxc");
+std::string getBwCachePath(const std::string& imagePath, const int width, const int height, const OneBitRule rule) {
+  if (rule == OneBitRule::BlackAndWhite) return sizedPath(imagePath, width, height, ".bw.pxc");
+  return sizedPath(imagePath, width, height, FsHelpers::hasGifExtension(imagePath) ? ".mono.pxc" : ".1bit.pxc");
 }
 
 // Grayscale cache: 4-level Bayer (0–3), replayed in GRAYSCALE_LSB/MSB passes when AA is on.
@@ -327,7 +330,7 @@ bool ImageBlock::isLargeImage() const {
   return largeImageCached_ != 0;
 }
 
-std::string ImageBlock::bwCachePath() const { return getBwCachePath(imagePath, width, height); }
+std::string ImageBlock::bwCachePath() const { return getBwCachePath(imagePath, width, height, oneBitRule_); }
 
 std::string ImageBlock::grayscaleCachePath() const { return getGrayscaleCachePath(imagePath, width, height); }
 
@@ -447,6 +450,7 @@ void blitGray8Rows(GfxRenderer& renderer, uint8_t* canvas, const uint16_t stride
 }  // namespace
 
 ImageBlock::GrayVariant ImageBlock::grayVariant_ = ImageBlock::GrayVariant::Bayer;
+OneBitRule ImageBlock::oneBitRule_ = OneBitRule::UnderGrays;
 
 bool ImageBlock::hasGray8Cache() const { return Storage.exists(getGray8CachePath(imagePath, width, height).c_str()); }
 
@@ -740,7 +744,7 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   config.useGrayscale = true;
   config.useDithering = true;
   config.monochromeOutput = monochromeOutput;
-  config.baseUnderGrays = true;
+  config.oneBitRule = oneBitRule_;
   config.performanceMode = false;
   config.useExactDimensions = true;
   config.cachePath = cachePath;
@@ -758,7 +762,7 @@ void ImageBlock::renderUpright(GfxRenderer& renderer, const int x, const int y, 
   //
   // Leaving both variants untoned is also what keeps them interchangeable inputs: they now
   // differ only in ditherer (1-bit Atkinson vs 4-level Bayer) over an identical grey stream, and
-  // the 1-bit one takes the other's blacks and whites (baseUnderGrays).
+  // the 1-bit one takes the other's blacks and whites (OneBitRule).
 
   // A slice of a picture split over pages (makeCrop): the decoders know nothing of srcYOffset_ and draw the whole
   // picture from (x, y), its top rows in the slice's place and the rest over whatever follows it on the page. Reached

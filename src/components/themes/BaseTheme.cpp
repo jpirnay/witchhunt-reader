@@ -19,6 +19,7 @@
 #include "SerialTestApi.h"
 #include "UiFontScale.h"
 #include "components/BookProgressPresentation.h"
+#include "components/StatusBarProgressText.h"
 #include "components/UITheme.h"
 #include "components/themes/ButtonHintLayout.h"
 #include "components/themes/CardTextFit.h"
@@ -1263,9 +1264,6 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
                               const std::string& printedPageLabel, const bool fillMargin,
                               const bool pageCountApproximate, const SyncIndicator syncIndicator, const bool lowMemory,
                               const bool fillFromRight) const {
-  // While a section is still being laid out the total page count is a byte-based estimate, shown
-  // with a leading "~" so the reader knows it will firm up as the chapter finishes building.
-  const char* pageCountPrefix = pageCountApproximate ? "~" : "";
   auto metrics = UITheme::getInstance().getMetrics();
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
@@ -1296,7 +1294,17 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
   drawEdgeProgressBar(SETTINGS.statusBarUpperProgressBar, SETTINGS.statusBarUpperProgressBarThickness, true);
   drawEdgeProgressBar(SETTINGS.statusBarLowerProgressBar, SETTINGS.statusBarLowerProgressBarThickness, false);
 
-  const bool hasProgressText = SETTINGS.statusBarBookProgressPercentage || SETTINGS.statusBarChapterPageCount;
+  // Right-aligned device page counter / progress percentage.
+  StatusBarProgressText::Parts progressParts;
+  progressParts.counter = SETTINGS.statusBarChapterPageCount;
+  progressParts.percentage = SETTINGS.statusBarBookProgressPercentage;
+  progressParts.page = currentPage;
+  progressParts.pageCount = pageCount;
+  progressParts.approximate = pageCountApproximate;
+  progressParts.percent = bookProgress.percentHalfEven();  // a half to the even neighbour, as printf's "%.0f" rounds
+  char progressStr[32];
+  StatusBarProgressText::format(progressStr, sizeof(progressStr), progressParts);
+  const bool hasProgressText = progressStr[0] != '\0';
   const bool hasStatusItems = hasProgressText || SETTINGS.statusBarBattery || !title.empty() ||
                               SETTINGS.statusBarTitle != CrossPointSettings::STATUS_BAR_TITLE::HIDE_TITLE ||
                               (SETTINGS.useClock && SETTINGS.statusBarClock) || !printedPageLabel.empty() ||
@@ -1337,21 +1345,8 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const ProgressPpb bookProgr
   const bool clockOnRight =
       SETTINGS.statusBarClockPosition == CrossPointSettings::STATUS_BAR_CLOCK_POSITION::STATUS_BAR_CLOCK_RIGHT;
 
-  // Right-aligned device page counter / progress percentage. The printed-page label, if any,
-  // is drawn to the LEFT of this counter as a parenthesised hint — the device counter on the
-  // right always reflects spine pagination.
-  char progressStr[32] = "";
-  if (hasProgressText) {
-    // The percent rounds as printf's "%.0f" rounded the float it was: a half to the even neighbour.
-    if (SETTINGS.statusBarBookProgressPercentage && SETTINGS.statusBarChapterPageCount) {
-      snprintf(progressStr, sizeof(progressStr), "%d/%s%d  %d%%", currentPage, pageCountPrefix, pageCount,
-               bookProgress.percentHalfEven());
-    } else if (SETTINGS.statusBarBookProgressPercentage) {
-      snprintf(progressStr, sizeof(progressStr), "%d%%", bookProgress.percentHalfEven());
-    } else {
-      snprintf(progressStr, sizeof(progressStr), "%d/%s%d", currentPage, pageCountPrefix, pageCount);
-    }
-  }
+  // The printed-page label, if any, is drawn to the LEFT of the progress text as a parenthesised hint — the device
+  // counter on the right always reflects spine pagination.
   const int progressStrWidth = hasProgressText ? renderer.getTextWidth(SMALL_FONT_ID, progressStr) : 0;
 
   // Draw Battery

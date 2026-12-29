@@ -223,6 +223,8 @@ void prepareOneBitDitherRow(JpegContext& ctx, int dstY) {
   }
 }
 
+OneBitRule oneBitRule(const JpegContext& ctx) { return ctx.config ? ctx.config->oneBitRule : OneBitRule::Itself; }
+
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
 void prepareDitherRow(JpegContext& ctx, int dstY) {
   if (!ctx.config || !ctx.config->useDithering) return;
@@ -248,7 +250,7 @@ uint8_t ditherGray(JpegContext& ctx, uint8_t gray, int localX, int outX, int out
   // this function — see flushDitherBand and emitGrayBlock's sinkPixel.
   if (ctx.config) gray = adaptive_tone::apply(ctx.config->adaptiveTone, gray);
   if (ctx.atkinson1BitDitherer) {
-    return dither1Bit(*ctx.atkinson1BitDitherer, ctx.config && ctx.config->baseUnderGrays, gray, localX, outX, outY);
+    return dither1Bit(*ctx.atkinson1BitDitherer, oneBitRule(ctx), gray, localX, outX, outY);
   }
   // A B/W decode without the band Atkinson needs (or its rows): still two levels, never the 4-level Bayer below,
   // whose levels 1 and 2 the B/W plane draws black.
@@ -282,7 +284,7 @@ uint8_t ditherGray(JpegContext& ctx, uint8_t gray, int localX, int outX, int out
   // See the extension-enabled variant above: one tone-mapping seam for both emit paths.
   if (ctx.config) gray = adaptive_tone::apply(ctx.config->adaptiveTone, gray);
   if (ctx.atkinson1BitDitherer) {
-    return dither1Bit(*ctx.atkinson1BitDitherer, ctx.config && ctx.config->baseUnderGrays, gray, localX, outX, outY);
+    return dither1Bit(*ctx.atkinson1BitDitherer, oneBitRule(ctx), gray, localX, outX, outY);
   }
   // A B/W decode without the band Atkinson needs (or its rows): still two levels, never the 4-level Bayer below,
   // whose levels 1 and 2 the B/W plane draws black.
@@ -359,9 +361,9 @@ void flushDitherBand(JpegContext& ctx) {
       if (companion) {
         // Same tone step ditherGray applies, so both variants dither one grey stream.
         const uint8_t gray = adaptive_tone::apply(ctx.config->adaptiveTone, rowBuf[dstX]);
-        const uint8_t value = companion->atkinson1Bit ? dither1Bit(*companion->atkinson1Bit, ctx.config->baseUnderGrays,
-                                                                   gray, dstX, outX, outY)
-                                                      : applyBayerDither4Level(gray, outX, outY);
+        const uint8_t value = companion->atkinson1Bit
+                                  ? dither1Bit(*companion->atkinson1Bit, oneBitRule(ctx), gray, dstX, outX, outY)
+                                  : applyBayerDither4Level(gray, outX, outY);
         companionWriter.writePixel(outX, value);
       }
     }
@@ -1256,8 +1258,8 @@ namespace park {
 // "JPK2": TJpgDec decodes a one-component frame one block per MCU (tjpgd.c, jd_prepare). A grayscale 0x22 decode
 // parked before that holds rows with their blocks out of place and, for an odd block width, an entropy position
 // the new row size does not reach: it starts over. "JPK3": the reader's 1-bit rendition takes its blacks and whites
-// from the 4-level one (RenderConfig::baseUnderGrays); a decode parked before that would go on in the other dither half
-// way down the picture.
+// from the 4-level one (OneBitRule::UnderGrays); a decode parked before that would go on in the other dither half
+// way down the picture. The rule has its byte in the header since (0 before: such a decode starts over).
 constexpr uint32_t MAGIC = 0x334B504A;
 enum Kind : uint8_t { KIND_PROGRESSIVE = 1, KIND_BASELINE = 2 };
 enum Flag : uint16_t {
@@ -1280,7 +1282,8 @@ struct Header {
   uint8_t kind, scale;
   uint16_t flags;
   uint8_t ditherMode;
-  uint8_t reserved[3];
+  uint8_t oneBitRule;  // RenderConfig::oneBitRule
+  uint8_t reserved[2];
   int32_t finalRows;   // rows already in the parked caches
   uint32_t sinkBytes;  // pipeline state after the header; the decoder's own follows it
 };
@@ -1288,7 +1291,7 @@ struct Header {
 bool sameDecode(const Header& a, const Header& b) {
   return a.magic == b.magic && a.imageBytes == b.imageBytes && a.srcWidth == b.srcWidth && a.srcHeight == b.srcHeight &&
          a.dstWidth == b.dstWidth && a.dstHeight == b.dstHeight && a.x == b.x && a.y == b.y && a.kind == b.kind &&
-         a.scale == b.scale && a.flags == b.flags && a.ditherMode == b.ditherMode;
+         a.scale == b.scale && a.flags == b.flags && a.ditherMode == b.ditherMode && a.oneBitRule == b.oneBitRule;
 }
 
 // TJpgDec between two MCU rows: what jd_prepare() cannot rebuild from the headers.
@@ -1343,6 +1346,7 @@ Header describe(const JpegContext& ctx, const RenderConfig& config, const uint32
       (ctx.companion ? F_COMPANION : 0) | (ctx.companion && ctx.companion->atkinson1Bit ? F_COMPANION_ATKINSON : 0) |
       (coarse ? F_COARSE : 0) | (ctx.ditherBand ? F_DITHER_BAND : 0));
   h.ditherMode = static_cast<uint8_t>(ctx.effectiveDitherMode);
+  h.oneBitRule = static_cast<uint8_t>(config.oneBitRule);
   return h;
 }
 

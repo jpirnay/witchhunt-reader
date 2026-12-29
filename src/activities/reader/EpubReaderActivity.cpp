@@ -911,6 +911,7 @@ void EpubReaderActivity::onExit() {
   ImageBlock::setDecodeFailures(nullptr);
   imageDecodeFailures_.clear();
   if constexpr (HalDisplay::kMayLendGray8Canvas) ImageBlock::setGrayVariant(ImageBlock::GrayVariant::Bayer);
+  ImageBlock::setOneBitRule(OneBitRule::UnderGrays);
 
   // Leave the panel a clean baseline for whatever screen comes next.
   //
@@ -3096,7 +3097,7 @@ ImageMemoryLadder::Action EpubReaderActivity::warmImagesClimbingLadder(const Pag
                 static_cast<unsigned long>(coarse.bytes));
       }
       page.warmImageCaches(renderer, xOffset, yOffset, forceLoad, /*monochromeOutput=*/true, warmGrayscale,
-                           /*redecodeCoarse=*/finer);
+                           /*redecodeCoarse=*/finer, /*stopForInput=*/!drawsPage);
     }
     // The set comes back at once, while the decode's buffers are just freed and the heap least broken up. What the
     // light step freed, the next prewarm and the next miss make again.
@@ -4547,6 +4548,15 @@ bool EpubReaderActivity::getEffectiveBionicReading() const { return settings_.va
 
 uint8_t EpubReaderActivity::imageRenderingSetting() const {
   return static_cast<uint8_t>(settings_.value(Field::ImageRendering));
+}
+
+// Here, at the top of every render, because the Images setting changes in several places (the book's menu, a profile,
+// the global setting) and each of them draws the page again. Under the render lock, as every decode is.
+void EpubReaderActivity::takeOneBitRule() {
+  const OneBitRule rule = ReaderImageMode::oneBitRule(imageRenderingSetting());
+  if (rule == ImageBlock::oneBitRule()) return;
+  ImageBlock::setOneBitRule(rule);
+  imageWarmCleanSpine_ = -1;  // the image lane found this window's pictures cached under the other rule
 }
 
 uint8_t EpubReaderActivity::getEffectiveImageRendering() const {
@@ -7176,6 +7186,8 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     return;
   }
 
+  takeOneBitRule();
+
   // A Dark Mode change since the last pass (ActivityManager::applyOutputPolarity() sets it just before this one) owes
   // the page under the live bars or the footnote sheet, and the overlay over it. A pass with no page due paints only
   // the overlay, and only when its input marked it stale, so Toggle Dark Mode with either open changed nothing on the
@@ -9096,45 +9108,12 @@ int EpubReaderActivity::shownPageCount() const {
   return section->hasActiveBuild() ? section->estimatedTotalPages() : section->pageCount;
 }
 
-EpubReaderActivity::ChapterBounds EpubReaderActivity::resolveChapterBounds(const int toc) const {
-  ChapterBounds bounds;
-  bounds.toc = toc;
-  bounds.first = bounds.last = currentSpineIndex;
-  // Without a TOC that names at least a quarter of the files there is no chapter list to group
-  // them by (and getTocIndexForSpineIndex may already be answering one chapter per file).
-  if (toc < 0 || !epub->hasReliableToc()) return bounds;
-  const auto entry = epub->getTocItem(toc);
-  const int first = entry.spineIndex;
-  // An anchored entry starts mid-file, and a file holding several entries shares its pages between
-  // them. Both are the per-page TOC lookup's business (Section::getTocIndexForPage), not a run of
-  // whole files, so the counter stays per spine there.
-  if (first < 0 || first > currentSpineIndex || !entry.anchor.empty()) return bounds;
-  // The entry is the file's first for the file itself and its last for one that goes on with it: asked both ways, so
-  // that the two count alike.
-  if (toc + 1 < epub->getTocItemsCount() && epub->getTocItem(toc + 1).spineIndex == first) return bounds;
-  if (toc > 0 && epub->getTocItem(toc - 1).spineIndex == first) return bounds;
-
-  // A file with no TOC entry of its own inherits the one before it (BookMetadataCache), so the
-  // chapter is the file the entry points at plus the run of inheritors after it. Walking forward by
-  // spine rather than to the next TOC entry's spine also survives a TOC out of reading order.
-  const int spineCount = epub->getSpineItemsCount();
-  int last = currentSpineIndex;
-  while (last + 1 < spineCount && epub->getTocIndexForSpineIndex(last + 1) == toc) {
-    ++last;
-    if (last - first + 1 > MAX_CHAPTER_SPAN_FILES) return bounds;
-  }
-  if (last - first + 1 > MAX_CHAPTER_SPAN_FILES) return bounds;
-  bounds.first = first;
-  bounds.last = last;
-  return bounds;
-}
-
 void EpubReaderActivity::refreshChapterSpan() const {
   chapterSpanSpine_ = currentSpineIndex;
   chapterSpan_ = {};
   const int toc = epub->getTocIndexForSpineIndex(currentSpineIndex);
   if (toc != chapterBounds_.toc) {
-    chapterBounds_ = resolveChapterBounds(toc);
+    chapterBounds_ = ChapterBounds::of(*epub, toc, currentSpineIndex);
   }
   const int first = chapterBounds_.first;
   const int last = chapterBounds_.last;

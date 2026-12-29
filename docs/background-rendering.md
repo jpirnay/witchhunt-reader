@@ -155,8 +155,9 @@ Renders the *next* logical page into the inactive framebuffer so a forward turn 
   plus half again the most a pass cost in the book (13 KB until one is measured), and while the page
   drawn last drew TrueType glyphs the store did not hold yet, at least the most a pass with such
   misses cost; an image page only once **every image replays from
-  its pixel cache**: `.1bit.pxc` always, plus `.bayer.pxc` wherever AA replays it (AA on and the
-  secondary buffer resident, the image lane's `warmGrayscale` rule). The image lane has usually
+  its pixel cache**: `.1bit.pxc` always (`.bw.pxc` under Images: Black & White), plus `.bayer.pxc`
+  wherever AA replays it (AA on and the secondary buffer resident, the image lane's `warmGrayscale`
+  rule). The image lane has usually
   written them pages ahead. The pass never decodes — that is seconds, unabortable, under the render
   lock. Image pages are not pre-rendered on a single-push panel (`supportsGrayFrame()`, T5S3): its
   capture rides the glyph blit and records no image greys. A refusal logs `PreRender skipped: ...`
@@ -212,6 +213,11 @@ before B; one page per tick.
   and no gesture in flight; `IMAGE_LANE_SETTLE_MS` (300 ms) since the last turn, the last page on
   screen, or the last preempted decode. The scheduler already runs nothing while the deferred AA is
   owed.
+- **A key during it:** the lane holds the render lock for the whole page, so a key waits until it ends. The JPEG and
+  GIF decoders ask for one as they go and stop midway; the PNG decoder does not. The lane also asks before each decode
+  (`Page::warmImageCaches()`, `stopForInput`), so a key waits for one PNG at most, not for the page's. What is left is
+  decoded after the next settle. A page being drawn decodes all its pictures: the draw would decode what is missing, on
+  the heap.
 - **Before B** (`LaneBeforeBuild.h`): the lane reports what it found (`LaneBeforeBuild::Window`), and
   B borrows the buffer only when the lane has looked at the window for the page on screen and found
   nothing to decode (`Clean`), or cannot run at all (`Closed`). While the lane waits for its settle

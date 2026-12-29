@@ -2,9 +2,10 @@
 
 #include <ImageScale.h>
 
+#include <algorithm>
 #include <cstdint>
 
-// Where SleepActivity puts a custom sleep BMP and how much of it is cut off, free of Arduino so the
+// Where SleepActivity puts a custom sleep picture and how much of a BMP is cut off, free of Arduino so the
 // host can test it (test/sleep_image_placement). GfxRenderer::drawBitmap() draws the result: it scales
 // an image down to fit the bounds, never up.
 namespace SleepImagePlacement {
@@ -58,6 +59,27 @@ inline Placement place(const int imageWidth, const int imageHeight, const int pa
     p.x = roundedQuotient(pageWidth * imageH - pageHeight * imageW, 2 * imageH);
   }
   return p;
+}
+
+// A PNG in a BMP's place, with the size its decoder draws it at (PngToFramebufferConverter), which the rows saved of
+// it have too. Always the whole picture: the decoder cuts nothing off.
+struct Box {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+};
+
+inline Box fitted(const int imageWidth, const int imageHeight, const int pageWidth, const int pageHeight) {
+  const ImageScale scale =
+      ImageScale::smaller(ImageScale::fit(imageWidth, imageHeight, pageWidth, pageHeight), ImageScale());
+  const Placement at = place(imageWidth, imageHeight, pageWidth, pageHeight, /*crop=*/false);
+  Box box;
+  box.x = at.x;
+  box.y = at.y;
+  box.width = std::max(1, scale.apply(imageWidth));
+  box.height = std::max(1, scale.apply(imageHeight));
+  return box;
 }
 
 }  // namespace SleepImagePlacement

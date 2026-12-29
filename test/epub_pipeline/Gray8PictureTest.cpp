@@ -155,11 +155,11 @@ struct Gray8PictureFixture : testing::Test {
     fillFrameBuffer(0xFF);
   }
 
-  // A file the picture's 1-bit cache is said to be (renderGray8 asks only whether there is one).
-  void fakePixelCache(const fs::path& imagePath) const {
-    fs::path cache = imagePath;
-    cache.replace_extension(".1bit.pxc");
-    writeFile(cache, {0x00});
+  // A file the picture's 1-bit cache is said to be (renderGray8 asks only whether there is one, and does nothing
+  // without).
+  static void fakePixelCache(const ImageBlock& image) {
+    writeFile(image.bwCachePath(), {0x00});
+    ASSERT_TRUE(image.hasPixelCache());
   }
 };
 
@@ -369,11 +369,11 @@ TEST_F(Gray8PictureFixture, ASplitPictureKeepsItsOwnSlice) {
 // A GIF has no gray decode: it keeps its dither, and gets no gray cache.
 TEST_F(Gray8PictureFixture, AGifKeepsItsDither) {
   const fs::path gif = work / "pic.gif";
-  std::vector<uint8_t> bytes = {'G', 'I', 'F', '8', '9', 'a'};
-  bytes.resize(64, 0);
-  writeFile(gif, bytes);
-  fakePixelCache(gif);
+  // One pixel, black: its decoder draws it and says so, and has put no gray anywhere.
+  writeFile(gif, {'G',  'I',  'F', '8', '9', 'a', 1, 0, 1, 0, 0x80, 0, 0, 0,    0, 0, 0xFF, 0xFF,
+                  0xFF, 0x2C, 0,   0,   0,   0,   1, 0, 1, 0, 0,    2, 2, 0x44, 1, 0, 0x3B});
   ImageBlock image(gif.string(), 40, 30);
+  fakePixelCache(image);
   EXPECT_FALSE(image.renderGray8(renderer, 10, 20, canvas.data(), kStride));
   EXPECT_TRUE(untouched());
   EXPECT_FALSE(image.hasGray8Cache());
@@ -385,8 +385,8 @@ TEST_F(Gray8PictureFixture, AFailedDecodeLeavesTheCanvasAlone) {
   bytes.resize(bytes.size() * 2 / 3);  // cut inside the scan
   const fs::path cut = work / "cut.jpg";
   writeFile(cut, bytes);
-  fakePixelCache(cut);
   ImageBlock image(cut.string(), 300, 16);
+  fakePixelCache(image);
   EXPECT_FALSE(image.renderGray8(renderer, 10, 20, canvas.data(), kStride));
   EXPECT_TRUE(untouched());
   EXPECT_FALSE(image.hasGray8Cache());
