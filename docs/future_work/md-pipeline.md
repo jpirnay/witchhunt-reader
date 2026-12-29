@@ -147,7 +147,8 @@ Normal for Markdown then, rare in an EPUB today (anchors in one table). The firs
   that share one, and then "the last entry on the page" is any of them. It sorts by page, then TOC index.
 - **The status bar's chapter and the chapter list's selected row** (`chapterTitle`, `SELECT_CHAPTER`) name the last
   heading begun on or before the page (decision 8). Choosing a row goes to its heading's page.
-- **The chapter's page counter** stays per spine for an anchored entry (`resolveChapterBounds`). Unchanged.
+- **The chapter's page counter** stays per spine in an item with several entries. A heading that is its item's only one
+  counts that item and those that go on with it (`ChapterBounds`, #1463).
 - **`getPageRangeForTocIndex`** has no caller outside `Section`.
 
 A README of ten headings on two pages, one spine: page 1 names the fifth heading, page 2 the tenth. Next goes from

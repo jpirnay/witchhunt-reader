@@ -9091,45 +9091,12 @@ int EpubReaderActivity::shownPageCount() const {
   return section->hasActiveBuild() ? section->estimatedTotalPages() : section->pageCount;
 }
 
-EpubReaderActivity::ChapterBounds EpubReaderActivity::resolveChapterBounds(const int toc) const {
-  ChapterBounds bounds;
-  bounds.toc = toc;
-  bounds.first = bounds.last = currentSpineIndex;
-  // Without a TOC that names at least a quarter of the files there is no chapter list to group
-  // them by (and getTocIndexForSpineIndex may already be answering one chapter per file).
-  if (toc < 0 || !epub->hasReliableToc()) return bounds;
-  const auto entry = epub->getTocItem(toc);
-  const int first = entry.spineIndex;
-  // An anchored entry starts mid-file, and a file holding several entries shares its pages between
-  // them. Both are the per-page TOC lookup's business (Section::getTocIndexForPage), not a run of
-  // whole files, so the counter stays per spine there.
-  if (first < 0 || first > currentSpineIndex || !entry.anchor.empty()) return bounds;
-  // The entry is the file's first for the file itself and its last for one that goes on with it: asked both ways, so
-  // that the two count alike.
-  if (toc + 1 < epub->getTocItemsCount() && epub->getTocItem(toc + 1).spineIndex == first) return bounds;
-  if (toc > 0 && epub->getTocItem(toc - 1).spineIndex == first) return bounds;
-
-  // A file with no TOC entry of its own inherits the one before it (BookMetadataCache), so the
-  // chapter is the file the entry points at plus the run of inheritors after it. Walking forward by
-  // spine rather than to the next TOC entry's spine also survives a TOC out of reading order.
-  const int spineCount = epub->getSpineItemsCount();
-  int last = currentSpineIndex;
-  while (last + 1 < spineCount && epub->getTocIndexForSpineIndex(last + 1) == toc) {
-    ++last;
-    if (last - first + 1 > MAX_CHAPTER_SPAN_FILES) return bounds;
-  }
-  if (last - first + 1 > MAX_CHAPTER_SPAN_FILES) return bounds;
-  bounds.first = first;
-  bounds.last = last;
-  return bounds;
-}
-
 void EpubReaderActivity::refreshChapterSpan() const {
   chapterSpanSpine_ = currentSpineIndex;
   chapterSpan_ = {};
   const int toc = epub->getTocIndexForSpineIndex(currentSpineIndex);
   if (toc != chapterBounds_.toc) {
-    chapterBounds_ = resolveChapterBounds(toc);
+    chapterBounds_ = ChapterBounds::of(*epub, toc, currentSpineIndex);
   }
   const int first = chapterBounds_.first;
   const int last = chapterBounds_.last;
