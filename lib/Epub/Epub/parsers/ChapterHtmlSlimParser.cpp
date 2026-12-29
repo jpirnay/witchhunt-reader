@@ -992,6 +992,23 @@ void ChapterHtmlSlimParser::pushBlockStyleEntry(const CssStyle& cssStyle, const 
   (void)pushOrStop(inlineStyleStack, entry, "the inline style stack");
 }
 
+void ChapterHtmlSlimParser::pushCellStyleEntry(const CssStyle& cssStyle, const bool boldByItself) {
+  StyleStackEntry entry;
+  entry.depth = depth;
+  entry.hasBold = cssStyle.hasFontWeight() || (boldByItself && !cssStyle.inheritsFontWeight());
+  entry.bold = cssStyle.hasFontWeight() ? cssStyle.fontWeight == CssFontWeight::Bold : entry.hasBold;
+  entry.hasItalic = cssStyle.hasFontStyle();
+  entry.italic = entry.hasItalic && cssStyle.fontStyle == CssFontStyle::Italic;
+  if (!entry.hasBold && !entry.hasItalic) return;
+  if (pushOrStop(inlineStyleStack, entry, "the inline style stack")) updateEffectiveInlineStyle();
+}
+
+void ChapterHtmlSlimParser::popStyleEntry() {
+  if (inlineStyleStack.empty() || inlineStyleStack.back().depth != depth) return;
+  inlineStyleStack.pop_back();
+  updateEffectiveInlineStyle();
+}
+
 bool ChapterHtmlSlimParser::applyCssFontFamilyToEntry(StyleStackEntry& entry, const CssStyle& cssStyle) const {
   if (!fontFamilies_ || !cssStyle.defined.fontFamily) return false;
   entry.hasFontFamily = true;
@@ -3881,10 +3898,8 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   // For a style that makes its table's columns wrong where the tags alone told their widths (measureTable): too narrow
   // for a bold word, too wide for a hidden one. A mark for every table measured so would have the reader lay out each
   // such chapter twice.
-  const auto noteUnmeasuredStyle = [self, name] {
-    if (self->currentTable && self->currentTable->measuredByTags && TableColumnReader::looksUp(name)) {
-      self->tableRowDegradedAny_ = true;
-    }
+  const auto noteUnmeasuredStyle = [self] {
+    if (self->currentTable && self->currentTable->measuredByTags) self->tableRowDegradedAny_ = true;
   };
   if (self->cssParser) {
     cssStyle = self->elementStyle(name, classAttr, idAttr, styleAttr, self->depth);
@@ -4133,6 +4148,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     t.pendingRowBytes = 0;
     t.rowDegraded = false;
     t.rowOverflowed = false;
+    self->pushCellStyleEntry(cssStyle, /*boldByItself=*/false);
     self->depth += 1;
     return;
   }
@@ -4219,6 +4235,7 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
     }
     self->currentTableCell = &row.cells.back();
     self->cellTextStart_ = self->visibleTextOffset_;
+    self->pushCellStyleEntry(cssStyle, isHeader);
     self->depth += 1;
     return;
   }
@@ -4229,7 +4246,9 @@ void ChapterHtmlSlimParser::startElement(void* userData, const char* name, const
   if (self->currentTable && self->currentTable->depth > 1 &&
       (strcmp(name, "td") == 0 || strcmp(name, "th") == 0 || strcmp(name, "caption") == 0)) {
     if (self->partWordBufferIndex > 0 && !self->flushPartWordBuffer()) return;
-    self->openStreamedCell(self->blockDirection(cssStyle), strcmp(name, "th") == 0);
+    const bool isHeader = strcmp(name, "th") == 0;
+    self->openStreamedCell(self->blockDirection(cssStyle), isHeader);
+    self->pushCellStyleEntry(cssStyle, isHeader);
     self->depth += 1;
     return;
   }
@@ -5903,7 +5922,10 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
   if (!leftOut && self->currentTable && self->currentTable->depth == 1 &&
       (strcmp(name, "td") == 0 || strcmp(name, "th") == 0)) {
     if (!self->closeTableCell()) return;
-    if (self->currentTable->degraded || self->currentTable->rowDegraded) return;
+    if (self->currentTable->degraded || self->currentTable->rowDegraded) {
+      self->popStyleEntry();
+      return;
+    }
   }
 
   // A nested table's cell is complete: laid out and freed now, as a degraded outer cell is.
@@ -5961,10 +5983,7 @@ void ChapterHtmlSlimParser::endElementBody(ChapterHtmlSlimParser* self, const ch
 
   // Pop from inline style stack if we pushed an entry at this depth
   // This handles all inline elements: b, i, u, span, etc.
-  if (!self->inlineStyleStack.empty() && self->inlineStyleStack.back().depth == self->depth) {
-    self->inlineStyleStack.pop_back();
-    self->updateEffectiveInlineStyle();
-  }
+  self->popStyleEntry();
 
   if (!self->pendingInlineFootnotePreview.empty()) {
     std::string preview = " (";
@@ -8163,21 +8182,39 @@ bool hasAttribute(const char** atts, const char* name) {
 }
 }  // namespace
 
-CellStyles::Style ChapterHtmlSlimParser::cellStyleBelow(const char* name, const char** atts, const int level) {
+CellStyles::Style ChapterHtmlSlimParser::cellStyleBelow(const char* name, const char** atts, const int level,
+                                                        CellStyleMemo& memo) {
+  const std::string classAttr = attributeOf(atts, "class");
+  const std::string idAttr = attributeOf(atts, "id");
   const std::string inlineStyle = attributeOf(atts, "style");
-  const CssStyle style =
-      elementStyle(name, attributeOf(atts, "class"), attributeOf(atts, "id"), inlineStyle, depth + level);
+  const int at = depth + level;
+  // All that the answer depends on: the tag as it stands, and which of the sheet's rules name what it stands in.
+  StyleMemo::Key key = StyleMemo::keyOf(name, classAttr);
+  const auto add = [&key](const void* data, const size_t size) {
+    key.hash = HashUtils::fnvHash64(static_cast<const char*>(data), size, key.hash);
+    key.length += static_cast<uint32_t>(size);
+  };
+  add(hasAttribute(atts, "hidden") ? "|h|" : "|-|", 3);
+  add(inlineStyle.data(), inlineStyle.size());
+  add("|", 1);
+  if (cssParser->hasIdSelectors()) add(idAttr.data(), idAttr.size());
+  if (cssParser->hasComplexRules()) {
+    const CssParser::Ancestry ancestry = cssAncestry(name, classAttr, idAttr, at);
+    if (static_cast<size_t>(at) < kMaxCssAncestors) cssAncestorMasks_[at] = ancestry.self;
+    add(ancestry.masks, ancestry.depth * sizeof(uint64_t));
+    add(&ancestry.self, sizeof(ancestry.self));
+  }
+  for (const CellStyleMemo::Entry& entry : memo.entries) {
+    if (entry.key == key) return entry.style;
+  }
+  const CssStyle style = elementStyle(name, classAttr, idAttr, inlineStyle, at);
   CellStyles::Style out;
   if (style.defined.fontWeight) out.weight = style.fontWeight;
   out.hidden = isLeftOut(style, hasAttribute(atts, "hidden"));
   out.wordsHidden = hidesWords(style, name) || isZeroHeightSpacerParagraph(name, inlineStyle);
+  memo.entries[memo.next] = {key, out};
+  memo.next = static_cast<uint8_t>((memo.next + 1) % memo.entries.size());
   return out;
-}
-
-void ChapterHtmlSlimParser::cssAncestorBelow(const char* name, const char** atts, const int level) {
-  const int at = depth + level;
-  if (static_cast<size_t>(at) >= kMaxCssAncestors || !cssParser->hasComplexRules()) return;
-  cssAncestorMasks_[at] = cssAncestry(name, attributeOf(atts, "class"), attributeOf(atts, "id"), at).self;
 }
 
 void ChapterHtmlSlimParser::measureTable() {
@@ -8216,12 +8253,10 @@ void ChapterHtmlSlimParser::measureTable() {
     // written over as it does.
     struct Styles final : CellStyles {
       ChapterHtmlSlimParser& parser;
+      CellStyleMemo memo;
       explicit Styles(ChapterHtmlSlimParser& parser) : parser(parser) {}
       Style styleOf(const char* name, const char** atts, const int level) override {
-        return parser.cellStyleBelow(name, atts, level);
-      }
-      void goesInto(const char* name, const char** atts, const int level) override {
-        parser.cssAncestorBelow(name, atts, level);
+        return parser.cellStyleBelow(name, atts, level, memo);
       }
     } styles(*this);
     const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;

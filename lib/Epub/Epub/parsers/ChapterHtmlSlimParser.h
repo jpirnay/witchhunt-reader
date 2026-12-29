@@ -1587,6 +1587,11 @@ class ChapterHtmlSlimParser final : public Print {
   // inherit it and its end tag pops it. Nothing is pushed for a block that sets none.
   // `boldByItself`: the tag is bold without any CSS, as a heading's is; the element's own font-weight goes over it.
   void pushBlockStyleEntry(const CssStyle& cssStyle, bool boldByItself = false);
+  // Of a table's row or cell: the weight and the slant its text is set in, for all that stands in it. Not its face or
+  // its small caps, which the measuring of the columns (TableColumnReader) does not know.
+  void pushCellStyleEntry(const CssStyle& cssStyle, bool boldByItself);
+  // At the end tag of the element at `depth`: what it pushed ends.
+  void popStyleEntry();
   // Notes the family of a word going into currentTextBlock (see fontFamilies_).
   void noteWordFamily();
   void initializeFontSizeBaseline();
@@ -1720,10 +1725,18 @@ class ChapterHtmlSlimParser final : public Print {
   // are even, and the layout counts as one the heap chose (tableRowDegraded). With too little to ask the book's CSS for
   // a word's weight it counts as one only when the CSS sets a word of the table in bold (startElement).
   void measureTable();
+  // The last few kinds of tags looked up while a table is measured: most of its tags are like the ones before them, and
+  // a lookup takes half a millisecond on the X3.
+  struct CellStyleMemo {
+    struct Entry {
+      StyleMemo::Key key{};  // no key has length 0
+      CellStyles::Style style;
+    };
+    std::array<Entry, 8> entries{};
+    uint8_t next = 0;
+  };
   // What the book's CSS says of an element of a table read ahead, `level` below the element opening now.
-  CellStyles::Style cellStyleBelow(const char* name, const char** atts, int level);
-  // For an element whose weight is not asked: its slot in cssAncestorMasks_ alone, for the rules that name it.
-  void cssAncestorBelow(const char* name, const char** atts, int level);
+  CellStyles::Style cellStyleBelow(const char* name, const char** atts, int level, CellStyleMemo& memo);
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
   // reset the packer. No-op when nothing is packed.
   void flushTableFragment(TableFragmentPacker& packer);

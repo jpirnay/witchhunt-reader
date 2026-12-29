@@ -100,10 +100,7 @@ bool isOneOf(const char* name, const std::initializer_list<const char*> names) {
 }
 
 bool isHeading(const char* name) { return name[0] == 'h' && name[1] >= '1' && name[1] <= '6' && name[2] == '\0'; }
-bool isBold(const char* name) { return isOneOf(name, {"b", "strong"}) || isHeading(name); }
-// As the layout does: the grid sets a cell's text in the weight of the elements in the cell and around the rows, not in
-// the row's or the cell's own.
-bool weighsText(const char* name) { return !isOneOf(name, {"tr", "td", "th"}); }
+bool isBold(const char* name) { return isOneOf(name, {"b", "strong", "th"}) || isHeading(name); }
 // The tags that start a line of the cell, where they open and where they close: the layout's blocks, <br> and <hr>.
 bool endsLine(const char* name) {
   return isHeading(name) ||
@@ -256,13 +253,7 @@ void TableColumnReader::onStart(void* self, const char* name, const char** atts)
   auto& r = *static_cast<TableColumnReader*>(self);
   if (r.done_) return;
   CellStyles::Style style;
-  if (r.skippedAt_ == 0 && r.styles_ != nullptr && r.level_ > 0) {
-    if (weighsText(name)) {
-      style = r.styles_->styleOf(name, atts, r.level_);
-    } else {
-      r.styles_->goesInto(name, atts, r.level_);
-    }
-  }
+  if (r.skippedAt_ == 0 && r.styles_ != nullptr && r.level_ > 0) style = r.styles_->styleOf(name, atts, r.level_);
   // As if it were not there, it does not even end a word: hidden by the book, or a tag the page leaves out.
   if (r.skippedAt_ != 0 || style.hidden || VisibleText::isSkippedTag(name)) {
     r.nest(r.isBoldNow());
@@ -391,15 +382,13 @@ void TableColumnReader::character(const uint32_t codepoint, const char* bytes, s
   digit_ = digit_ || (codepoint >= '0' && codepoint <= '9');
 }
 
-bool TableColumnReader::looksUp(const char* name) { return weighsText(name); }
-
 bool TableColumnReader::isBoldByCssOnly(const char* name, const CssFontWeight weight) {
-  return weight == CssFontWeight::Bold && weighsText(name) && !isBold(name);
+  return weight == CssFontWeight::Bold && !isBold(name);
 }
 
 void TableColumnReader::open(const char* name, const std::optional<CssFontWeight> weight) {
   bool bold = isBoldNow();
-  if (level_ > 0 && weighsText(name)) {
+  if (level_ > 0) {
     if (weight.value_or(CssFontWeight::Inherit) != CssFontWeight::Inherit) {
       bold = *weight == CssFontWeight::Bold;
     } else if (!weight && isBold(name)) {
