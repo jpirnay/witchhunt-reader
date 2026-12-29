@@ -141,9 +141,10 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 | Fast B/W (`DU`) | — | `483 ms` | **`344–355 ms`** (`23` frames, `pwr = 4–5 ms`, `late = 0`) |
 | Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`541–543 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
 | `HALF` (`FULL(GC16)`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`550–552 ms`** on a text page (`38` frames, `late = 0`) |
-| 8-bit picture (`FULL(GC16)`) | `~2.7–3.0 s` | — | **`722–781 ms`** (`39` frames, `late = 10–15`: section 6 item 1) |
+| 8-bit picture (`CLEAR`) | `~2.7–3.0 s` | — | **`1,037–1,060 ms`** (`75–77` frames, `late = 0`: section 3 item 9) |
+| 2-bit XTC page (`PARTIAL(GC16)`) | — | — | **`556–585 ms`** (`37` frames, `late = 2–4`) |
 | Driver PSRAM footprint | `~1.82 MB` | `~2.28 MB` | **`1,518 KB` (`~1.48 MB`)** (+`518 KB` `gray8Canvas` only if borrowed) |
-| Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`55,244 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
+| Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`56,912 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
 | `M5GFX` dependency on T5S3 | Required (`M5GFX @ 0.2.20`) | None | None (`[env:lilygo_t5s3_lgfx]` retains `-DFREEINK_USE_SQUID=0` fallback) |
 
 Refresh times are at 24 °C with the rails up; a cold start adds about 40 ms. The first figures taken (`DU` 26 frames,
@@ -159,7 +160,7 @@ Refresh times are at 24 °C with the rails up; a cold start adds about 40 ms. Th
 | **One-pass / single-push text AA (EPUB & TXT)** | `supportsGrayFrame() = true` (`1,170–1,480 ms`) | `supportsGrayFrame() = true`, fused single-pass 32-bit `composeBwAndGrayToSquid4Bit()`, **`541–543 ms`** via `PARTIAL(GC16)` (`Off / On` in Settings because native 2D `GC16` lands full-quality AA in one pass) | **Done & silicon-verified** |
 | **Dark Mode single-push AA** | `invertsGrayFrame() = true`, swaps the 2 fast-bank greys | `invertsGrayFrame() = true`, dedicated dark-background off-plateau tones (`moreInk = 12`, `lessInk = 5`) in single-push `GC16` | **Done (needs visual soak)** |
 | **Periodic clean (`HALF_REFRESH`)** | Full-screen flashing `epd_text` + `187 ms` `normalizeForCleanBank()` (`2,640–3,137 ms`) | `FULL(GC16)`, which drives white on white too. `CLEAN(GL16)` was tried in light mode: it never touches the paper, and old text stayed 4.2 % of black to white darker than clean paper; after `FULL` 0.4–0.5 % | **Done & camera-verified** |
-| **16-level grayscale images (EPUB inline & PNG/BMP sleep covers)** | `kMayLendGray8Canvas` + `borrowGray8Canvas()` + plateau-skipping optical `buildGrayResponse()` + `epd_text` (`~2.7–3.0 s`) | `kMayLendGray8Canvas` includes `FREEINK_DRIVER_SQUID`; lazy `518 KB` `g_gray8Canvas`, bytes mapped evenly to the 16 codes (section 3 item 6) + single-pass `FULL(GC16)` (`722–781 ms`) | **Grays done & camera-verified; the previous screen shows through dark grays (section 8)** |
+| **16-level grayscale images (EPUB inline & PNG/BMP sleep covers)** | `kMayLendGray8Canvas` + `borrowGray8Canvas()` + plateau-skipping optical `buildGrayResponse()` + `epd_text` (`~2.7–3.0 s`) | `kMayLendGray8Canvas` includes `FREEINK_DRIVER_SQUID`; lazy `518 KB` `g_gray8Canvas`, bytes mapped evenly to the 16 codes (section 3 item 6) + `CLEAR`, white first (`1,037–1,060 ms`) | **Done & camera-verified, sleep cover included** |
 | **Direct 4-bit 16-gray API (`displayGray16Image`)** | Not implemented (`false`) | Implemented (`supportsGray16Image() = true`, nibble/polarity conversion + `PARTIAL`/`FULL`/`CLEAR`) | **Done** |
 | **2-bit grayscale XTC / XTCH comics** | Two sequential refreshes (`B/W` + `displayGray` = `~2.4 s` with B/W flash) | Single-push staging in `XtcReaderActivity::renderPage()` (`GRAYSCALE_LSB` + `GRAYSCALE_MSB` + `BW` → one `displayGrayscaleFrame()` in `~620 ms`, zero B/W flash) | **Done** |
 | **Temperature compensation** | Read once at boot and frozen for the session | Re-read from `TPS65185` every 60 s, selecting among the tables of 7 bands (`15..38 °C`); the update line in the log names it | **Done; seen at 24 °C only** |
@@ -249,7 +250,13 @@ bring-up surfaced eight concrete issues:
    - **Fix (`scan_lcd.c` `SQUID_USE_SRAM_BOUNCE`):** Stream through a **3-slot × 16-line internal-SRAM DMA bounce ring**
      (`3 × 3,840 B = 11.5 KB` zero-wait-state internal DMA SRAM, `access_ext_mem = false`, refilled via 32-bit word loops
      inside `IRAM_ATTR` `on_bounce_eof`), while saving ~41 KB internal DMA RAM vs per-line GDMA descriptor lists. FIFO
-     slips were not seen since; a refill that comes too late would not be noticed (section 8).
+     slips were not seen since.
+   - **A late interrupt loses nothing or is reported (`squid/src/esp32/bounce_ring.h`).** Two slot ends handled as one used
+     to refill one slot only, which shifted every later row by a slot while the update still ended as `ok`. The interrupt
+     now reads from the DMA which slot ended last and refills all that are due (`caught up` in the update line). Once the
+     DMA has read a slot again before its refill, about 700 µs, the scan stops at the end of the frame and the update
+     fails. Provoked with interrupts held off during refreshes: 500 µs twelve times over were caught up, 900 µs once was
+     reported and repaired with a `CLEAR`. In normal use the longest gap seen is 394 µs, one slot being 346 µs.
    - **That interrupt runs while a flash write has the cache off**, so it may read PSRAM and flash only when they stay
      readable until it returns. It asks whether the scheduler is suspended on its core: ESP-IDF suspends it on both cores
      before it touches the cache. Slots it could not read hold, and the frame is scanned again for them
@@ -268,7 +275,19 @@ bring-up surfaced eight concrete issues:
      `composeBwAndGrayToSquid4Bit()`, unlocked async overlap on pre-rendered single-push AA turns
      (`EpubReaderActivity::renderBufferDisplayPass`), and keeping the CPU at `240 MHz` in
      `HalPowerManager::mayLowerClock()` during async SQUID scans, `late` stays at `0` on text with full loop-task overlap.
-     Light-mode `HALF_REFRESH` has since gone to `FULL(GC16)` (section 2.4), and pictures do run late (section 6 item 1).
+     Light-mode `HALF_REFRESH` has since gone to `FULL(GC16)` (section 2.4).
+9. **Pictures are rendered from one image (`render_pixel_pairs_s3.S`, `find_pair_image()` in `engine.c`):**
+   - *Measured:* a whole frame through the transition buffer takes 14.1 ms on an idle board and up to 18.7 ms during a
+     refresh, against 11.78 ms a frame. Only 3.3 ms are lookups; the rest is PSRAM, 8.5 ms for reading the 518 KB alone.
+     A picture that uses all 16 codes leaves no phases to merge, so 8–11 empty frames slipped into each.
+   - `CLEAR` goes to one level and then starts from one level, so the other image alone gives each transition. Its 4-bit
+     rows are half the bytes: 8.4 ms idle, 11.8 ms at most during a refresh, `late = 0`, for 2 KB of internal RAM.
+   - *Tried and dropped:* copying bands of the transition buffer to internal RAM by DMA (`squid_dma_copier`). It gained a
+     tenth, late frames went from 8–12 to 5–9, and it cost 23 KB of internal RAM. Cache preload gained up to a tenth, autoload less.
+10. **A refresh that fails is tried again, then reported:** `set_output_enable` returns its I2C result; an update that got
+    part of its waveform out makes the next one a `CLEAR`; the worker tries once more and then
+    `SquidDriver::displayCommitted()` is false, which `HalDisplay` logs at the next display call. A display that could not
+    be created at boot is tried again at every refresh. Provoked with a refused output enable, once and twice in a row.
 
 ---
 
@@ -320,6 +339,8 @@ from our initial review vs what remains local in `freeink-sdk/libs/display/squid
      uses it, because old text stays in that background.
   5. **2 ms wait before the first `READ_THERM` poll (`src/power/tps65185.c`)** and **scanning on through flash writes
      (`src/esp32/frame_pass.h`, S3 bounce ring only):** section 3 items 3 and 7.
+     Also from there: late refills (`src/esp32/bounce_ring.h`), the results of `set_output_enable` and `needs_clear` after
+     a broken-off scan (item 10), and the pixel pair kernel (item 9), which has no S31 version.
   6. **`ed047tc2_tables.c` / stray `phase_times` in `epdiy_ED047TC2.h`:** Sub-tables `epd_wp_ED047TC2_2_11` (`57`
      phases) and `epd_wp_ED047TC2_5_8` (`38` phases) have stray non-`NULL` `phase_times` pointers in upstream's bundled
      `epdiy_ED047TC2.h` that cause `squid_engine_update()` to reject those two temperature bands unless cleared.
@@ -332,16 +353,9 @@ from our initial review vs what remains local in `freeink-sdk/libs/display/squid
 
 Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log` on `DC:B4:D9:2B:EE:D4`):
 
-1. **PSRAM → internal-SRAM band prefetching (`squid_dma_copier` / `row_copier` in `squid/src/display.c`):**
-   - *Measured bottleneck:* On ESP32-S3 OPI PSRAM (`240 MHz`), `render_transitions_s3.S` takes `~15.4 ms/run`
-     (`243–255 ms` across 16 planned runs, `max = 16.9–17.9 ms` for `514–540` dirty rows — exceeding the `11.78 ms`
-     single-frame period) because `ee.vld.128.ip` streams the `518 KB` `transition_buffer` directly through the CPU data
-     cache from PSRAM. On text `late` stays `0` because `plan_frames()` merges runs (`~2.75` frames/run) and `3` frame
-     buffers absorb two runs ahead. A picture that uses all 16 codes leaves nothing to merge (`33–38` runs for `39`
-     frames): `10–15` frames late, each a pause that also lightens the darker grays. Wiring `squid_dma_copier_create()` (`squid/src/esp32/dma_copier.c`, `esp_async_memcpy`
-     M2M GDMA into a `2 × 12 × 960 B = 23 KB` internal-SRAM `band_buffer`) into `create_engine()` in `squid/src/display.c`
-     should cut per-frame render time roughly in half (`<7 ms/frame`), shave `~10–15 ms` off `first_frame_render_us`,
-     and guarantee `late = 0` even on unmerged 1-frame runs.
+1. **Text straight after a picture:** a `FULL` from many levels to a text page still renders through the transition buffer
+   and gets about 12 late frames (`690 ms` instead of `550 ms`). Black and white text does not show it. Rendering two phases in
+   one pass over the buffer would halve the reads, for a fourth frame buffer and 5 KB more of internal RAM; not tried.
 2. **True sub-rectangle window refreshes (`displayWindow` & `displayGrayscaleWindow` via `squid_rect_t`):**
    - *Measured bottleneck:* `analyze_rows()` walks the full `960×540` buffer in `38–50 ms` even when only `8` rows
      changed (e.g. Home focus move or status-bar clock tick).
@@ -378,16 +392,23 @@ Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log`
 - [x] **Internal-SRAM DMA bounce ring under concurrent SD reads and mapped flash reads:** Verified across boot `CLEAR`, `Home` cover
   loads, Background-C incremental CSS layout, and consecutive pre-rendered book page turns (`late = 0`, crisp alignment).
 - [x] **Flash writes and erases during a refresh:** from a test task on either core (section 3 item 7). An OTA update and a
-  firmware update from the card with their progress screens have not been run.
+  firmware update from the card with their progress screens have not been run. 79 refreshes under such writes on the
+  current build: 57 interrupted, none failed.
 - [x] **VCOM auto-calibration & NVS persistence:** Calibrated `-1610 mV` via `TPS65185` `ACQ` kick-back on first boot,
   persisted to `nvs/squid/vcom_mv`, and reloaded on warm reboot.
 - [x] **Baseline & PIE SIMD refresh latency smoke test (`tools/devctl.py`):** Verified `squid` `83837aa` ESP32-S3
   Xtensa LX7 PIE SIMD assembly kernels (`build_transitions_s3.S`, `render_transitions_s3.S`) on silicon, text with
   `late = 0` even under concurrent Background-C HTML/CSS layout. Times at 24 °C: section 2.3.
-- [x] **16-gray pictures in a book:** 16-step chart, ramp, shaded scene and a real cover, photographed on the stand.
+- [x] **16-gray pictures in a book:** 16-step chart, ramp, shaded scene and a real cover, photographed on the stand. With
+      the `CLEAR`, a picture after a dense text page and after a white one differ no more than two photos of one screen do.
 - [x] **Sleep cover & text on a picture page:** a sleep cover shows its own grays. The same paragraphs on a page with a
       picture and on one without differ by about 1 % of paper white, so the AA grays match.
-- [ ] **2-bit XTC on device:** not looked at since the grays were corrected.
+- [x] **2-bit XTC:** all four levels are told apart, text pages turn cleanly. Large gray areas show the text of the page
+      before, dark gray more than light gray, as a turn is a `PARTIAL`. In Dark Mode both grays come out white: the reader
+      sends no gray planes there, on any board.
+- [x] **Dark Mode:** menu, page turns (`489–501 ms`, `late = 0`), a forced refresh, pictures and 2-bit XTC. After six turns
+      faint traces of old lines are left, after a forced refresh none. Pictures are drawn as dithered black and white
+      (`ReaderImageMode::forOutput()`), so they do not go through the `CLEAR`, and the screen before shows in them.
 - [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures.
@@ -404,25 +425,19 @@ Ranked by measured impact from ESP32-S3 silicon telemetry (`t5s3_simd_smoke.log`
 
 From reading the code unless a measurement is given. In the order they should be settled before the PRs leave draft:
 
-1. **The previous screen shows through pictures (measured).** One `FULL(GC16)` pass leaves the old page visible in dark and
-   middle grays, on sleep covers too, and rings in smooth gradients. `CLEAR` (white first) removes nearly all of it and
-   takes a picture from about `0.75 s` to `1.2 s`. On a sleep cover the old screen is about 4 of 180 camera levels in light
-   grays: found by comparing two photos, hard to see in one. `displayGray8Canvas()` ignores the mode it is asked for.
-2. **A late or lost scan interrupt goes unnoticed.** `on_bounce_eof` ignores which descriptor ended and advances an index
-   of its own; two `EOF`s handled as one shift every following frame by a slot, and the update still ends as `ok`. How
-   often it happens is unknown. `tx_eof_desc_addr` would show it, and `missed_decisions` is counted but never read.
-3. **Failures do not reach the app.** `set_output_enable` drops its I2C result, so a whole waveform can run into disabled
-   drivers and count as shown. The worker only logs an update that failed. When `squid_display_create()` fails, every
-   later display call does nothing until a restart. After a failed scan the repair is a `FULL` from a baseline the glass
-   has left; a `CLEAR` would be safe.
-4. **Settled: the first refresh after a start.** The engine starts from a white glass state, but `needs_clear` turns the
-   first update into `CLEAR` whatever was asked for. After a restart from a sleep cover, Home showed no trace of the cover
-   on its white areas (under 0.6 of 180 camera levels). A real deep sleep takes the same path and was not run.
-5. **Pictures run late (measured):** section 6 item 1.
-6. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
+1. **Dark Mode pictures show the screen before (measured).** They go out as dithered black and white with a `FULL`, not
+   with the `CLEAR` that pictures get in light mode. A `CLEAR` would flash the whole screen white in the dark.
+2. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
    `EpubReaderActivity.cpp` are not limited to SQUID; no run on another board is recorded.
-7. **Licence.** 48,959 B of `epdiy`-derived `ED047TC2` tables (LGPL-3.0, `third_party/epdiy_waveforms/PROVENANCE.md`) are
-   linked into a firmware whose `LICENSE` is MIT.
+3. **Licence.** 48,959 B of `epdiy`-derived `ED047TC2` tables (LGPL-3.0, `third_party/epdiy_waveforms/PROVENANCE.md`) are
+   linked into a firmware whose `LICENSE` is MIT. The LovyanGFX build links no LGPL file (M5GFX is MIT, its `Panel_EPD`
+   FreeBSD), but its table comes from the same vendor waveform: `gen_ed047tc2_waveform.py` took one row of 16 numbers per
+   temperature range from it. What is new is that the tables themselves are in the image. `CREDITS.md` does not name them.
+
+Settled since the review: the previous screen in light-mode pictures and sleep covers (`CLEAR`), late or lost scan
+interrupts (section 3 item 7), failures that did not reach the app (item 10), late frames in pictures (item 9), and the
+first refresh after a start: after a restart from a sleep cover, Home showed no trace of the cover on its white areas
+(under 0.7 of 180 camera levels). A real deep sleep takes the same path and was not run.
 
 Smaller:
 
