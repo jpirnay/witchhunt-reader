@@ -47,6 +47,16 @@ TEST(ReaderImageMode, BlackAndWhiteImagesTakeNoGrayPass) {
   EXPECT_TRUE(ReaderImageMode::imagesTakeGrayPass(/*pageHasImages=*/true, kDisplay));
 }
 
+// Only Black & White shows the 1-bit cache as all there is of an image. Everything else keeps the base the gray pass
+// draws over, Display in Dark Mode and on a panel without grays included: they look as they did, and switching Dark
+// Mode finds every image decoded.
+TEST(ReaderImageMode, OnlyBlackAndWhiteHasAOneBitCacheOfItsOwn) {
+  EXPECT_EQ(ReaderImageMode::oneBitRule(kBlackWhite), OneBitRule::BlackAndWhite);
+  for (const uint8_t mode : {kDisplay, kPlaceholder, kSuppress}) {
+    EXPECT_EQ(ReaderImageMode::oneBitRule(mode), OneBitRule::UnderGrays) << int{mode};
+  }
+}
+
 // Without images there is nothing to decide: a text page is a text page whatever the setting says.
 TEST(ReaderImageMode, ATextPageTakesNoImageGrayPass) {
   for (uint8_t mode = 0; mode < S::IMAGE_RENDERING_COUNT; ++mode) {

@@ -5,6 +5,8 @@
 #include <cstring>
 #include <new>
 
+#include "OneBitRule.h"
+
 // 4x4 Bayer matrix for ordered dithering
 inline constexpr uint8_t bayer4x4[4][4] = {
     {0, 8, 2, 10},
@@ -63,22 +65,42 @@ inline uint8_t applyBayerDither4Level(uint8_t gray, int x, int y) {
   return bayer4_detail::kTables.level[gray + bayer4_detail::kTables.offset[y & 3][x & 3]];
 }
 
-// One pixel of a 1-bit rendition (level 0 or 3), diffused by an Atkinson1BitDitherer. `underGrays`
-// (RenderConfig::baseUnderGrays): the 4-level dither above is drawn over it, which lifts levels 1 and 2 and leaves
-// levels 0 and 3 to this one. So where that dither says black or white, this one does too: two dithers of one picture
-// disagree there on up to 5 % of the pixels of a light or a dark gray, black dots in the one and white dots in the
-// other.
+// The gray a very light one is diffused as where the 1-bit rendition is all of the picture. Atkinson passes on 6/8 of
+// an error, so a flat 224 or lighter never collects a dot, and the pale parts of a drawing were gone (the beams of a
+// lighthouse, 225). 212..229 are drawn together onto 212..220, whose dots do collect: sparse ones, 4 to 14 %. The ends
+// were chosen by eye: from 230 on a gray is taken for paper, where a scan would get dots around its letters,
+// and below 212 nothing was missing.
+namespace light_gray {
+constexpr uint8_t kFrom = 212;
+constexpr uint8_t kPaper = 230;
+constexpr uint8_t kLightest = 220;  // what 229 becomes
+
+constexpr uint8_t shown(const uint8_t gray) {
+  if (gray < kFrom || gray >= kPaper) return gray;
+  constexpr int kSpan = kPaper - 1 - kFrom;
+  return static_cast<uint8_t>(kFrom + ((gray - kFrom) * (kLightest - kFrom) + kSpan / 2) / kSpan);
+}
+static_assert(shown(211) == 211 && shown(212) == 212 && shown(225) == 218 && shown(229) == 220 && shown(230) == 230);
+}  // namespace light_gray
+
+// One pixel of a 1-bit rendition (level 0 or 3), diffused by an Atkinson1BitDitherer. OneBitRule::UnderGrays: the
+// 4-level dither above is drawn over it, which lifts levels 1 and 2 and leaves levels 0 and 3 to this one. So where
+// that dither says black or white, this one does too: two dithers of one picture disagree there on up to 5 % of the
+// pixels of a light or a dark gray, black dots in the one and white dots in the other. OneBitRule::BlackAndWhite takes
+// them over as well, and shows a very light gray (light_gray).
 template <typename OneBitDitherer>
-inline uint8_t dither1Bit(OneBitDitherer& ditherer, const bool underGrays, uint8_t gray, int localX, int outX,
+inline uint8_t dither1Bit(OneBitDitherer& ditherer, const OneBitRule rule, uint8_t gray, int localX, int outX,
                           int outY) {
-  if (underGrays) {
+  // The 4-level dither is asked with the gray of the picture, so that its blacks and whites are the same.
+  const uint8_t shown = rule == OneBitRule::BlackAndWhite ? light_gray::shown(gray) : gray;
+  if (rule != OneBitRule::Itself) {
     const uint8_t level = applyBayerDither4Level(gray, outX, outY);
     if (level == 0 || level == 3) {
-      ditherer.placePixel(gray, localX, level == 3 ? 1 : 0);
+      ditherer.placePixel(shown, localX, level == 3 ? 1 : 0);
       return level;
     }
   }
-  return ditherer.processPixel(gray, localX) ? 3 : 0;
+  return ditherer.processPixel(shown, localX) ? 3 : 0;
 }
 
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
