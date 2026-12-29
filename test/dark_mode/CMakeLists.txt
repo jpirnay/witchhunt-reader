@@ -11,8 +11,9 @@ add_dependencies(DarkModeTest i18n_generated)
 
 target_include_directories(DarkModeTest PRIVATE
   ${REPO_ROOT}/src
-  # ReaderImageMode.h
+  # ReaderImageMode.h, and the OneBitRule.h it includes
   ${REPO_ROOT}/src/activities/reader
+  ${REPO_ROOT}/lib/Epub
   ${REPO_ROOT}/lib/I18n
   ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib
