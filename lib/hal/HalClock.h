@@ -27,14 +27,19 @@ namespace HalClock {
 
 /// How long an NTP sync may hold its caller where no server answers.
 enum class NtpWait : uint8_t {
-  Full,   // the direct query (1 s at most), then the SNTP client (5 s at most)
-  Brief,  // the direct query only. A server set by name gets the client all the same: the query asks addresses only.
-          // Counts as no failure, so a flow that needs the time still makes its full attempt
+  Full,   // the direct query (1 s at most), then the SNTP client (5 s at most), then a web server's date
+  Brief,  // the direct query, then a web server's date (2 s at most) unless a server is set. A server set by name gets
+          // the client all the same: the query asks addresses only. Counts as no failure, so a flow that needs the time
+          // still makes its full attempt
 };
 
 /// Perform an NTP sync (requires WiFi to be connected).  Starts SNTP,
 /// waits up to 5 seconds for completion, then captures the result.
-/// Returns true if the sync succeeded.  `preferredServer` behaves as in the
+/// Where no NTP server answers and the clock is not authoritative
+/// (clock_authority::httpDateMaySet()), a web server's Date header sets it,
+/// right to about a second. That clock is good for everything but what has to
+/// be vouched for: certificate dates, the loan floor, the drift learner.
+/// Returns true if the clock was set, either way.  `preferredServer` behaves as in the
 /// error-reporting overload below.
 bool syncNtp(const char* preferredServer = nullptr);
 
@@ -184,8 +189,8 @@ bool ntpFailedWithin(uint32_t withinMs);
 /// on a healthy clock cost one time() comparison.
 bool ensureUsableForTls(const char* preferredServer = nullptr);
 
-/// Returns the epoch of the last successful NTP sync (from NVS), or 0 if
-/// no sync has ever been recorded.
+/// Returns the epoch the clock was last set at, by NTP, a web server or a
+/// hotspot client (from NVS), or 0 if none has ever been recorded.
 time_t lastSyncTime();
 
 /// How long the deep sleep this boot woke from lasted, in seconds, or 0 when it
