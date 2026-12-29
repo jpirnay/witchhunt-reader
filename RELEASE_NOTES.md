@@ -48,6 +48,12 @@ Read the upgrade notes at the end of this section before you update.
   90 % they ran over the row below (#1315). A word the book's stylesheet sets in bold is no longer cut in two where its
   column could have the room (#1321). Rows have room for larger words, and a tall row under a repeated header no longer
   runs off the page (#1335).
+- **Table headings are bold** (#1470), as in a browser, and a row or cell the book's stylesheet sets in bold or italics
+  is too. Bold is wider: in a table that only just fitted, a long heading may now be cut in two.
+- **Side notes that the book floats have their frame and shade** (#1470). They stand in the text's column, as before.
+- **An indented poem line no longer breaks inside its first word** (#1470). In a narrow column or with a large font the
+  indent now gives way.
+- **The first line of a page is no longer short** after a page that ended beside a floated picture (#1470).
 - **Links in a table can be followed** (#1439), by a tap and from the list of the page's footnotes. Many books have their
   contents in a table, and a tap there did nothing. The dictionary, the outline around a search hit and the page as a QR
   code take in the words of a table too.

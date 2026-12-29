@@ -207,7 +207,7 @@ state beyond the stack above.
 | `>`, `>>` | `<blockquote>`, nested | **Gain:** levels, paragraphs and lists inside (ran) |
 | fences | `<pre>`, tabs to 4-column stops | see Code style |
 | `---` `***` `___` | `<hr/>` | as today |
-| pipe table | `<table>`, `<th><b>` when a separator follows (the layout sets a `<th>` as a `<td>`), `align` on each cell of a column whose separator has a colon | see Tables. **Gain:** without pipes at its sides too, where a separator follows the first row; as text its lines would join |
+| pipe table | `<table>`, `<th>` when a separator follows, `align` on each cell of a column whose separator has a colon | see Tables. **Gain:** without pipes at its sides too, where a separator follows the first row; as text its lines would join |
 | `**` `*` `__` `_` `~~` | `<b>` `<i>` `<del>` | **Gain:** `2 * 3 * 4` and `L*` stay as they are |
 | `` `code` `` | `<code>` | see Code style |
 | `[text](url)`, `<url>` | the text | as today |

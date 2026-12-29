@@ -35,7 +35,7 @@ back after 1.4 s, a second sooner than CrossPoint (2.2 s without a Full install)
 BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
 **CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, bold table headings, a font of your choice in the menus, guide lines under the text, file rename
+character spacing, a font of your choice in the menus, guide lines under the text, file rename
 and multi-delete on the device, and 34 interface languages. It runs on seven boards Witch Reader does not support
 (M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare ESP32-S3-ePaper-3.97 and OnePage
 Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
@@ -58,11 +58,11 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Floating images, text wrapping beside them | ✅ left and right | ❌ placed as blocks |
-| Tables | ✅ grid up to 8 columns, sized by their text, cells aligned as the book says, `colspan`; headings not bold | ⚠️ grid up to 4 columns, sized by their text, headings bold; rows with spanning cells stack |
+| Tables | ✅ grid up to 8 columns, sized by their text, cells aligned as the book says, `colspan`; headings bold | ⚠️ grid up to 4 columns, sized by their text, headings bold; rows with spanning cells stack |
 | Images in table cells | ✅ inside the grid | ⚠️ the row stacks into one column |
 | CSS `line-height` | ✅ ("Book's Style" line spacing) | ❌ |
 | CSS background pictures | ✅ drawn with their box's text | ❌ |
-| Boxed text (CSS borders, shaded backgrounds) | ✅ solid, dashed, dotted and double borders up to 3 px, shading; a box cut by a page stays open at the cut; no box around text the book floats to one side | ✅ borders on all sides, gray fill |
+| Boxed text (CSS borders, shaded backgrounds) | ✅ solid, dashed, dotted and double borders up to 3 px, shading; a box cut by a page stays open at the cut | ✅ borders on all sides, gray fill |
 | Images inside a line of text | ✅ icons and symbols up to twice the line height, CSS `vertical-align` | ❌ placed as blocks |
 | CSS `white-space` | ✅ all six values: kept spaces, tabs and line breaks, `nowrap`, `pre-line` | ⚠️ `pre`, `pre-wrap` and `break-spaces` keep spaces; `nowrap` and `pre-line` ignored |
 | CSS `initial-letter` | ✅ 2 to 6 lines, raised or sunk | ⚠️ 2 to 6 lines, no raise or sink |
