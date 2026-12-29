@@ -685,6 +685,40 @@ TEST_P(HeldFolderTest, ALookupInsideTheHeldFolderReadsOnlyThatFolder) {
   EXPECT_LE(missing, 2u) << "from the root: " << fromRoot;
 }
 
+// A folder that grew by a cluster through the held handle left it marked as changed, and each long name a lookup passed
+// then wrote the folder's entry in /.crosspoint again: on the X3 up to 92 writes for one picture, 159 ms instead of 5.
+TEST_P(HeldFolderTest, ALookupWritesNothingAfterTheHeldFolderGrew) {
+  makeBookFolders(1);
+  const auto picture = [](const int i) {
+    char name[40];
+    snprintf(name, sizeof(name), "img_%016d.60x40.1bit.pxc", i);
+    return in(0, name);
+  };
+  const auto lookUp = [&](const int i) { EXPECT_FALSE(Storage.exists(picture(i).c_str())); };
+  const int fewer = static_cast<int>(vol_.bytesPerCluster() / 32 / 6);  // four or five entries a name
+  int count = 0;
+  const auto make = [&](const int upTo) {
+    for (; count < upTo; ++count) {
+      HalFile file;
+      ASSERT_TRUE(Storage.openFileForWrite("TEST", picture(count), file));
+    }
+  };
+  make(fewer);
+  const size_t readsBefore = readsOf([&] { lookUp(9999); });
+
+  make(2 * fewer);  // past the first cluster
+
+  const size_t writes = card_.writes();
+  const size_t reads = readsOf([&] { lookUp(9999); });
+  EXPECT_EQ(card_.writes() - writes, 0u);
+  EXPECT_LE(reads, 2 * readsBefore + 4) << "with half as many files: " << readsBefore;
+  // What was made is there, through the handle and from the root.
+  for (const int i : {0, fewer, count - 1}) {
+    EXPECT_TRUE(Storage.exists(picture(i).c_str())) << i;
+    EXPECT_TRUE(vol_.exists(picture(i).c_str())) << i;
+  }
+}
+
 // The held folder is there while its handle is: asked for, it costs no lookup (Epub::setupCacheDir asks at each open).
 TEST_P(HeldFolderTest, TheHeldFolderItselfIsThereWithoutALookup) {
   makeBookFolders(200);
@@ -1165,9 +1199,12 @@ TEST_P(HeldFolderTest, AFolderGrownFromTheRootIsLetGo) {
   for (int i = 0; i < 40; ++i) ASSERT_EQ(contents(in(0, name("w", i)).c_str()), std::to_string(i)) << i;
 }
 
-INSTANTIATE_TEST_SUITE_P(Formats, HeldFolderTest, testing::Values(CardFormat::Fat, CardFormat::ExFat),
+INSTANTIATE_TEST_SUITE_P(Formats, HeldFolderTest,
+                         testing::Values(CardFormat::Fat, CardFormat::Fat32, CardFormat::ExFat),
                          [](const testing::TestParamInfo<CardFormat>& info) {
-                           return info.param == CardFormat::Fat ? std::string("Fat") : std::string("ExFat");
+                           return info.param == CardFormat::Fat     ? std::string("Fat")
+                                  : info.param == CardFormat::Fat32 ? std::string("Fat32")
+                                                                    : std::string("ExFat");
                          });
 
 // The power goes in the middle of a folder's rename, and the folder is there by both names. The user takes one for a
