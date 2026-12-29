@@ -387,6 +387,7 @@ HomeActivity::PictureStep HomeActivity::makeNextHomePicture() {
   // The one-shot decode gives way to a press (CooperativeAbort). That is no failure: the picture
   // stayed on Loading for the rest of the visit when it was taken for one.
   CooperativeAbort::clearAborted();
+  const CooperativeAbort::TapStopsJob tapStops;
   bool ok = ImageToBmp::convertFile(
       "HOME", job.source, part,
       ImageToBmp::Target{.width = job.width, .height = job.height, .crop = true, .scratch = coverScratch_.get()});

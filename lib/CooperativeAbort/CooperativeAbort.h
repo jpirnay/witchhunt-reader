@@ -20,6 +20,24 @@ bool shouldAbortLongTask();
 // Install (or clear, with nullptr) the predicate. Called once from app setup.
 void setLongTaskAbortPredicate(bool (*predicate)());
 
+// The same for a waiting tap or swipe, which stops a job only inside a TapStopsJob.
+void setTapAbortPredicate(bool (*predicate)());
+
+// Held by a job that is taken up again by itself: inside it a waiting tap stops the work as a key
+// does. Unlike a key, a tap often does nothing: it lands beside everything, or is a hand on the
+// glass. What it stops anywhere else stays undone: a cover on the sleep screen, the gray of the
+// page on the glass. For the loop task, which is the one that reads the tap.
+class TapStopsJob {
+ public:
+  TapStopsJob();
+  ~TapStopsJob();
+  TapStopsJob(const TapStopsJob&) = delete;
+  TapStopsJob& operator=(const TapStopsJob&) = delete;
+
+ private:
+  const bool outer_;
+};
+
 // ── Abort latch ────────────────────────────────────────────────────────────
 // A long task that actually bails mid-work (a decode row loop that broke for
 // pending input) calls markAborted(). This is distinct from a task that simply

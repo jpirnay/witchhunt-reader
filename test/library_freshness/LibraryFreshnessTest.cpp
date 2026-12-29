@@ -31,10 +31,6 @@ namespace BookDetailsLookup {
 bool cached(const std::string&, uint32_t, BookDetails&) { return false; }
 }  // namespace BookDetailsLookup
 
-namespace CooperativeAbort {
-bool shouldAbortLongTask() { return false; }
-}  // namespace CooperativeAbort
-
 namespace LibraryOrder {
 bool sortBySeries(uint16_t*, size_t, BuildArena&, KeyFn, void*) { return false; }
 }  // namespace LibraryOrder

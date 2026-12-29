@@ -22,6 +22,7 @@ struct Card {
   Cover cover = Cover::Good;
   bool extracted = false;
   bool pressDuringConversion = false;  // the next conversion gives way to a button press
+  bool tapWaits = false;               // a conversion looks for one as the decoders do; the screen takes it after
   int extractions = 0;
   int conversions = 0;  // of the cover, once extracted
   std::set<std::string> thumbs;
@@ -32,6 +33,11 @@ ThumbResult convert(const std::string& path) {
   ++card.conversions;
   if (card.pressDuringConversion) {
     card.pressDuringConversion = false;
+    CooperativeAbort::markAborted();
+    return ThumbResult::TransientFail;
+  }
+  if (CooperativeAbort::shouldAbortLongTask()) {
+    card.tapWaits = false;
     CooperativeAbort::markAborted();
     return ThumbResult::TransientFail;
   }
@@ -148,6 +154,19 @@ TEST_F(CoverThumbLoaderTest, APressAfterTheExtractionRunsTheConversionAgain) {
   EXPECT_EQ(run(), CoverThumbLoader::Step::Done);
   EXPECT_EQ(card.extractions, 1);
   EXPECT_EQ(card.conversions, 2);
+}
+
+// A tap waited for the end of the cover in hand.
+TEST_F(CoverThumbLoaderTest, ATapStopsTheConversionAndItRunsAgain) {
+  CooperativeAbort::setTapAbortPredicate([] { return card.tapWaits; });
+  card.tapWaits = true;
+  loader.configure(kSizes, 1, /*crop=*/false);
+  EXPECT_EQ(run(), CoverThumbLoader::Step::Done);
+  EXPECT_EQ(card.conversions, 2);
+  EXPECT_FALSE(CooperativeAbort::shouldAbortLongTask());
+  card.tapWaits = true;
+  EXPECT_FALSE(CooperativeAbort::shouldAbortLongTask()) << "after the step a tap stops nothing";
+  CooperativeAbort::setTapAbortPredicate(nullptr);
 }
 
 TEST_F(CoverThumbLoaderTest, AnExtractedPngGoesToItsOwnSession) {
