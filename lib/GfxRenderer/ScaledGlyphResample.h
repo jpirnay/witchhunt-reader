@@ -44,6 +44,77 @@ constexpr bool scaledGlyphEntryMatches(const ScaledGlyphEntry& e, const void* fo
          e.w == w && e.h == h;
 }
 
+// A glyph enlarged this far or further is smoothed (emitSmoothedGlyphPixels). Below, its pixels are integrated over
+// their areas like a shrunk glyph's. Measured against the letters drawn at their real size, 31 letters of four built-in
+// faces at 12, 14 and 18 pt: smoothing is nearer to them in 96% of the letters at 1.4 and in all from 2, and further
+// off at 1.1.
+constexpr TextScale kSmoothedFrom = TextScale::percent(140);
+
+// Enlarges one glyph with clean edges. `raw(x, y)` is the ink level, 0..3, of a pixel inside the source.
+//
+// Integrating areas gives a destination pixel that lies in one source pixel that pixel's level, which from 2x on is
+// nearly every one: a drop cap at 4x had 4-pixel steps and a grey rim as wide. Here the source is read as a smooth
+// surface, a quadratic B-spline over 3 x 3 pixels, which rounds the steps off. Its edge is as soft as a source pixel is
+// wide, so it is made steeper by the scale around half ink, which leaves about one destination pixel of grey and keeps
+// the strokes' weight.
+//
+// The method is that of matcha-reader PR #1044 ("fix: draw drop caps with clean edges", Eszter Schuffert, MIT), which
+// has it for whole scales. Ours takes any scale, turns at 1.5 of the 3 levels, where theirs is 1.4 and about 3% bolder,
+// and sums a source column once for all the destination pixels over it.
+template <typename Raw, typename Emit>
+static inline void emitSmoothedGlyphPixels(Raw&& raw, const int srcW, const int srcH, const int dstW, const int dstH,
+                                           const TextScale scale, const uint8_t drawMask, Emit&& emit) {
+  // Where in its source pixel a destination pixel's centre lies, in 64ths, and the weights of that pixel and its two
+  // neighbours along one axis: they add up to 2^13, so ink is in 2^-26ths of a level and fits 32 bits.
+  constexpr int kPhaseBits = 6;
+  constexpr int kPhase = 1 << kPhaseBits;
+  struct Along {
+    int at;
+    int32_t weight[3];
+    Along(const int dst, const int32_t step) {
+      const int32_t centre = (2 * dst + 1) * step / 2;  // 16.16
+      at = centre >> 16;
+      const int32_t after = (centre >> (16 - kPhaseBits)) & (kPhase - 1);
+      const int32_t before = kPhase - after;
+      weight[0] = before * before;
+      weight[2] = after * after;
+      weight[1] = 2 * kPhase * kPhase - weight[0] - weight[2];
+    }
+  };
+  constexpr int32_t kHalfInk = 3 << 11;  // 1.5 levels in 2^-12ths
+  // 8 fraction bits, up to 16: steeper than that no edge has grey left.
+  const auto steepness = static_cast<int32_t>(std::min<uint32_t>(scale.raw() >> (TextScale::kShift - 8), 16 << 8));
+  const int32_t step = scale.inverse16();
+
+  for (int dstY = 0; dstY < dstH; dstY++) {
+    const Along down(dstY, step);
+    const auto column = [&](const int x) -> int32_t {
+      if (x < 0 || x >= srcW) return 0;
+      int32_t ink = 0;
+      for (int j = 0; j < 3; j++) {
+        const int y = down.at + j - 1;
+        if (y >= 0 && y < srcH) ink += raw(x, y) * down.weight[j];
+      }
+      return ink;
+    };
+    int middle = -1;  // the source column columns[1] is of
+    int32_t columns[3] = {0, 0, column(0)};
+    for (int dstX = 0; dstX < dstW; dstX++) {
+      const Along across(dstX, step);
+      while (middle < across.at) {
+        columns[0] = columns[1];
+        columns[1] = columns[2];
+        columns[2] = column(++middle + 1);
+      }
+      const int32_t ink =
+          (columns[0] * across.weight[0] + columns[1] * across.weight[1] + columns[2] * across.weight[2]) >> 14;
+      // 1.5 + (ink - 1.5) x scale, to the nearest level, in 2^-20ths.
+      const int32_t level = ((2 << 20) + (ink - kHalfInk) * steepness) >> 20;
+      if ((drawMask >> std::clamp<int32_t>(level, 0, 3)) & 0x01) emit(dstX, dstY);
+    }
+  }
+}
+
 // Resample one glyph to `scale`, reporting every destination pixel that must be drawn to
 // `emit(dstX, dstY)`. Single source of truth for both consumers: the cache builder (which
 // records the pixels into a 1-bit mask) and the uncached fallback (which draws them
@@ -73,7 +144,12 @@ static inline void emitScaledGlyphPixels(const uint8_t* const bitmap, const bool
     return ((byte >> (7 - (pos & 7))) & 1) ? 3 : 0;
   };
 
-  // Area-weighted coverage resampling, enlarging and shrinking alike, which keeps the font's grayscale
+  if (scale >= kSmoothedFrom) {
+    emitSmoothedGlyphPixels(srcRaw, srcW, srcH, dstW, dstH, scale, drawMask, emit);
+    return;
+  }
+
+  // Area-weighted coverage resampling, for shrinking and for enlarging a little, which keeps the font's grayscale
   // AA. Nearest-neighbour sampling bloated each source pixel into a scale×scale solid block when
   // enlarging, so light-gray AA edge pixels (raw==1, 33% coverage) rendered as full-black blocks — the
   // jagged, over-bold look. When shrinking it skipped whole source rows and columns (every fourth at
