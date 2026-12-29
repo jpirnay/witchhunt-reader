@@ -2,9 +2,7 @@
 
 User-facing changes only. Full commit history is in git log.
 
-## 2.60 — unreleased
-
-<!-- To finish before the release: the date. -->
+## 2.60 — 2026-12-31
 
 **Our biggest release yet: books open faster, your place and bookmarks are better protected, and EPUB, text and Markdown
 share one reader. X4 Pro, X4 Classic, Murphy M3, BOOX Picco and EEGO A4: one Full install brings the full speed.**
