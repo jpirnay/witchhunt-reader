@@ -5,6 +5,7 @@ add_executable(LibraryFreshnessTest
   ${REPO_ROOT}/src/activities/home/FolderSearch.cpp
   ${REPO_ROOT}/src/activities/home/FoundRows.cpp
   ${REPO_ROOT}/src/activities/home/LibraryFreshness.cpp
+  ${REPO_ROOT}/lib/CooperativeAbort/CooperativeAbort.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp
   ${REPO_ROOT}/lib/FsHelpers/NaturalSort.cpp
   ${REPO_ROOT}/lib/LibraryIndex/LibraryBlob.cpp

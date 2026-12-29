@@ -116,10 +116,6 @@ namespace BookDetailsLookup {
 bool cached(const std::string&, uint32_t, BookDetails&) { return false; }
 }  // namespace BookDetailsLookup
 
-namespace CooperativeAbort {
-bool shouldAbortLongTask() { return false; }
-}  // namespace CooperativeAbort
-
 namespace LibraryOrder {
 bool sortBySeries(uint16_t*, size_t, BuildArena&, KeyFn, void*) { return false; }
 }  // namespace LibraryOrder
@@ -543,6 +539,27 @@ TEST_F(FileBrowserModelTest, CountingBooksOpensOnlyTheFolderAskedAboutByPath) {
   EXPECT_EQ(FileBrowserModel::countBooksBelow(root), 3);
 
   EXPECT_EQ(HalFile::folderOpens, 1u);
+}
+
+// The rows are counted again on a later pass, so a tap need not wait for the walk.
+TEST_F(FileBrowserModelTest, ATapStopsTheCountOfAFolderUntilItIsAskedForAgain) {
+  file("A/one.epub");
+  CooperativeAbort::setTapAbortPredicate([] { return true; });
+  EXPECT_LT(FileBrowserModel::countBooksBelow(root), 0);
+  CooperativeAbort::setTapAbortPredicate(nullptr);
+  EXPECT_EQ(FileBrowserModel::countBooksBelow(root), 1);
+}
+
+// A listing is not made again by itself: a folder it did not look into for a tap would stay in the list, empty.
+TEST_F(FileBrowserModelTest, ATapDoesNotLeaveAnEmptyFolderInTheList) {
+  file("Books/one.epub");
+  file("Empty/notes.xyz");
+  CooperativeAbort::setTapAbortPredicate([] { return true; });
+  FileBrowserModel model(FileBrowserModel::Mode::Books);
+  model.setPath(root);
+  model.load();
+  CooperativeAbort::setTapAbortPredicate(nullptr);
+  ASSERT_EQ(model.entryCount(), 1u);
 }
 
 TEST_F(FileBrowserModelTest, SearchingEverywhereOpensOnlyTheFolderAskedAboutByPath) {

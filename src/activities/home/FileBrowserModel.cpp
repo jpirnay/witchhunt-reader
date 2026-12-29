@@ -406,6 +406,7 @@ int FileBrowserModel::countBooksBelow(const std::string& dirPath) {
   const uint32_t stamp = countStamp();
   if (const int known = rememberedCount(dirPath, stamp); known >= 0) return known;
 
+  const CooperativeAbort::TapStopsJob tapStops;  // the row asks for its count again
   struct Level {
     HalFile dir;
     std::string path;

@@ -78,6 +78,7 @@ CoverThumbLoader::Step CoverThumbLoader::finish(const Step result) {
 CoverThumbLoader::Step CoverThumbLoader::step() {
   if (book_.empty() || count_ == 0) return Step::Failed;
 
+  const CooperativeAbort::TapStopsJob tapStops;  // the screen steps on until the book is through
   switch (phase_) {
     case Phase::Jpeg: {
       const auto status = jpeg_->continueSteps(1);
