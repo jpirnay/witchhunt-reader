@@ -141,7 +141,7 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 | Fast B/W (`DU`) | — | `483 ms` | **`348 ms`** (`23` frames, `pwr = 4–5 ms`, `late = 0`) |
 | Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`510–512 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
 | `HALF` (`FULL(GC16)`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`534 ms`** on a text page (`38` frames, `late = 0`) |
-| Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,015–1,033 ms`** (`75–77` frames, `late = 0`: section 3 items 9 and 11) |
+| Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,015–1,023 ms`** (`75–76` frames, `late = 0`: section 3 items 9 and 11) |
 | 2-bit XTC page | `~2.4 s` | — | **`1,012–1,014 ms`** with a large gray area (`CLEAR`, `73–76` frames, `late = 0`), else as a text page |
 | Dark Mode page turn | — | — | **`533–540 ms`** with anti-aliasing, **`385 ms`** without (section 3 item 12) |
 | Driver PSRAM footprint | `~1.82 MB` | `~2.28 MB` | **`1,518 KB` (`~1.48 MB`)** (+`518 KB` `gray8Canvas` only if borrowed) |
@@ -347,6 +347,29 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     | menu step (`DU`) | 1 | 349 → 348 ms |
 
     - What is left of the page before did not change (Dark Mode text, Dark Mode pictures, gray XTC areas).
+
+14. **A dark ring in smooth shading came from the `GC16` table for 24 to 27 °C:**
+    - *Symptom:* a shaded ball had a dark ring near its edge that is not in the picture, a gradient a dark band, both at the
+      tones between codes 4 and 6.
+    - *Cause:* `toneCode()` makes the tones between two codes by mixing pixels of both. In this table the pushes from black to
+      code 5 end 3 to 6 frames before those to codes 4 and 6, so neighbouring pixels are pushed in opposite directions for 10
+      and 8 frames, and the mix comes out darker than it should.
+    - **Fix:** `ed047tc2_tables.c` uses black → code 5 of that one table 4 frames later, in a copy in RAM (2.4 KB). The vendored
+      file is unchanged, and so are the pushes and their balance. Text updates start every transition at once and are not
+      affected. `test/host/ed047tc2_tables_test.c` compares every other entry with the vendored tables.
+    - *Measured at 24 °C,* 1:1 mix of two codes against the mean of the two, in % of black to white:
+
+    | Codes | before | now |
+    |---|---|---|
+    | 4 and 5 | −5.7 | −2.5 |
+    | 5 and 6 | −8.7 | −1.1 |
+    | 8 and 9 | −5.0 | −5.0 |
+    | 14 and 15 | +2.9 | +2.8 |
+    | all others | −3.3 to −0.1 | −3.3 to −0.2 |
+
+    - A picture that uses code 5 takes 1,021–1,023 ms instead of 1,031–1,034: nothing is pushed in the first frame any more.
+    - Open: section 8, "Smaller".
+
 ---
 
 ## 4. Integration architecture and A/B rollback plan
@@ -479,7 +502,8 @@ gray code, and breaking an update off for the next one.
       (`ReaderImageMode::forOutput()`). Of 300 turns in a row 5 had late frames, as many as before those changes.
 - [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
-- [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures.
+- [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures, and
+  look for dark rings in shaded pictures there (section 3 item 14).
 - [ ] **Power rails, Sunlight Fading Fix & deep-sleep current:** Verify 30 s rail-hold auto-shutdown, immediate rail cut
   under `Sunlight Fading Fix` (`turnOff = true`), and deep-sleep current on battery.
 - [ ] **Merge & SDK pin finalization:** Before merging Firmware PR `#1464` into `master`, fast-forward or merge SDK PR
@@ -522,6 +546,11 @@ Smaller:
   it was 2 %.
 - The page after one with a picture in Dark Mode or with a gray XTC area keeps 1.1–1.5 % of it, although it goes out as a
   `FULL` (measured).
-- Neighbouring grays are not evenly spaced: in a 300 px gradient one step out of sixteen comes out about 1.5 % of paper
-  white the wrong way round (measured).
+- Mixes of codes 8 and 9 come out 5 % of black to white too dark at 24 °C (section 3 item 14). Code 9 one frame later mends
+  that (−1.6) and moves the error to codes 9 and 10 (−4.3).
+- The tables for other temperatures have codes that are out of step too, so rings at other tones are to be expected there.
+  Calculated, not seen, 5 or more opposed frames: 15–18 °C 3/4, 6/7, 8/9 and 9/10; 18–21 °C 1/2, 5/6 and 8/9; 21–24 °C 8/9
+  only; 27–30 °C 1/2, 2/3, 9/10, 12/13 and 13/14; 30–33 °C 1/2, 3/4, 4/5 and 9/10; from 33 °C 1/2, 2/3, 3/4, 4/5, 6/7, 8/9,
+  11/12 and 13/14. (0/1 and 14/15 have them in most tables, and at 24 °C no dark mix.) Each delay has to be measured at its
+  temperature: one set for 24 °C, calculated from the opposed frames alone, did worse on codes 4 and 5 than the delay in use.
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
