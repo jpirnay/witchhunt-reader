@@ -629,7 +629,7 @@ All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case u
   drawn right after the same load stayed clean for 11 minutes. A guess that nobody has tested: asleep, the panel loses
   its power right after the sync, awake it keeps it for 120 seconds. Next step: the same load, a full sync, the panel
   powered off at once with the reader awake on Home, and a look after 7 and 12 minutes. If it stays clean, that could
-  replace the wait.
+  replace the wait. This is the first step for 2.61.
 - **A restart forgets the use before it** (R412). `PanelRest` (`src/PanelRest.h`, the static at `src/main.cpp:649`)
   counts the refreshes in RAM, from the boot. The X3 restarts by itself (`silentRestart()` and its variants) when it
   leaves File Transfer over USB or a screen that used Wi-Fi: KOReader Sync, Weather, the font download, the time sync.
@@ -648,6 +648,10 @@ All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case u
   the load, 15 full syncs, brought the panel's voltage reading back by 1 of 7 steps; 25 minutes of rest brought back all.
 - **Seen again** by the owner on 2026-12-29: mottling on Home during a test run, although 41 full syncs had run in the
   20 minutes before. It fits the first point: a full sync during heavy use does not last.
+- **Awake it grew, the sleep picture was clean** (the owner, 2026-12-29). Later that day the reader stood on Home for 8
+  minutes after its last restart, with no test running, and the mottling got stronger. Put to sleep by hand, it showed
+  a sleep picture without residue at the first look. That is the second clean sleep picture right after a load, and it
+  supports the guess in the first point; it does not prove it.
 - **Whether it helps the reporter** is not known. With Time to Sleep at its default of 10 minutes the extra refresh
   never comes. Next step: ask in #1180, with Time to Sleep above 15 minutes.
 - **The two limits**, 30 refreshes and 15 minutes, are chosen and not measured. Nobody has looked at a book's page after
