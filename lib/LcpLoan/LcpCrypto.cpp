@@ -1,7 +1,7 @@
 #include "LcpCrypto.h"
 
 #include <DeviceSecret.h>
-#include <wolfssl/wolfcrypt/coding.h>
+#include <wolfssl/wolfcrypt/coding.h>  // GPL-2.0-or-later (LICENSES/README.md)
 
 #include <cstring>
 

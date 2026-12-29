@@ -11,7 +11,7 @@
 // (and host tests) free of the dependency. See SecureClient.h.
 #if defined(FREEINK_NET_WOLFSSL)
 #include <wolfssl/error-ssl.h>  // VERIFY_CERT_ERROR, DOMAIN_NAME_MISMATCH (SSL-layer codes)
-#include <wolfssl/ssl.h>
+#include <wolfssl/ssl.h>        // GPL-2.0-or-later (LICENSES/README.md)
 
 #include <ctime>  // time() for the clock reported alongside a cert-date load failure
 

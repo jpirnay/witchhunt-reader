@@ -28,7 +28,7 @@
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <uri/UriBraces.h>
-#include <wolfssl/wolfcrypt/aes.h>
+#include <wolfssl/wolfcrypt/aes.h>  // GPL-2.0-or-later (LICENSES/README.md)
 #include <wolfssl/wolfcrypt/coding.h>
 #include <wolfssl/wolfcrypt/hash.h>
 
