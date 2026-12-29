@@ -137,13 +137,13 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 | Metric | Previous T5S3 (`LgfxEpdDriver` + `M5GFX`) | SQUID on Metalio (`1216×684`, `freeink-sdk#305`) | SQUID on T5S3 (`960×540` `ED047TC2`, measured on `DC:B4:D9:2B:EE:D4`) |
 |---|---|---|---|
 | Frame scan period | `33.1–46.7 ms` (`21–30 Hz`) | `11.77 ms` (`85 Hz`) | **`11.776 ms` (`84.92 Hz` @ `20 MHz` `PCLK`)** |
-| Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,022–1,036 ms`** (`72` frames, `late = 0`) |
-| Fast B/W (`DU`) | — | `483 ms` | **`344–355 ms`** (`23` frames, `pwr = 4–5 ms`, `late = 0`) |
-| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`541–543 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
-| `HALF` (`FULL(GC16)`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`550–552 ms`** on a text page (`38` frames, `late = 0`) |
-| Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,038–1,060 ms`** (`75–77` frames, `late = 0`: section 3 items 9 and 11) |
-| 2-bit XTC page | `~2.4 s` | — | **`1,013–1,050 ms`** with a large gray area (`CLEAR`, `73–76` frames, `late = 0`), else as a text page |
-| Dark Mode page turn | — | — | **`547–550 ms`** with anti-aliasing, **`393 ms`** without (section 3 item 12) |
+| Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,022–1,036 ms`** (`72` frames, `late = 0`; before section 3 item 13) |
+| Fast B/W (`DU`) | — | `483 ms` | **`348 ms`** (`23` frames, `pwr = 4–5 ms`, `late = 0`) |
+| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`510–512 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
+| `HALF` (`FULL(GC16)`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`534 ms`** on a text page (`38` frames, `late = 0`) |
+| Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,015–1,033 ms`** (`75–77` frames, `late = 0`: section 3 items 9 and 11) |
+| 2-bit XTC page | `~2.4 s` | — | **`1,012–1,014 ms`** with a large gray area (`CLEAR`, `73–76` frames, `late = 0`), else as a text page |
+| Dark Mode page turn | — | — | **`533–540 ms`** with anti-aliasing, **`385 ms`** without (section 3 item 12) |
 | Driver PSRAM footprint | `~1.82 MB` | `~2.28 MB` | **`1,518 KB` (`~1.48 MB`)** (+`518 KB` `gray8Canvas` only if borrowed) |
 | Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`56,912 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
 | `M5GFX` dependency on T5S3 | Required (`M5GFX @ 0.2.20`) | None | None (`[env:lilygo_t5s3_lgfx]` retains `-DFREEINK_USE_SQUID=0` fallback) |
@@ -152,7 +152,8 @@ Side by side on film, same app commit with either driver, same book, seven turns
 finished page as the camera sees it: text pages 0.48–0.69 s with SQUID against 0.80–1.17 s, pages with a picture 1.60 and
 1.85 s against 2.76 and 2.87 s.
 
-Refresh times are at 24 °C with the rails up; a cold start adds about 40 ms. The first figures taken (`DU` 26 frames,
+Refresh times are at 24 °C. After more than 30 s of reading the rails are down; the press powers them up (section 3 item
+13), so such a turn takes no longer. The film is from before that item. The first figures taken (`DU` 26 frames,
 `PARTIAL` 44, `CLEAR` 80) came from the 15–18 °C tables, which a false 0 °C reading had selected (section 3 item 3).
 
 ### 2.4 Feature parity & capability matrix (`LgfxEpdDriver` vs `SquidDriver`)
@@ -323,6 +324,29 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     A larger share in `DU` made the outline darker than the background from the first turn. The push has no counterpart, so it
     does not balance the charge: section 8.
 
+13. **The scan waited for three finished frames, and the rails for the refresh:**
+    - *Before:* the stream started when all three frame buffers were full, 40 ms of rendering. After 30 s without a refresh
+      the rails were down, and the refresh brought them up itself (26 ms).
+    - **Fix:** `squid_scan_can_start()` (`src/core/scan_start.h`) goes through the frames of the plan after each finished one
+      and starts the scan as soon as every later frame is ready in time, or no later than after a start with full buffers.
+      It takes 1.5 times the time a frame took before the scan, because both read PSRAM (measured: 1.2 to 1.4 times).
+      `test/host/scan_start_test.c` checks this against every temperature range, random transitions and render times.
+    - **Fix:** `SquidDriver::beginPowerOn()` has the worker bring the rails up, and read the temperature when that is due,
+      while the page is still being drawn. The EPUB and XTC readers call it at the press.
+    - *Measured at 24 °C, before → after, with the same late frames:*
+
+    | | frames ready at the start | refresh |
+    |---|---|---|
+    | anti-aliased turn | 3 → 1 | 537 → 511 ms |
+    | the same after 33 s of reading | 3 → 1 | 560 → 510 ms |
+    | Dark Mode turn, anti-aliased | 3 → 2 | 552 → 540 ms |
+    | Dark Mode turn, no anti-aliasing | 3 → 1 | 398 → 385 ms |
+    | forced refresh | 3 → 2 | 549 → 534 ms |
+    | picture | 3 → 2, both passes | 1,059 → 1,033 ms |
+    | text straight after a picture | 3 | 667 → 668 ms (11 late frames) |
+    | menu step (`DU`) | 1 | 349 → 348 ms |
+
+    - What is left of the page before did not change (Dark Mode text, Dark Mode pictures, gray XTC areas).
 ---
 
 ## 4. Integration architecture and A/B rollback plan
@@ -376,7 +400,7 @@ from our initial review vs what remains local in `freeink-sdk/libs/display/squid
      (`src/esp32/frame_pass.h`, S3 bounce ring only):** section 3 items 3 and 7.
      Also from there: late refills (`src/esp32/bounce_ring.h`), the results of `set_output_enable` and `needs_clear` after
      a broken-off scan (item 10), the pixel pair kernel (item 9), which has no S31 version, the way through black (item 11)
-     and the edge push (item 12).
+     the edge push (item 12), and the early scan start and `squid_display_power_on()` (item 13).
   6. **`ed047tc2_tables.c` / stray `phase_times` in `epdiy_ED047TC2.h`:** Sub-tables `epd_wp_ED047TC2_2_11` (`57`
      phases) and `epd_wp_ED047TC2_5_8` (`38` phases) have stray non-`NULL` `phase_times` pointers in upstream's bundled
      `epdiy_ED047TC2.h` that cause `squid_engine_update()` to reject those two temperature bands unless cleared.
@@ -387,8 +411,9 @@ from our initial review vs what remains local in `freeink-sdk/libs/display/squid
 
 ## 6. Remaining unexploited opportunities (handoff roadmap for next agent)
 
-An anti-aliased turn takes about 572 ms from the press, 436 ms of it waveform. A second review put these in the order in
-which they should be tried: item 3, item 6, item 7, then 2 and 1. Gains marked *estimated* have not been measured.
+The refresh of an anti-aliased turn takes 511 ms, 436 ms of it waveform and about 42 ms the comparison with the page
+before. Items 3, 6 and 7 are done (section 3 item 13); item 2 comes next, then 1. Gains marked *estimated* have not been
+measured.
 
 1. **Text straight after a picture:** a `FULL` from many levels to a text page still renders through the transition buffer
    and gets about 12 late frames (`690 ms` instead of `550 ms`). Black and white text does not show it. Rendering two phases in
@@ -404,12 +429,7 @@ which they should be tried: item 3, item 6, item 7, then 2 and 1. Gains marked *
      implementing `SquidDriver::displayWindow()`, `canUpdateGrayscaleWindow()`, and `displayGrayscaleWindow()` in
      `SquidDriver.{h,cpp}` will drop small UI/clock-tick `analysis_us` from `~41 ms` to `<4 ms` and allow popups /
      dictionary cards / frontlight overlays to paint without disturbing 16-gray illustrations elsewhere on the page.
-3. **Speculative async PMIC rail wake-up (`SquidDriver::beginPowerOn()`):**
-   - *Measured bottleneck:* While the `30 s` `power_hold_ms` keeps `pwr = 4–5 ms` during active reading, a turn after
-     `>30 s` of reading pays `~45–75 ms` for `TPS65185` standby wake + boost rail ramp + `PWR_GOOD`.
-   - *Opportunity:* Witch Reader already calls `ReaderUtils::powerPanelForTurn()` (`HalDisplay::beginPowerOn()`) on
-     button press *before* loading/rendering a page. Implementing `SquidDriver::beginPowerOn()` to post a lightweight
-     `JOB_POWER_ON` to `squid_worker` overlaps `TPS65185` rail wake-up with CPU page rendering, hiding cold-rail latency.
+3. **Done: rails up at the press** (section 3 item 13).
 4. **Dedicated fast 4-tone text-AA waveform (`24–28` phases for text-only `PARTIAL`):**
    - *Measured bottleneck:* `PARTIAL(GC16)` scans `36–44` frames (`435–518 ms` raw scan time depending on temperature)
      because `ED047TC2`'s general `GC16` table covers all 256 `(0..15 -> 0..15)` transitions.
@@ -421,11 +441,12 @@ which they should be tried: item 3, item 6, item 7, then 2 and 1. Gains marked *
    - Override `PanelDriver::imageGrayLevels(uint8_t levels[4])` with the codes the four levels go out as (`0`, `7`, `13`,
      `15`, so `0 / 119 / 221 / 255`), so any path that still quantizes to 4 levels places its thresholds there rather than
      at even `0 / 85 / 170 / 255` spacing.
-6. **Log what SQUID already counts:** the engine's statistics that the update line leaves out, and upstream's frame
-   benchmark. Items 1, 2 and 7 need them to be judged.
-7. **Start the scan with fewer than three finished frames** (*estimated* 15–30 ms a turn). Safe only where the frames that
-   follow render faster than 11.78 ms, so by the numbers of item 6.
+6. **Done: the engine's statistics are logged.** The `[squid] timing:` line after each refresh gives the time to the first
+   scanned frame and its parts, the frames that were ready (`ahead=`), the waits, the shortest and longest frame and the
+   worker's free stack (1,088 of 4,096 bytes at the least so far).
+7. **Done: the scan starts with fewer than three finished frames** where the plan allows it (section 3 item 13).
 8. **Render the next page while the waveform runs** (*estimated* 75–120 ms, only for turns in quick succession).
+9. **A cheaper search for the edges of erased text:** with it the comparison takes 92 ms in Dark Mode, against 42 ms.
 
 Looked at and not worth it: a higher pixel clock (the waveforms are made for 85 Hz), scanning part of the height, another
 gray code, and breaking an update off for the next one.
