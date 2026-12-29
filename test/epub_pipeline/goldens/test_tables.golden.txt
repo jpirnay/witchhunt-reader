@@ -25,12 +25,12 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=2
     CELL 0 hdr=1 span=1 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Col
-      W x=37 s=0 z=100 t=1
+      W x=0 s=1 z=100 t=Col
+      W x=40 s=1 z=100 t=1
     CELL 1 hdr=1 span=1 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Col
-      W x=37 s=0 z=100 t=2
+      W x=0 s=1 z=100 t=Col
+      W x=40 s=1 z=100 t=2
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -47,16 +47,16 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Col
-      W x=37 s=0 z=100 t=1
+      W x=0 s=1 z=100 t=Col
+      W x=40 s=1 z=100 t=1
     CELL 1 hdr=1 span=1 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Col
-      W x=37 s=0 z=100 t=2
+      W x=0 s=1 z=100 t=Col
+      W x=40 s=1 z=100 t=2
     CELL 2 hdr=1 span=1 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Col
-      W x=37 s=0 z=100 t=3
+      W x=0 s=1 z=100 t=Col
+      W x=40 s=1 z=100 t=3
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1

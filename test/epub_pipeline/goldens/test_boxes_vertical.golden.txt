@@ -390,10 +390,10 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=2 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=2
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Left
+      W x=0 s=1 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Right
+      W x=0 s=1 z=100 t=Right
    ROW h=34 hdr=0 cells=2
     CELL 0 hdr=0 span=1 lines=1
      LN words=2

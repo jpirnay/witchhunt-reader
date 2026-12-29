@@ -384,6 +384,10 @@ TEST(TableColumnReaderTest, MeasuresEachLetterInTheWeightItIsSetIn) {
   EXPECT_EQ(bold, word("<strong>Ounces</strong> a"));
   EXPECT_EQ(bold, word("<h3>Ounces</h3>"));
   EXPECT_EQ(bold, word("<b><b>Oun</b>ces</b>"));
+  // A heading cell's, by its tag alone; the cell beside it is not one.
+  const TableColumnNeeds headed = read("<table><tr><th>Ounces</th><td>Ounces</td></tr></table>").needs;
+  EXPECT_EQ(bold, headed.of[0].word);
+  EXPECT_EQ(widthOf("Ounces"), headed.of[1].word);
   // Within a word, either way round.
   EXPECT_EQ(widthOf("Oun", EpdFontFamily::BOLD) + widthOf("ces"), word("<b>Oun</b>ces"));
   EXPECT_EQ(widthOf("Oun") + widthOf("ces", EpdFontFamily::BOLD), word("Oun<b>ces</b>"));
@@ -453,18 +457,15 @@ TEST(TableColumnReaderTest, MakesTheLettersReadyThatItMeasures) {
   EXPECT_EQ(0u, letters.ready.count(0x672C));
 }
 
-// A lookup takes half a millisecond on the X3, and most tags of a table are rows and cells, whose weight the grid does
-// not draw. What stands in them may be told by them all the same (".top span").
-TEST(TableColumnReaderTest, AsksForNoWeightThatIsNotDrawn) {
+// The weight of a row or a cell is that of the text in it, as any other element's.
+TEST(TableColumnReaderTest, AsksForTheStyleOfEveryTagInTheTable) {
   struct Styles final : CellStyles {
     std::string asked;
-    std::string around;
     Style styleOf(const char* name, const char** atts, const int level) override {
       asked += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
+      if (strcmp(name, "tr") == 0 && atts[0] != nullptr) return {CssFontWeight::Bold};
+      if (strcmp(name, "td") == 0 && atts[0] != nullptr) return {CssFontWeight::Normal};
       return {};
-    }
-    void goesInto(const char* name, const char** atts, const int level) override {
-      around += name + std::to_string(level) + (atts[0] != nullptr ? "." + std::string(atts[1]) : "") + " ";
     }
   } styles;
   std::vector<std::max_align_t> state(TableColumnReader::stateBytes(true) / sizeof(std::max_align_t) + 1);
@@ -472,11 +473,12 @@ TEST(TableColumnReaderTest, AsksForNoWeightThatIsNotDrawn) {
   TableColumnReader reader(renderer, 1, std::nullopt, 0, 1000, false, &styles);
   ASSERT_TRUE(reader.begin(state.data()));
   const std::string table =
-      "<table><thead class='h'><tr class='top'><th class='a'><span class='s'>one</span></th><td>two</td></tr></thead>"
-      "<tr><td class='c'><p>three</p></td><td><b>four</b></td></tr></table> ";
+      "<table><thead class='h'><tr class='top'><td><span class='s'>Ounces</span></td><td class='c'>Ounces</td></tr>"
+      "</thead><tr><td>one</td><td><p>two</p></td></tr></table> ";
   reader.feed(reinterpret_cast<const uint8_t*>(table.data()), table.size());
-  EXPECT_EQ("thead1.h span4.s p3 b3 ", styles.asked);
-  EXPECT_EQ("tr2.top th3.a td3 tr1 td2.c td2 ", styles.around);
+  EXPECT_EQ("thead1.h tr2.top td3 span4.s td3.c tr1 td2 td2 p3 ", styles.asked);
+  EXPECT_EQ(widthOf("Ounces", EpdFontFamily::BOLD), reader.needs().of[0].word);
+  EXPECT_EQ(widthOf("Ounces"), reader.needs().of[1].word);
 }
 
 TEST(TableColumnReaderTest, StopsWhereTheGridDoes) {
@@ -504,8 +506,9 @@ struct Table {
   std::vector<int> widths;
   // The rows' cells, their lines parted by '|'.
   std::vector<std::vector<std::string>> rows;
-  // The words drawn in bold, in reading order.
+  // The words drawn in bold, in reading order, and those in italics.
   std::string bold;
+  std::string italic;
 };
 
 class TableColumnsLayout : public testing::Test {
@@ -519,6 +522,7 @@ class TableColumnsLayout : public testing::Test {
   bool degraded = false;    // the last build's
   size_t wordsOnPages = 0;  // the last build's, outside its tables
   size_t linesOnPages = 0;  // likewise
+  std::string boldOnPages;  // likewise: the words drawn in bold
 
   void SetUp() override {
     work = fs::temp_directory_path() / ("epub_columns_" + std::to_string(getpid()) + "_" +
@@ -567,6 +571,7 @@ class TableColumnsLayout : public testing::Test {
     EXPECT_TRUE(section.loadSectionFile(params));
     std::vector<Table> tables;
     wordsOnPages = linesOnPages = 0;
+    boldOnPages.clear();
     for (uint16_t i = 0; i < section.pageCount; ++i) {
       section.currentPage = i;
       const auto page = section.loadPageFromSectionFile();
@@ -577,8 +582,12 @@ class TableColumnsLayout : public testing::Test {
       for (const auto& el : page->elements) {
         if (el->getTag() == TAG_PageTable) tables.push_back(tableOf(static_cast<const PageTableFragment&>(*el)));
         if (el->getTag() == TAG_PageLine) {
-          wordsOnPages += static_cast<const PageLine&>(*el).getBlock()->wordCount();
+          const auto& line = static_cast<const PageLine&>(*el).getBlock();
+          wordsOnPages += line->wordCount();
           ++linesOnPages;
+          for (uint16_t w = 0; w < line->wordCount(); ++w) {
+            if ((line->wordStyle(w) & EpdFontFamily::BOLD) != 0) boldOnPages += std::string(line->wordText(w)) + " ";
+          }
         }
       }
     }
@@ -598,6 +607,7 @@ class TableColumnsLayout : public testing::Test {
           for (uint16_t w = 0; w < line->wordCount(); ++w) {
             text += (w == 0 ? "" : " ") + std::string(line->wordText(w));
             if ((line->wordStyle(w) & EpdFontFamily::BOLD) != 0) table.bold += std::string(line->wordText(w)) + " ";
+            if ((line->wordStyle(w) & EpdFontFamily::ITALIC) != 0) table.italic += std::string(line->wordText(w)) + " ";
           }
         }
         cells.push_back(text);
@@ -812,7 +822,8 @@ struct BoldBy {
 };
 std::string headed(const BoldBy& by) {
   std::string rows = "<thead><tr class=\"top\">";
-  for (const char* head : {"Ingredients", "Ounces", "Remarks"}) rows += by.cell + by.opens + head + by.closes + "</td>";
+  const std::string end = by.cell.starts_with("<th") ? "</th>" : "</td>";
+  for (const char* head : {"Ingredients", "Ounces", "Remarks"}) rows += by.cell + by.opens + head + by.closes + end;
   rows += "</tr></thead><tbody>";
   rows += "<tr><td>Rice</td><td>16</td><td>Boiled with salt every second evening at the camp</td></tr>";
   return by.before + "<table>" + rows + "</tbody></table>" + by.after + "<p>After.</p>";
@@ -848,8 +859,14 @@ TEST_F(TableColumnsLayout, HasRoomForAWordTheStylesheetSetsInBold) {
       {"a tag not bold", "b { font-weight: normal }", "<td>", "<b>", "</b>", false},
       {"not bold within bold", ".n { font-weight: normal }", "<td>", "<b><span class=\"n\">", "</span></b>", false},
       {"a tag that inherits", "b { font-weight: inherit }", "<td>", "<b>", "</b>", false},
-      // The grid draws a cell in the weight of what is in it, not in its own.
-      {"the cell", ".hd { font-weight: bold }", "<td class=\"hd\">", "", "", false},
+      {"the cell", ".hd { font-weight: bold }", "<td class=\"hd\">", "", ""},
+      {"the row", ".top { font-weight: bold }", "<td>", "", ""},
+      {"a cell in the bold row that is not", ".top { font-weight: bold } td { font-weight: normal }", "<td>", "", "",
+       false},
+      {"a heading cell", "", "<th>", "", ""},
+      {"a heading cell's paragraph", "", "<th>", "<p>", "</p>"},
+      {"a heading cell that is not", "th { font-weight: normal }", "<th>", "", "", false},
+      {"a heading cell that inherits", "th { font-weight: inherit }", "<th>", "", "", false},
   };
   for (const BoldBy& by : all) {
     for (const Build build : {Build::Heap, Build::Arena, Build::Slices}) {
@@ -1040,17 +1057,17 @@ TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysNothingWhereTheyTellAll) {
     BoldBy by;
     bool told;
   };
-  for (const Kind& kind : {Kind{{"no bold", "", "<td>", "", ""}, true}, Kind{{"b", "", "<td>", "<b>", "</b>"}, true},
-                           Kind{{"a heading", "", "<td>", "<h4>", "</h4>"}, true},
-                           Kind{{"another property", "", "<td>", "<span class=\"room\">", "</span>"}, true},
-                           Kind{{"a light span", "", "<td>", "<span class=\"thin\">", "</span>"}, true},
-                           // The grid does not draw a cell's own weight.
-                           Kind{{"a cell", "", "<td class=\"cell\">", "", ""}, true},
-                           Kind{{"a class", "", "<td>", "<span class=\"hd\">", "</span>"}, false},
-                           Kind{{"a paragraph", "", "<td>", "<p class=\"hd\">", "</p>"}, false},
-                           Kind{{"a style", "", "<td>", "<i style=\"font-weight: bold\">", "</i>"}, false},
-                           Kind{{"a hidden key", "", "<td>", "<i class=\"key\">0000000</i>", ""}, false},
-                           Kind{{"clear text", "", "<td>", "<i class=\"glass\">0000000</i>", ""}, false}}) {
+  for (const Kind& kind :
+       {Kind{{"no bold", "", "<td>", "", ""}, true}, Kind{{"b", "", "<td>", "<b>", "</b>"}, true},
+        Kind{{"a heading", "", "<td>", "<h4>", "</h4>"}, true},
+        Kind{{"another property", "", "<td>", "<span class=\"room\">", "</span>"}, true},
+        Kind{{"a light span", "", "<td>", "<span class=\"thin\">", "</span>"}, true},
+        Kind{{"a heading cell", "", "<th>", "", ""}, true}, Kind{{"a cell", "", "<td class=\"cell\">", "", ""}, false},
+        Kind{{"a class", "", "<td>", "<span class=\"hd\">", "</span>"}, false},
+        Kind{{"a paragraph", "", "<td>", "<p class=\"hd\">", "</p>"}, false},
+        Kind{{"a style", "", "<td>", "<i style=\"font-weight: bold\">", "</i>"}, false},
+        Kind{{"a hidden key", "", "<td>", "<i class=\"key\">0000000</i>", ""}, false},
+        Kind{{"clear text", "", "<td>", "<i class=\"glass\">0000000</i>", ""}, false}}) {
     SCOPED_TRACE(kind.by.name);
     const std::string body = headed(kind.by);
     const std::vector<Table> styled = layout(body);
@@ -1063,6 +1080,74 @@ TEST_F(TableColumnsLayout, GoesByTheTagsAndSaysNothingWhereTheyTellAll) {
       EXPECT_EQ(styled[0].widths, tables[0].widths);
     }
   }
+}
+
+// With the reader's Embedded Style off no CSS is read; a heading is bold by its tag, as a chapter's is.
+TEST_F(TableColumnsLayout, SetsAHeadingCellInBoldWithoutTheBooksStyle) {
+  params.viewportWidth = 300;
+  css = "th { font-weight: normal } td { font-weight: bold }";
+  params.embeddedStyle = false;
+  const std::vector<Table> tables = layout(headed({"a heading cell", "", "<th>", "", ""}));
+  ASSERT_EQ(1u, tables.size());
+  EXPECT_EQ("Ingredients Ounces Remarks ", tables[0].bold);
+  EXPECT_EQ((std::vector<std::string>{"Ingredients", "Ounces", "Remarks"}), tables[0].rows[0]);
+}
+
+TEST_F(TableColumnsLayout, SetsACellInItsOwnSlant) {
+  css = ".i { font-style: italic } .n { font-style: normal }";
+  const std::vector<Table> tables = layout(
+      "<table><tr><td class=\"i\">one <b>two</b></td><td>three</td></tr>"
+      "<tr class=\"i\"><td>four</td><td class=\"n\">five</td></tr><tr><td>six</td><td>seven</td></tr></table>");
+  ASSERT_EQ(1u, tables.size());
+  EXPECT_EQ("one two four ", tables[0].italic);
+  EXPECT_EQ("two ", tables[0].bold);
+}
+
+// The rows of a table that is no grid, and the cells of one in a cell, are set as paragraphs.
+TEST_F(TableColumnsLayout, SetsAHeadingCellInBoldWhereTheTableIsNoGrid) {
+  layout("<table><tr><th rowspan=\"2\">Head</th><td>one</td></tr><tr><td>two</td></tr></table><p>After.</p>");
+  EXPECT_EQ("Head ", boldOnPages);
+  layout("<table><tr><td>one <table><tr><th>Inner</th><td>two</td></tr></table> three</td></tr></table><p>After.</p>");
+  EXPECT_EQ("Inner ", boldOnPages);
+  layout("<table><tr><th>Outer <table><tr><td>two</td></tr></table> three</th></tr></table><p>After.</p>");
+  EXPECT_EQ("Outer two three ", boldOnPages);
+}
+
+// A row or a cell that is not shown takes no room, and its table's columns are measured by what is left.
+TEST_F(TableColumnsLayout, GivesNoRoomToARowOrACellThatIsNotShown) {
+  params.viewportWidth = 300;
+  css = ".key { display: none }";
+  const std::string rows =
+      "<tr><td>Tea</td><td>Boiled with salt every second evening at the "
+      "camp</td></tr><tr><td>Rice</td><td>16</td></tr>";
+  const std::vector<Table> none = layout("<table>" + rows + "</table>");
+  ASSERT_EQ(1u, none.size());
+  for (const char* const hidden : {"<tr class=\"key\"><td>000000000000000</td><td>0</td></tr>",
+                                   "<tr><td>Tea</td><td class=\"key\">0000000000000000</td><td>16</td></tr>"}) {
+    SCOPED_TRACE(hidden);
+    const std::vector<Table> tables = layout("<table>" + rows + hidden + "</table>");
+    ASSERT_EQ(1u, tables.size());
+    EXPECT_EQ(none[0].widths, tables[0].widths);
+  }
+}
+
+// A lookup in the book's CSS takes half a millisecond on the X3, and a table is read ahead for its columns: tags like
+// the ones before them, where the same rules name what they stand in, are not looked up for that again.
+TEST_F(TableColumnsLayout, LooksUpEachKindOfTagOnceToMeasureItsColumns) {
+  css = ".wide td { font-weight: bold } td.n { margin: 0 } .m { font-weight: bold }";
+  std::string rows;
+  constexpr int kRows = 40;
+  for (int i = 0; i < kRows; ++i) {
+    rows += i % 2 == 0 ? "<tr><td>Tea</td><td class=\"n\">5</td><td><p>six</p></td></tr>"
+                       : "<tr class=\"wide\"><td>Tea</td><td class=\"n\">5</td><td><p class=\"m\">six</p></td></tr>";
+  }
+  const auto epub = styledBook("<table>" + rows + "</table>");
+  GfxRenderer renderer;
+  Section section(epub, 0, renderer);
+  ASSERT_TRUE(section.createSectionFile(params, {}, /*skipEviction=*/true));
+  const uint32_t lookups = epub->getCssParser()->getResolveStats().resolveCalls;  // of this build
+  constexpr uint32_t kTags = 5 * kRows;
+  EXPECT_LT(lookups, kTags + 40) << "the layout's own, one a tag, and a few to measure";
 }
 
 TEST_F(TableColumnsLayout, HasRoomForTheWordsOfATableSetInBold) {

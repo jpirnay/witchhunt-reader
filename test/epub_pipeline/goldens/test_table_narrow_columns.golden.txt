@@ -9,40 +9,45 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0
    W x=162 s=0 z=100 t=day,
    W x=204 s=0 z=100 t=in
    W x=227 s=0 z=100 t=ounces.
-  TABLE y=24 x=0 w=460 h=705 cols=8 border=1 rows=16 widths=119,40,49,55,46,57,40,54
-   ROW h=82 hdr=1 cells=8
-    CELL 0 hdr=1 span=1 lines=3
+  TABLE y=24 x=0 w=460 h=729 cols=8 border=1 rows=16 widths=115,40,53,60,50,40,44,58
+   ROW h=106 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=4
      LN words=1
-      W x=0 s=0 z=100 t=Daily
+      W x=0 s=1 z=100 t=Daily
+     LN words=1
+      W x=0 s=1 z=100 t=Ration
      LN words=2
-      W x=0 s=0 z=100 t=Ration
-      W x=79 s=0 z=100 t=for
-     LN words=2
-      W x=0 s=0 z=100 t=Five
-      W x=39 s=0 z=100 t=Men
+      W x=0 s=1 z=100 t=for
+      W x=52 s=1 z=100 t=Five
+     LN words=1
+      W x=0 s=1 z=100 t=Men
     CELL 1 hdr=1 span=1 lines=2
      LN words=1
-      W x=0 s=0 z=100 t=Su
+      W x=0 s=1 z=100 t=Su
      LN words=1
-      W x=0 s=0 z=100 t=n.
+      W x=0 s=1 z=100 t=n.
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Mon.
+      W x=0 s=1 z=100 t=Mon.
     CELL 3 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Tues.
+      W x=0 s=1 z=100 t=Tues.
     CELL 4 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Wed.
-    CELL 5 hdr=1 span=1 lines=1
+      W x=0 s=1 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=3
      LN words=1
-      W x=0 s=0 z=100 t=Thur.
+      W x=0 s=1 z=100 t=Th
+     LN words=1
+      W x=0 s=1 z=100 t=ur
+     LN words=1
+      W x=0 s=1 z=100 t=.
     CELL 6 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Fri.
+      W x=0 s=1 z=100 t=Fri.
     CELL 7 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Sat.
+      W x=0 s=1 z=100 t=Sat.
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -432,40 +437,45 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0
      LN words=1
       W x=0 s=0 z=100 t=...
  PAGE 1 elements=1 footnotes=0
-  TABLE y=0 x=0 w=460 h=742 cols=8 border=1 rows=15 widths=119,40,49,55,46,57,40,54
-   ROW h=82 hdr=1 cells=8
-    CELL 0 hdr=1 span=1 lines=3
+  TABLE y=0 x=0 w=460 h=707 cols=8 border=1 rows=14 widths=115,40,53,60,50,40,44,58
+   ROW h=106 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=4
      LN words=1
-      W x=0 s=0 z=100 t=Daily
+      W x=0 s=1 z=100 t=Daily
+     LN words=1
+      W x=0 s=1 z=100 t=Ration
      LN words=2
-      W x=0 s=0 z=100 t=Ration
-      W x=79 s=0 z=100 t=for
-     LN words=2
-      W x=0 s=0 z=100 t=Five
-      W x=39 s=0 z=100 t=Men
+      W x=0 s=1 z=100 t=for
+      W x=52 s=1 z=100 t=Five
+     LN words=1
+      W x=0 s=1 z=100 t=Men
     CELL 1 hdr=1 span=1 lines=2
      LN words=1
-      W x=0 s=0 z=100 t=Su
+      W x=0 s=1 z=100 t=Su
      LN words=1
-      W x=0 s=0 z=100 t=n.
+      W x=0 s=1 z=100 t=n.
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Mon.
+      W x=0 s=1 z=100 t=Mon.
     CELL 3 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Tues.
+      W x=0 s=1 z=100 t=Tues.
     CELL 4 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Wed.
-    CELL 5 hdr=1 span=1 lines=1
+      W x=0 s=1 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=3
      LN words=1
-      W x=0 s=0 z=100 t=Thur.
+      W x=0 s=1 z=100 t=Th
+     LN words=1
+      W x=0 s=1 z=100 t=ur
+     LN words=1
+      W x=0 s=1 z=100 t=.
     CELL 6 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Fri.
+      W x=0 s=1 z=100 t=Fri.
     CELL 7 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Sat.
+      W x=0 s=1 z=100 t=Sat.
    ROW h=34 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
@@ -764,7 +774,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0
     CELL 0 hdr=0 span=1 lines=2
      LN words=2
       W x=0 s=0 z=100 t=Muslin,
-      W x=77 s=0 z=100 t=one
+      W x=73 s=0 z=100 t=one
      LN words=1
       W x=0 s=0 z=100 t=yard
     CELL 1 hdr=0 span=1 lines=1
@@ -788,6 +798,46 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0
     CELL 7 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=1
+ PAGE 2 elements=3 footnotes=0
+  TABLE y=0 x=0 w=460 h=226 cols=8 border=1 rows=3 widths=115,40,53,60,50,40,44,58
+   ROW h=106 hdr=1 cells=8
+    CELL 0 hdr=1 span=1 lines=4
+     LN words=1
+      W x=0 s=1 z=100 t=Daily
+     LN words=1
+      W x=0 s=1 z=100 t=Ration
+     LN words=2
+      W x=0 s=1 z=100 t=for
+      W x=52 s=1 z=100 t=Five
+     LN words=1
+      W x=0 s=1 z=100 t=Men
+    CELL 1 hdr=1 span=1 lines=2
+     LN words=1
+      W x=0 s=1 z=100 t=Su
+     LN words=1
+      W x=0 s=1 z=100 t=n.
+    CELL 2 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=1 z=100 t=Mon.
+    CELL 3 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=1 z=100 t=Tues.
+    CELL 4 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=1 z=100 t=Wed.
+    CELL 5 hdr=1 span=1 lines=3
+     LN words=1
+      W x=0 s=1 z=100 t=Th
+     LN words=1
+      W x=0 s=1 z=100 t=ur
+     LN words=1
+      W x=0 s=1 z=100 t=.
+    CELL 6 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=1 z=100 t=Fri.
+    CELL 7 hdr=1 span=1 lines=1
+     LN words=1
+      W x=0 s=1 z=100 t=Sat.
    ROW h=58 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=2
      LN words=1
@@ -815,41 +865,6 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0
     CELL 7 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=2
- PAGE 2 elements=3 footnotes=0
-  TABLE y=0 x=0 w=460 h=143 cols=8 border=1 rows=2 widths=119,40,49,55,46,57,40,54
-   ROW h=82 hdr=1 cells=8
-    CELL 0 hdr=1 span=1 lines=3
-     LN words=1
-      W x=0 s=0 z=100 t=Daily
-     LN words=2
-      W x=0 s=0 z=100 t=Ration
-      W x=79 s=0 z=100 t=for
-     LN words=2
-      W x=0 s=0 z=100 t=Five
-      W x=39 s=0 z=100 t=Men
-    CELL 1 hdr=1 span=1 lines=2
-     LN words=1
-      W x=0 s=0 z=100 t=Su
-     LN words=1
-      W x=0 s=0 z=100 t=n.
-    CELL 2 hdr=1 span=1 lines=1
-     LN words=1
-      W x=0 s=0 z=100 t=Mon.
-    CELL 3 hdr=1 span=1 lines=1
-     LN words=1
-      W x=0 s=0 z=100 t=Tues.
-    CELL 4 hdr=1 span=1 lines=1
-     LN words=1
-      W x=0 s=0 z=100 t=Wed.
-    CELL 5 hdr=1 span=1 lines=1
-     LN words=1
-      W x=0 s=0 z=100 t=Thur.
-    CELL 6 hdr=1 span=1 lines=1
-     LN words=1
-      W x=0 s=0 z=100 t=Fri.
-    CELL 7 hdr=1 span=1 lines=1
-     LN words=1
-      W x=0 s=0 z=100 t=Sat.
    ROW h=58 hdr=0 cells=8
     CELL 0 hdr=0 span=1 lines=2
      LN words=2
@@ -878,34 +893,34 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0
     CELL 7 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=1
-  LINE y=143 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=226 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=The
    W x=51 s=0 z=100 t=analysis
    W x=133 s=0 z=100 t=of
    W x=161 s=0 z=100 t=matté.
-  TABLE y=167 x=0 w=460 h=436 cols=5 border=1 rows=9 widths=143,87,88,74,68
+  TABLE y=250 x=0 w=460 h=436 cols=5 border=1 rows=9 widths=125,95,96,76,68
    ROW h=58 hdr=1 cells=5
     CELL 0 hdr=1 span=1 lines=2
-     LN words=3
-      W x=0 s=0 z=100 t=In
-      W x=29 s=0 z=100 t=1,000
-      W x=88 s=0 z=100 t=parts
-     LN words=1
-      W x=0 s=0 z=100 t=of
+     LN words=2
+      W x=0 s=1 z=100 t=In
+      W x=42 s=1 z=100 t=1,000
+     LN words=2
+      W x=0 s=1 z=100 t=parts
+      W x=56 s=1 z=100 t=of
     CELL 1 hdr=1 span=1 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Green
-      W x=50 s=0 z=100 t=Tea
+      W x=0 s=1 z=100 t=Green
+      W x=55 s=1 z=100 t=Tea
     CELL 2 hdr=1 span=1 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Black
-      W x=51 s=0 z=100 t=Tea
+      W x=0 s=1 z=100 t=Black
+      W x=56 s=1 z=100 t=Tea
     CELL 3 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Coffee
+      W x=0 s=1 z=100 t=Coffee
     CELL 4 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Matté
+      W x=0 s=1 z=100 t=Matté
    ROW h=34 hdr=0 cells=5
     CELL 0 hdr=0 span=1 lines=1
      LN words=2
@@ -1011,11 +1026,11 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0
       W x=0 s=0 z=100 t=238.83
    ROW h=58 hdr=0 cells=5
     CELL 0 hdr=0 span=1 lines=2
-     LN words=2
-      W x=0 s=0 z=100 t=Cellulose
-      W x=102 s=0 z=100 t=and
      LN words=1
-      W x=0 s=0 z=100 t=fibres
+      W x=0 s=0 z=100 t=Cellulose
+     LN words=2
+      W x=0 s=0 z=100 t=and
+      W x=37 s=0 z=100 t=fibres
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=175.80
