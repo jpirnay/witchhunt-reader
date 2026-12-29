@@ -252,6 +252,9 @@ Read the upgrade notes at the end of this section before you update.
   an X3, the sixth page of a test book now takes 2.7 s to prepare instead of 19.5.
 - **A page key no longer waits for all pictures of the next pages** (#1468). On pages with many small PNG pictures the
   reader finished them all first: a turn came up to 5 s after the press. It waits for one picture at most now.
+- **Taps no longer wait for pictures either** (#1469), on readers with a touch screen. While the reader prepared the
+  pictures of the next pages, or covers on Home and in the file list, taps waited for seconds, and after three of them
+  the next was lost. The reader now stops that work for a tap. One large PNG can still hold up a key or a tap.
 - **Traditional Chinese and other `.cpfont` fonts too large for the font area** no longer show "Loading font" for 10 s at
   every open.
 
