@@ -287,6 +287,7 @@ class ChapterHtmlSlimParser final : public Print {
     int16_t padLeft = 0;
     PageBox::Edge edges[4];
     bool shaded = false;
+    bool floated = false;        // the book floats the element (WaitingBox)
     bool continued = false;      // an earlier page drew part of it
     int16_t spaceAbove = 0;      // the margin and the blank lines above the frame
     int16_t top = 0;             // the frame's y on the current page
@@ -300,9 +301,24 @@ class ChapterHtmlSlimParser final : public Print {
     int16_t extraLeft = 0;  // what the border and the gap add to the element's own padding
     int16_t extraRight = 0;
   };
+  // The box of an element the book floats, until its first word: a picture in it is placed beside the text after the
+  // element, outside it, where a frame would stand around nothing. Text stays in the column and takes the frame with
+  // it.
+  struct WaitingBox {
+    BoxPlan plan;
+    // Where the page stood at the element's start tag. Anything placed since is not in the frame, so there is none.
+    int16_t y = 0;
+    uint16_t page = 0;
+    // The block's spacing above the frame, and what the element's children have added since: that goes inside.
+    int16_t marginAbove = 0;
+    int16_t paddingAbove = 0;
+    int16_t marginInside = 0;
+    int16_t paddingInside = 0;
+  };
   static constexpr size_t kMaxBoxScopes = 8;  // deeper boxes are drawn without a frame
   static constexpr int16_t kBoxMinGap = 4;    // text keeps this far from a drawn edge, whatever the padding
   std::vector<BoxScope> boxScopes_;
+  std::optional<WaitingBox> waitingBox_;  // the innermost one
   // The glyphs of the last line placed on this page reach down to here: under a tight line spacing below the line's
   // advance. A box opening under it starts its frame below them. 0 on a fresh page.
   int16_t lastGlyphBottom_ = 0;
@@ -314,9 +330,14 @@ class ChapterHtmlSlimParser final : public Print {
   int16_t extraGap_ = 0;
   int16_t extraGapEnd_ = -1;
   GapUnder extraGapUnder_ = GapUnder::Paragraph;
-  // Whether `name`, with this style, is drawn as a box, and its plan: the pads, and `style`'s padding with the border
-  // in it (its vertical padding goes to the frame, out of the block's style).
-  BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, BlockStyle& style) const;
+  // Whether `name`, with this style, is drawn as a box, and its plan: the pads, from the padding in `style`.
+  BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, const BlockStyle& style) const;
+  // At the end of a floated element's start tag: `style` is the element's own, without the plan's paddings.
+  void holdBox(const BoxPlan& plan, const BlockStyle& style);
+  // At the element's first word, ahead of it: opens the box as the start tag of an element that is not floated does.
+  void openWaitingBox();
+  // At a picture that comes after the text: the element's frame goes, and the picture is placed as without one.
+  void dropFloatedBoxes();
   // The bar beside a <pre> under the code style: an edge on its start side and a gap to the text, under whatever the
   // book's CSS says of that side. `style` is the element's, resolved against its writing mode.
   void addCodeBar(CssStyle& style) const;
