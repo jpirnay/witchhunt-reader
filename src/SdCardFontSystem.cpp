@@ -287,6 +287,8 @@ const SdCardFontFamilyInfo* SdCardFontSystem::findFamily(const char* name) const
 
 void SdCardFontSystem::releaseFamilyList() {
   registry_.release();
+  // What stands in for a font without the book's script was decided without a family that could not be read.
+  if (lookups_.unread()) languageFamilyKey_ = 0;
   lookups_.release();
 }
 
@@ -612,6 +614,8 @@ SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char*
     std::string candidate = arabic ? std::string(candidateStem) : std::string(candidateStem) + suffix;
     if (findFamily(candidate.c_str())) return {std::move(candidate), {}, probe};
   }
+  // One the card could not be read for may well be installed: no offer to download it.
+  if (lookups_.unread()) return {{}, {}, probe};
   // Neither is installed: the book draws its script as boxes, and its open offers the first.
   return {{}, arabic ? std::string(sansFirst ? sans : serif) : std::string(sansFirst ? sans : serif) + suffix, probe};
 }

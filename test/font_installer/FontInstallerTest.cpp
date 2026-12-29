@@ -26,7 +26,9 @@ bool CrossPointSettings::saveToFile() const { return true; }
 bool SdCardFontRegistry::discover() { return false; }
 void SdCardFontRegistry::readNames() const {}
 int SdCardFontRegistry::nameIndex(const char*) const { return -1; }
-bool SdCardFontRegistry::findOnCard(const char*, SdCardFontFamilyInfo&) const { return false; }
+HalStorage::Found SdCardFontRegistry::findOnCard(const char*, SdCardFontFamilyInfo&) const {
+  return HalStorage::Found::No;
+}
 // CjkUiPack.cpp opens a pack with these; here it is only asked whether one is there.
 SdCardFont::~SdCardFont() = default;
 bool SdCardFont::load(const char*) { return false; }

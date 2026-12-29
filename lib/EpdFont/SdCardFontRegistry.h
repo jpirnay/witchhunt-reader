@@ -1,5 +1,7 @@
 #pragma once
 
+#include <HalStorage.h>
+
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -86,15 +88,17 @@ class SdCardFontRegistry {
   void release();
   // The list is in memory: asking for it reads nothing.
   bool listed() const { return listed_.load(std::memory_order_acquire); }
-  // The list holds every family of the card. Not when the heap or MAX_SD_FAMILIES cut it: findOnCard() tells then
-  // whether a family it lacks is there.
-  bool wholeList() const { return !leavesOut() && getFamilyCount() == nameCount(); }
+  // The list holds every family of the card. Not when the heap, MAX_SD_FAMILIES or a card error cut it: findOnCard()
+  // tells then whether a family it lacks is there.
+  bool wholeList() const { return !mayLackNames() && getFamilyCount() == nameCount(); }
   // Rises at each discover(), the read an install or a removal asks for: a family read from the card before a rise may
   // be out of date. The read on first use leaves it.
   uint32_t generation() const { return generation_.load(std::memory_order_acquire); }
   // The family `name` as the list would hold it, read from its folder alone: the first root with a family of that
-  // name, by the rules the list is read by. False, `family` emptied, when the list would have none of that name.
-  bool findOnCard(const char* name, SdCardFontFamilyInfo& family) const;
+  // name, by the rules the list is read by. No when the list would have none of that name. Unknown when a card error,
+  // or too little heap, kept that from being told: taking it for No drew books in a built-in font until a restart.
+  // `family` is emptied in both cases.
+  HalStorage::Found findOnCard(const char* name, SdCardFontFamilyInfo& family) const;
   // Calls `visit(ctx, name)` for each folder the list is read from, until it returns false, and reads no file: a folder
   // that holds no font the reader draws is visited too. A name more than one root holds comes once per root.
   void forEachFamilyFolder(bool (*visit)(void* ctx, const char* name), void* ctx) const;
@@ -158,6 +162,9 @@ class SdCardFontRegistry {
     ensureNamed();
     return leavesOut_;
   }
+  // The card may hold families that have no name here: leavesOut(), or it gave an error while they were read. Names
+  // from such a read serve until release(), at the next screen, and are then read again.
+  bool mayLackNames() const { return leavesOut() || namesCut_; }
   // The TrueType and OpenType families among them (SdCardFontFamilyInfo::ttf()), in the same order, for a list that
   // offers only those: how many, the name of the `i`th, "" past the end, and the index of `name` or -1.
   uint8_t outlineCount() const;
@@ -197,6 +204,7 @@ class SdCardFontRegistry {
   };
   mutable Names names_;
   mutable bool leavesOut_ = false;
+  mutable bool namesCut_ = false;  // names_ come from a read the card or the heap cut short
   const char* nameAt(const uint8_t i) const { return names_.at(i); }
   mutable std::atomic<bool> named_{false};
 
@@ -212,7 +220,8 @@ class SdCardFontRegistry {
   void readFamily(Reading& reading, const char* name) const;
   void addRecord(Reading& reading, SdCardFontFamilyInfo&& family) const;
   static bool parseFilename(const char* filename, uint8_t& size, uint8_t& style);
-  void scanDirectory(const char* dirPath, SdCardFontFamilyInfo& family) const;
+  // False when the folder or a file in it could not be read: `family` may lack files then.
+  bool scanDirectory(const char* dirPath, SdCardFontFamilyInfo& family) const;
   void addTtfFiles(const char* dirPath, const ttf::StyleCandidates& candidates, SdCardFontFamilyInfo& family) const;
   TtfFits ttfFits_ = nullptr;
 };

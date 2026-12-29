@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Logging.h>
 
+using Found = HalStorage::Found;
+
 const SdCardFontFamilyInfo* SdCardFamilyLookups::fromList(const char* name) const {
   const SdCardFontFamilyInfo* const family = registry_.findFamily(name);
   if (!family && !registry_.wholeList()) {
@@ -32,12 +34,18 @@ const SdCardFontFamilyInfo* SdCardFamilyLookups::find(const char* name) const {
   }
   SdCardFontFamilyInfo& slot = families_[count];
   const unsigned long startMs = millis();
-  const bool found = registry_.findOnCard(name, slot);
+  Found found = registry_.findOnCard(name, slot);
+  // Once more at once: a read that fails now and then goes through, and without the font the book is laid out anew.
+  if (found == Found::Unknown) found = registry_.findOnCard(name, slot);
+  if (found == Found::Unknown) {
+    LOG_ERR("SDFS", "Family %s could not be read; asked for again at the next screen", name);
+    unread_.store(true, std::memory_order_release);
+  }
   slot.name = name;  // a name not on the card is kept too, with no files: it is not looked for again
   count_.store(static_cast<uint8_t>(count + 1), std::memory_order_release);
   LOG_DBG("SDFS", "Family %s read from the card: %u files, %lu ms", name, static_cast<unsigned>(slot.files.size()),
           millis() - startMs);
-  return found ? &slot : nullptr;
+  return found == Found::Yes ? &slot : nullptr;
 }
 
 void SdCardFamilyLookups::release() {
@@ -45,11 +53,12 @@ void SdCardFamilyLookups::release() {
   const uint8_t count = count_.load(std::memory_order_relaxed);
   // An install since they were read may have changed a family (FontInstaller reads the names again); with all taken,
   // the families of the next book find room.
-  if (count < kCount && generation_.load(std::memory_order_relaxed) == registry_.generation()) return;
+  if (!unread() && count < kCount && generation_.load(std::memory_order_relaxed) == registry_.generation()) return;
   for (uint8_t i = 0; i < count; ++i) {
     families_[i].name.clear();
     std::vector<SdCardFontFileInfo>().swap(families_[i].files);
   }
   count_.store(0, std::memory_order_release);
+  unread_.store(false, std::memory_order_release);
   generation_.store(registry_.generation(), std::memory_order_release);
 }

@@ -239,7 +239,7 @@ void FontInstaller::refreshRegistry() { registry_.discover(); }
 bool FontInstaller::isFamilyInstalled(const char* familyName) const {
   if (registry_.nameIndex(familyName) >= 0) return true;
   SdCardFontFamilyInfo family;
-  return registry_.leavesOut() && registry_.findOnCard(familyName, family);
+  return registry_.mayLackNames() && registry_.findOnCard(familyName, family) == HalStorage::Found::Yes;
 }
 
 bool FontInstaller::isFamilyOnCard(const char* familyName) const {

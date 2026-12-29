@@ -20,8 +20,11 @@ class SdCardFamilyLookups {
 
   // The family `name`, read from the card the first time it is asked for (SdCardFontRegistry::findOnCard).
   const SdCardFontFamilyInfo* find(const char* name) const;
-  // At an activity change, under its exclusive render lock: drops them when an install has changed the card since, or
-  // there is no room for another.
+  // A family asked for could not be read, so that find() has none of that name says nothing of the card. The answer
+  // stands until release(): a page laid out on a failing card would otherwise wait for it at every word.
+  bool unread() const { return unread_.load(std::memory_order_acquire); }
+  // At an activity change, under its exclusive render lock: drops them when an install has changed the card since, one
+  // could not be read, or there is no room for another.
   void release();
 
  private:
@@ -31,6 +34,7 @@ class SdCardFamilyLookups {
   const SdCardFontRegistry& registry_;
   mutable SdCardFontFamilyInfo families_[kCount];
   mutable std::atomic<uint8_t> count_{0};
+  mutable std::atomic<bool> unread_{false};
   // The registry's generation they were read at: from an install until release() the list answers for them.
   std::atomic<uint32_t> generation_{0};
   mutable std::mutex mutex_;  // a read from the loop or the render task

@@ -101,16 +101,28 @@ bool SdCardFontRegistry::parseFilename(const char* filename, uint8_t& size, uint
 }
 
 // One .ttf or .otf file of a family folder: its style and weight come from its head and OS/2 tables, a style bit they
-// leave out from its name (ttf::fileNameStyle).
-static void offerOutlineFile(const char* const dirPath, const char* const name, const uint32_t bytes,
+// leave out from its name (ttf::fileNameStyle). False when the card gave an error, and the file may be a font.
+static bool offerOutlineFile(const char* const dirPath, const char* const name, const uint32_t bytes,
                              ttf::StyleCandidates& candidates) {
   const std::string path = std::string(dirPath) + "/" + name;
   HalFile file;
-  if (!Storage.openFileForRead("SDREG", path.c_str(), file)) return;
-  ttf::FileProbe probe = ttf::probeFile(ttf::fileSource(file, bytes));
+  if (!Storage.openFileForRead("SDREG", path.c_str(), file)) return false;
+  // The probe says the same of a file that is no font and of one it could not read.
+  struct Watched {
+    ttf::FileSource file;
+    bool readFailed;
+  } watched{ttf::fileSource(file, bytes), false};
+  ttf::FileProbe probe = ttf::probeFile({bytes,
+                                         [](void* ctx, const uint32_t offset, void* dst, const uint32_t len) {
+                                           Watched& watched = *static_cast<Watched*>(ctx);
+                                           const bool read = watched.file.read(watched.file.ctx, offset, dst, len);
+                                           if (!read) watched.readFailed = true;
+                                           return read;
+                                         },
+                                         &watched});
   if (probe.style < 0) {
-    LOG_DBG("SDREG", "Not an outline font the reader draws: %s", path.c_str());
-    return;
+    LOG_DBG("SDREG", "%s: %s", watched.readFailed ? "Not read" : "Not an outline font the reader draws", path.c_str());
+    return !watched.readFailed;
   }
   // A style bit the file's tables leave out, its name may give: an Italic that declares itself regular would
   // otherwise tie with the Regular and, sorting first, serve as the body text's face.
@@ -120,6 +132,7 @@ static void offerOutlineFile(const char* const dirPath, const char* const name, 
     probe.style = named;
   }
   candidates.offer(name, bytes, probe);
+  return true;
 }
 
 // A directory of .ttf and .otf files: the file of each style nearest the regular or bold weight serves it
@@ -159,10 +172,11 @@ void SdCardFontRegistry::addTtfFiles(const char* dirPath, const ttf::StyleCandid
 namespace {
 
 // Calls `visit(ctx, name, bytes)` for each file of the folder `dirPath` that discovery reads: no folder, no hidden file
-// ('.') or macOS resource fork ('_'). A function, not a template: one walk in flash for every caller.
-void forEachFontFile(const char* dirPath, void (*visit)(void* ctx, const char* name, uint32_t bytes), void* ctx) {
+// ('.') or macOS resource fork ('_'). A function, not a template: one walk in flash for every caller. False when the
+// folder did not open or the card gave an error before its end.
+bool forEachFontFile(const char* dirPath, void (*visit)(void* ctx, const char* name, uint32_t bytes), void* ctx) {
   FsFile dir = Storage.open(dirPath);
-  if (!dir || !dir.isDirectory()) return;
+  if (!dir || !dir.isDirectory()) return false;
   char nameBuffer[128];
   while (true) {
     FsFile entry = dir.openNextFile();
@@ -177,18 +191,21 @@ void forEachFontFile(const char* dirPath, void (*visit)(void* ctx, const char* n
     if (nameBuffer[0] == '.' || nameBuffer[0] == '_') continue;
     visit(ctx, nameBuffer, entryBytes);
   }
+  const bool whole = !dir.listingCut();
   dir.close();
+  return whole;
 }
 
 }  // namespace
 
-void SdCardFontRegistry::scanDirectory(const char* dirPath, SdCardFontFamilyInfo& family) const {
+bool SdCardFontRegistry::scanDirectory(const char* dirPath, SdCardFontFamilyInfo& family) const {
   struct Scan {
     const char* dirPath;
     SdCardFontFamilyInfo& family;
     std::unique_ptr<ttf::StyleCandidates> outlines;  // from the first .ttf or .otf file on
-  } scan{dirPath, family, nullptr};
-  forEachFontFile(
+    bool outlinesRead;                               // every one of them, or there was no need
+  } scan{dirPath, family, nullptr, true};
+  const bool listed = forEachFontFile(
       dirPath,
       [](void* ctx, const char* name, const uint32_t entryBytes) {
         Scan& scan = *static_cast<Scan*>(ctx);
@@ -197,7 +214,9 @@ void SdCardFontRegistry::scanDirectory(const char* dirPath, SdCardFontFamilyInfo
           // Outline files beside a .cpfont are not read: the folder is a .cpfont family.
           if (!ttf::isOutlineFontFileName(name) || !scan.family.files.empty()) return;
           if (!scan.outlines) scan.outlines = makeUniqueNoThrow<ttf::StyleCandidates>();
-          if (scan.outlines) offerOutlineFile(scan.dirPath, name, entryBytes, *scan.outlines);
+          if (!scan.outlines || !offerOutlineFile(scan.dirPath, name, entryBytes, *scan.outlines)) {
+            scan.outlinesRead = false;
+          }
           return;
         }
         // A size is served by the first file that has it, whatever other names the folder holds.
@@ -211,7 +230,10 @@ void SdCardFontRegistry::scanDirectory(const char* dirPath, SdCardFontFamilyInfo
         scan.family.files.push_back(std::move(info));
       },
       &scan);
-  if (family.files.empty() && scan.outlines) addTtfFiles(dirPath, *scan.outlines, family);
+  // A .cpfont family, whatever its outline files are.
+  if (!family.files.empty()) return listed;
+  if (scan.outlines) addTtfFiles(dirPath, *scan.outlines, family);
+  return listed && scan.outlinesRead;
 }
 
 SdCardFontRegistry::FolderFonts SdCardFontRegistry::folderFonts(const char* dirPath) {
@@ -258,22 +280,32 @@ bool readsAsFamilyFolder(const char* name) {
   return !endsWith(name, "__staging") && !endsWith(name, SdCardFontRegistry::BACKUP_SUFFIX);
 }
 
-// Calls `visit(ctx, name)` for each folder of the root `rootPath` read as a family, until it returns false; false then.
+enum class Walk : uint8_t {
+  Whole,    // every folder, or there is no such root
+  Stopped,  // by the visitor
+  Unread,   // the card gave an error, or there was no heap: folders may be missing
+};
+
+// Calls `visit(ctx, name)` for each folder of the root `rootPath` read as a family, until it returns false.
 // A missing root is logged by the read of the list only: a book's lookups would log it at every open. `metAside` is set
 // when one of the folders passed over is a family that an update set aside.
-bool forEachFolderIn(const char* rootPath, bool (*visit)(void* ctx, const char* name), void* ctx,
+Walk forEachFolderIn(const char* rootPath, bool (*visit)(void* ctx, const char* name), void* ctx,
                      const bool logMissing = false, bool* metAside = nullptr) {
   FsFile root = Storage.open(rootPath);
   if (!root) {
+    if (Storage.lookUp(rootPath) != HalStorage::Found::No) {
+      LOG_ERR("SDREG", "Fonts directory could not be read: %s", rootPath);
+      return Walk::Unread;
+    }
     if (logMissing) {
       LOG_DBG("SDREG", "Fonts directory not found: %s", rootPath);
     }
-    return true;
+    return Walk::Whole;
   }
   if (!root.isDirectory()) {
     LOG_ERR("SDREG", "Fonts path is not a directory: %s", rootPath);
     root.close();
-    return true;
+    return Walk::Whole;
   }
   char nameBuffer[128];
   bool more = true;
@@ -290,8 +322,10 @@ bool forEachFolderIn(const char* rootPath, bool (*visit)(void* ctx, const char* 
       *metAside = true;
     }
   }
+  const bool cut = more && root.listingCut();
   root.close();
-  return more;
+  if (cut) LOG_ERR("SDREG", "Fonts directory read in part: %s", rootPath);
+  return cut ? Walk::Unread : more ? Walk::Whole : Walk::Stopped;
 }
 
 }  // namespace
@@ -349,6 +383,7 @@ struct SdCardFontRegistry::Reading {
   bool keep;     // the records are wanted
   Names* names;  // where the names go; null: they are known
   bool leavesOut = false;
+  bool cut = false;  // the card or the heap kept a family from being read
   size_t recordLimit = MAX_SD_FAMILIES;
   const char* rootPath = nullptr;
 };
@@ -376,7 +411,11 @@ void SdCardFontRegistry::readFamily(Reading& reading, const char* const name) co
   }
   SdCardFontFamilyInfo family;
   family.name = name;
-  scanDirectory(dirPath.c_str(), family);
+  if (!scanDirectory(dirPath.c_str(), family)) {
+    LOG_ERR("SDREG", "Family %s could not be read", dirPath.c_str());
+    reading.cut = true;
+    return;
+  }
   if (family.files.empty()) return;
   LOG_DBG("SDREG", "Found %s family: %s (%d files) in %s", family.ttf() ? "TTF" : ".cpfont", name,
           static_cast<int>(family.files.size()), reading.rootPath);
@@ -416,7 +455,7 @@ void SdCardFontRegistry::readList(const bool keep, const bool rename) const {
   const auto readRoot = [&reading](const char* const rootPath) {
     reading.rootPath = rootPath;
     bool metAside = false;
-    forEachFolderIn(
+    const Walk walk = forEachFolderIn(
         rootPath,
         [](void* ctx, const char* name) {
           auto& reading = *static_cast<Reading*>(ctx);
@@ -424,6 +463,7 @@ void SdCardFontRegistry::readList(const bool keep, const bool rename) const {
           return true;
         },
         &reading, /*logMissing=*/true, &metAside);
+    if (walk == Walk::Unread) reading.cut = true;
     return metAside;
   };
 
@@ -436,6 +476,7 @@ void SdCardFontRegistry::readList(const bool keep, const bool rename) const {
     families_.clear();
     names = {};
     reading.leavesOut = false;
+    reading.cut = false;
     reading.recordLimit = MAX_SD_FAMILIES;
     readRoot(roots_[r]);
   }
@@ -452,6 +493,7 @@ void SdCardFontRegistry::readList(const bool keep, const bool rename) const {
       names_.starts.swap(names.starts);
     }
     leavesOut_ = reading.leavesOut;
+    namesCut_ = reading.cut;
     named_.store(true, std::memory_order_release);
   }
 
@@ -480,16 +522,18 @@ void SdCardFontRegistry::readNames() const {
 
 void SdCardFontRegistry::release() {
   const std::lock_guard<std::mutex> guard(mutex_);
+  if (namesCut_) named_.store(false, std::memory_order_release);  // the next screen that asks reads them again
   if (!listed()) return;
   listed_.store(false, std::memory_order_release);
   std::vector<SdCardFontFamilyInfo>().swap(families_);  // shrink_to_fit() frees nothing under -fno-exceptions
   LOG_DBG("SDREG", "Family list released");
 }
 
-bool SdCardFontRegistry::findOnCard(const char* name, SdCardFontFamilyInfo& family) const {
+HalStorage::Found SdCardFontRegistry::findOnCard(const char* name, SdCardFontFamilyInfo& family) const {
+  using Found = HalStorage::Found;
   family.name.clear();
   std::vector<SdCardFontFileInfo>().swap(family.files);
-  if (!name || !readsAsFamilyFolder(name)) return false;
+  if (!name || !readsAsFamilyFolder(name)) return Found::No;
   for (uint8_t r = 0; r < rootCount_; ++r) {
     // The root's own entry for the name, as the list reads it: an open by path would also take a folder whose name
     // differs in case, which the list, comparing names exactly, never offers.
@@ -497,7 +541,7 @@ bool SdCardFontRegistry::findOnCard(const char* name, SdCardFontFamilyInfo& fami
       const char* name;
       bool found;
     } find{name, false};
-    forEachFolderIn(
+    const Walk walk = forEachFolderIn(
         roots_[r],
         [](void* ctx, const char* folder) {
           Find& find = *static_cast<Find*>(ctx);
@@ -505,21 +549,27 @@ bool SdCardFontRegistry::findOnCard(const char* name, SdCardFontFamilyInfo& fami
           return !find.found;
         },
         &find);
+    // Not the next root's family of that name either: this one's has precedence, and is another font.
+    if (walk == Walk::Unread) return Found::Unknown;
     const std::string dir = std::string(roots_[r]) + "/" + name;
     if (!find.found && r == 0) find.found = FolderReplace::recover(dir.c_str(), (dir + BACKUP_SUFFIX).c_str());
     if (!find.found) continue;
-    scanDirectory(dir.c_str(), family);
+    if (!scanDirectory(dir.c_str(), family)) {
+      LOG_ERR("SDREG", "Family %s could not be read", dir.c_str());
+      std::vector<SdCardFontFileInfo>().swap(family.files);  // a size or a style of it may be missing
+      return Found::Unknown;
+    }
     if (!family.files.empty()) {
       family.name = name;
-      return true;
+      return Found::Yes;
     }
   }
-  return false;
+  return Found::No;
 }
 
 void SdCardFontRegistry::forEachFamilyFolder(bool (*visit)(void* ctx, const char* name), void* ctx) const {
   for (uint8_t r = 0; r < rootCount_; ++r) {
-    if (!forEachFolderIn(roots_[r], visit, ctx)) return;
+    if (forEachFolderIn(roots_[r], visit, ctx) == Walk::Stopped) return;
   }
 }
 
