@@ -148,6 +148,10 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 | Internal DMA/DRAM footprint | `~29 KB` (+32 KB LUT) | — | **`56,912 B`** (including `3 × 3,840 B` internal-SRAM `LCD_CAM` bounce ring) |
 | `M5GFX` dependency on T5S3 | Required (`M5GFX @ 0.2.20`) | None | None (`[env:lilygo_t5s3_lgfx]` retains `-DFREEINK_USE_SQUID=0` fallback) |
 
+Side by side on film, same app commit with either driver, same book, seven turns 4.5 s apart, from the button press to the
+finished page as the camera sees it: text pages 0.48–0.69 s with SQUID against 0.80–1.17 s, pages with a picture 1.60 and
+1.85 s against 2.76 and 2.87 s.
+
 Refresh times are at 24 °C with the rails up; a cold start adds about 40 ms. The first figures taken (`DU` 26 frames,
 `PARTIAL` 44, `CLEAR` 80) came from the 15–18 °C tables, which a false 0 °C reading had selected (section 3 item 3).
 
@@ -389,6 +393,8 @@ which they should be tried: item 3, item 6, item 7, then 2 and 1. Gains marked *
 1. **Text straight after a picture:** a `FULL` from many levels to a text page still renders through the transition buffer
    and gets about 12 late frames (`690 ms` instead of `550 ms`). Black and white text does not show it. Rendering two phases in
    one pass over the buffer would halve the reads, for a fourth frame buffer and 5 KB more of internal RAM; not tried.
+   On the way to a picture the wait is elsewhere: the panel starts 0.77–0.87 s after the press, against 0.25 s for a
+   text page, since pictures are not pre-rendered.
 2. **True sub-rectangle window refreshes (`displayWindow` & `displayGrayscaleWindow` via `squid_rect_t`):**
    - *Measured bottleneck:* `analyze_rows()` walks the full `960×540` buffer in `38–50 ms` even when only `8` rows
      changed (e.g. Home focus move or status-bar clock tick).
@@ -491,7 +497,10 @@ Smaller:
 - In the 33–38 °C band the `DU` table does not balance the charge of `GC16`; the other bands do.
 - `setOverlayFullTone` is ignored, though the XTC path uses it.
 - Fast page turns leave erased text about 4 % darker than clean paper until the next `HALF` (measured, light mode). In Dark
-  Mode without anti-aliasing, white text that stays from page to page gets up to 4 % darker, also until then.
+  Mode, white text that stays white from page to page gets up to 5 % darker, also until then; without the edge push
+  it was 2 %.
+- The page after one with a picture in Dark Mode or with a gray XTC area keeps 1.1–1.5 % of it, although it goes out as a
+  `FULL` (measured).
 - Neighbouring grays are not evenly spaced: in a 300 px gradient one step out of sixteen comes out about 1.5 % of paper
   white the wrong way round (measured).
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
