@@ -315,22 +315,25 @@ void XtcReaderActivity::renderPage() {
     // + grays together in ONE waveform with no intermediate B/W flash.
     if (renderer.supportsGrayFrame() && !renderer.isOutputInverted()) {
       const OverlayFullToneScope fullTone(true);
-      bool planeFailed = false;
       const auto stageMask = [&](const GfxRenderer::RenderMode mode, const xtc::XtcPageRowStream::GrayMask mask) {
         renderer.clearScreen(0x00);
         renderer.setRenderMode(mode);
         for (uint16_t y = 0; y < maxSrcY; y++) {
           if (!pageStream.readGrayMaskRow(y, mask, row, rowBytes, maxSrcX)) {
-            planeFailed = true;
-            return;
+            return false;
           }
           renderer.writePhysicalPortraitPackedRow(y, row, maxSrcX);
         }
+        return true;
       };
-      stageMask(GfxRenderer::GRAYSCALE_LSB, xtc::XtcPageRowStream::GrayMask::DarkOnly);
-      if (!planeFailed) renderer.copyGrayscaleLsbBuffers();
-      if (!planeFailed) stageMask(GfxRenderer::GRAYSCALE_MSB, xtc::XtcPageRowStream::GrayMask::LightOrDark);
-      if (!planeFailed) renderer.copyGrayscaleMsbBuffers();
+      bool planesOk = false;
+      if (stageMask(GfxRenderer::GRAYSCALE_LSB, xtc::XtcPageRowStream::GrayMask::DarkOnly)) {
+        renderer.copyGrayscaleLsbBuffers();
+        if (stageMask(GfxRenderer::GRAYSCALE_MSB, xtc::XtcPageRowStream::GrayMask::LightOrDark)) {
+          renderer.copyGrayscaleMsbBuffers();
+          planesOk = true;
+        }
+      }
       renderer.setRenderMode(GfxRenderer::BW);
       renderer.clearScreen();
       for (uint16_t y = 0; y < maxSrcY; y++) {
@@ -343,7 +346,7 @@ void XtcReaderActivity::renderPage() {
       }
       free(row);
       const HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
-      if (planeFailed) {
+      if (!planesOk) {
         LOG_ERR("XTR", "Page %lu: a gray row could not be read; shown without its gray", currentPage + 1);
         renderer.displayBuffer(mode);
         return;
