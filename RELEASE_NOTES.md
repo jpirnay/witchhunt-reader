@@ -268,6 +268,10 @@ Read the upgrade notes at the end of this section before you update.
 - **The page under a sleep picture keeps its text size** (**Sleep Screen: Page overlay**, #1450). With **Normalize font
   size** on, a book whose text is not at 100 % was laid out once more when the reader went to sleep outside the book, for
   example on Home, and stood there smaller or larger than you read it.
+- **Images set to Black & White: very light gray shows** as a few scattered dots (#1466), such as the pale beams of a
+  lighthouse in a drawing. It came out white. On a scan whose paper is not white you may now see an even, light pattern.
+- **GIF pictures are no longer too dark** with **Images** on Black & White, and in Dark Mode (#1466). Their grays were
+  drawn black.
 - **A PNG sleep picture is centred** like a BMP (#1468). One that was smaller than the screen, or had another shape, sat in
   the top left corner.
 - **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
