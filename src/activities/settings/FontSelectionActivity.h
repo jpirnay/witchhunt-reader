@@ -2,18 +2,18 @@
 
 #include <BuildArena.h>
 #include <GfxRenderer.h>
+#include <SdCardFontRegistry.h>
 
+#include <bitset>
 #include <memory>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "FontPreviewCache.h"
 #include "activities/UiListActivity.h"
 #include "activities/settings/SettingInfo.h"
 
 class MappedInputManager;
-struct SdCardFontFamilyInfo;
 
 /// Full-screen list of all reader fonts (built-in + SD card families).
 /// Replaces in-place enum cycling for the Reader Font Family setting.
@@ -41,17 +41,19 @@ class FontSelectionActivity final : public UiListActivity {
   // Blit or capture the strip for whatever the preview is currently showing.
   void handlePreviewStrip();
   bool handleCustomInput() override;
-  // Queue every SD family whose strip is missing, once the rectangle is known.
+  // Note every SD family whose strip is missing, once the rectangle is known.
   void scanForMissingPreviews();
-  // Render the next queued family, one per loop() tick so the watchdog stays fed.
+  void notePreview(const SdCardFontFamilyInfo& family);
+  // Render the next family noted, one per loop() tick so the watchdog stays fed.
   void advanceWarmup();
   // Leave the warm-up and restore the cursor's preview in one locked step.
   void finishWarmup();
   void updatePreviewFont(int index);
   void updatePreviewFontLocked(int index);
   int previewOptionIndex(int index) const;
-  // The card's family behind a font option, null for a built-in font and for a family the list does not hold.
-  const SdCardFontFamilyInfo* familyOfOption(int optionIndex) const;
+  // Reads the card's family `index` (the registry's name()). False for one without a preview of its own: a TrueType or
+  // OpenType family, or one that cannot be read.
+  static bool readPreviewFamily(uint8_t index, SdCardFontFamilyInfo& family);
   uint8_t selectedFontSize() const;
   // Decide how the next render draws this family: from a cached strip when one
   // matches, otherwise by loading the font. Returns the font id to draw with,
@@ -109,12 +111,13 @@ class FontSelectionActivity final : public UiListActivity {
   // It doubles as the warm-up's "current item is not on screen yet" gate.
   bool previewNeedsStore = false;
 
-  // Warm-up. Rows whose strip is not on the card yet, rendered one per tick on
+  // Warm-up. Families whose strip is not on the card yet, rendered one per tick on
   // entry with a count on screen. The work is the same either way; doing it up
   // front means one announced wait instead of a stall on whichever cursor move
   // happens to land on a cold font.
-  std::vector<int> warmupQueue;
-  size_t warmupDone = 0;
+  std::bitset<SdCardFontRegistry::MAX_SD_FAMILIES> previewsMissing;  // by the registry's name(), until rendered
+  unsigned warmupCount = 0;                                          // how many it began with
+  unsigned warmupDone = 0;
   bool warmupActive = false;
   bool warmupScanned = false;
 };

@@ -519,7 +519,7 @@ void ReaderBarsController::showLayout(const ReaderLayout::TabState& next) {
     layout = next;
     return;
   }
-  const ReaderSizeList sizes = sdFontSystem.sizeListFor(
+  const ReaderSizeList sizes = sdFontSystem.sizeListOfChoice(
       font == 0 ? baseCardFont(next.change.scope, offered) : fontFamilyOptionSdName(static_cast<uint8_t>(font - 1)));
   std::string label = fontOptionLabel(font);
   RenderLock lock;

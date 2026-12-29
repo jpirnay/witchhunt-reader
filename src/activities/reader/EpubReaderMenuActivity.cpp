@@ -51,7 +51,7 @@ std::string defaultFontFamilyLabel(const SettingInfo& item, const BookReaderSett
   // A CJK or Indic book draws the default in a Noto family: the one that stands in for a font without its script, or
   // the regional sibling of a Noto CJK default (SdCardFontSystem, set for this book at its open).
   if (sdFontSystem.languageFamily()[0] != '\0') return sdFontSystem.languageFamily();
-  // Asked by name, not from the family list: the menu would read the whole list from the card at every open.
+  // Asked by name: that family alone is read from the card, and once.
   const char* const sdFamily = settings.baseSdFontFamily();
   if (sdFamily[0] != '\0' && sdFontSystem.hasFamily(sdFamily)) {
     return sdFontSystem.effectiveReaderFamily(sdFamily);

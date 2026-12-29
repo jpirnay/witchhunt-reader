@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "SdCardFamilyLookups.h"
 #include "TtfBuilder.h"
@@ -76,6 +77,68 @@ TEST(FamilyLookups, AFamilyIsReadOnceAndAMissingOneIsNotLookedForAgain) {
   EXPECT_EQ(bitter, lookups.find("Bitter"));
   EXPECT_EQ(nullptr, lookups.find("Missing"));
   EXPECT_EQ(opened, HalFile::folderOpens);
+}
+
+// More names than a book asks for, as when one font after another is tried in it: each is found and stays where it is,
+// and the next screen lets them go.
+TEST(FamilyLookups, MoreNamesThanABookAsksForGoAtTheNextScreen) {
+  const Card card;
+  std::vector<std::string> names;
+  for (int i = 0; i < 20; ++i) {
+    names.push_back("Font" + std::to_string(i));
+    card.add(0, names.back(), names.back() + "_12.cpfont");
+  }
+  const SdCardFontRegistry registry(card.roots, 2);
+  SdCardFamilyLookups lookups(registry);
+  std::vector<const SdCardFontFamilyInfo*> found;
+  for (const std::string& name : names) {
+    found.push_back(lookups.find(name.c_str()));
+    ASSERT_NE(nullptr, found.back()) << name;
+    if (found.size() == SdCardFamilyLookups::kKept) {
+      lookups.release();
+      EXPECT_EQ(SdCardFamilyLookups::kKept, lookups.count()) << "a book's names outlast a screen";
+    }
+  }
+  const size_t opened = HalFile::folderOpens;
+  for (size_t i = 0; i < names.size(); ++i) {
+    EXPECT_EQ(found[i], lookups.find(names[i].c_str()));
+    EXPECT_EQ(names[i], found[i]->name);
+  }
+  EXPECT_EQ(opened, HalFile::folderOpens);
+  EXPECT_EQ(20, lookups.count());
+  lookups.release();
+  EXPECT_EQ(0, lookups.count());
+  EXPECT_NE(nullptr, lookups.find("Font7"));
+}
+
+// An install says that the card has changed: each family is read again, and one that is as it was takes no more memory.
+TEST(FamilyLookups, AnInstallIsSeenAtOnceAndLeavesTheFamilyInUse) {
+  const Card card;
+  card.add(0, "Bitter", "Bitter_12.cpfont");
+  card.add(0, "Literata", "Literata_12.cpfont");
+  SdCardFontRegistry registry(card.roots, 2);
+  SdCardFamilyLookups lookups(registry);
+  const SdCardFontFamilyInfo* const bitter = lookups.find("Bitter");
+  const SdCardFontFamilyInfo* const literata = lookups.find("Literata");
+  ASSERT_NE(nullptr, bitter);
+  EXPECT_EQ(nullptr, lookups.find("Added"));
+  ASSERT_EQ(3, lookups.count());
+
+  card.add(0, "Added", "Added_12.cpfont");
+  card.add(0, "Bitter", "Bitter_14.cpfont");
+  for (int install = 0; install < 10; ++install) {
+    registry.discover();
+    EXPECT_EQ(literata, lookups.find("Literata"));
+    ASSERT_NE(nullptr, lookups.find("Added"));
+    ASSERT_NE(nullptr, lookups.find("Bitter"));
+    EXPECT_EQ(2u, lookups.find("Bitter")->files.size());
+    EXPECT_EQ(1u, bitter->files.size()) << "whoever holds it still can";
+  }
+  EXPECT_EQ(5, lookups.count()) << "the two that changed, once more each";
+
+  registry.discover();
+  lookups.release();
+  EXPECT_EQ(0, lookups.count()) << "read before the last install";
 }
 
 // Every way the card can fail under a lookup, for as long as it lasts: not the family, and asked again at the next
@@ -171,14 +234,10 @@ TEST(FamilyLookups, NamesFromACutListingAreReadAgainAtTheNextScreen) {
   SdCardFontRegistry registry(card.roots, 2);
   HalFile::cutListings[card.rootPaths[0]] = 2;
   EXPECT_EQ(2, registry.nameCount());
-  EXPECT_EQ(2, registry.getFamilyCount());
-  EXPECT_FALSE(registry.wholeList()) << "a family the list lacks may be on the card";
   EXPECT_TRUE(registry.mayLackNames());
   Card::readsAgain();
   EXPECT_EQ(2, registry.nameCount()) << "one screen, one answer";
-  registry.release();
+  registry.forgetCutNames();
   EXPECT_EQ(4, registry.nameCount());
-  EXPECT_EQ(4, registry.getFamilyCount());
-  EXPECT_TRUE(registry.wholeList());
   EXPECT_FALSE(registry.mayLackNames());
 }
