@@ -13,6 +13,7 @@ class HalDisplay {
 
   // The converters' and ImageBlock's gray8 paths are compiled in, so the host can test them.
   static constexpr bool kMayLendGray8Canvas = true;
+  static constexpr bool kGray8CanvasIsEven = false;  // so that pictures go through picture_tone here
 
   uint16_t getDisplayWidth() const { return DISPLAY_WIDTH; }
   uint16_t getDisplayHeight() const { return DISPLAY_HEIGHT; }

@@ -431,10 +431,11 @@ struct Gray8CacheHeader {
   uint32_t magic;  // format and version: a file of any other is not read
   uint16_t width;
   uint16_t height;
-  uint32_t tone;  // picture_tone::kFingerprint of the tone the samples went through
+  uint32_t tone;  // picture_tone::Tone::fingerprint of the tone the samples went through
 };
 static_assert(sizeof(Gray8CacheHeader) == 12, "the header is on the card");
 constexpr uint32_t kGray8CacheMagic = 0x31384750;  // "PG81"
+constexpr picture_tone::Tone kPictureTone = picture_tone::forCanvas(HalDisplay::kGray8CanvasIsEven);
 
 // Rows of a picture's samples onto a borrowed canvas, at the place render() draws the picture (live orientation).
 void blitGray8Rows(GfxRenderer& renderer, uint8_t* canvas, const uint16_t stride, const int x, const int y,
@@ -490,7 +491,7 @@ std::unique_ptr<uint8_t[]> ImageBlock::decodeGray8Picture(GfxRenderer& renderer)
   memset(samples.get(), 0xFF, static_cast<size_t>(width) * height);
   DirectGray8Writer writer;
   writer.initPlain(samples.get(), width, height);
-  writer.tone = picture_tone::kTable;
+  writer.tone = kPictureTone.table;
 
   RenderConfig config;
   config.x = 0;
@@ -512,7 +513,7 @@ bool ImageBlock::writeGray8Cache(const uint8_t* samples) const {
   FsFile file;
   if (!Storage.openFileForWrite("IMG", part, file)) return false;
   const Gray8CacheHeader header{kGray8CacheMagic, static_cast<uint16_t>(width), static_cast<uint16_t>(height),
-                                picture_tone::kFingerprint};
+                                kPictureTone.fingerprint};
   const size_t bytes = static_cast<size_t>(width) * height;
   const bool ok = file.write(reinterpret_cast<const uint8_t*>(&header), sizeof(header)) == sizeof(header) &&
                   file.write(samples, bytes) == bytes;
@@ -536,7 +537,7 @@ bool ImageBlock::drawGray8FromCache(GfxRenderer& renderer, const int x, const in
   Gray8CacheHeader header{};
   const bool current = file.read(reinterpret_cast<uint8_t*>(&header), sizeof(header)) == sizeof(header) &&
                        header.magic == kGray8CacheMagic && header.width == width && header.height == height &&
-                       header.tone == picture_tone::kFingerprint;
+                       header.tone == kPictureTone.fingerprint;
   if (!current || !file.seekSet(sizeof(header) + static_cast<uint32_t>(firstRow) * width)) {
     file.close();
     return false;  // another format, size or tone: decoded again, and the cache written over

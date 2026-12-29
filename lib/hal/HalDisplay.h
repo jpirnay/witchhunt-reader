@@ -362,6 +362,10 @@ class HalDisplay {
   // Known when building, so code that paints one is compiled out of every other
   // build; whether the panel resolves more than four levels is getGrayLevels()'s to say.
   static constexpr bool kMayLendGray8Canvas = (FREEINK_DRIVER_LGFX_EPD != 0) || (FREEINK_DRIVER_SQUID != 0);
+  // Whether that buffer's bytes come out as the grays they stand for. SQUID's do: a byte is one of 16 levels that
+  // rise evenly. The LovyanGFX driver's come out far too dark, so what is painted for it is brightened first
+  // (picture_tone, ReaderGrayCanvas::antiAliasingGrays()); doing that for SQUID washes a picture out.
+  static constexpr bool kGray8CanvasIsEven = FREEINK_DRIVER_SQUID != 0;
   // Quantise the borrowed canvas to the panel's native depth and show it as one
   // waveform. The driver picks a bank that can land every level, so this may
   // refresh more thoroughly (and more slowly) than `refreshMode` asked for.

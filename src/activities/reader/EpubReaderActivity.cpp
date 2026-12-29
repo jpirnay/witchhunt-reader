@@ -4649,12 +4649,14 @@ bool EpubReaderActivity::displayPageOnGrayCanvas(const Page& page, const int mar
   std::optional<ScratchLend> lend;
   if (renderer.hasSecondaryBuffer()) lend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
   const image_scratch::ScopedArena scratch(lend ? lend->arena() : nullptr);
-  const ReaderGrayCanvas::PageBuffers buffers{.frameBuffer = renderer.getFrameBuffer(),
-                                              .lsbPlane = capLsb,
-                                              .msbPlane = capMsb,
-                                              .widthBytes = renderer.getDisplayWidthBytes(),
-                                              .width = renderer.getDisplayWidth(),
-                                              .height = renderer.getDisplayHeight()};
+  const ReaderGrayCanvas::PageBuffers buffers{
+      .frameBuffer = renderer.getFrameBuffer(),
+      .lsbPlane = capLsb,
+      .msbPlane = capMsb,
+      .widthBytes = renderer.getDisplayWidthBytes(),
+      .width = renderer.getDisplayWidth(),
+      .height = renderer.getDisplayHeight(),
+      .antiAliasing = ReaderGrayCanvas::antiAliasingGrays(HalDisplay::kGray8CanvasIsEven)};
   const Gray8Pictures pictures = ReaderGrayCanvas::composePage(canvas, stride, buffers, [&] {
     return page.renderImagesGray8(renderer, getEffectiveReaderFontId(), marginLeft, contentTop, canvas, stride);
   });
