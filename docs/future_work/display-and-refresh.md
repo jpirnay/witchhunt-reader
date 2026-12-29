@@ -637,6 +637,15 @@ All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case u
   Next step: keep the count over such a restart in `RTC_NOINIT` memory, as `silentRebootTarget` in `main.cpp` is. The
   rest is counted from the restart then, because `millis()` starts again. Then on an X3 the load, one such restart, 15
   minutes of rest and a look at the glass.
+- **A short sleep forgets it too** (R412). Waking starts the count at 0 like a restart, so no refresh at rest follows,
+  although the panel has not rested. Next step, in the same change: keep the count over sleep, and drop it when the
+  sleep lasted 15 minutes or longer; the X3 has a clock chip. On battery an X3 wakes as from a power-on, where
+  `RTC_NOINIT` memory is lost, so the count would have to go onto the card with the state that `enterDeepSleep()` saves
+  anyway (`APP_STATE.saveToFile()`, `src/main.cpp:1267`).
+- **More full syncs when it goes to sleep are not worth it.** Every sleep screen of the X3 asks for one already
+  (`requestPanelSync()` in `SleepActivity.cpp`; only the moon over a page in Dark Mode goes out as a fast refresh), and
+  the first refresh after waking is one (`Uc8253X3Driver.cpp:200` in the SDK). On 2026-12-23 a Screen Repair right after
+  the load, 15 full syncs, brought the panel's voltage reading back by 1 of 7 steps; 25 minutes of rest brought back all.
 - **Seen again** by the owner on 2026-12-29: mottling on Home during a test run, although 41 full syncs had run in the
   20 minutes before. It fits the first point: a full sync during heavy use does not last.
 - **Whether it helps the reporter** is not known. With Time to Sleep at its default of 10 minutes the extra refresh
