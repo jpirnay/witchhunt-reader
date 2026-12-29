@@ -203,6 +203,7 @@ add_executable(EpubPipelineTest
   TxtBookTest.cpp
   MdBookTest.cpp
   ChapterJumpTest.cpp
+  ChapterBoundsTest.cpp
   TxtStateMigrationTest.cpp
   BlockEmphasisTest.cpp
   InlineTagStyleTest.cpp
@@ -294,6 +295,8 @@ add_executable(EpubPipelineTest
   # Section.
   ${REPO_ROOT}/src/activities/reader/EpubNavigationTarget.cpp
   ${REPO_ROOT}/src/activities/reader/ChapterJump.cpp
+  # The files of a chapter, for its page counter.
+  ${REPO_ROOT}/src/activities/reader/ChapterBounds.cpp
   ${REPO_ROOT}/src/activities/reader/PageElementKey.cpp
   # Where a page's links stand, for the taps on them.
   ${REPO_ROOT}/src/activities/reader/PageLinkBoxes.cpp

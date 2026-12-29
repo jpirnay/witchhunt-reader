@@ -19,6 +19,7 @@
 #include "BookmarkStore.h"
 #include "BuildPageGray.h"
 #include "BuildThroughGate.h"
+#include "ChapterBounds.h"
 #include "ChapterJump.h"
 #include "ChapterPageSpan.h"
 #include "ChapterRebuilds.h"
@@ -1253,17 +1254,7 @@ class EpubReaderActivity final : public Activity {
   // is created (spine change, settings change, cache clear) or a Background-B build completes,
   // i.e. whenever a sibling's count may have been recorded. Page turns within a spine cost nothing.
   void refreshChapterSpan() const;
-  // The run of spine items making up TOC entry `toc`'s chapter. first == last means the counter
-  // stays per spine. A function of the book alone, so it is resolved once per chapter entered.
-  struct ChapterBounds {
-    int toc = -2;  // -2: nothing resolved yet (-1 is a real answer: no TOC entry)
-    int first = -1;
-    int last = -1;
-  };
-  ChapterBounds resolveChapterBounds(int toc) const;
-  // Longer runs are a coarse TOC (parts, not chapters): the counter stays per spine rather than
-  // walk the spine table that far.
-  static constexpr int MAX_CHAPTER_SPAN_FILES = 256;
+  // Of the chapter last entered, resolved once for it.
   mutable ChapterBounds chapterBounds_;
   mutable ChapterPageSpan chapterSpan_;
   mutable int chapterSpanSpine_ = -1;
