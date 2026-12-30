@@ -454,7 +454,8 @@ What is known to be missing, and what graduating a board takes: [future work](..
   - Murphy M3: its CHSC6x pulses its data-ready line; it is armed as a low-level wake (`HalGPIO::armTouchWake()`),
     with the pin's edge interrupt off while the level type is set. Without it a test build missed about every second
     tap. With the light off it light-sleeps: 96 % of 27 minutes on Home, on battery (#812). `FREEINK_FRONTLIGHT_LS`
-    lets it sleep with the light on too; the PWM runs from the crystal, as on the X4 Pro below.
+    lets it sleep with the light on too; the PWM runs from the crystal, as on the X4 Pro below. `CMD:LSLEEP` on Home
+    with the light at 60 %: 18.5 of 20 s asleep, none before.
   - X4 Pro: `FREEINK_GT911_INT_WAKE` has the GT911 hold its INT line low from a report until it is read, so no tap
     falls between two polls. With every key a wake too, a slice is 250 ms instead of 50: 98.5 % of the time asleep,
     against 96 %. Unplugged, 20 taps and 5 key presses a few seconds apart turned 25 pages, with 39 of the 69 s
