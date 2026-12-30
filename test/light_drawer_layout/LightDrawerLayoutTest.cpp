@@ -79,10 +79,21 @@ constexpr Board BOARDS[] = {
     {"T5S3 Large", 540, 960, false, false, 25, 30, 35, 5 + 84 + 7},
 };
 
+// BoardConfig::ViewableInsets' defaults, which the lit boards have, turned as GfxRenderer::getOrientedViewableTRBL()
+// turns them for a page held sideways. `padding` is the reader's own on top
+// (CrossPointSettings::getEdgeMarginPadding()).
+constexpr int16_t EDGE_PADDINGS[] = {0, 5, 10};
+fui::Insets edgesOf(const Board& board, const int16_t padding = 0) {
+  const auto edge = [&](const int px) { return static_cast<int16_t>(px + padding); };
+  return board.width > board.height ? fui::Insets{edge(3), edge(9), edge(3), edge(3)}
+                                    : fui::Insets{edge(9), edge(3), edge(3), edge(3)};
+}
+
 struct Laid {
+  fui::Insets edges;
   ld::Metrics metrics;
   int16_t sheetHeight = 0;
-  int16_t contentBottom = 0;  // the sheet minus its grabber band
+  int16_t contentBottom = 0;  // where the sheet's grabber band starts
   int16_t leftOver = 0;       // body height Screen had left after build()
   std::vector<fui::Interaction> hits;
   std::vector<LineTarget::Text> texts;
@@ -101,7 +112,7 @@ ld::Model modelFor(const Board& board) {
   return model;
 }
 
-Laid layOut(const Board& board, const ld::Model& model) {
+Laid layOut(const Board& board, const ld::Model& model, const int16_t padding = 0) {
   LineTarget target(board.small, board.body, board.title);
   // uiThemeTokens(): the SDK's tokens for the UI_10 line height.
   const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(board.body);
@@ -109,21 +120,23 @@ Laid layOut(const Board& board, const ld::Model& model) {
   device.width = board.width;
   device.height = board.height;
   device.hasTouch = true;
+  device.safeArea = edgesOf(board, padding);
   const fui::InputSnapshot input{};
   fui::InteractionBuffer<24> interactions;  // UiAppHost::UiApp's interaction cap
   fui::Frame<24> frame(target, device, input, interactions);
   fui::Screen<24> screen(frame, tokens);
 
   Laid laid;
-  laid.metrics = ld::metricsFor(tokens, board.width, board.headerBand, board.compact);
+  laid.edges = device.safeArea;
+  laid.metrics = ld::metricsFor(tokens, device, board.headerBand, board.compact);
   laid.sheetHeight = ld::sheetHeight(target, tokens, model, laid.metrics);
   laid.captionAbove = ld::captionFor(target, tokens, model, laid.metrics).above;
   laid.filled = ld::build(screen, model, laid.metrics, laid.sheetHeight);
   laid.texts = target.texts;
   laid.leftOver = screen.body().height;
   const fui::SheetProps chrome;
-  laid.contentBottom =
-      static_cast<int16_t>(laid.sheetHeight - chrome.grabberMargin - chrome.grabberHeight - chrome.grabberInset);
+  laid.contentBottom = static_cast<int16_t>(device.safeArea.top + laid.sheetHeight - chrome.grabberMargin -
+                                            chrome.grabberHeight - chrome.grabberInset);
   laid.hits.assign(interactions.data(), interactions.data() + interactions.count());
   laid.overflowed = interactions.overflowed();
   return laid;
@@ -147,7 +160,7 @@ TEST(LightDrawerLayout, SheetIsAsTallAsWhatBuildTakes) {
     const Laid laid = layOut(board);
     // sheetHeight() reserves spaceLg of air under the last row; anything else means the two disagree.
     EXPECT_EQ(laid.leftOver, fui::themeTokensForLineHeight(board.body).spaceLg);
-    EXPECT_LT(laid.sheetHeight, board.height);
+    EXPECT_LT(laid.edges.top + laid.sheetHeight, board.height);
   }
 }
 
@@ -159,10 +172,38 @@ TEST(LightDrawerLayout, EveryControlIsOnTheSheet) {
     for (const auto& hit : laid.hits) {
       if (hit.action == ld::ACTION_DISMISS) continue;  // the page below the sheet
       SCOPED_TRACE(hit.action);
-      EXPECT_GE(hit.rect.x, 0);
-      EXPECT_LE(hit.rect.right(), board.width);
+      EXPECT_GE(hit.rect.x, laid.edges.left + laid.metrics.sideInset);
+      EXPECT_LE(hit.rect.right(), board.width - laid.edges.right - laid.metrics.sideInset);
       EXPECT_GE(hit.rect.y, laid.metrics.headerBand);
       EXPECT_LE(hit.rect.bottom(), laid.contentBottom);
+    }
+  }
+}
+
+TEST(LightDrawerLayout, NoControlTouchesItsNeighbour) {
+  for (const Board& board : BOARDS) {
+    for (const int16_t padding : EDGE_PADDINGS) {
+      SCOPED_TRACE(std::string(board.name) + ", padding " + std::to_string(padding));
+      const Laid laid = layOut(board, modelFor(board), padding);
+      std::vector<fui::Interaction> controls;
+      for (const auto& hit : laid.hits) {
+        if (hit.action != ld::ACTION_DISMISS) controls.push_back(hit);
+      }
+      for (size_t i = 0; i < controls.size(); ++i) {
+        for (size_t j = i + 1; j < controls.size(); ++j) {
+          const fui::Rect& a = controls[i].rect;
+          const fui::Rect& b = controls[j].rect;
+          SCOPED_TRACE("actions " + std::to_string(controls[i].action) + " and " + std::to_string(controls[j].action));
+          EXPECT_TRUE(a.right() + ld::SEAM <= b.x || b.right() + ld::SEAM <= a.x || a.bottom() + ld::SEAM <= b.y ||
+                      b.bottom() + ld::SEAM <= a.y);
+        }
+      }
+      if (!board.warmth) continue;
+      // The switch that closes a slider row stands clear of the step button before it, as the plates below do.
+      const auto steps = hitsFor(laid, ld::ACTION_BRIGHTNESS_STEP);
+      ASSERT_EQ(steps.size(), 2u);
+      EXPECT_EQ(hitsFor(laid, ld::ACTION_LIGHT)[0].rect.x - std::max(steps[0].rect.right(), steps[1].rect.right()),
+                fui::themeTokensForLineHeight(board.body).spaceMd);
     }
   }
 }
@@ -218,8 +259,9 @@ TEST(LightDrawerLayout, BothSwitchesAreThereAndFitTheirIcons) {
 
 TEST(LightDrawerLayout, CompactPanelUsesTheTouchFloor) {
   const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(20);
-  EXPECT_EQ(ld::metricsFor(tokens, 240, 57, true).controlHeight, tokens.minTouchSize);
-  EXPECT_EQ(ld::metricsFor(tokens, 480, 89, false).controlHeight, tokens.minTouchSize + 12);
+  const fui::DeviceContext device;
+  EXPECT_EQ(ld::metricsFor(tokens, device, 57, true).controlHeight, tokens.minTouchSize);
+  EXPECT_EQ(ld::metricsFor(tokens, device, 89, false).controlHeight, tokens.minTouchSize + 12);
 }
 
 TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
@@ -247,7 +289,7 @@ TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
           EXPECT_GT(tiles[i].rect.x, tiles[i - 1].rect.right());
         }
       }
-      EXPECT_EQ(tiles.back().rect.right(), board.width - laid.metrics.sideInset);
+      EXPECT_EQ(tiles.back().rect.right(), board.width - laid.edges.right - laid.metrics.sideInset);
       // Under the bars; beside the two switches where the line has the room, and under them where it has not.
       const bool shares = !board.warmth && hitsFor(laid, ld::ACTION_LIGHT)[0].rect.y == tiles[0].rect.y;
       // Upright, the Murphy has the room for four plates, not for five.

@@ -290,7 +290,7 @@ void FrontlightPanelActivity::render(RenderLock&&) {
   // as a different app.
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto tokens = uiThemeTokens(uiTarget);
-  layoutMetrics = LightDrawerLayout::metricsFor(tokens, static_cast<int16_t>(renderer.getScreenWidth()),
+  layoutMetrics = LightDrawerLayout::metricsFor(tokens, uiTarget.deviceContext(),
                                                 static_cast<int16_t>(metrics.topPadding + metrics.headerHeight),
                                                 PanelMetrics::COMPACT);
   panelHeight = LightDrawerLayout::sheetHeight(uiTarget, tokens, layoutModel(), layoutMetrics);

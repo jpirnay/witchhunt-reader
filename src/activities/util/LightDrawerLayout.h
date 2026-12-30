@@ -76,13 +76,16 @@ struct Metrics {
 // 240 px across at about 130 ppi, half the density of the X4 Pro and the T5S3) those made 56 px squares about 11 mm
 // wide, and three of them with two 32 px margins left the brightness bar no width at all. There the band is the
 // touch floor itself, which is still about 8.5 mm, and the margin is one spaceLg.
-inline Metrics metricsFor(const fui::ThemeTokens& theme, const int16_t screenWidth, const int16_t headerBand,
+//
+// The width is what the screen lays out in, the display less the edges the case covers (DeviceContext::safeRect()):
+// with the whole display's, the plus ran into the light's switch on a page held sideways, where those edges are wider.
+inline Metrics metricsFor(const fui::ThemeTokens& theme, const fui::DeviceContext& device, const int16_t headerBand,
                           const bool compact) {
   Metrics metrics;
   metrics.headerBand = headerBand;
   metrics.sideInset = static_cast<int16_t>(compact ? theme.spaceLg : theme.spaceLg * 2);
   metrics.controlHeight = static_cast<int16_t>(compact ? theme.minTouchSize : theme.minTouchSize + 12);
-  metrics.contentWidth = static_cast<int16_t>(screenWidth - 2 * metrics.sideInset);
+  metrics.contentWidth = static_cast<int16_t>(device.safeRect().width - 2 * metrics.sideInset);
   return metrics;
 }
 
