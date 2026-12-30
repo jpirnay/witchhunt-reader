@@ -144,8 +144,8 @@ Setting it up:
 2. Put a copy on the reader's card as `/net-test.key`. The next boot moves it into the chip's own storage and deletes
    the file. Without a key the port never opens.
 3. The reader joins the Wi-Fi network it used last. The card log says at which address
-   (`[NETTEST] Joined after ... listening on 192.168.0.189:8135`); the router knows it too.
-4. `tools/devctl.py --port tcp:192.168.0.189 state`. All steps work as over USB, `shot:`, `put:` and `get:` included.
+   (`[NETTEST] Joined after ... listening on 192.168.0.42:8135`); the router knows it too.
+4. `tools/devctl.py --port tcp:192.168.0.42 state`. All steps work as over USB, `shot:`, `put:` and `get:` included.
    `--key <file>` names another key file.
 
 To close the port for good, put a `/net-test.key` with the single word `off` on the card and restart. Do that before
