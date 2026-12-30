@@ -555,11 +555,24 @@ From reading the code unless a measurement is given. In the order they should be
 
 1. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
    `EpubReaderActivity.cpp` are not limited to SQUID; no run on another board is recorded.
-2. **The edge push of Dark Mode is one-sided (section 3 item 12).** The edges get black drive that
-   nothing takes back. After 300 Dark Mode turns between the same two pages, the worst case, light mode and two forced
-   refreshes, the pushed edges were 0.7 % of black to white lighter than the paper around them, and 0.6 % after two more.
-   The same run without the push left them 0.4 % darker. Neither can be seen; what thousands of turns do is not known.
-   `EDGE_SHARE_GC16` and `EDGE_SHARE_DU` set the size of the push.
+2. **The edge push of Dark Mode is one-sided (section 3 item 12).** Confirmed: nothing takes it back. Within each
+   table, at all seven temperature ranges, white → black and black → white balance each other, and black → black adds up to
+   zero. Measured 2026-12-30 at 24 °C with anti-aliasing, in % of black to white after 11 Dark Mode turns, where
+   the old text was and in its outline (frames toward white, then toward black):
+
+   | Push | text | outline |
+   |---|---|---|
+   | none | +2.4 | +2.3 |
+   | 0, 7 (in use) | −0.1 / −0.2 | +0.5 / +0.3 |
+   | 0, 3 / 0, 4 / 0, 5 | +0.8 / +0.5 / +0.4 | +1.6 / +1.4 / +1.3 |
+   | 3, 3 / 5, 5 | +3.4 / +1.7 | +9.6 / +6.6 |
+   | 7, 7 / 10, 10 | +0.9 / +0.2 | +4.6 / +2.8 |
+
+   So a balanced pair leaves more outline than no push, and a smaller push leaves more than the one in use. Afterwards, in
+   light mode and after two forced refreshes, the pushed edges differ from the paper around them. After 200 turns between the
+   same two pages: +0.33 to +0.60 with the push (4 runs), −0.70 without it (1 run); after 300, on 2026-12-29, +0.7
+   and −0.4. None of it can be seen. What the charge
+   does to the panel over thousands of turns is not known. `EDGE_SHARE_GC16` and `EDGE_SHARE_DU` set the size of the push.
 
 Settled since the review: the previous screen in light-mode pictures and sleep covers (`CLEAR`), late or lost scan
 interrupts (section 3 item 7), failures that did not reach the app (item 10), late frames in pictures (item 9), the page
