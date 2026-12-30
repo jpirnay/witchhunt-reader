@@ -264,6 +264,7 @@
       }
       if (s) {
         addRow(c, 'Chip', (s.chipVersion || 'N/A') + (s.cpuMHz ? ', ' + s.cpuMHz + ' MHz' : ''));
+        if (s.chipLock) addRow(c, 'Locked', s.chipLock);
         addRow(c, 'Heap free / lowest / largest block',
           formatBytes(s.freeHeap) + ' / ' + formatBytes(s.minFreeHeap) + ' / ' + formatBytes(s.maxAllocHeap));
         addRow(c, 'Battery', s.batteryPercent != null ? s.batteryPercent + '%' + (s.charging ? ' (charging)' : '') : 'N/A');

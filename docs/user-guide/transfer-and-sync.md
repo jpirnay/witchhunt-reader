@@ -87,7 +87,7 @@ While the drive is connected the reader is a disk and nothing else — buttons, 
 ## USB Transfer Over the Cable (X3 & X4)
 
 > [!NOTE]
-> Some readers are sold with their USB port switched off for good inside the chip; one such X4 is known. They charge over the cable, but no computer ever sees them. *File Transfer* leaves the USB entry out on them: use Wi-Fi or the SD card instead.
+> Some readers are sold with their USB port switched off for good inside the chip; one such X4 is known. They charge over the cable, but no computer ever sees them. *File Transfer* leaves the USB entry out on them: use Wi-Fi or the SD card instead. **Settings → System → System Information** then shows **Locked** with "USB serial" under **Chip**.
 
 If you'd rather not use Wi-Fi on an X3 or X4, you can transfer books over the USB cable. On the device choose **File Transfer → USB Transfer**; the screen then waits for a host connection and shows per-operation status (e.g. *Receiving 'book.epub'*, *Saved …*).
 
