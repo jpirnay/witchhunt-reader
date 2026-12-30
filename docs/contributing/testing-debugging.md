@@ -169,6 +169,10 @@ those of the serial log, from the first one of the boot on. They go to the card 
 before a crash are missing: see `/crash_report.txt` for those. A Wi-Fi screen on the X4 and X3 ends in a restart, so it
 takes two files. The log names networks, accounts and books, but no passwords; read it before you pass it on.
 
+`default_netapi` also copies the reader's bootloader and partition table to `/logs/bootloader.bin` once, and logs what
+the bootloader made of the update (`[BLDR] Boot record`): `state 1` on the first start after an update says that it
+falls back to the old firmware should a new one not start, `state 0` that it does not. It only reads the flash.
+
 Such a reader cannot be rescued over USB. Try an image on an X3 or an unlocked X4 first (they run the same one), and
 keep a release image on the card to go back to. The commands over Wi-Fi are in
 [Serial Test API](../serial-test-api.md#over-the-network).

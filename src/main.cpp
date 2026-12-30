@@ -54,6 +54,7 @@
 #include "BookReaderSettings.h"
 #include "BookmarkStore.h"
 #include "BootDiagnostics.h"
+#include "BootloaderCopy.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
 #include "CardLog.h"
@@ -2216,6 +2217,7 @@ void setup() {
   }
   BootDiag::markPhase(BootPhase::SdMount);
   card_log::flush();
+  bootloader_copy::save();
   openSerialLogWhenDue(/*wait=*/false);
   // Before anything opens a book's cache: a protected book's folder is enciphered under a key from this device's
   // secret (lib/BookProtection/CacheAtRest.h), and opens nothing without it.
