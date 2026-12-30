@@ -275,20 +275,24 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
     bookMetadata.coverItemHref = std::move(inWrapper);
   }
 
+  // What turned out to be no picture, for the search by name below: a handful at most.
+  std::vector<std::string> refused;
   auto hasReadableCover = [&](const std::string& path) {
     if (path.empty()) return false;
-    size_t coverSize = 0;
-    // A card that does not answer says nothing against the book's word.
-    return lookUpItem(path, &coverSize) != ZipFile::Lookup::NotThere;
+    if (usableAsCover(path)) return true;
+    refused.push_back(FsHelpers::normalisePath(path));
+    return false;
   };
 
-  // Without a cover picture from the manifest, or with one missing from the archive, the fallbacks
-  // below run in turn, the book's own word first. Each counts only when it leads to a picture in the
-  // archive. First a <meta name="cover"> that names a page rather than a picture (it used to be
-  // dropped; after witchling-reader commit 5b62bbee, syfq91), then the guide's cover page.
+  // Without a cover picture from the manifest, or with one missing from the archive or in a format
+  // no decoder takes (an AVIF named cover.png, an empty file), the fallbacks below run in turn, the
+  // book's own word first. Each counts only when it leads to a picture in the archive. First a
+  // <meta name="cover"> that names a page rather than a picture (it used to be dropped; after
+  // witchling-reader commit 5b62bbee, syfq91), then the guide's cover page.
   bool haveCover = hasReadableCover(bookMetadata.coverItemHref);
   if (!haveCover && !bookMetadata.coverItemHref.empty()) {
-    LOG_DBG("EBP", "Manifest cover not found in archive, trying the fallbacks: %s", bookMetadata.coverItemHref.c_str());
+    LOG_DBG("EBP", "Manifest cover missing or no JPEG/PNG, trying the fallbacks: %s",
+            bookMetadata.coverItemHref.c_str());
   }
   const auto takeCover = [&](const char* source, std::string found) {
     if (!hasReadableCover(found)) return;
@@ -311,16 +315,18 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
     takeCover("nav landmarks", findCoverLandmark(opfParser.tocNavPath));
   }
 
-  if (!haveCover) {
-    // Not a cover: the scan below takes a set href for one already found and would never look.
-    bookMetadata.coverItemHref.clear();
-
+  // Not a cover, and with none found the book has none.
+  if (!haveCover) bookMetadata.coverItemHref.clear();
+  // The best name can belong to a file that is no picture too: then the next best one, a few times.
+  constexpr int MAX_NAME_SCANS = 4;
+  for (int scan = 0; scan < MAX_NAME_SCANS && !haveCover; ++scan) {
     // Single forward pass through the ZIP central directory. For each image entry, lowercase the
     // basename and rank it (coverNameRank); the best rank wins, and of one rank the first in the
     // archive. It used to be the first name known at all, so a title.png stored ahead of cover.png
     // was the cover. One SD scan regardless of EPUB size; a string is built only for a better rank.
     const unsigned long coverBatchStart = millis();
     int bestRank = 0;
+    std::string bestName;
     ZipFile zip(filepath);
     primeZip(zip);
     const bool allNamed = zip.streamCentralDirectoryNames([&](std::string_view path) {
@@ -341,19 +347,17 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, OpfCac
       lower[stem.size()] = '\0';
 
       const int rank = coverNameRank(std::string_view{lower, stem.size()});
-      if (rank > bestRank) {
+      if (rank > bestRank && std::find(refused.begin(), refused.end(), path) == refused.end()) {
         bestRank = rank;
-        bookMetadata.coverItemHref = std::string{path};
+        bestName = std::string{path};
       }
     });
     if (!allNamed) archiveUnread_ = true;
 
-    if (bookMetadata.coverItemHref.empty()) {
-      LOG_DBG("EBP", "Cover ZIP scan found no match (%lu ms)", millis() - coverBatchStart);
-    } else {
-      LOG_DBG("EBP", "Found cover image via ZIP scan (rank %d) in %lu ms: %s", bestRank, millis() - coverBatchStart,
-              bookMetadata.coverItemHref.c_str());
-    }
+    LOG_DBG("EBP", "Cover ZIP scan: %s (rank %d) in %lu ms", bestName.empty() ? "no match" : bestName.c_str(), bestRank,
+            millis() - coverBatchStart);
+    if (bestName.empty()) break;
+    takeCover("ZIP scan", std::move(bestName));
   }
 
   bookMetadata.textReferenceHref = opfParser.textReferenceHref;
@@ -394,6 +398,36 @@ std::string Epub::findCoverLandmark(const std::string& navHref) const {
   return coverPictureOf(resolveInFolderOf(navHref, landmark.substr(0, landmark.find('#'))));
 }
 
+bool Epub::usableAsCover(const std::string& href) const {
+  size_t size = 0;
+  bool sizeExact = true;
+  const ZipFile::Lookup found = lookUpItem(href, &size, &sizeExact);
+  // A card that does not answer says nothing against the book's word.
+  if (found != ZipFile::Lookup::Found) return found != ZipFile::Lookup::NotThere;
+
+  // The entry as just looked up, from the memo: another lookup would walk the archive's directory again, on the X3 for
+  // every book that opens the first time.
+  uint8_t head[ImageFormatDetector::kSniffBytes];
+  ZipFile::FileStatSlim stat = {};
+  ZipFile zip(filepath);
+  primeZip(zip);
+  if (lookupItemStat(zip, FsHelpers::normalisePath(href), &stat) != ZipFile::Lookup::Found) return true;
+  const size_t got = zip.readBytesFromStat(stat, head, sizeof(head), loadScratch_);
+  adoptZipDetails(zip);
+  // Neither does one that gives fewer bytes than the file has.
+  if (got < sizeof(head) && !(sizeExact && got == size)) return true;
+  switch (ImageFormatDetector::detect(head, got)) {
+    case ImageFormatDetector::Format::Jpeg:
+    case ImageFormatDetector::Format::Png:
+      return true;
+    case ImageFormatDetector::Format::Gif:  // no cover decoder takes one (generateCoverBmp())
+    case ImageFormatDetector::Format::Unknown:
+      break;
+  }
+  LOG_INF("EBP", "Not a cover, neither JPEG nor PNG inside: %s (%u bytes)", href.c_str(), static_cast<unsigned>(size));
+  return false;
+}
+
 std::string Epub::coverPictureOf(const std::string& href) const {
   if (href.empty()) return {};
   if (FsHelpers::hasJpgExtension(href) || FsHelpers::hasPngExtension(href)) return href;
@@ -420,7 +454,8 @@ std::string Epub::findCoverImageInDocument(const std::string& docHref) const {
   for (size_t i = 0; i < count; i++) {
     std::string path = resolveInFolderOf(docHref, scanner->candidate(i));
     size_t size = 0;
-    if (lookUpItem(path, &size) != ZipFile::Lookup::NotThere && (best.empty() || size > bestSize)) {
+    if (lookUpItem(path, &size) != ZipFile::Lookup::NotThere && (best.empty() || size > bestSize) &&
+        usableAsCover(path)) {
       best = std::move(path);
       bestSize = size;
     }
