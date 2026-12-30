@@ -54,6 +54,10 @@ class XtcReaderActivity final : public Activity {
   ScreenshotInfo screenshotInfo() const override;
   void onButtonAction(CrossPointSettings::BUTTON_ACTION action, uint8_t pagesTurnedAhead) override;
   bool handleForcedRefresh(HalDisplay::RefreshMode mode) override;
+  // Not on the clock's minute (MinuteTick): a page comes from the file with its own status bar, and neither it nor the
+  // end screen shows our clock. The redraw changed nothing, counted as a page of Refresh Frequency, and drove a gray
+  // page through its whole gray refresh again (T5S3: a flash of about a second).
+  bool shouldSkipPeriodicUpdate() const override { return true; }
 
   // Renders the last saved page to the frame buffer without flushing to display.
   // Used by SleepActivity to prepare the background for the overlay sleep mode.

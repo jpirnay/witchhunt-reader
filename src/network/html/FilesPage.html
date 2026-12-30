@@ -1826,7 +1826,7 @@
       <button type="button" class="btn btn-primary" onclick="openUploadModal()">Upload</button>
       <button type="button" class="btn" onclick="openFolderModal()">New folder</button>
       <button type="button" id="optimizeActionBtn" class="btn" onclick="openOptimizeSelectedModal()" disabled
-        title="Optimize the selected EPUBs and convert the selected text files to UTF-8, in place">Optimize</button>
+        title="Optimize the selected EPUBs, and convert the selected Kindle books to EPUB and text files to UTF-8, in place">Optimize</button>
       <button type="button" id="moveActionBtn" class="btn" onclick="openMoveSelectedModal()" disabled>Move</button>
       <button type="button" id="deleteActionBtn" class="btn btn-danger" onclick="openDeleteSelectedModal()" disabled>Delete</button>
     </div>
@@ -1872,6 +1872,8 @@
         <p class="file-info">Select a file to upload to <strong id="uploadPathDisplay"></strong></p>
         <input type="file" id="fileInput" onchange="pendingFolderUpload = null; showUploadFolder(currentPath); validateFile()" multiple>
         <div class="picker-columns" id="pickerColumns">
+          <p class="file-info" id="kindleInfo" hidden>Kindle books (.mobi, .azw, .azw3) are converted to EPUB in this
+            browser before they are sent. Books with copy protection (DRM) cannot be converted.</p>
           <div class="convert-options" id="convertOptions" style="display:none;">
             <div class="convert-row">
               <label class="convert-checkbox">
@@ -2124,7 +2126,9 @@
         <p class="file-info">Each book is downloaded, optimized in this browser with the options under
           Upload, Advanced Mode, and put back in its place. A text file (.txt, .md) that is not UTF-8 is converted
           to it; one that is stays as it is.</p>
-        <p class="file-info">The original stays beside it as <strong>name.epub.bak</strong>; if there is one
+        <p class="file-info">A Kindle book (.mobi, .azw, .azw3) becomes an EPUB, and is <strong>deleted</strong> once the
+          EPUB is saved.</p>
+        <p class="file-info">The original of an EPUB or a text file stays beside it as <strong>name.epub.bak</strong>; if there is one
           already, as <strong>name.epub.bak2</strong> and so on. If long chapters get split, the book's reading position and bookmarks start over; otherwise
           they stay. For a converted text file they start over.</p>
         <div id="optimizeList" class="optimize-list"></div>
@@ -2460,7 +2464,7 @@
           const isMd = ext === 'md';
           const fileIsImage = isImageFile(file.name);
           const fileIcon = file.isEpub ? '📗' : isXtc ? '📘' : isMd ? '📝' : fileIsImage ? '🖼️' : '📄';
-          const fileBadge = file.isEpub ? 'EPUB' : isXtc ? 'XTC' : ext === 'txt' ? 'TXT' : isMd ? 'MD' : '';
+          const fileBadge = file.isEpub ? 'EPUB' : isXtc ? 'XTC' : ext === 'txt' ? 'TXT' : isMd ? 'MD' : isKindleBook(file.name) ? ext.toUpperCase() : '';
           const rowClass = file.isEpub ? 'epub-file' : isXtc ? 'xtc-file' : '';
 
           fileTableContent += `<tr class="${rowClass}">`;
@@ -2538,24 +2542,40 @@
       return /\.(txt|md)$/i.test(name);
     }
 
-    // The text converter (js/txt-converter.js), loaded on first use.
-    let txtConverterLoading = null;
-    function loadTxtConverter() {
-      if (window.TxtConverter) return Promise.resolve(window.TxtConverter);
-      if (!txtConverterLoading) {
-        txtConverterLoading = new Promise((resolve, reject) => {
+    // A Kindle book, which the reader cannot open: it goes to the card as an EPUB.
+    function isKindleBook(name) {
+      return /\.(mobi|azw|azw3)$/i.test(name);
+    }
+
+    // What the options of "Optimize EPUB" apply to.
+    function isEpubToBe(name) {
+      return /\.epub$/i.test(name) || isKindleBook(name);
+    }
+
+    // A converter in a script of its own, loaded on first use, which leaves it in window[name].
+    const convertersLoading = {};
+    function loadConverter(name, src, what) {
+      if (window[name]) return Promise.resolve(window[name]);
+      if (!convertersLoading[name]) {
+        convertersLoading[name] = new Promise((resolve, reject) => {
           const script = document.createElement('script');
-          script.src = '/js/txt-converter.js';
-          script.onload = () => resolve(window.TxtConverter);
+          script.src = src;
+          script.onload = () => resolve(window[name]);
           script.onerror = () => {
-            txtConverterLoading = null;  // the next file may try again
+            convertersLoading[name] = null;  // the next file may try again
             script.remove();
-            reject(new Error('the text converter could not be loaded'));
+            reject(new Error(`the ${what} converter could not be loaded`));
           };
           document.head.appendChild(script);
         });
       }
-      return txtConverterLoading;
+      return convertersLoading[name];
+    }
+    function loadTxtConverter() {
+      return loadConverter('TxtConverter', '/js/txt-converter.js', 'text');
+    }
+    function loadMobiConverter() {
+      return loadConverter('MobiConverter', '/js/mobi-converter.js', 'Kindle book');
     }
 
     function showUploadFolder(folder) {
@@ -2570,6 +2590,7 @@
       // The defaults, or the options remembered from an earlier visit.
       restoreUploadSettingsFromStorage();
 
+      document.getElementById('kindleInfo').hidden = true;
       // Hide convert options when opening modal (no files selected initially)
       const convertOptions = document.getElementById('convertOptions');
       if (convertOptions) {
@@ -3621,6 +3642,7 @@
     // Each selected EPUB is downloaded, run through convertEpubFile() with the upload dialog's
     // options, and sent to /api/book/replace, which swaps it in and keeps the original as .bak (.bak2, ...).
     // keep=1 when the chapter list stayed as it was: the reading position and bookmarks still fit.
+    // A Kindle book becomes an EPUB beside it and is then deleted (replaceKindleBook()).
     // One book at a time - the reader serves one connection at a time.
     let optimizeItems = [];
     let optimizeRunning = false;
@@ -3628,7 +3650,7 @@
     let optimizeChanged = false;
 
     function optimizeCandidates(items) {
-      return items.filter(it => !it.isFolder && (/\.epub$/i.test(it.name) || isTextBook(it.name)));
+      return items.filter(it => !it.isFolder && (isEpubToBe(it.name) || isTextBook(it.name)));
     }
 
     function openOptimizeSelectedModal() {
@@ -3669,6 +3691,22 @@
       if (optimizeChanged) window.location.reload();
     }
 
+    // Puts `epub`, made of the Kindle book at `path`, into the same folder and deletes the Kindle book, but only once the
+    // reader lists the EPUB in full. False when the user keeps the EPUB of that name that is there already.
+    async function replaceKindleBook(path, epub) {
+      const folder = path.slice(0, path.lastIndexOf('/')) || '/';
+      const upload = await resolveUploadClash(epub, folder);
+      if (upload === null) return false;
+      await uploadFileHTTP(upload, null, null, null, folder);
+      optimizeChanged = true;
+      const listed = await fetch('/api/files?path=' + encodeURIComponent(folder) + '&_=' + Date.now());
+      const saved = listed.ok && (await listed.json()).find(f => clashKey(f.name) === clashKey(upload.name));
+      if (!saved || saved.size !== upload.size) throw new Error('the EPUB did not arrive in full; the original is still there');
+      const deleted = await postDelete('paths=' + encodeURIComponent(JSON.stringify([path])));
+      if (!deleted.ok) throw new Error('the EPUB is on the card, but the original could not be deleted');
+      return true;
+    }
+
     async function optimizeSelected() {
       if (optimizeFinished) return closeOptimizeModal();
       if (optimizeRunning) return;
@@ -3677,6 +3715,7 @@
       document.getElementById('optimizeStartBtn').disabled = true;
       document.getElementById('optimizeCancelBtn').textContent = 'Stop';
       const textRun = {};  // what TxtConverter.prepare() remembers between the files
+      beginUploadClashes();
       for (let i = 0; i < optimizeItems.length; i++) {
         const it = optimizeItems[i];
         const state = document.getElementById('optimizeState' + i);
@@ -3690,8 +3729,31 @@
           if (!got.ok) throw new Error('could not download it (' + got.status + ')');
           const isText = isTextBook(it.name);
           const original = new File([await got.blob()], it.name, { type: isText ? 'text/plain' : 'application/epub+zip' });
+          const showOptimizing = (percent) => { state.textContent = `Optimizing ${Math.round(percent)}%`; };
           let optimized;
           let startsOver;
+          if (isKindleBook(it.name)) {
+            state.textContent = 'Converting to EPUB…';
+            let epub = await (await loadMobiConverter()).convert(original, {
+              isCancelled: () => operationCancelled,
+              onProgress: (percent) => { state.textContent = `Converting to EPUB ${percent}%`; }
+            });
+            try {
+              epub = new File([await convertEpubFile(epub, showOptimizing)], epub.name, { type: epub.type });
+            } catch (e) {
+              if (operationCancelled) throw e;
+              console.warn('[Optimize] ' + epub.name + ' is saved as converted:', e);
+            }
+            if (operationCancelled) throw new Error('Cancelled by user');
+            state.textContent = 'Saving…';
+            if (await replaceKindleBook(it.path, epub)) {
+              state.textContent = `${formatBytes(original.size)} → EPUB, ${formatBytes(epub.size)}`;
+            } else {
+              state.textContent = 'Left as it was';
+            }
+            state.classList.add('done');
+            continue;
+          }
           if (isText) {
             state.textContent = 'Checking the encoding…';
             const ready = await (await loadTxtConverter()).prepare(original, textRun, {
@@ -3709,9 +3771,7 @@
             startsOver = true;  // every offset in the text moved
           } else {
             const report = {};
-            optimized = await convertEpubFile(original, (percent) => {
-              state.textContent = `Optimizing ${Math.round(percent)}%`;
-            }, report);
+            optimized = await convertEpubFile(original, showOptimizing, report);
             startsOver = !!report.spineChanged;
           }
           if (operationCancelled) throw new Error('Cancelled by user');
@@ -3935,8 +3995,9 @@
       const convertOptions = document.getElementById('convertOptions');
       fileInput.classList.toggle('has-files', files.length > 0);
 
-      // Show convert options only when at least one selected file is an EPUB.
-      const hasEpub = Array.from(files).some(f => f.name.toLowerCase().endsWith('.epub'));
+      // Show convert options only when at least one selected file is an EPUB, or becomes one.
+      const hasEpub = Array.from(files).some(f => isEpubToBe(f.name));
+      document.getElementById('kindleInfo').hidden = !Array.from(files).some(f => isKindleBook(f.name));
       if (files.length > 0 && hasEpub) {
         convertOptions.style.display = 'block';
         toggleConvertOptions();
@@ -3966,7 +4027,7 @@
 
         // If multiple files with conversion, inform user about batch mode
         if (files.length > 1 && convertEnabled) {
-          const epubCount = Array.from(files).filter(f => f.name.toLowerCase().endsWith('.epub')).length;
+          const epubCount = Array.from(files).filter(f => isEpubToBe(f.name)).length;
           if (epubCount > 0) {
             console.log(`Batch mode: ${epubCount} EPUB(s) will use auto settings`);
           }
@@ -7051,7 +7112,7 @@
       let textUnchecked = false;
 
       // Check if we should use batch logging mode
-      const epubFilesToConvert = files.filter(f => f.name.toLowerCase().endsWith('.epub') && convertEnabled);
+      const epubFilesToConvert = files.filter(f => isEpubToBe(f.name) && convertEnabled);
       const useBatchLog = epubFilesToConvert.length > 1 && exportLogCheckbox && exportLogCheckbox.checked;
 
       // Start batch log mode if needed
@@ -7138,6 +7199,31 @@
             return;
           }
           file = ready.file;
+        }
+        if (isKindleBook(file.name)) {
+          progressText.style.color = '';
+          const what = `Converting ${file.name} to EPUB (${currentIndex + 1}/${files.length})...`;
+          progressText.textContent = what;
+          try {
+            file = await (await loadMobiConverter()).convert(file, {
+              isCancelled: () => operationCancelled,
+              onProgress: (percent) => { progressText.textContent = `${what} ${percent}%`; }
+            });
+          } catch (e) {
+            if (operationCancelled) {
+              if (uploadGeneration === myGeneration) restoreAfterCancel();
+              return;
+            }
+            // Not sent as it is: the reader does not even list such a file.
+            if (useBatchLog && convertEnabled) {
+              logError(`${escapeHtml(file.name)}: ${escapeHtml(e.message)}`);
+              saveToFileBatchLog(file.name, false);
+            }
+            failedFiles.push({ name: file.name, error: e.message, file, ...targets[currentIndex] });
+            currentIndex++;
+            uploadNextFile();
+            return;
+          }
         }
         const originalFile = file;
         // Reset progress bar instantly without transition when starting a new file

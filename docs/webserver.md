@@ -144,7 +144,7 @@ with a **Download** button, or click any other file to download it. Click a colu
 name, type or size, and click it again to reverse the order. Turning **Show File Extensions** off in
 Settings (**System**) hides extensions here as well as on the reader.
 
-Each book has a label with its format (EPUB, XTC, TXT, MD). At the right of each row:
+Each book has a label with its format (EPUB, XTC, TXT, MD, or MOBI, AZW and AZW3 for a Kindle book to convert). At the right of each row:
 
 | Button | Does |
 | ------ | ---- |
@@ -212,6 +212,21 @@ For files already on the card, tick them and click **Optimize** at the top. The 
 as `name.txt.bak`; if there already is one, as `name.txt.bak2`, then `name.txt.bak3`. The reading position and bookmarks
 start over. Files that reach the card another way (USB, WebDAV, Calibre) are not checked: the reader tells you when you
 open a `.txt` it cannot read.
+
+### Kindle books (MOBI and AZW3)
+
+The reader does not open Kindle books, but your browser can make EPUBs of them. Upload a `.mobi`, `.azw` or `.azw3` file as
+you would any other: it is converted first, and `name.epub` goes to the card. The file on your computer stays as it is.
+With **Optimize EPUB** ticked, the new EPUB is optimized as well.
+
+For Kindle books already on the card, tick them and click **Optimize** at the top. Each one is converted, optimized and
+saved as `name.epub` in the same folder. The Kindle book is **deleted** once the reader lists the EPUB in full; if anything
+goes wrong before that, it stays. When there is an EPUB of that name already, you are asked what to do.
+
+- **Copy protection:** books with DRM, as those from the Kindle shop usually are, cannot be converted, and neither can the
+  newer KFX format. The dialog says so and leaves the file out.
+- **Contents:** an old `.mobi` file may hold no list of chapters. Its EPUB has only one entry in the table of contents then.
+- Kindle books that reach the card another way (USB, WebDAV, Calibre) are not shown on the reader until you convert them here.
 
 ### Optimizing EPUBs
 
