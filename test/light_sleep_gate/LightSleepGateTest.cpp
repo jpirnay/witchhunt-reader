@@ -35,13 +35,13 @@ TEST(LightSleepGate, ALightTheChipDoesNotDriveNeverKeepsItAwake) {
 }
 
 TEST(LightSleepGate, ALitLightThatWouldFlickerKeepsTheChipAwake) {
-  // The Murphy: touch wakes the chip, but sleep stops the PWM. Dark, it may sleep.
+  // A build without FREEINK_FRONTLIGHT_LS: touch wakes the chip, but sleep stops the PWM. Dark, it may sleep.
   EXPECT_FALSE(frontLightAllows({true, true, false, true, true}));
   EXPECT_TRUE(frontLightAllows({true, false, false, true, true}));
 }
 
 TEST(LightSleepGate, ALightThatShinesOnLetsTheChipSleep) {
-  // The X4 Pro built with FREEINK_FRONTLIGHT_LS and FREEINK_GT911_INT_WAKE.
+  // The X4 Pro and the Murphy, built with FREEINK_FRONTLIGHT_LS. The X4 Pro's touch needs FREEINK_GT911_INT_WAKE too.
   EXPECT_TRUE(frontLightAllows({true, true, true, true, true}));
 }
 

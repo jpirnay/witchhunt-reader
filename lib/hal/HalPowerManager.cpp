@@ -301,8 +301,8 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // (@itsthisjustin) reported this against crosspoint PR #2983 ("feat: Add
   // support for x4pro & papermono devices"), where the guard reads
   // `Frontlight.present() && Frontlight.isOn()`. A dark light needs no guard, and
-  // a board built with the SDK's FREEINK_FRONTLIGHT_LS (the X4 Pro; tried first
-  // in crosspoint PR #3032 by hooligan333) keeps a lit one running.
+  // a board built with the SDK's FREEINK_FRONTLIGHT_LS (the X4 Pro and the Murphy;
+  // tried first in crosspoint PR #3032 by hooligan333) keeps a lit one running.
   //
   // A frontlight board whose touch cannot wake the chip declines: the T5S3 polls
   // a GT911 that keeps only its latest frame, so a tap shorter than a slice would

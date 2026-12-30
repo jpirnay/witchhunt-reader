@@ -10,19 +10,21 @@ AA pass, the PanelSel/baseline-model split) are in [Display and refresh](display
 
 ## Light sleep with the frontlight
 
-Open: the T5S3 never takes idle light sleep, and the Murphy M3 takes none while its light is lit.
-`HalPowerManager::lightSleep()` declines on a board with a PWM frontlight while the light is lit and would go dark
-(`rejFrontlight`), or while its touch cannot wake the chip. The X4 Pro sleeps with the light on or off: how, and what
-was measured, is in [board support](../contributing/board-support.md), "Gotchas".
+Open: the T5S3 never takes idle light sleep. `HalPowerManager::lightSleep()` declines on a board with a PWM frontlight
+while the light is lit and would go dark (`rejFrontlight`), or while its touch cannot wake the chip; on the T5S3 both
+hold. The X4 Pro and the Murphy M3 sleep with the light on or off: how, and what was measured, is in
+[board support](../contributing/board-support.md), "Gotchas". The Picco and the EEGO A4 light their panel with a driver
+chip on the I2C bus, so the check lets them sleep with the light on.
 
 Why it matters: idle light sleep is the main idle-power saving. On Home with no sleep timeout and the
 light off, a Murphy that could not light-sleep lost about 40 % of its charge in 10 h (user report, #812).
 
 Next: (1) the T5S3 has the X4 Pro's touch controller, so `FREEINK_GT911_INT_WAKE` is the candidate; check first that
-its INT pin can wake the chip and that its unit holds the line low until a report is read. (2) A lit light on the T5S3
-and the Murphy: `FREEINK_FRONTLIGHT_LS` clocks the PWM from RC_FAST, or from the crystal where RC_FAST is too slow for
-the PWM (the Murphy's 25 kHz at 10 bits, as on the X4 Pro). Film the light asleep and awake before setting it. (3)
-Drain per hour on battery was measured on neither the Murphy nor the X4 Pro, only the share of light sleep.
+its INT pin (GPIO3) can wake the chip and that its unit holds the line low until a report is read. Its SDK profile does
+not declare the line active-low (`irqActiveLow`), and without that the SDK refuses the mode. (2) Then its lit light:
+`FREEINK_FRONTLIGHT_LS` would clock its 1 kHz / 12 bit PWM from RC_FAST, a clock no board here uses for its light yet.
+Film the light asleep and awake before setting it. (3) Drain per hour on battery was measured on neither the Murphy nor the X4 Pro,
+only the share of light sleep.
 
 Where: `lib/hal/LightSleepGate.h`, `HalPowerManager::lightSleep()`, `HalGPIO::armTouchWake()`, the SDK's
 `FrontlightManager`. `CMD:LSLEEP` (`docs/serial-test-api.md`) runs it on a board that hangs on USB.
