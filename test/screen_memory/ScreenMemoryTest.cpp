@@ -2,6 +2,7 @@
 // reader is told, where the build without exceptions would restart the device.
 
 #include <Memory.h>
+#include <esp_heap_caps.h>
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -91,6 +92,28 @@ TEST_F(ScreenMemoryTest, TheFormThatSaysItMayBeEmptyIsTheSame) {
   const std::unique_ptr<Screen> opened = makeUniqueNoThrow<Screen>("Menu");
   EXPECT_TRUE(opened);
   EXPECT_EQ(notices, 1);
+}
+
+// What a screen says it opens with is asked for before it opens: the heap in all, and its largest block.
+TEST_F(ScreenMemoryTest, WhatAScreenOpensWithIsAskedForBefore) {
+  {
+    const HostFreeHeap free(20000);
+    const HostLargestFreeBlock largest(8000);
+    EXPECT_TRUE(ScreenMemory::hasRoomFor({}));
+    EXPECT_TRUE(ScreenMemory::hasRoomFor({9000, 4000}));
+    EXPECT_EQ(notices, 0);
+
+    EXPECT_FALSE(ScreenMemory::hasRoomFor({9000, 8000})) << "no block that large";
+    EXPECT_FALSE(ScreenMemory::hasRoomFor({19000, 4000})) << "nothing left to draw the screen with";
+    EXPECT_EQ(notices, 2);
+    EXPECT_EQ(noticeText, "Not enough memory");
+    EXPECT_EQ(noticeStays, ToggleNotice::Stays::MustBeSeen);
+  }
+  // A screen that says nothing opens as before, however little there is.
+  const HostFreeHeap free(100);
+  const HostLargestFreeBlock largest(100);
+  EXPECT_TRUE(ScreenMemory::hasRoomFor({}));
+  EXPECT_EQ(notices, 2);
 }
 
 TEST_F(ScreenMemoryTest, AScreenWithRoomOpensAndGoesAsAnyOther) {

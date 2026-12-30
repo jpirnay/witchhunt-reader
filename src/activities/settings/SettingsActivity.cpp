@@ -36,6 +36,14 @@ bool SettingsActivity::releaseBuriedState() {
   return true;
 }
 
+ScreenMemory::HeapNeed SettingsActivity::heapToEnter() const {
+  // The block the tabs' rows share, and what the rows behind the submenus take beside it with their lists of options:
+  // 3.9 KB for the fullest tab (Controls, measured on the X3).
+  constexpr size_t block = ROWS_AHEAD * sizeof(SettingInfo);
+  constexpr size_t SUBMENU_ROWS = 4096;
+  return {block + SUBMENU_ROWS, block};
+}
+
 void SettingsActivity::onEnter() {
   rows.reserve(ROWS_AHEAD);
 

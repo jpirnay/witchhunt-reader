@@ -8,9 +8,10 @@
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "activities/ScreenMemory.h"
 
 // One byte, as SettingAction (and its forward declaration in UiListActivity.h): the Settings screen keeps a copy of
-// every row of the tab it shows, so a row's size is paid about 40 times there.
+// every row of the tab it shows, so a row's size is paid about 60 times there.
 enum class SettingType : uint8_t { TOGGLE, ENUM, ACTION, VALUE, STRING };
 
 // What a setting NEEDS from the hardware, so the list can ask "can this board
@@ -267,6 +268,15 @@ struct SettingInfo {
   // is why both screens that group their rows (SettingsActivity, MenuListActivity) call this and
   // not the two passes themselves.
   static void groupRows(std::vector<SettingInfo>& items, std::vector<SubmenuData>& submenuData);
+
+  // What a copy of `rows` takes from the heap.
+  static ScreenMemory::HeapNeed heapOfRows(const std::vector<SettingInfo>& rows) {
+    const size_t block = rows.size() * sizeof(SettingInfo);
+    size_t total = block;
+    // cppcheck-suppress useStlAlgorithm ; std::accumulate would say the same in more words
+    for (const SettingInfo& row : rows) total += row.enumValues.size() * sizeof(StrId);
+    return {total, block};
+  }
 
   SettingInfo& withObfuscated() {
     obfuscated = true;

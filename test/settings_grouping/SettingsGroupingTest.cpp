@@ -258,6 +258,17 @@ TEST(SettingsGrouping, ASubmenuCanTakeRowsFromTwoLists) {
   EXPECT_EQ(submenus[0].items.size(), 5u);  // two headings with a row each, and the second list's row
 }
 
+// What a screen that copies the rows says it needs.
+TEST(SettingsGrouping, TheHeapOfRowsCountsTheirOptions) {
+  std::vector<SettingInfo> rows;
+  EXPECT_EQ(SettingInfo::heapOfRows(rows).total, 0u);
+  rows.push_back(row(StrId::STR_GEST_SWIPE_LEFT, StrId::STR_NONE_OPT, kGroupA));
+  rows.push_back(SettingInfo::Enum(StrId::STR_GEST_TAP_LEFT, nullptr, {kGroupA, kGroupB, kGroupC}));
+  const auto need = SettingInfo::heapOfRows(rows);
+  EXPECT_EQ(need.block, 2 * sizeof(SettingInfo));
+  EXPECT_EQ(need.total, need.block + 3 * sizeof(StrId));
+}
+
 // The Vertical Text setting is stored by number and handed to FlowContext::requestFor as a VerticalText: a reordering
 // of either enum would silently turn Automatic into On.
 TEST(VerticalTextSetting, IsStoredInVerticalTextsOrder) {

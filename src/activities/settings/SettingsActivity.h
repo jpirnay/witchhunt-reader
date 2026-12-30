@@ -9,8 +9,8 @@
 #include "activities/TabbedUiListActivity.h"
 
 class SettingsActivity final : public TabbedUiListActivity {
-  // The rows of the tab in view, from the shared list and the device-only actions. Only that tab's: the four tabs' rows
-  // took 24 KB of the X3's heap. One block for all of them, taken in onEnter(), so that another tab never asks for a
+  // The rows of the tab in view, from the shared list and the device-only actions. Only that tab's: all four tabs' took
+  // 22 KB more of the X3's heap. One block for all of them, taken in onEnter(), so that another tab never asks for a
   // larger one.
   std::vector<SettingInfo> rows;
   // As many as the C3's fullest tab has before its submenus are taken out. A board with more grows the block once.
@@ -74,5 +74,6 @@ class SettingsActivity final : public TabbedUiListActivity {
       : TabbedUiListActivity("Settings", renderer, mappedInput), initialTab(tab) {}
   void onEnter() override;
   void onExit() override;
+  [[nodiscard]] HeapNeed heapToEnter() const override;
   bool releaseBuriedState() override;
 };

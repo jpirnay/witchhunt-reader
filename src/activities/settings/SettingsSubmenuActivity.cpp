@@ -10,6 +10,13 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 
+void SettingsSubmenuActivity::onEnter() {
+  menuItems = rows;
+  MenuListActivity::onEnter();
+}
+
+ScreenMemory::HeapNeed SettingsSubmenuActivity::heapToEnter() const { return SettingInfo::heapOfRows(rows); }
+
 void SettingsSubmenuActivity::onActionSelected(int index) {
   const auto& setting = menuItems[index];
   if (setting.isSeparator) return;
