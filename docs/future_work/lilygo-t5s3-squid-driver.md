@@ -1,10 +1,10 @@
 # LilyGo T5S3: SQUID raw-parallel display driver
 
 Status: ESP32-S3 prototype implemented and tested on a LilyGo T5-4.7-S3 Pro (`960×540` `ED047TC2`) since 2026-12-29;
-open as paired draft PRs (`feat/t5s3-squid-prototype` in both repos) while
+the SDK side is merged into the fork's `witchhunt` branch, the firmware side is an open draft PR while
 extended reading-session soak, temperature-band, and sleep/power tests run. A code review and camera measurements on the
 same day corrected several claims below; what they left open is in section 8:
-- **SDK Draft PR:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`)
+- **SDK PR, merged 2026-12-30:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`)
   - Key files: `libs/display/squid/` (a copy of [`jpirnay/squid`](https://github.com/jpirnay/squid), branch `witchhunt`: change squid there and copy it again, see `VENDORED.md` and section 5), `libs/display/FreeInkDisplay/src/driver/SquidDriver.{h,cpp}`, `libs/hardware/BoardT5S3/src/LilyGoT5S3SquidPanel.cpp`.
 - **Firmware Draft PR:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
   - Key files: `platformio.ini` (`[env:lilygo_t5s3]` SQUID default + `[env:lilygo_t5s3_lgfx]` `-DFREEINK_USE_SQUID=0` fallback, `custom_lto_exclude = ... squid`), `lib/hal/HalDisplay.{h,cpp}`, `lib/hal/HalPowerManager.cpp`, `src/SystemStatus.h`, `src/activities/reader/EpubReaderActivity.{h,cpp}`, `src/activities/reader/XtcReaderActivity.cpp`.
@@ -536,15 +536,14 @@ gray code, and breaking an update off for the next one.
   look for dark rings in shaded pictures there (section 3 item 14).
 - [ ] **Power rails, Sunlight Fading Fix & deep-sleep current:** Verify 30 s rail-hold auto-shutdown, immediate rail cut
   under `Sunlight Fading Fix` (`turnOff = true`), and deep-sleep current on battery.
-- [ ] **Merge & SDK pin finalization:** Before merging Firmware PR `#1464` into `master`, fast-forward or merge SDK PR
-  `jpirnay/freeink-sdk#77` into `witchhunt` and update the `freeink-sdk` submodule pin so `scripts/check_sdk_pin.sh`
-  passes without the PR branch warning.
+- [x] **SDK pin:** `jpirnay/freeink-sdk#77` is merged into `witchhunt`, and the `freeink-sdk` submodule pin is that merge
+  (`6b4d639f`), so `scripts/check_sdk_pin.sh` passes without the PR branch warning.
 
 ---
 
 ## 8. Open findings from the 2026-12-29 review
 
-From reading the code unless a measurement is given. In the order they should be settled before the PRs leave draft:
+From reading the code unless a measurement is given. In the order they should be settled before the firmware PR leaves draft:
 
 1. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
    `EpubReaderActivity.cpp` are not limited to SQUID; no run on another board is recorded.
