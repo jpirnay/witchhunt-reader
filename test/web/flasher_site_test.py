@@ -213,8 +213,13 @@ with tempfile.TemporaryDirectory() as tmp:
           "packs: a script the built-in fonts lack carries a reading font, German none")
     check(set(site.PACK_TITLES) | set(site.PACK_FONTS) <= set(by_id), "packs: every language with a font is offered")
     with open(os.path.join(ROOT, "src", "UiLanguagePacks.cpp"), encoding="utf-8") as f:
-        firmware = set(re.findall(r'\{"[A-Z]{2}", nullptr, "(\w+)"\}', f.read()))
-    check(firmware == set(site.PACK_TITLES.values()), "packs: the interface packs are those the firmware asks for")
+        # {"ZT", nullptr, "ChineseTradUI", "zh-Hant"}: the interface pack, or nullptr, and the books that need a font.
+        rows = re.findall(r'\{"([A-Z]{2})", nullptr, (?:"(\w+)"|nullptr), "[\w-]+"\}', f.read())
+    firmware = {code.lower() + ".cplang": pack or None for code, pack in rows}
+    offered = {p["ui"]["name"]: p for p in index["packs"] if p["ui"]}
+    check(firmware == {name: p["titles"] and p["titles"]["family"] for name, p in offered.items() if p["font"]}
+          and set(firmware.values()) - {None} == set(site.PACK_TITLES.values()),
+          "packs: the interface languages with a font and their interface packs are those the firmware asks for")
 
     # Another size or CRC than the Font Manager's list gives would show up there as an update.
     with open(os.path.join(ROOT, "assets", "sd-fonts", "fonts-v3.json"), encoding="utf-8") as f:
