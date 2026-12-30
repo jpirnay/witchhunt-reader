@@ -9,8 +9,8 @@
 #include <iterator>
 
 #include "ReaderLayoutSheet.h"
+#include "components/icons/lightIcons.h"
 #include "components/icons/readerBarIcons.h"
-#include "components/icons/sunIcons.h"
 
 // The reader bars' layout, kept out of ReaderBarsController so that it needs FreeInkUI and nothing else of the
 // firmware's: the controller draws it, and test/reader_bars_layout lays it out at every board's size in both
@@ -483,7 +483,7 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
       iconButton(screen,
                  fui::Rect{static_cast<int16_t>(top.right() - metrics.topBar - theme.spaceSm - square), squareY, square,
                            square},
-                 icon_sun_32, Button::Light, model.focus == Focus::Light);
+                 icon_lightbulb_32, Button::Light, model.focus == Focus::Light);
     }
   }
 

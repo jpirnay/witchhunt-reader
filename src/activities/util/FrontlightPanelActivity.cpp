@@ -33,7 +33,7 @@ uint8_t percentFromPermille(const int16_t permille) {
   return static_cast<uint8_t>(value);
 }
 
-// See the header: a 0% level with the light still "on" would leave the sun icon lit over a dark
+// See the header: a 0% level with the light still "on" would leave the bulb icon lit over a dark
 // panel, so brightness stops at MIN_BRIGHTNESS and the switch is what reaches off.
 uint8_t clampBrightness(const int value) {
   if (value < static_cast<int>(HalFrontlight::MIN_BRIGHTNESS)) return HalFrontlight::MIN_BRIGHTNESS;
@@ -164,7 +164,7 @@ void FrontlightPanelActivity::toggleLight() {
 void FrontlightPanelActivity::close() { finish(); }
 
 void FrontlightPanelActivity::loop() {
-  // routeHeld so the capsules track a finger: without it a contact is routed on its press and
+  // routeHeld so the bars track a finger: without it a contact is routed on its press and
   // release edges only, and a slider jumps to where the finger landed and then to where it
   // lifted with nothing in between.
   //
@@ -180,7 +180,7 @@ void FrontlightPanelActivity::loop() {
 
   // Up, the way it came down (#1123): an upward swipe closes the drawer, from the sheet or from the page below it. A
   // contact held on a slider is that slider's drag (grab semantics, above) and has already returned, so a thumb that
-  // drifts upward while dragging a capsule cannot shut the drawer under it.
+  // drifts upward while dragging a bar cannot shut the drawer under it.
   if (mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Up) {
     close();
     return;
@@ -239,7 +239,7 @@ void FrontlightPanelActivity::panelScreen(UiScreen& screen, void* user) {
 }
 
 void FrontlightPanelActivity::buildPanelScreen(UiScreen& screen) {
-  LightDrawerLayout::build(screen, layoutModel(), layoutMetrics, panelHeight);
+  filledBars = LightDrawerLayout::build(screen, layoutModel(), layoutMetrics, panelHeight);
 }
 
 void FrontlightPanelActivity::render(RenderLock&&) {
@@ -265,10 +265,15 @@ void FrontlightPanelActivity::render(RenderLock&&) {
   // as a different app.
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto tokens = uiThemeTokens(uiTarget);
-  layoutMetrics = LightDrawerLayout::metricsFor(tokens, static_cast<int16_t>(metrics.topPadding + metrics.headerHeight),
+  layoutMetrics = LightDrawerLayout::metricsFor(tokens, static_cast<int16_t>(renderer.getScreenWidth()),
+                                                static_cast<int16_t>(metrics.topPadding + metrics.headerHeight),
                                                 PanelMetrics::COMPACT);
   panelHeight = LightDrawerLayout::sheetHeight(uiTarget, tokens, layoutModel(), layoutMetrics);
   renderUi();
+  // The black part of each bar, with the text on it turned to paper (LightDrawerLayout::FilledBars).
+  for (const fui::Rect& bar : {filledBars.brightness, filledBars.warmth}) {
+    renderer.invertRect(bar.x, bar.y, bar.width, bar.height);
+  }
 
   // After renderUi(), not before: the sheet paints its own body, which would otherwise erase the
   // header drawn onto it.

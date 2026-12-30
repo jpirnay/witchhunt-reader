@@ -26,10 +26,9 @@
 //
 //   fui::sheet      the drawer chrome -- body, rule, grabber pill, rounded free edge, and the
 //                   dismissAction over the page below that makes a tap outside close it.
-//   fui::sliderRow  caption + value + [-] [capsule] [+], with the optional trailing icon button
-//                   its own documentation names as "a lamp on/off toggle beside a brightness
-//                   slider". That is the sun where there is a warmth row, which takes the moon;
-//                   without one the two switches share a line under the brightness row.
+//
+// The bars, their step buttons and the two switches are LightDrawerLayout.h's own, after the
+// frontlight panel of Kaft (credited there); they were the kit's fui::sliderRow before.
 //
 // The kit also removes upstream's draggingSlider guard: FUI's router has grab semantics (a drag
 // stays bound to the element the finger landed on, and a contact that dragged commits as a drag
@@ -47,7 +46,7 @@
 //    wrong diagnoses: the reader parks Background-A's pre-rendered NEXT page in the secondary
 //    buffer, so a sync on the opening pass copies the wrong page over a correctly prepared one.
 //  - Brightness floors at HalFrontlight::MIN_BRIGHTNESS (this fork's constant; upstream has no
-//    floor). A 0% level with the light still "on" would leave the sun icon lit over a dark
+//    floor). A 0% level with the light still "on" would leave the bulb icon lit over a dark
 //    panel, which is a second and worse way of saying off when the switch is one tap away.
 //
 // Also this fork's: a Dark Mode switch beside the light's (DarkModeNow::flip), the one a reader reaches for in the same
@@ -76,6 +75,8 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   // must be sized before anything lays out inside it.
   int16_t panelHeight = 0;
   LightDrawerLayout::Metrics layoutMetrics{};
+  // What that pass left for render() to invert.
+  LightDrawerLayout::FilledBars filledBars{};
   // The opening pass composites over a frame another activity drew; see render() for why that
   // one cannot be a FAST differential.
   bool firstRender = true;

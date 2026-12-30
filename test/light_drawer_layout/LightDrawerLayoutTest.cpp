@@ -1,13 +1,16 @@
 // The light drawer (FrontlightPanelActivity) laid out by LightDrawerLayout at every lit board's portrait size, with
 // the theme tokens and Lyra header band each has at both UI font sizes.
 //
-// What it holds: the sheet is as tall as what build() takes; every control lies on the sheet; each slider keeps a
-// capsule at least two buttons wide (on the Murphy the brightness capsule had no width at all, the band being three
-// 56 px squares); and the light and Dark Mode switches are both there, one each, big enough for their icons, in the
-// slider rows with a warmth channel and on a line of their own without one.
+// What it holds: the sheet is as tall as what build() takes; every control lies on the sheet; each bar is at least two
+// buttons wide (on the Murphy the brightness slider had no width at all, the band being three 56 px squares) and black
+// up to its level; its name and value never run into each other, on the bar or above it; and the light and Dark Mode
+// switches are both there, one each, big enough for their icons, in the slider rows with a warmth channel and on a line
+// of their own without one.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "activities/util/LightDrawerLayout.h"
@@ -29,8 +32,20 @@ class LineTarget final : public fui::DrawTarget {
   void stroke(fui::Rect, fui::Paint, uint8_t, uint8_t, uint8_t) override {}
   void line(fui::Point, fui::Point, uint8_t, fui::Paint) override {}
   void triangle(fui::Point, fui::Point, fui::Point, fui::Paint) override {}
-  void text(fui::Rect, const char*, fui::TextStyle) override {}
+  void text(const fui::Rect rect, const char* text, const fui::TextStyle style) override {
+    // Cut to its rectangle, as the renderer's target cuts it.
+    const int16_t width = std::min(measureText(style.font, text, style).width, rect.width);
+    const int16_t x = style.align == fui::TextAlign::Right ? static_cast<int16_t>(rect.right() - width) : rect.x;
+    texts.push_back(Text{text, fui::Rect{x, rect.y, width, rect.height}, rect});
+  }
   void bitmap(fui::Rect, fui::BitmapRef, fui::BitmapMode, fui::Paint, fui::Rotation) override {}
+
+  struct Text {
+    std::string text;
+    fui::Rect ink;   // where it is drawn
+    fui::Rect room;  // where it may be
+  };
+  std::vector<Text> texts;
 
  private:
   int16_t lines[3];
@@ -66,10 +81,21 @@ struct Laid {
   int16_t contentBottom = 0;  // the sheet minus its grabber band
   int16_t leftOver = 0;       // body height Screen had left after build()
   std::vector<fui::Interaction> hits;
+  std::vector<LineTarget::Text> texts;
+  ld::FilledBars filled;
+  bool captionAbove = false;
   bool overflowed = false;
 };
 
-Laid layOut(const Board& board) {
+ld::Model modelFor(const Board& board) {
+  ld::Model model;
+  model.hasWarmth = board.warmth;
+  model.brightnessLabel = "Brightness";
+  model.warmthLabel = "Warmth";
+  return model;
+}
+
+Laid layOut(const Board& board, const ld::Model& model) {
   LineTarget target(board.small, board.body, board.title);
   // uiThemeTokens(): the SDK's tokens for the UI_10 line height.
   const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(board.body);
@@ -82,15 +108,12 @@ Laid layOut(const Board& board) {
   fui::Frame<24> frame(target, device, input, interactions);
   fui::Screen<24> screen(frame, tokens);
 
-  ld::Model model;
-  model.hasWarmth = board.warmth;
-  model.brightnessLabel = "Brightness";
-  model.warmthLabel = "Warmth";
-
   Laid laid;
-  laid.metrics = ld::metricsFor(tokens, board.headerBand, board.compact);
+  laid.metrics = ld::metricsFor(tokens, board.width, board.headerBand, board.compact);
   laid.sheetHeight = ld::sheetHeight(target, tokens, model, laid.metrics);
-  ld::build(screen, model, laid.metrics, laid.sheetHeight);
+  laid.captionAbove = ld::captionFor(target, tokens, model, laid.metrics).above;
+  laid.filled = ld::build(screen, model, laid.metrics, laid.sheetHeight);
+  laid.texts = target.texts;
   laid.leftOver = screen.body().height;
   const fui::SheetProps chrome;
   laid.contentBottom =
@@ -99,6 +122,8 @@ Laid layOut(const Board& board) {
   laid.overflowed = interactions.overflowed();
   return laid;
 }
+
+Laid layOut(const Board& board) { return layOut(board, modelFor(board)); }
 
 std::vector<fui::Interaction> hitsFor(const Laid& laid, const fui::ActionId action) {
   std::vector<fui::Interaction> found;
@@ -136,7 +161,7 @@ TEST(LightDrawerLayout, EveryControlIsOnTheSheet) {
   }
 }
 
-TEST(LightDrawerLayout, EverySliderKeepsACapsule) {
+TEST(LightDrawerLayout, EveryLevelKeepsItsBar) {
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
     const Laid laid = layOut(board);
@@ -168,17 +193,17 @@ TEST(LightDrawerLayout, BothSwitchesAreThereAndFitTheirIcons) {
     const fui::Rect& b = dark[0].rect;
     EXPECT_TRUE(a.right() <= b.x || b.right() <= a.x || a.bottom() <= b.y || b.bottom() <= a.y);
 
-    const fui::Rect capsule = hitsFor(laid, ld::ACTION_BRIGHTNESS)[0].rect;
+    const fui::Rect bar = hitsFor(laid, ld::ACTION_BRIGHTNESS)[0].rect;
     if (board.warmth) {
-      // Each closes a slider row: the sun the brightness row, the moon the warmth row.
+      // Each closes a slider row: the bulb the brightness row, the contrast disc the warmth row.
       const fui::Rect warmth = hitsFor(laid, ld::ACTION_WARMTH)[0].rect;
-      EXPECT_EQ(light[0].rect.y, capsule.y);
+      EXPECT_EQ(light[0].rect.y, bar.y);
       EXPECT_EQ(dark[0].rect.y, warmth.y);
-      EXPECT_GT(light[0].rect.x, capsule.right());
+      EXPECT_GT(light[0].rect.x, bar.right());
       EXPECT_GT(dark[0].rect.x, warmth.right());
     } else {
       // A line of their own under the brightness row, side by side.
-      EXPECT_GT(light[0].rect.y, capsule.bottom());
+      EXPECT_GT(light[0].rect.y, bar.bottom());
       EXPECT_EQ(light[0].rect.y, dark[0].rect.y);
       EXPECT_LT(light[0].rect.x, dark[0].rect.x);
     }
@@ -187,6 +212,86 @@ TEST(LightDrawerLayout, BothSwitchesAreThereAndFitTheirIcons) {
 
 TEST(LightDrawerLayout, CompactPanelUsesTheTouchFloor) {
   const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(20);
-  EXPECT_EQ(ld::metricsFor(tokens, 57, true).controlHeight, tokens.minTouchSize);
-  EXPECT_EQ(ld::metricsFor(tokens, 57, false).controlHeight, tokens.minTouchSize + 12);
+  EXPECT_EQ(ld::metricsFor(tokens, 240, 57, true).controlHeight, tokens.minTouchSize);
+  EXPECT_EQ(ld::metricsFor(tokens, 480, 89, false).controlHeight, tokens.minTouchSize + 12);
+}
+
+TEST(LightDrawerLayout, TheBarIsBlackUpToItsLevel) {
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    ld::Model model = modelFor(board);
+    for (const uint8_t percent : {0, 1, 50, 100}) {
+      SCOPED_TRACE(static_cast<int>(percent));
+      model.brightness = percent;
+      model.warmth = percent;
+      const Laid laid = layOut(board, model);
+      const auto check = [&](const fui::Rect& filled, const fui::Rect& bar) {
+        EXPECT_EQ(filled.x, bar.x);
+        EXPECT_EQ(filled.y, bar.y);
+        EXPECT_EQ(filled.height, bar.height);
+        EXPECT_EQ(filled.width, bar.width * percent / 100);
+      };
+      check(laid.filled.brightness, hitsFor(laid, ld::ACTION_BRIGHTNESS)[0].rect);
+      if (board.warmth) {
+        check(laid.filled.warmth, hitsFor(laid, ld::ACTION_WARMTH)[0].rect);
+      } else {
+        EXPECT_TRUE(laid.filled.warmth.empty());
+      }
+      // Each step reaches the panel: the lowest brightness is 1%, and it has to show.
+      EXPECT_EQ(laid.filled.brightness.empty(), percent == 0);
+    }
+  }
+}
+
+TEST(LightDrawerLayout, NameAndValueStayApart) {
+  // The longest names among the translations, and a value as wide as it gets.
+  for (const char* name : {"Brightness", "Luminozitate", "Sz\u00ednmelegs\u00e9g"}) {
+    SCOPED_TRACE(name);
+    for (const Board& board : BOARDS) {
+      SCOPED_TRACE(board.name);
+      ld::Model model = modelFor(board);
+      model.brightnessLabel = name;
+      model.brightness = 100;
+      model.warmth = 100;
+      const Laid laid = layOut(board, model);
+      ASSERT_EQ(laid.texts.size(), board.warmth ? 4u : 2u);
+      for (size_t i = 0; i < laid.texts.size(); i += 2) {
+        const auto& label = laid.texts[i];
+        const auto& value = laid.texts[i + 1];
+        EXPECT_EQ(value.text, "100%");
+        EXPECT_GE(label.ink.x, label.room.x);
+        EXPECT_LE(label.ink.right() + ld::BAR_PADDING, value.ink.x);
+        EXPECT_LE(value.ink.right(), value.room.right());
+        // On the bar, or clear above it.
+        const fui::Rect bar = hitsFor(laid, i == 0 ? ld::ACTION_BRIGHTNESS : ld::ACTION_WARMTH)[0].rect;
+        if (laid.captionAbove) {
+          EXPECT_LE(label.room.bottom(), bar.y);
+        } else {
+          EXPECT_GE(label.ink.x, bar.x + ld::BAR_PADDING);
+          EXPECT_LE(value.ink.right(), bar.right() - ld::BAR_PADDING);
+        }
+      }
+    }
+  }
+}
+
+TEST(LightDrawerLayout, TheCaptionStandsAboveOnlyWhereTheBarIsTooShort) {
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    EXPECT_EQ(layOut(board).captionAbove, board.compact);
+  }
+}
+
+TEST(LightDrawerLayout, TheLevelDoesNotMoveTheCaption) {
+  for (const Board& board : BOARDS) {
+    SCOPED_TRACE(board.name);
+    ld::Model low = modelFor(board);
+    low.brightness = 1;
+    low.warmth = 0;
+    ld::Model high = low;
+    high.brightness = 100;
+    high.warmth = 100;
+    EXPECT_EQ(layOut(board, low).sheetHeight, layOut(board, high).sheetHeight);
+    EXPECT_EQ(layOut(board, low).texts[0].ink.width, layOut(board, high).texts[0].ink.width);
+  }
 }
