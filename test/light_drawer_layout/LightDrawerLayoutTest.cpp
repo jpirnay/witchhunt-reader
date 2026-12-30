@@ -71,6 +71,10 @@ constexpr Board BOARDS[] = {
     {"Murphy Large", 240, 416, true, false, 23, 25, 30, 5 + 52 + 11},
     {"X4 Pro", 480, 800, false, true, 23, 25, 30, 5 + 84},
     {"X4 Pro Large", 480, 800, false, true, 25, 30, 35, 5 + 84 + 7},
+    // A book held sideways: the drawer opens in its orientation.
+    {"Murphy sideways", 416, 240, true, false, 17, 20, 25, 5 + 52},
+    {"Murphy sideways Large", 416, 240, true, false, 23, 25, 30, 5 + 52 + 11},
+    {"X4 Pro sideways", 800, 480, false, true, 23, 25, 30, 5 + 84},
     {"T5S3", 540, 960, false, false, 23, 25, 30, 5 + 84},
     {"T5S3 Large", 540, 960, false, false, 25, 30, 35, 5 + 84 + 7},
 };
@@ -90,6 +94,7 @@ struct Laid {
 ld::Model modelFor(const Board& board) {
   ld::Model model;
   model.hasWarmth = board.warmth;
+  model.canRotate = true;
   model.brightnessLabel = "Brightness";
   model.warmthLabel = "Warmth";
   return model;
@@ -216,6 +221,35 @@ TEST(LightDrawerLayout, CompactPanelUsesTheTouchFloor) {
   EXPECT_EQ(ld::metricsFor(tokens, 480, 89, false).controlHeight, tokens.minTouchSize + 12);
 }
 
+TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
+  for (const Board& board : BOARDS) {
+    for (const bool canRotate : {true, false}) {
+      SCOPED_TRACE(std::string(board.name) + (canRotate ? " in a book" : " elsewhere"));
+      ld::Model model = modelFor(board);
+      model.canRotate = canRotate;
+      const Laid laid = layOut(board, model);
+      const auto tiles = hitsFor(laid, ld::ACTION_TILE);
+      std::vector<ld::Tile> want{ld::Tile::Sleep, ld::Tile::Rotate, ld::Tile::Refresh};
+      if (!canRotate) want.erase(want.begin() + 1);
+      ASSERT_EQ(tiles.size(), want.size());
+      for (size_t i = 0; i < tiles.size(); ++i) {
+        EXPECT_EQ(static_cast<ld::Tile>(tiles[i].value), want[i]);
+        EXPECT_GE(tiles[i].rect.width, laid.metrics.controlHeight);
+        EXPECT_EQ(tiles[i].rect.y, tiles[0].rect.y);
+        if (i > 0) {
+          EXPECT_GT(tiles[i].rect.x, tiles[i - 1].rect.right());
+        }
+      }
+      EXPECT_EQ(tiles.back().rect.right(), board.width - laid.metrics.sideInset);
+      // Under the bars; beside the two switches where the line has the room, and under them where it has not.
+      const bool shares = !board.warmth && hitsFor(laid, ld::ACTION_LIGHT)[0].rect.y == tiles[0].rect.y;
+      // Upright, the Murphy has the room for four plates, not for five.
+      EXPECT_EQ(shares, !board.warmth && (board.width > 240 || !canRotate));
+      EXPECT_GT(tiles[0].rect.y, hitsFor(laid, ld::ACTION_BRIGHTNESS)[0].rect.bottom());
+    }
+  }
+}
+
 TEST(LightDrawerLayout, TheBarIsBlackUpToItsLevel) {
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
@@ -278,7 +312,7 @@ TEST(LightDrawerLayout, NameAndValueStayApart) {
 TEST(LightDrawerLayout, TheCaptionStandsAboveOnlyWhereTheBarIsTooShort) {
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
-    EXPECT_EQ(layOut(board).captionAbove, board.compact);
+    EXPECT_EQ(layOut(board).captionAbove, board.width == 240);
   }
 }
 

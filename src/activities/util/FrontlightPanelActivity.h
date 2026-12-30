@@ -50,9 +50,11 @@
 //    panel, which is a second and worse way of saying off when the switch is one tap away.
 //
 // Also this fork's: a Dark Mode switch beside the light's (DarkModeNow::flip), the one a reader reaches for in the same
-// moment as the light. A tap closes the drawer, so the screen under it is drawn again in the new polarity. Where the
-// two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which the host test
-// lays out on every lit board.
+// moment as the light. A tap closes the drawer, so the screen under it is drawn again in the new polarity. The last
+// row's actions (sleep, turn the page, a clean refresh) close it too and go to the ActivityManager as its result,
+// because all three are about the screen below: sleep saves the frame on the panel, which must not hold the drawer.
+// Where the two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which the host
+// test lays out on every lit board.
 //
 // Gated on CP_TOUCH_UI: nothing opens this without a digitiser, and this fork compiles the whole
 // app-side touch layer out of a board that cannot have one.
@@ -69,6 +71,7 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   // unconditionally on boot), so only lightOn needs a touched-by-the-user flag: onExit() must
   // not persist a mirror that never reflected user intent in the first place.
   bool lightOnChanged = false;
+  const bool canRotate;
   // False until no brightness key is down, so a key held from before the drawer opened does not step it (loop()).
   bool stepKeysReleased = false;
   // Sheet height and layout metrics for the pass being built. Set in render() before renderUi(), because the sheet
@@ -89,6 +92,7 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   static void onWarmthStepEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onDismissEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onDarkModeEvent(const freeink::ui::ActionEvent& event, void* user);
+  static void onTileEvent(const freeink::ui::ActionEvent& event, void* user);
 
   void buildPanelScreen(UiScreen& screen);
   LightDrawerLayout::Model layoutModel() const;
@@ -98,7 +102,9 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   void close();
 
  public:
-  explicit FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  // `canRotate`: the screen it opens over turns its page (Activity::canRotatePage). Closes with a LightDrawerResult
+  // when one of the last row's actions was tapped.
+  FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool canRotate);
   void onEnter() override;
   // The drawer paints only its own sheet band and leaves the rest of the frame standing, which is
   // why dispatchLightPanelGesture() prepares the framebuffer for it. Nothing may repaint between

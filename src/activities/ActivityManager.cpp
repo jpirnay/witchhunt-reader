@@ -1103,8 +1103,8 @@ void ActivityManager::dispatchLightPanelGesture() {
   // the parent onto the stack without calling anything on it, so it would bypass that and let
   // the drawer composite onto a stale page.
   //
-  // The empty handler is deliberate: the pop path already requests a repaint of the revealed
-  // activity, and the drawer has no result to report.
+  // The pop path already requests a repaint of the revealed activity; the handler only has the last row's actions to
+  // carry out.
   // Put the DISPLAYED frame in the write framebuffer before the drawer composites onto it. displayBuffer() ends in a
   // swap, so on an ordinary screen the write buffer holds the frame from two refreshes ago; in the reader it may hold
   // the pre-rendered NEXT page (Background-A draws it there), which only the reader knows to give up or redraw. The
@@ -1120,9 +1120,32 @@ void ActivityManager::dispatchLightPanelGesture() {
   framebufferPreparedThisTick = true;
 
   if (swiped) mappedInput.suppressTouchContact();
-  currentActivity->startActivityForResult(std::make_unique<FrontlightPanelActivity>(renderer, mappedInput),
-                                          [](const ActivityResult&) {});
+  currentActivity->startActivityForResult(
+      std::make_unique<FrontlightPanelActivity>(renderer, mappedInput, currentActivity->canRotatePage()),
+      [this](const ActivityResult& result) {
+        if (const auto* chosen = std::get_if<LightDrawerResult>(&result.data)) runLightDrawerAction(chosen->action);
+      });
   LOG_DBG("TCH", "%s -> reading light", swiped ? "Top-edge swipe" : "Light panel action");
+}
+
+void ActivityManager::runLightDrawerAction(const LightDrawerResult::Action action) {
+  switch (action) {
+    case LightDrawerResult::Action::None:
+      break;
+    case LightDrawerResult::Action::Sleep:
+      sleepRequested = true;
+      break;
+    case LightDrawerResult::Action::RotatePage:
+      dispatchButtonAction(CrossPointSettings::BTN_CYCLE_ORIENTATION, 0);
+      break;
+    case LightDrawerResult::Action::Refresh:
+      // Not the raw flush Force Refresh falls back to: the frame on the panel still holds the drawer. The repaint that
+      // follows the pop is the clean one.
+      if (!handleForcedRefresh(HalDisplay::HALF_REFRESH)) {
+        renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
+      }
+      break;
+  }
 }
 
 void ActivityManager::dispatchListTap() {

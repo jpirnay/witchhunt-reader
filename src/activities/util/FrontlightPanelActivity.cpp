@@ -42,8 +42,9 @@ uint8_t clampBrightness(const int value) {
 }
 }  // namespace
 
-FrontlightPanelActivity::FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : Activity("FrontlightPanel", renderer, mappedInput), UiAppHost(renderer) {
+FrontlightPanelActivity::FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                 const bool canRotate)
+    : Activity("FrontlightPanel", renderer, mappedInput), UiAppHost(renderer), canRotate(canRotate) {
   opensAsOverlay_ = true;
 }
 
@@ -64,6 +65,7 @@ void FrontlightPanelActivity::onEnter() {
   app.on(ACTION_WARMTH_STEP, &FrontlightPanelActivity::onWarmthStepEvent, this);
   app.on(ACTION_DISMISS, &FrontlightPanelActivity::onDismissEvent, this);
   app.on(ACTION_DARK_MODE, &FrontlightPanelActivity::onDarkModeEvent, this);
+  app.on(ACTION_TILE, &FrontlightPanelActivity::onTileEvent, this);
   app.setScreen(&FrontlightPanelActivity::panelScreen, this);
   requestUpdate();
 }
@@ -129,6 +131,24 @@ void FrontlightPanelActivity::onDismissEvent(const fui::ActionEvent&, void* user
 void FrontlightPanelActivity::onDarkModeEvent(const fui::ActionEvent&, void* user) {
   DarkModeNow::flip();
   static_cast<FrontlightPanelActivity*>(user)->close();
+}
+
+void FrontlightPanelActivity::onTileEvent(const fui::ActionEvent& event, void* user) {
+  LightDrawerResult result;
+  switch (static_cast<Tile>(event.value)) {
+    case Tile::Sleep:
+      result.action = LightDrawerResult::Action::Sleep;
+      break;
+    case Tile::Rotate:
+      result.action = LightDrawerResult::Action::RotatePage;
+      break;
+    case Tile::Refresh:
+      result.action = LightDrawerResult::Action::Refresh;
+      break;
+  }
+  auto* self = static_cast<FrontlightPanelActivity*>(user);
+  self->setResult(result);
+  self->close();
 }
 
 void FrontlightPanelActivity::adjustBrightness(const int delta) {
@@ -229,6 +249,7 @@ LightDrawerLayout::Model FrontlightPanelActivity::layoutModel() const {
   model.lightOn = lightOn;
   model.dark = DarkModeNow::isDark();
   model.hasWarmth = Frontlight.hasColorTemperature();
+  model.canRotate = canRotate;
   model.brightnessLabel = tr(STR_LIGHT_BRIGHTNESS);
   model.warmthLabel = tr(STR_LIGHT_WARMTH);
   return model;

@@ -107,6 +107,8 @@ class Activity : public ScreenMemory {
   // Off for a screen whose own controls follow a finger sideways (a slider, the keyboard), whose sideways swipes mean
   // something of their own (Home's carousel), or which takes the reader's controls (those turn pages).
   virtual bool backsOutOnEdgeSwipe() const { return true; }
+  // BTN_CYCLE_ORIENTATION turns the page this screen shows: the light drawer offers the button only then.
+  virtual bool canRotatePage() const { return false; }
 #endif
   // The panel's polarity this screen goes out in under Dark Mode (DarkMode::invertsOutput): inverted with the setting,
   // unless it shows a picture of its own or the frame already on screen. ActivityManager sets the panel from it before

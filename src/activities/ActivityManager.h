@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ButtonEventManager.h"
@@ -18,6 +19,7 @@
 #include "MappedInputManager.h"
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "TouchUi.h"
+#include "activities/ActivityResult.h"
 #include "activities/MinuteTick.h"
 #include "activities/browser/OpdsBackTo.h"
 #include "activities/home/LibraryTab.h"
@@ -158,6 +160,10 @@ class ActivityManager {
 #if CP_TOUCH_UI
   // requestLightPanel() was called; served, or dropped, by the next dispatchLightPanelGesture().
   bool lightPanelRequested = false;
+  // The light drawer's sleep button was tapped; taken by takeSleepRequest().
+  bool sleepRequested = false;
+  // One of the light drawer's last row, on the screen that was below it: called once that is the current one again.
+  void runLightDrawerAction(LightDrawerResult::Action action);
 #endif
 
   // The clean first page a book the user opens starts on. See openBook().
@@ -402,6 +408,9 @@ class ActivityManager {
   // before this tick's activity loop, so this only asks: dispatchLightPanelGesture() opens it after that loop, where
   // nothing the activity draws can land in the frame it prepares for the drawer.
   void requestLightPanel() { lightPanelRequested = true; }
+  // Whether the drawer asked for sleep since the last call. main.cpp puts the device to sleep, after the screen below
+  // the drawer has been drawn again.
+  bool takeSleepRequest() { return std::exchange(sleepRequested, false); }
   // Turn a tap on the on-screen button-hint strip into the button press it depicts, so the
   // four labels at the bottom work as touch targets on every screen that draws them. Runs
   // after the current activity's loop() so screens that handle touch themselves win; see

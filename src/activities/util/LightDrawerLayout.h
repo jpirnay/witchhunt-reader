@@ -19,13 +19,16 @@
 // Two switches, the reading light (bulb) and Dark Mode (contrast disc), both gray plates as the step buttons are, with
 // the filled icon while on, so the two read as one pair:
 //  - with a warmth channel, each closes a bar: the bulb the brightness row, the disc the warmth row;
-//  - without one, the brightness row gives its whole width to its bar, and the two switches share a line under it, half
-//    of it each.
+//  - without one, the brightness row gives its whole width to its bar, and the two switches stand under it.
+//
+// The last row acts on the screen below the drawer, which closes for it: sleep, turn the page (over a book whose page
+// can be turned), and a clean refresh. Without a warmth channel it shares its line with the two switches where the line
+// is wide enough for all of them.
 //
 // The look of the bars and plates follows the frontlight panel of Kaft, a CrossPoint fork by Tim Van Damme
 // (github.com/maxvoltar/kaft-crosspoint, src/components/themes/kaft/KaftControlCenter.cpp, MIT): the name and value on
-// the bar in two inks, the joined step buttons, the borderless gray plates and the smaller text where the large does
-// not fit. The code is ours, drawn through FreeInkUI; the icons are Lucide's (lightIcons.h).
+// the bar in two inks, the joined step buttons, the borderless gray plates, the smaller text where the large does
+// not fit, and the row of actions. The code is ours, drawn through FreeInkUI; the icons are Lucide's (lightIcons.h).
 namespace LightDrawerLayout {
 
 namespace fui = freeink::ui;
@@ -37,6 +40,10 @@ constexpr fui::ActionId ACTION_BRIGHTNESS_STEP = 4;
 constexpr fui::ActionId ACTION_WARMTH_STEP = 5;
 constexpr fui::ActionId ACTION_DISMISS = 6;
 constexpr fui::ActionId ACTION_DARK_MODE = 7;
+constexpr fui::ActionId ACTION_TILE = 8;  // the value is the Tile
+
+// The last row, left to right. One action for the three: UiAppHost::UiApp keeps eight handlers a screen.
+enum class Tile : uint8_t { Sleep, Rotate, Refresh };
 
 // What the drawer shows. The labels are the caller's, already translated.
 struct Model {
@@ -45,6 +52,7 @@ struct Model {
   bool lightOn = false;
   bool dark = false;
   bool hasWarmth = false;
+  bool canRotate = false;  // the screen below shows a page that turns (Activity::canRotatePage)
   const char* brightnessLabel = nullptr;
   const char* warmthLabel = nullptr;
 };
@@ -123,14 +131,29 @@ inline int16_t rowHeight(const fui::DrawTarget& target, const fui::ThemeTokens& 
   return static_cast<int16_t>(line + metrics.controlHeight);
 }
 
+// The plates under the bars: the two switches where no warmth row takes them, and the tiles.
+inline int switchPlates(const Model& model) { return model.hasWarmth ? 0 : 2; }
+inline int tilePlates(const Model& model) { return model.canRotate ? 3 : 2; }
+
+inline int16_t plateWidth(const fui::ThemeTokens& theme, const Metrics& metrics, const int count) {
+  return static_cast<int16_t>((metrics.contentWidth - (count - 1) * theme.spaceMd) / count);
+}
+
+// One line for all of them, unless that leaves them narrower than the square buttons above (the Murphy upright, over a
+// book).
+inline bool platesShareLine(const fui::ThemeTokens& theme, const Model& model, const Metrics& metrics) {
+  const int switches = switchPlates(model);
+  return switches == 0 || plateWidth(theme, metrics, switches + tilePlates(model)) >= metrics.controlHeight;
+}
+
 // The height to hand Screen::sheet(): what build() takes, row by row, plus spaceLg of air and the grabber band.
 inline int16_t sheetHeight(const fui::DrawTarget& target, const fui::ThemeTokens& theme, const Model& model,
                            const Metrics& metrics) {
   const int16_t row = rowHeight(target, theme, captionFor(target, theme, model, metrics), metrics);
   int height = metrics.headerBand + theme.spaceLg;
-  height += row + theme.spaceMd;
-  // The warmth row, or the line of switches; build() leaves spaceMd after either.
-  height += (model.hasWarmth ? row : metrics.controlHeight) + theme.spaceMd;
+  // build() leaves spaceMd after each row.
+  height += (model.hasWarmth ? 2 : 1) * (row + theme.spaceMd);
+  height += (platesShareLine(theme, model, metrics) ? 1 : 2) * (metrics.controlHeight + theme.spaceMd);
   height += theme.spaceLg;
   // Screen::sheet() takes the grabber band out of the height it is given (sheetContentRect), so it is added back
   // here. Read from a default SheetProps rather than restated, so the two cannot drift if the SDK retunes the pill.
@@ -170,6 +193,42 @@ void plateButton(ScreenT& screen, const Metrics& metrics, const fui::Rect& rect,
   button.action = action;
   button.value = value;
   screen.button(button, rect);
+}
+
+// What one plate of the lines under the bars shows and does.
+struct Plate {
+  fui::BitmapRef icon{};
+  fui::ActionId action = fui::NO_ACTION;
+  int16_t value = 0;
+};
+
+inline Plate tilePlate(const Tile tile) {
+  const auto plate = [tile](const freeink::Icon& icon) {
+    return Plate{fui::bitmapFromIcon(icon), ACTION_TILE, static_cast<int16_t>(tile)};
+  };
+  switch (tile) {
+    case Tile::Sleep:
+      return plate(icon_sleep_32);
+    case Tile::Rotate:
+      return plate(icon_rotate_page_32);
+    case Tile::Refresh:
+      return plate(icon_refresh_32);
+  }
+  return {};
+}
+
+// One line of `count` plates of the same width, the last one flush with the bars' right end.
+template <typename ScreenT>
+void buildPlates(ScreenT& screen, const Metrics& metrics, const Plate* plates, const int count) {
+  const int16_t gap = screen.theme().spaceMd;
+  const int16_t width = plateWidth(screen.theme(), metrics, count);
+  const fui::Rect line = screen.takeTop(metrics.controlHeight, gap);
+  for (int i = 0; i < count; ++i) {
+    const int16_t x = static_cast<int16_t>(line.x + i * (width + gap));
+    const int16_t w = i == count - 1 ? static_cast<int16_t>(line.right() - x) : width;
+    plateButton(screen, metrics, fui::Rect{x, line.y, w, line.height}, plates[i].icon, plates[i].action,
+                plates[i].value);
+  }
 }
 
 // The black part of each bar, which build() leaves white with its text in ink: the caller inverts it on the frame once
@@ -274,15 +333,22 @@ template <typename ScreenT>
     warm.toggle = ACTION_DARK_MODE;
     warm.toggleIcon = darkModeIcon(model.dark);
     filled.warmth = buildRow(screen, warm, caption, metrics, width);
-    return filled;
   }
 
-  // The switches without a warmth row to close: as tall as the bars, and wide enough to hit without looking.
-  const fui::Rect line = screen.takeTop(metrics.controlHeight, theme.spaceMd);
-  const int16_t half = static_cast<int16_t>((line.width - theme.spaceMd) / 2);
-  plateButton(screen, metrics, fui::Rect{line.x, line.y, half, line.height}, lightIcon(model.lightOn), ACTION_LIGHT);
-  plateButton(screen, metrics, fui::Rect{static_cast<int16_t>(line.right() - half), line.y, half, line.height},
-              darkModeIcon(model.dark), ACTION_DARK_MODE);
+  Plate plates[5];
+  int count = 0;
+  if (!model.hasWarmth) {
+    plates[count++] = Plate{lightIcon(model.lightOn), ACTION_LIGHT};
+    plates[count++] = Plate{darkModeIcon(model.dark), ACTION_DARK_MODE};
+    if (!platesShareLine(theme, model, metrics)) {
+      buildPlates(screen, metrics, plates, count);
+      count = 0;
+    }
+  }
+  plates[count++] = tilePlate(Tile::Sleep);
+  if (model.canRotate) plates[count++] = tilePlate(Tile::Rotate);
+  plates[count++] = tilePlate(Tile::Refresh);
+  buildPlates(screen, metrics, plates, count);
   return filled;
 }
 

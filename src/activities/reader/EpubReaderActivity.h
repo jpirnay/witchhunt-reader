@@ -1913,6 +1913,9 @@ class EpubReaderActivity final : public Activity {
   bool isReaderActivity() const override { return true; }
   // Not while the live bars are open: reader actions on keys and gestures would turn the page under them.
   bool takesReaderControls() const override;
+#if CP_TOUCH_UI
+  bool canRotatePage() const override { return epub != nullptr && takesReaderControls(); }
+#endif
   // With the footnote sheet open, the page turns a key is set to (FootnoteSheet::takesAction): they turn the note's
   // pages as they turn the book's (#1007).
   bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;
