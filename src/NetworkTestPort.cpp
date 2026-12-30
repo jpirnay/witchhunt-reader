@@ -2,6 +2,11 @@
 
 #if NETWORK_TEST_API
 
+#include "SerialTestApi.h"
+#if !SERIAL_TEST_API
+#error "NETWORK_TEST_API belongs in default_netapi only: a release build must not be driven over Wi-Fi"
+#endif
+
 #include <Arduino.h>
 #include <HalCapabilities.h>
 #include <HalClock.h>
@@ -24,7 +29,6 @@
 #include <cerrno>
 #include <cstring>
 
-#include "SerialTestApi.h"
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
