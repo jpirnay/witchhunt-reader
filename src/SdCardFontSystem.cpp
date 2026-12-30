@@ -409,52 +409,49 @@ ReaderSizeList SdCardFontSystem::sizeListOfChoice(const char* familyName) const 
                                                                             : ReaderSizeList::builtin();
 }
 
-void SdCardFontSystem::setReaderLanguage(const std::string& language, const bool rightToLeft) {
+SdCardFontSystem::LanguageScript SdCardFontSystem::scriptOf(const std::string& language) {
   using language_tag::CjkRegion;
+  LanguageScript script;
+  switch (language_tag::cjkRegionOf(language)) {
+    case CjkRegion::None:
+      script.indic = language_tag::indicScriptOf(language);
+      script.arabic = language_tag::isArabicScript(language);
+      script.hebrew = language_tag::isHebrewScript(language);
+      script.myanmar = language_tag::isMyanmarScript(language);
+      break;
+    case CjkRegion::Japanese:
+      script.cjkRegion = ReaderCjkRegion::Japanese;
+      break;
+    case CjkRegion::Korean:
+      script.cjkRegion = ReaderCjkRegion::Korean;
+      break;
+    case CjkRegion::SimplifiedChinese:
+      script.cjkRegion = ReaderCjkRegion::SimplifiedChinese;
+      break;
+    case CjkRegion::TraditionalChinese:
+      script.cjkRegion = ReaderCjkRegion::TraditionalChinese;
+      break;
+    case CjkRegion::ChineseAmbiguous:
+      script.cjkRegion = ReaderCjkRegion::ChineseAmbiguous;
+      break;
+  }
+  return script;
+}
+
+void SdCardFontSystem::setReaderLanguage(const std::string& language, const bool rightToLeft) {
   // A book's dc:language is free text of up to 4 KB, and a string keeps the memory it once had. Copied, not moved: what
   // primaryOf() gives has the whole text's.
   const std::string primary = language_tag::primaryOf(language);
   readerLanguage_.clear();
   if (primary.size() <= ReadingProfiles::kMaxLanguageBytes) readerLanguage_ = primary;
   readerRightToLeft_ = rightToLeft;
-  readerIndicScript_ = nullptr;
-  readerArabicScript_ = false;
-  readerHebrewScript_ = false;
-  readerMyanmarScript_ = false;
-  switch (language_tag::cjkRegionOf(language)) {
-    case CjkRegion::None:
-      readerCjkRegion_ = ReaderCjkRegion::None;
-      readerIndicScript_ = language_tag::indicScriptOf(language);
-      readerArabicScript_ = language_tag::isArabicScript(language);
-      readerHebrewScript_ = language_tag::isHebrewScript(language);
-      readerMyanmarScript_ = language_tag::isMyanmarScript(language);
-      return;
-    case CjkRegion::Japanese:
-      readerCjkRegion_ = ReaderCjkRegion::Japanese;
-      return;
-    case CjkRegion::Korean:
-      readerCjkRegion_ = ReaderCjkRegion::Korean;
-      return;
-    case CjkRegion::SimplifiedChinese:
-      readerCjkRegion_ = ReaderCjkRegion::SimplifiedChinese;
-      return;
-    case CjkRegion::TraditionalChinese:
-      readerCjkRegion_ = ReaderCjkRegion::TraditionalChinese;
-      return;
-    case CjkRegion::ChineseAmbiguous:
-      readerCjkRegion_ = ReaderCjkRegion::ChineseAmbiguous;
-      return;
-  }
+  readerScript_ = scriptOf(language);
 }
 
 void SdCardFontSystem::clearReaderLanguage() {
   readerLanguage_.clear();
   readerRightToLeft_ = false;
-  readerCjkRegion_ = ReaderCjkRegion::None;
-  readerIndicScript_ = nullptr;
-  readerArabicScript_ = false;
-  readerHebrewScript_ = false;
-  readerMyanmarScript_ = false;
+  readerScript_ = {};
   languageFamily_.clear();
   missingLanguageFamily_.clear();
   languageFamilyKey_ = 0;
@@ -463,11 +460,8 @@ void SdCardFontSystem::clearReaderLanguage() {
 void SdCardFontSystem::setReaderLanguagePending() {
   readerLanguage_.clear();
   readerRightToLeft_ = false;
-  readerCjkRegion_ = ReaderCjkRegion::Pending;
-  readerIndicScript_ = nullptr;
-  readerArabicScript_ = false;
-  readerHebrewScript_ = false;
-  readerMyanmarScript_ = false;
+  readerScript_ = {};
+  readerScript_.cjkRegion = ReaderCjkRegion::Pending;
 }
 
 bool SdCardFontSystem::waitsForReaderLanguage() const {
@@ -532,19 +526,19 @@ bool SdCardFontSystem::openReadOnly(GfxRenderer& renderer, const char* const* fa
 
 void SdCardFontSystem::selectLanguageFamily(const char* family) {
   const std::string name = family ? family : "";
-  const auto region = static_cast<uint8_t>(readerCjkRegion_);
+  const auto region = static_cast<uint8_t>(readerScript_.cjkRegion);
   const uint8_t own = family ? 0 : 1;
-  const char* scriptName = readerIndicScript_     ? readerIndicScript_->name
-                           : readerArabicScript_  ? "Arabic"
-                           : readerHebrewScript_  ? "Hebrew"
-                           : readerMyanmarScript_ ? "Myanmar"
-                                                  : "";
+  const char* scriptName = readerScript_.indic     ? readerScript_.indic->name
+                           : readerScript_.arabic  ? "Arabic"
+                           : readerScript_.hebrew  ? "Hebrew"
+                           : readerScript_.myanmar ? "Myanmar"
+                                                   : "";
   const uint32_t key = glyphstore::fnv1a(
       name.data(), name.size(),
       glyphstore::fnv1a(&region, 1, glyphstore::fnv1a(scriptName, strlen(scriptName), glyphstore::fnv1a(&own, 1))));
   if (key == languageFamilyKey_) return;
   languageFamilyKey_ = key;
-  LanguageFamily found = languageFamilyFor(family);
+  LanguageFamily found = languageFamilyFor(family, readerScript_);
   languageFamily_ = std::move(found.chosen);
   missingLanguageFamily_ = std::move(found.missing);
   missingLanguageProbe_ = found.probe;
@@ -558,12 +552,13 @@ void SdCardFontSystem::selectLanguageFamily(const char* family) {
   }
 }
 
-SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char* family) const {
+SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char* family,
+                                                                     const LanguageScript& script) const {
   const std::string name = family ? family : "";
   // A character every font of the region's script has.
   uint32_t probe = 0;
   const char* suffix = nullptr;
-  switch (readerCjkRegion_) {
+  switch (script.cjkRegion) {
     case ReaderCjkRegion::Japanese:
       probe = 0x3042;  // あ
       suffix = "JP";
@@ -582,16 +577,16 @@ SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char*
       suffix = "KR";
       break;
     case ReaderCjkRegion::None:
-      if (readerIndicScript_) {
-        probe = readerIndicScript_->probe;
-        suffix = readerIndicScript_->name;
-      } else if (readerArabicScript_) {
+      if (script.indic) {
+        probe = script.indic->probe;
+        suffix = script.indic->name;
+      } else if (script.arabic) {
         probe = arabic::kProbe;
         suffix = "Arabic";
-      } else if (readerHebrewScript_) {
+      } else if (script.hebrew) {
         probe = 0x05D0;  // alef
         suffix = "Hebrew";
-      } else if (readerMyanmarScript_) {
+      } else if (script.myanmar) {
         probe = myanmar::kProbe;
         suffix = "Myanmar";
       } else {
@@ -605,7 +600,7 @@ SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char*
   std::string stem;
   // A CJK book in a Noto CJK family is effectiveReaderFamily()'s; an Indic, Arabic, Hebrew or Myanmar book in one still
   // needs its own family.
-  if (readerCjkRegion_ != ReaderCjkRegion::None && familyRegion(name, stem) != ReaderCjkRegion::None) return {};
+  if (script.cjkRegion != ReaderCjkRegion::None && familyRegion(name, stem) != ReaderCjkRegion::None) return {};
   // A built-in reader face has no CJK: fontconvert.py's default intervals leave it out.
   if (const SdCardFontFamilyInfo* info = name.empty() ? nullptr : findFamily(name.c_str())) {
     if (familyMapsCodepoint(*info, probe)) return {};
@@ -614,7 +609,7 @@ SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char*
   const bool sansFirst = name.find("Sans") != std::string::npos;
   // Noto's Arabic serif is Naskh: there is no NotoSerifArabic family. Hebrew and Myanmar are named as the Indic
   // scripts are.
-  const bool arabic = readerCjkRegion_ == ReaderCjkRegion::None && readerArabicScript_;
+  const bool arabic = script.cjkRegion == ReaderCjkRegion::None && script.arabic;
   const char* const sans = arabic ? "NotoSansArabic" : "NotoSans";
   const char* const serif = arabic ? "NotoNaskhArabic" : "NotoSerif";
   for (const char* candidateStem : {sansFirst ? sans : serif, sansFirst ? serif : sans}) {
@@ -696,7 +691,8 @@ std::string SdCardFontSystem::backupFamilyBeside(const char* bodyFamily) const {
 
 std::string SdCardFontSystem::effectiveReaderFamily(const char* configuredFamily) const {
   const std::string configured = configuredFamily ? configuredFamily : "";
-  if (configured.empty() || readerCjkRegion_ == ReaderCjkRegion::None || readerCjkRegion_ == ReaderCjkRegion::Pending) {
+  if (configured.empty() || readerScript_.cjkRegion == ReaderCjkRegion::None ||
+      readerScript_.cjkRegion == ReaderCjkRegion::Pending) {
     return configured;
   }
 
@@ -704,7 +700,7 @@ std::string SdCardFontSystem::effectiveReaderFamily(const char* configuredFamily
   const ReaderCjkRegion configuredRegion = familyRegion(configured, stem);
   if (configuredRegion == ReaderCjkRegion::None) return configured;
 
-  ReaderCjkRegion targetRegion = readerCjkRegion_;
+  ReaderCjkRegion targetRegion = readerScript_.cjkRegion;
   if (targetRegion == ReaderCjkRegion::ChineseAmbiguous) {
     // Bare "zh" has no script/region. Preserve an explicit Chinese choice;
     // otherwise prefer Simplified Chinese, which is the safest default for the corpus.

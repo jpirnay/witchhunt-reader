@@ -72,7 +72,7 @@ class SdCardFontSystem {
   /// (waitsForReaderLanguage) rather than install one face and then another. It waits too while the language could
   /// decide the book's reading profile (BookReaderSettings::profileAwaitsLanguage).
   void setReaderLanguagePending();
-  bool readerLanguagePending() const { return readerCjkRegion_ == ReaderCjkRegion::Pending; }
+  bool readerLanguagePending() const { return readerScript_.cjkRegion == ReaderCjkRegion::Pending; }
   bool waitsForReaderLanguage() const;
 
   /// A Chinese, Japanese, Korean, Indic, Arabic-script, Hebrew-script or Myanmar-script book (by its language) whose
@@ -85,7 +85,9 @@ class SdCardFontSystem {
   void selectLanguageFamily(const char* family);
   const char* languageFamily() const { return languageFamily_.c_str(); }
   // Whether selectLanguageFamily(family) would choose one for the open book. Selects nothing; reads that font's file.
-  bool languageFamilyStandsInFor(const char* family) const { return !languageFamilyFor(family).chosen.empty(); }
+  bool languageFamilyStandsInFor(const char* family) const {
+    return !languageFamilyFor(family, readerScript_).chosen.empty();
+  }
   // The family selectLanguageFamily() would have taken for the open book's script and found no install of: the one it
   // tries first ("NotoSansDevanagari", "NotoNaskhArabic", "NotoSerifSC"); "" when the book needs none, the reader's
   // font draws its script, a family of it is installed, or the book's own body family (selectBookFamilies) draws it.
@@ -260,22 +262,27 @@ class SdCardFontSystem {
     std::string missing;  // missingLanguageFamily(), before what else may draw the script
     uint32_t probe = 0;   // a character of the script
   };
-  // selectLanguageFamily()'s choice.
-  LanguageFamily languageFamilyFor(const char* family) const;
+  // The script a language is written in, of those a Noto family is picked for: a CJK region, or one of the others.
+  struct LanguageScript {
+    ReaderCjkRegion cjkRegion = ReaderCjkRegion::None;
+    const indic::ScriptInfo* indic = nullptr;
+    bool arabic = false;
+    bool hebrew = false;
+    bool myanmar = false;
+  };
+  static LanguageScript scriptOf(const std::string& language);
+  // selectLanguageFamily()'s choice, for a book in `script`.
+  LanguageFamily languageFamilyFor(const char* family, const LanguageScript& script) const;
   // Whether `family`'s regular file maps `codepoint`; true too when the file cannot be read, which keeps the font.
   static bool familyMapsCodepoint(const SdCardFontFamilyInfo& family, uint32_t codepoint);
 
   std::string readerLanguage_;
   bool readerRightToLeft_ = false;
-  ReaderCjkRegion readerCjkRegion_ = ReaderCjkRegion::None;
-  const indic::ScriptInfo* readerIndicScript_ = nullptr;  // the open book's Indic script, else null
-  bool readerArabicScript_ = false;                       // the open book is in an Arabic-script language
-  bool readerHebrewScript_ = false;                       // the open book is in a Hebrew-script language
-  bool readerMyanmarScript_ = false;                      // the open book is in a Myanmar-script language
-  std::string languageFamily_;                            // selectLanguageFamily()
-  std::string missingLanguageFamily_;                     // selectLanguageFamily(): none installed
-  uint32_t missingLanguageProbe_ = 0;                     // a character of its script
-  uint32_t languageFamilyKey_ = 0;  // what it was decided for: the reader's font and the region; 0: nothing
+  LanguageScript readerScript_;        // the open book's
+  std::string languageFamily_;         // selectLanguageFamily()
+  std::string missingLanguageFamily_;  // selectLanguageFamily(): none installed
+  uint32_t missingLanguageProbe_ = 0;  // a character of its script
+  uint32_t languageFamilyKey_ = 0;     // what it was decided for: the reader's font and the region; 0: nothing
   SdCardFontRegistry registry_;
   SdCardFamilyLookups lookups_{registry_};
   SdCardFontManager manager_;
