@@ -2,6 +2,7 @@
 // SerialTestApi.cpp dispatches to them.
 
 #include "SerialTestApiInternal.h"
+#include "SerialTestWire.h"
 
 #if SERIAL_TEST_API
 #include <Arduino.h>
@@ -344,7 +345,7 @@ bool crcOfFile(HalFile& file, const uint32_t size, uint8_t* scratch, uint32_t& c
 // The CRLF of a host that ends its lines so, before an upload's data or a download's acknowledgements: the line
 // reader stops at the CR, and the LF is neither.
 void dropLineEnds() {
-  while (logSerial.available() > 0 && (logSerial.peek() == '\r' || logSerial.peek() == '\n')) logSerial.read();
+  while (wire::available() > 0 && (wire::peek() == '\r' || wire::peek() == '\n')) wire::read();
 }
 
 // The upload's idle limit: no byte for this long ends it.
@@ -356,9 +357,9 @@ bool receiveChunk(uint8_t* scratch, const size_t len, LongWork& work) {
   size_t got = 0;
   unsigned long lastByteMs = millis();
   while (got < len) {
-    const int ready = logSerial.available();
+    const int ready = wire::available();
     if (ready > 0) {
-      got += logSerial.read(scratch + got, std::min(len - got, static_cast<size_t>(ready)));
+      got += wire::read(scratch + got, std::min(len - got, static_cast<size_t>(ready)));
       lastByteMs = millis();
     } else if (millis() - lastByteMs >= kPutIdleMs) {
       return false;
@@ -464,7 +465,7 @@ enum class HostAnswer : uint8_t { Ack, Cancel, None };
 HostAnswer awaitHostAck(LongWork& work) {
   const unsigned long start = millis();
   while (millis() - start < kStreamStallMs) {
-    if (logSerial.available() > 0) return logSerial.read() == kGetAck ? HostAnswer::Ack : HostAnswer::Cancel;
+    if (wire::available() > 0) return wire::read() == kGetAck ? HostAnswer::Ack : HostAnswer::Cancel;
     delay(1);
     work.breathe();
   }

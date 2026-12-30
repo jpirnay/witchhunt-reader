@@ -1,6 +1,6 @@
 BOOK title=Vertical Text (Traditional Chinese) lang=zh-Hant spine=1 toc=0 reliableToc=0 ppd=rtl
 SPINE 0 href=OEBPS/ch1.xhtml pages=2 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=19 footnotes=0 turned=460
+ PAGE 0 elements=19 footnotes=0 turned=458
   LINE y=0 x=0 align=2 mult=1.000 hfid=0 words=7
    W x=312 s=1 z=100 t=第
    W x=329 s=1 z=100 t=一
@@ -733,7 +733,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=2 truncated=0 cssFallback=0 vertical=1
    W x=706 s=0 z=100 t=面
    W x=723 s=0 z=100 t=的
    W x=740 s=0 z=100 t=路
- PAGE 1 elements=15 footnotes=0 turned=460
+ PAGE 1 elements=15 footnotes=0 turned=458
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=15
    W x=4 s=0 z=100 t=還
    W x=20 s=0 z=100 t=很

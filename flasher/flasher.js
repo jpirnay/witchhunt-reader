@@ -24,7 +24,7 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   releases: [], // releases.json's, newest first
-  packs: [], // language and hyphenation packs staged on this site
+  packs: [], // the languages' packs and fonts staged on this site
   manifest: null, // the selected one of them
   showPre: false,
   releaseNotice: null, // why the page did not open with the release its address named
@@ -228,11 +228,14 @@ function selectedPack() {
   return state.packs.find((p) => p.id === id) || null;
 }
 
+// Everything the language has, to begin with.
 function syncPackChecks() {
   const pack = selectedPack();
-  $("pack-ui").checked = !!(pack && pack.ui);
-  $("pack-hyph").checked = !!(pack && pack.hyph);
+  for (const { kind } of lib.PACK_PARTS) $("pack-" + kind).checked = !!(pack && pack[kind]);
 }
+
+const chosenPackEntries = () => lib.selectedPackEntries(selectedPack(),
+  Object.fromEntries(lib.PACK_PARTS.map(({ kind }) => [kind, $("pack-" + kind).checked])));
 
 // ---- Board picker -------------------------------------------------------------------------------
 
@@ -504,17 +507,15 @@ function refresh() {
   $("packs-picker").hidden = !showPacks;
   if (showPacks) {
     const pack = selectedPack();
-    $("pack-ui").disabled = !(pack && pack.ui);
-    if ($("pack-ui").disabled) $("pack-ui").checked = false;
-    $("pack-hyph").disabled = !(pack && pack.hyph);
-    if ($("pack-hyph").disabled) $("pack-hyph").checked = false;
-    const chosen = lib.selectedPackEntries(pack, { ui: $("pack-ui").checked, hyph: $("pack-hyph").checked });
+    for (const { kind } of lib.PACK_PARTS) $(`pack-${kind}-box`).hidden = !(pack && pack[kind]);
+    const chosen = chosenPackEntries();
     if (chosen.length) {
       const totalBytes = chosen.reduce((n, f) => n + f.size, 0);
-      const names = chosen.map((f) => `${f.name} (${packSizeText(f.size)})`).join(" and ");
-      $("pack-info").textContent = `Copies ${names} (${packSizeText(totalBytes)} total) to the SD card.`;
+      const names = chosen.map((f) => `${f.name} (${packSizeText(f.size)})`).join(", ");
+      $("pack-info").textContent = `Copies to the SD card: ${names}` +
+        (chosen.length > 1 ? `. ${packSizeText(totalBytes)} in total.` : ".");
     } else {
-      $("pack-info").textContent = "Pick Interface language, Hyphenation, or both to copy.";
+      $("pack-info").textContent = "Pick at least one to copy.";
     }
   }
 
@@ -917,11 +918,10 @@ async function findPort(timeoutMs) {
 }
 
 async function fetchPackFiles() {
-  const pack = selectedPack();
-  const entries = lib.selectedPackEntries(pack, { ui: $("pack-ui").checked, hyph: $("pack-hyph").checked });
   const files = [];
-  for (const entry of entries) {
+  for (const entry of chosenPackEntries()) {
     try {
+      status(`Downloading ${entry.name}...`);
       files.push({ ...entry, data: await fetchImage(entry) });
     } catch (e) {
       note($("after"), "warn", `Could not load ${entry.label} (${entry.name}: ${e.message || e}). ` +
@@ -1065,8 +1065,7 @@ async function start() {
     syncPackChecks();
     refresh();
   });
-  $("pack-ui").addEventListener("change", refresh);
-  $("pack-hyph").addEventListener("change", refresh);
+  for (const { kind } of lib.PACK_PARTS) $("pack-" + kind).addEventListener("change", refresh);
   for (const input of document.querySelectorAll('input[name="mode"]')) input.addEventListener("change", refresh);
   navigator.serial?.addEventListener("disconnect", (e) => {
     if (state.port && e.target === state.port && !state.busy) {

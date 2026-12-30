@@ -64,6 +64,7 @@
         <h2>Chip</h2>
         <div class="info-row"><span class="label">Chip</span><span class="value" id="chip-version">Loading...</span></div>
         <div class="info-row"><span class="label">CPU</span><span class="value" id="cpu-mhz">Loading...</span></div>
+        <div class="info-row" id="chip-lock-row" hidden><span class="label">Locked</span><span class="value" id="chip-lock"></span></div>
       </section>
 
       <section class="card">
@@ -138,6 +139,8 @@
         : 'N/A';
       document.getElementById('device').textContent = deviceLabel;
       document.getElementById('chip-version').textContent = data.chipVersion || 'N/A';
+      document.getElementById('chip-lock-row').hidden = !data.chipLock;
+      document.getElementById('chip-lock').textContent = data.chipLock || '';
       document.getElementById('cpu-mhz').textContent = data.cpuMHz
         ? data.cpuMHz.toLocaleString() + ' MHz'
         : 'N/A';

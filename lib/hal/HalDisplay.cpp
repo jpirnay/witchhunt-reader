@@ -495,6 +495,7 @@ bool HalDisplay::releaseSecondaryBuffer() {
 }
 
 bool HalDisplay::reallocSecondaryBuffer() {
+  if (secondaryStaysReleased_) return false;
   // The caller wants the display double-buffered again; a block lent standing is where that buffer is.
   if (!reclaimSecondaryBuffer()) return false;
   HalSpiBus::Lock spiLock;  // see the note above borrowSecondaryBuffer()
@@ -676,6 +677,7 @@ bool HalDisplay::reclaimSecondaryBuffer() {
 }
 
 void HalDisplay::setSingleBufferFastDiff(bool enabled) {
+  if (!enabled && secondaryStaysReleased_) return;
   LOG_INF("FBUF", "singleBufferFastDiff=%d (hasSecondary=%d redSynced=%s)", enabled ? 1 : 0,
           einkDisplay.hasSecondaryBuffer() ? 1 : 0,
           redSyncedLabel(fastRefreshNeedsHostFrame(), einkDisplay.isRedRamSynced()));

@@ -86,6 +86,39 @@ PACK_LOCALES = {
     "Slovenian": ["sl"],
 }
 
+# The font families a language needs besides, by the same names. The built-in fonts hold none of these scripts for
+# reading, and the menu fonts only the CJK characters of the translations.
+#   titles: the interface pack that draws book titles outside a book (kPacks in src/UiLanguagePacks.cpp);
+#   font: a reading font. A book in the language takes it by itself (SdCardFontSystem::languageFamilyFor), whichever of
+#         the script's two Noto families is there: here the sans, the smaller one.
+PACK_TITLES = {
+    "ChineseSimplified": "ChineseUI",
+    "ChineseTraditional": "ChineseTradUI",
+    "Japanese": "JapaneseUI",
+    "Korean": "KoreanUI",
+}
+PACK_FONTS = {
+    "Arabic": "NotoSansArabic",
+    "Assamese": "NotoSansBengali",
+    "Bengali": "NotoSansBengali",
+    "ChineseSimplified": "NotoSansSC",
+    "ChineseTraditional": "NotoSansTC",
+    "Gujarati": "NotoSansGujarati",
+    "Hebrew": "NotoSansHebrew",
+    "Hindi": "NotoSansDevanagari",
+    "Japanese": "NotoSansJP",
+    "Kannada": "NotoSansKannada",
+    "Korean": "NotoSansKR",
+    "Malayalam": "NotoSansMalayalam",
+    "Marathi": "NotoSansDevanagari",
+    "Odia": "NotoSansOriya",
+    "Persian": "NotoSansArabic",
+    "Punjabi": "NotoSansGurmukhi",
+    "Sanskrit": "NotoSansDevanagari",
+    "Tamil": "NotoSansTamil",
+    "Telugu": "NotoSansTelugu",
+}
+
 
 def describe(path, published):
     with open(path, "rb") as f:
@@ -175,9 +208,32 @@ def stage_release(assets, out, info, csv_path):
     return entry
 
 
+def stage_family(out, fonts_dir, family):
+    """Copies a font family's files into <out>/packs/fonts/<family>/ and returns its entry for releases.json, the files
+    as the Font Manager installs them. Languages may share a family: it is copied once."""
+    sources = [p for ext in ("cpfont", "otf", "ttf") for p in glob.glob(os.path.join(fonts_dir, family, "*." + ext))]
+    if not sources:
+        sys.exit("stage_flasher_site: %s has no font files in %s" % (family, fonts_dir))
+    # Regular first: a copy that breaks off then leaves the file that text is drawn with.
+    sources.sort(key=lambda p: ("-Regular." not in p, p))
+    target = os.path.join(out, "packs", "fonts", family)
+    os.makedirs(target, exist_ok=True)
+    files = []
+    for source in sources:
+        name = os.path.basename(source)
+        shutil.copy2(source, os.path.join(target, name))
+        files.append(dict(
+            describe(source, "packs/fonts/%s/%s" % (family, name)),
+            name=name,
+            dest="/.crosspoint/fonts/%s/%s" % (family, name),
+        ))
+    return {"family": family, "files": files}
+
+
 def stage_packs(out, fonts_dir=None):
-    """Copies UI language (.cplang) and hyphenation (.cphyph) packs from assets/sd-fonts/ into
-    <out>/packs/ and returns the list for releases.json, sorted by display label."""
+    """Copies the UI language (.cplang) and hyphenation (.cphyph) packs from assets/sd-fonts/, and the font families
+    their languages need (PACK_TITLES, PACK_FONTS), into <out>/packs/ and returns the list for releases.json, sorted by
+    display label."""
     fonts_dir = fonts_dir or os.path.join(ROOT, "assets", "sd-fonts")
     if not os.path.isdir(fonts_dir):
         return []
@@ -239,7 +295,12 @@ def stage_packs(out, fonts_dir=None):
             "locales": locales,
             "ui": ui,
             "hyph": hyph,
+            "titles": stage_family(out, fonts_dir, PACK_TITLES[name]) if name in PACK_TITLES else None,
+            "font": stage_family(out, fonts_dir, PACK_FONTS[name]) if name in PACK_FONTS else None,
         })
+    # The Open Font License asks for its text beside the fonts.
+    if os.path.isdir(os.path.join(out, "packs", "fonts")):
+        shutil.copy2(os.path.join(fonts_dir, "OFL.txt"), os.path.join(out, "packs", "fonts", "OFL.txt"))
     return entries
 
 

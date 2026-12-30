@@ -326,7 +326,7 @@ check(text('2.53') === '2.53 - Latest (latest)' && text('2.54RC') === '2.54 RC (
   text('2.51') === '2.51 (nothing for this device)' && text('2.50') === '2.50 (nothing for this device)',
   'releases: entries carry their name (the tag when it has none) and what sets them apart');
 
-// ---- Language and hyphenation packs -------------------------------------------------------------
+// ---- Language packs and their fonts --------------------------------------------------------------
 
 const fakePacks = [
   {
@@ -388,6 +388,32 @@ check(lib.selectedPackEntries(fakePacks[1], { ui: true, hyph: true }).map((e) =>
   && lib.selectedPackEntries(fakePacks[1], { ui: false, hyph: false }).length === 0,
   'packs: selectedPackEntries returns only selected and available files');
 
+// A language with fonts: a CJK interface pack and a reading font, each a family with its files.
+const font = (family, name) => ({ name, file: `packs/fonts/${family}/${name}`, dest: `/.crosspoint/fonts/${family}/${name}`, size: 3000000, sha256: 'h' });
+const zt = {
+  id: 'ChineseTraditional', label: 'Chinese (Traditional)', locales: ['zh-tw'],
+  ui: { name: 'zt.cplang', file: 'packs/lang/zt.cplang', dest: '/.crosspoint/lang/zt.cplang', size: 13000, sha256: 'i' },
+  hyph: null,
+  titles: { family: 'ChineseTradUI', files: [font('ChineseTradUI', 'ChineseTradUI_10.cpfont')] },
+  font: { family: 'NotoSansTC', files: [font('NotoSansTC', 'NotoSansTC-Regular.otf')] },
+};
+const he = {
+  id: 'Hebrew', label: 'Hebrew', locales: ['he'],
+  ui: { name: 'he.cplang', file: 'packs/lang/he.cplang', dest: '/.crosspoint/lang/he.cplang', size: 13000, sha256: 'j' },
+  hyph: null, titles: null,
+  font: { family: 'NotoSansHebrew', files: [font('NotoSansHebrew', 'NotoSansHebrew-Regular.ttf'), font('NotoSansHebrew', 'NotoSansHebrew-Bold.ttf')] },
+};
+const everything = { ui: true, hyph: true, titles: true, font: true };
+check(lib.packOptionText(zt) === 'Chinese (Traditional) (UI + book titles + reading font)'
+  && lib.packOptionText(he) === 'Hebrew (UI + reading font)',
+  'packs: option labels name the fonts a language carries');
+check(lib.selectedPackEntries(zt, everything).map((e) => `${e.kind}:${e.name}`).join(',')
+    === 'ui:zt.cplang,titles:ChineseTradUI_10.cpfont,font:NotoSansTC-Regular.otf'
+  && lib.selectedPackEntries(he, everything).map((e) => e.dest).join(',')
+    === '/.crosspoint/lang/he.cplang,/.crosspoint/fonts/NotoSansHebrew/NotoSansHebrew-Regular.ttf,/.crosspoint/fonts/NotoSansHebrew/NotoSansHebrew-Bold.ttf'
+  && lib.selectedPackEntries(zt, { ...everything, titles: false }).map((e) => e.kind).join(',') === 'ui,font',
+  'packs: selectedPackEntries lists a font family file by file, after the menu texts');
+
 // ---- Post-flash USB transfer (serial-link.js) ---------------------------------------------------
 
 function fakeLink({ webState = 'missing', webAsset = 'web-aaaaaaaaaaaa.bin', webInstall = 'WEB_OK' } = {}) {
@@ -441,6 +467,15 @@ const sampleFiles = [
     && !link.cmds.includes('CMD:WEB')
     && link.written.map((w) => w.path).join(',') === '/.crosspoint/hyphenation/hyph-de.cphyph',
     'post-flash: copies language packs on their own when web interface is unchecked');
+}
+{
+  const link = fakeLink();
+  const files = lib.selectedPackEntries(he, everything).map((e) => ({ ...e, data: new Uint8Array(30) }));
+  const res = await serialLink.installPostFlash(link, { bundle: null, files }, () => {});
+  check(res.files.length === 3 && !res.failedFiles.length && link.closedHome
+    && link.dirs.join(',') === '/.crosspoint/lang,/.crosspoint/fonts/NotoSansHebrew'
+    && link.written.length === 3 && link.written[1].path === '/.crosspoint/fonts/NotoSansHebrew/NotoSansHebrew-Regular.ttf',
+    'post-flash: makes a font family\'s folder once and copies its files into it');
 }
 {
   const link = fakeLink({ webState: 'installed' });

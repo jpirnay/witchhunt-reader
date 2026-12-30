@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <BoardConfig.h>
+#include <ChipLock.h>
 #include <FlashArea.h>
 #include <FlashFontPartition.h>
 #include <HalCapabilities.h>
@@ -72,6 +73,7 @@ struct SystemStatus {
   uint16_t displayWidth;          // Native panel width in pixels (long edge)
   uint16_t displayHeight;         // Native panel height in pixels (short edge)
   std::string chipVersion;
+  std::string chipLock;  // what is locked in the chip's fuses (ChipLock::list()); empty on an open one
   uint32_t cpuFreqMHz;
   std::string ip;
   std::string wifiMode;  // "STA", "AP", or "Off"
@@ -135,6 +137,7 @@ struct SystemStatus {
     s.chipVersion = ESP.getChipModel();
     s.chipVersion += " rev ";
     s.chipVersion += std::to_string(ESP.getChipRevision());
+    s.chipLock = ChipLock::read().list();
     s.cpuFreqMHz = static_cast<uint32_t>(getCpuFrequencyMhz());
     s.freeHeapBytes = ESP.getFreeHeap();
     s.minFreeHeapBytes = ESP.getMinFreeHeap();

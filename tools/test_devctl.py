@@ -2,12 +2,16 @@
 """Host tests of tools/devctl.py against a model of the device's port: no pyserial and no device needed. They cover
 what a run does when the port goes away between or during steps, which reply a step takes, how long it waits for
 it, and that a reply still to come ends the run. Run by ctest (test/devctl)."""
+import hashlib
+import hmac
 import importlib
 import importlib.util
 import io
 import os
+import socket
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -677,6 +681,120 @@ class WaitsAsLongAsTheDevice(unittest.TestCase):
         ok, out = run(port, ["cmd: IDLE:1000"])
         self.assertTrue(ok, out)
         self.assertIn("IDLE:600", out)
+
+
+class NetworkReader:
+    """A reader's network test port: greets, checks the key, then answers each CMD: line. `sessions` says for each
+    connection in turn what it does; a connection ends when its list of replies does."""
+
+    KEY = b"0123456789abcdef-test"
+
+    def __init__(self, sessions):
+        self.sessions = sessions
+        self.greeting = [b""] * len(sessions)  # what else each connection starts with
+        self.received = []
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = "tcp:127.0.0.1:%d" % self.listener.getsockname()[1]
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        for number, replies in enumerate(self.sessions):
+            connection, _ = self.listener.accept()
+            with connection, connection.makefile("rb") as lines:
+                nonce = os.urandom(16).hex()
+                connection.sendall(f"NET_HELLO:1 {nonce}\n".encode())
+                answer = lines.readline().decode().strip()
+                if answer != "AUTH:" + hmac.new(self.KEY, nonce.encode(), hashlib.sha256).hexdigest():
+                    connection.sendall(b"AUTH_ERROR\n")
+                    continue
+                # A log line and the reply to nothing yet come in one piece with the verdict.
+                connection.sendall(b"AUTH_OK\n[1] [INF] [NETTEST] logged in\n" + self.greeting[number])
+                for reply in replies:
+                    line = lines.readline().decode().strip()
+                    while line and not line.startswith("CMD:"):
+                        line = lines.readline().decode().strip()
+                    if not line:
+                        break
+                    self.received.append(line[4:])
+                    connection.sendall(reply if isinstance(reply, bytes) else (reply + "\n").encode())
+
+    def close(self):
+        self.listener.close()
+
+
+class NetworkPort(unittest.TestCase):
+    def reader(self, sessions):
+        reader = NetworkReader(sessions)
+        self.addCleanup(reader.close)
+        return reader
+
+    def test_commands_and_replies_go_over_the_network(self):
+        reader = self.reader([["VERSION:version=x boot=1", "STATE:activity=Home boot=1"]])
+        device = devctl.Device(reader.port, None, reader.KEY)
+        self.addCleanup(device.close)
+        self.assertEqual(device.command("VERSION"), "VERSION:version=x boot=1")
+        self.assertEqual(device.command("STATE"), "STATE:activity=Home boot=1")
+        self.assertEqual(reader.received, ["VERSION", "STATE"])
+
+    def test_a_wrong_key_ends_the_run(self):
+        reader = self.reader([[]])
+        with self.assertRaises(SystemExit) as end:
+            devctl.Device(reader.port, None, b"another key altogether")
+        self.assertIn("refused the key", str(end.exception))
+
+    def test_a_connection_that_ends_is_made_again(self):
+        reader = self.reader([["VERSION:version=x boot=1"], ["VERSION:version=x boot=1"]])
+        pause, devctl.REOPEN_PAUSE = devctl.REOPEN_PAUSE, 0.05
+        self.addCleanup(setattr, devctl, "REOPEN_PAUSE", pause)
+        device = devctl.Device(reader.port, None, reader.KEY)
+        self.addCleanup(device.close)
+        self.assertEqual(device.command("VERSION"), "VERSION:version=x boot=1")
+        reader_gone = time.monotonic() + 2
+        while device.reopens == 0 and time.monotonic() < reader_gone:
+            device.drain()
+        self.assertEqual(device.reopens, 1)
+        self.assertEqual(device.command("VERSION"), "VERSION:version=x boot=1")
+
+    def quick(self):
+        pause, devctl.REOPEN_PAUSE = devctl.REOPEN_PAUSE, 0.05
+        self.addCleanup(setattr, devctl, "REOPEN_PAUSE", pause)
+
+    def test_an_idle_outlasts_a_reader_that_steps_aside(self):
+        self.quick()
+        reader = self.reader([[b"[2] [INF] [ERS] a chapter\nNET_ASIDE:1\n[3] [INF] [ERS] more\n"], [b"BTN_OK\n"]])
+        reader.greeting = [b"", b"IDLE:7000\n"]
+        device = devctl.Device(reader.port, None, reader.KEY)
+        self.addCleanup(device.close)
+        self.assertEqual(device.command("IDLE:8000"), "IDLE:7000")
+        self.assertEqual(device.command("BTN:RIGHT"), "BTN_OK")
+
+    def test_a_command_the_reader_did_not_take_is_sent_again(self):
+        self.quick()
+        for text, answer in (("IDLE:8000", "IDLE:900"), ("BTN:RIGHT", "BTN_OK")):
+            with self.subTest(text):
+                reader = self.reader([[b"NET_ASIDE:0\n"], [answer]])
+                device = devctl.Device(reader.port, None, reader.KEY)
+                self.addCleanup(device.close)
+                self.assertEqual(device.command(text), answer)
+                self.assertEqual(reader.received, [text, text])
+
+    def test_the_next_command_waits_for_a_reader_that_stepped_aside(self):
+        self.quick()
+        reader = self.reader([[b"BTN_OK\nNET_ASIDE:0\n"], [b"IDLE:300\n"]])
+        device = devctl.Device(reader.port, None, reader.KEY)
+        self.addCleanup(device.close)
+        self.assertEqual(device.command("BTN:RIGHT"), "BTN_OK")
+        self.assertEqual(device.command("IDLE"), "IDLE:300")
+        self.assertEqual(reader.received, ["BTN:RIGHT", "IDLE"])
+
+    def test_an_idle_ends_with_a_connection_that_just_breaks(self):
+        self.quick()
+        reader = self.reader([[b"[2] [INF] [ERS] a chapter\n"], []])
+        reader.greeting = [b"", b"IDLE:7000\n"]
+        device = devctl.Device(reader.port, None, reader.KEY)
+        self.addCleanup(device.close)
+        self.assertIsNone(device.command("IDLE:8000"))
 
 
 if __name__ == "__main__":

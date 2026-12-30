@@ -183,6 +183,12 @@ class HalDisplay {
   // Returns true on success, false on OOM.
   bool reallocSecondaryBuffer();
 
+  // While true, reallocSecondaryBuffer() refuses, as when the heap has no block for it: what the released buffer left
+  // is in use for longer than one screen (the network test port's Wi-Fi on a C3, src/NetworkTestPort.h). A screen that
+  // ends its own single-buffer spell with setSingleBufferFastDiff(false) then changes nothing.
+  void setSecondaryStaysReleased(const bool stays) { secondaryStaysReleased_ = stays; }
+  bool secondaryStaysReleased() const { return secondaryStaysReleased_; }
+
   // Returns true when the secondary (previous-frame) buffer is allocated.
   bool hasSecondaryBuffer() const;
   // The display itself still holds its previous frame, which a PSRAM arena lend leaves in place
@@ -454,6 +460,7 @@ class HalDisplay {
 
  private:
   EInkDisplay einkDisplay;
+  bool secondaryStaysReleased_ = false;
   // The panel's own part of begin(): which controller it has, then its reset and registers.
   void startPanel();
   // Given when the start that startBesideCard() began is through; null when begin() starts the panel itself.

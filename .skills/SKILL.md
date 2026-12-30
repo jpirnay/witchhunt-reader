@@ -26,7 +26,8 @@ figure or device behaviour in a comment, doc or PR text is taken as fact by the 
 | EEGO Reader A4 | `eego_a4` | `eego_a4_gh_release`, `eego_a4_gh_release_rc` | ESP32-S3 | 8 MB | 768×552 UC8279C | GSLX680 | SPI |
 | Seeed reTerminal Sticky (experimental) | `sticky` | `sticky_gh_release`, `sticky_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677 | GT911 | SPI, shares the bus with the panel |
 
-CI builds `default`, `x4pro`, `lilygo_t5s3`, `murphy`, `picco`, `x4c` and `eego_a4`, and the experimental `sticky`.
+CI builds `default`, `x4pro`, `lilygo_t5s3`, `murphy`, `picco`, `x4c` and `eego_a4`, and the experimental `sticky`. It also
+compiles `default_netapi`, but offers no download of it: `NETWORK_TEST_API` stays in that env.
 Build the seven supported ones for any change that is not plainly board-neutral, and the Sticky when it touches
 board, input or power code: nobody here has run it. What has run on the X4 Classic and the EEGO A4:
 `docs/contributing/board-support.md`, "Xteink X4 Classic and EEGO Reader A4". The Picco runs under our `partitions.csv` or Onyx's stock table (one app slot, no
@@ -301,7 +302,8 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
   Classes in headers need member initializers (`noConstructor`).
 - **Device checks**: dev envs build the serial test API (`docs/serial-test-api.md`, driver
   `tools/devctl.py`), which drives buttons and screens and reads `STATE` and heap over USB. Release envs
-  keep only the basic commands. Say plainly what ran on which device and what did not.
+  keep only the basic commands. For a locked X4 `default_netapi` takes them over Wi-Fi. Say plainly what ran on which
+  device and what did not.
 - **Display simulator**: a change to the SDK facade, a panel driver, or an app site that lends, releases or seeds the
   display's buffers runs `python tools/display-sim/run_all.py` (against the changed SDK and the app's pin; see its
   README). It models each controller's planes and the glass on every panel our boards reach, and catches a wrong

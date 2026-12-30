@@ -220,6 +220,10 @@ static_assert(!panelStartsBesideCard(BoardConfig::EEGO_A4) && !panelStartsBeside
                   !panelStartsBesideCard(BoardConfig::XTEINK_X3),
               "these boards share a bus or a power switch between panel and card");
 
+// Whether a computer on the cable can reach this reader for a file transfer: USB Drive where the build has it, USB
+// Transfer elsewhere. Read from the chip, because a maker can switch its USB off for good (ChipLock.h).
+bool usbTransferWorks();
+
 // The MCU pin the ROM samples at reset to choose boot vs. download mode. Holding
 // it LOW while the chip comes out of reset enters ROM download mode, so firmware
 // never runs and no boot-time key combo on that pin can ever be observed.

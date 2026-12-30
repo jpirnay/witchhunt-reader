@@ -1183,7 +1183,7 @@ SPINE 3 href=OEBPS/ch4.xhtml pages=1 truncated=0 cssFallback=0
    W x=298 s=0 z=100 t=the
    W x=335 s=0 z=100 t=box.
 SPINE 4 href=OEBPS/ch5.xhtml pages=1 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=6 footnotes=0 turned=460
+ PAGE 0 elements=6 footnotes=0 turned=458
   BOX y=0 x=0 w=760 h=60 edges=3/2,0/0,0/0,0/0 shaded=0
   LINE y=12 x=0 align=0 mult=1.000 hfid=0 words=19
    W x=0 s=0 z=100 t=灯

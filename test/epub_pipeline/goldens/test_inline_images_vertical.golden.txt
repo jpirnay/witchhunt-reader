@@ -419,7 +419,7 @@ SPINE 2 href=OEBPS/text/chapter3.xhtml pages=1 truncated=0 cssFallback=0
    W x=32 s=0 z=100 t=後
    W x=48 s=0 z=100 t=。
 SPINE 3 href=OEBPS/text/chapter4.xhtml pages=2 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=8 footnotes=0 turned=460
+ PAGE 0 elements=8 footnotes=0 turned=458
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=13
    W x=0 s=0 z=100 t=CASE19
    W x=61 s=0 z=100 t=VERTICAL
@@ -458,7 +458,7 @@ SPINE 3 href=OEBPS/text/chapter4.xhtml pages=2 truncated=0 cssFallback=0 vertica
   LINE y=321 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=後
    W x=16 s=0 z=100 t=。
- PAGE 1 elements=6 footnotes=0 turned=460
+ PAGE 1 elements=6 footnotes=0 turned=458
   LINE y=23 x=0 align=2 mult=1.400 hfid=0 words=5
    W x=243 s=1 z=100 t=CASE23
    W x=339 s=1 z=100 t=HEADING

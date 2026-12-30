@@ -54,8 +54,10 @@
 #include "BookReaderSettings.h"
 #include "BookmarkStore.h"
 #include "BootDiagnostics.h"
+#include "BootloaderCopy.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
+#include "CardLog.h"
 #include "CjkUiFonts.h"
 #include "CjkUiPack.h"
 #include "CrossPointSettings.h"
@@ -75,6 +77,7 @@
 #include "SdCardFontSystem.h"
 #include "SerialBuffers.h"
 #include "SerialTestApi.h"
+#include "SerialTestWire.h"
 #include "SilentRestart.h"
 #include "TouchGate.h"
 #include "UiFontScale.h"
@@ -347,6 +350,7 @@ static void armSilentReboot(const uint32_t target) {
 // on the partition this does nothing.
 void restartKeepingFlashArea() {
   FlashArea::sync();
+  card_log::flush();
   delay(50);
   ESP.restart();
 }
@@ -435,6 +439,8 @@ void silentRestartToUsbDrive() {
 
 bool heapRecoveryRestartAvailable() {
   if (deepSleepInProgress) return false;  // sleeping supersedes the heap-defrag reboot
+  // The buffer is kept away for the network test port's sake, and would be after a restart too.
+  if (display.secondaryStaysReleased()) return false;
   if (heapRecoveryRestartLatch == HEAP_RECOVERY_RESTART_LATCH_MAGIC) {
     LOG_ERR("MAIN", "Heap-recovery restart suppressed by safety latch");
     return false;
@@ -1378,6 +1384,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // is done, so this is the last safe moment to write. The record is amended in place on
   // the next boot when the RTC breadcrumb survived — see BootDiag::persistBoot().
   BootDiag::persistSleep();
+  card_log::flush();
   // After the last write of the whole sleep sequence, and only there: this ends
   // the card session, so anything writing afterwards would find no card. Leaves
   // a still-powered card (the T5S3 has no SD rail to cut) idle in a state it
@@ -2209,6 +2216,8 @@ void setup() {
     gpio.update();
   }
   BootDiag::markPhase(BootPhase::SdMount);
+  card_log::flush();
+  bootloader_copy::save();
   openSerialLogWhenDue(/*wait=*/false);
   // Before anything opens a book's cache: a protected book's folder is enciphered under a key from this device's
   // secret (lib/BookProtection/CacheAtRest.h), and opens nothing without it.
@@ -2575,6 +2584,7 @@ void setup() {
   BootDiag::logSummary();
   logStartupMemory("setup_complete");
   wifi_session::recordBootBaseline();
+  NetworkTestPort::begin(renderer);
 }
 
 // The first screen setup() routed to is on the panel: an update on trial has shown that it runs.
@@ -2673,8 +2683,9 @@ void loop() {
     return;
   }
 
-  // After the exclusive-storage return: it saves settings to the card.
+  // After the exclusive-storage return: both write to the card.
   applySlideSwitch();
+  card_log::service();
   // The Bluetooth LE radio's pass (src/BleRadio.h): it follows the Bluetooth Remote setting, waits while Wi-Fi is up,
   // and polls the SDK.
   {
@@ -2798,7 +2809,13 @@ void loop() {
   bool serialCommandRan = false;
   if (serialLineComplete) {
     SerialBuffers::arm();
+    SerialTestApi::wire::use(/*network=*/false);
     serialCommandRan = SerialTestApi::handleLine(serialLine.take());
+  }
+  // The same commands from the network, one line per pass here too.
+  if (std::string line; NetworkTestPort::service(!serialLineComplete && SerialTestApi::readyForCommand(), line)) {
+    SerialTestApi::wire::use(/*network=*/true);
+    serialCommandRan = SerialTestApi::handleLine(line);
   }
 
   // Before the POWER+DOWN block below, which returns while the combo is held.
@@ -2833,7 +2850,7 @@ void loop() {
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
     sleepTimerStart = lastActivityTime;
     activityManager.noteUserActivity(lastActivityTime);
-  } else if (activityManager.keepAwake()) {
+  } else if (activityManager.keepAwake() || NetworkTestPort::connected() || NetworkTestPort::aside()) {
     // Hold off the sleep timeout only. lastActivityTime also drives the idle governor below, so
     // stamping it here would pin the CPU at full speed for as long as the activity stays awake.
     sleepTimerStart = millis();
@@ -3237,10 +3254,12 @@ void loop() {
     case SerialTestApi::PowerRequest::Sleep:
       // The reply is already out; deep sleep ends the USB link, and only a button wakes the device.
       logSerial.flush();
+      NetworkTestPort::finish();
       enterDeepSleep(/*fromTimeout=*/false, BootDiag::SleepTrigger::SerialCommand);
       return;
     case SerialTestApi::PowerRequest::Reboot:
       logSerial.flush();
+      NetworkTestPort::finish();
       silentRestart();
       return;
     case SerialTestApi::PowerRequest::SleepScreen: {

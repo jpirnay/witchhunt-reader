@@ -7,6 +7,7 @@ scripts/stage_flasher_site.py stages the site deploy_flasher.yml publishes. Chec
   * stage_release: each release in its own folder, every image listed with its size and SHA-256; the
     otadata and partition table taken from the full images, or the table from the release's
     partitions.csv when it has none; two full images with different tables stop the staging;
+  * stage_packs: each language with its packs and the font families it needs, the same files the Font Manager lists;
   * the licence texts are on the site, from scripts/licence_texts.py, and name every text in LICENSES/;
   * releases.json lists the releases as the page reads them, with paths the page can fetch;
   * --assets (one release) is refused inside GitHub Actions, where only a re-run of an older
@@ -17,10 +18,12 @@ Usage: python test/web/flasher_site_test.py
 import hashlib
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -169,7 +172,7 @@ with tempfile.TemporaryDirectory() as tmp:
     files = [img["file"] for r in index["releases"] for b in r["boards"].values() for img in b.values() if img]
     check(all(os.path.isfile(os.path.join(out, p)) for p in files), "index: every listed image is on the site")
 
-    # Language and hyphenation packs staged from assets/sd-fonts/.
+    # Language and hyphenation packs, and the fonts their languages need, staged from assets/sd-fonts/.
     packs = site.stage_packs(out)
     site.write_index(out, [entry, entry_old], packs)
     with open(os.path.join(out, "releases.json"), encoding="utf-8") as f:
@@ -198,9 +201,45 @@ with tempfile.TemporaryDirectory() as tmp:
     check(by_id["Arabic"]["ui"] is not None and by_id["Arabic"]["hyph"] is None
           and by_id["Hindi"]["ui"] is None and by_id["Hindi"]["hyph"] is not None,
           "packs: UI-only and hyphenation-only languages keep the missing side null")
+    families = {p["id"]: (p["titles"] and p["titles"]["family"], p["font"] and p["font"]["family"])
+                for p in index["packs"]}
+    check(families["ChineseTraditional"] == ("ChineseTradUI", "NotoSansTC")
+          and families["ChineseSimplified"] == ("ChineseUI", "NotoSansSC")
+          and families["Japanese"] == ("JapaneseUI", "NotoSansJP") and families["Korean"] == ("KoreanUI", "NotoSansKR"),
+          "packs: Chinese, Japanese and Korean carry their interface pack and their reading font")
+    check(families["Hebrew"] == (None, "NotoSansHebrew") and families["Arabic"] == (None, "NotoSansArabic")
+          and families["Persian"] == families["Arabic"] and families["Hindi"] == (None, "NotoSansDevanagari")
+          and families["German"] == (None, None),
+          "packs: a script the built-in fonts lack carries a reading font, German none")
+    check(set(site.PACK_TITLES) | set(site.PACK_FONTS) <= set(by_id), "packs: every language with a font is offered")
+    with open(os.path.join(ROOT, "src", "UiLanguagePacks.cpp"), encoding="utf-8") as f:
+        firmware = set(re.findall(r'\{"[A-Z]{2}", nullptr, "(\w+)"\}', f.read()))
+    check(firmware == set(site.PACK_TITLES.values()), "packs: the interface packs are those the firmware asks for")
+
+    # Another size or CRC than the Font Manager's list gives would show up there as an update.
+    with open(os.path.join(ROOT, "assets", "sd-fonts", "fonts-v3.json"), encoding="utf-8") as f:
+        listed = {x["name"]: x["files"] for x in json.load(f)["families"]}
+    parts = {x["family"]: x["files"] for p in index["packs"] for x in (p["titles"], p["font"]) if x}
+
+    def as_listed(entry):
+        with open(os.path.join(out, entry["file"]), "rb") as f:
+            return entry["dest"][len("/.crosspoint/fonts/"):], entry["size"], zlib.crc32(f.read())
+
+    check(all(sorted(map(as_listed, fs)) == sorted((x["name"], x["size"], x["crc32"]) for x in listed[family])
+              for family, fs in parts.items()),
+          "packs: each font family is, file for file, the one the Font Manager lists")
+    check([x["name"] for x in parts["NotoSansHebrew"]] == ["NotoSansHebrew-Regular.ttf", "NotoSansHebrew-Bold.ttf"],
+          "packs: a family's Regular is copied first")
+    check(os.path.isfile(os.path.join(out, "packs", "fonts", "OFL.txt")), "packs: the fonts' licence is beside them")
     pack_files = [p[k]["file"] for p in index["packs"] for k in ("ui", "hyph") if p[k]]
+    pack_files += [x["file"] for fs in parts.values() for x in fs]
     check(all(os.path.isfile(os.path.join(out, f)) for f in pack_files),
           "packs: every listed pack file is staged on the site")
+    try:
+        site.stage_family(out, tmp, "NoSuchFamily")
+        check(False, "packs: a family without files stops the staging")
+    except SystemExit as e:
+        check("NoSuchFamily" in str(e), "packs: a family without files stops the staging")
 
     # Two full images with different tables: the release is not staged.
     mixed = os.path.join(tmp, "mixed")

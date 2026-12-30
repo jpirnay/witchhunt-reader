@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 168;  // v168: a first line's indent gives way before its first word is cut;
+constexpr uint8_t SECTION_FILE_VERSION = 169;  // v169: a vertical page's last column needs no gap after it, and what
+                                               // the columns leave is half on each side (Page::verticalBlockExtent);
+                                               // v168: a first line's indent gives way before its first word is cut;
                                                // a heading cell is bold, a table's columns are measured in the styles
                                                // of its rows and cells; a line that goes over to the next page is not
                                                // beside the picture; a box the book floats has its frame;

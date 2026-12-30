@@ -12,6 +12,12 @@
 #include <cstring>
 #include <string>
 
+#if LOG_TO_CARD || NETWORK_TEST_API
+#include <new>
+
+#include "LogSpool.h"
+#endif
+
 #define MAX_ENTRY_LEN 256
 #define MAX_LOG_LINES 16
 
@@ -112,6 +118,53 @@ SerialWireLock::~SerialWireLock() {
   if (locked_) xSemaphoreGive(logMutex());
 }
 
+#if LOG_TO_CARD
+// 8 KB: about a hundred lines, what a boot logs before the card is mounted, or a time sync that holds the loop.
+static LogSpool<8192> cardSpool;
+
+size_t spooledLogBytes() {
+  const SerialWireLock lock;
+  return cardSpool.size();
+}
+
+size_t takeSpooledLog(char* out, const size_t cap) {
+  const SerialWireLock lock;
+  return cardSpool.take(out, cap);
+}
+#endif
+
+#if NETWORK_TEST_API
+static LogSpool<4096>* logTap = nullptr;  // under the logger's mutex
+
+bool startLogTap() {
+  stopLogTap();
+  auto* const fresh = new (std::nothrow) LogSpool<4096>();
+  const SerialWireLock lock;
+  logTap = fresh;
+  return fresh != nullptr;
+}
+
+void stopLogTap() {
+  LogSpool<4096>* old = nullptr;
+  {
+    const SerialWireLock lock;
+    old = logTap;
+    logTap = nullptr;
+  }
+  delete old;
+}
+
+size_t tappedLogBytes() {
+  const SerialWireLock lock;
+  return logTap ? logTap->size() : 0;
+}
+
+size_t takeTappedLog(char* out, const size_t cap) {
+  const SerialWireLock lock;
+  return logTap ? logTap->take(out, cap) : 0;
+}
+#endif
+
 void addToLogRingBuffer(const char* message) {
   // Add the message to the ring buffer, overwriting old messages if necessary.
   // If the magic is wrong or logHead is out of range (RTC_NOINIT_ATTR garbage
@@ -209,6 +262,12 @@ void logPrintf(const char* level, const char* origin, const char* format, ...) {
 #endif
   }
   addToLogRingBuffer(buf);
+#if LOG_TO_CARD
+  if (locked) cardSpool.push(buf, strlen(buf));  // not from an ISR or a panic
+#endif
+#if NETWORK_TEST_API
+  if (locked && logTap && levelRank(level) <= wireLevel) logTap->push(buf, strlen(buf));
+#endif
   if (locked) xSemaphoreGive(logMutex());
 }
 

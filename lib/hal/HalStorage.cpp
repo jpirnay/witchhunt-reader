@@ -706,6 +706,9 @@ bool changesOnOpen(const oflag_t oflag) { return (oflag & (O_CREAT | O_TRUNC)) !
 // session), which counts as a change.
 void HalStorage::noteContentChange(const char* path) {
   if (path != nullptr && isCachePath(path)) return;
+#if LOG_TO_CARD
+  if (path != nullptr && strncmp(path, "/logs/", 6) == 0) return;  // the log itself (src/CardLog.h) is no change
+#endif
   contentGeneration_.fetch_add(1, std::memory_order_relaxed);
   persistChangeMarker();
 }

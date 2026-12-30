@@ -1,6 +1,6 @@
 BOOK title=Vertical Text lang=ja spine=2 toc=0 reliableToc=0 ppd=rtl
 SPINE 0 href=OEBPS/ch1.xhtml pages=4 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=18 footnotes=1 turned=460
+ PAGE 0 elements=18 footnotes=1 turned=458
   LINE y=0 x=0 align=2 mult=1.000 hfid=0 words=6
    W x=320 s=1 z=100 t=第
    W x=337 s=1 z=100 t=一
@@ -668,7 +668,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=4 truncated=0 cssFallback=0 vertical=1
    E first=12 count=8 m=5
    E first=22 count=8 m=1
   FN n=奥付 href=ch2.xhtml#colophon
- PAGE 1 elements=15 footnotes=0 turned=460
+ PAGE 1 elements=15 footnotes=0 turned=458
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=45
    W x=4 s=0 z=100 t=読
    W x=20 s=0 z=100 t=む
@@ -1302,7 +1302,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=4 truncated=0 cssFallback=0 vertical=1
       W x=16 s=0 z=100 t=行
       W x=32 s=0 z=100 t=二
       W x=48 s=0 z=100 t=列
- PAGE 3 elements=6 footnotes=1 turned=460
+ PAGE 3 elements=6 footnotes=1 turned=458
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=44
    W x=20 s=0 z=100 t=夜
    W x=36 s=0 z=100 t=の

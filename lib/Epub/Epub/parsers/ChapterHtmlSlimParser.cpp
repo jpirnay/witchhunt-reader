@@ -2365,7 +2365,7 @@ void ChapterHtmlSlimParser::emitPage() {
   // A vertical page draws in the turned frame across the block extent its columns fill: the reader's viewport width,
   // which the swap made this parser's height.
   if (vertical_) {
-    currentPage->verticalBlockExtent = viewportHeight;
+    currentPage->verticalBlockExtent = static_cast<uint16_t>(viewportHeight - columnShift());
     // A page of images alone is centred across that extent here: the reader's own centring moves a page along its y,
     // which on a vertical page is along the column, while the block extent is known at build.
     const int shift = currentPage->imageOnlyCentringOffset(viewportHeight);
@@ -2400,6 +2400,8 @@ void ChapterHtmlSlimParser::emitPage() {
   lastBlockMarginBottom = 0;
   paragraphLinesOnPage_ = 0;
   lastGlyphBottom_ = 0;
+  columnLead_ = 0;
+  columnsEnd_ = 0;
   extraGapEnd_ = -1;
   if (!boxScopes_.empty()) seatBoxesOnNewPage();
   lineImagesOnPage_ = 0;
@@ -3022,7 +3024,8 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
       takeLaidOutSizes(images);
       lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
     }
-    bool breakHere = needsNextPage(lineHeight, textBottom()) || keepTogetherBreak(lineHeight) ||
+    const LineRoom room = lineRoomFor(bs, lineHeight, maxSizePct, band, !images.empty());
+    bool breakHere = needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) ||
                      lineImagesFillPage(images.size()) || previewEndsBefore(currentTextBlock->lastLineVisibleOffset());
 #ifdef PAGE_FAULT_INJECTION
     if (breakHere && skipEarlyFitBreak()) breakHere = false;
@@ -6379,8 +6382,61 @@ int ChapterHtmlSlimParser::textBottom() const {
   return completedPageCount == 0 ? viewportHeight - previewCut_ : viewportHeight;
 }
 
+ChapterHtmlSlimParser::ColumnCell ChapterHtmlSlimParser::columnCell(const BlockStyle& style, const uint8_t maxSizePct,
+                                                                    const int band) const {
+  // The block's em at the line's baseline (lineText), or a larger word's, which stands on the same baseline.
+  const int font = effectiveFontId(style);
+  const int baseline = band + TextBlock::lineAscenderFor(renderer, font, style.fontSizeMultiplier, maxSizePct);
+  const TextScale scale = style.fontSizeMultiplier * TextScale::percent(std::max<uint8_t>(100, maxSizePct));
+  const int em = columnEm(renderer, font, EpdFontFamily::REGULAR, scale);
+  const int start = columnOverEdge(baseline, em);
+  return {start, start + em};
+}
+
+ChapterHtmlSlimParser::LineRoom ChapterHtmlSlimParser::lineRoomFor(const BlockStyle& style, const int lineHeight,
+                                                                   const uint8_t maxSizePct, const int band,
+                                                                   const bool hasImages) const {
+  // A picture in the line may reach across all of it, and a frame closes under the whole line.
+  if (!vertical_ || hasImages || !boxScopes_.empty()) return {lineHeight, textBottom()};
+  return {std::min(lineHeight, columnCell(style, maxSizePct, band).end), textBottom() + columnLead_};
+}
+
+int ChapterHtmlSlimParser::columnShift() const {
+  if (columnsEnd_ == 0) return 0;  // no column on it: a page of pictures is centred by itself, a table fills its own
+  const ColumnCell cell = columnCell(BlockStyle(), 100, 0);
+  const int em = cell.end - cell.start;
+  const int pitch = columnPitch_ > 0 ? columnPitch_ : lineCompression.apply(renderer.getLineHeight(fontId));
+  if (pitch <= 0 || em <= 0 || em > viewportHeight) return 0;
+  const int shift = (viewportHeight - em) % pitch / 2 - cell.start;
+
+  int end = columnsEnd_;
+  for (const auto& element : currentPage->elements) {
+    switch (element->getTag()) {
+      case TAG_PageImage:
+        end =
+            std::max(end, element->yPos + static_cast<const PageImage&>(*element).getImageBlock().getRenderedHeight());
+        break;
+      case TAG_PageTable:
+        end = std::max(end, element->yPos + static_cast<const PageTableFragment&>(*element).getTotalHeight());
+        break;
+      case TAG_PageBox:
+        end = std::max(end, element->yPos + static_cast<const PageBox&>(*element).getHeight());
+        break;
+      case TAG_PageHR:
+        end = std::max(end, element->yPos + 1);
+        break;
+      case TAG_PageLine:
+        break;  // columnsEnd_
+    }
+  }
+  // Not past the text area on the left, and on the right by no more than the blank the page begins with.
+  return std::max<int>(std::min(shift, viewportHeight - end), -columnLead_);
+}
+
 void ChapterHtmlSlimParser::endFloatZonesWithThePage(BlockStyle& style, const int lineHeight) const {
-  const int tooLow = textBottom() - lineHeight + 1;
+  if (style.floatZoneCount == 0) return;
+  const LineRoom room = lineRoomFor(style, lineHeight, 100, 0, /*hasImages=*/false);
+  const int tooLow = room.bottom - room.height + 1;
   for (int i = 0; i < style.floatZoneCount; ++i) {
     FloatZone& zone = style.floatZones[i];
     zone.bottom = static_cast<int16_t>(std::min<int>(zone.bottom, tooLow));
@@ -6670,7 +6726,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
   // No page to put it on: the build has stopped (ensurePage, emitPage), and the line goes as a refused PageLine does.
   if (!ensurePage()) return ParsedText::LineProcessResult::Accepted;
 
-  if (needsNextPage(lineHeight, textBottom()) || keepTogetherBreak(lineHeight) || lineImagesFillPage(images.size()) ||
+  LineRoom room = lineRoomFor(lineStyle, lineHeight, maxPct, band, !images.empty());
+  if (needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) || lineImagesFillPage(images.size()) ||
       previewEndsBefore(lineVisibleOffset)) {
     if (buildArena_ != nullptr) {
       // The line was made in this page's block, which emitPage() rewinds: beforeLineHook's test said it fits.
@@ -6680,13 +6737,14 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
     }
     emitPage();
     if (!currentPage) return ParsedText::LineProcessResult::Accepted;
+    room = lineRoomFor(lineStyle, lineHeight, maxPct, band, !images.empty());  // the new page's
   }
 
   // The page's last line must not end in a hyphenated word: also when the page ends early, before
   // the next line, to keep a widow or an orphan off it.
   const bool noRoomForAnotherLine =
-      currentPageNextY + lineHeight <= textBottom() &&
-      (currentPageNextY + (lineHeight * 2) > textBottom() || keepTogetherBreak(lineHeight, /*nextLine=*/true));
+      currentPageNextY + room.height <= room.bottom &&
+      (currentPageNextY + lineHeight + room.height > room.bottom || keepTogetherBreak(lineHeight, /*nextLine=*/true));
   if (lineEndsWithHyphenatedWord && !suppressHyphenationRetry && noRoomForAnotherLine) {
     const std::string linePreview = buildTextBlockPreview(line.get());
     LOG_TRC("EHP", "Requesting line rerender without hyphenation to avoid page-break split word: %s",
@@ -6716,6 +6774,16 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
         xOffset = static_cast<int16_t>(xOffset + z.width);
       }
     }
+  }
+  if (vertical_) {
+    const ColumnCell cell = columnCell(lineStyle, maxPct, band);
+    // Nothing but this column, without ruby before its characters, begins the page.
+    const bool leads = currentPage->elements.empty() && boxScopes_.empty() && band == 0 && images.empty();
+    if (leads) columnLead_ = static_cast<int16_t>(std::max(0, cell.start));
+    const int end = images.empty() ? box.textTop + cell.end : std::max(lineHeight, box.textTop + cell.end);
+    columnsEnd_ = static_cast<int16_t>(std::max<int>(columnsEnd_, currentPageNextY + end));
+    const bool body = effectiveFontId(lineStyle) == fontId && lineStyle.fontSizeMultiplier.isOne() && maxPct == 100;
+    if (body && band == 0 && images.empty()) columnPitch_ = static_cast<int16_t>(lineHeight);
   }
   line->setVertical(vertical_);  // a column of a vertical page (TextBlock::render draws it down)
   line->setColumnMarks(vertical_ ? typography_.columnMarks : ColumnMarks::Standard);
