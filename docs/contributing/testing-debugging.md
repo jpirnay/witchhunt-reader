@@ -154,6 +154,25 @@ python3 -m pip install pyserial colorama matplotlib
 python3 scripts/debugging_monitor.py
 ```
 
+## A reader whose USB port gives no log
+
+Some X4s are sold with a locked chip: no serial link, no upload over USB. Such a reader takes an image from the card
+(Settings > System > System Update), and two builds write the debug log there:
+
+```sh
+pio run -e gh_release_cardlog    # the release build, with debug lines, and the log on the card
+pio run -e default_netapi        # the same log, and the serial test API over Wi-Fi
+```
+
+Each boot gets a file of its own, `/logs/log-00001.txt` and up, and the last 20 stay (`src/CardLog.h`). The lines are
+those of the serial log, from the first one of the boot on. They go to the card every two seconds, so the last ones
+before a crash are missing: see `/crash_report.txt` for those. A Wi-Fi screen on the X4 and X3 ends in a restart, so it
+takes two files. The log names networks, accounts and books, but no passwords; read it before you pass it on.
+
+Such a reader cannot be rescued over USB. Try an image on an X3 or an unlocked X4 first (they run the same one), and
+keep a release image on the card to go back to. The commands over Wi-Fi are in
+[Serial Test API](../serial-test-api.md#over-the-network).
+
 ## Drive the device from a script
 
 The firmware answers serial commands that press buttons, open screens and books, read and change

@@ -301,7 +301,8 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
   Classes in headers need member initializers (`noConstructor`).
 - **Device checks**: dev envs build the serial test API (`docs/serial-test-api.md`, driver
   `tools/devctl.py`), which drives buttons and screens and reads `STATE` and heap over USB. Release envs
-  keep only the basic commands. Say plainly what ran on which device and what did not.
+  keep only the basic commands. For a locked X4 `default_netapi` takes them over Wi-Fi. Say plainly what ran on which
+  device and what did not.
 - **Display simulator**: a change to the SDK facade, a panel driver, or an app site that lends, releases or seeds the
   display's buffers runs `python tools/display-sim/run_all.py` (against the changed SDK and the app's pin; see its
   README). It models each controller's planes and the glass on every panel our boards reach, and catches a wrong
