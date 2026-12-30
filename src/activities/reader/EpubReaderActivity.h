@@ -1437,6 +1437,8 @@ class EpubReaderActivity final : public Activity {
   void applyPendingPercentJump();
 #endif
   void applyOrientation(uint8_t orientation);
+  // The same, asked for by the reader rather than by the way the device is held: auto-rotate leaves it alone.
+  void turnByHand(uint8_t orientation);
   void applyTextDarkness(uint8_t textDarkness);
   void toggleAutoPageTurn(uint8_t seconds);
   void stopAutomaticPageTurn();

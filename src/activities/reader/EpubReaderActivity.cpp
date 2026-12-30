@@ -4308,6 +4308,11 @@ void EpubReaderActivity::applyOrientation(const uint8_t orientation) {
   }
 }
 
+void EpubReaderActivity::turnByHand(const uint8_t orientation) {
+  if (SETTINGS.orientation != orientation) halTiltSensor.turnedByHand(SETTINGS.orientation);
+  applyOrientation(orientation);
+}
+
 void EpubReaderActivity::applyTextDarkness(const uint8_t textDarkness) {
   if (SETTINGS.textDarkness == textDarkness) {
     return;
@@ -10027,7 +10032,7 @@ void EpubReaderActivity::openReaderMenu() {
       [this](const ActivityResult& result) {
         if (!std::holds_alternative<MenuResult>(result.data)) return;  // it did not open
         const auto& menu = std::get<MenuResult>(result.data);
-        applyOrientation(menu.orientation);
+        turnByHand(menu.orientation);
         applyTextDarkness(menu.textDarkness);
         toggleAutoPageTurn(menu.autoTurnSeconds);
         const auto action = static_cast<EpubReaderMenuActivity::MenuAction>(menu.action);
@@ -10510,7 +10515,7 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
       openBookSearch();
       return;
     case ReaderBarsResult::Action::Orientation:
-      applyOrientation(bars->orientation);
+      turnByHand(bars->orientation);
       requestUpdate();
       return;
     case ReaderBarsResult::Action::SyncPull:
@@ -11004,7 +11009,7 @@ void EpubReaderActivity::carryOutButtonAction(const CrossPointSettings::BUTTON_A
         const int step = action == BA::BTN_CYCLE_ORIENTATION_BACK ? CrossPointSettings::ORIENTATION_COUNT - 1 : 1;
         const uint8_t nextOrientation =
             static_cast<uint8_t>((SETTINGS.orientation + step) % CrossPointSettings::ORIENTATION_COUNT);
-        applyOrientation(nextOrientation);
+        turnByHand(nextOrientation);
         requestUpdate();
       }
       break;

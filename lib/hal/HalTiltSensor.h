@@ -77,6 +77,10 @@ class HalTiltSensor {
 
   // Auto-rotate: true once for each orientation the device has settled in, which is `orientation`. Consumed on read.
   bool takeOrientation(uint8_t& orientation);
+  // The reader turned the page by hand, away from `pageBefore` (OrientationTracker::turnedByHand()). A pose that
+  // settled before and has not been taken yet, as one does while the light drawer or the bars are up, is dropped: it
+  // turned the page straight back.
+  void turnedByHand(uint8_t pageBefore);
 
   bool wasTiltedForward();
   bool wasTiltedBack();

@@ -106,6 +106,13 @@ void HalTiltSensor::update(const CrossPointTiltPageTurn::Value mode, const TiltR
   // Tilt page turns read the gyro; auto-rotate only the accelerometer, which every IMU has.
   const bool tiltOn = _available && inReader && mode != CrossPointTiltPageTurn::TILT_OFF;
   const bool rotateOn = _present && inReader && autoRotate;
+  if (autoRotate != _rotating) {
+    // Turned on: the first pose to settle counts as new. Turned off: nothing pending survives. Followed outside a
+    // reader too, where Settings switches it.
+    _rotating = autoRotate;
+    _tracker.restart();
+    _orientationEvent = OrientationTracker::kNone;
+  }
   const bool wanted = tiltOn || rotateOn;
   if (wanted != _isAwake) {
     _isAwake = wanted ? wake() : !deepSleep();
@@ -114,13 +121,6 @@ void HalTiltSensor::update(const CrossPointTiltPageTurn::Value mode, const TiltR
   if (!wanted) {
     return;
   }
-  if (rotateOn != _rotating) {
-    // Turned on: the first pose to settle counts as new. Turned off: nothing pending survives.
-    _rotating = rotateOn;
-    _tracker.reset();
-    _orientationEvent = OrientationTracker::kNone;
-  }
-
   const unsigned long now = millis();
   if ((now - _wakeMs) < WAKE_STABILIZE_MS) {
     return;
@@ -192,6 +192,11 @@ bool HalTiltSensor::takeOrientation(uint8_t& orientation) {
   orientation = _orientationEvent;
   _orientationEvent = OrientationTracker::kNone;
   return true;
+}
+
+void HalTiltSensor::turnedByHand(const uint8_t pageBefore) {
+  _tracker.turnedByHand(pageBefore);
+  _orientationEvent = OrientationTracker::kNone;
 }
 
 bool HalTiltSensor::hadActivity() {
