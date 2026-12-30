@@ -182,6 +182,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Protected books: what the reader keeps of one on the card | ✅ enciphered, readable on this reader only | ⚠️ the chapters, laid-out pages and pictures, in the clear |
 | An update that does not start | ✅ the version before it comes back by itself | ❌ flash it again from the card or over USB |
 | Text files in an old encoding (GBK, Big5, Shift_JIS and others) | ✅ converted to UTF-8 in the web interface | ❌ |
+| Kindle books (MOBI, AZW3) without copy protection | ✅ converted to EPUB in the web interface | ❌ |
 | Edit a book's title, author and cover in the web interface | ✅ | ❌ |
 | Plugins | ⚠️ in the web interface only | ✅ on the device and in the web interface |
 | USB transfer over the serial cable (X3, X4) | ✅ MicroReader-compatible, with its Calibre plugin | ❌ |
