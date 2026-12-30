@@ -49,6 +49,7 @@ class EnumSelectionActivity final : public UiListActivity {
   }
 
   void onEnter() override;
+  [[nodiscard]] HeapNeed heapToEnter() const override;
 
  private:
   [[nodiscard]] uint8_t optionCount() const;

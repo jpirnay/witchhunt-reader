@@ -76,7 +76,8 @@ Details: `docs/memory-allocation-strategy.md`, `docs/contributing/heap-and-data-
   `BuildArena`. Lookups that may not fit use `PassTable`. A screen is the exception: `std::make_unique<XActivity>`
   gives null and tells the reader itself (`src/activities/ScreenMemory.h`), and `startActivityForResult()` and
   `replaceActivity()` take the null. Only where the screen is used, or something is set for it, before it opens:
-  `makeUniqueNoThrow` and a check.
+  `makeUniqueNoThrow` and a check. What its `onEnter()` takes beside it (rows, labels) a screen says in
+  `heapToEnter()`, and the manager asks for that too before it opens it.
 - `vector::shrink_to_fit()` frees nothing under `-fno-exceptions`. Use `std::vector<T>().swap(v)`.
 - `const char* TABLE[]` puts the pointer array in DRAM. Write `const char* const TABLE[]`.
 - Data per spine item, per page or per book goes on the SD card in one compact file, read in ranges.

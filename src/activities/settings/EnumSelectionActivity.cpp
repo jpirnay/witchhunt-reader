@@ -2,6 +2,8 @@
 
 #include <I18n.h>
 
+#include <algorithm>
+
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
@@ -18,6 +20,14 @@ std::string EnumSelectionActivity::optionLabel(uint8_t index) const {
     if (!label.empty()) return label;
   }
   return setting.getEnumOptionLabel(index);
+}
+
+ScreenMemory::HeapNeed EnumSelectionActivity::heapToEnter() const {
+  // A label past the string's own 15 bytes is a block beside it; most are shorter than twice that.
+  constexpr size_t LABEL_TEXT = 32;
+  const size_t count = optionCount();
+  return {count * (sizeof(std::string) + LABEL_TEXT + sizeof(fui::ListItem)),
+          count * std::max(sizeof(std::string), sizeof(fui::ListItem))};
 }
 
 void EnumSelectionActivity::onEnter() {

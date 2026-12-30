@@ -8,9 +8,10 @@
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "activities/ScreenMemory.h"
 
 // One byte, as SettingAction (and its forward declaration in UiListActivity.h): the Settings screen keeps a copy of
-// every row, so a row's size is paid about 200 times there. On the X3, 8 more bytes a row took 1.6 KB of its heap.
+// every row of the tab it shows, so a row's size is paid about 60 times there.
 enum class SettingType : uint8_t { TOGGLE, ENUM, ACTION, VALUE, STRING };
 
 // What a setting NEEDS from the hardware, so the list can ask "can this board
@@ -267,6 +268,15 @@ struct SettingInfo {
   // is why both screens that group their rows (SettingsActivity, MenuListActivity) call this and
   // not the two passes themselves.
   static void groupRows(std::vector<SettingInfo>& items, std::vector<SubmenuData>& submenuData);
+
+  // What a copy of `rows` takes from the heap.
+  static ScreenMemory::HeapNeed heapOfRows(const std::vector<SettingInfo>& rows) {
+    const size_t block = rows.size() * sizeof(SettingInfo);
+    size_t total = block;
+    // cppcheck-suppress useStlAlgorithm ; std::accumulate would say the same in more words
+    for (const SettingInfo& row : rows) total += row.enumValues.size() * sizeof(StrId);
+    return {total, block};
+  }
 
   SettingInfo& withObfuscated() {
     obfuscated = true;
@@ -582,38 +592,51 @@ struct SettingInfo {
   }
 };
 
+// Both passes work in the list itself. They used to fill a second one beside it, and under -fno-exceptions a block the
+// heap does not have is a restart: the X3 restarted here with 24 KB free, opening Settings.
 inline void SettingInfo::prepareSubmenus(std::vector<SettingInfo>& items,
                                          std::vector<SettingInfo::SubmenuData>& submenuData) {
-  if (items.empty()) return;
+  struct Opened {
+    StrId id;
+    size_t placeholderAt;  // where the row that opens it landed
+    size_t firstRow;       // its first row that came from this list
+  };
+  std::vector<Opened> opened;
 
-  std::vector<SettingInfo> preparedItems;
-  std::vector<SubmenuData> preparedSubmenus;
-  std::vector<size_t> placeholderAt;  // parallel to preparedSubmenus: where its row landed
-  preparedItems.reserve(items.size());
-
-  for (auto& item : items) {
-    if (item.submenu == StrId::STR_NONE_OPT) {
-      preparedItems.push_back(std::move(item));
+  size_t kept = 0;  // never past the row being read: a submenu's placeholder takes the place of its first row
+  for (size_t i = 0; i < items.size(); ++i) {
+    const StrId submenuId = items[i].submenu;
+    if (submenuId == StrId::STR_NONE_OPT) {
+      if (kept != i) items[kept] = std::move(items[i]);
+      ++kept;
       continue;
     }
 
-    const StrId submenuId = item.submenu;
-    auto it = std::find_if(preparedSubmenus.begin(), preparedSubmenus.end(),
+    auto it = std::find_if(submenuData.begin(), submenuData.end(),
                            [submenuId](const SubmenuData& d) { return d.id == submenuId; });
-    if (it == preparedSubmenus.end()) {
-      preparedItems.push_back(SettingInfo::SubmenuEntry(submenuId));
-      placeholderAt.push_back(preparedItems.size() - 1);
-      preparedSubmenus.push_back({submenuId, {}});
-      it = preparedSubmenus.end() - 1;
+    if (it == submenuData.end()) {
+      submenuData.push_back({submenuId, {}});
+      it = submenuData.end() - 1;
     }
-    item.submenu = StrId::STR_NONE_OPT;
-    it->items.push_back(std::move(item));
+    const bool first =
+        std::none_of(opened.begin(), opened.end(), [submenuId](const Opened& o) { return o.id == submenuId; });
+    if (first) {
+      opened.push_back({submenuId, kept, it->items.size()});
+      const auto rows = std::count_if(items.begin() + i, items.end(),
+                                      [submenuId](const SettingInfo& row) { return row.submenu == submenuId; });
+      it->items.reserve(it->items.size() + rows);
+    }
+    items[i].submenu = StrId::STR_NONE_OPT;
+    it->items.push_back(std::move(items[i]));
+    if (first) items[kept++] = SettingInfo::SubmenuEntry(submenuId);
   }
+  items.erase(items.begin() + kept, items.end());
 
-  items.swap(preparedItems);
-
-  for (size_t s = 0; s < preparedSubmenus.size(); ++s) {
-    auto& submenu = preparedSubmenus[s];
+  for (const Opened& submenu : opened) {
+    auto& rows = std::find_if(submenuData.begin(), submenuData.end(), [&submenu](const SubmenuData& d) {
+                   return d.id == submenu.id;
+                 })->items;
+    const auto firstRow = rows.begin() + submenu.firstRow;
 
     // The placeholder takes its first row's subcategory unless another row behind it names a
     // different one -- the shape of "Refresh", "Front light" or "Reader Font", where the heading
@@ -627,32 +650,22 @@ inline void SettingInfo::prepareSubmenus(std::vector<SettingInfo>& items,
     // that leads to all twenty gestures, and left the other three headings behind in the parent
     // tab with nothing under them once their rows had moved into the submenu. The grouping
     // describes the children, so it belongs to the submenu, not to the row that opens it.
-    const StrId first = submenu.items.empty() ? StrId::STR_NONE_OPT : submenu.items.front().subcategory;
-    const bool noneDisagree =
-        std::all_of(submenu.items.begin(), submenu.items.end(), [first](const SettingInfo& child) {
-          return child.subcategory == first || child.subcategory == StrId::STR_NONE_OPT;
-        });
-    items[placeholderAt[s]].subcategory = noneDisagree ? first : StrId::STR_NONE_OPT;
+    const StrId heading = firstRow->subcategory;
+    const bool noneDisagree = std::all_of(firstRow, rows.end(), [heading](const SettingInfo& child) {
+      return child.subcategory == heading || child.subcategory == StrId::STR_NONE_OPT;
+    });
+    items[submenu.placeholderAt].subcategory = noneDisagree ? heading : StrId::STR_NONE_OPT;
     // A heading the placeholder took describes it, so it is not repeated inside the submenu, under the submenu's own
     // title. Only these copies lose it: the web page reads the rows from forEachSetting().
     if (noneDisagree) {
-      for (auto& child : submenu.items) child.subcategory = StrId::STR_NONE_OPT;
+      std::for_each(firstRow, rows.end(), [](SettingInfo& child) { child.subcategory = StrId::STR_NONE_OPT; });
     }
 
-    auto it = std::find_if(submenuData.begin(), submenuData.end(),
-                           [&submenu](const SubmenuData& d) { return d.id == submenu.id; });
-    if (it == submenuData.end()) {
-      submenuData.push_back(std::move(submenu));
-      it = submenuData.end() - 1;
-    } else {
-      it->items.insert(it->items.end(), std::make_move_iterator(submenu.items.begin()),
-                       std::make_move_iterator(submenu.items.end()));
-    }
     // Carry the grouping INTO the submenu, which is the list the rows actually appear in.
     // SettingsSubmenuActivity has always known how to draw separator rows; nothing ever put any
     // in front of it. Re-running over a list that already has them is harmless: the pass tracks
     // an existing separator as the running heading rather than adding a second one.
-    insertSubcategorySeparators(it->items);
+    insertSubcategorySeparators(rows);
   }
 }
 
@@ -662,21 +675,24 @@ inline void SettingInfo::groupRows(std::vector<SettingInfo>& items, std::vector<
 }
 
 inline void SettingInfo::insertSubcategorySeparators(std::vector<SettingInfo>& items) {
-  if (items.empty()) return;
-  std::vector<SettingInfo> out;
-  out.reserve(items.size() + 4);
-  StrId lastSub = StrId::STR_NONE_OPT;
-  for (auto& item : items) {
-    if (item.isSeparator) {
-      lastSub = item.nameId;
-      out.push_back(std::move(item));
-      continue;
-    }
-    if (item.subcategory != StrId::STR_NONE_OPT && item.subcategory != lastSub) {
-      out.push_back(SettingInfo::Separator(item.subcategory));
-      lastSub = item.subcategory;
-    }
-    out.push_back(std::move(item));
+  // Whether `item` needs a heading put before it, `running` being the one the rows before it stand under.
+  const auto startsGroup = [](const SettingInfo& item, StrId& running) {
+    const StrId heading = item.isSeparator ? item.nameId : item.subcategory;
+    if (!item.isSeparator && (heading == StrId::STR_NONE_OPT || heading == running)) return false;
+    running = heading;
+    return !item.isSeparator;
+  };
+
+  StrId running = StrId::STR_NONE_OPT;
+  const auto headings =
+      std::count_if(items.begin(), items.end(), [&](const SettingInfo& item) { return startsGroup(item, running); });
+  if (headings == 0) return;
+  // To the size needed, not doubled as an insert would grow it.
+  items.reserve(items.size() + headings);
+  running = StrId::STR_NONE_OPT;
+  for (size_t i = 0; i < items.size(); ++i) {
+    if (!startsGroup(items[i], running)) continue;
+    items.insert(items.begin() + i, SettingInfo::Separator(running));
+    ++i;  // onto the row itself
   }
-  items.swap(out);
 }
