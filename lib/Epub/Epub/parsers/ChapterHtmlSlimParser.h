@@ -322,6 +322,11 @@ class ChapterHtmlSlimParser final : public Print {
   // The glyphs of the last line placed on this page reach down to here: under a tight line spacing below the line's
   // advance. A box opening under it starts its frame below them. 0 on a fresh page.
   int16_t lastGlyphBottom_ = 0;
+  // The page's columns in a vertical section (lineRoomFor, columnShift). 0 on a fresh page:
+  int16_t columnLead_ = 0;  // the blank before the characters of the column the page begins with; 0 where it does not
+  int16_t columnsEnd_ = 0;  // where the characters of its last column end
+  // From one body column to the next, without ruby: the section's last. 0 before the first.
+  int16_t columnPitch_ = 0;
   // The extra paragraph spacing (setting) under what was placed last, and where it ended: a box closing right there
   // keeps it out of its frame, which its top does not have either. Only what stands inside the box marks it: openBox
   // clears what the block above it left.
@@ -632,6 +637,25 @@ class ChapterHtmlSlimParser final : public Print {
   // Of the zones a block is laid out beside, once they are where the page has them: no line that starts too low for the
   // page is beside one. It goes over to the next page, where the float is not (emitPage), and is broken for that.
   void endFloatZonesWithThePage(BlockStyle& style, int lineHeight) const;
+  // The room a line needs on the page, and where the page ends for it. A row of a horizontal page takes its whole
+  // height down to textBottom(). The page's last column ends where its characters do: the gap to the next is blank, and
+  // so is the page's first `columnLead_`, which the page gives up when it needs it (columnShift). A page of 454 px
+  // held 11 columns of 27 px at 38 px, the 12th 2 px short of its gap (#1485).
+  struct LineRoom {
+    int height = 0;
+    int bottom = 0;
+  };
+  LineRoom lineRoomFor(const BlockStyle& style, int lineHeight, uint8_t maxSizePct, int band, bool hasImages) const;
+  // Where a column's characters begin and end across it, from the line's top.
+  struct ColumnCell {
+    int start = 0;
+    int end = 0;
+  };
+  ColumnCell columnCell(const BlockStyle& style, uint8_t maxSizePct, int band) const;
+  // How far left of the text area's right edge a vertical page's columns start (negative: right of it), so that what
+  // body columns leave of its width is half on each side, as a column's rest is (ParsedText's em grid). The same on
+  // every page of a section where the page's own content lets it.
+  int columnShift() const;
   bool previewEndsBefore(uint32_t offset) const;
   // A start tag while resume_: one of the open elements', or the first of the page's own.
   void resumeElement(const char* name);

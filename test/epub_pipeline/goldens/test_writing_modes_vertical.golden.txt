@@ -1,6 +1,6 @@
 BOOK title=Writing Modes lang=ja spine=3 toc=0 reliableToc=0 ppd=rtl
 SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=7 footnotes=0 turned=460
+ PAGE 0 elements=7 footnotes=0 turned=458
   LINE y=0 x=18 align=0 mult=1.000 hfid=0 words=4
    W x=2 s=0 z=100 t=１
    W x=24 s=0 z=100 t=第
@@ -106,7 +106,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0 vertical=1
    W x=84 s=0 z=100 t=落
    W x=100 s=0 z=100 t=。
 SPINE 1 href=OEBPS/ch2.xhtml pages=1 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=3 footnotes=0 turned=460
+ PAGE 0 elements=3 footnotes=0 turned=458
   LINE y=0 x=18 align=0 mult=1.000 hfid=0 words=4
    W x=2 s=0 z=100 t=１
    W x=24 s=0 z=100 t=第
@@ -128,7 +128,7 @@ SPINE 1 href=OEBPS/ch2.xhtml pages=1 truncated=0 cssFallback=0 vertical=1
    W x=88 s=0 z=100 t=四
    W x=104 s=0 z=100 t=章
 SPINE 2 href=OEBPS/ch3.xhtml pages=1 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=3 footnotes=0 turned=460
+ PAGE 0 elements=3 footnotes=0 turned=458
   LINE y=18 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=4 s=0 z=100 t=１
    W x=26 s=0 z=100 t=第
