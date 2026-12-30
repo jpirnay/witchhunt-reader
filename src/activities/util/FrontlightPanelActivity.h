@@ -53,8 +53,9 @@
 // moment as the light. A tap closes the drawer, so the screen under it is drawn again in the new polarity. The last
 // row's actions (sleep, turn the page, Touch Lock, a clean refresh) close it too and go to the ActivityManager as its
 // result, because all of them are about the screen below: sleep saves the frame on the panel, which must not hold the
-// drawer. Where the two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which
-// the host test lays out on every lit board.
+// drawer. Auto-Rotate among them is a switch and leaves the drawer open; the reader turns once it is closed. Where the
+// two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which the host test lays
+// out on every lit board.
 //
 // Gated on CP_TOUCH_UI: nothing opens this without a digitiser, and this fork compiles the whole
 // app-side touch layer out of a board that cannot have one.
@@ -72,6 +73,9 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   // not persist a mirror that never reflected user intent in the first place.
   bool lightOnChanged = false;
   const bool canRotate;
+  // Auto-Rotate differs from what it was at onEnter(): saved with the levels in onExit(). The setting itself changes at
+  // the tap, because the motion sensor follows it (HalTiltSensor::update()).
+  bool autoRotateChanged = false;
   // False until no brightness key is down, so a key held from before the drawer opened does not step it (loop()).
   bool stepKeysReleased = false;
   // Sheet height and layout metrics for the pass being built. Set in render() before renderUi(), because the sheet
@@ -99,6 +103,7 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   void adjustBrightness(int delta);
   void adjustWarmth(int delta);
   void toggleLight();
+  void toggleAutoRotate();
   void close();
 
  public:

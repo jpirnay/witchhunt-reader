@@ -67,6 +67,7 @@ struct Board {
   // Lyra's topPadding + headerHeight (forPanel() caps it on the compact panel; UiFontLadder::applyTo grows it by the
   // title and small growth on the Large step).
   int16_t headerBand;
+  bool motion = false;  // HalCapabilities::hasTiltSensor()
 };
 
 constexpr Board BOARDS[] = {
@@ -78,6 +79,9 @@ constexpr Board BOARDS[] = {
     {"Murphy sideways", 416, 240, true, false, 17, 20, 25, 5 + 52},
     {"Murphy sideways Large", 416, 240, true, false, 23, 25, 30, 5 + 52 + 11},
     {"X4 Pro sideways", 800, 480, false, true, 23, 25, 30, 5 + 84},
+    {"Picco", 480, 800, false, true, 23, 25, 30, 5 + 84, true},
+    {"Picco Large", 480, 800, false, true, 25, 30, 35, 5 + 84 + 7, true},
+    {"Picco sideways", 800, 480, false, true, 23, 25, 30, 5 + 84, true},
     {"T5S3", 540, 960, false, false, 23, 25, 30, 5 + 84},
     {"T5S3 Large", 540, 960, false, false, 25, 30, 35, 5 + 84 + 7},
 };
@@ -110,6 +114,7 @@ ld::Model modelFor(const Board& board) {
   ld::Model model;
   model.hasWarmth = board.warmth;
   model.canRotate = true;
+  model.canAutoRotate = board.motion;
   model.brightnessLabel = "Brightness";
   model.warmthLabel = "Warmth";
   return model;
@@ -274,10 +279,12 @@ TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
       SCOPED_TRACE(std::string(board.name) + (canRotate ? " in a book" : " elsewhere"));
       ld::Model model = modelFor(board);
       model.canRotate = canRotate;
+      model.canAutoRotate = canRotate && board.motion;
       const Laid laid = layOut(board, model);
       const auto tiles = hitsFor(laid, ld::ACTION_TILE);
       std::vector<ld::Tile> want{ld::Tile::Sleep};
       if (canRotate) want.push_back(ld::Tile::Rotate);
+      if (canRotate && board.motion) want.push_back(ld::Tile::AutoRotate);
       want.push_back(ld::Tile::TouchLock);
       want.push_back(ld::Tile::Refresh);
       ASSERT_EQ(tiles.size(), want.size());
@@ -299,18 +306,22 @@ TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
   }
 }
 
-TEST(LightDrawerLayout, OfTheTilesOnlyTheLockIsBlackAndOnlyWhileItIsOn) {
+TEST(LightDrawerLayout, ATileIsBlackOnlyWhileWhatItSwitchesIsOn) {
   for (const Board& board : BOARDS) {
     for (const bool locked : {false, true}) {
-      SCOPED_TRACE(std::string(board.name) + (locked ? " locked" : ""));
-      ld::Model model = modelFor(board);
-      model.touchLocked = locked;
-      const Laid laid = layOut(board, model);
-      for (const auto& tile : hitsFor(laid, ld::ACTION_TILE)) {
-        const bool isBlack = std::any_of(laid.black.begin(), laid.black.end(), [&](const fui::Rect& rect) {
-          return rect.x == tile.rect.x && rect.y == tile.rect.y && rect.width == tile.rect.width;
-        });
-        EXPECT_EQ(isBlack, locked && static_cast<ld::Tile>(tile.value) == ld::Tile::TouchLock);
+      for (const bool autoRotate : {false, true}) {
+        SCOPED_TRACE(std::string(board.name) + (locked ? " locked" : "") + (autoRotate ? " auto-rotating" : ""));
+        ld::Model model = modelFor(board);
+        model.touchLocked = locked;
+        model.autoRotate = autoRotate;
+        const Laid laid = layOut(board, model);
+        for (const auto& tile : hitsFor(laid, ld::ACTION_TILE)) {
+          const bool isBlack = std::any_of(laid.black.begin(), laid.black.end(), [&](const fui::Rect& rect) {
+            return rect.x == tile.rect.x && rect.y == tile.rect.y && rect.width == tile.rect.width;
+          });
+          const auto what = static_cast<ld::Tile>(tile.value);
+          EXPECT_EQ(isBlack, (locked && what == ld::Tile::TouchLock) || (autoRotate && what == ld::Tile::AutoRotate));
+        }
       }
     }
   }

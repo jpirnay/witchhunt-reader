@@ -75,7 +75,7 @@ The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **D
 ### Orientation
 
 - **Reading Orientation**: Screen orientation for reading — "Portrait" (default), "Landscape CW", "Inverted", "Landscape CCW".
-- **Auto-Rotate** *(X3, X4 Classic and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way, or until it has slept. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab. "OFF" (default) / "ON".
+- **Auto-Rotate** *(X3, X4 Classic and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way, or until it has slept. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab and, on the BOOX Picco, in the light panel. "OFF" (default) / "ON".
 
 ### Fonts & Font Manager
 

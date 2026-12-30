@@ -22,8 +22,9 @@
 //  - without one, the brightness row gives its whole width to its bar, and the two switches stand under it.
 //
 // The last row acts on the screen below the drawer, which closes for it: sleep, turn the page (over a book whose page
-// can be turned), Touch Lock (black while it is on), and a clean refresh. Without a warmth channel it shares
-// its line with the two switches where the line is wide enough for all of them.
+// can be turned), Touch Lock (black while it is on), and a clean refresh. Beside the turn, on a board that feels how it
+// is held, Auto-Rotate: a switch like the two above, black while on, and the drawer stays open for it. Without a warmth
+// channel the row shares its line with the two switches where the line is wide enough for all of them.
 //
 // The look of the bars and plates follows the frontlight panel of Kaft, a CrossPoint fork by Tim Van Damme
 // (github.com/maxvoltar/kaft-crosspoint, src/components/themes/kaft/KaftControlCenter.cpp, MIT): the name and value on
@@ -43,8 +44,8 @@ constexpr fui::ActionId ACTION_DARK_MODE = 7;
 constexpr fui::ActionId ACTION_TILE = 8;  // the value is the Tile
 
 // The last row, left to right. One action for all of them: UiAppHost::UiApp keeps eight handlers a screen.
-enum class Tile : uint8_t { Sleep, Rotate, TouchLock, Refresh };
-constexpr int MAX_TILES = 4;
+enum class Tile : uint8_t { Sleep, Rotate, AutoRotate, TouchLock, Refresh };
+constexpr int MAX_TILES = 5;
 
 // What the drawer shows. The labels are the caller's, already translated.
 struct Model {
@@ -54,6 +55,9 @@ struct Model {
   bool dark = false;
   bool hasWarmth = false;
   bool canRotate = false;  // the screen below shows a page that turns (Activity::canRotatePage)
+  // Auto-Rotate is offered: that page follows the way the device is held (HalCapabilities::hasTiltSensor()).
+  bool canAutoRotate = false;
+  bool autoRotate = false;
   bool touchLocked = false;
   const char* brightnessLabel = nullptr;
   const char* warmthLabel = nullptr;
@@ -138,7 +142,9 @@ inline int16_t rowHeight(const fui::DrawTarget& target, const fui::ThemeTokens& 
 
 // The plates under the bars: the two switches where no warmth row takes them, and the tiles.
 inline int switchPlates(const Model& model) { return model.hasWarmth ? 0 : 2; }
-inline int tilePlates(const Model& model) { return model.canRotate ? MAX_TILES : MAX_TILES - 1; }
+inline int tilePlates(const Model& model) {
+  return MAX_TILES - (model.canRotate ? 0 : 1) - (model.canAutoRotate ? 0 : 1);
+}
 
 inline int16_t plateWidth(const fui::ThemeTokens& theme, const Metrics& metrics, const int count) {
   return static_cast<int16_t>((metrics.contentWidth - (count - 1) * theme.spaceMd) / count);
@@ -212,15 +218,17 @@ struct Plate {
   bool on = false;
 };
 
-inline Plate tilePlate(const Tile tile) {
-  const auto plate = [tile](const freeink::Icon& icon) {
-    return Plate{fui::bitmapFromIcon(icon), ACTION_TILE, static_cast<int16_t>(tile)};
+inline Plate tilePlate(const Tile tile, const bool on = false) {
+  const auto plate = [tile, on](const freeink::Icon& icon) {
+    return Plate{fui::bitmapFromIcon(icon), ACTION_TILE, static_cast<int16_t>(tile), on};
   };
   switch (tile) {
     case Tile::Sleep:
       return plate(icon_sleep_32);
     case Tile::Rotate:
       return plate(icon_rotate_page_32);
+    case Tile::AutoRotate:
+      return plate(icon_auto_rotate_32);
     case Tile::TouchLock:
       return plate(icon_touch_lock_32);
     case Tile::Refresh:
@@ -359,8 +367,8 @@ template <typename ScreenT>
   }
   plates[count++] = tilePlate(Tile::Sleep);
   if (model.canRotate) plates[count++] = tilePlate(Tile::Rotate);
-  plates[count] = tilePlate(Tile::TouchLock);
-  plates[count++].on = model.touchLocked;
+  if (model.canAutoRotate) plates[count++] = tilePlate(Tile::AutoRotate, model.autoRotate);
+  plates[count++] = tilePlate(Tile::TouchLock, model.touchLocked);
   plates[count++] = tilePlate(Tile::Refresh);
   buildPlates(screen, metrics, plates, count);
   return filled;

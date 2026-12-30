@@ -111,7 +111,7 @@ Every gesture above is the default and can be amended individually under **Setti
 
 | Swipe zones | Reading light drawer (swipe down from top edge) |
 | --- | --- |
-| <img src="images/touch/swipe-zones.svg" width="300" height="329" alt="Reading page swipe zones diagram."> | <img src="images/touch/light-panel.png" width="220" height="366" alt="The Reading light drawer pulled down over Moby-Dick on a BOOX Picco showing the Brightness and Warmth bars, the light and Dark Mode switches, and buttons for sleep, page rotation, Touch Lock and a full refresh."> |
+| <img src="images/touch/swipe-zones.svg" width="300" height="329" alt="Reading page swipe zones diagram."> | <img src="images/touch/light-panel.png" width="220" height="366" alt="The Reading light drawer pulled down over Moby-Dick on a BOOX Picco showing the Brightness and Warmth bars, the light and Dark Mode switches, and buttons for sleep, page rotation, Auto-Rotate, Touch Lock and a full refresh."> |
 
 ### Two fingers
 

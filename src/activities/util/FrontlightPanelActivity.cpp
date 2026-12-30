@@ -3,6 +3,7 @@
 #if CP_TOUCH_UI
 
 #include <GfxRenderer.h>
+#include <HalCapabilities.h>
 #include <HalFrontlight.h>
 #include <I18n.h>
 
@@ -55,6 +56,7 @@ void FrontlightPanelActivity::onEnter() {
   warmth = Frontlight.warmth();
   lightOn = Frontlight.isOn();
   lightOnChanged = false;
+  autoRotateChanged = false;
   stepKeysReleased = false;
 
   resetUi();
@@ -79,7 +81,7 @@ void FrontlightPanelActivity::onExit() {
   // One write for the whole visit either way: a drag names a new level on every routed frame, and
   // SPIFFS sectors have a finite erase budget.
   const bool changed = SETTINGS.frontlightBrightness != brightness || SETTINGS.frontlightWarmth != warmth ||
-                       (lightOnChanged && SETTINGS.frontlightOn != (lightOn ? 1 : 0));
+                       (lightOnChanged && SETTINGS.frontlightOn != (lightOn ? 1 : 0)) || autoRotateChanged;
   if (changed) {
     SETTINGS.frontlightBrightness = brightness;
     SETTINGS.frontlightWarmth = warmth;
@@ -134,6 +136,7 @@ void FrontlightPanelActivity::onDarkModeEvent(const fui::ActionEvent&, void* use
 }
 
 void FrontlightPanelActivity::onTileEvent(const fui::ActionEvent& event, void* user) {
+  auto* self = static_cast<FrontlightPanelActivity*>(user);
   LightDrawerResult result;
   switch (static_cast<Tile>(event.value)) {
     case Tile::Sleep:
@@ -142,6 +145,9 @@ void FrontlightPanelActivity::onTileEvent(const fui::ActionEvent& event, void* u
     case Tile::Rotate:
       result.action = LightDrawerResult::Action::RotatePage;
       break;
+    case Tile::AutoRotate:
+      self->toggleAutoRotate();
+      return;
     case Tile::TouchLock:
       result.action = LightDrawerResult::Action::TouchLock;
       break;
@@ -149,7 +155,6 @@ void FrontlightPanelActivity::onTileEvent(const fui::ActionEvent& event, void* u
       result.action = LightDrawerResult::Action::Refresh;
       break;
   }
-  auto* self = static_cast<FrontlightPanelActivity*>(user);
   self->setResult(result);
   self->close();
 }
@@ -181,6 +186,14 @@ void FrontlightPanelActivity::toggleLight() {
   lightOn = !lightOn;
   lightOnChanged = true;
   Frontlight.setOn(lightOn);
+  requestUpdate();
+}
+
+// The drawer stays open, so that the button is seen to turn black or gray. A pose that settles meanwhile waits in the
+// HAL for the reader, which turns to it once the drawer is closed.
+void FrontlightPanelActivity::toggleAutoRotate() {
+  SETTINGS.autoRotate = SETTINGS.autoRotate ? 0 : 1;
+  autoRotateChanged = !autoRotateChanged;
   requestUpdate();
 }
 
@@ -253,6 +266,8 @@ LightDrawerLayout::Model FrontlightPanelActivity::layoutModel() const {
   model.dark = DarkModeNow::isDark();
   model.hasWarmth = Frontlight.hasColorTemperature();
   model.canRotate = canRotate;
+  model.canAutoRotate = canRotate && HalCapabilities::hasTiltSensor();
+  model.autoRotate = SETTINGS.autoRotate != 0;
   model.touchLocked = SETTINGS.touchLock != 0;
   model.brightnessLabel = tr(STR_LIGHT_BRIGHTNESS);
   model.warmthLabel = tr(STR_LIGHT_WARMTH);
