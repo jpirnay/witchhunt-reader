@@ -107,13 +107,15 @@ PackOffer::Offer due(const bool chosen) {
       offer.language[len] = '\0';
     }
   }
+  // A language picked again asks the whole question again: No to it declined every pack in it.
+  const bool again = chosen && offer.language[0] != '\0';
   for (const auto& pack : kPacks) {
     if (!ui || std::strcmp(ui, pack.uiCode) != 0) continue;
-    if (pack.hyphenation && SETTINGS.hyphenationEnabled && HyphenationPacks::offerDue(pack.hyphenation)) {
+    if (pack.hyphenation && SETTINGS.hyphenationEnabled && HyphenationPacks::offerDue(pack.hyphenation, again)) {
       snprintf(offer.hyphenation, sizeof(offer.hyphenation), "%s", pack.hyphenation);
     }
     // An interface pack's offer is declined under the interface language's code, upper case: "ZH".
-    if (pack.interfaceFamily && !HyphenationPacks::declined(pack.uiCode) &&
+    if (pack.interfaceFamily && (again || !HyphenationPacks::declined(pack.uiCode)) &&
         !interfacePackOnCard(pack.interfaceFamily)) {
       snprintf(offer.interfacePack, sizeof(offer.interfacePack), "%s", pack.interfaceFamily);
       snprintf(offer.interfaceLanguage, sizeof(offer.interfaceLanguage), "%s", pack.uiCode);

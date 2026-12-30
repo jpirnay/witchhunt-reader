@@ -23,8 +23,8 @@ namespace UiLanguagePacks {
 
 // The offer for the interface language: each pack it needs that is not on the card and whose offer was not declined.
 // A hyphenation pack only with hyphenation on. `chosen`: the reader just picked the language, so its own pack is
-// offered even when an earlier offer of it was declined -- they cannot read the language without it -- and the reading
-// font even when a book's offer of it was.
+// offered even when an earlier offer of it was declined -- they cannot read the language without it -- and with it
+// whatever else of the language is missing. The reading font also where only a book's offer of it was declined.
 PackOffer::Offer due(bool chosen = false);
 
 // due(), once per start and interface language: what Home asks.
