@@ -110,6 +110,9 @@ class FontSelectionActivity final : public UiListActivity {
   // out. Without it every repaint of an uncached preview would rewrite the file.
   // It doubles as the warm-up's "current item is not on screen yet" gate.
   bool previewNeedsStore = false;
+  // The card was asked for the strip when the font was loaded. False for the chosen font at the opening, where the
+  // rectangle is not known yet.
+  bool stripLookedFor = false;
 
   // Warm-up. Families whose strip is not on the card yet, rendered one per tick on
   // entry with a count on screen. The work is the same either way; doing it up

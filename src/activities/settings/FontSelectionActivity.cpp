@@ -139,7 +139,8 @@ int FontSelectionActivity::prepareSdPreview(const SdCardFontFamilyInfo& family) 
   previewSourceBytes = file->fileBytes;
 
   FontPreviewCache::Key key;
-  if (previewKey(key) && FontPreviewCache::available(key)) {
+  stripLookedFor = previewKey(key);
+  if (stripLookedFor && FontPreviewCache::available(key)) {
     // The pixels are on the card, so nothing has to be resident to draw them.
     // Dropping the font here is what keeps browsing flat on the heap.
     dropPreviewFont();
@@ -277,7 +278,11 @@ void FontSelectionActivity::handlePreviewStrip() {
 
   if (previewNeedsStore) {
     previewNeedsStore = false;
-    FontPreviewCache::store(renderer, key, previewX, previewY);
+    // The chosen font is loaded before the first layout gives the rectangle, so its strip may be on the card already.
+    // Writing it anew at each opening held the list back for 1.8 to 3.1 s on the X3 (2026-12-30).
+    if (stripLookedFor || !FontPreviewCache::available(key)) {
+      FontPreviewCache::store(renderer, key, previewX, previewY);
+    }
   }
 }
 
