@@ -26,9 +26,10 @@ bool CrossPointSettings::saveToFile() const { return true; }
 bool SdCardFontRegistry::discover() { return false; }
 void SdCardFontRegistry::readNames() const {}
 int SdCardFontRegistry::nameIndex(const char*) const { return -1; }
-HalStorage::Found SdCardFontRegistry::findOnCard(const char*, SdCardFontFamilyInfo&) const {
-  return HalStorage::Found::No;
-}
+namespace {
+HalStorage::Found registryFinds = HalStorage::Found::No;
+}  // namespace
+HalStorage::Found SdCardFontRegistry::findOnCard(const char*, SdCardFontFamilyInfo&) const { return registryFinds; }
 // CjkUiPack.cpp opens a pack with these; here it is only asked whether one is there.
 SdCardFont::~SdCardFont() = default;
 bool SdCardFont::load(const char*) { return false; }
@@ -178,6 +179,58 @@ TEST_F(FontInstallerTest, AFontsFileAtAnotherSizeIsAnUpdate) {
   FontCatalog catalog;
   build(catalog, "Alpha", Kind::Font, {{"Alpha/Alpha_10.cpfont", 4001, crcOf(onCard), true}});
   EXPECT_TRUE(FontInstaller::hasUpdate(catalog, 0));
+}
+
+// How the Font Manager's list, Check for updates and the web's list mark a family.
+TEST_F(FontInstallerTest, AFamilyIsMarkedAsTheCardHoldsIt) {
+  SdCardFontRegistry registry;
+  const FontInstaller installer(registry);
+  FontCatalog family;
+  build(family, "Alpha", Kind::Font, {{"Alpha/Alpha_10.cpfont", 100, 1, true}});
+  family.setInstalled(0, true);
+  family.setHasUpdate(0, true);
+  installer.markOnCard(family, 0);  // not on the card, whatever it was marked before
+  EXPECT_FALSE(family.installed(0));
+  EXPECT_FALSE(family.hasUpdate(0));
+
+  Storage.putFolder("/.crosspoint/fonts/Alpha");
+  Storage.put("/.crosspoint/fonts/Alpha/Alpha_10.cpfont", bytesOf(100, 1));
+  installer.markOnCard(family, 0);
+  EXPECT_TRUE(family.installed(0));
+  EXPECT_FALSE(family.hasUpdate(0));
+
+  Storage.put("/.crosspoint/fonts/Alpha/Alpha_10.cpfont", bytesOf(99, 1));
+  installer.markOnCard(family, 0);
+  EXPECT_TRUE(family.installed(0));
+  EXPECT_TRUE(family.hasUpdate(0));
+}
+
+// Only an outline family that the registry surely does not read as one: not after a card error, which says nothing.
+TEST_F(FontInstallerTest, OnlyAnOutlineFamilyTheRegistryRefusesIsNotListed) {
+  SdCardFontRegistry registry;
+  const FontInstaller installer(registry);
+  FontCatalog cpfont;
+  build(cpfont, "Alpha", Kind::Font, {{"Alpha/Alpha_10.cpfont", 100, 1, true}});
+  FontCatalog outline;
+  {
+    const auto feedOutline = [](FontCatalog::Builder& builder) {
+      builder.beginFamily();
+      builder.outline(true);
+      builder.keepFamily("Huge", 4);
+    };
+    FontCatalog::Builder counter;
+    feedOutline(counter);
+    ASSERT_TRUE(outline.allocate(counter.size()));
+    FontCatalog::Builder filler(outline);
+    feedOutline(filler);
+  }
+  EXPECT_FALSE(installer.installedButNotListed(cpfont, 0));
+  EXPECT_TRUE(installer.installedButNotListed(outline, 0));
+  registryFinds = HalStorage::Found::Yes;
+  EXPECT_FALSE(installer.installedButNotListed(outline, 0));
+  registryFinds = HalStorage::Found::Unknown;
+  EXPECT_FALSE(installer.installedButNotListed(outline, 0));
+  registryFinds = HalStorage::Found::No;
 }
 
 // The pieces the CRC is read in change nothing of what it is: the result the 128-byte reads gave, at every size around

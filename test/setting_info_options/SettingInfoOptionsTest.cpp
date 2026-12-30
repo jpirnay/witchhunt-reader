@@ -59,10 +59,10 @@ TEST(SettingInfoDynamicOptions, HasNoFlashLabel) {
   EXPECT_EQ(nullptr, makeRow(options).getEnumOptionFlashLabel(0));
 }
 
-TEST(SettingInfoDynamicOptions, WinsOverLabelsFilledInAtBuildTime) {
+TEST(SettingInfoDynamicOptions, WinsOverOptionsFilledInAtBuildTime) {
   Options options;
   SettingInfo row = makeRow(options);
-  row.enumLabels = {"stale"};
+  row.enumValues = {StrId::STR_STATE_OFF};
   EXPECT_EQ(3, int{row.getEnumOptionCount()});
   EXPECT_EQ("opt0/3", row.getEnumOptionLabel(0));
 }

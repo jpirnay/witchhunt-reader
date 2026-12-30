@@ -92,7 +92,7 @@ inline bool headOk(const FileKind kind, const uint8_t* head, const size_t len) {
   return false;
 }
 
-// Room beyond the files themselves: the manifest and the font list's stash, written beside them, and the card's
+// Room beyond the files themselves: the manifest and the font list, written beside them, and the card's
 // cluster slack on a family's files.
 constexpr uint64_t kSpaceMarginBytes = 1024 * 1024;
 
@@ -120,7 +120,7 @@ inline bool downloadAllTakes(const FontCatalog& catalog, const size_t family) {
 }
 
 // "Update all" on the device: an installed family with an update. With `packsOnly`, the language and hyphenation packs
-// among them alone, which Check for updates counts (packUpdates()) and has the Font Manager update.
+// among them alone, which Check for updates counts and has the Font Manager update.
 inline bool updateAllTakes(const FontCatalog& catalog, const size_t family, const bool packsOnly) {
   return catalog.installed(family) && catalog.hasUpdate(family) && (!packsOnly || catalog.pack(family));
 }
@@ -140,13 +140,29 @@ inline bool webAllTakes(const FontCatalog& catalog, const size_t family, const b
   return downloadAllTakes(catalog, family) || catalog.hasUpdate(family);
 }
 
-// The packs updateAllTakes() takes with `packsOnly`: how many updates Check for updates offers.
-inline size_t packUpdates(const FontCatalog& catalog) {
-  size_t count = 0;
-  for (size_t family = 0; family < catalog.count(); ++family) {
-    if (updateAllTakes(catalog, family, /*packsOnly=*/true)) ++count;
+// What the Font Manager's two action rows offer: "Download all" and "Update all", the families each takes and their
+// bytes. Counted as the list goes to the card, and kept up a family at a time: remove() it with the flags it was
+// counted with, add() it with its new ones.
+struct ListTotals {
+  size_t downloads = 0;
+  size_t downloadBytes = 0;
+  size_t updates = 0;
+  size_t updateBytes = 0;
+
+  void add(const FontCatalog& one) { count(one, true); }
+  void remove(const FontCatalog& one) { count(one, false); }
+
+ private:
+  void count(const FontCatalog& one, const bool in) {
+    const auto change = [in](size_t& total, const size_t by) { total = in ? total + by : total - by; };
+    if (downloadAllTakes(one, 0)) {
+      change(downloads, 1);
+      change(downloadBytes, one.totalSize(0));
+    } else if (updateAllTakes(one, 0, /*packsOnly=*/false)) {
+      change(updates, 1);
+      change(updateBytes, one.totalSize(0));
+    }
   }
-  return count;
-}
+};
 
 }  // namespace FontDownloadRules

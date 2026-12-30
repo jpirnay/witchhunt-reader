@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <vector>
 
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
@@ -23,11 +22,10 @@
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/HostedFonts.h"
 #include "network/HttpDownloader.h"
 #include "network/WifiSessionEnd.h"
 #include "util/ByteSize.h"
-#include "util/FontDownloadRules.h"
-#include "util/FontManifestReader.h"
 
 namespace fui = freeink::ui;
 
@@ -36,7 +34,8 @@ FontDownloadActivity::FontDownloadActivity(GfxRenderer& renderer, MappedInputMan
     : UiListActivity("FontDownload", renderer, mappedInput),
       wanted_(wanted),
       returnTo_(returnTo),
-      fontInstaller_(sdFontSystem.registry()) {}
+      fontInstaller_(sdFontSystem.registry()),
+      catalog_(hosted_fonts::kCatalogPath) {}
 
 // --- Lifecycle ---
 
@@ -98,6 +97,8 @@ void FontDownloadActivity::leave() {
 void FontDownloadActivity::onExit() {
   // Routing closes first (UiListActivity::onExit()); a restart below never returns.
   UiListActivity::onExit();
+  // Before the restart below, which runs no destructor.
+  catalog_.remove();
 
   // The session ends here whether or not the radio is still up: a deep error path may have turned it off after the
   // TLS work. The C3s always restart, which also gives back the screens below that releaseMemoryForDownload() dropped;
@@ -145,13 +146,26 @@ void FontDownloadActivity::onWifiSelectionComplete(const bool success) {
 
   {
     RenderLock lock(*this);
-    refreshRowTotals();
     previousActionCount_ = actionCount();
     state_ = FAMILY_LIST;
   }
   requestUpdate();
   downloadWanted();
 }
+
+namespace {
+
+// What an offer asks for: a family by its name, or a pack by its file's.
+struct Named {
+  const char* name;
+  bool pack;
+  static bool matches(const void* ctx, const FontCatalog& one) {
+    const Named& wanted = *static_cast<const Named*>(ctx);
+    return strcmp(wanted.pack ? one.fileLocalName(0, 0) : one.name(0), wanted.name) == 0 && one.pack(0) == wanted.pack;
+  }
+};
+
+}  // namespace
 
 void FontDownloadActivity::downloadWanted() {
   const Wanted wanted = wanted_;
@@ -170,199 +184,155 @@ void FontDownloadActivity::downloadWanted() {
   for (const char* name : {static_cast<const char*>(language), static_cast<const char*>(wanted.family),
                            static_cast<const char*>(hyphenation)}) {
     if (name[0] == '\0') continue;
-    const bool pack = name != wanted.family;
-    size_t i = 0;
-    while (i < families_.count() &&
-           !(pack ? families_.pack(i) && families_.fileCount(i) > 0 && strcmp(families_.fileLocalName(i, 0), name) == 0
-                  : strcmp(families_.name(i), name) == 0)) {
-      ++i;
+    const Named named{name, name != wanted.family};
+    size_t index = 0;
+    FontCatalog family;
+    const auto status = catalog_.find(index, family, &Named::matches, &named);
+    if (status != FontCatalogFile::ReadStatus::Ok) {
+      showError(PendingFontAction::None, messageFor(status));
+      requestUpdate();
+      return;
     }
-    if (i == families_.count()) {
+    if (index == catalog_.count()) {
       LOG_ERR("FONT", "The font list holds no %s", name);
       return;
     }
-    if (!downloadRow(i)) return;  // failed or cancelled: the rest waits for the list
+    if (!downloadRow(index, family)) return;  // failed or cancelled: the rest waits for the list
   }
 }
 
-bool FontDownloadActivity::downloadRow(const size_t i) {
-  activeNav().requestSelection(actionCount() + static_cast<int>(i));
-  if (families_.installed(i)) return true;
-  downloadFamily(static_cast<int>(i));
+bool FontDownloadActivity::downloadRow(const size_t index, FontCatalog& family) {
+  activeNav().requestSelection(actionCount() + static_cast<int>(index));
+  if (family.installed(0)) return true;
+  downloadFamily(index, family);
   requestUpdateAndWait();
   return state_ == COMPLETE;
 }
 
-// --- Manifest fetching ---
+// --- The list on the card ---
 
-bool FontDownloadActivity::loadCatalog(const FontInstaller& installer, FontCatalog& out, std::string& baseUrl,
-                                       StrId& error) {
-  static constexpr const char* MANIFEST_TMP = "/fonts_manifest.tmp";
-  out.clear();
-
-  // Standalone manifest fetch: closes the TLS connection before the manifest
-  // is read, so the reader has full heap headroom. The Session is opened later
-  // for the per-file download loop, after the font list has been stashed to
-  // the card.
-  // Verified, here and for the files: the manifest's checksums are what protects them.
-  auto result = HttpDownloader::downloadToFile(FONT_MANIFEST_URL, MANIFEST_TMP, nullptr, "", "",
-                                               HttpDownloader::TlsPolicy::Verified);
-  if (result != HttpDownloader::OK) {
-    LOG_ERR("FONT", "Failed to fetch manifest from %s", FONT_MANIFEST_URL);
-    error = StrId::STR_DOWNLOAD_FAILED;
-    Storage.remove(MANIFEST_TMP);
-    return false;
-  }
-
-  FsFile manifestFile;
-  if (!Storage.openFileForRead("FONT", MANIFEST_TMP, manifestFile)) {
-    LOG_ERR("FONT", "Failed to open temp manifest");
-    Storage.remove(MANIFEST_TMP);
-    error = StrId::STR_SD_CARD_ERROR;
-    return false;
-  }
-
-  // Streamed off the card a block at a time: a whole-document parse of the
-  // 24 KB manifest ran the X3 out of heap and aborted. styles[] in the JSON
-  // is skipped -- see families_.
-  FontManifestReader reader("FONT", FontInstaller::isValidFamilyName, FontInstaller::isValidFontFileName,
-                            /*takesPacks=*/true);
-  const FontManifestStatus status = reader.read(manifestFile, out, baseUrl);
-  manifestFile.close();
-  Storage.remove(MANIFEST_TMP);
-
-  if (status == FontManifestStatus::Invalid) {
-    LOG_ERR("FONT", "Manifest parse error: %s", reader.failure());
-    error = StrId::STR_SERVER_ERROR;
-    return false;
-  }
-  if (status == FontManifestStatus::UnsupportedVersion) {
-    LOG_ERR("FONT", "Unsupported manifest version: %d", reader.version());
-    error = StrId::STR_SERVER_ERROR;
-    return false;
-  }
-  if (status == FontManifestStatus::OutOfMemory) {
-    LOG_ERR("FONT", "Manifest parse error: %s", reader.failure());
-    error = StrId::STR_DICT_LOW_MEMORY;
-    return false;
-  }
-
-  for (size_t i = 0; i < out.count(); i++) {
-    const char* familyName = out.name(i);
-    out.setInstalled(i, installer.isOnCard(out, i));
-
-    if (out.installed(i)) {
-      out.setHasUpdate(i, FontInstaller::hasUpdate(out, i));
-    } else {
+bool FontDownloadActivity::fetchAndParseManifest() {
+  // Each family goes to the card as it is read, marked as the card holds it: installed, with an update
+  // (FontInstaller::hasUpdate), or with an interrupted download to resume.
+  struct Loading {
+    const FontInstaller& installer;
+    FontCatalogFile& catalog;
+    FontDownloadRules::ListTotals totals;
+  } loading{fontInstaller_, catalog_, {}};
+  FontManifestReader::FamilyVisitor visitor;
+  visitor.ctx = &loading;
+  visitor.checked = [](void* ctx, const size_t largestBlock) {
+    static_cast<Loading*>(ctx)->catalog.begin(largestBlock);
+  };
+  visitor.family = [](void* ctx, FontCatalog& one) {
+    Loading& loading = *static_cast<Loading*>(ctx);
+    loading.installer.markOnCard(one, 0);
+    if (!one.installed(0)) {
       // Surface leftover staging from a previously interrupted download so the
       // UI can offer "Resume" instead of restarting from scratch.
       char stagingDir[128];
-      FontInstaller::buildStagingDirPath(familyName, stagingDir, sizeof(stagingDir));
-      out.setHasResumableDownload(i, Storage.exists(stagingDir));
+      FontInstaller::buildStagingDirPath(one.name(0), stagingDir, sizeof(stagingDir));
+      one.setHasResumableDownload(0, Storage.exists(stagingDir));
     }
-  }
-  return true;
-}
+    loading.catalog.add(one);
+    loading.totals.add(one);
+  };
 
-bool FontDownloadActivity::fetchAndParseManifest() {
-  // Read aside and swapped in under the lock below: the render task reads families_.
-  FontCatalog parsed;
   StrId error = StrId::STR_SERVER_ERROR;
-  if (!loadCatalog(fontInstaller_, parsed, baseUrl_, error)) {
-    errorMessage_ = I18N.get(error);
-    return false;
+  switch (hosted_fonts::forEachFamily("FONT", visitor, baseUrl_)) {
+    case hosted_fonts::Result::Ok:
+      if (catalog_.finish()) {
+        RenderLock lock(*this);
+        totals_ = loading.totals;
+        rows_.forget();
+        formatActionRows();
+        return true;
+      }
+      error = StrId::STR_SD_CARD_ERROR;
+      break;
+    case hosted_fonts::Result::NotDownloaded:
+      error = StrId::STR_DOWNLOAD_FAILED;
+      break;
+    case hosted_fonts::Result::CardError:
+      error = StrId::STR_SD_CARD_ERROR;
+      break;
+    case hosted_fonts::Result::NotAManifest:
+    case hosted_fonts::Result::UnsupportedVersion:
+      break;
+    case hosted_fonts::Result::LowMemory:
+      error = StrId::STR_DICT_LOW_MEMORY;
+      break;
   }
-
-  {
-    RenderLock lock(*this);
-    families_.swap(parsed);
-    refreshRowTotals();
-  }
-
-  LOG_DBG("FONT", "Manifest loaded: %zu families, %zu files, %zu bytes in one block", families_.count(),
-          families_.totalFiles(), families_.blockBytes());
-  return true;
+  catalog_.remove();
+  errorMessage_ = I18N.get(error);
+  return false;
 }
 
-// --- Stash/Restore ---
-//
-// Persist families_ to SD so its block can be freed for the download. The
-// wolfSSL session needs a contiguous ~17 KB block for a TLS record. The list
-// used to be ~300 scattered allocations, and freeing them left the heap in
-// pieces too small for it (X3: largest block 10 KB, MEMORY_E, download
-// failed); its one block now comes back whole. The file is the block itself,
-// as FontCatalog documents it, written in one write and read back in one read.
-
-static constexpr const char* FAMILIES_STASH_PATH = "/fonts_families.bin";
-
-bool FontDownloadActivity::stashFamiliesToSd() {
-  Storage.remove(FAMILIES_STASH_PATH);
-  FsFile file;
-  if (!Storage.openFileForWrite("FONT", FAMILIES_STASH_PATH, file)) {
-    LOG_ERR("FONT", "Stash open failed");
-    return false;
-  }
-
-  const bool ok = families_.writeTo(file);
-  file.flush();
-  file.close();
-  if (!ok) {
-    LOG_ERR("FONT", "Stash write failed");
-    Storage.remove(FAMILIES_STASH_PATH);
-    return false;
-  }
-  // Free the in-memory copy now that it's safely on disk. Under the lock: the
-  // render task reads the block's strings.
-  const size_t bytes = families_.blockBytes();
-  {
-    RenderLock lock(*this);
-    families_.clear();
-  }
-  LOG_DBG("FONT", "Stashed families_ (%zu bytes) to %s and cleared in-memory copy", bytes, FAMILIES_STASH_PATH);
-  return true;
+const char* FontDownloadActivity::messageFor(const FontCatalogFile::ReadStatus status) {
+  return status == FontCatalogFile::ReadStatus::LowMemory ? tr(STR_DICT_LOW_MEMORY) : tr(STR_SD_CARD_ERROR);
 }
 
-bool FontDownloadActivity::restoreFamiliesFromSd(FontCatalog& out) {
-  FsFile file;
-  if (!Storage.openFileForRead("FONT", FAMILIES_STASH_PATH, file)) {
-    LOG_ERR("FONT", "Stash file missing");
-    return false;
-  }
+void FontDownloadActivity::showError(const PendingFontAction action, std::string message) {
+  RenderLock lock(*this);
+  state_ = ERROR;
+  pendingErrorAction_ = action;
+  errorMessage_ = std::move(message);
+}
 
-  // Into a block of its own; the caller hands it over under the lock, so the
-  // render task never sees a half-read list.
-  const size_t fileBytes = file.fileSize();
-  const bool ok = out.readFrom(file);
-  file.close();
-  if (!ok) {
-    LOG_ERR("FONT", "Stash read failed (%zu bytes)", fileBytes);
-    return false;
+bool FontDownloadActivity::readFamily(const size_t index, FontCatalog& family, const PendingFontAction action) {
+  const auto status = catalog_.read(index, family);
+  if (status == FontCatalogFile::ReadStatus::Ok) return true;
+  {
+    RenderLock lock(*this);
+    downloadingFamilyIndex_ = static_cast<int>(index);
+    downloadingFamilyHasResumable_ = false;
   }
-  // Keep the stash file around so a crash mid-download can still recover.
-  // It gets overwritten on next stash and is harmless if stale.
-  LOG_DBG("FONT", "Restored %zu families from stash", out.count());
-  return true;
+  showError(action, messageFor(status));
+  return false;
+}
+
+void FontDownloadActivity::noteFamily(const size_t index, const FontCatalog& family,
+                                      const FontDownloadRules::ListTotals& others) {
+  // Not noted, the list offers the family as before, and so do its totals.
+  const bool noted = catalog_.setState(index, family);
+  RenderLock lock(*this);
+  rows_.forget();
+  if (!noted) return;
+  totals_ = others;
+  totals_.add(family);
+  formatActionRows();
+  syncSelectedIndexForNewActionCount();
 }
 
 // --- Download ---
 
-void FontDownloadActivity::downloadAll() {
+uint8_t FontDownloadActivity::downloadEach(const FontCatalogFile::Match take, const void* const ctx) {
   cancelRequested_ = false;
-  // Snapshot indices upfront because downloadFamily() stashes/restores
-  // families_ — indices remain valid as long as we don't sort or splice it.
-  std::vector<int> targetIndices;
-  targetIndices.reserve(families_.count());
-  for (size_t i = 0; i < families_.count(); i++) {
-    // Not the CJK families, many MB each: their rows install them one at a time.
-    if (FontDownloadRules::downloadAllTakes(families_, i)) targetIndices.push_back(static_cast<int>(i));
-  }
   inBatch_ = true;
-  for (int idx : targetIndices) {
-    downloadFamily(idx);
+  batchInstalledFont_ = false;
+  uint8_t kinds = 0;
+  FontCatalog family;
+  for (size_t index = 0;; ++index) {
+    const auto status = catalog_.find(index, family, take, ctx);
+    if (status != FontCatalogFile::ReadStatus::Ok) {
+      showError(PendingFontAction::None, messageFor(status));
+      break;
+    }
+    if (index == catalog_.count()) break;
+    kinds |= family.languagePack(0) ? kLanguages : family.hyphenation(0) ? kHyphenation : kFonts;
+    downloadFamily(index, family);
     if (state_ == ERROR || cancelRequested_) break;
   }
-  finishBatch(targetIndices);
-  if (state_ == ERROR || cancelRequested_) return;
+  inBatch_ = false;
+  if (batchInstalledFont_) fontInstaller_.refreshRegistry();
+  return kinds;
+}
+
+void FontDownloadActivity::downloadAll() {
+  // Not the CJK families, many MB each: their rows install them one at a time.
+  const uint8_t kinds = downloadEach(
+      [](const void*, const FontCatalog& one) { return FontDownloadRules::downloadAllTakes(one, 0); }, nullptr);
+  if (state_ == ERROR || cancelRequested_ || kinds == 0) return;
 
   RenderLock lock(*this);
   completed_ = Completed::Font;  // "Download all" takes no pack (the manifest keeps them out of it)
@@ -370,82 +340,31 @@ void FontDownloadActivity::downloadAll() {
 }
 
 void FontDownloadActivity::updateAll(const bool packsOnly) {
-  cancelRequested_ = false;
-  std::vector<int> targetIndices;
-  targetIndices.reserve(families_.count());
-  bool onlyHyphenation = true;
-  bool onlyLanguages = true;
-  bool onlyFonts = true;
-  for (size_t i = 0; i < families_.count(); i++) {
-    if (FontDownloadRules::updateAllTakes(families_, i, packsOnly)) {
-      targetIndices.push_back(static_cast<int>(i));
-      onlyHyphenation = onlyHyphenation && families_.hyphenation(i);
-      onlyLanguages = onlyLanguages && families_.languagePack(i);
-      onlyFonts = onlyFonts && !families_.pack(i);
-    }
-  }
+  LOG_INF("FONT", "Updating all %s", packsOnly ? "packs" : "families");
+  const uint8_t kinds = downloadEach(
+      [](const void* ctx, const FontCatalog& one) {
+        return FontDownloadRules::updateAllTakes(one, 0, *static_cast<const bool*>(ctx));
+      },
+      &packsOnly);
   // Nothing to update: the packs Check for updates counted are current by now (the Update all row is not offered
   // then). The list stays.
-  if (targetIndices.empty()) return;
-  LOG_INF("FONT", "Updating %zu %s", targetIndices.size(), packsOnly ? "packs" : "families");
-  inBatch_ = true;
-  for (int idx : targetIndices) {
-    downloadFamily(idx);
-    if (state_ == ERROR || cancelRequested_) break;
-  }
-  finishBatch(targetIndices);
-  if (state_ == ERROR || cancelRequested_) return;
+  if (state_ == ERROR || cancelRequested_ || kinds == 0) return;
 
   RenderLock lock(*this);
   // The batch's screen says what it installed: hyphenation, a language or a font when every update was of that kind,
   // "Update complete" for a mix (a language pack and a hyphenation pack, from Check for updates).
-  completed_ = onlyHyphenation ? Completed::Hyphenation
-               : onlyLanguages ? Completed::Language
-               : onlyFonts     ? Completed::Font
-                               : Completed::Update;
+  completed_ = kinds == kHyphenation ? Completed::Hyphenation
+               : kinds == kLanguages ? Completed::Language
+               : kinds == kFonts     ? Completed::Font
+                                     : Completed::Update;
   state_ = COMPLETE;
 }
 
-void FontDownloadActivity::finishBatch(const std::vector<int>& targets) {
-  inBatch_ = false;
-  // Only the families now on the card (a failed or cancelled one is not), and no pack: the registry lists fonts. A
-  // failed restore of the list leaves it empty, and nothing to look at.
-  const auto installedFont = [this](const int idx) {
-    return idx >= 0 && static_cast<size_t>(idx) < families_.count() && families_.installed(idx) && !families_.pack(idx);
-  };
-  if (std::none_of(targets.begin(), targets.end(), installedFont)) return;
-  fontInstaller_.refreshRegistry();
-  bool notListed = false;
-  for (const int idx : targets) {
-    if (!installedFont(idx) || !fontInstaller_.installedButNotListed(families_, idx)) continue;
-    LOG_INF("FONT", "%s installed but not listed: the glyph store cannot hold it", families_.name(idx));
-    notListed = true;
-  }
-  if (notListed) {
-    RenderLock lock(*this);
-    completeNote_ = tr(STR_FONT_NOT_LISTED);
-  }
-}
-
-void FontDownloadActivity::refreshRowTotals() {
-  size_t uninstalledBytes = 0;
-  size_t updateBytes = 0;
-  uninstalledCount_ = 0;
-  updateCount_ = 0;
-  for (size_t i = 0; i < families_.count(); i++) {
-    if (!families_.installed(i)) {
-      if (!FontDownloadRules::downloadAllTakes(families_, i)) continue;  // offered on its own row only
-      ++uninstalledCount_;
-      uninstalledBytes += families_.totalSize(i);
-    } else if (families_.hasUpdate(i)) {
-      ++updateCount_;
-      updateBytes += families_.totalSize(i);
-    }
-  }
+void FontDownloadActivity::formatActionRows() {
   char size[32];
-  formatSize(uninstalledBytes, size, sizeof(size));
+  formatSize(totals_.downloadBytes, size, sizeof(size));
   snprintf(downloadAllLabel_, sizeof(downloadAllLabel_), "%s (%s)", tr(STR_DOWNLOAD_ALL), size);
-  formatSize(updateBytes, size, sizeof(size));
+  formatSize(totals_.updateBytes, size, sizeof(size));
   snprintf(updateAllLabel_, sizeof(updateAllLabel_), "%s (%s)", tr(STR_UPDATE_ALL), size);
 }
 
@@ -473,27 +392,14 @@ void FontDownloadActivity::syncSelectedIndexForNewActionCount() {
   if (newIndex != selected) current.requestSelection(newIndex);
 }
 
-void FontDownloadActivity::downloadFamily(int familyIdx) {
-  if (familyIdx < 0 || familyIdx >= static_cast<int>(families_.count())) {
-    LOG_ERR("FONT", "downloadFamily: invalid index %d (size %zu)", familyIdx, families_.count());
-    return;
-  }
-
-  // Copy the target family into a block of its own (a few hundred bytes),
-  // then stash + free families_ so the TLS session finds the heap the list
-  // held in one piece. Render-path caches (downloadingFamilyName_,
-  // downloadingFamilyHasResumable_) cover the family-name and Resume-label
-  // accesses that previously read families_ during DOWNLOADING/ERROR.
+void FontDownloadActivity::downloadFamily(const size_t index) {
   FontCatalog family;
-  if (!family.copyFamilyFrom(families_, familyIdx)) {
-    LOG_ERR("FONT", "OOM: copy of family %s", families_.name(familyIdx));
-    RenderLock lock(*this);
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = tr(STR_DICT_LOW_MEMORY);
-    return;
-  }
+  if (readFamily(index, family, PendingFontAction::Download)) downloadFamily(index, family);
+}
+
+void FontDownloadActivity::downloadFamily(const size_t index, FontCatalog& family) {
+  FontDownloadRules::ListTotals others = totals_;
+  others.remove(family);
 
   cancelRequested_ = false;
   {
@@ -501,16 +407,18 @@ void FontDownloadActivity::downloadFamily(int familyIdx) {
     state_ = DOWNLOADING;
     snprintf(downloadingFamilyName_, sizeof(downloadingFamilyName_), "%s", family.name(0));
     downloadingFamilyHasResumable_ = family.hasResumableDownload(0);
-    downloadingFamilyIndex_ = familyIdx;
+    downloadingFamilyIndex_ = static_cast<int>(index);
     currentFileIndex_ = 0;
     currentFileTotal_ = family.fileCount(0);
     fileProgress_ = 0;
     fileTotal_ = 0;
+    // No list is shown until the download ends, and its TLS session needs the heap.
+    rows_.release();
   }
   requestUpdateAndWait();
 
-  // Before the first byte: a family the card cannot hold fails here, not at 90%. families_ is still in memory, so
-  // Retry (once space is freed) runs downloadFamily() again.
+  // Before the first byte: a family the card cannot hold fails here, not at 90%. Retry (once space is freed) runs
+  // downloadFamily() again.
   uint64_t freeBytes = 0;
   if (!FontInstaller::hasRoomFor(family.totalSize(0), &freeBytes)) {
     SerialTestApi::noteFontInstalled(family.name(0), false);
@@ -520,62 +428,28 @@ void FontDownloadActivity::downloadFamily(int familyIdx) {
     formatSize(static_cast<size_t>(freeBytes), available, sizeof(available));
     char message[96];
     snprintf(message, sizeof(message), tr(STR_FONT_SPACE_NEEDED), needed, available);
-    RenderLock lock(*this);
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = message;
+    showError(PendingFontAction::Download, message);
     return;
   }
 
-  if (!stashFamiliesToSd()) {
-    RenderLock lock(*this);
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    errorMessage_ = tr(STR_SD_CARD_ERROR);
-    return;
-  }
   // The list screens drew since the manifest loaded: give their glyph caches back too.
   releaseMemoryForDownload(renderer, "FONT");
 
-  // Run the actual download with families_ empty (defragmented heap).
-  downloadFamilyImpl(family, familyIdx);
+  downloadFamilyImpl(family);
   SerialTestApi::noteFontInstalled(family.name(0), state_ == COMPLETE);
   // The transfer held the loop task. Its progress callback read Back as an event and dropped every
   // other press; clear whatever is still half-made, so nothing pressed during the transfer reaches
   // the list as a step or a second Confirm.
   buttonEvents.drain();
 
-  // Restore families_ regardless of success/error/abort outcome, then merge
-  // back the mutations the impl made on the local family copy. Without the
-  // restored manifest the activity can't render the family list, so a failed
-  // restore is fatal — drop to ERROR rather than continuing with empty state.
-  // Read outside the lock, swapped in under it: the render task reads families_.
-  FontCatalog restored;
-  const bool restoredOk = restoreFamiliesFromSd(restored);
-
+  // Whatever the outcome: a failed or cancelled download may have left files to resume from.
+  noteFamily(index, family, others);
   RenderLock lock(*this);
-  // Update cached render state from the impl's mutations.
   downloadingFamilyHasResumable_ = family.hasResumableDownload(0);
-  if (!restoredOk) {
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    errorMessage_ = tr(STR_SD_CARD_ERROR);
-    return;
-  }
-  families_.swap(restored);
-  if (familyIdx < static_cast<int>(families_.count())) {
-    families_.setInstalled(familyIdx, family.installed(0));
-    families_.setHasUpdate(familyIdx, family.hasUpdate(0));
-    families_.setHasResumableDownload(familyIdx, family.hasResumableDownload(0));
-  }
-  refreshRowTotals();
-  syncSelectedIndexForNewActionCount();
-  // A cancelled transfer returns to the list now that the list is back.
   if (cancelRequested_) state_ = FAMILY_LIST;
 }
 
-void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx) {
+void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family) {
   // `family` holds this one family, at index 0.
   const char* familyName = family.name(0);
 
@@ -592,11 +466,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
   // accepted, so half-written files are caught.
   if (!Storage.exists(stagingDir) && !Storage.mkdir(stagingDir)) {
     LOG_ERR("FONT", "Failed to create staging dir: %s", stagingDir);
-    RenderLock lock(*this);
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = tr(STR_SD_CARD_ERROR);
+    showError(PendingFontAction::Download, tr(STR_SD_CARD_ERROR));
     return;
   }
 
@@ -684,8 +554,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
       // Keep staging dir so the next launch can resume.
       Storage.remove(stagedPath);
       family.setHasResumableDownload(0, !family.installed(0));
-      // downloadFamily() returns to the list once families_ is restored; until then the list has
-      // nothing to show.
+      // downloadFamily() returns to the list, once the family's state is noted there.
       cancelRequested_ = true;
       return;
     }
@@ -696,11 +565,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
       // the next retry resumes from here.
       Storage.remove(stagedPath);
       family.setHasResumableDownload(0, !family.installed(0));
-      RenderLock lock(*this);
-      state_ = ERROR;
-      pendingErrorAction_ = PendingFontAction::Download;
-      downloadingFamilyIndex_ = familyIdx;
-      errorMessage_ = std::string(tr(STR_DOWNLOAD_FAILED)) + ": " + fileName;
+      showError(PendingFontAction::Download, std::string(tr(STR_DOWNLOAD_FAILED)) + ": " + fileName);
       return;
     }
 
@@ -711,22 +576,14 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
         // The file stays: it may be whole, and the next try checks it before it downloads it again.
         LOG_ERR("FONT", "Failed to read for CRC: %s", stagedPath);
         family.setHasResumableDownload(0, !family.installed(0));
-        RenderLock lock(*this);
-        state_ = ERROR;
-        pendingErrorAction_ = PendingFontAction::Download;
-        downloadingFamilyIndex_ = familyIdx;
-        errorMessage_ = std::string(tr(STR_SD_CARD_ERROR)) + ": " + fileName;
+        showError(PendingFontAction::Download, std::string(tr(STR_SD_CARD_ERROR)) + ": " + fileName);
         return;
       }
       if (actualCrc != expectedCrc32) {
         LOG_ERR("FONT", "CRC32 mismatch for %s: got %08x expected %08x", fileName, actualCrc, expectedCrc32);
         Storage.remove(stagedPath);
         family.setHasResumableDownload(0, !family.installed(0));
-        RenderLock lock(*this);
-        state_ = ERROR;
-        pendingErrorAction_ = PendingFontAction::Download;
-        downloadingFamilyIndex_ = familyIdx;
-        errorMessage_ = std::string(tr(STR_DOWNLOAD_DAMAGED)) + ": " + fileName;
+        showError(PendingFontAction::Download, std::string(tr(STR_DOWNLOAD_DAMAGED)) + ": " + fileName);
         return;
       }
     }
@@ -735,11 +592,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
       LOG_ERR("FONT", "Invalid font file: %s", stagedPath);
       Storage.remove(stagedPath);
       family.setHasResumableDownload(0, !family.installed(0));
-      RenderLock lock(*this);
-      state_ = ERROR;
-      pendingErrorAction_ = PendingFontAction::Download;
-      downloadingFamilyIndex_ = familyIdx;
-      errorMessage_ = std::string(tr(STR_DOWNLOAD_DAMAGED)) + ": " + fileName;
+      showError(PendingFontAction::Download, std::string(tr(STR_DOWNLOAD_DAMAGED)) + ": " + fileName);
       return;
     }
   }
@@ -749,11 +602,7 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
     // copied into the flash store there and then (HyphenationPacks::packInstalled), a UI language pack's to
     // /.crosspoint/lang/, read when the Font Manager is left: at the restart on the C3s, in onExit() elsewhere.
     if (!FontInstaller::installStagedPack(family, 0, stagingDir)) {
-      RenderLock lock(*this);
-      state_ = ERROR;
-      pendingErrorAction_ = PendingFontAction::Download;
-      downloadingFamilyIndex_ = familyIdx;
-      errorMessage_ = tr(STR_SD_CARD_ERROR);
+      showError(PendingFontAction::Download, tr(STR_SD_CARD_ERROR));
       return;
     }
     family.setInstalled(0, true);
@@ -769,24 +618,23 @@ void FontDownloadActivity::downloadFamilyImpl(FontCatalog& family, int familyIdx
   if (!FontInstaller::installStagedFamily(familyName, stagingDir)) {
     LOG_ERR("FONT", "Failed to put %s in place", stagingDir);
     Storage.removeDir(stagingDir);
-    RenderLock lock(*this);
-    state_ = ERROR;
-    pendingErrorAction_ = PendingFontAction::Download;
-    downloadingFamilyIndex_ = familyIdx;
-    errorMessage_ = tr(STR_SD_CARD_ERROR);
+    showError(PendingFontAction::Download, tr(STR_SD_CARD_ERROR));
     return;
   }
 
-  // A batch discovers once, at its end (finishBatch()), and nothing in it reads the registry before then.
-  if (!inBatch_) fontInstaller_.refreshRegistry();
+  // A batch discovers once, at its end, and nothing in it reads the registry before then.
+  if (inBatch_) {
+    batchInstalledFont_ = true;
+  } else {
+    fontInstaller_.refreshRegistry();
+  }
   family.setInstalled(0, true);
   family.setHasUpdate(0, false);
   family.setHasResumableDownload(0, false);
-  // syncSelectedIndexForNewActionCount() is deferred to downloadFamily() —
-  // it needs families_ which is empty during this impl.
+  const bool notListed = fontInstaller_.installedButNotListed(family, 0);
 
   RenderLock lock(*this);
-  if (!inBatch_ && fontInstaller_.installedButNotListed(family, 0)) {
+  if (notListed) {
     // On the card, but the registry does not list it: an outline family the glyph store cannot hold. The list shows
     // it installed, so it is not offered again; the note says why it is not in the font choices.
     LOG_INF("FONT", "%s installed but not listed: the glyph store cannot hold it", familyName);
@@ -810,45 +658,42 @@ bool FontDownloadActivity::backPressedDuringTransfer() {
   return back;
 }
 
-void FontDownloadActivity::promptDeleteFamily(int familyIndex) {
-  if (familyIndex < 0 || familyIndex >= static_cast<int>(families_.count())) return;
-  const std::string body = families_.name(familyIndex);
+void FontDownloadActivity::promptDeleteFamily(const size_t index, const FontCatalog& family) {
+  const std::string body = family.name(0);
   startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_QUESTION), body),
-                         [this, familyIndex](const ActivityResult& result) {
+                         [this, index](const ActivityResult& result) {
                            if (result.isCancelled) return;
-                           deleteFamilyAtIndex(familyIndex);
+                           deleteFamilyAtIndex(index);
                          });
 }
 
-void FontDownloadActivity::deleteFamilyAtIndex(int familyIndex) {
-  if (familyIndex < 0 || familyIndex >= static_cast<int>(families_.count())) return;
+void FontDownloadActivity::deleteFamilyAtIndex(const size_t index) {
+  FontCatalog family;
+  if (!readFamily(index, family, PendingFontAction::Delete)) return;
 
-  const bool pack = families_.pack(familyIndex);
-  const auto result = pack ? FontInstaller::deletePack(families_, static_cast<size_t>(familyIndex))
-                           : fontInstaller_.deleteFamily(families_.name(familyIndex));
-  if (result == FontInstaller::Error::OK) {
-    if (!pack) fontInstaller_.refreshRegistry();
-    if (families_.languagePack(familyIndex)) languagePacksChanged_ = true;
-    {
-      RenderLock lock(*this);
-      families_.setInstalled(familyIndex, false);
-      families_.setHasUpdate(familyIndex, false);
-      refreshRowTotals();
-      syncSelectedIndexForNewActionCount();
-      pendingErrorAction_ = PendingFontAction::None;
-      errorMessage_.clear();
-      state_ = FAMILY_LIST;
-    }
-    requestUpdate();
+  const bool pack = family.pack(0);
+  const auto result = pack ? FontInstaller::deletePack(family, 0) : fontInstaller_.deleteFamily(family.name(0));
+  if (result != FontInstaller::Error::OK) {
+    LOG_ERR("FONT", "Failed to delete %s (error %d)", family.name(0), static_cast<int>(result));
+    downloadingFamilyIndex_ = static_cast<int>(index);
+    showError(PendingFontAction::Delete, tr(STR_DELETE_FAILED));
     return;
   }
 
-  LOG_ERR("FONT", "Failed to delete %s (error %d)", families_.name(familyIndex), static_cast<int>(result));
-  RenderLock lock(*this);
-  state_ = ERROR;
-  downloadingFamilyIndex_ = familyIndex;
-  pendingErrorAction_ = PendingFontAction::Delete;
-  errorMessage_ = tr(STR_DELETE_FAILED);
+  if (!pack) fontInstaller_.refreshRegistry();
+  if (family.languagePack(0)) languagePacksChanged_ = true;
+  FontDownloadRules::ListTotals others = totals_;
+  others.remove(family);
+  family.setInstalled(0, false);
+  family.setHasUpdate(0, false);
+  noteFamily(index, family, others);
+  {
+    RenderLock lock(*this);
+    pendingErrorAction_ = PendingFontAction::None;
+    errorMessage_.clear();
+    state_ = FAMILY_LIST;
+  }
+  requestUpdate();
 }
 
 // --- The family list ---
@@ -856,15 +701,17 @@ void FontDownloadActivity::deleteFamilyAtIndex(int familyIndex) {
 const char* FontDownloadActivity::headerTitle() const { return tr(STR_FONT_MANAGER); }
 
 const char* FontDownloadActivity::footerConfirmLabel() const {
-  if (state_ != FAMILY_LIST || families_.empty()) return "";
+  if (state_ != FAMILY_LIST || catalog_.count() == 0) return "";
   const int selected = nav.selected.load();
   if (isDownloadAllRow(selected)) return tr(STR_DOWNLOAD);
   if (isUpdateAllRow(selected)) return tr(STR_UPDATE);
   const int familyIndex = familyIndexFromList(selected);
   if (familyIndex < 0) return "";
-  if (families_.installed(familyIndex) && !families_.hasUpdate(familyIndex)) return tr(STR_DELETE);
-  if (families_.hasUpdate(familyIndex)) return tr(STR_UPDATE);
-  if (families_.hasResumableDownload(familyIndex)) return tr(STR_RESUME);
+  const FontCatalogFile::Row* const row = rows_.at(catalog_, static_cast<size_t>(familyIndex));
+  if (row == nullptr) return "";
+  if (row->installed() && !row->hasUpdate()) return tr(STR_DELETE);
+  if (row->hasUpdate()) return tr(STR_UPDATE);
+  if (row->hasResumableDownload()) return tr(STR_RESUME);
   return tr(STR_DOWNLOAD);
 }
 
@@ -882,11 +729,15 @@ void FontDownloadActivity::activateIndex(const int index) {
   } else {
     const int familyIndex = familyIndexFromList(index);
     if (familyIndex < 0) return;
-    if (families_.installed(familyIndex) && !families_.hasUpdate(familyIndex)) {
-      promptDeleteFamily(familyIndex);
-      return;
+    const auto listed = static_cast<size_t>(familyIndex);
+    FontCatalog family;
+    if (readFamily(listed, family, PendingFontAction::Download)) {
+      if (family.installed(0) && !family.hasUpdate(0)) {
+        promptDeleteFamily(listed, family);
+        return;
+      }
+      downloadFamily(listed, family);
     }
-    downloadFamily(familyIndex);
   }
   requestUpdateAndWait();
 }
@@ -908,19 +759,22 @@ bool FontDownloadActivity::handleCustomInput() {
       return true;
     }
     if (state_ == ERROR && confirm) {
-      if (downloadingFamilyIndex_ >= 0 && downloadingFamilyIndex_ < static_cast<int>(families_.count())) {
+      const bool listed =
+          downloadingFamilyIndex_ >= 0 && static_cast<size_t>(downloadingFamilyIndex_) < catalog_.count();
+      if (listed && pendingErrorAction_ != PendingFontAction::None) {
+        const auto index = static_cast<size_t>(downloadingFamilyIndex_);
         if (pendingErrorAction_ == PendingFontAction::Delete) {
-          deleteFamilyAtIndex(downloadingFamilyIndex_);
+          deleteFamilyAtIndex(index);
           // The delete held the loop task; presses made meanwhile must not reach the list.
           buttonEvents.drain();
         } else {
           completeNote_ = nullptr;
           completed_ = Completed::Font;
-          downloadFamily(downloadingFamilyIndex_);
+          downloadFamily(index);
         }
         requestUpdateAndWait();
-      } else if (families_.count() == 0) {
-        // The font list is what failed, or was lost with a failed stash: Retry fetches it again. From
+      } else if (catalog_.count() == 0) {
+        // The font list is what failed: Retry fetches it again. From
         // crosspoint-reader #4253 (Leopoldo Pla Sempere).
         onWifiSelectionComplete(true);
       } else {
@@ -954,19 +808,20 @@ void FontDownloadActivity::provideRow(void* ctx, const uint16_t index, fui::List
   }
   const int familyIndex = self->familyIndexFromList(row);
   if (familyIndex < 0) return;
-  const FontCatalog& families = self->families_;
-  item.label = families.name(familyIndex);
-  const char* description = families.description(familyIndex);
-  if (description[0] != '\0') item.subtitle = description;
-  if (families.hasUpdate(familyIndex)) {
+  // Not read (logged): the row stays empty, and the next drawing asks again.
+  const FontCatalogFile::Row* const family = self->rows_.at(self->catalog_, static_cast<size_t>(familyIndex));
+  if (family == nullptr) return;
+  item.label = family->name;
+  if (family->description[0] != '\0') item.subtitle = family->description;
+  if (family->hasUpdate()) {
     item.value = tr(STR_UPDATE_AVAILABLE);
-  } else if (families.installed(familyIndex)) {
+  } else if (family->installed()) {
     item.value = tr(STR_INSTALLED);
-  } else if (families.hasResumableDownload(familyIndex)) {
+  } else if (family->hasResumableDownload()) {
     item.value = tr(STR_RESUME);
   } else {
     // What the download takes: a CJK family is 1.6-7 MB, the others well under one.
-    formatSize(families.totalSize(familyIndex), self->rowSize_, sizeof(self->rowSize_));
+    formatSize(family->totalSize, self->rowSize_, sizeof(self->rowSize_));
     item.value = self->rowSize_;
   }
 }
@@ -974,10 +829,9 @@ void FontDownloadActivity::provideRow(void* ctx, const uint16_t index, fui::List
 void FontDownloadActivity::buildScreen(UiScreen& screen) {
   layoutListArea(screen);
 
-  // Only the family list lays out here: drawChrome() draws the other states, and families_ is
-  // stashed to SD while a transfer runs.
+  // Only the family list lays out here: drawChrome() draws the other states.
   if (state_ != FAMILY_LIST) return;
-  if (families_.empty()) {
+  if (catalog_.count() == 0) {
     screen.centeredText(tr(STR_NO_FONTS_AVAILABLE), screen.theme().bodyText);
     return;
   }
@@ -1019,8 +873,6 @@ void FontDownloadActivity::drawChrome() {
   if (state_ == LOADING_MANIFEST) {
     GUI.drawBodyText(renderer, content, centerY, tr(STR_LOADING_FONT_LIST));
   } else if (state_ == DOWNLOADING) {
-    // families_ is stashed to SD during downloadFamily(); read the cached
-    // name instead of indexing families_.
     std::string statusText = std::string(tr(STR_DOWNLOADING)) + " " + downloadingFamilyName_ + " (" +
                              std::to_string(currentFileIndex_ + 1) + "/" + std::to_string(currentFileTotal_) + ")";
     // Over the bar, growing upwards.
@@ -1063,9 +915,6 @@ void FontDownloadActivity::drawFooter() {
 
   const char* confirmLabel = "";
   if (state_ == ERROR) {
-    // Use the cached value: families_ may have just been restored (post-impl)
-    // or still empty (if the failure was in the stash itself); either way the
-    // cache reflects the last update from the download attempt.
     const bool canResume = pendingErrorAction_ == PendingFontAction::Download && downloadingFamilyHasResumable_;
     confirmLabel = canResume ? tr(STR_RESUME) : tr(STR_RETRY);
   }

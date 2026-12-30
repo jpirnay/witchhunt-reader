@@ -6,14 +6,12 @@
 #include <cstdint>
 #include <memory>
 
-// The font manifest's families, their files and every string they hold, in ONE heap block of exactly
-// the size they need. The Font Manager keeps the list while the user browses it and frees it before a
-// download. As a vector of families -- two std::strings and a vector of files each, a std::string per
-// file -- it was about 300 small allocations (19 KB on an X3), interleaved with whatever else allocated
-// meanwhile. Freeing them gave the bytes back but not a block big enough for wolfSSL's 16.7 KB TLS
-// record, and the download failed. One block comes back in one piece.
+// Families of the font manifest, their files and every string they hold, in ONE heap block of the size they need. The
+// firmware holds one family at a time: FontManifestReader hands them over so, and FontCatalogFile keeps the list on the
+// card, record by record. One block, because what a family was before -- two std::strings, a vector of files and a
+// std::string for each -- left the heap in pieces between which no block for wolfSSL's 16.7 KB TLS record was found.
 //
-// Layout, in the host's byte order (a stash never leaves the device that wrote it):
+// Layout, in the host's byte order (what is written to the card never leaves the device that wrote it):
 //
 //   header   16 bytes   u32 magic 'CPFC', u16 version, u16 families, u16 files, u16 stringBytes,
 //                       u32 blockBytes (the whole block, header included)
@@ -42,8 +40,8 @@ class FontCatalog {
 
   class Builder;
 
-  // Which families copyFrom() keeps. ctx is the caller's, passed through.
-  using FamilyFilter = bool (*)(const void* ctx, const FontCatalog& from, size_t family);
+  // How a read from the card went: LowMemory is the heap's, not the card's.
+  enum class ReadStatus : uint8_t { Ok, CardError, LowMemory };
 
   // The block a catalog of `size` takes, header included.
   static size_t blockBytesFor(const Size& size);
@@ -60,6 +58,9 @@ class FontCatalog {
   // Drops what the catalog held, then allocates the block for `size` -- none for zero families -- for
   // a Builder to fill. False, the catalog left empty, when `size` does not fit the format or the heap.
   bool allocate(const Size& size);
+  // After a Builder has filled a block allocated for more than it kept, `kept` its size(): closes the gaps between the
+  // records and the strings, so that the catalog is the one a block of exactly `kept` would hold. The memory stays.
+  void trim(const Size& kept);
   // Frees the block.
   void clear() { block.reset(); }
 
@@ -103,20 +104,12 @@ class FontCatalog {
   void setHasUpdate(size_t family, bool value);
   void setHasResumableDownload(size_t family, bool value);
 
-  // Replaces this catalog with the families of `from` that `keep` selects (all of them when keep is
-  // null), flags included, in a block of their own. Zero selected leaves it empty, and is not a
-  // failure. False, the catalog left empty, when the block cannot be allocated or `from` is this.
-  bool copyFrom(const FontCatalog& from, FamilyFilter keep, const void* ctx);
-  // copyFrom() for the one family at `family`; false also when there is no such family.
-  bool copyFamilyFrom(const FontCatalog& from, size_t family);
-
   // The whole block, in one write. False when empty or the write falls short.
   bool writeTo(HalFile& file) const;
-  // Replaces this catalog with what writeTo() wrote to `file`, read from its start in one read into
-  // one new block. False, the catalog left empty, when the file is short, long, not a catalog, or
-  // does not hold together (an offset past the strings, files out of order, a total that does not
-  // add up), or the block cannot be allocated.
-  bool readFrom(HalFile& file);
+  // Replaces this catalog with the `bytes` that writeTo() wrote, read where `file` stands in one read into one new
+  // block. Not Ok, the catalog left empty: CardError when the file is short, not a catalog, or does not hold together
+  // (an offset past the strings, files out of order, a total that does not add up).
+  ReadStatus readFrom(HalFile& file, size_t bytes);
 
  private:
   struct Header;
@@ -134,7 +127,7 @@ class FontCatalog {
   size_t fileIndex(size_t family, size_t file) const;
   void setFlag(size_t family, uint8_t flag, bool value);
   bool flag(size_t family, uint8_t flag) const;
-  // Whether `bytes` read back from a stash are a catalog every accessor can read safely.
+  // Whether `bytes` read back from the card are a catalog every accessor can read safely.
   static bool holdsTogether(const uint8_t* data, size_t bytes);
 
   std::unique_ptr<uint8_t[]> block;

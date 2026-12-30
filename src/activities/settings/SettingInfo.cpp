@@ -40,7 +40,7 @@ std::string SettingInfo::getDisplayValue() const {
         return {};
       // Through the shared accessor, so the row a picker shows and the value a row DISPLAYS
       // cannot disagree about what option `value` is. They used to be two copies of the same
-      // two-way choice between enumValues and enumLabels, and a row carrying a third form
+      // choice between the forms options come in, and a row carrying a newer one
       // (enumLiteralLabelFn) rendered blank here while listing perfectly well in the picker.
       const int option = enumOptionOf(value);
       return option < 0 ? std::string{} : getEnumOptionLabel(static_cast<uint8_t>(option));

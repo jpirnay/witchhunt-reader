@@ -55,25 +55,11 @@ size_t boundedLength(const char* text, const size_t len) {
   return nul ? static_cast<size_t>(static_cast<const char*>(nul) - text) : len;
 }
 
-// Adds one family of `from` to `builder`, as the manifest reader would have.
-void addFamily(FontCatalog::Builder& builder, const FontCatalog& from, const size_t family) {
-  builder.beginFamily();
-  const char* description = from.description(family);
-  builder.description(description, strlen(description));
-  for (size_t file = 0; file < from.fileCount(family); ++file) {
-    const char* name = from.fileName(family, file);
-    builder.addFile(name, strlen(name), from.fileSize(family, file), from.fileCrc32(family, file),
-                    from.fileHasCrc32(family, file));
-  }
-  const char* name = from.name(family);
-  builder.keepFamily(name, strlen(name));
-}
-
 }  // namespace
 
 size_t FontCatalog::blockBytesFor(const Size& size) {
   static_assert(sizeof(Header) == 16 && sizeof(FamilyRecord) == 12 && sizeof(FileRecord) == 12,
-                "the stash format FontCatalog.h documents");
+                "the format FontCatalog.h documents");
   static_assert(alignof(Header) <= 4 && alignof(FamilyRecord) <= 4 && alignof(FileRecord) <= 4,
                 "records must sit on the block's 4-byte alignment");
   return sizeof(Header) + size.families * sizeof(FamilyRecord) + size.files * sizeof(FileRecord) + size.stringBytes;
@@ -88,9 +74,9 @@ bool FontCatalog::allocate(const Size& size) {
   if (!fits(size)) return false;
   if (size.families == 0) return true;
 
-  // The whole list in one block -- 8 KB for the shipped manifest -- so that freeing it hands the heap
-  // back in one piece. It outlives the call and its size is known only once the manifest is counted,
-  // so neither the stack nor a static buffer can hold it.
+  // In one block, so that freeing it hands the heap back in one piece: 455 bytes at most for a family of the shipped
+  // manifest. It outlives the call and the manifest decides its size, so neither the stack nor a static buffer can
+  // hold it.
   const size_t bytes = blockBytesFor(size);
   auto fresh = makeUniqueNoThrow<uint8_t[]>(bytes);
   if (!fresh) return false;
@@ -103,6 +89,25 @@ bool FontCatalog::allocate(const Size& size) {
   memcpy(fresh.get(), &head, sizeof(head));
   block = std::move(fresh);
   return true;
+}
+
+void FontCatalog::trim(const Size& kept) {
+  if (!block || kept.families > count() || kept.files > totalFiles() || kept.stringBytes > header()->stringBytes)
+    return;
+  if (kept.families == 0) {
+    clear();
+    return;
+  }
+  // The files move down over the unused family records, then the strings over the unused files.
+  const FileRecord* const files = fileRecords();
+  const char* const text = strings();
+  auto* const head = reinterpret_cast<Header*>(block.get());
+  head->families = static_cast<uint16_t>(kept.families);
+  memmove(fileRecords(), files, kept.files * sizeof(FileRecord));
+  head->files = static_cast<uint16_t>(kept.files);
+  memmove(strings(), text, kept.stringBytes);
+  head->stringBytes = static_cast<uint16_t>(kept.stringBytes);
+  head->blockBytes = static_cast<uint32_t>(blockBytesFor(kept));
 }
 
 const FontCatalog::Header* FontCatalog::header() const { return reinterpret_cast<const Header*>(block.get()); }
@@ -206,61 +211,23 @@ void FontCatalog::setInstalled(const size_t family, const bool value) { setFlag(
 void FontCatalog::setHasUpdate(const size_t family, const bool value) { setFlag(family, HAS_UPDATE, value); }
 void FontCatalog::setHasResumableDownload(const size_t family, const bool value) { setFlag(family, RESUMABLE, value); }
 
-bool FontCatalog::copyFrom(const FontCatalog& from, const FamilyFilter keep, const void* ctx) {
-  clear();
-  if (&from == this) return false;
-
-  Builder counter;
-  for (size_t family = 0; family < from.count(); ++family) {
-    if (!keep || keep(ctx, from, family)) addFamily(counter, from, family);
-  }
-  if (!allocate(counter.size())) return false;
-
-  Builder filler(*this);
-  size_t copied = 0;
-  for (size_t family = 0; family < from.count(); ++family) {
-    if (keep && !keep(ctx, from, family)) continue;
-    addFamily(filler, from, family);
-    if (copied < count()) familyRecords()[copied].flags = from.familyRecords()[family].flags;
-    ++copied;
-  }
-  if (filler.overflowed() || !(filler.size() == counter.size())) {
-    clear();
-    return false;
-  }
-  return true;
-}
-
-bool FontCatalog::copyFamilyFrom(const FontCatalog& from, size_t family) {
-  if (family >= from.count()) {
-    clear();
-    return false;
-  }
-  return copyFrom(
-      from, [](const void* ctx, const FontCatalog&, const size_t i) { return i == *static_cast<const size_t*>(ctx); },
-      &family);
-}
-
 bool FontCatalog::writeTo(HalFile& file) const {
   if (!block) return false;
   const size_t bytes = blockBytes();
   return file.write(block.get(), bytes) == bytes;
 }
 
-bool FontCatalog::readFrom(HalFile& file) {
+FontCatalog::ReadStatus FontCatalog::readFrom(HalFile& file, const size_t bytes) {
   clear();
-  const size_t bytes = file.fileSize();
-  if (bytes < sizeof(Header) || bytes > blockBytesFor({LIMIT, LIMIT, LIMIT})) return false;
+  if (bytes < sizeof(Header) || bytes > blockBytesFor({LIMIT, LIMIT, LIMIT})) return ReadStatus::CardError;
 
-  // One block, as allocate() makes it, sized by the stash and read straight into: no second copy.
+  // One block, as allocate() makes it, read straight into: no second copy.
   auto fresh = makeUniqueNoThrow<uint8_t[]>(bytes);
-  if (!fresh) return false;
-  if (!file.seekSet(0)) return false;
+  if (!fresh) return ReadStatus::LowMemory;
   const int got = file.read(fresh.get(), bytes);
-  if (got < 0 || static_cast<size_t>(got) != bytes) return false;
-  if (!holdsTogether(fresh.get(), bytes)) return false;
+  if (got < 0 || static_cast<size_t>(got) != bytes || !holdsTogether(fresh.get(), bytes)) return ReadStatus::CardError;
   block = std::move(fresh);
-  return true;
+  return ReadStatus::Ok;
 }
 
 bool FontCatalog::holdsTogether(const uint8_t* data, const size_t bytes) {

@@ -6,8 +6,6 @@
 #include <HalDisplay.h>
 #include <Logging.h>
 
-#include <cstring>
-
 #include "CrossPointSettings.h"
 #include "DiagnosticScreens.h"
 #include "MappedInputManager.h"
@@ -94,6 +92,10 @@ void SettingsActivity::buildRows() {
   auto addTo = [](std::vector<SettingInfo>& vec, const SettingInfo& s) { vec.push_back(s); };
   auto addToMoved = [](std::vector<SettingInfo>& vec, SettingInfo s) { vec.push_back(std::move(s)); };
 
+  // The font rows show the card's families. Their names are read here, on the loop task, not by the render that first
+  // draws one of them.
+  sdFontSystem.registry().nameCount();
+
   bool sawReaderFontSection = false;
   bool insertedFontDownload = false;
   bool sawIncludeBetaUpdates = false;
@@ -124,39 +126,30 @@ void SettingsActivity::buildRows() {
     }
     // On the Bluetooth Remote screen, which the row added below opens.
     if (setting.nameId == StrId::STR_BLE_REMOTE || setting.nameId == StrId::STR_BLE_SWAP_KEYS) return;
-    // Enrich font-family entries with SD card families discovered at boot.
-    // The row is the walk's temporary; the screen keeps its own copy, and only that is enriched.
-    SettingInfo enriched = setting;
-    if (setting.key && std::strcmp(setting.key, "fontFamily") == 0) {
-      const uint8_t n = fontFamilyOptionCount();
-      enriched.enumLabels.clear();
-      enriched.enumLabels.reserve(n);
-      for (uint8_t i = 0; i < n; i++) enriched.enumLabels.push_back(fontFamilyOptionLabel(i));
-    }
-    if (enriched.nameId == StrId::STR_INCLUDE_BETA_UPDATES) {
-      includeBetaUpdatesSetting = enriched;
+    if (setting.nameId == StrId::STR_INCLUDE_BETA_UPDATES) {
+      includeBetaUpdatesSetting = setting;
       sawIncludeBetaUpdates = true;
       return;
     }
-    if (enriched.nameId == StrId::STR_MIN_SESSION_TIME || enriched.nameId == StrId::STR_IDLE_TIME_THRESHOLD) {
-      readingStatsRows.push_back(enriched);
+    if (setting.nameId == StrId::STR_MIN_SESSION_TIME || setting.nameId == StrId::STR_IDLE_TIME_THRESHOLD) {
+      readingStatsRows.push_back(setting);
       return;
     }
     const bool isReaderFontEntry =
-        enriched.category == StrId::STR_CAT_READER && enriched.submenu == StrId::STR_MENU_READER_FONT;
+        setting.category == StrId::STR_CAT_READER && setting.submenu == StrId::STR_MENU_READER_FONT;
 
     if (!insertedFontDownload && sawReaderFontSection && !isReaderFontEntry) {
       insertFontDownloadBelowFontSection();
     }
 
-    if (enriched.category == StrId::STR_CAT_DISPLAY) {
-      addTo(displaySettings, enriched);
-    } else if (enriched.category == StrId::STR_CAT_READER) {
-      addTo(readerSettings, enriched);
-    } else if (enriched.category == StrId::STR_CAT_CONTROLS) {
-      addTo(controlsSettings, enriched);
-    } else if (enriched.category == StrId::STR_CAT_SYSTEM) {
-      addTo(systemSettings, enriched);
+    if (setting.category == StrId::STR_CAT_DISPLAY) {
+      addTo(displaySettings, setting);
+    } else if (setting.category == StrId::STR_CAT_READER) {
+      addTo(readerSettings, setting);
+    } else if (setting.category == StrId::STR_CAT_CONTROLS) {
+      addTo(controlsSettings, setting);
+    } else if (setting.category == StrId::STR_CAT_SYSTEM) {
+      addTo(systemSettings, setting);
     }
     if (isReaderFontEntry) sawReaderFontSection = true;
 

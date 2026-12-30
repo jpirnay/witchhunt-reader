@@ -111,33 +111,28 @@ struct SettingInfo {
   // Where a row's options come from:
   //
   //   enumValues        -- StrId references, localized through I18N.get(). The normal case.
-  //   enumLabels        -- ready-made std::strings, for options whose text is not a translatable
-  //                        phrase and is not known at compile time: a font family read off the
-  //                        SD card, or a point size ("14pt").
-  //   enumLiteralLabelFn -- the same idea for options that ARE known at compile time and live in
-  //                         flash as literals. See its own note below.
-  //   enumCountFn/enumLabelFn -- options read when asked, for lists that follow live state. See
+  //   enumLiteralLabelFn -- for options whose text is not a translatable phrase and is known at
+  //                         compile time: literals in flash. It EXTENDS enumValues, so a row can
+  //                         carry translated options and literal ones side by side. See its own
+  //                         note below.
+  //   enumCountFn/enumLabelFn -- options read when asked, for lists that follow live state or come
+  //                              from the SD card: a point size ("14pt"), a font family. See
   //                              withDynamicOptions().
-  //
-  // enumLabels is exclusive of enumValues: it wins whenever it is non-empty, so a row that sets it leaves
-  // enumValues EMPTY rather than padding it to the same length. enumLiteralLabelFn is not -- it
-  // EXTENDS enumValues, so a row can carry translated options and literal ones side by side.
   //
   // Everything that displays, cycles or bounds options goes through getEnumOptionCount() /
   // getEnumOptionLabel(). Read a vector directly and a row using one of the other forms renders
   // blank and clamps to zero, which is how this has now failed twice.
   std::vector<StrId> enumValues;
-  std::vector<std::string> enumLabels;
 
-  // A third form, for options that are not translatable text: the first enumValues.size()
+  // For options that are not translatable text: the first enumValues.size()
   // options come from StrIds as usual, and the options at and after that index come from this
   // callback, which returns a pointer into flash. enumLiteralAt can put them earlier: the StrIds
   // before it come first, then the literals, then the rest of the StrIds (a line-spacing row is
   // Default, then its percentages, then Book's Style).
   //
-  // enumLabels would seem to fit, but it is a vector<std::string> -- and forEachSetting()
-  // rebuilds every row on every settings save AND load, so the timezone row's 86 city names
-  // would mean 86 heap strings per call, for labels that are string literals and never change.
+  // Not a vector<std::string>: forEachSetting() rebuilds every row on every settings save AND load,
+  // so the timezone row's 86 city names would mean 86 heap strings per call, for labels that are
+  // string literals and never change.
   //
   // A FUNCTION rather than a const char* array for the same reason the settings rows are built
   // at runtime (see the note at the top of SettingsList.h): the array would
@@ -146,7 +141,6 @@ struct SettingInfo {
   // into, called as it is from inside SETTINGS.loadFromFile() at boot. A captureless lambda
   // decays to a plain function pointer, needs no storage at all, and cannot allocate.
   //
-  // Only meaningful alongside enumValues; ignored when enumLabels is non-empty.
   using LiteralLabelFn = const char* (*)(uint8_t literalIndex);
   LiteralLabelFn enumLiteralLabelFn = nullptr;
   uint8_t enumLiteralCount = 0;
@@ -162,13 +156,14 @@ struct SettingInfo {
     return *this;
   }
 
-  // A fourth form, for options that follow live state. A font-size row lists the sizes of the
+  // For options that follow live state. A font-size row lists the sizes of the
   // family selected right now, and that changes while the screen holding the row is open (choose a
   // family, then a size, in the same submenu). The other forms are filled in when the row is
-  // built, so they would go on listing the previous family's sizes.
+  // built, so they would go on listing the previous family's sizes. And for options as many as the
+  // card has: a font-family row holds none of the names, however many screens copy the row.
   //
   // Function pointers taking accessorCtx, for the same reason as the dynamic getter and setter
-  // (no std::function heap). Wins over the other three forms when set.
+  // (no std::function heap). Wins over the other two forms when set.
   using OptionCountFn = uint8_t (*)(const void* ctx);
   using OptionLabelFn = std::string (*)(const void* ctx, uint8_t index);
   OptionCountFn enumCountFn = nullptr;
@@ -523,19 +518,17 @@ struct SettingInfo {
   // --- ENUM option accessors, used by the full-screen EnumSelectionActivity ---
   // These mirror the read/write logic in getDisplayValue()/toggleValue() but expose
   // the option set directly so a list selector can render every choice and jump to
-  // one, instead of cycling. enumLabels takes precedence over enumValues (see the
-  // enumLabels contract above). All are no-ops / empty for non-ENUM types.
+  // one, instead of cycling. All are no-ops / empty for non-ENUM types.
 
   // Number of selectable options (0 for non-ENUM).
   [[nodiscard]] uint8_t getEnumOptionCount() const {
     if (type != SettingType::ENUM) return 0;
     if (enumCountFn) return enumCountFn(accessorCtx);
-    if (!enumLabels.empty()) return static_cast<uint8_t>(enumLabels.size());
     return static_cast<uint8_t>(enumValues.size() + enumLiteralCount);
   }
 
-  // The option's label as a BORROWED pointer, or nullptr when this row keeps its labels as
-  // std::strings (enumLabels) and there is no such pointer to hand out.
+  // The option's label as a BORROWED pointer, or nullptr when this row makes its labels as they
+  // are asked for (withDynamicOptions()) and there is no such pointer to hand out.
   //
   // For the one caller that can use a borrowed pointer and would otherwise pay to copy: the web
   // settings API passes these straight to ArduinoJson, which stores a const char* by reference
@@ -544,7 +537,7 @@ struct SettingInfo {
   // where before it stored 86 pointers into flash. Everything else should use
   // getEnumOptionLabel() and not think about lifetimes.
   [[nodiscard]] const char* getEnumOptionFlashLabel(uint8_t index) const {
-    if (type != SettingType::ENUM || !enumLabels.empty() || enumLabelFn) return nullptr;
+    if (type != SettingType::ENUM || enumLabelFn) return nullptr;
     const size_t literalAt = std::min<size_t>(enumLiteralAt, enumValues.size());
     if (index < literalAt) return I18N.get(enumValues[index]);
     const size_t literal = index - literalAt;
@@ -559,7 +552,6 @@ struct SettingInfo {
   [[nodiscard]] std::string getEnumOptionLabel(uint8_t index) const {
     if (type != SettingType::ENUM) return {};
     if (enumLabelFn) return index < getEnumOptionCount() ? enumLabelFn(accessorCtx, index) : std::string{};
-    if (!enumLabels.empty()) return index < enumLabels.size() ? enumLabels[index] : std::string{};
     const char* flash = getEnumOptionFlashLabel(index);
     return flash ? std::string(flash) : std::string{};
   }

@@ -1,5 +1,5 @@
-// FontCatalog: the font list in one exactly sized block -- built in two passes by its Builder, read by
-// index, stashed to the card and read back whole.
+// FontCatalog: families in one exactly sized block -- built in two passes by its Builder, read by
+// index, written to the card and read back.
 
 #include <FontCatalog.h>
 #include <gtest/gtest.h>
@@ -11,6 +11,8 @@
 #include "FailingArrayNew.h"
 
 namespace {
+
+using ReadStatus = FontCatalog::ReadStatus;
 
 struct FileSpec {
   std::string name;
@@ -93,7 +95,7 @@ std::string dump(const FontCatalog& catalog) {
   return out;
 }
 
-std::string stashBytes(const FontCatalog& catalog) {
+std::string cardBytes(const FontCatalog& catalog) {
   HalFile file = HalFile::forReadWrite();
   EXPECT_TRUE(catalog.writeTo(file));
   std::string bytes(file.size(), '\0');
@@ -168,7 +170,7 @@ TEST(FontCatalogTest, TheCountingPassSizesTheBlockExactly) {
   EXPECT_EQ(FontCatalog::blockBytesFor(size), HEADER + RECORD * 3 + RECORD * 3 + 89);
   EXPECT_EQ(catalog.blockBytes(), FontCatalog::blockBytesFor(size));
 
-  const std::string bytes = stashBytes(catalog);
+  const std::string bytes = cardBytes(catalog);
   EXPECT_EQ(bytes.size(), catalog.blockBytes());
   EXPECT_EQ(bytes.back(), '\0');  // the last string ends at the block's last byte
 }
@@ -192,7 +194,7 @@ TEST(FontCatalogTest, AFillingPassNeverWritesPastTheBlock) {
   EXPECT_STREQ(catalog.name(0), "Alpha");
   EXPECT_STREQ(catalog.fileName(0, 1), "Alpha/Alpha_12.cpfont");
   EXPECT_STREQ(catalog.name(1), "Beta");
-  EXPECT_EQ(stashBytes(catalog).back(), '\0');
+  EXPECT_EQ(cardBytes(catalog).back(), '\0');
 }
 
 // A family dropped after its description and files came in takes no room, in either pass -- not even
@@ -384,39 +386,69 @@ TEST(FontCatalogTest, MovingHandsTheBlockOver) {
   EXPECT_EQ(dump(third), before);
 }
 
-// The stash round trip: the whole block out in one write, back in one read, identical -- flags too.
-TEST(FontCatalogTest, AStashReadsBackIdentical) {
+// The round trip over the card: the whole block out in one write, back in one read, identical -- flags too.
+TEST(FontCatalogTest, WhatIsWrittenReadsBackIdentical) {
   FontCatalog catalog;
   build(catalog, kSample);
   catalog.setInstalled(0, true);
   catalog.setHasUpdate(0, true);
   catalog.setHasResumableDownload(1, true);
-  const std::string bytes = stashBytes(catalog);
+  const std::string bytes = cardBytes(catalog);
   EXPECT_EQ(bytes.size(), catalog.blockBytes());
 
   HalFile file = HalFile::fromString(bytes);
   FontCatalog restored;
-  ASSERT_TRUE(restored.readFrom(file));
+  ASSERT_EQ(restored.readFrom(file, bytes.size()), ReadStatus::Ok);
   EXPECT_EQ(dump(restored), dump(catalog));
   EXPECT_TRUE(restored.installed(0));
   EXPECT_TRUE(restored.hasUpdate(0));
   EXPECT_TRUE(restored.hasResumableDownload(1));
   EXPECT_FALSE(restored.installed(1));
   EXPECT_EQ(restored.blockBytes(), catalog.blockBytes());
-  EXPECT_EQ(stashBytes(restored), bytes);
+  EXPECT_EQ(cardBytes(restored), bytes);
 
-  // Read from the start, wherever the file stood.
-  HalFile written = HalFile::forReadWrite();
-  ASSERT_TRUE(catalog.writeTo(written));
+  // Read where the file stands, and no further.
+  HalFile among = HalFile::fromString("before" + bytes + "after");
+  ASSERT_TRUE(among.seekSet(6));
   FontCatalog again;
-  ASSERT_TRUE(again.readFrom(written));
+  ASSERT_EQ(again.readFrom(among, bytes.size()), ReadStatus::Ok);
   EXPECT_EQ(dump(again), dump(catalog));
+  EXPECT_EQ(among.position(), 6 + bytes.size());
 }
 
-TEST(FontCatalogTest, ACorruptOrShortStashIsRejected) {
+// A block allocated for more than its builder kept, as the manifest reader allocates every family's: trimmed, it is
+// the block of exactly what was kept.
+TEST(FontCatalogTest, ATrimmedCatalogIsTheExactOne) {
+  FontCatalog exact;
+  const FontCatalog::Size size = build(exact, kSample);
+
+  for (const FontCatalog::Size& room :
+       {size, FontCatalog::Size{size.families + 2, size.files + 5, size.stringBytes + 40},
+        FontCatalog::Size{size.families, size.files, size.stringBytes + 1},
+        FontCatalog::Size{size.families + 1, size.files, size.stringBytes}}) {
+    SCOPED_TRACE(testing::Message() << room.families << " " << room.files << " " << room.stringBytes);
+    FontCatalog catalog;
+    ASSERT_TRUE(catalog.allocate(room));
+    FontCatalog::Builder filler(catalog);
+    feed(filler, kSample);
+    ASSERT_FALSE(filler.overflowed());
+    catalog.trim(filler.size());
+    EXPECT_EQ(dump(catalog), dump(exact));
+    EXPECT_EQ(catalog.blockBytes(), exact.blockBytes());
+    const std::string bytes = cardBytes(catalog);
+    EXPECT_EQ(bytes, cardBytes(exact));
+  }
+
+  FontCatalog none;
+  ASSERT_TRUE(none.allocate(size));
+  none.trim({});
+  EXPECT_TRUE(none.empty());
+}
+
+TEST(FontCatalogTest, ACorruptOrShortBlockIsRejected) {
   FontCatalog catalog;
   build(catalog, kSample);
-  const std::string good = stashBytes(catalog);
+  const std::string good = cardBytes(catalog);
   const size_t families = 3;
   const size_t strings = fileAt(families, 3);
   const uint16_t stringBytes = static_cast<uint16_t>(good.size() - strings);
@@ -460,77 +492,28 @@ TEST(FontCatalogTest, ACorruptOrShortStashIsRejected) {
     FontCatalog restored;
     build(restored, kSample);  // whatever it held is dropped
     HalFile file = HalFile::fromString(c.bytes);
-    EXPECT_FALSE(restored.readFrom(file));
+    EXPECT_EQ(restored.readFrom(file, c.bytes.size()), ReadStatus::CardError);
     EXPECT_TRUE(restored.empty());
   }
 
   FontCatalog restored;
-  HalFile unreadable;  // no backing data: size 0, reads fail
-  EXPECT_FALSE(restored.readFrom(unreadable));
+  HalFile unreadable;  // no backing data: reads fail
+  EXPECT_EQ(restored.readFrom(unreadable, good.size()), ReadStatus::CardError);
+  EXPECT_TRUE(restored.empty());
+  HalFile shortFile = HalFile::fromString(good.substr(0, good.size() - 1));
+  EXPECT_EQ(restored.readFrom(shortFile, good.size()), ReadStatus::CardError);
   EXPECT_TRUE(restored.empty());
 
-  // The untouched stash still reads, so it is the corruption each case is rejected for.
+  // The untouched block still reads, so it is the corruption each case is rejected for.
   HalFile file = HalFile::fromString(good);
-  EXPECT_TRUE(restored.readFrom(file));
-}
-
-TEST(FontCatalogTest, ACopyHoldsTheSelectedFamiliesAndTheirFlags) {
-  FontCatalog catalog;
-  build(catalog, kSample);
-  catalog.setInstalled(0, true);
-  catalog.setHasUpdate(0, true);
-  catalog.setInstalled(1, true);
-  catalog.setHasResumableDownload(2, true);
-
-  // As the web install selects them: not installed, or installed with an update.
-  FontCatalog targets;
-  ASSERT_TRUE(targets.copyFrom(
-      catalog, [](const void*, const FontCatalog& from, size_t i) { return !from.installed(i) || from.hasUpdate(i); },
-      nullptr));
-  ASSERT_EQ(targets.count(), 2u);
-  EXPECT_STREQ(targets.name(0), "Alpha");
-  EXPECT_TRUE(targets.installed(0));
-  EXPECT_TRUE(targets.hasUpdate(0));
-  ASSERT_EQ(targets.fileCount(0), 2u);
-  EXPECT_STREQ(targets.fileName(0, 1), "Alpha/Alpha_12.cpfont");
-  EXPECT_EQ(targets.fileCrc32(0, 1), 22u);
-  EXPECT_EQ(targets.totalSize(0), 3000u);
-  EXPECT_STREQ(targets.name(1), "Gamma");
-  EXPECT_STREQ(targets.description(1), "Third");
-  EXPECT_TRUE(targets.hasResumableDownload(1));
-  EXPECT_EQ(targets.blockBytes(),
-            FontCatalog::blockBytesFor({2, 2, stringBytesOf({kSample[0], kSample[2]})}));  // exactly sized
-
-  FontCatalog one;
-  ASSERT_TRUE(one.copyFamilyFrom(catalog, 1));
-  ASSERT_EQ(one.count(), 1u);
-  EXPECT_STREQ(one.name(0), "Beta");
-  EXPECT_STREQ(one.description(0), "");
-  EXPECT_TRUE(one.installed(0));
-  EXPECT_STREQ(one.fileName(0, 0), "Beta_10.cpfont");
-  EXPECT_FALSE(one.fileHasCrc32(0, 0));
-  EXPECT_EQ(one.blockBytes(), FontCatalog::blockBytesFor({1, 1, stringBytesOf({kSample[1]})}));
-
-  FontCatalog all;
-  ASSERT_TRUE(all.copyFrom(catalog, nullptr, nullptr));
-  EXPECT_EQ(dump(all), dump(catalog));
-
-  FontCatalog none;
-  build(none, kSample);
-  EXPECT_TRUE(none.copyFrom(catalog, [](const void*, const FontCatalog&, size_t) { return false; }, nullptr));
-  EXPECT_TRUE(none.empty());
-
-  EXPECT_FALSE(one.copyFamilyFrom(catalog, 3));
-  EXPECT_TRUE(one.empty());
-  EXPECT_FALSE(all.copyFrom(all, nullptr, nullptr));
-  EXPECT_TRUE(all.empty());
+  EXPECT_EQ(restored.readFrom(file, good.size()), ReadStatus::Ok);
 }
 
 // The heap cannot give the block: every path that allocates one fails cleanly and holds nothing.
 TEST(FontCatalogTest, ABlockTheHeapCannotGiveLeavesTheCatalogEmpty) {
   FontCatalog catalog;
   build(catalog, kSample);
-  const std::string stash = stashBytes(catalog);
+  const std::string bytes = cardBytes(catalog);
 
   FontCatalog target;
   build(target, kSample);
@@ -539,23 +522,18 @@ TEST(FontCatalogTest, ABlockTheHeapCannotGiveLeavesTheCatalogEmpty) {
     EXPECT_FALSE(target.allocate({1, 0, 2}));
     EXPECT_TRUE(target.empty());  // and what it held is gone
 
-    HalFile file = HalFile::fromString(stash);
-    EXPECT_FALSE(target.readFrom(file));
-    EXPECT_TRUE(target.empty());
-
-    EXPECT_FALSE(target.copyFrom(catalog, nullptr, nullptr));
-    EXPECT_TRUE(target.empty());
-    EXPECT_FALSE(target.copyFamilyFrom(catalog, 0));
+    HalFile file = HalFile::fromString(bytes);
+    EXPECT_EQ(target.readFrom(file, bytes.size()), ReadStatus::LowMemory);
     EXPECT_TRUE(target.empty());
   }
 
-  HalFile file = HalFile::fromString(stash);
-  EXPECT_TRUE(target.readFrom(file));
+  HalFile file = HalFile::fromString(bytes);
+  EXPECT_EQ(target.readFrom(file, bytes.size()), ReadStatus::Ok);
   EXPECT_EQ(dump(target), dump(catalog));
 }
 
-// The flags the manifest sets, not the ones the Font Manager sets later, ride along a copy and a stash.
-TEST(FontCatalogTest, TheOutlineAndDownloadAllFlagsSurviveACopyAndAStash) {
+// The flags the manifest sets, not the ones the Font Manager sets later, ride along to the card and back.
+TEST(FontCatalogTest, TheOutlineAndDownloadAllFlagsSurviveTheCard) {
   FontCatalog::Builder counter;
   FontCatalog catalog;
   const auto feedFlags = [](FontCatalog::Builder& builder) {
@@ -581,18 +559,14 @@ TEST(FontCatalogTest, TheOutlineAndDownloadAllFlagsSurviveACopyAndAStash) {
   EXPECT_FALSE(catalog.outline(3));  // out of range
   EXPECT_FALSE(catalog.inDownloadAll(3));
 
-  FontCatalog one;
-  ASSERT_TRUE(one.copyFamilyFrom(catalog, 1));
-  EXPECT_TRUE(one.outline(0));
-  EXPECT_FALSE(one.inDownloadAll(0));
-
-  HalFile file = HalFile::fromString(stashBytes(one));
+  const std::string bytes = cardBytes(catalog);
+  HalFile file = HalFile::fromString(bytes);
   FontCatalog restored;
-  ASSERT_TRUE(restored.readFrom(file));
-  EXPECT_TRUE(restored.outline(0));
-  EXPECT_FALSE(restored.inDownloadAll(0));
+  ASSERT_EQ(restored.readFrom(file, bytes.size()), ReadStatus::Ok);
+  EXPECT_TRUE(restored.outline(1));
+  EXPECT_FALSE(restored.inDownloadAll(1));
 
-  restored.setInstalled(0, true);  // the later flags do not disturb them
-  EXPECT_TRUE(restored.outline(0));
-  EXPECT_FALSE(restored.inDownloadAll(0));
+  restored.setInstalled(1, true);  // the later flags do not disturb them
+  EXPECT_TRUE(restored.outline(1));
+  EXPECT_FALSE(restored.inDownloadAll(1));
 }
