@@ -108,8 +108,7 @@ void FontSelectionActivity::updatePreviewFont(const int index) {
 // One family at a time, and only while its preview is made: the list of them all took what the heap had to spare.
 bool FontSelectionActivity::readPreviewFamily(const uint16_t index, SdCardFontFamilyInfo& family) {
   const SdCardFontRegistry& registry = sdFontSystem.registry();
-  return !registry.outline(index) &&
-         registry.findOnCard(registry.name(index).c_str(), family) == HalStorage::Found::Yes;
+  return !registry.outline(index) && registry.readFamily(index, family);
 }
 
 bool FontSelectionActivity::previewKey(FontPreviewCache::Key& key) const {
@@ -219,6 +218,13 @@ void FontSelectionActivity::showNoteWithLastFont(const int index) {
 }
 
 void FontSelectionActivity::onSelectionChanged(const int index) {
+  if (scanningPreviews()) {
+    // The list is in use: no warm-up takes the screen from it now. Previews are made as the cursor comes to them.
+    warmupScanned = true;
+    previewsMissing.reset();
+    previewsScanned = 0;
+    warmupCount = 0;
+  }
   updatePreviewFont(index);
   if (fontsLeftOut) {
     RenderLock lock(*this);
@@ -232,6 +238,7 @@ void FontSelectionActivity::afterUiRender() {
   handlePreviewStrip();
   if (warmupActive) drawWarmupNotice();
   drawPreviewFrame();
+  listDrawn = previewW > 0 && previewH > 0;
 }
 
 // Drawn after the strip is captured or blitted, so it is chrome rather than
@@ -286,31 +293,34 @@ void FontSelectionActivity::handlePreviewStrip() {
   }
 }
 
-void FontSelectionActivity::scanForMissingPreviews() {
-  if (previewW <= 0 || previewH <= 0) return;
-  previewsScanned = sdFontSystem.registry().nameCount();
-  previewsMissing = makeUniqueNoThrow<uint8_t[]>(previewsScanned / 8 + 1);
-  if (!previewsMissing) {
-    // The previews are then made one by one, as the cursor comes to them.
-    LOG_ERR("FPRV", "OOM: %u bytes to note the missing previews", previewsScanned / 8 + 1);
-    return;
-  }
+bool FontSelectionActivity::scanForMissingPreviews() {
   // By family and not by row: the override variant lists the inherited font twice.
-  sdFontSystem.registry().forEachFamily(
-      [](void* ctx, const SdCardFontFamilyInfo& family) {
-        static_cast<FontSelectionActivity*>(ctx)->notePreview(family);
-      },
-      this, SdCardFontRegistry::Kind::Cpfont);
+  const uint16_t families = sdFontSystem.registry().nameCount();
+  if (!previewsMissing) {
+    previewsMissing = makeUniqueNoThrow<uint8_t[]>(families / 8 + 1);
+    if (!previewsMissing) {
+      // The previews are then made one by one, as the cursor comes to them.
+      LOG_ERR("FPRV", "OOM: %u bytes to note the missing previews", families / 8 + 1);
+      return true;
+    }
+  }
+  const uint32_t started = millis();
+  SdCardFontFamilyInfo family;
+  while (previewsScanned < families) {
+    if (millis() - started >= SCAN_SLICE_MS) return false;
+    if (readPreviewFamily(previewsScanned, family)) notePreview(previewsScanned, family);
+    ++previewsScanned;
+  }
   LOG_DBG("FPRV", "%u of %d fonts need a preview", warmupCount, fontCount);
+  return true;
 }
 
-void FontSelectionActivity::notePreview(const SdCardFontFamilyInfo& family) {
+void FontSelectionActivity::notePreview(const uint16_t index, const SdCardFontFamilyInfo& family) {
   // Per family: each draws the selected size snapped to its own list, and that is the size
   // prepareSdPreview() keys the preview on.
   const uint8_t targetPt = SdCardFontSystem::sizeListOf(family).snap(selectedFontSize());
   const SdCardFontFileInfo* file = family.pickClosestSize(targetPt);
-  const int index = sdFontSystem.registry().nameIndex(family.name.c_str());
-  if (!file || index < 0) return;
+  if (!file) return;
 
   FontPreviewCache::Key key;
   key.familyName = family.name.c_str();
@@ -321,7 +331,7 @@ void FontSelectionActivity::notePreview(const SdCardFontFamilyInfo& family) {
   // scaled (22 pt from an 18 pt file) was never found, and every visit ran the warm-up again.
   key.pointSize = targetPt;
   key.language = static_cast<uint8_t>(I18N.getLanguage());
-  if (index >= previewsScanned || FontPreviewCache::available(key)) return;
+  if (FontPreviewCache::available(key)) return;
   previewsMissing[index / 8] |= static_cast<uint8_t>(1u << (index % 8));
   ++warmupCount;
 }
@@ -388,12 +398,14 @@ void FontSelectionActivity::advanceWarmup() {
 }
 
 bool FontSelectionActivity::handleCustomInput() {
-  // Deferred to the first loop() tick rather than done in afterUiRender(), which
-  // runs before displayBuffer(): the scan costs an open per family, and doing it
-  // there held the list off the screen for as long as it took.
-  if (!warmupScanned && previewW > 0 && previewH > 0) {
+  // Deferred to loop() rather than done in afterUiRender(), which runs before
+  // displayBuffer(): the scan costs an open per family, and doing it there held
+  // the list off the screen for as long as it took. In slices, with the list
+  // taking presses between them: FAT looks for each strip among all of them, and
+  // 250 families with their strips made took the X3 10.5 s (2026-12-30).
+  if (scanningPreviews()) {
+    if (!scanForMissingPreviews()) return false;
     warmupScanned = true;
-    scanForMissingPreviews();
     warmupActive = warmupCount > 0;
     if (warmupActive) {
       requestUpdate();  // repaint with the progress line before the first load

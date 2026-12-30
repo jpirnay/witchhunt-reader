@@ -104,14 +104,13 @@ std::vector<std::string> namesOf(const SdCardFontRegistry& registry) {
 }
 
 // The families forEachFamily() visits, sorted by name.
-std::vector<SdCardFontFamilyInfo> walk(const SdCardFontRegistry& registry,
-                                       const SdCardFontRegistry::Kind kind = SdCardFontRegistry::Kind::All) {
+std::vector<SdCardFontFamilyInfo> walk(const SdCardFontRegistry& registry) {
   std::vector<SdCardFontFamilyInfo> families;
   registry.forEachFamily(
       [](void* ctx, const SdCardFontFamilyInfo& family) {
         static_cast<std::vector<SdCardFontFamilyInfo>*>(ctx)->push_back(family);
       },
-      &families, kind);
+      &families);
   std::sort(families.begin(), families.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
   return families;
 }
@@ -402,25 +401,16 @@ TEST(RegistryManyFamilies, EachNamedFamilyIsVisitedOnceWithItsFiles) {
   for (uint16_t i = 0; i < registry.nameCount(); ++i) {
     EXPECT_EQ(registry.name(i), families[i].name);
     expectSameRecord(families[i], readAlone(registry, registry.name(i).c_str()));
+    SdCardFontFamilyInfo byNumber;
+    ASSERT_TRUE(registry.readFamily(i, byNumber));
+    expectSameRecord(families[i], byNumber);
   }
+  SdCardFontFamilyInfo none = families[0];
+  EXPECT_FALSE(registry.readFamily(registry.nameCount(), none));
+  EXPECT_TRUE(none.files.empty());
 }
 
-// An outline file is opened for its style, the slow part of the walk: 42 ms a family on the X3.
-TEST(RegistryManyFamilies, AWalkOfTheCpfontFamiliesReadsNoOutlineFile) {
-  const Card card;
-  fill(card);
-  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
-  ASSERT_EQ(5, registry.nameCount());
-  const size_t before = HalFile::bytesRead;
-  const auto families = walk(registry, SdCardFontRegistry::Kind::Cpfont);
-  EXPECT_EQ(before, HalFile::bytesRead);
-  walk(registry);
-  EXPECT_LT(before, HalFile::bytesRead) << "with every family it does";
-  ASSERT_EQ(4u, families.size());
-  for (const auto& family : families) EXPECT_FALSE(family.ttf()) << family.name;
-}
-
-// What the font picker does with a card full of fonts. The list it had held ~0.5 KB of each family.
+// What the web page's font list does with a card full of fonts. The list it had held ~0.5 KB of each family.
 TEST(RegistryManyFamilies, AWalkHoldsOneFamilyWhateverTheCardHolds) {
   size_t peak[2];
   for (const int count : {10, 120}) {

@@ -92,12 +92,12 @@ class SdCardFontRegistry {
   // Calls `visit(ctx, name)` for each folder read as a family, until it returns false, and reads no file: a folder
   // that holds no font the reader draws is visited too. A name more than one root holds comes once per root.
   void forEachFamilyFolder(bool (*visit)(void* ctx, const char* name), void* ctx) const;
+  // Family `i` (name()) with its files, read from the folder it was named from: findOnCard() asks every root for its
+  // name first. False past the end, and when the folder gives no font now.
+  bool readFamily(uint16_t i, SdCardFontFamilyInfo& family) const;
   // Calls `visit(ctx, family)` for each named family (name()) with its files, one read and held at a time, in the order
-  // of the names: for an answer written as it is read. `Cpfont` passes the TrueType and OpenType families by without
-  // reading them: their files are the slow ones, opened each for its style.
-  enum class Kind : uint8_t { All, Cpfont };
-  void forEachFamily(void (*visit)(void* ctx, const SdCardFontFamilyInfo& family), void* ctx,
-                     Kind kind = Kind::All) const;
+  // of the names: for an answer written as it is read.
+  void forEachFamily(void (*visit)(void* ctx, const SdCardFontFamilyInfo& family), void* ctx) const;
 
   // Asked at discovery whether a TTF family with these styles can be installed, from their file sizes and their
   // SD-mode blocks' (ttf::FileProbe::sdBytes); one that cannot is not listed, since picking it would only fall back to
@@ -166,7 +166,7 @@ class SdCardFontRegistry {
   void readNames() const;
   bool addNames(bool withFile) const;  // false when the card did not take their file
   struct Reading;
-  bool readFamily(Reading& reading, const char* name) const;
+  bool addFamily(Reading& reading, const char* name) const;
   HalStorage::Found readFromCard(const char* name, SdCardFontFamilyInfo& family) const;
   static bool parseFilename(const char* filename, uint8_t& size, uint8_t& style);
   // False when the folder or a file in it could not be read: `family` may lack files then.

@@ -337,7 +337,7 @@ struct SdCardFontRegistry::Reading {
 };
 
 // The folder `name` of the root being read, as a family into the names. False when the card did not take them.
-bool SdCardFontRegistry::readFamily(Reading& reading, const char* const name) const {
+bool SdCardFontRegistry::addFamily(Reading& reading, const char* const name) const {
   const char* const rootPath = roots_[reading.root];
   // Primary wins: a family an earlier root holds is not read again, where its name is still in memory.
   if (names_.holds(name)) {
@@ -368,7 +368,7 @@ bool SdCardFontRegistry::addNames(const bool withFile) const {
         roots_[root],
         [](void* ctx, const char* name) {
           auto& reading = *static_cast<Reading*>(ctx);
-          return reading.registry.readFamily(reading, name);
+          return reading.registry.addFamily(reading, name);
         },
         &reading, /*logMissing=*/true, &metAside);
     if (walk == Walk::Unread) reading.cut = true;
@@ -459,22 +459,27 @@ void SdCardFontRegistry::forEachFamilyFolder(bool (*visit)(void* ctx, const char
   }
 }
 
-void SdCardFontRegistry::forEachFamily(void (*visit)(void* ctx, const SdCardFontFamilyInfo& family), void* const ctx,
-                                       const Kind kind) const {
+bool SdCardFontRegistry::readFamily(const uint16_t i, SdCardFontFamilyInfo& family) const {
+  family.name.clear();
+  std::vector<SdCardFontFileInfo>().swap(family.files);
+  uint8_t root = 0;
+  {
+    const std::lock_guard<std::mutex> guard(mutex_);
+    FontFamilyNames::Family named;
+    if (!names().byIndex(i, named)) return false;
+    family.name = named.name;
+    root = named.root;
+  }
+  scanDirectory((std::string(roots_[root]) + "/" + family.name).c_str(), family);
+  return !family.files.empty();
+}
+
+void SdCardFontRegistry::forEachFamily(void (*visit)(void* ctx, const SdCardFontFamilyInfo& family),
+                                       void* const ctx) const {
   SdCardFontFamilyInfo family;
-  for (uint16_t i = 0;; ++i) {
-    uint8_t root = 0;
-    {
-      const std::lock_guard<std::mutex> guard(mutex_);
-      FontFamilyNames::Family named;
-      if (!names().byIndex(i, named)) return;
-      if (kind == Kind::Cpfont && named.outline) continue;
-      family.name = named.name;
-      root = named.root;
-    }
-    std::vector<SdCardFontFileInfo>().swap(family.files);
-    scanDirectory((std::string(roots_[root]) + "/" + family.name).c_str(), family);
-    if (!family.files.empty()) visit(ctx, family);
+  const uint16_t families = nameCount();
+  for (uint16_t i = 0; i < families; ++i) {
+    if (readFamily(i, family)) visit(ctx, family);
   }
 }
 
