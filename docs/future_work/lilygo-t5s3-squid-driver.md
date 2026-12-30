@@ -378,6 +378,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
       transitions of a row are collected four pixels at a time.
     - *Trap:* Arduino compiles for the ESP32-S3 with `-fno-builtin-memcpy`, so a 4-byte `memcpy()` is a function call. The first
       version was slower than the old code for that reason (61 ms instead of 42). The inner loops call `__builtin_memcpy()`.
+      Our builds dropped the flag on 2026-12-30 (#1481); the SDK keeps the calls for other projects.
     - *Measured at 24 °C,* comparison / whole refresh in ms, medians, `late = 0` before and after:
 
     | | before | now |
@@ -582,8 +583,17 @@ Smaller:
   only; 27–30 °C 1/2, 2/3, 9/10, 12/13 and 13/14; 30–33 °C 1/2, 3/4, 4/5 and 9/10; from 33 °C 1/2, 2/3, 3/4, 4/5, 6/7, 8/9,
   11/12 and 13/14. (0/1 and 14/15 have them in most tables, and at 24 °C no dark mix.) Each delay has to be measured at its
   temperature: one set for 24 °C, calculated from the opposed frames alone, did worse on codes 4 and 5 than the delay in use.
-- Unexplained: within half an hour, 6 of 28 photos of the gray XTC page had both grays too dark, by up to 13 % of black to
-  white, with black, white and the gray card beside the device as always. The log lines were those of a good turn. This was
-  on the build with section 3 item 15; the one before had none in 37 photos. It did not come back in 110 more turns of the
-  new build, and the 20 of those that were checked got the same frames each time.
+- Grays depend on the light that falls on the panel during the refresh, it seems. The gray XTC page got the same frames in
+  every turn (checksum on the board), at the same temperature reading and with black unchanged, and yet its dark gray,
+  relative to the gray card beside the device, was:
+
+  | light on the panel | dark gray |
+  |---|---|
+  | lamp only, at night | 0.39–0.42 |
+  | midday, 1.4 to 2 times as bright | 0.22–0.36, different in every turn |
+  | the same, front light at 100 % only while the page refreshed (5 turns) | 0.291 |
+  | the same, front light off (5 turns, in between) | 0.331 |
+
+  This may be what made 6 of 28 photos too dark by up to 13 % of black to white on the night of 2026-12-29. Not settled: the
+  front light also loads the supply, and LovyanGFX has not been measured this way. The driver has no means against it yet.
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
