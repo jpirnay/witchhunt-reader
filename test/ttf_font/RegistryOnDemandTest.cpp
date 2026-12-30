@@ -102,7 +102,7 @@ TEST(RegistryOnDemand, AFamilyReadAloneIsTheRecordTheListHolds) {
 
   for (const auto& listed : registry.getFamilies()) {
     SdCardFontFamilyInfo alone;
-    ASSERT_TRUE(registry.findOnCard(listed.name.c_str(), alone)) << listed.name;
+    ASSERT_EQ(HalStorage::Found::Yes, registry.findOnCard(listed.name.c_str(), alone)) << listed.name;
     expectSameRecord(listed, alone);
   }
   EXPECT_EQ(fs::path(registry.findFamily("Shared")->files.front().path).parent_path().parent_path().string(),
@@ -121,7 +121,7 @@ TEST(RegistryOnDemand, ANameTheListLeavesOutIsNotReadAlone) {
     SdCardFontFamilyInfo family;
     family.name = "stale";
     family.files.push_back({"/stale", 14, 0, 1});
-    EXPECT_FALSE(registry.findOnCard(name, family)) << name;
+    EXPECT_EQ(HalStorage::Found::No, registry.findOnCard(name, family)) << name;
     EXPECT_TRUE(family.name.empty()) << name;
     EXPECT_TRUE(family.files.empty()) << name;
   }
@@ -140,7 +140,7 @@ TEST(RegistryOnDemand, AFamilyThatACutInstallSetAsideIsFoundAgain) {
     const SdCardFontRegistry registry(card.roots, 3);
     SdCardFontFamilyInfo family;
     if (alone) {
-      EXPECT_TRUE(registry.findOnCard("Cut", family));
+      EXPECT_EQ(HalStorage::Found::Yes, registry.findOnCard("Cut", family));
     } else if (const auto* listed = registry.findFamily("Cut")) {
       family = *listed;
     }
@@ -360,7 +360,7 @@ TEST(RegistryManyFamilies, AFolderWithoutAFontIsNotAFamilyLeftOut) {
   EXPECT_EQ(-1, again.nameIndex("Zilla"));
   EXPECT_TRUE(again.leavesOut());
   SdCardFontFamilyInfo family;
-  EXPECT_TRUE(again.findOnCard("Zilla", family)) << "a font chosen before is still drawn";
+  EXPECT_EQ(HalStorage::Found::Yes, again.findOnCard("Zilla", family)) << "a font chosen before is still drawn";
 }
 
 TEST(RegistryManyFamilies, AFamilyOfTwoRootsIsNamedOnce) {
@@ -388,7 +388,7 @@ TEST(RegistryManyFamilies, EachNamedFamilyIsVisitedOnceWithItsFiles) {
       [](void* ctx, const SdCardFontFamilyInfo& family) {
         Visited& visited = *static_cast<Visited*>(ctx);
         SdCardFontFamilyInfo alone;
-        EXPECT_TRUE(visited.registry.findOnCard(family.name.c_str(), alone));
+        EXPECT_EQ(HalStorage::Found::Yes, visited.registry.findOnCard(family.name.c_str(), alone));
         EXPECT_EQ(alone.filesKey(), family.filesKey()) << family.name;
         visited.names.push_back(family.name);
       },

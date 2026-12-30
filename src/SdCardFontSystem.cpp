@@ -276,65 +276,20 @@ const SdCardFontFamilyInfo* SdCardFontSystem::findFamily(const char* name) const
   for (const SdCardFontFamilyInfo& accent : bookAccents_) {
     if (accent.name == name) return &accent;
   }
-  if (!registry_.listed()) return lookUp(name);
+  if (!registry_.listed()) return lookups_.find(name);
   // Names compared in place: the registry's findFamily() takes a std::string, and this runs while pages are
   // laid out, where building one for a long family name would allocate.
   for (const auto& family : registry_.getFamilies()) {
     if (family.name == name) return &family;
   }
-  return registry_.wholeList() ? nullptr : lookUp(name);
-}
-
-const SdCardFontFamilyInfo* SdCardFontSystem::fromList(const char* name) const {
-  const SdCardFontFamilyInfo* const family = registry_.findFamily(name);
-  if (!family && !registry_.wholeList()) {
-    LOG_DBG("SDFS", "%s is not in the font list, which does not hold every family of the card", name);
-  }
-  return family;
-}
-
-const SdCardFontFamilyInfo* SdCardFontSystem::lookUp(const char* name) const {
-  const auto known = [this, name](const uint8_t count, const SdCardFontFamilyInfo*& family) {
-    for (uint8_t i = 0; i < count; ++i) {
-      if (lookedUp_[i].name != name) continue;
-      family = lookedUp_[i].files.empty() ? nullptr : &lookedUp_[i];
-      return true;
-    }
-    return false;
-  };
-  if (lookedUpGeneration_.load(std::memory_order_acquire) != registry_.generation()) return fromList(name);
-  const SdCardFontFamilyInfo* family = nullptr;
-  if (known(lookedUpCount_.load(std::memory_order_acquire), family)) return family;
-  const std::lock_guard<std::mutex> guard(lookedUpMutex_);
-  const uint8_t count = lookedUpCount_.load(std::memory_order_relaxed);
-  if (known(count, family)) return family;  // read meanwhile by the other task
-  if (count == kLookedUp) {
-    LOG_DBG("SDFS", "%u families read one at a time; the list answers for %s", static_cast<unsigned>(kLookedUp), name);
-    return fromList(name);
-  }
-  SdCardFontFamilyInfo& slot = lookedUp_[count];
-  const unsigned long startMs = millis();
-  const bool found = registry_.findOnCard(name, slot);
-  slot.name = name;  // a name not on the card is kept too, with no files: it is not looked for again
-  lookedUpCount_.store(static_cast<uint8_t>(count + 1), std::memory_order_release);
-  LOG_DBG("SDFS", "Family %s read from the card: %u files, %lu ms", name, static_cast<unsigned>(slot.files.size()),
-          millis() - startMs);
-  return found ? &slot : nullptr;
+  return registry_.wholeList() ? nullptr : lookups_.find(name);
 }
 
 void SdCardFontSystem::releaseFamilyList() {
   registry_.release();
-  const std::lock_guard<std::mutex> guard(lookedUpMutex_);
-  const uint8_t count = lookedUpCount_.load(std::memory_order_relaxed);
-  // An install since they were read may have changed a family (FontInstaller reads the names again); with all taken,
-  // the families of the next book find room.
-  if (count < kLookedUp && lookedUpGeneration_.load(std::memory_order_relaxed) == registry_.generation()) return;
-  for (uint8_t i = 0; i < count; ++i) {
-    lookedUp_[i].name.clear();
-    std::vector<SdCardFontFileInfo>().swap(lookedUp_[i].files);
-  }
-  lookedUpCount_.store(0, std::memory_order_release);
-  lookedUpGeneration_.store(registry_.generation(), std::memory_order_release);
+  // What stands in for a font without the book's script was decided without a family that could not be read.
+  if (lookups_.unread()) languageFamilyKey_ = 0;
+  lookups_.release();
 }
 
 void SdCardFontSystem::scanBookFamily(SdCardFontFamilyInfo& family, const std::string& name, const std::string& dir) {
@@ -659,6 +614,8 @@ SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char*
     std::string candidate = arabic ? std::string(candidateStem) : std::string(candidateStem) + suffix;
     if (findFamily(candidate.c_str())) return {std::move(candidate), {}, probe};
   }
+  // One the card could not be read for may well be installed: no offer to download it.
+  if (lookups_.unread()) return {{}, {}, probe};
   // Neither is installed: the book draws its script as boxes, and its open offers the first.
   return {{}, arabic ? std::string(sansFirst ? sans : serif) : std::string(sansFirst ? sans : serif) + suffix, probe};
 }
