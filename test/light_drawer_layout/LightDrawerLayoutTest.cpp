@@ -28,7 +28,9 @@ class LineTarget final : public fui::DrawTarget {
     return fui::Size{static_cast<int16_t>(std::strlen(text) * lineHeight(font) / 2), lineHeight(font)};
   }
   int16_t lineHeight(const fui::FontId font) const override { return lines[font < 3 ? font : 1]; }
-  void fill(fui::Rect, fui::Paint, uint8_t, uint8_t) override {}
+  void fill(const fui::Rect rect, const fui::Paint paint, uint8_t, uint8_t) override {
+    if (paint.kind == fui::PaintKind::Solid && paint.color == fui::Color::Black) black.push_back(rect);
+  }
   void stroke(fui::Rect, fui::Paint, uint8_t, uint8_t, uint8_t) override {}
   void line(fui::Point, fui::Point, uint8_t, fui::Paint) override {}
   void triangle(fui::Point, fui::Point, fui::Point, fui::Paint) override {}
@@ -46,6 +48,7 @@ class LineTarget final : public fui::DrawTarget {
     fui::Rect room;  // where it may be
   };
   std::vector<Text> texts;
+  std::vector<fui::Rect> black;  // filled black
 
  private:
   int16_t lines[3];
@@ -97,6 +100,7 @@ struct Laid {
   int16_t leftOver = 0;       // body height Screen had left after build()
   std::vector<fui::Interaction> hits;
   std::vector<LineTarget::Text> texts;
+  std::vector<fui::Rect> black;
   ld::FilledBars filled;
   bool captionAbove = false;
   bool overflowed = false;
@@ -106,7 +110,6 @@ ld::Model modelFor(const Board& board) {
   ld::Model model;
   model.hasWarmth = board.warmth;
   model.canRotate = true;
-  model.canLockTouch = true;
   model.brightnessLabel = "Brightness";
   model.warmthLabel = "Warmth";
   return model;
@@ -133,6 +136,7 @@ Laid layOut(const Board& board, const ld::Model& model, const int16_t padding = 
   laid.captionAbove = ld::captionFor(target, tokens, model, laid.metrics).above;
   laid.filled = ld::build(screen, model, laid.metrics, laid.sheetHeight);
   laid.texts = target.texts;
+  laid.black = target.black;
   laid.leftOver = screen.body().height;
   const fui::SheetProps chrome;
   laid.contentBottom = static_cast<int16_t>(device.safeArea.top + laid.sheetHeight - chrome.grabberMargin -
@@ -266,19 +270,15 @@ TEST(LightDrawerLayout, CompactPanelUsesTheTouchFloor) {
 
 TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
   for (const Board& board : BOARDS) {
-    // In a book or not, and with a key that could lift Touch Lock or without.
-    for (const int offered : {0, 1, 2, 3}) {
-      const bool canRotate = (offered & 1) != 0;
-      const bool canLock = (offered & 2) != 0;
-      SCOPED_TRACE(std::string(board.name) + (canRotate ? " in a book" : " elsewhere") + (canLock ? ", lock" : ""));
+    for (const bool canRotate : {true, false}) {
+      SCOPED_TRACE(std::string(board.name) + (canRotate ? " in a book" : " elsewhere"));
       ld::Model model = modelFor(board);
       model.canRotate = canRotate;
-      model.canLockTouch = canLock;
       const Laid laid = layOut(board, model);
       const auto tiles = hitsFor(laid, ld::ACTION_TILE);
       std::vector<ld::Tile> want{ld::Tile::Sleep};
       if (canRotate) want.push_back(ld::Tile::Rotate);
-      if (canLock) want.push_back(ld::Tile::TouchLock);
+      want.push_back(ld::Tile::TouchLock);
       want.push_back(ld::Tile::Refresh);
       ASSERT_EQ(tiles.size(), want.size());
       for (size_t i = 0; i < tiles.size(); ++i) {
@@ -292,9 +292,26 @@ TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
       EXPECT_EQ(tiles.back().rect.right(), board.width - laid.edges.right - laid.metrics.sideInset);
       // Under the bars; beside the two switches where the line has the room, and under them where it has not.
       const bool shares = !board.warmth && hitsFor(laid, ld::ACTION_LIGHT)[0].rect.y == tiles[0].rect.y;
-      // Upright, the Murphy has the room for four plates, not for five.
-      EXPECT_EQ(shares, !board.warmth && (board.width > 240 || offered == 0));
+      // Upright, the Murphy has the room for four plates on a line, not for five.
+      EXPECT_EQ(shares, !board.warmth && board.width > 240);
       EXPECT_GT(tiles[0].rect.y, hitsFor(laid, ld::ACTION_BRIGHTNESS)[0].rect.bottom());
+    }
+  }
+}
+
+TEST(LightDrawerLayout, OfTheTilesOnlyTheLockIsBlackAndOnlyWhileItIsOn) {
+  for (const Board& board : BOARDS) {
+    for (const bool locked : {false, true}) {
+      SCOPED_TRACE(std::string(board.name) + (locked ? " locked" : ""));
+      ld::Model model = modelFor(board);
+      model.touchLocked = locked;
+      const Laid laid = layOut(board, model);
+      for (const auto& tile : hitsFor(laid, ld::ACTION_TILE)) {
+        const bool isBlack = std::any_of(laid.black.begin(), laid.black.end(), [&](const fui::Rect& rect) {
+          return rect.x == tile.rect.x && rect.y == tile.rect.y && rect.width == tile.rect.width;
+        });
+        EXPECT_EQ(isBlack, locked && static_cast<ld::Tile>(tile.value) == ld::Tile::TouchLock);
+      }
     }
   }
 }

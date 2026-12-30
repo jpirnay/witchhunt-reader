@@ -926,6 +926,14 @@ bool ActivityManager::isReaderActivity() const {
                      [](const auto& activity) { return activity->isReaderActivity(); });
 }
 
+bool ActivityManager::overlayOnTop() const {
+#if CP_TOUCH_UI
+  return currentActivity != nullptr && currentActivity->overlaysScreenBelow();
+#else
+  return false;  // no digitiser, no overlay
+#endif
+}
+
 bool ActivityManager::readerOrItsOverlayOnTop() const {
   if (currentActivity == nullptr) return false;
 #if CP_TOUCH_UI
@@ -1070,7 +1078,7 @@ bool ActivityManager::handleForcedRefresh(const HalDisplay::RefreshMode mode) {
 
 void ActivityManager::dispatchLightPanelGesture() {
   // A request needs no digitiser: the drawer works from the keys too (Back closes it, Confirm switches the light,
-  // Up/Down step the brightness), and a key is how a reader with touch switched off reaches it.
+  // Up/Down step the brightness), and a key is how a reader with Touch Navigation off reaches it outside a book.
   const bool requested = lightPanelRequested;
   lightPanelRequested = false;
   // Inert on an unlit board: wasLightPanelGesture() already answers false there, because

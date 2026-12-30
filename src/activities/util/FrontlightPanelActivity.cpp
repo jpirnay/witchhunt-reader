@@ -253,7 +253,7 @@ LightDrawerLayout::Model FrontlightPanelActivity::layoutModel() const {
   model.dark = DarkModeNow::isDark();
   model.hasWarmth = Frontlight.hasColorTemperature();
   model.canRotate = canRotate;
-  model.canLockTouch = SETTINGS.touchLockCanBeLifted();
+  model.touchLocked = SETTINGS.touchLock != 0;
   model.brightnessLabel = tr(STR_LIGHT_BRIGHTNESS);
   model.warmthLabel = tr(STR_LIGHT_WARMTH);
   return model;

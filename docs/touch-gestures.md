@@ -188,8 +188,10 @@ bottom edge returns Home.
   off while reading with a palm on the glass does not strand you.
 - **Settings → Controls → Touch Navigation** silences touch outside the reader.
 - **Settings → Controls → Touch Lock** silences touch everywhere, books included: page turns,
-  the reader bars, gestures and the light panel. The keys keep working, the Home key too.
-  Switch it off with the same row, a key bound to **Toggle Touch Lock**, or on the BOOX Picco
+  the reader bars and gestures. Only the light panel still answers, to the swipe down from the top
+  edge on any screen, and everything in it works. The keys keep working, the Home key too.
+  Switch it off with the crossed-out hand in the light panel (black while the lock is on), the
+  same row, a key bound to **Toggle Touch Lock**, or on the BOOX Picco
   the slide switch set to *Touch* (**Settings → Controls → Slide Switch**): on is touch on,
   off is Touch Lock.
 - **Settings → Controls → Tap Action** chooses whether a tap on a list row opens it straight

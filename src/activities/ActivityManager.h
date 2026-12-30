@@ -309,6 +309,8 @@ class ActivityManager {
   // (Activity::overlaysScreenBelow(): the light drawer); false under its menu, TOC or dictionary. What the touch gate
   // counts as the reader (TouchGate.h).
   bool readerOrItsOverlayOnTop() const;
+  // The light drawer is on top, over any screen (Activity::overlaysScreenBelow()): it keeps touch under Touch Lock.
+  bool overlayOnTop() const;
   // True only while the reader itself is on top: the one case every configured reader action is
   // delivered (see currentTakesButtonAction()). A list opened from the reader answers false here
   // but true above. witchling-reader commit babb8050 (syfq91, isCurrentReaderActivity()) made the

@@ -22,7 +22,7 @@
 //  - without one, the brightness row gives its whole width to its bar, and the two switches stand under it.
 //
 // The last row acts on the screen below the drawer, which closes for it: sleep, turn the page (over a book whose page
-// can be turned), Touch Lock (where a key can lift it again), and a clean refresh. Without a warmth channel it shares
+// can be turned), Touch Lock (black while it is on), and a clean refresh. Without a warmth channel it shares
 // its line with the two switches where the line is wide enough for all of them.
 //
 // The look of the bars and plates follows the frontlight panel of Kaft, a CrossPoint fork by Tim Van Damme
@@ -53,8 +53,8 @@ struct Model {
   bool lightOn = false;
   bool dark = false;
   bool hasWarmth = false;
-  bool canRotate = false;     // the screen below shows a page that turns (Activity::canRotatePage)
-  bool canLockTouch = false;  // CrossPointSettings::touchLockCanBeLifted()
+  bool canRotate = false;  // the screen below shows a page that turns (Activity::canRotatePage)
+  bool touchLocked = false;
   const char* brightnessLabel = nullptr;
   const char* warmthLabel = nullptr;
 };
@@ -138,7 +138,7 @@ inline int16_t rowHeight(const fui::DrawTarget& target, const fui::ThemeTokens& 
 
 // The plates under the bars: the two switches where no warmth row takes them, and the tiles.
 inline int switchPlates(const Model& model) { return model.hasWarmth ? 0 : 2; }
-inline int tilePlates(const Model& model) { return 2 + (model.canRotate ? 1 : 0) + (model.canLockTouch ? 1 : 0); }
+inline int tilePlates(const Model& model) { return model.canRotate ? MAX_TILES : MAX_TILES - 1; }
 
 inline int16_t plateWidth(const fui::ThemeTokens& theme, const Metrics& metrics, const int count) {
   return static_cast<int16_t>((metrics.contentWidth - (count - 1) * theme.spaceMd) / count);
@@ -174,29 +174,33 @@ inline fui::BitmapRef darkModeIcon(const bool on) {
   return fui::bitmapFromIcon(on ? icon_contrast_filled_32 : icon_contrast_32);
 }
 
-// A light gray plate without a border, black while pressed so that a tap is seen on a slow panel.
+// A light gray plate without a border, black while pressed so that a tap is seen on a slow panel, and while what it
+// switches is on where its icon has no filled form to say so (Plate::on).
 inline fui::StyleSet plateStyles(const Metrics& metrics, const uint8_t corners) {
   fui::StyleSet styles;
   styles.explicitlySet = true;
   styles.normal.background = fui::Paint::dither(fui::Color::LightGray);
   styles.normal.radius = static_cast<uint8_t>(metrics.controlHeight / 5);
   styles.normal.corners = corners;
-  styles.selected = styles.focused = styles.disabled = styles.normal;
+  styles.focused = styles.disabled = styles.normal;
   styles.active = styles.normal;
   styles.active.background = fui::Paint::solid(fui::Color::Black);
   styles.active.foreground = fui::Paint::solid(fui::Color::White);
+  styles.selected = styles.active;
   return styles;
 }
 
 template <typename ScreenT>
 void plateButton(ScreenT& screen, const Metrics& metrics, const fui::Rect& rect, const fui::BitmapRef& icon,
-                 const fui::ActionId action, const int16_t value = 0, const uint8_t corners = fui::CornersAll) {
+                 const fui::ActionId action, const int16_t value = 0, const uint8_t corners = fui::CornersAll,
+                 const bool on = false) {
   fui::ButtonProps button;
   button.styles = plateStyles(metrics, corners);
   button.inputMask = fui::InputTouch;
   button.icon = icon;
   button.action = action;
   button.value = value;
+  if (on) button.state = fui::StateSelected;
   screen.button(button, rect);
 }
 
@@ -205,6 +209,7 @@ struct Plate {
   fui::BitmapRef icon{};
   fui::ActionId action = fui::NO_ACTION;
   int16_t value = 0;
+  bool on = false;
 };
 
 inline Plate tilePlate(const Tile tile) {
@@ -234,7 +239,7 @@ void buildPlates(ScreenT& screen, const Metrics& metrics, const Plate* plates, c
     const int16_t x = static_cast<int16_t>(line.x + i * (width + gap));
     const int16_t w = i == count - 1 ? static_cast<int16_t>(line.right() - x) : width;
     plateButton(screen, metrics, fui::Rect{x, line.y, w, line.height}, plates[i].icon, plates[i].action,
-                plates[i].value);
+                plates[i].value, fui::CornersAll, plates[i].on);
   }
 }
 
@@ -354,7 +359,8 @@ template <typename ScreenT>
   }
   plates[count++] = tilePlate(Tile::Sleep);
   if (model.canRotate) plates[count++] = tilePlate(Tile::Rotate);
-  if (model.canLockTouch) plates[count++] = tilePlate(Tile::TouchLock);
+  plates[count] = tilePlate(Tile::TouchLock);
+  plates[count++].on = model.touchLocked;
   plates[count++] = tilePlate(Tile::Refresh);
   buildPlates(screen, metrics, plates, count);
   return filled;

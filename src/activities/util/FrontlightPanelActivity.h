@@ -114,7 +114,8 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   bool keepsTouchContacts() const override { return true; }
   // Pulled down over a book, the drawer belongs to the reading page: with Touch Navigation off it takes touch there as
   // the page does (TouchGate.h). Without this the top-edge swipe on the page opened a drawer whose sliders, and the
-  // tap outside that closes it, no finger could reach. Over any other screen it follows that screen's gate.
+  // tap outside that closes it, no finger could reach. Over any other screen it follows that screen's gate. Under Touch
+  // Lock it takes touch over every screen: its button lifts the lock.
   bool overlaysScreenBelow() const override { return true; }
   // The sliders follow a finger sideways from the left edge; Back, a tap outside or a swipe up closes the drawer.
   bool backsOutOnEdgeSwipe() const override { return false; }
