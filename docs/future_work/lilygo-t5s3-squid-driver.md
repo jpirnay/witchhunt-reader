@@ -586,6 +586,4 @@ Smaller:
   white, with black, white and the gray card beside the device as always. The log lines were those of a good turn. This was
   on the build with section 3 item 15; the one before had none in 37 photos. It did not come back in 110 more turns of the
   new build, and the 20 of those that were checked got the same frames each time.
-- The XTC reader draws its page again when the clock's minute turns, although it shows no clock. A page with a large gray area
-  then goes through a `CLEAR`. This is in the app, on every board.
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
