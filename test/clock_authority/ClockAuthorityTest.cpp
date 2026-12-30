@@ -19,7 +19,7 @@ constexpr time_t kInterval = 15 * 60;
 constexpr bool kRecentFailure = true;
 
 constexpr Source kAll[] = {Source::Unset,       Source::NvsRestore, Source::NvsStaleRestore, Source::SleepEstimate,
-                           Source::HardwareRtc, Source::Ntp,        Source::Client};
+                           Source::HardwareRtc, Source::Ntp,        Source::Client,          Source::HttpDate};
 }  // namespace
 
 TEST(ClockAuthority, PlausibleWindowIsTheRootsOne) {
@@ -40,6 +40,7 @@ TEST(ClockAuthority, DatesAreCheckedOnlyAgainstNtpOrAHardwareRtc) {
   EXPECT_FALSE(datesAuthoritative(Source::NvsStaleRestore, kNov2026));  // a lower bound only
   EXPECT_FALSE(datesAuthoritative(Source::SleepEstimate, kNov2026));    // the LP timer's drift
   EXPECT_FALSE(datesAuthoritative(Source::Client, kNov2026));           // a browser's clock
+  EXPECT_FALSE(datesAuthoritative(Source::HttpDate, kNov2026));         // nobody signed it
   EXPECT_FALSE(datesAuthoritative(Source::Unset, k1970));
 }
 
@@ -50,6 +51,19 @@ TEST(ClockAuthority, AnImplausibleClockIsNeverAuthoritative) {
     EXPECT_FALSE(datesAuthoritative(source, k1970));
     EXPECT_FALSE(datesAuthoritative(source, k2040));
   }
+}
+
+// A web server's date stands in for NTP, and never replaces a better clock. One it has set is still sent to NTP, and
+// set by the next date where NTP stays silent.
+TEST(ClockAuthority, AWebServersDateSetsOnlyAClockWithoutAuthority) {
+  EXPECT_FALSE(clock_authority::httpDateMaySet(Source::Ntp, kNov2026));
+  EXPECT_FALSE(clock_authority::httpDateMaySet(Source::HardwareRtc, kNov2026));
+  EXPECT_TRUE(clock_authority::httpDateMaySet(Source::HardwareRtc, k1970));  // the chip lost its time
+  for (const Source source : {Source::Unset, Source::NvsRestore, Source::NvsStaleRestore, Source::SleepEstimate,
+                              Source::Client, Source::HttpDate}) {
+    EXPECT_TRUE(clock_authority::httpDateMaySet(source, kNov2026));
+  }
+  EXPECT_TRUE(softwareClockNtpDue(Source::HttpDate, kNov2026, !kRecentFailure));
 }
 
 TEST(ClockAuthority, ASoftwareClockAsksNtpUnlessItJustFailed) {
@@ -135,6 +149,7 @@ TEST(LoanFloor, OnlyTrustedClocksRaiseIt) {
   }
   EXPECT_FALSE(raisesLoanFloor(Source::Client, !kClientTime));
   EXPECT_FALSE(raisesLoanFloor(Source::Client, kClientTime));
+  EXPECT_FALSE(raisesLoanFloor(Source::HttpDate, !kClientTime));
   EXPECT_FALSE(raisesLoanFloor(Source::Unset, !kClientTime));
 }
 
@@ -190,6 +205,7 @@ TEST(ClockAuthority, OnlyAClockThatRanThroughTheSleepKeptItsTime) {
   EXPECT_TRUE(keptTimeThroughSleep(Source::HardwareRtc));
   EXPECT_TRUE(keptTimeThroughSleep(Source::SleepEstimate));
   EXPECT_TRUE(keptTimeThroughSleep(Source::Client));
+  EXPECT_TRUE(keptTimeThroughSleep(Source::HttpDate));
   EXPECT_FALSE(keptTimeThroughSleep(Source::NvsRestore));
   EXPECT_FALSE(keptTimeThroughSleep(Source::NvsStaleRestore));
   EXPECT_FALSE(keptTimeThroughSleep(Source::Unset));

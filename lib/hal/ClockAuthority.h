@@ -17,6 +17,7 @@ enum class Source : uint8_t {
   HardwareRtc,      // read from the board's RTC chip
   Ntp,              // set by SNTP in this boot
   Client,           // set by a hotspot client's browser
+  HttpDate,         // set from a web server's answer, NTP having failed: right to about a second
 };
 
 /// Whether the clock counted the time the device was asleep or off, so a span measured across sleeps holds against it
@@ -28,6 +29,7 @@ constexpr bool keptTimeThroughSleep(const Source source) {
     case Source::HardwareRtc:
     case Source::SleepEstimate:
     case Source::Client:
+    case Source::HttpDate:
       return true;
     case Source::Unset:
     case Source::NvsRestore:
@@ -50,6 +52,11 @@ constexpr bool plausibleForTls(const time_t now) { return now >= kMinPlausibleEp
 constexpr bool datesAuthoritative(const Source source, const time_t now) {
   return (source == Source::Ntp || source == Source::HardwareRtc) && plausibleForTls(now);
 }
+
+/// Whether a web server's time may set the clock where NTP failed: not over one that NTP set in this boot or the
+/// board's RTC chip keeps. Those are better than a date in whole seconds from an answer nobody signed, and the clock
+/// would lose its authority over certificate dates by it. The chip that lost its time gives no plausible one.
+constexpr bool httpDateMaySet(const Source source, const time_t now) { return !datesAuthoritative(source, now); }
 
 /// How long after a failed NTP sync a software clock is not sent to NTP again: `recentFailure` below.
 constexpr uint32_t kRetryAfterFailureMs = 10UL * 60UL * 1000UL;
@@ -88,7 +95,8 @@ constexpr bool knownFresh(const Source source, const time_t now, const time_t st
 // (a sleep estimate, an NVS restore): a hotspot client's browser sets the clock from any machine on the network, and a
 // floor raised to its wrong year expired every loan until NVS was erased. A client's time also reaches the RTC and
 // every epoch saved after it, so `clientTimeSinceNtp` (a client set the clock since the last NTP sync) keeps those out
-// too. An NTP sync sets the floor to its own time, lowering one a wrong clock left in the future.
+// too. A web server's time (HttpDate) counts as a client's here: whoever runs the network can answer for the server. An
+// NTP sync sets the floor to its own time, lowering one a wrong clock left in the future.
 
 constexpr int64_t kLoanFloorMin = 1735689600;  // 2025-01-01: below it the clock was never set
 constexpr int64_t kLoanFloorMax = 4102444800;  // 2100-01-01: past it a clock is a fault, not a date
@@ -106,6 +114,7 @@ constexpr bool raisesLoanFloor(const Source source, const bool clientTimeSinceNt
     case Source::NvsStaleRestore:
       return !clientTimeSinceNtp;
     case Source::Client:
+    case Source::HttpDate:
     case Source::Unset:
       return false;
   }
@@ -149,6 +158,8 @@ constexpr const char* describe(const Source source) {
       return "set by NTP";
     case Source::Client:
       return "set by a hotspot client";
+    case Source::HttpDate:
+      return "set from a web server's date";
   }
   return "unknown";
 }
