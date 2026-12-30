@@ -2613,8 +2613,7 @@ void CrossPointWebServer::handleFontList() {
   const SdCardFontRegistry& registry = sdFontSystem.registry();
 
   char head[64];
-  snprintf(head, sizeof(head), "{\"maxFamilies\":%d,\"leftOut\":%s,\"families\":", SdCardFontRegistry::MAX_SD_FAMILIES,
-           registry.leavesOut() ? "true" : "false");
+  snprintf(head, sizeof(head), "{\"leftOut\":%s,\"families\":", registry.leavesOut() ? "true" : "false");
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
   struct Answer {
@@ -3049,8 +3048,9 @@ void CrossPointWebServer::handleFontUpload() {
     // case.
     const SdCardFontRegistry& registry = sdFontSystem.registry();
     bool listed = false;
-    for (uint8_t i = 0; i < registry.nameCount() && !listed; ++i) {
-      listed = strcasecmp(registry.name(i), fontUpload.familyName.c_str()) == 0;
+    const uint16_t names = registry.nameCount();
+    for (uint16_t i = 0; i < names && !listed; ++i) {
+      listed = strcasecmp(registry.name(i).c_str(), fontUpload.familyName.c_str()) == 0;
     }
     res["listed"] = listed || installer.isFamilyInstalled(fontUpload.familyName.c_str());
     LOG_DBG("WEB", "Font upload complete: %s", fontUpload.filePath.c_str());

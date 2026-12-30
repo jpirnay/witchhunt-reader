@@ -47,6 +47,7 @@ truncates the file in place.
 | `search_0/*.row` | `FoundRows` (`FileBrowserModel`) | none (scratch) | The matches of a **Search** in a folder, a `u32` row number each, once there are more than 64. One file per kind of browser (`library`, `files`, `firmware`, `folders`), removed as the search ends |
 | `search_0/*.pth`, `search_0/*.idx` | `FoundPaths` (`FileBrowserModel`) | none (scratch) | The matches of a **Search all folders**: per path a `u16` length and the path below the folder searched; and where each starts, a `u32` each, once there are more than 64 |
 | `fonts/<Family>/<Family>_<size>.cpfont` | Font Manager, web upload | `CPFONT_VERSION` (4) in `lib/EpdFont/SdCardFont.cpp` | SD fonts; one of another version is refused. Downloads are staged in `<Family>__staging/` and swapped in. See [contributing/font-cache-structures.md](contributing/font-cache-structures.md) |
+| `font_names.bin` | `FontFamilyNames` (`SdCardFontRegistry`) | none | The names of the card's font families in alphabetical order, once they no longer fit in memory: [below](#font_namesbin) |
 | `hyphenation/hyph-<code>.cphyph` | Font Manager | `hyphpack::kVersion` (1) | One language's hyphenation pack, magic `CPHY`: [below](#hyphenation-packs-cphy-and-the-store-whhs). The same file in CrossInk's `/.crossink/hyphenation/` is read when this folder lacks it |
 | `lang/<code>.cplang` | Font Manager, web font page, copied by hand, or the conversion of a 2.40 or 2.41RC slot | `langpack::FORMAT_VERSION` (1) | One UI language's strings, magic `CPLG`, `<code>` the language's code in lower case (`de`). Strings by the FNV-1a of their key's name, so one file serves every firmware from 2.41 on. See [i18n.md](i18n.md#how-the-strings-reach-the-screen) |
 | `lang/strings.bin` | `langcard::CardStrings` (`CardStringsFile`) | `langcard::FORMAT_VERSION` (1) | Unpacked active UI language strings for card mode (when flash has no room for the language slot), magic `CPLS`, read on demand into a 1 KB-chunk arena |
@@ -559,6 +560,27 @@ depth x {               oldest first
 ```
 
 An empty stack is stored as no file. The file is written when the reader closes the book (and before a heap-recovery restart), and removed as soon as the stack changes while a copy is on the card, to be written again on the next close. Version 1 (up to 2.60.0-rc.2) ends an entry at the paragraph and is still read. A file of another version, of a size that does not match its depth, or naming a spine item the book no longer has is ignored and deleted. An entry is restored like a saved position: by its text, else by its paragraph, else by its page rescaled to the page count, so it survives a layout change.
+
+## `font_names.bin`
+
+The names of the card's font families, for the lists that offer them (`FontFamilyNames`, `lib/EpdFont/FontFamilyNames.h`).
+The reader holds one page of names, 504 bytes of them, which is every name up to about 40 families; only a card with more
+has this file. It is written when the names are first asked for after a start and again after an install or a removal,
+and read by the reader that wrote it alone: one left by a restart is written over, or stays unread where the names fit in
+memory by then. It is safe to delete. Nothing guards it against an older layout for the same reason.
+
+Pages of 512 bytes. The first ones are runs, the names as their folders came, each run sorted in itself. The pages of
+the sorted list follow them; the reader keeps their place in memory.
+
+```
+u16 first          index of the page's first name in the list (0 in a run)
+u16 firstOutline   how many TrueType and OpenType families the pages before it have (0 in a run)
+u16 used           bytes of names in the page
+u8  count          names in the page
+u8  outlines       how many of them are TrueType or OpenType families
+u8  names[504]     per name: u8 flags (bit 0: TrueType or OpenType; from bit 1: the fonts root, 0 /.crosspoint/fonts,
+                   1 /.fonts, 2 /fonts), then the name and its NUL
+```
 
 ## `fonts.bin`
 

@@ -24,7 +24,7 @@
 CrossPointSettings CrossPointSettings::instance;
 bool CrossPointSettings::saveToFile() const { return true; }
 bool SdCardFontRegistry::discover() { return false; }
-void SdCardFontRegistry::readNames() const {}
+bool SdCardFontRegistry::mayLackNames() const { return false; }
 int SdCardFontRegistry::nameIndex(const char*) const { return -1; }
 namespace {
 HalStorage::Found registryFinds = HalStorage::Found::No;

@@ -4,7 +4,6 @@
 #include <GfxRenderer.h>
 #include <SdCardFontRegistry.h>
 
-#include <bitset>
 #include <memory>
 #include <optional>
 #include <string>
@@ -53,7 +52,7 @@ class FontSelectionActivity final : public UiListActivity {
   int previewOptionIndex(int index) const;
   // Reads the card's family `index` (the registry's name()). False for one without a preview of its own: a TrueType or
   // OpenType family, or one that cannot be read.
-  static bool readPreviewFamily(uint8_t index, SdCardFontFamilyInfo& family);
+  static bool readPreviewFamily(uint16_t index, SdCardFontFamilyInfo& family);
   uint8_t selectedFontSize() const;
   // Decide how the next render draws this family: from a cached strip when one
   // matches, otherwise by loading the font. Returns the font id to draw with,
@@ -115,8 +114,10 @@ class FontSelectionActivity final : public UiListActivity {
   // entry with a count on screen. The work is the same either way; doing it up
   // front means one announced wait instead of a stall on whichever cursor move
   // happens to land on a cold font.
-  std::bitset<SdCardFontRegistry::MAX_SD_FAMILIES> previewsMissing;  // by the registry's name(), until rendered
-  unsigned warmupCount = 0;                                          // how many it began with
+  std::unique_ptr<uint8_t[]> previewsMissing;  // a bit a family, by the registry's name(): 25 B for 200 of them
+  uint16_t previewsScanned = 0;                // how many of them it has bits for
+  uint16_t warmupNext = 0;                     // the first that was not rendered yet
+  unsigned warmupCount = 0;                    // how many are to be rendered
   unsigned warmupDone = 0;
   bool warmupActive = false;
   bool warmupScanned = false;

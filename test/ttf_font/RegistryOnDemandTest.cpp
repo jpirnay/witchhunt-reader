@@ -28,6 +28,7 @@ struct Card {
   fs::path dir;
   std::string rootPaths[3];
   const char* roots[3] = {};
+  std::string namesFile;
   Card() {
     dir = fs::temp_directory_path() / ("registry_on_demand_" + std::to_string(static_cast<long>(getpid())) + "_" +
                                        testing::UnitTest::GetInstance()->current_test_info()->name());
@@ -37,8 +38,14 @@ struct Card {
       fs::create_directories(rootPaths[r]);
       roots[r] = rootPaths[r].c_str();
     }
+    namesFile = (dir / "font_names.bin").string();
   }
   ~Card() { fs::remove_all(dir); }
+  // A path that no file can be made at.
+  std::string refusedFile() const {
+    std::ofstream(dir / "a_file") << "in the way";
+    return (dir / "a_file" / "font_names.bin").string();
+  }
   void add(const int root, const std::string& family, const std::string& file,
            const std::vector<uint8_t>& bytes = {1, 2, 3}) const {
     const fs::path folder = fs::path(rootPaths[root]) / family;
@@ -92,7 +99,7 @@ void expectSameRecord(const SdCardFontFamilyInfo& walked, const SdCardFontFamily
 
 std::vector<std::string> namesOf(const SdCardFontRegistry& registry) {
   std::vector<std::string> names;
-  for (uint8_t i = 0; i < registry.nameCount(); ++i) names.push_back(registry.name(i));
+  for (uint16_t i = 0; i < registry.nameCount(); ++i) names.push_back(registry.name(i));
   return names;
 }
 
@@ -124,7 +131,7 @@ std::string rootOf(const SdCardFontFamilyInfo& family) {
 TEST(RegistryOnDemand, AFamilyIsTheFirstRootsThatHoldsOne) {
   const Card card;
   fill(card);
-  const SdCardFontRegistry registry(card.roots, 3);
+  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   EXPECT_EQ((std::vector<std::string>{"Bitter", "Literata", "OnlyLater", "Shared", "Visible"}), namesOf(registry));
   EXPECT_EQ(rootOf(readAlone(registry, "Shared")), card.rootPaths[0]);
   EXPECT_EQ(rootOf(readAlone(registry, "OnlyLater")), card.rootPaths[1]);
@@ -133,7 +140,7 @@ TEST(RegistryOnDemand, AFamilyIsTheFirstRootsThatHoldsOne) {
 TEST(RegistryOnDemand, AFolderThatIsNotNamedIsNotReadAlone) {
   const Card card;
   fill(card);
-  const SdCardFontRegistry registry(card.roots, 3);
+  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   const char* const leftOut[] = {"Empty", "NoFonts",   "Foo__staging", "Foo__backup", ".Hidden",
                                  "_Mac",  "ChineseUI", "bitter",       "Missing",     ""};
   for (const char* name : leftOut) {
@@ -155,7 +162,7 @@ TEST(RegistryOnDemand, AFamilyThatACutInstallSetAsideIsFoundAgain) {
     const Card card;
     fill(card);
     card.add(0, "Cut__backup", "Cut_10.cpfont");
-    const SdCardFontRegistry registry(card.roots, 3);
+    const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
     if (alone) {
       EXPECT_EQ(1u, readAlone(registry, "Cut").files.size());
     } else {
@@ -171,7 +178,7 @@ TEST(RegistryOnDemand, WhatAnInstallLeftBesideTheNewFamilyGoes) {
   card.add(0, "Done", "Done_12.cpfont");
   card.add(0, "Done__backup", "Done_10.cpfont");
   card.add(1, "Theirs__backup", "Theirs_10.cpfont");  // the other roots are only read
-  const SdCardFontRegistry registry(card.roots, 3);
+  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   ASSERT_EQ(1, registry.nameCount());
   EXPECT_EQ(12, readAlone(registry, "Done").files.front().pointSize);
   EXPECT_FALSE(fs::exists(fs::path(card.rootPaths[0]) / "Done__backup"));
@@ -182,7 +189,7 @@ TEST(RegistryOnDemand, TheNamesAreReadWhenFirstAskedForAndAgainAfterAnInstall) {
   const Card card;
   fill(card);
   const size_t atStart = HalFile::folderOpens;
-  SdCardFontRegistry registry(card.roots, 3);
+  SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   EXPECT_EQ(atStart, HalFile::folderOpens) << "nothing at boot";
   EXPECT_EQ(5, registry.nameCount());
   EXPECT_GT(HalFile::folderOpens, atStart);
@@ -192,9 +199,9 @@ TEST(RegistryOnDemand, TheNamesAreReadWhenFirstAskedForAndAgainAfterAnInstall) {
   registry.forgetCutNames();  // the next screen: none was cut
   card.add(0, "Added", "Added_12.cpfont");
   EXPECT_EQ(5, registry.nameCount());
-  EXPECT_STREQ("Literata", registry.name(1));
+  EXPECT_EQ("Literata", registry.name(1));
   EXPECT_EQ(3, registry.nameIndex("Shared"));
-  EXPECT_STREQ("", registry.name(5));
+  EXPECT_EQ("", registry.name(5));
   EXPECT_EQ(-1, registry.nameIndex("Empty"));
   EXPECT_EQ(-1, registry.nameIndex(nullptr));
   EXPECT_EQ(named, HalFile::folderOpens) << "a menu that counts and labels the options reads nothing";
@@ -202,13 +209,13 @@ TEST(RegistryOnDemand, TheNamesAreReadWhenFirstAskedForAndAgainAfterAnInstall) {
   EXPECT_TRUE(registry.discover());
   EXPECT_EQ(1u, registry.generation()) << "discover(), as an install asks for it, does";
   EXPECT_EQ(6, registry.nameCount());
-  EXPECT_STREQ("Added", registry.name(0));
+  EXPECT_EQ("Added", registry.name(0));
 }
 
 TEST(RegistryOnDemand, TheFolderNamesComeWithNoFontRead) {
   const Card card;
   fill(card);
-  const SdCardFontRegistry registry(card.roots, 3);
+  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   std::vector<std::string> names;
   registry.forEachFamilyFolder(
       [](void* ctx, const char* name) {
@@ -237,27 +244,27 @@ TEST(RegistryOnDemand, TheOutlineFamiliesAreListedByNameToo) {
   const Card card;
   fill(card);
   card.add(1, "Zilla", "Zilla-Regular.ttf", outlineFont());
-  SdCardFontRegistry registry(card.roots, 3);
+  SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   EXPECT_EQ(2, registry.outlineCount());
-  EXPECT_STREQ("Literata", registry.outlineName(0));
-  EXPECT_STREQ("Zilla", registry.outlineName(1));
-  EXPECT_STREQ("", registry.outlineName(2));
+  EXPECT_EQ("Literata", registry.outlineName(0));
+  EXPECT_EQ("Zilla", registry.outlineName(1));
+  EXPECT_EQ("", registry.outlineName(2));
   EXPECT_EQ(0, registry.outlineIndex("Literata"));
   EXPECT_EQ(1, registry.outlineIndex("Zilla"));
   EXPECT_EQ(-1, registry.outlineIndex("Bitter")) << "a .cpfont family";
   EXPECT_EQ(-1, registry.outlineIndex("Missing"));
   EXPECT_EQ(-1, registry.outlineIndex(nullptr));
-  EXPECT_STREQ("Zilla", registry.name(5)) << "among all the names it is spelled the same";
+  EXPECT_EQ("Zilla", registry.name(5)) << "among all the names it is spelled the same";
   EXPECT_EQ(5, registry.nameIndex("Zilla"));
-  for (uint8_t i = 0; i < registry.nameCount(); ++i) {
-    EXPECT_EQ(registry.outlineIndex(registry.name(i)) >= 0, registry.outline(i)) << registry.name(i);
+  for (uint16_t i = 0; i < registry.nameCount(); ++i) {
+    EXPECT_EQ(registry.outlineIndex(registry.name(i).c_str()) >= 0, registry.outline(i)) << registry.name(i);
   }
   EXPECT_FALSE(registry.outline(registry.nameCount())) << "past the end";
 
   const Card none;
   const SdCardFontRegistry empty(none.roots, 3);
   EXPECT_EQ(0, empty.outlineCount());
-  EXPECT_STREQ("", empty.outlineName(0));
+  EXPECT_EQ("", empty.outlineName(0));
 }
 
 namespace {
@@ -294,69 +301,94 @@ size_t walkPeak(const std::string& path) {
 
 }  // namespace
 
-// Settings and the reader menu read the names. 110 families were as many as an X3 had the memory to read whole.
-TEST(RegistryManyFamilies, TheNamesAreTheFirst128AndOneFamilyIsReadAtATime) {
+// Settings and the reader menu read the names. 110 families were as many as an X3 had the memory to read whole, and 128
+// as many as the menus then offered.
+TEST(RegistryManyFamilies, AllAreNamedAndOneFamilyIsReadAtATime) {
   size_t peak[2];
-  for (const int count : {60, 200}) {
+  for (const int count : {60, 700}) {
     const Card card;
     fillWithFamilies(card, count);
-    const SdCardFontRegistry registry(card.roots, 3);
-    const int listed = std::min(count, SdCardFontRegistry::MAX_SD_FAMILIES);
+    const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
     const size_t walk = walkPeak(card.roots[0]);
-    peak[count == 200] = peakOf([&registry] { registry.nameCount(); }) - walk;
-    ASSERT_EQ(listed, registry.nameCount());
-    for (int i = 0; i < listed; ++i) EXPECT_EQ(numbered(i), registry.name(static_cast<uint8_t>(i)));
-    EXPECT_EQ(count > listed, registry.leavesOut());
+    peak[count == 700] = peakOf([&registry] { registry.nameCount(); }) - walk;
+    ASSERT_EQ(count, registry.nameCount());
+    for (int i = 0; i < count; ++i) {
+      ASSERT_EQ(numbered(i), registry.name(static_cast<uint16_t>(i)));
+      ASSERT_EQ(i, registry.nameIndex(numbered(i).c_str()));
+    }
+    EXPECT_FALSE(registry.leavesOut());
+    EXPECT_FALSE(registry.mayLackNames());
   }
-  EXPECT_LT(peak[0], 6000u);
-  EXPECT_LT(peak[1], 9000u) << "names alone, whatever the card holds";
+  EXPECT_LT(peak[1], peak[0] + 256) << "whatever the card holds: " << peak[0];
 }
 
-// The names' room is taken at boot, where it splits no larger block. Names that fit are written into it at every read;
-// more of them bring their own.
-TEST(RegistryManyFamilies, TheNamesStayInTheRoomTakenAtBootWhileTheyFit) {
+TEST(RegistryManyFamilies, AnInstallAmongManyIsNamedInItsPlace) {
   const Card card;
-  fillWithFamilies(card, 40);
-  SdCardFontRegistry registry(card.roots, 3);
-  registry.reserveNames(512, 64);
-  ASSERT_EQ(40, registry.nameCount());
-  const char* const room = registry.name(0);
-  card.add(0, "Added", "Added_12.cpfont");
+  fillWithFamilies(card, 150);
+  SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
+  ASSERT_EQ(150, registry.nameCount());
+  card.add(0, numbered(70) + "a", "New_12.cpfont");
   registry.discover();
-  EXPECT_STREQ("Added", registry.name(0));
-  EXPECT_TRUE(registry.name(1) >= room && registry.name(1) < room + 512);
-
-  for (int i = 40; i < 100; ++i) card.add(0, numbered(i), numbered(i) + "_12.cpfont");
-  registry.discover();
-  ASSERT_EQ(101, registry.nameCount());
-  for (int i = 0; i < 100; ++i) EXPECT_EQ(numbered(i), registry.name(static_cast<uint8_t>(i + 1)));
+  ASSERT_EQ(151, registry.nameCount());
+  EXPECT_EQ(numbered(70), registry.name(70));
+  EXPECT_EQ(numbered(70) + "a", registry.name(71));
+  EXPECT_EQ(numbered(71), registry.name(72));
 }
 
-TEST(RegistryManyFamilies, AFolderWithoutAFontIsNotAFamilyLeftOut) {
+// The card takes no file for the names (it is full): the list ends with the first page of them, and says so.
+TEST(RegistryManyFamilies, NamesThatTheCardDoesNotTakeAreTheLastOnes) {
   const Card card;
-  fillWithFamilies(card, SdCardFontRegistry::MAX_SD_FAMILIES);
-  card.add(0, "Zero", "readme.txt");
-  const SdCardFontRegistry registry(card.roots, 3);
-  EXPECT_EQ(SdCardFontRegistry::MAX_SD_FAMILIES, registry.nameCount());
-  EXPECT_FALSE(registry.leavesOut());
+  fillWithFamilies(card, 200);
   card.add(1, "Zilla", "Zilla_12.cpfont");
-  const SdCardFontRegistry again(card.roots, 3);
-  EXPECT_EQ(-1, again.nameIndex("Zilla"));
-  EXPECT_TRUE(again.leavesOut());
+  const std::string refused = card.refusedFile();
+  SdCardFontRegistry registry(card.roots, 3, refused.c_str());
+  const uint16_t count = registry.nameCount();
+  EXPECT_GT(count, 40);
+  EXPECT_LT(count, 200);
+  for (uint16_t i = 0; i < count; ++i) EXPECT_EQ(numbered(i), registry.name(i));
+  EXPECT_TRUE(registry.leavesOut());
+  EXPECT_TRUE(registry.mayLackNames());
+  EXPECT_EQ(-1, registry.nameIndex("Zilla"));
   SdCardFontFamilyInfo family;
-  EXPECT_EQ(HalStorage::Found::Yes, again.findOnCard("Zilla", family)) << "a font chosen before is still drawn";
+  EXPECT_EQ(HalStorage::Found::Yes, registry.findOnCard("Zilla", family)) << "a font chosen before is still drawn";
+}
+
+TEST(RegistryManyFamilies, AFolderWithoutAFontIsNoFamilyLeftOut) {
+  const Card card;
+  fillWithFamilies(card, 30);
+  card.add(0, "Zero", "readme.txt");
+  const std::string refused = card.refusedFile();
+  const SdCardFontRegistry registry(card.roots, 3, refused.c_str());
+  EXPECT_EQ(30, registry.nameCount());
+  EXPECT_FALSE(registry.leavesOut());
+}
+
+// The page of names that is asked for does not come: the next screen reads them all anew.
+TEST(RegistryManyFamilies, NamesThatTheCardDoesNotGiveAreReadAgainAtTheNextScreen) {
+  const Card card;
+  fillWithFamilies(card, 200);
+  SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
+  ASSERT_EQ(200, registry.nameCount());
+  EXPECT_EQ(numbered(0), registry.name(0));
+  fs::remove(card.namesFile);
+  EXPECT_EQ("", registry.name(199));
+  EXPECT_EQ(-1, registry.nameIndex(numbered(199).c_str()));
+  EXPECT_TRUE(registry.mayLackNames());
+  registry.forgetCutNames();
+  EXPECT_EQ(numbered(199), registry.name(199));
+  EXPECT_FALSE(registry.mayLackNames());
 }
 
 TEST(RegistryManyFamilies, AFamilyOfTwoRootsIsNamedOnce) {
   const Card card;
   fillWithFamilies(card, 130);
-  card.add(1, numbered(5), numbered(5) + "_10.cpfont");
-  card.add(1, numbered(129), numbered(129) + "_10.cpfont");
-  const SdCardFontRegistry registry(card.roots, 3);
-  ASSERT_EQ(SdCardFontRegistry::MAX_SD_FAMILIES, registry.nameCount());
+  for (const int i : {5, 60, 129}) card.add(1, numbered(i), numbered(i) + "_10.cpfont");
+  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
+  ASSERT_EQ(130, registry.nameCount());
   EXPECT_EQ(numbered(6), registry.name(6));
-  EXPECT_EQ(4u, readAlone(registry, numbered(5).c_str()).files.size()) << "the primary root's";
-  EXPECT_EQ(static_cast<size_t>(SdCardFontRegistry::MAX_SD_FAMILIES), walk(registry).size());
+  const auto families = walk(registry);
+  ASSERT_EQ(130u, families.size());
+  for (const auto& family : families) EXPECT_EQ(4u, family.files.size()) << "the primary root's: " << family.name;
 }
 
 // The web's font list is written from this, one family at a time, and the font picker finds with it the previews to
@@ -364,12 +396,12 @@ TEST(RegistryManyFamilies, AFamilyOfTwoRootsIsNamedOnce) {
 TEST(RegistryManyFamilies, EachNamedFamilyIsVisitedOnceWithItsFiles) {
   const Card card;
   fill(card);
-  const SdCardFontRegistry registry(card.roots, 3);
+  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   const auto families = walk(registry);
   ASSERT_EQ(registry.nameCount(), families.size());
-  for (uint8_t i = 0; i < registry.nameCount(); ++i) {
+  for (uint16_t i = 0; i < registry.nameCount(); ++i) {
     EXPECT_EQ(registry.name(i), families[i].name);
-    expectSameRecord(families[i], readAlone(registry, registry.name(i)));
+    expectSameRecord(families[i], readAlone(registry, registry.name(i).c_str()));
   }
 }
 
@@ -377,7 +409,7 @@ TEST(RegistryManyFamilies, EachNamedFamilyIsVisitedOnceWithItsFiles) {
 TEST(RegistryManyFamilies, AWalkOfTheCpfontFamiliesReadsNoOutlineFile) {
   const Card card;
   fill(card);
-  const SdCardFontRegistry registry(card.roots, 3);
+  const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   ASSERT_EQ(5, registry.nameCount());
   const size_t before = HalFile::bytesRead;
   const auto families = walk(registry, SdCardFontRegistry::Kind::Cpfont);
@@ -394,7 +426,7 @@ TEST(RegistryManyFamilies, AWalkHoldsOneFamilyWhateverTheCardHolds) {
   for (const int count : {10, 120}) {
     const Card card;
     fillWithFamilies(card, count);
-    const SdCardFontRegistry registry(card.roots, 3);
+    const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
     ASSERT_EQ(count, registry.nameCount());
     const size_t folders = walkPeak(card.roots[0]);
     int visited = 0;
@@ -413,7 +445,7 @@ TEST(RegistryManyFamilies, AWalkHoldsOneFamilyWhateverTheCardHolds) {
 TEST(RegistryOnDemand, AFamilyThatNoLongerFitsIsNotFound) {
   const Card card;
   fill(card);
-  SdCardFontRegistry registry(card.roots, 3);
+  SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
   registry.setTtfFits([](const uint32_t*, const uint32_t*, uint8_t) { return true; });
   ASSERT_EQ(5, registry.nameCount());
   registry.setTtfFits([](const uint32_t*, const uint32_t*, uint8_t) { return false; });
@@ -425,19 +457,6 @@ TEST(RegistryOnDemand, AFamilyThatNoLongerFitsIsNotFound) {
   }
 }
 
-// Too little heap even for the names: the first of them are kept, and the list is said to be cut.
-TEST(RegistryManyFamilies, NamesThatDoNotFitAreTheLastOnes) {
-  const Card card;
-  fillWithFamilies(card, 100);
-  const SdCardFontRegistry registry(card.roots, 3);
-  const HostLargestFreeBlock block(400);
-  const uint8_t count = registry.nameCount();
-  EXPECT_GT(count, 10);
-  EXPECT_LT(count, 100);
-  for (uint8_t i = 0; i < count; ++i) EXPECT_EQ(numbered(i), registry.name(i));
-  EXPECT_TRUE(registry.leavesOut());
-}
-
 // A copy of a whole collection in one folder: one family, made of the few files that serve its styles.
 TEST(RegistryManyFamilies, AFolderOfHundredsOfFontFilesHoldsOnlyTheCandidates) {
   size_t peak[2];
@@ -446,7 +465,7 @@ TEST(RegistryManyFamilies, AFolderOfHundredsOfFontFilesHoldsOnlyTheCandidates) {
     const Card card;
     const std::vector<uint8_t> font = outlineFont();
     for (int i = 0; i < count; ++i) card.add(0, "All", numbered(i) + ".ttf", font);
-    const SdCardFontRegistry registry(card.roots, 3);
+    const SdCardFontRegistry registry(card.roots, 3, card.namesFile.c_str());
     SdCardFontFamilyInfo family;
     const size_t walk = walkPeak(std::string(card.roots[0]) + "/All");
     peak[count == 300] = peakOf([&] { registry.findOnCard("All", family); }) - walk;

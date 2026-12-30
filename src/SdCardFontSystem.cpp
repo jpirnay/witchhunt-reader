@@ -144,7 +144,8 @@ int resolveSdCardFontId(const char* familyName, uint8_t pointSize) {
 // sdFontSystem at every call.
 
 // The options are counted and labelled by the families' names alone (SdCardFontRegistry::name()), which are read once:
-// the reader menu and the reader bars build their font rows at every open. An option without a name is not stored.
+// the reader menu and the reader bars build their font rows at every open. A name the card does not give (a read error
+// past the page of them that is held) is empty, and an option without one is not stored.
 namespace {
 // The option of the SD family called `name`, or -1 when there is none of that name on the card (removed?).
 int sdFamilyOption(const char* name) {
@@ -401,7 +402,7 @@ ReaderSizeList SdCardFontSystem::sizeListOf(const SdCardFontFamilyInfo& family) 
 
 ReaderSizeList SdCardFontSystem::sizeListOfChoice(const char* familyName) const {
   const int index = registry_.nameIndex(familyName);
-  if (index < 0) return sizeListFor(familyName);  // a built-in font, the book's own, or one past the names' limit
+  if (index < 0) return sizeListFor(familyName);  // a built-in font, the book's own, or one that has no name there
   if (registry_.outline(static_cast<uint16_t>(index))) return ReaderSizeList::native();
   SdCardFontFamilyInfo family;
   return registry_.findOnCard(familyName, family) == HalStorage::Found::Yes ? sizeListOf(family)
@@ -756,8 +757,6 @@ void SdCardFontSystem::begin(GfxRenderer& renderer) {
   // RenderLock, and a page drawn from the glyph store needs none of it (TtfFontSet::releaseMissMemory).
   RenderLock::setReleaseHook(&ttfPassEnded);
   registry_.setTtfFits(&ttfFamilyFits);
-  // 23 families took 297 B of names on the X3's card (2026-11-16).
-  registry_.reserveNames(512, 64);
   ready_ = true;
 
   // Nothing is read here: the families' names when a font list is shown, a book's families at its open. SD font

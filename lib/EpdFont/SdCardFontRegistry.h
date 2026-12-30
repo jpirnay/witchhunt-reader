@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "FontFamilyNames.h"
+
 namespace ttf {
 class StyleCandidates;  // ttf/TtfFamily.h
 }
@@ -46,13 +48,13 @@ struct SdCardFontFamilyInfo {
   const SdCardFontFileInfo* pickClosestSize(uint8_t targetPtSize) const;
 };
 
-// The font families of the card. A card can hold more of them than the reader can: somebody copies a whole collection.
-// Every read goes through the folders one family at a time, and all it keeps are the first MAX_SD_FAMILIES names in
-// alphabetical order (name(), what the menus and settings offer). A family with its files is read when it is asked for,
-// by its name (findOnCard()), and belongs to the caller. A list of them took ~0.5 KB a family of the X3's heap.
+// The font families of the card, however many: somebody copies a whole collection. Every read goes through the folders
+// one family at a time, and all it keeps are the names in alphabetical order (name(), what the menus and settings
+// offer), a page of them in memory and the rest on the card (FontFamilyNames). A family with its files is read when it
+// is asked for, by its name (findOnCard()), and belongs to the caller. A list of them took ~0.5 KB a family of the X3's
+// heap.
 class SdCardFontRegistry {
  public:
-  static constexpr int MAX_SD_FAMILIES = 128;
   // Primary (writable) location. All installs/downloads/deletes target this root.
   static constexpr const char* FONTS_DIR = "/.crosspoint/fonts";
   // "<family>__backup" in FONTS_DIR: the installed family while an update takes its place (FontInstaller). After a
@@ -64,10 +66,13 @@ class SdCardFontRegistry {
   static constexpr const char* FONTS_DIR_UPSTREAM_HIDDEN = "/.fonts";
   static constexpr const char* FONTS_DIR_UPSTREAM_VISIBLE = "/fonts";
   static constexpr const char* const kRoots[] = {FONTS_DIR, FONTS_DIR_UPSTREAM_HIDDEN, FONTS_DIR_UPSTREAM_VISIBLE};
+  // The names that no longer fit in memory (FontFamilyNames).
+  static constexpr const char* NAMES_FILE = "/.crosspoint/font_names.bin";
 
   // Reads its families from `roots`, in that order: the card's three by default, a folder of their own in host tests.
-  explicit SdCardFontRegistry(const char* const* roots = kRoots, uint8_t rootCount = 3)
-      : roots_(roots), rootCount_(rootCount) {}
+  explicit SdCardFontRegistry(const char* const* roots = kRoots, uint8_t rootCount = 3,
+                              const char* namesFile = NAMES_FILE)
+      : roots_(roots), rootCount_(rootCount), names_(namesFile) {}
   SdCardFontRegistry(const SdCardFontRegistry&) = delete;
   SdCardFontRegistry& operator=(const SdCardFontRegistry&) = delete;
 
@@ -88,8 +93,8 @@ class SdCardFontRegistry {
   // that holds no font the reader draws is visited too. A name more than one root holds comes once per root.
   void forEachFamilyFolder(bool (*visit)(void* ctx, const char* name), void* ctx) const;
   // Calls `visit(ctx, family)` for each named family (name()) with its files, one read and held at a time, in the order
-  // the card has the folders: for an answer written as it is read. `Cpfont` passes the TrueType and OpenType families
-  // by without reading them: their files are the slow ones, opened each for its style.
+  // of the names: for an answer written as it is read. `Cpfont` passes the TrueType and OpenType families by without
+  // reading them: their files are the slow ones, opened each for its style.
   enum class Kind : uint8_t { All, Cpfont };
   void forEachFamily(void (*visit)(void* ctx, const SdCardFontFamilyInfo& family), void* ctx,
                      Kind kind = Kind::All) const;
@@ -120,82 +125,48 @@ class SdCardFontRegistry {
   // draws. The web upload asks before an uploaded file replaces one.
   static bool drawsOutlineFile(const char* path);
 
-  // The families' names, sorted, read from the card when first asked for and kept: the settings rows, the reader menu
-  // and the reader bars count and label their font options by them alone (~0.4 KB for 23 families).
-  uint8_t nameCount() const {
-    ensureNamed();
-    return static_cast<uint8_t>(names_.starts.size());
-  }
-  // Family `i`'s name, "" past the end. Valid until discover().
-  const char* name(uint8_t i) const {
-    ensureNamed();
-    return i < names_.starts.size() ? nameAt(i) : "";
-  }
+  // The families' names, sorted, read from the card when first asked for and kept until discover(): the settings rows,
+  // the reader menu and the reader bars count and label their font options by them alone. A page of them is held, about
+  // 40; a name past it costs a read of the card, 512 B.
+  uint16_t nameCount() const;
+  // Family `i`'s name, "" past the end or when the card did not give it (mayLackNames()).
+  std::string name(uint16_t i) const;
   // The index of the family called `name`, -1 when there is none.
   int nameIndex(const char* name) const;
-  // The card holds more families than the names have room for (MAX_SD_FAMILIES): the last in alphabetical order are
-  // left out, and a list of them says so. A family chosen before is still found by its name (findOnCard()).
-  bool leavesOut() const {
-    ensureNamed();
-    return leavesOut_;
-  }
-  // The card may hold families that have no name here: leavesOut(), or it gave an error while they were read. Names
-  // from such a read serve until forgetCutNames(), at the next screen, and are then read again.
-  bool mayLackNames() const { return leavesOut() || namesCut_; }
+  // The card took no file for the names (it is full, or gives errors), so that they end with the first page of them: a
+  // list of them says so. A family chosen before is still found by its name (findOnCard()).
+  bool leavesOut() const;
+  // The card may hold families that have no name here: leavesOut(), or it gave an error while they or the page asked
+  // for were read. After an error the names serve until forgetCutNames(), at the next screen, and are then read again.
+  bool mayLackNames() const;
   // Family `i` is a TrueType or OpenType one (SdCardFontFamilyInfo::ttf()): told without reading it.
-  bool outline(uint8_t i) const {
-    ensureNamed();
-    return i < names_.starts.size() && (names_.starts[i] & kOutline) != 0;
-  }
+  bool outline(uint16_t i) const;
   // The TrueType and OpenType families among them, in the same order, for a list that
   // offers only those: how many, the name of the `i`th, "" past the end, and the index of `name` or -1.
-  uint8_t outlineCount() const;
-  const char* outlineName(uint8_t i) const;
+  uint16_t outlineCount() const;
+  std::string outlineName(uint16_t i) const;
   int outlineIndex(const char* name) const;
-  // Takes the names' room now, at boot: read later into blocks of their own, they split the largest free block for
-  // good (X3: Home's 61,428 B one fell to 49,140 B after a visit to the font picker, 2026-11-16). More names than it
-  // holds grow it then.
-  void reserveNames(size_t bytes, size_t count) const {
-    names_.text.reserve(bytes);
-    names_.starts.reserve(count);
-  }
 
  private:
   const char* const* roots_;
   uint8_t rootCount_;
   std::atomic<uint32_t> generation_{0};
-  mutable std::mutex mutex_;  // the names' first use, from the loop or the render task
+  // The names, from the loop or the render task: a lookup can bring in another page of them.
+  mutable std::mutex mutex_;
   // Read on first use, so mutable: the names are what the card holds, whoever asks first.
-  // name(): the names one after another, each with its NUL, and where each starts, in alphabetical order, with kOutline
-  // set for a TrueType or OpenType family. 128 names of 127 bytes (the folder walk's buffer) keep the bit free.
-  static constexpr uint16_t kOutline = 0x8000;
-  struct Names {
-    std::string text;
-    std::vector<uint16_t> starts;
-    size_t limit = MAX_SD_FAMILIES;  // less where the heap had no room for more
-    const char* at(const size_t i) const { return text.c_str() + (starts[i] & ~kOutline); }
-    size_t placeOf(const char* name) const;
-    bool holds(const char* name) const;
-    // Whether insert() would keep `name`: there is room, or it comes before the last one.
-    bool takes(const char* name) const;
-    // False when a name had to give way, the last one or `name` itself.
-    bool insert(const char* name, bool outline);
-    void removeLast();
-  };
-  mutable Names names_;
-  mutable bool leavesOut_ = false;
+  mutable FontFamilyNames names_;
+  mutable bool named_ = false;
   mutable bool namesCut_ = false;  // names_ come from a read the card or the heap cut short
-  const char* nameAt(const uint8_t i) const { return names_.at(i); }
-  mutable std::atomic<bool> named_{false};
 
-  void ensureNamed() const {
-    if (!named_.load(std::memory_order_acquire)) readNames();
+  // With mutex_ held, all three.
+  FontFamilyNames& names() const {
+    if (!named_) readNames();
+    return names_;
   }
   void readNames() const;
-  // With mutex_ held.
-  void readNamesLocked() const;
+  bool addNames(bool withFile) const;  // false when the card did not take their file
   struct Reading;
-  void readFamily(Reading& reading, const char* name) const;
+  bool readFamily(Reading& reading, const char* name) const;
   HalStorage::Found readFromCard(const char* name, SdCardFontFamilyInfo& family) const;
   static bool parseFilename(const char* filename, uint8_t& size, uint8_t& style);
   // False when the folder or a file in it could not be read: `family` may lack files then.
