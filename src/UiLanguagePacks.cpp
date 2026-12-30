@@ -8,32 +8,59 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
+#include "BookReaderSettings.h"
 #include "CrossPointSettings.h"
+#include "CrossPointState.h"
 #include "FontInstaller.h"
 #include "HyphenationPacks.h"
+#include "ReadingFontScript.h"
+#include "SdCardFontGlobals.h"
 #include "util/FontCatalog.h"
 
 namespace UiLanguagePacks {
 
 namespace {
 
-// Each interface language's pack. The hyphenation pack of the languages whose patterns come from one (Romanian and
-// Kazakh have no patterns; English is built in; Vietnamese is not hyphenated), the CJK interface pack of Simplified
-// and Traditional Chinese, Japanese and Korean, which hyphenate none.
+// What each interface language needs from the card. The hyphenation pack of the languages whose patterns come from one
+// (Romanian and Kazakh have no patterns; English is built in; Vietnamese is not hyphenated), the CJK interface pack of
+// Simplified and Traditional Chinese, Japanese and Korean, which hyphenate none, and, for a script the built-in reading
+// fonts lack, the language of the books that need a font for it.
 struct LanguagePack {
   const char* uiCode;  // the translation's _language_code
   const char* hyphenation;
-  const char* interfaceFamily;
+  const char* interfaceFamily = nullptr;
+  const char* bookLanguage = nullptr;  // as a book's metadata names it
 };
-constexpr LanguagePack kPacks[] = {
-    {"DE", "de", nullptr},           {"FR", "fr", nullptr},         {"ES", "es", nullptr},       {"IT", "it", nullptr},
-    {"PT", "pt", nullptr},           {"PO", "pt", nullptr},         {"PL", "pl", nullptr},       {"RU", "ru", nullptr},
-    {"UK", "uk", nullptr},           {"SV", "sv", nullptr},         {"NL", "nl", nullptr},       {"CS", "cs", nullptr},
-    {"DA", "da", nullptr},           {"SI", "sl", nullptr},         {"LT", "lt", nullptr},       {"CA", "ca", nullptr},
-    {"BE", "be", nullptr},           {"FI", "fi", nullptr},         {"TR", "tr", nullptr},       {"HU", "hu", nullptr},
-    {"ZH", nullptr, "ChineseUI"},    {"JA", nullptr, "JapaneseUI"}, {"KO", nullptr, "KoreanUI"}, {"EL", "el", nullptr},
-    {"ZT", nullptr, "ChineseTradUI"}};
+constexpr LanguagePack kPacks[] = {{"DE", "de"},
+                                   {"FR", "fr"},
+                                   {"ES", "es"},
+                                   {"IT", "it"},
+                                   {"PT", "pt"},
+                                   {"PO", "pt"},
+                                   {"PL", "pl"},
+                                   {"RU", "ru"},
+                                   {"UK", "uk"},
+                                   {"SV", "sv"},
+                                   {"NL", "nl"},
+                                   {"CS", "cs"},
+                                   {"DA", "da"},
+                                   {"SI", "sl"},
+                                   {"LT", "lt"},
+                                   {"CA", "ca"},
+                                   {"BE", "be"},
+                                   {"FI", "fi"},
+                                   {"TR", "tr"},
+                                   {"HU", "hu"},
+                                   {"EL", "el"},
+                                   {"ZH", nullptr, "ChineseUI", "zh-Hans"},
+                                   {"ZT", nullptr, "ChineseTradUI", "zh-Hant"},
+                                   {"JA", nullptr, "JapaneseUI", "ja"},
+                                   {"KO", nullptr, "KoreanUI", "ko"},
+                                   {"HE", nullptr, nullptr, "he"},
+                                   {"AR", nullptr, nullptr, "ar"},
+                                   {"FA", nullptr, nullptr, "fa"}};
 
 const char* uiCode() { return I18N.getLanguageCode(I18N.getLanguage()); }
 
@@ -41,6 +68,16 @@ bool interfacePackOnCard(const char* family) {
   char path[64];
   snprintf(path, sizeof(path), "%s/%s", SdCardFontRegistry::FONTS_DIR, family);
   return Storage.exists(path);
+}
+
+// The font a new EPUB in `language` would lack, "" for none: with the reader font it would take, its reading profile's
+// if one is the default for the language.
+std::string readingFontMissingFor(const char* language) {
+  BookTraits traits;
+  traits.language = language;
+  const BookReaderSettings settings = bookReaderSettings(BookReaderOverrides{}, traits);
+  const std::string missing = sdFontSystem.familyMissingFor(language, settings.baseSdFontFamily());
+  return missing.empty() ? missing : ReadingFontScript::sansOf(missing);
 }
 
 Language homeAsked = Language::_COUNT;
@@ -78,13 +115,21 @@ PackOffer::Offer due(const bool chosen) {
     // An interface pack's offer is declined under the interface language's code, upper case: "ZH".
     if (pack.interfaceFamily && !HyphenationPacks::declined(pack.uiCode) &&
         !interfacePackOnCard(pack.interfaceFamily)) {
-      snprintf(offer.family, sizeof(offer.family), "%s", pack.interfaceFamily);
+      snprintf(offer.interfacePack, sizeof(offer.interfacePack), "%s", pack.interfaceFamily);
       snprintf(offer.interfaceLanguage, sizeof(offer.interfaceLanguage), "%s", pack.uiCode);
+    }
+    // Only along with a pack: a book in the script asks for the font alone (BookPackOffer).
+    if (pack.bookLanguage && offer.forInterface()) {
+      const std::string font = readingFontMissingFor(pack.bookLanguage);
+      if (!font.empty() &&
+          (chosen || !ReadingFontScript::listed(APP_STATE.fontOffersDeclined, ReadingFontScript::of(font.c_str())))) {
+        snprintf(offer.font, sizeof(offer.font), "%s", font.c_str());
+      }
     }
   }
   if (offer) {
-    LOG_INF("LNG", "%s: offering language pack '%s', family '%s', hyphenation '%s'", ui, offer.language, offer.family,
-            offer.hyphenation);
+    LOG_INF("LNG", "%s: offering language pack '%s', interface pack '%s', reading font '%s', hyphenation '%s'", ui,
+            offer.language, offer.interfacePack, offer.font, offer.hyphenation);
   }
   return offer;
 }

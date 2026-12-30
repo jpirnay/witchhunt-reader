@@ -93,6 +93,9 @@ class SdCardFontSystem {
   // font draws its script, a family of it is installed, or the book's own body family (selectBookFamilies) draws it.
   // What the book's open offers to download (BookPackOffer). Reads that body family's character map: once a book open.
   const char* missingLanguageFamily() const;
+  // The same with no book open, for a book in `language` that the reader's `family` ("" for a built-in font) would
+  // draw: the family it lacks, "" for none. What the interface language's offer takes along (UiLanguagePacks).
+  std::string familyMissingFor(const std::string& language, const char* family) const;
 
   /// The families of a book, loaded read-only for UI screens: only when the glyph store holds them as a set already
   /// (SdCardFontManager::openTtfFamiliesReadOnly). False, nothing loaded, otherwise or when the first is no TrueType.

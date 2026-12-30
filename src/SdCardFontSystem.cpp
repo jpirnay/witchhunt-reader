@@ -636,6 +636,15 @@ const char* SdCardFontSystem::missingLanguageFamily() const {
   return missingLanguageFamily_.c_str();
 }
 
+std::string SdCardFontSystem::familyMissingFor(const std::string& language, const char* family) const {
+  LanguageFamily found = languageFamilyFor(family, scriptOf(language));
+  if (found.missing.empty()) return {};
+  // By its own name, not its sibling's (effectiveReaderFamily()): that goes by the language of the last book.
+  const SdCardFontFamilyInfo* backup = findFamily(SETTINGS.backupFontFamilyName);
+  if (backup && backup->ttf() && !drawsAlone(family) && familyMapsCodepoint(*backup, found.probe)) return {};
+  return std::move(found.missing);
+}
+
 bool SdCardFontSystem::isIndicFamily(const std::string& family) {
   size_t stemLength = 0;
   if (family.rfind("NotoSans", 0) == 0) {
