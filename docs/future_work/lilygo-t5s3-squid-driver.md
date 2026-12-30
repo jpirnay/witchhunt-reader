@@ -512,9 +512,12 @@ gray code, and breaking an update off for the next one.
   `frame_avg = 11,776 µs`, `84.92 Hz`, `late = 0`, zero dummy-byte shift in RGB mode).
 - [x] **Internal-SRAM DMA bounce ring under concurrent SD reads and mapped flash reads:** Verified across boot `CLEAR`, `Home` cover
   loads, Background-C incremental CSS layout, and consecutive pre-rendered book page turns (`late = 0`, crisp alignment).
-- [x] **Flash writes and erases during a refresh:** from a test task on either core (section 3 item 7). An OTA update and a
-  firmware update from the card with their progress screens have not been run. 79 refreshes under such writes on the
+- [x] **Flash writes and erases during a refresh:** from a test task on either core (section 3 item 7). 79 refreshes under such writes on the
   current build: 57 interrupted, none failed.
+- [x] **Firmware updates with their progress screens (2026-12-30):** from the card in 73 s with 79 progress refreshes, none
+  late or repeated; online from GitHub in 68 s with 50 refreshes, of which 44 scanned frames again because of the flash
+  writes (211 frames). No refresh failed, no pixel was driven wrongly, the bar was readable on every photo, the flash held
+  the image byte for byte, and the board restarted into it.
 - [x] **VCOM auto-calibration & NVS persistence:** Calibrated `-1610 mV` via `TPS65185` `ACQ` kick-back on first boot,
   persisted to `nvs/squid/vcom_mv`, and reloaded on warm reboot.
 - [x] **Baseline & PIE SIMD refresh latency smoke test (`tools/devctl.py`):** Verified `squid` `83837aa` ESP32-S3
@@ -534,8 +537,13 @@ gray code, and breaking an update off for the next one.
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures, and
   look for dark rings in shaded pictures there (section 3 item 14).
-- [ ] **Power rails, Sunlight Fading Fix & deep-sleep current:** Verify 30 s rail-hold auto-shutdown, immediate rail cut
-  under `Sunlight Fading Fix` (`turnOff = true`), and deep-sleep current on battery.
+- [x] **Deep sleep and wake (2026-12-30):** ten times, from Home, a text page, a picture page, a Dark Mode page and right
+  after a page turn. The board slept 2 to 5 s after the command, with all supply and output lines of the panel off (port
+  chip read at the wake, before anything wrote to it), and was ready 2.3 to 3.2 s after the wake, on the same page. The
+  picture did not change in 25 s of sleep (0.4 %, as between two photos of one screen), and nothing of it was left after the
+  wake. A timer woke the board, not the power button. The board never sleeps lightly: its touch chip cannot wake it.
+- [ ] **Power rails & deep-sleep current:** Verify the 30 s rail-hold auto-shutdown and the deep-sleep current on battery.
+  (`Sunlight Fading Fix`, which cuts the rails after every refresh, is not offered on this board.)
 - [x] **SDK pin:** `jpirnay/freeink-sdk#77` is merged into `witchhunt`, and the `freeink-sdk` submodule pin is that merge
   (`6b4d639f`), so `scripts/check_sdk_pin.sh` passes without the PR branch warning.
 
@@ -556,8 +564,8 @@ From reading the code unless a measurement is given. In the order they should be
 Settled since the review: the previous screen in light-mode pictures and sleep covers (`CLEAR`), late or lost scan
 interrupts (section 3 item 7), failures that did not reach the app (item 10), late frames in pictures (item 9), the page
 before in 2-bit XTC pages and in Dark Mode (items 11 and 12), and the first refresh after a start: after a restart from a
-sleep cover, Home showed no trace of the cover on its white areas (under 0.7 of 180 camera levels). A real deep sleep takes
-the same path and was not run.
+sleep cover, Home showed no trace of the cover on its white areas (under 0.7 of 180 camera levels), nor after a real deep
+sleep (section 7).
 
 The licence is settled too. The `ED047TC2` tables (29 KB in the image) come from `epdiy` and are LGPL-3.0, which
 `freeink-sdk/NOTICE`, the `PROVENANCE.md` beside them and `CREDITS.md` now say. The firmware as a whole is under GPL-3.0 on
