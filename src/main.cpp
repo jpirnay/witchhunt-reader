@@ -3298,8 +3298,8 @@ void loop() {
       // (LightSleepGate.h).
       //
       // The PSRAM boards poll at their low clock when it declines: that one leaves USB and a Bluetooth LE radio alone,
-      // and some decline for as long as they idle (the T5S3 always, the Murphy with its light on). They come out of a
-      // slice at the normal clock like the others, and change only when the answer does.
+      // and one declines for as long as it idles (the T5S3). They come out of a slice at the normal clock like the
+      // others, and change only when the answer does.
       if (!HalPowerManager::waitsOnBusClock()) powerManager.setPowerSaving(false);
       refreshRestedPanel();
       powerOffPanelWhenIdle(lastActivityTime);
