@@ -251,7 +251,6 @@ class ActivityManager {
   // one (freeing its memory) and record where to route control when the new activity
   // exits. Consumed by returnFromChild(). replaceWithReader() opens the book as openBook() does.
   void replaceWithReader(std::string path, ReturnHint hint);
-  void replaceWithFileBrowser(std::string path, ReturnHint hint, std::string focusName = {});
 
   // Called by a "child" activity on successful exit. Consults the stored ReturnHint,
   // clears it, and dispatches to the corresponding parent with restoration args. If

@@ -75,10 +75,6 @@ class ButtonNavigator final {
   void onPreviousPress(Callback callback);
   void onPress(const Buttons& buttons, Callback callback);
 
-  void onNextRelease(Callback callback);
-  void onPreviousRelease(Callback callback);
-  void onRelease(const Buttons& buttons, Callback callback);
-
   void onNextContinuous(Callback callback);
   void onPreviousContinuous(Callback callback);
   void onContinuous(const Buttons& buttons, Callback callback);

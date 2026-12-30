@@ -38,7 +38,6 @@ struct SdCardFontFamilyInfo {
   uint32_t filesKey() const;
 
   const SdCardFontFileInfo* findFile(uint8_t size, uint8_t style = 0) const;
-  bool hasSize(uint8_t size) const;
   std::vector<uint8_t> availableSizes() const;
 
   // Pick the file whose pointSize is closest to targetPtSize. On ties (equal

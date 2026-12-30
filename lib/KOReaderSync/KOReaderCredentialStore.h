@@ -81,9 +81,6 @@ class KOReaderCredentialStore {
   // Check if credentials are set
   bool hasCredentials() const;
 
-  // Clear credentials
-  void clearCredentials();
-
   // Server URL management
   void setServerUrl(const std::string& url);
   // setServerUrl() for an edit made where the password is not shown (the web API, the serial SET): the

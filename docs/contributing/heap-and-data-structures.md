@@ -81,7 +81,7 @@ The following in-RAM structures are all bounded at compile time:
 | `cacheRuleOffsets_` | `MAX_RULES = 1500` entries | Parse-time cap; the cache is stamped truncated (`rulesTruncated()`) so the book is not re-parsed on every open |
 | `hotRuleCache_` | `HOT_RULE_CACHE_SIZE = 128` entries | LRU eviction on insert; unused during builds (lean resolve) |
 | `negativeRuleCache_` | `NEGATIVE_CACHE_SIZE = 256` entries | Cleared wholesale when full |
-| `rulesBySelector_` | `MAX_RULES = 1500` | Parse-time cap (freed to disk after `saveToCache`) |
+| `rulesBySelector_` | `MAX_RULES = 1500` | Parse-time cap (only host tests fill it) |
 | `stagedRules_` | `MAX_RULES = 1500` entries of 12 bytes, in blocks of up to 1.5 KB | Parse-time cap (freed after `endCacheCompile`); a rule the heap has no room for ends the compile without a cache |
 
 `negativeRuleCache_` clears wholesale rather than evicting LRU. This is a deliberate simplicity choice: under adversarial CSS it thrashes, but typical EPUB CSS is well-behaved and the cache stays cold.

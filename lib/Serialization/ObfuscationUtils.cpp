@@ -50,10 +50,6 @@ String obfuscateToBase64(const std::string& plaintext) {
   return base64::encode(reinterpret_cast<const uint8_t*>(temp.data()), temp.size());
 }
 
-std::string deobfuscateFromBase64(const char* encoded, bool* ok) {
-  return deobfuscateFromBase64(encoded, std::numeric_limits<size_t>::max(), ok, nullptr);
-}
-
 std::string deobfuscateFromBase64(const char* encoded, const size_t maxDecodedLength, bool* ok, bool* tooLong,
                                   const uint8_t* writerKey) {
   if (tooLong) *tooLong = false;
@@ -163,28 +159,6 @@ bool resaveUnderThisKey(const PasswordWriter writer, const bool hasPassword, con
       return hasPassword && allPlausible && hint != CardHint::OtherReader;
   }
   return false;
-}
-
-void selfTest() {
-  const char* testInputs[] = {"", "hello", "WiFi P@ssw0rd!", "a"};
-  bool allPassed = true;
-  for (const char* input : testInputs) {
-    String encoded = obfuscateToBase64(std::string(input));
-    std::string decoded = deobfuscateFromBase64(encoded.c_str());
-    if (decoded != input) {
-      LOG_ERR("OBF", "FAIL: \"%s\" -> \"%s\" -> \"%s\"", input, encoded.c_str(), decoded.c_str());
-      allPassed = false;
-    }
-  }
-  // Verify obfuscated form differs from plaintext
-  String enc = obfuscateToBase64("test123");
-  if (enc == "test123") {
-    LOG_ERR("OBF", "FAIL: obfuscated output identical to plaintext");
-    allPassed = false;
-  }
-  if (allPassed) {
-    LOG_DBG("OBF", "Obfuscation self-test PASSED");
-  }
 }
 
 }  // namespace obfuscation

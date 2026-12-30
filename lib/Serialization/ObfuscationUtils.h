@@ -27,12 +27,11 @@ String obfuscateToBase64(const std::string& plaintext);
 
 // Decode base64 and de-obfuscate back to plaintext.
 // Returns empty string on invalid base64 input; sets *ok to false if decode fails.
-std::string deobfuscateFromBase64(const char* encoded, bool* ok = nullptr);
-
-// Bounded variant. Rejects input whose decoded form would exceed maxDecodedLength
-// *before* allocating the result buffer, so a corrupt or hand-edited JSON blob
-// cannot make us reserve kilobytes of contiguous heap. Reports that case through
-// tooLong (which also sets *ok to false).
+//
+// Rejects input whose decoded form would exceed maxDecodedLength *before*
+// allocating the result buffer, so a corrupt or hand-edited JSON blob cannot make
+// us reserve kilobytes of contiguous heap. Reports that case through tooLong
+// (which also sets *ok to false).
 //
 // writerKey, when given, is the 6-byte key of the device that obfuscated the
 // value (see parseKeyId()), for data written on another reader.
@@ -83,8 +82,5 @@ CardHint cardHint(const std::string& lastKnownKeyId, const std::string& arrivedF
 //     is. The hint settles what plausibility cannot: two readers whose MACs differ in a byte or
 //     two decode each other's passwords to plausible text far too often (ObfuscationUtilsTest).
 bool resaveUnderThisKey(PasswordWriter writer, bool hasPassword, bool allPlausible, CardHint hint);
-
-// Self-test: verifies round-trip obfuscation with hardware key. Logs PASS/FAIL.
-void selfTest();
 
 }  // namespace obfuscation

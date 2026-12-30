@@ -57,8 +57,6 @@ class LyraCarouselTheme : public LyraTheme {
   static constexpr int kSideCoverW = 200;
   static constexpr int kSideCoverH = LyraCarouselMetrics::values.homeCoverHeight - 210;  // 390
 
-  static void setPreRenderIndex(int idx);
-
   HomeNavigation getHomeNavigation() const override { return HomeNavigation::Carousel; }
   std::vector<std::pair<int, int>> getCoverThumbSizes(int /*coverHeight*/) const override {
     return {{kCenterCoverW, kCenterCoverH}, {kSideCoverW, kSideCoverH}};

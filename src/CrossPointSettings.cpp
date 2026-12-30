@@ -413,29 +413,6 @@ int CrossPointSettings::getBuiltinReaderFontId(uint8_t family, FONT_SIZE size) {
 
 constexpr CrossPointSettings::ReaderFontRung CrossPointSettings::FONT_SIZE_RUNGS[];
 
-int CrossPointSettings::getTallerBuiltinReaderFontId(const uint8_t family, const uint8_t size, const uint8_t stepUp,
-                                                     uint8_t* const actualStep) {
-  // Ascending pixel ladder, from the one table that defines it. Enum order now matches, but read
-  // the table anyway: that agreement is a property of today's numbering, not a rule, and the
-  // table is the thing a future insertion updates.
-  constexpr int kLadderLen = FONT_SIZE_RUNG_COUNT;
-
-  int idx = -1;
-  for (int i = 0; i < kLadderLen; ++i) {
-    if (FONT_SIZE_RUNGS[i].size == size) {
-      idx = i;
-      break;
-    }
-  }
-  if (idx < 0) {
-    if (actualStep) *actualStep = 0;
-    return 0;  // unknown size
-  }
-  const int target = std::min(idx + static_cast<int>(stepUp), kLadderLen - 1);
-  if (actualStep) *actualStep = static_cast<uint8_t>(target - idx);
-  return getBuiltinReaderFontId(family, FONT_SIZE_RUNGS[target].size);
-}
-
 int CrossPointSettings::getReaderFontId() const {
   // SD card font takes priority when one is selected globally.
   // resolveSdCardFontId() returns 0 if the named family isn't loaded

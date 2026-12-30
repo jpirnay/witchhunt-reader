@@ -306,7 +306,7 @@ class EpubReaderActivity final : public Activity {
     unsigned long grayLsbMs = 0UL;      // LSB+MSB render+copy (planes phase)
     unsigned long grayMsbMs = 0UL;      // unused (sequential path)
     unsigned long grayDisplayMs = 0UL;  // displayGrayBuffer() waveform
-    unsigned long bwRestoreMs = 0UL;    // BW re-render + cleanupGrayscaleWithFrameBuffer()
+    unsigned long bwRestoreMs = 0UL;    // BW re-render + controller resync
     unsigned long totalMs = 0UL;
   };
   struct LastRenderStats {

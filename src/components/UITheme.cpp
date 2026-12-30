@@ -117,25 +117,6 @@ Rect UITheme::getSubtitleLine(const GfxRenderer& renderer) {
                                     UITheme::getInstance().getMetrics());
 }
 
-int UITheme::getNumberOfItemsPerPage(const GfxRenderer& renderer, bool hasHeader, bool hasTabBar, bool hasButtonHints,
-                                     bool hasSubtitle) {
-  const ThemeMetrics& metrics = UITheme::getInstance().getMetrics();
-  const Rect contentRect = getContentRect(renderer, hasButtonHints, /*hasSideHints=*/false);
-  int reservedHeight = metrics.topPadding;
-  if (hasHeader) {
-    reservedHeight += metrics.headerHeight + metrics.verticalSpacing;
-  }
-  if (hasTabBar) {
-    reservedHeight += metrics.tabBarHeight;
-  }
-  if (hasButtonHints) {
-    reservedHeight += metrics.verticalSpacing;
-  }
-  const int availableHeight = contentRect.height - reservedHeight;
-  int rowHeight = hasSubtitle ? metrics.listWithSubtitleRowHeight : metrics.listRowHeight;
-  return availableHeight / rowHeight;
-}
-
 Rect UITheme::getContentRect(const GfxRenderer& renderer, bool hasBottomHints, bool hasSideHints) {
   return getContentRect(renderer, UITheme::getInstance().getMetrics(), hasBottomHints, hasSideHints);
 }
@@ -207,11 +188,6 @@ bool UITheme::isSeparatorTitle(const std::string& title) { return !title.empty()
 
 std::string UITheme::stripSeparatorTitle(const std::string& title) {
   return isSeparatorTitle(title) ? title.substr(1) : title;
-}
-
-std::function<bool(int)> UITheme::makeSelectablePredicate(int total, std::function<std::string(int)> titleGetter) {
-  return
-      [total, titleGetter](int index) { return index >= 0 && index < total && !isSeparatorTitle(titleGetter(index)); };
 }
 
 std::string UITheme::getCoverThumbPath(std::string coverBmpPath, int coverHeight) {

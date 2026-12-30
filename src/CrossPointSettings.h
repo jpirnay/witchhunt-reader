@@ -220,7 +220,7 @@ class CrossPointSettings {
   /// The reader size ladder: every rung in ASCENDING PIXEL order, paired with the point size its
   /// faces are generated at.
   ///
-  /// ONE table because there were four — this list, a copy in getTallerBuiltinReaderFontId(), the
+  /// ONE table because there were four — this list, a copy in the heading size ladder, the
   /// point-size map in SdCardFontSystem.cpp, and the pair of arrays in
   /// EpubReaderActivity::buildReaderFontSizeLadder(). Adding PT_20 meant updating all of them,
   /// and each failed differently and silently when missed: "one size bigger" would skip the new
@@ -1126,12 +1126,6 @@ class CrossPointSettings {
   static constexpr uint8_t publisherFontsFor(const int8_t bookOverride, const uint8_t setting) {
     return bookOverride >= 0 && bookOverride < PUBLISHER_FONTS_COUNT ? static_cast<uint8_t>(bookOverride) : setting;
   }
-  // Heading sizing: return the built-in fontId `stepUp` sizes taller than `size` for
-  // `family`, clamped at the largest size. Steps walk the ascending-pixel ladder
-  // (PT_10<PT_12<PT_14<PT_16<PT_18), not the FONT_SIZE enum order. `actualStep`
-  // (out) receives how many steps were actually taken before the cap (so the caller can
-  // compute a residual multiplier when clamped). Returns 0 for unknown families.
-  static int getTallerBuiltinReaderFontId(uint8_t family, uint8_t size, uint8_t stepUp, uint8_t* actualStep = nullptr);
 
   bool saveToFile() const;
   bool loadFromFile();

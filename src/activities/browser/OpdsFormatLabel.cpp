@@ -102,19 +102,6 @@ const char* opdsBaseFormatLabel(const OpdsAcquisitionLink& acquisition) {
   return "";
 }
 
-std::string opdsFormatSelectionLabel(const OpdsAcquisitionLink& acquisition,
-                                     const std::vector<OpdsAcquisitionLink>& acquisitionLinks,
-                                     const std::string& serverUrl) {
-  const auto hostnames = resolvedHostnames(acquisitionLinks, serverUrl);
-  for (size_t i = 0; i < acquisitionLinks.size(); i++) {
-    if (acquisitionLinks[i].href == acquisition.href && acquisitionLinks[i].formatKey == acquisition.formatKey) {
-      return buildDuplicateAwareLabel(acquisition, acquisitionLinks, hostnames, i);
-    }
-  }
-
-  return opdsBaseFormatLabel(acquisition);
-}
-
 std::vector<std::string> buildOpdsFormatSelectionLabels(const std::vector<OpdsAcquisitionLink>& acquisitionLinks,
                                                         const std::string& serverUrl) {
   const auto hostnames = resolvedHostnames(acquisitionLinks, serverUrl);

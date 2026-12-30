@@ -186,8 +186,6 @@ ReaderActivity::CoverExtractSession::Status ReaderActivity::CoverExtractSession:
 
 size_t ReaderActivity::CoverExtractSession::bytesProduced() const { return reader_ ? reader_->bytesProduced() : 0; }
 
-size_t ReaderActivity::CoverExtractSession::totalBytes() const { return reader_ ? reader_->inflatedSize() : 0; }
-
 std::unique_ptr<ReaderActivity::CoverExtractSession> ReaderActivity::beginCoverExtractSession(
     const std::string& bookPath, BuildArena* scratch) {
   if (!FsHelpers::hasEpubExtension(bookPath)) return nullptr;

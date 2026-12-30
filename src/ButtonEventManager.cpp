@@ -129,12 +129,6 @@ void ButtonEventManager::pushEventFront(const ButtonEvent& event) {
   eventBuf[eventHead] = event;
 }
 
-bool ButtonEventManager::isShortPending(const Button button) const {
-  const int idx = buttonToIndex(button);
-  if (idx < 0) return false;
-  return buttons[idx].gesture.shortPending();
-}
-
 bool ButtonEventManager::isGestureInFlight() const { return eventHead != eventTail || isMidGesture(); }
 
 bool ButtonEventManager::isMidGesture() const {

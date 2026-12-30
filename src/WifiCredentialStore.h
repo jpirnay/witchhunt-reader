@@ -107,9 +107,6 @@ class WifiCredentialStore {
   // Last known device MAC (formatted as AA-BB-CC-DD-EE-FF for instant UI display)
   void setLastKnownMacAddress(const std::string& mac);
   const std::string& getLastKnownMacAddress() const;
-
-  // Clear all credentials
-  void clearAll();
 };
 
 // Helper macro to access credentials store

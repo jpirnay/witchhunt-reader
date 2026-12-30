@@ -278,9 +278,7 @@ struct FreeHeapGuard {
 
 // Persists the stylesheet at cssPath as parser's rules cache the way the device does
 // (Epub::parseCssFiles): beginCacheCompile / appendCompiledFromStream / endCacheCompile, which
-// stages rules through a temp file. saveToCache() writes the same format from the in-RAM rule
-// map instead, and firmware never calls it, so a cache written that way proves nothing about
-// the one the reader actually loads.
+// stages rules through a temp file.
 static ::testing::AssertionResult compileCache(CssParser& parser, const std::string& cssPath) {
   if (!parser.beginCacheCompile()) {
     return ::testing::AssertionFailure() << "beginCacheCompile failed";
