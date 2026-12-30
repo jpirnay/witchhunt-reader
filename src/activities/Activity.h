@@ -56,6 +56,10 @@ class Activity : public ScreenMemory {
   const std::string& getName() const { return name; }
   virtual void onEnter();
   virtual void onExit();
+  // What onEnter() is about to take from the heap, where that is more than a little and its size is known before: rows,
+  // labels. The manager asks before it opens the screen, with the one below or before it still there, and one without
+  // room does not open (ScreenMemory).
+  [[nodiscard]] virtual HeapNeed heapToEnter() const { return {}; }
   virtual void loop() {}
 
   virtual void render(RenderLock&&) {}

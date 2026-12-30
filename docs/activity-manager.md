@@ -157,7 +157,9 @@ Open a screen with a plain `std::make_unique<MyActivity>(...)` and hand the resu
 
 Three kinds of code still ask for themselves, and make the screen with `makeUniqueNoThrow` (`lib/Memory/Memory.h`), which says that it may be empty: code that calls the new screen before it opens it, code that changes something for it (a `ReturnHint`, a refresh mode, a saved session), and code for which a cancelled screen is an answer it stores (`PackOffer::ask()`).
 
-Only the screen object is covered. What its constructor and `onEnter()` allocate follows the rules of `docs/memory-allocation-strategy.md`.
+A screen whose `onEnter()` takes more than a little from the heap (rows, labels) overrides `heapToEnter()` and returns how much, in all and in its largest block. `pushActivity()` and `replaceActivity()` ask `ScreenMemory::hasRoomFor()` with it, keep some room to draw on top, and drop a screen the heap cannot open: from there on it is an empty pointer, as above. The heap is asked while the screen before is still there, so the answer is on the safe side. `SettingsActivity` and `SettingsSubmenuActivity` do this. So take such memory in `onEnter()`, not in the constructor, which has run by then: what a constructor allocates is not covered, nor is what a screen allocates later. Both follow the rules of `docs/memory-allocation-strategy.md`.
+
+Better than a check is not to need the memory: Settings holds the rows of the tab in view, not of all four, and the option picker (`EnumSelectionActivity`) makes a label when it lays its row out.
 
 ### Leaving a flow: finish(), onGoHome(), goHome()
 
