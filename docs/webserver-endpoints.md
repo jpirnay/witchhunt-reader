@@ -196,6 +196,7 @@ hardware ID; the Adobe plugin activates with it. As upstream answers it.
   "displayWidth": 800,
   "displayHeight": 480,
   "chipVersion": "ESP32-C3 rev 4",
+  "chipLock": "",
   "cpuMHz": 160,
   "ip": "192.168.1.100",
   "mode": "STA",
@@ -223,6 +224,7 @@ hardware ID; the Adobe plugin activates with it. As upstream answers it.
 | `device`           | string | Same value as `deviceType`, kept for the Calibre plugin's model detection  |
 | `displayWidth`, `displayHeight` | number | Panel size in pixels                                  |
 | `chipVersion`      | string | SoC model and revision                                                     |
+| `chipLock`         | string | What is locked for good in the chip's fuses, such as `"USB serial, USB flashing"`; empty on an open one |
 | `cpuMHz`           | number | CPU clock in MHz                                                           |
 | `ip`               | string | Device IP address                                                          |
 | `mode`             | string | `"STA"` (connected to WiFi) or `"AP"` (access point mode)                  |

@@ -283,9 +283,10 @@ void SystemInformationActivity::render(RenderLock&&) {
   // sibling profiles, and that distinction is what makes two field reports comparable.
   drawRow(tr(STR_DIAG_BOARD_PROFILE), status.boardProfile);
 
-  drawSection(tr(STR_SEC_CHIP), 2);
+  drawSection(tr(STR_SEC_CHIP), 2 + (status.chipLock.empty() ? 0 : 1));
   drawRow(tr(STR_CHIP), status.chipVersion);
   drawRow(tr(STR_CPU), std::to_string(status.cpuFreqMHz) + " " + tr(STR_MHZ));
+  if (!status.chipLock.empty()) drawRow(tr(STR_CHIP_LOCKED), status.chipLock);
 
   drawSection(tr(STR_SEC_MEMORY), 1);
   drawRow(tr(STR_MEM_COMBINED),

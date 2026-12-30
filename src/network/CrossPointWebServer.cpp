@@ -1169,6 +1169,7 @@ void CrossPointWebServer::handleStatus() const {
   doc["displayWidth"] = status.displayWidth;
   doc["displayHeight"] = status.displayHeight;
   doc["chipVersion"] = status.chipVersion;
+  doc["chipLock"] = status.chipLock;
   doc["cpuMHz"] = status.cpuFreqMHz;
   doc["ip"] = status.ip;
   doc["mode"] = status.wifiMode;
@@ -1226,6 +1227,7 @@ void CrossPointWebServer::handleStatusFast() const {
   doc["displayWidth"] = status.displayWidth;
   doc["displayHeight"] = status.displayHeight;
   doc["chipVersion"] = status.chipVersion;
+  doc["chipLock"] = status.chipLock;
   doc["cpuMHz"] = status.cpuFreqMHz;
   doc["ip"] = status.ip;
   doc["mode"] = status.wifiMode;
