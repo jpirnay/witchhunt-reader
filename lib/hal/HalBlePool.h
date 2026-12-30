@@ -27,9 +27,6 @@ inline constexpr bool kBuilt = CP_BLE_FRAMEBUFFER_POOL != 0;
 // Registers the heap in `block` and serves the radio's allocations from it. False when one is attached already or the
 // block holds no heap.
 bool attach(uint8_t* block, size_t size);
-// New allocations go to the general heap again; frees still find their block. Before the radio's end() returns its
-// memory, or after it.
-void stopCapture();
 // The heap is empty again and forgets the block, which may then go back to the display. False (and still attached)
 // while anything is allocated in it: the block is still someone's memory.
 bool detach();
@@ -43,7 +40,6 @@ uint32_t spills();
 bool osiPatched();
 #else
 inline bool attach(uint8_t*, size_t) { return false; }
-inline void stopCapture() {}
 inline bool detach() { return true; }
 inline bool attached() { return false; }
 inline size_t usedBytes() { return 0; }

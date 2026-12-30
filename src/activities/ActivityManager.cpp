@@ -742,13 +742,6 @@ void ActivityManager::replaceWithReader(std::string path, ReturnHint hint) {
   replaceActivity(std::move(reader));
 }
 
-void ActivityManager::replaceWithFileBrowser(std::string path, ReturnHint hint, std::string focusName) {
-  if (replaceActivity(
-          std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path), std::move(focusName)))) {
-    setReturnHint(std::move(hint));
-  }
-}
-
 void ActivityManager::returnFromChild() {
   if (!hasReturnHint) {
     goHome();

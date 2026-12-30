@@ -125,7 +125,6 @@ class ReaderActivity final : public Activity {
     Status continueStep(size_t chunkBytes = 4096);
 
     size_t bytesProduced() const;
-    size_t totalBytes() const;
 
     CoverExtractSession() = default;
     ~CoverExtractSession();

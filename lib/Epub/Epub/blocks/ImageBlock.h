@@ -172,8 +172,6 @@ class ImageBlock final : public Block {
   uint32_t linkHash() const { return linkHash_; }
   void setLinkHash(const uint32_t link) { linkHash_ = link; }
 
-  bool imageExists() const;
-
   // Returns true if the source image's file size exceeds LARGE_IMAGE_SOURCE_BYTES. Answered from
   // the extracted file when there is one, otherwise from the ZIP entry's uncompressed size (one
   // central-directory scan). Result is cached after the first call: the lookup is only ever

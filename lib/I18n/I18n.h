@@ -80,10 +80,6 @@ class I18n {
   };
   PackState packState() const { return _packState; }
 
-  // Get all unique characters used in a specific language
-  // Returns a sorted string of unique characters
-  static const char* getCharacterSet(Language lang);
-
  private:
   I18n() : _language(Language::EN), _active(englishStrings()) {}
 

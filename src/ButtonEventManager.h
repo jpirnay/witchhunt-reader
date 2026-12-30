@@ -91,10 +91,6 @@ class ButtonEventManager {
   // This is used when the configured action is BTN_DEFAULT.
   void pushEventFront(const ButtonEvent& event);
 
-  // Returns true while a button's first release is waiting for the
-  // double-click decision window to expire (i.e. a Short is pending).
-  bool isShortPending(Button button) const;
-
   // True while any button is mid-gesture -- held down, or released once and waiting out the
   // double-click window -- or an emitted event has not been consumed yet. Long uninterruptible
   // work on the loop task must not start then: the abort hook (CooperativeAbort) fires on NEW

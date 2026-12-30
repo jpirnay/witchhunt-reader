@@ -322,12 +322,6 @@ class CssParser {
   void deleteCache() const;
 
   /**
-   * Save parsed CSS rules to a cache file.
-   * @return true if cache was written successfully
-   */
-  bool saveToCache() const;
-
-  /**
    * Load CSS rules from a cache file.
    * Clears any existing rules before loading.
    * @return true if cache was loaded successfully
@@ -383,17 +377,6 @@ class CssParser {
   void resetResolveStats() const;
   [[nodiscard]] ResolveStats getResolveStats() const;
   void logResolveStats(const char* context) const;
-
-  // Resident-arena memory breakdown (valid after a RESIDENT load; zero otherwise). Lets host
-  // benchmarks and device logs quantify the CSS footprint and the dedup/compression win.
-  struct ResidentFootprint {
-    uint16_t ruleCount = 0;       // selectors in the index
-    uint16_t distinctStyles = 0;  // pool entries after dedup
-    uint32_t indexBytes = 0;      // sorted {hash, styleIdx} index
-    uint32_t poolBytes = 0;       // distinct-style pool (compressed once compression lands)
-    uint32_t totalBytes() const { return indexBytes + poolBytes; }
-  };
-  [[nodiscard]] ResidentFootprint getResidentFootprint() const;
 
   // Arena mode (docs/memory-allocation-strategy.md §4, class C). A section built with the
   // secondary framebuffer BORROWED (not freed) runs with ~52 KB less general heap than a
@@ -843,8 +826,6 @@ class CssParser {
   // A rule record, the unit of the cache file and the compile staging file:
   // selectorLen(2) selector order(2) style payload.
   static void writeRuleRecord(FsFile& file, const std::string& selector, uint16_t order, const CssStyle& style);
-  // complexTableBytes(2) and the complex-rule table, as the cache header ends.
-  void writeComplexTable(FsFile& file) const;
   // endCacheCompile's copy of the staged rules into the cache file, and its index.
   bool writeCompiledCache(FsFile& outFile, FsFile& tempFile, BuildArena* scratch);
   void touchHotRule(const std::string& selector) const;

@@ -240,8 +240,6 @@ std::string repairSchemeSeparator(const std::string& url) {
   return repaired;
 }
 
-std::string extractHost(const std::string& url) { return std::string(extractHostView(url)); }
-
 std::string extractHostname(const std::string& url) {
   const std::string_view urlView(url);
   const size_t protocolEnd = urlView.find("://");

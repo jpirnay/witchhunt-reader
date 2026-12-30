@@ -57,13 +57,6 @@ std::string KOReaderCredentialStore::getMd5Password() const {
 
 bool KOReaderCredentialStore::hasCredentials() const { return !username.empty() && !password.empty(); }
 
-void KOReaderCredentialStore::clearCredentials() {
-  username.clear();
-  password.clear();
-  saveToFile();
-  LOG_DBG("KRS", "Cleared KOReader credentials");
-}
-
 void KOReaderCredentialStore::setServerUrl(const std::string& url) {
   // Repair a typo'd scheme here as well as in getBaseUrl(), so the settings
   // screen shows -- and the file keeps -- the URL that will actually be used.

@@ -129,7 +129,6 @@ class ImageToFramebufferDecoder {
   static constexpr int MAX_SOURCE_PIXELS = 3145728;  // 2048 * 1536
 
   bool validateImageDimensions(int width, int height, const std::string& format);
-  void warnUnsupportedFeature(const std::string& feature, const std::string& imagePath);
 
   // A picture its file will not let the decoder draw (a header or data it cannot read, the same on every try): a
   // bordered frame in its box, so the page shows a framed gap rather than a silent blank. The decode's result: true,

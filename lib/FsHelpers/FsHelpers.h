@@ -106,8 +106,6 @@ inline bool hasCssExtension(const String& fileName) {
   return hasCssExtension(std::string_view{fileName.c_str(), fileName.length()});
 }
 
-std::string extractFolderPath(const std::string& filePath);
-
 // Where the file at `filePath` is once it has been moved to `folder`: under its own name, whatever folders it was in.
 std::string pathInFolder(const std::string& folder, const std::string& filePath);
 

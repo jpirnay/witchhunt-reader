@@ -107,8 +107,6 @@ bool ImageBlock::ensureExtracted() const {
   return true;
 }
 
-bool ImageBlock::imageExists() const { return Storage.exists(imagePath.c_str()); }
-
 namespace image_scratch {
 namespace {
 BuildArena* g_arena = nullptr;
