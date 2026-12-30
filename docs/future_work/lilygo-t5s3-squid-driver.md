@@ -4,7 +4,7 @@ Status: ESP32-S3 prototype implemented and tested on a LilyGo T5-4.7-S3 Pro (`96
 the SDK side is merged into the fork's `witchhunt` branch, the firmware side is an open PR. An
 extended reading session, other temperatures and battery use have not been tested. A code review and camera measurements on the
 same day corrected several claims below; what they left open is in section 8:
-- **SDK PR, merged 2026-12-30:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`)
+- **SDK PRs, merged 2026-12-30:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`) and [`#78`](https://github.com/jpirnay/freeink-sdk/pull/78) (section 3 item 12)
   - Key files: `libs/display/squid/` (a copy of [`jpirnay/squid`](https://github.com/jpirnay/squid), branch `witchhunt`: change squid there and copy it again, see `VENDORED.md` and section 5), `libs/display/FreeInkDisplay/src/driver/SquidDriver.{h,cpp}`, `libs/hardware/BoardT5S3/src/LilyGoT5S3SquidPanel.cpp`.
 - **Firmware PR:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
   - Key files: `platformio.ini` (`[env:lilygo_t5s3]` SQUID default + `[env:lilygo_t5s3_lgfx]` `-DFREEINK_USE_SQUID=0` fallback, `custom_lto_exclude = ... squid`), `lib/hal/HalDisplay.{h,cpp}`, `lib/hal/HalPowerManager.cpp`, `src/SystemStatus.h`, `src/activities/reader/EpubReaderActivity.{h,cpp}`, `src/activities/reader/XtcReaderActivity.cpp`.
@@ -546,9 +546,8 @@ gray code, and breaking an update off for the next one.
   wake. A timer woke the board, not the power button. The board never sleeps lightly: its touch chip cannot wake it.
 - [ ] **Power rails & deep-sleep current:** Verify the 30 s rail-hold auto-shutdown and the deep-sleep current on battery.
   (`Sunlight Fading Fix`, which cuts the rails after every refresh, is not offered on this board.)
-- [ ] **SDK pin:** `jpirnay/freeink-sdk#77` is merged into `witchhunt`. The pin is one commit further, `76fec1c4` of
-  `jpirnay/freeink-sdk#78` (the rest after darkened edges). Once #78 is merged the pin moves to that merge; until then
-  `scripts/check_sdk_pin.sh` passes with the warning for a pull request branch.
+- [x] **SDK pin:** `jpirnay/freeink-sdk#77` and `#78` (the rest after darkened edges) are merged into `witchhunt`, and the
+  `freeink-sdk` submodule pin is the merge of #78 (`5c84633a`), so `scripts/check_sdk_pin.sh` passes.
 
 ---
 
