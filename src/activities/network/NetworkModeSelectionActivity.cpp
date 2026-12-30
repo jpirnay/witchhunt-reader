@@ -2,6 +2,7 @@
 
 #include <BoardConfig.h>
 #include <GfxRenderer.h>
+#include <HalCapabilities.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <WiFi.h>
@@ -17,7 +18,7 @@
 namespace fui = freeink::ui;
 
 namespace {
-// The last row is the USB transfer method this board actually has. Boards
+// The last row is the USB transfer method this board actually has, where its USB works at all (isListed()). Boards
 // that can act as a USB mass-storage device (FREEINK_CAP_USB_MSC) show "USB
 // Drive"; the rest keep the serial protocol.
 #if FREEINK_CAP_USB_MSC
@@ -49,9 +50,21 @@ constexpr ModeRow kRows[] = {
 };
 static_assert(std::size(kRows) == NetworkModeSelectionActivity::MAX_ROWS);
 
-// The OPDS browser has nothing to open until a server is configured (Settings > System > OPDS
-// Servers, or the web settings page).
-bool isListed(const ModeRow& row) { return row.mode != NetworkMode::OPDS_BROWSER || OPDS_STORE.hasServers(); }
+bool isListed(const ModeRow& row) {
+  switch (row.mode) {
+    case NetworkMode::OPDS_BROWSER:
+      // Nothing to open until a server is configured (Settings > System > OPDS Servers, or the web settings page).
+      return OPDS_STORE.hasServers();
+    case NetworkMode::USB_SERIAL:
+    case NetworkMode::USB_DRIVE:
+      return HalCapabilities::usbTransferWorks();
+    case NetworkMode::JOIN_NETWORK:
+    case NetworkMode::CONNECT_CALIBRE:
+    case NetworkMode::CREATE_HOTSPOT:
+      return true;
+  }
+  return true;
+}
 
 // Opens a mode that has a screen of its own (activateIndex()).
 //

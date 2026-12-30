@@ -29,9 +29,10 @@ Code that behaves differently per board asks a capability question, not which bo
 running on. The predicates live in `lib/hal/HalCapabilities.h` and read the active profile:
 `hasHardwareRtc()`, `rtcType()`, `hasTiltSensor()`, `hasI2cFuelGauge()`, `hasAdcBattery()`,
 `hasTouch()`, `hasHomeKey()`, `hasBackAndConfirmButtons()`, `inputStyle()`, `hasFrontlight()`,
-`hasColorTemperature()`, `sdUsesSpi()`, `panelNeedsHalfRefreshSettle()` and a few more. Settings
-follow the same rule: a setting declares the hardware it needs as a `SettingRequires` value
-(`SettingInfo.h`), never a board.
+`hasColorTemperature()`, `sdUsesSpi()`, `panelNeedsHalfRefreshSettle()` and a few more. One reads
+the chip instead: `usbTransferWorks()`, because a maker can switch USB off with a fuse on a board
+whose profile is the same. Settings follow the same rule: a setting declares the hardware it needs
+as a `SettingRequires` value (`SettingInfo.h`), never a board.
 
 Why: `HalGPIO::deviceIsX3()` only tells the two C3 boards apart. On an S3 build `_deviceType` is
 never assigned and keeps its default, `X4`, so every `deviceIsX3()` reads false and every

@@ -11,14 +11,15 @@
  *   listed only while at least one OPDS server is configured
  * - "Create Hotspot" - Create an Access Point that others can connect to (AP mode)
  * - "USB Drive" or "USB Transfer" - whichever USB transfer this board has, opened directly
- *   (no result comes back)
+ *   (no result comes back); not listed where the reader's USB cannot carry it
+ *   (HalCapabilities::usbTransferWorks())
  *
  * The onModeSelected callback is called with the user's choice.
  * The onCancel callback is called if the user presses back.
  *
  * Adapted from upstream crosspoint-reader's NetworkModeSelectionActivity (develop @ cdac66ffe,
- * src/activities/network/NetworkModeSelectionActivity.cpp). Ours lists the USB row on every
- * board (upstream only with USB mass storage), adds the OPDS browser, and keeps the serial
+ * src/activities/network/NetworkModeSelectionActivity.cpp). Ours lists a USB row without USB
+ * mass storage too (upstream only with it), adds the OPDS browser, and keeps the serial
  * transfer, the direct hand-offs and usesWifi().
  */
 class NetworkModeSelectionActivity final : public UiListActivity {
@@ -30,8 +31,8 @@ class NetworkModeSelectionActivity final : public UiListActivity {
 
   void onEnter() override;
 
-  // Every board lists four rows, the last one its USB transfer method, plus the OPDS browser
-  // when a server is configured.
+  // Three rows on every reader, its USB transfer method where USB works, and the OPDS browser when
+  // a server is configured.
   static constexpr int MAX_ROWS = 5;
 
   bool usesWifi() const override { return true; }
