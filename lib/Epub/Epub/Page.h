@@ -317,8 +317,10 @@ class Page {
   // census (memory audit 2026-09, R2); a denser page still grows past this normally.
   static constexpr size_t TYPICAL_ELEMENTS = 32;
   std::vector<FootnoteEntry> footnotes;
-  // A page of a vertical-rl section: the block extent its columns fill, the reader's viewport width; 0 on a
-  // horizontal page. Such a page draws in the turned frame (spec 5.2).
+  // A page of a vertical-rl section: how far from the text area's left edge its first line starts, the reader's
+  // viewport width less what centres the columns in it (ChapterHtmlSlimParser::columnShift; more than the width where
+  // the first column's blank goes into the margin). 0 on a horizontal page. Such a page draws in the turned frame
+  // (spec 5.2).
   uint16_t verticalBlockExtent = 0;
   bool isVertical() const { return verticalBlockExtent != 0; }
   // The book ended the page before it: a page break of its CSS, or a chapter of the contents list that starts here. The

@@ -1,7 +1,8 @@
 // A section decides its writing mode at <body> (FlowContext::verticalFor) and, set vertical-rl, lays out as a
-// horizontal page in the turned frame (spec 5.2): the viewport's width and height swap, every page keeps the reader's
-// width as its block extent, every line its column bit. The twin test needs no arithmetic: a vertical section at
-// 460 x 760 dumps exactly like the same chapter set horizontally at 760 x 460, but for the markers.
+// horizontal page in the turned frame (spec 5.2): the viewport's width and height swap, every page keeps where its
+// columns start as its block extent, every line its column bit. The twin test needs no arithmetic: a vertical section
+// at 460 x 760 dumps exactly like the same chapter set horizontally at 760 x 460, but for the markers. (Its pages hold
+// the same lines there: what 460 px leave, 4, is less than the last column's gap, which only a column does without.)
 #include <Arduino.h>
 #include <GfxRenderer.h>
 #include <gtest/gtest.h>
@@ -209,12 +210,12 @@ TEST_F(VerticalLayout, AVerticalSectionIsItsHorizontalTwinTurned) {
   const std::string vertical = dump(kTwinCss, document(kTwinBody), profileOf(VerticalText::On, 460, 760));
   const std::string horizontal = dump(kTwinCss, document(kTwinBody), profileOf(VerticalText::Off, 760, 460));
   EXPECT_TRUE(firstSpineVertical(vertical)) << vertical;
-  EXPECT_NE(std::string::npos, vertical.find(" turned=460\n")) << vertical;
+  EXPECT_NE(std::string::npos, vertical.find(" turned=458\n")) << vertical;
   EXPECT_NE(std::string::npos, vertical.find("  TABLE ")) << vertical;
   EXPECT_NE(std::string::npos, vertical.find("  HR ")) << vertical;
   EXPECT_NE(std::string::npos, vertical.find("   R first=")) << vertical;
   EXPECT_FALSE(firstSpineVertical(horizontal));
-  EXPECT_EQ(horizontal, without(without(vertical, " vertical=1"), " turned=460"));
+  EXPECT_EQ(horizontal, without(without(vertical, " vertical=1"), " turned=458"));
 }
 
 TEST_F(VerticalLayout, TheBookDecidesUnderAutomatic) {
@@ -255,7 +256,9 @@ TEST_F(VerticalLayout, EveryPageAndLineOfAVerticalSectionIsTurned) {
         path, path + (vertical ? ".on" : ".off"), profileOf(request),
         [&](const int spine, const Section& section, const Page& page, GfxRenderer&) {
           EXPECT_EQ(vertical, section.isVertical()) << "spine " << spine;
-          EXPECT_EQ(vertical ? 460 : 0, page.verticalBlockExtent) << "page " << pages;
+          // 19 columns, 24 px apart, of 16 px characters: 12 of the 460 px are left, and 4 px of each
+          // line are blank before its characters. 6 px on each side: the page starts 2 px in.
+          EXPECT_EQ(vertical ? 458 : 0, page.verticalBlockExtent) << "page " << pages;
           ++pages;
           for (const auto& element : page.elements) {
             if (element->getTag() == TAG_PageLine) {
@@ -277,6 +280,121 @@ TEST_F(VerticalLayout, EveryPageAndLineOfAVerticalSectionIsTurned) {
     EXPECT_GT(pages, 0);
     EXPECT_GT(lines, 0);
     EXPECT_EQ(4, cellLines);
+  }
+}
+
+// The stub font: characters of 16 px, columns 24 px apart.
+constexpr int kEm = 16;
+constexpr int kPitch = 24;
+
+// A page's columns as the reader sees them: how many, and the blank left of and right of them in the text area.
+struct Columns {
+  int count = 0;
+  int right = 0;
+  int left = 0;
+};
+
+Columns columnsOf(const Page& page, const int width) {
+  // Where a column's characters stand in its line, from the line's top: 88 % of the em are above the baseline.
+  const int start = GfxRenderer::fontAscender - (kEm * 88 + 50) / 100;
+  // The page's origin is `extent` from the text area's left edge, so its block coordinate y is at extent - y.
+  Columns columns;
+  int first = INT16_MAX;
+  int last = 0;
+  for (const auto& element : page.elements) {
+    if (element->getTag() != TAG_PageLine) continue;
+    ++columns.count;
+    first = std::min(first, element->yPos + start);
+    last = std::max(last, element->yPos + start + kEm);
+  }
+  columns.right = width - page.verticalBlockExtent + first;
+  columns.left = page.verticalBlockExtent - last;
+  return columns;
+}
+
+// The stub font's ascender for as long as it lives.
+struct Ascender {
+  explicit Ascender(const int value) : before(GfxRenderer::fontAscender) { GfxRenderer::fontAscender = value; }
+  ~Ascender() { GfxRenderer::fontAscender = before; }
+  const int before;
+};
+
+// Issue #1485: a Picco page of 454 px held 11 columns 38 px apart, of 27 px characters; the 36 px left were 2 short of
+// a 12th with the blank after it, and all of them were on the left.
+TEST_F(VerticalLayout, APageHoldsEveryColumnThatFitsAndHalfTheRestOnEachSide) {
+  std::string text;
+  for (int i = 0; i < 120; ++i) text += "吾輩は猫である名前はまだ無い";
+  const std::string path = writeBook("", document("<p>" + text + "</p>"));
+  // 14: the characters begin where the line does, as in the reporter's font. 18 and 21: 4 and 7 px below, as in a font
+  // with room over its characters.
+  for (const int ascender : {14, 18, 21}) {
+    const Ascender font(ascender);
+    for (int width = 400; width < 400 + kPitch; ++width) {
+      SCOPED_TRACE("ascender " + std::to_string(ascender) + ", width " + std::to_string(width));
+      std::vector<Columns> pages;
+      ASSERT_TRUE(pipeline_harness::forEachPage(
+          path, path + "." + std::to_string(ascender) + "." + std::to_string(width),
+          profileOf(VerticalText::On, static_cast<uint16_t>(width)),
+          [&](int, const Section&, const Page& page, GfxRenderer&) { pages.push_back(columnsOf(page, width)); }));
+      ASSERT_GT(pages.size(), 2u);
+      const int fit = 1 + (width - kEm) / kPitch;
+      for (size_t i = 0; i < pages.size(); ++i) {
+        SCOPED_TRACE("page " + std::to_string(i));
+        // Every page starts at the same place, the chapter's last one too.
+        EXPECT_EQ(pages[0].right, pages[i].right);
+        if (i + 1 == pages.size()) continue;
+        EXPECT_EQ(fit, pages[i].count);
+        EXPECT_GE(pages[i].right, 0);
+        EXPECT_GE(pages[i].left, 0);
+        EXPECT_LT(pages[i].right + pages[i].left, kPitch) << "a column more has room";
+        EXPECT_LE(std::abs(pages[i].left - pages[i].right), 1);
+      }
+    }
+  }
+}
+
+// The columns move only over blank: a page whose own content reaches further than body columns do keeps it in the text
+// area. A picture at the page's start, one that ends it, a ruby before the first characters, a rule, a frame.
+TEST_F(VerticalLayout, NothingOnAPageMovesOutOfItsTextArea) {
+  const Ascender font(21);
+  std::string body = "<p><ruby>吾輩<rt>わがはい</rt></ruby>は猫である。</p>\n";
+  for (int i = 0; i < 60; ++i) {
+    body += "<p>名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所で泣いていた。</p>\n";
+    if (i % 4 == 1) body += "<hr/>\n";
+    if (i % 5 == 2) body += "<div class=\"f\"><p>吾輩はここで始めて人間というものを見た。</p></div>\n";
+    if (i % 3 == 0) body += "<p><ruby>書生<rt>しょせい</rt></ruby>という人間中で一番獰悪な種族であった。</p>\n";
+    if (i % 7 == 3) body += "<table><tr><td>一行一列</td><td>一行二列</td></tr></table>\n";
+    if (i % 9 == 4) body += "<h2>第二章</h2>\n";
+  }
+  const std::string path = writeBook("div.f { border: 2px solid; padding: 4px }\n", document(body));
+  for (int width = 400; width < 400 + kPitch; ++width) {
+    SCOPED_TRACE("width " + std::to_string(width));
+    ASSERT_TRUE(pipeline_harness::forEachPage(
+        path, path + "." + std::to_string(width), profileOf(VerticalText::On, static_cast<uint16_t>(width)),
+        [&](int, const Section&, const Page& page, GfxRenderer&) {
+          const int extent = page.verticalBlockExtent;
+          for (const auto& element : page.elements) {
+            int top = element->yPos;
+            int bottom = top;
+            if (element->getTag() == TAG_PageLine) {
+              const TextBlock& line = *static_cast<const PageLine&>(*element).getBlock();
+              if (line.maxSizePct() != 100 || line.getRenderStyle().fontSizeMultiplier.isOne() == false) continue;
+              const bool ruby = line.hasAnnotations();
+              const int band = ruby ? (GfxRenderer::fontAscender + 1) / 2 : 0;
+              const int start = band + GfxRenderer::fontAscender - (kEm * 88 + 50) / 100;
+              bottom = top + start + kEm;
+              if (!ruby) top += start;
+            } else if (element->getTag() == TAG_PageTable) {
+              bottom += static_cast<const PageTableFragment&>(*element).getTotalHeight();
+            } else if (element->getTag() == TAG_PageBox) {
+              bottom += static_cast<const PageBox&>(*element).getHeight();
+            } else if (element->getTag() == TAG_PageHR) {
+              bottom += 1;
+            }
+            EXPECT_GE(extent, bottom) << "past the left edge, element at " << element->yPos;
+            EXPECT_LE(extent - top, width) << "past the right edge, element at " << element->yPos;
+          }
+        }));
   }
 }
 

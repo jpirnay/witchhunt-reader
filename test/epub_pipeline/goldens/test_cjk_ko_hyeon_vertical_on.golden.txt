@@ -1,6 +1,6 @@
 BOOK title=운수 좋은 날 lang=ko spine=1 toc=0 reliableToc=0
 SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=18 footnotes=0 turned=460
+ PAGE 0 elements=18 footnotes=0 turned=458
   LINE y=0 x=0 align=2 mult=1.200 hfid=0 words=3
    W x=322 s=1 z=100 t=운수
    W x=370 s=1 z=100 t=좋은
@@ -260,7 +260,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0 vertical=1
    W x=588 s=0 z=100 t=끓였다.
    W x=655 s=0 z=100 t=마음은
    W x=712 s=0 z=100 t=급하고
- PAGE 1 elements=8 footnotes=0 turned=460
+ PAGE 1 elements=8 footnotes=0 turned=458
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=16
    W x=0 s=0 z=100 t=불길은
    W x=58 s=0 z=100 t=닿지

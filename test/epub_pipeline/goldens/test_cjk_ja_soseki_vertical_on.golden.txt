@@ -1,6 +1,6 @@
 BOOK title=吾輩は猫である lang=ja spine=1 toc=0 reliableToc=0
 SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0 vertical=1
- PAGE 0 elements=14 footnotes=0 turned=460
+ PAGE 0 elements=14 footnotes=0 turned=458
   LINE y=0 x=0 align=2 mult=1.200 hfid=0 words=1
    W x=370 s=1 z=100 t=一
   LINE y=47 x=0 align=0 mult=1.000 hfid=0 words=16
@@ -568,7 +568,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0 vertical=1
    W x=740 s=0 z=100 t=な
    R first=24 count=2 x=406 w=32 t=むやみ
    R first=39 count=2 x=656 w=32 t=とうてい
- PAGE 1 elements=15 footnotes=0 turned=460
+ PAGE 1 elements=15 footnotes=0 turned=458
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=45
    W x=4 s=0 z=100 t=い
    W x=20 s=0 z=100 t=と
@@ -1211,7 +1211,7 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=3 truncated=0 cssFallback=0 vertical=1
    R first=8 count=1 x=138 w=16 t=い
    R first=22 count=2 x=372 w=32 t=こんにち
    R first=32 count=2 x=539 w=32 t=となり
- PAGE 2 elements=15 footnotes=0 turned=460
+ PAGE 2 elements=15 footnotes=0 turned=458
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=45
    W x=4 s=0 z=100 t=路
    W x=20 s=0 z=100 t=に

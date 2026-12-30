@@ -112,6 +112,13 @@ Vertical text is a horizontal layout in the turned frame (step 3, #577); step 4 
 - **Tate-chu-yoko** (step 4 PR 3): `text-combine-upright` is read, as a per-word flag.
 - **The page** (step 4 PR 1): widows and orphans are off and lone images are centred in a vertical section. The
   dictionary works on vertical pages (PR 4).
+- **The columns across the page** (#1485). The page's last column needs room for its characters only, not for the gap
+  to a next one. What the columns leave of the text area's width is half on each side, as the whole-em grid does along
+  a column. The halves come from the body text's em and pitch, not from each page, so the first column stands at the
+  same place on every page. A page whose own content reaches further left (a picture, a table, a ruby) moves by less,
+  and one that begins with anything but a plain column never moves to the right
+  (`ChapterHtmlSlimParser::columnShift`, stored as `Page::verticalBlockExtent`). A column in a frame, or with a picture
+  in it, still needs its whole pitch.
 - **Images in a column** (`takesLineImage`, `addLineImage` in `ChapterHtmlSlimParser.cpp`): images stay upright, so
   an image's width lies across its column. One near the shape of a character and at most two lines wide is a gaiji and
   shrinks to the em. A wider or flatter one, at most four lines high, is an ornament (above and below a heading's text,
