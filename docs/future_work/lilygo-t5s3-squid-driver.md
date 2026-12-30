@@ -1,11 +1,11 @@
 # LilyGo T5S3: SQUID raw-parallel display driver
 
-Status: ESP32-S3 prototype implemented and smoke-tested on physical LilyGo T5-4.7-S3 Pro (`960×540` `ED047TC2`, serial
-`DC:B4:D9:2B:EE:D4`) as of 2026-12-29; open as paired draft PRs (`feat/t5s3-squid-prototype` in both repos) while
+Status: ESP32-S3 prototype implemented and tested on a LilyGo T5-4.7-S3 Pro (`960×540` `ED047TC2`) since 2026-12-29;
+open as paired draft PRs (`feat/t5s3-squid-prototype` in both repos) while
 extended reading-session soak, temperature-band, and sleep/power tests run. A code review and camera measurements on the
 same day corrected several claims below; what they left open is in section 8:
 - **SDK Draft PR:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`)
-  - Key files: `libs/display/squid/` (vendored `Tcenova/squid@83837aa31` + ESP32-S3 `scan_lcd.c` bounce ring + `ed047tc2_tables.c` + engine optimizations), `libs/display/FreeInkDisplay/src/driver/SquidDriver.{h,cpp}`, `libs/hardware/BoardT5S3/src/LilyGoT5S3SquidPanel.cpp`.
+  - Key files: `libs/display/squid/` (a copy of [`jpirnay/squid`](https://github.com/jpirnay/squid), branch `witchhunt`: change squid there and copy it again, see `VENDORED.md` and section 5), `libs/display/FreeInkDisplay/src/driver/SquidDriver.{h,cpp}`, `libs/hardware/BoardT5S3/src/LilyGoT5S3SquidPanel.cpp`.
 - **Firmware Draft PR:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
   - Key files: `platformio.ini` (`[env:lilygo_t5s3]` SQUID default + `[env:lilygo_t5s3_lgfx]` `-DFREEINK_USE_SQUID=0` fallback, `custom_lto_exclude = ... squid`), `lib/hal/HalDisplay.{h,cpp}`, `lib/hal/HalPowerManager.cpp`, `src/SystemStatus.h`, `src/activities/reader/EpubReaderActivity.{h,cpp}`, `src/activities/reader/XtcReaderActivity.cpp`.
 
@@ -14,7 +14,9 @@ Current shipping stack reference: [../lilygo-t5s3-display-stack.md](../lilygo-t5
 Upstream references:
 - [`Free-Ink/freeink-sdk#305`](https://github.com/Free-Ink/freeink-sdk/pull/305) — introduces `DisplayController::Squid`
   and `SquidDriver` for the Metalio E-Ink 4 Plus (`1216×684` raw parallel panel on ESP32-S31, ESP-IDF 6.1).
-- [`Tcenova/squid`](https://github.com/Tcenova/squid) (`83837aa31`) — standalone C11 raw-parallel e-paper scan engine
+- [`Tcenova/squid#1`](https://github.com/Tcenova/squid/issues/1) — which of our changes its author would like, and how
+  split (section 5).
+- [`Tcenova/squid`](https://github.com/Tcenova/squid) (`add6a79`) — standalone C11 raw-parallel e-paper scan engine
   with `LCD_CAM` RGB + `GDMA` + `MCPWM` hardware timing, `(to, from)` waveform planning, ESP32-S3 Xtensa LX7 PIE SIMD
   assembly kernels (`src/arch/esp32s3/*.S`), and `TPS65185` power/VCOM calibration support.
 
@@ -134,7 +136,7 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 
 ### 2.3 Measured latency and memory comparison (physical T5S3 smoke test)
 
-| Metric | Previous T5S3 (`LgfxEpdDriver` + `M5GFX`) | SQUID on Metalio (`1216×684`, `freeink-sdk#305`) | SQUID on T5S3 (`960×540` `ED047TC2`, measured on `DC:B4:D9:2B:EE:D4`) |
+| Metric | Previous T5S3 (`LgfxEpdDriver` + `M5GFX`) | SQUID on Metalio (`1216×684`, `freeink-sdk#305`) | SQUID on T5S3 (`960×540` `ED047TC2`, measured) |
 |---|---|---|---|
 | Frame scan period | `33.1–46.7 ms` (`21–30 Hz`) | `11.77 ms` (`85 Hz`) | **`11.776 ms` (`84.92 Hz` @ `20 MHz` `PCLK`)** |
 | Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,022–1,036 ms`** (`72` frames, `late = 0`; before section 3 item 13) |
@@ -158,7 +160,7 @@ Refresh times are at 24 °C. After more than 30 s of reading the rails are down;
 
 ### 2.4 Feature parity & capability matrix (`LgfxEpdDriver` vs `SquidDriver`)
 
-| Capability | Shipping LovyanGFX (`LgfxEpdDriver` + `M5GFX`) | SQUID Prototype (`SquidDriver` + `squid 83837aa`) | Status |
+| Capability | Shipping LovyanGFX (`LgfxEpdDriver` + `M5GFX`) | SQUID Prototype (`SquidDriver` + `squid`) | Status |
 |---|---|---|---|
 | **Scan transport & timing** | `esp_lcd_new_i80_bus` per-scanline CPU/ISR ping-pong (`21–30 Hz`, `33.1–46.7 ms/frame`), dummy `DC` on `T5S3_LORA_CS` (`GPIO 46`) | Continuous `LCD_CAM` RGB + `MCPWM` `CKV` sync + 3-slot × 16-line internal-SRAM `GDMA` bounce ring (`84.92 Hz`, `11.776 ms/frame`), `GPIO 46` untouched | **Done & silicon-verified** |
 | **Waveform model** | 1D destination-only `[step][to]` (`128`-row total cap across all 5 banks; synthesized rail-slamming kicks) | Full 2D `(from, to)` vendor `DU` / `GC16` tables + phase-run merging + dirty-row/span skipping + **128-bit Xtensa LX7 PIE SIMD** | **Done & silicon-verified** |
@@ -211,7 +213,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
    - Waiting for `READ_THERM` to clear itself is not enough either: for a moment after the write the register still reads
      `0x20`, as after the last conversion. Polled at once, 6 of 23 cold starts returned `0 °C`, and the coldest tables
      then ran for the next 60 s.
-   - **Fix:** Wait 2 ms, then until `!(control & SQUID_TPS65185_TEMPERATURE_START) && (control & SQUID_TPS65185_TEMPERATURE_CONVERSION_DONE)`.
+   - **Fix:** Wait 2 ms, as whole ticks and one more, then until `!(control & SQUID_TPS65185_TEMPERATURE_START) && (control & SQUID_TPS65185_TEMPERATURE_CONVERSION_DONE)`.
      37 of 37 readings were right that way.
 4. **Stray `phase_times` pointers in bundled `epdiy_ED047TC2.h` (`squid/third_party/epdiy_waveforms/src/epdiy_ED047TC2.h`):**
    - Auditing all 7 temperature ranges (`15..38 °C`) of `epdiy_ED047TC2` across mode 1 (`DU`, `16–22` phases) and mode 2
@@ -253,16 +255,21 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
      `CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE = 32`. On the first hardware flash, direct PSRAM → AHB GDMA streaming at
      `20 MHz` starved `LCD_CAM`'s 32-byte async FIFO under MSPI bus contention, silently shifting the horizontal byte
      stream by `128–256 px` mid-cycle inside `auto_next_frame` and scattering drive pulses across shifted columns.
-   - **Fix (`scan_lcd.c` `SQUID_USE_SRAM_BOUNCE`):** Stream through a **3-slot × 16-line internal-SRAM DMA bounce ring**
+   - **Fix (`squid/src/esp32/scan_feed_bounce.c`):** Stream through a **3-slot × 16-line internal-SRAM DMA bounce ring**
      (`3 × 3,840 B = 11.5 KB` zero-wait-state internal DMA SRAM, `access_ext_mem = false`, refilled via 32-bit word loops
-     inside `IRAM_ATTR` `on_bounce_eof`), while saving ~41 KB internal DMA RAM vs per-line GDMA descriptor lists. FIFO
+     inside `IRAM_ATTR` `on_block_end`), while saving ~41 KB internal DMA RAM vs per-line GDMA descriptor lists. FIFO
      slips were not seen since.
-   - **A late interrupt loses nothing or is reported (`squid/src/esp32/bounce_ring.h`).** Two slot ends handled as one used
-     to refill one slot only, which shifted every later row by a slot while the update still ended as `ok`. The interrupt
-     now reads from the DMA which slot ended last and refills all that are due (`caught up` in the update line). Once the
-     DMA has read a slot again before its refill, about 700 µs, the scan stops at the end of the frame and the update
-     fails. Provoked with interrupts held off during refreshes: 500 µs twelve times over were caught up, 900 µs once was
-     reported and repaired with a `CLEAR`. In normal use the longest gap seen is 394 µs, one slot being 346 µs.
+   - **A late interrupt loses nothing or is reported (`squid/src/esp32/bounce_ring.h`).** The interrupt reads from the DMA
+     which block ended last and refills all that are due. Once the DMA has read a block again before its refill, about 700 µs,
+     nothing is driven any more: the rest of the stream holds, the update fails and is repaired with a `CLEAR`. Counted on a
+     data pin with the interrupts of that core held off, 60 streams each: 500 µs broke none, 800 µs broke 32, 1.1 ms all 60,
+     and every broken one was reported. In normal use the longest gap seen is 395 µs, one block being 346 µs.
+   - **The DMA reads a list item about a block before the rows it points at.** Until 2026-12-30 each refill wrote the length of
+     its item, because the last block of a frame was shorter. A refill about a block late was then played with the old length,
+     and the image moved by two lines for the rest of the update, unreported. All blocks now have 16 lines and go on from one
+     frame into the next, and the items never change while the DMA runs.
+   - **The LCD starts in the same critical section that takes the start time.** Half a millisecond between the two made the first
+     refill look a round late. And a refill still running when the next stream is set up is waited for.
    - **That interrupt runs while a flash write has the cache off**, so it may read PSRAM and flash only when they stay
      readable until it returns. It asks whether the scheduler is suspended on its core: ESP-IDF suspends it on both cores
      before it touches the cache. Slots it could not read hold, and the frame is scanned again for them
@@ -297,7 +304,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     The same goes for the smaller things: a failed temperature read keeps the last value (25 °C before the first) and is
     tried again after 5 s, a worker task that could not be created is tried again at the next refresh, a VCOM that could
     not be saved is logged, and `BoardT5S3::begin()` cuts the panel's supply, which a crash can leave on. The first two were
-    provoked on the board. `test/host/display_test.c` covers the display object, with upstream's `test_display.c` as its base.
+    provoked on the board. `squid/test/test_display.c` covers the display object.
 11. **A `CLEAR` goes through black, not white, where the image on the panel is known.** What a pixel showed before leaves
     less of a trace that way. Measured at 24 °C as the difference a text page before makes, in % of black to white, over
     the grays of a page:
@@ -327,10 +334,10 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
 13. **The scan waited for three finished frames, and the rails for the refresh:**
     - *Before:* the stream started when all three frame buffers were full, 40 ms of rendering. After 30 s without a refresh
       the rails were down, and the refresh brought them up itself (26 ms).
-    - **Fix:** `squid_scan_can_start()` (`src/core/scan_start.h`) goes through the frames of the plan after each finished one
+    - **Fix:** `squid_scan_can_start()` (`squid/src/core/scan_start.h`) goes through the frames of the plan after each finished one
       and starts the scan as soon as every later frame is ready in time, or no later than after a start with full buffers.
       It takes 1.5 times the time a frame took before the scan, because both read PSRAM (measured: 1.2 to 1.4 times).
-      `test/host/scan_start_test.c` checks this against every temperature range, random transitions and render times.
+      `squid/test/test_scan_start.c` checks this against every temperature range, random transitions and render times.
     - **Fix:** `SquidDriver::beginPowerOn()` has the worker bring the rails up, and read the temperature when that is due,
       while the page is still being drawn. The EPUB and XTC readers call it at the press.
     - *Measured at 24 °C, before → after, with the same late frames:*
@@ -356,7 +363,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
       and 8 frames, and the mix comes out darker than it should.
     - **Fix:** `ed047tc2_tables.c` uses black → code 5 of that one table 4 frames later, in a copy in RAM (2.4 KB). The vendored
       file is unchanged, and so are the pushes and their balance. Text updates start every transition at once and are not
-      affected. `test/host/ed047tc2_tables_test.c` compares every other entry with the vendored tables.
+      affected. `squid/test/test_ed047tc2_tables.c` compares every other entry with the vendored tables.
     - *Measured at 24 °C,* 1:1 mix of two codes against the mean of the two, in % of black to white:
 
     | Codes | before | now |
@@ -392,7 +399,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     | forced refresh | 38.6 / 534 | 37.4 / 534 |
     | picture | 38.7 / 1,022 | 37.4 / 1,019 |
 
-    - `test/host/changes_only_test.c` and `erased_edges_test.c` check it against the rule pixel by pixel. The host has no vector
+    - `squid/test/test_changes_only.c` and `test_erased_edges.c` check it against the rule pixel by pixel. The host has no vector
       kernel, so a lab build did the same on the board: 131 updates in light and Dark Mode, none wrong. What is left of old
       text in Dark Mode is the same as before.
 
@@ -422,39 +429,32 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
 
 ---
 
-## 5. Upstream findings & coordination (`Tcenova/squid` / `Free-Ink/freeink-sdk#305`)
+## 5. SQUID upstream and our copy
 
-When syncing or contributing patches back upstream to `Tcenova/squid` (`83837aa31`), note what upstream already merged
-from our initial review vs what remains local in `freeink-sdk/libs/display/squid/`:
+SQUID's author asked for our changes as separate PRs ([`Tcenova/squid#1`](https://github.com/Tcenova/squid/issues/1)). They
+are branches of [`jpirnay/squid`](https://github.com/jpirnay/squid), each from squid's `main` (`add6a79`); the ESP32-S3 one
+starts from the fixes, which it needs:
 
-- **Already adopted upstream in `83837aa31`:** `TPS65185` `READ_THERM` self-clear wait (`tps65185.c`), ESP32-S3 PSRAM
-  frame buffer fallback (`display.c`), named `struct squid_board` (`squid_board.h`), Windows `_aligned_malloc`
-  (`engine.c`), `"srcDir": "src"` in `library.json`, and native ESP32-S3 Xtensa LX7 PIE SIMD assembly kernels
-  (`src/arch/esp32s3/build_transitions_s3.S`, `render_transitions_s3.S`).
-- **Local patches in `freeink-sdk/libs/display/squid/` still worth upstreaming:**
-  1. **ESP32-S3 `scan_lcd.c` port + 3-slot × 16-line internal-SRAM DMA bounce ring (`SQUID_USE_SRAM_BOUNCE`):** Required
-     on ESP32-S3 silicon because S3 `LCD_CAM` has no hardware `trans_buffer` and underruns its 32-byte FIFO when AHB
-     GDMA streams directly from PSRAM under 32-byte cache-line MSPI contention.
-  2. **Lazy clean-margin zeroing (`src/core/engine.c`):** Replacing upfront `clear_dirty_frame_rows()` (`389 KB` PSRAM
-     `memset` on `960×540`, `624 KB` on `1216×684`) with `zero_row_clean_margins()` inside `render_row_from_transitions`
-     / `render_frame` removes `~12–20 ms` of dead PSRAM write stall before Frame 0 (`59,120 / 59,120` `test_engine`
-     checks pass).
-  3. **Trimming redundant `trailing_hold_phases` in `reschedule_to_start_at_once()` (`src/core/engine.c`):** Avoids
-     duplicate `0 V` frames immediately ahead of `SQUID_ENGINE_DISCHARGE_FRAMES`.
-  4. **Non-flashing `SQUID_REFRESH_CLEAN` (`SQUID_MODE_GL16` + `SQUID_UPDATE_DRIVE_ALL_PIXELS` in `src/display.c`):**
-     Scrubs all non-white/gray transitions while holding `15 -> 15` white background at `0 V`. `SquidDriver` no longer
-     uses it, because old text stays in that background. The `GL16` tables are therefore left out of our `ED047TC2` set
-     (19.7 KB), and a `CLEAN` takes `GC16` in their place.
-  5. **2 ms wait before the first `READ_THERM` poll (`src/power/tps65185.c`)** and **scanning on through flash writes
-     (`src/esp32/frame_pass.h`, S3 bounce ring only):** section 3 items 3 and 7.
-     Also from there: late refills (`src/esp32/bounce_ring.h`), the results of `set_output_enable` and `needs_clear` after
-     a broken-off scan (item 10), the pixel pair kernel (item 9), which has no S31 version, the way through black (item 11)
-     the edge push (item 12), and the early scan start and `squid_display_power_on()` (item 13).
-  6. **`ed047tc2_tables.c` / stray `phase_times` in `epdiy_ED047TC2.h`:** Sub-tables `epd_wp_ED047TC2_2_11` (`57`
-     phases) and `epd_wp_ED047TC2_5_8` (`38` phases) have stray non-`NULL` `phase_times` pointers in upstream's bundled
-     `epdiy_ED047TC2.h` that cause `squid_engine_update()` to reject those two temperature bands unless cleared.
-  7. **Compiler warning guards:** `.wait_until_pending = NULL, .finish = NULL` in `include/squid/squid_sim.h:57` (for
-     `-Werror=missing-field-initializers`) and `defined(CONFIG_IDF_TARGET_...)` in `src/arch/*/*.S` (for `-Wundef`).
+| Branch | What | Here |
+|---|---|---|
+| `fix/any-chip` | thermistor, output enable and `CLEAR` after a broken scan, last good temperature, GPL-3.0 text, no flash code in the scan interrupt | section 3 items 3 and 10 |
+| `feat/esp32s3-scan` | the ESP32-S3 scan backend, on ESP-IDF 6.1.1 and 5.5 | section 3 items 1, 2 and 7 |
+| `feat/render-from-one-image` | pictures from one 4-bit image, margins zeroed once per buffer | section 3 items 8 and 9 |
+| `feat/power-on-ahead` | `squid_display_power_on()` | section 3 item 13 |
+| `feat/early-scan-start` | the scan starts as soon as rendering keeps ahead of it | section 3 item 13 |
+
+The branch `witchhunt` is all of them together plus one commit of our own, and `freeink-sdk/libs/display/squid/` is a copy of
+it. That commit holds what upstream did not want as it is, or wants to talk about first:
+
+- **No holds at the end of a table.** On the author's panel, black turned light gray without them. At 24 °C it saves one frame
+  of an anti-aliased turn and three of a black and white one (calculated).
+- **`CLEAR` through black** (section 3 item 11): measured on this panel only.
+- **The push on the edges of erased text** (item 12): one-sided, see section 8.
+- **The `ED047TC2` tables** with code 5 four frames later (item 14), and without the stray `phase_times` (item 4).
+- **The shorter comparison** (item 15) and the statistics behind the `timing:` line. Not offered yet.
+
+When a branch is merged upstream, `witchhunt` becomes the new `main` plus that commit. Two rules for a change: in the squid
+branch first, never only in the copy; and upstream builds with ESP-IDF 6.1.1, while our firmware is on 5.5.5.
 
 ---
 
@@ -491,8 +491,8 @@ measured.
      `15`, so `0 / 119 / 221 / 255`), so any path that still quantizes to 4 levels places its thresholds there rather than
      at even `0 / 85 / 170 / 255` spacing.
 6. **Done: the engine's statistics are logged.** The `[squid] timing:` line after each refresh gives the time to the first
-   scanned frame and its parts, the frames that were ready (`ahead=`), the waits, the shortest and longest frame and the
-   worker's free stack (1,088 of 4,096 bytes at the least so far).
+   scanned frame and its parts, how many frames were ready (`started after`), the waits, the shortest and longest frame and
+   the worker's free stack (1,052 of 4,096 bytes at the least so far).
 7. **Done: the scan starts with fewer than three finished frames** where the plan allows it (section 3 item 13).
 8. **Render the next page while the waveform runs** (*estimated* 75–120 ms, only for turns in quick succession).
 9. **Done: a cheaper search for the edges of erased text** (section 3 item 15). It still adds about 20 ms to a Dark Mode turn.
@@ -508,7 +508,7 @@ gray code, and breaking an update off for the next one.
 
 ## 7. On-device validation checklist
 
-- [x] **Boot & `scan_lcd` stream bring-up:** Confirmed on `DC:B4:D9:2B:EE:D4` (`pclk = 20,000,000 Hz`,
+- [x] **Boot & `scan_lcd` stream bring-up:** Confirmed on the T5S3 (`pclk = 20,000,000 Hz`,
   `frame_avg = 11,776 µs`, `84.92 Hz`, `late = 0`, zero dummy-byte shift in RGB mode).
 - [x] **Internal-SRAM DMA bounce ring under concurrent SD reads and mapped flash reads:** Verified across boot `CLEAR`, `Home` cover
   loads, Background-C incremental CSS layout, and consecutive pre-rendered book page turns (`late = 0`, crisp alignment).
@@ -538,8 +538,7 @@ gray code, and breaking an update off for the next one.
   under `Sunlight Fading Fix` (`turnOff = true`), and deep-sleep current on battery.
 - [ ] **Merge & SDK pin finalization:** Before merging Firmware PR `#1464` into `master`, fast-forward or merge SDK PR
   `jpirnay/freeink-sdk#77` into `witchhunt` and update the `freeink-sdk` submodule pin so `scripts/check_sdk_pin.sh`
-  passes without the PR branch warning; contribute ESP32-S3 patches upstream to `Free-Ink/freeink-sdk#305` /
-  `Tcenova/squid`.
+  passes without the PR branch warning.
 
 ---
 
