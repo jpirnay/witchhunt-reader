@@ -19,33 +19,27 @@ namespace PackOffer {
 
 namespace {
 
-ConfirmationActivity::Question question(const Offer& offer) {
-  ConfirmationActivity::Question question;
-  char message[400];
-  if (offer.language[0] != '\0') {
-    // The interface language's own pack, and what else it needs in the same question.
-    const char* name = I18N.getLanguageName(I18N.getLanguage());
-    question.headline = name;
-    const StrId text = offer.family[0] != '\0'        ? StrId::STR_LANGUAGE_INTERFACE_PACK_OFFER
-                       : offer.hyphenation[0] != '\0' ? StrId::STR_LANGUAGE_HYPHENATION_OFFER
-                                                      : StrId::STR_LANGUAGE_PACK_OFFER;
-    snprintf(message, sizeof(message), I18N.get(text), name);
-  } else if (offer.interfaceLanguage[0] != '\0') {
-    // A CJK interface pack, offered alone: its languages hyphenate nothing.
-    const char* name = I18N.getLanguageName(I18N.getLanguage());
-    question.headline = name;
-    snprintf(message, sizeof(message), tr(STR_INTERFACE_PACK_OFFER), name);
-  } else if (offer.family[0] == '\0') {
-    question.headline = tr(STR_HYPHENATION);
-    snprintf(message, sizeof(message), tr(STR_HYPHENATION_PACK_OFFER), LanguageNames::languageName(offer.hyphenation));
-  } else if (offer.hyphenation[0] == '\0') {
-    question.headline = offer.family;
-    snprintf(message, sizeof(message), tr(STR_READING_FONT_OFFER), offer.family);
-  } else {
-    question.headline = offer.family;
-    snprintf(message, sizeof(message), tr(STR_READING_FONT_HYPHENATION_OFFER), offer.family,
-             LanguageNames::languageName(offer.hyphenation));
+const char* nameOf(const Offer& offer, const Name name) {
+  switch (name) {
+    case Name::None:
+      return "";
+    case Name::InterfaceLanguage:
+      return I18N.getLanguageName(I18N.getLanguage());
+    case Name::Font:
+      return offer.font;
+    case Name::Hyphenation:
+      return LanguageNames::languageName(offer.hyphenation);
   }
+  return "";
+}
+
+ConfirmationActivity::Question question(const Offer& offer) {
+  const Wording wording = wordingOf(offer);
+  ConfirmationActivity::Question question;
+  question.headline = wording.headline == Name::None ? tr(STR_HYPHENATION) : nameOf(offer, wording.headline);
+  char message[kMessageBytes];
+  snprintf(message, sizeof(message), I18N.get(wording.text), nameOf(offer, wording.first),
+           nameOf(offer, wording.second));
   question.message = message;
   question.cancelLabel = StrId::STR_NO;
   question.acceptLabel = StrId::STR_DOWNLOAD;
@@ -58,12 +52,9 @@ void decline(const Offer& offer) {
     HyphenationPacks::declineOffer(UiLanguagePacks::languageDeclineKey(offer.language, key));
   }
   if (offer.hyphenation[0] != '\0') HyphenationPacks::declineOffer(offer.hyphenation);
-  if (offer.family[0] == '\0') return;
-  if (offer.interfaceLanguage[0] != '\0') {
-    HyphenationPacks::declineOffer(offer.interfaceLanguage);
-    return;
-  }
-  const std::string script = ReadingFontScript::of(offer.family);
+  if (offer.interfacePack[0] != '\0') HyphenationPacks::declineOffer(offer.interfaceLanguage);
+  if (!offer.noDeclinesFont()) return;
+  const std::string script = ReadingFontScript::of(offer.font);
   if (ReadingFontScript::listed(APP_STATE.fontOffersDeclined, script)) return;
   ReadingFontScript::add(APP_STATE.fontOffersDeclined, script);
   APP_STATE.saveToFile();
@@ -89,7 +80,8 @@ bool ask(Activity& host, GfxRenderer& renderer, MappedInputManager& mappedInput,
     FontDownloadActivity::Wanted wanted;
     snprintf(wanted.language, sizeof(wanted.language), "%s", offer.language);
     snprintf(wanted.pack, sizeof(wanted.pack), "%s", offer.hyphenation);
-    snprintf(wanted.family, sizeof(wanted.family), "%s", offer.family);
+    snprintf(wanted.interfacePack, sizeof(wanted.interfacePack), "%s", offer.interfacePack);
+    snprintf(wanted.font, sizeof(wanted.font), "%s", offer.font);
     // In the asking screen's place, not over it: the download's TLS session needs the heap that screen holds.
     auto download = std::make_unique<FontDownloadActivity>(renderer, mappedInput, wanted, returnTo);
     if (!activityManager.replaceActivity(std::move(download))) carryOn(host);

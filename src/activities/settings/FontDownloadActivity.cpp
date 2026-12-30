@@ -179,12 +179,11 @@ void FontDownloadActivity::downloadWanted() {
   if (wanted.language[0] != '\0') snprintf(language, sizeof(language), "%s.cplang", wanted.language);
   char hyphenation[16] = {};
   if (wanted.pack[0] != '\0') snprintf(hyphenation, sizeof(hyphenation), "hyph-%s.cphyph", wanted.pack);
-  // The interface's language first, then the family: a book's script needs it to be drawn at all, its hyphenation
-  // only to break lines.
-  for (const char* name : {static_cast<const char*>(language), static_cast<const char*>(wanted.family),
-                           static_cast<const char*>(hyphenation)}) {
-    if (name[0] == '\0') continue;
-    const Named named{name, name != wanted.family};
+  // The interface's language first, then the families: a book's script needs its font to be drawn at all, its
+  // hyphenation only to break lines.
+  const Named inOrder[] = {{language, true}, {wanted.interfacePack, false}, {wanted.font, false}, {hyphenation, true}};
+  for (const Named& named : inOrder) {
+    if (named.name[0] == '\0') continue;
     size_t index = 0;
     FontCatalog family;
     const auto status = catalog_.find(index, family, &Named::matches, &named);
@@ -194,7 +193,7 @@ void FontDownloadActivity::downloadWanted() {
       return;
     }
     if (index == catalog_.count()) {
-      LOG_ERR("FONT", "The font list holds no %s", name);
+      LOG_ERR("FONT", "The font list holds no %s", named.name);
       return;
     }
     if (!downloadRow(index, family)) return;  // failed or cancelled: the rest waits for the list

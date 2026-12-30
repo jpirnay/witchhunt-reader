@@ -62,7 +62,8 @@ bool packOnCard(const char* code);
 // Whether a pack of `code` is worth offering: the firmware hyphenates the language from a pack, the card has none, and
 // the offer was not declined. What the offers of a book (bookOfferDue) and of the interface language
 // (UiLanguagePacks) ask.
-bool offerDue(const char* code);
+// `evenIfDeclined`: whether or not it was.
+bool offerDue(const char* code, bool evenIfDeclined = false);
 
 // Whether the offer of `code` was declined: a hyphenation pack's language ("de"), or an interface language's code
 // ("ZH") for its interface pack (UiLanguagePacks).

@@ -455,9 +455,9 @@ bool declined(const char* code) {
   return false;
 }
 
-bool offerDue(const char* code) {
+bool offerDue(const char* code, const bool evenIfDeclined) {
   const LanguageEntry* entry = code ? findLanguageEntry(code) : nullptr;
-  return entry && !entry->builtIn && !declined(code) && !packOnCard(code);
+  return entry && !entry->builtIn && (evenIfDeclined || !declined(code)) && !packOnCard(code);
 }
 
 bool bookOfferDue(const std::string& languageTag, char (&code)[3]) {
