@@ -141,7 +141,7 @@ sit on `PCA9535` Port 1 (`I2C 0x20`, `SDA=39`, `SCL=40`):
 | Frame scan period | `33.1–46.7 ms` (`21–30 Hz`) | `11.77 ms` (`85 Hz`) | **`11.776 ms` (`84.92 Hz` @ `20 MHz` `PCLK`)** |
 | Boot two-pass `CLEAR` (`W + GC16`) | — | — | **`1,022–1,036 ms`** (`72` frames, `late = 0`; before section 3 item 13) |
 | Fast B/W (`DU`) | — | `483 ms` | **`300 ms`** for a menu step (`23` frames, `pwr = 4–5 ms`, `late = 0`; section 3 item 15) |
-| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`502 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
+| Single-push AA page turn | `1,170–1,480 ms` (`31` frames) | — | **`524 ms`** (`PARTIAL(GC16)`, `37` frames, `late = 0`, unlocked async overlap) |
 | `HALF` (`FULL(GC16)`) | `2,640–3,137 ms` (`63` frames + `187 ms` re-tag) | `1,150 ms` | **`534 ms`** on a text page (`38` frames, `late = 0`) |
 | Picture, also dithered in Dark Mode (`CLEAR`) | `~2.7–3.0 s` | — | **`1,009–1,020 ms`** (`75–76` frames, `late = 0`: section 3 items 9 and 11) |
 | 2-bit XTC page | `~2.4 s` | — | **`1,009–1,010 ms`** with a large gray area (`CLEAR`, `73–76` frames, `late = 0`), else as a text page |
@@ -318,20 +318,31 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     white. The app asks `HalDisplay::picturesWantFullRefresh()` and sends pages with a dithered picture or a large gray
     area as `FULL_REFRESH`, which is this `CLEAR`. In Dark Mode the page before used to show in a picture with 4.4–8.5 %;
     now at most 0.1 %.
-12. **Erased white text leaves a light outline on a black background.** Fringing fields lighten the black pixels next to a
-    white stroke, and no waveform drives black on black. `PARTIAL` and `DU` now give the black pixels within 2 px of an
-    erased one the end of the white → black drive (`EDGE_SHARE_*` in `engine.c`: the last third in `GC16`, the last seventh in
-    `DU`). At 24 °C, in % of black to white, where the old text was and in its outline:
+12. **What is erased leaves a trace in the background around it.** A driven pixel also moves the background next to it a
+    little: on black it gets lighter, on white darker. No waveform drives black on black or white on white, so it stayed: as
+    the outline of old text, and as a gray patch where a dithered gray had been (the buttons of the light drawer, one black
+    dot in four pixels). `PARTIAL` and `DU` now give the background within 2 px of an erased pixel the end of the drive an
+    erased pixel gets, on both backgrounds (`EDGE_SHARE_*` in `engine.c`: on black a third as many frames as that drive
+    pushes on balance, in `DU` a seventh; on white a quarter and an eighth). The same goes for the background next to a new
+    single dot (background left and right of it), or old text stays visible in a dithered gray drawn over it. At 24 °C, in
+    % of black to white:
 
-    | Dark Mode | before | now | turn |
-    |---|---|---|---|
-    | anti-aliasing on, 11 turns | +2.1 / +1.8 | −0.2 / +0.5 | 502 → 547 ms |
-    | anti-aliasing off, 11 turns | +1.8 / +1.4 | −0.4 / +0.6 | 346 → 393 ms |
+    | | without | with |
+    |---|---|---|
+    | page under the drawer's buttons, 1 / 3 / 6 visits, light | −4.5 / −7.0 / −8.7 | +0.3 / +0.3 / −0.3 |
+    | old text / its outline after 11 light turns, anti-aliased | −4.3 / −1.6 | −1.5 / +0.1 |
+    | the same, not anti-aliased | −2.1 / −1.0 | −1.4 / +2.4 |
+    | old text / its outline after 11 Dark Mode turns, anti-aliased | +2.1 / +1.8 | 0.0 / 0.0 |
+    | the same, not anti-aliased | +1.8 / +1.4 | +0.5 / +0.6 |
+    | light turn, anti-aliased / not | 502 / 326 ms | 524 / 348 ms |
 
-    A larger share in `DU` made the outline darker than the background from the first turn. The darkening
-    goes one way only, so the panel rests at 0 V for half a second once the page is shown (`squid_display_rest()`). The next
-    refresh ends the rest. After ten refreshes without a whole one the edges are left alone until there is one, so quick
-    page turns show outlines again. Section 8 has the measurements.
+    Taking every new pixel for a dot made new text up to 3 % lighter; with single dots only it stays as dark as it was
+    (strokes 86.1 against 86.3 %). A larger share in `DU` made the outline of Dark Mode darker than the background from the
+    first turn. On balance, because black → white in `GC16` starts with six frames toward black from 18 to 24 °C.
+    This drive goes one way only, so the panel rests at 0 V for half a second once the page is shown
+    (`squid_display_rest()`; the rails stay up for 30 s anyway). The next refresh ends the rest. After ten refreshes without a
+    whole one the edges are left alone until there is one, so quick page turns show old text again. Section 8 has the
+    measurements. `squid/test/test_erased_edges.c` checks every pixel against the rule.
 
 13. **The scan waited for three finished frames, and the rails for the refresh:**
     - *Before:* the stream started when all three frame buffers were full, 40 ms of rendering. After 30 s without a refresh
@@ -451,7 +462,7 @@ it. That commit holds what upstream did not want as it is, or wants to talk abou
 - **No holds at the end of a table.** On the author's panel, black turned light gray without them. At 24 °C it saves one frame
   of an anti-aliased turn and three of a black and white one (calculated).
 - **`CLEAR` through black** (section 3 item 11): measured on this panel only.
-- **The darkened edges of erased text** (item 12), with the panel's rest after them: see section 8.
+- **The driven edges of what is erased, and of single dots** (item 12), with the panel's rest after them: see section 8.
 - **The `ED047TC2` tables** with code 5 four frames later (item 14), and without the stray `phase_times` (item 4).
 - **The shorter comparison** (item 15) and the statistics behind the `timing:` line. Not offered yet.
 
@@ -535,6 +546,9 @@ gray code, and breaking an update off for the next one.
 - [x] **Dark Mode:** menu, page turns with and without anti-aliasing, a forced refresh, pictures and 2-bit XTC, with the
       numbers of section 3 items 11 and 12. Pictures are drawn as dithered black and white
       (`ReaderImageMode::forOutput()`). Of 300 turns in a row 5 had late frames, as many as before those changes.
+- [x] **Light drawer (2026-12-30):** every button over Home, a text page, a picture and an XTC page, in light and Dark Mode
+      and all four orientations, and its sleep button. It opens in 311 ms and closes in 310–502 ms. Dragging along the bar
+      cannot be done over the serial port and was not tested. What its buttons left on the page: section 3 item 12.
 - [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures, and
@@ -546,8 +560,8 @@ gray code, and breaking an update off for the next one.
   wake. A timer woke the board, not the power button. The board never sleeps lightly: its touch chip cannot wake it.
 - [ ] **Power rails & deep-sleep current:** Verify the 30 s rail-hold auto-shutdown and the deep-sleep current on battery.
   (`Sunlight Fading Fix`, which cuts the rails after every refresh, is not offered on this board.)
-- [x] **SDK pin:** `jpirnay/freeink-sdk#77` and `#78` (the rest after darkened edges) are merged into `witchhunt`, and the
-  `freeink-sdk` submodule pin is the merge of #78 (`5c84633a`), so `scripts/check_sdk_pin.sh` passes.
+- [ ] **SDK pin:** `jpirnay/freeink-sdk#77` and `#78` (the rest after driven edges) are merged into `witchhunt`. The pin is one
+  commit further, on `fix/squid-light-edges` (light pages and single dots, section 3 item 12), which has to be merged too.
 
 ---
 
@@ -557,7 +571,7 @@ From reading the code unless a measurement is given. In the order they should be
 
 1. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
    `EpubReaderActivity.cpp` are not limited to SQUID; no run on another board is recorded.
-2. **Darkening the edges in Dark Mode goes one way only (section 3 item 12).** Measured 2026-12-30 at 24 °C with
+2. **Driving the edges goes one way only (section 3 item 12).** Dark Mode, measured 2026-12-30 at 24 °C with
    anti-aliasing, in % of black to white after 11 Dark Mode turns, where the old text was and in its outline:
 
    | Frames toward white, then toward black | text | outline |
@@ -572,8 +586,11 @@ From reading the code unless a measurement is given. In the order they should be
    panel therefore rests at 0 V for half a second after such a page. After 200 turns between the same two pages, then light
    mode and two forced refreshes, the edges differed from the paper around them by +0.33 to +0.60 % without the rest and by
    −0.29 to +0.25 % with it (4 runs each); without darkened edges by −0.70 % (1 run). None of it can be seen. Not known:
-   what thousands of turns do, and whether ten refreshes without a rest is a good limit. `EDGE_SHARE_GC16` and
-   `EDGE_SHARE_DU` in `engine.c` set the darkening, `REST_FRAMES` and `UPDATES_WITHOUT_REST_MAX` in `display.c` the rest.
+   what thousands of turns do, and whether ten refreshes without a rest is a good limit.
+   Light pages, 200 turns, then two forced refreshes: the edges came out 0.55 and 0.52 % darker than the paper around them
+   with 7 frames, 0.36 % with the 5 in use. In the runs without the drive in between they went back by 0.47 and 0.51 %.
+   `EDGE_SHARE_GC16` and `EDGE_SHARE_DU` in `engine.c` set the drive, `REST_FRAMES` and `UPDATES_WITHOUT_REST_MAX` in
+   `display.c` the rest.
 
 Settled since the review: the previous screen in light-mode pictures and sleep covers (`CLEAR`), late or lost scan
 interrupts (section 3 item 7), failures that did not reach the app (item 10), late frames in pictures (item 9), the page
@@ -591,9 +608,12 @@ Smaller:
 - The worker task has no fixed core and 4 KB of stack, of which the I2C error path leaves a few hundred bytes.
 - In the 33–38 °C band the `DU` table does not balance the charge of `GC16`; the other bands do.
 - `setOverlayFullTone` is ignored, though the XTC path uses it.
-- Fast page turns leave erased text about 4 % darker than clean paper until the next `HALF` (measured, light mode). In Dark
-  Mode, white text that stays white from page to page gets up to 5 % darker, also until then; without darkened edges
-  it was 2 %.
+- In Dark Mode, white text that stays white from page to page gets up to 5 % darker until the next `HALF`; without darkened
+  edges it was 2 %.
+- The same on light pages: black text that stays in place gets about 6 % lighter in 11 turns, with and without driven edges.
+- The driven edges of light pages are measured with the 24 to 27 °C table only. With the table for 21 to 24 °C on the same
+  24 °C panel, the page under the drawer's buttons came out +2.6 / +2.4 / +1.8 % after 1, 3 and 6 visits, against
+  −2.9 / −5.6 / −7.4 % without the drive. To be measured in a cooler room.
 - The page after one with a picture in Dark Mode or with a gray XTC area keeps 1.1–1.5 % of it, although it goes out as a
   `FULL` (measured).
 - Mixes of codes 8 and 9 come out 5 % of black to white too dark at 24 °C (section 3 item 14). Code 9 one frame later mends
