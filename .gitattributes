@@ -5,3 +5,5 @@ test/epub_pipeline/goldens/*.txt text eol=lf
 assets/hyphenation-patterns/**/*.tex -text
 # The converter's test texts, in the encodings their names say.
 test/web/fixtures/txt/*.txt -text
+test/web/fixtures/mobi/*.mobi binary
+test/web/fixtures/mobi/*.azw3 binary

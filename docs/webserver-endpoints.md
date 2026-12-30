@@ -92,7 +92,7 @@ one request at a time. The route is singular so it is never mistaken for the
 
 `GET /js/<name>` serves a script or asset from the bundle by its name, gzip-encoded
 (`Content-Encoding: gzip`), or `404` when the bundle is not installed or has no such
-entry (for example `jszip.min.js`, `metadata-editor.js`, `txt-converter.js`, `home-layout.js`,
+entry (for example `jszip.min.js`, `metadata-editor.js`, `txt-converter.js`, `mobi-converter.js`, `foliate-mobi.js`, `home-layout.js`,
 `plugin-catalog.js`, `epub-fonts.js`, `font-converter.js`, and the FreeType/cpfont WASM helpers). Pages are
 not served under `/js/`. Any other path that WebDAV does not claim answers `404` with a plain-text body.
 
@@ -998,7 +998,9 @@ curl "http://crosspoint.local/api/book/opf?path=/Books/mybook.epub"
 ### POST `/api/book/replace` - Swap In a New Copy of a Book
 
 What the File Manager's in-place **Optimize** uses: it downloads a book, optimizes it in the
-browser (or converts a text file to UTF-8) and sends the result here as a `multipart/form-data` file.
+browser (or converts a text file to UTF-8) and sends the result here as a `multipart/form-data` file. A Kindle book, which
+becomes a file of another name, goes through [`/upload`](#post-upload---upload-file) and
+[`/delete`](#post-delete---delete-files-or-folders) instead.
 
 ```bash
 curl -X POST -F "file=@optimized.epub" \

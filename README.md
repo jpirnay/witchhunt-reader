@@ -162,7 +162,7 @@ suggestions. For visual examples and a 4-way comparison with CrossPoint, CrossIn
 
 * Great UI design is not necessarily/obviously not a forte of mine, so if you look for a polished look and feel, I would recommend going e.g. to [CrossInk](https://github.com/uxjulia/crossink), a great piece of work by uxJulia
 * The most memory efficient reader might still be [MicroReader](https://github.com/CidVonHighwind/microreader) by CidVonHighwind
-* PDF and MOBI books; Thai, Lao, Khmer and Tibetan; Nastaliq for Urdu and kashida justification for Arabic.
+* PDF books (MOBI and AZW3 books become EPUBs in the web interface); Thai, Lao, Khmer and Tibetan; Nastaliq for Urdu and kashida justification for Arabic.
 * Indic and Burmese book titles outside the reader draw in the font of the last book read, and are left out when it lacks
   their script; hyphenation for Romanian and Kazakh. The full list: **[Current Limitations](docs/user-guide/troubleshooting-and-limitations.md#current-limitations--roadmap)**.
 
