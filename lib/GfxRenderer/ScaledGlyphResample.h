@@ -133,8 +133,9 @@ static inline void emitScaledGlyphPixels(const uint8_t* const bitmap, const bool
   const int32_t invScaleFP = scale.inverse16();
 
   // Per-source-pixel raw ink level: 2-bit fonts carry 4 AA levels (0..3); 1-bit fonts map
-  // to 0 or 3.
-  auto srcRaw = [&](const int sx, const int sy) -> uint8_t {
+  // to 0 or 3. Forced inline: with two loops to serve, -Os makes it a function, and a call a pixel costs the area
+  // resampling below a third to a half more instructions on the C3.
+  auto srcRaw = [&](const int sx, const int sy) __attribute__((always_inline)) -> uint8_t {
     const int pos = sy * srcW + sx;
     if (is2Bit) {
       const uint8_t byte = bitmap[pos >> 2];
