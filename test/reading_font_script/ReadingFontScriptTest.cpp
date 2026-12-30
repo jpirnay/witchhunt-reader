@@ -18,6 +18,13 @@ TEST(ReadingFontScript, StylesOfAScriptShareTheirKey) {
   EXPECT_EQ(ReadingFontScript::of("Bookerly"), "Bookerly");  // no Noto stem: the name itself
 }
 
+TEST(ReadingFontScript, SansOfNamesTheScriptsSansFamily) {
+  EXPECT_EQ(ReadingFontScript::sansOf("NotoSerifTC"), "NotoSansTC");
+  EXPECT_EQ(ReadingFontScript::sansOf("NotoSansKR"), "NotoSansKR");
+  EXPECT_EQ(ReadingFontScript::sansOf("NotoSerifHebrew"), "NotoSansHebrew");
+  EXPECT_EQ(ReadingFontScript::sansOf("NotoNaskhArabic"), "NotoSansArabic");
+}
+
 TEST(ReadingFontScript, ListedMatchesWholeEntriesOnly) {
   const std::string list = "Devanagari,JP,Arabic";
   EXPECT_TRUE(ReadingFontScript::listed(list, "Devanagari"));

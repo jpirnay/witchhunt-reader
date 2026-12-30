@@ -17,14 +17,15 @@
 // mandatory CRC and delete-on-abort are not taken.
 class FontDownloadActivity final : public UiListActivity {
  public:
-  // What an offer wants downloaded as soon as the list is loaded: a UI language pack by its code ("de"), a family by
-  // its name (a CJK interface pack, "ChineseUI"; a book's reading font, "NotoSerifDevanagari"), a hyphenation pack by
-  // its language ("de"), or more than one, in that order. Or, for Check for updates, every installed language and
+  // What an offer wants downloaded as soon as the list is loaded: a UI language pack by its code ("de"), a CJK
+  // interface pack ("ChineseUI") and a reading font ("NotoSerifDevanagari") by their family's name, a hyphenation pack
+  // by its language ("de"), or more than one, in that order. Or, for Check for updates, every installed language and
   // hyphenation pack with an update (`packUpdates`), as Update all takes them. Empty for the plain Font Manager.
   struct Wanted {
     char language[4] = {};
     char pack[3] = {};
-    char family[FontInstaller::MAX_FAMILY_NAME_LEN + 1] = {};
+    char interfacePack[FontInstaller::MAX_FAMILY_NAME_LEN + 1] = {};
+    char font[FontInstaller::MAX_FAMILY_NAME_LEN + 1] = {};
     bool packUpdates = false;
   };
   // Where leaving leads: Home, for Home's offer; the open book (APP_STATE.openEpubPath), for a book's offer;
@@ -141,7 +142,7 @@ class FontDownloadActivity final : public UiListActivity {
   // Manager is pushed over Settings. The C3s finish() and restart to returnTo_ from onExit().
   void leave();
   void onWifiSelectionComplete(bool success);
-  // Selects the rows of wanted_ and downloads what is not installed: the language pack, the family, then the
+  // Selects the rows of wanted_ and downloads what is not installed: the language pack, the families, then the
   // hyphenation pack, each once the one before is in place; or updates the packs, for Check for updates. Once.
   void downloadWanted();
   // Selects the row of the family at `index` and downloads it when it is not installed. True when it is installed
