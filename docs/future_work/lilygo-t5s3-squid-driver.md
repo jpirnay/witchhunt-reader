@@ -583,17 +583,17 @@ Smaller:
   only; 27–30 °C 1/2, 2/3, 9/10, 12/13 and 13/14; 30–33 °C 1/2, 3/4, 4/5 and 9/10; from 33 °C 1/2, 2/3, 3/4, 4/5, 6/7, 8/9,
   11/12 and 13/14. (0/1 and 14/15 have them in most tables, and at 24 °C no dark mix.) Each delay has to be measured at its
   temperature: one set for 24 °C, calculated from the opposed frames alone, did worse on codes 4 and 5 than the delay in use.
-- Grays depend on the light that falls on the panel during the refresh, it seems. The gray XTC page got the same frames in
-  every turn (checksum on the board), at the same temperature reading and with black unchanged, and yet its dark gray,
-  relative to the gray card beside the device, was:
-
-  | light on the panel | dark gray |
-  |---|---|
-  | lamp only, at night | 0.39–0.42 |
-  | midday, 1.4 to 2 times as bright | 0.22–0.36, different in every turn |
-  | the same, front light at 100 % only while the page refreshed (5 turns) | 0.291 |
-  | the same, front light off (5 turns, in between) | 0.331 |
-
-  This may be what made 6 of 28 photos too dark by up to 13 % of black to white on the night of 2026-12-29. Not settled: the
-  front light also loads the supply, and LovyanGFX has not been measured this way. The driver has no means against it yet.
+- Unexplained: there are spells of some minutes in which the grays of the gray XTC page come out differently from turn to
+  turn, always too dark, with black and white as always. Seen twice, 2026-12-29 23:54 to 00:18 (6 of 28 photos, by up to 13 %
+  of black to white) and 2026-12-30 12:16 to 12:27 (dark gray 0.22–0.36 of the gray card beside the device). Outside the
+  spells it is 0.39–0.44, and falls evenly by about 0.03 over the first turns. In both spells the log lines were those of a
+  good turn. In the second one the board sent the same frames every time (checksum), the build from before the merge with
+  master did it too, and the temperature reading was the usual 24 °C.
+  - Tried outside a spell, 2026-12-30 13:54 to 14:13, none of it had an effect: the front light at 100 % during the refresh
+    only, about 18 times the light of the room on the ink (0.414 with and without, 4 and 5 turns); the battery charging at
+    300 to 350 mA, not charging, or feeding the board alone (0.417, 0.413, 0.410); Dark Mode screens just before (0.410).
+  - During the second spell the front light seemed to darken the gray by 12 %. That did not repeat.
+  - Not ruled out: daylight, 1.4 to 2 times the lamp's light in the second spell but absent in the first.
+  - LovyanGFX was steady too in that hour (0.181–0.187, no effect of the front light, 5 turns). Whether it has such spells is
+    open: it has to be on the board during one.
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
