@@ -17,9 +17,9 @@
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/HostedFonts.h"
 #include "network/OtaUpdater.h"
 #include "network/WifiSessionEnd.h"
-#include "util/FontCatalog.h"
 #include "util/FontDownloadRules.h"
 
 void OtaUpdateActivity::onWifiSelectionComplete(const bool success) {
@@ -113,18 +113,22 @@ void OtaUpdateActivity::checkPacks() {
   updater.releaseCheckDetails();
   releaseMemoryForDownload(renderer, "OTA");
 
-  // The Font Manager's manifest load and comparison. The catalog lives for the count only: it is freed before anything
-  // is drawn or asked, and before the Font Manager loads its own.
-  size_t updates = 0;
-  bool loaded = false;
-  {
-    FontCatalog catalog;
-    std::string baseUrl;
-    const FontInstaller installer(sdFontSystem.registry());
-    StrId error = StrId::STR_SERVER_ERROR;  // not shown; loadCatalog() logs the reason
-    loaded = FontDownloadActivity::loadCatalog(installer, catalog, baseUrl, error);
-    if (loaded) updates = FontDownloadRules::packUpdates(catalog);
-  }
+  // The Font Manager's comparison, of the packs alone, each counted as the manifest is read.
+  struct Count {
+    const FontInstaller installer{sdFontSystem.registry()};
+    size_t updates = 0;
+  } count;
+  FontManifestReader::FamilyVisitor visitor;
+  visitor.ctx = &count;
+  visitor.family = [](void* ctx, FontCatalog& one) {
+    if (!one.pack(0)) return;
+    Count& count = *static_cast<Count*>(ctx);
+    count.installer.markOnCard(one, 0);
+    if (FontDownloadRules::updateAllTakes(one, 0, /*packsOnly=*/true)) ++count.updates;
+  };
+  std::string baseUrl;
+  const bool loaded = hosted_fonts::forEachFamily("OTA", visitor, baseUrl) == hosted_fonts::Result::Ok;
+  const size_t updates = loaded ? count.updates : 0;
   if (loaded) {
     LOG_INF("OTA", "Language and hyphenation packs: %u with an update", static_cast<unsigned>(updates));
   } else {

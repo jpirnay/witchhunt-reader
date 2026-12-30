@@ -152,8 +152,8 @@ alone for a change on the Layout tab, `Section::setPagePreview()`), `footnotes.b
 
 | File | Written by | Contents |
 |---|---|---|
-| `/fonts_families.bin` | Font Manager | The family list, parked during a download: [below](#fonts_familiesbin) |
-| `/fonts_manifest.tmp`, `/fonts_manifest_web.tmp` | Font Manager, web UI | The downloaded font manifest; removed once parsed |
+| `/fonts_families.bin` | Font Manager, web UI | The hosted families, while they are listed or installed: [below](#fonts_familiesbin) |
+| `/fonts_manifest.tmp` | Font Manager, Check for updates, web UI | The downloaded font manifest; removed once read |
 | `/sleep.bmp` | `BmpViewerActivity` | An image set as the sleep screen. A rendered one goes through `/sleep.bmp.tmp`, the old file kept as `/.sleep.bmp.old` until the swap is done; a power cut can leave it there, and the next sleep puts it back |
 | `/sleep/weather.bmp` | `WeatherActivity` | The last fetched forecast as a custom sleep image, the panel's pixels in portrait as `ScreenshotUtil` writes them. Goes through `/sleep/weather.bmp.tmp` and `FileReplace` |
 | `.<image>.png.f<filter>.pxc` beside a sleep PNG | `SleepActivity` | The PNG's dithered pixels under one sleep filter: the `.pxc` layout of the book caches above, then a 12-byte stamp of the PNG it was decoded from (`SPS3`, `u32` size, `u16` FAT modify date, `u16` time; `SleepPixelCacheStamp.h`). A cache with no stamp, with another file's, or with an earlier version's is deleted and the PNG decoded again |
@@ -684,7 +684,7 @@ change.
 `assets/sd-fonts/fonts.json` and `fonts-v3.json`, both written by `scripts/generate-font-manifest.py --config` from
 one scan of `sd-fonts.yaml`, and fetched from `master` by the Font Manager and the web font API
 (`FONT_MANIFEST_URL`, `src/util/FontManifestReader.h`). `FontManifestReader` streams them through
-`FontManifestParser` into a `FontCatalog`.
+`FontManifestParser` and hands each family over in a `FontCatalog` of its own.
 
 Version 2 (`fonts.json`):
 
@@ -715,11 +715,24 @@ extension).
 
 ## `fonts_families.bin`
 
-`/fonts_families.bin`, at the card's root: the Font Manager's list of downloadable families, parked on
-the card during a download so its heap block can go to the TLS session
-(`FontDownloadActivity::stashFamiliesToSd`, `restoreFamiliesFromSd`). The file is the `FontCatalog`
-block itself (`src/util/FontCatalog.h`), written in one write and read back in one read, in the
-device's byte order:
+`/fonts_families.bin`, at the card's root (`FontCatalogFile`, `src/util/FontCatalogFile.h`): the hosted families, one
+record each, so that the list is never held in memory. The Font Manager writes it as it reads the manifest, reads the
+rows on screen and the family it downloads from it, and removes it when it is left; a "Download all" from the web UI
+keeps the families it installs in it for the length of the request. Only the instance that wrote the file reads it, so
+it has no header, and one that a restart left behind is written over.
+
+Record `i` starts at `i * stride`. The stride is the row and the largest family's block, rounded up to a multiple of 4,
+and what a record does not fill is zeros:
+
+| Part | Layout |
+|---|---|
+| Row, 136 B | What the list shows: `u32` totalSize; `u16` bytes of the block; `u8` state (bit 0 installed, bit 1 update available, bit 2 resumable download); `u8` 0; name, 32 B; description, 96 B; both NUL-terminated, a longer one cut between two characters |
+| Block | The family as a `FontCatalog` (`src/util/FontCatalog.h`) |
+
+A state that changes, after a download or a delete, is written over the row's byte. The block's own flags for it are
+those of the time the file was written; `FontCatalogFile::read()` puts the row's on the family.
+
+A `FontCatalog` block, in the device's byte order. The format takes more than one family; here each block holds one:
 
 | Part | Layout |
 |---|---|
@@ -728,12 +741,10 @@ device's byte order:
 | Files | 12 B each: `u32` size, crc32; `u16` name; `u8` hasCrc32; `u8` 0 |
 | Strings | NUL-terminated; `name` and `description` are offsets into them |
 
-A family's files run from its `firstFile` to the next family's. `FontCatalog::readFrom` rejects a file
+A family's files run from its `firstFile` to the next family's. `FontCatalog::readFrom` rejects a block
 of another magic, version or size, or one that does not hold together (an offset past the strings,
-files out of order, a total that does not add up). The file is left in place after a restore; the next
-stash overwrites it. The manifest the list is built from is
-downloaded to `/fonts_manifest.tmp` (`/fonts_manifest_web.tmp` from the web UI) and removed once
-parsed.
+files out of order, a total that does not add up). The manifest the list is made from is downloaded to
+`/fonts_manifest.tmp` and removed once read.
 
 ## Hyphenation packs (`CPHY`) and the store (`WHHS`)
 
