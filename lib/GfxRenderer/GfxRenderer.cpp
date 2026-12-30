@@ -611,8 +611,8 @@ static void renderCharImpl(const GfxRenderer& renderer, GfxRenderer::RenderMode 
 // of a hardwired 50% — the SUP/SUB style bits only shift the baseline). It is also the path
 // every word of body text takes when the book's stylesheet sets a font-size on it, which is
 // why the resampled mask is cached (see GfxRenderer::ScaledGlyphEntry).
-// Enlarging and shrinking both use area-weighted coverage resampling (emitScaledGlyphPixels), so
-// scaled text stays anti-aliased and keeps the body font's visual weight.
+// Shrinking and enlarging a little use area-weighted coverage resampling, enlarging more a smoothed
+// one (emitScaledGlyphPixels), so scaled text stays anti-aliased and keeps the body font's visual weight.
 // Emit one scaled glyph into a full-panel 1-bpp anti-aliasing plane.
 //
 // The unscaled fast path captures the planes at its 2-bit dispatch (see the
