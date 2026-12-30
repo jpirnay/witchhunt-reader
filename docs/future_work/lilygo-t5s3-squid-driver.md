@@ -1,12 +1,12 @@
 # LilyGo T5S3: SQUID raw-parallel display driver
 
 Status: ESP32-S3 prototype implemented and tested on a LilyGo T5-4.7-S3 Pro (`960×540` `ED047TC2`) since 2026-12-29;
-the SDK side is merged into the fork's `witchhunt` branch, the firmware side is an open draft PR while
-extended reading-session soak, temperature-band, and sleep/power tests run. A code review and camera measurements on the
+the SDK side is merged into the fork's `witchhunt` branch, the firmware side is an open PR. An
+extended reading session, other temperatures and battery use have not been tested. A code review and camera measurements on the
 same day corrected several claims below; what they left open is in section 8:
 - **SDK PR, merged 2026-12-30:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`)
   - Key files: `libs/display/squid/` (a copy of [`jpirnay/squid`](https://github.com/jpirnay/squid), branch `witchhunt`: change squid there and copy it again, see `VENDORED.md` and section 5), `libs/display/FreeInkDisplay/src/driver/SquidDriver.{h,cpp}`, `libs/hardware/BoardT5S3/src/LilyGoT5S3SquidPanel.cpp`.
-- **Firmware Draft PR:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
+- **Firmware PR:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
   - Key files: `platformio.ini` (`[env:lilygo_t5s3]` SQUID default + `[env:lilygo_t5s3_lgfx]` `-DFREEINK_USE_SQUID=0` fallback, `custom_lto_exclude = ... squid`), `lib/hal/HalDisplay.{h,cpp}`, `lib/hal/HalPowerManager.cpp`, `src/SystemStatus.h`, `src/activities/reader/EpubReaderActivity.{h,cpp}`, `src/activities/reader/XtcReaderActivity.cpp`.
 
 Current shipping stack reference: [../lilygo-t5s3-display-stack.md](../lilygo-t5s3-display-stack.md).
@@ -328,8 +328,10 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     | anti-aliasing on, 11 turns | +2.1 / +1.8 | −0.2 / +0.5 | 502 → 547 ms |
     | anti-aliasing off, 11 turns | +1.8 / +1.4 | −0.4 / +0.6 | 346 → 393 ms |
 
-    A larger share in `DU` made the outline darker than the background from the first turn. The push has no counterpart, so it
-    does not balance the charge: section 8.
+    A larger share in `DU` made the outline darker than the background from the first turn. The darkening
+    goes one way only, so the panel rests at 0 V for half a second once the page is shown (`squid_display_rest()`). The next
+    refresh ends the rest. After ten refreshes without a whole one the edges are left alone until there is one, so quick
+    page turns show outlines again. Section 8 has the measurements.
 
 13. **The scan waited for three finished frames, and the rails for the refresh:**
     - *Before:* the stream started when all three frame buffers were full, 40 ms of rendering. After 30 s without a refresh
@@ -449,7 +451,7 @@ it. That commit holds what upstream did not want as it is, or wants to talk abou
 - **No holds at the end of a table.** On the author's panel, black turned light gray without them. At 24 °C it saves one frame
   of an anti-aliased turn and three of a black and white one (calculated).
 - **`CLEAR` through black** (section 3 item 11): measured on this panel only.
-- **The push on the edges of erased text** (item 12): one-sided, see section 8.
+- **The darkened edges of erased text** (item 12), with the panel's rest after them: see section 8.
 - **The `ED047TC2` tables** with code 5 four frames later (item 14), and without the stray `phase_times` (item 4).
 - **The shorter comparison** (item 15) and the statistics behind the `timing:` line. Not offered yet.
 
@@ -544,8 +546,9 @@ gray code, and breaking an update off for the next one.
   wake. A timer woke the board, not the power button. The board never sleeps lightly: its touch chip cannot wake it.
 - [ ] **Power rails & deep-sleep current:** Verify the 30 s rail-hold auto-shutdown and the deep-sleep current on battery.
   (`Sunlight Fading Fix`, which cuts the rails after every refresh, is not offered on this board.)
-- [x] **SDK pin:** `jpirnay/freeink-sdk#77` is merged into `witchhunt`, and the `freeink-sdk` submodule pin is that merge
-  (`6b4d639f`), so `scripts/check_sdk_pin.sh` passes without the PR branch warning.
+- [ ] **SDK pin:** `jpirnay/freeink-sdk#77` is merged into `witchhunt`. The pin is one commit further, `76fec1c4` of
+  `jpirnay/freeink-sdk#78` (the rest after darkened edges). Once #78 is merged the pin moves to that merge; until then
+  `scripts/check_sdk_pin.sh` passes with the warning for a pull request branch.
 
 ---
 
@@ -555,12 +558,10 @@ From reading the code unless a measurement is given. In the order they should be
 
 1. **Pre-rendered turns changed for every board.** `displayPreRenderedPage()` and `renderBufferDisplayPass()` in
    `EpubReaderActivity.cpp` are not limited to SQUID; no run on another board is recorded.
-2. **The edge push of Dark Mode is one-sided (section 3 item 12).** Confirmed: nothing takes it back. Within each
-   table, at all seven temperature ranges, white → black and black → white balance each other, and black → black adds up to
-   zero. Measured 2026-12-30 at 24 °C with anti-aliasing, in % of black to white after 11 Dark Mode turns, where
-   the old text was and in its outline (frames toward white, then toward black):
+2. **Darkening the edges in Dark Mode goes one way only (section 3 item 12).** Measured 2026-12-30 at 24 °C with
+   anti-aliasing, in % of black to white after 11 Dark Mode turns, where the old text was and in its outline:
 
-   | Push | text | outline |
+   | Frames toward white, then toward black | text | outline |
    |---|---|---|
    | none | +2.4 | +2.3 |
    | 0, 7 (in use) | −0.1 / −0.2 | +0.5 / +0.3 |
@@ -568,11 +569,12 @@ From reading the code unless a measurement is given. In the order they should be
    | 3, 3 / 5, 5 | +3.4 / +1.7 | +9.6 / +6.6 |
    | 7, 7 / 10, 10 | +0.9 / +0.2 | +4.6 / +2.8 |
 
-   So a balanced pair leaves more outline than no push, and a smaller push leaves more than the one in use. Afterwards, in
-   light mode and after two forced refreshes, the pushed edges differ from the paper around them. After 200 turns between the
-   same two pages: +0.33 to +0.60 with the push (4 runs), −0.70 without it (1 run); after 300, on 2026-12-29, +0.7
-   and −0.4. None of it can be seen. What the charge
-   does to the panel over thousands of turns is not known. `EDGE_SHARE_GC16` and `EDGE_SHARE_DU` set the size of the push.
+   So equal frames both ways leave more outline than none at all, and fewer frames leave more than the seven in use. The
+   panel therefore rests at 0 V for half a second after such a page. After 200 turns between the same two pages, then light
+   mode and two forced refreshes, the edges differed from the paper around them by +0.33 to +0.60 % without the rest and by
+   −0.29 to +0.25 % with it (4 runs each); without darkened edges by −0.70 % (1 run). None of it can be seen. Not known:
+   what thousands of turns do, and whether ten refreshes without a rest is a good limit. `EDGE_SHARE_GC16` and
+   `EDGE_SHARE_DU` in `engine.c` set the darkening, `REST_FRAMES` and `UPDATES_WITHOUT_REST_MAX` in `display.c` the rest.
 
 Settled since the review: the previous screen in light-mode pictures and sleep covers (`CLEAR`), late or lost scan
 interrupts (section 3 item 7), failures that did not reach the app (item 10), late frames in pictures (item 9), the page
@@ -591,7 +593,7 @@ Smaller:
 - In the 33–38 °C band the `DU` table does not balance the charge of `GC16`; the other bands do.
 - `setOverlayFullTone` is ignored, though the XTC path uses it.
 - Fast page turns leave erased text about 4 % darker than clean paper until the next `HALF` (measured, light mode). In Dark
-  Mode, white text that stays white from page to page gets up to 5 % darker, also until then; without the edge push
+  Mode, white text that stays white from page to page gets up to 5 % darker, also until then; without darkened edges
   it was 2 %.
 - The page after one with a picture in Dark Mode or with a gray XTC area keeps 1.1–1.5 % of it, although it goes out as a
   `FULL` (measured).
