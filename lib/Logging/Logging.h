@@ -117,6 +117,21 @@ uint8_t logWireLevel();
 #define LOG_INF(origin, format, ...)
 #endif
 
+#if LOG_TO_CARD
+// Lines waiting to be written to the card (src/CardLog.h): every level that is compiled in, whatever the wire takes.
+size_t spooledLogBytes();
+size_t takeSpooledLog(char* out, size_t cap);
+#endif
+
+#if NETWORK_TEST_API
+// The log lines for the network test port (src/NetworkTestPort.h), from startLogTap() to stopLogTap(), at the level the
+// serial wire has. False when the heap had no 4 KB for them.
+bool startLogTap();
+void stopLogTap();
+size_t tappedLogBytes();
+size_t takeTappedLog(char* out, size_t cap);
+#endif
+
 std::string getLastLogs();
 void clearLastLogs();
 // Validates the RTC log state (magic word + logHead range). Returns true if

@@ -85,6 +85,7 @@
 #include "LayoutPreview.h"
 #include "LayoutPreviewPages.h"
 #include "MappedInputManager.h"
+#include "NetworkTestPort.h"
 #include "PageComplete.h"
 #include "PageLinkBoxes.h"
 #include "PreRenderGate.h"
@@ -6405,6 +6406,12 @@ bool EpubReaderActivity::buildSection(const RenderLayout& layout) {
     LOG_INF("ERS", "Section %d: cached file is truncated with 0 pages; discarding and rebuilding", currentSpineIndex);
     section->clearCache();
     cacheHit = false;
+  }
+
+  // The network test port's Wi-Fi has the memory a chapter takes: it goes first, and asks for this pass again.
+  if (!cacheHit && !resumeBackgroundBuild && NetworkTestPort::stepAside()) {
+    section.reset();
+    return false;
   }
 
   // A cache that is less than the book's chapter, because its build ran short of memory:

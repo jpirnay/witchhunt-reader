@@ -21,6 +21,7 @@
 #include "DarkModeNow.h"
 #include "FlashLayoutNotice.h"
 #include "MinuteTick.h"
+#include "NetworkTestPort.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontGlobals.h"
 #include "SettingsList.h"
@@ -132,6 +133,7 @@ static inline void logActivityStackState(const char*, Activity*, size_t) {}
 // itself). A restart goes where the replace was going: the open book for a reader, otherwise Home.
 static void endWifiSessionLeftUp(const Activity& next) {
   if (WiFi.getMode() == WIFI_MODE_NULL || next.usesWifi()) return;
+  if (NetworkTestPort::holdsRadio()) return;
 #if CROSSPOINT_KOREADER_AUTOSYNC
   if (KOReaderSyncWorker::isBusy()) return;
 #endif

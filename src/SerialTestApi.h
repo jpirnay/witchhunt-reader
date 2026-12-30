@@ -58,6 +58,8 @@ std::string takeSleepScreenBook();
 // (IdleGate::active()). main.cpp counts that as user activity too, so a device under test neither
 // sleeps nor drops to its idle clock while a command is under way.
 bool commandPending();
+// True while the network's host waits for the answer to a CMD:IDLE.
+bool owesNetworkAnswer();
 // False while a tap sent by the last command has yet to reach the loop: main.cpp reads no further line until then.
 bool readyForCommand();
 
@@ -110,6 +112,7 @@ inline void begin(GfxRenderer&) {}
 inline void service() {}
 inline PowerRequest takePowerRequest() { return PowerRequest::None; }
 inline bool commandPending() { return false; }
+inline bool owesNetworkAnswer() { return false; }
 inline bool readyForCommand() { return true; }
 inline void notePopup(const char*) {}
 inline void notePopupContinued() {}

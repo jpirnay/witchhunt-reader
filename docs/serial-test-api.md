@@ -10,6 +10,7 @@ the commands do, how to use them, and how to add one.
 - [Why it exists](#why-it-exists)
 - [Which builds have it](#which-builds-have-it)
 - [Connecting](#connecting)
+  - [Over the network](#over-the-network)
 - [How a command works](#how-a-command-works)
 - [Command reference](#command-reference)
   - [Buttons: `BTN`](#buttons-btn)
@@ -128,6 +129,48 @@ Things to know about the port:
   reply the device gave up on after 2 s without the host reading, 50 ms for an `EVT:` line) is
   followed by a line break before the next reply, so that reply starts a fresh line. Log lines may
   still sit between replies.
+
+### Over the network
+
+Some X4s are sold with a locked chip whose USB port gives no serial link at all. For those there is a development build
+that takes the same commands over Wi-Fi: `pio run -e default_netapi` (X4 and X3, `src/NetworkTestPort.h`). No other
+build has the code. It also keeps its log on the card ([testing-debugging.md](contributing/testing-debugging.md)).
+
+Setting it up:
+
+1. Make a key of 16 to 64 printable characters and keep it on the computer:
+   `mkdir -p ~/.config/witch-reader && openssl rand -hex 24 > ~/.config/witch-reader/net-test.key`, then
+   `chmod 600` the file.
+2. Put a copy on the reader's card as `/net-test.key`. The next boot moves it into the chip's own storage and deletes
+   the file. Without a key the port never opens.
+3. The reader joins the Wi-Fi network it used last. The card log says at which address
+   (`[NETTEST] Joined after ... listening on 192.168.0.42:8135`); the router knows it too.
+4. `tools/devctl.py --port tcp:192.168.0.42 state`. All steps work as over USB, `shot:`, `put:` and `get:` included.
+   `--key <file>` names another key file.
+
+To close the port for good, put a `/net-test.key` with the single word `off` on the card and restart. Do that before
+another build goes on the reader, which would leave the key where it is.
+
+The login proves that both sides have the key, without sending it. What follows is not encrypted, and it includes the
+log and any file copied, so use it in a network you trust.
+
+What is different from USB on an X4 or X3:
+
+- **Wi-Fi takes about 60 KB of heap.** The second framebuffer is given up for it as long as the port is there. Pages
+  come without anti-aliasing and refresh as in a build that is short of memory. Do not judge ghosting, refresh or
+  memory figures from such a session.
+- **The port goes away while a chapter is laid out,** which needs that memory. The reader leaves Wi-Fi, lays the
+  chapter out, draws the page and joins again. That took 8 to 12 s for each of six chapters on the X3 (2026-12-30). A
+  chapter that is on the card already does not need it. `devctl.py` follows by itself; give `idle` time enough (`idle:60000`), as its
+  timeout runs on meanwhile. The log of that stretch is in the card log only.
+- **A restart ends the connection.** `devctl.py` connects again. A Wi-Fi screen (File Transfer, a sync) has the radio
+  to itself, and the port is back after it.
+- **One host at a time.** The last one to log in has the port.
+
+For a host of your own: the reader greets with `NET_HELLO:1 <nonce>`, and the host answers `AUTH:<hex>`, the
+HMAC-SHA256 of the nonce under the key, within 5 s. `AUTH_OK` or `AUTH_ERROR` follows, and then the stream is the one
+of the USB port. Before it leaves for a chapter the reader says `NET_ASIDE:1` when a `CMD:IDLE` is running, which it
+answers after the next login, or else `NET_ASIDE:0`. A command that has no answer by then was not taken: send it again.
 
 ## How a command works
 

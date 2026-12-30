@@ -17,6 +17,7 @@
 
 #include "BleRadio.h"  // FREEINK_CAP_BLE_HID_HOST, through BoardConfig.h
 #include "SerialTestApiInternal.h"
+#include "SerialTestWire.h"
 #include "SystemStatus.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
@@ -57,14 +58,14 @@ bool writeAll(const uint8_t* data, const size_t len, const unsigned long stallMs
   size_t sent = 0;
   unsigned long lastProgressMs = millis();
   while (sent < len) {
-    const size_t n = logSerial.write(data + sent, len - sent);
+    const size_t n = wire::write(data + sent, len - sent);
     if (n > 0) {
       sent += n;
       lastProgressMs = millis();
       continue;
     }
     if (millis() - lastProgressMs > stallMs) {
-      markSerialLineCut();
+      wire::cut();
       return false;
     }
     if (waiting) waiting();
@@ -83,7 +84,7 @@ bool writeText(const std::string_view text, const unsigned long stallMs) {
 
 // Begins a line written in pieces (PAGE's): first ends one that was cut. False when even that cannot go out.
 bool startLine(const unsigned long stallMs) {
-  if (!takeSerialLineCut()) return true;
+  if (!wire::takeCut()) return true;
   return writeText("\n", stallMs);
 }
 
@@ -93,7 +94,7 @@ bool startLine(const unsigned long stallMs) {
 // here holds the logger up. Most replies fit the stack buffer; a longer one (a STATE line) takes a heap one for the
 // moment. False when the line did not go out whole (it is then marked cut).
 bool reply(const std::string_view head, const std::string_view tail, const unsigned long stallMs) {
-  const bool cut = takeSerialLineCut();
+  const bool cut = wire::takeCut();
   const size_t length = (cut ? 1 : 0) + head.size() + tail.size() + 1;
   char small[160];
   std::string large;
@@ -575,6 +576,8 @@ void serviceIdle() {
   // Nothing to follow most of the time: then the device is not sampled at all, which keeps the
   // reader's lock attempt in hasPendingBackgroundWork() off the ordinary loop pass.
   if (!idleGate.active() && !pageGate.waiting()) return;
+  // The host is cut off while a chapter is laid out, and is back by itself: it would not get the answer.
+  if (wire::onNetwork() && NetworkTestPort::aside()) return;
   IdleGate::Sample sample;
   sample.nowMs = millis();
   sample.effectHandled = effectHandled();
@@ -682,6 +685,8 @@ void service() {
 }
 
 bool commandPending() { return idleGate.active() || lightsleeptest::keepsAwake(); }
+
+bool owesNetworkAnswer() { return idleGate.waiting() && wire::onNetwork(); }
 
 bool readyForCommand() { return !tapUnderway; }
 
