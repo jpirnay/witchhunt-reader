@@ -111,6 +111,8 @@ void cmdImu(std::string_view arg);
 void cmdBle(std::string_view arg);  // built with FREEINK_CAP_BLE_HID_HOST only
 void cmdCpu(std::string_view arg);
 void cmdLend(std::string_view arg);
+// TEST ONLY (test/x3-batched-spi), drop before merging.
+void cmdSpiAb(std::string_view arg);
 void cmdCardFault(std::string_view arg);
 #endif
 

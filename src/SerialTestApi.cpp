@@ -474,6 +474,7 @@ constexpr Command kCommands[] = {
     {"KEY", &cmdKey},         {"TAP", &cmdTap},
     {"LIGHT", &cmdLight},     {"LSLEEP", &cmdLightSleep},
     {"CPU", &cmdCpu},         {"CARDFAULT", &cmdCardFault},
+    {"SPIAB", &cmdSpiAb},
 #if FREEINK_CAP_BLE_HID_HOST
     {"BLE", &cmdBle},
 #endif
