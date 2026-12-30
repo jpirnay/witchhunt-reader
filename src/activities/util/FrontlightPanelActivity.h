@@ -51,10 +51,10 @@
 //
 // Also this fork's: a Dark Mode switch beside the light's (DarkModeNow::flip), the one a reader reaches for in the same
 // moment as the light. A tap closes the drawer, so the screen under it is drawn again in the new polarity. The last
-// row's actions (sleep, turn the page, a clean refresh) close it too and go to the ActivityManager as its result,
-// because all three are about the screen below: sleep saves the frame on the panel, which must not hold the drawer.
-// Where the two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which the host
-// test lays out on every lit board.
+// row's actions (sleep, turn the page, Touch Lock, a clean refresh) close it too and go to the ActivityManager as its
+// result, because all of them are about the screen below: sleep saves the frame on the panel, which must not hold the
+// drawer. Where the two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which
+// the host test lays out on every lit board.
 //
 // Gated on CP_TOUCH_UI: nothing opens this without a digitiser, and this fork compiles the whole
 // app-side touch layer out of a board that cannot have one.

@@ -95,6 +95,7 @@ ld::Model modelFor(const Board& board) {
   ld::Model model;
   model.hasWarmth = board.warmth;
   model.canRotate = true;
+  model.canLockTouch = true;
   model.brightnessLabel = "Brightness";
   model.warmthLabel = "Warmth";
   return model;
@@ -223,14 +224,20 @@ TEST(LightDrawerLayout, CompactPanelUsesTheTouchFloor) {
 
 TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
   for (const Board& board : BOARDS) {
-    for (const bool canRotate : {true, false}) {
-      SCOPED_TRACE(std::string(board.name) + (canRotate ? " in a book" : " elsewhere"));
+    // In a book or not, and with a key that could lift Touch Lock or without.
+    for (const int offered : {0, 1, 2, 3}) {
+      const bool canRotate = (offered & 1) != 0;
+      const bool canLock = (offered & 2) != 0;
+      SCOPED_TRACE(std::string(board.name) + (canRotate ? " in a book" : " elsewhere") + (canLock ? ", lock" : ""));
       ld::Model model = modelFor(board);
       model.canRotate = canRotate;
+      model.canLockTouch = canLock;
       const Laid laid = layOut(board, model);
       const auto tiles = hitsFor(laid, ld::ACTION_TILE);
-      std::vector<ld::Tile> want{ld::Tile::Sleep, ld::Tile::Rotate, ld::Tile::Refresh};
-      if (!canRotate) want.erase(want.begin() + 1);
+      std::vector<ld::Tile> want{ld::Tile::Sleep};
+      if (canRotate) want.push_back(ld::Tile::Rotate);
+      if (canLock) want.push_back(ld::Tile::TouchLock);
+      want.push_back(ld::Tile::Refresh);
       ASSERT_EQ(tiles.size(), want.size());
       for (size_t i = 0; i < tiles.size(); ++i) {
         EXPECT_EQ(static_cast<ld::Tile>(tiles[i].value), want[i]);
@@ -244,7 +251,7 @@ TEST(LightDrawerLayout, TheTilesFillTheLastLine) {
       // Under the bars; beside the two switches where the line has the room, and under them where it has not.
       const bool shares = !board.warmth && hitsFor(laid, ld::ACTION_LIGHT)[0].rect.y == tiles[0].rect.y;
       // Upright, the Murphy has the room for four plates, not for five.
-      EXPECT_EQ(shares, !board.warmth && (board.width > 240 || !canRotate));
+      EXPECT_EQ(shares, !board.warmth && (board.width > 240 || offered == 0));
       EXPECT_GT(tiles[0].rect.y, hitsFor(laid, ld::ACTION_BRIGHTNESS)[0].rect.bottom());
     }
   }

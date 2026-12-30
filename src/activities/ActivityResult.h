@@ -122,7 +122,7 @@ struct DictionarySuggestionResult {
 // The action the light drawer closed for (LightDrawerLayout::Tile), which the ActivityManager carries out on the screen
 // that was below it.
 struct LightDrawerResult {
-  enum class Action : uint8_t { None, Sleep, RotatePage, Refresh };
+  enum class Action : uint8_t { None, Sleep, RotatePage, TouchLock, Refresh };
   Action action = Action::None;
 };
 

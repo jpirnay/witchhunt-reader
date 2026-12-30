@@ -1133,7 +1133,10 @@ void ActivityManager::runLightDrawerAction(const LightDrawerResult::Action actio
     case LightDrawerResult::Action::None:
       break;
     case LightDrawerResult::Action::Sleep:
-      sleepRequested = true;
+      drawerAction = CrossPointSettings::BTN_SLEEP;
+      break;
+    case LightDrawerResult::Action::TouchLock:
+      drawerAction = CrossPointSettings::BTN_TOGGLE_TOUCH_LOCK;
       break;
     case LightDrawerResult::Action::RotatePage:
       dispatchButtonAction(CrossPointSettings::BTN_CYCLE_ORIENTATION, 0);

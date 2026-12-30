@@ -160,8 +160,8 @@ class ActivityManager {
 #if CP_TOUCH_UI
   // requestLightPanel() was called; served, or dropped, by the next dispatchLightPanelGesture().
   bool lightPanelRequested = false;
-  // The light drawer's sleep button was tapped; taken by takeSleepRequest().
-  bool sleepRequested = false;
+  // What the light drawer closed for, where main.cpp carries it out; taken by takeDrawerAction().
+  CrossPointSettings::BUTTON_ACTION drawerAction = CrossPointSettings::BTN_DEFAULT;
   // One of the light drawer's last row, on the screen that was below it: called once that is the current one again.
   void runLightDrawerAction(LightDrawerResult::Action action);
 #endif
@@ -408,9 +408,11 @@ class ActivityManager {
   // before this tick's activity loop, so this only asks: dispatchLightPanelGesture() opens it after that loop, where
   // nothing the activity draws can land in the frame it prepares for the drawer.
   void requestLightPanel() { lightPanelRequested = true; }
-  // Whether the drawer asked for sleep since the last call. main.cpp puts the device to sleep, after the screen below
-  // the drawer has been drawn again.
-  bool takeSleepRequest() { return std::exchange(sleepRequested, false); }
+  // The global action (Sleep, Toggle Touch Lock) the light drawer closed for since the last call, else BTN_DEFAULT.
+  // main.cpp runs it as it does a key's, after the screen below the drawer has been drawn again.
+  CrossPointSettings::BUTTON_ACTION takeDrawerAction() {
+    return std::exchange(drawerAction, CrossPointSettings::BTN_DEFAULT);
+  }
   // Turn a tap on the on-screen button-hint strip into the button press it depicts, so the
   // four labels at the bottom work as touch targets on every screen that draws them. Runs
   // after the current activity's loop() so screens that handle touch themselves win; see

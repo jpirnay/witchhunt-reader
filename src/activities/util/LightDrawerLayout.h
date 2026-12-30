@@ -22,8 +22,8 @@
 //  - without one, the brightness row gives its whole width to its bar, and the two switches stand under it.
 //
 // The last row acts on the screen below the drawer, which closes for it: sleep, turn the page (over a book whose page
-// can be turned), and a clean refresh. Without a warmth channel it shares its line with the two switches where the line
-// is wide enough for all of them.
+// can be turned), Touch Lock (where a key can lift it again), and a clean refresh. Without a warmth channel it shares
+// its line with the two switches where the line is wide enough for all of them.
 //
 // The look of the bars and plates follows the frontlight panel of Kaft, a CrossPoint fork by Tim Van Damme
 // (github.com/maxvoltar/kaft-crosspoint, src/components/themes/kaft/KaftControlCenter.cpp, MIT): the name and value on
@@ -42,8 +42,9 @@ constexpr fui::ActionId ACTION_DISMISS = 6;
 constexpr fui::ActionId ACTION_DARK_MODE = 7;
 constexpr fui::ActionId ACTION_TILE = 8;  // the value is the Tile
 
-// The last row, left to right. One action for the three: UiAppHost::UiApp keeps eight handlers a screen.
-enum class Tile : uint8_t { Sleep, Rotate, Refresh };
+// The last row, left to right. One action for all of them: UiAppHost::UiApp keeps eight handlers a screen.
+enum class Tile : uint8_t { Sleep, Rotate, TouchLock, Refresh };
+constexpr int MAX_TILES = 4;
 
 // What the drawer shows. The labels are the caller's, already translated.
 struct Model {
@@ -52,7 +53,8 @@ struct Model {
   bool lightOn = false;
   bool dark = false;
   bool hasWarmth = false;
-  bool canRotate = false;  // the screen below shows a page that turns (Activity::canRotatePage)
+  bool canRotate = false;     // the screen below shows a page that turns (Activity::canRotatePage)
+  bool canLockTouch = false;  // CrossPointSettings::touchLockCanBeLifted()
   const char* brightnessLabel = nullptr;
   const char* warmthLabel = nullptr;
 };
@@ -133,7 +135,7 @@ inline int16_t rowHeight(const fui::DrawTarget& target, const fui::ThemeTokens& 
 
 // The plates under the bars: the two switches where no warmth row takes them, and the tiles.
 inline int switchPlates(const Model& model) { return model.hasWarmth ? 0 : 2; }
-inline int tilePlates(const Model& model) { return model.canRotate ? 3 : 2; }
+inline int tilePlates(const Model& model) { return 2 + (model.canRotate ? 1 : 0) + (model.canLockTouch ? 1 : 0); }
 
 inline int16_t plateWidth(const fui::ThemeTokens& theme, const Metrics& metrics, const int count) {
   return static_cast<int16_t>((metrics.contentWidth - (count - 1) * theme.spaceMd) / count);
@@ -211,6 +213,8 @@ inline Plate tilePlate(const Tile tile) {
       return plate(icon_sleep_32);
     case Tile::Rotate:
       return plate(icon_rotate_page_32);
+    case Tile::TouchLock:
+      return plate(icon_touch_lock_32);
     case Tile::Refresh:
       return plate(icon_refresh_32);
   }
@@ -335,7 +339,7 @@ template <typename ScreenT>
     filled.warmth = buildRow(screen, warm, caption, metrics, width);
   }
 
-  Plate plates[5];
+  Plate plates[2 + MAX_TILES];
   int count = 0;
   if (!model.hasWarmth) {
     plates[count++] = Plate{lightIcon(model.lightOn), ACTION_LIGHT};
@@ -347,6 +351,7 @@ template <typename ScreenT>
   }
   plates[count++] = tilePlate(Tile::Sleep);
   if (model.canRotate) plates[count++] = tilePlate(Tile::Rotate);
+  if (model.canLockTouch) plates[count++] = tilePlate(Tile::TouchLock);
   plates[count++] = tilePlate(Tile::Refresh);
   buildPlates(screen, metrics, plates, count);
   return filled;

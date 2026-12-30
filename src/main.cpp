@@ -3122,6 +3122,15 @@ void loop() {
       return true;
     };
 
+#if CP_TOUCH_UI
+    if (const BA action = activityManager.takeDrawerAction(); action != BA::BTN_DEFAULT) {
+      // The screen below the light drawer first. Sleep needs it: Quick Resume, the overlay sleep screens and the wake
+      // page all keep the frame on the panel, which still holds the drawer. Touch Lock's message goes over it.
+      activityManager.requestUpdateAndWait();
+      if (!runAction(action, 0)) return;
+    }
+#endif
+
     const bool confirmWaits =
         buttonEventManager.hasDoubleAction(B::Confirm) && !activityManager.currentKeepsConfirmGestures();
     mappedInputManager.setConfirmWaitsForGesture(confirmWaits);
@@ -3228,16 +3237,6 @@ void loop() {
   confirmUpdateOnFirstScreen();
   // A toggle action's message, once the frame the toggle asked for (if any) is on the panel.
   ToggleNotice::service(renderer);
-
-#if CP_TOUCH_UI
-  if (activityManager.takeSleepRequest()) {
-    // The screen below the light drawer first: Quick Resume, the overlay sleep screens and the wake page all keep the
-    // frame on the panel, which still holds the drawer.
-    activityManager.requestUpdateAndWait();
-    enterDeepSleep(/*fromTimeout=*/false, BootDiag::SleepTrigger::ButtonAction);
-    return;
-  }
-#endif
 
   // After the activity's pass, so a pending CMD:IDLE sees what it queued.
   SerialTestApi::service();

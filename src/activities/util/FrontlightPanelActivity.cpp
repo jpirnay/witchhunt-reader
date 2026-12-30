@@ -142,6 +142,9 @@ void FrontlightPanelActivity::onTileEvent(const fui::ActionEvent& event, void* u
     case Tile::Rotate:
       result.action = LightDrawerResult::Action::RotatePage;
       break;
+    case Tile::TouchLock:
+      result.action = LightDrawerResult::Action::TouchLock;
+      break;
     case Tile::Refresh:
       result.action = LightDrawerResult::Action::Refresh;
       break;
@@ -250,6 +253,7 @@ LightDrawerLayout::Model FrontlightPanelActivity::layoutModel() const {
   model.dark = DarkModeNow::isDark();
   model.hasWarmth = Frontlight.hasColorTemperature();
   model.canRotate = canRotate;
+  model.canLockTouch = SETTINGS.touchLockCanBeLifted();
   model.brightnessLabel = tr(STR_LIGHT_BRIGHTNESS);
   model.warmthLabel = tr(STR_LIGHT_WARMTH);
   return model;
