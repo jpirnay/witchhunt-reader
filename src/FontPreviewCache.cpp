@@ -94,13 +94,11 @@ bool FontPreviewCache::available(const Key& key) {
   char path[112];
   buildPath(key, path, sizeof(path));
 
-  // A missing entry is the normal cold-cache state, not a fault. Going straight
-  // to openFileForRead() made it log an error per family per probe, so a first
-  // run looked like six I/O failures.
-  if (!Storage.exists(path)) return false;
-
-  HalFile file;
-  if (!Storage.openFileForRead(MODULE, path, file) || !file) return false;
+  // Not openFileForRead(): a missing entry is the normal cold-cache state, and that logged an error
+  // per family per probe, so a first run looked like six I/O failures. Nor exists() before it: each
+  // looks for the name among all the strips.
+  HalFile file = Storage.open(path);
+  if (!file) return false;
 
   uint8_t header[HEADER_BYTES];
   const bool ok = file.read(header, HEADER_BYTES) == static_cast<int>(HEADER_BYTES) && headerMatches(header, key) &&
@@ -115,10 +113,8 @@ bool FontPreviewCache::restore(const GfxRenderer& renderer, const Key& key, cons
   char path[112];
   buildPath(key, path, sizeof(path));
 
-  if (!Storage.exists(path)) return false;  // see the note in available()
-
-  HalFile file;
-  if (!Storage.openFileForRead(MODULE, path, file) || !file) return false;
+  HalFile file = Storage.open(path);  // see the note in available()
+  if (!file) return false;
 
   uint8_t header[HEADER_BYTES];
   if (file.read(header, HEADER_BYTES) != static_cast<int>(HEADER_BYTES) || !headerMatches(header, key) ||

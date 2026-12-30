@@ -549,7 +549,13 @@ void ActivityManager::refreshWifiActivityFlag() {
   activityUsesWifi.store(uses, std::memory_order_relaxed);
 }
 
+// A screen the heap has no room to open is one it had no room for: from here on an empty pointer, as ScreenMemory's.
+static void dropWithoutRoom(std::unique_ptr<Activity>& screen) {
+  if (screen && !ScreenMemory::hasRoomFor(screen->heapToEnter())) screen.reset();
+}
+
 bool ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
+  dropWithoutRoom(newActivity);
   if (!newActivity) {
     // No screen to stay on: the last one has gone, or this is the first after a start. A restart has the heap whole.
     if (!currentActivity) silentRestart();
@@ -877,6 +883,7 @@ void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
   LOG_DBG("ACT", "pushActivity requested: current=%s stackSize=%zu",
           currentActivity ? currentActivity->getName().c_str() : "<none>", stackActivities.size());
 #endif
+  dropWithoutRoom(activity);
   if (!activity) {
     pendingAction = PendingAction::Refused;
     return;

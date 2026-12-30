@@ -10751,7 +10751,7 @@ ReaderLayoutValues EpubReaderActivity::layoutValuesOf(const BookReaderSettings& 
   // The book's own fonts while Publisher Fonts apply to it and no family was chosen for it; else its family's option.
   const bool bookFonts = settings.publisherFonts() != CrossPointSettings::PUBLISHER_FONTS_OFF && !settings.hasOwnFont();
   const int option = fontFamilyOptionForOverrides(settings.own.fontFamilyOverride, settings.own.sdFontFamilyOverride);
-  values.font = bookFonts ? 0 : static_cast<uint8_t>(1 + (option >= 0 ? option : fontFamilyOptionForBase(settings)));
+  values.font = bookFonts ? 0 : static_cast<uint16_t>(1 + (option >= 0 ? option : fontFamilyOptionForBase(settings)));
   values.fontSize = static_cast<uint8_t>(settings.value(Field::FontSize));
   values.lineSpacing = static_cast<uint8_t>(settings.value(Field::LineSpacing));
   values.marginHorizontal = static_cast<uint8_t>(settings.value(Field::MarginHorizontal));
@@ -10793,7 +10793,7 @@ EpubReaderActivity::LayoutApplied EpubReaderActivity::applyReaderLayout(const Re
 bool EpubReaderActivity::storeReaderLayout(ReaderLayoutChange change, std::optional<ScopeFont>* const fontAtEntry) {
   LayoutFont font;
   if (change.values.font > 0) {
-    fontFamilyOverridesForOption(static_cast<uint8_t>(change.values.font - 1), font.family, font.card);
+    fontFamilyOverridesForOption(static_cast<uint16_t>(change.values.font - 1), font.family, font.card);
   }
   BookReaderSettings& profiled = offeredProfile_.settings;
   const bool standsIn = change.takesFontOfBase() ? sdFontSystem.languageFamilyStandsInFor(profiled.baseSdFontFamily())

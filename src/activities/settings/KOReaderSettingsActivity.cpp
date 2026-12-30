@@ -49,16 +49,16 @@ void KOReaderSettingsActivity::buildMenuItems() {
   // Document matching: DynamicEnum toggling between Filename and Binary
   menuItems.push_back(SettingInfo::DynamicEnum(
                           StrId::STR_DOCUMENT_MATCHING, {StrId::STR_FILENAME, StrId::STR_BINARY},
-                          [](const void*) -> uint8_t { return static_cast<uint8_t>(KOREADER_STORE.getMatchMethod()); },
-                          [](void*, uint8_t v) {
+                          [](const void*) -> uint16_t { return static_cast<uint8_t>(KOREADER_STORE.getMatchMethod()); },
+                          [](void*, uint16_t v) {
                             KOREADER_STORE.setMatchMethod(static_cast<DocumentMatchMethod>(v));
                             KOREADER_STORE.saveToFile();
                           })
                           .withSubcategory(StrId::STR_MENU_KOSYNC_BEHAVIOR));
   menuItems.push_back(SettingInfo::DynamicEnum(
       StrId::STR_KO_SYNC_CONFLICT, {StrId::STR_KO_ASK_EVERY_TIME, StrId::STR_KO_SMART_SYNC},
-      [](const void*) -> uint8_t { return static_cast<uint8_t>(KOREADER_STORE.getSyncBehavior()); },
-      [](void*, uint8_t v) {
+      [](const void*) -> uint16_t { return static_cast<uint8_t>(KOREADER_STORE.getSyncBehavior()); },
+      [](void*, uint16_t v) {
         KOREADER_STORE.setSyncBehavior(static_cast<KOReaderSyncBehavior>(v));
         KOREADER_STORE.saveToFile();
       }));
@@ -66,8 +66,8 @@ void KOReaderSettingsActivity::buildMenuItems() {
     SettingInfo s;
     s.nameId = StrId::STR_SEND_METADATA;
     s.type = SettingType::TOGGLE;
-    s.valueGetter = [](const void*) -> uint8_t { return KOREADER_STORE.getSendMetadata() ? 1u : 0u; };
-    s.valueSetter = [](void*, uint8_t v) {
+    s.valueGetter = [](const void*) -> uint16_t { return KOREADER_STORE.getSendMetadata() ? 1u : 0u; };
+    s.valueSetter = [](void*, uint16_t v) {
       KOREADER_STORE.setSendMetadata(v != 0);
       KOREADER_STORE.saveToFile();
     };
@@ -86,8 +86,8 @@ void KOReaderSettingsActivity::buildAutoSyncItems() {
 #if CROSSPOINT_KOREADER_AUTOSYNC
   menuItems.push_back(SettingInfo::DynamicToggle(
                           StrId::STR_KO_AUTO_ON_WAKE,
-                          [](const void*) -> uint8_t { return KOREADER_STORE.getSyncOnWake() ? 1u : 0u; },
-                          [](void*, uint8_t v) {
+                          [](const void*) -> uint16_t { return KOREADER_STORE.getSyncOnWake() ? 1u : 0u; },
+                          [](void*, uint16_t v) {
                             KOREADER_STORE.setSyncOnWake(v != 0);
                             KOREADER_STORE.saveToFile();
                           })
@@ -99,8 +99,8 @@ void KOReaderSettingsActivity::buildAutoSyncItems() {
                           .withSubcategory(StrId::STR_KO_AUTO_SEND));
   menuItems.push_back(SettingInfo::DynamicToggle(
                           StrId::STR_KO_AUTO_ON_SLEEP,
-                          [](const void*) -> uint8_t { return KOREADER_STORE.getSyncOnSleep() ? 1u : 0u; },
-                          [](void*, uint8_t v) {
+                          [](const void*) -> uint16_t { return KOREADER_STORE.getSyncOnSleep() ? 1u : 0u; },
+                          [](void*, uint16_t v) {
                             KOREADER_STORE.setSyncOnSleep(v != 0);
                             KOREADER_STORE.saveToFile();
                           })
@@ -121,8 +121,8 @@ void KOReaderSettingsActivity::buildAutoSyncItems() {
 #if CROSSPOINT_KOREADER_AUTOSYNC
   menuItems.push_back(SettingInfo::DynamicToggle(
                           StrId::STR_KO_SHOW_SYNC_INDICATOR,
-                          [](const void*) -> uint8_t { return KOREADER_STORE.getShowSyncIndicator() ? 1u : 0u; },
-                          [](void*, uint8_t v) {
+                          [](const void*) -> uint16_t { return KOREADER_STORE.getShowSyncIndicator() ? 1u : 0u; },
+                          [](void*, uint16_t v) {
                             KOREADER_STORE.setShowSyncIndicator(v != 0);
                             KOREADER_STORE.saveToFile();
                           })

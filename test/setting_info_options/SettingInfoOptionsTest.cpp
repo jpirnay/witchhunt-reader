@@ -22,16 +22,16 @@ const char* I18n::get(const StrId id) const { return _active.data + _active.offs
 namespace {
 
 struct Options {
-  uint8_t count = 3;
-  uint8_t selected = 0;
+  uint16_t count = 3;
+  uint16_t selected = 0;
 };
 
-uint8_t optionCount(const void* ctx) { return static_cast<const Options*>(ctx)->count; }
-std::string optionLabel(const void* ctx, const uint8_t index) {
+uint16_t optionCount(const void* ctx) { return static_cast<const Options*>(ctx)->count; }
+std::string optionLabel(const void* ctx, const uint16_t index) {
   return "opt" + std::to_string(index) + "/" + std::to_string(static_cast<const Options*>(ctx)->count);
 }
-uint8_t getSelected(const void* ctx) { return static_cast<const Options*>(ctx)->selected; }
-void setSelected(void* ctx, const uint8_t v) { static_cast<Options*>(ctx)->selected = v; }
+uint16_t getSelected(const void* ctx) { return static_cast<const Options*>(ctx)->selected; }
+void setSelected(void* ctx, const uint16_t v) { static_cast<Options*>(ctx)->selected = v; }
 
 SettingInfo makeRow(Options& options) {
   return SettingInfo::DynamicEnumCtx(StrId::STR_FONT_SIZE, {}, &options, getSelected, setSelected)
@@ -78,6 +78,18 @@ TEST(SettingInfoDynamicOptions, SelectionIsBoundedByTheCountNow) {
   row.setEnumSelectedIndex(4);
   EXPECT_EQ(4, int{options.selected});
   EXPECT_EQ(4, int{row.getEnumSelectedIndex()});
+}
+
+// A card with more than 253 font families: each has an option of its own.
+TEST(SettingInfoDynamicOptions, MoreThan255CanBeShownAndChosen) {
+  Options options;
+  options.count = 700;
+  const SettingInfo row = makeRow(options);
+  EXPECT_EQ(700, int{row.getEnumOptionCount()});
+  EXPECT_EQ("opt600/700", row.getEnumOptionLabel(600));
+  row.setEnumSelectedIndex(600);
+  EXPECT_EQ(600, int{options.selected});
+  EXPECT_EQ(600, int{row.getEnumSelectedIndex()});
 }
 
 TEST(SettingInfoDynamicOptions, ARowWithoutThemIsUnchanged) {

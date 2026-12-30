@@ -119,7 +119,7 @@ class ReaderBarsController final : private UiAppHost {
   // After liveLayoutChange() was applied: the font the book is drawn in now (ReaderLayoutValues::font) and the sizes it
   // offers, and the values of the other scopes. Not `stored`, a profile that could not be written: the tab goes back to
   // the profile's values.
-  void resync(uint8_t bookFont, const ReaderSizeList& sizes, const ReaderLayoutValues& global,
+  void resync(uint16_t bookFont, const ReaderSizeList& sizes, const ReaderLayoutValues& global,
               const ReaderLayoutValues& profile, bool stored);
   // For the serial CMD:STATE: where the keys' cursor is, the open panel, the page's star, the Layout tab's values.
   void appendDebugState(std::string& out) const;
@@ -185,7 +185,7 @@ class ReaderBarsController final : private UiAppHost {
   void nextFont();
   // `next` as the tab's own, with its font's name and the sizes that font offers.
   void showLayout(const ReaderLayout::TabState& next);
-  static std::string fontOptionLabel(uint8_t font);
+  static std::string fontOptionLabel(uint16_t font);
 
   GfxRenderer& renderer;
   const OfferedProfile& offered;
