@@ -92,6 +92,44 @@ TEST(OrientationTrackerTest, ResetForgetsTheSettledPose) {
   EXPECT_TRUE(hold(t, -1000, 0, 5000, 6000));
 }
 
+// The light drawer's turn button with Auto-Rotate on, the way the device was held in each case (Picco, 12-30).
+TEST(OrientationTrackerTest, AfterATurnByHandThePoseItWasInIsNotNew) {
+  OrientationTracker t;
+  ASSERT_TRUE(hold(t, -1000, 0, 0, 1000));
+  t.turnedByHand(PORTRAIT);
+  EXPECT_FALSE(hold(t, 0, 0, 1200, 2200));  // laid flat and picked up again
+  EXPECT_FALSE(hold(t, -1000, 0, 2400, 3400));
+  // The IMU sleeps while the reader is away: the pose settles afresh, and is still the old one.
+  t.reset();
+  EXPECT_FALSE(hold(t, -1000, 0, 5000, 6000));
+}
+
+TEST(OrientationTrackerTest, PickedUpFlatAsThePageWasIsNotNew) {
+  OrientationTracker t;
+  ASSERT_FALSE(hold(t, 0, 0, 0, 1000));
+  // Twice, to upside down: what counts is how the page was before the first.
+  t.turnedByHand(PORTRAIT);
+  t.turnedByHand(LANDSCAPE_CW);
+  EXPECT_FALSE(hold(t, -1000, 0, 1200, 2200));
+}
+
+TEST(OrientationTrackerTest, HeldANewWayAfterATurnByHandTurnsThePage) {
+  OrientationTracker t;
+  t.turnedByHand(PORTRAIT);
+  EXPECT_FALSE(hold(t, -1000, 0, 0, 1000));
+  EXPECT_TRUE(hold(t, 0, -1000, 1200, 2200));
+  EXPECT_EQ(t.settled(), LANDSCAPE_CCW);
+  // From here on it follows the device again, the first pose included.
+  EXPECT_TRUE(hold(t, -1000, 0, 2400, 3400));
+}
+
+TEST(OrientationTrackerTest, SwitchedOnAgainItForgetsTheTurnByHand) {
+  OrientationTracker t;
+  t.turnedByHand(PORTRAIT);
+  t.restart();
+  EXPECT_TRUE(hold(t, -1000, 0, 0, 1000));
+}
+
 TEST(OrientationTrackerTest, MillisWrapDoesNotStallTheDwell) {
   OrientationTracker t;
   const uint32_t start = 0xFFFFFF00u;

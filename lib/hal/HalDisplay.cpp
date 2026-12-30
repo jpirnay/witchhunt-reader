@@ -743,16 +743,10 @@ void HalDisplay::finishDisplayAsync() {
 
 bool HalDisplay::isRefreshPending() const { return einkDisplay.isRefreshPending(); }
 bool HalDisplay::refreshBusy() { return einkDisplay.refreshBusy(); }
-bool HalDisplay::isRedRamSynced() const { return einkDisplay.isRedRamSynced(); }
 
 HalDisplay::RefreshMode HalDisplay::getLastRefreshMode() const { return lastRefreshMode; }
 
 uint8_t HalDisplay::getLastDisplayModeByte() const { return lastDisplayModeByte; }
-
-void HalDisplay::copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* msbBuffer) {
-  HalSpiBus::Lock spiLock;
-  einkDisplay.copyGrayscaleBuffers(lsbBuffer, msbBuffer);
-}
 
 void HalDisplay::copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer) {
   HalSpiBus::Lock spiLock;

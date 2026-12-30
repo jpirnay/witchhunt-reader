@@ -95,7 +95,6 @@ class HalDisplay {
   bool isRefreshPending() const;
   // The pending refresh's waveform still runs (the panel's BUSY line); its finish is still owed after it ends.
   bool refreshBusy();
-  bool isRedRamSynced() const;
   // Diagnostics: effective refresh mode of the last refresh (after any downgrade).
   RefreshMode getLastRefreshMode() const;
   // Frames shipped to the panel since boot, every refresh path counted. Unchanged between two reads: nothing has been
@@ -260,7 +259,6 @@ class HalDisplay {
   // for the contract the caller must uphold.
   void setSingleBufferFastDiff(bool enabled);
 
-  void copyGrayscaleBuffers(const uint8_t* lsbBuffer, const uint8_t* msbBuffer);
   void copyGrayscaleLsbBuffers(const uint8_t* lsbBuffer);
   void copyGrayscaleMsbBuffers(const uint8_t* msbBuffer);
   void syncRedRamFromFrameBuffer();

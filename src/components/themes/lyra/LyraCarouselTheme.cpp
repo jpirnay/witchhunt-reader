@@ -214,8 +214,6 @@ void freeFrameCache() {
 // ---------------------------------------------------------------------------
 // Static helpers
 // ---------------------------------------------------------------------------
-void LyraCarouselTheme::setPreRenderIndex(int idx) { lastCarouselSelectorIndex = idx; }
-
 void LyraCarouselTheme::invalidateFrameCache() {
   freeFrameCache();
   gAllocFailedKey.clear();  // conditions may have changed; allow one more attempt

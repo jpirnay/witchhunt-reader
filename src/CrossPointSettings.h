@@ -220,7 +220,7 @@ class CrossPointSettings {
   /// The reader size ladder: every rung in ASCENDING PIXEL order, paired with the point size its
   /// faces are generated at.
   ///
-  /// ONE table because there were four — this list, a copy in getTallerBuiltinReaderFontId(), the
+  /// ONE table because there were four — this list, a copy in the heading size ladder, the
   /// point-size map in SdCardFontSystem.cpp, and the pair of arrays in
   /// EpubReaderActivity::buildReaderFontSizeLadder(). Adding PT_20 meant updating all of them,
   /// and each failed differently and silently when missed: "one size bigger" would skip the new
@@ -700,11 +700,12 @@ class CrossPointSettings {
   // with this off: HalGPIO synthesises them as BUTTON edges below this layer, so
   // turning touch navigation off cannot strand anyone in a menu.
   uint8_t touchUiControls = TOUCH_UI_ON;
-  // Touch Lock: no touch anywhere, the reading page included, until it is switched off. Touch Navigation and Touch Page
-  // Turn each leave part of the glass live by design (the reader; its bars, gestures and the light panel), so this is
-  // the one way to read by the keys alone with a hand on the glass. The keys keep working, the capacitive Home key
-  // among them (HalGPIO feeds it in as button edges, below the touch gate), and so does a key bound to
-  // BTN_TOGGLE_TOUCH_LOCK. A finger on the glass does not keep the device awake while it is on. See TouchGate.h.
+  // Touch Lock: no touch anywhere, the reading page included, until it is switched off, but for the light drawer and
+  // the swipe down from the top edge that opens it, whose button lifts the lock. Touch Navigation and Touch Page Turn
+  // each leave more of the glass live by design (the reader; its bars and gestures), so this is the one way to read by
+  // the keys alone with a hand on the glass. The keys keep working, the capacitive Home key among them (HalGPIO feeds
+  // it in as button edges, below the touch gate), and so does a key bound to BTN_TOGGLE_TOUCH_LOCK. A finger on the
+  // glass does not keep the device awake while it is on. See TouchGate.h.
   uint8_t touchLock = 0;
   // Bluetooth Remote (boards with a BLE radio, HalCapabilities::hasBleRadio): the radio comes up for a saved remote
   // while this is on (src/BleRadio). Off by default: the radio keeps the CPU at full speed while it is up.
@@ -1011,7 +1012,7 @@ class CrossPointSettings {
     // other than the reader, whose menu is the other way to one.
     BTN_SCREENSHOT,
     // Touch Lock on or off (touchLock). Global. Bind it to a key: a gesture can switch the lock on, but no gesture
-    // reaches the device while it is on.
+    // bound to an action reaches the device while it is on.
     BTN_TOGGLE_TOUCH_LOCK,
     // An action only some boards can perform is listed in ButtonActionOptions.h with what it needs; the settings
     // rows offer it only there and store the action itself, so it can go anywhere in this enum. Stored by name
@@ -1126,12 +1127,6 @@ class CrossPointSettings {
   static constexpr uint8_t publisherFontsFor(const int8_t bookOverride, const uint8_t setting) {
     return bookOverride >= 0 && bookOverride < PUBLISHER_FONTS_COUNT ? static_cast<uint8_t>(bookOverride) : setting;
   }
-  // Heading sizing: return the built-in fontId `stepUp` sizes taller than `size` for
-  // `family`, clamped at the largest size. Steps walk the ascending-pixel ladder
-  // (PT_10<PT_12<PT_14<PT_16<PT_18), not the FONT_SIZE enum order. `actualStep`
-  // (out) receives how many steps were actually taken before the cap (so the caller can
-  // compute a residual multiplier when clamped). Returns 0 for unknown families.
-  static int getTallerBuiltinReaderFontId(uint8_t family, uint8_t size, uint8_t stepUp, uint8_t* actualStep = nullptr);
 
   bool saveToFile() const;
   bool loadFromFile();

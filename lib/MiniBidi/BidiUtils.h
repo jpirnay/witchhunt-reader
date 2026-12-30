@@ -8,11 +8,6 @@
 
 namespace BidiUtils {
 
-// Paragraph-level P2/P3: scan the first N strong chars per word to find base direction.
-inline constexpr int RTL_PARAGRAPH_PROBE_DEPTH = 5;
-
-bool startsWithRtl(const char* utf8, int maxStrongChars = RTL_PARAGRAPH_PROBE_DEPTH);
-
 int detectParagraphLevel(const char* utf8, int fallbackLevel = 0, int maxStrongChars = 64);
 
 // True for RTL-script non-spacing marks (Hebrew niqqud/cantillation, Arabic

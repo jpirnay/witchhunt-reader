@@ -2890,14 +2890,6 @@ size_t CssParser::encodeCssStylePayload(const CssStyle& style, uint8_t* const pa
   return at;
 }
 
-void CssParser::writeComplexTable(FsFile& file) const {
-  file.write(reinterpret_cast<const uint8_t*>(&complexBytes_), sizeof(complexBytes_));
-  // No late rules, of no sheet: only a compile reads a sheet after the others.
-  constexpr std::array<uint8_t, sizeof(lateRuleCount_) + sizeof(lateSheets_) + sizeof(lateRecords_)> kNoLateRules{};
-  file.write(kNoLateRules.data(), kNoLateRules.size());
-  if (complexBytes_ > 0) file.write(complexTable(), complexBytes_);
-}
-
 void CssParser::writeRuleRecord(FsFile& file, const std::string& selector, const uint16_t order,
                                 const CssStyle& style) {
   const auto selectorLen = static_cast<uint16_t>(selector.size());
@@ -3676,16 +3668,6 @@ void CssParser::dropIndex() const {
   complexCapacity_ = 0;
   freeSheetTable();
   cacheIndexLoaded_ = false;
-}
-
-CssParser::ResidentFootprint CssParser::getResidentFootprint() const {
-  ResidentFootprint f;
-  if (!isArenaResident()) return f;  // only the RESIDENT layout has a pooled footprint
-  f.ruleCount = static_cast<uint16_t>(own_.count + late_.count);
-  f.distinctStyles = static_cast<uint16_t>(own_.styleCount + late_.styleCount);
-  f.indexBytes = static_cast<uint32_t>(f.ruleCount) * sizeof(ResidentEntry);
-  f.poolBytes = own_.poolBytes + late_.poolBytes;
-  return f;
 }
 
 // --- Complex rules (see CssParser.h, complexTable) ---
@@ -4639,67 +4621,6 @@ const std::string* CssParser::backgroundImageFor(const std::string& tagName, con
     consider(tag + id, SPECIFICITY_ID + SPECIFICITY_TAG);
   }
   return (result && !result->path.empty()) ? &result->path : nullptr;
-}
-
-bool CssParser::saveToCache() const {
-  if (cachePath.empty()) {
-    return false;
-  }
-
-  FsFile file;
-  if (!Storage.openFileForWrite("CSS", cachePath + rulesCache, file)) {
-    return false;
-  }
-
-  file.write(CssParser::CSS_CACHE_VERSION);
-  const auto ruleCount = static_cast<uint16_t>(rulesBySelector_.size());
-  file.write(reinterpret_cast<const uint8_t*>(&ruleCount), sizeof(ruleCount));
-  file.write(reinterpret_cast<const uint8_t*>(&totalSelectorCandidates_), sizeof(totalSelectorCandidates_));
-  file.write(reinterpret_cast<const uint8_t*>(&unsupportedSelectorSkips_), sizeof(unsupportedSelectorSkips_));
-  file.write(static_cast<uint8_t>((hasIdSelectors_ ? 1 : 0) | (rulesTruncated_ ? 2 : 0) |
-                                  (hasFirstLetterRules_ ? 4 : 0)));  // v17 flags byte
-  writeComplexTable(file);
-  // v10: index lives immediately after the header (before rule payloads).
-  // Write zeroed placeholder entries now; patch with sorted data below.
-  // ensureCacheIndexLoaded() reads header + index sequentially — no seek over payloads.
-  std::vector<SelectorEntry> indexEntries;
-  indexEntries.reserve(ruleCount);
-  {
-    constexpr SelectorEntry kZero{};
-    for (uint16_t i = 0; i < ruleCount; ++i) {
-      file.write(reinterpret_cast<const uint8_t*>(&kZero), sizeof(kZero));
-    }
-  }
-
-  // Write each rule: selector string (length-prefixed) + style payload.
-  // Record {hash, ruleOffset} pairs as we go so we can build the sorted index.
-  for (const auto& pair : rulesBySelector_) {
-    const uint32_t ruleOffset = file.position();
-    writeRuleRecord(file, pair.first, pair.second.order, pair.second.style);
-    indexEntries.push_back({selectorHash(pair.first), ruleOffset});
-  }
-  const uint32_t recordsEnd = file.position();
-
-  // Sort and patch the index placeholder at position 11.
-  sortByHash(indexEntries.data(), indexEntries.size());
-  file.seek(CssParser::CSS_CACHE_HEADER_BYTES + complexBytes_);
-  for (const auto& entry : indexEntries) {
-    file.write(reinterpret_cast<const uint8_t*>(&entry), sizeof(entry));
-  }
-  // The sheet table last, as writeCompiledCache writes it.
-  file.seek(recordsEnd);
-  {
-    uint8_t window[64];
-    serialization::BufferedFileWriter tail(file, window, sizeof(window));
-    writeSheetTable(tail);
-    tail.flush();
-  }
-
-  LOG_DBG("CSS", "Saved %u rules to cache", ruleCount);
-  file.close();
-  saveBackgroundImages();
-  saveFontFaces();
-  return true;
 }
 
 bool CssParser::loadFromCache(const LateRules late) {

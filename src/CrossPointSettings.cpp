@@ -112,10 +112,10 @@ void CrossPointSettings::normalizeDependentSettings(CrossPointSettings& settings
   if (settings.sleepScreen == SLEEP_SCREEN_MODE::QUICK_RESUME) {
     settings.quickResumeSleepScreen = QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT;
   }
-  // Touch Lock with nothing left to switch it off but touch locked the device for good, the lock being saved and
-  // restored at boot: a BOOX Picco whose short Power was bound to something else, with Touch Lock switched on by a tap
-  // and the slide switch on the light. Refused, and lifted when the last way out goes. Runs on every load as well, so a
-  // card that comes with such a lock boots without it.
+  // Touch Lock with nothing left to switch it off but touch locks the device for good, the lock being saved and
+  // restored at boot. Refused, and lifted when the last way out goes. Runs on every load as well, so a card that comes
+  // with such a lock boots without it. The light drawer is a way out on every lit board; this is for a touch board
+  // without a light and without a Confirm key.
   if (settings.touchLock != 0 && !settings.touchLockCanBeLifted()) {
     LOG_INF("CPS", "Touch Lock off: no key or switch could switch it off again");
     settings.touchLock = 0;
@@ -125,6 +125,8 @@ void CrossPointSettings::normalizeDependentSettings(CrossPointSettings& settings
 bool CrossPointSettings::touchLockCanBeLifted() const {
   const auto& input = BoardConfig::ACTIVE.input;
   TouchGate::LockEscapes escapes;
+  // From the profile: settings.json is read before Frontlight.begin() finds an LED driver on I2C (the Picco's).
+  escapes.lightDrawer = HalCapabilities::hasFrontlight();
   escapes.fixedConfirmKey = !powerStandsInForBackAndConfirm(input);
   escapes.slideSwitchIsTouch = input.toggleSwitch >= 0 && slideSwitchAction == SLIDE_SWITCH_TOUCH;
   // Where Power stands in, the keys are Power and the direction keys the profile wires; a Confirm pin it may carry is
@@ -412,29 +414,6 @@ int CrossPointSettings::getBuiltinReaderFontId(uint8_t family, FONT_SIZE size) {
 }
 
 constexpr CrossPointSettings::ReaderFontRung CrossPointSettings::FONT_SIZE_RUNGS[];
-
-int CrossPointSettings::getTallerBuiltinReaderFontId(const uint8_t family, const uint8_t size, const uint8_t stepUp,
-                                                     uint8_t* const actualStep) {
-  // Ascending pixel ladder, from the one table that defines it. Enum order now matches, but read
-  // the table anyway: that agreement is a property of today's numbering, not a rule, and the
-  // table is the thing a future insertion updates.
-  constexpr int kLadderLen = FONT_SIZE_RUNG_COUNT;
-
-  int idx = -1;
-  for (int i = 0; i < kLadderLen; ++i) {
-    if (FONT_SIZE_RUNGS[i].size == size) {
-      idx = i;
-      break;
-    }
-  }
-  if (idx < 0) {
-    if (actualStep) *actualStep = 0;
-    return 0;  // unknown size
-  }
-  const int target = std::min(idx + static_cast<int>(stepUp), kLadderLen - 1);
-  if (actualStep) *actualStep = static_cast<uint8_t>(target - idx);
-  return getBuiltinReaderFontId(family, FONT_SIZE_RUNGS[target].size);
-}
 
 int CrossPointSettings::getReaderFontId() const {
   // SD card font takes priority when one is selected globally.

@@ -2638,6 +2638,13 @@ static void applySlideSwitch() {
   LOG_INF("SWITCH", "Slide switch %s", on ? "on" : "off");
 }
 
+// A finger in use: it reads a message, keeps the device awake and holds the clock up. Under Touch Lock a hand resting
+// on the glass is none of that, but the pull that opens the light drawer and the contacts on the drawer are.
+static bool touchInUse() {
+  return gpio.wasTouchActivity() &&
+         (SETTINGS.touchLock == 0 || activityManager.overlayOnTop() || mappedInputManager.wasLightPanelGesture());
+}
+
 void loop() {
   static unsigned long maxLoopDuration = 0;
   const unsigned long loopStartTime = millis();
@@ -2647,7 +2654,7 @@ void loop() {
   buttonEventManager.update();
   // A press or a tap reads a message that stays until one (the sleep join's notice): counted before any path below can
   // end the pass early.
-  if (gpio.wasAnyPressed() || (gpio.wasTouchActivity() && SETTINGS.touchLock == 0)) ToggleNotice::notePress();
+  if (gpio.wasAnyPressed() || touchInUse()) ToggleNotice::notePress();
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive has handed the raw SD card to a host and the filesystem is
@@ -2699,7 +2706,8 @@ void loop() {
   }
 
   // The UI touch gate, refreshed every tick from the settings and the activity on
-  // top (TouchGate.h). Touch Lock silences everything. Otherwise the reader keeps
+  // top (TouchGate.h). Touch Lock silences everything but the light drawer and the
+  // swipe that opens it. Otherwise the reader keeps
   // touch whatever Touch Navigation says — touchReaderControls governs it there,
   // and giving one behaviour two switches only creates a way for a device to look
   // broken. Reader SUB-screens (contents, dictionary, the menu) are UI screens and
@@ -2707,9 +2715,9 @@ void loop() {
   // which also answers true under them and left them live. An overlay pulled
   // over the page (the light drawer) is the reader's, not a screen of its own:
   // gated as the page, or a swipe on the page opens a drawer touch cannot use.
-  mappedInputManager.setTouchEventsEnabled(
-      TouchGate::eventsEnabled(SETTINGS.touchLock != 0, SETTINGS.touchUiControls != CrossPointSettings::TOUCH_UI_OFF,
-                               activityManager.readerOrItsOverlayOnTop()));
+  mappedInputManager.setTouchReach(
+      TouchGate::reach(SETTINGS.touchLock != 0, SETTINGS.touchUiControls != CrossPointSettings::TOUCH_UI_OFF,
+                       activityManager.readerOrItsOverlayOnTop(), activityManager.overlayOnTop()));
   // Must follow the drain above and precede every power consumer below.
   serviceBootPowerRelease();
   HalClock::updatePeriodic();
@@ -2844,8 +2852,7 @@ void loop() {
   // being followed to its frame): a device driven only over USB used to auto-sleep mid-test, and
   // to answer at 10 MHz, where the USB link can drop reply bytes unseen.
   if (serialCommandRan || SerialTestApi::commandPending() || gpio.wasAnyPressed() || gpio.wasAnyReleased() ||
-      gpio.isAnyPressed() || (gpio.wasTouchActivity() && SETTINGS.touchLock == 0) || halTiltSensor.hadActivity() ||
-      activityManager.preventAutoSleep()) {
+      gpio.isAnyPressed() || touchInUse() || halTiltSensor.hadActivity() || activityManager.preventAutoSleep()) {
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
     sleepTimerStart = lastActivityTime;
@@ -3138,6 +3145,15 @@ void loop() {
       }
       return true;
     };
+
+#if CP_TOUCH_UI
+    if (const BA action = activityManager.takeDrawerAction(); action != BA::BTN_DEFAULT) {
+      // The screen below the light drawer first. Sleep needs it: Quick Resume, the overlay sleep screens and the wake
+      // page all keep the frame on the panel, which still holds the drawer. Touch Lock's message goes over it.
+      activityManager.requestUpdateAndWait();
+      if (!runAction(action, 0)) return;
+    }
+#endif
 
     const bool confirmWaits =
         buttonEventManager.hasDoubleAction(B::Confirm) && !activityManager.currentKeepsConfirmGestures();

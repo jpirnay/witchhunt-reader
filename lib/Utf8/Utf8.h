@@ -21,8 +21,6 @@ inline size_t utf8PrevCharStart(const std::string& s, size_t pos) {
   while (pos > 0 && (static_cast<uint8_t>(s[pos]) & 0xC0) == 0x80) pos--;
   return pos;
 }
-// Truncate string by removing N UTF-8 codepoints from the end.
-void utf8TruncateChars(std::string& str, size_t numChars);
 
 // Simple (single-codepoint) lowercase for the scripts the reader's fonts and languages cover:
 // ASCII, Latin-1 Supplement, Latin Extended-A, the Vietnamese and Romanian letters of Latin

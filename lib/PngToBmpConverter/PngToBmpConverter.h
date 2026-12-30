@@ -104,7 +104,6 @@ class PngToBmpConverter {
  public:
   // grayscale8Bit: see JpegToBmpConverter::jpegFileToBmpStream.
   static bool pngFileToBmpStream(FsFile& pngFile, Print& bmpOut, bool crop = true, bool grayscale8Bit = false);
-  static bool pngFileToBmpStreamWithSize(FsFile& pngFile, Print& bmpOut, int targetMaxWidth, int targetMaxHeight);
   // crop: as for JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize -- fill and crop, or fit.
   static bool pngFileTo1BitBmpStreamWithSize(FsFile& pngFile, Print& bmpOut, int targetMaxWidth, int targetMaxHeight,
                                              bool crop = true);

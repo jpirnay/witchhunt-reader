@@ -190,7 +190,7 @@ A parent records a hint before a forward flow. When the launched activity, or an
 
 There are two ways to set a hint.
 
-1. The dedicated wrappers `replaceWithReader(path, hint)` and `replaceWithFileBrowser(path, hint, focusName)`, which record the hint and replace in one call:
+1. The dedicated wrapper `replaceWithReader(path, hint)`, which records the hint and replaces in one call:
 
    ```cpp
    // HomeActivity, opening a recent book

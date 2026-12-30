@@ -389,14 +389,18 @@ Button Actions** for physical keys). Why the defaults are what they are:
   below this layer, and `BTN_TOGGLE_TOUCH_UI` can be bound to a reader gesture.
 - `touchReaderControls` (off, tap, swipe, inverted tap) governs the reading surface, link taps
   included. Off leaves the page inert, so a thumb resting on the glass cannot turn a page.
-- `touchLock` (Touch Lock) closes the gate on every screen, the reader on top included
-  (`TouchGate::eventsEnabled()`, tested in `test/touch_gate`). Keys undo it: one bound to
-  `BTN_TOGGLE_TOUCH_LOCK`, the settings row reached by the keys, or the Picco's slide switch set to
-  Touch. The Home key's presses arrive below the gate and keep working. While it is on, a contact
-  does not count as activity for the sleep timer. A lock none of these could undo is refused and
-  lifted (`CrossPointSettings::touchLockCanBeLifted()`, `TouchGate::lockCanBeLifted()`, applied by
-  `normalizeDependentSettings()` on every load and change): only a board whose Power stands in for
-  Confirm by default, the Picco, can get there, by binding its short Power to something else.
+- `touchLock` (Touch Lock) closes the gate on every screen, the reader on top included, but for the
+  light drawer (`TouchGate::reach()`, tested in `test/touch_gate`): the pull from the top edge that
+  opens it is the one gesture let through (`Reach::LightDrawerPull`, which only
+  `wasLightPanelGesture()` answers to), on any screen and whatever `touchUiControls` says, and the
+  open drawer has all of touch. Its button lifts the lock; so do a key bound to
+  `BTN_TOGGLE_TOUCH_LOCK`, the settings row reached by the keys, and the Picco's slide switch set to
+  Touch. The Home key's presses arrive below the gate and keep working. While the lock is on, only
+  that pull and the contacts on the drawer count as activity for the sleep timer (`touchInUse()` in
+  `main.cpp`). A lock nothing could undo is refused and lifted
+  (`CrossPointSettings::touchLockCanBeLifted()`, `TouchGate::lockCanBeLifted()`, applied by
+  `normalizeDependentSettings()` on every load and change): only a touch board without a light and
+  with Power standing in for Confirm can get there.
 
 ## Debugging touch
 

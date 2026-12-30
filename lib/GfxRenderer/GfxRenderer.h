@@ -257,8 +257,6 @@ class GfxRenderer {
                         bool black, EpdFontFamily::Style style) const;
   void freeBwBufferChunks();
   template <Color color>
-  void drawPixelDither(int x, int y) const;
-  template <Color color>
   void fillArc(int maxRadius, int cx, int cy, int xDir, int yDir) const;
   // Write a patterned horizontal span directly to the physical framebuffer using byte-level operations.
   // phyY: physical row; phyX_start/phyX_end: inclusive physical column range.
@@ -654,7 +652,6 @@ class GfxRenderer {
   // HalDisplay::refreshLeavesBusToCard, waitRefreshOffBus: the card can be read during a pending refresh's waveform.
   bool refreshLeavesBusToCard() const { return display.refreshLeavesBusToCard(); }
   void waitRefreshOffBus() const { display.waitRefreshOffBus(); }
-  bool isRedRamSynced() const { return display.isRedRamSynced(); }
   // Diagnostics: effective refresh mode of the last refresh (after any downgrade).
   HalDisplay::RefreshMode getLastRefreshMode() const { return display.getLastRefreshMode(); }
   // See HalDisplay::framesShipped().
@@ -663,6 +660,9 @@ class GfxRenderer {
   uint8_t getLastDisplayModeByte() const { return display.getLastDisplayModeByte(); }
   void displayWindow(int x, int y, int width, int height, bool turnOffScreen = false) const;
   void invertScreen() const;
+  // Swaps ink and paper inside one logical rectangle, clipped to the screen. Text drawn in ink across the end of a
+  // filled bar comes out in two inks this way, with no clipping of glyphs.
+  void invertRect(int x, int y, int width, int height) const;
   void clearScreen(uint8_t color = 0xFF) const;
   // True from clearScreen() until the displayBuffer() that hands the frame to the panel: the part
   // of a render that draws (CPU, SD reads for bitmaps), not the refresh wait after it. Background
@@ -1288,12 +1288,11 @@ class GfxRenderer {
   // framebuffer untouched.
   //
   // The FreeInk drivers stream planes row-reversed (EpdBus::sendPlaneFlipped) and never
-  // modify the framebuffer, so these calls leave it untouched.
+  // modify the framebuffer, so the call leaves it untouched.
   //
   // Safe to call on any panel: one whose FAST refresh needs no host frame
   // (fastRefreshNeedsHostFrame() false) has no RED to seed, and the call returns at once.
   void syncRedRamFromFrameBuffer() const;
-  void cleanupGrayscaleWithFrameBuffer() const;
   // Restore the driver's baseline and the write buffer from the display's previous-frame
   // buffer (FreeInkDisplay's frameBufferActive), which holds the full BW page that
   // displayBuffer() committed before the grayscale pass, images included. With the

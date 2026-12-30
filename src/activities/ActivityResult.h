@@ -119,6 +119,13 @@ struct DictionarySuggestionResult {
   std::string headword;
 };
 
+// The action the light drawer closed for (LightDrawerLayout::Tile), which the ActivityManager carries out on the screen
+// that was below it.
+struct LightDrawerResult {
+  enum class Action : uint8_t { None, Sleep, RotatePage, TouchLock, Refresh };
+  Action action = Action::None;
+};
+
 // What the reader does once its bars (ReaderBarsController) close: the control that closed them, and whether the page's
 // star was flipped while they were open. The reader owns the bookmarks and the navigation, so the bars only report.
 struct ReaderBarsResult {
@@ -171,7 +178,7 @@ using ResultVariant =
     std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, PageResult,
                  NetworkModeResult, FootnoteResult, FilePathResult, StarredPageResult, PrintedPageResult,
                  DictionaryDefinitionResult, ConfirmResult, ReaderBarsResult, BookSearchResult, WordSearchResult,
-                 DictionarySuggestionResult, ReadingProfileResult, FinishedBookResult>;
+                 DictionarySuggestionResult, ReadingProfileResult, FinishedBookResult, LightDrawerResult>;
 
 struct ActivityResult {
   bool isCancelled = false;

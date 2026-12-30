@@ -306,7 +306,7 @@ class EpubReaderActivity final : public Activity {
     unsigned long grayLsbMs = 0UL;      // LSB+MSB render+copy (planes phase)
     unsigned long grayMsbMs = 0UL;      // unused (sequential path)
     unsigned long grayDisplayMs = 0UL;  // displayGrayBuffer() waveform
-    unsigned long bwRestoreMs = 0UL;    // BW re-render + cleanupGrayscaleWithFrameBuffer()
+    unsigned long bwRestoreMs = 0UL;    // BW re-render + controller resync
     unsigned long totalMs = 0UL;
   };
   struct LastRenderStats {
@@ -1437,6 +1437,8 @@ class EpubReaderActivity final : public Activity {
   void applyPendingPercentJump();
 #endif
   void applyOrientation(uint8_t orientation);
+  // The same, asked for by the reader rather than by the way the device is held: auto-rotate leaves it alone.
+  void turnByHand(uint8_t orientation);
   void applyTextDarkness(uint8_t textDarkness);
   void toggleAutoPageTurn(uint8_t seconds);
   void stopAutomaticPageTurn();
@@ -1915,6 +1917,9 @@ class EpubReaderActivity final : public Activity {
   bool isReaderActivity() const override { return true; }
   // Not while the live bars are open: reader actions on keys and gestures would turn the page under them.
   bool takesReaderControls() const override;
+#if CP_TOUCH_UI
+  bool canRotatePage() const override { return epub != nullptr && takesReaderControls(); }
+#endif
   // With the footnote sheet open, the page turns a key is set to (FootnoteSheet::takesAction): they turn the note's
   // pages as they turn the book's (#1007).
   bool takesButtonAction(CrossPointSettings::BUTTON_ACTION action, MappedInputManager::Button button) const override;

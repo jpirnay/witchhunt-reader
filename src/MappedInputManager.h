@@ -3,6 +3,7 @@
 #include <HalGPIO.h>
 #include <TouchTransform.h>
 
+#include "TouchGate.h"
 #include "TouchUi.h"
 
 class GfxRenderer;
@@ -124,7 +125,7 @@ class MappedInputManager {
   bool wasAnyPressed() const;
   // True if any press, or any tap or swipe the app would get, has been sampled since the last
   // update(). Safe to call mid-stall from within loop() to yield expensive work to the user.
-  bool hasPendingInput() const { return gpio.hasPendingInput(touchEventsEnabled_); }
+  bool hasPendingInput() const { return gpio.hasPendingInput(touchEventsEnabled()); }
   // The same for a press alone: for work nothing takes up again after a tap that did nothing.
   bool hasPendingKey() const { return gpio.hasPendingInput(/*touchCounts=*/false); }
   // Same, for one logical button. Only sees presses since the last update(); one drained before
@@ -132,7 +133,7 @@ class MappedInputManager {
   bool hasPendingPress(Button button) const;
   // Whether taps reach the app: off when the user turned the touch controls off. Says nothing
   // about whether the board has a digitiser; pair it with hasTouch().
-  bool touchEventsEnabled() const { return touchEventsEnabled_; }
+  bool touchEventsEnabled() const { return touchReach_ == TouchGate::Reach::Everything; }
   bool wasAnyReleased() const;
   unsigned long getHeldTime() const;
 
@@ -159,7 +160,10 @@ class MappedInputManager {
   // hasTouch() is deliberately NOT gated. Screens ask it to decide LAYOUT (the
   // reader menu style, whether to draw a hint strip at all), and a board does not
   // stop having a digitiser because its owner turned touch navigation off.
-  void setTouchEventsEnabled(bool enabled);
+  //
+  // Touch Lock lets one gesture through, the pull that opens the light drawer (TouchGate::Reach::LightDrawerPull):
+  // only wasLightPanelGesture() answers then.
+  void setTouchReach(TouchGate::Reach reach);
 
   bool wasScreenTapped(int& x, int& y) const;
   // Same, resolved against an EXPLICIT orientation instead of the live one. For chrome that
@@ -307,34 +311,36 @@ class MappedInputManager {
   const GfxRenderer& renderer;
   static ScreenOrientation (*orientationProvider)();
 
-  bool touchEventsEnabled_ = true;
+  TouchGate::Reach touchReach_ = TouchGate::Reach::Everything;
 
 #if CP_TOUCH_UI
   // Every raw touch read goes through one of these, so the UI gate above cannot
   // be forgotten by a query added later. They are the only place in this class
   // that may call gpio's touch methods directly.
-  bool rawTap(float& nx, float& ny) const { return touchEventsEnabled_ && gpio.wasTouchTap(nx, ny); }
-  bool rawLongPress(float& nx, float& ny) const { return touchEventsEnabled_ && gpio.wasTouchLongPress(nx, ny); }
+  bool rawTap(float& nx, float& ny) const { return touchEventsEnabled() && gpio.wasTouchTap(nx, ny); }
+  bool rawLongPress(float& nx, float& ny) const { return touchEventsEnabled() && gpio.wasTouchLongPress(nx, ny); }
   bool rawTapCandidate(float& nx, float& ny, unsigned long& heldMs) const {
-    return touchEventsEnabled_ && gpio.isTouchTapCandidate(nx, ny, heldMs);
+    return touchEventsEnabled() && gpio.isTouchTapCandidate(nx, ny, heldMs);
   }
-  bool rawHeldAt(float& nx, float& ny) const { return touchEventsEnabled_ && gpio.isTouchHeldAt(nx, ny); }
-  bool rawReleased() const { return touchEventsEnabled_ && gpio.wasTouchReleased(); }
-  bool rawSwipeEndpoints(float& nxs, float& nys, float& nxe, float& nye) const {
-    return touchEventsEnabled_ && gpio.wasSwipe(nxs, nys, nxe, nye);
+  bool rawHeldAt(float& nx, float& ny) const { return touchEventsEnabled() && gpio.isTouchHeldAt(nx, ny); }
+  bool rawReleased() const { return touchEventsEnabled() && gpio.wasTouchReleased(); }
+  // `least`: how far touch has to reach for the swipe to count. Everything but for the light drawer's pull.
+  bool rawSwipeEndpoints(float& nxs, float& nys, float& nxe, float& nye, const TouchGate::Reach least) const {
+    return touchReach_ >= least && gpio.wasSwipe(nxs, nys, nxe, nye);
   }
   bool rawPopGesture(HalGPIO::TouchGesture& gesture) const {
-    return touchEventsEnabled_ && gpio.popTouchGesture(gesture);
+    return touchEventsEnabled() && gpio.popTouchGesture(gesture);
   }
 
   // SDK edge classification (fui::edgeSwipe) plus the shared decode; the
   // wrappers above give each edge its board meaning.
-  bool wasEdgeSwipe(freeink::ui::ScreenEdge edge) const;
+  bool wasEdgeSwipe(freeink::ui::ScreenEdge edge, TouchGate::Reach least = TouchGate::Reach::Everything) const;
   bool wasTopEdgeDownSwipe() const;
   bool wasBottomEdgeUpSwipe() const;
   // Fetch the pending swipe (if any) and map both endpoints to logical coords
   // in the given orientation.
-  bool decodeSwipe(touchtransform::Orientation orientation, int& sx, int& sy, int& ex, int& ey) const;
+  bool decodeSwipe(touchtransform::Orientation orientation, int& sx, int& sy, int& ex, int& ey,
+                   TouchGate::Reach least = TouchGate::Reach::Everything) const;
 #endif  // CP_TOUCH_UI
 
   // Left/Right swap when the front-button strip runs bottom-to-top on screen, so

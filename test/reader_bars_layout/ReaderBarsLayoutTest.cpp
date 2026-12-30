@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstring>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,13 +37,14 @@ class LineTarget final : public fui::DrawTarget {
   }
   int16_t lineHeight(const fui::FontId font) const override { return lines[font < 3 ? font : 1]; }
   void fill(fui::Rect, fui::Paint, uint8_t, uint8_t) override {}
-  void stroke(fui::Rect, fui::Paint, uint8_t, uint8_t, uint8_t) override {}
+  void stroke(const fui::Rect rect, fui::Paint, uint8_t, uint8_t, uint8_t) override { framed.push_back(rect); }
   void line(fui::Point, fui::Point, uint8_t, fui::Paint) override {}
   void triangle(fui::Point, fui::Point, fui::Point, fui::Paint) override {}
   void text(const fui::Rect rect, const char* text, fui::TextStyle) override { written.push_back({text, rect}); }
   void bitmap(fui::Rect, fui::BitmapRef, fui::BitmapMode, fui::Paint, fui::Rotation) override {}
 
   std::vector<DrawnText> written;
+  std::vector<fui::Rect> framed;
 
  private:
   int16_t lines[3];
@@ -87,11 +89,14 @@ struct Laid {
   rb::Metrics metrics;
   std::vector<fui::Interaction> hits;
   std::vector<DrawnText> texts;
+  std::vector<fui::Rect> framed;
   bool overflowed = false;
 };
 
+// `tapped`: the button whose tap this pass answers, which FreeInkApp marks for it (InteractionBuffer::setFlash).
 Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
-            const int8_t foldedRow = ReaderLayoutSheet::kAllRows) {
+            const int8_t foldedRow = ReaderLayoutSheet::kAllRows,
+            const std::optional<rb::Button> tapped = std::nullopt) {
   LineTarget target(board.small, board.body, board.title);
   const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(board.body);
   fui::DeviceContext device;
@@ -102,6 +107,7 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
   device.safeArea = sideways ? fui::Insets{covered.left, covered.top, covered.right, covered.bottom} : covered;
   const fui::InputSnapshot input{};
   fui::InteractionBuffer<24> interactions;  // UiAppHost::UiApp's interaction cap
+  if (tapped) interactions.setFlash(rb::ACTION_BAR, static_cast<int16_t>(*tapped));
   fui::Frame<24> frame(target, device, input, interactions);
   fui::Screen<24> screen(frame, tokens);
 
@@ -162,6 +168,7 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
   laid.hits.assign(interactions.data(), interactions.data() + interactions.count());
   laid.overflowed = interactions.overflowed();
   laid.texts = target.written;
+  laid.framed = target.framed;
   return laid;
 }
 
@@ -756,4 +763,25 @@ TEST(ReaderBarsLayout, EveryPressOfTheSheetHasItsTarget) {
   for (int16_t i = 0; i < count; ++i) EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, all[i].value), i);
   EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, ReaderLayoutSheet::stepValue(ReaderLayout::Control::Count, true)),
             -1);
+}
+
+// Auto-Rotate switches in place, and the pass that shows its new state left the button without its frame (Picco,
+// 2026-12-30).
+TEST(ReaderBarsLayout, AButtonJustTappedKeepsItsFrame) {
+  for (const Board& board : BOARDS) {
+    if (!board.touch) continue;  // no taps
+    SCOPED_TRACE(board.name);
+    const auto frames = [&](const std::optional<rb::Button> tapped) {
+      const Laid laid = layOut(board, false, rb::Panel::Orientation, ReaderLayoutSheet::kAllRows, tapped);
+      const auto button = std::find_if(laid.hits.begin(), laid.hits.end(), [](const fui::Interaction& hit) {
+        return hit.action == rb::ACTION_BAR && hit.value == static_cast<int16_t>(rb::Button::AutoRotate);
+      });
+      if (button == laid.hits.end()) return std::ptrdiff_t{-1};
+      return std::count_if(laid.framed.begin(), laid.framed.end(), [&](const fui::Rect& rect) {
+        return rect.x == button->rect.x && rect.y == button->rect.y && rect.width == button->rect.width;
+      });
+    };
+    EXPECT_EQ(frames(std::nullopt), 1);
+    EXPECT_EQ(frames(rb::Button::AutoRotate), 1);
+  }
 }

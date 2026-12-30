@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ButtonEventManager.h"
@@ -18,6 +19,7 @@
 #include "MappedInputManager.h"
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "TouchUi.h"
+#include "activities/ActivityResult.h"
 #include "activities/MinuteTick.h"
 #include "activities/browser/OpdsBackTo.h"
 #include "activities/home/LibraryTab.h"
@@ -158,6 +160,10 @@ class ActivityManager {
 #if CP_TOUCH_UI
   // requestLightPanel() was called; served, or dropped, by the next dispatchLightPanelGesture().
   bool lightPanelRequested = false;
+  // What the light drawer closed for, where main.cpp carries it out; taken by takeDrawerAction().
+  CrossPointSettings::BUTTON_ACTION drawerAction = CrossPointSettings::BTN_DEFAULT;
+  // One of the light drawer's last row, on the screen that was below it: called once that is the current one again.
+  void runLightDrawerAction(LightDrawerResult::Action action);
 #endif
 
   // The clean first page a book the user opens starts on. See openBook().
@@ -251,7 +257,6 @@ class ActivityManager {
   // one (freeing its memory) and record where to route control when the new activity
   // exits. Consumed by returnFromChild(). replaceWithReader() opens the book as openBook() does.
   void replaceWithReader(std::string path, ReturnHint hint);
-  void replaceWithFileBrowser(std::string path, ReturnHint hint, std::string focusName = {});
 
   // Called by a "child" activity on successful exit. Consults the stored ReturnHint,
   // clears it, and dispatches to the corresponding parent with restoration args. If
@@ -303,6 +308,8 @@ class ActivityManager {
   // (Activity::overlaysScreenBelow(): the light drawer); false under its menu, TOC or dictionary. What the touch gate
   // counts as the reader (TouchGate.h).
   bool readerOrItsOverlayOnTop() const;
+  // The light drawer is on top, over any screen (Activity::overlaysScreenBelow()): it keeps touch under Touch Lock.
+  bool overlayOnTop() const;
   // True only while the reader itself is on top: the one case every configured reader action is
   // delivered (see currentTakesButtonAction()). A list opened from the reader answers false here
   // but true above. witchling-reader commit babb8050 (syfq91, isCurrentReaderActivity()) made the
@@ -402,6 +409,11 @@ class ActivityManager {
   // before this tick's activity loop, so this only asks: dispatchLightPanelGesture() opens it after that loop, where
   // nothing the activity draws can land in the frame it prepares for the drawer.
   void requestLightPanel() { lightPanelRequested = true; }
+  // The global action (Sleep, Toggle Touch Lock) the light drawer closed for since the last call, else BTN_DEFAULT.
+  // main.cpp runs it as it does a key's, after the screen below the drawer has been drawn again.
+  CrossPointSettings::BUTTON_ACTION takeDrawerAction() {
+    return std::exchange(drawerAction, CrossPointSettings::BTN_DEFAULT);
+  }
   // Turn a tap on the on-screen button-hint strip into the button press it depicts, so the
   // four labels at the bottom work as touch targets on every screen that draws them. Runs
   // after the current activity's loop() so screens that handle touch themselves win; see

@@ -266,15 +266,16 @@ int MappedInputManager::getPressedFrontButton() const {
 // see docs/contributing/touch-architecture.md, "Layers".
 //
 // A build without a digitiser (CP_TOUCH_UI 0) answers the queries inline in the
-// header instead; only setTouchEventsEnabled() and injectRawPress() are shared.
+// header instead; only setTouchReach() and injectRawPress() are shared.
 
-void MappedInputManager::setTouchEventsEnabled(const bool enabled) {
-  if (enabled == touchEventsEnabled_) return;
-  touchEventsEnabled_ = enabled;
+void MappedInputManager::setTouchReach(const TouchGate::Reach reach) {
+  if (reach == touchReach_) return;
+  touchReach_ = reach;
   // Going quiet drops what is already queued: every touch event now sits in a
   // ring until something drains it, so without this, turning touch back on would
-  // replay whatever was done while it was off.
-  if (!enabled) gpio.flushTouchEvents();
+  // replay whatever was done while it was off. Coming back drops it again: the
+  // gestures of a hand on a locked screen have sat in their ring meanwhile.
+  gpio.flushTouchEvents();
 }
 
 void MappedInputManager::injectRawPress(const uint8_t rawButtonIndex, const bool longPress, const uint32_t atMs) const {
@@ -309,7 +310,7 @@ bool MappedInputManager::peekScreenTapIn(const touchtransform::Orientation orien
 }
 
 bool MappedInputManager::wasScreenTouchPressed(int& x, int& y) const {
-  if (!touchEventsEnabled_) return false;
+  if (!touchEventsEnabled()) return false;
   float nx = 0.0f;
   float ny = 0.0f;
   if (!gpio.wasTouchDown(nx, ny)) return false;
@@ -391,13 +392,13 @@ MappedInputManager::MultiTouch MappedInputManager::popMultiTouch(int& x, int& y)
   return MultiTouch::None;
 }
 
-bool MappedInputManager::decodeSwipe(const touchtransform::Orientation orientation, int& sx, int& sy, int& ex,
-                                     int& ey) const {
+bool MappedInputManager::decodeSwipe(const touchtransform::Orientation orientation, int& sx, int& sy, int& ex, int& ey,
+                                     const TouchGate::Reach least) const {
   float nxs = 0.0f;
   float nys = 0.0f;
   float nxe = 0.0f;
   float nye = 0.0f;
-  if (!rawSwipeEndpoints(nxs, nys, nxe, nye)) return false;
+  if (!rawSwipeEndpoints(nxs, nys, nxe, nye, least)) return false;
   const auto rendererOrientation = static_cast<GfxRenderer::Orientation>(orientation);
   renderer.tapToLogical(rendererOrientation, nxs, nys, sx, sy);
   renderer.tapToLogical(rendererOrientation, nxe, nye, ex, ey);
@@ -439,7 +440,7 @@ MappedInputManager::SwipeDir MappedInputManager::wasSwipeIn(const touchtransform
 
 // Edge classification (which swipe counts as an edge gesture) lives in the SDK;
 // only the MEANING of each edge — back, menu, home — is decided here.
-bool MappedInputManager::wasEdgeSwipe(const freeink::ui::ScreenEdge edge) const {
+bool MappedInputManager::wasEdgeSwipe(const freeink::ui::ScreenEdge edge, const TouchGate::Reach least) const {
   int sx = 0;
   int sy = 0;
   int ex = 0;
@@ -451,7 +452,7 @@ bool MappedInputManager::wasEdgeSwipe(const freeink::ui::ScreenEdge edge) const 
   // mid-pass for the hint strips. Same reasoning as GestureEventManager and as
   // setOrientationProvider (issue #87).
   const auto orientation = renderer.getHeldOrientation();
-  if (!decodeSwipe(static_cast<touchtransform::Orientation>(orientation), sx, sy, ex, ey)) return false;
+  if (!decodeSwipe(static_cast<touchtransform::Orientation>(orientation), sx, sy, ex, ey, least)) return false;
   return fui::edgeSwipe(edge, sx, sy, ex, ey, renderer.getScreenWidth(orientation),
                         renderer.getScreenHeight(orientation));
 }
@@ -486,8 +487,10 @@ bool MappedInputManager::wasMenuGesture() const {
 
 // The reading-light panel: the top edge pulled down, and only where there is a light
 // to show. On an unlit board the top edge stays the reader menu, so this must report
-// nothing rather than compete with it.
-bool MappedInputManager::wasLightPanelGesture() const { return Frontlight.present() && wasTopEdgeDownSwipe(); }
+// nothing rather than compete with it. The one gesture Touch Lock lets through.
+bool MappedInputManager::wasLightPanelGesture() const {
+  return Frontlight.present() && wasEdgeSwipe(fui::ScreenEdge::Top, TouchGate::Reach::LightDrawerPull);
+}
 
 bool MappedInputManager::wasHomeGesture() const {
   return gpio.hasHomeKey() ? gpio.wasHomeKeyTapped() : wasBottomEdgeUpSwipe();

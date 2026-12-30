@@ -1663,33 +1663,6 @@ void GfxRenderer::fillRect(const int x, const int y, const int width, const int 
   }
 }
 
-// NOTE: Those are in critical path, and need to be templated to avoid runtime checks for every pixel.
-// Any branching must be done outside the loops to avoid performance degradation.
-template <>
-void GfxRenderer::drawPixelDither<Color::Clear>(const int x, const int y) const {
-  // Do nothing
-}
-
-template <>
-void GfxRenderer::drawPixelDither<Color::Black>(const int x, const int y) const {
-  drawPixel(x, y, true);
-}
-
-template <>
-void GfxRenderer::drawPixelDither<Color::White>(const int x, const int y) const {
-  drawPixel(x, y, false);
-}
-
-template <>
-void GfxRenderer::drawPixelDither<Color::LightGray>(const int x, const int y) const {
-  drawPixel(x, y, x % 2 == 0 && y % 2 == 0);
-}
-
-template <>
-void GfxRenderer::drawPixelDither<Color::DarkGray>(const int x, const int y) const {
-  drawPixel(x, y, (x + y) % 2 == 0);  // TODO: maybe find a better pattern?
-}
-
 void GfxRenderer::fillRectDither(const int x, const int y, const int width, const int height, Color color,
                                  const bool keepInk) const {
   if (color == Color::Clear) {
@@ -2798,6 +2771,14 @@ void GfxRenderer::invertScreen() const {
   for (uint32_t i = words * 4; i < frameBufferSize; i++) frameBuffer[i] = ~frameBuffer[i];
 }
 
+void GfxRenderer::invertRect(const int x, const int y, const int width, const int height) const {
+  const int right = std::min(x + width, getScreenWidth());
+  const int bottom = std::min(y + height, getScreenHeight());
+  for (int py = std::max(y, 0); py < bottom; py++) {
+    for (int px = std::max(x, 0); px < right; px++) drawPixel(px, py, !getPixel(px, py));
+  }
+}
+
 void GfxRenderer::displayWindow(int logX, int logY, int logW, int logH, bool turnOffScreen) const {
   if (beforePushHook_) beforePushHook_();
   // Translate logical rectangle to physical panel coordinates using the same
@@ -3701,12 +3682,6 @@ void GfxRenderer::endGrayscalePlanesOverFrame(GrayOverFrame& pass) const {
 }
 
 void GfxRenderer::syncRedRamFromFrameBuffer() const { display.syncRedRamFromFrameBuffer(); }
-
-void GfxRenderer::cleanupGrayscaleWithFrameBuffer() const {
-  if (frameBuffer) {
-    display.cleanupGrayscaleBuffers(frameBuffer);
-  }
-}
 
 PanelCorners::Radii GfxRenderer::getPanelCorners() const {
   static_assert(Portrait == 0 && LandscapeClockwise == 1 && PortraitInverted == 2 && LandscapeCounterClockwise == 3,

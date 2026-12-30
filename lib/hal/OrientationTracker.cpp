@@ -29,6 +29,8 @@ bool OrientationTracker::update(const int32_t axMg, const int32_t ayMg, const ui
   }
   if (now == kNone || now == settled_ || nowMs - candidateSinceMs_ < kDwellMs) return false;
   settled_ = now;
+  if (now == leftByHand_) return false;
+  leftByHand_ = kNone;
   return true;
 }
 
@@ -36,4 +38,18 @@ void OrientationTracker::reset() {
   candidate_ = kNone;
   candidateSinceMs_ = 0;
   settled_ = kNone;
+}
+
+void OrientationTracker::restart() {
+  reset();
+  leftByHand_ = kNone;
+}
+
+void OrientationTracker::turnedByHand(const uint8_t pageBefore) {
+  if (settled_ != kNone) {
+    leftByHand_ = settled_;
+  } else if (leftByHand_ == kNone) {
+    // The first of several turns in a row says how the page was before them.
+    leftByHand_ = pageBefore;
+  }
 }

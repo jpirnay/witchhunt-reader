@@ -1,8 +1,6 @@
 #include "ButtonNavigator.h"
 
 #include "ButtonEventManager.h"
-#include "activities/Activity.h"
-#include "activities/ActivityManager.h"
 
 const MappedInputManager* ButtonNavigator::mappedInput = nullptr;
 
@@ -25,10 +23,6 @@ void ButtonNavigator::onNextPress(Callback callback) { onPress(getNextButtons(),
 
 void ButtonNavigator::onPreviousPress(Callback callback) { onPress(getPreviousButtons(), callback); }
 
-void ButtonNavigator::onNextRelease(Callback callback) { onRelease(getNextButtons(), callback); }
-
-void ButtonNavigator::onPreviousRelease(Callback callback) { onRelease(getPreviousButtons(), callback); }
-
 void ButtonNavigator::onNextContinuous(Callback callback) { onContinuous(getNextButtons(), callback); }
 
 void ButtonNavigator::onPreviousContinuous(Callback callback) { onContinuous(getPreviousButtons(), callback); }
@@ -40,43 +34,6 @@ void ButtonNavigator::onPress(const Buttons& buttons, Callback callback) {
 
   if (wasPressed) {
     callback();
-  }
-}
-
-void ButtonNavigator::onRelease(const Buttons& buttons, Callback callback) {
-  // The double-click FSM in ButtonEventManager delays Short events by DOUBLE_WINDOW_MS
-  // (300ms) when a double-press action is configured for that button, so the configured
-  // Short and Double actions can be disambiguated. In a reader activity that gating must
-  // suppress release-based navigation during the wait, otherwise Left/Right would both
-  // turn the page AND fire the configured short action.
-  //
-  // In non-reader UIs (settings, file browser, etc.), only navigation reacts to release —
-  // the configured per-button actions are not dispatched there (see
-  // ActivityManager::dispatchButtonAction, which is reader-only). Gating on isShortPending
-  // there just makes Left/Right navigation feel sluggish (300ms lag) compared to Up/Down
-  // (which have no FSM at all). So skip the gate outside reader activities.
-  //
-  // "In a reader" means the reader is ON TOP, the test currentTakesButtonAction() starts from -- not
-  // isReaderActivity(), which also answers true for a list opened from the reader. There the gate
-  // is worse than sluggish: the release edge lives for one tick, so a release it holds back is
-  // lost, not delayed. With the default double actions on Left/Right, the reader menu dropped
-  // every front-button step except the second of a quick pair (the pair's release is a Double,
-  // with nothing pending).
-  const bool inReader = activityManager.currentIsReaderActivity();
-  const bool wasReleased =
-      std::any_of(buttons.begin(), buttons.end(), [inReader](const MappedInputManager::Button button) {
-        if (mappedInput == nullptr || !mappedInput->wasReleased(button)) {
-          return false;
-        }
-        return !(inReader && globalButtonEvents().isShortPending(button));
-      });
-
-  if (wasReleased) {
-    if (lastContinuousNavTime == 0) {
-      callback();
-    }
-
-    lastContinuousNavTime = 0;
   }
 }
 

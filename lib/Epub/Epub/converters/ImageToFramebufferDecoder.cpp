@@ -16,13 +16,6 @@ bool ImageToFramebufferDecoder::validateImageDimensions(int width, int height, c
   return true;
 }
 
-void ImageToFramebufferDecoder::warnUnsupportedFeature(const std::string& feature, const std::string& imagePath) {
-  LOG_ERR("IMG", "Warning: Unsupported feature '%s' in image '%s'. Image may not display correctly.", feature.c_str(),
-          imagePath.c_str());
-  (void)feature;
-  (void)imagePath;
-}
-
 bool ImageToFramebufferDecoder::framedGap(GfxRenderer& renderer, const RenderConfig& config) {
   if (HalDisplay::kMayLendGray8Canvas && config.gray8) return false;
   const int w = config.maxWidth;

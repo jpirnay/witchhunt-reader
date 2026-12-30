@@ -26,13 +26,6 @@ uint32_t SdCardFontFamilyInfo::filesKey() const {
   return key;
 }
 
-bool SdCardFontFamilyInfo::hasSize(uint8_t size) const {
-  for (const auto& f : files) {
-    if (f.pointSize == size) return true;
-  }
-  return false;
-}
-
 std::vector<uint8_t> SdCardFontFamilyInfo::availableSizes() const {
   std::vector<uint8_t> sizes;
   if (ttf()) return sizes;  // drawn at any size, from one file per style

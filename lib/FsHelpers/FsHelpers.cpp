@@ -178,14 +178,6 @@ bool hasTextBookExtension(std::string_view fileName) {
 
 bool hasCssExtension(std::string_view fileName) { return checkFileExtension(fileName, ".css"); }
 
-std::string extractFolderPath(const std::string& filePath) {
-  const auto lastSlash = filePath.find_last_of('/');
-  if (lastSlash == std::string::npos || lastSlash == 0) {
-    return "/";
-  }
-  return filePath.substr(0, lastSlash);
-}
-
 std::string pathInFolder(const std::string& folder, const std::string& filePath) {
   std::string path = folder;
   if (path.empty() || path.back() != '/') path += '/';

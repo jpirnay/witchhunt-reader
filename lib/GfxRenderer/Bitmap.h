@@ -84,8 +84,6 @@ enum class BitmapLevels : uint8_t { Gray4, Monochrome };
 
 class Bitmap {
  public:
-  static const char* errorToString(BmpReaderError err);
-
   // `eqBlendNum` reaches adaptive_tone::derivePoints for Equalize analysis; leave
   // it defaulted unless the image is bound for a panel that resolves more than the
   // dual-plane four levels. See EQ_BLEND_NUM_DEEP.

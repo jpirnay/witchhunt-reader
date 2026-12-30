@@ -150,8 +150,6 @@ bool attach(uint8_t* block, const size_t size) {
   return true;
 }
 
-void stopCapture() { capturing.store(false); }
-
 bool detach() {
   if (poolBase.load() == nullptr) return true;
   capturing.store(false);
