@@ -69,9 +69,13 @@ step fails with DELIVERY UNCERTAIN, and the next step uses the reopened port. On
 run stops LINK UNSYNCED.
 """
 import argparse
+import hashlib
+import hmac
 import math
 import os
 import re
+import select
+import socket
 import sys
 import time
 import zlib
@@ -258,9 +262,94 @@ def check_page(lines):
     return None
 
 
+NET_PORT = 8135
+# The reader's last line before it leaves Wi-Fi for the memory a chapter takes; it comes back by itself. 1: a CMD:IDLE
+# runs, and is answered then. 0: it had answered every command it took, so one without an answer is sent again.
+NET_ASIDE = re.compile(r"NET_ASIDE:([01])")
+NET_KEY_FILE = os.path.join(os.path.expanduser("~"), ".config", "witch-reader", "net-test.key")
+
+
+class NetPort:
+    """The network test port (docs/serial-test-api.md, "Over the network") with the few methods of pyserial's port that
+    Device uses. A connection that ends raises OSError, as a USB port that goes away does."""
+
+    def __init__(self, address, key, timeout=0.2):
+        host, _, number = address.partition(":")
+        self.sock = socket.create_connection((host, int(number or NET_PORT)), timeout=5)
+        self.buf = b""
+        self.is_open = True
+        self.rts = self.dtr = False  # Device.close() lowers them; there are no such lines here
+        try:
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            hello = self._line().split()
+            if len(hello) != 2 or hello[0] != "NET_HELLO:1":
+                sys.exit(f"{address} is not a reader's network test port: it said {' '.join(hello)!r}")
+            answer = hmac.new(key, hello[1].encode(), hashlib.sha256).hexdigest()
+            self.sock.sendall(f"AUTH:{answer}\n".encode())
+            verdict = self._line()
+        except OSError:
+            self.close()
+            raise
+        if verdict != "AUTH_OK":
+            sys.exit(f"{address} refused the key ({verdict})")
+        self.sock.settimeout(timeout)
+
+    def _line(self):
+        """One line of the login; nothing behind it is read ahead."""
+        line = b""
+        while not line.endswith(b"\n"):
+            byte = self.sock.recv(1)
+            if not byte:
+                raise OSError("the reader closed the connection")
+            line += byte
+        return line.decode("ascii", errors="replace").strip()
+
+    def _fill(self, wait):
+        """False once the connection has ended and there are bytes from before that: those come first."""
+        if not select.select([self.sock], [], [], wait)[0]:
+            return True
+        try:
+            data = self.sock.recv(65536)
+        except OSError:
+            if self.buf:
+                return False
+            raise
+        if not data and self.buf:
+            return False
+        if not data:
+            raise OSError("the reader closed the connection")
+        self.buf += data
+        return True
+
+    @property
+    def in_waiting(self):
+        if not self.buf:
+            self._fill(0)
+        return len(self.buf)
+
+    def read(self, size):
+        """Up to `size` bytes: all of them, or what has come within the timeout."""
+        deadline = time.monotonic() + self.sock.gettimeout()
+        while len(self.buf) < size and (left := deadline - time.monotonic()) > 0 and self._fill(left):
+            pass
+        data, self.buf = self.buf[:size], self.buf[size:]
+        return data
+
+    def write(self, data):
+        self.sock.sendall(data)
+
+    def reset_input_buffer(self):
+        self.buf = b""
+
+    def close(self):
+        self.is_open = False
+        self.sock.close()
+
+
 class Device:
-    def __init__(self, port, log_path=None):
+    def __init__(self, port, log_path=None, net_key=None):
         self.port = port
+        self.net_key = net_key  # for a port of the form tcp:<address>[:<port>]
         self.log = open(log_path, "a", encoding="utf-8", errors="replace") if log_path else None
         self.t0 = time.monotonic()
         self.buf = b""
@@ -273,6 +362,7 @@ class Device:
         self.glued = None
         self.reopens = 0  # times the port was opened again
         self.reopens_at_send = 0  # self.reopens when the command was sent last
+        self.aside = False  # the reader has said that it leaves Wi-Fi for a while, and the connection still stands
         self.boot = None  # the device's boot= number, once it has told; "" for firmware that has none
         self.restart_ok = False  # a restart is expected: the next new boot number is taken as it comes
         self.restart_line = None  # the first crash or boot ROM line since the device first answered
@@ -282,6 +372,7 @@ class Device:
         """`line` came from the device. A crash or boot line counts once the device has answered: before that it may
         be left over from a boot that nobody read the port in."""
         self.note(line)
+        self.aside = self.aside or NET_ASIDE.fullmatch(line) is not None
         if self.boot is not None and not self.restart_ok and self.restart_line is None and RESTART_LINE.match(line):
             self.restart_line = line
 
@@ -319,6 +410,8 @@ class Device:
         for _ in range(60):
             s = None
             try:
+                if self.port.startswith("tcp:"):
+                    return NetPort(self.port[4:], self.net_key)
                 s = serial.Serial(self.port, 115200, timeout=0.2)
                 s.write(b"\r\n")  # C3 USB-CDC output waits until the host has written something
                 return s
@@ -352,6 +445,7 @@ class Device:
         time.sleep(REOPEN_PAUSE)
         self.ser = self._open()
         self.reopens += 1
+        self.aside = False
         self.buf = b""
         try:
             self.ser.reset_input_buffer()
@@ -395,6 +489,8 @@ class Device:
                 line, self.buf = self.buf[:nl], self.buf[nl + 1:]
                 text = line.decode("utf-8", errors="replace").rstrip("\r")
                 self.saw(text)
+                if self.aside:
+                    self._follow_aside()
                 return text
             self.buf += self._read_some()
         return None
@@ -469,9 +565,25 @@ class Device:
             waiting = 0
         if waiting:
             self.buf += self._read(waiting)
+        self._saw_lines()
+        if self.aside:
+            self._follow_aside()
+
+    def _saw_lines(self):
         while (nl := self.buf.find(b"\n")) >= 0:
             line, self.buf = self.buf[:nl], self.buf[nl + 1:]
             self.saw(line.decode("utf-8", errors="replace").rstrip("\r"))
+
+    def _follow_aside(self):
+        """The reader leaves Wi-Fi for a while: takes in its last log lines, and connects again once it is back. Its end
+        of the connection may get lost with the radio, so that is waited for only briefly."""
+        opened = self.reopens
+        until = time.monotonic() + 1
+        while self.reopens == opened and time.monotonic() < until:
+            self.buf += self._read_some()
+            self._saw_lines()
+        if self.reopens == opened:
+            self._reopen()
 
     def send(self, text):
         self.drain()
@@ -492,7 +604,15 @@ class Device:
         self.send(text)
         wait = reply_timeout(text)
         deadline = time.monotonic() + wait
-        while (line := self.read_line(deadline, since=self.reopens_at_send)) is not None:
+        since = self.reopens_at_send
+        while (line := self.read_line(deadline, since=since)) is not None:
+            if line == "NET_ASIDE:1" and command_name(text) == "IDLE":
+                since = None
+            elif NET_ASIDE.fullmatch(line):
+                self.send(text)
+                since = self.reopens_at_send
+                deadline = time.monotonic() + wait
+                continue
             if not self.is_reply(line):
                 self.skip(line)  # a log line, or a reply glued to one
                 self.check_restart_line()  # the reply will not come
@@ -923,7 +1043,10 @@ def run_step(device, step, rotate, state):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", default="/dev/ttyACM0")
+    ap.add_argument("--port", default="/dev/ttyACM0",
+                    help="the reader's serial port, or tcp:<address> for the network test port")
+    ap.add_argument("--key", default=NET_KEY_FILE,
+                    help="the file with the network test port's key (default: %(default)s)")
     ap.add_argument("--log", default=None, help="append the device's output here, timestamped")
     ap.add_argument("--rotate", type=int, default=None,
                     help="rotate screenshots by this many degrees (default: upright, by STATE's orientation; "
@@ -950,7 +1073,14 @@ def main():
     if bad:
         sys.exit("nothing was sent")
 
-    device = Device(args.port, native_path(args.log) if args.log else None)
+    net_key = None
+    if args.port.startswith("tcp:"):
+        try:
+            with open(native_path(args.key), encoding="ascii") as f:
+                net_key = f.readline().strip().encode()
+        except OSError as e:
+            sys.exit(f"no key for the network test port: {e}")
+    device = Device(args.port, native_path(args.log) if args.log else None, net_key)
     device.read_pause = args.read_pause
     try:
         ok = run(device, steps, args.rotate, args.keep_going, watch_boot=True)

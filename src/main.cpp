@@ -76,6 +76,7 @@
 #include "SdCardFontSystem.h"
 #include "SerialBuffers.h"
 #include "SerialTestApi.h"
+#include "SerialTestWire.h"
 #include "SilentRestart.h"
 #include "TouchGate.h"
 #include "UiFontScale.h"
@@ -437,6 +438,8 @@ void silentRestartToUsbDrive() {
 
 bool heapRecoveryRestartAvailable() {
   if (deepSleepInProgress) return false;  // sleeping supersedes the heap-defrag reboot
+  // The buffer is kept away for the network test port's sake, and would be after a restart too.
+  if (display.secondaryStaysReleased()) return false;
   if (heapRecoveryRestartLatch == HEAP_RECOVERY_RESTART_LATCH_MAGIC) {
     LOG_ERR("MAIN", "Heap-recovery restart suppressed by safety latch");
     return false;
@@ -2579,6 +2582,7 @@ void setup() {
   BootDiag::logSummary();
   logStartupMemory("setup_complete");
   wifi_session::recordBootBaseline();
+  NetworkTestPort::begin(renderer);
 }
 
 // The first screen setup() routed to is on the panel: an update on trial has shown that it runs.
@@ -2803,7 +2807,13 @@ void loop() {
   bool serialCommandRan = false;
   if (serialLineComplete) {
     SerialBuffers::arm();
+    SerialTestApi::wire::use(/*network=*/false);
     serialCommandRan = SerialTestApi::handleLine(serialLine.take());
+  }
+  // The same commands from the network, one line per pass here too.
+  if (std::string line; NetworkTestPort::service(!serialLineComplete && SerialTestApi::readyForCommand(), line)) {
+    SerialTestApi::wire::use(/*network=*/true);
+    serialCommandRan = SerialTestApi::handleLine(line);
   }
 
   // Before the POWER+DOWN block below, which returns while the combo is held.
@@ -2838,7 +2848,7 @@ void loop() {
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
     sleepTimerStart = lastActivityTime;
     activityManager.noteUserActivity(lastActivityTime);
-  } else if (activityManager.keepAwake()) {
+  } else if (activityManager.keepAwake() || NetworkTestPort::connected() || NetworkTestPort::aside()) {
     // Hold off the sleep timeout only. lastActivityTime also drives the idle governor below, so
     // stamping it here would pin the CPU at full speed for as long as the activity stays awake.
     sleepTimerStart = millis();
@@ -3242,10 +3252,12 @@ void loop() {
     case SerialTestApi::PowerRequest::Sleep:
       // The reply is already out; deep sleep ends the USB link, and only a button wakes the device.
       logSerial.flush();
+      NetworkTestPort::finish();
       enterDeepSleep(/*fromTimeout=*/false, BootDiag::SleepTrigger::SerialCommand);
       return;
     case SerialTestApi::PowerRequest::Reboot:
       logSerial.flush();
+      NetworkTestPort::finish();
       silentRestart();
       return;
     case SerialTestApi::PowerRequest::SleepScreen: {
