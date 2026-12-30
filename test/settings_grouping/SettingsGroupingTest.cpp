@@ -209,6 +209,55 @@ TEST(SettingsGrouping, ExtractedSubmenuRowsRemainFlatWhenPreparedAgain) {
   EXPECT_EQ(items[1].nameId, StrId::STR_GEST_SWIPE_RIGHT);
 }
 
+// The rows are grouped in the list they are in: a second list beside it was a block the X3's heap did not have, and a
+// restart, when Settings was opened with 24 KB free. A list with room for its headings keeps its block.
+TEST(SettingsGrouping, TheRowsStayInTheirOwnBlock) {
+  std::vector<SettingInfo> tab;
+  tab.reserve(8);
+  tab.push_back(row(StrId::STR_GEST_SWIPE_LEFT, StrId::STR_NONE_OPT, kGroupA));
+  tab.push_back(row(StrId::STR_GEST_TAP_LEFT, kSubmenu, kGroupB));
+  tab.push_back(row(StrId::STR_GEST_TAP_RIGHT, kSubmenu, StrId::STR_NONE_OPT));
+  tab.push_back(row(StrId::STR_GEST_LONG_TAP_LEFT, StrId::STR_NONE_OPT, kGroupC));
+  const SettingInfo* const block = tab.data();
+  std::vector<SettingInfo::SubmenuData> submenus;
+  buildLikeTheSettingsScreen(tab, submenus);
+
+  EXPECT_EQ(tab.data(), block);
+  ASSERT_EQ(tab.size(), 6u);  // three rows, one of them the submenu's, each under a heading
+  EXPECT_EQ(tab[1].nameId, StrId::STR_GEST_SWIPE_LEFT);
+  EXPECT_EQ(tab[3].nameId, kSubmenu);
+  EXPECT_EQ(tab[5].nameId, StrId::STR_GEST_LONG_TAP_LEFT);
+  EXPECT_EQ(submenuItems(submenus, kSubmenu).capacity(), 2u) << "a submenu takes the room its rows need";
+}
+
+// Without that room it grows to the size it needs, not to twice its own.
+TEST(SettingsGrouping, AListWithoutRoomForItsHeadingsGrowsByThem) {
+  std::vector<SettingInfo> tab;
+  tab.reserve(3);
+  tab.push_back(row(StrId::STR_GEST_SWIPE_LEFT, StrId::STR_NONE_OPT, kGroupA));
+  tab.push_back(row(StrId::STR_GEST_SWIPE_RIGHT, StrId::STR_NONE_OPT, kGroupA));
+  tab.push_back(row(StrId::STR_GEST_TAP_LEFT, StrId::STR_NONE_OPT, kGroupB));
+  SettingInfo::insertSubcategorySeparators(tab);
+  EXPECT_EQ(tab.size(), 5u);
+  EXPECT_EQ(tab.capacity(), 5u);
+}
+
+// Rows of a submenu that already has some, from another list: each list's own rows decide about its heading.
+TEST(SettingsGrouping, ASubmenuCanTakeRowsFromTwoLists) {
+  std::vector<SettingInfo::SubmenuData> submenus;
+  std::vector<SettingInfo> first{row(StrId::STR_GEST_SWIPE_LEFT, kSubmenu, kGroupA),
+                                 row(StrId::STR_GEST_TAP_LEFT, kSubmenu, kGroupB)};
+  buildLikeTheSettingsScreen(first, submenus);
+  std::vector<SettingInfo> second{row(StrId::STR_GEST_LONG_TAP_LEFT, kSubmenu, kGroupC)};
+  buildLikeTheSettingsScreen(second, submenus);
+
+  ASSERT_EQ(first.size(), 1u);
+  ASSERT_EQ(second.size(), 2u);
+  EXPECT_EQ(second[0].nameId, kGroupC);
+  ASSERT_EQ(submenus.size(), 1u);
+  EXPECT_EQ(submenus[0].items.size(), 5u);  // two headings with a row each, and the second list's row
+}
+
 // The Vertical Text setting is stored by number and handed to FlowContext::requestFor as a VerticalText: a reordering
 // of either enum would silently turn Automatic into On.
 TEST(VerticalTextSetting, IsStoredInVerticalTextsOrder) {

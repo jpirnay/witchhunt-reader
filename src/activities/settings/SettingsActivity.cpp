@@ -22,63 +22,57 @@
 namespace fui = freeink::ui;
 
 bool SettingsActivity::isRowSelectable(const int index) const {
-  return index >= 0 && index < settingsCount && !(*currentSettings)[index].isSeparator;
+  return index >= 0 && index < listCount() && !rows[index].isSeparator;
 }
 
 bool SettingsActivity::releaseBuriedState() {
-  // The four tabs' rows, the submenus and the visible window's labels: ~80 SettingInfo rows with
-  // their label vectors, in many small blocks across the heap. onEnter() builds them all again.
-  std::vector<SettingInfo>().swap(displaySettings);
-  std::vector<SettingInfo>().swap(readerSettings);
-  std::vector<SettingInfo>().swap(controlsSettings);
-  std::vector<SettingInfo>().swap(systemSettings);
+  // The tab's rows, its submenus and the visible window's labels, in many small blocks across the heap. onEnter()
+  // builds them all again.
+  std::vector<SettingInfo>().swap(rows);
   std::vector<SettingInfo::SubmenuData>().swap(submenuData);
   for (std::string& label : windowLabels) std::string().swap(label);
   for (std::string& value : windowValues) std::string().swap(value);
-  currentSettings = nullptr;
-  settingsCount = 0;
   windowCount = 0;
   return true;
 }
 
 void SettingsActivity::onEnter() {
-  buildRows();
+  rows.reserve(ROWS_AHEAD);
 
   resetUi();
   // Opens on the Display tab with the bar focused; TabbedUiListActivity::onEnter() wires the row
   // and tab actions, points the screen at buildScreen(), and puts focus on the bar.
-  enterCategory(0);
+  prepareTab(0);
+  buildRows(0);
   TabbedUiListActivity::onEnter();
   // Another tab when asked for one (the serial CMD:ACT:SETTINGS:<tab>), the way a tap on it goes.
   if (initialTab > 0) selectTab(initialTab);
+}
+
+void SettingsActivity::prepareTab(int /*slot*/) {
+  // The font rows show the card's families. Their names are read here, on the loop task, not by the render that first
+  // draws one of them.
+  sdFontSystem.registry().nameCount();
 }
 
 void SettingsActivity::rebuildRowsIfShownChanged() {
   bool changed = false;
   for (size_t i = 0; i < shownAnswerCount; ++i) changed |= shownAnswers[i].fn() != shownAnswers[i].shown;
   if (!changed) return;
+  prepareTab(selectedTab());
   // The rows that come and go follow the one that decides them, so the selected row keeps its index. Under the lock:
   // the render task draws from the rows this replaces.
   RenderLock lock(*this);
-  buildRows();
-  enterCategory(selectedTab());
+  buildRows(selectedTab());
 }
 
-void SettingsActivity::buildRows() {
+void SettingsActivity::buildRows(const int tab) {
+  const StrId category = categoryNames[tab];
   shownAnswerCount = 0;
-  // Build per-category vectors from the shared settings list.
-  // addTo tracks the last subcategory per vector and automatically inserts a separator
-  // row whenever a setting carries a new subcategory label.
-  displaySettings.clear();
-  readerSettings.clear();
-  controlsSettings.clear();
-  systemSettings.clear();
-  submenuData.clear();
-  displaySettings.reserve(20);
-  readerSettings.reserve(30);
-  controlsSettings.reserve(8);
-  systemSettings.reserve(20);
-  submenuData.reserve(4);
+  // Emptied before the new rows come: the vector keeps its block, and what the rows before held is free for these.
+  rows.clear();
+  std::vector<SettingInfo::SubmenuData>().swap(submenuData);
+  listTapActivation.reset();
 
   // Rows go in plain; the subcategory separators are inserted at the END, once prepareSubmenus
   // has moved whatever it is going to move into submenus.
@@ -89,12 +83,18 @@ void SettingsActivity::buildRows() {
   // four headings stayed behind with nothing underneath them. Separators describe a list, so
   // they can only be computed once the list has stopped changing -- which is the order
   // MenuListActivity has always used.
-  auto addTo = [](std::vector<SettingInfo>& vec, const SettingInfo& s) { vec.push_back(s); };
-  auto addToMoved = [](std::vector<SettingInfo>& vec, SettingInfo s) { vec.push_back(std::move(s)); };
+  const auto add = [this](SettingInfo row) { rows.push_back(std::move(row)); };
 
-  // The font rows show the card's families. Their names are read here, on the loop task, not by the render that first
-  // draws one of them.
-  sdFontSystem.registry().nameCount();
+  if (category == StrId::STR_CAT_CONTROLS) {
+    add(SettingInfo::Separator(StrId::STR_MENU_BTN_PHYSICAL));
+    add(SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
+    // The Bluetooth Remote screen, beside the buttons it adds to.
+    if constexpr (HalCapabilities::hasBleRadio()) {
+      add(std::move(SettingInfo::Action(StrId::STR_BLE_REMOTE, SettingAction::BleRemote).withDisplayGetter([](void*) {
+        return std::string(SETTINGS.bleRemote ? tr(STR_STATE_ON) : tr(STR_STATE_OFF));
+      })));
+    }
+  }
 
   bool sawReaderFontSection = false;
   bool insertedFontDownload = false;
@@ -104,14 +104,14 @@ void SettingsActivity::buildRows() {
   std::vector<SettingInfo> readingStatsRows;
 
   auto insertFontDownloadBelowFontSection = [&]() {
-    auto fontDownload = SettingInfo::Action(StrId::STR_FONT_MANAGER, SettingAction::DownloadFonts);
-    fontDownload.withSubcategory(StrId::STR_MENU_READER_FONT);
-    addToMoved(readerSettings, std::move(fontDownload));
+    add(std::move(SettingInfo::Action(StrId::STR_FONT_MANAGER, SettingAction::DownloadFonts)
+                      .withSubcategory(StrId::STR_MENU_READER_FONT)));
     insertedFontDownload = true;
   };
 
-  forEachSetting([&](const SettingInfo& setting) {
-    if (setting.category == StrId::STR_NONE_OPT) return;
+  // Web-only categories (KOReader Sync, OPDS Browser) are no tab's, so the device UI leaves them out.
+  forEachSetting([&](SettingInfo& setting) {
+    if (setting.category != category) return;
     if (setting.shownWhen) {
       const bool shown = setting.shownWhen();
       bool known = false;
@@ -119,41 +119,30 @@ void SettingsActivity::buildRows() {
       if (!known && shownAnswerCount < MAX_SHOWN_ANSWERS) shownAnswers[shownAnswerCount++] = {setting.shownWhen, shown};
       if (!shown) return;
     }
-    if (setting.category == StrId::STR_CAT_SYSTEM &&
+    if (category == StrId::STR_CAT_SYSTEM &&
         (setting.nameId == StrId::STR_USE_CLOCK || setting.nameId == StrId::STR_CLOCK_FORMAT ||
          setting.nameId == StrId::STR_TIMEZONE)) {
       return;
     }
-    // On the Bluetooth Remote screen, which the row added below opens.
+    // On the Bluetooth Remote screen, which the row added above opens.
     if (setting.nameId == StrId::STR_BLE_REMOTE || setting.nameId == StrId::STR_BLE_SWAP_KEYS) return;
     if (setting.nameId == StrId::STR_INCLUDE_BETA_UPDATES) {
-      includeBetaUpdatesSetting = setting;
+      includeBetaUpdatesSetting = std::move(setting);
       sawIncludeBetaUpdates = true;
       return;
     }
     if (setting.nameId == StrId::STR_MIN_SESSION_TIME || setting.nameId == StrId::STR_IDLE_TIME_THRESHOLD) {
-      readingStatsRows.push_back(setting);
+      readingStatsRows.push_back(std::move(setting));
       return;
     }
-    const bool isReaderFontEntry =
-        setting.category == StrId::STR_CAT_READER && setting.submenu == StrId::STR_MENU_READER_FONT;
+    const bool isReaderFontEntry = category == StrId::STR_CAT_READER && setting.submenu == StrId::STR_MENU_READER_FONT;
 
     if (!insertedFontDownload && sawReaderFontSection && !isReaderFontEntry) {
       insertFontDownloadBelowFontSection();
     }
 
-    if (setting.category == StrId::STR_CAT_DISPLAY) {
-      addTo(displaySettings, setting);
-    } else if (setting.category == StrId::STR_CAT_READER) {
-      addTo(readerSettings, setting);
-    } else if (setting.category == StrId::STR_CAT_CONTROLS) {
-      addTo(controlsSettings, setting);
-    } else if (setting.category == StrId::STR_CAT_SYSTEM) {
-      addTo(systemSettings, setting);
-    }
+    add(std::move(setting));
     if (isReaderFontEntry) sawReaderFontSection = true;
-
-    // Web-only categories (KOReader Sync, OPDS Browser) are skipped for device UI
   });
 
   if (!insertedFontDownload && sawReaderFontSection) {
@@ -161,107 +150,74 @@ void SettingsActivity::buildRows() {
   }
 
   // Device-only ACTION items — subcategory drives separator insertion automatically.
-  // The Bluetooth Remote screen, beside the buttons it adds to.
-  if constexpr (HalCapabilities::hasBleRadio()) {
-    controlsSettings.insert(
-        controlsSettings.begin(),
-        std::move(SettingInfo::Action(StrId::STR_BLE_REMOTE, SettingAction::BleRemote).withDisplayGetter([](void*) {
-          return std::string(SETTINGS.bleRemote ? tr(STR_STATE_ON) : tr(STR_STATE_OFF));
-        })));
-  }
-  controlsSettings.insert(controlsSettings.begin(),
-                          SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
-  controlsSettings.insert(controlsSettings.begin(), SettingInfo::Separator(StrId::STR_MENU_BTN_PHYSICAL));
-
-  // Button Actions overview lives at the end of the Button Actions section (same subcategory as
-  // the per-button submenus, so no new separator is inserted).
-  addToMoved(controlsSettings,
-             std::move(SettingInfo::Action(StrId::STR_BTN_ACTIONS_OVERVIEW, SettingAction::ButtonActionsOverview)
-                           .withSubcategory(StrId::STR_MENU_BTN_ACTIONS)));
+  if (category == StrId::STR_CAT_CONTROLS) {
+    // Button Actions overview lives at the end of the Button Actions section (same subcategory as
+    // the per-button submenus, so no new separator is inserted).
+    add(std::move(SettingInfo::Action(StrId::STR_BTN_ACTIONS_OVERVIEW, SettingAction::ButtonActionsOverview)
+                      .withSubcategory(StrId::STR_MENU_BTN_ACTIONS)));
 
 #if CP_TOUCH_UI
-  // The same thing for touch: where the zones are and what each currently does. Sits beside
-  // the gesture rows it summarises. Inside the CP_TOUCH_UI bracket with every other touch-UI
-  // row, so a non-touch build does not construct a SettingInfo it will only delete again --
-  // the runtime requiring() below is for a multi-board binary, not a substitute for the gate.
-  addToMoved(controlsSettings,
-             std::move(SettingInfo::Action(StrId::STR_GEST_ACTIONS_OVERVIEW, SettingAction::GestureActionsOverview)
-                           .withSubcategory(StrId::STR_MENU_GESTURE_ACTIONS)
-                           .requiring(SettingRequires::TouchPanel)));
+    // The same thing for touch: where the zones are and what each currently does. Sits beside
+    // the gesture rows it summarises. Inside the CP_TOUCH_UI bracket with every other touch-UI
+    // row, so a non-touch build does not construct a SettingInfo it will only delete again --
+    // the runtime requiring() below is for a multi-board binary, not a substitute for the gate.
+    add(std::move(SettingInfo::Action(StrId::STR_GEST_ACTIONS_OVERVIEW, SettingAction::GestureActionsOverview)
+                      .withSubcategory(StrId::STR_MENU_GESTURE_ACTIONS)
+                      .requiring(SettingRequires::TouchPanel)));
 #endif  // CP_TOUCH_UI
+  } else if (category == StrId::STR_CAT_READER) {
+    add(SettingInfo::Action(StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar));
+    add(SettingInfo::Action(StrId::STR_READING_PROFILES, SettingAction::ReadingProfiles));
+  } else if (category == StrId::STR_CAT_SYSTEM) {
+    const auto addAction = [&add](const StrId name, const SettingAction action, const StrId heading) {
+      add(std::move(SettingInfo::Action(name, action).withSubcategory(heading)));
+    };
+    const auto addUpdateRow = [&add](SettingInfo row) { add(std::move(row.withSubmenu(StrId::STR_SYSTEM_UPDATE))); };
 
-  addToMoved(readerSettings, SettingInfo::Action(StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar));
-  addToMoved(readerSettings, SettingInfo::Action(StrId::STR_READING_PROFILES, SettingAction::ReadingProfiles));
+    addAction(StrId::STR_LANGUAGE, SettingAction::Language, StrId::STR_NONE_OPT);
+    addAction(StrId::STR_KEYBOARD_LAYOUTS, SettingAction::KeyboardLayouts, StrId::STR_NONE_OPT);
+    addAction(StrId::STR_WIFI_NETWORKS, SettingAction::Network, StrId::STR_MENU_SYS_NETWORK);
+    addAction(StrId::STR_KOREADER_SYNC, SettingAction::KOReaderSync, StrId::STR_MENU_SYS_NETWORK);
+    addAction(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser, StrId::STR_MENU_SYS_NETWORK);
+    addAction(StrId::STR_CLOCK_SETTINGS, SettingAction::ClockSettings, StrId::STR_MENU_SYS_TOOLS);
+    addAction(StrId::STR_WEATHER_SETTINGS, SettingAction::Weather, StrId::STR_MENU_SYS_TOOLS);
+    // Every file on the card, images and sidecars included. Housekeeping rather than reading, so it
+    // lives here and not on Home, whose browser lists only books.
+    addAction(StrId::STR_ALL_FILES, SettingAction::AllFiles, StrId::STR_MENU_SYS_TOOLS);
+    addAction(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache, StrId::STR_MENU_SYS_SYSTEM);
+    addAction(StrId::STR_SCREEN_REPAIR, SettingAction::ScreenRepair, StrId::STR_MENU_SYS_SYSTEM);
 
-  addToMoved(systemSettings, SettingInfo::Action(StrId::STR_LANGUAGE, SettingAction::Language));
-  addToMoved(systemSettings, SettingInfo::Action(StrId::STR_KEYBOARD_LAYOUTS, SettingAction::KeyboardLayouts));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_WIFI_NETWORKS, SettingAction::Network)
-                                           .withSubcategory(StrId::STR_MENU_SYS_NETWORK)));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_KOREADER_SYNC, SettingAction::KOReaderSync)
-                                           .withSubcategory(StrId::STR_MENU_SYS_NETWORK)));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser)
-                                           .withSubcategory(StrId::STR_MENU_SYS_NETWORK)));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_CLOCK_SETTINGS, SettingAction::ClockSettings)
-                                           .withSubcategory(StrId::STR_MENU_SYS_TOOLS)));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_WEATHER_SETTINGS, SettingAction::Weather)
-                                           .withSubcategory(StrId::STR_MENU_SYS_TOOLS)));
-  // Every file on the card, images and sidecars included. Housekeeping rather than reading, so it
-  // lives here and not on Home, whose browser lists only books.
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_ALL_FILES, SettingAction::AllFiles)
-                                           .withSubcategory(StrId::STR_MENU_SYS_TOOLS)));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache)
-                                           .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_SCREEN_REPAIR, SettingAction::ScreenRepair)
-                                           .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
-
-  // A partition table with one app slot (a BOOX Picco on Onyx's stock table) has nowhere to write
-  // an update but over the running app, so the System Update submenu does not exist there.
-  const bool canSelfUpdate = ota_boot::idleAppPartition() != nullptr;
-  if (canSelfUpdate) {
-    addToMoved(systemSettings,
-               std::move(SettingInfo::Separator(StrId::STR_SYSTEM_UPDATE_TYPE1).withSubmenu(StrId::STR_SYSTEM_UPDATE)));
-    addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates)
-                                             .withSubmenu(StrId::STR_SYSTEM_UPDATE)));
-    if (sawIncludeBetaUpdates) {
-      addToMoved(systemSettings, std::move(includeBetaUpdatesSetting.withSubmenu(StrId::STR_SYSTEM_UPDATE)));
+    // A partition table with one app slot (a BOOX Picco on Onyx's stock table) has nowhere to write
+    // an update but over the running app, so the System Update submenu does not exist there.
+    const bool canSelfUpdate = ota_boot::idleAppPartition() != nullptr;
+    if (canSelfUpdate) {
+      addUpdateRow(SettingInfo::Separator(StrId::STR_SYSTEM_UPDATE_TYPE1));
+      addUpdateRow(SettingInfo::Action(StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates));
+      if (sawIncludeBetaUpdates) addUpdateRow(std::move(includeBetaUpdatesSetting));
+      addUpdateRow(SettingInfo::Separator(StrId::STR_SYSTEM_UPDATE_TYPE2));
     }
-    addToMoved(systemSettings,
-               std::move(SettingInfo::Separator(StrId::STR_SYSTEM_UPDATE_TYPE2).withSubmenu(StrId::STR_SYSTEM_UPDATE)));
-  }
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_READING_STATS, SettingAction::ReadingStats)
-                                           .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
-  for (SettingInfo& row : readingStatsRows) {
-    addToMoved(systemSettings, std::move(row.withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
-  }
-  if (canSelfUpdate) {
-    addToMoved(systemSettings,
-               std::move(SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate)
-                             .withSubmenu(StrId::STR_SYSTEM_UPDATE)));
-  }
-  // addToMoved(systemSettings,
-  //            std::move(SettingInfo::Action(StrId::STR_SWITCH_TO_USB_DRIVE, SettingAction::SwitchToUsbDrive)
-  //                          .withSubmenu(StrId::STR_SYSTEM_UPDATE)));
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_SYSTEM_INFO, SettingAction::SystemInfo)
-                                           .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
+    addAction(StrId::STR_READING_STATS, SettingAction::ReadingStats, StrId::STR_MENU_SYS_SYSTEM);
+    for (SettingInfo& row : readingStatsRows) add(std::move(row.withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
+    if (canSelfUpdate) {
+      addUpdateRow(SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate));
+    }
+    // addUpdateRow(SettingInfo::Action(StrId::STR_SWITCH_TO_USB_DRIVE, SettingAction::SwitchToUsbDrive));
+    addAction(StrId::STR_SYSTEM_INFO, SettingAction::SystemInfo, StrId::STR_MENU_SYS_SYSTEM);
 #if ENABLE_BOOT_DIAGNOSTICS_SCREEN
-  // Next to System Information, which is where anyone chasing a "the power button did
-  // nothing" report already looks.
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_BOOT_DIAGNOSTICS, SettingAction::BootDiagnostics)
-                                           .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
+    // Next to System Information, which is where anyone chasing a "the power button did
+    // nothing" report already looks.
+    addAction(StrId::STR_BOOT_DIAGNOSTICS, SettingAction::BootDiagnostics, StrId::STR_MENU_SYS_SYSTEM);
 #endif  // ENABLE_BOOT_DIAGNOSTICS_SCREEN
 #if ENABLE_FONT_SCALING_TEST
-  // A comparison screen, not a setting: it decides whether the size ladder can ship fewer real
-  // faces and scale the rest, which the coverage metrics in bench/font_main.cpp cannot settle.
-  addToMoved(systemSettings, std::move(SettingInfo::Action(StrId::STR_FONT_SCALING_TEST, SettingAction::FontScalingTest)
-                                           .withSubcategory(StrId::STR_MENU_SYS_SYSTEM)));
+    // A comparison screen, not a setting: it decides whether the size ladder can ship fewer real
+    // faces and scale the rest, which the coverage metrics in bench/font_main.cpp cannot settle.
+    addAction(StrId::STR_FONT_SCALING_TEST, SettingAction::FontScalingTest, StrId::STR_MENU_SYS_SYSTEM);
 #endif  // ENABLE_FONT_SCALING_TEST
+  }
 
-  // Each tab ends up holding exactly the rows it will show, grouped under its headings; the same
+  // The tab ends up holding exactly the rows it will show, grouped under its headings; the same
   // goes for each submenu's own rows.
-  SettingInfo::groupRows(displaySettings, submenuData);
-  SettingInfo::groupRows(readerSettings, submenuData);
-  SettingInfo::groupRows(controlsSettings, submenuData);
-  SettingInfo::groupRows(systemSettings, submenuData);
+  SettingInfo::groupRows(rows, submenuData);
 }
 
 void SettingsActivity::onExit() {
@@ -271,37 +227,18 @@ void SettingsActivity::onExit() {
 }
 
 void SettingsActivity::onTabSelected(const int slot) {
-  // Under the render lock (enterTab): the rows and their count change together, or a frame of the tab before reads past
-  // the end of the shorter list.
-  enterCategory(slot);
-}
-
-void SettingsActivity::enterCategory(const int categoryIndex) {
-  switch (categoryIndex) {
-    case 0:
-      currentSettings = &displaySettings;
-      break;
-    case 1:
-      currentSettings = &readerSettings;
-      break;
-    case 2:
-      currentSettings = &controlsSettings;
-      break;
-    case 3:
-      currentSettings = &systemSettings;
-      break;
-  }
-  settingsCount = static_cast<int>(currentSettings->size());
-  listTapActivation.reset();
+  // Under the render lock (enterTab): the tab and its rows change together, or a frame of the tab before reads past the
+  // end of the shorter list.
+  buildRows(slot);
 }
 
 void SettingsActivity::activateIndex(const int index) {
-  if (index < 0 || index >= settingsCount) {
+  if (index < 0 || index >= listCount()) {
     return;
   }
   app.clearTapFlash();
 
-  const auto& setting = (*currentSettings)[index];
+  const auto& setting = rows[index];
   if (setting.isSeparator) return;
 
   const uint8_t themeBefore = SETTINGS.uiTheme;
@@ -398,12 +335,12 @@ void SettingsActivity::applyUiLookIfChanged(const uint8_t themeBefore, const uin
 }
 
 void SettingsActivity::materializeListWindow() {
-  windowFirst = static_cast<uint16_t>(std::max(0, std::min(activeNav().top, settingsCount)));
+  windowFirst = static_cast<uint16_t>(std::max(0, std::min(activeNav().top, listCount())));
   windowCount = static_cast<uint16_t>(
-      std::min(static_cast<size_t>(settingsCount - windowFirst), static_cast<size_t>(LIST_WINDOW_CAPACITY)));
+      std::min(static_cast<size_t>(listCount() - windowFirst), static_cast<size_t>(LIST_WINDOW_CAPACITY)));
   for (uint16_t offset = 0; offset < windowCount; ++offset) {
     const size_t index = windowFirst + offset;
-    const auto& setting = (*currentSettings)[index];
+    const auto& setting = rows[index];
     windowLabels[offset] =
         setting.isSeparator && setting.nameId != StrId::STR_NONE_OPT ? I18N.get(setting.nameId) : setting.getTitle();
     // A TOGGLE row gets fui::list's switch rather than the words ON/OFF: ListItem::toggle
@@ -434,7 +371,7 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
   screen.spacer(static_cast<int16_t>(UITheme::getInstance().getMetrics().verticalSpacing));
 
   auto props = listProps(screen);
-  props.count = static_cast<uint16_t>(settingsCount);
+  props.count = static_cast<uint16_t>(listCount());
   syncListViewport(screen, props);
   materializeListWindow();
   props.items = windowItems.data();

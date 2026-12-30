@@ -9,14 +9,12 @@
 #include "activities/TabbedUiListActivity.h"
 
 class SettingsActivity final : public TabbedUiListActivity {
-  int settingsCount = 0;
-
-  // Per-category settings derived from shared list + device-only actions
-  std::vector<SettingInfo> displaySettings;
-  std::vector<SettingInfo> readerSettings;
-  std::vector<SettingInfo> controlsSettings;
-  std::vector<SettingInfo> systemSettings;
-  const std::vector<SettingInfo>* currentSettings = nullptr;
+  // The rows of the tab in view, from the shared list and the device-only actions. Only that tab's: the four tabs' rows
+  // took 24 KB of the X3's heap. One block for all of them, taken in onEnter(), so that another tab never asks for a
+  // larger one.
+  std::vector<SettingInfo> rows;
+  // As many as the C3's fullest tab has before its submenus are taken out. A board with more grows the block once.
+  static constexpr size_t ROWS_AHEAD = 32;
 
   static constexpr int categoryCount = 4;
   // constexpr, not `static const` with an out-of-line definition: a compile-time table has no
@@ -24,16 +22,15 @@ class SettingsActivity final : public TabbedUiListActivity {
   static constexpr StrId categoryNames[categoryCount] = {StrId::STR_CAT_DISPLAY, StrId::STR_CAT_READER,
                                                          StrId::STR_CAT_CONTROLS, StrId::STR_CAT_SYSTEM};
 
+  // The rows behind each of the tab's submenu rows.
   std::vector<SettingInfo::SubmenuData> submenuData;
   // The tab onEnter() opens on (a categoryNames slot), with its bar focused.
   int initialTab = 0;
 
-  void enterCategory(int categoryIndex);
-
-  // The tabs' rows, as onEnter() builds them; rows a SettingInfo::shownWhen hides are left out.
-  void buildRows();
-  // What each SettingInfo::shownWhen answered when the rows were built. A change that makes one answer otherwise (Dark
-  // Mode set to Scheduled, or away from it) builds the rows again, the selection where it was.
+  // Fills `rows` for a tab (a categoryNames slot); rows a SettingInfo::shownWhen hides are left out.
+  void buildRows(int tab);
+  // What each SettingInfo::shownWhen of the tab answered when the rows were built. A change that makes one answer
+  // otherwise (Dark Mode set to Scheduled, or away from it) builds the rows again, the selection where it was.
   struct ShownAnswer {
     SettingInfo::ShownWhenFn fn;
     bool shown;
@@ -56,12 +53,13 @@ class SettingsActivity final : public TabbedUiListActivity {
   void materializeListWindow();
 
   // UiListActivity / TabbedUiListActivity overrides
-  int listCount() const override { return settingsCount; }
+  int listCount() const override { return static_cast<int>(rows.size()); }
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   int tabCount() const override { return categoryCount; }
   const char* tabLabel(int slot) const override { return I18N.get(categoryNames[slot]); }
   [[nodiscard]] int16_t tabBarHeight() const override;
+  void prepareTab(int slot) override;
   void onTabSelected(int slot) override;
   void onBackFromTabs() override;
   void homeFromList() override { onBackFromTabs(); }
