@@ -661,6 +661,9 @@ class GfxRenderer {
   uint8_t getLastDisplayModeByte() const { return display.getLastDisplayModeByte(); }
   void displayWindow(int x, int y, int width, int height, bool turnOffScreen = false) const;
   void invertScreen() const;
+  // Swaps ink and paper inside one logical rectangle, clipped to the screen. Text drawn in ink across the end of a
+  // filled bar comes out in two inks this way, with no clipping of glyphs.
+  void invertRect(int x, int y, int width, int height) const;
   void clearScreen(uint8_t color = 0xFF) const;
   // True from clearScreen() until the displayBuffer() that hands the frame to the panel: the part
   // of a render that draws (CPU, SD reads for bitmaps), not the refresh wait after it. Background

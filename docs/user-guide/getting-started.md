@@ -195,7 +195,7 @@ The Picco has three keys, **Power**, **Up** and **Down**, a slide switch, and a 
 | **Power** | Works as **Confirm**: open the selected row. In a book: open the reader bars | **Back**: go back, leave a book | Turn on, or sleep |
 | **Up** / **Down** | In a book: previous / next page. In a list: move up / down | | In a book: previous / next chapter. In a list: jump to the first / last row |
 
-The **slide switch** turns the reading light on and off. **Settings → Controls → Slide Switch** makes it switch Dark Mode instead, or touch (off is **Touch Lock**: no touch anywhere, for reading by the keys alone), or nothing. Wherever it is set, the switch's position counts at start-up and each time it moves; in between, the light, Dark Mode and Touch Lock can still be changed on the screen.
+The **slide switch** turns the reading light on and off. **Settings → Controls → Slide Switch** makes it switch Dark Mode instead, or touch (off is **Touch Lock**: touch only in the light panel, for reading by the keys alone), or nothing. Wherever it is set, the switch's position counts at start-up and each time it moves; in between, the light, Dark Mode and Touch Lock can still be changed on the screen.
 
 A press of Power takes effect after a short pause, because the device waits to see if a second press follows. Single and double Power can be changed under **Settings → Controls → Button Actions**.
 

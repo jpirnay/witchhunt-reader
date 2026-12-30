@@ -3,6 +3,7 @@
 #if CP_TOUCH_UI
 
 #include <GfxRenderer.h>
+#include <HalCapabilities.h>
 #include <HalFrontlight.h>
 #include <I18n.h>
 
@@ -33,7 +34,7 @@ uint8_t percentFromPermille(const int16_t permille) {
   return static_cast<uint8_t>(value);
 }
 
-// See the header: a 0% level with the light still "on" would leave the sun icon lit over a dark
+// See the header: a 0% level with the light still "on" would leave the bulb icon lit over a dark
 // panel, so brightness stops at MIN_BRIGHTNESS and the switch is what reaches off.
 uint8_t clampBrightness(const int value) {
   if (value < static_cast<int>(HalFrontlight::MIN_BRIGHTNESS)) return HalFrontlight::MIN_BRIGHTNESS;
@@ -42,8 +43,9 @@ uint8_t clampBrightness(const int value) {
 }
 }  // namespace
 
-FrontlightPanelActivity::FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : Activity("FrontlightPanel", renderer, mappedInput), UiAppHost(renderer) {
+FrontlightPanelActivity::FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                                 const bool canRotate)
+    : Activity("FrontlightPanel", renderer, mappedInput), UiAppHost(renderer), canRotate(canRotate) {
   opensAsOverlay_ = true;
 }
 
@@ -54,6 +56,7 @@ void FrontlightPanelActivity::onEnter() {
   warmth = Frontlight.warmth();
   lightOn = Frontlight.isOn();
   lightOnChanged = false;
+  autoRotateChanged = false;
   stepKeysReleased = false;
 
   resetUi();
@@ -64,6 +67,7 @@ void FrontlightPanelActivity::onEnter() {
   app.on(ACTION_WARMTH_STEP, &FrontlightPanelActivity::onWarmthStepEvent, this);
   app.on(ACTION_DISMISS, &FrontlightPanelActivity::onDismissEvent, this);
   app.on(ACTION_DARK_MODE, &FrontlightPanelActivity::onDarkModeEvent, this);
+  app.on(ACTION_TILE, &FrontlightPanelActivity::onTileEvent, this);
   app.setScreen(&FrontlightPanelActivity::panelScreen, this);
   requestUpdate();
 }
@@ -77,7 +81,7 @@ void FrontlightPanelActivity::onExit() {
   // One write for the whole visit either way: a drag names a new level on every routed frame, and
   // SPIFFS sectors have a finite erase budget.
   const bool changed = SETTINGS.frontlightBrightness != brightness || SETTINGS.frontlightWarmth != warmth ||
-                       (lightOnChanged && SETTINGS.frontlightOn != (lightOn ? 1 : 0));
+                       (lightOnChanged && SETTINGS.frontlightOn != (lightOn ? 1 : 0)) || autoRotateChanged;
   if (changed) {
     SETTINGS.frontlightBrightness = brightness;
     SETTINGS.frontlightWarmth = warmth;
@@ -131,6 +135,30 @@ void FrontlightPanelActivity::onDarkModeEvent(const fui::ActionEvent&, void* use
   static_cast<FrontlightPanelActivity*>(user)->close();
 }
 
+void FrontlightPanelActivity::onTileEvent(const fui::ActionEvent& event, void* user) {
+  auto* self = static_cast<FrontlightPanelActivity*>(user);
+  LightDrawerResult result;
+  switch (static_cast<Tile>(event.value)) {
+    case Tile::Sleep:
+      result.action = LightDrawerResult::Action::Sleep;
+      break;
+    case Tile::Rotate:
+      result.action = LightDrawerResult::Action::RotatePage;
+      break;
+    case Tile::AutoRotate:
+      self->toggleAutoRotate();
+      return;
+    case Tile::TouchLock:
+      result.action = LightDrawerResult::Action::TouchLock;
+      break;
+    case Tile::Refresh:
+      result.action = LightDrawerResult::Action::Refresh;
+      break;
+  }
+  self->setResult(result);
+  self->close();
+}
+
 void FrontlightPanelActivity::adjustBrightness(const int delta) {
   const uint8_t next = clampBrightness(static_cast<int>(brightness) + delta);
   if (next == brightness) return;
@@ -161,10 +189,18 @@ void FrontlightPanelActivity::toggleLight() {
   requestUpdate();
 }
 
+// The drawer stays open, so that the button is seen to turn black or gray. A pose that settles meanwhile waits in the
+// HAL for the reader, which turns to it once the drawer is closed.
+void FrontlightPanelActivity::toggleAutoRotate() {
+  SETTINGS.autoRotate = SETTINGS.autoRotate ? 0 : 1;
+  autoRotateChanged = !autoRotateChanged;
+  requestUpdate();
+}
+
 void FrontlightPanelActivity::close() { finish(); }
 
 void FrontlightPanelActivity::loop() {
-  // routeHeld so the capsules track a finger: without it a contact is routed on its press and
+  // routeHeld so the bars track a finger: without it a contact is routed on its press and
   // release edges only, and a slider jumps to where the finger landed and then to where it
   // lifted with nothing in between.
   //
@@ -180,7 +216,7 @@ void FrontlightPanelActivity::loop() {
 
   // Up, the way it came down (#1123): an upward swipe closes the drawer, from the sheet or from the page below it. A
   // contact held on a slider is that slider's drag (grab semantics, above) and has already returned, so a thumb that
-  // drifts upward while dragging a capsule cannot shut the drawer under it.
+  // drifts upward while dragging a bar cannot shut the drawer under it.
   if (mappedInput.wasSwipe() == MappedInputManager::SwipeDir::Up) {
     close();
     return;
@@ -229,6 +265,10 @@ LightDrawerLayout::Model FrontlightPanelActivity::layoutModel() const {
   model.lightOn = lightOn;
   model.dark = DarkModeNow::isDark();
   model.hasWarmth = Frontlight.hasColorTemperature();
+  model.canRotate = canRotate;
+  model.canAutoRotate = canRotate && HalCapabilities::hasTiltSensor();
+  model.autoRotate = SETTINGS.autoRotate != 0;
+  model.touchLocked = SETTINGS.touchLock != 0;
   model.brightnessLabel = tr(STR_LIGHT_BRIGHTNESS);
   model.warmthLabel = tr(STR_LIGHT_WARMTH);
   return model;
@@ -239,7 +279,7 @@ void FrontlightPanelActivity::panelScreen(UiScreen& screen, void* user) {
 }
 
 void FrontlightPanelActivity::buildPanelScreen(UiScreen& screen) {
-  LightDrawerLayout::build(screen, layoutModel(), layoutMetrics, panelHeight);
+  filledBars = LightDrawerLayout::build(screen, layoutModel(), layoutMetrics, panelHeight);
 }
 
 void FrontlightPanelActivity::render(RenderLock&&) {
@@ -265,10 +305,15 @@ void FrontlightPanelActivity::render(RenderLock&&) {
   // as a different app.
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto tokens = uiThemeTokens(uiTarget);
-  layoutMetrics = LightDrawerLayout::metricsFor(tokens, static_cast<int16_t>(metrics.topPadding + metrics.headerHeight),
+  layoutMetrics = LightDrawerLayout::metricsFor(tokens, uiTarget.deviceContext(),
+                                                static_cast<int16_t>(metrics.topPadding + metrics.headerHeight),
                                                 PanelMetrics::COMPACT);
   panelHeight = LightDrawerLayout::sheetHeight(uiTarget, tokens, layoutModel(), layoutMetrics);
   renderUi();
+  // The black part of each bar, with the text on it turned to paper (LightDrawerLayout::FilledBars).
+  for (const fui::Rect& bar : {filledBars.brightness, filledBars.warmth}) {
+    renderer.invertRect(bar.x, bar.y, bar.width, bar.height);
+  }
 
   // After renderUi(), not before: the sheet paints its own body, which would otherwise erase the
   // header drawn onto it.

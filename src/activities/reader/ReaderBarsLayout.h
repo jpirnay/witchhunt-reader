@@ -9,8 +9,8 @@
 #include <iterator>
 
 #include "ReaderLayoutSheet.h"
+#include "components/icons/lightIcons.h"
 #include "components/icons/readerBarIcons.h"
-#include "components/icons/sunIcons.h"
 
 // The reader bars' layout, kept out of ReaderBarsController so that it needs FreeInkUI and nothing else of the
 // firmware's: the controller draws it, and test/reader_bars_layout lays it out at every board's size in both
@@ -391,6 +391,7 @@ void iconButton(ScreenT& screen, const fui::Rect rect, const freeink::Icon& icon
   props.styles.selected.background = fui::Paint::solid(fui::Color::Black);
   props.styles.selected.foreground = fui::Paint::solid(fui::Color::White);
   props.styles.selected.radius = 8;
+  props.styles.focused = focused ? props.styles.selected : props.styles.normal;  // see textButton()
   props.styles.explicitlySet = true;
   props.borderEdges = fui::EdgesNone;
   screen.button(props, rect);
@@ -422,6 +423,9 @@ void textButton(ScreenT& screen, const fui::Rect rect, const char* label, const 
   props.styles.selected = props.styles.normal;
   props.styles.selected.background = fui::Paint::solid(fui::Color::Black);
   props.styles.selected.foreground = fui::Paint::solid(fui::Color::White);
+  // FreeInkApp draws the pass that answers a tap in the focused style, over the others, and no pass follows it: as the
+  // button rests, or one that switches in place (Auto-Rotate) loses its frame.
+  props.styles.focused = focused ? props.styles.selected : props.styles.normal;
   props.styles.explicitlySet = true;
   screen.button(props, rect);
 }
@@ -483,7 +487,7 @@ void build(ScreenT& screen, const Model& model, const Metrics& metrics, const fu
       iconButton(screen,
                  fui::Rect{static_cast<int16_t>(top.right() - metrics.topBar - theme.spaceSm - square), squareY, square,
                            square},
-                 icon_sun_32, Button::Light, model.focus == Focus::Light);
+                 icon_lightbulb_32, Button::Light, model.focus == Focus::Light);
     }
   }
 

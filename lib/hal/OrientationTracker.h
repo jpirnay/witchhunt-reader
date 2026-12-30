@@ -26,11 +26,17 @@ class OrientationTracker {
   static uint8_t classify(int32_t axMg, int32_t ayMg);
 
   // One sample at `nowMs`. True when a new orientation has settled: read it from settled(). The first one to settle
-  // after reset() counts as new, so a reader opened in landscape turns at once.
+  // after reset() counts as new, so a reader opened in landscape turns at once, unless turnedByHand() says otherwise.
   bool update(int32_t axMg, int32_t ayMg, uint32_t nowMs);
   uint8_t settled() const { return settled_; }
-  // Forget the history: the IMU was asleep, or auto-rotate was off.
+  // The IMU was asleep: forget the pose the device was in. What the reader turned by hand stays.
   void reset();
+  // Auto-rotate was switched on or off: start afresh.
+  void restart();
+  // The reader turned the page by hand, away from `pageBefore`: it stays so until the device is held a new way. New is
+  // anything but the pose it is in now or, where none has settled (lying flat, just opened), the one the page was in:
+  // picked up as it was, a device turned the page back a moment after the button had turned it (Picco, 12-30).
+  void turnedByHand(uint8_t pageBefore);
 
   static constexpr int32_t kMinTiltMg = 500;
   // The lead ratio, 1.5, as a fraction: integer maths (the C3 has no FPU).
@@ -42,4 +48,5 @@ class OrientationTracker {
   uint8_t candidate_ = kNone;
   uint32_t candidateSinceMs_ = 0;
   uint8_t settled_ = kNone;
+  uint8_t leftByHand_ = kNone;  // the pose turnedByHand() turned the page away from
 };

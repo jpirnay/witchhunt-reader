@@ -112,10 +112,10 @@ void CrossPointSettings::normalizeDependentSettings(CrossPointSettings& settings
   if (settings.sleepScreen == SLEEP_SCREEN_MODE::QUICK_RESUME) {
     settings.quickResumeSleepScreen = QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT;
   }
-  // Touch Lock with nothing left to switch it off but touch locked the device for good, the lock being saved and
-  // restored at boot: a BOOX Picco whose short Power was bound to something else, with Touch Lock switched on by a tap
-  // and the slide switch on the light. Refused, and lifted when the last way out goes. Runs on every load as well, so a
-  // card that comes with such a lock boots without it.
+  // Touch Lock with nothing left to switch it off but touch locks the device for good, the lock being saved and
+  // restored at boot. Refused, and lifted when the last way out goes. Runs on every load as well, so a card that comes
+  // with such a lock boots without it. The light drawer is a way out on every lit board; this is for a touch board
+  // without a light and without a Confirm key.
   if (settings.touchLock != 0 && !settings.touchLockCanBeLifted()) {
     LOG_INF("CPS", "Touch Lock off: no key or switch could switch it off again");
     settings.touchLock = 0;
@@ -125,6 +125,8 @@ void CrossPointSettings::normalizeDependentSettings(CrossPointSettings& settings
 bool CrossPointSettings::touchLockCanBeLifted() const {
   const auto& input = BoardConfig::ACTIVE.input;
   TouchGate::LockEscapes escapes;
+  // From the profile: settings.json is read before Frontlight.begin() finds an LED driver on I2C (the Picco's).
+  escapes.lightDrawer = HalCapabilities::hasFrontlight();
   escapes.fixedConfirmKey = !powerStandsInForBackAndConfirm(input);
   escapes.slideSwitchIsTouch = input.toggleSwitch >= 0 && slideSwitchAction == SLIDE_SWITCH_TOUCH;
   // Where Power stands in, the keys are Power and the direction keys the profile wires; a Confirm pin it may carry is

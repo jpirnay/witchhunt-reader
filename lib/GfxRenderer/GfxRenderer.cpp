@@ -2798,6 +2798,14 @@ void GfxRenderer::invertScreen() const {
   for (uint32_t i = words * 4; i < frameBufferSize; i++) frameBuffer[i] = ~frameBuffer[i];
 }
 
+void GfxRenderer::invertRect(const int x, const int y, const int width, const int height) const {
+  const int right = std::min(x + width, getScreenWidth());
+  const int bottom = std::min(y + height, getScreenHeight());
+  for (int py = std::max(y, 0); py < bottom; py++) {
+    for (int px = std::max(x, 0); px < right; px++) drawPixel(px, py, !getPixel(px, py));
+  }
+}
+
 void GfxRenderer::displayWindow(int logX, int logY, int logW, int logH, bool turnOffScreen) const {
   if (beforePushHook_) beforePushHook_();
   // Translate logical rectangle to physical panel coordinates using the same

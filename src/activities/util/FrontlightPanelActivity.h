@@ -26,10 +26,9 @@
 //
 //   fui::sheet      the drawer chrome -- body, rule, grabber pill, rounded free edge, and the
 //                   dismissAction over the page below that makes a tap outside close it.
-//   fui::sliderRow  caption + value + [-] [capsule] [+], with the optional trailing icon button
-//                   its own documentation names as "a lamp on/off toggle beside a brightness
-//                   slider". That is the sun where there is a warmth row, which takes the moon;
-//                   without one the two switches share a line under the brightness row.
+//
+// The bars, their step buttons and the two switches are LightDrawerLayout.h's own, after the
+// frontlight panel of Kaft (credited there); they were the kit's fui::sliderRow before.
 //
 // The kit also removes upstream's draggingSlider guard: FUI's router has grab semantics (a drag
 // stays bound to the element the finger landed on, and a contact that dragged commits as a drag
@@ -47,13 +46,16 @@
 //    wrong diagnoses: the reader parks Background-A's pre-rendered NEXT page in the secondary
 //    buffer, so a sync on the opening pass copies the wrong page over a correctly prepared one.
 //  - Brightness floors at HalFrontlight::MIN_BRIGHTNESS (this fork's constant; upstream has no
-//    floor). A 0% level with the light still "on" would leave the sun icon lit over a dark
+//    floor). A 0% level with the light still "on" would leave the bulb icon lit over a dark
 //    panel, which is a second and worse way of saying off when the switch is one tap away.
 //
 // Also this fork's: a Dark Mode switch beside the light's (DarkModeNow::flip), the one a reader reaches for in the same
-// moment as the light. A tap closes the drawer, so the screen under it is drawn again in the new polarity. Where the
-// two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which the host test
-// lays out on every lit board.
+// moment as the light. A tap closes the drawer, so the screen under it is drawn again in the new polarity. The last
+// row's actions (sleep, turn the page, Touch Lock, a clean refresh) close it too and go to the ActivityManager as its
+// result, because all of them are about the screen below: sleep saves the frame on the panel, which must not hold the
+// drawer. Auto-Rotate among them is a switch and leaves the drawer open; the reader turns once it is closed. Where the
+// two switches go, and how big the controls are on a compact panel, is LightDrawerLayout.h's, which the host test lays
+// out on every lit board.
 //
 // Gated on CP_TOUCH_UI: nothing opens this without a digitiser, and this fork compiles the whole
 // app-side touch layer out of a board that cannot have one.
@@ -70,12 +72,18 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   // unconditionally on boot), so only lightOn needs a touched-by-the-user flag: onExit() must
   // not persist a mirror that never reflected user intent in the first place.
   bool lightOnChanged = false;
+  const bool canRotate;
+  // Auto-Rotate differs from what it was at onEnter(): saved with the levels in onExit(). The setting itself changes at
+  // the tap, because the motion sensor follows it (HalTiltSensor::update()).
+  bool autoRotateChanged = false;
   // False until no brightness key is down, so a key held from before the drawer opened does not step it (loop()).
   bool stepKeysReleased = false;
   // Sheet height and layout metrics for the pass being built. Set in render() before renderUi(), because the sheet
   // must be sized before anything lays out inside it.
   int16_t panelHeight = 0;
   LightDrawerLayout::Metrics layoutMetrics{};
+  // What that pass left for render() to invert.
+  LightDrawerLayout::FilledBars filledBars{};
   // The opening pass composites over a frame another activity drew; see render() for why that
   // one cannot be a FAST differential.
   bool firstRender = true;
@@ -88,16 +96,20 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   static void onWarmthStepEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onDismissEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onDarkModeEvent(const freeink::ui::ActionEvent& event, void* user);
+  static void onTileEvent(const freeink::ui::ActionEvent& event, void* user);
 
   void buildPanelScreen(UiScreen& screen);
   LightDrawerLayout::Model layoutModel() const;
   void adjustBrightness(int delta);
   void adjustWarmth(int delta);
   void toggleLight();
+  void toggleAutoRotate();
   void close();
 
  public:
-  explicit FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  // `canRotate`: the screen it opens over turns its page (Activity::canRotatePage). Closes with a LightDrawerResult
+  // when one of the last row's actions was tapped.
+  FrontlightPanelActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool canRotate);
   void onEnter() override;
   // The drawer paints only its own sheet band and leaves the rest of the frame standing, which is
   // why dispatchLightPanelGesture() prepares the framebuffer for it. Nothing may repaint between
@@ -107,7 +119,8 @@ class FrontlightPanelActivity final : public Activity, private UiAppHost {
   bool keepsTouchContacts() const override { return true; }
   // Pulled down over a book, the drawer belongs to the reading page: with Touch Navigation off it takes touch there as
   // the page does (TouchGate.h). Without this the top-edge swipe on the page opened a drawer whose sliders, and the
-  // tap outside that closes it, no finger could reach. Over any other screen it follows that screen's gate.
+  // tap outside that closes it, no finger could reach. Over any other screen it follows that screen's gate. Under Touch
+  // Lock it takes touch over every screen: its button lifts the lock.
   bool overlaysScreenBelow() const override { return true; }
   // The sliders follow a finger sideways from the left edge; Back, a tap outside or a swipe up closes the drawer.
   bool backsOutOnEdgeSwipe() const override { return false; }

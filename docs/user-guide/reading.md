@@ -71,7 +71,7 @@ Some books (often ones converted with Calibre) keep a chapter's heading, its num
 
 Press **Confirm** (the default; can be amended individually under **Settings → Controls → Button Actions** — or on a touch screen, tap the middle of the page or the status bar, which can be amended under **Settings → Controls → Gesture actions**) for two bars over the page, which stays in view between them.
 
-The **top bar** leaves the book (**<**), shows the book's details (a tap on its title) and adds or removes a **[bookmark](#bookmarks)** on the page (the star, filled while the page has one). On a device with a reading light (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco, and frontlit EEGO A4 units) a sun beside the star opens the light panel.
+The **top bar** leaves the book (**<**), shows the book's details (a tap on its title) and adds or removes a **[bookmark](#bookmarks)** on the page (the star, filled while the page has one). On a device with a reading light (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco, and frontlit EEGO A4 units) a light bulb beside the star opens the light panel.
 
 The **bottom bar** has five tabs, an icon each:
 

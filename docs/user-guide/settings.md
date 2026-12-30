@@ -75,7 +75,7 @@ The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **D
 ### Orientation
 
 - **Reading Orientation**: Screen orientation for reading — "Portrait" (default), "Landscape CW", "Inverted", "Landscape CCW".
-- **Auto-Rotate** *(X3, X4 Classic and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab. "OFF" (default) / "ON".
+- **Auto-Rotate** *(X3, X4 Classic and BOOX Picco)*: The reader turns to the way you hold the device. Turn it a quarter round, or upside down, and hold it there for a moment: the page follows. Lying flat or held near a diagonal, it keeps its orientation, and the quick flick of **Tilt Page Turn** does not turn it. An orientation you choose by hand stays until you hold the device a new way, or until it has slept. Turning between upright and sideways lays the chapter out again; a layout the book has had before comes back at once. EPUB, TXT and Markdown books turn; XTC books are made for one orientation and do not. Also on the reader bars' **Orientation** tab and, on the BOOX Picco, in the light panel. "OFF" (default) / "ON".
 
 ### Fonts & Font Manager
 
@@ -166,7 +166,7 @@ Every row under **Settings → Controls** is listed below, with full walkthrough
 - **Button Actions**: Independently bind Short, Double and Long Press actions for every logical button (Back, Confirm, Left, Right, Up/Page Back, Down/Page Forward, Power). See **[Button Actions](controls-and-touch.md#button-actions)**.
 - **Page Turn Buttons**: "Follow Book" (default) or "Fixed" — whether Left/Right buttons and swipe zones reverse in RTL and vertical books. See **[Page Turn Buttons](controls-and-touch.md#page-turn-buttons-rtl-follow-book)**.
 - **Button Actions Overview**: Read-only table of all current short/double/long button bindings. See **[Button Actions Overview](controls-and-touch.md#button-actions-overview)**.
-- **Touch Lock** *(touch devices only)*: Turn touch off everywhere, books included ("OFF" default / "ON"). See **[Turning Touch Off](controls-and-touch.md#turning-touch-off)**.
+- **Touch Lock** *(touch devices only)*: Turn touch off everywhere but in the light panel, books included ("OFF" default / "ON"). See **[Turning Touch Off](controls-and-touch.md#turning-touch-off)**.
 - **Touch Navigation** *(touch devices only)*: Enable/disable touch outside a book ("ON" default / "OFF"). See **[The Two Master Switches](controls-and-touch.md#the-two-master-switches)**.
 - **Touch Page Turn** *(touch devices only)*: How the reading page turns pages by touch — "Tap Zones" (default), "Tap Zones (Inverted)", "Swipe", "Tap Zones + Swipe", "Off". See **[The Reading Page: Taps and Holds](controls-and-touch.md#the-reading-page-taps-and-holds)**.
 - **Tap Action** *(touch devices only)*: "Activate immediately" (default) or "Select, then activate" for list rows. See **[Menus, Lists and Everything Outside a Book](controls-and-touch.md#menus-lists-and-everything-outside-a-book)**.

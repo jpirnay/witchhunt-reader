@@ -700,11 +700,12 @@ class CrossPointSettings {
   // with this off: HalGPIO synthesises them as BUTTON edges below this layer, so
   // turning touch navigation off cannot strand anyone in a menu.
   uint8_t touchUiControls = TOUCH_UI_ON;
-  // Touch Lock: no touch anywhere, the reading page included, until it is switched off. Touch Navigation and Touch Page
-  // Turn each leave part of the glass live by design (the reader; its bars, gestures and the light panel), so this is
-  // the one way to read by the keys alone with a hand on the glass. The keys keep working, the capacitive Home key
-  // among them (HalGPIO feeds it in as button edges, below the touch gate), and so does a key bound to
-  // BTN_TOGGLE_TOUCH_LOCK. A finger on the glass does not keep the device awake while it is on. See TouchGate.h.
+  // Touch Lock: no touch anywhere, the reading page included, until it is switched off, but for the light drawer and
+  // the swipe down from the top edge that opens it, whose button lifts the lock. Touch Navigation and Touch Page Turn
+  // each leave more of the glass live by design (the reader; its bars and gestures), so this is the one way to read by
+  // the keys alone with a hand on the glass. The keys keep working, the capacitive Home key among them (HalGPIO feeds
+  // it in as button edges, below the touch gate), and so does a key bound to BTN_TOGGLE_TOUCH_LOCK. A finger on the
+  // glass does not keep the device awake while it is on. See TouchGate.h.
   uint8_t touchLock = 0;
   // Bluetooth Remote (boards with a BLE radio, HalCapabilities::hasBleRadio): the radio comes up for a saved remote
   // while this is on (src/BleRadio). Off by default: the radio keeps the CPU at full speed while it is up.
@@ -1011,7 +1012,7 @@ class CrossPointSettings {
     // other than the reader, whose menu is the other way to one.
     BTN_SCREENSHOT,
     // Touch Lock on or off (touchLock). Global. Bind it to a key: a gesture can switch the lock on, but no gesture
-    // reaches the device while it is on.
+    // bound to an action reaches the device while it is on.
     BTN_TOGGLE_TOUCH_LOCK,
     // An action only some boards can perform is listed in ButtonActionOptions.h with what it needs; the settings
     // rows offer it only there and store the action itself, so it can go anywhere in this enum. Stored by name
