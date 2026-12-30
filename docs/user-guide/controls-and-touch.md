@@ -323,7 +323,7 @@ The quickest routes to it without opening Settings:
 - **Hold the top-left corner**, or **double-press Power** (on the BOOX Picco: the slide switch), to toggle it
 - **Swipe up / down at the left edge** to brighten and dim, and at the right edge for warmth
 
-<img src="../images/touch/light-panel.png" width="240" height="399" alt="The Reading light drawer pulled down from the top edge over Moby-Dick on a BOOX Picco: Brightness bar at 45% with minus and plus at its ends and a light bulb that switches the light; Warmth bar at 75% with minus, plus and a half-filled disc for Dark Mode; below them buttons for sleep, page rotation, Auto-Rotate, Touch Lock and a full refresh; drag handle above the book page.">
+<img src="../images/touch/light-panel.png" width="240" height="399" alt="The Reading light drawer pulled down from the top edge over Moby-Dick on a BOOX Picco: Brightness bar at 66% with minus and plus at its ends and a light bulb that switches the light; Warmth bar at 80% with minus, plus and a half-filled disc for Dark Mode; below them buttons for sleep, page rotation, Auto-Rotate (black, being on), Touch Lock and a full refresh; drag handle above the book page.">
 
 Adjusting brightness while the light is off turns it on — a brightness gesture always means "I want light". These all work on the home screen and in menus as well as in the reader, so you can find a book in the dark.
 
