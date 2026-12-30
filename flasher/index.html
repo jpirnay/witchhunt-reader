@@ -92,8 +92,8 @@
         installed, and the pages install themselves the first time you open them.</small></label>
     <label id="packs-box" class="choice" hidden><input id="install-packs" type="checkbox">
       Install language packs over USB afterwards
-      <small>Copies the chosen language's interface and/or hyphenation pack to the SD card so it works without
-        Wi-Fi (English is built in).</small></label>
+      <small>Copies what the chosen language needs to the SD card, so it works without Wi-Fi: its menu texts, its
+        hyphenation, and the fonts for a script the device cannot draw by itself (English is built in).</small></label>
     <div id="packs-picker" class="subbox" hidden>
       <div class="row">
         <label for="pack-lang"><strong>Language</strong></label>
@@ -102,6 +102,8 @@
       <div class="row">
         <label id="pack-ui-box" class="inline"><input id="pack-ui" type="checkbox" checked> Interface language</label>
         <label id="pack-hyph-box" class="inline"><input id="pack-hyph" type="checkbox" checked> Hyphenation</label>
+        <label id="pack-titles-box" class="inline"><input id="pack-titles" type="checkbox"> Book titles</label>
+        <label id="pack-font-box" class="inline"><input id="pack-font" type="checkbox"> Reading font</label>
       </div>
       <p id="pack-info" class="muted"></p>
     </div>
