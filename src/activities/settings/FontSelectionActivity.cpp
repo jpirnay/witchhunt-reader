@@ -328,16 +328,20 @@ void FontSelectionActivity::notePreview(const SdCardFontFamilyInfo& family) {
 // That pass skipped the progress notice and painted the wrong font's sample for
 // one frame before the correct one arrived.
 void FontSelectionActivity::finishWarmup() {
-  const int selected = nav.selected;
   {
     RenderLock lock(*this);
-    warmupActive = false;
-    previewsMissing.reset();
-    previewsScanned = warmupNext = 0;
-    warmupCount = warmupDone = 0;
-    if (isRowSelectable(selected)) updatePreviewFontLocked(selected);
+    finishWarmupLocked();
   }
   requestUpdate();
+}
+
+void FontSelectionActivity::finishWarmupLocked() {
+  const int selected = nav.selected;
+  warmupActive = false;
+  previewsMissing.reset();
+  previewsScanned = warmupNext = 0;
+  warmupCount = warmupDone = 0;
+  if (isRowSelectable(selected)) updatePreviewFontLocked(selected);
 }
 
 void FontSelectionActivity::advanceWarmup() {
@@ -353,6 +357,9 @@ void FontSelectionActivity::advanceWarmup() {
     return;
   }
 
+  // From the drop to the next load in one step for the render task: a frame asked for before this one may still be
+  // drawing the sample in the family in hand. It read the font's freed memory and restarted the X3 (2026-12-30).
+  RenderLock lock(*this);
   // Drop the family in hand BEFORE measuring. The next load unloads it anyway,
   // so the heap it occupies is not pressure on that load -- measuring while it
   // was still resident read the font's own footprint as exhaustion and stopped
@@ -366,13 +373,12 @@ void FontSelectionActivity::advanceWarmup() {
   if (!previewArena_ && largest < WARMUP_MIN_CONTIGUOUS) {
     LOG_ERR("FPRV", "Stopping warm-up at %u/%u: largest free block %lu below floor", warmupDone, warmupCount,
             static_cast<unsigned long>(largest));
-    finishWarmup();
-    return;
+    finishWarmupLocked();
+  } else {
+    ++warmupDone;
+    // The override variant lists the inherited font as row 0, before the options.
+    updatePreviewFontLocked(CrossPointSettings::BUILTIN_FONT_COUNT + warmupNext++ + (overrideSetting ? 1 : 0));
   }
-
-  ++warmupDone;
-  // The override variant lists the inherited font as row 0, before the options.
-  updatePreviewFont(CrossPointSettings::BUILTIN_FONT_COUNT + warmupNext++ + (overrideSetting ? 1 : 0));
   requestUpdate();
 }
 

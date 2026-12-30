@@ -47,6 +47,7 @@ class FontSelectionActivity final : public UiListActivity {
   void advanceWarmup();
   // Leave the warm-up and restore the cursor's preview in one locked step.
   void finishWarmup();
+  void finishWarmupLocked();
   void updatePreviewFont(int index);
   void updatePreviewFontLocked(int index);
   int previewOptionIndex(int index) const;
