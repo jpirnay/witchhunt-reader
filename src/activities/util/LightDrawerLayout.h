@@ -181,18 +181,25 @@ inline fui::BitmapRef darkModeIcon(const bool on) {
 }
 
 // A light gray plate without a border, black while pressed so that a tap is seen on a slow panel, and while what it
-// switches is on where its icon has no filled form to say so (Plate::on).
-inline fui::StyleSet plateStyles(const Metrics& metrics, const uint8_t corners) {
+// switches is on (`on`) where its icon has no filled form to say so.
+//
+// The focused style is the resting one, not a gray of its own: FreeInkApp draws the pass that answers a tap with it
+// (InteractionBuffer::setFlash), over the selected style, and no pass follows. In gray, a switch just turned on looked
+// off until the drawer was opened again.
+inline fui::StyleSet plateStyles(const Metrics& metrics, const uint8_t corners, const bool on) {
   fui::StyleSet styles;
   styles.explicitlySet = true;
-  styles.normal.background = fui::Paint::dither(fui::Color::LightGray);
-  styles.normal.radius = static_cast<uint8_t>(metrics.controlHeight / 5);
-  styles.normal.corners = corners;
-  styles.focused = styles.disabled = styles.normal;
-  styles.active = styles.normal;
+  styles.active.radius = static_cast<uint8_t>(metrics.controlHeight / 5);
+  styles.active.corners = corners;
+  styles.normal = styles.active;
   styles.active.background = fui::Paint::solid(fui::Color::Black);
   styles.active.foreground = fui::Paint::solid(fui::Color::White);
-  styles.selected = styles.active;
+  if (on) {
+    styles.normal = styles.active;
+  } else {
+    styles.normal.background = fui::Paint::dither(fui::Color::LightGray);
+  }
+  styles.focused = styles.selected = styles.disabled = styles.normal;
   return styles;
 }
 
@@ -201,12 +208,11 @@ void plateButton(ScreenT& screen, const Metrics& metrics, const fui::Rect& rect,
                  const fui::ActionId action, const int16_t value = 0, const uint8_t corners = fui::CornersAll,
                  const bool on = false) {
   fui::ButtonProps button;
-  button.styles = plateStyles(metrics, corners);
+  button.styles = plateStyles(metrics, corners, on);
   button.inputMask = fui::InputTouch;
   button.icon = icon;
   button.action = action;
   button.value = value;
-  if (on) button.state = fui::StateSelected;
   screen.button(button, rect);
 }
 

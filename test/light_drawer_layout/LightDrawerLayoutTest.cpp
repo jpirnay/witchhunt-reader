@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -120,7 +121,9 @@ ld::Model modelFor(const Board& board) {
   return model;
 }
 
-Laid layOut(const Board& board, const ld::Model& model, const int16_t padding = 0) {
+// `tapped`: the tile whose tap this pass answers, which FreeInkApp marks for it (InteractionBuffer::setFlash).
+Laid layOut(const Board& board, const ld::Model& model, const int16_t padding = 0,
+            const std::optional<ld::Tile> tapped = std::nullopt) {
   LineTarget target(board.small, board.body, board.title);
   // uiThemeTokens(): the SDK's tokens for the UI_10 line height.
   const fui::ThemeTokens tokens = fui::themeTokensForLineHeight(board.body);
@@ -131,6 +134,7 @@ Laid layOut(const Board& board, const ld::Model& model, const int16_t padding = 
   device.safeArea = edgesOf(board, padding);
   const fui::InputSnapshot input{};
   fui::InteractionBuffer<24> interactions;  // UiAppHost::UiApp's interaction cap
+  if (tapped) interactions.setFlash(ld::ACTION_TILE, static_cast<int16_t>(*tapped));
   fui::Frame<24> frame(target, device, input, interactions);
   fui::Screen<24> screen(frame, tokens);
 
@@ -159,6 +163,12 @@ std::vector<fui::Interaction> hitsFor(const Laid& laid, const fui::ActionId acti
     if (hit.action == action) found.push_back(hit);
   }
   return found;
+}
+
+bool isBlack(const Laid& laid, const fui::Rect& plate) {
+  return std::any_of(laid.black.begin(), laid.black.end(), [&](const fui::Rect& rect) {
+    return rect.x == plate.x && rect.y == plate.y && rect.width == plate.width;
+  });
 }
 
 }  // namespace
@@ -310,17 +320,20 @@ TEST(LightDrawerLayout, ATileIsBlackOnlyWhileWhatItSwitchesIsOn) {
   for (const Board& board : BOARDS) {
     for (const bool locked : {false, true}) {
       for (const bool autoRotate : {false, true}) {
-        SCOPED_TRACE(std::string(board.name) + (locked ? " locked" : "") + (autoRotate ? " auto-rotating" : ""));
-        ld::Model model = modelFor(board);
-        model.touchLocked = locked;
-        model.autoRotate = autoRotate;
-        const Laid laid = layOut(board, model);
-        for (const auto& tile : hitsFor(laid, ld::ACTION_TILE)) {
-          const bool isBlack = std::any_of(laid.black.begin(), laid.black.end(), [&](const fui::Rect& rect) {
-            return rect.x == tile.rect.x && rect.y == tile.rect.y && rect.width == tile.rect.width;
-          });
-          const auto what = static_cast<ld::Tile>(tile.value);
-          EXPECT_EQ(isBlack, (locked && what == ld::Tile::TouchLock) || (autoRotate && what == ld::Tile::AutoRotate));
+        // The pass that answers a tap shows the new state too: Auto-Rotate switched back on stayed gray until the
+        // drawer was opened again (Picco, 2026-12-30).
+        for (const std::optional<ld::Tile> tapped : {std::optional<ld::Tile>{}, std::optional{ld::Tile::AutoRotate}}) {
+          SCOPED_TRACE(std::string(board.name) + (locked ? " locked" : "") + (autoRotate ? " auto-rotating" : "") +
+                       (tapped ? " just tapped" : ""));
+          ld::Model model = modelFor(board);
+          model.touchLocked = locked;
+          model.autoRotate = autoRotate;
+          const Laid laid = layOut(board, model, 0, tapped);
+          for (const auto& tile : hitsFor(laid, ld::ACTION_TILE)) {
+            const auto what = static_cast<ld::Tile>(tile.value);
+            EXPECT_EQ(isBlack(laid, tile.rect),
+                      (locked && what == ld::Tile::TouchLock) || (autoRotate && what == ld::Tile::AutoRotate));
+          }
         }
       }
     }
