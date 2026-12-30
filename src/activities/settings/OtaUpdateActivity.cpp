@@ -2,7 +2,6 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
-#include <Memory.h>
 #include <WiFi.h>
 
 #include <algorithm>
@@ -149,13 +148,7 @@ void OtaUpdateActivity::askToUpdatePacks() {
   char line[128];
   question.headline = packLine(line, sizeof(line));
   question.acceptLabel = StrId::STR_UPDATE;
-  auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::move(question));
-  if (!confirmation) {
-    // The line under the versions gives the count; Back leaves.
-    LOG_ERR("OTA", "OOM: pack update question (%zu bytes)", sizeof(ConfirmationActivity));
-    requestUpdate();
-    return;
-  }
+  auto confirmation = std::make_unique<ConfirmationActivity>(renderer, mappedInput, std::move(question));
   // Cancel: the line keeps the count, and Back leaves.
   startActivityForResult(std::move(confirmation), [this](const ActivityResult& result) {
     if (!result.isCancelled) updatePacks();
@@ -167,15 +160,9 @@ void OtaUpdateActivity::updatePacks() {
   wanted.packUpdates = true;
   // In this screen's place, as a pack offer opens it (PackOffer::ask): the downloads' TLS session needs the heap. Left,
   // the Font Manager goes back to Settings, where Check for updates was (FontDownloadActivity::ReturnTo::Settings).
-  auto download =
-      makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, wanted, FontDownloadActivity::ReturnTo::Settings);
-  if (!download) {
-    LOG_ERR("OTA", "OOM: Font Manager for the pack updates");
-    return;
-  }
   LOG_INF("OTA", "Updating %u packs in the Font Manager", static_cast<unsigned>(packUpdates));
-  handingOver = true;
-  activityManager.replaceActivity(std::move(download));
+  handingOver = activityManager.replaceActivity(
+      std::make_unique<FontDownloadActivity>(renderer, mappedInput, wanted, FontDownloadActivity::ReturnTo::Settings));
 }
 
 const char* OtaUpdateActivity::packLine(char* buf, const size_t size) const {

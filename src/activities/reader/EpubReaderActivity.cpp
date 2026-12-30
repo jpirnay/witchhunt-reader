@@ -41,6 +41,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <RecordFile.h>
 #include <ScratchLend.h>
 #include <SdCardFont.h>
@@ -3911,11 +3912,11 @@ void EpubReaderActivity::openDictionary(const int touchX, const int touchY) {
   // the overlay wants the heap a completed look-ahead section is sitting on.
   suspendBackgroundWork();
   // The book's patterns, as its section build installs them: a styled definition hyphenates by them.
-  auto overlay = std::make_unique<DictionaryWordSelectActivity>(
+  auto overlay = makeUniqueNoThrow<DictionaryWordSelectActivity>(
       renderer, mappedInput, std::move(page), effectiveFontId, layout.marginLeft, layout.marginTop,
       TypographyProfile::forLanguage(epub->getLanguage()).hyphenator);
 #if CP_TOUCH_UI
-  if (touchX >= 0) overlay->lookUpWordAt(touchX, touchY);
+  if (overlay && touchX >= 0) overlay->lookUpWordAt(touchX, touchY);
 #else
   (void)touchX;
   (void)touchY;
@@ -4144,12 +4145,8 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       if (!epub) break;
       // The Library's question. The answer only goes Home: the folder is cleared in onExit(), once
       // the reader has saved into it for the last time, whatever state the section is in.
-      auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput,
-                                                                  ClearCacheActivity::bookQuestion(epub->getTitle()));
-      if (!confirmation) {
-        LOG_ERR("ERS", "OOM: delete cache confirmation (%zu bytes)", sizeof(ConfirmationActivity));
-        break;
-      }
+      auto confirmation = std::make_unique<ConfirmationActivity>(renderer, mappedInput,
+                                                                 ClearCacheActivity::bookQuestion(epub->getTitle()));
       startActivityForResult(std::move(confirmation), [this](const ActivityResult& res) {
         if (res.isCancelled) {
           // Back to the page from a full-screen prompt, as from the menu itself.
@@ -9981,8 +9978,8 @@ void EpubReaderActivity::openQuickOverrides() {
   startActivityForResult(
       std::make_unique<QuickOverridesActivity>(renderer, mappedInput, settings_, bookVerticalAllowed_),
       [this](const ActivityResult& result) {
-        const auto& menu = std::get<MenuResult>(result.data);
-        applyBookReaderOverrides(menu.overrides);
+        // Nothing to apply from a screen that did not open (Activity::startActivityForResult()).
+        if (const auto* menu = std::get_if<MenuResult>(&result.data)) applyBookReaderOverrides(menu->overrides);
       });
 }
 
@@ -10028,6 +10025,7 @@ void EpubReaderActivity::openReaderMenu() {
           SETTINGS.orientation, !currentPageFootnotes.empty(), settings_, SETTINGS.textDarkness, bookVerticalAllowed_,
           !bookmarkStore.isEmpty(), isCurrentPageStarred, hasPrintedPages, epub->hasSyncPositions(), epub->getPath()),
       [this](const ActivityResult& result) {
+        if (!std::holds_alternative<MenuResult>(result.data)) return;  // it did not open
         const auto& menu = std::get<MenuResult>(result.data);
         applyOrientation(menu.orientation);
         applyTextDarkness(menu.textDarkness);

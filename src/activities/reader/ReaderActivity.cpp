@@ -11,6 +11,7 @@
 #include <ImageToBmp.h>
 #include <JpegToBmpConverter.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <PngToBmpConverter.h>
 #include <SidecarFiles.h>
 #include <ZipFile.h>
@@ -829,24 +830,28 @@ void ReaderActivity::onGoToEpubReader(std::unique_ptr<Epub> epub, const std::opt
     // Drop the loaded Epub before TLS — sync activity will reload it for remote-position
     // mapping. Holding it here would needlessly inflate the heap during WiFi/TLS work.
     epub.reset();
-    activityManager.goToKOReaderSync();
+    if (!activityManager.goToKOReaderSync()) onGoBack();
     return;
   }
 
   logReaderLaunchMemSnapshot("before_replace_epub_reader");
-  auto reader = std::make_unique<EpubReaderActivity>(renderer, mappedInput, std::move(epub));
-  if (popup) reader->noteIndexingPopupOnScreen(popup->frame, popup->orientation);
-  activityManager.replaceActivity(std::move(reader));
+  auto reader = makeUniqueNoThrow<EpubReaderActivity>(renderer, mappedInput, std::move(epub));
+  if (reader && popup) reader->noteIndexingPopupOnScreen(popup->frame, popup->orientation);
+  handOverTo(std::move(reader));
 }
 
 void ReaderActivity::onGoToBmpViewer(const std::string& path) {
-  activityManager.replaceActivity(std::make_unique<BmpViewerActivity>(renderer, mappedInput, path));
+  handOverTo(std::make_unique<BmpViewerActivity>(renderer, mappedInput, path));
 }
 
 void ReaderActivity::onGoToXtcReader(std::unique_ptr<Xtc> xtc) {
   const auto xtcPath = xtc->getPath();
   currentBookPath = xtcPath;
-  activityManager.replaceActivity(std::make_unique<XtcReaderActivity>(renderer, mappedInput, std::move(xtc)));
+  handOverTo(std::make_unique<XtcReaderActivity>(renderer, mappedInput, std::move(xtc)));
+}
+
+void ReaderActivity::handOverTo(std::unique_ptr<Activity>&& reader) {
+  if (!activityManager.replaceActivity(std::move(reader))) onGoBack();
 }
 
 void ReaderActivity::onEnter() {

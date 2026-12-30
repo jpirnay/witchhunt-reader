@@ -75,6 +75,7 @@ bool ask(Activity& host, GfxRenderer& renderer, MappedInputManager& mappedInput,
          const FontDownloadActivity::ReturnTo returnTo, void (*const carryOn)(Activity& host)) {
   auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, question(offer));
   if (!confirmation) {
+    // Not handed on: a question left with Back is stored as a No, for good.
     LOG_ERR("OFR", "OOM: pack offer (%zu bytes)", sizeof(ConfirmationActivity));
     return false;
   }
@@ -90,13 +91,8 @@ bool ask(Activity& host, GfxRenderer& renderer, MappedInputManager& mappedInput,
     snprintf(wanted.pack, sizeof(wanted.pack), "%s", offer.hyphenation);
     snprintf(wanted.family, sizeof(wanted.family), "%s", offer.family);
     // In the asking screen's place, not over it: the download's TLS session needs the heap that screen holds.
-    auto download = makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, wanted, returnTo);
-    if (!download) {
-      LOG_ERR("OFR", "OOM: Font Manager for the pack offer");
-      carryOn(host);
-      return;
-    }
-    activityManager.replaceActivity(std::move(download));
+    auto download = std::make_unique<FontDownloadActivity>(renderer, mappedInput, wanted, returnTo);
+    if (!activityManager.replaceActivity(std::move(download))) carryOn(host);
   });
   return true;
 }

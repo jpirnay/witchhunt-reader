@@ -148,6 +148,17 @@ finish();
 - The handler is moved out before it runs, so it may start another child with `startActivityForResult()`.
 - Capturing `this` in the handler is safe: the parent stays alive on the stack while the child runs.
 
+### When the heap has no room for the screen
+
+Open a screen with a plain `std::make_unique<MyActivity>(...)` and hand the result on, without a check. `Activity` takes its memory from `ScreenMemory` (`src/activities/ScreenMemory.h`). When there is no block large enough, that logs the size, shows "Not enough memory" until a press, and gives an empty pointer where any other class would restart the device. Then:
+
+- `startActivityForResult()` treats it as a screen that was left at once: the handler gets a result with `isCancelled` true and no data. So a handler that reads its result although the screen was cancelled (a menu that applies its rows on Back) has to ask for the variant first (`std::get_if`).
+- `replaceActivity()` returns false and the current screen stays. A screen that shows nothing of its own and was only on the way to the new one, as `ReaderActivity` is, asks and leaves. With no screen at all (the first after a start) the device restarts.
+
+Three kinds of code still ask for themselves, and make the screen with `makeUniqueNoThrow` (`lib/Memory/Memory.h`), which says that it may be empty: code that calls the new screen before it opens it, code that changes something for it (a `ReturnHint`, a refresh mode, a saved session), and code for which a cancelled screen is an answer it stores (`PackOffer::ask()`).
+
+Only the screen object is covered. What its constructor and `onEnter()` allocate follows the rules of `docs/memory-allocation-strategy.md`.
+
 ### Leaving a flow: finish(), onGoHome(), goHome()
 
 - `finish()`: with a non-empty stack, pops back to the parent. With an empty stack (the activity was launched by a replace), it falls through to `returnFromChild()`.

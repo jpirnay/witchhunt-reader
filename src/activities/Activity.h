@@ -16,11 +16,12 @@
 #include "LongPressSpot.h"
 #include "MappedInputManager.h"
 #include "RenderLock.h"
+#include "ScreenMemory.h"
 #include "SerialTestApi.h"  // SERIAL_TEST_API
 #include "TouchUi.h"        // CP_TOUCH_UI
 #include "util/ScreenshotInfo.h"
 
-class Activity {
+class Activity : public ScreenMemory {
   friend class ActivityManager;
 
  protected:
@@ -275,6 +276,9 @@ class Activity {
 
   // Start a new activity without destroying the current one
   // Note: requestUpdate() will be invoked automatically once resultHandler finishes
+  //
+  // An empty `activity`, one the heap had no room for (ScreenMemory), counts as a screen that was left at once:
+  // `resultHandler` gets a cancelled result without data.
   //
   // Virtual because a suspended activity keeps whatever it was holding: the stack keeps this
   // object alive but stops calling loop(), so any background work it owns freezes in place

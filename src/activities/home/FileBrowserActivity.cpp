@@ -1696,12 +1696,8 @@ void FileBrowserActivity::doSetAsSleepCover(const std::string& fullPath) {
   if (FsHelpers::hasBmpExtension(fullPath)) {
     // BMP: use the shared helper that just does a file copy + settings update, once the user has
     // agreed to lose the image /sleep.bmp holds now (the viewer asks the same).
-    auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput,
-                                                                BmpViewerActivity::sleepScreenQuestion(fullPath));
-    if (!confirmation) {
-      LOG_ERR("FBR", "OOM: sleep screen confirmation (%zu bytes)", sizeof(ConfirmationActivity));
-      return;
-    }
+    auto confirmation =
+        std::make_unique<ConfirmationActivity>(renderer, mappedInput, BmpViewerActivity::sleepScreenQuestion(fullPath));
     startActivityForResult(std::move(confirmation), [this, fullPath](const ActivityResult& res) {
       if (res.isCancelled) {
         requestUpdate();
@@ -1727,12 +1723,8 @@ void FileBrowserActivity::doSetAsSleepCover(const std::string& fullPath) {
 }
 
 void FileBrowserActivity::doDeleteCache(const std::string& fullPath, const std::string& entry) {
-  auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput,
-                                                              ClearCacheActivity::bookQuestion(utf8NfcNorm(entry)));
-  if (!confirmation) {
-    LOG_ERR("FBR", "OOM: delete cache confirmation (%zu bytes)", sizeof(ConfirmationActivity));
-    return;
-  }
+  auto confirmation = std::make_unique<ConfirmationActivity>(renderer, mappedInput,
+                                                             ClearCacheActivity::bookQuestion(utf8NfcNorm(entry)));
   startActivityForResult(std::move(confirmation), [this, fullPath](const ActivityResult& res) {
     if (!res.isCancelled) {
       const BookCache::Keep keep = ClearCacheActivity::keepFor(res);

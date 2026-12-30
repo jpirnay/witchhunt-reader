@@ -17,7 +17,7 @@ Apply in order; stop at the first yes:
 1. **Stack** — local, bounded, under ~256 bytes total: plain array or struct.
 2. **Flash/`static constexpr`** — compile-time constant: zero DRAM cost.
 3. **Allocated once per activity lifetime** — allocate in `onEnter`, release in `onExit`, held as a member.
-4. **Dynamic and fallible** — `new (std::nothrow)` or `makeUniqueNoThrow` with a null check and `LOG_ERR`. Never bare `new` (calls `abort()` on OOM under `-fno-exceptions`).
+4. **Dynamic and fallible** — `new (std::nothrow)` or `makeUniqueNoThrow` with a null check and `LOG_ERR`. Never bare `new` (calls `abort()` on OOM under `-fno-exceptions`). Screens are the exception: [Activities, "When the heap has no room for the screen"](../activity-manager.md#when-the-heap-has-no-room-for-the-screen).
 5. **SDK API takes ownership** — only then raw `malloc`, with a comment naming the owner.
 
 Short-lived allocations repeated inside a long pass (per image, per line, per paragraph) belong in an arena or in storage reused across items, not on the heap. See [Memory Allocation Strategy §2](../memory-allocation-strategy.md#2-classify-every-allocation-by-lifetime).

@@ -24,6 +24,7 @@
 #include "activities/network/NetworkMode.h"
 #include "util/ScreenshotInfo.h"
 
+struct ActivityResult;
 class Activity;                       // forward declaration
 class RenderLock;                     // forward declaration
 enum class HomeMenuAction : uint8_t;  // activities/home/HomeMenu.h
@@ -78,10 +79,18 @@ class ActivityManager {
   void refreshWifiActivityFlag();
 
   void exitActivity(const RenderLock& lock);
+  // Hands `result` to the handler of the screen that is back on top, and has it drawn. Without the render lock.
+  void resumeWith(const ActivityResult& result);
 
   // Pending activity to be launched on next loop iteration
   std::unique_ptr<Activity> pendingActivity;
-  enum class PendingAction { None, Push, Pop, Replace };
+  enum class PendingAction {
+    None,
+    Push,
+    Pop,
+    Replace,
+    Refused,  // a push the heap had no room for: its result handler is still to hear of it
+  };
   PendingAction pendingAction = PendingAction::None;
 
   // Task to render and display the activity
@@ -184,8 +193,10 @@ class ActivityManager {
   void begin();
   void loop();
 
-  // Will replace currentActivity and drop all activities on stack
-  void replaceActivity(std::unique_ptr<Activity>&& newActivity);
+  // Will replace currentActivity and drop all activities on stack. False for an empty `newActivity`, one the heap had
+  // no room for (ScreenMemory): the screen stays. One with nothing to show, only on the way to the new one, asks and
+  // leaves.
+  bool replaceActivity(std::unique_ptr<Activity>&& newActivity);
 
   // goTo... functions are convenient wrapper for replaceActivity()
   // File Transfer, its menu opening on `selected`'s row.
@@ -219,7 +230,8 @@ class ActivityManager {
   // resume, after a boot (main.cpp sets that refresh) or back into the book after a KOReader sync.
   void openBook(std::string path);
   void goToReader(std::string path);
-  void goToKOReaderSync();
+  // False when it did not open (replaceActivity()).
+  bool goToKOReaderSync();
   // fromTimeout=true marks this as an auto-sleep (used to gate Quick Resume on Timeout).
   void goToSleep(bool fromTimeout = false);
   // Closes every open screen, so that each saves its state, and opens no other: the caller restarts the device next.
@@ -259,7 +271,7 @@ class ActivityManager {
     hasReturnHint = false;
   }
 
-  // This will move current activity to stack instead of deleting it
+  // This will move current activity to stack instead of deleting it. An empty one: see startActivityForResult().
   void pushActivity(std::unique_ptr<Activity>&& activity);
 
   // Remove the currentActivity, returning the last one on stack
