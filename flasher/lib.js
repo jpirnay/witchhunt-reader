@@ -454,7 +454,7 @@ export function bundleNameMatches(name, sha256Hex) {
   return !!m && sha256Hex.startsWith(m[1]);
 }
 
-// ---- Language and hyphenation packs -------------------------------------------------------------
+// ---- Language packs and their fonts --------------------------------------------------------------
 
 // Best matching pack id for the browser's preferred languages (`navigator.languages`), checking
 // each BCP-47 tag whole and then shorter by one subtag at a time (e.g. "pt-br" exact,
@@ -477,17 +477,26 @@ export function defaultPackId(packs, browserLanguages) {
   return packs[0].id;
 }
 
+// What a language's entry may hold, in the order it is copied: the small files first. `ui` and `hyph` are one file
+// each, `titles` (a CJK interface pack) and `font` (a reading font) a font family with its files.
+export const PACK_PARTS = [
+  { kind: "ui", text: "UI" },
+  { kind: "hyph", text: "hyphenation" },
+  { kind: "titles", text: "book titles" },
+  { kind: "font", text: "reading font" },
+];
+
 export function packOptionText(pack) {
-  if (pack.ui && pack.hyph) return `${pack.label} (UI + hyphenation)`;
-  if (pack.ui) return `${pack.label} (UI only)`;
-  if (pack.hyph) return `${pack.label} (hyphenation only)`;
-  return pack.label;
+  const parts = PACK_PARTS.filter((p) => pack[p.kind]).map((p) => p.text);
+  if (!parts.length) return pack.label;
+  return `${pack.label} (${parts.length === 1 ? `${parts[0]} only` : parts.join(" + ")})`;
 }
 
-export function selectedPackEntries(pack, { ui, hyph }) {
+// The files to copy for the parts `wanted` ({ ui: true, font: true, ... }) names and `pack` has.
+export function selectedPackEntries(pack, wanted) {
   if (!pack) return [];
-  const out = [];
-  if (ui && pack.ui) out.push({ kind: "ui", label: `${pack.label} UI`, ...pack.ui });
-  if (hyph && pack.hyph) out.push({ kind: "hyph", label: `${pack.label} hyphenation`, ...pack.hyph });
-  return out;
+  return PACK_PARTS.filter((p) => wanted[p.kind] && pack[p.kind]).flatMap((p) => {
+    const part = pack[p.kind];
+    return (part.files || [part]).map((file) => ({ kind: p.kind, label: `${pack.label} ${p.text}`, ...file }));
+  });
 }
