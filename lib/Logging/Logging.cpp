@@ -12,6 +12,10 @@
 #include <cstring>
 #include <string>
 
+#if LOG_TO_CARD
+#include "LogSpool.h"
+#endif
+
 #define MAX_ENTRY_LEN 256
 #define MAX_LOG_LINES 16
 
@@ -112,6 +116,21 @@ SerialWireLock::~SerialWireLock() {
   if (locked_) xSemaphoreGive(logMutex());
 }
 
+#if LOG_TO_CARD
+// 8 KB: about a hundred lines, what a boot logs before the card is mounted, or a time sync that holds the loop.
+static LogSpool<8192> cardSpool;
+
+size_t spooledLogBytes() {
+  const SerialWireLock lock;
+  return cardSpool.size();
+}
+
+size_t takeSpooledLog(char* out, const size_t cap) {
+  const SerialWireLock lock;
+  return cardSpool.take(out, cap);
+}
+#endif
+
 void addToLogRingBuffer(const char* message) {
   // Add the message to the ring buffer, overwriting old messages if necessary.
   // If the magic is wrong or logHead is out of range (RTC_NOINIT_ATTR garbage
@@ -209,6 +228,9 @@ void logPrintf(const char* level, const char* origin, const char* format, ...) {
 #endif
   }
   addToLogRingBuffer(buf);
+#if LOG_TO_CARD
+  if (locked) cardSpool.push(buf, strlen(buf));  // not from an ISR or a panic
+#endif
   if (locked) xSemaphoreGive(logMutex());
 }
 

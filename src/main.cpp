@@ -56,6 +56,7 @@
 #include "BootDiagnostics.h"
 #include "ButtonActionCaps.h"
 #include "ButtonEventManager.h"
+#include "CardLog.h"
 #include "CjkUiFonts.h"
 #include "CjkUiPack.h"
 #include "CrossPointSettings.h"
@@ -347,6 +348,7 @@ static void armSilentReboot(const uint32_t target) {
 // on the partition this does nothing.
 void restartKeepingFlashArea() {
   FlashArea::sync();
+  card_log::flush();
   delay(50);
   ESP.restart();
 }
@@ -1378,6 +1380,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // is done, so this is the last safe moment to write. The record is amended in place on
   // the next boot when the RTC breadcrumb survived — see BootDiag::persistBoot().
   BootDiag::persistSleep();
+  card_log::flush();
   // After the last write of the whole sleep sequence, and only there: this ends
   // the card session, so anything writing afterwards would find no card. Leaves
   // a still-powered card (the T5S3 has no SD rail to cut) idle in a state it
@@ -2209,6 +2212,7 @@ void setup() {
     gpio.update();
   }
   BootDiag::markPhase(BootPhase::SdMount);
+  card_log::flush();
   openSerialLogWhenDue(/*wait=*/false);
   // Before anything opens a book's cache: a protected book's folder is enciphered under a key from this device's
   // secret (lib/BookProtection/CacheAtRest.h), and opens nothing without it.
@@ -2673,8 +2677,9 @@ void loop() {
     return;
   }
 
-  // After the exclusive-storage return: it saves settings to the card.
+  // After the exclusive-storage return: both write to the card.
   applySlideSwitch();
+  card_log::service();
   // The Bluetooth LE radio's pass (src/BleRadio.h): it follows the Bluetooth Remote setting, waits while Wi-Fi is up,
   // and polls the SDK.
   {
