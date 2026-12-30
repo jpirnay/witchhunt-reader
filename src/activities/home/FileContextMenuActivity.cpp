@@ -48,14 +48,14 @@ void FileContextMenuActivity::buildMenuItems() {
     // Sort mode: single cycling item Name -> Date -> Size -> Type
     menuItems.push_back(SettingInfo::DynamicEnumCtx(
         StrId::STR_SORT_BY, {StrId::STR_SORT_NAME, StrId::STR_SORT_DATE, StrId::STR_SORT_SIZE, StrId::STR_SORT_TYPE},
-        self, [](const void* ctx) -> uint8_t { return static_cast<const FileContextMenuActivity*>(ctx)->sortMode; },
-        [](void* ctx, uint8_t v) { static_cast<FileContextMenuActivity*>(ctx)->sortMode = v; }));
+        self, [](const void* ctx) -> uint16_t { return static_cast<const FileContextMenuActivity*>(ctx)->sortMode; },
+        [](void* ctx, uint16_t v) { static_cast<FileContextMenuActivity*>(ctx)->sortMode = v; }));
 
     // Sort direction: single cycling item Ascending -> Descending
     menuItems.push_back(SettingInfo::DynamicEnumCtx(
         StrId::STR_SORT_DIR, {StrId::STR_SORT_ASC, StrId::STR_SORT_DESC}, self,
-        [](const void* ctx) -> uint8_t { return static_cast<const FileContextMenuActivity*>(ctx)->sortDirection; },
-        [](void* ctx, uint8_t v) { static_cast<FileContextMenuActivity*>(ctx)->sortDirection = v; }));
+        [](const void* ctx) -> uint16_t { return static_cast<const FileContextMenuActivity*>(ctx)->sortDirection; },
+        [](void* ctx, uint16_t v) { static_cast<FileContextMenuActivity*>(ctx)->sortDirection = v; }));
   }
 
   menuItems.push_back(SettingInfo::Separator(StrId::STR_SHOW_FILES));
@@ -63,25 +63,27 @@ void FileContextMenuActivity::buildMenuItems() {
   if (!fixedOrder) {
     menuItems.push_back(SettingInfo::DynamicEnumCtx(
         StrId::STR_SHOW_HIDDEN_FILES, {StrId::STR_STATE_OFF, StrId::STR_STATE_ON}, self,
-        [](const void* ctx) -> uint8_t {
+        [](const void* ctx) -> uint16_t {
           return static_cast<const FileContextMenuActivity*>(ctx)->showHiddenFiles ? 1 : 0;
         },
-        [](void* ctx, uint8_t v) { static_cast<FileContextMenuActivity*>(ctx)->showHiddenFiles = (v != 0) ? 1 : 0; }));
+        [](void* ctx, uint16_t v) { static_cast<FileContextMenuActivity*>(ctx)->showHiddenFiles = (v != 0) ? 1 : 0; }));
   }
 
   // Visibility: show file extensions (OFF/ON)
   menuItems.push_back(SettingInfo::DynamicEnumCtx(
       StrId::STR_SHOW_FILE_EXTENSIONS, {StrId::STR_STATE_OFF, StrId::STR_STATE_ON}, self,
-      [](const void* ctx) -> uint8_t {
+      [](const void* ctx) -> uint16_t {
         return static_cast<const FileContextMenuActivity*>(ctx)->showFileExtensions ? 1 : 0;
       },
-      [](void* ctx, uint8_t v) { static_cast<FileContextMenuActivity*>(ctx)->showFileExtensions = (v != 0) ? 1 : 0; }));
+      [](void* ctx, uint16_t v) {
+        static_cast<FileContextMenuActivity*>(ctx)->showFileExtensions = (v != 0) ? 1 : 0;
+      }));
 
   if (offerViewChoice) {
     menuItems.push_back(SettingInfo::DynamicEnumCtx(
         StrId::STR_BROWSER_VIEW, {StrId::STR_VIEW_FILENAMES, StrId::STR_VIEW_DETAILS, StrId::STR_VIEW_COVERS}, self,
-        [](const void* ctx) -> uint8_t { return static_cast<const FileContextMenuActivity*>(ctx)->browserView; },
-        [](void* ctx, uint8_t v) { static_cast<FileContextMenuActivity*>(ctx)->browserView = v; }));
+        [](const void* ctx) -> uint16_t { return static_cast<const FileContextMenuActivity*>(ctx)->browserView; },
+        [](void* ctx, uint16_t v) { static_cast<FileContextMenuActivity*>(ctx)->browserView = v; }));
   }
 
   // Browser mode stops after the display options, except for the two things that belong to the

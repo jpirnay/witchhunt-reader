@@ -144,7 +144,8 @@ int resolveSdCardFontId(const char* familyName, uint8_t pointSize) {
 // sdFontSystem at every call.
 
 // The options are counted and labelled by the families' names alone (SdCardFontRegistry::name()), which are read once:
-// the reader menu and the reader bars build their font rows at every open.
+// the reader menu and the reader bars build their font rows at every open. A name the card does not give (a read error
+// past the page of them that is held) is empty, and an option without one is not stored.
 namespace {
 // The option of the SD family called `name`, or -1 when there is none of that name on the card (removed?).
 int sdFamilyOption(const char* name) {
@@ -154,18 +155,18 @@ int sdFamilyOption(const char* name) {
 }
 
 // The option a font shows as: the SD family `sdName` when it is on the card, else the built-in `builtin`.
-uint8_t familyOption(const char* sdName, const uint8_t builtin) {
+uint16_t familyOption(const char* sdName, const uint8_t builtin) {
   const int sd = sdFamilyOption(sdName);
-  if (sd >= 0) return static_cast<uint8_t>(sd);
+  if (sd >= 0) return static_cast<uint16_t>(sd);
   return builtin < CrossPointSettings::BUILTIN_FONT_COUNT ? builtin : CrossPointSettings::SERIF;
 }
 }  // namespace
 
-uint8_t fontFamilyDynamicGetter(const void* /*ctx*/) {
+uint16_t fontFamilyDynamicGetter(const void* /*ctx*/) {
   return familyOption(SETTINGS.sdFontFamilyName, SETTINGS.fontFamily);
 }
 
-uint8_t fontFamilyOptionForBase(const BookReaderSettings& settings) {
+uint16_t fontFamilyOptionForBase(const BookReaderSettings& settings) {
   return familyOption(settings.baseSdFontFamily(), settings.baseFontFamily());
 }
 
@@ -174,46 +175,47 @@ int fontFamilyOptionForOverrides(const int8_t builtinOverride, const std::string
   return builtinOverride >= 0 && builtinOverride < CrossPointSettings::BUILTIN_FONT_COUNT ? builtinOverride : -1;
 }
 
-void fontFamilyOverridesForOption(const uint8_t value, int8_t& builtinOverride, std::string& sdOverride) {
-  builtinOverride = -1;
-  sdOverride.clear();
+void fontFamilyOverridesForOption(const uint16_t value, int8_t& builtinOverride, std::string& sdOverride) {
   if (value < CrossPointSettings::BUILTIN_FONT_COUNT) {
     builtinOverride = static_cast<int8_t>(value);
+    sdOverride.clear();
     return;
   }
-  sdOverride = sdFontSystem.registry().name(static_cast<uint8_t>(value - CrossPointSettings::BUILTIN_FONT_COUNT));
+  std::string name = fontFamilyOptionSdName(value);
+  if (name.empty()) return;
+  builtinOverride = -1;
+  sdOverride = std::move(name);
 }
 
-const char* fontFamilyOptionSdName(const uint8_t value) {
+std::string fontFamilyOptionSdName(const uint16_t value) {
   if (value < CrossPointSettings::BUILTIN_FONT_COUNT) return "";
-  return sdFontSystem.registry().name(static_cast<uint8_t>(value - CrossPointSettings::BUILTIN_FONT_COUNT));
+  return sdFontSystem.registry().name(static_cast<uint16_t>(value - CrossPointSettings::BUILTIN_FONT_COUNT));
 }
 
-void fontFamilyDynamicSetter(void* /*ctx*/, uint8_t value) {
+void fontFamilyDynamicSetter(void* /*ctx*/, uint16_t value) {
   if (value < CrossPointSettings::BUILTIN_FONT_COUNT) {
-    SETTINGS.fontFamily = value;
+    SETTINGS.fontFamily = static_cast<uint8_t>(value);
     SETTINGS.sdFontFamilyName[0] = '\0';
     return;
   }
-  const uint8_t sdIdx = value - CrossPointSettings::BUILTIN_FONT_COUNT;
-  if (sdIdx < sdFontSystem.registry().nameCount()) {
-    strncpy(SETTINGS.sdFontFamilyName, sdFontSystem.registry().name(sdIdx), sizeof(SETTINGS.sdFontFamilyName) - 1);
-    SETTINGS.sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName) - 1] = '\0';
-  }
+  const std::string name = fontFamilyOptionSdName(value);
+  if (name.empty()) return;
+  strncpy(SETTINGS.sdFontFamilyName, name.c_str(), sizeof(SETTINGS.sdFontFamilyName) - 1);
+  SETTINGS.sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName) - 1] = '\0';
 }
 
-uint8_t fontFamilyOptionCount() {
-  return static_cast<uint8_t>(CrossPointSettings::BUILTIN_FONT_COUNT + sdFontSystem.registry().nameCount());
+uint16_t fontFamilyOptionCount() {
+  return static_cast<uint16_t>(CrossPointSettings::BUILTIN_FONT_COUNT + sdFontSystem.registry().nameCount());
 }
 
 bool fontFamilyOptionsKnown() { return sdFontSystem.ready(); }
 
-std::string fontFamilyOptionLabel(uint8_t i) {
+std::string fontFamilyOptionLabel(uint16_t i) {
   if (i < CrossPointSettings::BUILTIN_FONT_COUNT) {
     static const StrId BUILTIN_LABELS[] = {StrId::STR_SERIF, StrId::STR_NOTO_SANS};
     return I18N.get(BUILTIN_LABELS[i]);
   }
-  return sdFontSystem.registry().name(static_cast<uint8_t>(i - CrossPointSettings::BUILTIN_FONT_COUNT));
+  return fontFamilyOptionSdName(i);
 }
 
 // --- Font-size dynamic SettingInfo trampolines ---
@@ -221,43 +223,44 @@ std::string fontFamilyOptionLabel(uint8_t i) {
 // The row stores a point size, but the settings UI deals in option indices, and the options are
 // the sizes the selected family offers -- so both directions go through that family's list.
 
-uint8_t fontSizeDynamicGetter(const void* /*ctx*/) {
+uint16_t fontSizeDynamicGetter(const void* /*ctx*/) {
   return sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName).indexOf(SETTINGS.fontPointSize);
 }
 
-void fontSizeDynamicSetter(void* /*ctx*/, const uint8_t index) {
+void fontSizeDynamicSetter(void* /*ctx*/, const uint16_t index) {
   const ReaderSizeList sizes = sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName);
   if (index < sizes.count) SETTINGS.fontPointSize = sizes.points[index];
 }
 
-uint8_t fontSizeOptionCount(const void* /*ctx*/) { return sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName).count; }
+uint16_t fontSizeOptionCount(const void* /*ctx*/) { return sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName).count; }
 
-std::string fontSizeOptionLabel(const void* /*ctx*/, const uint8_t index) {
+std::string fontSizeOptionLabel(const void* /*ctx*/, const uint16_t index) {
   const ReaderSizeList sizes = sdFontSystem.sizeListFor(SETTINGS.sdFontFamilyName);
   return index < sizes.count ? fontPointSizeLabel(sizes.points[index]) : std::string();
 }
 
 // --- Backup Font dynamic SettingInfo trampolines ---
 
-uint8_t backupFontDynamicGetter(const void* /*ctx*/) {
+uint16_t backupFontDynamicGetter(const void* /*ctx*/) {
   // A family no longer on the card shows as the built-in font, which is what draws in its place.
   const char* const name = SETTINGS.backupFontFamilyName;
-  return name[0] == '\0' ? 0 : static_cast<uint8_t>(1 + sdFontSystem.registry().outlineIndex(name));
+  return name[0] == '\0' ? 0 : static_cast<uint16_t>(1 + sdFontSystem.registry().outlineIndex(name));
 }
 
-void backupFontDynamicSetter(void* /*ctx*/, const uint8_t value) {
-  const char* const name = value == 0 ? "" : sdFontSystem.registry().outlineName(static_cast<uint8_t>(value - 1));
-  strncpy(SETTINGS.backupFontFamilyName, name, sizeof(SETTINGS.backupFontFamilyName) - 1);
+void backupFontDynamicSetter(void* /*ctx*/, const uint16_t value) {
+  const std::string name = value == 0 ? "" : sdFontSystem.registry().outlineName(static_cast<uint16_t>(value - 1));
+  if (value != 0 && name.empty()) return;
+  strncpy(SETTINGS.backupFontFamilyName, name.c_str(), sizeof(SETTINGS.backupFontFamilyName) - 1);
   SETTINGS.backupFontFamilyName[sizeof(SETTINGS.backupFontFamilyName) - 1] = '\0';
 }
 
-uint8_t backupFontOptionCount(const void* /*ctx*/) {
-  return static_cast<uint8_t>(1 + sdFontSystem.registry().outlineCount());
+uint16_t backupFontOptionCount(const void* /*ctx*/) {
+  return static_cast<uint16_t>(1 + sdFontSystem.registry().outlineCount());
 }
 
-std::string backupFontOptionLabel(const void* /*ctx*/, const uint8_t index) {
+std::string backupFontOptionLabel(const void* /*ctx*/, const uint16_t index) {
   if (index == 0) return tr(STR_NOTO_SANS);
-  return sdFontSystem.registry().outlineName(static_cast<uint8_t>(index - 1));
+  return sdFontSystem.registry().outlineName(static_cast<uint16_t>(index - 1));
 }
 
 const char* bookSdFontFamily(const BookReaderSettings& settings) {
@@ -399,8 +402,8 @@ ReaderSizeList SdCardFontSystem::sizeListOf(const SdCardFontFamilyInfo& family) 
 
 ReaderSizeList SdCardFontSystem::sizeListOfChoice(const char* familyName) const {
   const int index = registry_.nameIndex(familyName);
-  if (index < 0) return sizeListFor(familyName);  // a built-in font, the book's own, or one past the names' limit
-  if (registry_.outline(static_cast<uint8_t>(index))) return ReaderSizeList::native();
+  if (index < 0) return sizeListFor(familyName);  // a built-in font, the book's own, or one that has no name there
+  if (registry_.outline(static_cast<uint16_t>(index))) return ReaderSizeList::native();
   SdCardFontFamilyInfo family;
   return registry_.findOnCard(familyName, family) == HalStorage::Found::Yes ? sizeListOf(family)
                                                                             : ReaderSizeList::builtin();
@@ -754,8 +757,6 @@ void SdCardFontSystem::begin(GfxRenderer& renderer) {
   // RenderLock, and a page drawn from the glyph store needs none of it (TtfFontSet::releaseMissMemory).
   RenderLock::setReleaseHook(&ttfPassEnded);
   registry_.setTtfFits(&ttfFamilyFits);
-  // 23 families took 297 B of names on the X3's card (2026-11-16).
-  registry_.reserveNames(512, 64);
   ready_ = true;
 
   // Nothing is read here: the families' names when a font list is shown, a book's families at its open. SD font

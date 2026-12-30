@@ -3,7 +3,6 @@
 #include <GfxRenderer.h>
 
 #include <string>
-#include <vector>
 
 #include "SettingInfo.h"
 #include "activities/UiListActivity.h"
@@ -28,19 +27,8 @@ class MappedInputManager;
 /// exactly as the previous font-selector call-sites already did.
 class EnumSelectionActivity final : public UiListActivity {
  public:
-  // Optional per-index label override, used when the option labels are richer than
-  // the SettingInfo's static enum labels (e.g. SD-card font families appended at
-  // the call site). Return an empty string to fall back to the SettingInfo label.
-  // A plain function pointer + count keeps this free of heap-allocating std::function
-  // in the common (no-override) path.
-  using LabelOverrideFn = std::string (*)(uint8_t index);
-
-  EnumSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const SettingInfo& setting,
-                        LabelOverrideFn labelOverride = nullptr, uint8_t overrideCount = 0)
-      : UiListActivity("EnumSelect", renderer, mappedInput),
-        setting(setting),
-        labelOverride(labelOverride),
-        overrideCount(overrideCount) {}
+  EnumSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const SettingInfo& setting)
+      : UiListActivity("EnumSelect", renderer, mappedInput), setting(setting) {}
 
   // A sentence shown above the options, for a setting they do not explain by themselves.
   EnumSelectionActivity& withNote(const StrId text) {
@@ -49,21 +37,19 @@ class EnumSelectionActivity final : public UiListActivity {
   }
 
   void onEnter() override;
-  [[nodiscard]] HeapNeed heapToEnter() const override;
 
  private:
-  [[nodiscard]] uint8_t optionCount() const;
-  [[nodiscard]] std::string optionLabel(uint8_t index) const;
-  int listCount() const override { return static_cast<int>(optionCount()); }
+  int listCount() const override { return optionCount; }
+  static void provideRow(void* ctx, uint16_t index, freeink::ui::ListItem& item);
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   const char* headerTitle() const override;
 
   const SettingInfo& setting;
-  LabelOverrideFn labelOverride;
-  uint8_t overrideCount;
   StrId note = StrId::STR_NONE_OPT;  // none
-
-  std::vector<std::string> rowLabels;
-  std::vector<freeink::ui::ListItem> rowItems;
+  int optionCount = 0;
+  int chosenRow = 0;  // the option in use
+  // The label of the row being laid out: the list reads it before it asks for the next row
+  // (fui::ListProps::rowProvider). The Backup Font row has as many options as the card has outline families.
+  mutable std::string rowLabel;
 };

@@ -23,9 +23,10 @@ inline std::string durationLabel(const uint16_t seconds) {
 inline SettingInfo minSessionRow() {
   auto row = SettingInfo::Enum(StrId::STR_MIN_SESSION_TIME, &CrossPointSettings::minSessionTime, {}, "minSessionTime",
                                StrId::STR_CAT_SYSTEM);
-  row.withDynamicOptions(
-         [](const void*) { return ReadingStatsLimits::MIN_SESSION_COUNT; },
-         [](const void*, const uint8_t option) { return durationLabel(ReadingStatsLimits::minSessionSeconds(option)); })
+  row.withDynamicOptions([](const void*) -> uint16_t { return ReadingStatsLimits::MIN_SESSION_COUNT; },
+                         [](const void*, const uint16_t option) {
+                           return durationLabel(ReadingStatsLimits::minSessionSeconds(option));
+                         })
       .withSelectorActivity();
   return row;
 }
@@ -33,8 +34,8 @@ inline SettingInfo minSessionRow() {
 inline SettingInfo idleTimeThresholdRow() {
   auto row = SettingInfo::Enum(StrId::STR_IDLE_TIME_THRESHOLD, &CrossPointSettings::idleTimeThreshold, {},
                                "idleTimeThreshold", StrId::STR_CAT_SYSTEM);
-  row.withDynamicOptions([](const void*) { return ReadingStatsLimits::IDLE_TIME_THRESHOLD_COUNT; },
-                         [](const void*, const uint8_t option) {
+  row.withDynamicOptions([](const void*) -> uint16_t { return ReadingStatsLimits::IDLE_TIME_THRESHOLD_COUNT; },
+                         [](const void*, const uint16_t option) {
                            return durationLabel(ReadingStatsLimits::idleTimeThresholdSeconds(option));
                          })
       .withSelectorActivity();

@@ -13,13 +13,13 @@ namespace {
 bool isFontFamilyKey(const char* key) { return key && std::strcmp(key, "fontFamily") == 0; }
 bool isBackupFontKey(const char* key) { return key && std::strcmp(key, "backupFont") == 0; }
 
-void store(const SettingInfo& s, const uint8_t value) {
+void store(const SettingInfo& s, const uint16_t value) {
   if (s.valuePtr) {
-    SETTINGS.*(s.valuePtr) = value;
+    SETTINGS.*(s.valuePtr) = static_cast<uint8_t>(value);
   } else if (s.valueSetter) {
     s.callValueSetter(value);
   } else if (s.persistPtr) {
-    SETTINGS.*(s.persistPtr) = value;
+    SETTINGS.*(s.persistPtr) = static_cast<uint8_t>(value);
   }
 }
 
@@ -67,7 +67,7 @@ WriteResult writeNumber(const SettingInfo& s, const int value) {
       return WriteResult::Applied;
     case SettingType::ENUM:
       if (value < 0 || value >= s.getEnumOptionCount()) return WriteResult::OutOfRange;
-      store(s, s.enumValueOf(static_cast<uint8_t>(value)));
+      store(s, s.enumValueOf(static_cast<uint16_t>(value)));
       return WriteResult::Applied;
     case SettingType::VALUE:
       if (value < s.valueRange.min || value > s.valueRange.max) return WriteResult::OutOfRange;

@@ -27,28 +27,29 @@ ReadingProfileActivity::ReadingProfileActivity(GfxRenderer& renderer, MappedInpu
       fileTypeSetting_(
           SettingInfo::DynamicEnumCtx(
               StrId::STR_DEFAULT_FOR_FILE_TYPE, {StrId::STR_NONE_OPT}, this,
-              [](const void* ctx) -> uint8_t {
+              [](const void* ctx) -> uint16_t {
                 return static_cast<const ReadingProfileActivity*>(ctx)->pickedFileType_;
               },
-              [](void* ctx, uint8_t v) { static_cast<ReadingProfileActivity*>(ctx)->pickedFileType_ = v; })
+              [](void* ctx, uint16_t v) { static_cast<ReadingProfileActivity*>(ctx)->pickedFileType_ = v; })
               .withLiteralOptions(
                   [](const uint8_t index) { return ProfileDefaults::fileTypeName(static_cast<FileType>(index + 1)); },
                   static_cast<uint8_t>(FileType::Markdown))),
-      languageSetting_(SettingInfo::DynamicEnumCtx(
-                           StrId::STR_DEFAULT_FOR_LANGUAGE, {}, this,
-                           [](const void* ctx) -> uint8_t {
-                             return static_cast<const ReadingProfileActivity*>(ctx)->pickedLanguage_;
-                           },
-                           [](void* ctx, uint8_t v) { static_cast<ReadingProfileActivity*>(ctx)->pickedLanguage_ = v; })
-                           .withDynamicOptions(
-                               [](const void* ctx) -> uint8_t {
-                                 return static_cast<uint8_t>(
-                                     static_cast<const ReadingProfileActivity*>(ctx)->languageOptions_.size());
-                               },
-                               [](const void* ctx, const uint8_t index) -> std::string {
-                                 return ProfileDefaults::languageText(
-                                     static_cast<const ReadingProfileActivity*>(ctx)->languageOptions_[index]);
-                               })) {
+      languageSetting_(
+          SettingInfo::DynamicEnumCtx(
+              StrId::STR_DEFAULT_FOR_LANGUAGE, {}, this,
+              [](const void* ctx) -> uint16_t {
+                return static_cast<const ReadingProfileActivity*>(ctx)->pickedLanguage_;
+              },
+              [](void* ctx, uint16_t v) { static_cast<ReadingProfileActivity*>(ctx)->pickedLanguage_ = v; })
+              .withDynamicOptions(
+                  [](const void* ctx) -> uint16_t {
+                    return static_cast<uint8_t>(
+                        static_cast<const ReadingProfileActivity*>(ctx)->languageOptions_.size());
+                  },
+                  [](const void* ctx, const uint16_t index) -> std::string {
+                    return ProfileDefaults::languageText(
+                        static_cast<const ReadingProfileActivity*>(ctx)->languageOptions_[index]);
+                  })) {
   if (const ReadingProfile* profile = profiles_.find(id_)) condition_ = profile->defaultFor;
   languageText_ = ProfileDefaults::languageText(condition_);
 }

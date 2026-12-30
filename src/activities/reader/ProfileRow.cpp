@@ -15,16 +15,16 @@ SettingInfo ProfileRow::item() {
   // A list and never a cycle: each step of a cycle would drop more of the book's values.
   return SettingInfo::DynamicEnumCtx(
              StrId::STR_PROFILE, {}, this,
-             [](const void* ctx) -> uint8_t {
+             [](const void* ctx) -> uint16_t {
                const auto* row = static_cast<const ProfileRow*>(ctx);
                return profileSlot(row->pending_.own.profileOverride, row->profiles_);
              },
-             [](void* ctx, uint8_t v) { static_cast<ProfileRow*>(ctx)->pick(v); })
+             [](void* ctx, uint16_t v) { static_cast<ProfileRow*>(ctx)->pick(v); })
       .withDynamicOptions(
-          [](const void* ctx) -> uint8_t {
+          [](const void* ctx) -> uint16_t {
             return static_cast<uint8_t>(2 + static_cast<const ProfileRow*>(ctx)->profiles_.all().size());
           },
-          [](const void* ctx, const uint8_t index) -> std::string {
+          [](const void* ctx, const uint16_t index) -> std::string {
             return static_cast<const ProfileRow*>(ctx)->label(index);
           })
       .withSelectorActivity();

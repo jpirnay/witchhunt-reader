@@ -122,12 +122,12 @@ console.log('- the installed list');
 
 console.log('- more families on the card than the reader lists');
 {
-  const { w, dom } = loadPage((u) => u === '/api/fonts' ? response(200, { maxFamilies: 1, leftOut: true, families: [
+  const { w, dom } = loadPage((u) => u === '/api/fonts' ? response(200, { leftOut: true, families: [
     { name: 'Abel', outline: true, sizes: [], files: [] },
   ] }) : undefined);
   await until(() => w.document.querySelector('#families .empty') && w.document.querySelector('#families .family'));
   same(w.document.getElementById('installedCount').textContent, '1+', 'the count says that there are more');
-  check(/holds more font families than the reader lists/.test(w.document.querySelector('#families .empty').textContent), 'a line below the list says so');
+  check(/holds more font families, but/.test(w.document.querySelector('#families .empty').textContent), 'a line below the list says so');
   dom.window.close();
 }
 

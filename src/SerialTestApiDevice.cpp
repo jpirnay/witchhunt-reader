@@ -429,7 +429,7 @@ void appendSetting(std::string& line, const SettingInfo& s) {
     snprintf(digits, sizeof(digits), "%d", number);
     line += digits;
     if (s.type == SettingType::ENUM && number >= 0 && number < s.getEnumOptionCount()) {
-      appendField(line, "label", s.getEnumOptionLabel(static_cast<uint8_t>(number)));
+      appendField(line, "label", s.getEnumOptionLabel(static_cast<uint16_t>(number)));
     }
   } else if (s.type != SettingType::STRING) {
     line += "(none)";
@@ -509,7 +509,7 @@ void writeSetRow(const SettingInfo& s, void* ctx) {
     int number = 0;
     bool parsed = SerialCommandGrammar::parseInt(request.value, number);
     // An ENUM row also takes one of its option labels, as GET shows them.
-    for (uint8_t i = 0; !parsed && s.type == SettingType::ENUM && i < s.getEnumOptionCount(); ++i) {
+    for (uint16_t i = 0; !parsed && s.type == SettingType::ENUM && i < s.getEnumOptionCount(); ++i) {
       if (request.value == s.getEnumOptionLabel(i)) {
         number = i;
         parsed = true;

@@ -2,56 +2,31 @@
 
 #include <I18n.h>
 
-#include <algorithm>
-
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 
 namespace fui = freeink::ui;
 
-uint8_t EnumSelectionActivity::optionCount() const {
-  return overrideCount > 0 ? overrideCount : setting.getEnumOptionCount();
-}
-
-std::string EnumSelectionActivity::optionLabel(uint8_t index) const {
-  if (labelOverride) {
-    std::string label = labelOverride(index);
-    if (!label.empty()) return label;
-  }
-  return setting.getEnumOptionLabel(index);
-}
-
-ScreenMemory::HeapNeed EnumSelectionActivity::heapToEnter() const {
-  // A label past the string's own 15 bytes is a block beside it; most are shorter than twice that.
-  constexpr size_t LABEL_TEXT = 32;
-  const size_t count = optionCount();
-  return {count * (sizeof(std::string) + LABEL_TEXT + sizeof(fui::ListItem)),
-          count * std::max(sizeof(std::string), sizeof(fui::ListItem))};
-}
-
 void EnumSelectionActivity::onEnter() {
+  // Before the lock: the options of some rows come from the card.
+  const int count = setting.getEnumOptionCount();
+  const int chosen = setting.getEnumSelectedIndex();
+
+  RenderLock lock(*this);
+  optionCount = count;
+  chosenRow = chosen;
   UiListActivity::onEnter();
-  nav.selected = static_cast<int>(setting.getEnumSelectedIndex());
-  const int count = static_cast<int>(optionCount());
-  if (nav.selected >= count) nav.selected = 0;
+  nav.selected = chosen < count ? chosen : 0;
+}
 
-  rowLabels.clear();
-  rowItems.clear();
-  rowLabels.reserve(count);
-  rowItems.reserve(count);
-  for (int index = 0; index < count; ++index) {
-    rowLabels.push_back(optionLabel(static_cast<uint8_t>(index)));
-  }
-
-  const uint8_t activeIndex = setting.getEnumSelectedIndex();
-  for (int index = 0; index < count; ++index) {
-    fui::ListItem item;
-    item.label = rowLabels[index].c_str();
-    if (index == static_cast<int>(activeIndex)) item.value = tr(STR_SELECTED);
-    item.actionValue = static_cast<int16_t>(index);
-    rowItems.push_back(item);
-  }
+// cppcheck-suppress constParameterCallback ; the signature is fui::ListProps::rowProvider's
+void EnumSelectionActivity::provideRow(void* ctx, const uint16_t index, fui::ListItem& item) {
+  const auto* self = static_cast<const EnumSelectionActivity*>(ctx);
+  self->rowLabel = self->setting.getEnumOptionLabel(index);
+  item.label = self->rowLabel.c_str();
+  if (index == self->chosenRow) item.value = tr(STR_SELECTED);
+  item.actionValue = static_cast<int16_t>(index);
 }
 
 const char* EnumSelectionActivity::headerTitle() const { return I18N.get(setting.nameId); }
@@ -59,7 +34,7 @@ const char* EnumSelectionActivity::headerTitle() const { return I18N.get(setting
 void EnumSelectionActivity::activateIndex(const int index) {
   app.clearTapFlash();
   nav.selected = index;
-  setting.setEnumSelectedIndex(static_cast<uint8_t>(index));
+  setting.setEnumSelectedIndex(static_cast<uint16_t>(index));
   finish();
 }
 
@@ -75,7 +50,8 @@ void EnumSelectionActivity::buildScreen(UiScreen& screen) {
     screen.target().text(band.inset(fui::Insets{0, pad, 0, pad}), I18N.get(note), style);
   }
   auto props = listProps(screen);
-  props.items = rowItems.data();
-  props.count = static_cast<uint16_t>(rowItems.size());
+  props.rowProvider = &EnumSelectionActivity::provideRow;
+  props.rowProviderCtx = this;
+  props.count = static_cast<uint16_t>(optionCount);
   addList(screen, props);
 }

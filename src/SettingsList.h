@@ -63,7 +63,7 @@
 // the heap allocator chain — enough stack to overflow the 8 KB loop task stack when called from
 // inside SETTINGS.loadFromFile() at boot time.
 namespace SettingsListDetail {
-inline uint8_t getKoReaderMatchMethod(const void*) { return static_cast<uint8_t>(KOREADER_STORE.getMatchMethod()); }
+inline uint16_t getKoReaderMatchMethod(const void*) { return static_cast<uint16_t>(KOREADER_STORE.getMatchMethod()); }
 
 inline std::string getKoReaderServerUrl(void*) { return KOREADER_STORE.getServerUrl(); }
 
@@ -259,8 +259,8 @@ inline void buildSettings(const RowSink& emit) {
   // Grouped in a submenu so the Display tab stays one screen on boards that
   // have one, and disappears entirely on boards that do not.
   emit(SettingInfo::DynamicToggle(
-           StrId::STR_READING_LIGHT, [](const void*) -> uint8_t { return Frontlight.isOn() ? 1 : 0; },
-           [](void*, const uint8_t v) {
+           StrId::STR_READING_LIGHT, [](const void*) -> uint16_t { return Frontlight.isOn() ? 1 : 0; },
+           [](void*, const uint16_t v) {
              // The hardware, not SETTINGS, is the authority for
              // "is the light on" (a wake with Restore off leaves
              // them legitimately apart), so read it back rather
@@ -298,12 +298,12 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::Toggle(StrId::STR_AUTO_ROTATE, &CrossPointSettings::autoRotate, "autoRotate", StrId::STR_CAT_READER)
            .requiring(SettingRequires::TiltSensor));
   // Reader font submenu — family first, then size/AA/darkness.
-  // The families' names are asked for one at a time, as they are shown: a card can hold 128 of them, and this row is
-  // copied for each screen that has it.
+  // The families' names are asked for one at a time, as they are shown: a card can hold hundreds of them, and this row
+  // is copied for each screen that has it.
   emit(SettingInfo::DynamicEnum(StrId::STR_FONT_FAMILY, {}, fontFamilyDynamicGetter, fontFamilyDynamicSetter,
                                 "fontFamily", StrId::STR_CAT_READER)
            .withDynamicOptions([](const void*) { return fontFamilyOptionCount(); },
-                               [](const void*, const uint8_t index) { return fontFamilyOptionLabel(index); })
+                               [](const void*, const uint16_t index) { return fontFamilyOptionLabel(index); })
            .withSubcategory(StrId::STR_MENU_READER_FONT)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());
@@ -697,15 +697,15 @@ inline void buildSettings(const RowSink& emit) {
            .withObfuscated());
   emit(SettingInfo::DynamicEnum(
       StrId::STR_DOCUMENT_MATCHING, {StrId::STR_FILENAME, StrId::STR_BINARY}, getKoReaderMatchMethod,
-      [](void*, uint8_t v) {
+      [](void*, uint16_t v) {
         KOREADER_STORE.setMatchMethod(static_cast<DocumentMatchMethod>(v));
         KOREADER_STORE.saveToFile();
       },
       "koMatchMethod", StrId::STR_KOREADER_SYNC));
   emit(SettingInfo::DynamicEnum(
       StrId::STR_KO_SYNC_CONFLICT, {StrId::STR_KO_ASK_EVERY_TIME, StrId::STR_KO_SMART_SYNC},
-      [](const void*) -> uint8_t { return static_cast<uint8_t>(KOREADER_STORE.getSyncBehavior()); },
-      [](void*, uint8_t v) {
+      [](const void*) -> uint16_t { return static_cast<uint8_t>(KOREADER_STORE.getSyncBehavior()); },
+      [](void*, uint16_t v) {
         KOREADER_STORE.setSyncBehavior(static_cast<KOReaderSyncBehavior>(v));
         KOREADER_STORE.saveToFile();
       },
@@ -716,8 +716,8 @@ inline void buildSettings(const RowSink& emit) {
     s.type = SettingType::TOGGLE;
     s.key = "koSendMetadata";
     s.category = StrId::STR_KOREADER_SYNC;
-    s.valueGetter = [](const void*) -> uint8_t { return KOREADER_STORE.getSendMetadata() ? 1u : 0u; };
-    s.valueSetter = [](void*, uint8_t v) {
+    s.valueGetter = [](const void*) -> uint16_t { return KOREADER_STORE.getSendMetadata() ? 1u : 0u; };
+    s.valueSetter = [](void*, uint16_t v) {
       KOREADER_STORE.setSendMetadata(v != 0);
       KOREADER_STORE.saveToFile();
     };
@@ -726,8 +726,8 @@ inline void buildSettings(const RowSink& emit) {
 
 #if CROSSPOINT_KOREADER_AUTOSYNC
   emit(SettingInfo::DynamicToggle(
-           StrId::STR_KO_AUTO_ON_WAKE, [](const void*) -> uint8_t { return KOREADER_STORE.getSyncOnWake() ? 1u : 0u; },
-           [](void*, uint8_t v) {
+           StrId::STR_KO_AUTO_ON_WAKE, [](const void*) -> uint16_t { return KOREADER_STORE.getSyncOnWake() ? 1u : 0u; },
+           [](void*, uint16_t v) {
              KOREADER_STORE.setSyncOnWake(v != 0);
              KOREADER_STORE.saveToFile();
            },
@@ -735,8 +735,8 @@ inline void buildSettings(const RowSink& emit) {
            .withSubmenu(StrId::STR_MENU_KOSYNC_AUTO));
   emit(SettingInfo::DynamicValue(
            StrId::STR_KO_AUTO_WHILE_READING, {0, KOReaderCredentialStore::PUSH_INTERVAL_MAX_PAGES, 1},
-           [](const void*) -> uint8_t { return static_cast<uint8_t>(KOREADER_STORE.getPushIntervalPages()); },
-           [](void*, uint8_t v) {
+           [](const void*) -> uint16_t { return static_cast<uint8_t>(KOREADER_STORE.getPushIntervalPages()); },
+           [](void*, uint16_t v) {
              KOREADER_STORE.setPushIntervalPages(v);
              KOREADER_STORE.saveToFile();
            },
@@ -744,8 +744,8 @@ inline void buildSettings(const RowSink& emit) {
            .withSubmenu(StrId::STR_MENU_KOSYNC_AUTO));
   emit(SettingInfo::DynamicToggle(
            StrId::STR_KO_AUTO_ON_SLEEP,
-           [](const void*) -> uint8_t { return KOREADER_STORE.getSyncOnSleep() ? 1u : 0u; },
-           [](void*, uint8_t v) {
+           [](const void*) -> uint16_t { return KOREADER_STORE.getSyncOnSleep() ? 1u : 0u; },
+           [](void*, uint16_t v) {
              KOREADER_STORE.setSyncOnSleep(v != 0);
              KOREADER_STORE.saveToFile();
            },
@@ -761,8 +761,8 @@ inline void buildSettings(const RowSink& emit) {
 #if CROSSPOINT_KOREADER_AUTOSYNC
   emit(SettingInfo::DynamicToggle(
            StrId::STR_KO_SHOW_SYNC_INDICATOR,
-           [](const void*) -> uint8_t { return KOREADER_STORE.getShowSyncIndicator() ? 1u : 0u; },
-           [](void*, uint8_t v) {
+           [](const void*) -> uint16_t { return KOREADER_STORE.getShowSyncIndicator() ? 1u : 0u; },
+           [](void*, uint16_t v) {
              KOREADER_STORE.setShowSyncIndicator(v != 0);
              KOREADER_STORE.saveToFile();
            },

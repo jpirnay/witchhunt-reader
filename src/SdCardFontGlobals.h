@@ -55,8 +55,8 @@ int resolveSdCardFontId(const char* familyName, uint8_t pointSize);
 // CrossPointSettings field (fontFamily vs sdFontFamilyName).
 // Signatures match SettingInfo::ValueGetterFn / ValueSetterFn so they can
 // be wired directly into a DynamicEnum SettingInfo without further indirection.
-uint8_t fontFamilyDynamicGetter(const void* ctx);
-void fontFamilyDynamicSetter(void* ctx, uint8_t value);
+uint16_t fontFamilyDynamicGetter(const void* ctx);
+void fontFamilyDynamicSetter(void* ctx, uint16_t value);
 
 // The same options for one book's own font (BookReaderOverrides): the option its overrides name, -1 when it has none
 // and follows the setting (or names an SD family no longer on the card); and the overrides that name an option, a
@@ -64,15 +64,16 @@ void fontFamilyDynamicSetter(void* ctx, uint8_t value);
 // tab.
 int fontFamilyOptionForOverrides(int8_t builtinOverride, const std::string& sdOverride);
 // The option of the base's font (BookReaderSettings): its card family when that is on the card, else its built-in one.
-uint8_t fontFamilyOptionForBase(const BookReaderSettings& settings);
-void fontFamilyOverridesForOption(uint8_t value, int8_t& builtinOverride, std::string& sdOverride);
+uint16_t fontFamilyOptionForBase(const BookReaderSettings& settings);
+// Leaves the overrides as they are when the card does not give the family's name.
+void fontFamilyOverridesForOption(uint16_t value, int8_t& builtinOverride, std::string& sdOverride);
 // The SD family an option names, "" for a built-in one: what SdCardFontSystem::sizeListFor takes.
-const char* fontFamilyOptionSdName(uint8_t value);
+std::string fontFamilyOptionSdName(uint16_t value);
 
 // Returns the total number of font-family options currently available
 // (BUILTIN_FONT_COUNT + number of discovered SD families). Used by the
 // font-family rows and to bound cycling.
-uint8_t fontFamilyOptionCount();
+uint16_t fontFamilyOptionCount();
 // False until SD-font discovery has run: then only the built-in families are listed, and an index
 // or name means something else than it does once the card's families are known. The boot straight
 // into USB Transfer skips discovery (that screen uses built-in UI fonts and reboots on exit).
@@ -82,25 +83,25 @@ bool fontFamilyOptionsKnown();
 // (< BUILTIN_FONT_COUNT) this returns the I18N string; for SD indices it
 // returns the family name from sdFontSystem.registry().
 #include <string>
-std::string fontFamilyOptionLabel(uint8_t i);
+std::string fontFamilyOptionLabel(uint16_t i);
 
 // Trampolines for the reader font-size row. The row stores a point size and the settings UI deals in
 // option indices; both directions go through the size list of the selected family
 // (SdCardFontSystem::sizeListFor).
-uint8_t fontSizeDynamicGetter(const void* ctx);
-void fontSizeDynamicSetter(void* ctx, uint8_t index);
+uint16_t fontSizeDynamicGetter(const void* ctx);
+void fontSizeDynamicSetter(void* ctx, uint16_t index);
 
 // Options for the same row: the sizes the selected family offers, read when asked, so the list
 // follows a family chosen while the screen is open.
-uint8_t fontSizeOptionCount(const void* ctx);
-std::string fontSizeOptionLabel(const void* ctx, uint8_t index);
+uint16_t fontSizeOptionCount(const void* ctx);
+std::string fontSizeOptionLabel(const void* ctx, uint16_t index);
 
 // The Backup Font row: option 0 is the built-in Noto Sans, the rest the card's .ttf/.otf families
 // (SdCardFontRegistry::outlineName()), stored by name (CrossPointSettings::backupFontFamilyName).
-uint8_t backupFontDynamicGetter(const void* ctx);
-void backupFontDynamicSetter(void* ctx, uint8_t value);
-uint8_t backupFontOptionCount(const void* ctx);
-std::string backupFontOptionLabel(const void* ctx, uint8_t index);
+uint16_t backupFontDynamicGetter(const void* ctx);
+void backupFontDynamicSetter(void* ctx, uint16_t value);
+uint16_t backupFontOptionCount(const void* ctx);
+std::string backupFontOptionLabel(const void* ctx, uint16_t index);
 
 // The SD family a book is drawn with: "" when it has a built-in family of its own, its own SD family when it has
 // one, otherwise the Publisher Fonts body family or the base's (BookReaderSettings). Points into `settings` or

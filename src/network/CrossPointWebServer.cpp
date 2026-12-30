@@ -2243,23 +2243,32 @@ void CrossPointWebServer::handleGetSettings() const {
       case SettingType::ENUM: {
         doc["type"] = "enum";
         if (int value; SettingsByKey::readNumber(s, value)) doc["value"] = value;
-        JsonArray options = doc["options"].to<JsonArray>();
         // Through the shared accessors, not the vectors. A row may draw its options from
         // enumValues, from a flash-resident literal callback that extends them (the timezone row's
         // 86 city names), or from callbacks alone (the font rows), and reading the vector directly
         // renders an empty dropdown for any form it does not happen to know about.
-        //
-        // Flash pointer first: ArduinoJson stores a const char* by reference and copies a
-        // std::string, so this keeps the document holding pointers rather than 1.7 KB of copied
-        // city names. Rows whose labels only exist as std::strings fall back to the copy.
-        const uint8_t optionCount = s.getEnumOptionCount();
-        for (uint8_t i = 0; i < optionCount; i++) {
-          if (const char* flash = s.getEnumOptionFlashLabel(i)) {
-            options.add(flash);
-          } else {
-            options.add(s.getEnumOptionLabel(i));
+        const uint16_t optionCount = s.getEnumOptionCount();
+        if (s.enumLabelFn) {
+          // Labels made as they are asked for: the font families, as many as the card holds. They go out one by one, at
+          // the end of the entry, and are never all in the document.
+          std::string entry;
+          JsonText::write(doc, entry);
+          entry.pop_back();  // its '}'
+          Print& to = out.nextEntry();
+          to.write(reinterpret_cast<const uint8_t*>(entry.data()), entry.size());
+          to.print(",\"options\":[");
+          for (uint16_t i = 0; i < optionCount; i++) {
+            if (i != 0) to.print(',');
+            doc.set(s.getEnumOptionLabel(i));
+            JsonText::write(doc, to);
           }
+          to.print("]}");
+          return;
         }
+        // ArduinoJson stores a const char* by reference, so the document holds pointers into flash
+        // and not 1.7 KB of copied city names.
+        JsonArray options = doc["options"].to<JsonArray>();
+        for (uint16_t i = 0; i < optionCount; i++) options.add(s.getEnumOptionFlashLabel(i));
         break;
       }
       case SettingType::VALUE: {
@@ -2604,8 +2613,7 @@ void CrossPointWebServer::handleFontList() {
   const SdCardFontRegistry& registry = sdFontSystem.registry();
 
   char head[64];
-  snprintf(head, sizeof(head), "{\"maxFamilies\":%d,\"leftOut\":%s,\"families\":", SdCardFontRegistry::MAX_SD_FAMILIES,
-           registry.leavesOut() ? "true" : "false");
+  snprintf(head, sizeof(head), "{\"leftOut\":%s,\"families\":", registry.leavesOut() ? "true" : "false");
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
   struct Answer {
@@ -3040,8 +3048,9 @@ void CrossPointWebServer::handleFontUpload() {
     // case.
     const SdCardFontRegistry& registry = sdFontSystem.registry();
     bool listed = false;
-    for (uint8_t i = 0; i < registry.nameCount() && !listed; ++i) {
-      listed = strcasecmp(registry.name(i), fontUpload.familyName.c_str()) == 0;
+    const uint16_t names = registry.nameCount();
+    for (uint16_t i = 0; i < names && !listed; ++i) {
+      listed = strcasecmp(registry.name(i).c_str(), fontUpload.familyName.c_str()) == 0;
     }
     res["listed"] = listed || installer.isFamilyInstalled(fontUpload.familyName.c_str());
     LOG_DBG("WEB", "Font upload complete: %s", fontUpload.filePath.c_str());

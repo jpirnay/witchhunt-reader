@@ -4,7 +4,6 @@
 #include <GfxRenderer.h>
 #include <SdCardFontRegistry.h>
 
-#include <bitset>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +25,7 @@ class FontSelectionActivity final : public UiListActivity {
 
   void onEnter() override;
   void onExit() override;
+  bool skipLoopDelay() override { return scanningPreviews(); }  // an idle reader slows down under the scan
 
  private:
   int listCount() const override { return fontCount + (fontsLeftOut ? 1 : 0); }
@@ -41,19 +41,22 @@ class FontSelectionActivity final : public UiListActivity {
   // Blit or capture the strip for whatever the preview is currently showing.
   void handlePreviewStrip();
   bool handleCustomInput() override;
-  // Note every SD family whose strip is missing, once the rectangle is known.
-  void scanForMissingPreviews();
-  void notePreview(const SdCardFontFamilyInfo& family);
+  // From the first list drawn until all families were asked for their strip.
+  [[nodiscard]] bool scanningPreviews() const { return !warmupScanned && listDrawn; }
+  // Notes the next SD families whose strip is missing, for SCAN_SLICE_MS. True once all were asked.
+  bool scanForMissingPreviews();
+  void notePreview(uint16_t index, const SdCardFontFamilyInfo& family);
   // Render the next family noted, one per loop() tick so the watchdog stays fed.
   void advanceWarmup();
   // Leave the warm-up and restore the cursor's preview in one locked step.
   void finishWarmup();
+  void finishWarmupLocked();
   void updatePreviewFont(int index);
   void updatePreviewFontLocked(int index);
   int previewOptionIndex(int index) const;
   // Reads the card's family `index` (the registry's name()). False for one without a preview of its own: a TrueType or
   // OpenType family, or one that cannot be read.
-  static bool readPreviewFamily(uint8_t index, SdCardFontFamilyInfo& family);
+  static bool readPreviewFamily(uint16_t index, SdCardFontFamilyInfo& family);
   uint8_t selectedFontSize() const;
   // Decide how the next render draws this family: from a cached strip when one
   // matches, otherwise by loading the font. Returns the font id to draw with,
@@ -106,18 +109,28 @@ class FontSelectionActivity final : public UiListActivity {
   // with no SD font resident (~22.5 KB on an X3) against the ~15 KB a kern-heavy
   // family needs to load and warm. An emergency brake, not a routine limiter.
   static constexpr uint32_t WARMUP_MIN_CONTIGUOUS = 18 * 1024;
+  // The longest the scan holds up a press, but for the one family it is at: 15 to 45 ms on the X3.
+  static constexpr uint32_t SCAN_SLICE_MS = 30;
   // Set when a strip has been rendered from the real font but not yet written
   // out. Without it every repaint of an uncached preview would rewrite the file.
   // It doubles as the warm-up's "current item is not on screen yet" gate.
   bool previewNeedsStore = false;
+  // The card was asked for the strip when the font was loaded. False for the chosen font at the opening, where the
+  // rectangle is not known yet.
+  bool stripLookedFor = false;
 
   // Warm-up. Families whose strip is not on the card yet, rendered one per tick on
   // entry with a count on screen. The work is the same either way; doing it up
   // front means one announced wait instead of a stall on whichever cursor move
   // happens to land on a cold font.
-  std::bitset<SdCardFontRegistry::MAX_SD_FAMILIES> previewsMissing;  // by the registry's name(), until rendered
-  unsigned warmupCount = 0;                                          // how many it began with
+  std::unique_ptr<uint8_t[]> previewsMissing;  // a bit a family, by the registry's name(): 25 B for 200 of them
+  uint16_t previewsScanned = 0;                // how many of them were asked for theirs
+  uint16_t warmupNext = 0;                     // the first that was not rendered yet
+  unsigned warmupCount = 0;                    // how many are to be rendered
   unsigned warmupDone = 0;
   bool warmupActive = false;
   bool warmupScanned = false;
+  // The list is on its way to the panel, and the strip's rectangle known. The scan waits for it: beside the drawing it
+  // held the first list back.
+  bool listDrawn = false;
 };

@@ -83,7 +83,7 @@ struct TabState {
   ReaderLayoutChange change;
 
   // `own`: the book's own values.
-  void open(const LayoutScope scope, const ReaderLayoutValues& values, const uint8_t bookFont, const bool fontWaits,
+  void open(const LayoutScope scope, const ReaderLayoutValues& values, const uint16_t bookFont, const bool fontWaits,
             const BookReaderOverrides& own) {
     *this = {};
     change.scope = scope;
@@ -109,7 +109,7 @@ struct TabState {
 
   // One press on the font only goes on to the next, so round again to the one the scope has, nothing was chosen. Nor
   // round to the one it was entered with, where others went in since. True when the font goes in at once.
-  bool pressFont(const uint8_t font) {
+  bool pressFont(const uint16_t font) {
     change.values.font = font;
     const bool scopes = font == scopeFont_;
     if (scopes) {
@@ -180,7 +180,7 @@ struct TabState {
   }
 
   // live() was applied, and the book is drawn in `bookFont` now. A font that went in is the scope's from here on.
-  void applied(const uint8_t bookFont) {
+  void applied(const uint16_t bookFont) {
     heldFontLeft_ = fontOwed();
     bookFont_ = bookFont;
     if (!heldFontLeft_) scopeHasFontOnShow();
@@ -195,12 +195,12 @@ struct TabState {
 
  private:
   // The font the book is drawn in.
-  uint8_t bookFont_ = 0;
+  uint16_t bookFont_ = 0;
   // The font the scope has, and ReaderLayoutChange::fontOfBase for it.
-  uint8_t scopeFont_ = 0;
+  uint16_t scopeFont_ = 0;
   bool scopeFontOfBase_ = false;
   // The one it had when it was entered, and what was stored for that (fontAtEntry()).
-  uint8_t entryFont_ = 0;
+  uint16_t entryFont_ = 0;
   std::optional<ScopeFont> fontAtEntry_;
   // A new font waits for the bars to close (HalCapabilities::defersLiveFontChange).
   bool fontWaits_ = false;
