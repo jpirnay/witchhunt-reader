@@ -9,7 +9,7 @@
 struct ReaderLayoutValues {
   // 0: the book's own fonts (Publisher Fonts, All Text); else 1 + a font-family option (fontFamilyOptionCount's
   // numbering: the built-in families, then the card's).
-  uint8_t font = 0;
+  uint16_t font = 0;
   uint8_t fontSize = 0;          // points
   uint8_t lineSpacing = 0;       // a LineSpacingStep
   uint8_t marginHorizontal = 0;  // pixels

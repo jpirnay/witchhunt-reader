@@ -494,23 +494,23 @@ bool ReaderBarsController::unfold() {
   return true;
 }
 
-std::string ReaderBarsController::fontOptionLabel(const uint8_t font) {
-  return font == 0 ? std::string(tr(STR_BOOK_FONTS)) : fontFamilyOptionLabel(static_cast<uint8_t>(font - 1));
+std::string ReaderBarsController::fontOptionLabel(const uint16_t font) {
+  return font == 0 ? std::string(tr(STR_BOOK_FONTS)) : fontFamilyOptionLabel(static_cast<uint16_t>(font - 1));
 }
 
 // The next font round the list, the book's own first: few enough to go round rather than open a list for. The size
 // steps through what the new family offers.
 void ReaderBarsController::nextFont() {
-  const uint8_t options = static_cast<uint8_t>(1 + fontFamilyOptionCount());
+  const int options = 1 + fontFamilyOptionCount();
   ReaderLayout::TabState next = layout;
   // A font that waits for the bars to close changes only the cell.
-  if (next.pressFont(static_cast<uint8_t>((layout.change.values.font + 1) % options))) layoutChanged_ = true;
+  if (next.pressFont(static_cast<uint16_t>((layout.change.values.font + 1) % options))) layoutChanged_ = true;
   showLayout(next);
   redraw_ = true;
 }
 
 void ReaderBarsController::showLayout(const ReaderLayout::TabState& next) {
-  const uint8_t font = next.change.values.font;
+  const uint16_t font = next.change.values.font;
   // The books' own fonts can have another font behind them in another scope. resync() brings its sizes, but not while
   // the font waits.
   const bool otherBase = next.fontOwed() && next.change.scope != layout.change.scope;
@@ -519,8 +519,9 @@ void ReaderBarsController::showLayout(const ReaderLayout::TabState& next) {
     layout = next;
     return;
   }
-  const ReaderSizeList sizes = sdFontSystem.sizeListOfChoice(
-      font == 0 ? baseCardFont(next.change.scope, offered) : fontFamilyOptionSdName(static_cast<uint8_t>(font - 1)));
+  const std::string cardFont =
+      font == 0 ? baseCardFont(next.change.scope, offered) : fontFamilyOptionSdName(static_cast<uint16_t>(font - 1));
+  const ReaderSizeList sizes = sdFontSystem.sizeListOfChoice(cardFont.c_str());
   std::string label = fontOptionLabel(font);
   RenderLock lock;
   layout = next;
@@ -791,8 +792,9 @@ ReaderBarsController::Event ReaderBarsController::takeEvent() {
   return event;
 }
 
-void ReaderBarsController::resync(const uint8_t bookFont, const ReaderSizeList& sizes, const ReaderLayoutValues& global,
-                                  const ReaderLayoutValues& profile, const bool stored) {
+void ReaderBarsController::resync(const uint16_t bookFont, const ReaderSizeList& sizes,
+                                  const ReaderLayoutValues& global, const ReaderLayoutValues& profile,
+                                  const bool stored) {
   ReaderLayout::TabState next = layout;
   next.applied(bookFont);
   if (!stored) next.refused(profile);

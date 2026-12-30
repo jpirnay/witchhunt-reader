@@ -163,9 +163,10 @@ struct SettingInfo {
   // card has: a font-family row holds none of the names, however many screens copy the row.
   //
   // Function pointers taking accessorCtx, for the same reason as the dynamic getter and setter
-  // (no std::function heap). Wins over the other two forms when set.
-  using OptionCountFn = uint8_t (*)(const void* ctx);
-  using OptionLabelFn = std::string (*)(const void* ctx, uint8_t index);
+  // (no std::function heap). Wins over the other two forms when set. An option's number has 16 bits:
+  // a card can hold more than 255 font families.
+  using OptionCountFn = uint16_t (*)(const void* ctx);
+  using OptionLabelFn = std::string (*)(const void* ctx, uint16_t index);
   OptionCountFn enumCountFn = nullptr;
   OptionLabelFn enumLabelFn = nullptr;
 
@@ -191,12 +192,12 @@ struct SettingInfo {
     return *this;
   }
   // The value option `option` stores.
-  [[nodiscard]] uint8_t enumValueOf(const uint8_t option) const {
-    return enumValueOfOptionFn ? enumValueOfOptionFn(option) : option;
+  [[nodiscard]] uint16_t enumValueOf(const uint16_t option) const {
+    return enumValueOfOptionFn ? enumValueOfOptionFn(static_cast<uint8_t>(option)) : option;
   }
   // The option that stores `value`, -1 when none does.
-  [[nodiscard]] int enumOptionOf(const uint8_t value) const {
-    if (enumOptionOfValueFn) return enumOptionOfValueFn(value);
+  [[nodiscard]] int enumOptionOf(const uint16_t value) const {
+    if (enumOptionOfValueFn) return enumOptionOfValueFn(static_cast<uint8_t>(value));
     return value < getEnumOptionCount() ? value : -1;
   }
   SettingAction action = SettingAction::None;
@@ -221,8 +222,8 @@ struct SettingInfo {
   // Function pointers + opaque context avoid the heap allocation of std::function. Stateless
   // lambdas pass ctx=nullptr; captures must be hand-written as trampoline functions. See
   // DynamicEnumCtx / DynamicStringCtx factories below.
-  using ValueGetterFn = uint8_t (*)(const void*);
-  using ValueSetterFn = void (*)(void*, uint8_t);
+  using ValueGetterFn = uint16_t (*)(const void*);
+  using ValueSetterFn = void (*)(void*, uint16_t);
   using StringGetterFn = std::string (*)(void*);
   using StringSetterFn = void (*)(void*, const std::string&);
 
@@ -232,11 +233,11 @@ struct SettingInfo {
   StringGetterFn stringGetter = nullptr;
   StringSetterFn stringSetter = nullptr;
 
-  uint8_t callValueGetter() const {
+  uint16_t callValueGetter() const {
     assert(valueGetter && "SettingInfo::callValueGetter requires a non-null valueGetter");
     return valueGetter(accessorCtx);
   }
-  void callValueSetter(uint8_t v) const {
+  void callValueSetter(uint16_t v) const {
     assert(valueSetter && "SettingInfo::callValueSetter requires a non-null valueSetter");
     valueSetter(accessorCtx, v);
   }
@@ -521,10 +522,10 @@ struct SettingInfo {
   // one, instead of cycling. All are no-ops / empty for non-ENUM types.
 
   // Number of selectable options (0 for non-ENUM).
-  [[nodiscard]] uint8_t getEnumOptionCount() const {
+  [[nodiscard]] uint16_t getEnumOptionCount() const {
     if (type != SettingType::ENUM) return 0;
     if (enumCountFn) return enumCountFn(accessorCtx);
-    return static_cast<uint8_t>(enumValues.size() + enumLiteralCount);
+    return static_cast<uint16_t>(enumValues.size() + enumLiteralCount);
   }
 
   // The option's label as a BORROWED pointer, or nullptr when this row makes its labels as they
@@ -536,7 +537,7 @@ struct SettingInfo {
   // of every enum row into the document -- around 1.7 KB for the timezone row's 86 names alone,
   // where before it stored 86 pointers into flash. Everything else should use
   // getEnumOptionLabel() and not think about lifetimes.
-  [[nodiscard]] const char* getEnumOptionFlashLabel(uint8_t index) const {
+  [[nodiscard]] const char* getEnumOptionFlashLabel(uint16_t index) const {
     if (type != SettingType::ENUM || enumLabelFn) return nullptr;
     const size_t literalAt = std::min<size_t>(enumLiteralAt, enumValues.size());
     if (index < literalAt) return I18N.get(enumValues[index]);
@@ -549,7 +550,7 @@ struct SettingInfo {
   }
 
   // Localised label for option `index` (empty if out of range or non-ENUM).
-  [[nodiscard]] std::string getEnumOptionLabel(uint8_t index) const {
+  [[nodiscard]] std::string getEnumOptionLabel(uint16_t index) const {
     if (type != SettingType::ENUM) return {};
     if (enumLabelFn) return index < getEnumOptionCount() ? enumLabelFn(accessorCtx, index) : std::string{};
     const char* flash = getEnumOptionFlashLabel(index);
@@ -557,9 +558,9 @@ struct SettingInfo {
   }
 
   // Currently selected option index (0 if unreadable).
-  [[nodiscard]] uint8_t getEnumSelectedIndex() const {
+  [[nodiscard]] uint16_t getEnumSelectedIndex() const {
     if (type != SettingType::ENUM) return 0;
-    uint8_t value;
+    uint16_t value;
     if (valuePtr)
       value = SETTINGS.*(valuePtr);
     else if (valueGetter)
@@ -567,16 +568,16 @@ struct SettingInfo {
     else
       return 0;
     if (!enumOptionOfValueFn) return value;  // unbounded, as it always read: the pickers bound it themselves
-    const int option = enumOptionOfValueFn(value);
-    return option < 0 ? 0 : static_cast<uint8_t>(option);
+    const int option = enumOptionOfValueFn(static_cast<uint8_t>(value));
+    return option < 0 ? 0 : static_cast<uint16_t>(option);
   }
 
   // Writes the selected option index through the same path getDisplayValue() reads.
-  void setEnumSelectedIndex(uint8_t index) const {
+  void setEnumSelectedIndex(uint16_t index) const {
     if (type != SettingType::ENUM) return;
     if (index >= getEnumOptionCount()) return;
     if (valuePtr)
-      SETTINGS.*(valuePtr) = enumValueOf(index);
+      SETTINGS.*(valuePtr) = static_cast<uint8_t>(enumValueOf(index));
     else if (valueSetter)
       callValueSetter(enumValueOf(index));
   }

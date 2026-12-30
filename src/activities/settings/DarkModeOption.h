@@ -28,8 +28,8 @@ inline bool scheduled() { return SETTINGS.darkMode == DarkMode::SETTING_SCHEDULE
 // A time of the day in half-hour steps, picked from a list, in the clock's 12- or 24-hour format.
 inline SettingInfo hoursRow(const StrId name, uint8_t CrossPointSettings::* field, const char* key) {
   auto row = SettingInfo::Enum(name, field, {}, key, StrId::STR_CAT_DISPLAY);
-  row.withDynamicOptions([](const void*) { return static_cast<uint8_t>(DarkMode::SLOTS_PER_DAY); },
-                         [](const void*, const uint8_t slot) {
+  row.withDynamicOptions([](const void*) { return static_cast<uint16_t>(DarkMode::SLOTS_PER_DAY); },
+                         [](const void*, const uint16_t slot) {
                            char label[12];
                            DarkMode::formatSlot(label, sizeof(label), slot, SETTINGS.clockFormat12h == 0);
                            return std::string(label);

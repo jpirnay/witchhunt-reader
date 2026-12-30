@@ -31,7 +31,7 @@ std::string SettingInfo::getDisplayValue() const {
       return std::string(getToggleState() ? tr(STR_STATE_ON) : tr(STR_STATE_OFF));
     }
     case SettingType::ENUM: {
-      uint8_t value;
+      uint16_t value;
       if (valuePtr)
         value = SETTINGS.*(valuePtr);
       else if (valueGetter)
@@ -43,7 +43,7 @@ std::string SettingInfo::getDisplayValue() const {
       // choice between the forms options come in, and a row carrying a newer one
       // (enumLiteralLabelFn) rendered blank here while listing perfectly well in the picker.
       const int option = enumOptionOf(value);
-      return option < 0 ? std::string{} : getEnumOptionLabel(static_cast<uint8_t>(option));
+      return option < 0 ? std::string{} : getEnumOptionLabel(static_cast<uint16_t>(option));
     }
     case SettingType::VALUE: {
       if (valuePtr) return std::to_string(SETTINGS.*(valuePtr));
@@ -75,15 +75,15 @@ void SettingInfo::toggleValue() const {
       // Same reason as getDisplayValue() above: one definition of how many options a row has.
       // A row whose options come from enumLiteralLabelFn counted as zero here, so cycling it was
       // a no-op -- invisible while the row opens a picker, wrong the moment one does not.
-      const uint8_t count = getEnumOptionCount();
+      const uint16_t count = getEnumOptionCount();
       if (count == 0) break;
       // By option, so a row whose options store other values (withOptionValues) steps to the next one it offers.
-      const auto next = [this, count](const uint8_t value) {
+      const auto next = [this, count](const uint16_t value) {
         const int option = enumOptionOf(value);
-        return enumValueOf(static_cast<uint8_t>(option < 0 ? 0 : (option + 1) % count));
+        return enumValueOf(static_cast<uint16_t>(option < 0 ? 0 : (option + 1) % count));
       };
       if (valuePtr) {
-        SETTINGS.*(valuePtr) = next(SETTINGS.*(valuePtr));
+        SETTINGS.*(valuePtr) = static_cast<uint8_t>(next(SETTINGS.*(valuePtr)));
       } else if (valueGetter && valueSetter) {
         callValueSetter(next(callValueGetter()));
       }
