@@ -391,6 +391,7 @@ void iconButton(ScreenT& screen, const fui::Rect rect, const freeink::Icon& icon
   props.styles.selected.background = fui::Paint::solid(fui::Color::Black);
   props.styles.selected.foreground = fui::Paint::solid(fui::Color::White);
   props.styles.selected.radius = 8;
+  props.styles.focused = focused ? props.styles.selected : props.styles.normal;  // see textButton()
   props.styles.explicitlySet = true;
   props.borderEdges = fui::EdgesNone;
   screen.button(props, rect);
@@ -422,6 +423,9 @@ void textButton(ScreenT& screen, const fui::Rect rect, const char* label, const 
   props.styles.selected = props.styles.normal;
   props.styles.selected.background = fui::Paint::solid(fui::Color::Black);
   props.styles.selected.foreground = fui::Paint::solid(fui::Color::White);
+  // FreeInkApp draws the pass that answers a tap in the focused style, over the others, and no pass follows it: as the
+  // button rests, or one that switches in place (Auto-Rotate) loses its frame.
+  props.styles.focused = focused ? props.styles.selected : props.styles.normal;
   props.styles.explicitlySet = true;
   screen.button(props, rect);
 }
