@@ -32,6 +32,9 @@ class WeatherActivity final : public Activity {
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
+  // Not on the clock's minute (MinuteTick): the screen has no header, and the forecast shows when it was fetched, not
+  // the time.
+  bool shouldSkipPeriodicUpdate() const override { return true; }
 
  private:
   ButtonNavigator buttonNavigator;
