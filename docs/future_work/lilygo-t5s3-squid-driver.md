@@ -547,8 +547,11 @@ gray code, and breaking an update off for the next one.
       numbers of section 3 items 11 and 12. Pictures are drawn as dithered black and white
       (`ReaderImageMode::forOutput()`). Of 300 turns in a row 5 had late frames, as many as before those changes.
 - [x] **Light drawer (2026-12-30):** every button over Home, a text page, a picture and an XTC page, in light and Dark Mode
-      and all four orientations, and its sleep button. It opens in 311 ms and closes in 310–502 ms. Dragging along the bar
+      and all four orientations, and its sleep button. It opens in about 0.3 s and closes in 0.3 to 0.5 s. Dragging along the bar
       cannot be done over the serial port and was not tested. What its buttons left on the page: section 3 item 12.
+      With that fixed, a lab build checked 186 updates against the plain rule (the drawer, pictures, XTC, quick page turns and
+      menu steps, light and Dark Mode), none wrong. The board also slept and woke from the drawer and right after a turn,
+      while the panel still rested.
 - [ ] **Extended reading-session soak & ghosting A/B (`lilygo_t5s3` vs `lilygo_t5s3_lgfx`):** Compare text stem weight,
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures, and
