@@ -32,7 +32,21 @@ chapter, and the chapter follows behind it: [../design/layout-preview.md](../des
 
 **Next step (proposed).** Profile a Font step on the X4 Pro, as the size changes were profiled for #751.
 
+## The reader bars can show the next page's number over the page before
+
+Planned for: 2.61. The bars are painted over the page on the panel and name the page the reader is on. When they are
+opened right after a page turn that is not drawn yet, that is already the next page: its number stands over the old page
+until the bars close. Found by reading the code.
+
+- Where: `EpubReaderActivity::openReaderBars()` puts the shown frame back only for a page drawn ahead
+  (`preRenderedPage.ready`); it does not ask whether a page turn still waits to be drawn.
+- Next step: let the turn be drawn first, or draw the page with the bars. See also [The page prepared ahead is cleared
+  by hand in ten places](code-quality-faults/the-page-prepared-ahead-is-cleared-by-hand-in-ten-places.md), which
+  touches the same function.
+
 ## The keyboard changes its text while it may be drawn
+
+Planned for: 2.61.
 
 **Open.** `KeyboardEntryActivity::loop()` changes `text` and `cursorPos` without the render lock, and `render()` reads
 both. Found by reading in the review for 2.60; nobody has seen it. The likely effect is one wrong frame, which the next
@@ -46,6 +60,8 @@ typing would lose letters, which is worse than the wrong frame. (The switch that
 mode, or on a later pass when a frame is being drawn. Then compare fast typing on a touch board before and after.
 
 ## A start on default settings says nothing
+
+Planned for: 2.61.
 
 **Open.** When the card fails to give `settings.json` at the start, also at the second try, the reader comes up on its
 default settings: font, margins and buttons (the language has a file of its own). Nothing on the screen says so, and
@@ -64,6 +80,8 @@ way is one message after the start, which is a new text in every language.
 
 ## A screen can be drawn while it is still being set up
 
+Planned for: 2.61.
+
 **Open.** `ActivityManager::loop()` gives the render lock back before it calls the new screen's `onEnter()`, which may
 take it itself. A frame the old screen asked for can still be on its way then: the render task has taken the request and
 waits at the lock, and draws the new screen as soon as it gets it, wherever `onEnter()` waits for the card or its time
@@ -78,6 +96,8 @@ the lock, skip a pass whose stamp is not the present count. A request of the new
 lost, and `onEnter()` can still ask for a frame at once.
 
 ## No message over a list while a Bluetooth remote is linked (X3, X4)
+
+Planned for: 2.61.
 
 **Open.** A message that goes up over a screen, such as "Could not delete" in the file browser, never appears on the X3
 and X4 while a Bluetooth remote is linked, so the failure is silent. The radio's heap is the display's copy of the frame

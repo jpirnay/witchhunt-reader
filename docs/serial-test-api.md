@@ -981,11 +981,12 @@ CMD:HEAP
 CMD:HEAP:HOLD=<bytes>[,<blocks>]
 CMD:HEAP:FREE
 CMD:HEAP:REFUSE=<decodes>[,<reloads>]
+CMD:HEAP:SCREENS=<n>[,<after>]
 ```
 
 Reply: `HEAP_OK:free=<bytes> largest=<bytes> held=<bytes>` (free heap, its largest block, the ballast
 held), `HEAP_OK:refuse decodes=<n> reloads=<n>`, or `HEAP_ERROR:expected HOLD=<bytes>[,<blocks>],
-REFUSE=<decodes>[,<reloads>] or FREE`, or `HEAP_ERROR:not all held:...` when the heap could not give
+REFUSE=<decodes>[,<reloads>], SCREENS=<n>[,<after>] or FREE`, or `HEAP_ERROR:not all held:...` when the heap could not give
 every block (what was taken stays held).
 
 Holds `<bytes>` more of the heap, in `<blocks>` equal blocks (1 to 16 in all, default 1), until
@@ -1013,6 +1014,14 @@ them (the step's font memory is still freed and taken back for real), and `<relo
 reloads of the TrueType set after its heavy step. `REFUSE=2` shows the heavy step, `REFUSE=3` (more,
 for the image lane's tries) the "not enough memory" boxes, `REFUSE=2,1` an accent family left out;
 `REFUSE=0` clears them. Test builds only, like `HOLD`.
+
+`SCREENS=<n>` makes the next `<n>` screens find no room, whatever the heap has
+(`src/activities/ScreenMemory.h`): the press that would open one shows "Not enough memory" and leaves
+the screen as it is. `<after>` screens open first: a book opens through one that looks at the file and
+hands over to the reader, so `SCREENS=1,1` refuses the reader. It answers
+`HEAP_OK:refuse screens=<n> after=<n>`, and `SCREENS=0` clears it. The boards with PSRAM hardly get there
+otherwise. No frame follows a refused screen, so wait for the popup in `STATE`, not with `IDLE`. Test
+builds only.
 
 ### TrueType fonts: `TTF`
 

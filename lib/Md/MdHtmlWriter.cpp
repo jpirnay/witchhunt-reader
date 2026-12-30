@@ -479,14 +479,13 @@ void MdHtmlWriter::openTable(const bool withHeader, std::string_view marks) {
 }
 
 void MdHtmlWriter::writeRow(const bool startsRow, const bool last, const bool header) {
-  // Bold by hand: the layout sets a <th> as it sets a <td>.
-  const std::string_view close = header ? "</b></th>" : "</td>";
+  const std::string_view close = header ? "</th>" : "</td>";
   const auto openCell = [this, header] {
     // An attribute, not a style: it holds with the reader's Embedded Style off.
     static constexpr std::string_view kAlign[] = {"", " align=\"left\"", " align=\"right\"", " align=\"center\""};
     html_.put(header ? "<th" : "<td");
     if (cellColumn_ < kAlignedColumns) html_.put(kAlign[(columnAligns_ >> (2 * cellColumn_)) & 3]);
-    html_.put(header ? "><b>" : ">");
+    html_.put(">");
     cellIsOpen_ = true;
   };
   std::string_view row(text_.data(), textLength_);

@@ -41,6 +41,7 @@ import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import full_install_image  # noqa: E402  (shared partition-table parser)
+import licence_texts  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -251,6 +252,7 @@ def copy_page(out):
         src = os.path.join(page_dir, name)
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(out, name))
+    licence_texts.write(os.path.join(out, "LICENSES.txt"))
 
 
 def write_index(out, entries, packs=None):

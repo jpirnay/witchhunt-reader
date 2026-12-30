@@ -79,6 +79,8 @@ void noteFontInstalled(const char* family, bool ok);
 // short. Each true answer uses one up. The reader asks before each decode step, SdCardFontSystem before a reload.
 bool takeDecodeRefusal();
 bool takeReloadRefusal();
+// CMD:HEAP:SCREENS: the next screens find no room (ScreenMemory). Each true answer uses one up.
+bool takeScreenRefusal();
 // A device test's book: one under /test/ (in any case, as FAT). Opening it records it neither in the recent books
 // nor in the reading stats, whose caps (10 and 100 books) a test run would otherwise fill, pushing the reader's own
 // books out.

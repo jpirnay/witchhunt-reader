@@ -18,7 +18,8 @@ exist, not only for using fewer bytes.
 The build is `-fno-exceptions`. Every throwing allocation calls `abort()` on failure and the device
 reboots: plain `new`, `make_unique`, `std::vector` growth (`push_back`, `resize`, `reserve`) and
 `std::string` growth. A reader that dies in the middle of a chapter build reboots, rebuilds from page 0 and
-dies at the same page again.
+dies at the same page again. (A screen is the exception: `std::make_unique<XActivity>` gives null,
+`src/activities/ScreenMemory.h`.)
 
 ## Allocation decision procedure
 

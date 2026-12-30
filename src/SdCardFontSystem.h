@@ -1,12 +1,11 @@
 #pragma once
 
 #include <Epub/BookFonts.h>
+#include <SdCardFamilyLookups.h>
 #include <SdCardFontManager.h>
 #include <SdCardFontRegistry.h>
 
-#include <atomic>
 #include <functional>
-#include <mutex>
 #include <string>
 
 #include "ReaderFontSizes.h"
@@ -26,16 +25,16 @@ class SdCardFontSystem {
   SdCardFontSystem& operator=(const SdCardFontSystem&) = delete;
   /// begin() has run: the SD families can be read from the card. The boot straight into USB Transfer skips it.
   bool ready() const { return ready_; }
-  /// Installs the hooks the fonts need. Call once during setup. It reads nothing from the card: the family list is read
-  /// when first asked for (registry()), and a book reads only the families it draws (findFamily()).
+  /// Installs the hooks the fonts need. Call once during setup. It reads nothing from the card: the families' names are
+  /// read when first asked for (registry()), and a book reads only the families it draws (findFamily()).
   ///
   /// SD font payloads are loaded lazily on reader entry (ensureLoaded*) and
   /// should be unloaded when leaving reader activities.
   void begin(GfxRenderer& renderer);
-  /// Drops the family list at an activity change, under its exclusive render lock: a screen that shows the families
-  /// reads it again. The families a book read one at a time stay, unless an install has changed the card since or there
-  /// is no room for another.
-  void releaseFamilyList();
+  /// At an activity change, under its exclusive render lock: drops the families read by name when an install has
+  /// changed the card since or there are more than a book asks for (SdCardFamilyLookups::release()), and what a card
+  /// error left unread, to be asked for again.
+  void releaseFamilies();
   /// A family of that name is on the card, or the open book's (see findFamily()).
   bool hasFamily(const char* name) const { return findFamily(name) != nullptr; }
   /// A .cpfont family of that name is on the card: it has the font area to itself, so no other is loaded beside it.
@@ -130,21 +129,27 @@ class SdCardFontSystem {
   /// flash partition is still mmap'd from there; anything else is read straight
   /// from SD and the partition is left untouched. The font selection list uses
   /// this so moving the cursor cannot erase and rewrite the partition per row.
-  void ensureLoadedForPreview(GfxRenderer& renderer, const char* familyName, uint8_t pointSize,
-                              BuildArena* arena = nullptr) {
-    ensureLoaded(renderer, familyName, pointSize, {}, FlashCachePolicy::ReadOnly, arena);
-  }
+  /// `family` is the caller's: it need not outlast the call, and is not kept.
+  void ensureLoadedForPreview(GfxRenderer& renderer, const SdCardFontFamilyInfo& family, uint8_t pointSize,
+                              BuildArena* arena = nullptr);
 
   /// The sizes the reader offers for a family; "" or a name not on the card gives the built-in
   /// ladder, which is what the reader falls back to. Every reader of a stored size snaps it
   /// through this list (see ReaderSizeList).
   ReaderSizeList sizeListFor(const char* familyName) const;
+  /// The same for a family that was read already.
+  static ReaderSizeList sizeListOf(const SdCardFontFamilyInfo& family);
+  /// sizeListFor() for a font only shown as a choice: its family is not kept, so going round all the fonts in the
+  /// reader bars holds none of them. A TrueType or OpenType family is not read at all.
+  ReaderSizeList sizeListOfChoice(const char* familyName) const;
 
   /// Resolve an SD card font ID from family name + stored point size: the ID that renders that
   /// family at sizeListFor(familyName).snap(pointSize), whether the face itself or its scaled
   /// alias. Returns 0 if the family is not loaded or that size was not prepared by
   /// ensureLoaded(). Used by CrossPointSettings::getReaderFontId().
   int resolveFontId(const char* familyName, uint8_t pointSize) const;
+  /// The same for a family that was read already.
+  int resolveFontId(const SdCardFontFamilyInfo& family, uint8_t pointSize) const;
   /// The size a font ID resolveFontId() gave is drawn at; 0 for any other ID.
   uint8_t pointSizeOf(const int fontId) const { return manager_.pointSizeOf(fontId); }
 
@@ -215,31 +220,18 @@ class SdCardFontSystem {
   /// blocks out in them (Accents, All Text); else nullptr.
   const BookFonts::Families* bookFontFamiliesFor(const std::string& cachePath) const;
 
-  /// Access the registry (e.g. for settings UI to enumerate available fonts). Its list is read from the card when first
-  /// asked for and dropped by releaseFamilyList().
+  /// Access the registry (e.g. for settings UI to enumerate available fonts). Its names are read from the card when
+  /// first asked for.
   SdCardFontRegistry& registry() { return registry_; }
   const SdCardFontRegistry& registry() const { return registry_; }
 
  private:
   bool ready_ = false;
-  // A family on the card, or one of the book's. With the family list in memory its record; else lookUp(), also for a
-  // name a list cut short for want of heap or room lacks.
+  // A family on the card, or one of the book's.
   const SdCardFontFamilyInfo* findFamily(const char* name) const;
-  // The family `name` from lookedUp_, read from the card the first time it is asked for (registry_.findOnCard).
-  const SdCardFontFamilyInfo* lookUp(const char* name) const;
-  // The family `name` from the list, where lookedUp_ cannot take it.
-  const SdCardFontFamilyInfo* fromList(const char* name) const;
-
-  // The families findFamily() read from the card while the list was not in memory: a book's font, the TXT font, a
-  // regional sibling, the Noto family of a script, and the names asked for and not found there (no files). Kept across
-  // books, so a folder is read once and not at every open. Never moved, so what findFamily() returned stays valid until
-  // releaseFamilyList() empties them. Eight cover a book's names; with all taken, the list answers.
-  static constexpr uint8_t kLookedUp = 8;
-  mutable SdCardFontFamilyInfo lookedUp_[kLookedUp];
-  mutable std::atomic<uint8_t> lookedUpCount_{0};
-  // The registry's generation they were read at: from an install until releaseFamilyList() the list answers for them.
-  mutable std::atomic<uint32_t> lookedUpGeneration_{0};
-  mutable std::mutex lookedUpMutex_;  // a read from the loop or the render task
+  // ensureLoaded() for the `count` families found, drawn at `targetPt`.
+  void loadFamilies(GfxRenderer& renderer, const SdCardFontFamilyInfo* const* families, uint8_t count, uint8_t targetPt,
+                    const std::function<void()>& onColdLoad, FlashCachePolicy policy, BuildArena* arena);
   // Reads a book family's directory as a family directory on the card, named "book:<name>"; else empties `family`.
   void scanBookFamily(SdCardFontFamilyInfo& family, const std::string& name, const std::string& dir);
 
@@ -285,6 +277,7 @@ class SdCardFontSystem {
   uint32_t missingLanguageProbe_ = 0;                     // a character of its script
   uint32_t languageFamilyKey_ = 0;  // what it was decided for: the reader's font and the region; 0: nothing
   SdCardFontRegistry registry_;
+  SdCardFamilyLookups lookups_{registry_};
   SdCardFontManager manager_;
   SdCardFontFamilyInfo bookBody_;                             // the book's body family; empty name: none
   SdCardFontFamilyInfo bookAccents_[BookFonts::kMaxAccents];  // the book's accent families; empty name: none

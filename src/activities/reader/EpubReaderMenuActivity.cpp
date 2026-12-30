@@ -51,7 +51,7 @@ std::string defaultFontFamilyLabel(const SettingInfo& item, const BookReaderSett
   // A CJK or Indic book draws the default in a Noto family: the one that stands in for a font without its script, or
   // the regional sibling of a Noto CJK default (SdCardFontSystem, set for this book at its open).
   if (sdFontSystem.languageFamily()[0] != '\0') return sdFontSystem.languageFamily();
-  // Asked by name, not from the family list: the menu would read the whole list from the card at every open.
+  // Asked by name: that family alone is read from the card, and once.
   const char* const sdFamily = settings.baseSdFontFamily();
   if (sdFamily[0] != '\0' && sdFontSystem.hasFamily(sdFamily)) {
     return sdFontSystem.effectiveReaderFamily(sdFamily);
@@ -188,10 +188,11 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   // Reader font family: default, then the built-in and the card's families as the settings list them
   // (fontFamilyOptionCount), mapped to the book's overrides by the helpers the reader bars' Layout tab shares.
   {
-    std::vector<StrId> values(1 + fontFamilyOptionCount(), StrId::STR_NONE_OPT);
+    // The families' names are read here, on the loop task, not by the render that first draws the row.
+    sdFontSystem.registry().nameCount();
     auto familySetting =
         SettingInfo::DynamicEnumCtx(
-            StrId::STR_FONT_FAMILY, std::move(values), self,
+            StrId::STR_FONT_FAMILY, {}, self,
             [](const void* ctx) -> uint8_t {
               const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
               const int option =
@@ -208,9 +209,12 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
               fontFamilyOverridesForOption(static_cast<uint8_t>(v - 1), s->pending.own.fontFamilyOverride,
                                            s->pending.own.sdFontFamilyOverride);
             })
+            .withDynamicOptions([](const void*) { return static_cast<uint8_t>(1 + fontFamilyOptionCount()); },
+                                [](const void*, const uint8_t index) {
+                                  return index == 0 ? std::string(tr(STR_DEFAULT_VALUE))
+                                                    : fontFamilyOptionLabel(static_cast<uint8_t>(index - 1));
+                                })
             .withSelectorActivity();
-    familySetting.enumLabels.push_back(tr(STR_DEFAULT_VALUE));
-    for (uint8_t i = 0; i < fontFamilyOptionCount(); ++i) familySetting.enumLabels.push_back(fontFamilyOptionLabel(i));
     settingsItems.push_back(std::move(familySetting));
   }
 

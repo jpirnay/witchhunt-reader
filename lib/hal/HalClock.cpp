@@ -4,6 +4,7 @@
 #include <HalCapabilities.h>
 #include <HalGPIO.h>
 #include <Logging.h>
+#include <NetworkClient.h>
 #include <Preferences.h>
 #include <Rtc.h>  // SDK driver, used for every RTC but the DS3231, which is handled inline below
 #include <WiFi.h>
@@ -23,6 +24,7 @@
 
 #include "ClockKeep.h"
 #include "HalI2cBus.h"
+#include "HttpDate.h"
 
 // ---- RTC / I2C configuration ----------------------------------------------
 // Pins for ESP32-C3 (according to https://gist.github.com/CrazyCoder/1c5f846adee18e21f91e264601a6ddce)
@@ -480,8 +482,8 @@ static void setLowerBoundAuthority(const time_t epoch) {
 // Loop task only: the reader's open, the NTP sync, the sleep entry, a hotspot client's time.
 static constexpr const char* LOAN_FLOOR_NAMESPACE = "cptime";
 static constexpr const char* LOAN_FLOOR_KEY = "floor";
-// Set (to the client's epoch) when applyClientTime() sets the clock, cleared by the next NTP sync: until then the
-// hardware RTC and every epoch saved at a sleep descend from the client's time, and none of them raises the floor.
+// Set (to the epoch) when a hotspot client's or a web server's time sets the clock, cleared by the next NTP sync: until
+// then the hardware RTC and every epoch saved at a sleep descend from that time, and none of them raises the floor.
 static constexpr char NVS_CLIENT_TIME_KEY[] = "clienttime";
 // A move of less than this is not written: NVS wear.
 static constexpr int64_t LOAN_FLOOR_WRITE_STEP = 60;
@@ -548,8 +550,8 @@ static void loanFloorFromNtp(const time_t ntpNow) {
   setLoanFloor(floor);
 }
 
-// A hotspot client has set the clock to `epoch` (past 2020, never 0): nothing that descends from it may raise the floor
-// until NTP is back.
+// A hotspot client or a web server has set the clock to `epoch` (past 2020, never 0): nothing that descends from it may
+// raise the floor until NTP is back.
 static void loanFloorAfterClientTime(const time_t epoch) {
   readLoanState();
   if (clientTimeSinceNtp) return;
@@ -693,6 +695,104 @@ bool quickSntpQuery(const IPAddress* targets, size_t targetCount, int64_t& outEp
   return false;
 }
 
+// ---- the time from a web server -------------------------------------------
+//
+// Some networks let web traffic out and nothing on UDP port 123. A board without a clock chip then never got the time
+// there. Every web answer carries it, in whole seconds, and an address made for connectivity checks gives it without
+// content and without TLS, which would want the time first.
+
+// The answer to a HEAD request for http://<host>/generate_204, asked at `ip`, or by name when that is null.
+bool httpDateQuery(const IPAddress* ip, const char* host, int64_t& outEpochUs) {
+  constexpr uint16_t HTTP_PORT = 80;
+  constexpr uint32_t HTTP_DATE_TIMEOUT_MS = 1000;
+  const uint32_t start = millis();
+  NetworkClient client;
+  const int connected =
+      ip ? client.connect(*ip, HTTP_PORT, HTTP_DATE_TIMEOUT_MS) : client.connect(host, HTTP_PORT, HTTP_DATE_TIMEOUT_MS);
+  if (!connected) {
+    LOG_DBG("CLK", "HTTP date: no connection to %s after %lu ms", host, millis() - start);
+    return false;
+  }
+
+  char request[128];
+  const int length = snprintf(request, sizeof(request),
+                              "HEAD /generate_204 HTTP/1.1\r\nHost: %s\r\nCache-Control: no-cache\r\n"
+                              "Connection: close\r\n\r\n",
+                              host);
+  if (length <= 0 || length >= static_cast<int>(sizeof(request)) ||
+      client.write(reinterpret_cast<const uint8_t*>(request), length) != static_cast<size_t>(length)) {
+    client.stop();
+    return false;
+  }
+
+  http_date::HeadReader head;
+  const uint32_t asked = millis();
+  bool more = true;
+  while (more && millis() - asked < HTTP_DATE_TIMEOUT_MS) {
+    uint8_t chunk[64];
+    const int size = client.available() > 0 ? client.read(chunk, sizeof(chunk)) : 0;
+    if (size <= 0) {
+      if (!client.connected()) break;
+      vTaskDelay(pdMS_TO_TICKS(5));
+      continue;
+    }
+    for (int i = 0; i < size && more; ++i) more = head.feed(static_cast<char>(chunk[i]));
+  }
+  client.stop();
+
+  const int64_t epoch = head.epoch();
+  if (epoch < NTP_MIN_PLAUSIBLE_EPOCH || epoch > NTP_MAX_PLAUSIBLE_EPOCH) {
+    LOG_DBG("CLK", "HTTP date: no usable answer from %s after %lu ms (epoch %lld)", host, millis() - start,
+            static_cast<long long>(epoch));
+    return false;
+  }
+  // The server cut the fraction off: half a second is the least wrong guess.
+  outEpochUs = epoch * clock_keep::kUsPerSecond + clock_keep::kUsPerSecond / 2;
+  LOG_INF("CLK", "HTTP date: %s answered in %lu ms", host, millis() - start);
+  return true;
+}
+
+// The clock stands on a time nobody vouches for, from a hotspot client or a web server: the RTC and NVS take it, the
+// loan floor and the drift learner do not.
+void keepUnvouchedTime(const time_t epoch, const clock_authority::Source source) {
+  clockApproximate = false;
+  clockStaleRestore = false;
+  clockSource = source;
+  // It reaches the RTC and the NVS epoch below, with whatever year it has, but never the loan floor.
+  loanFloorAfterClientTime(epoch);
+
+  if (initExternalRTC()) {
+    writeExternalRTC(epoch);
+    LOG_DBG("CLK", "Persisted the time to the hardware RTC");
+  } else {
+    anchorClock(clock_keep::Known::TimeOfDay);
+  }
+
+  nvsWrite(epoch);
+  nvsWriteSyncTime(epoch);
+}
+
+// NTP has failed: sets the clock from a web server, unless it is one that is better left alone.
+bool syncHttpDate(const NtpWait wait) {
+  if (!clock_authority::httpDateMaySet(clockSource, time(nullptr))) return false;
+  // Cloudflare's resolver address serves its connectivity check too, and needs no name lookup, which blocks for
+  // seconds on a network without internet. Same company as the built-in NTP address, so nobody new is asked.
+  const IPAddress cloudflare(1, 1, 1, 1);
+  int64_t epochUs = 0;
+  bool found = httpDateQuery(&cloudflare, "cp.cloudflare.com", epochUs);
+  // Networks that force their own name server block that address. This is the join screen's captive portal probe.
+  if (!found && wait == NtpWait::Full) found = httpDateQuery(nullptr, "connectivitycheck.gstatic.com", epochUs);
+  if (!found) return false;
+
+  const int64_t errorUs = wallClockUs() - epochUs;
+  setSystemClockUs(epochUs);
+  const auto epoch = static_cast<time_t>(epochUs / clock_keep::kUsPerSecond);
+  keepUnvouchedTime(epoch, clock_authority::Source::HttpDate);
+  LOG_INF("CLK", "Clock set from a web server's date, epoch %lld; it was %lld ms off", static_cast<long long>(epoch),
+          static_cast<long long>(errorUs / 1000));
+  return true;
+}
+
 }  // namespace
 
 bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, const NtpWait wait) {
@@ -753,7 +853,8 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, c
       synced = true;
     } else if (wait == NtpWait::Brief && quickCount > 0) {
       LOG_INF("CLK", "Quick SNTP: no usable answer after %lu ms", millis() - syncStartMs);
-      return false;
+      // A server of the user's own is a choice: only the full attempt, which asks the built-in ones too, goes past it.
+      return !havePreferred && syncHttpDate(wait);
     } else {
       LOG_DBG("CLK", "Quick SNTP: no usable answer after %lu ms; falling back to the SNTP client",
               millis() - syncStartMs);
@@ -790,15 +891,17 @@ bool syncNtp(char* errorBuf, size_t errorBufSize, const char* preferredServer, c
 
     if (retry >= maxRetries) {
       const char* statusName = sntpStatusName(sntp_get_sync_status());
-      if (errorBuf && errorBufSize > 0) {
-        snprintf(errorBuf, errorBufSize, "NTP timeout (%s)", statusName);
-      }
       LOG_ERR("CLK", "NTP sync timeout after %lu ms (%s, dns=%s)", millis() - syncStartMs, statusName,
               WiFi.dnsIP().toString().c_str());
       // Stop SNTP on the failure path so a later applyClientTime() (which
       // refuses while SNTP is enabled) isn't blocked by a dangling instance.
       esp_sntp_stop();
+      // Noted whatever the web server says: NTP itself is not asked again for a while.
       noteNtpFailure();
+      if (syncHttpDate(wait)) return true;
+      if (errorBuf && errorBufSize > 0) {
+        snprintf(errorBuf, errorBufSize, "NTP timeout (%s)", statusName);
+      }
       return false;
     }
   }
@@ -1136,26 +1239,9 @@ bool applyClientTime(time_t timestamp) {
   }
 
   setSystemClock(timestamp);
-  clockApproximate = false;
-  clockStaleRestore = false;
-  clockSource = clock_authority::Source::Client;
   LOG_INF("CLK", "Applied client time: %lld", (long long)timestamp);
-  // Any machine on the hotspot sends this, with whatever year its own clock has: it reaches the RTC and the NVS epoch
-  // below, but never the loan floor.
-  loanFloorAfterClientTime(timestamp);
-
-  // Persist to RTC if available (X3 only)
-  if (initExternalRTC()) {
-    writeExternalRTC(timestamp);
-    LOG_DBG("CLK", "Persisted client time to the hardware RTC");
-  } else {
-    anchorClock(clock_keep::Known::TimeOfDay);
-  }
-
-  // Also persist to NVS
-  nvsWrite(timestamp);
-  nvsWriteSyncTime(timestamp);
-
+  // Any machine on the hotspot sends this, with whatever year its own clock has.
+  keepUnvouchedTime(timestamp, clock_authority::Source::Client);
   return true;
 }
 

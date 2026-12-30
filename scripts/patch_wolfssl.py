@@ -7,6 +7,9 @@ For this firmware we want a lean CLIENT-ONLY TLS 1.3/1.2 profile to save flash
 in place (it lives under .pio/libdeps and is re-fetched on clean builds), we
 append our overrides under a unique marker, idempotently.
 
+wolfSSL is GPL-2.0-or-later (LICENSES/README.md). This script is the record of what we change in
+it: it belongs to the source of every firmware file.
+
 Runs as a PlatformIO pre: hook and standalone (`python scripts/patch_wolfssl.py`).
 No-op when the wolfSSL libdep is absent (flag-off / non-network envs), so it is
 safe to register globally.

@@ -73,7 +73,10 @@ Details: `docs/memory-allocation-strategy.md`, `docs/contributing/heap-and-data-
   calls `abort()` and reboots. Use `makeUniqueNoThrow` (`lib/Memory/Memory.h`) and null-check. Before
   growing a std container by a size that comes from data, ask `HeapFit` (`lib/Memory/HeapFit.h`).
   Tables whose length the document decides use `ChunkedVector`. Section builds allocate from
-  `BuildArena`. Lookups that may not fit use `PassTable`.
+  `BuildArena`. Lookups that may not fit use `PassTable`. A screen is the exception: `std::make_unique<XActivity>`
+  gives null and tells the reader itself (`src/activities/ScreenMemory.h`), and `startActivityForResult()` and
+  `replaceActivity()` take the null. Only where the screen is used, or something is set for it, before it opens:
+  `makeUniqueNoThrow` and a check.
 - `vector::shrink_to_fit()` frees nothing under `-fno-exceptions`. Use `std::vector<T>().swap(v)`.
 - `const char* TABLE[]` puts the pointer array in DRAM. Write `const char* const TABLE[]`.
 - Data per spine item, per page or per book goes on the SD card in one compact file, read in ranges.
@@ -211,6 +214,9 @@ The `hal-and-abstractions` skill has the rules and a checklist. In short:
 - Ported code carries a provenance line naming the upstream project, PR and author: in the file header
   for a whole file (`lib/FsHelpers/FileReplace.h`), at the member for a part
   (`src/activities/Activity.h` at `handleForcedRefresh`).
+- A new library, table or other foreign part gets a line with its licence in `CREDITS.md`. A firmware file as a whole is
+  under the GPL-3.0 (wolfSSL), so the part's licence must be compatible with that. One under the GPL or LGPL also gets
+  its text in `LICENSES/` and a note where it is included or listed (`LICENSES/README.md`).
 - Fix the cause, not the tripwire. When a HAL assert fires, fix the caller and teach the host shims the
   same contract (`abort()`, because host tests build with NDEBUG). Never relax the assert.
 

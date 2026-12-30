@@ -366,7 +366,7 @@ void ActivityManager::loop() {
     }
   }
 
-  if (pendingAction != PendingAction::None) {
+  if (pendingAction != PendingAction::None && pendingAction != PendingAction::Refused) {
     showBusyIndicator();
   }
 
@@ -390,7 +390,7 @@ void ActivityManager::loop() {
       exitActivity(lock);
       pendingAction = PendingAction::None;
 
-      sdFontSystem.releaseFamilyList();  // see the Replace path
+      sdFontSystem.releaseFamilies();  // see the Replace path
       if (stackActivities.empty()) {
         LOG_DBG("ACT", "No more activities on stack, returning from child");
         if (exitingReader) {
@@ -417,30 +417,19 @@ void ActivityManager::loop() {
         }
         syncBookFonts();
         LOG_DBG("ACT", "Popped from activity stack, new size = %zu", stackActivities.size());
-        // Handle result if necessary
-        if (currentActivity->resultHandler) {
-          LOG_DBG("ACT", "Handling result for popped activity");
-
-          // Move it here to avoid the case where handler calling another startActivityForResult()
-          auto handler = std::move(currentActivity->resultHandler);
-          currentActivity->resultHandler = nullptr;
-          lock.unlock();  // Handler may acquire its own lock
-          handler(pendingResult);
-        }
-
-        // Arm input drain so the button that triggered the pop doesn't bleed into the
-        // restored activity (or into a new activity the handler just pushed).
-        drainInput = true;
-        buttonEvents.drain();
-
-        // Request an update to ensure the popped activity gets re-rendered
-        if (pendingAction == PendingAction::None) {
-          requestUpdate();
-        }
+        lock.unlock();  // the handler may acquire its own lock
+        resumeWith(pendingResult);
 
         // Handler may request another pending action, we will handle it in the next loop iteration
         continue;
       }
+
+    } else if (pendingAction == PendingAction::Refused) {
+      pendingAction = PendingAction::None;
+      ActivityResult left;
+      left.isCancelled = true;
+      resumeWith(left);
+      continue;
 
     } else if (pendingActivity) {
       // Current activity has requested a new activity to be launched
@@ -484,11 +473,9 @@ void ActivityManager::loop() {
         LOG_DBG("ACT", "Pushed to activity stack, new size = %zu", stackActivities.size());
 #endif
       }
-      // The SD font list goes at every screen change (~12 KB on the X3): a book reads only the families it draws, the
-      // option rows only the names, and a screen that shows the families reads the list again. Read late, it splits the
-      // largest block while it is held: on the X3 Home had a 20,468 B one after the font picker, against 61,428 B
-      // (2026-11-16). Nothing holds a family of it across this, and nothing draws.
-      sdFontSystem.releaseFamilyList();
+      // What a card error or an install made wrong of the card's font families is asked for again. Nothing holds one of
+      // them across this, and nothing draws.
+      sdFontSystem.releaseFamilies();
       pendingAction = PendingAction::None;
       currentActivity = std::move(pendingActivity);
       refreshWifiActivityFlag();
@@ -520,6 +507,26 @@ void ActivityManager::loop() {
   }
 }
 
+void ActivityManager::resumeWith(const ActivityResult& result) {
+  if (currentActivity->resultHandler) {
+    LOG_DBG("ACT", "Handling result for %s", currentActivity->getName().c_str());
+    // Move it here to avoid the case where handler calling another startActivityForResult()
+    auto handler = std::move(currentActivity->resultHandler);
+    currentActivity->resultHandler = nullptr;
+    handler(result);
+  }
+
+  // Arm input drain so the button that triggered the pop doesn't bleed into the
+  // restored activity (or into a new activity the handler just pushed).
+  drainInput = true;
+  buttonEvents.drain();
+
+  // Request an update to ensure the popped activity gets re-rendered
+  if (pendingAction == PendingAction::None) {
+    requestUpdate();
+  }
+}
+
 void ActivityManager::exitActivity(const RenderLock& lock) {
   // Note: lock must be held by the caller
   if (currentActivity) {
@@ -542,7 +549,12 @@ void ActivityManager::refreshWifiActivityFlag() {
   activityUsesWifi.store(uses, std::memory_order_relaxed);
 }
 
-void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
+bool ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
+  if (!newActivity) {
+    // No screen to stay on: the last one has gone, or this is the first after a start. A restart has the heap whole.
+    if (!currentActivity) silentRestart();
+    return false;
+  }
   // Note: no lock here, this is usually called by loop() and we may run into deadlock
   if (currentActivity) {
     // Defer launch if we're currently in an activity, to avoid deleting the current activity
@@ -561,6 +573,7 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
     syncBookFonts();
     currentActivity->onEnter();
   }
+  return true;
 }
 
 void ActivityManager::goToFileTransfer(const NetworkMode selected) {
@@ -573,12 +586,7 @@ void ActivityManager::goToSerialTransfer() {
 
 void ActivityManager::goToUsbDrive() {
 #if FREEINK_CAP_USB_MSC
-  auto activity = makeUniqueNoThrow<UsbDriveActivity>(renderer, mappedInput);
-  if (!activity) {
-    LOG_ERR("ACT", "OOM: USB Drive activity");
-    return;
-  }
-  replaceActivity(std::move(activity));
+  replaceActivity(std::make_unique<UsbDriveActivity>(renderer, mappedInput));
 #else
   LOG_ERR("ACT", "USB Drive requested in a build without the USB Drive capability");
 #endif
@@ -601,12 +609,8 @@ void ActivityManager::goToSyncTime() {
   // A book's menu, contents or note counts as the book: the reader is below it.
   const auto returnTo = isReaderActivity() ? SyncTimeActivity::ReturnTo::Book : SyncTimeActivity::ReturnTo::Home;
   auto screen = makeUniqueNoThrow<SyncTimeActivity>(renderer, mappedInput, returnTo);
-  if (!screen) {
-    LOG_ERR("ACT", "OOM: SyncTimeActivity");
-    return;
-  }
   // From a book's page, the clean refresh Go Home gives the next screen there (main.cpp, BTN_GO_HOME; #1115).
-  if (readerOrItsOverlayOnTop()) renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
+  if (screen && readerOrItsOverlayOnTop()) renderer.setNextDisplayRefreshMode(HalDisplay::HALF_REFRESH);
   replaceActivity(std::move(screen));
 }
 
@@ -617,12 +621,8 @@ void ActivityManager::openBleRemote(const bool search) {
   // Not over itself, nor over a screen that owns the whole surface for text entry.
   const std::string& name = currentActivity->getName();
   if (name == "BleRemote" || name == "KeyboardEntry") return;
-  auto screen = makeUniqueNoThrow<BleRemoteActivity>(
+  auto screen = std::make_unique<BleRemoteActivity>(
       renderer, mappedInput, search ? BleRemoteActivity::View::Search : BleRemoteActivity::View::Menu);
-  if (!screen) {
-    LOG_ERR("ACT", "OOM: BleRemoteActivity");
-    return;
-  }
   // Through the screen in front's own startActivityForResult(), as the light drawer is: the reader hands a lent
   // framebuffer back there. Nothing comes back from the screen.
   currentActivity->startActivityForResult(std::move(screen), [](const ActivityResult&) {});
@@ -636,17 +636,18 @@ void ActivityManager::goToKOReaderSettings() {
 // and Options.
 void ActivityManager::goToLibrary(const LibraryTab tab, std::string path, std::string focusName,
                                   const std::optional<uint32_t> author) {
-  auto library = std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path), std::move(focusName),
-                                                       FileBrowserActivity::modeFor(tab));
-  if (author) library->openAuthorOnEnter(*author);
+  auto library = makeUniqueNoThrow<FileBrowserActivity>(renderer, mappedInput, std::move(path), std::move(focusName),
+                                                        FileBrowserActivity::modeFor(tab));
+  if (author && library) library->openAuthorOnEnter(*author);
   replaceActivity(std::move(library));
 }
 
 void ActivityManager::goToGlobalBookmarks() { goToGlobalBookmarks({}); }
 
 void ActivityManager::goToGlobalBookmarks(ReturnHint hint) {
-  hasReturnHint = false;
-  replaceActivity(std::make_unique<GlobalBookmarksActivity>(renderer, mappedInput, std::move(hint)));
+  if (replaceActivity(std::make_unique<GlobalBookmarksActivity>(renderer, mappedInput, std::move(hint)))) {
+    hasReturnHint = false;
+  }
 }
 
 void ActivityManager::goToBrowser() {
@@ -694,12 +695,12 @@ void ActivityManager::goToReader(std::string path) {
   replaceActivity(std::make_unique<ReaderActivity>(renderer, mappedInput, std::move(path)));
 }
 
-void ActivityManager::goToKOReaderSync() {
-  const auto& sync = APP_STATE.koReaderSyncSession;
+bool ActivityManager::goToKOReaderSync() {
+  auto& sync = APP_STATE.koReaderSyncSession;
   if (!sync.active || sync.epubPath.empty()) {
     LOG_ERR("ACT", "Cannot launch KOReader sync without an active EPUB handoff");
     goHome();
-    return;
+    return true;
   }
 
   SyncLocalPosition local;
@@ -714,20 +715,30 @@ void ActivityManager::goToKOReaderSync() {
   local.hasVisibleOffset = sync.hasVisibleOffset;
   local.savedPlaceUnread = sync.savedPlaceUnread;
   local.pagesEndEarly = sync.pagesEndEarly;
-  replaceActivity(std::make_unique<KOReaderSyncActivity>(renderer, mappedInput, sync.epubPath, local, sync.intent));
+  if (replaceActivity(
+          std::make_unique<KOReaderSyncActivity>(renderer, mappedInput, sync.epubPath, local, sync.intent))) {
+    return true;
+  }
+  // Saved as under way by whoever asked: the next open of the book would take its outcome up.
+  sync.clear();
+  APP_STATE.saveToFile();
+  return false;
 }
 
 void ActivityManager::replaceWithReader(std::string path, ReturnHint hint) {
-  armBookOpenRefresh(path);
-  returnHint = std::move(hint);
-  hasReturnHint = true;
-  replaceActivity(std::make_unique<ReaderActivity>(renderer, mappedInput, std::move(path)));  // see goToReader()
+  auto reader = makeUniqueNoThrow<ReaderActivity>(renderer, mappedInput, path);  // see goToReader()
+  if (reader) {  // else the screen that stays keeps its own way back
+    armBookOpenRefresh(path);
+    setReturnHint(std::move(hint));
+  }
+  replaceActivity(std::move(reader));
 }
 
 void ActivityManager::replaceWithFileBrowser(std::string path, ReturnHint hint, std::string focusName) {
-  returnHint = std::move(hint);
-  hasReturnHint = true;
-  replaceActivity(std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path), std::move(focusName)));
+  if (replaceActivity(
+          std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path), std::move(focusName)))) {
+    setReturnHint(std::move(hint));
+  }
 }
 
 void ActivityManager::returnFromChild() {
@@ -766,7 +777,16 @@ void ActivityManager::returnFromChild() {
 
 void ActivityManager::goToSleep(bool fromTimeout) {
   sleepTransition = true;
-  replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout));
+  auto screen = makeUniqueNoThrow<SleepActivity>(renderer, mappedInput, fromTimeout);
+  if (!screen) {
+    // The screens on the way out hold what it lacks, and save what they have as they close. Without a sleep screen even
+    // then, the frame on the panel stays: a restart here would leave the reader awake.
+    closeForRestart();
+    pendingActivity.reset();
+    pendingAction = PendingAction::None;
+    screen = makeUniqueNoThrow<SleepActivity>(renderer, mappedInput, fromTimeout);
+  }
+  if (screen) replaceActivity(std::move(screen));
   loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns
   sleepTransition = false;
 }
@@ -857,6 +877,10 @@ void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
   LOG_DBG("ACT", "pushActivity requested: current=%s stackSize=%zu",
           currentActivity ? currentActivity->getName().c_str() : "<none>", stackActivities.size());
 #endif
+  if (!activity) {
+    pendingAction = PendingAction::Refused;
+    return;
+  }
   pendingActivity = std::move(activity);
   pendingAction = PendingAction::Push;
 }

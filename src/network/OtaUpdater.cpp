@@ -23,7 +23,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_wifi.h>
-#include <wolfssl/wolfcrypt/sha256.h>
+#include <wolfssl/wolfcrypt/sha256.h>  // GPL-2.0-or-later (LICENSES/README.md)
 // clang-format on
 
 namespace {

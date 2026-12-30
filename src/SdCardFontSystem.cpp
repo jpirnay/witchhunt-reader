@@ -139,15 +139,12 @@ int resolveSdCardFontId(const char* familyName, uint8_t pointSize) {
 
 // --- Font-family dynamic SettingInfo trampolines ---
 //
-// The font-family SettingInfo lives in a namespace-static SettingsList that is
-// initialized at global-static phase, well before sdFontSystem.begin() runs.
-// We therefore cannot bake the SD family list into the SettingInfo at
-// construction; instead the SettingInfo holds these stateless trampolines that
-// consult sdFontSystem at every call. enumLabels is enriched lazily by the
-// consumers (SettingsActivity, CrossPointWebServer) before each iteration.
+// The font-family row (SettingsList.h) is built at every walk over the settings, the one at boot among them, before
+// sdFontSystem.begin() runs. It holds none of the card's families, but these stateless trampolines, which consult
+// sdFontSystem at every call.
 
-// The options are counted and labelled by the families' names alone (SdCardFontRegistry::name()), which outlast the
-// family list: the reader menu and the reader bars build their font rows at every open.
+// The options are counted and labelled by the families' names alone (SdCardFontRegistry::name()), which are read once:
+// the reader menu and the reader bars build their font rows at every open.
 namespace {
 // The option of the SD family called `name`, or -1 when there is none of that name on the card (removed?).
 int sdFamilyOption(const char* name) {
@@ -276,65 +273,14 @@ const SdCardFontFamilyInfo* SdCardFontSystem::findFamily(const char* name) const
   for (const SdCardFontFamilyInfo& accent : bookAccents_) {
     if (accent.name == name) return &accent;
   }
-  if (!registry_.listed()) return lookUp(name);
-  // Names compared in place: the registry's findFamily() takes a std::string, and this runs while pages are
-  // laid out, where building one for a long family name would allocate.
-  for (const auto& family : registry_.getFamilies()) {
-    if (family.name == name) return &family;
-  }
-  return registry_.wholeList() ? nullptr : lookUp(name);
+  return lookups_.find(name);
 }
 
-const SdCardFontFamilyInfo* SdCardFontSystem::fromList(const char* name) const {
-  const SdCardFontFamilyInfo* const family = registry_.findFamily(name);
-  if (!family && !registry_.wholeList()) {
-    LOG_DBG("SDFS", "%s is not in the font list, which does not hold every family of the card", name);
-  }
-  return family;
-}
-
-const SdCardFontFamilyInfo* SdCardFontSystem::lookUp(const char* name) const {
-  const auto known = [this, name](const uint8_t count, const SdCardFontFamilyInfo*& family) {
-    for (uint8_t i = 0; i < count; ++i) {
-      if (lookedUp_[i].name != name) continue;
-      family = lookedUp_[i].files.empty() ? nullptr : &lookedUp_[i];
-      return true;
-    }
-    return false;
-  };
-  if (lookedUpGeneration_.load(std::memory_order_acquire) != registry_.generation()) return fromList(name);
-  const SdCardFontFamilyInfo* family = nullptr;
-  if (known(lookedUpCount_.load(std::memory_order_acquire), family)) return family;
-  const std::lock_guard<std::mutex> guard(lookedUpMutex_);
-  const uint8_t count = lookedUpCount_.load(std::memory_order_relaxed);
-  if (known(count, family)) return family;  // read meanwhile by the other task
-  if (count == kLookedUp) {
-    LOG_DBG("SDFS", "%u families read one at a time; the list answers for %s", static_cast<unsigned>(kLookedUp), name);
-    return fromList(name);
-  }
-  SdCardFontFamilyInfo& slot = lookedUp_[count];
-  const unsigned long startMs = millis();
-  const bool found = registry_.findOnCard(name, slot);
-  slot.name = name;  // a name not on the card is kept too, with no files: it is not looked for again
-  lookedUpCount_.store(static_cast<uint8_t>(count + 1), std::memory_order_release);
-  LOG_DBG("SDFS", "Family %s read from the card: %u files, %lu ms", name, static_cast<unsigned>(slot.files.size()),
-          millis() - startMs);
-  return found ? &slot : nullptr;
-}
-
-void SdCardFontSystem::releaseFamilyList() {
-  registry_.release();
-  const std::lock_guard<std::mutex> guard(lookedUpMutex_);
-  const uint8_t count = lookedUpCount_.load(std::memory_order_relaxed);
-  // An install since they were read may have changed a family (FontInstaller reads the names again); with all taken,
-  // the families of the next book find room.
-  if (count < kLookedUp && lookedUpGeneration_.load(std::memory_order_relaxed) == registry_.generation()) return;
-  for (uint8_t i = 0; i < count; ++i) {
-    lookedUp_[i].name.clear();
-    std::vector<SdCardFontFileInfo>().swap(lookedUp_[i].files);
-  }
-  lookedUpCount_.store(0, std::memory_order_release);
-  lookedUpGeneration_.store(registry_.generation(), std::memory_order_release);
+void SdCardFontSystem::releaseFamilies() {
+  registry_.forgetCutNames();
+  // What stands in for a font without the book's script was decided without a family that could not be read.
+  if (lookups_.unread()) languageFamilyKey_ = 0;
+  lookups_.release();
 }
 
 void SdCardFontSystem::scanBookFamily(SdCardFontFamilyInfo& family, const std::string& name, const std::string& dir) {
@@ -437,14 +383,27 @@ void SdCardFontSystem::unload(GfxRenderer& renderer) {
 
 ReaderSizeList SdCardFontSystem::sizeListFor(const char* familyName) const {
   const SdCardFontFamilyInfo* family = findFamily(familyName);
-  if (!family) return ReaderSizeList::builtin();       // none, or not on the card: the reader draws a built-in family
-  if (family->ttf()) return ReaderSizeList::native();  // drawn natively at every size
+  // None, or not on the card: the reader draws a built-in family.
+  return family ? sizeListOf(*family) : ReaderSizeList::builtin();
+}
+
+ReaderSizeList SdCardFontSystem::sizeListOf(const SdCardFontFamilyInfo& family) {
+  if (family.ttf()) return ReaderSizeList::native();  // drawn natively at every size
   uint8_t sizes[ReaderSizeList::kCapacity];
   size_t n = 0;
-  for (const auto& file : family->files) {
+  for (const auto& file : family.files) {
     if (n < ReaderSizeList::kCapacity) sizes[n++] = file.pointSize;
   }
   return ReaderSizeList::forFamily(sizes, n);
+}
+
+ReaderSizeList SdCardFontSystem::sizeListOfChoice(const char* familyName) const {
+  const int index = registry_.nameIndex(familyName);
+  if (index < 0) return sizeListFor(familyName);  // a built-in font, the book's own, or one past the names' limit
+  if (registry_.outline(static_cast<uint8_t>(index))) return ReaderSizeList::native();
+  SdCardFontFamilyInfo family;
+  return registry_.findOnCard(familyName, family) == HalStorage::Found::Yes ? sizeListOf(family)
+                                                                            : ReaderSizeList::builtin();
 }
 
 void SdCardFontSystem::setReaderLanguage(const std::string& language, const bool rightToLeft) {
@@ -659,6 +618,8 @@ SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char*
     std::string candidate = arabic ? std::string(candidateStem) : std::string(candidateStem) + suffix;
     if (findFamily(candidate.c_str())) return {std::move(candidate), {}, probe};
   }
+  // One the card could not be read for may well be installed: no offer to download it.
+  if (lookups_.unread()) return {{}, {}, probe};
   // Neither is installed: the book draws its script as boxes, and its open offers the first.
   return {{}, arabic ? std::string(sansFirst ? sans : serif) : std::string(sansFirst ? sans : serif) + suffix, probe};
 }
@@ -797,8 +758,8 @@ void SdCardFontSystem::begin(GfxRenderer& renderer) {
   registry_.reserveNames(512, 64);
   ready_ = true;
 
-  // Nothing is read here: the family list when a font list is shown, a book's families at its open. SD font payloads
-  // are loaded lazily on reader entry via ensureLoaded/ensureLoadedForPath and unloaded on reader exit.
+  // Nothing is read here: the families' names when a font list is shown, a book's families at its open. SD font
+  // payloads are loaded lazily on reader entry via ensureLoaded/ensureLoadedForPath and unloaded on reader exit.
   LOG_DBG("SDFS", "SD font system ready (families read when first asked for)");
 }
 
@@ -817,13 +778,24 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer, const char* const* wa
     if (!manager_.currentFamilyName().empty()) manager_.unloadAll(renderer);
     return;
   }
-  const SdCardFontFamilyInfo* family = families[0];
   // No family for the body: a built-in font draws it, at the nearest size it has, and the book's accent families go by
   // that size, not by the stored one (11 pt beside Serif's 10). The reader asks for them at it (buildBookFontFamilies).
   const bool builtinBody = findFamily(wantedFamilies[0]) == nullptr;
   const uint8_t bodyPt = builtinBody ? ReaderSizeList::builtin().snap(pointSize) : pointSize;
-  const uint8_t targetPt = sizeListFor(family->name.c_str()).snap(bodyPt);
+  loadFamilies(renderer, families, found, sizeListOf(*families[0]).snap(bodyPt), onColdLoad, policy, arena);
+}
 
+void SdCardFontSystem::ensureLoadedForPreview(GfxRenderer& renderer, const SdCardFontFamilyInfo& family,
+                                              const uint8_t pointSize, BuildArena* const arena) {
+  const SdCardFontFamilyInfo* const one = &family;
+  loadFamilies(renderer, &one, 1, sizeListOf(family).snap(pointSize), {}, FlashCachePolicy::ReadOnly, arena);
+}
+
+void SdCardFontSystem::loadFamilies(GfxRenderer& renderer, const SdCardFontFamilyInfo* const* families,
+                                    const uint8_t found, const uint8_t targetPt,
+                                    const std::function<void()>& onColdLoad, const FlashCachePolicy policy,
+                                    BuildArena* const arena) {
+  const SdCardFontFamilyInfo* family = families[0];
   if (family->ttf() && manager_.ttfFamiliesLoaded(families, found)) {
     // The same families from the same files (a book's family of the same name as the last book's is another):
     // book open, so no glyph record or face of theirs is in use, the store can make room here (a pending wipe, a
@@ -865,4 +837,8 @@ int SdCardFontSystem::resolveFontId(const char* familyName, const uint8_t pointS
   // Anything not prepared returns 0, and the caller falls back to a built-in family.
   if (!familyName || familyName[0] == '\0') return 0;
   return manager_.getFontId(familyName, sizeListFor(familyName).snap(pointSize));
+}
+
+int SdCardFontSystem::resolveFontId(const SdCardFontFamilyInfo& family, const uint8_t pointSize) const {
+  return manager_.getFontId(family.name, sizeListOf(family).snap(pointSize));
 }

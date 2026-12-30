@@ -2,7 +2,6 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
-#include <Memory.h>
 #include <WiFi.h>
 
 #include <algorithm>
@@ -18,9 +17,9 @@
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/HostedFonts.h"
 #include "network/OtaUpdater.h"
 #include "network/WifiSessionEnd.h"
-#include "util/FontCatalog.h"
 #include "util/FontDownloadRules.h"
 
 void OtaUpdateActivity::onWifiSelectionComplete(const bool success) {
@@ -114,18 +113,22 @@ void OtaUpdateActivity::checkPacks() {
   updater.releaseCheckDetails();
   releaseMemoryForDownload(renderer, "OTA");
 
-  // The Font Manager's manifest load and comparison. The catalog lives for the count only: it is freed before anything
-  // is drawn or asked, and before the Font Manager loads its own.
-  size_t updates = 0;
-  bool loaded = false;
-  {
-    FontCatalog catalog;
-    std::string baseUrl;
-    const FontInstaller installer(sdFontSystem.registry());
-    StrId error = StrId::STR_SERVER_ERROR;  // not shown; loadCatalog() logs the reason
-    loaded = FontDownloadActivity::loadCatalog(installer, catalog, baseUrl, error);
-    if (loaded) updates = FontDownloadRules::packUpdates(catalog);
-  }
+  // The Font Manager's comparison, of the packs alone, each counted as the manifest is read.
+  struct Count {
+    const FontInstaller installer{sdFontSystem.registry()};
+    size_t updates = 0;
+  } count;
+  FontManifestReader::FamilyVisitor visitor;
+  visitor.ctx = &count;
+  visitor.family = [](void* ctx, FontCatalog& one) {
+    if (!one.pack(0)) return;
+    Count& count = *static_cast<Count*>(ctx);
+    count.installer.markOnCard(one, 0);
+    if (FontDownloadRules::updateAllTakes(one, 0, /*packsOnly=*/true)) ++count.updates;
+  };
+  std::string baseUrl;
+  const bool loaded = hosted_fonts::forEachFamily("OTA", visitor, baseUrl) == hosted_fonts::Result::Ok;
+  const size_t updates = loaded ? count.updates : 0;
   if (loaded) {
     LOG_INF("OTA", "Language and hyphenation packs: %u with an update", static_cast<unsigned>(updates));
   } else {
@@ -149,13 +152,7 @@ void OtaUpdateActivity::askToUpdatePacks() {
   char line[128];
   question.headline = packLine(line, sizeof(line));
   question.acceptLabel = StrId::STR_UPDATE;
-  auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, std::move(question));
-  if (!confirmation) {
-    // The line under the versions gives the count; Back leaves.
-    LOG_ERR("OTA", "OOM: pack update question (%zu bytes)", sizeof(ConfirmationActivity));
-    requestUpdate();
-    return;
-  }
+  auto confirmation = std::make_unique<ConfirmationActivity>(renderer, mappedInput, std::move(question));
   // Cancel: the line keeps the count, and Back leaves.
   startActivityForResult(std::move(confirmation), [this](const ActivityResult& result) {
     if (!result.isCancelled) updatePacks();
@@ -167,15 +164,9 @@ void OtaUpdateActivity::updatePacks() {
   wanted.packUpdates = true;
   // In this screen's place, as a pack offer opens it (PackOffer::ask): the downloads' TLS session needs the heap. Left,
   // the Font Manager goes back to Settings, where Check for updates was (FontDownloadActivity::ReturnTo::Settings).
-  auto download =
-      makeUniqueNoThrow<FontDownloadActivity>(renderer, mappedInput, wanted, FontDownloadActivity::ReturnTo::Settings);
-  if (!download) {
-    LOG_ERR("OTA", "OOM: Font Manager for the pack updates");
-    return;
-  }
   LOG_INF("OTA", "Updating %u packs in the Font Manager", static_cast<unsigned>(packUpdates));
-  handingOver = true;
-  activityManager.replaceActivity(std::move(download));
+  handingOver = activityManager.replaceActivity(
+      std::make_unique<FontDownloadActivity>(renderer, mappedInput, wanted, FontDownloadActivity::ReturnTo::Settings));
 }
 
 const char* OtaUpdateActivity::packLine(char* buf, const size_t size) const {

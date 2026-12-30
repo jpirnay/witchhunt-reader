@@ -20,7 +20,7 @@
 
 #include <Arduino.h>
 #include <esp_timer.h>
-#include <wolfssl/wolfcrypt/aes.h>
+#include <wolfssl/wolfcrypt/aes.h>  // GPL-2.0-or-later (LICENSES/README.md)
 #include <wolfssl/wolfcrypt/chacha.h>
 
 #include "CacheCipher.h"

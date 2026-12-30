@@ -1488,21 +1488,21 @@ SPINE 6 href=OEBPS/chapter7.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=2 lines=1
      LN words=4
-      W x=0 s=0 z=100 t=In
-      W x=26 s=0 z=100 t=1,000
-      W x=82 s=0 z=100 t=Parts
-      W x=136 s=0 z=100 t=of
+      W x=0 s=1 z=100 t=In
+      W x=28 s=1 z=100 t=1,000
+      W x=89 s=1 z=100 t=Parts
+      W x=148 s=1 z=100 t=of
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Green
+      W x=0 s=1 z=100 t=Green
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Black
+      W x=0 s=1 z=100 t=Black
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=1 span=2 lines=1
      LN words=2
-      W x=0 s=0 z=100 t=Natural
-      W x=75 s=0 z=100 t=oil
+      W x=0 s=1 z=100 t=Natural
+      W x=82 s=1 z=100 t=oil
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=7.90
@@ -1512,7 +1512,7 @@ SPINE 6 href=OEBPS/chapter7.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=1 span=2 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Clorophyl
+      W x=0 s=1 z=100 t=Clorophyl
     CELL 1 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=22.20
@@ -1522,10 +1522,10 @@ SPINE 6 href=OEBPS/chapter7.xhtml pages=1 truncated=0 cssFallback=0
    ROW h=34 hdr=0 cells=4
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Alkaloids:
+      W x=0 s=1 z=100 t=Alkaloids:
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Mateina
+      W x=0 s=1 z=100 t=Mateina
     CELL 2 hdr=0 span=1 lines=1
      LN words=1
       W x=0 s=0 z=100 t=4.50
@@ -1701,13 +1701,13 @@ SPINE 9 href=OEBPS/chapter10.xhtml pages=4 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Left
+      W x=0 s=1 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Mid
+      W x=0 s=1 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Right
+      W x=0 s=1 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -1883,13 +1883,13 @@ SPINE 9 href=OEBPS/chapter10.xhtml pages=4 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Left
+      W x=0 s=1 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Mid
+      W x=0 s=1 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Right
+      W x=0 s=1 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -2095,13 +2095,13 @@ SPINE 9 href=OEBPS/chapter10.xhtml pages=4 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Left
+      W x=0 s=1 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Mid
+      W x=0 s=1 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Right
+      W x=0 s=1 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1
@@ -2307,13 +2307,13 @@ SPINE 9 href=OEBPS/chapter10.xhtml pages=4 truncated=0 cssFallback=0
    ROW h=34 hdr=1 cells=3
     CELL 0 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Left
+      W x=0 s=1 z=100 t=Left
     CELL 1 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Mid
+      W x=0 s=1 z=100 t=Mid
     CELL 2 hdr=1 span=1 lines=1
      LN words=1
-      W x=0 s=0 z=100 t=Right
+      W x=0 s=1 z=100 t=Right
    ROW h=34 hdr=0 cells=3
     CELL 0 hdr=0 span=1 lines=1
      LN words=1

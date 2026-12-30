@@ -1,10 +1,17 @@
-// Shrinking a glyph (emitScaledGlyphPixels at a scale below 1): text the book sets smaller than the body, small
+// Drawing a glyph at another size than its own (emitScaledGlyphPixels).
+//
+// Shrinking (a scale below 1): text the book sets smaller than the body, small
 // caps, superscripts. Nearest-neighbour point sampling skipped whole source rows and columns (a 0.75 shrink drops
 // every fourth), so a one-pixel stroke on a skipped row vanished and stems came out uneven, and it emitted no
 // anti-aliasing levels at all. The glyph is integrated over the area each destination pixel covers instead, as
-// enlarging already does, and re-quantised into the font's four ink levels.
+// enlarging a little does, and re-quantised into the font's four ink levels.
+//
+// Enlarging from kSmoothedFrom on, a drop cap above all: integrating areas repeated each source pixel, so a letter at
+// 4x had 4-pixel steps and a grey rim as wide. The smoothed one is measured here for what that got wrong.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <set>
 #include <string>
 #include <utility>
@@ -73,6 +80,132 @@ TEST(ScaledGlyphShrink, AnEdgeAcrossAPixelIsGrey) {
   ASSERT_FALSE(grey.empty()) << "no anti-aliasing levels";
   for (const auto& [x, y] : black) EXPECT_LT(x, 2) << "black at column " << x;
   for (const auto& [x, y] : grey) EXPECT_EQ(x, 2) << "grey at column " << x;
+}
+
+namespace {
+
+// The levels of `g` enlarged to `scale`, row by row, from one pass per level, as the screen's passes draw them.
+std::vector<std::vector<int>> enlarge(const Glyph& g, const TextScale scale) {
+  const int dstW = scale.apply(g.w);
+  const int dstH = scale.apply(g.h);
+  std::vector<std::vector<int>> out(dstH, std::vector<int>(dstW, 0));
+  for (int level = 1; level <= 3; ++level) {
+    emitScaledGlyphPixels(g.bits.data(), true, g.w, g.h, dstW, dstH, scale, static_cast<uint8_t>(1u << level),
+                          [&](const int x, const int y) {
+                            ASSERT_TRUE(x >= 0 && x < dstW && y >= 0 && y < dstH);
+                            EXPECT_EQ(0, out[y][x]) << "two levels at one pixel";
+                            out[y][x] = level;
+                          });
+  }
+  return out;
+}
+
+int inkOf(const std::vector<std::vector<int>>& levels) {
+  int ink = 0;
+  for (const auto& row : levels) {
+    for (const int level : row) ink += level;
+  }
+  return ink;
+}
+
+constexpr TextScale kFourTimes = TextScale::percent(400);
+
+}  // namespace
+
+// A diagonal edge, one source pixel a row. Repeated pixels leave steps of four; each row of the smoothed edge starts
+// one pixel on from the last, give or take one.
+TEST(ScaledGlyphEnlarge, ADiagonalHasNoSteps) {
+  std::vector<std::string> rows;
+  for (int y = 0; y < 12; ++y) rows.push_back(std::string(y, '0') + std::string(24 - y, '3'));
+  const auto levels = enlarge(glyphOf(rows), kFourTimes);
+  int before = -1;
+  for (int y = 8; y < 40; ++y) {  // clear of the ends
+    int start = 0;
+    while (levels[y][start] < 2) ++start;
+    if (before >= 0) {
+      EXPECT_GE(start - before, 0) << "row " << y;
+      EXPECT_LE(start - before, 2) << "row " << y;
+    }
+    before = start;
+  }
+}
+
+// The grey at an edge is there to soften one step of the panel's pixels: a rim of four is a blurred letter.
+TEST(ScaledGlyphEnlarge, AGreyRimDoesNotGrowWithTheScale) {
+  const Glyph stem = glyphOf(std::vector<std::string>(8, "0133310"));
+  for (const int percent : {200, 300, 400}) {
+    const auto levels = enlarge(stem, TextScale::percent(percent));
+    const auto& row = levels[levels.size() / 2];
+    const auto grey = std::count_if(row.begin(), row.end(), [](const int level) { return level == 1 || level == 2; });
+    EXPECT_LE(grey, 2) << percent << "%";
+    EXPECT_GE(std::count(row.begin(), row.end(), 3), 3 * percent / 100 - 1) << percent << "%";
+  }
+}
+
+// Bolder or lighter than its text, a drop cap looks like another font. A round letter, so that every slope is in it.
+TEST(ScaledGlyphEnlarge, TheStrokesKeepTheirWeight) {
+  std::vector<std::string> rows;
+  for (int y = 0; y < 20; ++y) {
+    std::string row;
+    for (int x = 0; x < 20; ++x) {
+      const int d = (2 * x - 19) * (2 * x - 19) + (2 * y - 19) * (2 * y - 19);
+      row += d < 18 * 18 && d > 11 * 11 ? '3' : '0';
+    }
+    rows.push_back(row);
+  }
+  const Glyph ring = glyphOf(rows);
+  const int ink = inkOf(enlarge(ring, TextScale()));
+  for (const int percent : {140, 160, 200, 250, 330, 400}) {
+    const double grown = inkOf(enlarge(ring, TextScale::percent(percent))) / (percent / 100.0) / (percent / 100.0);
+    EXPECT_NEAR(1.0, grown / ink, 0.04) << percent << "%";
+  }
+}
+
+// What the letter is made of must still be there: a hairline, a dot, and ink on the bitmap's border.
+TEST(ScaledGlyphEnlarge, ThinStrokesAndBordersStay) {
+  for (const char* row : {"0003000", "0002000", "3000000", "0000003"}) {
+    EXPECT_GT(inkOf(enlarge(glyphOf(std::vector<std::string>(6, row)), kFourTimes)), 0) << row;
+  }
+  EXPECT_GT(inkOf(enlarge(glyphOf({"000", "030", "000"}), kFourTimes)), 0) << "a dot";
+  const auto solid = enlarge(glyphOf(std::vector<std::string>(6, "333333")), kFourTimes);
+  EXPECT_EQ(3, solid[12][0]) << "a stem at the bitmap's border lost its edge";
+  EXPECT_EQ(3, solid[12][23]);
+}
+
+// Mirrored letters come out mirrored: the middle of a pixel is taken, not its start.
+TEST(ScaledGlyphEnlarge, NeitherSideIsFavoured) {
+  const std::vector<std::string> rows = {"0013300", "0133000", "1330000", "3300013", "0133331"};
+  std::vector<std::string> mirrored = rows;
+  for (auto& row : mirrored) std::reverse(row.begin(), row.end());
+  for (const int percent : {200, 400}) {
+    const auto levels = enlarge(glyphOf(rows), TextScale::percent(percent));
+    auto other = enlarge(glyphOf(mirrored), TextScale::percent(percent));
+    for (auto& row : other) std::reverse(row.begin(), row.end());
+    // A centre between two pixels goes to one of them, and with it the rounding of a level that is exactly between two.
+    int apart = 0;
+    for (size_t y = 0; y < levels.size(); ++y) {
+      for (size_t x = 0; x < levels[y].size(); ++x) apart += std::abs(levels[y][x] - other[y][x]);
+    }
+    EXPECT_LE(apart, static_cast<int>(levels.size())) << percent << "%";
+  }
+}
+
+// Every size a glyph can have, and the largest scales: nothing outside the bitmap is drawn or read (the sanitizers of
+// CI see a read), and no sum overflows.
+TEST(ScaledGlyphEnlarge, AnySizeAndScaleStaysInside) {
+  for (const int w : {1, 2, 5, 255}) {
+    for (const int h : {1, 3, 255}) {
+      const Glyph solid = glyphOf(std::vector<std::string>(h, std::string(w, '3')));
+      for (const int percent : {140, 141, 199, 400, 1600}) {
+        if (w * h > 1000 && percent > 400) continue;
+        const auto levels = enlarge(solid, TextScale::percent(percent));
+        // Rounding takes the corners, so a stroke one or two pixels wide is dark grey at the small scales, and a glyph
+        // of one single pixel, which no font has, a light one.
+        const int least = w * h == 1 ? 1 : std::min(w, h) < 3 ? 2 : 3;
+        EXPECT_GE(levels[levels.size() / 2][levels[0].size() / 2], least) << w << "x" << h << " at " << percent << "%";
+      }
+    }
+  }
 }
 
 // A shaped run's glyph keys share the mask cache with code points. Its key keeps them apart: glyph 0x41 and 'A' have

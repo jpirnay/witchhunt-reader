@@ -166,3 +166,38 @@ time it is recognised as incomplete and made again, so nothing stays wrong for g
 - Where: `ReaderActivity::convertSidecarToBmp()` passes over what `dst.write()` and `dst.close()` answer.
 - Next step: `Storage.copyFile()`, which removes a failed copy, as the function of the same name in
   `FinishedBookActivity.cpp` does. The check that the picture fits stays before it.
+
+## A cover taken out of a book is kept without looking whether the card took it
+
+Planned for: 2.61. Home and the Library take a book's cover out of the file in small steps. If the card takes only a part
+of it, because it is full or after a card error, the file is still renamed to `cover.img` as if it were whole. A short
+one is taken out again later. One that lacks a part in the middle but has its end mark counts as whole: the cover then
+stays damaged or missing until the book's cache is deleted. Found by reading the code.
+
+- Where: `ReaderActivity::CoverExtractSession::continueStep()` passes over what `dst_.write()` and `dst_.close()` answer,
+  and does not compare the length with the entry's.
+- Next step: remove the `.part` file and return `Status::Error` after a failed write or close or a wrong length, as
+  `Epub::extractItemToFileOnce()` does. Together with the item above: the fault is the same.
+
+## A PNG cover cut short by an older firmware is not taken out again
+
+Planned for: 2.61. Before 2.60 a cover could be written under its own name, `cover.img`, and a power cut left a part of
+it. Home and the Library do not repair such a file when it is a PNG: the book has no thumbnail there, and they try the
+same file again at every visit. Book Info, the screen at the end of a book and the sleep screen with the cover do
+repair it. A JPEG is repaired everywhere. Found by reading the code.
+
+- Where: `beginPngThumbSessionImpl()` in `ReaderActivity.cpp` looks only at the first bytes of `cover.img`. The decoding
+  fails, and `CoverThumbLoader::step()` then gives up (`afterSessionFailure_`) before it comes to the extraction.
+- Next step: ask `Epub::coverImageCachedValidOnly()` there, so that a short file goes on to the extraction, as a JPEG's
+  does. A test in `test/cover_thumb_loader` (#1452).
+
+## Remove from Recents says nothing when the card fails
+
+Planned for: 2.61. When the card fails to read the list or the book's entry, the book stays in Recents after the
+question was answered with yes, and nothing says why. The same when a finished book should leave the list by itself.
+Found by reading the code.
+
+- Where: `RecentBooksStore::removeBook()` returns nothing and passes over a failed read. Its callers are
+  `FileBrowserActivity` and `applyFinishedBookSettings()` in `FinishedBookActivity.cpp`.
+- Next step: return whether it was removed, as `ReadingStatsStore::removeBook()` does, and show the message for a failed
+  save.

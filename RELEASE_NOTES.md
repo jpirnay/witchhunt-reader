@@ -2,6 +2,544 @@
 
 User-facing changes only. Full commit history is in git log.
 
+## 2.60 — 2026-12-31
+
+**Our biggest release yet: books open faster, your place and bookmarks are better protected, and EPUB, text and Markdown
+share one reader. X4 Pro, X4 Classic, Murphy M3, BOOX Picco and EEGO A4: one Full install brings the full speed.**
+
+Read the upgrade notes at the end of this section before you update.
+
+### Reading Profiles
+
+- **A set of reading settings with a name, shared by as many books as you like** (#1276): one for Chinese books and one
+  for English ones, for example, each with its own font, size and line spacing. Change the profile, and all its books
+  change. Set up a book the way you like it, then choose **Save to Profile** on the **Settings** tab of the reader menu.
+  Up to 8 profiles. See the [guide](docs/user-guide/reading.md#reading-profiles).
+- **A profile can be the default** for a file type, a language or both, so its books need no picking. Chinese, Japanese
+  and Korean have a second default for books whose pages turn right to left.
+- **Applies to** on the Layout tab says where a change goes: to this book, to all books, or to the book's profile.
+- **Next Profile** can be set to any button or gesture.
+
+### Text and Markdown files
+
+- **`.txt` and `.md` files open in the EPUB reader** (#1207). They get chapters and a table of contents, the reader font
+  and the Layout tab, search, the dictionary, settings for each book and, new for Markdown, bookmarks. Your place and
+  the bookmarks of your text files are carried over at the first open.
+- **Large text files are ready sooner.** On an X3 a 1 MB text was laid out in the background for 63 s; it now takes 3.4 s,
+  and a page turn 0.86 s instead of 1.17. The first page comes 0.2 to 0.5 s later than before.
+- **Old text files in another encoding** (GBK, Big5, Shift_JIS, Windows-1250 and others) are converted to UTF-8 by the
+  File Manager in the browser, at the upload or on the card. The reader says so when it cannot read one. Files with the
+  line ends of an old Mac, or with none, are recognised too (#1330).
+- **Text files that a broken download padded with zero bytes** open up to where their text ends (#1310).
+
+### Fonts and layout
+
+- **A change on the Layout tab shows at once.** Only the open page is laid out again, and the bars fold to the row you
+  press, so you see the text you are changing. One step takes under 0.8 s on the X3 instead of 6.2 deep in a long chapter,
+  and 1.3 s on the EEGO A4 instead of 7.3.
+- **Characters your font lacks are drawn in Noto Sans** instead of being dropped or replaced (#1248). For Greek, Hebrew,
+  Arabic, Chinese and other scripts, choose a font from the card under **Settings → Reader → Reader Font →
+  Backup Font**. See the
+  [guide](docs/user-guide/languages-and-fonts.md#backup-font-characters-your-font-lacks).
+- **TrueType and OpenType fonts in steps of 1 pt**, from 8 to 26 (#1158).
+- **Tables:** columns are as wide as their text needs, cells stand where the book aligns them, and a long word no longer
+  runs over the next cell or off the page. Header cells that stand before a table's first row are shown, and a row that
+  starts inside an unfinished cell no longer hangs the reader (#1309). A cell's lines follow your line spacing; at 80 and
+  90 % they ran over the row below (#1315). A word the book's stylesheet sets in bold is no longer cut in two where its
+  column could have the room (#1321). Rows have room for larger words, and a tall row under a repeated header no longer
+  runs off the page (#1335).
+- **Table headings are bold** (#1470), as in a browser, and a row or cell the book's stylesheet sets in bold or italics
+  is too. Bold is wider: in a table that only just fitted, a long heading may now be cut in two.
+- **Side notes that the book floats have their frame and shade** (#1470). They stand in the text's column, as before.
+- **An indented poem line no longer breaks inside its first word** (#1470). In a narrow column or with a large font the
+  indent now gives way.
+- **The first line of a page is no longer short** after a page that ended beside a floated picture (#1470).
+- **Links in a table can be followed** (#1439), by a tap and from the list of the page's footnotes. Many books have their
+  contents in a table, and a tap there did nothing. The dictionary, the outline around a search hit and the page as a QR
+  code take in the words of a table too.
+- **A table cell keeps the lines the book gives it** (#1439). An address of three lines came out as one sentence. Hidden
+  text no longer makes its column wider.
+- **A chapter no longer ends at a table** whose rows the book keeps apart with line feeds (`white-space: pre` and its
+  like), with text or with a second caption (#1455). Where a page ended behind such a row, the rest of the chapter was
+  missing or the chapter lost the book's styles: for good on the readers with a large memory, while the X3 and X4 laid
+  it out whole at a second try. Such text now stands between its two rows, not above them, and the line feeds no longer
+  leave gaps and empty pages between its rows.
+- **A link, a note or a contents entry opens the page its text stands on** (#1443). Where that text began a new page, in
+  tables, and after many marks in one place, it opened the page before.
+- **A picture that is a link** can be tapped on its own page (#1443). Its link was often on the next page's list instead.
+  A picture larger than half the page takes no tap, so that you can still turn the page there; its link is in the list.
+- **Links to files with long names** work (#1439), up to about 24 Chinese or 37 Cyrillic characters instead of 8 or 12. A
+  folder with `%` or `#` in its name no longer breaks a book's pictures, styles and links, and a book that escapes the
+  path of its own package file opens.
+- **Text from right to left** that stands straight in a section or a list starts at the right (#1439).
+- **Book styles:** `<b>`, `<i>`, `<em>` and their like follow all of the book's CSS; lists count in letters and roman
+  numerals; every block of a centred passage is centred; a paragraph below a rule or a table no longer takes the look of
+  the heading above it.
+- **Text after a heading or a paragraph that has no tag of its own** starts on a new line, in its own style (#1434). It
+  ran on in the line above, for example as a part of the heading.
+- **The text of a style sheet or a script inside a chapter** no longer appears on the page, and the name shown for a
+  picture that cannot be drawn stands on a line of its own (#1443).
+- **A picture that the book sets apart from its text** (`float: none`) stands on its own instead of having the text run
+  beside it (#1343). With **Reader Line Spacing** on **Book's Style**, text with `line-height: normal` gets the font's
+  own spacing.
+- **A chapter shows everything it holds** (#1377): every picture in a table cell, a floated picture with no text after
+  it, and the quotation marks of `<q>`. A link to a place far down in a long file opens there instead of at its start.
+- **A chapter starts where the contents say** (#1377), also behind an ornament or inside a paragraph.
+- **The space around tables, rules and pictures is the book's** (#1377). Text stood right below a table, and a large
+  space could push a picture onto a page of its own.
+- **Numbers in the tables of Chinese and Japanese books stay whole** (#1377) wherever the columns fit on the page. The
+  cause was found by notoriouslab.
+- **Chapters and pictures with long Cyrillic or Chinese file names** are found (#1411). From about 62 Cyrillic letters
+  or 41 Chinese characters on, such a chapter did not open. A picture in a page saved from the web is found behind any
+  number of `data-` attributes.
+- **A book with obfuscated fonts** opens also when such a font has a percent sign in its name or a very long path (#1415).
+- **A book's language is recognised in more cases** (#1333): when it names several, when the tag has a line break in it,
+  and with three-letter codes such as "hun". Such books were not hyphenated, or got no font and reading direction of
+  their own.
+- **Entries in the contents, links and notes open at the right place in more books** (#1333): places that old books mark
+  with `<a name>`, several marks before one heading, and rows of a table opened the start of the file. A heading with
+  such a mark in it stayed alone at the foot of the page before.
+- **Chapters with tags in capitals** (`<P>`, `<BR>`) were one long paragraph or did not open. They read like any other.
+- **Accents stored apart from their letter**, as macOS writes them, are joined for all Latin, Greek and Cyrillic letters.
+- **Hebrew with vowels and accents:** two marks on the same side of a letter stand side by side instead of on top of each
+  other.
+- **Vertical Chinese:** ：；！？ stand upright and in their place (#1209), and ornaments above and below a heading stay
+  in its column (#1158).
+- **Chinese paragraphs are indented by two characters** where the book says nothing, and not twice where the text brings
+  its own indent.
+- **Pictures in books** have fewer stray dots in light and dark grays.
+- **A card font too large for the font area** no longer restarts the reader when a chapter is laid out in one go, behind
+  the "Indexing" message (#1306).
+- **A card font replaced by another file of the same name** no longer leaves pages empty (#1462). The reader went on with
+  its copy of the old file.
+
+### Reading
+
+- **Every press turns a page.** Two quick presses while the reader was busy turned one page.
+- **Two quick page turns** with **Page Forward** set to a key of your choice could show a page with the number of the next,
+  and restart the reader at the edge of a chapter (#1450).
+- **Next and Previous Section** no longer get stuck where several entries of the table of contents share a page.
+- **"Mark as read" lasts.** Leaving the book put its old position back.
+- **Turning the reader twice in a row keeps your place** (#1316). Turned back while the chapter was still being laid out,
+  it landed far ahead and saved that place. Starting or stopping Auto Turn could do the same.
+- **A chapter that is still being laid out keeps your place** (#1346). A press of Next during "Indexing", after an update
+  or a change of the font, could open the book tens of pages off or in the next chapter. A jump into such a chapter is
+  saved too when you leave the book, or the reader goes to sleep, before it is ready.
+- **While a chapter is still being laid out**, the status bar names the right chapter and keeps its page count, Next and
+  Previous Section work, and messages such as the name of the next profile are shown (#1329).
+- **While "Indexing" or a message such as "Empty chapter" stands on the screen**, the links and footnotes of the page
+  before no longer work (#1450). A tap could open a link that was not there any more.
+- **A KOReader sync right after a change of the text size, or after a jump to a bookmark or a search hit,** sends the
+  place you are at, and one that is cancelled or fails no longer moves you (#1328, #1429). While the chapter was still
+  being laid out, the page number of the old layout was sent and saved.
+- **A KOReader sync right after a jump** to a chapter, a link or a printed page waits until the reader knows the page
+  (#1448). It could send the start of the chapter; in a book that is one large file, many chapters back. If you close
+  the book or the reader goes to sleep first, the place goes out with the next sync.
+- **A place from another device** could open at the first paragraph of the chapter instead of its own, in books whose
+  paragraphs are in a block of their own (many Calibre books, #1448).
+- **A card error, or a server's answer without a percentage,** no longer makes a sync send or open a wrong place; the sync
+  fails with a message instead (#1448).
+- **A KOReader sync keeps the place you went back to** (#1347). With **Use furthest**, the reader's own older upload threw
+  you forward again. A place from another device that is further on still wins.
+- **A synced place that is only a percentage**, as a web reader or a Kobo sends it, opens at that share of the chapter
+  (#1349). It could open far from it.
+- **The KOReader sync screen shows no page number that does not exist** (#1372). After a jump by percent it said "Page
+  6001/10000"; it shows the percentage until the chapter is laid out.
+- **A long press on Confirm says why a book cannot be synced** (#1416): it is a text file, or no KOReader account is set
+  up. It did nothing. Reported by notoriouslab.
+- **A chapter cut off for want of memory** is laid out again at a later opening, instead of staying without its end
+  (#1311). The page you left shows first; the better version is made while you read it, and the next page turn goes into
+  it (#1441).
+- **A chapter with an error in its markup** is shown up to the error (#1340). The last page before it was lost, with the
+  rows of a table still open there, and a chapter with the error on its first page did not open. The text after the error
+  stays missing.
+- **A plain "&" or a character written as `&eacute;` no longer ends anything** (#1397). At "AT&T" the chapter ended, at
+  "Q&A" the table of contents, and a book titled "Tom & Jerry" did not open. A picture whose description held such a
+  character was missing.
+- **Books whose file names are escaped inside the EPUB as well**, such as `das%20Kapitel.xhtml`, open whole (#1440).
+  Chapters, the table of contents, styles, pictures and fonts with such names were missing. In some copy-protected books
+  a chapter showed scrambled text, because its name was spelled in two ways or stood there twice.
+- **A chapter keeps its pages until a better layout is on the card** (#1398). When laying it out again failed, or the
+  power went, the pages were gone. A chapter without its book's style for want of memory was laid out anew at every
+  entry.
+- **A chapter the card does not take** says "SD card error" instead of "Empty chapter" (#1393). On a full card, a
+  chapter could be kept without its links and page numbers.
+- **A chapter that ends early says why** (#1432): little memory, an error in the book, or more than 10,000 pages. If it is
+  the book's last chapter and its text goes on, the book is no longer taken for finished at the cut: the status bar
+  stops at 99 %, and the finished-book screen does not come.
+- **A book is no longer marked as read when its last chapter could not be opened** (#1453). If the reader said "Not
+  enough memory" or "SD card error" there, Next took the book for finished, and your place was lost.
+- **Your place is kept when a chapter does not fit into the memory** (#1453). On the X3 and X4 the reader could restart
+  to free memory and then open the book at the start of that chapter.
+- **A read that the card fails once no longer leaves a gap in a book** (#1420, #1423). A picture, the cover, the styles or
+  a chapter's name was then missing for good, and a copy-protected book could show scrambled text.
+- **A card error in the list of a book's pictures** no longer hangs the reader (#1437). It did so again each time the
+  chapter was laid out.
+- **A chapter spread over several files keeps its name** in the status bar, the bookmarks and the search (#1385). Next
+  and Previous Section went back or skipped chapters there.
+- **A book with thousands of chapters opens with little memory too** (#1387). Where it ran out, the reader restarted at
+  every try. The sizes of a book's pictures stay on the card as well: 12 KB less in memory for 1,000 pictures (#1381).
+- **Chapters made from a PDF** need less memory, by calculation up to 50 KB on the X3 and X4 (#1413). A chapter that
+  runs out of it is cut short.
+- **Putting the reader to sleep during a search in a book** no longer freezes it (#1356). No key was answered until a
+  reset.
+- **Books with long stylesheets** no longer restart the X3 and X4 at their first open (#1324). Where the memory does not
+  reach for a book's styles, it opens without them and tries again at the next open. Up to 2.58, turning **Embedded
+  Style** off avoided the restart. A stylesheet of about 40 KB or more was never used on these two readers; now it is
+  (#1339). One longer than 128 KB was left out on every reader; its styles are read too (#1396).
+- **Three causes of restarts while a chapter is laid out** are gone (#1322, #1325). With little memory left, splitting a
+  word at the end of a line, Bionic Reading and the cells of a table took more without asking whether there was any. A
+  table that had to be shown as paragraphs for want of memory gets another try at a later opening.
+- **A page with only a picture stays on the screen** when you change the font or turn the reader, and when you open the
+  book again after such a change (#1375). It went to the text after the picture. A bookmark set on a picture stays on it
+  too (#1382); one from before the update does so once you set it again. A page that begins with one of several pictures in
+  a row keeps that picture when you change the font or turn the reader (#1427).
+- **The page counter counts the whole chapter in more books** (#1463, #1467). In a chapter split over several files it
+  started again at 1 in the middle when the table of contents names a place in the file. Some books still count
+  each file by itself.
+- **A chapter without pages** shows no page counter (#1468). The status bar said "1/0"; the percentage of the book stays.
+- **Your place is right after a change of the text size** (#1374), also when you switch the reader off at once. Until the
+  chapter was laid out again, Home could show 0 % for the book.
+- **The list of a page's footnotes** reads its texts from the card as you scroll (#1366). It held them all in memory, up
+  to 15 KB on a page with many notes.
+- **Footnote texts survive a power cut** while the reader collects them (#1388). The book had lost them until its cache
+  was cleared.
+- **Note texts in the page** (**Inline Footnote Previews**) come back when the card or the memory failed while the chapter
+  was laid out (#1418). It kept its bare markers for good.
+- **XTC books list all their chapters** (#1389). The list and Next Section ended at the 200th.
+- **XTC books: Next Page and Skip 10 Pages Forward, given to a key or a gesture, reach the end of the book** (#1454), so
+  that it can be marked as finished. They stopped at the last page.
+- **Go to printed page works in EPUB 2 books too** (#1380), and the status bar shows their printed page numbers. Both
+  came from EPUB 3 books only.
+- **A printed page's number stands on the page where that page begins** (#1428). It could stand one page early, and **Go
+  to printed page** landed there. Marks that some books write in another way are seen now.
+- **Back from a link leads to the page you came from** (#1412), also after a change of the text size. From a page with
+  only a picture it mostly led to another one.
+- **A book in two versions**, such as one with flowing text and one with fixed pages, opens in the first, as the EPUB
+  standard asks (#1425). It opened in the last.
+- **The screen after a book's last page comes at once** (#1391). In a series it searched the folder for the next volume
+  first, by calculation about 9 s for 30 books, and took no key meanwhile.
+- **A book that shows its pictures by its own setting**, while **Images** suppresses them for all others, no longer reads
+  each picture anew for every chapter (#1371).
+- **The reader bars over a picture page** no longer let the picture shine through.
+- **A font picked on the Layout tab** is kept when the reader goes to sleep or Home with the bars still open.
+- **A bookmark is saved as soon as you set it** (#1348). It went to the card when the book was closed, and a restart, a
+  crash or an empty battery before that lost every bookmark of the session.
+- **A book can have as many bookmarks as you like** (#1431), up to 65,535 instead of 1,000. They stay on the card; held in
+  memory, 600 of them nearly filled that of an X3. With 5,000, setting one takes about 2 s on the Murphy M3. A damaged
+  bookmarks file is kept beside the new one, with `.unread` behind its name, and the reader says so.
+- **A bookmark set while its chapter is still being laid out** stays with its text (#1404). When you closed the book or
+  changed the text size before that was done, it could end up on another page.
+- **The list of all bookmarks** has room for any number of books and bookmarks (#1390). From 1,000 books with bookmarks on
+  it was empty, and by calculation, closing a book with several hundred bookmarks could restart the X3 and X4.
+- **One percentage for the place in a book** (#1405): the sleep screen and the reader menu show the number of the status
+  bar. The same page could say 15 % in one and 11 % in the other. 100 % no longer comes before the last page.
+- **Bookmarks on Home** are named after their chapter instead of "Section 3".
+- **Dictionary:** *dell'acqua*, *un'altra* and *lorsqu'il* find the word after the apostrophe, *they're* the word
+  before it.
+- **Murphy M3:** the chapter title in the status bar has more room, and the **[-]** and **[+]** buttons of the Layout tab
+  take taps on their whole half, on every touch board.
+
+### Faster
+
+- **X3: a book's first open is about 2.4 s shorter** (*Pride and Prejudice*, a chapter of 55 KB, about 7 s before). Most of
+  it comes from laying the chapter out while the first page is still being drawn. The X4 shares the part that does not
+  depend on the screen.
+- **T5 S3, X4 Classic and EEGO A4** lay a chapter out while its first page is drawn too: 4.8 s instead of 6.8, 1.9 instead
+  of 3.9, and 2.1 instead of 2.9.
+- **X4 Pro, X4 Classic, Murphy M3, BOOX Picco and EEGO A4 read their program memory over four lines instead of two.** That
+  makes laying out a chapter 15 to 31 % faster. **It takes one Full install**, see the upgrade notes.
+- **Page turns:** LilyGo T5 S3 1.28 s instead of 1.49, X4 Classic 0.81 instead of 0.89. The EEGO A4 goes from a menu to
+  the page in 1.88 s instead of 2.15.
+- **Waking up:** the BOOX Picco shows Home 0.3 s sooner after a tap of Power, the Murphy M3 almost 0.5 s and the EEGO A4
+  0.2 s.
+- **Books with many small pictures** no longer slow down while the reader prepares their pages in the background
+  (#1465). Since 2.56, on FAT32 cards, it could write to the card dozens of times each time it looked for a picture. On
+  an X3, the sixth page of a test book now takes 2.7 s to prepare instead of 19.5.
+- **A page key no longer waits for all pictures of the next pages** (#1468). The reader prepares those ahead of time, and
+  finished them all before it took the key: up to 5 s where they were many small PNG pictures. It now stops after the one
+  it is at. A page whose own pictures are not ready yet still appears only once they are.
+- **Taps no longer wait for pictures either** (#1469), on readers with a touch screen. While the reader prepared the
+  pictures of the next pages, or covers on Home and in the file list, taps waited for seconds, and after three of them
+  the next was lost. The reader now stops that work for a tap. One large PNG can still hold up a key or a tap.
+- **Traditional Chinese and other `.cpfont` fonts too large for the font area** no longer show "Loading font" for 10 s at
+  every open.
+
+### Screen
+
+- **X3: Thorough full refresh** (#1180). On some units whites darkened and turned mottled from 2.56 on. Menus and screen
+  changes clean the screen thoroughly again, as up to 2.55. It takes about 2.2 s instead of 0.7; page turns stay as they
+  are. If your X3 never showed this, **Settings → Display → Screen refresh → Thorough full refresh** gives the speed back.
+- **X3: one full refresh after heavy use** (#1373). After many screen refreshes in a short time, the reader refreshes the
+  whole screen once by itself when it has been left alone for 15 minutes. This needs **Time to Sleep** at more than 15
+  minutes, or **Never**, and **Thorough full refresh** on, as it is by default.
+- **X3 and X4 with a TrueType font:** pages no longer refresh slowly after a chapter was laid out with little memory,
+  and the restart that could follow is gone (#1406).
+- **Refresh Screen** in an EPUB works with the first press (#1373).
+- **A long printed page label**, such as a whole sentence, ends in "…" (#1403). It ran over the title, the clock and the
+  battery in the status bar.
+- **The page under a sleep picture keeps its text size** (**Sleep Screen: Page overlay**, #1450). With **Normalize font
+  size** on, a book whose text is not at 100 % was laid out once more when the reader went to sleep outside the book, for
+  example on Home, and stood there smaller or larger than you read it.
+- **Images set to Black & White: very light gray shows** as a few scattered dots (#1466), such as the pale beams of a
+  lighthouse in a drawing. It came out white. On a scan whose paper is not white you may now see an even, light pattern.
+- **GIF pictures are no longer too dark** with **Images** on Black & White, and in Dark Mode (#1466). Their grays were
+  drawn black.
+- **A PNG sleep picture is centred** like a BMP (#1468). One that was smaller than the screen, or had another shape, sat in
+  the top left corner.
+- **EEGO A4:** the warmth slider blends at low brightness too, and a brightness change that fails no longer leaves the
+  light brighter than asked.
+- **BOOX Picco:** the reading light no longer flashes at start with its slide switch off.
+- **X3 and X4: smoothed text comes back in one more case** (#1442). After heavy work, the memory for it could be free and
+  still be refused. The reader then went on without smoothed text, or restarted to tidy its memory.
+
+### Power and battery
+
+- **X4 on battery: Auto Turn no longer stops after a few pages** (#1203). The chip could fall asleep in the middle of
+  reading the card. This affects other card reads on battery too.
+- **X4 Pro: the chip sleeps while you read a page**, with the light on or off. One unit lost 6 % in a night of 9 hours on
+  Home.
+- **The other S3 boards wait at a lower clock.** How much battery that saves was not measured.
+- **X4: the clock keeps time in sleep.** It ran up to 3 minutes fast in a night. After a power loss it shows `--:--`
+  until the next sync instead of an old time.
+- **X4 Classic: the battery percentage** follows its own battery instead of the X4 Pro's.
+- **BOOX Picco: a tap of Power set to Sleep wakes the reader again** (#1157). Units with the AW32001 charger charge, and
+  units with the FT6336U touch controller have touch. We have neither kind of unit:
+  [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if it does not work.
+- **BOOX Picco: a unit with the AW32001 charger no longer stays without charge** (#1459, Free-Ink SDK #322). The
+  charger's USB input could stay switched off: the battery kept dropping with the cable in, and no charging sign came
+  up. Not tried on such a unit.
+
+### Home, menus and languages
+
+- **Traditional Chinese** (繁體中文) is the 32nd interface language (#1182), translated by a reader from Taiwan.
+- **The Chinese interface texts** were read through and corrected by notoriouslab (#1435, #1460).
+- **20 Greek and 21 Persian texts are shorter** (#1445), to make room for new ones;
+  [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if one reads wrong.
+- **Dates in your language's own format**, such as "Do, 24.12.2026" or "2026/12/24(木)", on Home, in Weather and in the
+  statistics.
+- **Messages that were English in every language** are translated: "5m ago", the memory hint for a chapter, and the errors
+  of updates, fonts, OPDS and KOReader Sync.
+- **Reading time of every day** (#1188): **Days** in Reading Stats, or a tap on the chart; on the web page too.
+- **X3, X4 and X4 Classic: Left and Right switch tabs** in the Settings, the reader menu and the statistics.
+- **Sync Time** can be set to any button or gesture (#1142).
+- **Lyra Tiles:** the clock opens Reading Stats.
+- **Book Info** shows the picture that lies beside a book, as Home does.
+- **A long description in Book Info** ends at a whole word after 1,000 letters (#1380). It was cut in the middle of a
+  word, in Cyrillic or Chinese after half the text or less.
+- **New and Authors** in the Library notice books you copied onto the card on a computer even when the copy kept its old
+  file date, as copies on a Mac do. Until now only **Refresh library** found them.
+- **Search all folders:** a book moved from the results goes into the folder you pick, also from a subfolder (#1354). It
+  stayed where it was, and the message about it was painted over at once. A moved book keeps its row under the new path,
+  a deleted one leaves the list, and such messages stay until you press a key.
+- **The settings are called Font Family and Font Size** now, since they count for text files too.
+- **Both searches in the file browser list every match** (#1395). **Search** ended at 1,024 and **Search all folders** at
+  64. **Back** stops a search and shows what it has found so far, with a plus sign after the number.
+- **The Library says when a list is not complete** (#1345, #1395): `2000+` for **New** and **Authors** on a card with more
+  books, and a plus sign when a folder could not be read. Such a list looked like all there is.
+- **More than 128 font families on the card:** the font list says that it is not whole (#1391). By calculation, about
+  110 families could restart the X3; the reader now reads them one by one.
+- **Paging back in a list shows every row** (#1360). In the Settings, the row before nearly every heading was passed over.
+- **The Library's Recent tab lists a book once** (#1449), also when the card failed to read the list for a moment.
+- **Sleep pictures of your own** are picked from a folder of any size, **Random** or **Sequential** (#1353). Several
+  hundred of them could restart the X3 and X4 at every sleep. **Set Sleep** saves the picture you see, and when that fails
+  you keep the one you had. **Sequential** starts once from the first picture after the update.
+- **The book's details on the sleep screen** stand in their white, gray or black band on PNG pictures too (#1405). Black
+  text lay straight on the picture and could not be read on dark parts.
+- **A new cover shows on the sleep screen too** (#1452). After a cover was replaced or removed in the File Manager, the
+  sleep screen kept the old one.
+- **A cover with extra bytes at its end, or one that is cut short,** no longer keeps Home and the Library's Covers view
+  busy (#1452). It and the covers behind it never appeared, and the battery drained while the screen stood open. The
+  first kind is shown now; a book with a cut one has no cover picture.
+- **"Connecting to saved Wi-Fi" no longer stays in the sleep picture** or on the page after waking (#1408), when a plugin
+  uses Wi-Fi as the reader goes to sleep.
+- **The statistics say when the card failed** (#1422) instead of "no data", which looked as if your reading times were
+  gone. **Download backup** breaks off then (#1438); it saved a file with gaps that looked complete.
+- **Weather keeps the last forecast when a new one cannot be fetched** (#1454) and says why in the bottom line. An error
+  page took its place.
+- **Holding Confirm while the keyboard's cursor is being moved** no longer changes the text, or clears it (#1454).
+- **Questions and messages are shown whole** (#1313, #1326), on the small screen of the Murphy M3 and in languages with
+  long words. A long title goes down a size before it is cut, and in System Information a value that does not fit beside
+  its name stands below it. Held sideways, a question on the Murphy could lose its last answer.
+- **Button labels and the Layout tab are readable in every language** (#1331): the four labels at the bottom of the
+  screen share its width by need, so "Abbrechen" is whole where it ended in an ellipsis beside two empty boxes. On the
+  Murphy M3, a few screens with four long labels still shorten one.
+- **List rows, tabs and the buttons in the reader's bars show their whole text** (#1344), in every language and at every
+  text size. A long label takes a second line, and a value that does not fit beside it stands below it. A setting you
+  change at the foot of the screen stays in view. The longest screen titles are still cut on the Murphy M3 with large
+  text.
+
+### Files, Wi-Fi and updates
+
+- **An update that does not start gives way to the version before it**, and the reader says so once. This works from the
+  first update made with 2.60 on.
+- **Settings and passwords survive a power cut** in the middle of a save.
+- **The reader says when the card refuses a save** (#1426), once after each start. A changed setting, your place in a book
+  or a bookmark was gone at the next start without a word. One card error no longer takes a book off Recent Books.
+- **A power cut or a card error no longer damages other files** (#1363, #1379, #1402). When it came while a file was
+  saved, renamed or deleted, another file could lose its content later, or the books behind it in the folder were gone
+  from every list. On a full card, a new book could keep neither its place nor its bookmarks, and with exFAT the reader
+  could hang at its next save. This does not repair a card that is damaged already: have a computer check it (on Windows
+  `chkdsk /f`).
+- **A book's place, bookmarks and settings stay** when the power goes or the card fails while the reader tidies that book's
+  cache (#1364, #1370). For a copy-protected book, one failed read could delete them all.
+- **A book sent again with other capital letters in its name**, such as `Dune.epub` over `dune.epub`, keeps its place,
+  bookmarks and settings (#1383). So does one that you rename to `dune.epub.bak` and back.
+- **When the card fails to give a file as the reader starts or a book opens**, the reader no longer begins that file anew
+  (#1334, #1351). This holds for your settings, your accounts, your place in a book, a book's own settings, bookmarks and
+  styles, the recent books and the buttons of your Bluetooth remotes. A file that stays unreadable is kept beside the new
+  one, with `.unread` behind its name.
+- **The File Manager deletes a folder with everything in it**, after telling you what it holds.
+- **The File Manager opens folders with a percent sign in their name**, such as `100%` (#1327).
+- **Every book that Optimize or the text converter replaces is kept** (#1327), with `.bak` behind its name, the next one
+  with `.bak2` and so on. From the second time on, the replaced book was lost. The copies take room on the card: delete
+  the ones you no longer need.
+- **A power cut while Optimize or the text converter replaces a book** no longer makes it vanish from the lists (#1409). It
+  was on the card only as `.bak`; now the next start gives it its name back.
+- **Optimize keeps pictures with unusual names** (#1433), such as `zwei Bild.jpg`, and both of `x.png` and `x.jpg`. They
+  were missing from the optimized book. One optimized before is not repaired. In the File Manager, rename it, for example
+  to `Book.epub.old`, take `.bak` off the name of the original beside it, and optimize that one again: your place and your
+  bookmarks stay. Deleting the book would delete them too. If you optimized it while uploading, the original is on your
+  computer.
+- **Optimize no longer breaks a book that holds a second package file** (#1447), for example one in two versions or one
+  packed on a Mac. Such a book may not open any more: optimize its original again, as above.
+- **Optimize keeps every picture of a drawing that holds more than one** (#1447). Only the first was left on the page.
+  It also keeps a second picture or text on a cover page.
+- **Books packed by some Windows programs**, with backslashes in their file names or in the addresses of their pictures,
+  keep their pictures when they are optimized, and their details and fonts are found (#1447).
+- **Retry after a dropped folder went up only in part** puts each file into its own subfolder, not all of them into the
+  folder on screen (#1447). The other failed files stay listed after the retry of one.
+- **An upload never replaces a file without asking** (#1395). When the reader could not list the folder, the web page sent
+  the file over the one on the card.
+- **A list of files that breaks off** is reported as an error, on the web page and over WebDAV (#1395). It looked complete,
+  and a program that syncs could take the missing files for deleted ones.
+- **The web page finds the files inside a book as the reader does** (#1414). With a space or a special character in their
+  names, the Font Manager missed fonts, and the image picker did not know the cover and mixed up the order.
+- **A file with a long name keeps it when you download it** in the File Manager (#1462). From about 62 Cyrillic letters
+  or 41 Chinese characters on, it was saved as "download", without its ending.
+- **Downloads go on where they broke off** instead of starting over.
+- **Before sleep, the reader tries your other saved networks** when the last one is out of range (#1205), and a press of
+  Power interrupts it and the KOReader sync.
+- **A book downloaded from a catalog no longer replaces another one with the same name** (#1357), and no longer opens at
+  that book's place with its bookmarks. It is saved as "Poems (1).epub", for example. A newer copy of the same book still
+  takes the old one's place and keeps yours.
+- **Find more by this author**, on the screen after a book's last page, no longer restarts the reader (#1362). It did
+  with catalogs whose first page the reader had not kept from an earlier visit.
+- **Catalogs with long lists open whole** (#1378), such as the author list of calibre-web. They ended after 2,000
+  entries and, by calculation, could restart the X3 and X4. **Back** ends a page that is still loading.
+- **Search in catalogs that ask for a login on every page** (#1454). It was missing there.
+- **Borrowing a library book again** keeps the earlier loan until the new one is unlocked (#1361). After a wrong or
+  cancelled passphrase, no loan was left that opened.
+- **Phone hotspots on some mobile networks** let the reader through: every connection timed out there.
+- **WebDAV:** an upload sent in pieces left an empty book, a `+` in a name became a space, and a folder moved into itself
+  was lost.
+- **A card without a partition table no longer looks empty after a restart** (X3, X4, T5 S3, EEGO A4 and Sticky, #1465).
+  It could, once the reader had added a file to a main folder that already held some hundred files. Few cards are set up
+  that way. We found this in a test on a computer; nobody has reported it.
+- **USB Transfer** (X3, X4): deleting a book takes its place and bookmarks along, as on the web page. A new book under
+  the same name used to open where the old one had been left.
+- **USB Transfer lists every book on the card** (X3, X4, #1350). The list stopped at 500 books without saying so, and a
+  book with a very long file name stood in it without a name.
+- **USB Transfer says when a book was not saved** (X3, X4, #1451). If the card was full at the very end of the transfer,
+  the computer was told that all went well, but the book was not on the reader.
+- **The USB Drive screen can be left at the first press** (#1452, #1458). While it waited for a computer, Back, Exit and
+  the swipe to Home mostly did nothing; it closed by itself after five minutes. A tap on **« Back** and a double press of
+  Confirm did nothing at all.
+- **A KOReader sync server that answers with a long web page** no longer restarts the X3 and X4 (#1341). A wrong server
+  address could do that at every sync; the reader now asks you to check it.
+- **A reader on the cable answers again after the computer was on standby** (#1308). Flashing and USB Transfer found it
+  silent until you pulled the cable.
+- **A rename can change only capital letters**, such as `dune.epub` to `Dune.epub`. If the power fails in the middle of it,
+  the file has its old name back at the next start (#1307).
+- **A wrong Wi-Fi password** says "Authentication failed", and on touch boards a tap on **[abc]** shows what you typed.
+- **The login page of an open network is offered** (#1454), as in a hotel. The reader looked for one only after a typed
+  password. Joining such a network takes longer when it has no internet, for example a hotspot used for File Transfer.
+- **Wi-Fi:** the reader says when no ninth network fits instead of asking to save it and keeping nothing (#1389). After
+  a failed join with a saved password, Back returns to the list (#1367).
+- **Sync Time:** Retry works after a failure (#1367).
+- **A settings file of more than 50,000 bytes** is kept beside the new one (#1389). The next save wrote the defaults
+  over it.
+- **An update of a plugin keeps what the plugin has saved** (#1399). You had to sign in again, and a plugin you had
+  switched off was on again. When the power goes during the update of a plugin, a font or a language pack, the one from
+  before is put back.
+- **A plugin's waiting events**, such as reading positions still to be sent, stay when memory is short (#1449). After a
+  part of them was sent, the rest could be deleted unsent.
+- **A good download is no longer called damaged when the card fails once** (#1444), be it a font, a language or a
+  hyphenation pack. A cover beside a book and a font inside one are no longer kept half read.
+- **Deleting an XTC, TXT or Markdown book** leaves no folder behind when a plugin sends your reading sessions (#1400).
+  Folders left before go with **Settings → System → Clear Reading Cache**.
+- **Bluetooth remotes that report only presses** have every press counted (#1369). The reader recognises such a remote
+  after two presses of one button and remembers it. We have none here:
+  [tell us](https://github.com/jpirnay/witchhunt-reader/issues) if yours misses a press or adds one.
+- **Bluetooth keyboards** that send the same byte in every report, such as the Keychron K2 HE, no longer press keys on
+  their own.
+
+### Upgrade notes
+
+- **Five devices need one Full install, because their boot loader changed.** Without it everything works, but chapters are
+  laid out no faster than the boot loader allowed before. An update over Wi-Fi or from the card replaces the firmware only.
+
+  | Device | Full install for 2.60 | Chapter laid out, before → after |
+  | --- | --- | --- |
+  | Xteink X4 Pro | **once** | 3.65 → 2.5 s |
+  | Murphy M3 | **once** | 3.4 → 2.4 s |
+  | BOOX Picco with Witch Reader's partition table | **once** | 2.65 → 1.85 s |
+  | EEGO Reader A4 | **once** | 3.8 → 2.9 s |
+  | Xteink X4 Classic | **once** | 4.5 → 3.8 s |
+  | BOOX Picco with Onyx's partition table (**Update only**) | not needed, Onyx's boot loader does this already | |
+  | Xteink X3 and X4, LilyGo T5 S3, Sticky | not needed, their boot loader is the same as in 2.58 | |
+
+  Use the [web flasher](https://jpirnay.github.io/witchhunt-reader/), connect the reader over USB and choose **Full
+  install**. Books, settings, Wi-Fi networks and fonts on the card stay. You need to do it only once.
+- **Every book is indexed and laid out again once**, when you open it. Your place and your bookmarks stay. On an X3 the
+  indexing takes 1.4 s for a book with 1,700 chapters. GIFs, and all pictures with **Images** on Black & White, are drawn
+  anew when you come to them; other pictures keep their old dots until you use **Delete Book Cache** on the book.
+- **Do not switch the reader off before the first screen** after an update: that brings the old version back. Install it
+  again if it happens.
+- **Text and Markdown files use the reader's font.** Their own font and size settings are gone.
+- **Extra Paragraph Spacing** now also counts below tables and pictures.
+- **Bookmarks in text files** keep their places, with one exception: if you cleared the reading cache in 2.58 and have
+  not opened the file since, they come out near their old places or at the start of the book. Your place stays right.
+- **Going back to 2.58** opens text and Markdown files at the wrong place. Keep a copy of the folder `.crosspoint` if you
+  may want to.
+- **Going back to 2.58** also loses which profile a book uses, but not the book's own settings. A book whose settings went
+  into a profile is shown with the global settings there.
+- **Going back to 2.58** with more than 1,000 bookmarks in a book: 2.58 takes that book for one without bookmarks and
+  writes over them when you set a new one there.
+- **Going back to 2.50 or 2.51** shows the weather descriptions in English once a new language pack is loaded.
+- **A book renamed from `.txt` to `.md`** or back starts at its first page.
+- **X4 Classic:** the battery percentage may jump once after the update.
+- **Languages:** the new texts arrive with the language-pack update **Check for updates** offers; until then they show in
+  English, dates included.
+- **Which file:** `firmware.bin` (X3, X4) or `firmware-<device>.bin` for the card (`x4pro`, `lilygo`, `murphy`,
+  `picco`, `x4c`, `eego_a4`, and the experimental `sticky`), `full-install-<device>.bin` at 0x0.
+
+### With thanks to
+
+- **notoriouslab** (#1182, #1193, #1205, #1207, #1208, #1210, #1216, #1241, #1245, #1246, #1268, #1304, #1435, #1460):
+  text files in the EPUB reader and their converter, the Traditional Chinese translation and the corrected Chinese
+  texts, large `.cpfont` fonts, the other networks before sleep, the Chinese indent, the bookmark names, and the test of
+  2.60 on an X4.
+- **sungyachang** (#1180, #1209), who found the mottled X3 screen, tested the fix for days and reported the Chinese
+  punctuation.
+- **Utsubo-bit** (#1157, #1158), **apizzio** (#1142, #1188), **Alvitr-Hy** (#1203), **ReachBlueDot** (#1248),
+  **slickdefault** (#1174) and **hqamen** (#1463) for their reports and ideas.
+- **Eszter Schuffert** (matcha-reader), whose fixes led us to a dozen faults of our own, in WebDAV, styles, bookmarks,
+  lists and the sync before sleep.
+- **kanavnet** (Free-Ink SDK #250, #286, crosspoint-reader #4428): the A4's light, long list values, the queued page turns.
+- **Justin Mitchell** (Free-Ink SDK, crosspoint-reader #4531): the Picco's charging and touch, the A4's card, the other
+  networks before sleep.
+- **Georg Kaindl**, **mark-on** and **Katie Paxton-Fear** (Free-Ink SDK): taps on the Picco, its second touch controller,
+  its sleep pictures and line breaks in questions.
+- **buftar** (Free-Ink SDK #271) and **Mathias Karstaedt** (Free-Ink SDK #92): saves cut short, and the Keychron keyboard.
+- **Doxxxxxx** (crosspoint-reader #3612): phone hotspots. **hooligan333** (crosspoint-reader #3032): the X4 Pro's light
+  in sleep.
+- **Namderman** (Free-Ink SDK #322), who found why their Picco did not charge.
+- **Uri Tauber** (crosspoint-reader #4926, #4954) and **Sichroteph** (YACP): covers, memory, and the idea of an update on
+  trial.
+
+Source-level credits remain in the relevant files.
+
 ## 2.58 — 2026-12-15
 
 **Old screens no longer show through on an X4 with Sunlight Fading Fix on, the X4's clock is right again after every

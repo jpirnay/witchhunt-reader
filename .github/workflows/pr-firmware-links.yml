@@ -129,6 +129,8 @@ jobs:
               body += webBundle
                 ? 'Each firmware ZIP holds the same file.'
                 : 'It is in each firmware ZIP, next to the firmware.';
+              body += `\n\n[Licences](https://github.com/${owner}/${repo}/blob/master/LICENSES/README.md): a firmware file is `;
+              body += `passed on under the GNU GPL, version 3; the source of these is commit \`${shortSha}\`.`;
 
               if (run.conclusion !== 'success') {
                 body += `\n\n> The firmware builds succeeded, but [another CI check finished with ${run.conclusion}](${run.html_url}).`;

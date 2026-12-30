@@ -231,11 +231,63 @@ TEST(FontDownloadRulesTest, UpdateAllTakesInstalledFamiliesWithAnUpdateAndPacksO
   EXPECT_TRUE(FontDownloadRules::updateAllTakes(catalog, 2, true));
   EXPECT_FALSE(FontDownloadRules::updateAllTakes(catalog, 3, true));
   EXPECT_FALSE(FontDownloadRules::updateAllTakes(catalog, 4, true));
-  EXPECT_EQ(FontDownloadRules::packUpdates(catalog), 2u);
+}
 
-  catalog.setHasUpdate(1, false);
-  catalog.setHasUpdate(2, false);
-  EXPECT_EQ(FontDownloadRules::packUpdates(catalog), 0u);
+// The action rows' numbers: a family counts in one row or in none, and leaves it as it came.
+TEST(FontDownloadRulesTest, TheListsTotalsFollowAFamilysFlags) {
+  const auto family = [](FontCatalog& one, const uint32_t bytes, const bool inDownloadAll) {
+    const auto feed = [&](FontCatalog::Builder& builder) {
+      builder.beginFamily();
+      builder.inDownloadAll(inDownloadAll);
+      builder.addFile("F/F_10.cpfont", 13, bytes, 0, false);
+      builder.keepFamily("F", 1);
+    };
+    FontCatalog::Builder counter;
+    feed(counter);
+    ASSERT_TRUE(one.allocate(counter.size()));
+    FontCatalog::Builder filler(one);
+    feed(filler);
+  };
+  const auto expect = [](const FontDownloadRules::ListTotals& totals, const size_t downloads,
+                         const size_t downloadBytes, const size_t updates, const size_t updateBytes) {
+    EXPECT_EQ(totals.downloads, downloads);
+    EXPECT_EQ(totals.downloadBytes, downloadBytes);
+    EXPECT_EQ(totals.updates, updates);
+    EXPECT_EQ(totals.updateBytes, updateBytes);
+  };
+  FontCatalog missing;
+  FontCatalog updated;
+  FontCatalog current;
+  FontCatalog cjk;
+  family(missing, 100, true);
+  family(updated, 20, true);
+  updated.setInstalled(0, true);
+  updated.setHasUpdate(0, true);
+  family(current, 3, true);
+  current.setInstalled(0, true);
+  family(cjk, 5000, false);  // offered on its own row only
+
+  FontDownloadRules::ListTotals totals;
+  for (const FontCatalog* const one : {&missing, &updated, &current, &cjk}) totals.add(*one);
+  expect(totals, 1, 100, 1, 20);
+
+  // Installed: out of Download all, and into neither.
+  totals.remove(missing);
+  missing.setInstalled(0, true);
+  totals.add(missing);
+  expect(totals, 0, 0, 1, 20);
+
+  // Updated.
+  totals.remove(updated);
+  updated.setHasUpdate(0, false);
+  totals.add(updated);
+  expect(totals, 0, 0, 0, 0);
+
+  // Deleted: offered again.
+  totals.remove(updated);
+  updated.setInstalled(0, false);
+  totals.add(updated);
+  expect(totals, 1, 20, 0, 0);
 }
 
 // A web upload takes a .ttf or .otf as discovery lists them (any case) and a .cpfont as discovery parses it (lower-case

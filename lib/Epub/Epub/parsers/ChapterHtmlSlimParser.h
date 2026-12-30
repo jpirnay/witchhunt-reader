@@ -287,6 +287,7 @@ class ChapterHtmlSlimParser final : public Print {
     int16_t padLeft = 0;
     PageBox::Edge edges[4];
     bool shaded = false;
+    bool floated = false;        // the book floats the element (WaitingBox)
     bool continued = false;      // an earlier page drew part of it
     int16_t spaceAbove = 0;      // the margin and the blank lines above the frame
     int16_t top = 0;             // the frame's y on the current page
@@ -300,9 +301,24 @@ class ChapterHtmlSlimParser final : public Print {
     int16_t extraLeft = 0;  // what the border and the gap add to the element's own padding
     int16_t extraRight = 0;
   };
+  // The box of an element the book floats, until its first word: a picture in it is placed beside the text after the
+  // element, outside it, where a frame would stand around nothing. Text stays in the column and takes the frame with
+  // it.
+  struct WaitingBox {
+    BoxPlan plan;
+    // Where the page stood at the element's start tag. Anything placed since is not in the frame, so there is none.
+    int16_t y = 0;
+    uint16_t page = 0;
+    // The block's spacing above the frame, and what the element's children have added since: that goes inside.
+    int16_t marginAbove = 0;
+    int16_t paddingAbove = 0;
+    int16_t marginInside = 0;
+    int16_t paddingInside = 0;
+  };
   static constexpr size_t kMaxBoxScopes = 8;  // deeper boxes are drawn without a frame
   static constexpr int16_t kBoxMinGap = 4;    // text keeps this far from a drawn edge, whatever the padding
   std::vector<BoxScope> boxScopes_;
+  std::optional<WaitingBox> waitingBox_;  // the innermost one
   // The glyphs of the last line placed on this page reach down to here: under a tight line spacing below the line's
   // advance. A box opening under it starts its frame below them. 0 on a fresh page.
   int16_t lastGlyphBottom_ = 0;
@@ -314,9 +330,14 @@ class ChapterHtmlSlimParser final : public Print {
   int16_t extraGap_ = 0;
   int16_t extraGapEnd_ = -1;
   GapUnder extraGapUnder_ = GapUnder::Paragraph;
-  // Whether `name`, with this style, is drawn as a box, and its plan: the pads, and `style`'s padding with the border
-  // in it (its vertical padding goes to the frame, out of the block's style).
-  BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, BlockStyle& style) const;
+  // Whether `name`, with this style, is drawn as a box, and its plan: the pads, from the padding in `style`.
+  BoxPlan planBox(const char* name, const CssStyle& cssStyle, bool floated, const BlockStyle& style) const;
+  // At the end of a floated element's start tag: `style` is the element's own, without the plan's paddings.
+  void holdBox(const BoxPlan& plan, const BlockStyle& style);
+  // At the element's first word, ahead of it: opens the box as the start tag of an element that is not floated does.
+  void openWaitingBox();
+  // At a picture that comes after the text: the element's frame goes, and the picture is placed as without one.
+  void dropFloatedBoxes();
   // The bar beside a <pre> under the code style: an edge on its start side and a gap to the text, under whatever the
   // book's CSS says of that side. `style` is the element's, resolved against its writing mode.
   void addCodeBar(CssStyle& style) const;
@@ -608,6 +629,9 @@ class ChapterHtmlSlimParser final : public Print {
   // looked for from the start of its paragraph or from the text after the name, never from the name.
   uint32_t nameInText_ = UINT32_MAX;
   int textBottom() const;
+  // Of the zones a block is laid out beside, once they are where the page has them: no line that starts too low for the
+  // page is beside one. It goes over to the next page, where the float is not (emitPage), and is broken for that.
+  void endFloatZonesWithThePage(BlockStyle& style, int lineHeight) const;
   bool previewEndsBefore(uint32_t offset) const;
   // A start tag while resume_: one of the open elements', or the first of the page's own.
   void resumeElement(const char* name);
@@ -1587,6 +1611,11 @@ class ChapterHtmlSlimParser final : public Print {
   // inherit it and its end tag pops it. Nothing is pushed for a block that sets none.
   // `boldByItself`: the tag is bold without any CSS, as a heading's is; the element's own font-weight goes over it.
   void pushBlockStyleEntry(const CssStyle& cssStyle, bool boldByItself = false);
+  // Of a table's row or cell: the weight and the slant its text is set in, for all that stands in it. Not its face or
+  // its small caps, which the measuring of the columns (TableColumnReader) does not know.
+  void pushCellStyleEntry(const CssStyle& cssStyle, bool boldByItself);
+  // At the end tag of the element at `depth`: what it pushed ends.
+  void popStyleEntry();
   // Notes the family of a word going into currentTextBlock (see fontFamilies_).
   void noteWordFamily();
   void initializeFontSizeBaseline();
@@ -1720,10 +1749,18 @@ class ChapterHtmlSlimParser final : public Print {
   // are even, and the layout counts as one the heap chose (tableRowDegraded). With too little to ask the book's CSS for
   // a word's weight it counts as one only when the CSS sets a word of the table in bold (startElement).
   void measureTable();
+  // The last few kinds of tags looked up while a table is measured: most of its tags are like the ones before them, and
+  // a lookup takes half a millisecond on the X3.
+  struct CellStyleMemo {
+    struct Entry {
+      StyleMemo::Key key{};  // no key has length 0
+      CellStyles::Style style;
+    };
+    std::array<Entry, 8> entries{};
+    uint8_t next = 0;
+  };
   // What the book's CSS says of an element of a table read ahead, `level` below the element opening now.
-  CellStyles::Style cellStyleBelow(const char* name, const char** atts, int level);
-  // For an element whose weight is not asked: its slot in cssAncestorMasks_ alone, for the rules that name it.
-  void cssAncestorBelow(const char* name, const char** atts, int level);
+  CellStyles::Style cellStyleBelow(const char* name, const char** atts, int level, CellStyleMemo& memo);
   // Emit the packed rows as one PageTableFragment, page-breaking first if it does not fit, and
   // reset the packer. No-op when nothing is packed.
   void flushTableFragment(TableFragmentPacker& packer);

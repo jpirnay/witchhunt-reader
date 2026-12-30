@@ -247,7 +247,7 @@ before B; one page per tick.
   replays it, and large images whatever the placeholder setting says: once its cache exists an
   image is never a placeholder (`ImageBlock::wouldShowPlaceholder()` checks the cache with a stat
   before it probes the image's size).
-- **Preemption and misses:** input aborts the decode (`CooperativeAbort`); the page is retried after
+- **Preemption and misses:** input, a waiting tap included (`TapStopsJob`), aborts the decode (`CooperativeAbort`); the page is retried after
   the next settle. A JPEG parks instead: its caches keep their finished rows in `.part` files, a checkpoint
   (`ImageBlock::checkpointPath()`) holds the decoder's state, and a resume decodes one band (progressive) or
   `kResumeMinRows` (4) MCU rows (baseline) before it polls again, so a resume always makes progress (#837). A page that comes back incomplete without input (an unsupported or corrupt

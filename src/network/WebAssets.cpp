@@ -5,7 +5,7 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <WebServer.h>
-#include <wolfssl/wolfcrypt/sha256.h>
+#include <wolfssl/wolfcrypt/sha256.h>  // GPL-2.0-or-later (LICENSES/README.md)
 
 #include <algorithm>
 #include <cstdio>

@@ -55,19 +55,9 @@ bool readNumber(const SettingInfo& s, int& out) {
   return false;
 }
 
-uint8_t optionCount(const SettingInfo& s) {
-  // The family rows' option lists are empty by design (the web page fills them in when it serves
-  // the row), so count the families themselves.
-  return isFontFamilyKey(s.key) ? fontFamilyOptionCount() : s.getEnumOptionCount();
-}
-
 // Both list the card's families.
 bool optionsKnown(const SettingInfo& s) {
   return (!isFontFamilyKey(s.key) && !isBackupFontKey(s.key)) || fontFamilyOptionsKnown();
-}
-
-std::string optionLabel(const SettingInfo& s, const uint8_t index) {
-  return isFontFamilyKey(s.key) ? fontFamilyOptionLabel(index) : s.getEnumOptionLabel(index);
 }
 
 WriteResult writeNumber(const SettingInfo& s, const int value) {
@@ -76,7 +66,7 @@ WriteResult writeNumber(const SettingInfo& s, const int value) {
       store(s, value ? 1 : 0);
       return WriteResult::Applied;
     case SettingType::ENUM:
-      if (value < 0 || value >= optionCount(s)) return WriteResult::OutOfRange;
+      if (value < 0 || value >= s.getEnumOptionCount()) return WriteResult::OutOfRange;
       store(s, s.enumValueOf(static_cast<uint8_t>(value)));
       return WriteResult::Applied;
     case SettingType::VALUE:

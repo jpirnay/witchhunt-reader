@@ -315,6 +315,64 @@ TEST_F(ParagraphIndentLayout, ADropCapLineKeepsTheBooksFirstLine) {
   for (size_t i = 0; i < xs.size(); ++i) EXPECT_EQ(xs[i], xs.back()) << "setting " << int{kAllSettings[i]};
 }
 
+// --- a first word that does not fit beside the indent
+// -----------------------------------------------------------------
+
+// "(with" is 45 px wide here, on a page of 200 px. An indent of 9 em, 162 px, leaves 38 px beside it.
+struct NarrowIndentLayout : ParagraphIndentLayout {
+  static constexpr int kPage = 200;
+  static constexpr const char* kText = "with them she went along the road and back again)";
+
+  std::vector<Line> narrow(const std::string& css, const std::string& body, const bool hyphenation) {
+    pipeline_harness::Profile p;
+    p.viewportWidth = kPage;
+    p.hyphenationEnabled = hyphenation;
+    return layOut(writeBook(css, body), p);
+  }
+};
+
+// The last line of a poem's address: it broke as "(wit" and "h them".
+TEST_F(NarrowIndentLayout, ASpansIndentGivesWayToTheFirstWord) {
+  for (const bool hyphenation : {false, true}) {
+    const auto lines =
+        narrow("", "<p><span style=\"margin-left: 9em\">(" + std::string(kText) + "</span></p>", hyphenation);
+    EXPECT_EQ(firstWordX(lines, "(with"), kPage - 45) << "hyphenation " << hyphenation;
+    EXPECT_EQ(firstWordX(lines, "them"), 0) << "the rest goes on at the edge";
+  }
+}
+
+TEST_F(NarrowIndentLayout, AParagraphsOwnIndentGivesWayToTheFirstWord) {
+  for (const bool hyphenation : {false, true}) {
+    const auto lines = narrow("p { text-indent: 9em }", "<p>(" + std::string(kText) + "</p>", hyphenation);
+    EXPECT_EQ(firstWordX(lines, "(with"), kPage - 45) << "hyphenation " << hyphenation;
+  }
+}
+
+// What is glued to the word, here an opening bracket in another style, stays with it.
+TEST_F(NarrowIndentLayout, TheIndentGivesWayToAllThatIsGluedToTheFirstWord) {
+  for (const bool hyphenation : {false, true}) {
+    const auto lines = narrow("p { text-indent: 9em }", "<p><i>(</i>" + std::string(kText) + "</p>", hyphenation);
+    EXPECT_EQ(firstWordX(lines, "("), kPage - 45) << "hyphenation " << hyphenation;
+    ASSERT_GE(lines.front().words.size(), 2u);
+    EXPECT_EQ(lines.front().words[1].text, "with");
+  }
+}
+
+TEST_F(NarrowIndentLayout, AnIndentTheFirstWordFitsBesideStays) {
+  for (const bool hyphenation : {false, true}) {
+    const auto lines = narrow("p { text-indent: 8em }", "<p>(" + std::string(kText) + "</p>", hyphenation);
+    EXPECT_EQ(firstWordX(lines, "(with"), 144) << "hyphenation " << hyphenation;
+  }
+}
+
+// It has to be cut with or without the indent.
+TEST_F(NarrowIndentLayout, AWordWiderThanTheLineLeavesTheIndent) {
+  const auto lines = narrow("p { text-indent: 2em }", "<p>" + std::string(60, 'w') + " again.</p>", false);
+  ASSERT_FALSE(lines.empty());
+  ASSERT_FALSE(lines.front().words.empty());
+  EXPECT_EQ(lines.front().words.front().x, 36);
+}
+
 // --- CJK: the grid's whole characters --------------------------------------------------------------------------------
 
 // A Japanese book's lines sit on a grid of whole characters (16 px here), centred in the column: an indent rounds down

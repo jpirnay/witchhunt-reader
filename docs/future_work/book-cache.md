@@ -16,8 +16,6 @@ whoever replaced it; one deleted on the reader, over the web interface or over U
 
 - `BookRelocation::bookMoved` calls `Storage.removeDir` directly instead of `BookCache`
   (`src/BookRelocation.cpp`).
-- `clearBookCachesInDirectory()` (`src/network/CrossPointWebServer.cpp`) is dead code: only it calls
-  itself.
 - Clear Reading Cache's "N items removed" also counts folders whose reading state was kept
   (`ClearCacheActivity::clearCache`).
 

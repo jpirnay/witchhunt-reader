@@ -5,10 +5,7 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
-#include <SdCardFontRegistry.h>
 #include <esp_heap_caps.h>
-
-#include <algorithm>
 
 #include "CrossPointSettings.h"
 #include "FontPreviewCache.h"
@@ -76,13 +73,13 @@ void FontSelectionActivity::loadPreviewFont(const SdCardFontFamilyInfo& family) 
   dropPreviewFont();
   if (previewArena_) {
     previewBlock_ = previewArena_->reserveBlock();
-    sdFontSystem.ensureLoadedForPreview(renderer, family.name.c_str(), selectedFontSize(), previewArena_.get());
-    if (sdFontSystem.resolveFontId(family.name.c_str(), selectedFontSize()) != 0) return;
+    sdFontSystem.ensureLoadedForPreview(renderer, family, selectedFontSize(), previewArena_.get());
+    if (sdFontSystem.resolveFontId(family, selectedFontSize()) != 0) return;
     LOG_ERR("FPRV", "%s did not load into the lent buffer (%u of %u bytes used); trying the heap", family.name.c_str(),
             static_cast<unsigned>(previewArena_->used()), static_cast<unsigned>(previewArena_->capacity()));
     dropPreviewFont();
   }
-  sdFontSystem.ensureLoadedForPreview(renderer, family.name.c_str(), selectedFontSize());
+  sdFontSystem.ensureLoadedForPreview(renderer, family, selectedFontSize());
 }
 
 void FontSelectionActivity::dropPreviewFont() {
@@ -108,14 +105,10 @@ void FontSelectionActivity::updatePreviewFont(const int index) {
   updatePreviewFontLocked(index);
 }
 
-// By the name the row shows, not by its place: the list is read later than the names, and one that lacks a family of
-// theirs (too large for the font area now, or not readable just then) gave every row after it its neighbour's font.
-const SdCardFontFamilyInfo* FontSelectionActivity::familyOfOption(const int optionIndex) const {
+// One family at a time, and only while its preview is made: the list of them all took what the heap had to spare.
+bool FontSelectionActivity::readPreviewFamily(const uint8_t index, SdCardFontFamilyInfo& family) {
   const SdCardFontRegistry& registry = sdFontSystem.registry();
-  const int index = optionIndex - CrossPointSettings::BUILTIN_FONT_COUNT;
-  // cppcheck-suppress knownConditionTrueFalse ; the warm-up asks for every row, the built-in fonts' too
-  if (index < 0 || index >= registry.nameCount()) return nullptr;
-  return registry.findFamily(registry.name(static_cast<uint8_t>(index)));
+  return !registry.outline(index) && registry.findOnCard(registry.name(index), family) == HalStorage::Found::Yes;
 }
 
 bool FontSelectionActivity::previewKey(FontPreviewCache::Key& key) const {
@@ -130,7 +123,7 @@ bool FontSelectionActivity::previewKey(FontPreviewCache::Key& key) const {
 }
 
 int FontSelectionActivity::prepareSdPreview(const SdCardFontFamilyInfo& family) {
-  const uint8_t targetPt = sdFontSystem.sizeListFor(family.name.c_str()).snap(selectedFontSize());
+  const uint8_t targetPt = SdCardFontSystem::sizeListOf(family).snap(selectedFontSize());
   const SdCardFontFileInfo* file = family.pickClosestSize(targetPt);
   if (!file) {
     previewFamily.clear();
@@ -157,7 +150,7 @@ int FontSelectionActivity::prepareSdPreview(const SdCardFontFamilyInfo& family) 
   // The reader's own ensureLoaded() caches whatever the user actually picks
   // when the book opens.
   loadPreviewFont(family);
-  const int fontId = sdFontSystem.resolveFontId(family.name.c_str(), selectedFontSize());
+  const int fontId = sdFontSystem.resolveFontId(family, selectedFontSize());
   if (fontId != 0) prewarmPreviewGlyphs(fontId);
   previewNeedsStore = fontId != 0;
   return fontId;
@@ -196,8 +189,9 @@ void FontSelectionActivity::updatePreviewFontLocked(const int index) {
     previewFontId =
         CrossPointSettings::getBuiltinReaderFontIdForPoints(static_cast<uint8_t>(optionIndex), selectedFontSize());
   } else {
-    if (const SdCardFontFamilyInfo* const family = familyOfOption(optionIndex)) {
-      previewFontId = prepareSdPreview(*family);
+    SdCardFontFamilyInfo family;
+    if (readPreviewFamily(static_cast<uint8_t>(optionIndex - CrossPointSettings::BUILTIN_FONT_COUNT), family)) {
+      previewFontId = prepareSdPreview(family);
     } else {
       previewFamily.clear();
     }
@@ -258,8 +252,8 @@ void FontSelectionActivity::drawWarmupNotice() const {
   char buf[64];
   // warmupDone counts completed items, so it is 0 on the frame before the first
   // load; show that frame as "1 of N" rather than "0 of N".
-  const unsigned shown = warmupDone < 1 ? 1u : static_cast<unsigned>(warmupDone);
-  snprintf(buf, sizeof(buf), tr(STR_CREATING_FONT_PREVIEWS), shown, static_cast<unsigned>(warmupQueue.size()));
+  const unsigned shown = warmupDone < 1 ? 1u : warmupDone;
+  snprintf(buf, sizeof(buf), tr(STR_CREATING_FONT_PREVIEWS), shown, warmupCount);
   const int textHeight = renderer.getTextHeight(UI_12_FONT_ID);
   renderer.drawCenteredText(UI_12_FONT_ID, previewY + (previewH - textHeight) / 2, buf);
 }
@@ -287,44 +281,35 @@ void FontSelectionActivity::handlePreviewStrip() {
 }
 
 void FontSelectionActivity::scanForMissingPreviews() {
-  const size_t families = sdFontSystem.registry().getFamilies().size();
-  if (families == 0 || previewW <= 0 || previewH <= 0) return;
+  if (previewW <= 0 || previewH <= 0) return;
+  // By family and not by row: the override variant lists the inherited font twice.
+  sdFontSystem.registry().forEachFamily(
+      [](void* ctx, const SdCardFontFamilyInfo& family) {
+        static_cast<FontSelectionActivity*>(ctx)->notePreview(family);
+      },
+      this, SdCardFontRegistry::Kind::Cpfont);
+  warmupCount = static_cast<unsigned>(previewsMissing.count());
+  LOG_DBG("FPRV", "%u of %d fonts need a preview", warmupCount, fontCount);
+}
 
-  const auto language = static_cast<uint8_t>(I18N.getLanguage());
+void FontSelectionActivity::notePreview(const SdCardFontFamilyInfo& family) {
+  // Per family: each draws the selected size snapped to its own list, and that is the size
+  // prepareSdPreview() keys the preview on.
+  const uint8_t targetPt = SdCardFontSystem::sizeListOf(family).snap(selectedFontSize());
+  const SdCardFontFileInfo* file = family.pickClosestSize(targetPt);
+  const int index = sdFontSystem.registry().nameIndex(family.name.c_str());
+  if (!file || index < 0) return;
 
-  // The override variant lists the inherited font as row 0 as well as in its own
-  // row, so the same family can appear twice. Warming it twice would cost a
-  // whole font load for nothing.
-  std::vector<int> seen;
-  seen.reserve(families);
-  warmupQueue.reserve(families);
-
-  for (int row = 0; row < fontCount; ++row) {
-    const int optionIndex = previewOptionIndex(row);
-    const SdCardFontFamilyInfo* const family = familyOfOption(optionIndex);
-    if (!family) continue;  // a built-in one, in flash, or one the list lacks
-    if (std::find(seen.begin(), seen.end(), optionIndex) != seen.end()) continue;
-    seen.push_back(optionIndex);
-
-    // Per family: each draws the selected size snapped to its own list, and that is the size
-    // prepareSdPreview() keys the preview on.
-    const uint8_t targetPt = sdFontSystem.sizeListFor(family->name.c_str()).snap(selectedFontSize());
-    const SdCardFontFileInfo* file = family->pickClosestSize(targetPt);
-    if (!file) continue;
-
-    FontPreviewCache::Key key;
-    key.familyName = family->name.c_str();
-    key.sourceSize = file->fileBytes;
-    key.width = static_cast<uint16_t>(previewW);
-    key.height = static_cast<uint16_t>(previewH);
-    // The size DRAWN, as prepareSdPreview() stores it. Keyed on the file's size, a family drawn
-    // scaled (22 pt from an 18 pt file) was never found, and every visit ran the warm-up again.
-    key.pointSize = targetPt;
-    key.language = language;
-    if (!FontPreviewCache::available(key)) warmupQueue.push_back(row);
-  }
-
-  LOG_DBG("FPRV", "%u of %d rows need a preview", static_cast<unsigned>(warmupQueue.size()), listCount());
+  FontPreviewCache::Key key;
+  key.familyName = family.name.c_str();
+  key.sourceSize = file->fileBytes;
+  key.width = static_cast<uint16_t>(previewW);
+  key.height = static_cast<uint16_t>(previewH);
+  // The size DRAWN, as prepareSdPreview() stores it. Keyed on the file's size, a family drawn
+  // scaled (22 pt from an 18 pt file) was never found, and every visit ran the warm-up again.
+  key.pointSize = targetPt;
+  key.language = static_cast<uint8_t>(I18N.getLanguage());
+  if (!FontPreviewCache::available(key)) previewsMissing.set(static_cast<size_t>(index));
 }
 
 // Leaving the warm-up has to be atomic against the render task. Clearing
@@ -338,8 +323,8 @@ void FontSelectionActivity::finishWarmup() {
   {
     RenderLock lock(*this);
     warmupActive = false;
-    warmupQueue.clear();
-    warmupDone = 0;
+    previewsMissing.reset();
+    warmupCount = warmupDone = 0;
     if (isRowSelectable(selected)) updatePreviewFontLocked(selected);
   }
   requestUpdate();
@@ -350,7 +335,9 @@ void FontSelectionActivity::advanceWarmup() {
   // has to happen between two items or the first one is never captured.
   if (previewNeedsStore) return;
 
-  if (warmupDone >= warmupQueue.size()) {
+  size_t next = 0;
+  while (next < previewsMissing.size() && !previewsMissing[next]) ++next;
+  if (next == previewsMissing.size()) {
     finishWarmup();  // back to whatever the cursor is on
     return;
   }
@@ -366,13 +353,16 @@ void FontSelectionActivity::advanceWarmup() {
   const uint32_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_DEFAULT);
   // The brake only matters on the heap path: with the buffer lent, previews never touch the heap.
   if (!previewArena_ && largest < WARMUP_MIN_CONTIGUOUS) {
-    LOG_ERR("FPRV", "Stopping warm-up at %u/%u: largest free block %lu below floor", static_cast<unsigned>(warmupDone),
-            static_cast<unsigned>(warmupQueue.size()), static_cast<unsigned long>(largest));
+    LOG_ERR("FPRV", "Stopping warm-up at %u/%u: largest free block %lu below floor", warmupDone, warmupCount,
+            static_cast<unsigned long>(largest));
     finishWarmup();
     return;
   }
 
-  updatePreviewFont(warmupQueue[warmupDone++]);
+  previewsMissing.reset(next);
+  ++warmupDone;
+  // The override variant lists the inherited font as row 0, before the options.
+  updatePreviewFont(CrossPointSettings::BUILTIN_FONT_COUNT + static_cast<int>(next) + (overrideSetting ? 1 : 0));
   requestUpdate();
 }
 
@@ -383,7 +373,7 @@ bool FontSelectionActivity::handleCustomInput() {
   if (!warmupScanned && previewW > 0 && previewH > 0) {
     warmupScanned = true;
     scanForMissingPreviews();
-    warmupActive = !warmupQueue.empty();
+    warmupActive = warmupCount > 0;
     if (warmupActive) {
       requestUpdate();  // repaint with the progress line before the first load
       return true;
@@ -398,8 +388,7 @@ bool FontSelectionActivity::handleCustomInput() {
   ButtonEventManager::ButtonEvent event;
   while (buttonEvents.consumeEvent(event)) {
     if (event.button == MappedInputManager::Button::Back) {
-      LOG_DBG("FPRV", "Warm-up cancelled after %u of %u", static_cast<unsigned>(warmupDone),
-              static_cast<unsigned>(warmupQueue.size()));
+      LOG_DBG("FPRV", "Warm-up cancelled after %u of %u", warmupDone, warmupCount);
       finishWarmup();
       return true;
     }

@@ -41,6 +41,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <RecordFile.h>
 #include <ScratchLend.h>
 #include <SdCardFont.h>
@@ -2844,6 +2845,7 @@ LaneBeforeBuild::Window EpubReaderActivity::stepImageWarmLocked() {
   // (~4.5 s) lost to the page turn four times, once within ~100 ms of finishing; the second
   // that settle sat on was the difference. An abort costs the turn a few ms (the decoders poll
   // per band and every few KB of the index pass), so starting early is cheap.
+  const CooperativeAbort::TapStopsJob tapStops;  // whatever the tap does, the next quiet moment goes on from here
   if (imageLaneMustWait()) return Window::Unknown;
 
   // Large images are warmed too (forceLoad), whatever the placeholder setting says: that setting
@@ -2979,10 +2981,11 @@ bool EpubReaderActivity::warmPageForImageLane(const Page& page, const int spine,
   if (!complete && !preempted && !building) noteImageWarmMiss(spine, pageIndex);  // a build's lane tries nothing twice
   if (preempted) imageWarmPreemptedMs_ = millis();
   // The lazy load: the page on screen showed these images as placeholders, and their caches now
-  // exist, so a plain redraw renders them (from the cache, no decode). Not while input waits --
-  // the press it belongs to is about to replace this page anyway.
+  // exist, so a plain redraw renders them (from the cache, no decode). Not while a press waits --
+  // it is about to replace this page anyway. A tap may do nothing, and nothing would ask for the
+  // redraw again: the placeholder would stay.
   const bool shownNowCached = shownWasUncached && !page.hasUncachedImages(true, true, false);
-  const bool inputWaiting = CooperativeAbort::shouldAbortLongTask();
+  const bool inputWaiting = mappedInput.hasPendingKey();
   const bool redraw = shownNowCached && !inputWaiting;
   if (building && redraw) {
     buildDisplayedPage_ = -1;  // the build's pass draws a page once: this one again, from its caches
@@ -3909,11 +3912,11 @@ void EpubReaderActivity::openDictionary(const int touchX, const int touchY) {
   // the overlay wants the heap a completed look-ahead section is sitting on.
   suspendBackgroundWork();
   // The book's patterns, as its section build installs them: a styled definition hyphenates by them.
-  auto overlay = std::make_unique<DictionaryWordSelectActivity>(
+  auto overlay = makeUniqueNoThrow<DictionaryWordSelectActivity>(
       renderer, mappedInput, std::move(page), effectiveFontId, layout.marginLeft, layout.marginTop,
       TypographyProfile::forLanguage(epub->getLanguage()).hyphenator);
 #if CP_TOUCH_UI
-  if (touchX >= 0) overlay->lookUpWordAt(touchX, touchY);
+  if (overlay && touchX >= 0) overlay->lookUpWordAt(touchX, touchY);
 #else
   (void)touchX;
   (void)touchY;
@@ -4142,12 +4145,8 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       if (!epub) break;
       // The Library's question. The answer only goes Home: the folder is cleared in onExit(), once
       // the reader has saved into it for the last time, whatever state the section is in.
-      auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput,
-                                                                  ClearCacheActivity::bookQuestion(epub->getTitle()));
-      if (!confirmation) {
-        LOG_ERR("ERS", "OOM: delete cache confirmation (%zu bytes)", sizeof(ConfirmationActivity));
-        break;
-      }
+      auto confirmation = std::make_unique<ConfirmationActivity>(renderer, mappedInput,
+                                                                 ClearCacheActivity::bookQuestion(epub->getTitle()));
       startActivityForResult(std::move(confirmation), [this](const ActivityResult& res) {
         if (res.isCancelled) {
           // Back to the page from a full-screen prompt, as from the menu itself.
@@ -8605,8 +8604,9 @@ bool EpubReaderActivity::aaPreemptedByNavigation() const {
     return true;
   }
   // 2) The sampler has seen a press the loop task has not drained yet. Covers the first
-  //    ~10 ms of a gesture, before the press reaches the live-state snapshot below.
-  if (mappedInput.hasPendingInput()) {
+  //    ~10 ms of a gesture, before the press reaches the live-state snapshot below. Not a tap: it may
+  //    do nothing, and nothing asks for a pass again that was given up.
+  if (mappedInput.hasPendingKey()) {
     return true;
   }
   // 3) A navigation button is down. This is the window the queued-update signal alone
@@ -9991,8 +9991,8 @@ void EpubReaderActivity::openQuickOverrides() {
   startActivityForResult(
       std::make_unique<QuickOverridesActivity>(renderer, mappedInput, settings_, bookVerticalAllowed_),
       [this](const ActivityResult& result) {
-        const auto& menu = std::get<MenuResult>(result.data);
-        applyBookReaderOverrides(menu.overrides);
+        // Nothing to apply from a screen that did not open (Activity::startActivityForResult()).
+        if (const auto* menu = std::get_if<MenuResult>(&result.data)) applyBookReaderOverrides(menu->overrides);
       });
 }
 
@@ -10038,6 +10038,7 @@ void EpubReaderActivity::openReaderMenu() {
           SETTINGS.orientation, !currentPageFootnotes.empty(), settings_, SETTINGS.textDarkness, bookVerticalAllowed_,
           !bookmarkStore.isEmpty(), isCurrentPageStarred, hasPrintedPages, epub->hasSyncPositions(), epub->getPath()),
       [this](const ActivityResult& result) {
+        if (!std::holds_alternative<MenuResult>(result.data)) return;  // it did not open
         const auto& menu = std::get<MenuResult>(result.data);
         applyOrientation(menu.orientation);
         applyTextDarkness(menu.textDarkness);

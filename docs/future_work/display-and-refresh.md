@@ -479,7 +479,8 @@ still lends its block from `HalDisplay`. The Murphy's one-pass text is Free-Ink 
 **Open.** `GfxRenderer::drawBitmap()` only scales down (its `ImageScale` fit is applied only when
 `fit.isDownscale()`), so a custom sleep BMP smaller than the screen is drawn at its own size. 2.52 fixed the placement
 of one larger on one side (`SleepImagePlacement::place`, centred, only the overflow cut); the upscaling in that
-CrossInk fix was not taken. Both upstreams scale through a cached screen-sized BMP (a converter of about 180 lines, a
+CrossInk fix was not taken. A BMP with one bit per pixel takes another way and is stretched, which is a fault of its own:
+[A small black and white BMP is stretched](code-quality-faults/a-small-black-and-white-bmp-is-stretched.md). Both upstreams scale through a cached screen-sized BMP (a converter of about 180 lines, a
 C3 flash cost, no section bump). Prefer CrossInk's version if it is ported: a cache key hashed from the whole file (FAT
 times do not change on a board without a clock; one full SD read per sleep), an explicit target size, 1-bit sources
 kept 1-bit for the B/W refresh, and a direct-draw fallback. crosspoint-reader #4185 (merged), Justin Mitchell
@@ -628,7 +629,33 @@ All numbers are from one reader, the owner's X3, on 2026-12-26, one run a case u
   drawn right after the same load stayed clean for 11 minutes. A guess that nobody has tested: asleep, the panel loses
   its power right after the sync, awake it keeps it for 120 seconds. Next step: the same load, a full sync, the panel
   powered off at once with the reader awake on Home, and a look after 7 and 12 minutes. If it stays clean, that could
-  replace the wait.
+  replace the wait. This is the first step for 2.61.
+- **A restart forgets the use before it** (R412). `PanelRest` (`src/PanelRest.h`, the static at `src/main.cpp:649`)
+  counts the refreshes in RAM, from the boot. The X3 restarts by itself (`silentRestart()` and its variants) when it
+  leaves File Transfer over USB or a screen that used Wi-Fi: KOReader Sync, Weather, the font download, the time sync.
+  After that the extra refresh does not come unless 30 more refreshes follow. Found by reading, not tried on a reader.
+  Next step: keep the count over such a restart in `RTC_NOINIT` memory, as `silentRebootTarget` in `main.cpp` is. The
+  rest is counted from the restart then, because `millis()` starts again. Then on an X3 the load, one such restart, 15
+  minutes of rest and a look at the glass.
+- **A short sleep forgets it too** (R412). Waking starts the count at 0 like a restart, so no refresh at rest follows,
+  although the panel has not rested. Next step, in the same change: keep the count over sleep, and drop it when the
+  sleep lasted 15 minutes or longer; the X3 has a clock chip. On battery an X3 wakes as from a power-on, where
+  `RTC_NOINIT` memory is lost, so the count would have to go onto the card with the state that `enterDeepSleep()` saves
+  anyway (`APP_STATE.saveToFile()`, `src/main.cpp:1267`). Found by reading: in the one run on 2026-12-29, below, 4
+  minutes of sleep were enough and no refresh at rest was missed. Do the test in the first point before this.
+- **More full syncs when it goes to sleep are not worth it.** Every sleep screen of the X3 asks for one already
+  (`requestPanelSync()` in `SleepActivity.cpp`; only the moon over a page in Dark Mode goes out as a fast refresh), and
+  the first refresh after waking is one (`Uc8253X3Driver.cpp:200` in the SDK). On 2026-12-23 a Screen Repair right after
+  the load, 15 full syncs, brought the panel's voltage reading back by 1 of 7 steps; 25 minutes of rest brought back all.
+- **Seen again** by the owner on 2026-12-29: mottling on Home during a test run, although 41 full syncs had run in the
+  20 minutes before. It fits the first point: a full sync during heavy use does not last.
+- **Awake it grew, the sleep picture was clean** (the owner, 2026-12-29). Later that day the reader stood on Home for 8
+  minutes after its last restart, with no test running, and the mottling got stronger. Put to sleep by hand, it showed
+  a sleep picture without residue at the first look. That is the second clean sleep picture right after a load. Woken
+  on battery after about 4 minutes, it was clean at the first look and still clean 10 minutes later, awake on Home. So
+  after the same heavy use a restart with its full sync did not last, but a short sleep and the full sync at waking
+  did: one run, judged by eye. It fits the guess in the first point, that the panel has to lose its power; that is
+  still untested.
 - **Whether it helps the reporter** is not known. With Time to Sleep at its default of 10 minutes the extra refresh
   never comes. Next step: ask in #1180, with Time to Sleep above 15 minutes.
 - **The two limits**, 30 refreshes and 15 minutes, are chosen and not measured. Nobody has looked at a book's page after

@@ -13,8 +13,9 @@ sees and does on the device.
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
 > 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
 > again the same day, against the same commit. The boards row, the speed on the X3 and the pictures of
-> both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`. The bidi and
-> shaping figures and the speed on the other boards were not measured again: they are from November 2026.
+> both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`; seven pictures of
+> Witch Reader were taken anew on 2026-12-29. The bidi and shaping figures and the speed on the other boards were not
+> measured again: they are from November 2026.
 
 ## At a glance
 
@@ -35,7 +36,7 @@ back after 1.4 s, a second sooner than CrossPoint (2.2 s without a Full install)
 BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
 **CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, bold table headings, a font of your choice in the menus, guide lines under the text, file rename
+character spacing, a font of your choice in the menus, guide lines under the text, file rename
 and multi-delete on the device, and 34 interface languages. It runs on seven boards Witch Reader does not support
 (M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare ESP32-S3-ePaper-3.97 and OnePage
 Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
@@ -58,11 +59,11 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | Feature | Witch Reader | CrossPoint |
 | --- | :---: | :---: |
 | Floating images, text wrapping beside them | ✅ left and right | ❌ placed as blocks |
-| Tables | ✅ grid up to 8 columns, sized by their text, cells aligned as the book says, `colspan`; headings not bold | ⚠️ grid up to 4 columns, sized by their text, headings bold; rows with spanning cells stack |
+| Tables | ✅ grid up to 8 columns, sized by their text, cells aligned as the book says, `colspan`; headings bold | ⚠️ grid up to 4 columns, sized by their text, headings bold; rows with spanning cells stack |
 | Images in table cells | ✅ inside the grid | ⚠️ the row stacks into one column |
 | CSS `line-height` | ✅ ("Book's Style" line spacing) | ❌ |
 | CSS background pictures | ✅ drawn with their box's text | ❌ |
-| Boxed text (CSS borders, shaded backgrounds) | ✅ solid, dashed, dotted and double borders up to 3 px, shading; a box cut by a page stays open at the cut; no box around text the book floats to one side | ✅ borders on all sides, gray fill |
+| Boxed text (CSS borders, shaded backgrounds) | ✅ solid, dashed, dotted and double borders up to 3 px, shading; a box cut by a page stays open at the cut | ✅ borders on all sides, gray fill |
 | Images inside a line of text | ✅ icons and symbols up to twice the line height, CSS `vertical-align` | ❌ placed as blocks |
 | CSS `white-space` | ✅ all six values: kept spaces, tabs and line breaks, `nowrap`, `pre-line` | ⚠️ `pre`, `pre-wrap` and `break-spaces` keep spaces; `nowrap` and `pre-line` ignored |
 | CSS `initial-letter` | ✅ 2 to 6 lines, raised or sunk | ⚠️ 2 to 6 lines, no raise or sink |
@@ -181,6 +182,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Protected books: what the reader keeps of one on the card | ✅ enciphered, readable on this reader only | ⚠️ the chapters, laid-out pages and pictures, in the clear |
 | An update that does not start | ✅ the version before it comes back by itself | ❌ flash it again from the card or over USB |
 | Text files in an old encoding (GBK, Big5, Shift_JIS and others) | ✅ converted to UTF-8 in the web interface | ❌ |
+| Kindle books (MOBI, AZW3) without copy protection | ✅ converted to EPUB in the web interface | ❌ |
 | Edit a book's title, author and cover in the web interface | ✅ | ❌ |
 | Plugins | ⚠️ in the web interface only | ✅ on the device and in the web interface |
 | USB transfer over the serial cable (X3, X4) | ✅ MicroReader-compatible, with its Calibre plugin | ❌ |
@@ -480,12 +482,12 @@ reach the panel 0.13 and 0.16 s later. Witch Reader keeps more of the internal h
 
 ## Rendering comparisons
 
-> All pictures of Witch Reader and CrossPoint were taken on one Xteink X3 on 2026-12-28, as screenshots of 528×792
-> pixels, with the settings of the [measurement above](#compared-with-crosspoint-on-the-x3-december-2026): Noto Sans
-> 14 pt, margins 5, justified, hyphenation and the book's style on, lines 38 px apart on both. That is 100 % in Witch
-> Reader, its default, and "+30%" in CrossPoint; with its default of "+20%" CrossPoint sets the lines 3 px closer. A
-> screenshot holds only black and white, so AA was off and pictures were set to black and white on both; with other
-> settings both draw them in gray.
+> The pictures of Witch Reader and CrossPoint were taken on one Xteink X3, as screenshots of 528×792 pixels, with the
+> settings of the [measurement above](#compared-with-crosspoint-on-the-x3-december-2026): Noto Sans 14 pt, margins 5,
+> justified, hyphenation and the book's style on, lines 38 px apart on both. That is 100 % in Witch Reader, its default,
+> and "+30%" in CrossPoint; with its default of "+20%" CrossPoint sets the lines 3 px closer. A screenshot holds only
+> black and white, so AA was off and pictures were set to black and white on both; with other settings both draw them in
+> gray.
 
 ### From Alice's Adventures in Wonderland
 
@@ -494,13 +496,13 @@ two break their pages at different places, the page with the same passage is sho
 
 <table>
 <tr><th>Witch Reader</th><th>CrossPoint</th><th>Micro Reader ¹</th></tr>
-<tr><td colspan="3"><b>Side note and picture initial.</b> Chapter II, first page. Witch Reader sets the text beside the picture that stands for the first letter; CrossPoint gives the picture a line of its own. CrossPoint draws the box the book asks for around the side note “Pool of Tears”; Witch Reader leaves it out. The book wants that note beside the text, which neither does.</td></tr>
+<tr><td colspan="3"><b>Side note and picture initial.</b> Chapter II, first page. Witch Reader sets the text beside the picture that stands for the first letter; CrossPoint gives the picture a line of its own. Both draw the box the book asks for around the side note “Pool of Tears”. The book wants that note beside the text, which neither does.</td></tr>
 <tr valign="top">
 <td><img src="images/comparison/01_leftfig.png" width="264" alt="Witch Reader: Side note and picture initial"></td>
 <td><img src="images/comparison/01_leftfig_cpr.png" width="264" alt="CrossPoint: Side note and picture initial"></td>
 <td><img src="images/comparison/01_leftfig_mr.png" width="264" alt="Micro Reader: Side note and picture initial"></td>
 </tr>
-<tr><td colspan="3"><b>Tall picture at the right edge.</b> Witch Reader sets the text beside the picture, as the book asks; CrossPoint sets the picture alone, with the text below it. CrossPoint keeps the caption under the picture; in Witch Reader it stands beside it, above the text. At the top of the next page Witch Reader still breaks one line for the narrow column, a fault found while these pictures were taken.</td></tr>
+<tr><td colspan="3"><b>Tall picture at the right edge.</b> Witch Reader sets the text beside the picture, as the book asks; CrossPoint sets the picture alone, with the text below it. CrossPoint keeps the caption under the picture; in Witch Reader it stands beside it, above the text.</td></tr>
 <tr valign="top">
 <td><img src="images/comparison/02_rightfig.png" width="264" alt="Witch Reader: Tall picture at the right edge"></td>
 <td><img src="images/comparison/02_rightfig_cpr.png" width="264" alt="CrossPoint: Tall picture at the right edge"></td>
@@ -526,8 +528,8 @@ two break their pages at different places, the page with the same passage is sho
 </tr>
 </table>
 
-Witch Reader: master `1aec68062` (2026-12-28, shortly before 2.60). CrossPoint: develop `82bb8a3cb` (2026-12-27); the two pull
-requests named above were in it, which do not touch the layout.
+Witch Reader: master `505005af4`, the code of 2.60, taken on 2026-12-29. CrossPoint: develop `82bb8a3cb` of 2026-12-27,
+taken on 2026-12-28; the two pull requests named above were in it, which do not touch the layout.
 
 ¹ Micro Reader's pictures are photos of June 2026 and were not taken again; it may have changed since. We found no way
 to take screenshots in it.
@@ -539,12 +541,12 @@ average book: in a novel without tables, pictures and mixed scripts the two look
 
 <table>
 <tr><th>Witch Reader</th><th>CrossPoint</th></tr>
-<tr><td colspan="2"><b>Table with five columns.</b> Witch Reader draws the grid and lines the numbers up at the right. CrossPoint draws grids of up to 4 columns; a wider table becomes one value under the other. CrossPoint sets the headings bold, as a browser does; Witch Reader does not.</td></tr>
+<tr><td colspan="2"><b>Table with five columns.</b> Witch Reader draws the grid and lines the numbers up at the right. CrossPoint draws grids of up to 4 columns; a wider table becomes one value under the other. Both set the headings bold, as a browser does.</td></tr>
 <tr valign="top">
 <td><img src="images/comparison/06_table.png" width="396" alt="Witch Reader: Table with five columns"></td>
 <td><img src="images/comparison/06_table_cpr.png" width="396" alt="CrossPoint: Table with five columns"></td>
 </tr>
-<tr><td colspan="2"><b>Pictures and links in a table.</b> Witch Reader keeps them in the grid. CrossPoint draws the heading row as a grid and stacks the cells of the rows with pictures. Two points go to CrossPoint: the bold headings the book asks for, and the light gray beams of the lighthouse, which Witch Reader loses when it turns the picture into black and white.</td></tr>
+<tr><td colspan="2"><b>Pictures and links in a table.</b> Witch Reader keeps them in the grid. CrossPoint draws the heading row as a grid and stacks the cells of the rows with pictures.</td></tr>
 <tr valign="top">
 <td><img src="images/comparison/07_marks.png" width="396" alt="Witch Reader: Pictures and links in a table"></td>
 <td><img src="images/comparison/07_marks_cpr.png" width="396" alt="CrossPoint: Pictures and links in a table"></td>
@@ -576,7 +578,9 @@ average book: in a novel without tables, pictures and mixed scripts the two look
 </tr>
 </table>
 
-Witch Reader: master `1aec68062` (2026-12-28, shortly before 2.60). CrossPoint: develop `82bb8a3cb` (2026-12-27).
+Witch Reader: the first two of these pages show master `505005af4`, the code of 2.60 (2026-12-29), the others master
+`1aec68062` (2026-12-28); 2.60 lays these out the same. CrossPoint: develop `82bb8a3cb` of 2026-12-27, taken on
+2026-12-28.
 
 - **Fonts.** The letter uses Special Elite and Homemade Apple, both free fonts. For Hebrew and Japanese, fonts from each
   project's own catalog were on the card. Witch Reader picks the one that fits the book by itself (Noto Sans Hebrew,

@@ -8,7 +8,6 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <ImageScale.h>
-#include <Memory.h>
 
 #include "../reader/ReaderUtils.h"
 #include "CrossPointSettings.h"
@@ -387,11 +386,7 @@ ConfirmationActivity::Question BmpViewerActivity::sleepScreenQuestion(const std:
 // new image is in, so a stray press lost the previous sleep image for good.
 // Ported from crosspoint-reader commit 6d649b66f (PR #3994, Uri Tauber).
 void BmpViewerActivity::confirmSetAsSleepScreen() {
-  auto confirmation = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, sleepScreenQuestion(filePath));
-  if (!confirmation) {
-    LOG_ERR("BMP", "OOM: sleep screen confirmation (%zu bytes)", sizeof(ConfirmationActivity));
-    return;
-  }
+  auto confirmation = std::make_unique<ConfirmationActivity>(renderer, mappedInput, sleepScreenQuestion(filePath));
   // The update that follows the answer draws the picture where the question was, and how it went.
   startActivityForResult(std::move(confirmation), [this](const ActivityResult& result) {
     if (!result.isCancelled) setAsSleepScreen();

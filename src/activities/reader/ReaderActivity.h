@@ -56,6 +56,8 @@ class ReaderActivity final : public Activity {
   void onGoToBmpViewer(const std::string& path);
 
   void onGoBack();
+  // This screen shows nothing of its own to stay on: it leaves when the heap has no room for `reader`.
+  void handOverTo(std::unique_ptr<Activity>&& reader);
 
  public:
   // A path this activity hands to the image viewer rather than to a reader.

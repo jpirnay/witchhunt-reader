@@ -244,6 +244,15 @@ bool parseHeapRefuse(const std::string_view arg, int& decodes, int& reloads) {
   return true;
 }
 
+bool parseHeapScreens(const std::string_view arg, int& screens, int& after) {
+  int numbers[2] = {0, 0};
+  if (!parseKeyedPair(arg, "SCREENS", numbers)) return false;
+  if (numbers[0] < 0 || numbers[0] > 255 || numbers[1] < 0 || numbers[1] > 255) return false;
+  screens = numbers[0];
+  after = numbers[1];
+  return true;
+}
+
 bool parseCardFault(std::string_view arg, bool& atNextStart, int& skip, int& fail) {
   constexpr std::string_view kBoot = "BOOT:";
   const bool boot = arg.substr(0, kBoot.size()) == kBoot;

@@ -131,6 +131,16 @@ bookmarks: `useWeather` and every `show*OnHome` default to 1 (`CrossPointSetting
 | S1 | `QrDisplayActivity::render`, `QrUtils::drawQrCode` | `px = max(1, maxDim/size)` | L: bounds height 103. A payload above about version 21 (over 101 modules) is forced to 1 px and exceeds the bounds: it overlaps the header and is clipped at the bottom, so it will not scan. P: bounds 200, fits up to version 40 at 1 px; dense codes at 1 px are probably unscannable (S3). | Local: refuse or truncate payload so `size <= maxDim` |
 | S3 | `screenMarginHorizontal` in `SettingsList.h` | `{SCREEN_MARGIN_MIN, SCREEN_MARGIN_MAX, SCREEN_MARGIN_STEP}` = `{5, 40, 5}` (`CrossPointSettings.h`) | At 40 the column is 160 px: 10 chars at 14 pt. | Murphy: cap at 20 |
 
+## A label keeps its narrow space after the value beside it got smaller
+
+Planned for: 2.61. In a list row whose value is too long, the SDK draws the value in the smaller font. The value then
+needs less room, but the label was measured before that and does not get the difference: it is cut or wrapped earlier
+than it has to be. Found by reading the code; every board with such a row, seen soonest on 240 px.
+
+- Where: `freeink-sdk/libs/ui/FreeInkUI/include/components/lists/list.h`, the block behind `props.fitFont != NO_FONT`:
+  `result.valueWidth` shrinks and `result.labelWidth` stays.
+- Next step: give the label what the value gave up, then decide its font. An SDK change with a test in its UI suite.
+
 ## A value on its own line although it would fit beside its label
 
 Planned for: 2.61. A settings row whose label fits only in the smaller font keeps its value on a line of its own, also

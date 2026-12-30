@@ -28,7 +28,7 @@
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <uri/UriBraces.h>
-#include <wolfssl/wolfcrypt/aes.h>
+#include <wolfssl/wolfcrypt/aes.h>  // GPL-2.0-or-later (LICENSES/README.md)
 #include <wolfssl/wolfcrypt/coding.h>
 #include <wolfssl/wolfcrypt/hash.h>
 
@@ -48,6 +48,7 @@
 #include "FolderListing.h"
 #include "FontInstaller.h"
 #include "GlobalBookmarkIndex.h"
+#include "HostedFonts.h"
 #include "HttpFileStreamer.h"
 #include "MultipartRoute.h"
 #include "OpdsServerStore.h"
@@ -75,8 +76,8 @@
 #include "html/WebSetupPageHtml.generated.h"
 #include "network/HttpDownloader.h"
 #include "util/ByteSize.h"
+#include "util/FontCatalogFile.h"
 #include "util/FontDownloadRules.h"
-#include "util/FontManifestReader.h"
 #include "util/OpdsLoginScope.h"
 #include "util/PanelProbeText.h"
 #include "util/PluginLocations.h"
@@ -2223,21 +2224,8 @@ void CrossPointWebServer::handleGetSettings() const {
 
   // Rows are visited one at a time (forEachSetting()), never held as a list: the whole list is
   // one 11.5 KB block, and this runs while Wi-Fi holds most of the heap.
-  forEachSetting([&](const SettingInfo& sBase) {
-    if (!sBase.key) return;  // Skip ACTION-only entries
-
-    // Enrich font-family entries with current SD card families.
-    SettingInfo sLocal;
-    const SettingInfo* sPtr = &sBase;
-    if (std::strcmp(sBase.key, "fontFamily") == 0) {
-      sLocal = sBase;
-      const uint8_t n = fontFamilyOptionCount();
-      sLocal.enumLabels.clear();
-      sLocal.enumLabels.reserve(n);
-      for (uint8_t i = 0; i < n; i++) sLocal.enumLabels.push_back(fontFamilyOptionLabel(i));
-      sPtr = &sLocal;
-    }
-    const SettingInfo& s = *sPtr;
+  forEachSetting([&](const SettingInfo& s) {
+    if (!s.key) return;  // Skip ACTION-only entries
 
     doc.clear();
     doc["key"] = s.key;
@@ -2257,9 +2245,9 @@ void CrossPointWebServer::handleGetSettings() const {
         if (int value; SettingsByKey::readNumber(s, value)) doc["value"] = value;
         JsonArray options = doc["options"].to<JsonArray>();
         // Through the shared accessors, not the vectors. A row may draw its options from
-        // enumValues, from enumLabels, or from a flash-resident literal callback that extends
-        // enumValues (the timezone row's 86 city names), and reading a vector directly renders
-        // an empty dropdown for any form it does not happen to know about.
+        // enumValues, from a flash-resident literal callback that extends them (the timezone row's
+        // 86 city names), or from callbacks alone (the font rows), and reading the vector directly
+        // renders an empty dropdown for any form it does not happen to know about.
         //
         // Flash pointer first: ArduinoJson stores a const char* by reference and copies a
         // std::string, so this keeps the document holding pointers rather than 1.7 KB of copied
@@ -2413,52 +2401,20 @@ void CrossPointWebServer::handlePostSettings() {
 // ---- Font Management API ----
 
 namespace {
-// Cap chosen so that FONTS_DIR + "/" + family + "__staging/" + filename stays
-// well under the 128-byte path buffers used below. snprintf truncation checks
-// are the actual guard; this just rejects obviously-bogus entries early.
-static constexpr size_t MAX_FONT_FILE_NAME_LEN = 60;
-
-bool isValidFontFileName(const char* name) {
-  const size_t len = strlen(name);
-  if (len == 0 || len > MAX_FONT_FILE_NAME_LEN) return false;
-  // Allow '/' for subdirectories of font families, but prevent absolute paths
-  if (name[0] == '/') return false;
-  if (strchr(name, '\\') != nullptr) return false;
-  if (strstr(name, "..") != nullptr) return false;
-  return true;
-}
-
-constexpr const char* MANIFEST_TMP = "/fonts_manifest_web.tmp";
-
-// The manifest, downloaded to MANIFEST_TMP over `session`. False, the file gone, with `outError` saying why.
-bool downloadFontManifest(HttpDownloader::Session& session, std::string& outError) {
-  auto result = HttpDownloader::downloadToFile(session, FONT_MANIFEST_URL, MANIFEST_TMP, nullptr, "", "",
-                                               HttpDownloader::TlsPolicy::Verified);
-  if (result != HttpDownloader::OK) {
-    outError = "Failed to fetch font manifest";
-    Storage.remove(MANIFEST_TMP);
-    return false;
-  }
-  return true;
-}
-
-// The reader both callers read MANIFEST_TMP with: streamed off the card a block at a time, never the whole document,
-// since this runs while Wi-Fi is up and a whole-document parse of the 24 KB manifest ran the X3 out of heap.
-FontManifestReader manifestReader() {
-  return FontManifestReader("WEB", FontInstaller::isValidFamilyName, isValidFontFileName, /*takesPacks=*/true);
-}
-
-// What a read of the manifest that did not return Ok answers.
-const char* manifestError(const FontManifestStatus status, const FontManifestReader& reader) {
-  switch (status) {
-    case FontManifestStatus::Ok:
+// What a font manifest that was not read to its end answers.
+const char* manifestError(const hosted_fonts::Result result) {
+  switch (result) {
+    case hosted_fonts::Result::Ok:
       return "";
-    case FontManifestStatus::Invalid:
+    case hosted_fonts::Result::NotDownloaded:
+      return "Failed to fetch font manifest";
+    case hosted_fonts::Result::CardError:
+      return "Failed to open downloaded manifest";
+    case hosted_fonts::Result::NotAManifest:
       return "Failed to parse font manifest";
-    case FontManifestStatus::UnsupportedVersion:
+    case hosted_fonts::Result::UnsupportedVersion:
       return "Unsupported manifest version";
-    case FontManifestStatus::OutOfMemory:
-      LOG_ERR("WEB", "Font manifest: %s", reader.failure());
+    case hosted_fonts::Result::LowMemory:
       return "Failed to read font manifest: out of memory";
   }
   return "Failed to read font manifest";
@@ -2472,62 +2428,32 @@ void answerFontError(WebServer* server, const char* why) {
   sendJson(server, 500, errDoc);
 }
 
-// The family `i` as the card holds it. On the card, listed or not: a family too large for the glyph store is
-// installed, and is not offered again. A hyphenation pack is on the card when the reader finds its file, in our folder
-// or CrossInk's.
-void markOnCard(const FontInstaller& installer, FontCatalog& families, const size_t i) {
-  families.setInstalled(i, installer.isOnCard(families, i));
-  families.setHasUpdate(i, families.installed(i) && FontInstaller::hasUpdate(families, i));
-}
-
-bool fetchRemoteFontManifest(HttpDownloader::Session& session, FontInstaller& installer, FontCatalog& outFamilies,
-                             std::string& outBaseUrl, std::string& outError) {
-  if (!downloadFontManifest(session, outError)) return false;
-
-  FsFile manifestFile;
-  if (!Storage.openFileForRead("WEB", MANIFEST_TMP, manifestFile)) {
-    outError = "Failed to open downloaded manifest";
-    Storage.remove(MANIFEST_TMP);
-    return false;
-  }
-  // The list is one block, which the install frees whole before its downloads -- see handleFontDownload().
-  FontManifestReader reader = manifestReader();
-  const FontManifestStatus status = reader.read(manifestFile, outFamilies, outBaseUrl);
-  manifestFile.close();
-  Storage.remove(MANIFEST_TMP);
-  if (status != FontManifestStatus::Ok) {
-    outError = manifestError(status, reader);
-    return false;
-  }
-  for (size_t i = 0; i < outFamilies.count(); i++) markOnCard(installer, outFamilies, i);
-  return true;
-}
-
-// The catalog for a request, as fetchRemoteFontManifest() reads it, its TLS session closed before the caller goes on
-// (the installs open their own). False once the error is answered.
-bool fetchCatalogOrAnswer(WebServer* server, FontInstaller& installer, FontCatalog& families, std::string& baseUrl) {
-  HttpDownloader::Session manifestSession;
-  std::string error;
-  if (fetchRemoteFontManifest(manifestSession, installer, families, baseUrl, error)) return true;
-  answerFontError(server, error.c_str());
+// The first family of the manifest that `takes` accepts for `name`, in `found`, empty when there is none. False once
+// the error is answered.
+bool findFamilyOrAnswer(WebServer* server, const char* name, bool (*takes)(const FontCatalog& one, const char* name),
+                        FontCatalog& found, std::string& baseUrl) {
+  struct Search {
+    const char* name;
+    bool (*takes)(const FontCatalog& one, const char* name);
+    FontCatalog& found;
+  } search{name, takes, found};
+  FontManifestReader::FamilyVisitor visitor;
+  visitor.ctx = &search;
+  visitor.family = [](void* ctx, FontCatalog& one) {
+    Search& search = *static_cast<Search*>(ctx);
+    if (search.found.empty() && search.takes(one, search.name)) search.found.swap(one);
+  };
+  const hosted_fonts::Result result = hosted_fonts::forEachFamily("WEB", visitor, baseUrl);
+  if (result == hosted_fonts::Result::Ok) return true;
+  answerFontError(server, manifestError(result));
   return false;
 }
 
-// Installs the family at `familyIndex` of `families`.
-bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& families, const size_t familyIndex,
-                         const std::string& baseUrl, FontInstaller& installer, std::string& outError) {
-  const char* familyName = families.name(familyIndex);
-  const size_t fileCount = families.fileCount(familyIndex);
-  if (!FontInstaller::isValidFamilyName(familyName)) {
-    outError = "Invalid family name";
-    return false;
-  }
-  for (size_t j = 0; j < fileCount; j++) {
-    if (!isValidFontFileName(families.fileName(familyIndex, j))) {
-      outError = std::string("Invalid file name: ") + families.fileName(familyIndex, j);
-      return false;
-    }
-  }
+// Installs the one family that `family` holds.
+bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& family, const std::string& baseUrl,
+                         FontInstaller& installer, std::string& outError) {
+  const char* familyName = family.name(0);
+  const size_t fileCount = family.fileCount(0);
 
   char stagingDir[128];
   const int n = snprintf(stagingDir, sizeof(stagingDir), "%s/%s__staging", SdCardFontRegistry::FONTS_DIR, familyName);
@@ -2539,11 +2465,11 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
   // Before the staging folder exists: a family the card cannot hold is refused here, with the numbers the device's
   // Font Manager shows (the total plus the margin, in MB).
   uint64_t freeBytes = 0;
-  if (!FontInstaller::hasRoomFor(families.totalSize(familyIndex), &freeBytes)) {
+  if (!FontInstaller::hasRoomFor(family.totalSize(0), &freeBytes)) {
     char needed[24];
     char available[24];
-    byte_size::formatTenths(needed, sizeof(needed),
-                            families.totalSize(familyIndex) + FontDownloadRules::kSpaceMarginBytes, byte_size::MB);
+    byte_size::formatTenths(needed, sizeof(needed), family.totalSize(0) + FontDownloadRules::kSpaceMarginBytes,
+                            byte_size::MB);
     byte_size::formatTenths(available, sizeof(available), freeBytes, byte_size::MB);
     char message[96];
     snprintf(message, sizeof(message), "Not enough space on the SD card: %s MB needed, %s MB free", needed, available);
@@ -2558,17 +2484,17 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
     return false;
   }
 
-  // The session is owned by the caller (handleFontInstall) so it can be
-  // reused across the manifest fetch and every family install in one batch.
+  // The session is owned by the caller (handleFontDownload) so it can be
+  // reused across every family install in one batch.
   for (size_t j = 0; j < fileCount; j++) {
     HalSystem::feedWatchdog();
     yield();
 
-    const char* fileName = families.fileName(familyIndex, j);
-    const char* localFilename = families.fileLocalName(familyIndex, j);
-    const uint32_t expectedSize = families.fileSize(familyIndex, j);
-    const bool hasCrc32 = families.fileHasCrc32(familyIndex, j);
-    const uint32_t expectedCrc32 = families.fileCrc32(familyIndex, j);
+    const char* fileName = family.fileName(0, j);
+    const char* localFilename = family.fileLocalName(0, j);
+    const uint32_t expectedSize = family.fileSize(0, j);
+    const bool hasCrc32 = family.fileHasCrc32(0, j);
+    const uint32_t expectedCrc32 = family.fileCrc32(0, j);
 
     char stagedPath[128];
     int sn = snprintf(stagedPath, sizeof(stagedPath), "%s/%s", stagingDir, localFilename);
@@ -2643,8 +2569,8 @@ bool installRemoteFamily(HttpDownloader::Session& session, const FontCatalog& fa
   // A pack's file goes to its folder, not into a family folder, as the Font Manager installs it: a hyphenation pack's
   // to /.crosspoint/hyphenation/, and on the X3 and X4 into the flash store there and then; a UI language pack's to
   // /.crosspoint/lang/, read when the session ends (ServerSession::end(), or the restart that ends it).
-  if (families.pack(familyIndex)) {
-    if (!FontInstaller::installStagedPack(families, familyIndex, stagingDir)) {
+  if (family.pack(0)) {
+    if (!FontInstaller::installStagedPack(family, 0, stagingDir)) {
       outError = "Failed to finalize the pack";
       return false;
     }
@@ -2724,23 +2650,6 @@ void CrossPointWebServer::handleFontManifest() {
   FontInstaller installer(sdFontSystem.registry());
   installer.refreshRegistry();
 
-  std::string error;
-  {
-    HttpDownloader::Session manifestSession;
-    if (!downloadFontManifest(manifestSession, error)) {
-      answerFontError(server.get(), error.c_str());
-      return;
-    }
-  }  // the TLS session closes before the list is read
-  LOG_WEB_MEM("font_manifest_fetched");
-
-  FsFile manifestFile;
-  if (!Storage.openFileForRead("WEB", MANIFEST_TMP, manifestFile)) {
-    Storage.remove(MANIFEST_TMP);
-    answerFontError(server.get(), "Failed to open downloaded manifest");
-    return;
-  }
-
   struct Stream {
     WebServer* server;
     const FontInstaller* installer;
@@ -2749,7 +2658,8 @@ void CrossPointWebServer::handleFontManifest() {
   } stream{server.get(), &installer, std::nullopt, JsonDocument()};
   FontManifestReader::FamilyVisitor visitor;
   visitor.ctx = &stream;
-  visitor.checked = [](void* ctx) {
+  visitor.checked = [](void* ctx, size_t) {
+    LOG_WEB_MEM("font_manifest_fetched");
     Stream& s = *static_cast<Stream*>(ctx);
     s.server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     s.server->send(200, "application/json", "");
@@ -2757,7 +2667,7 @@ void CrossPointWebServer::handleFontManifest() {
   };
   visitor.family = [](void* ctx, FontCatalog& one) {
     Stream& s = *static_cast<Stream*>(ctx);
-    markOnCard(*s.installer, one, 0);
+    s.installer->markOnCard(one, 0);
     JsonDocument& doc = s.doc;
     doc.clear();
     doc["name"] = one.name(0);
@@ -2777,19 +2687,15 @@ void CrossPointWebServer::handleFontManifest() {
     doc["fileCount"] = static_cast<unsigned>(one.fileCount(0));
     JsonText::write(doc, s.out->nextEntry());
   };
-  FontManifestReader reader = manifestReader();
   std::string baseUrl;
-  const FontManifestStatus status = reader.forEachFamily(manifestFile, visitor, baseUrl);
-  manifestFile.close();
-  Storage.remove(MANIFEST_TMP);
+  const hosted_fonts::Result result = hosted_fonts::forEachFamily("WEB", visitor, baseUrl);
   LOG_WEB_MEM("font_manifest_exit");
   if (!stream.out) {
-    answerFontError(server.get(), manifestError(status, reader));
+    answerFontError(server.get(), manifestError(result));
     return;
   }
-  if (status != FontManifestStatus::Ok) LOG_ERR("WEB", "Font list broke off: %s", reader.failure());
-  stream.out->finish(status == FontManifestStatus::Ok ? ",\"ok\":true}"
-                                                      : ",\"ok\":false,\"error\":\"The font list broke off\"}");
+  stream.out->finish(result == hosted_fonts::Result::Ok ? ",\"ok\":true}"
+                                                        : ",\"ok\":false,\"error\":\"The font list broke off\"}");
 }
 
 void CrossPointWebServer::handleFontDownload() {
@@ -2816,45 +2722,43 @@ void CrossPointWebServer::handleFontDownload() {
   FontInstaller installer(sdFontSystem.registry());
   installer.refreshRegistry();
 
-  // The manifest fetch uses its own session, closed before a separate install
-  // session is opened for the actual family downloads.
-  FontCatalog families;
+  // The manifest is read over a session of its own, closed before the one the files come over is opened, and a family
+  // at a time. The one asked for is kept; those of "Download all updates" wait on the card, however many they are.
+  FontCatalog family;
+  FontCatalogFile targets(hosted_fonts::kCatalogPath);
   std::string baseUrl;
-  if (!fetchCatalogOrAnswer(server.get(), installer, families, baseUrl)) return;
-  std::string error;
-
-  // The families to install, copied into a block of their own, so the whole
-  // list can be freed before the downloads: their TLS session needs a
-  // contiguous record buffer, and the list's block comes back in one piece.
-  FontCatalog targets;
-  bool copied = false;
   if (installAll) {
-    copied = targets.copyFrom(
-        families,
-        [](const void* ctx, const FontCatalog& from, const size_t i) {
-          return FontDownloadRules::webAllTakes(from, i, cjk_ui_pack::isFamily(from.name(i)),
-                                                *static_cast<const FontDownloadRules::WebList*>(ctx));
-        },
-        &list);
-  } else {
-    size_t found = families.count();
-    for (size_t i = 0; i < families.count(); i++) {
-      if (requestedFamily == families.name(i)) {
-        found = i;
-        break;
-      }
+    struct Selection {
+      const FontInstaller& installer;
+      FontDownloadRules::WebList list;
+      FontCatalogFile& targets;
+    } selection{installer, list, targets};
+    FontManifestReader::FamilyVisitor visitor;
+    visitor.ctx = &selection;
+    visitor.checked = [](void* ctx, const size_t largestBlock) {
+      static_cast<Selection*>(ctx)->targets.begin(largestBlock);
+    };
+    visitor.family = [](void* ctx, FontCatalog& one) {
+      const Selection& s = *static_cast<Selection*>(ctx);
+      s.installer.markOnCard(one, 0);
+      if (FontDownloadRules::webAllTakes(one, 0, cjk_ui_pack::isFamily(one.name(0)), s.list)) s.targets.add(one);
+    };
+    const hosted_fonts::Result result = hosted_fonts::forEachFamily("WEB", visitor, baseUrl);
+    if (result != hosted_fonts::Result::Ok) {
+      answerFontError(server.get(), manifestError(result));
+      return;
     }
-    if (found == families.count()) {
+    if (!targets.finish()) {
+      answerFontError(server.get(), "Could not write to the SD card");
+      return;
+    }
+  } else {
+    const auto named = [](const FontCatalog& one, const char* name) { return strcmp(one.name(0), name) == 0; };
+    if (!findFamilyOrAnswer(server.get(), requestedFamily.c_str(), named, family, baseUrl)) return;
+    if (family.empty()) {
       server->send(404, "application/json", "{\"ok\":false,\"error\":\"Family not found in manifest\"}");
       return;
     }
-    copied = targets.copyFamilyFrom(families, found);
-  }
-  families.clear();
-  if (!copied) {
-    LOG_ERR("WEB", "OOM: copy of the fonts to install");
-    server->send(500, "application/json", "{\"ok\":false,\"error\":\"Out of memory\"}");
-    return;
   }
 
   // One install session covers every family in this batch. TLS handshake
@@ -2862,35 +2766,45 @@ void CrossPointWebServer::handleFontDownload() {
   // (within and across families) reuse the open keep-alive connection.
   HttpDownloader::Session installSession;
 
-  size_t installedCount = 0;
-  for (size_t i = 0; i < targets.count(); i++) {
+  const size_t wanted = installAll ? targets.count() : 1;
+  // The family to install, or already installed, as number `i`; the one asked for alone is in `family` as it is.
+  const auto readTarget = [&](const size_t i) {
+    return installAll ? targets.read(i, family) : FontCatalogFile::ReadStatus::Ok;
+  };
+  for (size_t i = 0; i < wanted; i++) {
     HalSystem::feedWatchdog();
     yield();
 
-    LOG_DBG("WEB", "Installing font family: %s", targets.name(i));
-
-    const bool installed = installRemoteFamily(installSession, targets, i, baseUrl, installer, error);
-    SerialTestApi::noteFontInstalled(targets.name(i), installed);
+    std::string error;
+    bool installed = false;
+    const FontCatalogFile::ReadStatus read = readTarget(i);
+    if (read == FontCatalogFile::ReadStatus::Ok) {
+      LOG_DBG("WEB", "Installing font family: %s", family.name(0));
+      installed = installRemoteFamily(installSession, family, baseUrl, installer, error);
+      SerialTestApi::noteFontInstalled(family.name(0), installed);
+    } else {
+      error = read == FontCatalogFile::ReadStatus::LowMemory ? "Out of memory" : "Could not read from the SD card";
+    }
     if (!installed) {
       JsonDocument errDoc;
       errDoc["ok"] = false;
       errDoc["error"] = error;
-      errDoc["family"] = targets.name(i);
-      errDoc["installedCount"] = static_cast<unsigned>(installedCount);
+      errDoc["family"] = family.name(0);
+      errDoc["installedCount"] = static_cast<unsigned>(i);
       sendJson(server.get(), 500, errDoc);
       return;
     }
-    installedCount++;
   }
 
   installer.refreshRegistry();
   JsonDocument res;
   res["ok"] = true;
-  res["installedCount"] = static_cast<unsigned>(installedCount);
+  res["installedCount"] = static_cast<unsigned>(wanted);
   // The outline families installed that the reader does not list (too large for the glyph store).
   JsonArray notListed = res["notListed"].to<JsonArray>();
-  for (size_t i = 0; i < targets.count(); i++) {
-    if (installer.installedButNotListed(targets, i)) notListed.add(targets.name(i));
+  for (size_t i = 0; i < wanted; i++) {
+    if (readTarget(i) != FontCatalogFile::ReadStatus::Ok) continue;
+    if (installer.installedButNotListed(family, 0)) notListed.add(family.name(0));
   }
   sendJson(server.get(), 200, res);
 }
@@ -2936,7 +2850,7 @@ void CrossPointWebServer::handleFontUploadData() {
         break;
       }
       // No '/' either: the name is one file in the family's folder.
-      if (filename.indexOf('/') >= 0 || !isValidFontFileName(filename.c_str())) {
+      if (filename.indexOf('/') >= 0 || !FontInstaller::isValidFontFileName(filename.c_str())) {
         LOG_ERR("WEB", "Invalid font filename: %s", filename.c_str());
         fontUpload.error = "Invalid file name: at most 60 characters, no / or ..";
         break;
@@ -3169,21 +3083,22 @@ void CrossPointWebServer::handleFontDelete() {
 // files are known from the catalog alone, so the manifest is fetched as for a download.
 void CrossPointWebServer::deletePack(const char* name) {
   if (rejectIfLowMemory(server.get())) return;
-  FontInstaller installer(sdFontSystem.registry());
-  FontCatalog families;
+  const auto packNamed = [](const FontCatalog& one, const char* name) {
+    return one.pack(0) && strcmp(one.name(0), name) == 0;
+  };
+  FontCatalog pack;
   std::string baseUrl;
-  if (!fetchCatalogOrAnswer(server.get(), installer, families, baseUrl)) return;
-  for (size_t i = 0; i < families.count(); i++) {
-    if (strcmp(name, families.name(i)) != 0 || !families.pack(i)) continue;
-    if (FontInstaller::deletePack(families, i) != FontInstaller::Error::OK) {
-      server->send(500, "application/json", "{\"ok\":false,\"error\":\"Delete failed\"}");
-      return;
-    }
-    LOG_DBG("WEB", "Deleted pack: %s", name);
-    server->send(200, "application/json", "{\"ok\":true}");
+  if (!findFamilyOrAnswer(server.get(), name, packNamed, pack, baseUrl)) return;
+  if (pack.empty()) {
+    server->send(404, "application/json", "{\"ok\":false,\"error\":\"Pack not found in manifest\"}");
     return;
   }
-  server->send(404, "application/json", "{\"ok\":false,\"error\":\"Pack not found in manifest\"}");
+  if (FontInstaller::deletePack(pack, 0) != FontInstaller::Error::OK) {
+    server->send(500, "application/json", "{\"ok\":false,\"error\":\"Delete failed\"}");
+    return;
+  }
+  LOG_DBG("WEB", "Deleted pack: %s", name);
+  server->send(200, "application/json", "{\"ok\":true}");
 }
 
 // ---- Wi-Fi Credentials API ----

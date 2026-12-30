@@ -3,8 +3,8 @@
 // WitchReader SecureNet — TLS 1.3 secure client.
 //
 // Vendored/adapted from Free-Ink/freeink-sdk (MIT), libs/network/SecureNet,
-// and crosspoint-reader PR #2475. wolfSSL is GPLv2/commercial — used here under
-// GPL compatibility with this firmware.
+// and crosspoint-reader PR #2475. This file is MIT; wolfSSL is GPL-2.0-or-later, so a
+// firmware linked with it is passed on under the GPL-3.0 (LICENSES/README.md).
 //
 // WHY: the precompiled mbedTLS shipped in the pioarduino ESP-IDF package has
 // TLS 1.3 compiled out as empty stubs, so esp_http_client / WiFiClientSecure

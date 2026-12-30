@@ -78,11 +78,9 @@ class CellStyles {
     bool wordsHidden = false;                            // only its words
   };
   virtual ~CellStyles() = default;
-  // Every element below the <table> comes to one of the two as it opens, but for those in a hidden one; `level`: how
-  // far below, 1 for one right in it.
+  // Every element below the <table> comes here as it opens, but for those in a hidden one; `level`: how far below, 1
+  // for one right in it.
   virtual Style styleOf(const char* name, const char** atts, int level) = 0;
-  // A row or a cell, whose own weight is not drawn: no lookup, but rules for what stands in it may name it.
-  virtual void goesInto(const char* name, const char** atts, int level) = 0;
 };
 
 // Reads a table's XHTML from its start tag and measures its cells, in the body font: the size and the face the layout
@@ -114,8 +112,6 @@ class TableColumnReader {
 
   // Whether an element holds bold text by a weight the CSS gives it, which the reader does not see without `styles`.
   static bool isBoldByCssOnly(const char* name, CssFontWeight weight);
-  // Whether the CSS is asked for its style: not for a row or a cell (CellStyles).
-  static bool looksUp(const char* name);
 
   // `styled`: with `styles`.
   static size_t stateBytes(const bool styled = false) { return parserBytes(styled) + sizeof(Kept); }
