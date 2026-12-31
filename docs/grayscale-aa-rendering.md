@@ -28,10 +28,11 @@ firmware writes two encodings (see `GfxRenderer::setAbsoluteGrayPlanes()` for th
 Each driver translates these into its controller's own selector pattern (the SSD1677 complements
 absolute planes for its factory LUT; UC8179 combines them with its snapshot of the base).
 
-The T5S3 is different. Its controller is LovyanGFX's `Panel_EPD`, which keeps a 4-bpp buffer of its
-own. `LgfxEpdDriver` copies the planes into host-side buffers and darkens the matching pixels of its
-8-bit canvas, and in normal reading the planes are captured during the B/W render and go out with the
-page as one waveform (see "Which path the reader takes").
+The T5S3 is different. Its panel has no controller: the ESP32-S3 drives it itself, through SQUID.
+`SquidDriver` copies the planes into buffers of its own and writes page and greys into one 4-bpp
+frame, and in normal reading the planes are captured during the B/W render and go out with the
+page as one waveform (see "Which path the reader takes"). The comparison build `lilygo_t5s3_lgfx`
+does the same through LovyanGFX's `Panel_EPD`.
 
 Each plane is one framebuffer: 48,000 B on the X4 and X4 Pro (800×480 ÷ 8), 52,272 B on the X3
 (792×528 ÷ 8). For a B/W page turn the same two planes hold "new frame" and "previous frame", so after

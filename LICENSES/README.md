@@ -13,6 +13,9 @@ version 3** ([`GPL-3.0.txt`](GPL-3.0.txt)). It contains libraries that ask for i
 | arduinoWebSockets 2.7.3 | LGPL-2.1-or-later | [`LGPL-2.1.txt`](LGPL-2.1.txt) |
 | ESP-IDF, NimBLE-Arduino | Apache-2.0 | [`Apache-2.0.txt`](Apache-2.0.txt) |
 
+In releases after 2.60 the firmware of the LilyGo T5S3 Pro also contains epdiy's waveform tables, under the LGPL-3.0
+([`LGPL-3.0.txt`](LGPL-3.0.txt)). Its display driver SQUID, itself under the MIT License, sends them to the panel.
+
 Version 3 and not 2, because the Apache License 2.0 is compatible only with version 3. The MIT, BSD and zlib licensed
 parts, with their authors, are in `CREDITS.md`. A part that only some boards contain says so there.
 
