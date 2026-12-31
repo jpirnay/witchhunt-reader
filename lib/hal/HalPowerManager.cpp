@@ -826,6 +826,21 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
   return _batteryCachedPercent / 10;
 }
 
+HalPowerManager::BatteryReading HalPowerManager::readBattery() const {
+  BatteryReading reading;
+  BatteryMonitor::Status status;
+  {
+    const HalI2cBus::Lock i2cLock;
+    status = batteryMonitor().readStatus();
+  }
+  reading.percentKnown = status.percentageKnown;
+  reading.percent = status.percentageKnown ? status.percentage : 0;
+  reading.millivolts = status.millivoltsKnown ? status.millivolts : 0;
+  reading.charging = isExternalPowerPresent() || (status.chargingKnown && status.charging) ||
+                     (status.externalPowerKnown && status.externalPower);
+  return reading;
+}
+
 bool HalPowerManager::readGaugeCapacity(GaugeCapacity& out) const {
   if (!_batteryUseI2C) return false;
   // Through the SDK, which reads on the profile's own controller: X3GPIO's helper always uses Wire, and a gauge

@@ -33,6 +33,7 @@ the commands do, how to use them, and how to add one.
   - [Bluetooth LE radio: `BLE`](#bluetooth-le-radio-ble)
   - [A standing lend: `LEND`](#a-standing-lend-lend)
   - [Card errors: `CARDFAULT`](#card-errors-cardfault)
+  - [Low battery: `BATTSIM`](#low-battery-battsim)
   - [Heap ballast: `HEAP`](#heap-ballast-heap)
   - [TrueType fonts: `TTF`](#truetype-fonts-ttf)
   - [Files on the card: `FS`](#files-on-the-card-fs)
@@ -1017,6 +1018,27 @@ python3 tools/devctl.py cmd:ACT:HOME idle:30000 cmd:CARDFAULT:12,1 cmd:ACT:READE
   cmd:CARDFAULT cmd:CARDFAULT:OFF
 ```
 
+### Low battery: `BATTSIM`
+
+```
+CMD:BATTSIM
+CMD:BATTSIM:<percent>[,<millivolts>]
+CMD:BATTSIM:OFF
+```
+
+Plays a battery for the low battery watch (`src/LowBattery.h`) in place of the board's own, which charges for as long as
+the cable of this port is in. It stays until `OFF` or a restart, and is looked at every 2 s instead of every 30 s, so the
+first message comes about 4 s after the command and the sleep about 8 s after it. The battery symbol goes on showing the
+real one. **A percentage of 2 or less together with 3500 mV or less, or any with 3400 mV or less, puts the device to
+sleep**, which ends the USB link until a key wakes it. Without a voltage it only warns.
+
+Each form answers with what is played and what the board reads:
+
+`BATTSIM:played=<percent>,<millivolts>|none board_percent=<n> board_mv=<n> board_charging=<0|1>`
+
+`board_percent` is -1 when the board could not read it, a voltage 0 when it does not know it. Error:
+`BATTSIM_ERROR:...` with the forms. Development builds only.
+
 ### Heap ballast: `HEAP`
 
 ```
@@ -1491,7 +1513,7 @@ The code is in four sources that share `src/SerialTestApiInternal.h`:
 | `src/SerialTestApi.cpp` | `STATE`, `IDLE`, `EVENTS`, `SCREENSHOT`, `VERSION`, `HELP`; the reply helpers, the command table, `service()` |
 | `src/SerialTestApiDevice.cpp` | `BTN`, `ACT`, `TOUCH`, `SWIPE`, `KEY`, `TAP`, `LIGHT`, `SLEEP`, `REBOOT`, `GET`, `SET`, `LOG`, `BOOTLOG`, `WEB` |
 | `src/SerialTestApiFiles.cpp` | `PAGE`, `FS` |
-| `src/SerialTestApiLab.cpp` | `LSLEEP`, `HEAP`, `TTF`, `LAB`, `IMU`, `BLE`, `CPU`, `LEND`, `CARDFAULT` |
+| `src/SerialTestApiLab.cpp` | `LSLEEP`, `HEAP`, `TTF`, `LAB`, `IMU`, `BLE`, `CPU`, `LEND`, `CARDFAULT`, `BATTSIM` |
 
 The argument grammar is in `src/util/SerialCommandGrammar.*` so it can be tested on the host
 (`test/serial_command_grammar`).

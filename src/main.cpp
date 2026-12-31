@@ -68,6 +68,7 @@
 #include "GlobalBookmarkIndex.h"
 #include "HyphenationPacks.h"
 #include "KOReaderCredentialStore.h"
+#include "LowBattery.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "PanelRest.h"
@@ -1169,6 +1170,59 @@ static void tellOfDamagedBookmarks() {
   ToggleNotice::showMessage(tr(STR_BOOKMARKS_DAMAGED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
 }
 
+// The battery running down (LowBattery.h), looked at while the reader is in use. True when it is empty and the device
+// must go to sleep: again at each look while a screen holds the sleep off (a chapter being laid out, a file transfer),
+// whose work cut short would lose more than the wait does.
+static bool batteryIsEmpty() {
+  static LowBattery watch;
+  static unsigned long lookedAt = 0;
+  uint32_t every = LowBattery::kEveryMs;
+  LowBattery::Reading reading;
+#if SERIAL_TEST_API
+  const bool simulated = SerialTestApi::simulatedBattery(reading);
+  if (simulated) every = SerialTestApi::kSimulatedBatteryEveryMs;
+#else
+  constexpr bool simulated = false;
+#endif
+  if (millis() - lookedAt < every) return false;
+  lookedAt = millis();
+  if (!simulated) {
+    const HalPowerManager::BatteryReading battery = powerManager.readBattery();
+    reading = {battery.percentKnown, battery.percent, battery.millivolts, battery.charging};
+  }
+  const LowBattery::Step step = watch.step(reading);
+  if (step == LowBattery::Step::None) return false;
+  LOG_INF("BATT", "battery at %u %%, %u mV: %s", reading.percent, reading.millivolts, LowBattery::stepName(step));
+  switch (step) {
+    case LowBattery::Step::None:
+      return false;
+    case LowBattery::Step::WarnLow:
+    case LowBattery::Step::WarnCritical: {
+      char text[96];
+      snprintf(text, sizeof(text),
+               step == LowBattery::Step::WarnLow ? tr(STR_BATTERY_LOW) : tr(STR_BATTERY_NEARLY_EMPTY), reading.percent);
+      ToggleNotice::showMessage(text, ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/false);
+      return false;
+    }
+    case LowBattery::Step::Sleep:
+      return !activityManager.preventAutoSleep();
+  }
+  return false;
+}
+
+constexpr unsigned long BATTERY_EMPTY_READ_MS = 2500;
+
+// Why the device goes to sleep by itself, for whoever is reading at that moment. Where the sleep screen keeps the page
+// (Quick Resume, Overlay) the box stays with it, and says why the reader is off.
+static void sayBatteryEmpty() {
+  {
+    RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
+    activityManager.ensureWriteBufferShowsPanel("Battery empty");
+    GUI.drawPopup(renderer, tr(STR_BATTERY_EMPTY), /*overlayDisplayedFrame=*/false);
+  }
+  delay(BATTERY_EMPTY_READ_MS);
+}
+
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
 // framebuffers, so Wi-Fi and TLS have the heap. No screen yet: no toasts, and the sleep screen painted before the
 // restart stays up. Then on into the sleep, which draws that screen again only when a download replaced a file (a new
@@ -1223,14 +1277,17 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // restart, and APP_STATE holds what it was.
   const bool fromReader =
       sleepEventsPass == SleepEventsPass::Send ? activityManager.isReaderActivity() : APP_STATE.lastSleepFromReader;
-  BootDiag::beginSleep(fromTimeout ? BootDiag::SleepTrigger::Timeout : trigger, keepClockAliveForSleep(), fromReader);
+  // On an empty battery the software clock is let go of: keeping it holds the X4's supply on through the sleep.
+  const bool batteryEmpty = trigger == BootDiag::SleepTrigger::LowBattery;
+  const bool keepLpAlive = keepClockAliveForSleep() && !batteryEmpty;
+  BootDiag::beginSleep(fromTimeout && !batteryEmpty ? BootDiag::SleepTrigger::Timeout : trigger, keepLpAlive,
+                       fromReader);
   // Stop the background sampler before tearing down the display/power rails so no
   // ADC read races with that teardown. From here sleep prep reads the power pin
   // directly (HalGPIO::startDeepSleep / waitForStablePowerRelease).
   gpio.stopInputSampler();
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = fromReader;
-  const bool keepLpAlive = keepClockAliveForSleep();
   HalClock::saveBeforeSleep();
   // If sleeping from a running reader the book loaded successfully, so the boot-loop
   // guard count is no longer needed. Reset here, before the state is saved below; the
@@ -1278,6 +1335,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   constexpr unsigned long AUTO_SYNC_PRESLEEP_DRAIN_MS = 3000;
   keepRadioUp = !KOReaderSyncWorker::drain(AUTO_SYNC_PRESLEEP_DRAIN_MS);
   // The reader pushes its position as it closes, and the push runs on behind the sleep screen (SleepActivity).
+  if (batteryEmpty) KOReaderAutoSync::withholdSleepPush();
   const bool pushesPosition = KOReaderAutoSync::sleepPushEnabled() && activityManager.isReaderActivity();
   keepRadioUp = keepRadioUp || pushesPosition;
 #endif
@@ -1298,6 +1356,8 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
 #else
   if (sleepEventsPass == SleepEventsPass::Send) sendEventsFromCleanBoot = deliverSleepPluginEvents(isQuickResumeSleep);
 #endif
+  // After the page for the wake was saved, so the wake does not paint the message.
+  if (batteryEmpty) sayBatteryEmpty();
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.
   // Wake from deep sleep is effectively a chip reset, so no state needs to survive.
   // cppcheck-suppress knownConditionTrueFalse ; compile-time false without CROSSPOINT_KOREADER_AUTOSYNC
@@ -2889,6 +2949,10 @@ void loop() {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
     enterDeepSleep(/*fromTimeout=*/true);
     // This should never be hit as `enterDeepSleep` calls esp_deep_sleep_start
+    return;
+  }
+  if (batteryIsEmpty()) {
+    enterDeepSleep(/*fromTimeout=*/true, BootDiag::SleepTrigger::LowBattery);
     return;
   }
 

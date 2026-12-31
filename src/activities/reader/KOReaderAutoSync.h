@@ -83,6 +83,9 @@ class KOReaderAutoSync {
 
   static bool pullEnabled();
   static bool sleepPushEnabled();
+  // The sleep under way sends nothing: on an empty battery the radio's peaks could take the supply down. The position
+  // stays pending, as after a push that failed.
+  static void withholdSleepPush();
   static bool intervalPushEnabled();
 
   static uint64_t pushSilentAsync(const std::string& epubPath, const KOReaderPosition& localKoPos, int spine, int page,

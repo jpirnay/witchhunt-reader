@@ -392,6 +392,24 @@ TEST(SerialCommandGrammar, CardFaultsRefuseWhatWouldNotBeMeant) {
   }
 }
 
+TEST(SerialCommandGrammar, ABatteryToPlay) {
+  int percent = -1;
+  int millivolts = -1;
+  ASSERT_TRUE(SerialCommandGrammar::parseBatterySim("14", percent, millivolts));
+  EXPECT_EQ(14, percent);
+  EXPECT_EQ(0, millivolts);
+  ASSERT_TRUE(SerialCommandGrammar::parseBatterySim("1,3390", percent, millivolts));
+  EXPECT_EQ(1, percent);
+  EXPECT_EQ(3390, millivolts);
+  for (const char* const arg : {"", "-1", "101", "5,", ",3400", "5,-1", "5,5001", "5,3400,1", "OFF", "5 %"}) {
+    percent = 7;
+    millivolts = 7;
+    EXPECT_FALSE(SerialCommandGrammar::parseBatterySim(arg, percent, millivolts)) << arg;
+    EXPECT_EQ(7, percent) << arg;
+    EXPECT_EQ(7, millivolts) << arg;
+  }
+}
+
 TEST(SerialCommandGrammar, LogLevelsByTagOrName) {
   uint8_t level = 9;
   ASSERT_TRUE(SerialCommandGrammar::parseLogLevel("ERR", level));

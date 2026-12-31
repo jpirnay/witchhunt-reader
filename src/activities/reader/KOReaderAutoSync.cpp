@@ -197,7 +197,14 @@ bool KOReaderAutoSync::heapAllowsBackgroundSession(const char* what) {
 
 bool KOReaderAutoSync::pullEnabled() { return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getSyncOnWake(); }
 
-bool KOReaderAutoSync::sleepPushEnabled() { return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getSyncOnSleep(); }
+// Loop task only: set as the sleep begins, which ends in a reset.
+static bool sleepPushWithheld = false;
+
+bool KOReaderAutoSync::sleepPushEnabled() {
+  return !sleepPushWithheld && KOREADER_STORE.hasCredentials() && KOREADER_STORE.getSyncOnSleep();
+}
+
+void KOReaderAutoSync::withholdSleepPush() { sleepPushWithheld = true; }
 
 bool KOReaderAutoSync::intervalPushEnabled() {
   return KOREADER_STORE.hasCredentials() && KOREADER_STORE.getPushIntervalPages() > 0;

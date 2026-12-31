@@ -239,6 +239,17 @@ class HalPowerManager {
   // Get battery percentage (range 0-100)
   uint16_t getBatteryPercentage() const;
 
+  // The battery as the board reads it now, for the low battery watch: with what it could not read said so, where
+  // getBatteryPercentage() answers with the last value it had. A few I2C transfers on a board with a gauge, so not on
+  // every pass of the loop. Loop task.
+  struct BatteryReading {
+    bool percentKnown = false;
+    uint16_t percent = 0;
+    uint16_t millivolts = 0;  // 0: not known
+    bool charging = false;    // or power comes in without charging it
+  };
+  BatteryReading readBattery() const;
+
   // Power is coming in: what the charging bolt and "Charging" show. A USB host link or cable always counts, as the
   // loop last sampled it (HalGPIO::isUsbConnectedCached()): the status bar asks on every draw, from the render task,
   // and on the X3 a fresh isUsbConnected() is a fuel-gauge I2C read. The sample is the same verdict whose change
