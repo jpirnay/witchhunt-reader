@@ -1,0 +1,51 @@
+# Functions gen_sections_ld.py puts in IRAM on top of ESP-IDF's own choice, as a linker fragment it hands to ldgen
+# beside the IDF's. From ESP-IDF 6 on, FreeRTOS is in flash but for what interrupts and the scheduler call; these are
+# the functions this firmware calls on every SD access (HalSpiBus::Lock), render (RenderLock, the render task's
+# notifications) and loop turn. X3 bench of the first budget (all of them in flash, ESP-IDF 5.5): every chapter build
+# 2.4-4% slower.
+
+[mapping:freertos_kept_in_iram]
+archive: libfreertos.a
+entries:
+    # queue.c: send, receive, peek, semaphore take, recursive mutex give/take, and their helpers.
+    queue:xQueueGenericSend (noflash_text)
+    queue:xQueueSemaphoreTake (noflash_text)
+    queue:xQueueReceive (noflash_text)
+    queue:xQueuePeek (noflash_text)
+    queue:prvUnlockQueue (noflash_text)
+    queue:prvIsQueueEmpty (noflash_text)
+    queue:xQueueGiveMutexRecursive (noflash_text)
+    queue:xQueueTakeMutexRecursive (noflash_text)
+    queue:uxQueueMessagesWaiting (noflash_text)
+    queue:uxQueueSpacesAvailable (noflash_text)
+
+    # tasks.c: what blocking and mutex priority inheritance call on those paths.
+    tasks:vTaskPlaceOnEventList (noflash_text)
+    tasks:prvAddCurrentTaskToDelayedList (noflash_text)
+    tasks:xTaskCheckForTimeOut (noflash_text)
+    tasks:vTaskInternalSetTimeOutState (noflash_text)
+    tasks:vTaskMissedYield (noflash_text)
+    tasks:xTaskPriorityInherit (noflash_text)
+    tasks:xTaskPriorityDisinherit (noflash_text)
+    tasks:pvTaskIncrementMutexHeldCount (noflash_text)
+    tasks:xTaskGetCurrentTaskHandle (noflash_text)
+    tasks:uxTaskGetNumberOfTasks (noflash_text)
+    list:vListInsert (noflash_text)
+
+    # tasks.c: notifications.
+    tasks:xTaskGenericNotify (noflash_text)
+    tasks:ulTaskGenericNotifyTake (noflash_text)
+    tasks:ulTaskGenericNotifyValueClear (noflash_text)
+
+    # port.c: the yield the blocking calls above end in, and the clock the context switch then reads.
+    port:vPortYield (noflash_text)
+    port:xPortGetRunTimeCounterValue (noflash_text)
+
+    # tasks.c: scheduler suspend and resume, delay.
+    tasks:vTaskSuspendAll (noflash_text)
+    tasks:xTaskResumeAll (noflash_text)
+    tasks:vTaskDelay (noflash_text)
+
+    # linker_common.lf: newlib's reentrancy hook and the current-task lookup.
+    tasks:__getreent (noflash_text)
+    tasks:xTaskGetCurrentTaskHandleForCore (noflash_text)

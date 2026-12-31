@@ -5,9 +5,10 @@ ld/esp32c3-iram-budget/sections.ld instead of the Arduino core's own sections.ld
 
 That script is generated, never edited: tools/iram-budget/gen_sections_ld.py runs ESP-IDF's ldgen at the commit the
 core's libraries were built from, against those libraries, with the linker-only Kconfig options of
-tools/iram-budget/options.txt flipped (FreeRTOS and ring buffer functions that need not run with the flash cache
-disabled, and the unused RMT interrupt handlers, placed in flash instead of IRAM). On the C3 IRAM is carved from the
-same SRAM as the heap, so every byte that leaves .iram0.text is a byte of heap at boot.
+tools/iram-budget/options.txt flipped (the unused RMT interrupt handlers in flash instead of IRAM) and with
+tools/iram-budget/keep_in_iram.lf, which keeps in IRAM the FreeRTOS calls of the hot paths: ESP-IDF 6 puts all of
+FreeRTOS and the ring buffers that need not run with the flash cache disabled in flash. On the C3 IRAM is carved from
+the same SRAM as the heap, so every byte that leaves .iram0.text is a byte of heap at boot.
 
 The generated script is only valid for the libraries it was generated against. Its header records the sha256 of the
 platform's sections.ld it was derived from (its "Generated from:" line, a build path, and its empty lines left out:

@@ -12,14 +12,13 @@ may be flipped (options.txt says which, and why each is linker-only).
 
 The C3 envs rebuild the core from [firmware_tuned]'s custom_sdkconfig. After a change there, build a C3 env once: it
 rebuilds the core into framework-arduinoespressif32-libs/esp32c3 and stops at scripts/iram_budget.py, whose check
-then fails. Run the two commands above (--libs if PLATFORMIO_CORE_DIR is not ~/.platformio) and build again.
+then fails. Run the two commands above (--packages if PLATFORMIO_CORE_DIR is not ~/.platformio) and build again.
 
 --check regenerates with no option changed and requires the platform's own sections.ld, line for line: the proof that
 the inputs (IDF commit, fragment selection, libraries, template preprocessing) are the ones the libraries were built
 with. The output records the sha256 of that platform file, its build-path line and empty lines left out (source_text);
 scripts/iram_budget.py refuses to link when it differs.
-kconfiglib is not needed: fragment conditions are evaluated against the sdkconfig file itself (an undefined symbol is
-n, as kconfiglib evaluates it with warnings off).
+kconfiglib is not needed: fragment conditions are evaluated against the sdkconfig file itself (Expr.value).
 """
 
 import argparse
@@ -105,7 +104,9 @@ class Expr:
             return token
         if re.match(r"^-?[0-9]+$|^0x[0-9a-fA-F]+$", token):
             return token
-        return self.values.get(token, "n")
+        # Absent from the sdkconfig: a hidden option is n. A chip capability is always written where the chip has it, so
+        # an absent one is a symbol Kconfig does not know, which compares as its own name: `SOC_X = n` is false.
+        return self.values.get(token, token if token.startswith("SOC_") else "n")
 
     def parse_cmp(self):
         if self.peek() == "(":
@@ -129,9 +130,10 @@ class Expr:
         return 2 if left == "y" else 0
 
 
-NOT_FOR_C3 = {  # IDF v5.5.5: chosen by the components' CMakeLists for other targets or options
-    "bt/controller/linker_esp32c2.lf", "bt/controller/linker_esp_ble_controller.lf", "freertos/linker_smp.lf",
-    "newlib/src/picolibc/libc.lf",
+NOT_FOR_C3 = {  # IDF v6.1.1: chosen by the components' CMakeLists for other targets or options
+    "bt/controller/linker_esp32c2.lf", "bt/controller/linker_esp_ble_controller.lf",
+    "bt/controller/linker_esp_btdm_controller.lf", "bt/esp_ble_audio/linker.lf", "esp_libc/src/picolibc/libc.lf",
+    "esp_phy/linker_esp32hxx.lf", "freertos/linker_smp.lf",
 }
 
 
@@ -167,17 +169,16 @@ def main():
     ap = argparse.ArgumentParser()
     here = os.path.dirname(os.path.abspath(__file__))
     repo = os.path.dirname(os.path.dirname(here))
-    packages = os.path.expanduser("~/.platformio/packages")
     ap.add_argument("--idf", required=True, help="fetch_idf.sh's checkout")
-    ap.add_argument("--libs", default=os.path.join(packages, "framework-arduinoespressif32-libs", "esp32c3"))
-    ap.add_argument("--toolchain", default=os.path.join(packages, "toolchain-riscv32-esp", "bin"))
+    ap.add_argument("--packages", default=os.path.expanduser("~/.platformio/packages"))
     ap.add_argument("--options", default=os.path.join(here, "options.txt"))
     ap.add_argument("--out", default=os.path.join(repo, "ld", "esp32c3-iram-budget", "sections.ld"))
-    ap.add_argument("--keep", default=os.path.join(here, "keep_in_iram.txt"),
-                    help="fragment entries to drop, so the functions keep the archive's IRAM placement")
+    ap.add_argument("--keep", default=os.path.join(here, "keep_in_iram.lf"),
+                    help="a linker fragment of our own: functions placed in IRAM that ESP-IDF's leave in flash")
     ap.add_argument("--check", action="store_true", help="no option changed: must reproduce the platform's file")
     args = ap.parse_args()
-    args.idf = os.path.abspath(args.idf)  # one spelling of the fragment paths that are compared below
+    args.libs = os.path.join(args.packages, "framework-arduinoespressif32-libs", "esp32c3")
+    args.toolchain = os.path.join(args.packages, "toolchain-riscv32-esp", "bin")
 
     sys.path.insert(0, os.path.join(args.idf, "tools", "ldgen"))
     from ldgen.entity import EntityDB
@@ -186,7 +187,11 @@ def main():
     from ldgen.linker_script import LinkerScript
     from io import StringIO
 
-    values = read_sdkconfig(os.path.join(args.libs, "sdkconfig"))
+    # The configuration of the last rebuilt core. Not esp32c3/sdkconfig: from 61.04.00 on, pioarduino puts the stock
+    # one back there when the build that rebuilt the core ends.
+    values = read_sdkconfig(os.path.join(os.path.dirname(args.libs), "sdkconfig"))
+    if values.get("IDF_TARGET") != "esp32c3":
+        sys.exit("the last rebuilt core is for %s, not the esp32c3" % values.get("IDF_TARGET"))
     overrides = {} if args.check else read_sdkconfig(args.options)
     for k, v in overrides.items():
         if k not in values:
@@ -216,7 +221,9 @@ def main():
         # The build's libraries: lib/, the DIO flash mode's libspi_flash.a (this firmware's flash mode) and ld/'s blobs.
         libs = sorted(os.path.join(args.libs, d, f) for d in ("lib", "dio_qspi", "ld")
                       for f in os.listdir(os.path.join(args.libs, d)) if f.endswith(".a"))
-        components = {os.path.basename(l)[3:-2] for l in libs}
+        # Some components have a fragment and no archive here (esp_hal_regi2c on the C3, whose code is in the ROM); each
+        # has its headers.
+        components = {os.path.basename(l)[3:-2] for l in libs} | set(os.listdir(os.path.join(args.libs, "include")))
         objdump = os.path.join(args.toolchain, "riscv32-esp-elf-objdump")
         entities = EntityDB()
         for lib in libs:
@@ -235,7 +242,7 @@ def main():
                 rel = os.path.relpath(os.path.join(root, f), os.path.join(args.idf, "components")).replace(os.sep, "/")
                 # The components' CMakeLists choose these per target and option; for the C3 (not SMP, no SPIRAM
                 # workaround, newlib, TWAI without FD) they are:
-                if rel in NOT_FOR_C3:
+                if rel in NOT_FOR_C3 or "/test_apps/" in rel:
                     continue
                 if rel.startswith("bt/") and values.get("BT_ENABLED") != "y" and rel != "bt/linker_common.lf":
                     continue
@@ -243,31 +250,17 @@ def main():
                 fragments.append(path)
         fragments.sort(key=lambda p: p.replace(os.sep, "/"))  # Linux's order on Windows too
 
-        # The keep list: `<fragment> <object>:<function>` lines whose `(default)` (flash) entry is dropped from a copy
-        # of the fragment, so the function falls back to its archive's rule (for libfreertos.a, FREERTOS_IN_IRAM's
-        # `* (noflash_text)`). Each entry must be found exactly once.
-        keep = {}
+        # Our own fragment. ldgen drops an entry it finds no section for without a word, so each one is looked up: a
+        # function renamed by a new ESP-IDF, or gone from it, stops here.
+        kept = []
         if not args.check:
-            for line in open(args.keep, encoding="utf-8"):
-                line = line.split("#", 1)[0].strip()
-                if line:
-                    fragment, entity = line.split()
-                    keep.setdefault(fragment, []).append(entity)
-        components_dir = os.path.join(args.idf, "components")
-        for fragment, kept in keep.items():
-            source = os.path.join(components_dir, *fragment.split("/"))
-            if source not in fragments:
-                sys.exit("keep list: %s is not a fragment of this build" % fragment)
-            lines = open(source, encoding="utf-8").read().split("\n")
-            for entity in kept:
-                hits = [i for i, l in enumerate(lines) if re.match(r"^\s+%s \(default\)\s*$" % re.escape(entity), l)]
-                if len(hits) != 1:
-                    sys.exit("keep list: %s matches %d lines of %s" % (entity, len(hits), fragment))
-                lines[hits[0]] = re.sub(r"\S.*$", "# kept in IRAM (keep_in_iram.txt): " + entity, lines[hits[0]])
-            copy = os.path.join(tmp, fragment.replace("/", "_"))
-            with open(copy, "w", encoding="utf-8") as f:
-                f.write("\n".join(lines))
-            fragments[fragments.index(source)] = copy
+            fragments.append(args.keep)
+            for mapping in parse_fragment_file(args.keep, sdkconfig).fragments:
+                for obj, symbol, _ in sorted(mapping.entries):  # a set
+                    sections = entities.get_sections(mapping.archive, obj)
+                    if not any(section.endswith("." + symbol) for section in sections):
+                        sys.exit("keep list: %s has no %s:%s" % (mapping.archive, obj, symbol))
+                    kept.append("%s:%s" % (obj, symbol))
 
         generation = Generation(False, None)
         for f in fragments:
@@ -291,7 +284,7 @@ def main():
               "lines left out) */\n"
               "/* options: %s */\n"
               "/* kept in IRAM: %s */\n" % (digest, ", ".join("CONFIG_%s=%s" % kv for kv in sorted(overrides.items())),
-                                            ", ".join(e for es in keep.values() for e in es)))
+                                            ", ".join(kept)))
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(header + text)

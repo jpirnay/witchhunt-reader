@@ -553,7 +553,7 @@ void armPowerKeyForDeepSleep() {
   esp_sleep_enable_ext1_wakeup_io(powerPinMask,
                                   HalGPIO::powerPinActiveHigh() ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
 #elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
-  esp_deep_sleep_enable_gpio_wakeup(
+  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
       powerPinMask, HalGPIO::powerPinActiveHigh() ? ESP_GPIO_WAKEUP_GPIO_HIGH : ESP_GPIO_WAKEUP_GPIO_LOW);
 #else
 #error "No deep-sleep wake source available for this target — add one before enabling this board."

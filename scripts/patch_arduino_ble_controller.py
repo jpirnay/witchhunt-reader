@@ -1,10 +1,12 @@
 """Match the C3 controller archive to the rebuilt SDK's flash-only setting.
 
-Ported from CrossPoint Reader #3785 (Tuan Q. Nguyen, with Justin Mitchell), unchanged.
+Ported from CrossPoint Reader #3785 (Tuan Q. Nguyen, with Justin Mitchell); only the
+check of the rebuilt core differs.
 
-PioArduino 55.03.311 retains the packaged -lbtdm_app linker list after a custom
-SDK rebuild. ESP-IDF selects libbtdm_app_flash.a for this configuration. Mixing
-the flash-only header with the other archive makes controller init fail.
+PioArduino retains the packaged -lbtdm_app linker list after a custom SDK rebuild
+(seen in 55.03.311 and 61.04.00). ESP-IDF selects libbtdm_app_flash.a for this
+configuration. Mixing the flash-only header with the other archive makes controller
+init fail.
 """
 from pathlib import Path
 
@@ -49,6 +51,16 @@ def filter_flash_only_bt_linkflags(linkflags):
     return filtered
 
 
+def rebuilt_flash_only(framework):
+    """Whether the installed C3 core was rebuilt with the flash-only controller.
+
+    Asked of the header the firmware is compiled with: from 61.04.00 on, PioArduino puts
+    the stock esp32c3/sdkconfig back when the build that rebuilt the core ends.
+    """
+    header = framework / "esp32c3/dio_qspi/include/sdkconfig.h"
+    return "#define CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY 1" in header.read_text(encoding="utf-8").splitlines()
+
+
 def configure_controller(env):
     if env.BoardConfig().get("build.mcu") != "esp32c3":
         return
@@ -59,8 +71,7 @@ def configure_controller(env):
         return
     platform = env.PioPlatform()
     framework = Path(platform.get_package_dir("framework-arduinoespressif32-libs"))
-    config = (framework / "esp32c3/sdkconfig").read_text().splitlines()
-    if "CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY=y" not in config:
+    if not rebuilt_flash_only(framework):
         raise RuntimeError("BLE controller configuration does not match the rebuilt C3 SDK")
     idf = platform.get_package_dir("framework-espidf")
     if not idf:
