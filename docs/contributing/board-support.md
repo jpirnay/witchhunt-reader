@@ -122,9 +122,10 @@ capability macro, and a HAL path that dispatches on the right type.
   nothing on the C3, is in
   [Touch Architecture](./touch-architecture.md#i2c-bus-and-the-input-sampler).
 - The T5S3's board-support layer drives its PCA9535 expander and TPS65185 panel PMIC under a
-  mutex of its own, from LovyanGFX's panel task on every refresh. `main.cpp` passes that mutex to
-  `HalI2cBus::adoptMutex()`, so one lock covers the whole bus. With two mutexes a collided rail
-  power-up clocks a frame out with the high-voltage rails down.
+  mutex of its own, from the display driver's task on every refresh (SQUID's worker). `main.cpp` passes
+  that mutex to `HalI2cBus::adoptMutex()`, so one lock covers the whole bus. With two mutexes a rail
+  power-up can collide with another transfer: LovyanGFX, the driver before SQUID, then clocked a frame
+  out with the high-voltage rails down.
 
 Never call `Wire.begin()` from a peripheral driver: a peripheral is one user of a shared bus, not
 its owner.
@@ -212,7 +213,7 @@ policy. Two consequences:
 
 The reader picks its anti-aliasing strategy from what the display path can do, not from the board:
 
-- single push, when `renderer.supportsGrayFrame()` (always on the T5S3's LovyanGFX path, and on
+- single push, when `renderer.supportsGrayFrame()` (always on the T5S3, and on
   text pages with Fast anti-aliasing on X4 Pro / X4 Classic UC8179 & UC8279, Murphy M3, Picco
   SE0400, and EEGO A4): the gray planes are captured during the page render and the page goes out in
   one graded waveform;

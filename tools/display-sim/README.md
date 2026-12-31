@@ -125,6 +125,9 @@ A flavour is one firmware env's compile of the library:
 | `eego_a4` | `eego-a4-uc8279c` | Uc8279cA4 | the PSRAM arena |
 | `lilygo` | `t5s3-lgfx` | LgfxEpd over Panel_EPD | the PSRAM arena |
 
+The T5S3's own firmware drives the panel with SQUID, which has no model here: `t5s3-lgfx` is the comparison build
+`lilygo_t5s3_lgfx`. SQUID's host tests, with a simulated panel of their own, are in `freeink-sdk/libs/display/squid/test`.
+
 The four X4 SSD1677 boards are the four answers the option register can give `Ssd1677Driver::enableRamPingPong()`:
 the bit set in OTP; clear and the write takes; clear and the write does not take; the register unreadable. Where a
 driver never reads the register (X4 Pro, X4 Classic, Sticky), both states are boards.

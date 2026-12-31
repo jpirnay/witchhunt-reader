@@ -267,10 +267,10 @@ that reads width, then height, then maps a tap can resolve each against a differ
 
 ### T5S3 single-push grayscale
 
-The T5S3's panel driver has a fast grayscale bank whose grey levels assume nothing has driven the
-pixel first, so anti-aliased text must reach the panel in one push (`supportsGrayFrame()`).
-Pushing the B/W page and then the grey overlay flashed the anti-aliased edges and left them too
-light.
+The T5S3's display driver, SQUID, takes a pixel from the level it shows to the new one in one waveform,
+greys included, so anti-aliased text reaches the panel in one push (`supportsGrayFrame()`). The single
+push dates from LovyanGFX, the driver before SQUID: there, pushing the B/W page and then the grey overlay
+flashed the anti-aliased edges and left them too light.
 
 - The reader captures both gray planes during the page render (`GfxRenderer::beginGrayCapture()`)
   and shows the page with one `displayGrayscaleFrame()`. The two plane buffers (about 130 KB on
@@ -283,7 +283,8 @@ light.
   (`ReaderUtils::enforceExitFullRefresh()`), anti-aliased or not, because every push leaves the
   panel's canvas holding the page.
 
-More in [LilyGo T5 S3 display stack](../lilygo-t5s3-display-stack.md).
+More in [LilyGo T5S3: SQUID raw-parallel display driver](../future_work/lilygo-t5s3-squid-driver.md) and, for
+LovyanGFX, [LilyGo T5 S3 display stack](../lilygo-t5s3-display-stack.md).
 
 ### Changed defaults need a version bump
 

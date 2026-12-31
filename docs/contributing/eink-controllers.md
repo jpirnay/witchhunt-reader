@@ -31,7 +31,7 @@ The T5S3 panel has its own reference: [lilygo-t5s3-display-stack.md](../lilygo-t
 | X4 | `default` (ESP32-C3) | 800×480 (GDEQ0426T82) | SSD1677 | `Ssd1677Driver` |
 | X4, newer units | same | same | UC8179 or UC8279 | `Uc8179Driver`, `Uc8279X4Driver` |
 | X4 Pro | `x4pro` (ESP32-S3) | 800×480 | SSD1677, UC8179 or UC8279 | the same three |
-| LilyGo T5S3 | `lilygo_t5s3` (ESP32-S3) | ED047TC2, 960×540, 16 grey levels | none: LovyanGFX's `Panel_EPD` drives the parallel panel through the S3 LCD peripheral | `LgfxEpdDriver` |
+| LilyGo T5S3 | `lilygo_t5s3` (ESP32-S3) | ED047TC2, 960×540, 16 grey levels | none: [SQUID](https://github.com/Tcenova/squid) drives the parallel panel through the S3's LCD_CAM, GDMA and MCPWM | `SquidDriver` |
 | Murphy M3 | `murphy` (ESP32-S3) | 416×240 | UC8253 | `Uc8253MurphyDriver` |
 | BOOX Picco | `picco` (ESP32-S3) | 800×480 | SSD2677 with the SE0400NQW47 panel, SSD1677 with the others (the driver probes the panel ID) | `Ssd2677Driver`, `Ssd1677Driver` |
 | X4 Classic | `x4c` (ESP32-S3) | 800×480 | SSD1677, UC8179 or UC8279 | `Ssd1677Driver`, `Uc8179Driver`, `Uc8279X4Driver` |
@@ -51,7 +51,8 @@ waits in the serial log name it: `X3_DRF…` (the X3's UC8179c), `8279_…` (UC8
 and `SSD2677 …` (Picco SE0400).
 
 The SDK has more drivers (`Ed2208M5Driver`, `EpdiyDriver`, `It8951Driver`, `M5OfficialDriver`,
-`PaperMonoDriver`, `Uc8179E1001Driver`) for boards this firmware does not build for.
+`PaperMonoDriver`, `Uc8179E1001Driver`) for boards this firmware does not build for. `LgfxEpdDriver`, on LovyanGFX's
+`Panel_EPD`, drove the T5S3 up to 2.60 and is now only in the comparison build `lilygo_t5s3_lgfx`.
 
 ---
 

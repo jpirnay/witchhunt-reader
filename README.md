@@ -177,5 +177,6 @@ to get the source of a firmware file: **[LICENSES](LICENSES/README.md)**.
 ## Credits
 
 This firmware stands on the work of others, crosspoint-reader above all; **[CREDITS.md](CREDITS.md)** lists the
-projects, the people whose code is ported here, the vendored libraries and the fonts. How the fork came to its name:
+projects, the people whose code is ported here, the vendored libraries and the fonts. The display of the LilyGo T5S3 Pro
+runs on [SQUID](https://github.com/Tcenova/squid) by Tcenova. How the fork came to its name:
 **[Project history](docs/project-history.md)**.

@@ -19,7 +19,7 @@ They are different objects, and bug reports in this repo have mixed them up more
 | Name | What it is | Owner |
 |---|---|---|
 | **Glass** | The physical particle state, the only truth. After an anti-aliased page it holds grey at every glyph edge. | Physics |
-| **Controller baseline** | What the controller diffs a new frame against. | Controller RAM (UltraChip DTM1, SSD1677 RED) or, on the T5S3, LovyanGFX's own panel buffers |
+| **Controller baseline** | What the controller diffs a new frame against. | Controller RAM (UltraChip DTM1, SSD1677 RED) or, on the T5S3, SQUID's own image of the glass |
 | **Host copy** (`frameBufferActive`) | The frame the host last pushed. | `FreeInkDisplay` |
 | **Advisory flags** | Bits that claim the baseline is in sync: the facade's `_redRamSynced`, and each driver's own (`_redRamSynced`, `_oldPlaneValid`, `_needFullClear`, `_inGrayscaleMode`, ...). | The facade and each driver separately |
 
@@ -39,7 +39,7 @@ against.
 | X3 (ESP32-C3) | UC8253; UC8279d on newer units | `Uc8253X3Driver`, `Uc8279Driver` | DTM1 ("old" plane) | 792×528, 52,272 B |
 | X4 (ESP32-C3) | SSD1677; UC8179 or UC8279 on newer units | `Ssd1677Driver`, `Uc8179Driver`, `Uc8279X4Driver` | SSD1677: RED RAM, written from `prev`. UltraChip: DTM1 | 800×480, 48,000 B |
 | X4 Pro (ESP32-S3) | same three as the X4 | same | same | 800×480, 48,000 B |
-| T5S3 (ESP32-S3) | ED047TC2 through LovyanGFX `Panel_EPD` | `LgfxEpdDriver` | LovyanGFX's 4-bpp panel buffer and step buffer | 960×540, 64,800 B |
+| T5S3 (ESP32-S3) | ED047TC2 without a controller, through SQUID | `SquidDriver` | SQUID's 4-bpp image of what the glass shows | 960×540, 64,800 B |
 
 The controller is found at boot by a display-bus probe (`freeink::applyXteinkDisplayController()`,
 called from `HalGPIO::begin()` on the C3 and from `HalDisplay::begin()` on the S3), and
@@ -78,9 +78,10 @@ These do **not** swap:
 - `displayGrayBuffer()`: the two-push AA flow relies on `frameBufferActive` still holding the base it
   pushed.
 - `displayGrayscaleFrame()`, `triggerGrayscaleFrame()`, `displayGray8Canvas()`: each supporting driver tracks its own
-  panel/gray state rather than swapping the host 1-bit buffers (`supportsGrayFrame()` is implemented by 4 drivers —
-  `LgfxEpdDriver`, `Uc8179Driver`, `Ssd2677Driver`, `Uc8253MurphyDriver` — and `borrowGray8Canvas()` /
-  `displayGray8Canvas()` by 3 drivers — `LgfxEpdDriver`, `Uc8179Driver`, `Ssd2677Driver`).
+  panel/gray state rather than swapping the host 1-bit buffers (`supportsGrayFrame()` is implemented by 7 drivers —
+  `SquidDriver`, `LgfxEpdDriver`, `Uc8179Driver`, `Uc8279X4Driver`, `Uc8279cA4Driver`, `Ssd2677Driver`,
+  `Uc8253MurphyDriver` — and `borrowGray8Canvas()` / `displayGray8Canvas()` by 4 drivers — `SquidDriver`,
+  `LgfxEpdDriver`, `Uc8179Driver`, `Ssd2677Driver`).
 - `displayWindow()`: see "Common mistakes".
 
 `swapBuffers()` does nothing while the secondary is away, so the write buffer then also holds what
@@ -219,7 +220,23 @@ The same model as UC8179. After a grey page `_redriveAfterGray` makes the next F
 OLD ← ~target (a DU scrub). `displayGrayscaleBase()` promotes a Half fallback to a true Full GC.
 `cleanupGrayscaleBuffers(bw)` writes DTM1 only; with `nullptr` it sets `_needFullClear`.
 
-### ED047TC2 through LovyanGFX (T5S3)
+### ED047TC2 through SQUID (T5S3)
+
+- **Baseline:** inside SQUID: a 4-bpp image of what the glass shows, updated after every refresh, greys included. The
+  driver composes the whole next frame from `fb` on every push. `prev` is ignored.
+- **FAST:** the DU table on the pixels that change. **HALF:** the GC16 table on every pixel. **FULL:** a clear and then
+  the frame, two GC16 passes. A page with greys takes GC16 on the changed pixels where a B/W one takes DU.
+- **Reader AA:** single push (`displayGrayFrame()` / `displayGrayFrameStart()`): base and greys in one waveform. The
+  two-push path stages its base (`displayGrayscaleBase()`) and sends it with the greys in `displayGray()`, also as one.
+- **Sleep cover and pictures:** 8-bit grey through `borrowGray8Canvas()` / `displayGray8Canvas()`, dithered to 16 levels;
+  no planes.
+- **`cleanupGrayscaleBuffers(bw)`:** writes `bw` into the driver's next frame. SQUID's image of the glass keeps the greys.
+- **Async:** `displayStart()` hands the frame to a worker task and returns; `displayFinish()` waits.
+- **A refresh that failed** is tried once more; `displayCommitted()` tells whether the frame reached the glass.
+
+More in [LilyGo T5S3: SQUID raw-parallel display driver](future_work/lilygo-t5s3-squid-driver.md).
+
+### ED047TC2 through LovyanGFX (T5S3, comparison build `lilygo_t5s3_lgfx` only)
 
 - **Baseline:** inside LovyanGFX: `Panel_EPD`'s 4-bpp buffer and per-pixel step buffer. The driver writes all
   of the 4-bpp buffer from `fb` on every push (`pushFrame()`). `prev` is ignored.
@@ -246,6 +263,7 @@ after the cleanup:
 | SSD1677 | RED = B/W page N | **No.** Its sleep cover is still safe: the absolute pass has no base push. |
 | UC8179 | both planes = B/W page N, from `_grayBase` | Yes: `_redriveAfterGray`, the next FAST is the XTF_PRE_BW_MID transition |
 | UC8279 X4 | DTM1 = B/W page N | Yes: `_redriveAfterGray`, the next FAST seeds OLD = ~target |
+| SQUID | next frame = B/W page N | Yes: its image of the glass holds the greys, and the next push drives them from there |
 | LGFX | canvas = B/W page N | LovyanGFX knows what it pushed; the host canvas does not |
 
 Whether a missing memory shows depends on whether the next push's waveform moves a grey pixel to its
@@ -257,16 +275,17 @@ rail. On UC8253 one `_half` clears it and the differential `_aa_pre_bw_mid` does
 - `prev` is consumed by the SSD1677 and the Murphy's UC8253 only.
 - HALF is a different waveform on each controller: single-pass target drive (UC8253), GC diff against
   the real old frame (UC8279d), BYPASS_RED absolute (SSD1677), charge scrub (UC8179), invert-seed
-  scrub (UC8279 X4), clean bank (T5S3). A fix tuned on one does not carry over by mode name.
+  scrub (UC8279 X4), GC16 on every pixel (T5S3). A fix tuned on one does not carry over by mode name.
 - `cleanupGrayscaleBuffers(nullptr)` means "no baseline, take a clean sync on the next push"
   everywhere, implemented differently: UC8253 drops `_redRamSynced`; UC8279d sets
   `_forceFullSyncNext`; UC8179 and UC8279 X4 set `_needFullClear`; SSD1677 leaves `_inGrayscaleMode`
-  set so the next FAST becomes HALF; LGFX rebuilds its canvas on the next push. The SE0400's
+  set so the next FAST becomes HALF; SQUID and LGFX compose the whole frame anew on the next push. The SE0400's
   `Ssd2677Driver` keeps an old plane of its own (`_old`), and its `nullptr` cleanup only finishes an
   owed text page; the Murphy's `Uc8253MurphyDriver` has the base no-op. Only `test_pro.cpp` checks
   the contract, for `Uc8279X4Driver`.
 - `displayGrayBuffer()` hands every driver the write buffer, which holds the last plane at that point.
-  SSD1677, UC8253 and UC8279d ignore it; UC8179 and UC8279 X4 use `_grayBase`; LGFX darkens its canvas.
+  SSD1677, UC8253 and UC8279d ignore it; UC8179 and UC8279 X4 use `_grayBase`; SQUID and LGFX put
+  the planes on the frame they keep.
   `HalDisplay::displayGrayBuffer()` still copies the displayed frame into the write buffer first, on
   LGFX only.
 - `GfxRenderer::beginAbsoluteGrayPass()` consumes a pending refresh override (for example the HALF the
