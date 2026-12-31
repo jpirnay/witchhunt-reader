@@ -535,7 +535,7 @@ void holdBatteryLatchForSleep(const bool keepPowered) {
   gpio_deep_sleep_hold_dis();
   gpio_set_direction(latch, GPIO_MODE_OUTPUT);
   gpio_set_level(latch, keepPowered ? 1 : 0);
-  esp_sleep_config_gpio_isolate();
+  freeink::PowerManager::isolatePadsForSleep();
   gpio_deep_sleep_hold_en();
   gpio_hold_en(latch);
 }
@@ -668,7 +668,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
     }
 
     freeink::PowerManager::powerDownRailsForSleep();
-    esp_sleep_config_gpio_isolate();
+    freeink::PowerManager::isolatePadsForSleep();
     gpio_deep_sleep_hold_en();
   }
   HalGPIO::configurePowerPin();
