@@ -276,7 +276,7 @@ sent SSD1677 command streams and shows no image.
   | BOOT | GPIO0 | Power |
   | User key (silkscreen "IO48") | PCA9535 expander IO1_2, read by the button hook | Down |
   | Home | GT911 capacitive key, status bit 0x10 | tap = Confirm, hold = Back |
-  | PWR | on no GPIO and no expander line (vendor pin map) | not readable; probably the BQ25896 charger's /QON input, unproven |
+  | PWR | on no GPIO and no expander line (vendor pin map): the BQ25896 charger's /QON input (schematic) | not readable; turns the board on again after Power Off (`HalPowerManager::cutBatteryAtCharger()`), as does a cable |
   | RST | ESP32 EN pin | hardware reset |
 
 - Why the Home key carries Back: the board has no Back key, and no `BUTTON_ACTION` produces Back,
@@ -333,6 +333,10 @@ Its panel is an SE0400NQW47 on an SSD2677 (the driver's probe, boot log).
   The IMU needs no mount flags: `CMD:IMU` read the panel's native frame in the poses (2026-11-16), and auto-rotate was
   checked by hand on the unit in all four orientations.
   `HalPowerManager::begin()` sets up the charger as the stock firmware does (4.35 V charge voltage).
+- Power Off has the SGM41562 cut the battery off (REG06 bit 5), which it does one second after the command. Its datasheet
+  (January 2022) names two ways back: its nINT pin held low for 2 s, or power on its input. Power is wired to nINT:
+  after the cut a short press did nothing and a long one started the board, with `ESP_RST_POWERON` and no wake cause
+  (one unit, 2026-12-31). The RTC went on through it.
 - Battery on the ADC (GPIO1, divider 2); no fuel gauge. No USB detect pin, so `HalGPIO::isUsbConnected()` sees the
   host link only. The charging bolt asks `HalPowerManager::isExternalPowerPresent()`, which also reads the charger's
   input-present bit (SGM41562 REG08 bit 1, as stock), so a wall charger shows it; the T5S3's BQ25896 answers the same

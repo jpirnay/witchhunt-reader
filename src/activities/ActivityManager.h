@@ -238,8 +238,9 @@ class ActivityManager {
   void goToReader(std::string path);
   // False when it did not open (replaceActivity()).
   bool goToKOReaderSync();
-  // fromTimeout=true marks this as an auto-sleep (used to gate Quick Resume on Timeout).
-  void goToSleep(bool fromTimeout = false);
+  // fromTimeout=true marks this as an auto-sleep (used to gate Quick Resume on Timeout). powersOff: the battery is cut
+  // off behind the sleep screen, which then says so.
+  void goToSleep(bool fromTimeout = false, bool powersOff = false);
   // Closes every open screen, so that each saves its state, and opens no other: the caller restarts the device next.
   void closeForRestart();
   void goToBoot();

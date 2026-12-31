@@ -151,6 +151,8 @@ inline void buildSettings(const RowSink& emit) {
            .persisting(&CrossPointSettings::sleepTimeoutMinutes, "sleepTimeoutMinutes", 60)
            .withDisplayGetter(getSleepTimeoutDisplay)
            .withCategory(StrId::STR_CAT_DISPLAY));
+  emit(SettingInfo::Toggle(StrId::STR_POWER_OFF_TIMEOUT, &CrossPointSettings::powerOffOnTimeout, "powerOffOnTimeout",
+                           StrId::STR_CAT_DISPLAY));
   emit(SettingInfo::Enum(StrId::STR_SLEEP_SCREEN, &CrossPointSettings::sleepScreen,
                          {StrId::STR_DARK, StrId::STR_LIGHT, StrId::STR_CUSTOM, StrId::STR_COVER, StrId::STR_NONE_OPT,
                           StrId::STR_COVER_CUSTOM, StrId::STR_PAGE_OVERLAY, StrId::STR_QUICK_RESUME},

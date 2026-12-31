@@ -99,6 +99,7 @@ TEST(StoredButtonAction, NamesAreStable) {
       {S::BTN_TOGGLE_BLE_REMOTE, "toggleBleRemote"},
       {S::BTN_SYNC_TIME, "syncTime"},
       {S::BTN_NEXT_PROFILE, "nextProfile"},
+      {S::BTN_POWER_OFF, "powerOff"},
   };
   for (const auto& entry : STORED) {
     EXPECT_STREQ(entry.name, ButtonActionNames::name(entry.action)) << int(entry.action);
