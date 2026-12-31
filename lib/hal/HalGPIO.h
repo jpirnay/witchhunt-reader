@@ -371,8 +371,12 @@ class HalGPIO {
   // (a GT911 under FREEINK_GT911_INT_WAKE; touchWakeIrqPin()). False where there is neither, or while a GT911 does not
   // answer on the bus. After an armTouchWake() that returned true, touchWakeDone() once the sleep call returns.
   bool touchCanWakeChip() const;
-  // Every key is a digital pin and the touch line holds its level, so no input needs a poll to be seen: the chip may
-  // sleep in long slices. Not for a line that pulses: it would do too, but that was not tried.
+  // The pin that goes LOW when a key behind an I2C expander changes, until the sampler has read the expander (the
+  // T5S3's PCA9535), or -1.
+  int8_t expanderKeyWakePin() const;
+  // Every key is a digital pin, or announces itself on one, and the touch line holds its level, so no input needs a
+  // poll to be seen: the chip may sleep in long slices. Not for a line that pulses: it would do too, but that was not
+  // tried.
   bool everyInputWakesChip() const;
   bool armTouchWake() const;
   void touchWakeDone(bool gpioWake) const;
