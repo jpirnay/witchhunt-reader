@@ -4,7 +4,7 @@ Status: ESP32-S3 prototype implemented and tested on a LilyGo T5-4.7-S3 Pro (`96
 the SDK side is merged into the fork's `witchhunt` branch, the firmware side is an open PR. An
 extended reading session, other temperatures and battery use have not been tested. A code review and camera measurements on the
 same day corrected several claims below; what they left open is in section 8:
-- **SDK PRs, merged 2026-12-30:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`) and [`#78`](https://github.com/jpirnay/freeink-sdk/pull/78) (section 3 item 12)
+- **SDK PRs, merged 2026-12-30 and 31:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`), [`#78`](https://github.com/jpirnay/freeink-sdk/pull/78) and [`#79`](https://github.com/jpirnay/freeink-sdk/pull/79) (section 3 item 12)
   - Key files: `libs/display/squid/` (a copy of [`jpirnay/squid`](https://github.com/jpirnay/squid), branch `witchhunt`: change squid there and copy it again, see `VENDORED.md` and section 5), `libs/display/FreeInkDisplay/src/driver/SquidDriver.{h,cpp}`, `libs/hardware/BoardT5S3/src/LilyGoT5S3SquidPanel.cpp`.
 - **Firmware PR:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
   - Key files: `platformio.ini` (`[env:lilygo_t5s3]` SQUID default + `[env:lilygo_t5s3_lgfx]` `-DFREEINK_USE_SQUID=0` fallback, `custom_lto_exclude = ... squid`), `lib/hal/HalDisplay.{h,cpp}`, `lib/hal/HalPowerManager.cpp`, `src/SystemStatus.h`, `src/activities/reader/EpubReaderActivity.{h,cpp}`, `src/activities/reader/XtcReaderActivity.cpp`.
@@ -166,7 +166,7 @@ Refresh times are at 24 °C. After more than 30 s of reading the rails are down;
 | **Waveform model** | 1D destination-only `[step][to]` (`128`-row total cap across all 5 banks; synthesized rail-slamming kicks) | Full 2D `(from, to)` vendor `DU` / `GC16` tables + phase-run merging + dirty-row/span skipping + **128-bit Xtensa LX7 PIE SIMD** | **Done & silicon-verified** |
 | **Async display overlap** | `Panel_EPD` task + `2 ms` `ingestDisplay()` yield; pre-rendered AA turns blocked synchronously under `RenderLock`; forced `syncWriteBufferFromActive()` copy | Prio-5 `squid_worker` + atomic busy flag; **both fresh and pre-rendered single-push AA turns overlap unlocked & off-bus** (`stagingWhileBusy = true`, `late = 0` under Background-C layout) | **Done & silicon-verified** |
 | **One-pass / single-push text AA (EPUB & TXT)** | `supportsGrayFrame() = true` (`1,170–1,480 ms`) | `supportsGrayFrame() = true`, fused single-pass 32-bit `composeBwAndGrayToSquid4Bit()`, **`502 ms`** via `PARTIAL(GC16)` (`Off / On` in Settings because native 2D `GC16` lands full-quality AA in one pass) | **Done & silicon-verified** |
-| **Dark Mode single-push AA** | `invertsGrayFrame() = true`, swaps the 2 fast-bank greys | `invertsGrayFrame() = true`, dedicated dark-background off-plateau tones (`moreInk = 12`, `lessInk = 5`) in single-push `GC16`; the edges of erased text get an extra push (section 3 item 12) | **Done & camera-verified** |
+| **Dark Mode single-push AA** | `invertsGrayFrame() = true`, swaps the 2 fast-bank greys | `invertsGrayFrame() = true`, dedicated dark-background off-plateau tones (`moreInk = 12`, `lessInk = 5`) in single-push `GC16`; the edges of erased text are driven too (section 3 item 12) | **Done & camera-verified** |
 | **Periodic clean (`HALF_REFRESH`)** | Full-screen flashing `epd_text` + `187 ms` `normalizeForCleanBank()` (`2,640–3,137 ms`) | `FULL(GC16)`, which drives white on white too. `CLEAN(GL16)` was tried in light mode: it never touches the paper, and old text stayed 4.2 % of black to white darker than clean paper; after `FULL` 0.4–0.5 % | **Done & camera-verified** |
 | **16-level grayscale images (EPUB inline & PNG/BMP sleep covers)** | `kMayLendGray8Canvas` + `borrowGray8Canvas()` + plateau-skipping optical `buildGrayResponse()` + `epd_text` (`~2.7–3.0 s`) | `kMayLendGray8Canvas` includes `FREEINK_DRIVER_SQUID`; lazy `518 KB` `g_gray8Canvas`, bytes mapped evenly to the 16 codes (section 3 item 6) + `CLEAR` through black (`1,038–1,060 ms`, section 3 item 11) | **Done & camera-verified, sleep cover included** |
 | **Direct 4-bit 16-gray API (`displayGray16Image`)** | Not implemented (`false`) | Implemented (`supportsGray16Image() = true`, nibble/polarity conversion + `PARTIAL`/`FULL`/`CLEAR`) | **Done** |
@@ -322,8 +322,8 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     little: on black it gets lighter, on white darker. No waveform drives black on black or white on white, so it stayed: as
     the outline of old text, and as a gray patch where a dithered gray had been (the buttons of the light drawer, one black
     dot in four pixels). `PARTIAL` and `DU` now give the background within 2 px of an erased pixel the end of the drive an
-    erased pixel gets, on both backgrounds (`EDGE_SHARE_*` in `engine.c`: on black a third as many frames as that drive
-    pushes on balance, in `DU` a seventh; on white a quarter and an eighth). The same goes for the background next to a new
+    erased pixel gets, on both backgrounds (`EDGE_SHARE_*` in `engine.c`: on black a third of that drive's net frames,
+    in `DU` a seventh; on white a quarter and an eighth). The same goes for the background next to a new
     single dot (background left and right of it), or old text stays visible in a dithered gray drawn over it. At 24 °C, in
     % of black to white:
 
@@ -563,8 +563,8 @@ gray code, and breaking an update off for the next one.
   wake. A timer woke the board, not the power button. The board never sleeps lightly: its touch chip cannot wake it.
 - [ ] **Power rails & deep-sleep current:** Verify the 30 s rail-hold auto-shutdown and the deep-sleep current on battery.
   (`Sunlight Fading Fix`, which cuts the rails after every refresh, is not offered on this board.)
-- [ ] **SDK pin:** `jpirnay/freeink-sdk#77` and `#78` (the rest after driven edges) are merged into `witchhunt`. The pin is one
-  commit further, on `fix/squid-light-edges` (light pages and single dots, section 3 item 12), which has to be merged too.
+- [x] **SDK pin:** `jpirnay/freeink-sdk#77`, `#78` (the rest after driven edges) and `#79` (light pages and single dots,
+  section 3 item 12) are merged into `witchhunt`; the pin is that merge, `906099fa`.
 
 ---
 
