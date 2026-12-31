@@ -13,6 +13,7 @@ make parallel PRs conflict: two PRs that each delete a neighbouring bullet edit 
 | File | Topic |
 |---|---|
 | [alternative-sync-providers.md](alternative-sync-providers.md) | OPDS progression sync (Kavita, Audiobookshelf) and BookOrbit: no firmware work (decided), what a plugin can carry and needs, BookOrbit's KOSync test |
+| [audio.md](audio.md) | Audio playback on the Murphy's headphone jack or over Bluetooth: not now (decided), the flash each part takes, what the jack needs, why ordinary Bluetooth headsets cannot work |
 | [backup-font.md](backup-font.md) | Characters the reader's font lacks: more than one missing script at a time, OpenDyslexic as `.otf`, what is not covered and what was measured |
 | [ble-c3-handover.md](ble-c3-handover.md) | C3 (X3/X4) Bluetooth remote handover notes: status after steps 7.1–7.7 (#960, #962–#965, #1036), device-test procedures and backup rules, build setup, and remaining open items (chapter-indexing sign, flash-erase testing) |
 | [ble-keyboards.md](ble-keyboards.md) | Bluetooth LE keyboards and page turners: S3 steps 1–4 (#953, #955–#957, including the Free2 SDK connection-parameter fix), learned keys (#961), C3 steps 7.1–7.6 (#960, #962–#965, including X4 validation), and all S3 + C3 release envs (#1036) merged; open items (chapter-indexing sign on unbuilt chapter crossings, flash-erase testing, unverified remotes, two rare extra presses) |
