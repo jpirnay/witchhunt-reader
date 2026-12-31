@@ -506,12 +506,11 @@ gray-level plan) is in [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#
   resets it.
 - **16-level text (Picco):** has no soft level under #871's paths; the pull pass pulls deep levels back instead. The
   firmware does not use 16-level text.
-- **A table for the Bayer mixes (Picco, X4 Pro):** the 16-level dither places a gray between two levels by their L*
-  alone, but a mix is not as bright as its parts. On the Picco a table read from two photos of a dithered ramp cut the
-  steps from about 0.8 to 0.25 L* rms on the ramp and from 0.75 to 0.47 on shaded balls (2026-12-31, one session; the
-  numbers are in the page linked above). Next: the same on another day, and at another temperature. If the two tables
-  agree, `canvasToLevels()` takes the place of each gray (0..240) from the panel instead of its L*. The X4 Pro has not
-  been photographed. Put the same white page before every picture, and read the levels inside a picture that uses all of
+- **Tables for the Bayer mixes (Picco, X4 Pro):** the Picco's `kGray16Places` was read from two photos of a dithered ramp
+  in one session at room temperature (2026-12-31; the numbers are in the page linked above). Still to see: the ramp and
+  the shaded balls on another day, and at another temperature, and whether a table read then agrees. The X4 Pro and the
+  X4 Classic place their grays by the levels' L* alone and have not been photographed; `gray16::canvasToPlaces()` takes a
+  table for them too. Put the same white page before every picture, and read the levels inside a picture that uses all of
   them: on the T5S3 a white patch read 99 % on a white page and 77 % on a black one.
 - **Tone target, other panels:** only the Picco's 16-level dither aims halfway toward black-point compensation in
   luminance (`kGray16TargetTenths`). The X4 Pro's 16 levels and every 4-level table (#873, which aims at an even L*

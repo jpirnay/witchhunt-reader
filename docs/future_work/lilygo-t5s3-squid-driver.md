@@ -250,7 +250,8 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
        black one. So name the layout with any list. An earlier list in this file, with code 8 at 37, was from before a
        picture was cleared first, and through black (item 11).
        The driver uses none of these values: it maps bytes to all 16 evenly, or at 24 to 26 °C by a table read from a
-       dithered ramp (item 16). Inverting `L`, on top of $\gamma = 2.2$ and the reader's own `picture_tone` curve for the LovyanGFX driver, left a book picture only black and codes `11..15`.
+       dithered ramp (item 16). Inverting `L`, on top of $\gamma = 2.2$ and the reader's own `picture_tone` curve for the
+       LovyanGFX driver, left a book picture only black and codes `11..15`.
        `HalDisplay::kGray8CanvasIsEven` now turns `picture_tone` off for SQUID, and picture pages take text AA bytes that
        are exactly codes 7 and 13 (`ReaderGrayCanvas::antiAliasingGrays()`).
      - `powerOffBetweenFrames()` / immediate `turnOff` rail drop (`HalDisplay.cpp:693-700`, Sunlight Fading Fix) and
@@ -377,7 +378,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
 14. **A dark ring in smooth shading came from the `GC16` table for 24 to 27 °C:**
     - *Symptom:* a shaded ball had a dark ring near its edge that is not in the picture, a gradient a dark band, both at the
       tones between codes 4 and 6.
-    - *Cause:* `toneCode()` makes the tones between two codes by mixing pixels of both. In this table the pushes from black to
+    - *Cause:* the driver makes the tones between two codes by mixing pixels of both. In this table the pushes from black to
       code 5 end 3 to 6 frames before those to codes 4 and 6, so neighbouring pixels are pushed in opposite directions for 10
       and 8 frames, and the mix comes out darker than it should.
     - **Fix:** `ed047tc2_tables.c` uses black → code 5 of that one table 4 frames later, in a copy in RAM (2.4 KB). The vendored
