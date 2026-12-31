@@ -101,6 +101,8 @@ Under **Settings → Controls → Tilt Page Turn** *(X3, X4 Classic and BOOX Pic
 
 Under **Settings → Controls → Bluetooth Remote**, a Bluetooth LE page turner (a remote that works in a keyboard mode: arrows, Page Up/Down, Space, Enter, or the volume keys) turns pages as **Page Forward** and **Page Back** do, so your button actions apply to it, its long press included.
 
+Remotes made for video apps work too, if they use Bluetooth LE. Their arrow keys send the swipe of a finger: right and down turn forward, left and up turn back. Keys that send a tap (a camera key, for example) do nothing until you teach them under **Remote Keys**.
+
 The screen has:
 
 - **Bluetooth Remote**: on or off; underneath, what the remote is doing ("Searching...", "Connecting...", its name once linked, "Paused while Wi-Fi is on"). Switching it on with no remote paired yet opens **Pair a Remote**.
