@@ -16,10 +16,6 @@ inline std::string of(const char* family) {
   return family;
 }
 
-// The Noto Sans family of the script `family` is made for, "NotoSansTC" for "NotoSerifTC": the smaller of a script's
-// two, whichever style a book would ask for first.
-inline std::string sansOf(const std::string& family) { return "NotoSans" + of(family.c_str()); }
-
 // Whether `script` is in `list`, comma-separated ("Devanagari,JP"): a whole entry, never a part of one.
 inline bool listed(const std::string& list, const std::string& script) {
   if (script.empty()) return false;

@@ -76,8 +76,10 @@ class FontInstaller {
   bool isFamilyInstalled(const char* familyName) const;
 
   /// The family is on the card: the registry lists it, or its folder is there. An outline family the glyph store
-  /// cannot hold is installed but not listed; the Font Manager must not offer it again.
-  bool isFamilyOnCard(const char* familyName) const;
+  /// cannot hold is installed but not listed; the Font Manager must not offer it again. `outline`: a TrueType or
+  /// OpenType family is meant, and a .cpfont family of that name in one of CrossPoint's folders is not it: CrossPoint
+  /// names its .cpfont families of the Indic scripts as ours are named, and only ours shape them.
+  bool isFamilyOnCard(const char* familyName, bool outline) const;
 
   /// The family of `families` is on the card: a font family as isFamilyOnCard() says, a pack when the reader finds
   /// each of its files: a hyphenation pack's in /.crosspoint/hyphenation/ or CrossInk's /.crossink/hyphenation/
