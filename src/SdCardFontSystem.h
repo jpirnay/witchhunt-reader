@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 
+#include "LanguageFontChoice.h"
 #include "ReaderFontSizes.h"
 
 namespace indic {
@@ -78,10 +79,12 @@ class SdCardFontSystem {
   /// A Chinese, Japanese, Korean, Indic, Arabic-script, Hebrew-script or Myanmar-script book (by its language) whose
   /// reader font has none of its script is drawn in an installed Noto family of the book's region or script instead:
   /// NotoSerif<R> or NotoSans<R> (R: JP, SC, TC, KR, Hebrew, Myanmar, or an Indic script's name; an Arabic-script book:
-  /// NotoSansArabic or NotoNaskhArabic), the sans first for a font named Sans. Decided at book open for the font the
-  /// book takes from the settings (`family`: the global SD family, "" for a built-in one; nullptr when the book has a
-  /// font of its own), from that font's file on the card; languageFamily() is "" when it has the script, the book is in
-  /// none of these scripts, or no such family is installed.
+  /// NotoSansArabic or NotoNaskhArabic), the sans first for a font named Sans. An Indic, Arabic-script or Myanmar
+  /// book is drawn in the TrueType one also when the reader's font is a .cpfont family with the letters, which cannot
+  /// shape them (LanguageFontChoice). Decided at book open for the font the book takes from the settings (`family`: the
+  /// global SD family, "" for a built-in one; nullptr when the book has a font of its own), from that font's file on
+  /// the card; languageFamily() is "" when it draws the script, the book is in none of these scripts, or no such family
+  /// is installed.
   void selectLanguageFamily(const char* family);
   const char* languageFamily() const { return languageFamily_.c_str(); }
   // Whether selectLanguageFamily(family) would choose one for the open book. Selects nothing; reads that font's file.
@@ -89,12 +92,15 @@ class SdCardFontSystem {
     return !languageFamilyFor(family, readerScript_).chosen.empty();
   }
   // The family selectLanguageFamily() would have taken for the open book's script and found no install of: the one it
-  // tries first ("NotoSansDevanagari", "NotoNaskhArabic", "NotoSerifSC"); "" when the book needs none, the reader's
-  // font draws its script, a family of it is installed, or the book's own body family (selectBookFamilies) draws it.
+  // tries first ("NotoSansDevanagari", "NotoNaskhArabic", "NotoSerifSC"), or the other when a download of that one
+  // would replace the reader's own files; "" when the book needs none, the reader's font draws its script, a family of
+  // it is installed, or the book's own body family (selectBookFamilies) draws it. Of a shaped script the TrueType one,
+  // also while a .cpfont family draws the letters.
   // What the book's open offers to download (BookPackOffer). Reads that body family's character map: once a book open.
   const char* missingLanguageFamily() const;
   // The same with no book open, for a book in `language` that the reader's `family` ("" for a built-in font) would
-  // draw: the family it lacks, "" for none. What the interface language's offer takes along (UiLanguagePacks).
+  // draw: the family it lacks, "" for none. Its sans family, the smaller of a script's two, whichever style a book
+  // would ask for first. What the interface language's offer takes along (UiLanguagePacks).
   std::string familyMissingFor(const std::string& language, const char* family) const;
 
   /// The families of a book, loaded read-only for UI screens: only when the glyph store holds them as a set already
@@ -262,7 +268,7 @@ class SdCardFontSystem {
   static bool isMyanmarFamily(const std::string& family);
   struct LanguageFamily {
     std::string chosen;   // languageFamily()
-    std::string missing;  // missingLanguageFamily(), before what else may draw the script
+    std::string missing;  // missingLanguageFamily(), before what else may draw the script; can come beside `chosen`
     uint32_t probe = 0;   // a character of the script
   };
   // The script a language is written in, of those a Noto family is picked for: a CJK region, or one of the others.
@@ -274,8 +280,11 @@ class SdCardFontSystem {
     bool myanmar = false;
   };
   static LanguageScript scriptOf(const std::string& language);
-  // selectLanguageFamily()'s choice, for a book in `script`.
-  LanguageFamily languageFamilyFor(const char* family, const LanguageScript& script) const;
+  // selectLanguageFamily()'s choice, for a book in `script` (LanguageFontChoice). Of the script's two families it
+  // prefers the style of `family`, by its name; with `preferSans` always the sans one.
+  LanguageFamily languageFamilyFor(const char* family, const LanguageScript& script, bool preferSans = false) const;
+  // What the card holds under the name of a Noto family.
+  LanguageFontChoice::Held heldAs(const std::string& name) const;
   // Whether `family`'s regular file maps `codepoint`; true too when the file cannot be read, which keeps the font.
   static bool familyMapsCodepoint(const SdCardFontFamilyInfo& family, uint32_t codepoint);
 
@@ -283,7 +292,7 @@ class SdCardFontSystem {
   bool readerRightToLeft_ = false;
   LanguageScript readerScript_;        // the open book's
   std::string languageFamily_;         // selectLanguageFamily()
-  std::string missingLanguageFamily_;  // selectLanguageFamily(): none installed
+  std::string missingLanguageFamily_;  // selectLanguageFamily(): none installed that draws the script as it should
   uint32_t missingLanguageProbe_ = 0;  // a character of its script
   uint32_t languageFamilyKey_ = 0;     // what it was decided for: the reader's font and the region; 0: nothing
   SdCardFontRegistry registry_;

@@ -544,16 +544,30 @@ void SdCardFontSystem::selectLanguageFamily(const char* family) {
   missingLanguageProbe_ = found.probe;
   const char* const drawnIn = name.empty() ? "a built-in font" : name.c_str();
   if (!languageFamily_.empty()) {
-    LOG_INF("SDFS", "Book language draws %s in %s: '%s' has no U+%04lX", drawnIn, languageFamily_.c_str(), name.c_str(),
+    LOG_INF("SDFS", "Book language draws in %s, not in %s (U+%04lX)", languageFamily_.c_str(), drawnIn,
             static_cast<unsigned long>(found.probe));
-  } else if (!missingLanguageFamily_.empty()) {
-    LOG_INF("SDFS", "Book language needs %s: '%s' has no U+%04lX and no family of it is installed",
-            missingLanguageFamily_.c_str(), name.c_str(), static_cast<unsigned long>(found.probe));
+  }
+  if (!missingLanguageFamily_.empty()) {
+    LOG_INF("SDFS", "Book language needs %s, which is not installed (U+%04lX, drawn in %s)",
+            missingLanguageFamily_.c_str(), static_cast<unsigned long>(found.probe),
+            languageFamily_.empty() ? drawnIn : languageFamily_.c_str());
   }
 }
 
-SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char* family,
-                                                                     const LanguageScript& script) const {
+LanguageFontChoice::Held SdCardFontSystem::heldAs(const std::string& name) const {
+  using LanguageFontChoice::Held;
+  const SdCardFontFamilyInfo* family = findFamily(name.c_str());
+  if (family && family->ttf()) return Held::Outline;
+  // As FontInstaller::isFamilyOnCard() asks for it. An error is no leave to replace the reader's files.
+  const std::string folder = std::string(SdCardFontRegistry::FONTS_DIR) + "/" + name;
+  const bool taken = Storage.lookUp(folder.c_str()) != HalStorage::Found::No;
+  if (family) return taken ? Held::OwnCpfont : Held::Cpfont;
+  if (lookups_.unread()) return Held::Unread;
+  return taken ? Held::Refused : Held::Nothing;
+}
+
+SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char* family, const LanguageScript& script,
+                                                                     const bool preferSans) const {
   const std::string name = family ? family : "";
   // A character every font of the region's script has.
   uint32_t probe = 0;
@@ -601,25 +615,25 @@ SdCardFontSystem::LanguageFamily SdCardFontSystem::languageFamilyFor(const char*
   // A CJK book in a Noto CJK family is effectiveReaderFamily()'s; an Indic, Arabic, Hebrew or Myanmar book in one still
   // needs its own family.
   if (script.cjkRegion != ReaderCjkRegion::None && familyRegion(name, stem) != ReaderCjkRegion::None) return {};
+  using LanguageFontChoice::Family;
+  using LanguageFontChoice::ReaderFont;
   // A built-in reader face has no CJK: fontconvert.py's default intervals leave it out.
-  if (const SdCardFontFamilyInfo* info = name.empty() ? nullptr : findFamily(name.c_str())) {
-    if (familyMapsCodepoint(*info, probe)) return {};
-  }
+  ReaderFont reader = ReaderFont::Lacks;
+  const SdCardFontFamilyInfo* const info = name.empty() ? nullptr : findFamily(name.c_str());
+  if (info && familyMapsCodepoint(*info, probe)) reader = info->ttf() ? ReaderFont::Outline : ReaderFont::Cpfont;
 
-  const bool sansFirst = name.find("Sans") != std::string::npos;
-  // Noto's Arabic serif is Naskh: there is no NotoSerifArabic family. Hebrew and Myanmar are named as the Indic
-  // scripts are.
-  const bool arabic = script.cjkRegion == ReaderCjkRegion::None && script.arabic;
-  const char* const sans = arabic ? "NotoSansArabic" : "NotoSans";
-  const char* const serif = arabic ? "NotoNaskhArabic" : "NotoSerif";
-  for (const char* candidateStem : {sansFirst ? sans : serif, sansFirst ? serif : sans}) {
-    std::string candidate = arabic ? std::string(candidateStem) : std::string(candidateStem) + suffix;
-    if (findFamily(candidate.c_str())) return {std::move(candidate), {}, probe};
-  }
-  // One the card could not be read for may well be installed: no offer to download it.
-  if (lookups_.unread()) return {{}, {}, probe};
-  // Neither is installed: the book draws its script as boxes, and its open offers the first.
-  return {{}, arabic ? std::string(sansFirst ? sans : serif) : std::string(sansFirst ? sans : serif) + suffix, probe};
+  const bool sansFirst = preferSans || name.find("Sans") != std::string::npos;
+  const auto nameOf = [&](const Family candidate) -> std::string {
+    if (candidate == Family::None) return {};
+    const bool sans = (candidate == Family::First) == sansFirst;
+    // Noto's Arabic serif is Naskh: there is no NotoSerifArabic family. Hebrew and Myanmar are named as the Indic
+    // scripts are.
+    return std::string(sans ? "NotoSans" : script.arabic ? "NotoNaskh" : "NotoSerif") + suffix;
+  };
+  const bool shapes = script.indic || script.arabic || script.myanmar;
+  const LanguageFontChoice::Choice choice =
+      LanguageFontChoice::choose(reader, shapes, [&](const Family candidate) { return heldAs(nameOf(candidate)); });
+  return {nameOf(choice.drawnIn), nameOf(choice.offer), probe};
 }
 
 const char* SdCardFontSystem::missingLanguageFamily() const {
@@ -637,11 +651,12 @@ const char* SdCardFontSystem::missingLanguageFamily() const {
 }
 
 std::string SdCardFontSystem::familyMissingFor(const std::string& language, const char* family) const {
-  LanguageFamily found = languageFamilyFor(family, scriptOf(language));
+  LanguageFamily found = languageFamilyFor(family, scriptOf(language), /*preferSans=*/true);
   if (found.missing.empty()) return {};
   // By its own name, not its sibling's (effectiveReaderFamily()): that goes by the language of the last book.
   const SdCardFontFamilyInfo* backup = findFamily(SETTINGS.backupFontFamilyName);
-  if (backup && backup->ttf() && !drawsAlone(family) && familyMapsCodepoint(*backup, found.probe)) return {};
+  const char* const drawnIn = found.chosen.empty() ? family : found.chosen.c_str();
+  if (backup && backup->ttf() && !drawsAlone(drawnIn) && familyMapsCodepoint(*backup, found.probe)) return {};
   return std::move(found.missing);
 }
 

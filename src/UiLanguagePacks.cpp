@@ -76,8 +76,7 @@ std::string readingFontMissingFor(const char* language) {
   BookTraits traits;
   traits.language = language;
   const BookReaderSettings settings = bookReaderSettings(BookReaderOverrides{}, traits);
-  const std::string missing = sdFontSystem.familyMissingFor(language, settings.baseSdFontFamily());
-  return missing.empty() ? missing : ReadingFontScript::sansOf(missing);
+  return sdFontSystem.familyMissingFor(language, settings.baseSdFontFamily());
 }
 
 Language homeAsked = Language::_COUNT;

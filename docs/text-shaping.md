@@ -218,14 +218,19 @@ When the reader font has no letter of that script (for Arabic: no beh, `arabic::
 `NotoSans<Script>` or `NotoSerif<Script>` (for Arabic, `NotoSansArabic` or `NotoNaskhArabic`; for Hebrew,
 `NotoSansHebrew` or `NotoSerifHebrew`; for Myanmar, `NotoSansMyanmar` or `NotoSerifMyanmar`). Sans first when the reader
 font's name contains "Sans", else Serif (Naskh) first, the other as the fallback, as for a CJK book. A reader font that
-has the script is kept. While the book's language is not yet known, and any Noto CJK, Indic, Arabic, Hebrew or Myanmar
-family is installed (`isIndicFamily`, `isArabicFamily`, `isHebrewFamily`, `isMyanmarFamily`), the book's font waits for
-it (`SdCardFontSystem::waitsForReaderLanguage`), so a book opened from a cold cache goes straight to the family rather
-than installing the reader font first. It waits in the same way while the language could decide the book's reading
-profile (`BookReaderSettings::profileAwaitsLanguage`), which may have another font. With no family of the script
-installed the reader font stays, and the script draws as replacement glyphs. `TypographyProfile` sets an Arabic-script
-or Hebrew book right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`shapedScript`) for the X4's
-in-place gate.
+has the script is kept, unless the script is a shaped one (Indic, Arabic, Myanmar) and the font a `.cpfont` family: an
+installed TrueType family of the script goes before any `.cpfont` one, the reader's own or one that has the family's
+name. CrossPoint installs `.cpfont` families of all ten Indic scripts in `/.fonts` or `/fonts` under our names. With no
+TrueType family there, the `.cpfont` one draws the book, unshaped, and the book's open offers ours; the Font Manager
+counts ours as not installed then. A `.cpfont` family in `/.crosspoint/fonts/` is the reader's own, which a download
+would replace, so the script's other style is offered. `LanguageFontChoice.h` has the rule. While the book's language is
+not yet known, and any Noto CJK, Indic, Arabic, Hebrew or Myanmar family is installed (`isIndicFamily`,
+`isArabicFamily`, `isHebrewFamily`, `isMyanmarFamily`), the book's font waits for it
+(`SdCardFontSystem::waitsForReaderLanguage`), so a book opened from a cold cache goes straight to the family rather than
+installing the reader font first. It waits in the same way while the language could decide the book's reading profile
+(`BookReaderSettings::profileAwaitsLanguage`), which may have another font. With no family of the script installed the
+reader font stays, and the script draws as replacement glyphs. `TypographyProfile` sets an Arabic-script or Hebrew book
+right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`shapedScript`) for the X4's in-place gate.
 
 ## The face and its plans
 
