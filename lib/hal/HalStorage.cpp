@@ -482,14 +482,14 @@ bool HalStorage::begin() {
   //
   // The SDK defaults to 40 MHz whenever a profile leaves sd.spiHz at 0. That is
   // proven on the C3, whose wiring and card socket we have years of field data
-  // for, but nothing has validated it on an S3 board -- and 40 MHz is at the top
-  // of what SD-over-SPI tolerates, so a marginal card or trace shows up as a
-  // mount failure rather than as degraded throughput.
+  // for. On the T5S3 one board with one card read and wrote without an error at
+  // 40 MHz, and faster, but a first open gained 10 % at best
+  // (docs/contributing/board-support.md). The card runs without CRC, so one that
+  // is not up to 40 MHz could hand over wrong data unnoticed.
   //
-  // Hold the S3 boards at 20 MHz until someone measures otherwise. This only
-  // touches profiles that expressed no preference; a profile that sets spiHz
-  // explicitly is left alone, so raising it later is a one-value profile change
-  // rather than an edit here.
+  // So the S3 boards stay at 20 MHz. This only touches profiles that expressed
+  // no preference; a profile that sets spiHz explicitly is left alone, so
+  // raising it later is a one-value profile change rather than an edit here.
   //
   // Gated on the board actually having an SD SPI bus. The X4 Pro and X4 Classic
   // mount through the native SDMMC peripheral, where sd.spiHz is dead config:
@@ -499,7 +499,7 @@ bool HalStorage::begin() {
 #if !FREEINK_MCU_C3
   if (HalCapabilities::sdUsesSpi() && BoardConfig::ACTIVE.sd.spiHz == 0) {
     BoardConfig::ACTIVE.sd.spiHz = 20000000;
-    LOG_INF("SD", "SPI clock held at 20 MHz on this board (SDK default is 40 MHz, unvalidated here)");
+    LOG_INF("SD", "SPI clock held at 20 MHz on this board (SDK default is 40 MHz)");
   }
 #endif
 

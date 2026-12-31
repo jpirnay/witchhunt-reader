@@ -296,8 +296,19 @@ sent SSD1677 command streams and shows no image.
 - I2C: GT911 (0x5D), BQ27220 gauge (0x55), BQ25896 charger (0x6B), PCF8563 RTC (0x51), plus the
   board layer's PCA9535 and TPS65185, on SDA39/SCL40.
 - SD card over SPI (SCLK14, MISO21, MOSI13, CS12), shared with the LoRa radio and held at 20 MHz
-  by `HalStorage::begin()` (see
-  [future work](../future_work/boards-and-touch.md#sd-clock-on-the-t5s3)).
+  by `HalStorage::begin()`. 40 MHz, the SDK's default, was measured on one board with one card (2026-12-31): no wrong
+  byte in about 116 MB read and 8 MB written.
+
+  | | 20 MHz | 40 MHz |
+  |---|---|---|
+  | Read in 32 KB pieces | 1,770 KB/s | 2,848 KB/s |
+  | Read in 4 KB pieces | 1,380 KB/s | 1,965 KB/s |
+  | Read in 512-byte pieces | 493 KB/s | 524 KB/s |
+  | First open, 1.6 MB book | 2.14 and 2.15 s | 2.03 and 2.14 s |
+  | First open, 9 MB book of 1,732 chapters | 5.43 and 5.47 s | 4.92 and 5.13 s |
+
+  It stays at 20 MHz: a book opens hardly faster, and the card runs without CRC, so a card that is not up to 40 MHz
+  could hand over wrong data unnoticed.
 - Frontlight: one channel, a PT4103 boost enable on GPIO11, 1 kHz and 12-bit. The SDK profile
   explains why not 5 kHz.
 
@@ -464,7 +475,13 @@ What is known to be missing, and what graduating a board takes: [future work](..
     asleep. The chip stays awake while a report waits or a finger is down. `FREEINK_FRONTLIGHT_LS` keeps the light's
     PWM running from the crystal, because RC_FAST is too slow for 25 kHz at 10 bits. On camera at 60 % the light's
     brightness varied by 0.03 % asleep and 0.02 % awake, at the same mean.
-  - T5S3: it polls a GT911 that keeps only its latest frame, so it still declines.
+  - T5S3: `FREEINK_GT911_INT_WAKE` as on the X4 Pro. Its user key (IO48) sits on the PCA9535 expander, whose one
+    interrupt line is armed as a wake (`HalGPIO::expanderKeyWakePin()`). The chip itself drives this panel, so it sleeps
+    only once no refresh or rest between two is under way and the panel's supplies are off
+    (`HalDisplay::panelNeedsChip()`, counted in `rejPanel`); the SQUID driver answers that, the LovyanGFX one always
+    says no. On Home with the light off: 37.5 of 40 s asleep in slices of 250 ms. Battery current by the fuel gauge
+    with the charger's input cut off, one board: 41 mA awake and 10 to 11 mA asleep with the light off, 43 and 14 mA
+    with it at 5 % (2026-12-31). Short taps, its keys and the lit light were tried by hand on battery.
   - A sleeping chip answers nothing on USB, though its pull-up stays on. A host that holds the port open then resets
     the device and gives it up until it is plugged in again: close the port before a `CMD:LSLEEP` window.
   - A computer in standby sends no USB frames, which most boards cannot tell from a pulled cable: they light-sleep.

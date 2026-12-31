@@ -853,7 +853,7 @@ more, awake.
 `LSLEEP` alone then answers with what happened in that time, kept until a restart: `LSLEEP:window_ms=... slept_ms=...
 awake_ms=... attempts=... slept=... timer=... gpio=... rej_<reason>=... light=<percent, 0 off> taps=... host_after_ms=... slices_to_host=...`.
 `awake_ms` is the time between slices while idle, `gpio` the wakes by a key or a touch, the `rej_` fields the passes that
-stayed awake and why (`HalPowerManager::LightSleepStats`), `taps` the taps the panel reported, `host_after_ms` the time from a `:PLUG` to the
+stayed awake and why (`HalPowerManager::LightSleepStats`; `rej_panel`: the panel needs the chip, on the T5S3), `taps` the taps the panel reported, `host_after_ms` the time from a `:PLUG` to the
 host's link, -1 for none, and `slices_to_host` the slices slept in that time. `LSLEEP:running` before the end, `LSLEEP:none` if there was no run.
 
 ### Panel waveform lab: `LAB`

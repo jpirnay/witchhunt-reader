@@ -10,21 +10,29 @@ using LightSleepGate::PanelHold;
 using LightSleepGate::panelHold;
 
 TEST(LightSleepGate, AnIdlePanelLetsTheChipSleep) {
-  EXPECT_EQ(panelHold(/*lockHeld=*/false, /*refreshPending=*/false), PanelHold::None);
+  EXPECT_EQ(panelHold(/*lockHeld=*/false, /*refreshPending=*/false, /*panelNeedsChip=*/false), PanelHold::None);
 }
 
 TEST(LightSleepGate, ARefreshNothingHasFinishedKeepsTheChipAwake) {
   // The busy indicator or a popup shipped without waiting, Calibre's status screen: no pass holds a Lock for them.
-  EXPECT_EQ(panelHold(/*lockHeld=*/false, /*refreshPending=*/true), PanelHold::RefreshPending);
+  EXPECT_EQ(panelHold(/*lockHeld=*/false, /*refreshPending=*/true, /*panelNeedsChip=*/false),
+            PanelHold::RefreshPending);
+  // The T5S3 needs the chip for its panel then as well: one reason is counted.
+  EXPECT_EQ(panelHold(/*lockHeld=*/false, /*refreshPending=*/true, /*panelNeedsChip=*/true), PanelHold::RefreshPending);
 }
 
 TEST(LightSleepGate, ARenderPassKeepsTheChipAwakeAsBefore) {
-  EXPECT_EQ(panelHold(/*lockHeld=*/true, /*refreshPending=*/false), PanelHold::RenderLock);
+  EXPECT_EQ(panelHold(/*lockHeld=*/true, /*refreshPending=*/false, /*panelNeedsChip=*/false), PanelHold::RenderLock);
 }
 
 TEST(LightSleepGate, APassThatFinishesItsOwnRefreshIsCountedAsALock) {
   // renderContents() triggers, then collects with the Lock still held: counted as before the guard.
-  EXPECT_EQ(panelHold(/*lockHeld=*/true, /*refreshPending=*/true), PanelHold::RenderLock);
+  EXPECT_EQ(panelHold(/*lockHeld=*/true, /*refreshPending=*/true, /*panelNeedsChip=*/true), PanelHold::RenderLock);
+}
+
+TEST(LightSleepGate, APanelTheChipScansKeepsItAwakeBetweenRefreshes) {
+  // The T5S3 after a refresh: its rest at 0 V, or its supply still up. The controllers of the other boards go on alone.
+  EXPECT_EQ(panelHold(/*lockHeld=*/false, /*refreshPending=*/false, /*panelNeedsChip=*/true), PanelHold::PanelOn);
 }
 
 // {pwm, lit, litThroughSleep, hasTouch, touchWakes}
@@ -41,12 +49,12 @@ TEST(LightSleepGate, ALitLightThatWouldFlickerKeepsTheChipAwake) {
 }
 
 TEST(LightSleepGate, ALightThatShinesOnLetsTheChipSleep) {
-  // The X4 Pro and the Murphy, built with FREEINK_FRONTLIGHT_LS. The X4 Pro's touch needs FREEINK_GT911_INT_WAKE too.
+  // The X4 Pro, the Murphy and the T5S3, built with FREEINK_FRONTLIGHT_LS. A GT911 needs FREEINK_GT911_INT_WAKE too.
   EXPECT_TRUE(frontLightAllows({true, true, true, true, true}));
 }
 
 TEST(LightSleepGate, ATouchThatCannotWakeTheChipKeepsItAwakeLitOrDark) {
-  // The T5S3, and an X4 Pro whose GT911 stopped answering on the bus.
+  // An X4 Pro or a T5S3 whose GT911 stopped answering on the bus.
   EXPECT_FALSE(frontLightAllows({true, false, true, true, false}));
   EXPECT_FALSE(frontLightAllows({true, true, true, true, false}));
 }

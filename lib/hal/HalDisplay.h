@@ -137,6 +137,10 @@ class HalDisplay {
   // after any refresh still going onto the panel. RAM and the previous frame stay. Loop task, with
   // the render lock held and no render pass in flight.
   void powerOffPanelBetweenFrames();
+  // The chip must not be halted: a refresh is pending, or the panel is one the chip scans itself (the T5S3's SQUID) and
+  // is not known to be off. powerOffPanelBetweenFrames() ends the second, but not while the panel rests after a
+  // refresh (about 0.5 s): ask again on a later pass then.
+  bool panelNeedsChip() const;
   // Powers the panel down once its last refresh is old enough (HalCapabilities::panelRestsPoweredOff); the driver
   // counts, and does nothing until then. Same caller as powerOffPanelBetweenFrames().
   void restPanel();

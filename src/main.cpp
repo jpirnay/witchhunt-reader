@@ -706,6 +706,8 @@ static void powerOffPanelWhenIdle(const unsigned long lastActivityMs) {
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return;
   display.powerOffPanelBetweenFrames();
+  // The T5S3's panel rests for half a second after some refreshes; the call leaves it alone then.
+  if (display.panelNeedsChip()) return;
   offAfterActivityAt = lastActivityMs;
   offAfterPass = passes;
   offAfterFrame = frames;
