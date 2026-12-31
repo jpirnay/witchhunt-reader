@@ -551,6 +551,8 @@ class CrossPointSettings {
   uint8_t paragraphAlignment = JUSTIFIED;
   // Auto-sleep timeout in minutes (0 = never sleep, 1-60).
   uint8_t sleepTimeoutMinutes = 10;
+  // The timeout powers off, as BTN_POWER_OFF does, instead of sleeping.
+  uint8_t powerOffOnTimeout = 0;
   // Full-refresh frequency in pages (0 = never full-refresh, 1-60).
 #if defined(FREEINK_DEVICE_MURPHY) && FREEINK_DEVICE_MURPHY
   uint8_t refreshFrequencyPages = 5;
@@ -1039,6 +1041,9 @@ class CrossPointSettings {
     BTN_SYNC_TIME,
     // Pick the next reading profile for the open book: None, then the profiles, and round. EPUB reader only.
     BTN_NEXT_PROFILE,
+    // Sleep with the battery cut off where the board can do that (HalCapabilities::powerOffCutsBattery()), the deepest
+    // sleep it has elsewhere. Global.
+    BTN_POWER_OFF,
     BUTTON_ACTION_COUNT
   };
 

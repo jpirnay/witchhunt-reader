@@ -11,6 +11,7 @@ For the default button map of each hardware model, see **[Supported Devices & Bu
 - [Physical Buttons & Hardware Controls](#physical-buttons--hardware-controls)
   - [Remap Front Buttons](#remap-front-buttons)
   - [Button Actions](#button-actions)
+  - [Power Off](#power-off)
   - [Page Turn Buttons (RTL Follow Book)](#page-turn-buttons-rtl-follow-book)
   - [Button Actions Overview](#button-actions-overview)
   - [Slide Switch (BOOX Picco)](#slide-switch-boox-picco)
@@ -47,12 +48,25 @@ Available actions include:
 
 - **Navigation & reading:** page forward/back, skip 10 pages, next/previous chapter, open TOC, open bookmarks, toggle bookmark, footnotes, dictionary, open reader bars (what a short **Confirm** opens in a book), open reader menu, quick overrides, exit reader, go home, back, confirm.
 - **Display & typography:** force refresh, force fast refresh, toggle bionic reading, cycle font size, larger/smaller text, next profile (see [Reading Profiles](reading.md#reading-profiles)), cycle orientation (either direction), toggle Dark Mode.
-- **Sync, hardware & tools:** KOReader sync, Sync Time (sets the clock over Wi-Fi from any screen; **Back** then returns to the book you were in, or to Home), toggle touch navigation, toggle touch lock, toggle Bluetooth remote (on a device with Bluetooth; switching it on with no remote paired opens the pairing search), toggle auto page turn (an EPUB book turns its pages by itself every **Auto Turn (Seconds)**, set in the reader menu; the same action, **Confirm** or **Back** stops it), take screenshot, sleep, ignore.
+- **Sync, hardware & tools:** KOReader sync, Sync Time (sets the clock over Wi-Fi from any screen; **Back** then returns to the book you were in, or to Home), toggle touch navigation, toggle touch lock, toggle Bluetooth remote (on a device with Bluetooth; switching it on with no remote paired opens the pairing search), toggle auto page turn (an EPUB book turns its pages by itself every **Auto Turn (Seconds)**, set in the reader menu; the same action, **Confirm** or **Back** stops it), take screenshot, sleep, power off (see [Power Off](#power-off)), ignore.
 - **Reading light** *(devices with a light)*: toggle reading light, light brighter, light dimmer, open the light panel — plus light warmer and light cooler on a device with a warm/cool light.
 
 An action that switches on or off something the screen does not show (auto page turn, touch navigation, touch lock), from a key or a gesture, says what it did in a short message near the top of the screen, such as "Touch Lock: On", for two seconds, or until the screen's next change (a page turn, a move in a list) if that comes sooner.
 
 A key with a double press action waits a third of a second after its release, in case a second press follows, before it does its short press. A key whose double press skips 10 pages the way its short press turns one (Left and Right, by default) does not wait: it turns the page as soon as it is released, and a second press inside that third of a second skips the other nine pages.
+
+### Power Off
+
+**Power Off** is an action for any button or gesture, and **Settings → Display → Power Off on Timeout** does the same when **Time to Sleep** runs out. Your page and your sleep screen are kept as in sleep. What it does depends on the device:
+
+| Device | Power Off | Turning on again |
+|---|---|---|
+| Xteink X4 | Cuts the battery off. Sleep does too, unless **Use Clock** is on; Power Off lets go of that clock. | Power |
+| LilyGo T5 S3 | Cuts the battery off | The **PWR** key or a USB cable; not BOOT, which only ends a sleep |
+| BOOX Picco | Cuts the battery off, on units whose charger can do that | Hold **Power** for about two seconds (a short press does nothing), or a USB cable |
+| Xteink X3, X4 Pro and X4 Classic, Murphy M3, EEGO A4 | Has no switch for it: the same deep sleep as **Sleep** | As from sleep |
+
+With a USB cable in, the T5 S3 and the Picco go to sleep instead, so that they go on charging.
 
 ### Page Turn Buttons (RTL Follow Book)
 

@@ -39,6 +39,7 @@ inline constexpr Option ALL[] = {
     {S::BTN_PAGE_BACK_10, StrId::STR_BTN_ACT_PAGE_BACK_10, Needs::Nothing},
     {S::BTN_GO_HOME, StrId::STR_BTN_ACT_GO_HOME, Needs::Nothing},
     {S::BTN_SLEEP, StrId::STR_BTN_ACT_SLEEP, Needs::Nothing},
+    {S::BTN_POWER_OFF, StrId::STR_BTN_ACT_POWER_OFF, Needs::Nothing},
     {S::BTN_FORCE_REFRESH, StrId::STR_BTN_ACT_FORCE_REFRESH, Needs::Nothing},
     {S::BTN_FORCE_FAST_REFRESH, StrId::STR_BTN_ACT_FORCE_FAST_REFRESH, Needs::Nothing},
     {S::BTN_OPEN_TOC, StrId::STR_BTN_ACT_OPEN_TOC, Needs::Nothing},

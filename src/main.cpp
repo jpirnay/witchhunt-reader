@@ -68,6 +68,7 @@
 #include "GlobalBookmarkIndex.h"
 #include "HyphenationPacks.h"
 #include "KOReaderCredentialStore.h"
+#include "LowBattery.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "PanelRest.h"
@@ -299,6 +300,10 @@ constexpr uint32_t SLEEP_EVENTS_SENT_DOWNLOADED = 0x5E0E5E02;
 // press counts only after a release (PowerWatch::start()'s releasedAtStart).
 RTC_NOINIT_ATTR uint32_t sleepEventsPowerReleased;
 constexpr uint32_t SLEEP_EVENTS_POWER_RELEASED = 0x5E0E5E10;
+// The sleep under way ends in a power-off. Written by every enterDeepSleep() and read by the one a restart on the way
+// into the sleep leads to (silentRestartToSleep(), the sleep-events boot), so those targets need no second set.
+RTC_NOINIT_ATTR uint32_t sleepPowersOff;
+constexpr uint32_t SLEEP_POWERS_OFF = 0x5E0E5E20;
 // What this boot's sleep does about plugin events: the ordinary sleep sends them; the sleep a sleep-events boot
 // restarted into has sent them, and knows whether a download replaced a file (a sleep image to draw again).
 enum class SleepEventsPass : uint8_t { Send, SentNoDownload, SentDownloaded };
@@ -701,6 +706,8 @@ static void powerOffPanelWhenIdle(const unsigned long lastActivityMs) {
   RenderLock lock(RenderLock::Mode::Try);
   if (!lock.ownsLock()) return;
   display.powerOffPanelBetweenFrames();
+  // The T5S3's panel rests for half a second after some refreshes; the call leaves it alone then.
+  if (display.panelNeedsChip()) return;
   offAfterActivityAt = lastActivityMs;
   offAfterPass = passes;
   offAfterFrame = frames;
@@ -774,9 +781,9 @@ static void serviceBootPowerRelease() {
 static bool keepClockAliveForSleep() { return SETTINGS.useClock && !HalCapabilities::hasHardwareRtc(); }
 
 // Every deep sleep goes through here. Does not return.
-static void startDeepSleep(const bool keepLpAlive) {
+static void startDeepSleep(const bool keepLpAlive, const bool cutBattery = false) {
   update_trial::beforeSleep();
-  powerManager.startDeepSleep(gpio, keepLpAlive);
+  powerManager.startDeepSleep(gpio, keepLpAlive, cutBattery);
 }
 
 // Translate HalPowerManager's report of its own last steps into breadcrumb stages. The
@@ -1169,6 +1176,59 @@ static void tellOfDamagedBookmarks() {
   ToggleNotice::showMessage(tr(STR_BOOKMARKS_DAMAGED), ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/true);
 }
 
+// The battery running down (LowBattery.h), looked at while the reader is in use. True when it is empty and the device
+// must go to sleep: again at each look while a screen holds the sleep off (a chapter being laid out, a file transfer),
+// whose work cut short would lose more than the wait does.
+static bool batteryIsEmpty() {
+  static LowBattery watch;
+  static unsigned long lookedAt = 0;
+  uint32_t every = LowBattery::kEveryMs;
+  LowBattery::Reading reading;
+#if SERIAL_TEST_API
+  const bool simulated = SerialTestApi::simulatedBattery(reading);
+  if (simulated) every = SerialTestApi::kSimulatedBatteryEveryMs;
+#else
+  constexpr bool simulated = false;
+#endif
+  if (millis() - lookedAt < every) return false;
+  lookedAt = millis();
+  if (!simulated) {
+    const HalPowerManager::BatteryReading battery = powerManager.readBattery();
+    reading = {battery.percentKnown, battery.percent, battery.millivolts, battery.charging};
+  }
+  const LowBattery::Step step = watch.step(reading);
+  if (step == LowBattery::Step::None) return false;
+  LOG_INF("BATT", "battery at %u %%, %u mV: %s", reading.percent, reading.millivolts, LowBattery::stepName(step));
+  switch (step) {
+    case LowBattery::Step::None:
+      return false;
+    case LowBattery::Step::WarnLow:
+    case LowBattery::Step::WarnCritical: {
+      char text[96];
+      snprintf(text, sizeof(text),
+               step == LowBattery::Step::WarnLow ? tr(STR_BATTERY_LOW) : tr(STR_BATTERY_NEARLY_EMPTY), reading.percent);
+      ToggleNotice::showMessage(text, ToggleNotice::Stays::MustBeSeen, /*afterFrame=*/false);
+      return false;
+    }
+    case LowBattery::Step::Sleep:
+      return !activityManager.preventAutoSleep();
+  }
+  return false;
+}
+
+constexpr unsigned long SLEEP_WORD_READ_MS = 2500;
+
+// A word before the sleep screen, for whoever is reading at that moment: why the device goes to sleep by itself, or how
+// it comes back. Where the sleep screen keeps the page (Quick Resume, Overlay) the box stays with it.
+static void sayBeforeSleep(const char* text) {
+  {
+    RenderLock lock{RenderLock::ExclusiveActivityAccess{}};
+    activityManager.ensureWriteBufferShowsPanel("Sleep");
+    GUI.drawPopup(renderer, text, /*overlayDisplayedFrame=*/false);
+  }
+  delay(SLEEP_WORD_READ_MS);
+}
+
 // The sleep-events boot (SILENT_REBOOT_TARGET_SLEEP_SEND_EVENTS), called by setup() before the display takes its
 // framebuffers, so Wi-Fi and TLS have the heap. No screen yet: no toasts, and the sleep screen painted before the
 // restart stays up. Then on into the sleep, which draws that screen again only when a download replaced a file (a new
@@ -1207,10 +1267,16 @@ static void sendSleepEventsThenSleep(const bool fromTimeout, const bool powerRel
 // Enter deep sleep mode. fromTimeout=true marks an auto-sleep (gates "Quick Resume on
 // Timeout"). `trigger` is diagnostics only — it does not change behaviour, it just records
 // which gesture asked for the sleep, which is the first thing a "it did not wake up" report
-// needs pinned down.
-void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = BootDiag::SleepTrigger::PowerHold) {
+// needs pinned down. powerOff: the Power Off action. The same way down with the same screen, and at the end of it the
+// battery is cut off where the board can do that (HalCapabilities::powerOffCutsBattery()).
+void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = BootDiag::SleepTrigger::PowerHold,
+                    bool powerOff = false) {
   LOG_DBG("MAIN", "enterDeepSleep called at millis=%lu, powerBtn isPressed=%d, rawPin=%d", millis(),
           gpio.isPressed(HalGPIO::BTN_POWER), HalGPIO::powerPinPressed());
+  // An empty battery is protected best with nothing left on it.
+  const bool batteryEmpty = trigger == BootDiag::SleepTrigger::LowBattery;
+  powerOff = powerOff || batteryEmpty;
+  sleepPowersOff = powerOff ? SLEEP_POWERS_OFF : 0;
   // The web server activity releases BOTH framebuffers for WiFi heap
   // (releaseFrameBuffers() nulls the renderer's pointer). SleepActivity would
   // render the sleep screen into nullptr and crash, so reboot instead: setup()
@@ -1223,14 +1289,16 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   // restart, and APP_STATE holds what it was.
   const bool fromReader =
       sleepEventsPass == SleepEventsPass::Send ? activityManager.isReaderActivity() : APP_STATE.lastSleepFromReader;
-  BootDiag::beginSleep(fromTimeout ? BootDiag::SleepTrigger::Timeout : trigger, keepClockAliveForSleep(), fromReader);
+  // A power-off lets go of the software clock: keeping it holds the X4's supply on through the sleep.
+  const bool keepLpAlive = keepClockAliveForSleep() && !powerOff;
+  BootDiag::beginSleep(fromTimeout && !batteryEmpty ? BootDiag::SleepTrigger::Timeout : trigger, keepLpAlive,
+                       fromReader);
   // Stop the background sampler before tearing down the display/power rails so no
   // ADC read races with that teardown. From here sleep prep reads the power pin
   // directly (HalGPIO::startDeepSleep / waitForStablePowerRelease).
   gpio.stopInputSampler();
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = fromReader;
-  const bool keepLpAlive = keepClockAliveForSleep();
   HalClock::saveBeforeSleep();
   // If sleeping from a running reader the book loaded successfully, so the boot-loop
   // guard count is no longer needed. Reset here, before the state is saved below; the
@@ -1278,6 +1346,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   constexpr unsigned long AUTO_SYNC_PRESLEEP_DRAIN_MS = 3000;
   keepRadioUp = !KOReaderSyncWorker::drain(AUTO_SYNC_PRESLEEP_DRAIN_MS);
   // The reader pushes its position as it closes, and the push runs on behind the sleep screen (SleepActivity).
+  if (batteryEmpty) KOReaderAutoSync::withholdSleepPush();
   const bool pushesPosition = KOReaderAutoSync::sleepPushEnabled() && activityManager.isReaderActivity();
   keepRadioUp = keepRadioUp || pushesPosition;
 #endif
@@ -1298,6 +1367,13 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
 #else
   if (sleepEventsPass == SleepEventsPass::Send) sendEventsFromCleanBoot = deliverSleepPluginEvents(isQuickResumeSleep);
 #endif
+  // After the page for the wake was saved, so the wake does not paint the message.
+  const bool cutsBattery = powerOff && powerManager.powerOffCutsBatteryNow();
+  if (batteryEmpty) {
+    sayBeforeSleep(tr(STR_BATTERY_EMPTY));
+  } else if (cutsBattery && HalCapabilities::powersOnByChargerKey()) {
+    sayBeforeSleep(tr(STR_POWER_OFF_PWR_KEY));
+  }
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.
   // Wake from deep sleep is effectively a chip reset, so no state needs to survive.
   // cppcheck-suppress knownConditionTrueFalse ; compile-time false without CROSSPOINT_KOREADER_AUTOSYNC
@@ -1327,7 +1403,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   }
 #endif
   if (paintSleepScreen) {
-    activityManager.goToSleep(fromTimeout);
+    activityManager.goToSleep(fromTimeout, cutsBattery);
     SleepPictureDrive::keepOverSleep();
   }
 
@@ -1400,7 +1476,7 @@ void enterDeepSleep(bool fromTimeout = false, BootDiag::SleepTrigger trigger = B
   LOG_DBG("MAIN", "Entering deep sleep (powerBtn isPressed=%d, rawPin=%d)", gpio.isPressed(HalGPIO::BTN_POWER),
           HalGPIO::powerPinPressed());
 
-  startDeepSleep(keepLpAlive);
+  startDeepSleep(keepLpAlive, powerOff);
 }
 
 // The UI font ladder. Murphy uses 6/8/10 pt for its Small/Normal/Large roles at Normal, then
@@ -2520,7 +2596,8 @@ void setup() {
     sleepEventsPass = sleepEventsSentSnapshot == SLEEP_EVENTS_SENT_DOWNLOADED    ? SleepEventsPass::SentDownloaded
                       : sleepEventsSentSnapshot == SLEEP_EVENTS_SENT_NO_DOWNLOAD ? SleepEventsPass::SentNoDownload
                                                                                  : SleepEventsPass::Send;
-    enterDeepSleep(/*fromTimeout=*/silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_TIMEOUT);
+    enterDeepSleep(/*fromTimeout=*/silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SLEEP_TIMEOUT,
+                   BootDiag::SleepTrigger::PowerHold, /*powerOff=*/sleepPowersOff == SLEEP_POWERS_OFF);
     return;  // not reached — enterDeepSleep() never returns
   } else if (resume == BootResume::Silent && silentRebootTargetSnapshot == SILENT_REBOOT_TARGET_SERIAL_TRANSFER) {
     // Reset fired while the USB transfer screen was open (host opened the port):
@@ -2894,8 +2971,12 @@ void loop() {
   const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
   if (millis() - sleepTimerStart >= sleepTimeoutMs) {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
-    enterDeepSleep(/*fromTimeout=*/true);
+    enterDeepSleep(/*fromTimeout=*/true, BootDiag::SleepTrigger::Timeout, SETTINGS.powerOffOnTimeout != 0);
     // This should never be hit as `enterDeepSleep` calls esp_deep_sleep_start
+    return;
+  }
+  if (batteryIsEmpty()) {
+    enterDeepSleep(/*fromTimeout=*/true, BootDiag::SleepTrigger::LowBattery);
     return;
   }
 
@@ -3017,7 +3098,9 @@ void loop() {
               {B::Back, ButtonEventManager::PressType::Short, millis(), /*bypassActionMapping=*/true});
           break;
         case BA::BTN_SLEEP:
-          enterDeepSleep(/*fromTimeout=*/false, BootDiag::SleepTrigger::ButtonAction);
+        case BA::BTN_POWER_OFF:
+          enterDeepSleep(/*fromTimeout=*/false, BootDiag::SleepTrigger::ButtonAction,
+                         /*powerOff=*/action == BA::BTN_POWER_OFF);
           // enterDeepSleep() never returns; report it anyway rather than relying
           // on that, so the caller stops processing.
           return false;

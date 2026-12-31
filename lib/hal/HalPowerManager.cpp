@@ -270,10 +270,11 @@ bool HalPowerManager::ignoringUsbForLightSleep() const { return millis() - usbIg
 
 namespace {
 // The digital keys beside the power key as level wakes, or no longer (the level type goes with the wake, see below).
-// All of them are active low on a pull-up; no interrupt is attached to one.
-void armKeyWakes(const bool on) {
+// All of them are active low on a pull-up; no interrupt is attached to one. An expander's interrupt line counts as
+// one: it stays low from a change until the sampler reads the expander, so a key that is only held wakes nothing.
+void armKeyWakes(const bool on, const int8_t expanderPin) {
   const auto& keys = BoardConfig::ACTIVE.input;
-  for (const int8_t key : {keys.back, keys.confirm, keys.left, keys.right, keys.up, keys.down}) {
+  for (const int8_t key : {keys.back, keys.confirm, keys.left, keys.right, keys.up, keys.down, expanderPin}) {
     if (key < 0) continue;
     const auto pin = static_cast<gpio_num_t>(key);
     if (on) {
@@ -307,10 +308,10 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // a board built with the SDK's FREEINK_FRONTLIGHT_LS (the X4 Pro and the Murphy;
   // tried first in crosspoint PR #3032 by hooligan333) keeps a lit one running.
   //
-  // A frontlight board whose touch cannot wake the chip declines: the T5S3 polls
-  // a GT911 that keeps only its latest frame, so a tap shorter than a slice would
-  // be lost. The Murphy's CHSC6x and the X4 Pro's GT911 can wake it
-  // (armTouchWake() below).
+  // A frontlight board whose touch cannot wake the chip declines: a GT911 keeps
+  // only its latest frame, so a tap shorter than a slice would be lost. The
+  // Murphy's CHSC6x, and the GT911 of the X4 Pro and the T5S3 once it took the
+  // INT mode at boot, can wake it (armTouchWake() below).
   const HalFrontlight& light = HalFrontlight::getInstance();
   if (!LightSleepGate::frontLightAllows({BoardConfig::hasPwmFrontlight(), light.isOn(), light.litThroughLightSleep(),
                                          gpio.hasTouch(), gpio.touchCanWakeChip()})) {
@@ -328,14 +329,17 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // A refresh that is still pending declines as well (LightSleepGate.h). The reader's refreshes are finished inside
   // their render pass, under the Lock; this is for the ones that are not: a popup or the busy indicator shipped
   // without waiting (PopupShip::Async), Calibre's status screen. Read without the bus lock, as the Lock is read
-  // without its mutex: a refresh that starts after this check is frozen for one slice at most, like such a pass.
-  switch (
-      LightSleepGate::panelHold(currentLockMode.load(std::memory_order_relaxed) != None, display.isRefreshPending())) {
+  // without its mutex: the panel is asked again below, once nothing can start on it any more.
+  switch (LightSleepGate::panelHold(currentLockMode.load(std::memory_order_relaxed) != None, display.isRefreshPending(),
+                                    display.panelNeedsChip())) {
     case LightSleepGate::PanelHold::RenderLock:
       lightSleepStats_.rejLock++;
       return false;
     case LightSleepGate::PanelHold::RefreshPending:
       lightSleepStats_.rejRefresh++;
+      return false;
+    case LightSleepGate::PanelHold::PanelOn:
+      lightSleepStats_.rejPanel++;
       return false;
     case LightSleepGate::PanelHold::None:
       break;
@@ -392,6 +396,13 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
     lightSleepStats_.rejBus++;
     return false;
   }
+  // Asked again with the bus held, which every panel entry point takes: a pass that began after the check above can
+  // have started a refresh and given the bus back while its waveform runs. A panel the chip scans itself would keep one
+  // row driven for the whole slice.
+  if (display.panelNeedsChip()) {
+    lightSleepStats_.rejPanel++;
+    return false;
+  }
 
   // Timer wake keeps the poll cadence bounded: the front/side buttons are ADC
   // resistor-ladder inputs whose pressed levels sit mid-rail, invisible to a
@@ -411,7 +422,7 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
 #endif
   esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(sliceMs) * 1000ULL);
   if (everyInputWakes) {
-    armKeyWakes(true);
+    armKeyWakes(true, gpio.expanderKeyWakePin());
     esp_sleep_enable_gpio_wakeup();
   }
   const int8_t powerPin = BoardConfig::ACTIVE.input.power;
@@ -469,7 +480,7 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // any later-installed GPIO ISR service (an asserted level with no per-pin
   // handler re-enters the shared ISR forever). Clear the type explicitly.
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-  if (everyInputWakes) armKeyWakes(false);
+  if (everyInputWakes) armKeyWakes(false, gpio.expanderKeyWakePin());
   if (powerPin >= 0) {
     gpio_wakeup_disable(static_cast<gpio_num_t>(powerPin));
     gpio_set_intr_type(static_cast<gpio_num_t>(powerPin), GPIO_INTR_DISABLE);
@@ -571,9 +582,43 @@ void sleepWithClock(const bool stretches) {
 }
 }  // namespace
 
-void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
-  LOG_DBG("PWR", "startDeepSleep: isPressed=%d, rawPin=%d, keepClock=%d", gpio.isPressed(HalGPIO::BTN_POWER),
-          HalGPIO::powerPinPressed(), keepClockAlive);
+bool HalPowerManager::powerOffCutsBatteryNow() const {
+  if (!HalCapabilities::powerOffCutsBattery() || isExternalPowerPresent()) return false;
+  if (!HalCapabilities::chargerCutsBattery()) return true;
+  // Some Picco units carry another charger than the profile names, and that one is not told to do it.
+  const HalI2cBus::Lock i2cLock;
+  return BatteryMonitor::hasShipMode();
+}
+
+// Opens the charger's battery switch. Returns only when the board still has power. From crosspoint-aurora (jetaudio),
+// tryShipMode() in its HalPowerManager.cpp.
+void HalPowerManager::cutBatteryAtCharger(HalGPIO& gpio) const {
+  if (!HalCapabilities::chargerCutsBattery()) return;
+  if (isExternalPowerPresent()) {
+    // The chip would run on from the cable, and the battery would stop charging.
+    LOG_INF("PWR", "Power comes in: deep sleep instead of a power-off");
+    return;
+  }
+  // Not with a key down: where the key is the charger's own too, the press would count toward its switch-on, and the
+  // supply dips instead of going. The chip then rides through into a sleep or comes up half reset (Aurora, T5S3).
+  gpio.waitForStablePowerRelease();
+  bool cut = false;
+  {
+    const HalI2cBus::Lock i2cLock;
+    cut = BatteryMonitor::enterShipMode();
+  }
+  // The BQ25896 cuts at once, the SGM41562 a second after the command (its EN_SHIP_DGL, datasheet of January 2022).
+  if (cut) delay(1500);
+  LOG_ERR("PWR", "The charger %s: deep sleep instead of a power-off", cut ? "kept the battery on" : "refused");
+}
+
+void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool keepClockAlive, const bool cutBattery) const {
+  LOG_DBG("PWR", "startDeepSleep: isPressed=%d, rawPin=%d, keepClock=%d, cutBattery=%d",
+          gpio.isPressed(HalGPIO::BTN_POWER), HalGPIO::powerPinPressed(), keepClockAlive, cutBattery);
+
+  // First of all, while the I2C bus and the rails it needs are up. Everything that is saved is saved by now, and the
+  // panel and the card are at rest.
+  if (cutBattery) cutBatteryAtCharger(gpio);
 
   // The last use of the I2C bus: it ends here on a board whose touch controller is parked.
   gpio.parkTouchForSleep();
@@ -824,6 +869,21 @@ uint16_t HalPowerManager::getBatteryPercentage() const {
     _batteryCachedPercent = (_batteryCachedPercent * 9 + sample * 10) / 10;
   }
   return _batteryCachedPercent / 10;
+}
+
+HalPowerManager::BatteryReading HalPowerManager::readBattery() const {
+  BatteryReading reading;
+  BatteryMonitor::Status status;
+  {
+    const HalI2cBus::Lock i2cLock;
+    status = batteryMonitor().readStatus();
+  }
+  reading.percentKnown = status.percentageKnown;
+  reading.percent = status.percentageKnown ? status.percentage : 0;
+  reading.millivolts = status.millivoltsKnown ? status.millivolts : 0;
+  reading.charging = isExternalPowerPresent() || (status.chargingKnown && status.charging) ||
+                     (status.externalPowerKnown && status.externalPower);
+  return reading;
 }
 
 bool HalPowerManager::readGaugeCapacity(GaugeCapacity& out) const {

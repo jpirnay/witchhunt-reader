@@ -9,9 +9,11 @@ struct BookOverlayInfo;
 
 class SleepActivity final : public Activity {
  public:
-  explicit SleepActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool fromTimeout = false)
+  explicit SleepActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool fromTimeout = false,
+                         bool powersOff = false)
       : Activity("Sleep", renderer, mappedInput),
         fromTimeout(fromTimeout),
+        powersOff(powersOff),
         pageWentOutInverted(renderer.isOutputInverted()) {}
   void onEnter() override;
   // renderOverlaySleepScreen() and the Quick Resume path both draw over the frame already in the
@@ -45,6 +47,7 @@ class SleepActivity final : public Activity {
   BookOverlayInfo getBookOverlayInfo(const std::string& bookPath) const;
 
   const bool fromTimeout = false;
+  const bool powersOff = false;
   // How the screen before this one went out, read before this screen sets its own polarity: a reader page drawn for
   // Dark Mode has its pictures inverted in the frame buffer (renderOverlaySleepScreen).
   const bool pageWentOutInverted;

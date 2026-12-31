@@ -384,6 +384,8 @@ const char* triggerName(SleepTrigger trigger) {
       return "usb-boot";
     case SleepTrigger::SerialCommand:
       return "serial";
+    case SleepTrigger::LowBattery:
+      return "low-battery";
     case SleepTrigger::Count:
       break;
   }

@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "LowBattery.h"
+
 // The serial test interface: a host (a person at a terminal, a script, an AI agent) drives the
 // device with one "CMD:..." line per command over the USB serial port and reads back one reply
 // line with a stable prefix. docs/serial-test-api.md is the reference for every command, its
@@ -54,6 +56,10 @@ void service();
 PowerRequest takePowerRequest();
 // The book CMD:SLEEP:SCREEN:BOOK= named, empty when none; cleared by the call.
 std::string takeSleepScreenBook();
+// The battery CMD:BATTSIM plays instead of the board's own; false when it plays none. Looked at more often than a real
+// one, so a test does not wait minutes for each step.
+bool simulatedBattery(LowBattery::Reading& reading);
+inline constexpr uint32_t kSimulatedBatteryEveryMs = 2000;
 // True while a CMD:IDLE waits, or while the effect of a BTN, TOUCH, SWIPE or ACT is still being followed
 // (IdleGate::active()). main.cpp counts that as user activity too, so a device under test neither
 // sleeps nor drops to its idle clock while a command is under way.
