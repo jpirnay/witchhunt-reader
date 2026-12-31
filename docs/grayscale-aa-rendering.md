@@ -539,10 +539,25 @@ levels from calibrated waveforms. The X4 Pro with UC8179 (`Uc8179Driver`; the X4
 waveforms, not measured there) and the Picco's SE0400 (`Ssd2677Driver`)
 report 16 levels (`grayLevels()`) and lend an 8-bit canvas in PSRAM (`borrowGray8Canvas()`). `SleepActivity` paints a
 greyscale sleep BMP there at full depth wherever the panel reports more than four levels. The driver dithers the canvas
-onto its 16 measured levels with the SDK's shared integer dither (`Gray16Canvas.h`: sRGB to L* through a table,
-Floyd-Steinberg in tenths of L*) and draws them as a B/W base plus table passes: the shape of Free-Ink #220 (zuyan9)
+onto its 16 measured levels with the SDK's shared integer dither (`Gray16Canvas.h`: sRGB to L* through a table, then a
+4x4 Bayer mix of the two levels around that L*) and draws them as a B/W base plus table passes: the shape of Free-Ink #220 (zuyan9)
 and #223 (Katie Paxton-Fear), with each panel's own doses (`lut/Uc8179Gray16Luts.h`, `lut/Ssd2677Gray16Luts.h`).
 
+- **Bayer, not Floyd-Steinberg (2026-12-31).** Error diffusion was used until then. Both were photographed on the T5S3,
+  the only 16-level panel on the stand that day, twice each at 24 °C. Steps left in smooth shading, L* rms, on a gray
+  ramp and on a picture of three shaded balls:
+
+  | Dither | Ramp | Balls |
+  |---|---|---|
+  | Bayer, evenly spaced levels | 0.74, 0.81 | 0.95, 0.96 |
+  | Floyd-Steinberg, evenly spaced levels | 0.72, 0.77 | 0.95, 1.00 |
+  | Floyd-Steinberg on measured levels (the old sleep-picture dither) | 0.50, 0.54 | 0.79, 0.99 |
+  | Bayer, position read from photos of a ramp | 0.28, 0.31 | 0.66, 0.77 |
+
+  On the same tones the two are equal. Bayer gains because a gray always gets the same pattern, so what the panel makes
+  of the mixes can be measured and corrected too. The Picco and the X4 Pro have no such correction yet: there the change
+  removes the error rows from the heap and most of the dither's time (227 ms on the Picco before), and the steps should
+  stay about as they were. Not yet seen on either panel.
 - **X4 Pro (#869).** Two waveform findings. Pass 1's rows end their white drive together, with 0 V between the black
   and the white part: a pixel driving white beside one still driving black made the mix darker than either level
   alone (gray 88 read 30.6 L* for 37.3 wanted). And the 16 levels cross from the black base to the white base once,

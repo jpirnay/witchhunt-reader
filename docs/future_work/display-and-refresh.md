@@ -506,6 +506,15 @@ gray-level plan) is in [grayscale-aa-rendering.md](../grayscale-aa-rendering.md#
   resets it.
 - **16-level text (Picco):** has no soft level under #871's paths; the pull pass pulls deep levels back instead. The
   firmware does not use 16-level text.
+- **Bayer mixes (Picco, X4 Pro):** the 16-level dither places a gray between two levels by their L* alone. What the mixes
+  come out as was measured only on the T5S3, where a table read from photos of a dithered ramp cut the steps from 0.78 to
+  0.30 L* rms (the numbers are in the page linked above). Next: photograph such a ramp on each panel, twice on
+  different days, and pass a target table if the two agree. Measure the levels inside a picture that uses all of them: on
+  the T5S3 a level filling the screen read up to 6 % of black to white darker than in a ramp, and a white patch 99 % on a
+  white page but 77 % on a black one.
+- **The same table for book pictures on the T5S3:** `SquidDriver`'s `toneCode()` still spreads the bytes evenly. The
+  table must live in the driver, one per temperature band, and keep the text's anti-aliasing bytes 119 and 221 on codes 7
+  and 13. Only 24 °C is measured.
 - **Tone target, other panels:** only the Picco's 16-level dither aims halfway toward black-point compensation in
   luminance (`kGray16TargetTenths`). The X4 Pro's 16 levels and every 4-level table (#873, which aims at an even L*
   ramp between the panel's own black and white) still lift a dark picture's shadows. That matters most on the Murphy,
