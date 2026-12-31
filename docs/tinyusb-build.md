@@ -37,7 +37,7 @@ link entry. Objects and the archive live under `.pio/build/<env>/`; nothing in t
 touched. `scripts/configure_tinyusb.py` adds the overlay's content hash to the compiler flags, because SCons does not
 follow an include named by a macro: editing the overlay rebuilds both the core's and the component's objects.
 
-`scripts/build_tinyusb.py` checks the core's `versions.txt` (TinyUSB `53f8c53c2`, lib-builder `ee57070`) and stops on
+`scripts/build_tinyusb.py` checks the core's `versions.txt` (TinyUSB `db48be663`, lib-builder `1088015`) and stops on
 any other. When pioarduino or Arduino is upgraded, inspect the new core's TinyUSB and lib-builder revisions, update the
 pin and the guard together, and compare upstream's configuration and build recipe. Do not bypass the guard, and do not
 link an older TinyUSB archive against newer headers.

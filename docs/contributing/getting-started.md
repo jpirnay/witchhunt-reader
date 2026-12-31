@@ -4,7 +4,8 @@ This guide helps you build and run CrossPoint locally.
 
 ## Prerequisites
 
-- PlatformIO Core (`pio`) or VS Code + PlatformIO IDE
+- PlatformIO Core (`pio`) 6.2.0 or later, or VS Code with a PlatformIO extension that brings it: the platform refuses an
+  older core. CI uses pioarduino's 6.2.2 (`pip install https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.2.zip`)
 - Python 3.10+ (the build hook `scripts/git_branch.py` needs it)
 - `clang-format` 21+ in your `PATH` (CI uses clang-format 21)
 - Node.js, then `npm ci` once in the repository root (recommended): it installs terser, which `scripts/build_html.py` uses to minify the embedded web pages' JavaScript. Without it the build still succeeds, prints `terser not found`, and the pages come out larger than a release build's
@@ -101,9 +102,9 @@ setx PLATFORMIO_CORE_DIR C:\pio
 The default (`C:\Users\<name>\.platformio`) makes the build fail with a
 `filename or extension is too long` spawn error from the assembler.
 
-Since Arduino-ESP32 3.3.11 the framework contributes ~270 `-I` flags, and GCC
-forwards all of them to `as`. Measured on the C3 with the default path, that
-command line is **32,771 bytes** against Windows' hard 32,767-character
+Since Arduino-ESP32 3.3.11 the framework contributes ~270 `-I` flags (4.0.0 adds
+four more), and GCC forwards all of them to `as`. Measured on the C3 with 3.3.11
+and the default path, that command line is **32,771 bytes** against Windows' hard 32,767-character
 `CreateProcess` limit -- four bytes over. Every C++ compile dies, and because the
 toolchain's `as` is a wrapper that re-spawns the real assembler, it panics
 instead of reporting anything useful. A short core directory saves ~18

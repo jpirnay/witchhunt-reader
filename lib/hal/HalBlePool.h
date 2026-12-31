@@ -35,7 +35,7 @@ size_t usedBytes();
 size_t peakBytes();
 // Allocations that went to the general heap while capturing: the pool was full.
 uint32_t spills();
-// The controller's table was routed here when it registered: its magic and version matched IDF 5.5.5's. Without it the
+// The controller's table was routed here when it registered: its magic and version matched IDF 6.1.1's. Without it the
 // controller allocates from the general heap, which has no room for it beside the reader.
 bool osiPatched();
 #else

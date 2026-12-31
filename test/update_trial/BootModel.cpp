@@ -110,7 +110,7 @@ const esp_partition_t* esp_ota_get_next_update_partition(const esp_partition_t*)
 
 uint8_t esp_ota_get_app_partition_count() { return static_cast<uint8_t>(fake_flash::chip().appCount); }
 
-// As ESP-IDF 5.5 does it: read_otadata() maps the record, and says "not found" without a free page for that.
+// As ESP-IDF 6.1 does it: read_otadata() maps the record, and says "not found" without a free page for that.
 esp_err_t esp_ota_mark_app_valid_cancel_rollback() {
   if (fake_flash::chip().freeMapPages == 0) return ESP_ERR_NOT_FOUND;
   const int active = activeSlot();
