@@ -294,7 +294,8 @@ class SdCardFontSystem {
   std::string languageFamily_;         // selectLanguageFamily()
   std::string missingLanguageFamily_;  // selectLanguageFamily(): none installed that draws the script as it should
   uint32_t missingLanguageProbe_ = 0;  // a character of its script
-  uint32_t languageFamilyKey_ = 0;     // what it was decided for: the reader's font and the region; 0: nothing
+  uint32_t languageFamilyKey_ = 0;     // what it was decided for: the reader's font, the region or script and the fonts
+                                       // on the card (SdCardFontRegistry::generation()); 0: nothing
   SdCardFontRegistry registry_;
   SdCardFamilyLookups lookups_{registry_};
   SdCardFontManager manager_;

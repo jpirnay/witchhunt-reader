@@ -533,9 +533,12 @@ void SdCardFontSystem::selectLanguageFamily(const char* family) {
                            : readerScript_.hebrew  ? "Hebrew"
                            : readerScript_.myanmar ? "Myanmar"
                                                    : "";
+  // An install or a removal is a reason to choose again: without it, the font a book's open had offered and the reader
+  // had downloaded was offered once more on the way back into the book, which stayed in the font without its letters.
+  const uint32_t generation = registry_.generation();
+  const uint32_t card = glyphstore::fnv1a(&generation, sizeof(generation), glyphstore::fnv1a(&own, 1));
   const uint32_t key = glyphstore::fnv1a(
-      name.data(), name.size(),
-      glyphstore::fnv1a(&region, 1, glyphstore::fnv1a(scriptName, strlen(scriptName), glyphstore::fnv1a(&own, 1))));
+      name.data(), name.size(), glyphstore::fnv1a(&region, 1, glyphstore::fnv1a(scriptName, strlen(scriptName), card)));
   if (key == languageFamilyKey_) return;
   languageFamilyKey_ = key;
   LanguageFamily found = languageFamilyFor(family, readerScript_);
