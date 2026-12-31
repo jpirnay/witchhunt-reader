@@ -32,11 +32,11 @@ so its times do not compare):
   256 KB arena anyway: its largest free block is about 120–139 KB, and a 96 KB block took its low point to about 45 KB.
 
 - **A 32 KB instruction cache.** Counted on a Murphy on 2026-12-31 (QIO, another chapter): with the core's 16 KB a build
-  of 8.22 s had 4.72 M instruction cache misses, at about 1.1 us each. With 32 KB it had 2.39 M and took 5.73 s. So most
+  of 8.29 s had 4.72 M instruction cache misses, at about 1.1 us each. With 32 KB it had 2.49 M and took 5.93 s. So most
   of what does not scale was the wait for code, and about 2.6 s of it is left
   (`docs/contributing/board-support.md`, "Instruction cache").
 
-**Estimate.** At most the 2.6 s of 5.73 s that misses still cost there; no change that would take it is known.
+**Estimate.** At most the 2.6 s of 5.93 s that misses still cost there; no change that would take it is known.
 
 **Next step.** Repeat the clock sweep with the 32 KB cache to size what still does not scale; besides code fetch, the SD
 reads are the remaining suspect. The cache counts its own misses (`EXTMEM_IBUS_ACS_MISS_CNT_REG`), always on. Run the same clock sweep on the X3 (80 and 160 MHz). QIO on the S3 boards that still run DIO (X4 Pro, X4

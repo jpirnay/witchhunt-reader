@@ -202,25 +202,37 @@ The app sets the size at its start, not the bootloader, so an OTA or SD-card upd
 `src/platform/S3InstructionCache.cpp` says what knows the size and how each is changed without rebuilding the core;
 `scripts/s3_icache.py` does the link side and checks every image.
 
-Measured on a Murphy (2026-12-31, QIO bootloader, still with ESP-IDF 5.5.5). One image that starts with either size, so
-that the code sits at the same addresses: a cold build of one chapter of Pride and Prejudice (672 pages there), six
-builds each, in the order 32, 16, 16, 32. The two deep-page times are from two openings each.
+Measured on a Murphy and a T5S3 (2026-12-31, ESP-IDF 6.1.1, QIO bootloader). One image that starts with either size, so
+that the code sits at the same addresses: cold builds of one chapter of Pride and Prejudice (672 pages on the Murphy,
+160 on the T5S3), six each, in the order 32, 16, 16, 32; 20 page turns each. The deep pages are from two openings each.
 
-| | 16 KB | 32 KB |
-|---|---|---|
-| `parse=` | 8.22 s | 5.73 s (-30%) |
-| Instruction cache misses in the chapter | 4.72 M | 2.39 M |
-| Page 600 of 672 of a chapter not laid out yet, until shown | 9.60 s | 7.23 s |
-| First page of that chapter, until shown | 2.47 s | 2.48 s |
-| Page turn, press to panel done | 627 ms | 624 ms |
+| | Murphy, 16 KB | Murphy, 32 KB | T5S3, 16 KB | T5S3, 32 KB |
+|---|---|---|---|---|
+| `parse=` | 8.29 s | 5.93 s (-29%) | 7.05 s | 5.48 s (-22%) |
+| Instruction cache misses in the chapter | 4.72 M | 2.49 M | 3.70 M | 2.23 M |
+| Page 600 of 672 (T5S3: 140 of 160) of a chapter not laid out yet, until shown | 9.73 s | 7.46 s | 7.45 s | 5.92 s |
+| Page turn, press to panel done | 633 ms | 628 ms | 696 ms | 681 ms |
 
-So a miss costs about 1.1 us, and by that figure more than half of a build at 16 KB was waiting for code. The first page is
-shown while the rest of its chapter is laid out, and it and a page turn are mostly the panel's time: neither changes.
+So a miss costs about 1.1 us. A page turn is mostly the panel's time and hardly changes. The first page of a chapter is
+shown while the rest is laid out: 2.50 against 2.48 s on the Murphy, 1.77 against 1.58 s on the T5S3.
 
-The price is 16 KB of internal RAM. The same source linked for 16 and for 32 KB: 184.7 against 168.3 KB free at Home; at
-the lowest 137.8 against 121.4 KB with Bluetooth on, 98.6 against 80.0 KB in the TLS update check, 90.9 against 74.5 KB in
-a 3 MB WebDAV transfer. Light sleep, Bluetooth, TLS and Wi-Fi ran with it. Not run: the other S3 boards, deep sleep and
-USB Drive.
+The price is 16 KB of internal RAM. Free internal RAM, the same source linked for 16 and for 32 KB:
+
+| | Murphy, 16 KB | Murphy, 32 KB | T5S3, 16 KB | T5S3, 32 KB |
+|---|---|---|---|---|
+| Home after a start | 190.2 KB | 173.8 KB | 133.3 KB | 117.0 KB |
+| Lowest in the TLS update check | 120.7 KB | 104.2 KB | 63.4 KB | 47.1 KB |
+| Lowest in a 3 MB WebDAV transfer | 114.3 KB | 97.9 KB | 56.3 KB | 43.1 KB |
+| Lowest while a chapter is laid out with Bluetooth on | 105.3 KB | 88.8 KB | 42.8 KB | 26.3 KB |
+
+The T5S3 has the least to spare. In a book with Bluetooth on it had 57 KB free at 32 KB (73 KB at 16), which is below
+what a background KOReader sync asks for (`src/network/WifiSessionVerdict.h`), so the radio steps aside for every such
+sync, not only after an earlier Wi-Fi session. After two Wi-Fi sessions the radio still started in a book, with 6.5 KB
+more free than `BleRadioPolicy` asks for (22.9 KB at 16). Look at that board first when something new takes internal
+RAM.
+
+Light sleep, deep sleep (ended by a timer), Bluetooth, TLS, Wi-Fi and USB Drive ran with it on both boards. Not run: the
+other S3 boards.
 
 ### Memory
 
