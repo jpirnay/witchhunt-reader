@@ -63,7 +63,7 @@ A key with a double press action waits a third of a second after its release, in
 |---|---|---|
 | Xteink X4 | Cuts the battery off. Sleep does too, unless **Use Clock** is on; Power Off lets go of that clock. | Power |
 | LilyGo T5 S3 | Cuts the battery off | The **PWR** key or a USB cable; not BOOT, which only ends a sleep |
-| BOOX Picco | Cuts the battery off, on units whose charger can do that | Power, or a USB cable |
+| BOOX Picco | Cuts the battery off, on units whose charger can do that | Hold **Power** for about two seconds (a short press does nothing), or a USB cable |
 | Xteink X3, X4 Pro and X4 Classic, Murphy M3, EEGO A4 | Has no switch for it: the same deep sleep as **Sleep** | As from sleep |
 
 With a USB cable in, the T5 S3 and the Picco go to sleep instead, so that they go on charging.

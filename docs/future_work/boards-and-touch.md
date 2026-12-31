@@ -23,13 +23,12 @@ other board uses for its light) was looked at by eye on battery, without a flick
 Where: `lib/hal/LightSleepGate.h`, `HalPowerManager::lightSleep()`, `HalGPIO::armTouchWake()`, the SDK's
 `FrontlightManager`. `CMD:LSLEEP` (`docs/serial-test-api.md`) runs it on a board that hangs on USB.
 
-## Power Off: the Picco and the Sticky
+## Power Off: some Piccos and the Sticky
 
 Power Off cuts the battery off on the X4 (its latch, as every sleep there does), the T5S3 (BQ25896) and the Picco
-(SGM41562), and is a deep sleep on the others ([user guide](../user-guide/controls-and-touch.md#power-off)). Tried on the
-T5S3 (2026-12-31): on battery the cut and the way back by PWR, and with the cable in the sleep it takes instead.
+(SGM41562), and is a deep sleep on the others ([user guide](../user-guide/controls-and-touch.md#power-off)). The T5S3 and
+a Picco have done it on battery (2026-12-31). Open:
 
-- **The Picco** has not run it. To check on battery: that Power and a cable turn it on again, and the clock after it.
 - **Picco units with the AW32001** in place of the SGM41562 only sleep: the SDK leaves that charger's ship mode alone,
   because its bits are not confirmed (`BatteryMonitor::hasShipMode()`).
 - **The Sticky** holds its own power with GPIO45 and GPIO46 (`PowerConfig::latch0`, `latch1` in the SDK). Letting go of
