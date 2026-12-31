@@ -70,6 +70,7 @@ From CrossPoint's issues, PRs and code (`upstream/develop`, 2026-11-28). What ea
 | Free2, Kobo/PC firmware (`Free2-M`) | Left/Right Arrow (reversed) | the e-paper firmware (`Free 2`) never reconnected in a book; Kobo/PC firmware fixed it (#4313) | the arrows, turned round by Swap Remote Keys (step 3, global); per remote with the learned keys (step 6) |
 | Kobo Remote / tolino flip | Down Arrow (big button), Up Arrow | the default keys (disc. #4088) | the arrows |
 | Flic Duo, HID keyboard mode | arrows in a bare key array | SDK fix 9ab48735 (Free-Ink #148) | in our SDK pin |
+| A video-app remote with four arrow keys (touch screen on report 2, consumer keys on report 1) | arrows: a swipe of ten frames; camera: a tap in the middle; one key sends points that never touch | not known | each swipe or tap is one press (SDK `TouchGesture.h`); swipes turn as the arrows, a tap once taught; the points that never touch do nothing |
 | IINE Gamebrick, a video ring | not recorded | work (#2418, disc. #117) | not known |
 
 CrossPoint's default keys (`pageActionFor`): Left, Page Up, Up, Backspace, Volume Down, Scan Previous back; Right, Page

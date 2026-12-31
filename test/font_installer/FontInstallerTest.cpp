@@ -25,10 +25,13 @@ CrossPointSettings CrossPointSettings::instance;
 bool CrossPointSettings::saveToFile() const { return true; }
 bool SdCardFontRegistry::discover() { return false; }
 bool SdCardFontRegistry::mayLackNames() const { return false; }
-int SdCardFontRegistry::nameIndex(const char*) const { return -1; }
 namespace {
+int registryIndex = -1;        // of any name
+bool registryOutline = false;  // the family there is a TrueType or OpenType one
 HalStorage::Found registryFinds = HalStorage::Found::No;
 }  // namespace
+int SdCardFontRegistry::nameIndex(const char*) const { return registryIndex; }
+bool SdCardFontRegistry::outline(uint16_t) const { return registryOutline; }
 HalStorage::Found SdCardFontRegistry::findOnCard(const char*, SdCardFontFamilyInfo&) const { return registryFinds; }
 // CjkUiPack.cpp opens a pack with these; here it is only asked whether one is there.
 SdCardFont::~SdCardFont() = default;
@@ -49,7 +52,7 @@ bool packOnCard(const char*) { return false; }
 
 namespace {
 
-enum class Kind { Font, Hyphenation, Language };
+enum class Kind { Font, Outline, Hyphenation, Language };
 
 struct FileSpec {
   std::string name;  // as the manifest gives it: "<family>/<file>"
@@ -61,6 +64,7 @@ struct FileSpec {
 void feed(FontCatalog::Builder& builder, const std::string& family, const Kind kind,
           const std::vector<FileSpec>& files) {
   builder.beginFamily();
+  builder.outline(kind == Kind::Outline);
   builder.hyphenation(kind == Kind::Hyphenation);
   builder.languagePack(kind == Kind::Language);
   for (const auto& file : files)
@@ -110,7 +114,12 @@ std::string readHostFile(const std::string& path) {
 
 class FontInstallerTest : public ::testing::Test {
  protected:
-  void SetUp() override { Storage.reset(); }
+  void SetUp() override {
+    Storage.reset();
+    registryIndex = -1;
+    registryOutline = false;
+    registryFinds = HalStorage::Found::No;
+  }
 };
 
 // A pack rebuilt at the size it had: only its CRC tells.
@@ -205,6 +214,43 @@ TEST_F(FontInstallerTest, AFamilyIsMarkedAsTheCardHoldsIt) {
   EXPECT_TRUE(family.hasUpdate(0));
 }
 
+// CrossPoint's .cpfont family of a script has our TrueType family's name, in its own folder: with it on the card the
+// Font Manager showed ours as installed, and a book's offer to download it did nothing.
+TEST_F(FontInstallerTest, ACrossPointFamilyOfTheNameIsNotOurTrueTypeFamily) {
+  SdCardFontRegistry registry;
+  const FontInstaller installer(registry);
+  FontCatalog ours;
+  build(ours, "NotoSansBengali", Kind::Outline, {{"NotoSansBengali/NotoSansBengali-Regular.ttf", 100, 1, true}});
+  Storage.putFolder("/.fonts/NotoSansBengali");
+  registryIndex = 3;
+  installer.markOnCard(ours, 0);
+  EXPECT_FALSE(ours.installed(0));
+  EXPECT_FALSE(ours.hasUpdate(0));
+
+  // One the reader draws, wherever it is.
+  registryOutline = true;
+  installer.markOnCard(ours, 0);
+  EXPECT_TRUE(ours.installed(0));
+
+  // The reader's own .cpfont files in our folder: a download would replace them, so it is not offered as missing.
+  registryOutline = false;
+  Storage.putFolder("/.crosspoint/fonts/NotoSansBengali");
+  installer.markOnCard(ours, 0);
+  EXPECT_TRUE(ours.installed(0));
+  EXPECT_TRUE(FontInstaller::holdsOwnFiles(ours, 0));
+}
+
+// A .cpfont family of the list is what CrossPoint has under its name.
+TEST_F(FontInstallerTest, ACrossPointFamilyOfTheNameIsACpfontFamily) {
+  SdCardFontRegistry registry;
+  const FontInstaller installer(registry);
+  FontCatalog family;
+  build(family, "Alpha", Kind::Font, {{"Alpha/Alpha_10.cpfont", 100, 1, true}});
+  registryIndex = 0;
+  installer.markOnCard(family, 0);
+  EXPECT_TRUE(family.installed(0));
+}
+
 // Only an outline family that the registry surely does not read as one: not after a card error, which says nothing.
 TEST_F(FontInstallerTest, OnlyAnOutlineFamilyTheRegistryRefusesIsNotListed) {
   SdCardFontRegistry registry;
@@ -230,7 +276,6 @@ TEST_F(FontInstallerTest, OnlyAnOutlineFamilyTheRegistryRefusesIsNotListed) {
   EXPECT_FALSE(installer.installedButNotListed(outline, 0));
   registryFinds = HalStorage::Found::Unknown;
   EXPECT_FALSE(installer.installedButNotListed(outline, 0));
-  registryFinds = HalStorage::Found::No;
 }
 
 // The pieces the CRC is read in change nothing of what it is: the result the 128-byte reads gave, at every size around

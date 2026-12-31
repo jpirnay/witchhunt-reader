@@ -241,8 +241,9 @@ bool FontInstaller::isFamilyInstalled(const char* familyName) const {
   return registry_.mayLackNames() && registry_.findOnCard(familyName, family) == HalStorage::Found::Yes;
 }
 
-bool FontInstaller::isFamilyOnCard(const char* familyName) const {
-  if (registry_.nameIndex(familyName) >= 0) return true;
+bool FontInstaller::isFamilyOnCard(const char* familyName, const bool outline) const {
+  const int index = registry_.nameIndex(familyName);
+  if (index >= 0 && (!outline || registry_.outline(static_cast<uint16_t>(index)))) return true;
   if (!isValidFamilyName(familyName)) return false;
   char dirPath[128];
   snprintf(dirPath, sizeof(dirPath), "%s/%s", SdCardFontRegistry::FONTS_DIR, familyName);
@@ -250,7 +251,7 @@ bool FontInstaller::isFamilyOnCard(const char* familyName) const {
 }
 
 bool FontInstaller::isOnCard(const FontCatalog& families, const size_t family) const {
-  if (!families.pack(family)) return isFamilyOnCard(families.name(family));
+  if (!families.pack(family)) return isFamilyOnCard(families.name(family), families.outline(family));
   if (families.fileCount(family) == 0) return false;
   for (size_t j = 0; j < families.fileCount(family); j++) {
     // Where the reader finds a language's hyphenation pack: our folder or CrossInk's. Any other file is looked for
