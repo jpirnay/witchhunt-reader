@@ -562,11 +562,14 @@ and #223 (Katie Paxton-Fear), with each panel's own doses (`lut/Uc8179Gray16Luts
   | Dither | Ramp | Balls | Time to dither |
   |---|---|---|---|
   | Floyd-Steinberg (until then) | 0.82, 0.88 | 0.72, 0.73, 0.75 | 266-276 ms |
-  | Bayer (now) | 0.71, 0.76, 0.90, 0.91 | 0.70, 0.75, 0.78, 0.78 | 50 ms |
-  | Bayer, position read from photos of a ramp (a trial, not in the firmware) | 0.23, 0.26 | 0.47, 0.47 | |
+  | Bayer, placed by the levels' L* | 0.71, 0.76, 0.90, 0.91 | 0.70, 0.75, 0.78, 0.78 | 50 ms |
+  | Bayer, placed by photos of a ramp (now) | 0.23, 0.26 | 0.47, 0.47 | not measured |
 
-  So the change costs nothing there and saves about 0.2 s, and a table of the Picco's own is worth having
-  ([future_work/display-and-refresh.md](future_work/display-and-refresh.md)). Not run on an X4 Pro or X4 Classic.
+  So Bayer alone costs nothing there and saves about 0.2 s, and the steps go with a table of the Picco's own:
+  `kGray16Places` (`lut/Ssd2677Gray16Luts.h`), where each of the 256 grays lies between the levels. It keeps the tone of
+  the target table below. It comes from one device in one session
+  ([future_work/display-and-refresh.md](future_work/display-and-refresh.md)). Neither ran on an X4 Pro or X4 Classic, which
+  still place by L*.
 - **A strong picture shows through the next one (Picco, 2026-12-31).** The one clear before a 16-level picture leaves
   some of the last one: after a ramp, an edge at half height was seen in an even background, and the steps of a repeated
   ramp grew from 0.63 to 1.13 L* rms. Compare photos only when the same page came before each.
@@ -590,7 +593,8 @@ and #223 (Katie Paxton-Fear), with each panel's own doses (`lut/Uc8179Gray16Luts
   white luminance. Gray 64 now aims at 22.4 instead of 24.9 L*, gray 128 at 39.4 instead of 41.5; black and white keep
   their levels. The 50 % was chosen by eye on two sleep covers, one dark and one light. Strengths 0-100 % were switched
   at runtime in a test build: 75 % and 100 % came out too dark, and 25 % was about as good as 50 %. A second full clear
-  before the image, the start #223's levels were measured from, made no visible difference, so one clear stays. The X4 Pro keeps the even stretch: `canvasToLevels()` takes a target table only from a panel that passes one.
+  before the image, the start #223's levels were measured from, made no visible difference, so one clear stays. Since 2026-12-31 the driver reaches
+  this tone through `kGray16Places`, read from pictures drawn to it. The X4 Pro keeps the even stretch.
 - **Picco drive over a sleep (2026-12-21).** The driver returns a 16-level picture's net drive toward black before the
   next frame, from its PSRAM copy of the picture's levels, which deep sleep loses. `SleepPictureDrive` keeps them on the
   card (`sleep_drive.bin`) and hands them back just before the next 16-level sleep picture, so at most one picture's
