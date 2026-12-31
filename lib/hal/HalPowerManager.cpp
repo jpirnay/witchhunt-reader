@@ -607,7 +607,8 @@ void HalPowerManager::cutBatteryAtCharger(HalGPIO& gpio) const {
     const HalI2cBus::Lock i2cLock;
     cut = BatteryMonitor::enterShipMode();
   }
-  if (cut) delay(500);
+  // The BQ25896 cuts at once, the SGM41562 a second after the command (its EN_SHIP_DGL, datasheet of January 2022).
+  if (cut) delay(1500);
   LOG_ERR("PWR", "The charger %s: deep sleep instead of a power-off", cut ? "kept the battery on" : "refused");
 }
 
