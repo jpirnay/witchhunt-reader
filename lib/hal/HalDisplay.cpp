@@ -742,6 +742,7 @@ void HalDisplay::finishDisplayAsync() {
 }
 
 bool HalDisplay::isRefreshPending() const { return einkDisplay.isRefreshPending(); }
+bool HalDisplay::panelNeedsChip() const { return einkDisplay.panelNeedsChip(); }
 bool HalDisplay::refreshBusy() { return einkDisplay.refreshBusy(); }
 
 HalDisplay::RefreshMode HalDisplay::getLastRefreshMode() const { return lastRefreshMode; }
