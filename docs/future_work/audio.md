@@ -103,8 +103,8 @@ tables for sample rates it does not use, it might come close to fitting; that wa
 
 CrossFade's AAC decoder is Espressif's prebuilt `esp_audio_codec`, which its licence allows for Espressif chips only.
 Our firmware files as a whole are under the GPL-3.0 ([LICENSES/README.md](../../LICENSES/README.md)), and a limit of
-that kind does not look compatible with it. AAC would need another decoder, whose size nobody has measured. The other parts raise no such question:
-minimp3 (CC0), dr_flac (public domain or MIT-0), Sonic and liblc3 (Apache 2.0).
+that kind does not look compatible with it. AAC would need another decoder, whose size nobody has measured. The other
+parts raise no such question: minimp3 (CC0), dr_flac (public domain or MIT-0), Sonic and liblc3 (Apache 2.0).
 
 ## Not looked at
 
