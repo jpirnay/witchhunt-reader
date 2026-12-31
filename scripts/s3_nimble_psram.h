@@ -16,3 +16,17 @@
 #undef CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL
 #define CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL 1
 #endif
+
+// The Arduino 4 core's NimBLE settings give the host 30 message blocks of 512 B (12 of 256 B in the Arduino 3 core),
+// one L2CAP channel nothing here opens, and a host task stack of 4 KB instead of 5 KB. The figures above, and the
+// remotes tried, are from the old values, so those stay.
+#undef CONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT
+#define CONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT 12
+#undef CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT
+#define CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT 12
+#undef CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE
+#define CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE 256
+#undef CONFIG_BT_NIMBLE_L2CAP_COC_MAX_NUM
+#define CONFIG_BT_NIMBLE_L2CAP_COC_MAX_NUM 0
+#undef CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
+#define CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE 5120

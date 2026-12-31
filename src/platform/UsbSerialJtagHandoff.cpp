@@ -1,7 +1,8 @@
 // Ported from crosspoint-reader PR #3203 "feat: add usb mass storage mode for
 // x4 pro" (Julia <julia@uxj.io>, with Justin Mitchell and Uri Tauber).
-// Kept register-for-register identical to upstream: this reproduces Arduino's
-// own usb_switch_to_cdc_jtag() sequence, and every line of it is load-bearing.
+// This reproduces the sequence of Arduino's own usb_switch_to_cdc_jtag(), which is
+// static there, and every line of it is load-bearing. Holding USB-OTG in reset is
+// done as the Arduino 4 core does it; the rest is as in upstream's.
 
 #include "UsbSerialJtagHandoff.h"
 
@@ -21,13 +22,16 @@
 #include <Arduino.h>
 #include <esp_err.h>
 #include <esp_intr_alloc.h>
+#include <esp_private/periph_ctrl.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
-#include <hal/clk_gate_ll.h>
 #include <hal/usb_serial_jtag_ll.h>
+#include <hal/usb_wrap_ll.h>
+#include <soc/io_mux_reg.h>
 #include <soc/periph_defs.h>
 #include <soc/rtc_cntl_reg.h>
 #include <soc/soc.h>
+#include <soc/system_reg.h>
 #include <soc/usb_serial_jtag_reg.h>
 #include <soc/usb_serial_jtag_struct.h>
 
@@ -53,8 +57,10 @@ void handoffUsbOtgToSerialJtag() {
   // Match Arduino's usb_switch_to_cdc_jtag(): stop USB-OTG, select the
   // hardware Serial/JTAG PHY, and force a host-visible disconnect/reconnect.
   (void)deinit_usb_hal();
-  periph_ll_reset(PERIPH_USB_MODULE);
-  periph_ll_disable_clk_set_rst(PERIPH_USB_MODULE);
+  PERIPH_RCC_ATOMIC() {
+    usb_wrap_ll_enable_bus_clock(false);
+    REG_SET_BIT(SYSTEM_PERIP_RST_EN0_REG, SYSTEM_USB_RST);
+  }
   CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG,
                       RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL | RTC_CNTL_USB_PAD_ENABLE);
   CLEAR_PERI_REG_MASK(USB_SERIAL_JTAG_CONF0_REG, USB_SERIAL_JTAG_PHY_SEL | USB_SERIAL_JTAG_USB_PAD_ENABLE);

@@ -21,7 +21,7 @@ void WifiJoinWatch::start() {
   stop();
   const uint32_t thisJoin = tally.begin();
   // The join number goes into the handler by value, so a later watch's begin() makes this one's reports stale. The
-  // core dispatches and removes handlers under one mutex (NetworkEvents, core 3.3.11): none runs after stop().
+  // core dispatches and removes handlers under one mutex (NetworkEvents, core 4.0.0): none runs after stop().
   handler =
       WiFi.onEvent([thisJoin](arduino_event_id_t,
                               arduino_event_info_t info) { tally.report(thisJoin, info.wifi_sta_disconnected.reason); },

@@ -151,7 +151,7 @@ jobs:
         run: npm ci
 
       - name: Install PlatformIO Core
-        run: uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+        run: uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.2.zip
 
       # Keyed per MCU family, not per env: the C3 and S3 legs pull different
       # toolchain packages, but every S3 env pulls the same ones (board-specific
@@ -165,23 +165,22 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-v2-${{ runner.os }}-${{ matrix.mcu }}-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
-          restore-keys: pio-v2-${{ runner.os }}-${{ matrix.mcu }}-
+          key: pio-v3-${{ runner.os }}-${{ matrix.mcu }}-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
+          restore-keys: pio-v3-${{ runner.os }}-${{ matrix.mcu }}-
 
       - name: Pin pioarduino core inside the platform penv
         run: |
           set -euo pipefail
           # Envs with custom_sdkconfig / custom_component_remove (every C3 env, via
-          # [firmware_tuned]) run a nested `pio run` from ~/.platformio/penv. Platform
-          # 55.03.311 bootstraps that penv with an open-ended "pioarduino>=6.1.19", which
-          # now resolves to 6.2.0. That core wants tool-scons 4.11.1 where the platform pins
-          # 4.8.1; the two reinstall over each other and SCons loses its package mid-build
-          # ("No module named 'SCons.Tool.FortranCommon'"). Keep the penv core on the same
-          # version as the outer core installed above. Green builds without this only ride
-          # on a restored cache whose penv predates 6.2.0.
+          # [firmware_tuned]) run a nested `pio run` from ~/.platformio/penv, which the
+          # platform sets up with the newest core ("pioarduino>=6.2.0"). Two cores that want
+          # different tool-scons versions reinstall it over each other, and SCons loses its
+          # package mid-build ("No module named 'SCons.Tool.FortranCommon'"; seen with
+          # platform 55.03.311 and cores 6.1.19 and 6.2.0). Keep the penv core on the same
+          # version as the outer core installed above.
           # See https://github.com/pioarduino/platform-espressif32/issues/529
           pio pkg install -e ${{ matrix.env }}
-          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.2.2"
           ~/.platformio/penv/bin/pio --version
 
       - name: Build Witch(hunt) Reader Release Candidate

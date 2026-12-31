@@ -900,10 +900,11 @@ the store empty and full, without the indexing popup a borrowed build draws firs
 On the C3, code linked into IRAM (`.iram0.text`) is carved from the same internal SRAM as the heap: the heap starts
 where IRAM ends, rounded up to 512 B. Every kilobyte of IRAM is a kilobyte of heap at boot.
 
-**What the C3 links into IRAM.** The stock Arduino libraries' `sections.ld` kept all of FreeRTOS, the ring buffers
-and the (unused) RMT interrupt handlers there. C3 environments now rebuild the Arduino core's ESP-IDF libraries from
-source via `[firmware_tuned]` `custom_sdkconfig` (`platformio.ini`, see [design/c3-core-rebuild.md](design/c3-core-rebuild.md)),
-and link with `ld/esp32c3-iram-budget/sections.ld` patched onto that rebuilt core, which moves:
+**What the C3 links into IRAM.** Up to ESP-IDF 5.5 the stock Arduino libraries' `sections.ld` kept all of FreeRTOS,
+the ring buffers and the (unused) RMT interrupt handlers there; from ESP-IDF 6 on only the RMT handlers. C3
+environments now rebuild the Arduino core's ESP-IDF libraries from source via `[firmware_tuned]` `custom_sdkconfig`
+(`platformio.ini`, see [design/c3-core-rebuild.md](design/c3-core-rebuild.md)), and link with
+`ld/esp32c3-iram-budget/sections.ld` patched onto that rebuilt core, which moves:
 
 | Code | IRAM before | after |
 |---|---|---|
@@ -914,11 +915,12 @@ and link with `ld/esp32c3-iram-budget/sections.ld` patched onto that rebuilt cor
 `.iram0.text` 72,076 → 61,198 B; X3 boot heap 68,624 → 79,744 B (2026-11-09). Moving all of FreeRTOS's non-ISR
 functions freed 4 KB more, and made every chapter build 2.4-4% slower: the calls this firmware makes on every SD
 access, render and loop turn (queue send/receive, semaphores and recursive mutexes, task notifications, scheduler
-suspend/resume) stay in IRAM through `tools/iram-budget/keep_in_iram.txt`.
+suspend/resume) stay in IRAM through `tools/iram-budget/keep_in_iram.lf`.
 
 **How it is made.** `tools/iram-budget/gen_sections_ld.py` runs ESP-IDF's own ldgen against the C3 core's libraries
 (rebuilt from source under `[firmware_tuned]` `custom_sdkconfig`), with the linker-only Kconfig options of
-`tools/iram-budget/options.txt` flipped and the keep list's fragment entries dropped. The
+`tools/iram-budget/options.txt` flipped and the keep list added as a fragment of its own. Since ESP-IDF 6 the core
+itself puts the FreeRTOS and ring buffer functions in flash, so the options left are the two for the RMT handlers. The
 generated script is checked in; `scripts/iram_budget.py` (a post: script, C3 envs only) swaps it into the link in place
 of the rebuilt core's `sections.ld`.
 

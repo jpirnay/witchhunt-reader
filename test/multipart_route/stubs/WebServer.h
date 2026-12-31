@@ -1,7 +1,7 @@
 #pragma once
 
 // The slice of the framework's WebServer that MultipartRoute.h touches, so its logic runs on the host.
-// The handler interface follows RequestHandler.h from framework-arduinoespressif32 3.3.11.
+// The handler interface follows RequestHandler.h from framework-arduinoespressif32 4.0.0.
 
 #include <string>
 

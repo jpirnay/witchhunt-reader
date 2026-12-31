@@ -107,12 +107,12 @@ The rules come from incidents on this X3 (writing over the owner's firmware, boo
 
 ## Building on the other machine
 
-- **Pin the penv as CI does.** CI pins pioarduino 6.1.19 for the outer core and for the penv inside
+- **Pin the penv as CI does.** CI pins pioarduino 6.2.2 for the outer core and for the penv inside
   `~/.platformio` (`.github/workflows/ci.yml:79` and `:88-102`). Without the second pin, the C3's nested core rebuild
   fails with `No module named 'SCons.Tool.FortranCommon'`.
   ```bash
   pio pkg install -e default
-  ~/.platformio/penv/bin/python -m pip install "pioarduino==6.1.19"
+  ~/.platformio/penv/bin/python -m pip install "pioarduino==6.2.2"
   ```
 - **The first `default` build rebuilds the C3 core**, which takes a while (`docs/design/c3-core-rebuild.md`).
   `scripts/check_bt_osi.py` stops the build if the IDF's controller table no longer has the layout the pool patches.

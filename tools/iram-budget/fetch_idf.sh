@@ -1,10 +1,10 @@
 #!/bin/bash
 # fetch_idf.sh <dir>: the ESP-IDF sources gen_sections_ld.py needs, at the commit pioarduino's prebuilt C3 libraries were
-# built from (framework-arduinoespressif32-libs/versions.txt: "esp-idf: v5.5.5 b774170ff46"): the linker fragments,
+# built from (framework-arduinoespressif32-libs/versions.txt: "esp-idf: v6.1.1 051e4c4eb20"): the linker fragments,
 # esp_system's linker-script templates and ldgen. A shallow, blobless, sparse checkout: a few hundred kilobytes.
 set -euo pipefail
 DIR=${1:?usage: fetch_idf.sh <dir>}
-COMMIT=b774170ff46c393eeb5e495ea37936038d3f4f4f
+COMMIT=051e4c4eb20346e043cdd47bc388fde75ff8af63
 mkdir -p "$DIR" && cd "$DIR"
 # Git Bash on Windows: without the first, the sparse patterns' leading / becomes Git's install directory; without the
 # second, core.autocrlf=true checks the template out with CRLF, and its comments come out with empty lines between

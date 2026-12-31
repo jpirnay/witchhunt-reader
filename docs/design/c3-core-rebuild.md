@@ -10,7 +10,7 @@
 
 pioarduino links the Arduino core's ESP-IDF libraries prebuilt, compiled with Espressif's default configuration. An
 env with `custom_sdkconfig` makes it rebuild those libraries from source with the options given there
-(`builder/frameworks/arduino.py` in platform 55.03.311: only `custom_sdkconfig` sets the rebuild flag;
+(`builder/frameworks/arduino.py`, platforms 55.03.311 to 61.04.00: only `custom_sdkconfig` sets the rebuild flag;
 `custom_component_remove` applies only inside the rebuild). Until this change `[firmware_tuned]` spelled the option
 `custom_sdk_config`, so every C3 build linked the prebuilt core and none of the block's options took effect.
 
@@ -21,7 +21,10 @@ The options, grouped (`platformio.ini` has the reason for each):
   forwarding, Wi-Fi FTM, 802.11k/v/r and MBO, the hotspot's WPA3 and SAE-PK, mDNS browsing, protocomm security 1 and 2.
 - **Ours on top of #4212**: enterprise (EAP) Wi-Fi and the GCMP cipher. No screen asks for an EAP identity, and
   Arduino's WiFi library compiles its EAP calls only with the option set.
-- **mbedTLS** (#4212): Camellia, every curve but P-256, SHA-512. mbedTLS serves only Wi-Fi crypto; TLS is wolfSSL.
+- **mbedTLS** (#4212): Camellia, every curve but P-256, SHA-384 and SHA-512. mbedTLS serves only Wi-Fi crypto; TLS is wolfSSL.
+- **mbedTLS's table of persistent keys** (ours, with ESP-IDF 6, which starts the PSA crypto at every boot): 32 → 1 entry,
+  a definition in the ESP-IDF's `mbedtls/esp_config.h` put there by `scripts/patch_pioarduino_cache.py`, because no
+  Kconfig option sets it. Nothing in the firmware stores a key there.
 - **Arduino wrappers the firmware never includes** (CrossPoint #3857, Uri Tauber), and the unused components
   (cloud, Zigbee, Modbus, modem) removed from the rebuild.
 - **The Bluetooth LE controller** (ours, 2026-11-29), the one the C3's BLE remote will start
@@ -43,14 +46,14 @@ The options, grouped (`platformio.ini` has the reason for each):
   `custom_sdkconfig` plus the component lists (`scripts/patch_pioarduino_cache.py`, `<chip>/sdkconfig.crosspoint`), so
   two C3 envs that asked for different sets would rebuild the core in turn.
 
-Kept on purpose: WPA3-SAE, H2E and OWE for joining networks; P-256 and ECDSA; `GCM_SUPPORT_NON_AES_CIPHER` (ARIA is
-on, and without it ARIA-GCM silently computes AES-GCM); the `network_provisioning` component (Arduino's WiFi library
+Kept on purpose: WPA3-SAE, H2E and OWE for joining networks; P-256 and ECDSA; the `network_provisioning` component (Arduino's WiFi library
 includes its headers). `[base]` still keeps `lib_ignore = BLE` (excluding Arduino's Bluedroid wrapper), while
 `[ble_c3]` sets `-DFREEINK_CAP_BLE_HID_HOST=1` and links `BleKeyboardHost` and `NimBLE-Arduino` in `default`,
 `gh_release`, and `gh_release_rc` (only `slim` and `bench*` omit BLE).
 
 Every option was checked in the generated `framework-arduinoespressif32-libs/esp32c3/sdkconfig` against the prebuilt
-one: the values that differ are the options above, their dependents (`WPA_*`, `PPP_SUPPORT`, the removed components'
+one (platform 61.04.00 puts the chip's prebuilt `sdkconfig` back when the rebuild ends; the generated one stays as
+`framework-arduinoespressif32-libs/sdkconfig`): the values that differ are the options above, their dependents (`WPA_*`, `PPP_SUPPORT`, the removed components'
 own keys) and the flash mode and size, which now follow the board (DIO, 16 MB) instead of the lib builder's QIO, 4 MB.
 
 ## Measured
@@ -114,6 +117,19 @@ or PHY key changed. The rebuilt `sections.ld` is master's but for its build path
 `ld/esp32c3-iram-budget/sections.ld`, regenerated, came out byte-identical. The S3 is untouched: the X4 Pro's `Flash:`
 6,195,521 and `RAM:` 92,260 match master's, and so do its loaded sections, byte for byte.
 
+## ESP-IDF 6.1.1 (pioarduino 61.04.00, 2026-12-31)
+
+The options were checked one by one against ESP-IDF 6.1.1's Kconfig and the rebuilt `sdkconfig`. What changed:
+
+- **Gone**: the curves `SECP192R1`, `SECP224R1`, `SECP192K1` and `SECP224K1` (mbedTLS 4 has none of them), and
+  `GCM_SUPPORT_NON_AES_CIPHER`, which was kept for ARIA-GCM.
+- **New**: `CONFIG_MBEDTLS_SHA384_C=n`, because SHA-384 no longer follows SHA-512.
+- **Held at the old value**: NimBLE's first message pool (`MSYS_1_BLOCK_SIZE` 256; the new core has 512) and its L2CAP
+  channels (`L2CAP_COC_MAX_NUM` 0; the new core has 1). The S3 boards link the prebuilt core, so
+  `scripts/s3_nimble_psram.h` does the same for them.
+- **FreeRTOS and the ring buffers** are in flash by the core's own default; `tools/iram-budget/SAFETY.md` has what is
+  kept in IRAM and why.
+
 ## What it does not do
 
 - **The Wi-Fi IRAM options were already off.** The prebuilt C3 core has `CONFIG_ESP_WIFI_IRAM_OPT` and
@@ -150,26 +166,30 @@ or PHY key changed. The rebuilt `sections.ld` is master's but for its build path
   before it starts, as on the first CI run of #950) and checks the child, which links against the rebuilt core. A cold
   `pio check` takes the same outer run and analyses our sources with the project's flags (from pioarduino's
   integration dump).
-- **Rebuilds are close, not identical.** Two rebuilds of the same options here differed in one FreeRTOS function
-  (`prvInitialiseNewStreamBuffer` with or without an `.isra.0` clone, one rule in `sections.ld`) and by 80 B of flash.
-  The cause was not found. The committed script is generated from a cold rebuild (prebuilt core, fresh worktree), the
-  way CI makes it; a CI check that fails names the sha it found.
+- **A rebuild on top of an earlier one gave a slightly different core** (until 2026-12-31): a few compiler-made function
+  names in `sections.ld` (`prvInitialiseNewStreamBuffer` with or without `.isra.0`) and 80 B of flash. pioarduino first
+  has ninja make the generated sources, and ninja builds many of the IDF archives on the way; SCons then builds them
+  again, with this project's `build_flags` in them (`-fno-ipa-sra` among others). With its records of an earlier
+  rebuild in `.cache/`, SCons took ninja's archives for its own (their members are named `*.c.obj`, not `*.c.o`).
+  `scripts/patch_pioarduino_cache.py` deletes those records before a rebuild, so every rebuild gives the core a fresh
+  checkout and CI build. A CI check that fails names the sha it found.
 - **A worktree on an older branch** (no `custom_sdkconfig` for the C3) that builds a C3 env next makes pioarduino
   reinstall the whole framework, about 1 GB, and the next build of this branch rebuilds the core. That is pioarduino's
   own reinstall path. To work on both without that, give one of them its own core directory
   (`PLATFORMIO_CORE_DIR`) with its own copy of the platform and the three framework packages.
-- **The penv's PlatformIO core must be 6.1.19.** The rebuild runs a nested `pio run` from `~/.platformio/penv`; with
-  pioarduino 6.2.0 there it fails at once with `No module named 'SCons.Tool.FortranCommon'` (the two cores fight over
-  `tool-scons`). CI pins it (`ci.yml`, "Pin pioarduino core inside the platform penv").
+- **The penv's PlatformIO core must be the outer one's version** (6.2.2; pioarduino 61.04.00 needs 6.2.0 or later).
+  The rebuild runs a nested `pio run` from `~/.platformio/penv`; when the two cores want different `tool-scons`
+  versions it fails at once with `No module named 'SCons.Tool.FortranCommon'` (seen with 6.1.19 outside and 6.2.0 in
+  the penv). CI pins it (`ci.yml`, "Pin pioarduino core inside the platform penv").
 - **An interrupted rebuild** can leave `.dummy/`, `CMakeLists.txt`, `sdkconfig.default`, `sdkconfig.defaults`,
   `managed_components/` and `dependencies.lock` in the project; delete them and `.pio/build/<env>`.
-- **The fast C3 bootloader** (`bootloader/esp32c3/`) stays valid: the rebuild keeps ESP-IDF 5.5.5, which is all
-  `scripts/c3_bootloader.py` requires, and changes nothing the bootloader shares with the app.
+- **The fast C3 bootloader** (`bootloader/esp32c3/`) stays valid: the rebuild keeps the core's ESP-IDF version, which is
+  all `scripts/c3_bootloader.py` requires, and changes nothing the bootloader shares with the app.
 - **`lib_ignore = BLE` does not take `bt` out of the rebuild.** It drops the component from the rebuild run's own link
-  (`[ESP-IDF] Ignoring components based on lib_ignore: bt`, platform 55.03.311 `builder/frameworks/espidf.py:2789-2796`)
+  (`[ESP-IDF] Ignoring components based on lib_ignore: bt`, platform 61.04.00 `builder/frameworks/espidf.py:3067`)
   and its 56 include paths from the Arduino build (`[ComponentManager] Ignored library: bt`). The rebuild still
-  compiles every component (each library is a dependency of the project's linker script, `espidf.py:2756-2763`) and
-  copies every archive into the core (`espidf.py:3040`), so `libbt.a` follows the Bluetooth keys whichever C3 env
+  compiles every component (each library is a dependency of the project's linker script, `espidf.py:3038-3039`) and
+  copies every archive into the core (`copy_idf_component_archives()`), so `libbt.a` follows the Bluetooth keys whichever C3 env
   builds first: after this change's rebuild `libbt.a` was new, and its `ble_svc_ans.c.o` (a GATT service of the
   peripheral role) held no symbols. A BLE build needs the include paths back: a library in `lib_deps` whose name says
   BLE or NimBLE keeps them (`component_manager.py:682-707`), as `[ble_s3]` does.

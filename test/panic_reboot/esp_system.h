@@ -1,5 +1,5 @@
 #pragma once
-// ESP-IDF's reset reasons (IDF 5.5, esp_system/include/esp_system.h), in its order, for
+// ESP-IDF's reset reasons (IDF 6.1, esp_system/include/esp_system.h), in its order, for
 // lib/hal/PanicReboot.h on the host.
 
 typedef enum {

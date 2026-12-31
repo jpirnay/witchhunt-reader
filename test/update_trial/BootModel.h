@@ -1,6 +1,6 @@
 #pragma once
 // A reader's starts and stops, over the boot record in esp_partition.h: which app slot ESP-IDF's bootloader picks
-// (bootloader_utility_get_selected_boot_partition() with CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE, ESP-IDF 5.5) and what
+// (bootloader_utility_get_selected_boot_partition() with CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE, ESP-IDF 6.1) and what
 // each kind of stop does to the record.
 
 #include <cstdint>

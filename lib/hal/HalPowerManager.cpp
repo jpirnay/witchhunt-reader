@@ -546,7 +546,7 @@ void holdBatteryLatchForSleep(const bool keepPowered) {
   gpio_deep_sleep_hold_dis();
   gpio_set_direction(latch, GPIO_MODE_OUTPUT);
   gpio_set_level(latch, keepPowered ? 1 : 0);
-  esp_sleep_config_gpio_isolate();
+  freeink::PowerManager::isolatePadsForSleep();
   gpio_deep_sleep_hold_en();
   gpio_hold_en(latch);
 }
@@ -564,7 +564,7 @@ void armPowerKeyForDeepSleep() {
   esp_sleep_enable_ext1_wakeup_io(powerPinMask,
                                   HalGPIO::powerPinActiveHigh() ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
 #elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
-  esp_deep_sleep_enable_gpio_wakeup(
+  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(
       powerPinMask, HalGPIO::powerPinActiveHigh() ? ESP_GPIO_WAKEUP_GPIO_HIGH : ESP_GPIO_WAKEUP_GPIO_LOW);
 #else
 #error "No deep-sleep wake source available for this target — add one before enabling this board."
@@ -681,11 +681,11 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool keepClockAlive, c
     gpio_deep_sleep_hold_dis();
 
     // Hold every configured power-latch pin HIGH through deep sleep. These are keep-alive
-    // enables — the X4 Pro's master peripheral rail on GPIO1 — and
-    // esp_sleep_config_gpio_isolate() below strips the output driver off any pad without an
-    // armed hold. holdPowerRails() asserts the latches at boot but arms no sleep hold, so
-    // the X4 Pro's latch drops the moment external power leaves and the next power-button
-    // press cold-boots (~8-15 s) instead of fast-waking (~1-2 s).
+    // enables — the X4 Pro's master peripheral rail on GPIO1 — and a pad without an armed
+    // hold does not keep its level through deep sleep. holdPowerRails() asserts the latches
+    // at boot but arms no sleep hold, so the X4 Pro's latch drops the moment external power
+    // leaves and the next power-button press cold-boots (~8-15 s) instead of fast-waking
+    // (~1-2 s).
     //
     // Ported from crosspoint-reader PR #3215 ("fix(x4pro): hold power-latch pins HIGH
     // through deep sleep", Antoine Aflalo / @Belphemur), filed against upstream issue #2863.
@@ -713,7 +713,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool keepClockAlive, c
     }
 
     freeink::PowerManager::powerDownRailsForSleep();
-    esp_sleep_config_gpio_isolate();
+    freeink::PowerManager::isolatePadsForSleep();
     gpio_deep_sleep_hold_en();
   }
   HalGPIO::configurePowerPin();

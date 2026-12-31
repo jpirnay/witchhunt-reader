@@ -1837,11 +1837,18 @@ static bool openSerialLogIfHostPresent() {
   Serial.begin(115200);
   // Only wait for the host when we have positive evidence one is there. On a
   // board that cannot detect a cable we open the log speculatively, and paying
-  // 500 ms on every battery boot for a host that is not coming is not a trade
+  // that on every battery boot for a host that is not coming is not a trade
   // worth making.
+  //
+  // Since Arduino 4, Serial is true only once a host has read the port for 100 ms
+  // without a pause (HWCDC_TOKEN_STABLE_US in HWCDC.cpp), so a monitor left open over
+  // the restart is seen within the limit. A host with no program on the port never
+  // makes it true: with the old limit of 500 ms the X3 waited all of it at every boot
+  // on a computer's cable.
   if (hostLink || cable) {
+    constexpr unsigned long kMonitorWaitMs = 150;
     const unsigned long start = millis();
-    while (!Serial && (millis() - start) < 500) {
+    while (!Serial && (millis() - start) < kMonitorWaitMs) {
       delay(10);
     }
   }

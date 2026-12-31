@@ -39,10 +39,11 @@ The bootloader and the app must come from the same ESP-IDF: they share the RTC m
 bootloader reserves, and the image and partition formats. `scripts/c3_bootloader.py` stops the
 firmware build when the Arduino core's ESP-IDF is not the one `sdkconfig.defaults` names. Then:
 
-1. Regenerate the configuration from the new core:
+1. Regenerate the configuration from the new core. `sdkconfig.orig` is the core's own file, set aside when a C3
+   build rebuilt the core; before the first C3 build it is still called `sdkconfig`:
 
        python scripts/make_bootloader_defaults.py \
-           <core_dir>/packages/framework-arduinoespressif32-libs/esp32c3/sdkconfig \
+           <core_dir>/packages/framework-arduinoespressif32-libs/esp32c3/sdkconfig.orig \
            bootloader/esp32c3/sdkconfig.defaults
 
 2. Set `platform` in `bootloader/esp32c3/platformio.ini` to the firmware's.

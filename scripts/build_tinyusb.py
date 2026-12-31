@@ -8,7 +8,8 @@ from pathlib import Path
 
 Import("env")  # noqa: F821 -- PlatformIO
 
-TINYUSB_REVISION = "53f8c53c2cbd73a91a172f1ae35e9abc00eb5075"
+TINYUSB_REVISION = "db48be663bc5ee8b7958fce005f42b7689090642"
+LIB_BUILDER = "lib-builder: release/v6.1 1088015"
 
 
 def configure_tinyusb(env):
@@ -19,7 +20,7 @@ def configure_tinyusb(env):
 
     sdk = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32-libs"))
     versions = (sdk / "versions.txt").read_text(encoding="utf-8").splitlines()
-    if "tinyusb: master " + TINYUSB_REVISION[:9] not in versions or "lib-builder: master ee57070" not in versions:
+    if "tinyusb: master " + TINYUSB_REVISION[:9] not in versions or LIB_BUILDER not in versions:
         raise RuntimeError("TinyUSB SDK revision changed; update and validate the minimal USB build")
 
     source = Path(env.subst("$PROJECT_LIBDEPS_DIR")) / env.subst("$PIOENV") / "TinyUSB" / "src"

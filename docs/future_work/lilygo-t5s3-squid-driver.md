@@ -494,7 +494,7 @@ it. That commit holds what upstream did not want as it is, or wants to talk abou
 - **The shorter comparison** (item 15) and the statistics behind the `timing:` line. Not offered yet.
 
 When a branch is merged upstream, `witchhunt` becomes the new `main` plus that commit. Two rules for a change: in the squid
-branch first, never only in the copy; and upstream builds with ESP-IDF 6.1.1, while our firmware is on 5.5.5.
+branch first, never only in the copy; and upstream and our firmware both build with ESP-IDF 6.1.1.
 
 ---
 

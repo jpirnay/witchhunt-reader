@@ -76,7 +76,7 @@ void __wrap_nimble_platform_mem_free(void* ptr) {
 
 namespace {
 
-// The head of the controller's struct osi_funcs_t (IDF 5.5.5 components/bt/controller/esp32c3/bt.c): magic, version,
+// The head of the controller's struct osi_funcs_t (IDF 6.1.1 components/bt/controller/esp32c3/bt.c): magic, version,
 // 27 function pointers, then _malloc, _malloc_internal and _free. scripts/check_bt_osi.py checks the layout against the
 // IDF a build compiles; the magic and version are checked again here, at the controller's registration.
 constexpr uint32_t kOsiMagic = 0xFADEBEAD;
