@@ -175,6 +175,33 @@ TEST(BleRemoteKeys, ATaughtKeyPressesItsSlotsButton) {
   EXPECT_TRUE(out.hold);
 }
 
+// A video-app remote that describes itself as a touch screen: the SDK names a swipe by its direction, with that arrow
+// key beside it, and a tap by its place alone (freeink-sdk, TouchGesture.h).
+TEST(BleRemoteKeys, SwipesTurnPagesAndATapWaitsToBeTaught) {
+  constexpr uint32_t kSwipeRight = 0x02FE01, kSwipeLeft = 0x02FE02, kSwipeUp = 0x02FE03, kSwipeDown = 0x02FE04;
+  constexpr uint32_t kTapCentre = 0x02FE14;
+  Router router;
+  router.setRemote("Remote");
+  Press out{};
+  ASSERT_TRUE(tap(router, kSwipeRight, 0x4F, out));
+  EXPECT_EQ(out.target, Target::PageForward);
+  ASSERT_TRUE(tap(router, kSwipeDown, 0x51, out));
+  EXPECT_EQ(out.target, Target::PageForward);
+  ASSERT_TRUE(tap(router, kSwipeLeft, 0x50, out));
+  EXPECT_EQ(out.target, Target::PageBack);
+  ASSERT_TRUE(tap(router, kSwipeUp, 0x52, out));
+  EXPECT_EQ(out.target, Target::PageBack);
+  EXPECT_FALSE(tap(router, kTapCentre, 0, out));
+
+  KeyTable keys;
+  keys.learn(Slot::Back, kTapCentre, 0);
+  router.setKeys(keys);
+  ASSERT_TRUE(tap(router, kTapCentre, 0, out));
+  EXPECT_EQ(out.target, Target::Back);
+  ASSERT_TRUE(tap(router, kSwipeRight, 0x4F, out));
+  EXPECT_EQ(out.target, Target::PageForward);
+}
+
 // Teaching one of the Free2's reversed keys must not leave both turning forward (CrossPoint's maps do until the second
 // is taught): the taught key takes the built-in ones' place in its slot, so the other key is silent until taught.
 TEST(BleRemoteKeys, ATaughtKeyTakesTheBuiltInKeysPlace) {
