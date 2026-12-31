@@ -9,7 +9,7 @@ active profile through `BoardConfig::ACTIVE` and does not hardcode pins.
 | Xteink X3 | ESP32-C3 | UC8253 (some batches UC8279), 792x528 | ADC button ladder, tilt sensor | `default` |
 | Xteink X4 | ESP32-C3 | SSD1677, 800x480 | ADC button ladder | `default` |
 | Xteink X4 Pro | ESP32-S3, 8 MB PSRAM | SSD1677, UC8179 or UC8279 depending on batch, 800x480 | GT911 touch, capacitive Home key, two nav keys | `x4pro` |
-| LilyGo T5S3 Pro | ESP32-S3, 8 MB PSRAM | 4.7" 960x540 parallel panel, driven through LovyanGFX | GT911 touch, capacitive Home key, one user key | `lilygo_t5s3` |
+| LilyGo T5S3 Pro | ESP32-S3, 8 MB PSRAM | 4.7" 960x540 parallel panel, driven by SQUID | GT911 touch, capacitive Home key, one user key | `lilygo_t5s3` |
 | Murphy M3 | ESP32-S3, 8 MB PSRAM | UC8253, 416x240 | CHSC6x touch, Up, Down, Confirm | `murphy` |
 | Onyx BOOX Picco | ESP32-S3, 8 MB PSRAM | SSD1677 or SSD2677 (the driver probes), 800x480 | TMA525C touch, Power, Up, Down, slide switch, tilt sensor | `picco`, `picco_stock` |
 | Xteink X4 Classic | ESP32-S3, 8 MB PSRAM | SSD1677, UC8179 or UC8279 (probed at boot), 800x480 | seven keys, tilt sensor | `x4c` |
