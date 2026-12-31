@@ -295,9 +295,9 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
   `clang-format-21 -style=file -i <file>`. The pre-commit hook (`core.hooksPath=.githooks`) formats and
   then re-stages each staged file whole, so a partial `git add -p` does not survive. To split a commit,
   make the working tree match the commit.
-- **cppcheck**: CI runs `pio check` (cppcheck 2.22) and fails on any defect in `src/` and in the `lib/`
-  headers that `src/` includes. A file that "checks" in about 0.1 s was skipped, not passed. A local
-  `pio check` can end up running a different cppcheck than CI's 2.22, with different findings; print
+- **cppcheck**: CI runs `pio check` (cppcheck 2.20) and fails on any defect in `src/` and in the `lib/`
+  headers that `src/` includes. A file that "checks" in about 0.1 s may have been skipped: a planted defect tells. A local
+  `pio check` can end up running a different cppcheck than CI's 2.20, with different findings; print
   `cppcheck --version` first. Suppress a finding only inline: `// cppcheck-suppress <id> ; <reason>`.
   Classes in headers need member initializers (`noConstructor`).
 - **Device checks**: dev envs build the serial test API (`docs/serial-test-api.md`, driver

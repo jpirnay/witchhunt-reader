@@ -100,6 +100,12 @@ jobs:
           uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.2.2"
           ~/.platformio/penv/bin/pio --version
 
+      - name: Install cppcheck runtime dependency
+        run: |
+          # pioarduino's Linux cppcheck binary links against libpcre.so.3.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpcre3
+
       # cppcheck's build dir holds one result per file, replayed while the hash of the file, its
       # headers and most flags stays the same. Three things that decide a result are not in that
       # hash: the flags in platformio.ini it leaves out (--std, --platform, --language), a
