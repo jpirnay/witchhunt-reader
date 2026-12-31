@@ -195,6 +195,35 @@ functions). Tried on an X3 (2026-12-24, test build, not in the tree), with `pars
 A 1 MB sequential read took 68 ms either way. Whoever tries again: the enable bit goes back to off within a second of
 normal use, so switching it on once measures off against off. These builds switched it on again every 0.25 s or so.
 
+### Instruction cache
+
+The S3 boards run with a 32 KB instruction cache, not the prebuilt Arduino core's 16 KB (`CP_S3_ICACHE_32KB` in `[s3]`).
+The app sets the size at its start, not the bootloader, so an OTA or SD-card update brings it.
+`src/platform/S3InstructionCache.cpp` says what knows the size and how each is changed without rebuilding the core;
+`scripts/s3_icache.py` does the link side and checks every image.
+
+Measured on a Murphy (2026-12-31, QIO bootloader, still with ESP-IDF 5.5.5). One image that starts with either size, so
+that the code sits at the same addresses: a cold build of one chapter of Pride and Prejudice (672 pages there), six
+builds each, in the order 32, 16, 16, 32. The two deep-page times are from two openings each.
+
+| | 16 KB | 32 KB |
+|---|---|---|
+| `parse=` | 8.22 s | 5.73 s (-30%) |
+| Instruction cache misses in the chapter | 4.72 M | 2.39 M |
+| Page 600 of 672 of a chapter not laid out yet, until shown | 9.60 s | 7.23 s |
+| First page of that chapter, until shown | 2.47 s | 2.48 s |
+| Page turn, press to panel done | 627 ms | 624 ms |
+
+So a miss costs about 1.1 us, and by that figure more than half of a build at 16 KB was waiting for code. The first page is
+shown while the rest of its chapter is laid out, and it and a page turn are mostly the panel's time: neither changes.
+
+The price is 16 KB of internal RAM. The same source linked for 16 and for 32 KB: 184.7 against 168.3 KB free at Home; at
+the lowest 137.8 against 121.4 KB with Bluetooth on, 98.6 against 80.0 KB in the TLS update check, 90.9 against 74.5 KB in
+a 3 MB WebDAV transfer. Light sleep, Bluetooth, TLS and Wi-Fi ran with it. Not run: the other S3 boards, deep sleep and
+USB Drive.
+
+### Memory
+
 No code asks for PSRAM explicitly. The prebuilt Arduino variants set `CONFIG_SPIRAM_USE_MALLOC`
 with `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`, so on the S3 boards every plain allocation over
 4 KB lands in PSRAM first and smaller ones stay internal. That is the allocator's default, not a

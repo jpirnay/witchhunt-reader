@@ -288,10 +288,10 @@ right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`sha
   - IRAM is carved from the heap's SRAM on the C3: `OT_HOT` costs 9.2 KB of boot heap (X3: 68,624 -> 59,244 B). The
     regenerated `sections.ld` (docs/memory-allocation-strategy.md section 10) returns 11.1 KB, so it lands first: with
     both, 70,484 B, and ar 4,813, hi 4,201.
-  - The ESP32-S3 boards (X4 Pro, X4 Classic, T5S3, Murphy, Picco, EEGO A4, Sticky) fetch code through a 16 KB instruction cache of their own (8 ways, 32 B lines,
-    `CONFIG_ESP32S3_INSTRUCTION_CACHE_SIZE` in the prebuilt core), beside a 32 KB data cache for the font reads and
-    PSRAM, from 80 MHz DIO flash on the Murphy and the X4 Pro, with the core at 240 MHz. Its IRAM comes out of internal
-    RAM that allocations over 4 KB leave alone (they go to PSRAM). Not yet measured on an S3.
+  - The ESP32-S3 boards (X4 Pro, X4 Classic, T5S3, Murphy, Picco, EEGO A4, Sticky) fetch code through a 32 KB instruction cache of their own (8 ways, 32 B lines;
+    the prebuilt core's 16 KB until `CP_S3_ICACHE_32KB`, `docs/contributing/board-support.md`, "Instruction cache"),
+    beside a 32 KB data cache for the font reads and PSRAM. Its IRAM comes out of internal RAM that allocations over 4 KB
+    leave alone (they go to PSRAM). What `OT_HOT` gains on an S3 is not measured, with either cache.
 - **Anchors in integer maths** (deviation 22, `Scale::emExactX`). HarfBuzz scales a GPOS anchor in float
   (`em_fscale_x`); the C3 has no FPU. Here an anchor stays exact, in output units times the face's units per em, and
   only the difference `hbRound` takes is rounded, half up. It differs from HarfBuzz's float only where that lands an
