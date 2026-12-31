@@ -19,7 +19,7 @@ figure or device behaviour in a comment, doc or PR text is taken as fact by the 
 |---|---|---|---|---|---|---|---|
 | Xteink X4 + X3 (one binary, detected at boot) | `default` | `gh_release`, `gh_release_rc`, `slim` | ESP32-C3, single-core RISC-V, no FPU | none | X4 800×480, X3 792×528 | no | SPI, shares the bus with the panel |
 | Xteink X4 Pro | `x4pro` | `x4pro_gh_release`, `x4pro_gh_release_rc` | ESP32-S3, dual-core | 8 MB | 800×480 | GT911 | SDMMC |
-| LilyGo T5S3 | `lilygo_t5s3` | `lilygo_gh_release`, `lilygo_gh_release_rc` | ESP32-S3 | 8 MB | 960×540, LovyanGFX | yes | SPI |
+| LilyGo T5S3 | `lilygo_t5s3` | `lilygo_gh_release`, `lilygo_gh_release_rc` | ESP32-S3 | 8 MB | 960×540, SQUID (`lilygo_t5s3_lgfx`: LovyanGFX) | yes | SPI |
 | Murphy M3 | `murphy` | `murphy_gh_release`, `murphy_gh_release_rc` | ESP32-S3 | 8 MB | 416×240 UC8253 | CHSC6x | SDMMC |
 | Onyx BOOX Picco | `picco` (`picco_stock` uploads onto Onyx's partition table) | `picco_gh_release`, `picco_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677/SSD2677 | TMA525C | SDMMC |
 | Xteink X4 Classic | `x4c` | `x4c_gh_release`, `x4c_gh_release_rc` | ESP32-S3 | 8 MB | 800×480 SSD1677/UC8179/UC8279 | no | SDMMC |
