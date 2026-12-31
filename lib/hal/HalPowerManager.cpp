@@ -571,9 +571,42 @@ void sleepWithClock(const bool stretches) {
 }
 }  // namespace
 
-void HalPowerManager::startDeepSleep(HalGPIO& gpio, bool keepClockAlive) const {
-  LOG_DBG("PWR", "startDeepSleep: isPressed=%d, rawPin=%d, keepClock=%d", gpio.isPressed(HalGPIO::BTN_POWER),
-          HalGPIO::powerPinPressed(), keepClockAlive);
+bool HalPowerManager::powerOffCutsBatteryNow() const {
+  if (!HalCapabilities::powerOffCutsBattery() || isExternalPowerPresent()) return false;
+  if (!HalCapabilities::chargerCutsBattery()) return true;
+  // Some Picco units carry another charger than the profile names, and that one is not told to do it.
+  const HalI2cBus::Lock i2cLock;
+  return BatteryMonitor::hasShipMode();
+}
+
+// Opens the charger's battery switch. Returns only when the board still has power. From crosspoint-aurora (jetaudio),
+// tryShipMode() in its HalPowerManager.cpp.
+void HalPowerManager::cutBatteryAtCharger(HalGPIO& gpio) const {
+  if (!HalCapabilities::chargerCutsBattery()) return;
+  if (isExternalPowerPresent()) {
+    // The chip would run on from the cable, and the battery would stop charging.
+    LOG_INF("PWR", "Power comes in: deep sleep instead of a power-off");
+    return;
+  }
+  // Not with a key down: where the key is the charger's own too, the press would count toward its switch-on, and the
+  // supply dips instead of going. The chip then rides through into a sleep or comes up half reset (Aurora, T5S3).
+  gpio.waitForStablePowerRelease();
+  bool cut = false;
+  {
+    const HalI2cBus::Lock i2cLock;
+    cut = BatteryMonitor::enterShipMode();
+  }
+  if (cut) delay(500);
+  LOG_ERR("PWR", "The charger %s: deep sleep instead of a power-off", cut ? "kept the battery on" : "refused");
+}
+
+void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool keepClockAlive, const bool cutBattery) const {
+  LOG_DBG("PWR", "startDeepSleep: isPressed=%d, rawPin=%d, keepClock=%d, cutBattery=%d",
+          gpio.isPressed(HalGPIO::BTN_POWER), HalGPIO::powerPinPressed(), keepClockAlive, cutBattery);
+
+  // First of all, while the I2C bus and the rails it needs are up. Everything that is saved is saved by now, and the
+  // panel and the card are at rest.
+  if (cutBattery) cutBatteryAtCharger(gpio);
 
   // The last use of the I2C bus: it ends here on a board whose touch controller is parked.
   gpio.parkTouchForSleep();

@@ -29,6 +29,7 @@ class HalPowerManager {
   bool _chargerInputReported = false;            // The answer wasChargerInputChanged() last reported
   // The charger IC's answer, asked at most once per BATTERY_POLL_MS. False on a board without one.
   bool chargerInputPower() const;
+  void cutBatteryAtCharger(HalGPIO& gpio) const;
   bool _gaugeCapacityPending = true;        // serviceGaugeCapacityLoad() has steps left
   unsigned long _gaugeCapacityStartMs = 0;  // first serviceGaugeCapacityLoad() call; 0 = not yet
   uint8_t _chargerTriesLeft = 0;            // serviceChargerSetup(): 0 = nothing owed, or given up
@@ -230,7 +231,12 @@ class HalPowerManager {
   // When keepClockAlive is true, GPIO13 stays HIGH so the LP timer keeps
   // running during sleep (~3-4 mA extra).  This allows HalClock to compute
   // elapsed sleep time and restore the wall clock accurately on wake.
-  void startDeepSleep(HalGPIO& gpio, bool keepClockAlive = false) const;
+  // cutBattery: Power Off. Where a charger IC can take the battery away it does, and this ends there; otherwise, and
+  // with power coming in, the sleep goes on as any other.
+  void startDeepSleep(HalGPIO& gpio, bool keepClockAlive = false, bool cutBattery = false) const;
+  // Whether a Power Off now would end in the board without power: not while a cable feeds it, and not with a charger
+  // that has no switch for it.
+  bool powerOffCutsBatteryNow() const;
 
   // Second thing in setup(), after HalClock::noteWake(): a boot made by the software clock's timer (startDeepSleep()
   // arms it) takes the clock up and goes straight back to sleep, with the screen as it is. Returns on every other boot.

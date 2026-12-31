@@ -776,16 +776,16 @@ void ActivityManager::returnFromChild() {
   }
 }
 
-void ActivityManager::goToSleep(bool fromTimeout) {
+void ActivityManager::goToSleep(const bool fromTimeout, const bool powersOff) {
   sleepTransition = true;
-  auto screen = makeUniqueNoThrow<SleepActivity>(renderer, mappedInput, fromTimeout);
+  auto screen = makeUniqueNoThrow<SleepActivity>(renderer, mappedInput, fromTimeout, powersOff);
   if (!screen) {
     // The screens on the way out hold what it lacks, and save what they have as they close. Without a sleep screen even
     // then, the frame on the panel stays: a restart here would leave the reader awake.
     closeForRestart();
     pendingActivity.reset();
     pendingAction = PendingAction::None;
-    screen = makeUniqueNoThrow<SleepActivity>(renderer, mappedInput, fromTimeout);
+    screen = makeUniqueNoThrow<SleepActivity>(renderer, mappedInput, fromTimeout, powersOff);
   }
   if (screen) replaceActivity(std::move(screen));
   loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns

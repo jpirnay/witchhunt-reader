@@ -38,6 +38,7 @@ const SETTINGS_HELP = {
     "darkModeFrom": "Time of day when scheduled Dark Mode switches on.",
     "darkModeUntil": "Time of day when scheduled Dark Mode switches off.",
     "sleepTimeoutMinutes": "Minutes without use before the device goes to sleep; 0 means never.",
+    "powerOffOnTimeout": "After those minutes the device powers off instead: nothing is left on the battery on the X4, the BOOX Picco and the LilyGo T5 S3, and the others sleep as deeply as they can. Turning on again can take longer.",
     "sleepScreen": "What shows while the device sleeps; Custom uses your own images from the SD card, Cover the book's cover.",
     "edgeMargin": "Extra space at the screen edges, for cases that overlap the display, as on the LilyGo T5 S3.",
     "sleepScreenCoverMode": "For cover sleep screens: Fit shows the whole cover with white borders, Crop fills the screen.",

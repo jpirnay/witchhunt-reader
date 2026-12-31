@@ -75,6 +75,24 @@ inline bool hasButtonGatedBatteryLatch() {
          BoardConfig::ACTIVE.power.latch0 != BoardConfig::PIN_UNASSIGNED;
 }
 
+// The charger IC has a switch between the battery and everything else that the firmware can open: the T5S3's BQ25896
+// and the Picco's SGM41562. Some Picco units carry another charger, found at boot, without one: what the unit can do
+// is HalPowerManager::powerOffCutsBatteryNow().
+inline bool chargerCutsBattery() {
+  const auto& gauge = BoardConfig::ACTIVE.batteryGauge;
+  return gauge.chargerAddr != 0 && (gauge.chargerType == BoardConfig::ChargerType::Bq25896 ||
+                                    gauge.chargerType == BoardConfig::ChargerType::Sgm41562);
+}
+
+// Power Off takes the battery away from the whole board here. Elsewhere it is the deepest sleep the board has.
+inline bool powerOffCutsBattery() { return hasButtonGatedBatteryLatch() || chargerCutsBattery(); }
+
+// The board comes back by a key of the charger's own (its /QON input), which no pin of the chip reads, and not by the
+// Power key: the T5S3's PWR.
+inline bool powersOnByChargerKey() {
+  return chargerCutsBattery() && BoardConfig::ACTIVE.batteryGauge.chargerType == BoardConfig::ChargerType::Bq25896;
+}
+
 // USB presence has to come from the fuel gauge's charge current: the board has a
 // BQ27220 to read, no charger IC that could report the input rail, and no pin
 // that reads the cable. That is the X3. Its GPIO20 is the gauge's I2C data line,

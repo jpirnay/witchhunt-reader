@@ -43,6 +43,21 @@ deselects the LoRa radio on the same bus (the SDK's `prepareSdBus()`, BoardT5S3)
 Next: one T5S3 build at 40 MHz, then a book open, a section build and a USB-drive transfer. Keep
 the clamp only if mounts or reads fail.
 
+## Power Off: what no board has shown yet
+
+Power Off cuts the battery off on the X4 (its latch, as every sleep there does), the T5S3 (BQ25896) and the Picco
+(SGM41562), and is a deep sleep on the others ([user guide](../user-guide/controls-and-touch.md#power-off)). Run so far,
+on the T5S3 with the cable in: the way down, and the sleep it takes instead of the cut while power comes in.
+
+- **The cut at the charger, on battery**, has not run on either board. To check on the T5S3: PWR and a cable turn it on,
+  BOOT does not, and the clock after it. On the Picco the same with Power and a cable; nobody has seen yet that Power
+  turns it on again.
+- **Picco units with the AW32001** in place of the SGM41562 only sleep: the SDK leaves that charger's ship mode alone,
+  because its bits are not confirmed (`BatteryMonitor::hasShipMode()`).
+- **The Sticky** holds its own power with GPIO45 and GPIO46 (`PowerConfig::latch0`, `latch1` in the SDK). Letting go of
+  them may be a power-off, as the SDK's comment says; nobody here has run the board. The X4 Pro's GPIO1 is no
+  candidate: it holds the rail of the panel and the card, not the battery.
+
 ## BUTTON_TRACE scaffolding
 
 Open: `-DBUTTON_TRACE=1` is commented out in `[lilygo_board]`, but `[env:murphy]` builds with it, so it is a live

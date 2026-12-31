@@ -169,6 +169,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | Bluetooth: switching it on | ✅ Settings, or any button or gesture bound to Toggle Bluetooth Remote (which opens the pairing search when no remote is paired) | ✅ Settings, the reader menu, the quick-settings panel |
 | Bluetooth: reconnecting | ✅ whichever paired remote wakes first | ⚠️ only the one chosen remote |
 | The chip sleeps between page turns, to save battery | ⚠️ every board but the LilyGo T5 S3 | ❌ only the Picco, while on USB power |
+| Power off | ⚠️ as a button action or when the sleep time runs out; cuts the battery off on the X4, the T5 S3 and the Picco, a deep sleep on the others | ⚠️ no action for it; on the X4, and on battery on the T5 S3, every sleep cuts the battery off |
 | Low battery | ✅ a message at 15 % and at 5 %, and it goes to sleep by itself before the battery gives out | ❌ |
 | Night mode (white on black) | ✅ Dark Mode, in the reader and every menu; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
 | Clock on boards without a clock chip (X4) | ✅ software clock, set by every Wi-Fi connection, or by any button or gesture bound to Sync Time | ❌ boards with a clock chip only |

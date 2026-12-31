@@ -276,7 +276,7 @@ sent SSD1677 command streams and shows no image.
   | BOOT | GPIO0 | Power |
   | User key (silkscreen "IO48") | PCA9535 expander IO1_2, read by the button hook | Down |
   | Home | GT911 capacitive key, status bit 0x10 | tap = Confirm, hold = Back |
-  | PWR | on no GPIO and no expander line (vendor pin map) | not readable; probably the BQ25896 charger's /QON input, unproven |
+  | PWR | on no GPIO and no expander line (vendor pin map): the BQ25896 charger's /QON input (schematic) | not readable; turns the board on again after Power Off (`HalPowerManager::cutBatteryAtCharger()`), as does a cable |
   | RST | ESP32 EN pin | hardware reset |
 
 - Why the Home key carries Back: the board has no Back key, and no `BUTTON_ACTION` produces Back,
