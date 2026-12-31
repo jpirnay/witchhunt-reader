@@ -22,6 +22,9 @@ The options, grouped (`platformio.ini` has the reason for each):
 - **Ours on top of #4212**: enterprise (EAP) Wi-Fi and the GCMP cipher. No screen asks for an EAP identity, and
   Arduino's WiFi library compiles its EAP calls only with the option set.
 - **mbedTLS** (#4212): Camellia, every curve but P-256, SHA-384 and SHA-512. mbedTLS serves only Wi-Fi crypto; TLS is wolfSSL.
+- **mbedTLS's table of persistent keys** (ours, with ESP-IDF 6, which starts the PSA crypto at every boot): 32 → 1 entry,
+  a definition in the ESP-IDF's `mbedtls/esp_config.h` put there by `scripts/patch_pioarduino_cache.py`, because no
+  Kconfig option sets it. Nothing in the firmware stores a key there.
 - **Arduino wrappers the firmware never includes** (CrossPoint #3857, Uri Tauber), and the unused components
   (cloud, Zigbee, Modbus, modem) removed from the rebuild.
 - **The Bluetooth LE controller** (ours, 2026-11-29), the one the C3's BLE remote will start
