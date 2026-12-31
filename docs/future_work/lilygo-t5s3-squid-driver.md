@@ -249,8 +249,9 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
        What is around an area changes what the camera reads: an `80×100` patch of code 8 reads 52 on a white page and 41 on a
        black one. So name the layout with any list. An earlier list in this file, with code 8 at 37, was from before a
        picture was cleared first, and through black (item 11).
-       `toneCode()` uses none of these values: it maps bytes evenly to all 16. Inverting `L`, on top of $\gamma = 2.2$ and
-       the reader's own `picture_tone` curve for the LovyanGFX driver, left a book picture only black and codes `11..15`.
+       The driver uses none of these values: it maps bytes to all 16 evenly, or at 24 to 26 °C by a table read from a
+       dithered ramp (item 16). Inverting `L`, on top of $\gamma = 2.2$ and the reader's own `picture_tone` curve for the
+       LovyanGFX driver, left a book picture only black and codes `11..15`.
        `HalDisplay::kGray8CanvasIsEven` now turns `picture_tone` off for SQUID, and picture pages take text AA bytes that
        are exactly codes 7 and 13 (`ReaderGrayCanvas::antiAliasingGrays()`).
      - `powerOffBetweenFrames()` / immediate `turnOff` rail drop (`HalDisplay.cpp:693-700`, Sunlight Fading Fix) and
@@ -377,7 +378,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
 14. **A dark ring in smooth shading came from the `GC16` table for 24 to 27 °C:**
     - *Symptom:* a shaded ball had a dark ring near its edge that is not in the picture, a gradient a dark band, both at the
       tones between codes 4 and 6.
-    - *Cause:* `toneCode()` makes the tones between two codes by mixing pixels of both. In this table the pushes from black to
+    - *Cause:* the driver makes the tones between two codes by mixing pixels of both. In this table the pushes from black to
       code 5 end 3 to 6 frames before those to codes 4 and 6, so neighbouring pixels are pushed in opposite directions for 10
       and 8 frames, and the mix comes out darker than it should.
     - **Fix:** `ed047tc2_tables.c` uses black → code 5 of that one table 4 frames later, in a copy in RAM (2.4 KB). The vendored
@@ -421,6 +422,24 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     - `squid/test/test_changes_only.c` and `test_erased_edges.c` check it against the rule pixel by pixel. The host has no vector
       kernel, so a lab build did the same on the board: 131 updates in light and Dark Mode, none wrong. What is left of old
       text in Dark Mode is the same as before.
+
+16. **Smooth shading in pictures kept faint rings with every waveform fix in:**
+    - *Cause:* bytes were spread evenly over codes that do not lie evenly. In a dithered ramp at 24 °C, codes `0..15` come
+      out at 1.7, 1.5, 5, 9, 12, 20, 29, 37, 47, 54, 61, 66, 72, 77, 88 and 98 % between black and white, and most mixes of
+      two codes are not as bright as the average of the two.
+    - **Fix:** `SquidTone.h` holds a table of 256 positions between the codes, read from four photos of the ramp the old mapping
+      drew. Each gray gets the mix that lands on a smooth curve through the old tones. The bytes of text and its anti-aliasing
+      (0, 119, 221, 255) stay on their codes.
+    - *Only at 24 to 26 °C:* other temperatures use other waveform tables with other grays, and none of those is measured. There
+      the mapping stays even. `displayGray8Canvas()` powers the panel up before it dithers, so it knows the temperature the
+      refresh will be driven for.
+    - *Measured at 24 °C* with the table in the driver, both mappings in one session, two photos each: steps left in smooth
+      shading 0.83 and 0.85 before, 0.38 and 0.41 now on a ramp (L* rms), 0.78 and 0.82 before, 0.63 now on three shaded balls.
+      A picture takes 1,021 ms with either, `late = 0`. Text beside a picture looks the same as on a page without one.
+    - *Trap:* a table made from photos of 16 plain pages did not work. A code reads up to 6 points differently in a ramp than on
+      a page of its own, and a white patch 99 % on a white page but 77 % on a black one.
+    - *Error diffusion* (Floyd-Steinberg) left the same steps as the even mapping, and cannot be corrected this way: a gray has no
+      fixed pattern there.
 
 ---
 
@@ -564,6 +583,9 @@ gray code, and breaking an update off for the next one.
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures, and
   look for dark rings in shaded pictures there (section 3 item 14).
+- [x] **The table for pictures (2026-12-31):** ramp, shaded balls and a page with text above and below a picture, with the
+      numbers of section 3 item 16.
+- [ ] **The same table for other temperatures:** one for 21 to 24 °C and one for 27 to 30 °C.
 - [x] **Deep sleep and wake (2026-12-30):** ten times, from Home, a text page, a picture page, a Dark Mode page and right
   after a page turn. The board slept 2 to 5 s after the command, with all supply and output lines of the panel off (port
   chip read at the wake, before anything wrote to it), and was ready 2.3 to 3.2 s after the wake, on the same page. The
@@ -628,7 +650,7 @@ Smaller:
 - The page after one with a picture in Dark Mode or with a gray XTC area keeps 1.1–1.5 % of it, although it goes out as a
   `FULL` (measured).
 - Mixes of codes 8 and 9 come out 5 % of black to white too dark at 24 °C (section 3 item 14). Code 9 one frame later mends
-  that (−1.6) and moves the error to codes 9 and 10 (−4.3).
+  that (−1.6) and moves the error to codes 9 and 10 (−4.3). In pictures the table of section 3 item 16 makes up for it.
 - The tables for other temperatures have codes that are out of step too, so rings at other tones are to be expected there.
   Calculated, not seen, 5 or more opposed frames: 15–18 °C 3/4, 6/7, 8/9 and 9/10; 18–21 °C 1/2, 5/6 and 8/9; 21–24 °C 8/9
   only; 27–30 °C 1/2, 2/3, 9/10, 12/13 and 13/14; 30–33 °C 1/2, 3/4, 4/5 and 9/10; from 33 °C 1/2, 2/3, 3/4, 4/5, 6/7, 8/9,
