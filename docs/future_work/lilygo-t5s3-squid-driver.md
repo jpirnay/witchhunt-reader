@@ -426,9 +426,9 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     - *Only at 24 to 26 °C:* other temperatures use other waveform tables with other grays, and none of those is measured. There
       the mapping stays even. `displayGray8Canvas()` powers the panel up before it dithers, so it knows the temperature the
       refresh will be driven for.
-    - *Measured at 24 °C,* steps left in smooth shading, L* rms, two photos each: ramp 0.74 and 0.81 before, 0.28 and 0.31
-      with a first version of the table; three shaded balls 0.95 and 0.96 before, 0.66 and 0.77 with it. That version put byte
-      221 at 211 instead of 208. The one in the driver has not been photographed (section 7).
+    - *Measured at 24 °C* with the table in the driver, both mappings in one session, two photos each: steps left in smooth
+      shading 0.83 and 0.85 before, 0.38 and 0.41 now on a ramp (L* rms), 0.78 and 0.82 before, 0.63 now on three shaded balls.
+      A picture takes 1,021 ms with either, `late = 0`. Text beside a picture looks the same as on a page without one.
     - *Trap:* a table made from photos of 16 plain pages did not work. A code reads up to 6 points differently in a ramp than on
       a page of its own, and a white patch 99 % on a white page but 77 % on a black one.
     - *Error diffusion* (Floyd-Steinberg) left the same steps as the even mapping, and cannot be corrected this way: a gray has no
@@ -574,8 +574,9 @@ gray code, and breaking an update off for the next one.
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures, and
   look for dark rings in shaded pictures there (section 3 item 14).
-- [ ] **The table for pictures (section 3 item 16):** photograph the ramp and the balls with the firmware's own table at 24 to
-  26 °C, text beside a picture included, then make one for 21 to 24 °C and for 27 to 30 °C.
+- [x] **The table for pictures (2026-12-31):** ramp, shaded balls and a page with text above and below a picture, with the
+      numbers of section 3 item 16.
+- [ ] **The same table for other temperatures:** one for 21 to 24 °C and one for 27 to 30 °C.
 - [x] **Deep sleep and wake (2026-12-30):** ten times, from Home, a text page, a picture page, a Dark Mode page and right
   after a page turn. The board slept 2 to 5 s after the command, with all supply and output lines of the panel off (port
   chip read at the wake, before anything wrote to it), and was ready 2.3 to 3.2 s after the wake, on the same page. The
