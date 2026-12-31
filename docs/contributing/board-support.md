@@ -470,7 +470,7 @@ What is known to be missing, and what graduating a board takes: [future work](..
     (`HalDisplay::panelNeedsChip()`, counted in `rejPanel`); the SQUID driver answers that, the LovyanGFX one always
     says no. On Home with the light off: 37.5 of 40 s asleep in slices of 250 ms. Battery current by the fuel gauge
     with the charger's input cut off, one board: 41 mA awake and 10 to 11 mA asleep with the light off, 43 and 14 mA
-    with it at 5 % (2026-12-31).
+    with it at 5 % (2026-12-31). Short taps, its keys and the lit light were tried by hand on battery.
   - A sleeping chip answers nothing on USB, though its pull-up stays on. A host that holds the port open then resets
     the device and gives it up until it is plugged in again: close the port before a `CMD:LSLEEP` window.
   - A computer in standby sends no USB frames, which most boards cannot tell from a pulled cable: they light-sleep.

@@ -17,8 +17,8 @@ from its fuel gauge); the Murphy, the X4 Pro and the others have only the share 
 Why it matters: idle light sleep is the main idle-power saving. On Home with no sleep timeout and the
 light off, a Murphy that could not light-sleep lost about 40 % of its charge in 10 h (user report, #812).
 
-Next: a night on battery per board, or a meter in the battery line. Not checked on the T5S3: its lit light filmed asleep
-and awake (its 1 kHz PWM runs from RC_FAST, a clock no other board uses for its light).
+Next: a night on battery per board, or a meter in the battery line. The T5S3's light (1 kHz PWM from RC_FAST, a clock no
+other board uses for its light) was looked at by eye on battery, without a flicker, but not filmed.
 
 Where: `lib/hal/LightSleepGate.h`, `HalPowerManager::lightSleep()`, `HalGPIO::armTouchWake()`, the SDK's
 `FrontlightManager`. `CMD:LSLEEP` (`docs/serial-test-api.md`) runs it on a board that hangs on USB.
