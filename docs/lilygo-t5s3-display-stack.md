@@ -1,5 +1,8 @@
 # LilyGo T5 S3 Pro: the panel, LovyanGFX, and what we know
 
+**Since 2026-12-31 the T5S3 builds use SQUID instead:** [future_work/lilygo-t5s3-squid-driver.md](future_work/lilygo-t5s3-squid-driver.md).
+The LovyanGFX driver described here is only in `[env:lilygo_t5s3_lgfx]`, for comparison and as a way back.
+
 Reference for anyone touching the T5S3 display path: the waveform banks, what LovyanGFX can and
 cannot express, and what the async split established.
 

@@ -1,15 +1,15 @@
 # LilyGo T5S3: SQUID raw-parallel display driver
 
 Status: ESP32-S3 prototype implemented and tested on a LilyGo T5-4.7-S3 Pro (`960×540` `ED047TC2`) since 2026-12-29;
-the SDK side is merged into the fork's `witchhunt` branch, the firmware side is an open PR. An
+the SDK side is merged into the fork's `witchhunt` branch, the firmware side into `master` (2026-12-31). An
 extended reading session, other temperatures and battery use have not been tested. A code review and camera measurements on the
 same day corrected several claims below; what they left open is in section 8:
 - **SDK PRs, merged 2026-12-30 and 31:** [`jpirnay/freeink-sdk#77`](https://github.com/jpirnay/freeink-sdk/pull/77) (`feat/t5s3-squid-prototype` → `witchhunt`), [`#78`](https://github.com/jpirnay/freeink-sdk/pull/78) and [`#79`](https://github.com/jpirnay/freeink-sdk/pull/79) (section 3 item 12)
   - Key files: `libs/display/squid/` (a copy of [`jpirnay/squid`](https://github.com/jpirnay/squid), branch `witchhunt`: change squid there and copy it again, see `VENDORED.md` and section 5), `libs/display/FreeInkDisplay/src/driver/SquidDriver.{h,cpp}`, `libs/hardware/BoardT5S3/src/LilyGoT5S3SquidPanel.cpp`.
-- **Firmware PR:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
+- **Firmware PR, merged 2026-12-31:** [`jpirnay/witchhunt-reader#1464`](https://github.com/jpirnay/witchhunt-reader/pull/1464) (`feat/t5s3-squid-prototype` → `master`)
   - Key files: `platformio.ini` (`[env:lilygo_t5s3]` SQUID default + `[env:lilygo_t5s3_lgfx]` `-DFREEINK_USE_SQUID=0` fallback, `custom_lto_exclude = ... squid`), `lib/hal/HalDisplay.{h,cpp}`, `lib/hal/HalPowerManager.cpp`, `src/SystemStatus.h`, `src/activities/reader/EpubReaderActivity.{h,cpp}`, `src/activities/reader/XtcReaderActivity.cpp`.
 
-Current shipping stack reference: [../lilygo-t5s3-display-stack.md](../lilygo-t5s3-display-stack.md).
+The LovyanGFX stack it replaced, now only in `[env:lilygo_t5s3_lgfx]`: [../lilygo-t5s3-display-stack.md](../lilygo-t5s3-display-stack.md).
 
 Upstream references:
 - [`Free-Ink/freeink-sdk#305`](https://github.com/Free-Ink/freeink-sdk/pull/305) — introduces `DisplayController::Squid`
@@ -241,10 +241,16 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
      - 16-gray `grayLevels() = 16`, `borrowGray8Canvas()`, and `displayGray8Canvas()` for sleep covers and images, plus
        `witchhunt`'s 7-argument `displayGray16Image()` signature (`PanelDriver.h:436`).
      - **The net drive per code (`L = [0, 3, 3, 5, 6, 6, 7, 8, 9, 9, 9, 9, 12, 16, 19, 21]` at `24 °C`) is not a gray
-       scale.** It balances the charge; codes that share a value end in different grays. Measured at 24 °C with a camera,
-       codes `0..15` land at 0, 0.4, 4, 9, 10, 19, 25, 34, 37, 47, 54, 59, 65, 72, 82 and 100 % between black and white.
-       So `toneCode()` maps bytes evenly to all 16. Inverting `L`, on top of $\gamma = 2.2$ and the reader's own
-       `picture_tone` curve for the LovyanGFX driver, left a book picture only black and codes `11..15`.
+       scale.** It balances the charge; codes that share a value end in different grays. Measured at 24 °C with a camera on
+       2026-12-31, in % between black and white, codes `0..15` land at
+       - 0, 1, 5, 8, 11, 20, 30, 39, 46, 53, 59, 63, 69, 73, 82, 100 as a picture of one code (`476×792`), and at
+       - 2, 2, 5, 9, 12, 20, 29, 37, 47, 54, 61, 66, 72, 77, 88, 98 as 16 steps side by side on one page.
+
+       What is around an area changes what the camera reads: an `80×100` patch of code 8 reads 52 on a white page and 41 on a
+       black one. So name the layout with any list. An earlier list in this file, with code 8 at 37, was from before a
+       picture was cleared first, and through black (item 11).
+       `toneCode()` uses none of these values: it maps bytes evenly to all 16. Inverting `L`, on top of $\gamma = 2.2$ and
+       the reader's own `picture_tone` curve for the LovyanGFX driver, left a book picture only black and codes `11..15`.
        `HalDisplay::kGray8CanvasIsEven` now turns `picture_tone` off for SQUID, and picture pages take text AA bytes that
        are exactly codes 7 and 13 (`ReaderGrayCanvas::antiAliasingGrays()`).
      - `powerOffBetweenFrames()` / immediate `turnOff` rail drop (`HalDisplay.cpp:693-700`, Sunlight Fading Fix) and
@@ -445,8 +451,9 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
 ## 5. SQUID upstream and our copy
 
 SQUID's author asked for our changes as separate PRs ([`Tcenova/squid#1`](https://github.com/Tcenova/squid/issues/1)). They
-are branches of [`jpirnay/squid`](https://github.com/jpirnay/squid), each from squid's `main` (`add6a79`); the ESP32-S3 one
-starts from the fixes, which it needs:
+are branches of [`jpirnay/squid`](https://github.com/jpirnay/squid), made from squid's `main` of 2026-12-30 (`add6a79`). The
+fixes are merged ([`#2`](https://github.com/Tcenova/squid/pull/2)), the ESP32-S3 backend is open
+([`#3`](https://github.com/Tcenova/squid/pull/3)). The others have to be rebased before they are offered:
 
 | Branch | What | Here |
 |---|---|---|
@@ -462,7 +469,8 @@ it. That commit holds what upstream did not want as it is, or wants to talk abou
 - **No holds at the end of a table.** On the author's panel, black turned light gray without them. At 24 °C it saves one frame
   of an anti-aliased turn and three of a black and white one (calculated).
 - **`CLEAR` through black** (section 3 item 11): measured on this panel only.
-- **The driven edges of what is erased, and of single dots** (item 12), with the panel's rest after them: see section 8.
+- **The driven edges of what is erased, and of single dots** (item 12), with the panel's rest after them: see section 8. A
+  general form of it, where the board gives the numbers, is proposed in `Tcenova/squid#1` (branch `proposal/panel-care`).
 - **The `ED047TC2` tables** with code 5 four frames later (item 14), and without the stray `phase_times` (item 4).
 - **The shorter comparison** (item 15) and the statistics behind the `timing:` line. Not offered yet.
 
@@ -639,4 +647,10 @@ Smaller:
   - Not ruled out: daylight, 1.4 to 2 times the lamp's light in the second spell but absent in the first.
   - LovyanGFX was steady too in that hour (0.181–0.187, no effect of the front light, 5 turns). Whether it has such spells is
     open: it has to be on the board during one.
+  - Seen a third time, on 2026-12-31 at 09:18, for one page: a picture of code 6 alone (`CLEAR`, 24 °C) came out at 10 %
+    instead of 30 %, with the pages before and after it as usual. Its log line was that of a good update again (no late or
+    repeated frame, no late refill, no power fault). Against a page of code 4 the error grew evenly over the panel lines, by
+    4 % from the first to the last, without a step. A picture mixed up or a frame lost as a whole would not do that. It did
+    not come back in 88 showings of code 6 (29.5 to 31.0 %) and 88 of code 5 between 09:33 and 09:57, 12 of them of pages
+    prepared just before, as that one was.
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
