@@ -243,7 +243,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
      - **The net drive per code (`L = [0, 3, 3, 5, 6, 6, 7, 8, 9, 9, 9, 9, 12, 16, 19, 21]` at `24 °C`) is not a gray
        scale.** It balances the charge; codes that share a value end in different grays. Measured at 24 °C with a camera,
        codes `0..15` land at 0, 0.4, 4, 9, 10, 19, 25, 34, 37, 47, 54, 59, 65, 72, 82 and 100 % between black and white.
-       So `toneCode()` maps bytes evenly to all 16. Inverting `L`, on top of $\gamma = 2.2$ and the reader's own
+       So bytes map to all 16 codes, evenly or by a measured table (item 16). Inverting `L`, on top of $\gamma = 2.2$ and the reader's own
        `picture_tone` curve for the LovyanGFX driver, left a book picture only black and codes `11..15`.
        `HalDisplay::kGray8CanvasIsEven` now turns `picture_tone` off for SQUID, and picture pages take text AA bytes that
        are exactly codes 7 and 13 (`ReaderGrayCanvas::antiAliasingGrays()`).
@@ -416,6 +416,24 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
       kernel, so a lab build did the same on the board: 131 updates in light and Dark Mode, none wrong. What is left of old
       text in Dark Mode is the same as before.
 
+16. **Smooth shading in pictures kept faint rings with every waveform fix in:**
+    - *Cause:* bytes were spread evenly over codes that do not lie evenly. In a dithered ramp at 24 °C, codes `0..15` come
+      out at 1.7, 1.5, 5, 9, 12, 20, 29, 37, 47, 54, 61, 66, 72, 77, 88 and 98 % between black and white, and most mixes of
+      two codes are not as bright as the average of the two.
+    - **Fix:** `SquidTone.h` holds a table of 256 positions between the codes, read from four photos of the ramp the old mapping
+      drew. Each gray gets the mix that lands on a smooth curve through the old tones. The bytes of text and its anti-aliasing
+      (0, 119, 221, 255) stay on their codes.
+    - *Only at 24 to 26 °C:* other temperatures use other waveform tables with other grays, and none of those is measured. There
+      the mapping stays even. `displayGray8Canvas()` powers the panel up before it dithers, so it knows the temperature the
+      refresh will be driven for.
+    - *Measured at 24 °C,* steps left in smooth shading, L* rms, two photos each: ramp 0.74 and 0.81 before, 0.28 and 0.31
+      with a first version of the table; three shaded balls 0.95 and 0.96 before, 0.66 and 0.77 with it. That version put byte
+      221 at 211 instead of 208. The one in the driver has not been photographed (section 7).
+    - *Trap:* a table made from photos of 16 plain pages did not work. A code reads up to 6 points differently in a ramp than on
+      a page of its own, and a white patch 99 % on a white page but 77 % on a black one.
+    - *Error diffusion* (Floyd-Steinberg) left the same steps as the even mapping, and cannot be corrected this way: a gray has no
+      fixed pattern there.
+
 ---
 
 ## 4. Integration architecture and A/B rollback plan
@@ -556,6 +574,8 @@ gray code, and breaking an update off for the next one.
   light-mode & Dark Mode AA fringes, and residual ghosting over 25+ consecutive page turns.
 - [ ] **Thermistor temperature bands (`15..38 °C`):** Verify waveform transitions across cool/warm ambient temperatures, and
   look for dark rings in shaded pictures there (section 3 item 14).
+- [ ] **The table for pictures (section 3 item 16):** photograph the ramp and the balls with the firmware's own table at 24 to
+  26 °C, text beside a picture included, then make one for 21 to 24 °C and for 27 to 30 °C.
 - [x] **Deep sleep and wake (2026-12-30):** ten times, from Home, a text page, a picture page, a Dark Mode page and right
   after a page turn. The board slept 2 to 5 s after the command, with all supply and output lines of the panel off (port
   chip read at the wake, before anything wrote to it), and was ready 2.3 to 3.2 s after the wake, on the same page. The
@@ -620,7 +640,7 @@ Smaller:
 - The page after one with a picture in Dark Mode or with a gray XTC area keeps 1.1–1.5 % of it, although it goes out as a
   `FULL` (measured).
 - Mixes of codes 8 and 9 come out 5 % of black to white too dark at 24 °C (section 3 item 14). Code 9 one frame later mends
-  that (−1.6) and moves the error to codes 9 and 10 (−4.3).
+  that (−1.6) and moves the error to codes 9 and 10 (−4.3). In pictures the table of section 3 item 16 makes up for it.
 - The tables for other temperatures have codes that are out of step too, so rings at other tones are to be expected there.
   Calculated, not seen, 5 or more opposed frames: 15–18 °C 3/4, 6/7, 8/9 and 9/10; 18–21 °C 1/2, 5/6 and 8/9; 21–24 °C 8/9
   only; 27–30 °C 1/2, 2/3, 9/10, 12/13 and 13/14; 30–33 °C 1/2, 3/4, 4/5 and 9/10; from 33 °C 1/2, 2/3, 3/4, 4/5, 6/7, 8/9,
