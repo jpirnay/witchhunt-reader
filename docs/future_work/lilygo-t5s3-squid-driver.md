@@ -330,7 +330,7 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
     | | without | with |
     |---|---|---|
     | page under the drawer's buttons, 1 / 3 / 6 visits, light | −4.5 / −7.0 / −8.7 | +0.3 / +0.3 / −0.3 |
-    | old text / its outline after 11 light turns, anti-aliased | −4.3 / −1.6 | −1.5 / +0.1 |
+    | old text / its outline after 11 light turns, anti-aliased (without: 3 runs) | −2.5 to −4.3 / −1.0 to −1.6 | −1.5 / +0.1 |
     | the same, not anti-aliased | −2.1 / −1.0 | −1.4 / +2.4 |
     | old text / its outline after 11 Dark Mode turns, anti-aliased | +2.1 / +1.8 | 0.0 / 0.0 |
     | the same, not anti-aliased | +1.8 / +1.4 | +0.5 / +0.6 |
