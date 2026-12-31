@@ -647,4 +647,10 @@ Smaller:
   - Not ruled out: daylight, 1.4 to 2 times the lamp's light in the second spell but absent in the first.
   - LovyanGFX was steady too in that hour (0.181–0.187, no effect of the front light, 5 turns). Whether it has such spells is
     open: it has to be on the board during one.
+  - Seen a third time, on 2026-12-31 at 09:18, for one page: a picture of code 6 alone (`CLEAR`, 24 °C) came out at 10 %
+    instead of 30 %, with the pages before and after it as usual. Its log line was that of a good update again (no late or
+    repeated frame, no late refill, no power fault). Against a page of code 4 the error grew evenly over the panel lines, by
+    4 % from the first to the last, without a step. A picture mixed up or a frame lost as a whole would not do that. It did
+    not come back in 88 showings of code 6 (29.5 to 31.0 %) and 88 of code 5 between 09:33 and 09:57, 12 of them of pages
+    prepared just before, as that one was.
 - `[env:lilygo_t5s3_lgfx]` is not built by CI.
