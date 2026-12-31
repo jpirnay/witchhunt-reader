@@ -23,20 +23,6 @@ other board uses for its light) was looked at by eye on battery, without a flick
 Where: `lib/hal/LightSleepGate.h`, `HalPowerManager::lightSleep()`, `HalGPIO::armTouchWake()`, the SDK's
 `FrontlightManager`. `CMD:LSLEEP` (`docs/serial-test-api.md`) runs it on a board that hangs on USB.
 
-## SD clock on the T5S3
-
-Open: `HalStorage::begin()` holds SD-over-SPI at 20 MHz on S3 boards whose card is on SPI and whose profile leaves
-`sd.spiHz` at 0, instead of the SDK's 40 MHz default. Of the supported boards that is only the T5S3; the EEGO A4's profile asks
-for 20 MHz itself, and the X4 Pro, the Murphy M3, the BOOX Picco and the X4 Classic mount over SDMMC. The experimental Sticky, an S3 with its card on SPI, is clamped too.
-
-Why it matters: if the clamp is not needed it halves SD throughput on the T5S3.
-
-Tried: nothing; the clamp was a precaution. The SD card may have worked at bring-up because the board layer
-deselects the LoRa radio on the same bus (the SDK's `prepareSdBus()`, BoardT5S3), not because of the lower clock.
-
-Next: one T5S3 build at 40 MHz, then a book open, a section build and a USB-drive transfer. Keep
-the clamp only if mounts or reads fail.
-
 ## BUTTON_TRACE scaffolding
 
 Open: `-DBUTTON_TRACE=1` is commented out in `[lilygo_board]`, but `[env:murphy]` builds with it, so it is a live
