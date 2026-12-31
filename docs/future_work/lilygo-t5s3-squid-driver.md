@@ -241,11 +241,14 @@ bring-up surfaced items 1 to 8, the review and the camera the rest:
      - 16-gray `grayLevels() = 16`, `borrowGray8Canvas()`, and `displayGray8Canvas()` for sleep covers and images, plus
        `witchhunt`'s 7-argument `displayGray16Image()` signature (`PanelDriver.h:436`).
      - **The net drive per code (`L = [0, 3, 3, 5, 6, 6, 7, 8, 9, 9, 9, 9, 12, 16, 19, 21]` at `24 °C`) is not a gray
-       scale.** It balances the charge; codes that share a value end in different grays. Measured at 24 °C with a camera,
-       codes `0..15` landed at 0, 0.4, 4, 9, 10, 19, 25, 34, 37, 47, 54, 59, 65, 72, 82 and 100 % between black and white.
-       **These values are outdated:** they are from before a picture was cleared first, and through black (item 11). In
-       gray ramps shown by the current driver, code 8 lands at 46–47 % instead of 37. The light codes differ between two
-       such ramps (code 14: 76 and 88 %), so there is no new list yet.
+       scale.** It balances the charge; codes that share a value end in different grays. Measured at 24 °C with a camera on
+       2026-12-31, in % between black and white, codes `0..15` land at
+       - 0, 1, 5, 8, 11, 20, 30, 39, 46, 53, 59, 63, 69, 73, 82, 100 as a picture of one code (`476×792`), and at
+       - 2, 2, 5, 9, 12, 20, 29, 37, 47, 54, 61, 66, 72, 77, 88, 98 as 16 steps side by side on one page.
+
+       What is around an area changes what the camera reads: an `80×100` patch of code 8 reads 52 on a white page and 41 on a
+       black one. So name the layout with any list. An earlier list in this file, with code 8 at 37, was from before a
+       picture was cleared first, and through black (item 11).
        `toneCode()` uses none of these values: it maps bytes evenly to all 16. Inverting `L`, on top of $\gamma = 2.2$ and
        the reader's own `picture_tone` curve for the LovyanGFX driver, left a book picture only black and codes `11..15`.
        `HalDisplay::kGray8CanvasIsEven` now turns `picture_tone` off for SQUID, and picture pages take text AA bytes that
