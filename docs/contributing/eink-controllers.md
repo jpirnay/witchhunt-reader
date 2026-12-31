@@ -52,7 +52,8 @@ and `SSD2677 …` (Picco SE0400).
 
 The SDK has more drivers (`Ed2208M5Driver`, `EpdiyDriver`, `It8951Driver`, `M5OfficialDriver`,
 `PaperMonoDriver`, `Uc8179E1001Driver`) for boards this firmware does not build for. `LgfxEpdDriver`, on LovyanGFX's
-`Panel_EPD`, drove the T5S3 up to 2.60 and is now only in the comparison build `lilygo_t5s3_lgfx`.
+`Panel_EPD`, drove the T5S3 up to and including release 2.60. It is now only in the comparison build
+`lilygo_t5s3_lgfx`.
 
 ---
 
