@@ -4654,12 +4654,14 @@ bool EpubReaderActivity::displayPageOnGrayCanvas(const Page& page, const int mar
   std::optional<ScratchLend> lend;
   if (renderer.hasSecondaryBuffer()) lend.emplace(renderer, ScratchLend::Keeps::FrameBeingDrawn);
   const image_scratch::ScopedArena scratch(lend ? lend->arena() : nullptr);
-  const ReaderGrayCanvas::PageBuffers buffers{.frameBuffer = renderer.getFrameBuffer(),
-                                              .lsbPlane = capLsb,
-                                              .msbPlane = capMsb,
-                                              .widthBytes = renderer.getDisplayWidthBytes(),
-                                              .width = renderer.getDisplayWidth(),
-                                              .height = renderer.getDisplayHeight()};
+  const ReaderGrayCanvas::PageBuffers buffers{
+      .frameBuffer = renderer.getFrameBuffer(),
+      .lsbPlane = capLsb,
+      .msbPlane = capMsb,
+      .widthBytes = renderer.getDisplayWidthBytes(),
+      .width = renderer.getDisplayWidth(),
+      .height = renderer.getDisplayHeight(),
+      .antiAliasing = ReaderGrayCanvas::antiAliasingGrays(HalDisplay::kGray8CanvasIsEven)};
   const Gray8Pictures pictures = ReaderGrayCanvas::composePage(canvas, stride, buffers, [&] {
     return page.renderImagesGray8(renderer, getEffectiveReaderFontId(), marginLeft, contentTop, canvas, stride);
   });
@@ -5649,7 +5651,7 @@ void EpubReaderActivity::serviceFinishedBookLaunch() {
       finishedBookSync(), this);
 }
 
-bool EpubReaderActivity::renderBufferDisplayPass(const RenderLayout& layout) {
+bool EpubReaderActivity::renderBufferDisplayPass(RenderLock& lock, const RenderLayout& layout) {
   // Fast-display pass: frame buffer holds pre-rendered content; superimpose live status bar,
   // flush to display, and run the AA pass — all on the render task with no SD font re-read.
   if (!section) {
@@ -5687,6 +5689,12 @@ bool EpubReaderActivity::renderBufferDisplayPass(const RenderLayout& layout) {
   LOG_DBG("ERS", "Page summary: spine=%d page=%d/%d prerendered=1 refresh=%s mode=0x%02X images=%s", currentSpineIndex,
           lastRenderedPageIndex_, lastRenderedPageCount_, refreshModeName(lastPageRefreshMode_),
           lastPageDisplayModeByte_, ReaderImageMode::logLabel(p->hasImages(), getEffectiveImageRendering()));
+  if (renderer.isRefreshPending()) {
+    waitForBuildRefreshUnlocked(lock);
+    WakeTrace::mark(WakeTrace::Phase::PageVisible);
+    openBookkeeping_.notePageShown();
+    WakeTrace::logSummary();
+  }
   return true;
 }
 
@@ -7334,7 +7342,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       renderPreRenderPass(layout);
       return;
     case RenderPass::BufferDisplay:
-      if (renderBufferDisplayPass(layout)) {
+      if (renderBufferDisplayPass(lock, layout)) {
         return;
       }
       // Fast path could not be taken (load failed / image page) — fall through to Normal.
@@ -7903,6 +7911,10 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   } else {
     pageRefreshMode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
   }
+  // Not for a clock or battery tick on the page on screen; a refresh the reader forced there is not FAST.
+  if (!statusBarTick || pageRefreshMode != HalDisplay::FAST_REFRESH) {
+    pageRefreshMode = pictureRefreshMode(pageRefreshMode, *page);
+  }
   // The page drawn with the bars, the footnote sheet or a search's strip over it, the first time over a picture's gray.
   if (uiOverPage() && overlayRefreshMode(pageRefreshMode) != pageRefreshMode) {
     pageRefreshMode = overlayRefreshMode(pageRefreshMode);
@@ -8441,6 +8453,7 @@ void EpubReaderActivity::displayBuildPage(RenderLock& lock, std::unique_ptr<Page
     } else {
       refreshMode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     }
+    if (!drawnForMessage) refreshMode = pictureRefreshMode(refreshMode, page);
     // As in renderContents(): the bars or a search's strip over a picture's gray.
     if (uiOverPage() && overlayRefreshMode(refreshMode) != refreshMode) {
       refreshMode = overlayRefreshMode(refreshMode);
@@ -8669,33 +8682,33 @@ void EpubReaderActivity::displayPreRenderedPage(const Page& page, const int orie
     } else {
       mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
     }
-    renderer.displayGrayscaleFrame(mode);
+    renderer.triggerGrayscaleFrame(pictureRefreshMode(mode, page));
     LOG_DBG("ERS", "Single-push AA (pre-rendered)");
   } else if (forceHalfRefreshThisPage) {
-    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+    renderer.displayBuffer(pictureRefreshMode(HalDisplay::HALF_REFRESH, page));
     pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   } else {
     // The composed one-pass, as in renderContents(): the pre-render drew the page, its gray is
     // drawn here. Not in a fast-forward burst, which this path mostly serves.
-    const HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
+    const HalDisplay::RefreshMode mode =
+        pictureRefreshMode(ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh), page);
     if (mode == HalDisplay::FAST_REFRESH && getEffectiveTextAntiAliasing() && renderer.hasSecondaryBuffer() &&
         !secondaryBufferDegraded_ && onePassComposedFor(page) && !aaPreemptedByNavigation()) {
       prewarmPageFonts(page, orientedMarginLeft, contentTop);
       composedOnePassThisPage = displayComposedOnePass(page, orientedMarginLeft, contentTop, mode);
     }
-    if (composedOnePassThisPage) {
-      renderer.completeDisplay();
-    } else {
+    if (!composedOnePassThisPage) {
       renderer.displayBuffer(mode);
     }
   }
   // A pre-rendered page can be the first one a book open puts on screen (Background-A having
-  // won the race), so this path closes the trace too. Correct to stamp here without a
-  // completeDisplay(): unlike renderContents()'s trigger/complete split, displayBuffer() is
-  // the blocking variant and has already waited out the waveform by this line.
-  WakeTrace::mark(WakeTrace::Phase::PageVisible);
-  openBookkeeping_.notePageShown();
-  WakeTrace::logSummary();
+  // won the race), so this path closes the trace too. When a single-push or composed one-pass
+  // refresh is still in flight, renderBufferDisplayPass() unlocks and collects it first.
+  if (!renderer.isRefreshPending()) {
+    WakeTrace::mark(WakeTrace::Phase::PageVisible);
+    openBookkeeping_.notePageShown();
+    WakeTrace::logSummary();
+  }
   // Capture before the AA replay below overwrites the renderer's last-mode (see renderContents).
   lastPageRefreshMode_ = renderer.getLastRefreshMode();
   lastPageDisplayModeByte_ = renderer.getLastDisplayModeByte();
@@ -10438,6 +10451,14 @@ HalDisplay::RefreshMode EpubReaderActivity::overlayRefreshMode(const HalDisplay:
   return mode == HalDisplay::FAST_REFRESH && pictureGrayOnGlass_ && SETTINGS.halfRefreshAfterImagePage
              ? HalDisplay::HALF_REFRESH
              : mode;
+}
+
+HalDisplay::RefreshMode EpubReaderActivity::pictureRefreshMode(const HalDisplay::RefreshMode mode, const Page& page) {
+  // The placeholder test stats each picture's cache, so only on a panel that asks.
+  if (!renderer.picturesWantFullRefresh() || !page.hasImages() || uiOverPage()) return mode;
+  const bool forceLoad = forceLoadLargeImages || !SETTINGS.largeImagePlaceholder;
+  const bool showsPicture = !page.allImagesArePlaceholders(forceLoad, /*monochromeOutput=*/true);
+  return ReaderUtils::pictureRefreshMode(renderer, mode, showsPicture, pagesUntilFullRefresh);
 }
 
 void EpubReaderActivity::notePageRefreshSent() {

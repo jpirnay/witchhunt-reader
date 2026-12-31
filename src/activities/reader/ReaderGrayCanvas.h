@@ -23,14 +23,23 @@ constexpr bool pageGoesOutOnCanvas(const uint8_t panelGrayLevels, const bool pag
   return panelGrayLevels > 4 && pageHasPictures && !picturesAreBoxes && imageMode == CrossPointSettings::IMAGES_DISPLAY;
 }
 
-// Text anti-aliasing on such a page, as canvas bytes, so its text looks like a text page's. A text page's single push
-// draws its two greys through the panel's fast bank; the canvas goes out through the clean bank and the driver's own
-// linearisation, so the same greys are other bytes there. Matched on the T5S3 at 24 C with a camera, 100 px patches
-// against black and white in the same frame (0 black, 1 white): a text page's turns land its greys at 0.28-0.31 and
-// 0.46-0.48; on a picture page with text, 172 lands at 0.30-0.31 and 204 at 0.47-0.48. A bare canvas lands them
-// 0.03-0.05 lighter, so match on a page with text.
-constexpr uint8_t kAntiAliasingDark = 172;
-constexpr uint8_t kAntiAliasingLight = 204;
+// Text anti-aliasing on such a page, as canvas bytes, so its text looks like a text page's.
+struct AntiAliasingGrays {
+  uint8_t dark;
+  uint8_t light;
+};
+
+// canvasIsEven: HalDisplay::kGray8CanvasIsEven.
+constexpr AntiAliasingGrays antiAliasingGrays(const bool canvasIsEven) {
+  // SQUID: the levels its single push gives a text page's two greys, 7 and 13 of 15 (lilygoT5S3SquidPanel()).
+  if (canvasIsEven) return {.dark = 7 * 17, .light = 13 * 17};
+  // LovyanGFX: a text page's single push draws its two greys through the panel's fast bank; the canvas goes out
+  // through the clean bank and the driver's own linearisation, so the same greys are other bytes there. Matched on the
+  // T5S3 at 24 C with a camera, 100 px patches against black and white in the same frame (0 black, 1 white): a text
+  // page's turns land its greys at 0.28-0.31 and 0.46-0.48; on a picture page with text, 172 lands at 0.30-0.31 and
+  // 204 at 0.47-0.48. A bare canvas lands them 0.03-0.05 lighter, so match on a page with text.
+  return {.dark = 172, .light = 204};
+}
 
 // What the 1-bit page render left, in panel layout (see gray8compose).
 struct PageBuffers {
@@ -40,6 +49,7 @@ struct PageBuffers {
   int widthBytes;
   int width;
   int height;
+  AntiAliasingGrays antiAliasing;
 };
 
 // The page on the canvas, in this order: white; the page's black pixels, which are its text, its rules and every
@@ -52,7 +62,7 @@ auto composePage(uint8_t* canvas, const uint16_t stride, const PageBuffers& page
   gray8compose::stampBlack(canvas, stride, page.frameBuffer, page.widthBytes, page.width, page.height);
   if (page.lsbPlane && page.msbPlane) {
     gray8compose::overlayAntiAliasing(canvas, stride, page.lsbPlane, page.msbPlane, page.widthBytes, page.width,
-                                      page.height, kAntiAliasingDark, kAntiAliasingLight);
+                                      page.height, page.antiAliasing.dark, page.antiAliasing.light);
   }
   return paintPictures();
 }

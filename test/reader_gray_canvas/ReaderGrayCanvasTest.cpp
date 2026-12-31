@@ -15,10 +15,12 @@ namespace {
 using S = CrossPointSettings;
 namespace RGC = ReaderGrayCanvas;
 
+constexpr RGC::AntiAliasingGrays kGreys = RGC::antiAliasingGrays(/*canvasIsEven=*/true);
+
 // --- When ---------------------------------------------------------------------------------------------------------
 
-// A dual-plane panel reports four levels; the T5S3's driver reports what its waveform resolves (11 at room
-// temperature), or four when it could not derive that.
+// A dual-plane panel reports four levels; the T5S3 reports 16 with SQUID, with LovyanGFX what its waveform resolves
+// (11 at room temperature), or four when it could not derive that.
 TEST(ReaderGrayCanvas, OnlyAPanelWithMoreThanFourLevels) {
   EXPECT_FALSE(RGC::pageGoesOutOnCanvas(4, true, false, S::IMAGES_DISPLAY));
   EXPECT_TRUE(RGC::pageGoesOutOnCanvas(5, true, false, S::IMAGES_DISPLAY));
@@ -39,7 +41,15 @@ TEST(ReaderGrayCanvas, OnlyWithImagesOnDisplay) {
 
 // --- The pictures' tone (picture_tone, lib/Epub) -----------------------------------------------------------------
 
-// v' = 255 * (v / 255)^0.28, rounded, for every byte: the curve the user chose on the T5S3.
+// A canvas that shows its bytes as they are takes the pictures' samples untouched. Brightening them there as well left
+// a picture nothing but black and near-whites. The caches of the two never mix.
+TEST(ReaderGrayCanvas, OnlyAnUnevenCanvasGetsATone) {
+  EXPECT_EQ(picture_tone::forCanvas(true).table, nullptr);
+  EXPECT_EQ(picture_tone::forCanvas(false).table, picture_tone::kTable);
+  EXPECT_NE(picture_tone::forCanvas(true).fingerprint, picture_tone::forCanvas(false).fingerprint);
+}
+
+// v' = 255 * (v / 255)^0.28, rounded, for every byte: the curve the user chose on the T5S3 with the LovyanGFX driver.
 TEST(ReaderGrayCanvas, PictureToneIsTheChosenCurve) {
   for (int v = 0; v < 256; ++v) {
     const int expected = static_cast<int>(255.0 * std::pow(v / 255.0, 0.28) + 0.5);
@@ -71,8 +81,17 @@ TEST(ReaderGrayCanvas, PictureToneKeepsBlackAndWhiteAndOnlyBrightens) {
 }
 
 TEST(ReaderGrayCanvas, AntiAliasingDarkIsNoLighterThanLight) {
-  EXPECT_LE(RGC::kAntiAliasingDark, RGC::kAntiAliasingLight);
-  EXPECT_LT(RGC::kAntiAliasingLight, 255) << "a glyph edge never goes white";
+  for (const bool canvasIsEven : {false, true}) {
+    const RGC::AntiAliasingGrays greys = RGC::antiAliasingGrays(canvasIsEven);
+    EXPECT_LE(greys.dark, greys.light);
+    EXPECT_LT(greys.light, 255) << "a glyph edge never goes white";
+  }
+}
+
+// On an even canvas a text page's greys are whole levels, so its picture pages must not dither them.
+TEST(ReaderGrayCanvas, AntiAliasingOnAnEvenCanvasIsWholeLevels) {
+  EXPECT_EQ(kGreys.dark % 17, 0);
+  EXPECT_EQ(kGreys.light % 17, 0);
 }
 
 // --- The order ----------------------------------------------------------------------------------------------------
@@ -114,7 +133,8 @@ struct Panel {
             antiAliased ? msb.data() : nullptr,
             kWidthBytes,
             kWidth,
-            kHeight};
+            kHeight,
+            kGreys};
   }
 };
 
@@ -133,8 +153,8 @@ TEST(ReaderGrayCanvas, ComposesStampThenAntiAliasingThenPictures) {
     // What the pictures are painted over: the page as the B/W pass and the anti-aliasing left it.
     EXPECT_EQ(panel.at(0, 0), 0xFF);
     EXPECT_EQ(panel.at(1, 0), 0x00);
-    EXPECT_EQ(panel.at(2, 0), RGC::kAntiAliasingDark);
-    EXPECT_EQ(panel.at(3, 0), RGC::kAntiAliasingLight);
+    EXPECT_EQ(panel.at(2, 0), kGreys.dark);
+    EXPECT_EQ(panel.at(3, 0), kGreys.light);
     EXPECT_EQ(panel.at(12, 1), 0x00);
     for (int x = 10; x < 15; ++x) panel.canvas[1 * kStride + x] = kPicture;
     return 7;
@@ -143,8 +163,8 @@ TEST(ReaderGrayCanvas, ComposesStampThenAntiAliasingThenPictures) {
   EXPECT_EQ(calls, 1);
   EXPECT_EQ(result, 7) << "what the pictures came to is handed back";
   EXPECT_EQ(panel.at(1, 0), 0x00);
-  EXPECT_EQ(panel.at(2, 0), RGC::kAntiAliasingDark);
-  EXPECT_EQ(panel.at(3, 0), RGC::kAntiAliasingLight);
+  EXPECT_EQ(panel.at(2, 0), kGreys.dark);
+  EXPECT_EQ(panel.at(3, 0), kGreys.light);
   for (int x = 10; x < 15; ++x) EXPECT_EQ(panel.at(x, 1), kPicture) << "the picture's box at " << x;
   for (int y = 0; y < kHeight; ++y) {
     for (int x = 0; x < kWidth; ++x) {
@@ -185,7 +205,7 @@ TEST(ReaderGrayCanvas, LsbAloneIsTheDarkGrey) {
   panel.black(4, 1);
   Panel::set(panel.lsb, 4, 1);
   RGC::composePage(panel.canvas.data(), kStride, panel.buffers(true), [] { return 0; });
-  EXPECT_EQ(panel.at(4, 1), RGC::kAntiAliasingDark);
+  EXPECT_EQ(panel.at(4, 1), kGreys.dark);
 }
 
 }  // namespace

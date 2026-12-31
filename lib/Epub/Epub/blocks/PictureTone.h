@@ -2,13 +2,13 @@
 
 #include <cstdint>
 
-// The tone every reader picture takes on its way to a panel's own gray canvas (ImageBlock::renderGray8), and so what
-// its gray cache holds.
+// The tone a reader picture takes on its way to a panel's own gray canvas (ImageBlock::renderGray8), and so what its
+// gray cache holds: none where the canvas shows its bytes as they are (HalDisplay::kGray8CanvasIsEven), else kTable.
 namespace picture_tone {
 
-// v' = 255 * (v / 255)^0.28, rounded. The driver aims its levels at equal steps of drive, not of reflectance, and a
-// picture comes out far too dark without this; the exponent was chosen by eye on the T5S3 over 0.40 and 0.55 on real
-// photos. Pictures only: text, rules and the sleep screen take none.
+// v' = 255 * (v / 255)^0.28, rounded, for the LovyanGFX driver. It aims its levels at equal steps of drive, not of
+// reflectance, and a picture comes out far too dark without this; the exponent was chosen by eye on the T5S3 over 0.40
+// and 0.55 on real photos. Pictures only: text, rules and the sleep screen take none.
 inline constexpr uint8_t kTable[256] = {
     0,   54,  66,  74,  80,  85,  89,  93,  97,  100, 103, 106, 108, 111, 113, 115, 117, 119, 121, 123, 125, 127,
     128, 130, 132, 133, 135, 136, 137, 139, 140, 141, 143, 144, 145, 146, 147, 149, 150, 151, 152, 153, 154, 155,
@@ -31,5 +31,16 @@ constexpr uint32_t fingerprint(const uint8_t (&table)[256]) {
   return hash;
 }
 inline constexpr uint32_t kFingerprint = fingerprint(kTable);
+inline constexpr uint32_t kNoToneFingerprint = 0;
+static_assert(kFingerprint != kNoToneFingerprint);
+
+struct Tone {
+  const uint8_t* table;  // null: samples are stored as they come (DirectGray8Writer::tone)
+  uint32_t fingerprint;
+};
+
+constexpr Tone forCanvas(const bool canvasIsEven) {
+  return canvasIsEven ? Tone{nullptr, kNoToneFingerprint} : Tone{kTable, kFingerprint};
+}
 
 }  // namespace picture_tone

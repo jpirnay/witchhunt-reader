@@ -37,6 +37,12 @@ inline const char* displayControllerName(BoardConfig::DisplayController controll
       return "LovyanGFX";
     case BoardConfig::DisplayController::IT8951:
       return "IT8951";
+    case BoardConfig::DisplayController::UC8279C:
+      return "UC8279C";
+    case BoardConfig::DisplayController::Epdiy:
+      return "EPDiy";
+    case BoardConfig::DisplayController::Squid:
+      return "SQUID";
   }
   return "Unknown";
 }

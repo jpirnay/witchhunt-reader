@@ -15,11 +15,13 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 #include "BookRelocation.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "FinishedBookActivity.h"
+#include "GrayAreaFinder.h"
 #include "KOReaderDocumentId.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
@@ -309,6 +311,58 @@ void XtcReaderActivity::renderPage() {
     // 2-bit gray plane (LSB/MSB passes), so the two identical BW passes only
     // touch the small plane. Right-to-left column order and bit-plane decoding
     // are handled inside the stream.
+    //
+    // On a single-push panel (supportsGrayFrame() -- e.g. LilyGo T5S3), stage
+    // the LSB and MSB masks first, then draw the 1-bit BW carrier and push base
+    // + grays together in ONE waveform with no intermediate B/W flash.
+    if (renderer.supportsGrayFrame() && !renderer.isOutputInverted()) {
+      const OverlayFullToneScope fullTone(true);
+      GrayAreaFinder grayAreas;
+      const auto stageMask = [&](const GfxRenderer::RenderMode mode, const xtc::XtcPageRowStream::GrayMask mask) {
+        renderer.clearScreen(0x00);
+        renderer.setRenderMode(mode);
+        for (uint16_t y = 0; y < maxSrcY; y++) {
+          if (!pageStream.readGrayMaskRow(y, mask, row, rowBytes, maxSrcX)) {
+            return false;
+          }
+          if (mask == xtc::XtcPageRowStream::GrayMask::LightOrDark) grayAreas.addRow(row, maxSrcX);
+          renderer.writePhysicalPortraitPackedRow(y, row, maxSrcX);
+        }
+        return true;
+      };
+      bool planesOk = false;
+      if (stageMask(GfxRenderer::GRAYSCALE_LSB, xtc::XtcPageRowStream::GrayMask::DarkOnly)) {
+        renderer.copyGrayscaleLsbBuffers();
+        if (stageMask(GfxRenderer::GRAYSCALE_MSB, xtc::XtcPageRowStream::GrayMask::LightOrDark)) {
+          renderer.copyGrayscaleMsbBuffers();
+          planesOk = true;
+        }
+      }
+      renderer.setRenderMode(GfxRenderer::BW);
+      renderer.clearScreen();
+      for (uint16_t y = 0; y < maxSrcY; y++) {
+        bool invertBits = false;
+        if (!pageStream.readBwRow(y, row, rowBytes, &invertBits)) {
+          free(row);
+          return;
+        }
+        renderer.writePhysicalPortraitPackedRow(y, row, maxSrcX, invertBits);
+      }
+      free(row);
+      // The gray areas of the page before leave a trace that a FAST does not drive away.
+      if (std::exchange(grayAreasOnScreen_, false)) pagesUntilFullRefresh = std::min(pagesUntilFullRefresh, 1);
+      HalDisplay::RefreshMode mode = ReaderUtils::nextRefreshCycleMode(pagesUntilFullRefresh);
+      if (!planesOk) {
+        LOG_ERR("XTR", "Page %lu: a gray row could not be read; shown without its gray", currentPage + 1);
+        renderer.displayBuffer(mode);
+        return;
+      }
+      mode = ReaderUtils::pictureRefreshMode(renderer, mode, grayAreas.found(), pagesUntilFullRefresh);
+      grayAreasOnScreen_ = mode == HalDisplay::FULL_REFRESH;
+      renderer.displayGrayscaleFrame(mode);
+      LOG_DBG("XTR", "Rendered page %lu/%lu (2-bit single-push grayscale)", currentPage + 1, xtc->getPageCount());
+      return;
+    }
 
     // Pass 1: BW buffer - draw all ink (non-white) pixels as black.
     for (uint16_t y = 0; y < maxSrcY; y++) {

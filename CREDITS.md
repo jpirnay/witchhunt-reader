@@ -53,7 +53,13 @@ Pulled from the PlatformIO registry or GitHub at build time.
 - **Arduino-wolfSSL** (`wolfssl/Arduino-wolfSSL @ 5.7.2`) by wolfSSL Inc. — TLS 1.3 client (`SecureNet`) and cryptography (`WolfsslCrypto`). https://github.com/wolfSSL/Arduino-wolfSSL — GPL-2.0-or-later. It is the reason a firmware file as a whole is under the GPL-3.0: [`LICENSES/README.md`](LICENSES/README.md).
 - **NimBLE-Arduino** (`h2zero/NimBLE-Arduino @ 2.5.1`) by Ryan Powell (h2zero) — Bluetooth LE host stack for Bluetooth page-turn remotes. https://github.com/h2zero/NimBLE-Arduino — Apache-2.0.
 - **TinyUSB** (`hathach/tinyusb`, pinned to `53f8c53c`) by Ha Thach — USB device stack (MSC and CDC) for USB Drive mode on ESP32-S3 boards. https://github.com/hathach/tinyusb — MIT.
-- **M5GFX** (`m5stack/M5GFX`, pinned to `0.2.20`) by M5Stack / lovyan03 — display driver used on the LilyGo T5 S3 Pro. https://github.com/m5stack/M5GFX — MIT.
+- **M5GFX** (`m5stack/M5GFX`, pinned to `0.2.20`) by M5Stack / lovyan03 — display driver of the LilyGo T5 S3 Pro in the comparison build `lilygo_t5s3_lgfx`. https://github.com/m5stack/M5GFX — MIT.
+
+## In the FreeInk SDK (`freeink-sdk/`)
+The SDK lists its own sources in [`freeink-sdk/NOTICE`](freeink-sdk/NOTICE). These two came with the LilyGo T5 S3 Pro's display driver:
+
+- **SQUID** by Tcenova — scans the T5 S3 Pro's raw parallel panel. https://github.com/Tcenova/squid — MIT. In `freeink-sdk/libs/display/squid`, extended there for the ESP32-S3.
+- **epdiy's waveform tables** for the ED047TC2 panel by Valentin Roland and contributors, as modified by Metalio — what the driver sends to the panel for each change of gray. https://github.com/vroland/epdiy — LGPL-3.0, [`LICENSE.epdiy`](freeink-sdk/libs/display/squid/third_party/epdiy_waveforms/LICENSE.epdiy); their origin is in the `PROVENANCE.md` beside it. Only the T5 S3 Pro firmware contains them (about 29 KB).
 
 ## Fonts in the built-in faces (lib/EpdFont/builtinFonts)
 

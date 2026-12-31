@@ -946,7 +946,7 @@ class EpubReaderActivity final : public Activity {
   // BufferDisplay pass: framebuffer already holds the next page; add status bar + flush.
   // Returns true if the page was displayed (render() should return); false if the fast path
   // could not be taken (load failed / image page) and render() must fall through to Normal.
-  bool renderBufferDisplayPass(const RenderLayout& layout);
+  bool renderBufferDisplayPass(RenderLock& lock, const RenderLayout& layout);
   // Stores the section's page direction for the buttons, taps and bar; every pass that draws a page calls it, a
   // building section included (its flow context answers from the live parser).
   void pinPageProgression();
@@ -1593,6 +1593,8 @@ class EpubReaderActivity final : public Activity {
   // The refresh for a pass that puts the bars, the footnote sheet or a search's strip over the page: `mode`, or HALF
   // where a picture's gray is on the glass (pictureGrayOnGlass_) and "Refresh after image pages" is on.
   HalDisplay::RefreshMode overlayRefreshMode(HalDisplay::RefreshMode mode) const;
+  // The refresh for a new page: `mode`, or the one its pictures need (ReaderUtils::pictureRefreshMode).
+  HalDisplay::RefreshMode pictureRefreshMode(HalDisplay::RefreshMode mode, const Page& page);
   // The page's refresh is under way: a HALF or a FULL drives every pixel, so no picture's gray is left on the glass.
   void notePageRefreshSent();
   // The bars into the frame being drawn, over `page`, its top at `pageY`, and its status bar; the page is the one owed.

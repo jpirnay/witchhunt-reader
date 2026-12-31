@@ -22,6 +22,7 @@ class XtcReaderActivity final : public Activity {
 
   uint32_t currentPage = 0;
   int pagesUntilFullRefresh = 0;
+  bool grayAreasOnScreen_ = false;  // the page on screen has a gray area (GrayAreaFinder)
   ReaderUtils::InputDrainGuard inputDrainGuard;
   // render() posts the page it showed; loop() writes it, and onExit() writes one still owed.
   DeferredProgressSave<uint32_t> progressSave;

@@ -43,7 +43,10 @@ static constexpr int LOW_POWER_FREQ = IdleClock::lowMhz(/*hasPsram=*/false);
 
 // Whether a wait may lower the clock now. Read without a lock, as the Wi-Fi mode always was here.
 static bool mayLowerClock() {
-  const bool hostRunsWaveform = BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::LgfxEpd;
+  const auto ctrl = BoardConfig::ACTIVE.displayController;
+  const bool hostRunsWaveform = ctrl == BoardConfig::DisplayController::LgfxEpd ||
+                                ctrl == BoardConfig::DisplayController::Squid ||
+                                ctrl == BoardConfig::DisplayController::Epdiy;
   return IdleClock::mayLower(
       LOW_POWER_FREQ, hostRunsWaveform,
       {WiFi.getMode() != WIFI_MODE_NULL, powerManager.radioActive(), hostRunsWaveform && display.isRefreshPending()});
