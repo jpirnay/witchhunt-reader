@@ -681,11 +681,11 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio, const bool keepClockAlive, c
     gpio_deep_sleep_hold_dis();
 
     // Hold every configured power-latch pin HIGH through deep sleep. These are keep-alive
-    // enables — the X4 Pro's master peripheral rail on GPIO1 — and
-    // esp_sleep_config_gpio_isolate() below strips the output driver off any pad without an
-    // armed hold. holdPowerRails() asserts the latches at boot but arms no sleep hold, so
-    // the X4 Pro's latch drops the moment external power leaves and the next power-button
-    // press cold-boots (~8-15 s) instead of fast-waking (~1-2 s).
+    // enables — the X4 Pro's master peripheral rail on GPIO1 — and a pad without an armed
+    // hold does not keep its level through deep sleep. holdPowerRails() asserts the latches
+    // at boot but arms no sleep hold, so the X4 Pro's latch drops the moment external power
+    // leaves and the next power-button press cold-boots (~8-15 s) instead of fast-waking
+    // (~1-2 s).
     //
     // Ported from crosspoint-reader PR #3215 ("fix(x4pro): hold power-latch pins HIGH
     // through deep sleep", Antoine Aflalo / @Belphemur), filed against upstream issue #2863.
