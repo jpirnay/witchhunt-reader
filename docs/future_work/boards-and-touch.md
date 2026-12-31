@@ -8,23 +8,17 @@ Background for all of these is in [Board Support](../contributing/board-support.
 (the LGFX write-buffer copy before `displayGrayBuffer()`, the pre-render waiting for the deferred
 AA pass, the PanelSel/baseline-model split) are in [Display and refresh](display-and-refresh.md).
 
-## Light sleep with the frontlight
+## Light sleep: battery drain per hour
 
-Open: the T5S3 never takes idle light sleep. `HalPowerManager::lightSleep()` declines on a board with a PWM frontlight
-while the light is lit and would go dark (`rejFrontlight`), or while its touch cannot wake the chip; on the T5S3 both
-hold. The X4 Pro and the Murphy M3 sleep with the light on or off: how, and what was measured, is in
-[board support](../contributing/board-support.md), "Gotchas". The Picco and the EEGO A4 light their panel with a driver
-chip on the I2C bus, so the check lets them sleep with the light on.
+Open: every board now sleeps between page turns, with its light on or off. How, and what was measured, is in
+[board support](../contributing/board-support.md), "Gotchas". The T5S3 has a measured battery current (one board, read
+from its fuel gauge); the Murphy, the X4 Pro and the others have only the share of light sleep.
 
 Why it matters: idle light sleep is the main idle-power saving. On Home with no sleep timeout and the
 light off, a Murphy that could not light-sleep lost about 40 % of its charge in 10 h (user report, #812).
 
-Next: (1) the T5S3 has the X4 Pro's touch controller, so `FREEINK_GT911_INT_WAKE` is the candidate; check first that
-its INT pin (GPIO3) can wake the chip and that its unit holds the line low until a report is read. Its SDK profile does
-not declare the line active-low (`irqActiveLow`), and without that the SDK refuses the mode. (2) Then its lit light:
-`FREEINK_FRONTLIGHT_LS` would clock its 1 kHz / 12 bit PWM from RC_FAST, a clock no board here uses for its light yet.
-Film the light asleep and awake before setting it. (3) Drain per hour on battery was measured on neither the Murphy nor the X4 Pro,
-only the share of light sleep.
+Next: a night on battery per board, or a meter in the battery line. Not checked on the T5S3: its lit light filmed asleep
+and awake (its 1 kHz PWM runs from RC_FAST, a clock no other board uses for its light).
 
 Where: `lib/hal/LightSleepGate.h`, `HalPowerManager::lightSleep()`, `HalGPIO::armTouchWake()`, the SDK's
 `FrontlightManager`. `CMD:LSLEEP` (`docs/serial-test-api.md`) runs it on a board that hangs on USB.

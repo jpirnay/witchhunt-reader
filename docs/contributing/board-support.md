@@ -464,7 +464,13 @@ What is known to be missing, and what graduating a board takes: [future work](..
     asleep. The chip stays awake while a report waits or a finger is down. `FREEINK_FRONTLIGHT_LS` keeps the light's
     PWM running from the crystal, because RC_FAST is too slow for 25 kHz at 10 bits. On camera at 60 % the light's
     brightness varied by 0.03 % asleep and 0.02 % awake, at the same mean.
-  - T5S3: it polls a GT911 that keeps only its latest frame, so it still declines.
+  - T5S3: `FREEINK_GT911_INT_WAKE` as on the X4 Pro. Its user key (IO48) sits on the PCA9535 expander, whose one
+    interrupt line is armed as a wake (`HalGPIO::expanderKeyWakePin()`). The chip itself drives this panel, so it sleeps
+    only once no refresh or rest between two is under way and the panel's supplies are off
+    (`HalDisplay::panelNeedsChip()`, counted in `rejPanel`); the SQUID driver answers that, the LovyanGFX one always
+    says no. On Home with the light off: 37.5 of 40 s asleep in slices of 250 ms. Battery current by the fuel gauge
+    with the charger's input cut off, one board: 41 mA awake and 10 to 11 mA asleep with the light off, 43 and 14 mA
+    with it at 5 % (2026-12-31).
   - A sleeping chip answers nothing on USB, though its pull-up stays on. A host that holds the port open then resets
     the device and gives it up until it is plugged in again: close the port before a `CMD:LSLEEP` window.
   - A computer in standby sends no USB frames, which most boards cannot tell from a pulled cable: they light-sleep.
