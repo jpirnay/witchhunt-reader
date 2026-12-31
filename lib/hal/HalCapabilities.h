@@ -278,16 +278,23 @@ inline bool panelRestsPoweredOff() {
 // while it stays idle (main.cpp's idle loop, HalDisplay::powerOffPanelBetweenFrames). Both drivers
 // keep the booster up after a refresh unless the Sunlight Fading Fix asks for POF. Murphy's next
 // refresh resets and powers it up anyway; the X3's (UC8253, not the UC8279 run) powers up and keeps
-// its FAST, because the driver tells this power-off from a wake (Uc8253X3Driver::_idlePoweredOff).
+// its FAST, because the driver tells this power-off from a wake (Uc8253X3Driver::_idlePoweredOff). The T5S3's panel has
+// no controller: its supply stays up for 30 s after a refresh, ended by a timer on the chip, and the chip may not be
+// halted before that (LightSleepGate::PanelHold::PanelOn).
 inline bool powersPanelOffWhenIdle() {
-  return BoardConfig::isMurphyM3() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3;
+  return BoardConfig::isMurphyM3() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ||
+         BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::Squid;
 }
 
 // How long after the last input the booster goes down (powersPanelOffWhenIdle). Murphy powers up
 // for every refresh anyway, so it goes down as soon as the loop idles. The X3's next refresh waits
 // for the power-up, 128 ms measured 2026-11-20, which would land on nearly every page turn after a
 // second of reading: it waits past a page's reading time, so only a pause pays it.
-inline unsigned long panelIdlePowerOffAfterMs() { return BoardConfig::isMurphyM3() ? 0 : 120000; }
+// The T5S3's goes down at once too, because the chip only sleeps with it off; a page turn powers it up while it draws
+// the page (HalDisplay::beginPanelPowerOn).
+inline unsigned long panelIdlePowerOffAfterMs() {
+  return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ? 120000 : 0;
+}
 
 // The 4-level image dither's table for this board's panel (quantizeGray4() in BitmapHelpers.h, copied there by
 // setupDisplayAndFonts()): the three thresholds, and for each level the value fed back to the diffuser, the sRGB gray

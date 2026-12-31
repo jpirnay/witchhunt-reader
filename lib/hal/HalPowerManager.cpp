@@ -270,10 +270,11 @@ bool HalPowerManager::ignoringUsbForLightSleep() const { return millis() - usbIg
 
 namespace {
 // The digital keys beside the power key as level wakes, or no longer (the level type goes with the wake, see below).
-// All of them are active low on a pull-up; no interrupt is attached to one.
-void armKeyWakes(const bool on) {
+// All of them are active low on a pull-up; no interrupt is attached to one. An expander's interrupt line counts as
+// one: it stays low from a change until the sampler reads the expander, so a key that is only held wakes nothing.
+void armKeyWakes(const bool on, const int8_t expanderPin) {
   const auto& keys = BoardConfig::ACTIVE.input;
-  for (const int8_t key : {keys.back, keys.confirm, keys.left, keys.right, keys.up, keys.down}) {
+  for (const int8_t key : {keys.back, keys.confirm, keys.left, keys.right, keys.up, keys.down, expanderPin}) {
     if (key < 0) continue;
     const auto pin = static_cast<gpio_num_t>(key);
     if (on) {
@@ -307,10 +308,10 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // a board built with the SDK's FREEINK_FRONTLIGHT_LS (the X4 Pro and the Murphy;
   // tried first in crosspoint PR #3032 by hooligan333) keeps a lit one running.
   //
-  // A frontlight board whose touch cannot wake the chip declines: the T5S3 polls
-  // a GT911 that keeps only its latest frame, so a tap shorter than a slice would
-  // be lost. The Murphy's CHSC6x and the X4 Pro's GT911 can wake it
-  // (armTouchWake() below).
+  // A frontlight board whose touch cannot wake the chip declines: a GT911 keeps
+  // only its latest frame, so a tap shorter than a slice would be lost. The
+  // Murphy's CHSC6x, and the GT911 of the X4 Pro and the T5S3 once it took the
+  // INT mode at boot, can wake it (armTouchWake() below).
   const HalFrontlight& light = HalFrontlight::getInstance();
   if (!LightSleepGate::frontLightAllows({BoardConfig::hasPwmFrontlight(), light.isOn(), light.litThroughLightSleep(),
                                          gpio.hasTouch(), gpio.touchCanWakeChip()})) {
@@ -329,13 +330,16 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // their render pass, under the Lock; this is for the ones that are not: a popup or the busy indicator shipped
   // without waiting (PopupShip::Async), Calibre's status screen. Read without the bus lock, as the Lock is read
   // without its mutex: a refresh that starts after this check is frozen for one slice at most, like such a pass.
-  switch (
-      LightSleepGate::panelHold(currentLockMode.load(std::memory_order_relaxed) != None, display.isRefreshPending())) {
+  switch (LightSleepGate::panelHold(currentLockMode.load(std::memory_order_relaxed) != None, display.isRefreshPending(),
+                                    display.panelNeedsChip())) {
     case LightSleepGate::PanelHold::RenderLock:
       lightSleepStats_.rejLock++;
       return false;
     case LightSleepGate::PanelHold::RefreshPending:
       lightSleepStats_.rejRefresh++;
+      return false;
+    case LightSleepGate::PanelHold::PanelOn:
+      lightSleepStats_.rejPanel++;
       return false;
     case LightSleepGate::PanelHold::None:
       break;
@@ -411,7 +415,7 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
 #endif
   esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(sliceMs) * 1000ULL);
   if (everyInputWakes) {
-    armKeyWakes(true);
+    armKeyWakes(true, gpio.expanderKeyWakePin());
     esp_sleep_enable_gpio_wakeup();
   }
   const int8_t powerPin = BoardConfig::ACTIVE.input.power;
@@ -469,7 +473,7 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // any later-installed GPIO ISR service (an asserted level with no per-pin
   // handler re-enters the shared ISR forever). Clear the type explicitly.
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-  if (everyInputWakes) armKeyWakes(false);
+  if (everyInputWakes) armKeyWakes(false, gpio.expanderKeyWakePin());
   if (powerPin >= 0) {
     gpio_wakeup_disable(static_cast<gpio_num_t>(powerPin));
     gpio_set_intr_type(static_cast<gpio_num_t>(powerPin), GPIO_INTR_DISABLE);

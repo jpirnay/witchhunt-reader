@@ -970,6 +970,8 @@ bool HalGPIO::hasTouch() const { return inputMgr.hasTouch(); }
 
 bool HalGPIO::touchCanWakeChip() const { return inputMgr.touchPulseWakePin() >= 0 || inputMgr.touchWakeIrqPin() >= 0; }
 
+int8_t HalGPIO::expanderKeyWakePin() const { return InputManager::buttonHookWakePin(); }
+
 bool HalGPIO::everyInputWakesChip() const {
   return BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalButtons && inputMgr.touchWakeIrqPin() >= 0;
 }

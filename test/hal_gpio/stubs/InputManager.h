@@ -75,6 +75,7 @@ class InputManager {
   bool wasHomeKeyLongPressed() const { return false; }
 
   int8_t touchPulseWakePin() const { return -1; }
+  static int8_t buttonHookWakePin() { return -1; }
   int8_t touchWakeIrqPin() const { return -1; }
   bool touchWakeIrqActiveLow() const { return true; }
   bool armTouchPulseWake() const { return false; }
