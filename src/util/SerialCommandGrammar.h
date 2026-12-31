@@ -72,6 +72,10 @@ bool parseHeapScreens(std::string_view arg, int& screens, int& after);
 // more) go through, then `fail` of them fail (1 or more, or -1 for every one until CARDFAULT:OFF).
 bool parseCardFault(std::string_view arg, bool& atNextStart, int& skip, int& fail);
 
+// CMD:BATTSIM's "<percent>[,<millivolts>]": 0..100, and 1..5000, or 0 for a board that cannot say (also when not
+// given).
+bool parseBatterySim(std::string_view arg, int& percent, int& millivolts);
+
 // The log levels of lib/Logging (0 = ERR .. 3 = TRC), by their tag or its long name:
 // ERR|ERROR, INF|INFO, DBG|DEBUG, TRC|TRACE. Case-insensitive.
 bool parseLogLevel(std::string_view text, uint8_t& level);

@@ -1,5 +1,5 @@
 // The serial test commands that measure the device or put it in a state no reader would: LSLEEP, HEAP, TTF, LAB, IMU,
-// BLE, CPU, LEND, CARDFAULT. SerialTestApi.cpp dispatches to them.
+// BLE, CPU, LEND, CARDFAULT, BATTSIM. SerialTestApi.cpp dispatches to them.
 
 #include "SerialTestApiInternal.h"
 
@@ -881,6 +881,41 @@ void cmdCardFault(const std::string_view arg) {
   replyf("CARDFAULT:reads=%lu failed=%lu skip=%ld fail=%ld restart=%s", static_cast<unsigned long>(status.reads),
          static_cast<unsigned long>(status.failed), static_cast<long>(status.skip), static_cast<long>(status.fail),
          kept);
+}
+
+namespace {
+LowBattery::Reading playedBattery;
+bool playsBattery = false;
+}  // namespace
+
+bool simulatedBattery(LowBattery::Reading& reading) {
+  if (playsBattery) reading = playedBattery;
+  return playsBattery;
+}
+
+// CMD:BATTSIM: a battery for the low battery watch (LowBattery.h) in place of the board's own, which charges while the
+// port it is asked over is plugged in.
+void cmdBatterySim(const std::string_view arg) {
+  int percent = 0;
+  int millivolts = 0;
+  if (arg == "OFF") {
+    playsBattery = false;
+  } else if (SerialCommandGrammar::parseBatterySim(arg, percent, millivolts)) {
+    playedBattery = LowBattery::Reading{};
+    playedBattery.percentKnown = true;
+    playedBattery.percent = static_cast<uint16_t>(percent);
+    playedBattery.millivolts = static_cast<uint16_t>(millivolts);
+    playsBattery = true;
+  } else if (!arg.empty()) {
+    return static_cast<void>(reply("BATTSIM_ERROR:<percent>[,<millivolts>], OFF or nothing"));
+  }
+  const HalPowerManager::BatteryReading battery = powerManager.readBattery();
+  char played[24] = "none";
+  if (playsBattery) {
+    std::snprintf(played, sizeof(played), "%u,%u", playedBattery.percent, playedBattery.millivolts);
+  }
+  replyf("BATTSIM:played=%s board_percent=%d board_mv=%u board_charging=%d", played,
+         battery.percentKnown ? static_cast<int>(battery.percent) : -1, battery.millivolts, battery.charging ? 1 : 0);
 }
 
 }  // namespace SerialTestApi

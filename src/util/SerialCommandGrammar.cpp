@@ -266,6 +266,16 @@ bool parseCardFault(std::string_view arg, bool& atNextStart, int& skip, int& fai
   return true;
 }
 
+bool parseBatterySim(const std::string_view arg, int& percent, int& millivolts) {
+  int numbers[2] = {0, 0};
+  const bool withVoltage = arg.find(',') != std::string_view::npos;
+  if (!parseIntList(arg, numbers, withVoltage ? 2 : 1)) return false;
+  if (numbers[0] < 0 || numbers[0] > 100 || numbers[1] < 0 || numbers[1] > 5000) return false;
+  percent = numbers[0];
+  millivolts = numbers[1];
+  return true;
+}
+
 bool parseLogLevel(const std::string_view text, uint8_t& level) {
   // Tag and long name per level, in level order: "ERR" or "ERROR" is 0.
   static constexpr const char* kNames[] = {"ERR", "ERROR", "INF", "INFO", "DBG", "DEBUG", "TRC", "TRACE"};
