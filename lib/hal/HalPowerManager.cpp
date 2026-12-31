@@ -329,7 +329,7 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   // A refresh that is still pending declines as well (LightSleepGate.h). The reader's refreshes are finished inside
   // their render pass, under the Lock; this is for the ones that are not: a popup or the busy indicator shipped
   // without waiting (PopupShip::Async), Calibre's status screen. Read without the bus lock, as the Lock is read
-  // without its mutex: a refresh that starts after this check is frozen for one slice at most, like such a pass.
+  // without its mutex: the panel is asked again below, once nothing can start on it any more.
   switch (LightSleepGate::panelHold(currentLockMode.load(std::memory_order_relaxed) != None, display.isRefreshPending(),
                                     display.panelNeedsChip())) {
     case LightSleepGate::PanelHold::RenderLock:
@@ -394,6 +394,13 @@ bool HalPowerManager::lightSleep(HalGPIO& gpio) {
   const HalSpiBus::TryLock spiBus;
   if (!spiBus) {
     lightSleepStats_.rejBus++;
+    return false;
+  }
+  // Asked again with the bus held, which every panel entry point takes: a pass that began after the check above can
+  // have started a refresh and given the bus back while its waveform runs. A panel the chip scans itself would keep one
+  // row driven for the whole slice.
+  if (display.panelNeedsChip()) {
+    lightSleepStats_.rejPanel++;
     return false;
   }
 
