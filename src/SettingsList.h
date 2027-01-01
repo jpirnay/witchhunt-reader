@@ -3,6 +3,7 @@
 #include <BoardConfig.h>
 #include <Epub/LineSpacing.h>
 #include <Epub/ParagraphIndent.h>
+#include <Epub/TextSpacing.h>
 #include <HalCapabilities.h>
 #include <HalDisplay.h>
 #include <HalFrontlight.h>
@@ -408,6 +409,17 @@ inline void buildSettings(const RowSink& emit) {
   emit(SettingInfo::Enum(StrId::STR_PARAGRAPH_INDENT, &CrossPointSettings::paragraphIndent,
                          {StrId::STR_NONE_OPT, StrId::STR_BOOK_S_STYLE}, "paragraphIndent", StrId::STR_CAT_READER)
            .withLiteralOptions(paragraphIndentSizeLabel, kParagraphIndentFixedSteps - 1, 1)
+           .withSubmenu(StrId::STR_MENU_READER_SPACING)
+           .withSelectorActivity());
+  // Numbers alone: percent of the font's space, and ems. The two rows and their ranges are CrossInk's.
+  emit(SettingInfo::Enum(StrId::STR_WORD_SPACING, &CrossPointSettings::wordSpacing, {}, "wordSpacing",
+                         StrId::STR_CAT_READER)
+           .withLiteralOptions(wordSpacingLabel, kWordSpacingSteps, 0)
+           .withSubmenu(StrId::STR_MENU_READER_SPACING)
+           .withSelectorActivity());
+  emit(SettingInfo::Enum(StrId::STR_CHARACTER_SPACING, &CrossPointSettings::characterSpacing, {}, "characterSpacing",
+                         StrId::STR_CAT_READER)
+           .withLiteralOptions(letterSpacingLabel, kLetterSpacingSteps, 0)
            .withSubmenu(StrId::STR_MENU_READER_SPACING)
            .withSelectorActivity());
 
