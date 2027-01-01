@@ -1,6 +1,7 @@
 #include "EpubReaderMenuActivity.h"
 
 #include <Epub/LineSpacing.h>
+#include <Epub/TextSpacing.h>
 #include <GfxRenderer.h>
 #include <HalCapabilities.h>
 #include <HalDisplay.h>
@@ -358,6 +359,32 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
                               .withLiteralOptions(lineSpacingStepLabel, kLineSpacingPercentSteps, 1)
                               .withSelectorActivity());
 
+  // Word and character spacing: default(-1) + the settings' steps, which are numbers in every language
+  settingsItems.push_back(SettingInfo::DynamicEnumCtx(
+                              StrId::STR_WORD_SPACING, {StrId::STR_DEFAULT_VALUE}, self,
+                              [](const void* ctx) -> uint16_t {
+                                const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
+                                return static_cast<uint16_t>(s->pending.own.wordSpacingOverride + 1);
+                              },
+                              [](void* ctx, uint16_t v) {
+                                static_cast<EpubReaderMenuActivity*>(ctx)->pending.own.wordSpacingOverride =
+                                    static_cast<int8_t>(v - 1);
+                              })
+                              .withLiteralOptions(wordSpacingLabel, kWordSpacingSteps)
+                              .withSelectorActivity());
+  settingsItems.push_back(SettingInfo::DynamicEnumCtx(
+                              StrId::STR_CHARACTER_SPACING, {StrId::STR_DEFAULT_VALUE}, self,
+                              [](const void* ctx) -> uint16_t {
+                                const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
+                                return static_cast<uint16_t>(s->pending.own.characterSpacingOverride + 1);
+                              },
+                              [](void* ctx, uint16_t v) {
+                                static_cast<EpubReaderMenuActivity*>(ctx)->pending.own.characterSpacingOverride =
+                                    static_cast<int8_t>(v - 1);
+                              })
+                              .withLiteralOptions(letterSpacingLabel, kLetterSpacingSteps)
+                              .withSelectorActivity());
+
   // Vertical text: default / automatic / on / off, for a book whose language is ever set vertically
   if (verticalAllowed) {
     settingsItems.push_back(
@@ -644,7 +671,8 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
     } kByStoredNumber[] = {
         {StrId::STR_IMAGES, Field::ImageRendering},          {StrId::STR_PARA_ALIGNMENT, Field::ParagraphAlignment},
         {StrId::STR_LINE_SPACING, Field::LineSpacing},       {StrId::STR_VERTICAL_TEXT, Field::VerticalText},
-        {StrId::STR_PUBLISHER_FONTS, Field::PublisherFonts}, {StrId::STR_FONT_WEIGHT, Field::FontWeight}};
+        {StrId::STR_PUBLISHER_FONTS, Field::PublisherFonts}, {StrId::STR_FONT_WEIGHT, Field::FontWeight},
+        {StrId::STR_WORD_SPACING, Field::WordSpacing},       {StrId::STR_CHARACTER_SPACING, Field::CharacterSpacing}};
     for (const auto& [row, field] : kByStoredNumber) {
       if (item.nameId != row || pending.own.get(field) >= 0) continue;
       const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(field) + 1));

@@ -139,6 +139,11 @@ static void buildBookFontFamilies(BlockFontFamilies& families, const std::string
 using Field = BookReaderOverrides::Field;
 
 namespace {
+TextSpacing textSpacingOf(const BookReaderSettings& settings) {
+  return TextSpacing::ofSteps(static_cast<uint8_t>(settings.value(Field::WordSpacing)),
+                              static_cast<uint8_t>(settings.value(Field::CharacterSpacing)));
+}
+
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 
 // Whether the status bar shows the chapter page count, as text or as a chapter progress bar.
@@ -1819,7 +1824,7 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = getEffectiveExtraParagraphSpacing();
   p.paragraphIndent = SETTINGS.paragraphIndent;
-  p.textSpacing = TextSpacing::ofSteps(SETTINGS.wordSpacing, SETTINGS.characterSpacing);
+  p.textSpacing = textSpacingOf(settings_);
   p.paragraphAlignment = getEffectiveParagraphAlignment();
   p.viewportWidth = layout.viewportWidth;
   p.viewportHeight = layout.viewportHeight;
@@ -9958,7 +9963,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = settings.value(Field::ExtraParagraphSpacing) != 0;
   p.paragraphIndent = SETTINGS.paragraphIndent;
-  p.textSpacing = TextSpacing::ofSteps(SETTINGS.wordSpacing, SETTINGS.characterSpacing);
+  p.textSpacing = textSpacingOf(settings);
   p.paragraphAlignment = effectiveParagraphAlignment;
   p.viewportWidth = viewportWidth;
   p.viewportHeight = viewportHeight;

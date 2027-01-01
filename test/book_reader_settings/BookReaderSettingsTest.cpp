@@ -77,6 +77,12 @@ void setGlobal(const Field field, const uint8_t value) {
     case Field::FontWeight:
       SETTINGS.fontWeight = value;
       return;
+    case Field::WordSpacing:
+      SETTINGS.wordSpacing = value;
+      return;
+    case Field::CharacterSpacing:
+      SETTINGS.characterSpacing = value;
+      return;
     case Field::Profile:  // a choice of the book's, with no setting behind it
     case Field::Count:
       return;
