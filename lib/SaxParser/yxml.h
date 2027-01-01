@@ -187,6 +187,10 @@ int yxml_unsettled(const yxml_t*, int ch);
 int yxml_behindvalue(const yxml_t*);
 /* Ends the open element, as its end tag would. */
 void yxml_endelem(yxml_t*);
+/* Both directly behind YXML_ELEMSTART. The first ends the element around the one that begins, as its end tag before it
+ * would have; there must be one. The second puts an element `name` around it, and answers 0 where that does not fit. */
+void yxml_endouter(yxml_t*);
+int yxml_putouter(yxml_t*, const char* name);
 /* The name of the element around the one whose name is given (x->elem, or what this returned); "" around the root. */
 const char* yxml_outer(const yxml_t*, const char* name);
 

@@ -208,6 +208,7 @@ struct SaxParserImpl {
   // as closed -- with real elements still open. This counter has no capacity.
   size_t openElems = 0;
   bool rootClosed = false;
+  bool pastRoot = false;  // it was once: an HTML document goes on behind it
 
   // Running byte offset (updated once per yxml_parse call).
   uint32_t byteOffset = 0;
@@ -406,6 +407,7 @@ static void beginElement(SaxParserImpl* impl, const char* const name) {
   if (impl->inOpeningTag) fireStart(impl);
   flushChar(impl);
   ++impl->openElems;
+  impl->rootClosed = false;  // another root, see placeElement()
   impl->endedLast = false;
   if (strlen(name) > kElemNameLen - 1) impl->truncFlags |= SaxParser::kTruncElemName;
   strncpy(impl->pendingElem, name, kElemNameLen - 1);
@@ -428,7 +430,7 @@ static void endElement(SaxParserImpl* impl) {
     }
     if (impl->elemDepth > 0) --impl->elemDepth;
   }
-  if (impl->openElems > 0 && --impl->openElems == 0) impl->rootClosed = true;
+  if (impl->openElems > 0 && --impl->openElems == 0) impl->rootClosed = impl->pastRoot = true;
 }
 
 static bool isOneOf(const char* const name, const std::initializer_list<const char*> names) {
@@ -463,12 +465,90 @@ static size_t strayEndReach(const SaxParserImpl* impl, const char* const name) {
   return 0;
 }
 
+// The elements whose end tags HTML lets a writer leave out, by what begins then.
+enum class Kin : uint8_t { kNone, kParagraph, kItem, kTerm, kCell, kRow, kRows };
+static Kin kinOf(const char* const name) {
+  switch (name[0]) {
+    case 'p':
+      return name[1] == '\0' ? Kin::kParagraph : Kin::kNone;
+    case 'l':
+      return strcmp(name, "li") == 0 ? Kin::kItem : Kin::kNone;
+    case 'd':
+      return isOneOf(name, {"dt", "dd"}) ? Kin::kTerm : Kin::kNone;
+    case 't':
+      if (isOneOf(name, {"td", "th"})) return Kin::kCell;
+      if (strcmp(name, "tr") == 0) return Kin::kRow;
+      return isOneOf(name, {"tbody", "thead", "tfoot"}) ? Kin::kRows : Kin::kNone;
+    default:
+      return Kin::kNone;
+  }
+}
+
+// Whether `open`, inside an element of this kin, ends with it when the next one begins.
+static bool endsWith(const Kin kin, const char* const open) {
+  switch (kin) {
+    case Kin::kNone:
+    case Kin::kParagraph:
+      return false;
+    case Kin::kItem:
+    case Kin::kTerm:
+      return isOneOf(open, {"p", "div", "a", "span", "b", "i", "em", "strong", "font"});
+    case Kin::kCell:
+      return !isOneOf(open, {"tr", "tbody", "thead", "tfoot", "table"});
+    case Kin::kRow:
+      return !isOneOf(open, {"tbody", "thead", "tfoot", "table"});
+    case Kin::kRows:
+      return strcmp(open, "table") != 0;
+  }
+  return false;
+}
+
+// How many elements the start tag just read ends, whose end tags were left out: "<li>a<li>b" are two items. In XML the
+// second would be inside the first, and is, until the document has shown that it is none: by an error, or by what
+// nobody means, a fourth item, paragraph or row inside three others.
+static size_t impliedEnds(const SaxParserImpl* impl) {
+  static constexpr size_t kNestedByMistake = 3;
+  const Kin kin = kinOf(impl->x.elem);
+  if (kin == Kin::kNone) return 0;
+  size_t ends = 0;
+  size_t inside = 0;
+  size_t count = 0;
+  for (const char* open = yxml_outer(&impl->x, impl->x.elem); open[0] != '\0'; open = yxml_outer(&impl->x, open)) {
+    ++count;
+    if (kinOf(open) == kin) {
+      ends = count;
+      ++inside;
+    } else if (!endsWith(kin, open)) {
+      break;
+    }
+  }
+  return inside >= kNestedByMistake || (impl->truncFlags & SaxParser::kMarkupRepaired) != 0 ? ends : 0;
+}
+
+// How many elements the start tag just read ends because it has no place in a <head>, whose end tag was left out.
+static size_t headEnds(const SaxParserImpl* impl) {
+  const char* const name = impl->x.elem;
+  const char* open = yxml_outer(&impl->x, name);
+  if (strcmp(name, "body") == 0) {
+    for (size_t count = 1; open[0] != '\0'; ++count, open = yxml_outer(&impl->x, open)) {
+      if (strcmp(open, "head") == 0) return count;  // the title's may be missing as well
+      if (strcmp(open, "script") == 0) return 0;    // written by it
+    }
+    return 0;
+  }
+  if (strcmp(open, "head") != 0 || strchr(name, ':') != nullptr) return 0;
+  return isOneOf(name, {"title", "meta", "link", "style", "script", "base", "noscript", "object", "template"}) ? 0 : 1;
+}
+
 // Whether the document ends here with all of its text, though elements are open: an HTML document whose last end tags
 // were left out, of elements that frame it. One that breaks off does so in an element with text of its own, or behind
 // a start tag, or in the middle of the frame's own text; only between two paragraphs the two look the same.
 static bool endsWhole(const SaxParserImpl* impl) {
-  if (!impl->voidRepairEnabled || impl->stopsAtErrors || !impl->endedLast || impl->entityLen != 0) return false;
+  if (!impl->voidRepairEnabled || impl->stopsAtErrors || impl->entityLen != 0) return false;
   if (yxml_place(&impl->x) != YXML_INCONTENT) return false;
+  // Text behind </html>, in the <body> put around it, ends where the file does.
+  if (impl->pastRoot && impl->openElems == 1 && strcmp(impl->x.elem, "body") == 0) return true;
+  if (!impl->endedLast) return false;
   const auto isSpace = [](const char c) { return c == ' ' || c == '\n' || c == '\t'; };
   if (!std::all_of(impl->charBuf, impl->charBuf + impl->charLen, isSpace)) return false;
   for (const char* open = impl->x.elem; open[0] != '\0'; open = yxml_outer(&impl->x, open)) {
@@ -562,14 +642,36 @@ bool SaxParser::init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxChar
   return true;
 }
 
+void SaxParser::expectErrors() {
+  if (impl_) static_cast<SaxParserImpl*>(impl_)->truncFlags |= kMarkupRepaired;
+}
+
 bool SaxParser::feed(const uint8_t* buf, size_t len) {
   if (!impl_) return false;
   if (!buf && len > 0) return false;
   auto* impl = static_cast<SaxParserImpl*>(impl_);
 
+  // Puts right what is around the element yxml has just begun, where an HTML document left out tags before it.
+  auto placeElement = [this, impl]() {
+    if (!impl->voidRepairEnabled || impl->stopsAtErrors) return;
+    const size_t ofHead = headEnds(impl);
+    const size_t implied = ofHead > 0 ? 0 : impliedEnds(impl);
+    if (implied > 0) impl->truncFlags |= SaxParser::kMarkupRepaired | SaxParser::kRepairNeedsStart;
+    if (ofHead > 0) impl->truncFlags |= SaxParser::kMarkupRepaired;
+    for (size_t left = ofHead + implied; left > 0 && !stopped_; --left) {
+      yxml_endouter(&impl->x);
+      endElement(impl);
+    }
+    // Text belongs in a <body>: those who count it, for a position or a search, begin there.
+    if (stopped_ || (ofHead == 0 && !impl->rootClosed)) return;
+    if (isOneOf(impl->x.elem, {"html", "head", "body"}) || !yxml_putouter(&impl->x, "body")) return;
+    impl->truncFlags |= SaxParser::kRepairNeedsStart;
+    beginElement(impl, "body");
+  };
+
   // Dispatch one yxml token. Used from both the normal byte path and the
   // entity-flush path. Returns false on hard parse error.
-  auto dispatchToken = [this, impl](yxml_ret_t r) -> bool {
+  auto dispatchToken = [this, impl, &placeElement](yxml_ret_t r) -> bool {
     if (r == YXML_OK) return true;
     if (r == YXML_CONTENT) {
       if (impl->inOpeningTag) {
@@ -604,6 +706,10 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       // error past that point as end-of-input: stop (no further callbacks, and
       // finalize() reports success) and record the repair for the caller's log.
       //
+      // An HTML document goes on with what HTML reads there, see yxml_mend(): text
+      // in elements behind </html>, or a second file glued to the first, was lost
+      // here. Padding of control bytes still ends it.
+      //
       // Ported from crosspoint-reader#3134 by Yo'av Moshe (@bjesus), which fixed the
       // same failure in their expat backend by latching on </html>. The latch here
       // is the root element close instead of a tag name, so it covers the OPF, NCX,
@@ -621,7 +727,8 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     }
     switch (r) {
       case YXML_ELEMSTART:
-        beginElement(impl, impl->x.elem);
+        placeElement();
+        if (!stopped_) beginElement(impl, impl->x.elem);
         break;
       case YXML_ATTRSTART:
         impl->heldAt = 0;
@@ -783,6 +890,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   // The tag ended at the '>' that the value being read holds, or the one read last when its end was `quoted`: the
   // closing quote was left out, and what was taken for the value from there on is text.
   auto endTagAtHeld = [&](const bool quoted) -> bool {
+    impl->truncFlags |= SaxParser::kRepairNeedsStart;
     const char quote[2] = {static_cast<char>(impl->x.quote), '\0'};
     const bool closes = impl->heldSlash && (!impl->voidRepairEnabled || impl->tagIsVoid);
     if (impl->attrs) impl->attrs->endAtHeld(closes);
@@ -813,7 +921,8 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   enum class Mend : uint8_t { kNone, kTaken, kAgain };  // the error stands; c is dealt with; c is to be given again
   auto mend = [&](const uint8_t c, const yxml_ret_t error) -> Mend {
     using TagScan = SaxParserImpl::TagScan;
-    if (impl->stopsAtErrors) return Mend::kNone;
+    // Behind the root of an XML document nothing is worth reading.
+    if (impl->stopsAtErrors || (impl->rootClosed && !impl->voidRepairEnabled)) return Mend::kNone;
     if (impl->heldAt != 0 && yxml_behindvalue(&impl->x)) {
       // No attribute begins behind a quote, and this value holds a '>': the quote is one of the text's.
       impl->truncFlags |= SaxParser::kMarkupRepaired;
@@ -825,7 +934,9 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     const char* before = "";
     const yxml_mend_t how = yxml_mend(&impl->x, static_cast<int>(c), error, &before);
     if (how == YXML_MEND_NONE) return Mend::kNone;
-    impl->truncFlags |= SaxParser::kMarkupRepaired;
+    impl->truncFlags |=
+        impl->rootClosed && how == YXML_MEND_DROP ? SaxParser::kTrailingDataIgnored : SaxParser::kMarkupRepaired;
+    if (begun) impl->truncFlags |= SaxParser::kRepairNeedsStart;
     const bool inQuotes = yxml_place(&impl->x) == YXML_INATTRVAL && impl->x.quote != 0;
     bool good = true;
     switch (how) {
@@ -927,7 +1038,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     const yxml_place_t place = yxml_place(&impl->x);
     const uint64_t sourceBytes = impl->x.total + strlen(ref);
     bool ok = true;
-    if (place == YXML_INLITERAL || (whole && knownToYxml)) {
+    if (place == YXML_INLITERAL || (whole && knownToYxml && (place != YXML_INMARKUP || impl->stopsAtErrors))) {
       ok = feedText(ref);
     } else if (place == YXML_INMARKUP) {
       // Around the root or between attributes: it means nothing, and what follows is good.
@@ -1219,6 +1330,8 @@ bool SaxParser::finalize() {
     if (stopped_) return true;
   }
 
+  // Behind the root nothing is missing, whatever broke off there. But a comment that never ends may hide more.
+  if (impl->rootClosed && !impl->stopsAtErrors && yxml_place(&impl->x) != YXML_INLITERAL) return true;
   yxml_ret_t r = yxml_eof(&impl->x);
   if (r != YXML_OK) {
     errorLine_ = static_cast<int>(impl->x.line);

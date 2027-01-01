@@ -15,8 +15,8 @@
 // while the layout path is driven by a strict XML parser. This bridges the two:
 //
 //   - wraps the fragment in <html><body>, because a fragment routinely has more
-//     than one top-level element and the parser stops at the first root's end
-//     tag (SaxParser::kTrailingDataIgnored);
+//     than one top-level element, and text before the first one, which the
+//     parser takes for stray bytes;
 //   - lowercases element and attribute names, because both the XML parser's
 //     start/end matching and ChapterHtmlSlimParser's strcmp dispatch are
 //     case-sensitive, so <B>bold</b> is both a parse error and an unstyled word;

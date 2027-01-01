@@ -1078,16 +1078,19 @@ TEST(SaxParser, AStartTagBeforeAnErrorOrTheEndIsReported) {
 }
 
 TEST(SaxParser, SiblingAfterRootCloseIsIgnoredNotParsed) {
-  // A well-formed-looking second root is still past the end of the document.
-  // yxml rejects it; we stop there rather than failing the whole parse.
+  // A well-formed-looking second root is still past the end of an XML document.
+  // yxml rejects it; we stop there rather than failing the whole parse. An HTML
+  // document goes on: MarkupErrorTest, AnHtmlDocumentGoesOnBehindItsRoot.
   const char* xml = "<html><body>hi</body></html><html><body>ignored</body></html>";
 
   Collector c;
   SaxParser p;
-  ASSERT_TRUE(p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/true));
+  ASSERT_TRUE(
+      p.init(&c, Collector::onStart, Collector::onEnd, Collector::onChar, nullptr, /*htmlVoidTagRepair=*/false));
 
   EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(xml), strlen(xml)));
   EXPECT_TRUE(p.finalize());
+  EXPECT_TRUE(p.isStopped());
   for (const auto& e : c.events) {
     EXPECT_NE(e.text, "ignored");
   }
@@ -1587,6 +1590,10 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {
       {"quote missing, no room", "<html><p class=\"a>" + longText + longText + longText + "</p><p>b</p></html>"},
       {"lt in text", "<html><p>a < b<c, d<&amp;<br <b>e</b></p></html>"},
       {"comments", "<html><p>a<!-- b -- c --->d<!e>f<? g>h<?xml i?>j</p></html>"},
+      {"frame broken",
+       "x\xEF\xBB<?xml version=1?><!DOCTYPE a '><html><head><title>b<body><p>c<![if d]>e</html></x> f<p>g"},
+      {"end tags left out",
+       "<p>a<p>b<p>c<p>d<ul><li>e<li>f</ul><table><tr><td>g<td>h<tr><td>i</table><dl><dt>j<dd>k</dl>"},
   };
   const std::vector<TraceSetup> setups = everySetup();
   for (const auto& [name, doc] : docs) expectEveryFeedTracesAlike(name, doc, setups);

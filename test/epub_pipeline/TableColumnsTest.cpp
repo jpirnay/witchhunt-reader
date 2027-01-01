@@ -633,6 +633,22 @@ TEST_F(TableColumnsLayout, GivesTheRoomToTheColumnWithTheText) {
   EXPECT_EQ("Dehydrated potatoes and onions", tables[0].rows[0][0]);
 }
 
+// Where the chapter has shown an error before the table, a cell ends at the next one's start tag for the layout. It
+// does for the reader that measures the columns as well, though that one begins at the table: the bold ends with its
+// cell.
+TEST_F(TableColumnsLayout, MeasuresATableWithoutItsEndTagsAsItIsLaidOut) {
+  const std::string error = "<p>Before.</x></p>";
+  const std::string rest = "<td>Dehydrated potatoes and onions</table><p>After.</p>";
+  const std::vector<Table> whole = layout(error + "<table><tr><td><b>Ounces</b></td><td>Ounces</td>" + rest);
+  const std::vector<Table> open = layout(error + "<table><tr><td><b>Ounces<td>Ounces" + rest);
+  ASSERT_EQ(1u, whole.size());
+  ASSERT_EQ(1u, open.size());
+  EXPECT_EQ(whole[0].rows, open[0].rows);
+  EXPECT_EQ("Ounces ", open[0].bold);
+  EXPECT_EQ(whole[0].bold, open[0].bold);
+  EXPECT_EQ(whole[0].widths, open[0].widths);
+}
+
 // The card does not give one piece of the table while it is measured. The rows before it set the columns, and the
 // chapter is marked to be laid out again: kept without a word, it had those columns for good.
 TEST_F(TableColumnsLayout, ACardErrorWhileMeasuringMarksTheChapter) {

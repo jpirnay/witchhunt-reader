@@ -494,6 +494,212 @@ TEST(MarkupError, ANulIsPassedOver) {
 }
 
 // ---------------------------------------------------------------------------
+// The frame of the file
+// ---------------------------------------------------------------------------
+
+TEST(MarkupError, WhatComesBeforeTheRootIsPassedOver) {
+  const std::string body = "<html><p>a</p></html>";
+  for (const char* const before : {
+           "x<?xml version='1.0'?>",                         // stray letters
+           "\xEF\xBB\xBF\xEF\xBB\xBF<?xml version='1.0'?>",  // two byte order marks
+           "\xEF\xBB",                                       // half a one
+           "\xFF\xFE",                                       // another encoding's
+           "< ",
+           "<<",
+           "</p>",
+           "<b,>",
+           "<![if x]>",
+           "<!DOCUMENT>",
+           "<! >",
+           "<?>",
+           "<? xml?>",
+           "&nbsp;",
+           "<?xml version='1.0' encoding=utf-8?>",
+           "<?xml version='2.0'?>",
+           "<?xml version=1.0?>",
+           "<?xml version='1.0'encoding='utf-8'?>",
+           "<?xml encoding='utf-8'?>",
+           "<?xml version='1.0' standalone='maybe'?>",
+           "<?xml version='1.0'>",
+           "<?xml$?>",
+           "<?xml?>",
+           // A DOCTYPE that has lost a quote, or its end.
+           "<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN\">",
+           "<!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.1//EN' 'http://www.w3.org/x.dtd><!-- it's -->",
+           "<!DOCTYPE html ",
+           "<!DOCTYPE html\n<!-- a -->\n",
+       }) {
+    for (const Document kind : {Document::Html, Document::Strict}) {
+      const Reading got = read(before + body, kind);
+      EXPECT_EQ(got.tree, "<html><p>a</p></html>") << before;
+      EXPECT_TRUE(got.whole) << before;
+      // What stands for a character there means nothing, and was always passed over.
+      EXPECT_EQ((got.flags & SaxParser::kMarkupRepaired) != 0, before[0] != '&') << before;
+    }
+  }
+}
+
+TEST(MarkupError, AnAsciiTextInUtf16IsRead) {
+  const std::string doc = "<?xml version='1.0' encoding='utf-16'?>\n<html><p>a b</p></html>\n";
+  for (const bool bigEndian : {false, true}) {
+    std::string wide = bigEndian ? "\xFE\xFF" : "\xFF\xFE";
+    for (const char c : doc) {
+      if (bigEndian) wide += '\0';
+      wide += c;
+      if (!bigEndian) wide += '\0';
+    }
+    const Reading got = read(wide);
+    EXPECT_EQ(got.tree, "<html><p>a b</p></html>");
+    EXPECT_TRUE(got.whole);
+  }
+}
+
+// A spine can hold a picture. None of its bytes is text.
+TEST(MarkupError, AFileThatIsNoDocumentStaysOne) {
+  const std::string html = "<html><p>a</p></html>";
+  for (const std::string& doc :
+       {std::string("\xFF\xD8\xFF\xE0\0\x10JFIF\0\x01", 12) + html, "\x89PNG\r\n\x1A\n" + html,
+        "GIF89a\x20\x03\x58\x02" + html, "\x05" + html, std::string("no tag at all"), std::string("1 < 2")}) {
+    const Reading got = read(doc);
+    EXPECT_EQ(got.tree, "");
+    EXPECT_FALSE(got.whole);
+  }
+}
+
+// What Word leaves in its files.
+TEST(MarkupError, AConditionInTheTextIsNone) {
+  expectMended({
+      {"<html><p>a<![if !supportLists]><b>b</b><![endif]>c</p></html>", "<html><p>a<b>b</b>c</p></html>"},
+      {"<html><p>a<![CDAT[b]]>c</p></html>", "<html><p>ac</p></html>"},
+      {"<html><p>a<?xml:namespace prefix = o ns = \"urn:x\" />b</p><p>c?>d</p></html>",
+       "<html><p>ab</p><p>c?>d</p></html>"},
+      {"<?xml:namespace prefix = o /><html><p>a</p></html>", "<html><p>a</p></html>"},
+  });
+  // XML has instructions of that name, and ends them as any other.
+  const Reading strict = read("<a>b<?c:d e > f?>g</a>", Document::Strict);
+  EXPECT_EQ(strict.tree, "<a>bg</a>");
+  EXPECT_EQ(strict.flags, 0u);
+}
+
+TEST(MarkupError, AHeadEndsWhereTheTextBegins) {
+  expectMended({
+      {"<html><head><title>T</title><body><p>a</p></body></html>",
+       "<html><head><title>T</title></head><body><p>a</p></body></html>"},
+      {"<html><head><title>T<body><p>a</p></body></html>",
+       "<html><head><title>T</title></head><body><p>a</p></body></html>"},
+      // A <body> as well: the text is counted from there.
+      {"<html><head><title>T</title><p>a</p><p>b</p></html>",
+       "<html><head><title>T</title></head><body><p>a</p><p>b</p></body></html>"},
+      {"<html><HEAD><META a=b><H1>a</H1></BODY></html>",
+       "<html><head><meta a=b></meta></head><body><h1>a</h1></body></html>"},
+  });
+  for (const char* const good :
+       {"<html><head><title>T</title><x:y><z/></x:y><script>a</script><noscript><p>b</p></noscript>"
+        "</head><body><p>c</p></body></html>",
+        "<html><p>a</p></html>", "<html><body><header><p>a</p></header></body></html>",
+        "<html><head><script>'<body></body>'</script></head><body>a</body></html>"}) {
+    EXPECT_EQ(read(good).flags, 0u) << good;
+  }
+}
+
+// HTML lets a writer leave these out. In XML the second would be inside the first, and that is what the two mean in a
+// document without an error: so it takes one, or more of them inside each other than anybody means.
+TEST(MarkupError, AnEndTagThatHtmlLetsOneLeaveOutIsPutIn) {
+  const std::string broken = "<html></x>";
+  for (const auto& [doc, tree] : std::vector<Case>{
+           {"<p>a<p>b<br/><p>c", "<p>a</p><p>b<br></br></p><p>c</p>"},
+           {"<ul><li>a<li><p>b<li>c<ul><li>d</ul><li>e</ul>",
+            "<ul><li>a</li><li><p>b</p></li><li>c<ul><li>d</li></ul></li><li>e</li></ul>"},
+           {"<dl><dt>a<dd>b<dt>c</dl>", "<dl><dt>a</dt><dd>b</dd><dt>c</dt></dl>"},
+           {"<table><tr><td>a<td><i>b<tr><th>c<td>d</table>",
+            "<table><tr><td>a</td><td><i>b</i></td></tr><tr><th>c</th><td>d</td></tr></table>"},
+           {"<table><thead><tr><th>a<tbody><tr><td>b</table>",
+            "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>"},
+           // Not over the edge of a list or a table, nor a paragraph over another element.
+           {"<ul><li>a<ul><li>b</ul></ul>", "<ul><li>a<ul><li>b</li></ul></li></ul>"},
+           {"<table><tr><td>a<table><tr><td>b</table></table>",
+            "<table><tr><td>a<table><tr><td>b</td></tr></table></td></tr></table>"},
+           {"<p>a<div><p>b</div>", "<p>a<div><p>b</p></div></p>"},
+       }) {
+    const Reading got = read(broken + doc + "</html>");
+    EXPECT_EQ(got.tree, "<html>" + std::string(tree) + "</html>") << doc;
+    EXPECT_TRUE(got.whole) << doc;
+  }
+  // Without an error before it: up to three inside each other can be meant.
+  const Reading three = read("<html><p>a<p>b<p>c</p></p></p></html>");
+  EXPECT_EQ(three.tree, "<html><p>a<p>b<p>c</p></p></p></html>");
+  EXPECT_EQ(three.flags, 0u);
+  expectMended({
+      {"<html><p>a<p>b<p>c<p>d<p>e</html>", "<html><p>a<p>b<p>c</p></p></p><p>d</p><p>e</p></html>"},
+      {"<html><table><tr><td>a<tr><td>b<tr><td>c<tr><td>d</table></html>",
+       "<html><table><tr><td>a<tr><td>b<tr><td>c</td></tr></td></tr></td></tr><tr><td>d</td></tr></table></html>"},
+  });
+  // A list of a thousand would have been too much for the name stack.
+  std::string list = "<html><ul>";
+  std::string items = "<html><ul><li>x<li>x<li>x</li></li></li>";
+  for (int i = 0; i < 1000; ++i) {
+    list += "<li>x";
+    if (i >= 3) items += "<li>x</li>";
+  }
+  const Reading many = read(list + "</ul></html>");
+  EXPECT_EQ(many.tree, items + "</ul></html>");
+  EXPECT_TRUE(many.whole);
+  EXPECT_FALSE(many.flags & SaxParser::kTruncMaxDepth);
+}
+
+// One that begins in the middle of a document takes over that errors came before.
+TEST(MarkupError, AParserInTheMiddleOfADocumentIsToldOfItsErrors) {
+  const std::string doc = "<table><tr><td>a<td>b</table>";
+  for (const bool told : {false, true}) {
+    std::string tree;
+    SaxParser p;
+    ASSERT_TRUE(p.init(
+        &tree, [](void* ud, const char* name, const char**) { *static_cast<std::string*>(ud) += name; }, nullptr,
+        nullptr, nullptr, /*htmlVoidTagRepair=*/true));
+    if (told) p.expectErrors();
+    EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(doc.data()), doc.size()));
+    EXPECT_TRUE(p.finalize());
+    EXPECT_EQ(tree, "tabletrtdtd");
+    EXPECT_EQ((p.truncationFlags() & SaxParser::kRepairNeedsStart) != 0, told);
+  }
+}
+
+// Behind the root there is nothing in XML, and a browser shows it.
+TEST(MarkupError, AnHtmlDocumentGoesOnBehindItsRoot) {
+  expectMended({
+      // No root at all: each element is one. The text is counted from the <body>.
+      {"<h1>a</h1>\n<p>b</p>\n<p>c</p>", "<h1>a</h1><body><p>b</p>\n<p>c</p></body>"},
+      {"<html><body><p>a</p></body></html><p>b</p><p>c</p>",
+       "<html><body><p>a</p></body></html><body><p>b</p><p>c</p></body>"},
+      {"<html><p>a</p></html></html><div><p>b</div></body>", "<html><p>a</p></html><body><div><p>b</p></div></body>"},
+      // Two files in one.
+      {"<?xml version='1.0'?><!DOCTYPE html><html><body>a</body></html>\n<?xml version='1.0'?><!DOCTYPE html>"
+       "<html><body>b</body></html>\n",
+       "<html><body>a</body></html><html><body>b</body></html>"},
+      {"<html><p>a</p></html> b <i>c</i> d", "<html><p>a</p></html><body>b <i>c</i> d</body>"},
+      {"<html><p>a</html>b</p>c</body></html>\n", "<html><p>a</p></html><body>bc</body>"},
+      {"<html><p>a</p></html>x", "<html><p>a</p></html><body>x</body>"},
+      {"<p>a<p>b<p>c<p>d</p>", "<p>a<p>b<p>c</p></p></p><body><p>d</p></body>"},
+  });
+  for (const char* const rest :
+       {"<", "</", "</bod", "<b,", "&amp;", "&", "& <!x", "\xEF\xBB\xBF", "\xEF\xBB\xBF<?xml?>", "\x05\x05<p>b</p>"}) {
+    const Reading got = read(std::string("<html><p>a</p></html>") + rest);
+    EXPECT_EQ(got.tree, "<html><p>a</p></html>") << rest;
+    EXPECT_TRUE(got.whole) << rest;
+  }
+  for (const char* const rest : {"<p>b</p>", "x<p>b</p>", "</p><p>b</p>", "<!DOCTYPE a><p>b</p>"}) {
+    const Reading strict = read(std::string("<a>c</a>") + rest, Document::Strict);
+    EXPECT_EQ(strict.tree, "<a>c</a>") << rest;
+    EXPECT_TRUE(strict.whole) << rest;
+    EXPECT_EQ(strict.flags, static_cast<uint32_t>(SaxParser::kTrailingDataIgnored)) << rest;
+  }
+  // Comments and white space are no error there.
+  const Reading good = read("<html><p>a</p></html>\n<!-- b --><?c d?>\n");
+  EXPECT_TRUE(good.whole);
+  EXPECT_EQ(good.flags, 0u);
+}
+
+// ---------------------------------------------------------------------------
 // Errors::Stop
 // ---------------------------------------------------------------------------
 
@@ -508,6 +714,10 @@ TEST(MarkupError, AParserThatStopsAtErrorsReadsNothingPastOne) {
       {"<html><p>a</p><p class='b'id='c'>c</p></html>", "<html><p>a</p>"},
       {"<html><p>a</p><p class='b>c</p><p class='d'>e</p></html>", "<html><p>a</p>"},
       {"<html><p>a</p><!-- b -- c --><p>c</p></html>", "<html><p>a</p>"},
+      {"x<html><p>a</p></html>", ""},
+      {"<!DOCTYPE html PUBLIC 'a><html><p>b</p></html>", ""},
+      {"<html><p>a</p><![if b]><p>c</p></html>", "<html><p>a</p>"},
+      {"<html><head><p>a</p><body><p>b<p>c<p>d<p>e</body></html>", "<html><head><p>a</p><body><p>b<p>c<p>d<p>e"},
   };
   for (const auto& [doc, tree] : kCases) {
     for (const Document kind : {Document::Html, Document::Strict}) {
@@ -522,7 +732,8 @@ TEST(MarkupError, AParserThatStopsAtErrorsReadsNothingPastOne) {
 // What a document without an error comes to does not depend on it, and nothing is flagged.
 TEST(MarkupError, AGoodDocumentIsReadTheSameEitherWay) {
   const std::string doc =
-      "<?xml version='1.0'?><!DOCTYPE html><html><head><meta a='b'></head><body><table><tr><td><ul><li>a<br>b</li></ul>"
+      "<?xml version='1.0' encoding='utf-8'?><!DOCTYPE html PUBLIC 'a' \"b\" [<!ENTITY c '<d>'>]><html><head><meta "
+      "a='b'></head><body><table><tr><td><ul><li>a<br>b</li></ul>"
       "</td></tr></table><!-- c --><p x='1'>d &amp; e</p></body></html>\n";
   const Reading on = read(doc);
   EXPECT_TRUE(on == read(doc, Document::Html, SaxParser::Errors::Stop));

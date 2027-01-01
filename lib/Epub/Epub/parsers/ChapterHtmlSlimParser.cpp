@@ -8417,7 +8417,7 @@ void ChapterHtmlSlimParser::measureTable() {
     [[maybe_unused]] const uint32_t startedMs = millis();
     const uint32_t from = saxParser_.elementStart();
     uint32_t at = from;
-    bool more = reader.begin(memory);
+    bool more = reader.begin(memory, (saxParser_.truncationFlags() & SaxParser::kMarkupRepaired) != 0);
     while (more) {
       const int got = sourceAhead_->read(at, piece, kPiece);
       if (got < 0) {
