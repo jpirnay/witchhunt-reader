@@ -149,10 +149,7 @@ class Section {
   // A carried item: no page and no file, its SpinePageIndex entry marked (recordCarried). What loadSectionFile and a
   // build make of it.
   void becomeCarried(const BuildParams& p);
-  void writeSectionFileHeader(int fontId, TextScale lineCompression, bool extraParagraphSpacing,
-                              uint8_t paragraphAlignment, uint16_t viewportWidth, uint16_t viewportHeight,
-                              bool hyphenationEnabled, bool embeddedStyle, bool bionicReadingEnabled,
-                              uint8_t imageRendering, VerticalText verticalText, bool codeStyle);
+  void writeSectionFileHeader(const BuildParams& p);
   uint32_t onPageComplete(std::unique_ptr<Page> page, serialization::BufferedFileWriter& out);
 
   struct TocBoundary {
@@ -287,7 +284,7 @@ class Section {
   // ChapterHtmlSlimParser), so one extraction serves every layout variant.
   std::string getImageBasePath() const;
   // Garbage collection before a build of `p`: keep only the most recent N variants per chapter, and nothing a power cut
-  // left. Finds out about nothingThere_ on the way.
+  // or another section version left. Finds out about nothingThere_ on the way.
   void evictOldVariants(const BuildParams& p);
   // One try of loadSectionFile(): the layout with the book's style, or the one without it where there is no file of the
   // first or `plainOnly` says so. `refused`: the card did not give the file it opened.
@@ -336,51 +333,50 @@ class Section {
   // later (a starred page's, BookmarkStore) is good while this is the format it was counted under.
   static uint8_t formatVersion();
 
-  // Render parameters that determine a section-cache variant. Bundles the long argument
+  // Render parameters that determine a section-cache variant: one that changes the layout has its place in LayoutKey
+  // (Section.cpp), the record the file's header and its name are made of. Bundles the long argument
   // list shared by loadSectionFile / createSectionFile / stepSectionBuild so a resumable
   // build can carry them across slices without re-passing ten arguments each call.
   struct BuildParams {
     int fontId = 0;
     TextScale lineCompression;
     // Book's style line spacing (LineSpacing.h): a block's CSS line-height, in ems of lineHeightEmPx, sets its pitch,
-    // never below this compression. 0 = off. Hashed only when on, so the variants without it keep their key.
+    // never below this compression. 0 = off.
     TextScale bookLineHeightFloor = TextScale::fromRaw(0);
     uint16_t lineHeightEmPx = 0;
     bool extraParagraphSpacing = false;
     uint8_t paragraphAlignment = 0;
-    // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h). Hashed only when not Book's Style,
-    // so the layouts made before the setting existed keep their key.
+    // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h).
     uint8_t paragraphIndent = static_cast<uint8_t>(ParagraphIndent::FromBook);
     uint16_t viewportWidth = 0;
     uint16_t viewportHeight = 0;
     bool hyphenationEnabled = false;
     // The book's hyphenation patterns (Hyphenator::layoutKey): 0 for those the image carried before hyphenation
-    // packs, else the pack's CRC, or a key for none. Hashed only when not 0, so the layouts made with the image's
-    // patterns keep their key; a pack installed, changed or missing gets a layout of its own. 0 with hyphenation off:
-    // such a layout breaks by the patterns only a word wider than the whole line (ParsedText's fallback), so it keeps
-    // its cache through a pack's install, update or removal rather than laying out every chapter again, and that
-    // rare word keeps the break it was laid out with until the chapter is built again for another reason.
+    // packs, else the pack's CRC, or a key for none: a pack installed, changed or missing gets a layout of its own. 0
+    // with hyphenation off: such a layout breaks by the patterns only a word wider than the whole line (ParsedText's
+    // fallback), so it keeps its cache through a pack's install, update or removal rather than laying out every
+    // chapter again, and that rare word keeps the break it was laid out with until the chapter is built again for
+    // another reason.
     uint32_t hyphenationLayoutKey = 0;
     // Widow and orphan control (ChapterHtmlSlimParser::keepTogetherBreak), the reader's "Avoid Widows & Orphans".
-    // Hashed only when off, so the variants laid out with it keep their key. A vertical section ignores it.
+    // A vertical section ignores it.
     bool widowOrphanControl = true;
     bool fontSizeNormalization = true;
     // The size of the book's running text in percent of the reader's (BodySize::read): with fontSizeNormalization
     // and embeddedStyle on, the book's sizes are taken relative to it (ChapterHtmlSlimParser::setBodySizePct).
-    // Hashed only when it does that, so a book whose text is at the reader's size keeps its key.
     uint8_t bodySizePct = 100;
     // The book's body size is not known yet (BodySize::read gives 0): with fontSizeNormalization and embeddedStyle on,
-    // the build also counts its running text by size, for bodySizeSample(). Not hashed: it changes no layout.
+    // the build also counts its running text by size, for bodySizeSample(). Not in the key: it changes no layout.
     bool measureBodySize = false;
     bool embeddedStyle = false;
     bool bionicReadingEnabled = false;
     bool inlineFootnotePreviews = false;
     // Code is set apart (ChapterHtmlSlimParser::setCodeStyle): a bar beside a <pre>, its wrapped lines hung in, a frame
-    // around an inline <code>. Off for every book so far. Hashed only when on, so a layout without it keeps its key.
+    // around an inline <code>. Off for every book so far.
     bool codeStyle = false;
     uint8_t imageRendering = 0;
-    // The reader's request for the book, Off for a language never set vertically (FlowContext::requestFor); hashed
-    // only when not Off, so a horizontal variant keeps its key. Beside imageRendering, in its padding.
+    // The reader's request for the book, Off for a language never set vertically (FlowContext::requestFor). Beside
+    // imageRendering, in its padding.
     VerticalText verticalText = VerticalText::Off;
     // Sibling-size ladder derived from the body font (see FontSizeLadder). Not part of the
     // property hash: it is a deterministic function of fontId, which is already hashed.

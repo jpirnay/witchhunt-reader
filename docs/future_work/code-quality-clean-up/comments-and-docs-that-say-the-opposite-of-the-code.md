@@ -6,8 +6,6 @@ Part of [Code quality clean-up](../code-quality-clean-up.md). Planned for: after
 - `MappedInputManager.h` and `Activity.h` say that a tap is used up by whoever asks for it first. Nothing uses it up:
   every reader in the same pass of the loop sees it.
 - Two comments at `EpubReaderActivity::pageTurn()` argue from a rule on the render lock that no longer holds.
-- `.skills/SKILL.md` says that a section file's header records every input that changes the layout. 12 of about 22 are
-  there; the others are only in the file's name.
 - The render task's stack is called 8 KB in two places and is 10 KB; the loop task's is called 8 KB in `SettingsList.h`
   and is 16 KB.
 - About 84 comments cite a "spec" by a number without naming a file.

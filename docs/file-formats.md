@@ -332,16 +332,9 @@ One file per spine item and per set of render settings: `spines/<spine / 32>/<sp
 
 A spine item that holds only its chapter's heading (or nothing), which a converter cut off from the chapter's text (calibre's `<stem>_split_000`), is *carried* (`HeadingCarry`, `Epub::isCarriedSpine`): it has no section file and no page, and the next item's file lays its body out at the top of its first page. That file's `<hash>` is the property hash mixed with `HEADING_CARRY_LAYOUT_VERSION` (`carryingHash` in `Section.cpp`), so it never shares a name with the layout without the heading, which older firmware writes and reads; the format is the same. The carried blocks count no visible text, paragraph or list item, and record no anchor (`ChapterHtmlSlimParser::beginCarried`): the paragraph LUT below counts the item's own document. The rules for "carried" are in `lib/Epub/Epub/HeadingCarry.h`. None under a vertical request. `SECTION_FILE_VERSION` at the top of that file is bumped on every layout change, so read it there; a number quoted here would go stale within weeks. A file with another version is rejected and rebuilt.
 
-The property hash (`Section::calculatePropertyHash` in `lib/Epub/Epub/Section.cpp`) covers the header's render settings (`fontId`, `lineCompression`, `extraParagraphSpacing`, `paragraphAlignment`, `viewportWidth`, `viewportHeight`, `hyphenationEnabled`, `embeddedStyle`, `bionicReadingEnabled`, `imageRendering`), `fontSizeNormalization`, and `inlineFootnotePreviews` (plus `INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION` (3) when previews are on, so a change in how previews expand rebuilds only sections that show them). Several newer fields are hashed conditionally so unchanged defaults keep their existing keys:
-- `widowOrphanControl`, only when off (the default, on, adds nothing);
-- `bookLineHeightFloor` and `lineHeightEmPx`, when `bookLineHeightFloor > 0`;
-- `fontFamilies` (`body` plus each family's `key`, `bodyFontId`, and `ladder.nativeBase`), when `embeddedStyle && count != 0`;
-- `verticalText` (`0` Automatic, `1` On), when not Off (every book never set vertically requests Off and adds nothing);
-- `hyphenationLayoutKey`, when `!= 0` (built-in pre-pack patterns use 0 and keep their key);
-- `bodySizePct`, when `fontSizeNormalization && embeddedStyle && bodySizePct != 100`;
-- `paragraphIndent` (`0` None, `1`–`4` half an em to two ems), when not Book's Style (`5`);
-- `backupFonts` (the font ID of each, in order: the family chosen as Backup Font, then the built-in Noto Sans), those there are: none for a book in a built-in font without a chosen family;
-- `codeStyle`, only when on (off for every book so far).
+The property hash (`Section::calculatePropertyHash` in `lib/Epub/Epub/Section.cpp`) is the FNV-1a of the header's layout record below, which holds everything the layout depends on besides the book: a file's name says what its header says. Until v169 the name was made of some settings always and others only when they were not at their default, and the header held twelve of them.
+
+A file of another version is removed when the chapter is laid out the next time (`Section::evictOldVariants`), whatever its name.
 
 The file is, in order:
 
@@ -360,23 +353,34 @@ A `pageNumber` in the anchor map can be past the last page: an id behind the cha
 
 ### Header
 
-These fields are the `header::*` constants in `Section.cpp`, in file order. The `static_assert` in `Section::writeSectionFileHeader` ties their sum to `header::kSize`.
+64 bytes. The layout record is `LayoutKey` in `Section.cpp`, written, compared and hashed as a whole; the places of the other fields are the `header::*` constants. A load whose own record differs in any byte refuses the file. A value that changes nothing under the others is stored as if it were not set (`LayoutKey::of`).
 
 | Field                  | Type    | Meaning                                                                 |
 | ---------------------- | ------- | ----------------------------------------------------------------------- |
 | `version`              | u8      | `SECTION_FILE_VERSION`                                                  |
-| `fontId`               | s32     | Render settings: they also feed the property hash                       |
+| `fontId`               | s32     | The layout record starts here: 44 bytes                                 |
 | `lineCompression`      | u32     | `TextScale`, 2^-20ths of 1 (a float before v131)                        |
-| `extraParagraphSpacing`| bool    |                                                                         |
-| `paragraphAlignment`   | u8      |                                                                         |
+| `bookLineHeightFloor`  | u32     | The same; 0: the book's line height is not used                         |
+| `hyphenationKey`       | u32     | `Hyphenator::layoutKey`: 0 for the patterns of before packs, or hyphenation off |
+| `fontFamilies`         | u32     | FNV-1a of the book's other families (`body`, then each one's `key`, `bodyFontId` and `ladder.nativeBase`); 0 without any, or without the book's style |
+| `backupFonts`          | u32     | FNV-1a of how many backup fonts there are and the font ID of each, in order; 0 without any |
 | `viewportWidth`        | u16     |                                                                         |
 | `viewportHeight`       | u16     |                                                                         |
-| `hyphenationEnabled`   | bool    |                                                                         |
-| `embeddedStyle`        | bool    |                                                                         |
-| `bionicReadingEnabled` | bool    |                                                                         |
+| `lineHeightEmPx`       | u16     | 0 without `bookLineHeightFloor`                                         |
+| `paragraphAlignment`   | u8      |                                                                         |
+| `paragraphIndent`      | u8      | `ParagraphIndent`: 0 None, 1 to 4 half an em to two ems, 5 Book's Style |
+| `bodySizePct`          | u8      | 100 unless the book's sizes are taken relative to its running text      |
 | `imageRendering`       | u8      |                                                                         |
-| `verticalText`         | u8      | The request the section was built with (`VerticalText`: 0 Automatic, 1 On, 2 Off). A file whose byte differs from the current request is rejected and rebuilt |
-| `codeStyle`            | bool    | Code is set apart: a bar beside a `<pre>`, its wrapped lines hung in, a frame around an inline `<code>` |
+| `verticalText`         | u8      | The request (`VerticalText`: 0 Automatic, 1 On, 2 Off)                  |
+| `footnotePreviews`     | u8      | `INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION` (3) when previews are on, so a change in how they expand rebuilds only the chapters that show them; else 0 |
+| `extraParagraphSpacing`| u8      | 0 or 1, as the next six                                                 |
+| `hyphenation`          | u8      |                                                                         |
+| `widowOrphanControl`   | u8      |                                                                         |
+| `fontSizeNormalization`| u8      |                                                                         |
+| `embeddedStyle`        | u8      |                                                                         |
+| `bionicReading`        | u8      |                                                                         |
+| `codeStyle`            | u8      | Code is set apart: a bar beside a `<pre>`, its wrapped lines hung in, a frame around an inline `<code>` |
+| `spare`                | u8      | 0. The record has no padding                                            |
 | status                 | u8      | Bit flags: parse complete, and the "degraded" flags for a build that ran short of heap (image, table row, CSS) or hit a fixed capacity (simplified), bit 5, `kStatusVertical`: the build set the section vertical-rl, which under Automatic depends on the chapter, not on the request alone, and bit 6, `kStatusShapingDegraded`: a shaped-script run was laid out as code points (no memory for it, or the font could not shape it), or for want of memory a word was not split at a line's end or the words were left without Bionic Reading's bold starts, or the texts of its notes could not be read (inline footnote previews), so the reader rebuilds the section once per spine per session, and bit 7, `kStatusCutForHeap`: the parse is not complete because the heap ran out, so the reader rebuilds it once and sets bit 0 in the file as well before it does: with both the chapter is cut short and has been tried again (a parse that broken markup or the page limit ended has neither bit 0 nor bit 7, and stays as it is). The `kStatus*` constants in `Section.cpp` name them. Written as a bool by early builds, so a flag-less file still reads correctly |
 | `pageCount`            | u16     |                                                                         |
 | page LUT offset        | u32     |                                                                         |
