@@ -27,6 +27,9 @@ The shaping itself is the reference page `docs/text-shaping.md`.
 it, the one `NorFlash` interface they go through, and its backends, the `spiffs` partition and an image in PSRAM kept as
 a file on the card for a board without that partition.
 
+`font-weight.md` is the record of the Font Weight setting: what a step adds to an outline font, which characters keep
+their width, and what keeps the weights apart in the glyph store and the laid-out chapters.
+
 `software-clock.md` is the record of the clock of a board without a clock chip, the X4: why it ran minutes a day fast
 asleep, how it goes on over sleeps and restarts now, and the measurements behind it.
 

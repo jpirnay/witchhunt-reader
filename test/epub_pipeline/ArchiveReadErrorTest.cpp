@@ -17,6 +17,7 @@
 #include "HalStorage.h"
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -29,7 +30,7 @@ struct ArchiveReadErrorTest : testing::Test {
   std::string bookPath;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("archive_read_error_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

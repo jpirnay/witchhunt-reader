@@ -1659,6 +1659,7 @@ struct EpubFonts {
   static constexpr uint8_t kCount = 2 + BookFonts::kMaxAccents;
   const char* families[kCount] = {};
   uint8_t size = 0;
+  uint8_t weight = 0;        // CrossPointSettings::FONT_WEIGHT
   std::string body, backup;  // the names `families` points into, unless they are the book's own families'
 };
 
@@ -1672,6 +1673,7 @@ bool chooseEpubFonts(const char* path, const bool wait, const bool opening, Epub
   // Before anything is done with these settings: every one of them, Publisher Fonts too, may be another profile's.
   if (wait && book.profileAwaitsLanguage) return false;
   fonts.size = static_cast<uint8_t>(book.value(BookReaderOverrides::Field::FontSize));
+  fonts.weight = static_cast<uint8_t>(book.value(BookReaderOverrides::Field::FontWeight));
 
   // Publisher Fonts: not examined yet, what is loaded stays, until the reader has examined the book and asks again.
   const std::string cachePath = publisherFontsCache(path, book);
@@ -1727,7 +1729,7 @@ void ensureSdFontLoadedForPath(const char* path, const bool waitForBookFonts) {
 
   EpubFonts fonts;
   if (!chooseEpubFonts(path, waitForBookFonts, /*opening=*/true, fonts)) return;
-  sdFontSystem.ensureLoaded(renderer, fonts.families, EpubFonts::kCount, fonts.size, onColdFontLoad);
+  sdFontSystem.ensureLoaded(renderer, fonts.families, EpubFonts::kCount, fonts.size, fonts.weight, onColdFontLoad);
 }
 
 namespace {
@@ -1756,7 +1758,7 @@ void openUiBookFonts() {
   }
   EpubFonts fonts;
   if (!chooseEpubFonts(path, /*wait=*/false, /*opening=*/false, fonts)) return;
-  uiBookFontsOpen = sdFontSystem.openReadOnly(renderer, fonts.families, EpubFonts::kCount, fonts.size);
+  uiBookFontsOpen = sdFontSystem.openReadOnly(renderer, fonts.families, EpubFonts::kCount, fonts.size, fonts.weight);
   LOG_INF("MAIN", "Book text fonts for the UI: %s %s (free=%lu)", fonts.families[0],
           uiBookFontsOpen ? "open" : "not in the store", static_cast<unsigned long>(esp_get_free_heap_size()));
 }

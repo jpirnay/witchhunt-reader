@@ -110,6 +110,71 @@ TEST_F(TtfEmbolden, AZeroAdvanceStaysZero) {
   EXPECT_GT(bold.metrics.width, regular.metrics.width);
 }
 
+TEST(TtfStrength, AWeightStepIsHalfAPixelAtSixtyFourPixelsPerEmOnBothAxes) {
+  for (const uint32_t pixels : {16u, 29u, 64u, 120u}) {
+    const uint32_t ppem = pixels << 6;
+    const Strength bold = emboldenStrength(ppem);
+    for (uint8_t weight = 0; weight <= kMaxWeight; ++weight) {
+      SCOPED_TRACE(testing::Message() << pixels << " px, step " << int{weight});
+      const auto grown = static_cast<int32_t>((pixels * weight + 1) / 2);  // 64ths: KOReader's ppem / 64 a whole step
+      const Strength regular = drawnStrength(ppem, false, weight);
+      EXPECT_EQ(grown, regular.x);
+      EXPECT_EQ(grown, regular.y);
+      EXPECT_EQ(0, regular.kept);
+      EXPECT_EQ(weight > 0, regular.any());
+      // A synthetic bold keeps its distance from the regular.
+      const Strength both = drawnStrength(ppem, true, weight, true);
+      EXPECT_EQ(bold.x + grown, both.x);
+      EXPECT_EQ(bold.y + grown, both.y);
+      EXPECT_EQ(grown, both.kept);
+    }
+  }
+}
+
+TEST_F(TtfEmbolden, AKeptAdvanceStaysAndTheOutlineGrowsToBothSides) {
+  const Strength wide = drawnStrength(ppem, false, kMaxWeight);
+  const Strength kept = drawnStrength(ppem, false, kMaxWeight, true);
+  const auto edges = [&](const uint16_t glyph, const Strength& by, int32_t* left, int32_t* right, EpdGlyph* metrics) {
+    ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, glyph, ppem, metrics));
+    if (by.any()) {
+      ASSERT_EQ(Status::Ok, rasterizer.embolden(by, metrics));
+    }
+    *left = INT32_MAX;
+    *right = INT32_MIN;
+    int32_t x = 0;
+    int32_t y = 0;
+    for (uint16_t i = 0; rasterizer.outlinePoint(i, &x, &y); ++i) {
+      *left = std::min(*left, x);
+      *right = std::max(*right, x);
+    }
+  };
+  for (const uint16_t glyph : {1, 2}) {
+    SCOPED_TRACE(glyph);
+    int32_t left[3] = {};
+    int32_t right[3] = {};
+    EpdGlyph metrics[3] = {};
+    edges(glyph, {}, &left[0], &right[0], &metrics[0]);
+    edges(glyph, wide, &left[1], &right[1], &metrics[1]);
+    edges(glyph, kept, &left[2], &right[2], &metrics[2]);
+    if (HasFatalFailure()) return;
+    const int32_t half = wide.x / 2;
+    EXPECT_EQ(left[0], left[1]);  // FreeType's: all of it to the right, the advance with it
+    EXPECT_EQ(right[0] + 2 * half, right[1]);
+    EXPECT_EQ(metrics[0].advanceX + (wide.x + 2) / 4, metrics[1].advanceX);
+    EXPECT_EQ(left[0] - half, left[2]);  // half to each side, the advance as it was
+    EXPECT_EQ(right[0] + half, right[2]);
+    EXPECT_EQ(metrics[0].advanceX, metrics[2].advanceX);
+    EXPECT_EQ(metrics[1].top, metrics[2].top);  // both stand on the baseline
+  }
+  // On synthetic bold, whose own growth widens the advance as it did.
+  EpdGlyph regular{};
+  EpdGlyph bold{};
+  ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, 1, ppem, &regular));
+  ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, 1, ppem, &bold));
+  ASSERT_EQ(Status::Ok, rasterizer.embolden(drawnStrength(ppem, true, 2, true), &bold));
+  EXPECT_EQ(regular.advanceX + (strength.x + 2) / 4, bold.advanceX);
+}
+
 namespace {
 
 uint32_t blankInside(const EpdGlyph& m, const uint8_t* bitmap) {

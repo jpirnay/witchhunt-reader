@@ -48,6 +48,7 @@
 #include "Epub/hyphenation/Hyphenator.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -91,7 +92,7 @@ class KeepTogetherLayout : public testing::Test {
     std::string name = testing::UnitTest::GetInstance()->current_test_info()->name();
     for (char& c : name)
       if (c == '/') c = '_';
-    work = fs::temp_directory_path() / ("epub_keeptogether_" + name);
+    work = hostTempDir() / ("epub_keeptogether_" + name);
     fs::remove_all(work);
     fs::create_directories(work);
   }

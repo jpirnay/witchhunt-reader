@@ -9,7 +9,6 @@
 // compares against.
 #include <Arduino.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <cstring>
 #include <filesystem>
@@ -23,6 +22,7 @@
 #include "Epub.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -50,8 +50,7 @@ Section::BuildParams params() {
 }
 
 std::string freshCacheDir() {
-  // Per process: other worktrees may run this suite at the same time.
-  const auto dir = fs::temp_directory_path() / ("toc_boundaries_after_build_" + std::to_string(getpid()));
+  const auto dir = hostTempDir() / "toc_boundaries_after_build";
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

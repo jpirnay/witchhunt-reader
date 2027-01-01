@@ -6,7 +6,6 @@
 // -- and that it finds the same notes (container, Calibre's empty anchor, same-file) and refuses the same non-notes.
 #include <Arduino.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <filesystem>
 #include <string>
@@ -14,13 +13,14 @@
 #include "Epub.h"
 #include "Epub/FootnotePreviews.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 std::string freshDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / ("footnote_capture_test_" + std::to_string(getpid())) / tag;
+  const auto dir = hostTempDir() / "footnote_capture_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

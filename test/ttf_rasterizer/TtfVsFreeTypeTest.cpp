@@ -181,7 +181,10 @@ TEST_P(TtfVsFreeType, EveryGlyphMatchesFreeType) {
 TEST_P(TtfVsFreeType, EveryGlyphEmboldenedMatchesFreeType) {
   for (const uint32_t points : {8u, kPoints, 40u}) {
     const Strength engine = emboldenStrength(ppemFromPoints(points));
-    for (const Strength& strength : {engine, Strength{engine.x, engine.x}}) {  // the engine's; FreeType's own
+    // The engine's bold; FreeType's own; the lightest Font Weight; the heaviest on synthetic bold.
+    for (const Strength& strength :
+         {engine, Strength{engine.x, engine.x}, drawnStrength(ppemFromPoints(points), false, 1),
+          drawnStrength(ppemFromPoints(points), true, kMaxWeight)}) {
       SCOPED_TRACE(testing::Message() << points << " pt, " << strength.x << "," << strength.y << "/64");
       Comparison c;
       compareWithFreeType(GetParam(), data, bytes, face, points, &c, strength);
@@ -368,7 +371,10 @@ TEST_P(TtfVsFreeTypeCff, EveryGlyphMatchesFreeType) {
 TEST_P(TtfVsFreeTypeCff, EveryGlyphEmboldenedMatchesFreeType) {
   for (const uint32_t points : {8u, kPoints, 40u}) {
     const Strength engine = emboldenStrength(ppemFromPoints(points));
-    for (const Strength& strength : {engine, Strength{engine.x, engine.x}}) {  // the engine's; FreeType's own
+    // The engine's bold; FreeType's own; the lightest Font Weight; the heaviest on synthetic bold.
+    for (const Strength& strength :
+         {engine, Strength{engine.x, engine.x}, drawnStrength(ppemFromPoints(points), false, 1),
+          drawnStrength(ppemFromPoints(points), true, kMaxWeight)}) {
       SCOPED_TRACE(testing::Message() << points << " pt, " << strength.x << "," << strength.y << "/64");
       Comparison c;
       compareWithFreeType(GetParam(), data, bytes, face, points, &c, strength);

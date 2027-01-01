@@ -20,6 +20,7 @@
 #include "Epub/converters/JpegToFramebufferConverter.h"
 #include "GfxRenderer.h"
 #include "esp_heap_caps.h"  // HostFreeHeap
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -58,8 +59,7 @@ struct JpegMcuRowStripFixture : testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("jpg_strip_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work = hostTempDir() / (std::string("jpg_strip_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

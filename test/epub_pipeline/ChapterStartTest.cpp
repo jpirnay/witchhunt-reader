@@ -432,8 +432,8 @@ TEST_F(ChapterStartTest, ATableRowsIdNamesItsPage) {
   }
 }
 
-// An error in the markup ends the chapter, and the table that is open there with the rows it still holds: their ids
-// name the pages those rows come to, and one that waits for what is lost names the last page there is.
+// A comment that never ends is the end of the chapter, and of the table that is open there with the rows it still
+// holds: their ids name the pages those rows come to, and one that waits for what is lost names the last page there is.
 TEST_F(ChapterStartTest, TheIdsOfATableTheMarkupBreaksOffIn) {
   const auto rows = [](const int count) {
     std::string out = "<table>";
@@ -448,7 +448,7 @@ TEST_F(ChapterStartTest, TheIdsOfATableTheMarkupBreaksOffIn) {
     while (page < section->pageCount && shown(page).find(text) == std::string::npos) ++page;
     return page;
   };
-  const std::string lost = "</oops></td></tr></table><p>lost</p>";
+  const std::string lost = "<!-- </td></tr></table><p>lost</p>";
   // Few enough for one page, and as many as leave the last page's rows waiting nearly none, some and many.
   for (const int count : {1, 20, 40, 41, 42, 43, 44, 45, 70}) {
     for (const std::vector<std::string>& places : {std::vector<std::string>{}, {"last"}}) {
@@ -480,9 +480,8 @@ TEST_F(ChapterStartTest, TheIdsOfATableTheMarkupBreaksOffIn) {
 
 // So does an id outside a table that waits for a block the error takes away.
 TEST_F(ChapterStartTest, AnIdBeforeAMarkupErrorNamesTheLastPage) {
-  for (const std::string end :
-       {"<a id=\"ch3\"></a></oops>", "<h2 id=\"ch3\"></oops></h2>", "<h2 id=\"ch3\"> </oops></h2>",
-        "<h2 id=\"ch3\"><b></oops></b></h2>", "<div id=\"ch3\"><p></oops>"}) {
+  for (const std::string end : {"<a id=\"ch3\"></a><!-- ", "<h2 id=\"ch3\"><!-- </h2>", "<h2 id=\"ch3\"> <!-- </h2>",
+                                "<h2 id=\"ch3\"><b><!-- </b></h2>", "<div id=\"ch3\"><p><!-- "}) {
     SCOPED_TRACE(end);
     ASSERT_NO_FATAL_FAILURE(layOut(kBefore + kText + end + "<p>lost</p>"));
     ASSERT_EQ(section->pageCount, 1);

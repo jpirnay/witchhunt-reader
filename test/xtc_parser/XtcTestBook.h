@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "XtcTypes.h"
+#include "test/shims/HostTempDir.h"
 
 namespace xtc_test {
 
@@ -71,7 +72,7 @@ inline std::string writeBook(const std::string& name, const uint32_t containerMa
     for (size_t i = 0; i < bitmapSize; ++i) out.push_back(bitmapByte(p, i));
   }
 
-  const std::string path = (std::filesystem::temp_directory_path() / name).string();
+  const std::string path = (hostTempDir() / name).string();
   FILE* f = std::fopen(path.c_str(), "wb");
   EXPECT_NE(f, nullptr);
   if (f) {

@@ -16,6 +16,7 @@
 #include "Epub/css/CssParser.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -48,7 +49,7 @@ struct BackupFontPipeline : testing::Test {
   BackupFontSet chosenToo;  // the chosen family before it
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("epub_backup_font_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

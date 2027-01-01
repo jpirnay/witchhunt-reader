@@ -21,7 +21,6 @@
 #include <Arduino.h>
 #include <BuildArena.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -39,6 +38,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -194,8 +194,7 @@ struct Built {
 };
 
 fs::path freshWorkDir(const std::string& tag) {
-  const fs::path dir =
-      fs::temp_directory_path() / ("grid_table_page_flow_" + std::to_string(static_cast<long>(getpid()))) / tag;
+  const fs::path dir = hostTempDir() / "grid_table_page_flow" / tag;
   std::error_code ec;
   fs::remove_all(dir, ec);
   fs::create_directories(dir);
@@ -292,8 +291,8 @@ HeapAndArena buildBothWays(const fs::path& work, const std::string& bookPath, co
 
 }  // namespace
 
-// A markup error after a table that spans pages: the chapter ends there, and its pages are those of the same table
-// with nothing after it.
+// A comment that never ends, in a table that spans pages: the chapter ends there, and its pages are those of the same
+// table with nothing after it.
 TEST(GridTablePageFlow, ATableTheMarkupBreaksOffInKeepsItsRows) {
   const fs::path work = freshWorkDir("broken_markup");
   std::string rows = "<table><tr><th>Head</th><th>Other</th></tr>";
@@ -302,7 +301,7 @@ TEST(GridTablePageFlow, ATableTheMarkupBreaksOffInKeepsItsRows) {
     return syntheticBook(work, book, body)->getPath();
   };
   const std::string whole = bookOf(0, rows + "</table>");
-  const std::string broken = bookOf(1, rows + "</oops></table><p>lost</p>");
+  const std::string broken = bookOf(1, rows + "<!-- </table><p>lost</p>");
   const int height = *std::begin(kViewportHeights);
   for (const bool inArena : {false, true}) {
     const std::string tag = inArena ? "arena" : "heap";

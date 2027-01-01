@@ -48,6 +48,8 @@
 
 namespace {
 constexpr uint8_t SECTION_FILE_VERSION = 174;  // v174: the reader's Word Spacing and Character Spacing;
+                                               // v173: a chapter does not end at an error in its markup, nor do a
+                                               // table's columns and the text a page's place is counted in;
                                                // v172: the Bismillah sign is laid out as its words where the font's
                                                // own does not fit (ParsedText::writeOutBismillah);
                                                // v171: a line of scaled words is broken for the gaps it is drawn with;
@@ -2922,6 +2924,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
               st.finalizeOk ? 1 : 0, st.parserStreamOk ? 1 : 0);
       dropFile();
       hasNoText_ = !cutForHeap_ && !cardRefused_;  // the markup's own end (runBuildParse)
+      breaksBeforeItsText_ = hasNoText_ && st.inflatedSize > 0;
       return BuildPhaseResult::Failed;
     }
   }
@@ -3258,6 +3261,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   bodySizeSample_ = {};
   cardRefused_ = false;
   hasNoText_ = false;
+  breaksBeforeItsText_ = false;
   const CssParser* css = epub->getCssParser();
   // Same predicate runBuildSetup() uses to decide setIndexArena(): an external scratch region
   // (the borrowed framebuffer) means the ruleset lands in the arena, not the heap.

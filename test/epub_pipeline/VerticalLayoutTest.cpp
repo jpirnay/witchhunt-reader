@@ -22,6 +22,7 @@
 #include "PipelineRunner.h"
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -111,7 +112,7 @@ struct VerticalLayout : testing::Test {
   int books = 0;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("epub_vertical_layout_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

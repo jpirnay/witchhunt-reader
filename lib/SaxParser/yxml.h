@@ -48,7 +48,9 @@ typedef enum {
   YXML_ATTREND = 6,   /* End of attribute       '.."'               */
   YXML_PISTART = 7,   /* Start of a processing instruction          */
   YXML_PICONTENT = 8, /* Content of a PI                            */
-  YXML_PIEND = 9      /* End of a processing instruction            */
+  YXML_PIEND = 9,     /* End of a processing instruction            */
+  YXML_STRAYEND = 10  /* Witch Reader addition, only after yxml_mend(): an end tag that is not the open element's.
+                         Nothing was closed. Its name is at x->attr until the next token. */
 } yxml_ret_t;
 
 /* When, exactly, are tokens returned?
@@ -161,6 +163,38 @@ yxml_place_t yxml_place(const yxml_t*);
 size_t yxml_namerun(yxml_t*, const unsigned char* s, size_t n);
 /* Whether the parser stands in a start tag, behind the element's name and before its '>'. */
 int yxml_instarttag(const yxml_t*);
+
+/* Witch Reader addition (see yxml.c): reading on past an error of the markup. To be asked when yxml_parse(x, ch)
+ * answered YXML_ESYN or YXML_ECLOSE, before any other call: it says what ch means there, and leaves the parser where it
+ * goes on. *before is what to give to yxml_parse() first, none of which is an error, or "". Nothing of it runs in a
+ * document without an error. */
+typedef enum {
+  YXML_MEND_NONE,  /* nothing: the error stands */
+  YXML_MEND_DROP,  /* ch is dealt with */
+  YXML_MEND_AGAIN, /* give *before, and ch once more */
+  YXML_MEND_TEXT,  /* the '<' read last begins no tag: it is text, like the name behind it, which is *before and not to
+                      be given as it is (yxml_foldcase()), the '/' behind that, if there was one, and ch */
+  YXML_MEND_TAG,   /* a '<' inside a start tag, with ch, begins the next tag: give *before, and this one ends. Inside a
+                      quoted value it can be that, or else the value goes on with *before and ch */
+  YXML_MEND_SLASH  /* ch is the '>' behind an unquoted value that took the '/' before it: give *before, then a '/' if
+                      that closes the element, then ch once more */
+} yxml_mend_t;
+yxml_mend_t yxml_mend(yxml_t*, int ch, yxml_ret_t error, const char** before);
+/* Whether ch, a '&' or a '>', tells what was read last: a '<', or the '=' behind an attribute's name.
+ * yxml_mend(x, ch, YXML_ESYN) settles it where ch is not to be given next. */
+int yxml_unsettled(const yxml_t*, int ch);
+/* Whether the parser stands directly behind the closing quote of an attribute's value. */
+int yxml_behindvalue(const yxml_t*);
+/* Whether the parser passes over something that is no markup, up to its '>'. */
+int yxml_skips(const yxml_t*);
+/* Ends the open element, as its end tag would. */
+void yxml_endelem(yxml_t*);
+/* Both directly behind YXML_ELEMSTART. The first ends the element around the one that begins, as its end tag before it
+ * would have; there must be one. The second puts an element `name` around it, and answers 0 where that does not fit. */
+void yxml_endouter(yxml_t*);
+int yxml_putouter(yxml_t*, const char* name);
+/* The name of the element around the one whose name is given (x->elem, or what this returned); "" around the root. */
+const char* yxml_outer(const yxml_t*, const char* name);
 
 #ifdef __cplusplus
 }

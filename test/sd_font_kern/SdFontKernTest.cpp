@@ -21,6 +21,7 @@
 #include "EpdFont.h"
 #include "EpdFontData.h"
 #include "SdCardFont.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 
@@ -110,9 +111,8 @@ std::vector<uint8_t> buildFont(const ClassTable& left, const ClassTable& right, 
 }
 
 std::string writeTemp(const std::vector<uint8_t>& bytes) {
-  const auto path =
-      std::filesystem::temp_directory_path() /
-      (std::string("sd_font_kern_") + testing::UnitTest::GetInstance()->current_test_info()->name() + ".cpfont");
+  const auto path = hostTempDir() / (std::string("sd_font_kern_") +
+                                     testing::UnitTest::GetInstance()->current_test_info()->name() + ".cpfont");
   FILE* f = std::fopen(path.string().c_str(), "wb");
   EXPECT_NE(f, nullptr);
   std::fwrite(bytes.data(), 1, bytes.size(), f);

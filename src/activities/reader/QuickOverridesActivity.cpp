@@ -46,7 +46,7 @@ int8_t threeStateOverrideFromSlot(uint8_t slot) {
 }  // namespace
 
 void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
-  menuItems.reserve(15);
+  menuItems.reserve(16);
   menuItems.push_back(profileRow.item());
 
   auto* self = this;
@@ -127,6 +127,19 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
                 return index - 1 < sizes.count ? fontPointSizeLabel(sizes.points[index - 1]) : std::string();
               });
   menuItems.push_back(std::move(fontSizeItem));
+
+  // Font weight: default, normal, then the heavier steps
+  menuItems.push_back(SettingInfo::DynamicEnumCtx(
+                          StrId::STR_FONT_WEIGHT, {StrId::STR_DEFAULT_VALUE, StrId::STR_NORMAL}, self,
+                          [](const void* ctx) -> uint16_t {
+                            const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
+                            return static_cast<uint16_t>(s->pending.own.fontWeightOverride + 1);
+                          },
+                          [](void* ctx, uint16_t v) {
+                            static_cast<QuickOverridesActivity*>(ctx)->pending.own.fontWeightOverride =
+                                static_cast<int8_t>(v - 1);
+                          })
+                          .withLiteralOptions(heavierFontWeightLabel, kHeavierFontWeights));
 
   // Publisher Fonts: default / off / body text / accents / all text (CrossPointSettings::PUBLISHER_FONTS)
   menuItems.push_back(SettingInfo::DynamicEnumCtx(

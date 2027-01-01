@@ -11,6 +11,7 @@
 
 #include "activities/home/BookDetails.h"
 #include "activities/reader/NextBookSearch.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -41,7 +42,7 @@ class NextBookSearchTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    root_ = (fs::temp_directory_path() / ("next_book_search_" + std::string(info->name()))).generic_string();
+    root_ = (hostTempDir() / ("next_book_search_" + std::string(info->name()))).generic_string();
     fs::remove_all(root_);
     fs::create_directories(root_);
   }

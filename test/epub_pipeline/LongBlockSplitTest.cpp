@@ -9,6 +9,7 @@
 
 #include "LogObserver.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -20,7 +21,7 @@ void countSplits(const char* /*level*/, const char* origin, const char* message)
 }
 
 TEST(LongBlockSplit, AWideLineOfManyTokensDoesNotSplitOnEveryWord) {
-  const fs::path work = fs::temp_directory_path() / "epub_long_block_split";
+  const fs::path work = hostTempDir() / "epub_long_block_split";
   fs::remove_all(work);
   fs::create_directories(work);
   pipeline_harness::Profile profile;
