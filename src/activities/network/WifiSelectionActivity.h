@@ -108,6 +108,7 @@ class WifiSelectionActivity final : public Activity {
   static constexpr uint8_t SCAN_HOME_CHAN_DWELL_MS = 30;
 
   unsigned long connectionStartTime = 0;
+  bool joinBegun = false;  // the driver took the join (issueWifiBegin())
 
   // WiFi event handler IDs so we can deregister on exit.
   uint16_t evtIdConnected = 0;

@@ -24,6 +24,7 @@ inline constexpr unsigned long JOIN_MS = 15000;
 inline constexpr unsigned long FALLBACK_JOIN_MS = 7000;
 
 struct Progress {
+  bool begun;               // WiFi.begin() took the join: without it no event comes
   int status;               // WiFi.status(), not WL_CONNECTED
   bool missing;             // WifiJoinWatch::networkMissing()
   bool associated;          // the access point has let the reader in
@@ -31,7 +32,7 @@ struct Progress {
 };
 
 constexpr Verdict judge(const Target target, const Progress& now) {
-  if (now.status == STATUS_CONNECT_FAILED) return Verdict::Failed;
+  if (!now.begun || now.status == STATUS_CONNECT_FAILED) return Verdict::Failed;
   // WL_NO_SSID_AVAIL is no verdict: the core sets it after every sweep that missed the network, until its own reconnect
   // hides it again. `missing` counts those sweeps. Only the last network is given up for them before its time: the
   // others, except for a name typed by hand, were in the scan seconds before, so a report there is a missed sweep.

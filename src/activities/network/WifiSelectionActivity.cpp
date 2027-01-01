@@ -750,10 +750,10 @@ void WifiSelectionActivity::issueWifiBegin() {
   LOG_DBG("WIFI", "WiFi.begin -> %s (scan=all-channel sorted-by-signal, pre-begin %lu ms)", selectedSSID.c_str(),
           preBeginMs);
   joinWatch.start();
-  if (pwd) {
-    WiFi.begin(selectedSSID.c_str(), pwd);
-  } else {
-    WiFi.begin(selectedSSID.c_str());
+  joinBegun = WiFi.begin(selectedSSID.c_str(), pwd) != WL_CONNECT_FAILED;
+  if (!joinBegun) {
+    LOG_ERR("WIFI", "The radio did not take the join (heap %u, largest %u)", static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
   }
 }
 
@@ -898,7 +898,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   const unsigned long elapsed = millis() - connectionStartTime;
   const bool missing = joinWatch.networkMissing();
   const bool associated = wifiEventAttemptAssociated.load(std::memory_order_relaxed);
-  const wifi_join::Verdict verdict = wifi_join::judge(joinTarget(), {status, missing, associated, elapsed});
+  const wifi_join::Verdict verdict = wifi_join::judge(joinTarget(), {joinBegun, status, missing, associated, elapsed});
   if (verdict == wifi_join::Verdict::Wait) return;
   if (missing) {
     LOG_INF("WIFI", "%s not found after %u sweeps (+%lu ms)", selectedSSID.c_str(),

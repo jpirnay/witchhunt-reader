@@ -15,7 +15,7 @@ constexpr Target kTargets[] = {Target::Last, Target::Fallback, Target::Picked};
 
 // A join under way: the status stays WL_DISCONNECTED while the radio sweeps and signs in.
 Progress joining(const unsigned long elapsedMs) {
-  return {.status = 6, .missing = false, .associated = false, .elapsedMs = elapsedMs};
+  return {.begun = true, .status = 6, .missing = false, .associated = false, .elapsedMs = elapsedMs};
 }
 
 }  // namespace
@@ -30,6 +30,14 @@ TEST(WifiJoinVerdict, AFailureTheCoreReportsEndsTheJoin) {
   for (const Target target : kTargets) {
     Progress now = joining(3000);
     now.status = wifi_join::STATUS_CONNECT_FAILED;
+    EXPECT_EQ(judge(target, now), Verdict::Failed);
+  }
+}
+
+TEST(WifiJoinVerdict, AJoinTheRadioDidNotTakeIsNotWaitedFor) {
+  for (const Target target : kTargets) {
+    Progress now = joining(0);
+    now.begun = false;
     EXPECT_EQ(judge(target, now), Verdict::Failed);
   }
 }
