@@ -230,8 +230,9 @@ cannot drift apart.
 - In the reader every gesture is live. Elsewhere taps and the five long-tap zones belong to the
   screen, while swipes, two-finger gestures and the four corner holds stay live. A zone is a third
   of the glass and would sit on whatever a screen draws; a corner is small, at an extremity, and
-  outside the reader only the hint strip also uses holds. That is what lets the corner light toggle
-  mean the same on every screen.
+  goes before the screen's own holds: a book on Home (`HomeActivity::handleHomeTouch()`), a row or
+  cover in the Library, a key of the keyboard, the hint strip. That is what lets the corner light
+  toggle mean the same on every screen.
 - Tap zones stay Built-in by default. The reader's own tap path implements the
   `touchReaderControls` modes, which a direct `BTN_PAGE_BACK` binding would bypass.
 
