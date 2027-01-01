@@ -247,7 +247,7 @@ class GfxRenderer {
   // drawFormedText's walk over `text`'s code points with the pen at x and the baseline at yPos, after the string's
   // beginText(): the unscaled blitter, which the shaped UI path also draws its text segments with.
   void drawCodepoints(const EpdFontFamily& font, int x, int yPos, const char* text, bool black,
-                      EpdFontFamily::Style style) const;
+                      EpdFontFamily::Style style, int32_t spacingFP = 0) const;
   // Whether UI text in `fontId`'s `style` may be shaped (ui_shaping): drawn at the font's own size, not in small caps,
   // and not while a page is scanned (which records the text as it is drawn unshaped).
   bool shapesUiText(int fontId, EpdFontFamily::Style style) const;
@@ -811,10 +811,10 @@ class GfxRenderer {
   int rawLineHeight(int fontId) const;
   int rawFontAscenderSize(int fontId) const;
   void drawTextAtScale(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
-                       TextScale totalScale) const;
+                       TextScale totalScale, int32_t spacingFP) const;
   // Formed text at the scale its glyphs are drawn at, all told (scaled_pen::total): at 1 as the font has them.
   void drawFormedTextAt(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
-                        TextScale total) const;
+                        TextScale total, int32_t spacingFP) const;
   int getTextWidthScaled(int fontId, const char* text, EpdFontFamily::Style style, TextScale scale) const;
   // Ink extents of `text` relative to its baseline, from glyph bitmap metrics:
   // aboveBaseline = tallest glyph ink top, belowBaseline = deepest ink below the
@@ -836,11 +836,12 @@ class GfxRenderer {
   void drawText(int fontId, int x, int y, const char* text, bool black = true,
                 EpdFontFamily::Style style = EpdFontFamily::REGULAR) const;
   /// Text drawn exactly as given, its characters in the order they appear on the panel: a page's words and pieces
-  /// (TextBlock::wordDrawText), which the section build formed.
+  /// (TextBlock::wordDrawText), which the section build formed. `spacingFP`: the space between its letters
+  /// (letterSpacingFP), as it was measured with.
   void drawFormedText(int fontId, int x, int y, const char* text, bool black = true,
-                      EpdFontFamily::Style style = EpdFontFamily::REGULAR) const;
+                      EpdFontFamily::Style style = EpdFontFamily::REGULAR, int32_t spacingFP = 0) const;
   void drawFormedTextScaled(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
-                            TextScale scale) const;
+                            TextScale scale, int32_t spacingFP = 0) const;
   int getSpaceWidth(int fontId, EpdFontFamily::Style style = EpdFontFamily::REGULAR) const;
   /// Returns the total inter-word advance: fp4::toPixel(spaceAdvance + kern(leftCp,' ') + kern(' ',rightCp)).
   /// Using a single snap avoids the +/-1 px rounding error that arises when space advance and kern are
@@ -854,7 +855,11 @@ class GfxRenderer {
   int snapSpaceAdvance(int fontId, int32_t totalFP) const;
   /// Returns the kerning adjustment between two adjacent codepoints.
   int getKerning(int fontId, uint32_t leftCp, uint32_t rightCp, EpdFontFamily::Style style) const;
-  int getTextAdvanceX(int fontId, const char* text, EpdFontFamily::Style style) const;
+  int getTextAdvanceX(int fontId, const char* text, EpdFontFamily::Style style, int32_t spacingFP = 0) const;
+  /// Character Spacing in `fontId`, for the measures and draws that take a `spacingFP`: `hundredths` of an em, which is
+  /// the font's ascender as for every length a book gives in ems (12.4 fixed point, in the font's own size: a font made
+  /// from another size scales it with its glyphs).
+  int32_t letterSpacingFP(int fontId, int hundredths) const;
   /// Where codepoint `cp`'s ink sits in its advance, in pixels at the size `fontId` draws (its base scale applied,
   /// as getTextAdvanceX does). It is the glyph drawn for `cp`, so a fallback's when the font has none; false when
   /// there is no glyph at all. Layout places narrowed CJK punctuation by the horizontal half (CjkPunctuation.h), and

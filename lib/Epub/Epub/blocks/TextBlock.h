@@ -110,6 +110,8 @@ struct RenderStyle {
   TextScale fontSizeMultiplier;
   int32_t headingFontId = 0;  // 0 = body font scaled by fontSizeMultiplier
   CssTextAlign alignment = CssTextAlign::Justify;
+  // The Character Spacing the line was laid out with, in hundredths of an em (TextSpacing::letterHundredths).
+  int8_t letterSpacing = 0;
 };
 
 // Soft hyphen byte pattern used throughout EPUBs (UTF-8 for U+00AD). Layout measures widths
@@ -390,6 +392,8 @@ class TextBlock final : public Block {
   bool stretchAbove() const { return stretchAbove_; }
 
   const RenderStyle& getRenderStyle() const { return renderStyle; }
+  // The space between the line's letters, which its words were measured with (RenderStyle::letterSpacing).
+  void setLetterSpacing(const int8_t hundredths) { renderStyle.letterSpacing = hundredths; }
   bool isEmpty() override { return numWords == 0; }
   bool valid() const { return isValid; }
   // An invalid block that more memory would have made.
@@ -481,6 +485,10 @@ class TextBlock final : public Block {
   // How far below the band the line's baseline sits: the ascender of its tallest word size, which render() draws every
   // word's baseline at. From what a layout knows before the line exists, as annotationBandFor is.
   static int lineAscenderFor(const GfxRenderer& renderer, int effFontId, TextScale blockScale, uint8_t maxSizePct);
+  // The width of a word of a horizontal line at `scale`, drawn with this space between its letters
+  // (RenderStyle::letterSpacing): what the pen walks where there is some, the text's width where there is none.
+  static int horizontalWidth(const GfxRenderer& renderer, int font, const char* text, EpdFontFamily::Style style,
+                             TextScale scale, int8_t letterSpacing);
   // How far down from the line's top its text reaches: its tallest word's full line height, under the band. More than
   // the line's advance under a tight spacing.
   int textHeight(const GfxRenderer& renderer, int fontId) const;
@@ -507,6 +515,7 @@ class TextBlock final : public Block {
     int fontId = 0;
     EpdFontFamily::Style style = EpdFontFamily::REGULAR;
     TextScale scale;
+    int8_t letterSpacing = 0;  // hundredths of an em (GfxRenderer::letterSpacingFP)
   };
   WordBox wordBox(const GfxRenderer& renderer, uint16_t i, int fontId, int x, int y) const;
 

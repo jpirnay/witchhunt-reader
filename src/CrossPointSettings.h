@@ -313,6 +313,9 @@ class CrossPointSettings {
     PARAGRAPH_INDENT_FROM_BOOK = 5,
     PARAGRAPH_INDENT_COUNT
   };
+  // Stored by number, a step of Epub/TextSpacing.h each: the font's own word space, and nothing between letters.
+  static constexpr uint8_t WORD_SPACING_DEFAULT = 4;
+  static constexpr uint8_t CHARACTER_SPACING_DEFAULT = 5;
   // Stored by number, in VerticalText's order (Epub/FlowContext.h).
   enum VERTICAL_TEXT { VERTICAL_TEXT_AUTOMATIC = 0, VERTICAL_TEXT_ON = 1, VERTICAL_TEXT_OFF = 2, VERTICAL_TEXT_COUNT };
   // Whether a vertical book's page-turn buttons follow its page progression or keep their usual sides.
@@ -519,6 +522,9 @@ class CrossPointSettings {
   // A body paragraph's first-line indent: Book's Style (the book's, one em where it sets none and extra paragraph
   // spacing is off), or a size the reader chose. See ParagraphIndent.h.
   uint8_t paragraphIndent = PARAGRAPH_INDENT_FROM_BOOK;
+  // The gaps between words and the space between letters, each a step of TextSpacing.h.
+  uint8_t wordSpacing = WORD_SPACING_DEFAULT;
+  uint8_t characterSpacing = CHARACTER_SPACING_DEFAULT;
   // The interval Auto Turn last ran at, in seconds: where its picker opens. The reader starts it from the menu.
   uint8_t autoTurnSeconds = 30;
 #if defined(FREEINK_DEVICE_MURPHY) && FREEINK_DEVICE_MURPHY && !FREEINK_MURPHY_GRAY

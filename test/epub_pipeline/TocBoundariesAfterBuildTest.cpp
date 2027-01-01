@@ -58,8 +58,8 @@ std::string freshCacheDir() {
 
 // A section file, and the places its header gives. They are where Section.cpp's namespace header has them.
 struct SectionBytes {
-  static constexpr size_t kIds = 52;         // header::kAnchorMap
-  static constexpr size_t kParagraphs = 60;  // header::kParagraphLut
+  static constexpr size_t kIds = 56;         // header::kAnchorMap
+  static constexpr size_t kParagraphs = 64;  // header::kParagraphLut
   std::string name;
   std::string bytes;
 

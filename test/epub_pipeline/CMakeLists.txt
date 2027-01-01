@@ -225,6 +225,7 @@ add_executable(EpubPipelineTest
   WhiteSpaceLayoutTest.cpp
   CodeStyleLayoutTest.cpp
   TextTransformLayoutTest.cpp
+  TextSpacingLayoutTest.cpp
   WideWordLayoutTest.cpp
   InitialLetterLayoutTest.cpp
   LayoutGapsInteractionTest.cpp

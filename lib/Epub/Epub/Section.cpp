@@ -47,7 +47,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 173;  // v173: a chapter does not end at an error in its markup, nor do a
+constexpr uint8_t SECTION_FILE_VERSION = 174;  // v174: the reader's Word Spacing and Character Spacing;
+                                               // v173: a chapter does not end at an error in its markup, nor do a
                                                // table's columns and the text a page's place is counted in;
                                                // v172: the Bismillah sign is laid out as its words where the font's
                                                // own does not fit (ParsedText::writeOutBismillah);
@@ -385,7 +386,9 @@ struct LayoutKey {
   uint32_t backupFonts;          // the backup fonts' IDs, hashed; 0: none
   uint16_t viewportWidth;
   uint16_t viewportHeight;
-  uint16_t lineHeightEmPx;  // 0 without bookLineHeightFloor
+  uint16_t lineHeightEmPx;     // 0 without bookLineHeightFloor
+  uint16_t wordSpacingPct;     // of the font's own space
+  int16_t letterSpacingCents;  // hundredths of an em
   uint8_t paragraphAlignment;
   uint8_t paragraphIndent;
   uint8_t bodySizePct;  // 100 where the book's sizes are not taken relative to it
@@ -407,6 +410,8 @@ struct LayoutKey {
     key.lineCompression = p.lineCompression.raw();
     key.bookLineHeightFloor = p.bookLineHeightFloor.raw();
     key.lineHeightEmPx = key.bookLineHeightFloor != 0 ? p.lineHeightEmPx : uint16_t{0};
+    key.wordSpacingPct = p.textSpacing.wordPercent;
+    key.letterSpacingCents = p.textSpacing.letterHundredths;
     key.hyphenationKey = p.hyphenationLayoutKey;
     key.viewportWidth = p.viewportWidth;
     key.viewportHeight = p.viewportHeight;
@@ -2218,6 +2223,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   st.visitor->setPageFill(p.pageFill);
   st.visitor->setCodeStyle(p.codeStyle);
   st.visitor->setParagraphIndent(p.paragraphIndent);
+  st.visitor->setTextSpacing(p.textSpacing);
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);
   if (p.embeddedStyle && p.fontFamilies) st.visitor->setFontFamilies(*p.fontFamilies);
   if (p.backupFonts && p.backupFonts->count != 0) st.visitor->setBackupFonts(*p.backupFonts);

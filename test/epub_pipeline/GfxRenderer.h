@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "Epub/CjkPunctuation.h"
+#include "StubLetterSpacing.h"
 
 class ShapingFace;
 
@@ -169,7 +170,10 @@ class GfxRenderer {
   }
   // Test seam: called on every measurement, so a test can look at state the layout holds mid-build. Null: nothing.
   inline static void (*onTextAdvance)() = nullptr;
-  int getTextAdvanceX(int /*fontId*/, const char* text, EpdFontFamily::Style style) const {
+  int32_t letterSpacingFP(int /*fontId*/, const int hundredths) const {
+    return stub_letter_spacing::fp(fontAscender, hundredths);
+  }
+  int getTextAdvanceX(int /*fontId*/, const char* text, EpdFontFamily::Style style, const int32_t spacingFP = 0) const {
     if (onTextAdvance != nullptr) onTextAdvance();
     int w = 0;
     for (const uint8_t* p = reinterpret_cast<const uint8_t*>(text); *p;) {
@@ -179,7 +183,7 @@ class GfxRenderer {
       noteMeasured(cp);
       w += advance(cp, style);
     }
-    return w;
+    return w + stub_letter_spacing::width(text, spacingFP);
   }
   // The stub font has every glyph, CJK included, but those a test takes from it (null: none).
   inline static bool (*lacks)(int fontId, uint32_t cp) = nullptr;
@@ -271,15 +275,17 @@ class GfxRenderer {
     int x;
     int y;
     TextScale scale;
+    int32_t spacingFP = 0;
   };
   mutable std::vector<TextDraw>* textDraws = nullptr;
   // The page's words come formed (drawFormedText); this stub records both entry points alike.
-  void drawFormedText(int, int x, int y, const char* text, bool = true,
-                      EpdFontFamily::Style = EpdFontFamily::REGULAR) const {
-    if (textDraws) textDraws->push_back({text, live_, x, y, TextScale()});
+  void drawFormedText(int, int x, int y, const char* text, bool = true, EpdFontFamily::Style = EpdFontFamily::REGULAR,
+                      const int32_t spacingFP = 0) const {
+    if (textDraws) textDraws->push_back({text, live_, x, y, TextScale(), spacingFP});
   }
-  void drawFormedTextScaled(int, int x, int y, const char* text, bool, EpdFontFamily::Style, TextScale scale) const {
-    if (textDraws) textDraws->push_back({text, live_, x, y, scale});
+  void drawFormedTextScaled(int, int x, int y, const char* text, bool, EpdFontFamily::Style, TextScale scale,
+                            const int32_t spacingFP = 0) const {
+    if (textDraws) textDraws->push_back({text, live_, x, y, scale, spacingFP});
   }
   void drawText(int f, int x, int y, const char* text, bool black = true,
                 EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {
