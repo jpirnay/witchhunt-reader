@@ -109,7 +109,7 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
   auto& settingsItems = tabMenuItems[static_cast<size_t>(MenuTab::Settings)];
   auto& toolsItems = tabMenuItems[static_cast<size_t>(MenuTab::Tools)];
   navigationItems.reserve(8);
-  settingsItems.reserve(18);
+  settingsItems.reserve(19);
   toolsItems.reserve(8);
 
   visibleTabs[visibleTabCount++] = MenuTab::Navigation;
@@ -283,6 +283,20 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
           },
           [](void* ctx, uint16_t v) { static_cast<EpubReaderMenuActivity*>(ctx)->pendingTextDarkness = v; })
           .withSelectorActivity());
+
+  // Font weight: default, normal, then the heavier steps
+  settingsItems.push_back(SettingInfo::DynamicEnumCtx(
+                              StrId::STR_FONT_WEIGHT, {StrId::STR_DEFAULT_VALUE, StrId::STR_NORMAL}, self,
+                              [](const void* ctx) -> uint16_t {
+                                const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
+                                return static_cast<uint16_t>(s->pending.own.fontWeightOverride + 1);
+                              },
+                              [](void* ctx, uint16_t v) {
+                                static_cast<EpubReaderMenuActivity*>(ctx)->pending.own.fontWeightOverride =
+                                    static_cast<int8_t>(v - 1);
+                              })
+                              .withLiteralOptions(heavierFontWeightLabel, kHeavierFontWeights)
+                              .withSelectorActivity());
 
   // Bionic: off / on as the page reads, unlike the default / on / off rows below (see OnOffOverride)
   settingsItems.push_back(SettingInfo::DynamicEnumCtx(

@@ -338,6 +338,12 @@ inline void buildSettings(const RowSink& emit) {
            "textDarkness", StrId::STR_CAT_READER)
            .withSubmenu(StrId::STR_MENU_READER_FONT)
            .withSelectorActivity());
+  // Offered whatever the family above is: a book's own fonts take it too, and a book can have a family of its own.
+  emit(SettingInfo::Enum(StrId::STR_FONT_WEIGHT, &CrossPointSettings::fontWeight, {StrId::STR_NORMAL}, "fontWeight",
+                         StrId::STR_CAT_READER)
+           .withLiteralOptions(heavierFontWeightLabel, kHeavierFontWeights)
+           .withSubmenu(StrId::STR_MENU_READER_FONT)
+           .withSelectorActivity());
   // The rest of the font section, still under its heading: no subcategory of its own. On the device Font Manager
   // goes in above it (SettingsActivity::onEnter, at the first row past the font submenu).
   //

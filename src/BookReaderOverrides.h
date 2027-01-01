@@ -34,6 +34,7 @@ struct BookReaderOverrides {
     TextDarkness,
     // The reading profile picked for the book. A choice, not a value the book is read with: no setting is behind it.
     Profile,
+    FontWeight,
     Count
   };
   static constexpr uint8_t kFieldCount = static_cast<uint8_t>(Field::Count);
@@ -90,6 +91,8 @@ struct BookReaderOverrides {
   int8_t textDarknessOverride = -1;
   // -1 nothing picked, 0 "None" picked, 1 to kMaxProfileId that profile's id.
   int8_t profileOverride = -1;
+  // CrossPointSettings::FONT_WEIGHT.
+  int8_t fontWeightOverride = -1;
 
   // The value of `field`, -1 while the book follows the setting.
   int8_t get(Field field) const;

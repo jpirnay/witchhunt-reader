@@ -480,10 +480,17 @@ TEST_F(SaveToProfileTest, AProfileNameIsTrimmedAtBothEndsAndSpacesAloneAreEmpty)
 }
 
 // The fields the Layout tab shows, its font's two among them.
-constexpr Field kTabFields[] = {
-    Field::FontSize,    Field::LineSpacing,   Field::MarginHorizontal,      Field::TextDarkness,
-    Field::Hyphenation, Field::EmbeddedStyle, Field::ExtraParagraphSpacing, Field::ParagraphAlignment,
-    Field::FontFamily,  Field::PublisherFonts};
+constexpr Field kTabFields[] = {Field::FontSize,
+                                Field::LineSpacing,
+                                Field::MarginHorizontal,
+                                Field::TextDarkness,
+                                Field::Hyphenation,
+                                Field::EmbeddedStyle,
+                                Field::ExtraParagraphSpacing,
+                                Field::ParagraphAlignment,
+                                Field::FontFamily,
+                                Field::PublisherFonts,
+                                Field::FontWeight};
 
 using ReaderLayout::Control;
 
@@ -561,6 +568,7 @@ class LayoutStoresTest : public ReadingProfileChoiceTest {
     values.paragraphAlignment = static_cast<uint8_t>(settings.value(Field::ParagraphAlignment));
     values.hyphenation = settings.value(Field::Hyphenation) != 0;
     values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
+    values.fontWeight = static_cast<uint8_t>(settings.value(Field::FontWeight));
     values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
     return values;
   }
@@ -721,6 +729,7 @@ TEST_F(LayoutStoresTest, EachControlChangesItsOwnSetting) {
   values.lineSpacing = 6;
   values.marginHorizontal = 25;
   values.textDarkness = CrossPointSettings::DARKNESS_MAXIMUM;
+  values.fontWeight = CrossPointSettings::FONT_WEIGHT_ONE;
   values.extraParagraphSpacing = true;
   values.paragraphAlignment = CrossPointSettings::RIGHT_ALIGN;
   values.hyphenation = true;
@@ -734,6 +743,7 @@ TEST_F(LayoutStoresTest, EachControlChangesItsOwnSetting) {
       {Control::Line, Field::LineSpacing, 6},
       {Control::Margin, Field::MarginHorizontal, 25},
       {Control::Darkness, Field::TextDarkness, CrossPointSettings::DARKNESS_MAXIMUM},
+      {Control::Weight, Field::FontWeight, CrossPointSettings::FONT_WEIGHT_ONE},
       {Control::Paragraph, Field::ExtraParagraphSpacing, 1},
       {Control::Align, Field::ParagraphAlignment, CrossPointSettings::RIGHT_ALIGN},
       {Control::Hyphenation, Field::Hyphenation, 1},

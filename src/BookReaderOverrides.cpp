@@ -84,6 +84,8 @@ int8_t BookReaderOverrides::get(const Field field) const {
       return textDarknessOverride;
     case Field::Profile:
       return profileOverride;
+    case Field::FontWeight:
+      return fontWeightOverride;
     case Field::Count:
       break;
   }
@@ -155,6 +157,9 @@ void BookReaderOverrides::setFromStored(const Field field, const int stored, con
       return;
     case Field::Profile:
       profileOverride = inRange(stored, kMaxProfileId);
+      return;
+    case Field::FontWeight:
+      fontWeightOverride = inRange(stored, CrossPointSettings::FONT_WEIGHT_COUNT - 1);
       return;
     case Field::Count:
       return;

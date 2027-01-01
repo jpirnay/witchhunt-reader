@@ -24,6 +24,8 @@ struct ReaderSizeList {
   static constexpr uint8_t kCapacity = 24;
   uint8_t points[kCapacity] = {};
   uint8_t count = 0;
+  /// Drawn from outlines (a TTF or OTF family), so at any weight too: CrossPointSettings::FONT_WEIGHT.
+  bool outlines = false;
 
   /// What Serif and Noto Sans offer: the reader ladder, CrossPointSettings::FONT_SIZE_RUNGS.
   static ReaderSizeList builtin() {
@@ -45,6 +47,7 @@ struct ReaderSizeList {
         CrossPointSettings::FONT_SIZE_RUNGS[CrossPointSettings::FONT_SIZE_RUNG_COUNT - 1].points;
     static_assert(kLargest - kNativeSmallestPoints + 1 <= kCapacity, "every native size must fit the list");
     ReaderSizeList list;
+    list.outlines = true;
     for (uint8_t pt = kNativeSmallestPoints; pt <= kLargest; ++pt) list.points[list.count++] = pt;
     return list;
   }
@@ -123,3 +126,24 @@ inline std::string fontPointSizeLabel(const uint8_t pt) {
   snprintf(buf, sizeof(buf), "%upt", static_cast<unsigned>(pt));
   return buf;
 }
+
+/// A Font Weight step (CrossPointSettings::FONT_WEIGHT) past Normal as the settings show it, null for Normal, which has
+/// a word. Numbers, the same in every language, and named as KOReader's own weights are.
+inline const char* fontWeightStepLabel(const uint8_t weight) {
+  switch (weight) {
+    case CrossPointSettings::FONT_WEIGHT_HALF:
+      return "+\u00BD";
+    case CrossPointSettings::FONT_WEIGHT_ONE:
+      return "+1";
+    case CrossPointSettings::FONT_WEIGHT_ONE_AND_HALF:
+      return "+1\u00BD";
+    default:
+      return nullptr;
+  }
+}
+
+/// The same by its place after Normal, for a list of options that starts with that.
+inline const char* heavierFontWeightLabel(const uint8_t index) {
+  return fontWeightStepLabel(static_cast<uint8_t>(index + 1));
+}
+inline constexpr uint8_t kHeavierFontWeights = CrossPointSettings::FONT_WEIGHT_COUNT - 1;
