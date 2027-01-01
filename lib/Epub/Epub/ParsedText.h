@@ -63,7 +63,7 @@ class ParsedText {
   // Where the line being laid out sits in its paragraph (linePlace()): set before beforeLine_
   // and processLine run, for the parser's widow/orphan and keep-with-next decisions.
   struct LinePlace {
-    bool paragraphStart = false;  // the paragraph's first line (not a continuation pass)
+    bool paragraphStart = false;  // the paragraph's first line (not where a pass goes on with one)
     // Lines from this one to the paragraph's last; 0 when that is not known yet (the pass
     // stops short of the paragraph's end, see includeLastLine).
     uint16_t linesLeft = 0;
@@ -476,6 +476,9 @@ class ParsedText {
                         TextBlock::WordRange& range, bool withoutControls);
 
   LinePlace linePlace_;
+  // The place of the pass's line `line`. A line the book starts inside the text (breakLine) starts a paragraph and ends
+  // the one before it: on the page each is a block of its own. `toTheEnd`: the pass lays the last line out.
+  LinePlace placeOfLine(size_t line, const std::vector<size_t>& lineBreakIndices, bool toTheEnd) const;
   BackupFont* backupFont_ = nullptr;  // see setBackupFont
   BlockStyle blockStyle;
   // The book's typography (TypographyProfile.h): Latin rules until the parser sets the book's.

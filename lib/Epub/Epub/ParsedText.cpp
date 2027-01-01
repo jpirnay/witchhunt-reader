@@ -1921,10 +1921,7 @@ bool ParsedText::runLayoutPass(
   for (size_t i = 0; i < lineCount; ++i) {
     const bool lineEndedWithHyphenation = i < lineEndsWithHyphenatedWord.size() ? lineEndsWithHyphenatedWord[i] : false;
     // A retried line below keeps this place: it is the same line, laid out again.
-    linePlace_.paragraphStart = !isContinuation_ && i == 0;
-    linePlace_.linesLeft =
-        includeLastLine ? static_cast<uint16_t>(std::min<size_t>(lineCount - i, std::numeric_limits<uint16_t>::max()))
-                        : 0;
+    linePlace_ = placeOfLine(i, lineBreakIndices, includeLastLine);
     const auto result = extractLine(i, pageWidth, wordWidths, wordBoundaries, lineBreakIndices, processLine, renderer,
                                     fontId, lineEndedWithHyphenation, false, firstLineIndent, blockStartY, lineHeight);
     if (lineRefused_) {
@@ -4253,6 +4250,22 @@ bool ParsedText::viewShapedPieces(const GfxRenderer& renderer, const int fontId,
   range.first = 0;
   range.count = state.pieceWords.size();
   return true;
+}
+
+ParsedText::LinePlace ParsedText::placeOfLine(const size_t line, const std::vector<size_t>& lineBreakIndices,
+                                              const bool toTheEnd) const {
+  const auto startsLine = [this](const size_t token) {
+    return token < wordBoundaries.size() && TokenBoundary::startsLine(wordBoundaries[token]);
+  };
+  size_t last = line;
+  while (last + 1 < lineBreakIndices.size() && !startsLine(lineBreakIndices[last])) ++last;
+
+  LinePlace place;
+  place.paragraphStart = line == 0 ? !isContinuation_ || startsLine(0) : startsLine(lineBreakIndices[line - 1]);
+  if (toTheEnd || startsLine(lineBreakIndices[last])) {
+    place.linesLeft = static_cast<uint16_t>(std::min<size_t>(last - line + 1, std::numeric_limits<uint16_t>::max()));
+  }
+  return place;
 }
 
 void ParsedText::stepOpenControls(const size_t first, const size_t end) {

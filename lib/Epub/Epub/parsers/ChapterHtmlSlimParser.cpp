@@ -3026,7 +3026,7 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
     }
     const LineRoom room = lineRoomFor(bs, lineHeight, maxSizePct, band, !images.empty());
     bool breakHere = needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) ||
-                     lineImagesFillPage(images.size()) || previewEndsBefore(currentTextBlock->lastLineVisibleOffset());
+                     lineImagesFillPage(images.size()) || previewEndsBefore(textBeingPlaced()->lastLineVisibleOffset());
 #ifdef PAGE_FAULT_INJECTION
     if (breakHere && skipEarlyFitBreak()) breakHere = false;
 #endif
@@ -3049,7 +3049,7 @@ bool ChapterHtmlSlimParser::keepTogetherBreak(const int lineHeight, const bool n
   // A float (image or drop cap) is placed with its paragraph's first line: those keep the
   // ordinary break.
   if (style.floatZoneCount > 0 || deferredPageImage_ || deferredDropCapLine_) return false;
-  ParsedText::LinePlace place = currentTextBlock->linePlace();
+  ParsedText::LinePlace place = textBeingPlaced()->linePlace();
   int y = currentPageNextY;
   int onPage = place.paragraphStart ? 0 : paragraphLinesOnPage_;
   if (nextLine) {
@@ -3805,12 +3805,8 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
     }
     currentTextBlock->lendLayoutScratch(&layoutScratch_);
   }
-  currentTextBlock->setHyphenationEnabled(blockHyphenates());  // the reused block's, too
-  currentTextBlock->setTypography(typography_);
-  currentTextBlock->setShapingLatch(&shapingDegradedAny_);
-  currentTextBlock->setVertical(vertical_);
-  currentTextBlock->setBackupFont(backupFont_.get());
-  currentTextBlock->setCodeHang(codeStyle_);
+  setUpText(*currentTextBlock);
+  setUpPageText(*currentTextBlock);  // the reused block's, too
   currentTextBlock->setParagraphIndent(paragraphIndent_, typography_.defaultIndentEms);
   splitKeptTokens_ = 0;  // a new block has had no split
   splitTextBytes_ = 0;
@@ -6700,8 +6696,8 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
   // not on the line itself: a TextBlock only keeps the render slice, because by the
   // time a line is resident the spacing has already been baked into its xpos/y here.
   // Every layoutAndExtractLines() call that routes into addLineToPage lays out
-  // currentTextBlock (the table-cell path moves the cell into it via
-  // startNewTextBlock first), so this is the same style the line was built from.
+  // currentTextBlock, or a table cell's text in the style of the block opened for it
+  // (layOutCellText), whose line place is the cell's own (textBeingPlaced).
   static const BlockStyle kNoBlockStyle;
   const BlockStyle& lineStyle = currentTextBlock ? currentTextBlock->getBlockStyle() : kNoBlockStyle;
 
@@ -6811,7 +6807,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
   // The count bounds it: a word the source does not have, a footnote's text or a picture's name, takes up none of it.
   textLaidOutTo_ = std::max(textLaidOutTo_, std::min(lineTextEnd, visibleTextOffset_));
   if (!images.empty()) placeLineImages(images, text, xOffset, currentPageNextY + box.textTop);
-  const bool paragraphStart = currentTextBlock && currentTextBlock->linePlace().paragraphStart;
+  const bool paragraphStart = currentTextBlock && textBeingPlaced()->linePlace().paragraphStart;
   paragraphLinesOnPage_ = static_cast<uint16_t>((paragraphStart ? 0 : paragraphLinesOnPage_) + 1);
 
   // A float placed with this line (a picture or a drop cap beside it) reaches down by its own height.
@@ -8221,6 +8217,18 @@ void ChapterHtmlSlimParser::setBackupFonts(const BackupFontSet& backups) {
   }
 }
 
+void ChapterHtmlSlimParser::setUpText(ParsedText& text) {
+  text.setTypography(typography_);
+  text.setShapingLatch(&shapingDegradedAny_);
+  text.setVertical(vertical_);
+  text.setBackupFont(backupFont_.get());
+}
+
+void ChapterHtmlSlimParser::setUpPageText(ParsedText& text) const {
+  text.setHyphenationEnabled(blockHyphenates());
+  text.setCodeHang(codeStyle_);
+}
+
 std::unique_ptr<ParsedText> ChapterHtmlSlimParser::makeCellText() {
 #ifdef TABLE_CELL_FAULT_INJECTION
   const bool refused = tableCellTextsLeft() == 0;
@@ -8233,10 +8241,7 @@ std::unique_ptr<ParsedText> ChapterHtmlSlimParser::makeCellText() {
     stopForHeap("a table cell's text", sizeof(ParsedText));
     return nullptr;
   }
-  text->setTypography(typography_);
-  text->setShapingLatch(&shapingDegradedAny_);
-  text->setVertical(vertical_);
-  text->setBackupFont(backupFont_.get());
+  setUpText(*text);
   text->lendLayoutScratch(&layoutScratch_);
   text->setFirstWordReserve(ParsedText::kCellFirstWordReserve);
   return text;
@@ -8751,7 +8756,9 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
   // offset", the page unreadable even after a rebuild). Seen on an X3 in Alice's chapter 2,
   // where a cell holding a tall picture fell back to paragraphs. Arena builds only.
   wireParagraphLines(text);
+  setUpPageText(text);
   resolveBackupFont(text);
+  cellBeingPlaced_ = &text;
   const bool laidOut = text.layoutAndExtractLines(
       renderer, fontId, viewportWidth,
       [this, &text](std::unique_ptr<TextBlock> tb, bool lineEndsWithHyphen, bool suppressRetry) {
@@ -8759,6 +8766,7 @@ bool ChapterHtmlSlimParser::layOutCellText(ParsedText& text, const bool includeL
                              text.lastLineNextOffset(), text.lastLineTextEnd(), text.lastLineTokenCount());
       },
       includeLastLine);
+  cellBeingPlaced_ = nullptr;
   if (!laidOut) stopForHeap("a table cell's line", sizeof(TextBlock));
   return laidOut;
 }

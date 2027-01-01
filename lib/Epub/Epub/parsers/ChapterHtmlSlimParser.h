@@ -2303,6 +2303,16 @@ class ChapterHtmlSlimParser final : public Print {
   // wireParagraphLines does the same for any text laid out as a paragraph of the page.
   void wireTextBlock();
   void wireParagraphLines(ParsedText& text);
+  // What the reader's settings and the section give any text, and what they give only text set as paragraphs of the
+  // page: a grid's cell is narrow and is not hyphenated. A setting that text takes is handed over here, in one of the
+  // two, and never where a block or a cell is made: table text went without hyphenation because it was.
+  void setUpText(ParsedText& text);
+  void setUpPageText(ParsedText& text) const;
+  // The table cell's text whose lines are being placed on the page (layOutCellText), else null.
+  const ParsedText* cellBeingPlaced_ = nullptr;
+  // The text whose lines are being placed: it knows where a line sits in its paragraph. Its style is always the
+  // current block's.
+  const ParsedText* textBeingPlaced() const { return cellBeingPlaced_ ? cellBeingPlaced_ : currentTextBlock.get(); }
   // What the line arena must still have free after a line's TextBlock object for the object to go there beside its
   // bytes, and, once an object of the page is there, after the line bytes too (memory-and-parsing 9b,
   // TextBlock::ArenaRoom): the image walk's largest stage (EpubImageManifest::kWalkArenaReserve) whenever the build has
@@ -2312,7 +2322,7 @@ class ChapterHtmlSlimParser final : public Print {
   TextBlock::ArenaRoom* lineRoom();
   void beforeLineHook(uint8_t maxSizePct, bool annotated);
   // Widow/orphan control and keep-with-next (CSS defaults: orphans 2, widows 2), decided before
-  // each line of currentTextBlock is placed: true when the page should end before a line that
+  // each line of textBeingPlaced() is placed: true when the page should end before a line that
   // still fits. A placed line is never moved, so the decision looks ahead instead. `nextLine`
   // asks the same for the line after the one about to be placed.
   bool keepTogetherBreak(int lineHeight, bool nextLine = false) const;

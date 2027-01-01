@@ -27,6 +27,7 @@
 //   9. A vertical section (the viewport is swapped, so the frame is the same 100 px column by
 //      240 px block extent) fills its pages whatever the setting says; a heading still keeps
 //      with its text.
+//  10. The text of a table's cell that is set as paragraphs keeps the same rules.
 //
 // test_keep_together.epub sets shapes 1-5 and its golden pins them in heap mode, the harness
 // default, so those run here in the lent arena only. The rest run in both modes: the book has no
@@ -109,6 +110,12 @@ class KeepTogetherLayout : public testing::Test {
       out += (i ? " " : "") + w;
     }
     return out + "</p>";
+  }
+  // The same text in the cell of a table that is no grid: it holds another table.
+  std::string cell(const int lines, std::string* first = nullptr, std::string* last = nullptr) {
+    std::string text = para(lines, first, last);
+    text = text.substr(3, text.size() - 7);
+    return "<table><tr><td>" + text + "<table><tr><td>" + word() + "</td></tr></table></td></tr></table>";
   }
   std::string fill(const int lines) {
     std::string out;
@@ -240,6 +247,52 @@ TEST_P(KeepTogetherFixture, ParagraphLaidOutInPartsKeepsItsLastLines) {
   EXPECT_EQ(l.linesOn.at(9), 9);
   EXPECT_EQ(l.linesOn.at(10), 2);
   EXPECT_EQ(l.pageOf.at(last), 10);
+}
+
+// The cell's text has its own count of lines. The rule asked the block before it, which was at its last line.
+TEST_P(KeepTogetherFixture, TableTextLeavesNoOrphan) {
+  std::string first;
+  const auto l = layout(fill(9) + cell(4, &first));
+  EXPECT_EQ(l.pageOf.at(first), 1);
+  EXPECT_EQ(l.linesOn.at(0), 9);
+}
+
+TEST_P(KeepTogetherFixture, TableTextLeavesNoWidow) {
+  std::string first, last;
+  const auto l = layout(fill(7) + cell(4, &first, &last));
+  EXPECT_EQ(l.pageOf.at(first), 0);
+  EXPECT_EQ(l.linesOn.at(0), 9);
+  EXPECT_EQ(l.pageOf.at(last), 1);
+}
+
+// A cell has all its paragraphs in one text. Each keeps the rule for itself, and a line after a <br> is as free as it
+// is on the page.
+TEST_P(KeepTogetherFixture, EachParagraphOfACellCountsItsOwnLines) {
+  const auto cellOf = [this](const std::string& content) {
+    return "<table><tr><td>" + content + "<table><tr><td>" + word() + "</td></tr></table></td></tr></table>";
+  };
+  // A cell's paragraph has a first-line indent: this word has room beside it, and still no other word has beside both.
+  const std::string first = "aaaaf";
+  auto l = layout(fill(6) + cellOf(para(3) + "<p>" + first + " " + word() + " " + word() + " " + word() + "</p>"));
+  EXPECT_EQ(l.linesOn.at(0), 9);
+  EXPECT_EQ(l.pageOf.at(first), 1);
+
+  const std::string above = word(), below = word();
+  l = layout(fill(9) + cellOf("<p>" + above + "<br/>" + below + "</p>"));
+  EXPECT_EQ(l.linesOn.at(0), 10);
+  EXPECT_EQ(l.pageOf.at(above), 0);
+  EXPECT_EQ(l.pageOf.at(below), 1);
+  l = layout(fill(9) + "<p>" + above + "<br/>" + below + "</p>");
+  EXPECT_EQ(l.pageOf.at(above), 0) << "the page's own text does the same";
+  EXPECT_EQ(l.pageOf.at(below), 1);
+}
+
+TEST_P(KeepTogetherFixture, TableTextFillsThePageWithTheControlOff) {
+  widowOrphanControl = false;
+  std::string first, last;
+  const auto l = layout(fill(7) + cell(4, &first, &last));
+  EXPECT_EQ(l.linesOn.at(0), 10);
+  EXPECT_EQ(l.pageOf.at(last), 1);
 }
 
 TEST_P(KeepTogetherFixture, ControlOffFillsThePage) {
