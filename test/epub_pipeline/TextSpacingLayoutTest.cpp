@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <numeric>
 #include <sstream>
@@ -145,6 +146,37 @@ TEST_F(TextSpacingLayout, LettersMoveAndTheGapTakesBothItsSides) {
     EXPECT_EQ((std::max(96 + sides, 48) + 8) >> 4, lines[0].words[1].x - lines[0].words[0].end())
         << letterSpacingLabel(step);
   }
+}
+
+// Arabic and Hindi letters take no spacing, the Latin stop and comma in such a text do: the gap behind one is as wide
+// as the others. Between two Latin words in there it has the spacing of both.
+TEST_F(TextSpacingLayout, AStopLeavesTheGapsOfAnUnspacedScriptAlike) {
+  // يولد. وقد جميع, في / है, और हम. वे
+  const std::string arabic =
+      "\xD9\x8A\xD9\x88\xD9\x84\xD8\xAF. \xD9\x88\xD9\x82\xD8\xAF \xD8\xAC\xD9\x85\xD9\x8A\xD8\xB9, "
+      "\xD9\x81\xD9\x8A";
+  const std::string hindi =
+      "\xE0\xA4\xB9\xE0\xA5\x88, \xE0\xA4\x94\xE0\xA4\xB0 \xE0\xA4\xB9\xE0\xA4\xAE. \xE0\xA4\xB5\xE0\xA5\x87";
+  // The gaps of the one line, left to right; a stop in a token of its own stands right at its word.
+  const auto gapsOf = [this](const std::string& body, const uint8_t step) {
+    std::vector<Line> lines = linesOf(book("<p>" + body + "</p>"), with(kWord, step));
+    std::vector<int> gaps;
+    if (lines.size() != 1) return gaps;
+    auto& words = lines[0].words;
+    std::sort(words.begin(), words.end(), [](const auto& a, const auto& b) { return a.x < b.x; });
+    for (size_t w = 1; w < words.size(); ++w) {
+      if (const int gap = words[w].x - words[w - 1].end(); gap != 0) gaps.push_back(gap);
+    }
+    return gaps;
+  };
+  for (const uint8_t step : {uint8_t{0}, kLetter, static_cast<uint8_t>(kLetterSpacingSteps - 1)}) {
+    EXPECT_EQ((std::vector<int>{6, 6, 6}), gapsOf(arabic, step)) << "Arabic, " << letterSpacingLabel(step);
+    EXPECT_EQ((std::vector<int>{6, 6, 6}), gapsOf(hindi, step)) << "Hindi, " << letterSpacingLabel(step);
+  }
+  const std::vector<int> mixed = gapsOf(hindi + " one two", kLetterSpacingSteps - 1);
+  ASSERT_EQ(5u, mixed.size());
+  EXPECT_EQ(6, mixed[3]) << "between Hindi and Latin";
+  EXPECT_LT(6, mixed[4]) << "between two Latin words";
 }
 
 // What a line is broken for is what it is drawn with: no word ends past the measure, and none stands on the one before

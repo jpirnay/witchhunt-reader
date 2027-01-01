@@ -661,7 +661,7 @@ std::string ChapterHtmlSlimParser::abbreviateInlineFootnote(const char* text) co
   const int spaceAdvance = textSpacing_.isDefault()
                                ? renderer.getSpaceWidth(fontId)
                                : spacedGap(renderer, fontId, TextScale(), textSpacing_,
-                                           renderer.spaceGlyphAdvanceFP(fontId, EpdFontFamily::REGULAR), 2);
+                                           renderer.spaceGlyphAdvanceFP(fontId, EpdFontFamily::REGULAR), true);
   int usedAdvance = 0;
   std::string result;
   const char* cursor = text;

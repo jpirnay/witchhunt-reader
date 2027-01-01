@@ -446,9 +446,9 @@ int TableColumnReader::seamAfter(const uint32_t left, const char* text) const {
 
 int TableColumnReader::gapBetween(const uint32_t left, const uint32_t right) const {
   if (spacing_.isDefault()) return renderer_.getSpaceWidth(fontId_);
-  const int sides = (letter_spacing::takes(left) ? 1 : 0) + (letter_spacing::takes(right) ? 1 : 0);
   return spacedGap(renderer_, fontId_, TextScale(), spacing_,
-                   renderer_.spaceGlyphAdvanceFP(fontId_, EpdFontFamily::REGULAR), sides);
+                   renderer_.spaceGlyphAdvanceFP(fontId_, EpdFontFamily::REGULAR),
+                   letter_spacing::takes(left) && letter_spacing::takes(right));
 }
 
 void TableColumnReader::measurePiece() {

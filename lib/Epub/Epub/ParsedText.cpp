@@ -1085,24 +1085,21 @@ int ParsedText::wordGapBefore(const GfxRenderer& renderer, const int fontId, con
                                                    renderer.kerningFP(font, ' ', right, wordStyles[source]);
   const TextSpacing spacing = gapSpacing();
   if (spacing.isDefault()) return wordScale(source).apply(renderer.snapSpaceAdvance(font, spaceFP));
-  int sides = 0;
-  if (spacing.letterHundredths != 0) {
-    sides = (edgeTakesSpacing(j - 1, lastCharacter(j - 1)) ? 1 : 0) + (edgeTakesSpacing(j, firstCharacter(j)) ? 1 : 0);
-  }
-  return spacedGap(renderer, font, wordScale(source), spacing, spaceFP, sides);
+  const bool lettersSpaced = spacing.letterHundredths != 0 && edgeTakesSpacing(j - 1, lastCharacter(j - 1)) &&
+                             edgeTakesSpacing(j, firstCharacter(j));
+  return spacedGap(renderer, font, wordScale(source), spacing, spaceFP, lettersSpaced);
 }
 
 uint16_t ParsedText::noBreakSpaceWidth(const GfxRenderer& renderer, const int fontId, const size_t i) const {
   const int font = wordFontId(i, fontId);
   const TextSpacing spacing = gapSpacing();
   if (spacing.isDefault()) return measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i));
-  int sides = 0;
-  if (i > 0 && wordBoundaries[i].continues && edgeTakesSpacing(i - 1, lastCharacter(i - 1))) ++sides;
-  if (i + 1 < words.size() && wordBoundaries[i + 1].continues && edgeTakesSpacing(i + 1, firstCharacter(i + 1))) {
-    ++sides;
-  }
-  return static_cast<uint16_t>(
-      spacedGap(renderer, font, wordScale(i), spacing, renderer.spaceGlyphAdvanceFP(font, wordStyles[i]), sides));
+  const bool lettersSpaced = spacing.letterHundredths != 0 && i > 0 && i + 1 < words.size() &&
+                             wordBoundaries[i].continues && wordBoundaries[i + 1].continues &&
+                             edgeTakesSpacing(i - 1, lastCharacter(i - 1)) &&
+                             edgeTakesSpacing(i + 1, firstCharacter(i + 1));
+  return static_cast<uint16_t>(spacedGap(renderer, font, wordScale(i), spacing,
+                                         renderer.spaceGlyphAdvanceFP(font, wordStyles[i]), lettersSpaced));
 }
 
 int32_t ParsedText::seamSpacingFP(const GfxRenderer& renderer, const int font, const size_t left, const size_t right,
