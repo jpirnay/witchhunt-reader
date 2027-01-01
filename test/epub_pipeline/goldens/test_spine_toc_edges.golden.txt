@@ -207,14 +207,14 @@ SPINE 2 href=OEBPS/frontmatter.xhtml pages=3 truncated=0 cssFallback=0
    W x=185 s=1 z=100 t=Foreword
   LINE y=64 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=27 s=0 z=100 t=The
-   W x=70 s=0 z=100 t=document
-   W x=164 s=0 z=100 t=you
-   W x=211 s=0 z=100 t=hold
-   W x=268 s=0 z=100 t=in
-   W x=301 s=0 z=100 t=your
-   W x=356 s=0 z=100 t=hands
-   W x=414 s=0 z=100 t=—
-   W x=437 s=0 z=100 t=or
+   W x=69 s=0 z=100 t=document
+   W x=162 s=0 z=100 t=you
+   W x=208 s=0 z=100 t=hold
+   W x=264 s=0 z=100 t=in
+   W x=296 s=0 z=100 t=your
+   W x=350 s=0 z=100 t=hands
+   W x=417 s=0 z=100 t=—
+   W x=439 s=0 z=100 t=or
   LINE y=88 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=rather,
    W x=77 s=0 z=100 t=the
@@ -226,13 +226,13 @@ SPINE 2 href=OEBPS/frontmatter.xhtml pages=3 truncated=0 cssFallback=0
    W x=362 s=0 z=100 t=attempting
   LINE y=112 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=to
-   W x=39 s=0 z=100 t=reassemble
-   W x=146 s=0 z=100 t=from
-   W x=203 s=0 z=100 t=its
-   W x=245 s=0 z=100 t=constituent
-   W x=368 s=0 z=100 t=parts
-   W x=419 s=0 z=100 t=—
-   W x=443 s=0 z=100 t=is
+   W x=37 s=0 z=100 t=reassemble
+   W x=142 s=0 z=100 t=from
+   W x=197 s=0 z=100 t=its
+   W x=237 s=0 z=100 t=constituent
+   W x=358 s=0 z=100 t=parts
+   W x=418 s=0 z=100 t=—
+   W x=440 s=0 z=100 t=is
   LINE y=136 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=0 s=0 z=100 t=deliberately,
    W x=117 s=0 z=100 t=almost
@@ -437,12 +437,12 @@ SPINE 3 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=405 s=0 z=100 t=during
   LINE y=367 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=an
-   W x=33 s=0 z=100 t=unexpected
-   W x=130 s=0 z=100 t=jibe
-   W x=164 s=0 z=100 t=—
+   W x=32 s=0 z=100 t=unexpected
+   W x=128 s=0 z=100 t=jibe
+   W x=165 s=0 z=100 t=—
    W x=181 s=0 z=100 t=not
-   W x=224 s=0 z=100 t=Anchora’s
-   W x=325 s=0 z=100 t=grandmother’s
+   W x=223 s=0 z=100 t=Anchora’s
+   W x=323 s=0 z=100 t=grandmother’s
   LINE y=391 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=boom,
    W x=56 s=0 z=100 t=but
@@ -1121,14 +1121,14 @@ SPINE 3 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=423 s=0 z=100 t=the
   LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=boat
-   W x=52 s=0 z=100 t=come
-   W x=102 s=0 z=100 t=alive
-   W x=162 s=0 z=100 t=beneath
-   W x=243 s=0 z=100 t=her
-   W x=284 s=0 z=100 t=feet
+   W x=51 s=0 z=100 t=come
+   W x=100 s=0 z=100 t=alive
+   W x=159 s=0 z=100 t=beneath
+   W x=239 s=0 z=100 t=her
+   W x=279 s=0 z=100 t=feet
    W x=328 s=0 z=100 t=—
-   W x=347 s=0 z=100 t=that
-   W x=403 s=0 z=100 t=small,
+   W x=346 s=0 z=100 t=that
+   W x=401 s=0 z=100 t=small,
   LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=particular
    W x=95 s=0 z=100 t=pleasure
@@ -1217,14 +1217,14 @@ SPINE 3 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=grey
   LINE y=296 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=of
-   W x=30 s=0 z=100 t=an
-   W x=61 s=0 z=100 t=overcast
-   W x=148 s=0 z=100 t=day
-   W x=182 s=0 z=100 t=—
-   W x=197 s=0 z=100 t=not
-   W x=238 s=0 z=100 t=dramatic,
-   W x=327 s=0 z=100 t=not
-   W x=368 s=0 z=100 t=beautiful,
+   W x=29 s=0 z=100 t=an
+   W x=59 s=0 z=100 t=overcast
+   W x=145 s=0 z=100 t=day
+   W x=180 s=0 z=100 t=—
+   W x=194 s=0 z=100 t=not
+   W x=234 s=0 z=100 t=dramatic,
+   W x=322 s=0 z=100 t=not
+   W x=362 s=0 z=100 t=beautiful,
   LINE y=320 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=but
    W x=34 s=0 z=100 t=excellent
@@ -1428,22 +1428,22 @@ SPINE 3 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=347 s=2 z=100 t=Pagination.
   LINE y=172 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=This
-   W x=46 s=0 z=100 t=was
-   W x=86 s=0 z=100 t=perhaps
-   W x=161 s=0 z=100 t=optimistic
-   W x=249 s=0 z=100 t=—
-   W x=269 s=0 z=100 t=the
-   W x=313 s=0 z=100 t=atlas
+   W x=45 s=0 z=100 t=was
+   W x=84 s=0 z=100 t=perhaps
+   W x=158 s=0 z=100 t=optimistic
+   W x=252 s=0 z=100 t=—
+   W x=271 s=0 z=100 t=the
+   W x=314 s=0 z=100 t=atlas
    W x=378 s=0 z=100 t=currently
   LINE y=196 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=contained
-   W x=98 s=0 z=100 t=no
-   W x=133 s=0 z=100 t=observations
-   W x=261 s=0 z=100 t=at
-   W x=295 s=0 z=100 t=all
-   W x=331 s=0 z=100 t=—
+   W x=97 s=0 z=100 t=no
+   W x=131 s=0 z=100 t=observations
+   W x=258 s=0 z=100 t=at
+   W x=291 s=0 z=100 t=all
+   W x=332 s=0 z=100 t=—
    W x=350 s=0 z=100 t=but
-   W x=389 s=0 z=100 t=Anchora
+   W x=388 s=0 z=100 t=Anchora
   LINE y=220 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=believed
    W x=81 s=0 z=100 t=in
@@ -1481,13 +1481,13 @@ SPINE 3 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=429 s=0 z=100 t=the
   LINE y=320 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=harbour
-   W x=87 s=0 z=100 t=entrance
-   W x=170 s=0 z=100 t=—
-   W x=195 s=0 z=100 t=now
-   W x=242 s=0 z=100 t=two
-   W x=288 s=0 z=100 t=miles
+   W x=85 s=0 z=100 t=entrance
+   W x=178 s=0 z=100 t=—
+   W x=201 s=0 z=100 t=now
+   W x=246 s=0 z=100 t=two
+   W x=290 s=0 z=100 t=miles
    W x=349 s=0 z=100 t=astern
-   W x=426 s=0 z=100 t=and
+   W x=424 s=0 z=100 t=and
   LINE y=344 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=shrinking
    W x=88 s=0 z=100 t=—
@@ -1741,15 +1741,15 @@ SPINE 3 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=390 s=0 z=100 t=light’s
   LINE y=296 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=characteristics
-   W x=143 s=0 z=100 t=in
-   W x=171 s=0 z=100 t=the
-   W x=213 s=0 z=100 t=margin
-   W x=277 s=0 z=100 t=—
+   W x=142 s=0 z=100 t=in
+   W x=169 s=0 z=100 t=the
+   W x=210 s=0 z=100 t=margin
+   W x=278 s=0 z=100 t=—
    W x=295 s=2 z=100 t=Fl(1)
-   W x=350 s=2 z=100 t=4s,
-   W x=387 s=2 z=100 t=12m,
-   W x=429 s=2 z=100 t=8M
-   W x=447 s=0 z=100 t=—
+   W x=349 s=2 z=100 t=4s,
+   W x=385 s=2 z=100 t=12m,
+   W x=426 s=2 z=100 t=8M
+   W x=448 s=0 z=100 t=—
   LINE y=320 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=and
    W x=43 s=0 z=100 t=added
@@ -1889,16 +1889,16 @@ SPINE 3 href=OEBPS/chapter1.xhtml pages=7 truncated=0 cssFallback=0
    W x=366 s=0 z=100 t=provisions
   LINE y=712 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=she
-   W x=40 s=0 z=100 t=had
-   W x=82 s=0 z=100 t=stowed
-   W x=146 s=0 z=100 t=in
-   W x=173 s=0 z=100 t=the
-   W x=214 s=0 z=100 t=ice-
-   W x=245 s=0 z=100 t=box
-   W x=276 s=0 z=100 t=—
-   W x=293 s=0 z=100 t=hard
-   W x=343 s=0 z=100 t=cheese,
-   W x=416 s=0 z=100 t=cured
+   W x=39 s=0 z=100 t=had
+   W x=80 s=0 z=100 t=stowed
+   W x=143 s=0 z=100 t=in
+   W x=169 s=0 z=100 t=the
+   W x=209 s=0 z=100 t=ice-
+   W x=240 s=0 z=100 t=box
+   W x=274 s=0 z=100 t=—
+   W x=290 s=0 z=100 t=hard
+   W x=339 s=0 z=100 t=cheese,
+   W x=411 s=0 z=100 t=cured
   LINE y=736 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=ham,
    W x=54 s=0 z=100 t=and
@@ -2052,11 +2052,11 @@ SPINE 4 href=OEBPS/chapter2_part1.xhtml pages=5 truncated=0 cssFallback=0
    W x=124 s=0 z=100 t=entry
    W x=177 s=0 z=100 t=in
    W x=201 s=0 z=100 t=two
-   W x=235 s=0 z=100 t=—
-   W x=249 s=0 z=100 t=but
-   W x=283 s=0 z=100 t=neglected
-   W x=373 s=0 z=100 t=to
-   W x=402 s=0 z=100 t=update
+   W x=236 s=0 z=100 t=—
+   W x=250 s=0 z=100 t=but
+   W x=284 s=0 z=100 t=neglected
+   W x=374 s=0 z=100 t=to
+   W x=403 s=0 z=100 t=update
   LINE y=219 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=the
    W x=37 s=0 z=100 t=name
@@ -2208,14 +2208,14 @@ SPINE 4 href=OEBPS/chapter2_part1.xhtml pages=5 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=the
   LINE y=611 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=Admiralty
-   W x=90 s=0 z=100 t=edition,
-   W x=171 s=0 z=100 t=this
-   W x=219 s=0 z=100 t=was
-   W x=257 s=0 z=100 t=Port
-   W x=307 s=0 z=100 t=Gemini
-   W x=362 s=0 z=100 t=—
-   W x=380 s=0 z=100 t=a
-   W x=403 s=0 z=100 t=single
+   W x=89 s=0 z=100 t=edition,
+   W x=169 s=0 z=100 t=this
+   W x=216 s=0 z=100 t=was
+   W x=253 s=0 z=100 t=Port
+   W x=302 s=0 z=100 t=Gemini
+   W x=361 s=0 z=100 t=—
+   W x=378 s=0 z=100 t=a
+   W x=400 s=0 z=100 t=single
   LINE y=635 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=harbor
    W x=69 s=0 z=100 t=with
@@ -2555,15 +2555,15 @@ SPINE 4 href=OEBPS/chapter2_part1.xhtml pages=5 truncated=0 cssFallback=0
    W x=428 s=0 z=100 t=up.
   LINE y=76 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=It
-   W x=28 s=0 z=100 t=was
-   W x=64 s=0 z=100 t=larger
-   W x=130 s=0 z=100 t=than
-   W x=184 s=0 z=100 t=Anchora
-   W x=263 s=0 z=100 t=had
-   W x=304 s=0 z=100 t=expected
-   W x=375 s=0 z=100 t=—
-   W x=391 s=0 z=100 t=a
-   W x=412 s=0 z=100 t=broad
+   W x=27 s=0 z=100 t=was
+   W x=62 s=0 z=100 t=larger
+   W x=127 s=0 z=100 t=than
+   W x=180 s=0 z=100 t=Anchora
+   W x=258 s=0 z=100 t=had
+   W x=298 s=0 z=100 t=expected
+   W x=371 s=0 z=100 t=—
+   W x=386 s=0 z=100 t=a
+   W x=406 s=0 z=100 t=broad
   LINE y=100 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=basin
    W x=52 s=0 z=100 t=ringed
@@ -2764,8 +2764,8 @@ SPINE 4 href=OEBPS/chapter2_part1.xhtml pages=5 truncated=0 cssFallback=0
    W x=249 s=0 z=100 t=twelve
    W x=312 s=0 z=100 t=paces
    W x=363 s=0 z=100 t=long
-   W x=412 s=0 z=100 t=—
-   W x=427 s=0 z=100 t=she
+   W x=414 s=0 z=100 t=—
+   W x=429 s=0 z=100 t=she
   LINE y=692 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=measured
    W x=82 s=0 z=100 t=it,
@@ -2958,12 +2958,12 @@ SPINE 4 href=OEBPS/chapter2_part1.xhtml pages=5 truncated=0 cssFallback=0
    W x=99 s=0 z=100 t=thirty
    W x=163 s=0 z=100 t=metres
    W x=228 s=0 z=100 t=wide
-   W x=263 s=0 z=100 t=—
-   W x=280 s=0 z=100 t=a
-   W x=302 s=0 z=100 t=slot
-   W x=352 s=0 z=100 t=in
-   W x=379 s=0 z=100 t=the
-   W x=420 s=0 z=100 t=rock
+   W x=267 s=0 z=100 t=—
+   W x=284 s=0 z=100 t=a
+   W x=306 s=0 z=100 t=slot
+   W x=356 s=0 z=100 t=in
+   W x=383 s=0 z=100 t=the
+   W x=424 s=0 z=100 t=rock
   LINE y=464 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=through
    W x=89 s=0 z=100 t=which
@@ -3027,15 +3027,15 @@ SPINE 4 href=OEBPS/chapter2_part1.xhtml pages=5 truncated=0 cssFallback=0
    W x=376 s=0 z=100 t=notebook
   LINE y=636 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=—
-   W x=17 s=0 z=100 t=one
-   W x=59 s=0 z=100 t=harbor
-   W x=127 s=0 z=100 t=or
-   W x=157 s=0 z=100 t=two?
-   W x=197 s=0 z=100 t=—
-   W x=214 s=0 z=100 t=and
-   W x=255 s=0 z=100 t=sailed
-   W x=318 s=0 z=100 t=the
-   W x=359 s=2 z=100 t=Pagination
+   W x=16 s=0 z=100 t=one
+   W x=57 s=0 z=100 t=harbor
+   W x=124 s=0 z=100 t=or
+   W x=153 s=0 z=100 t=two?
+   W x=196 s=0 z=100 t=—
+   W x=212 s=0 z=100 t=and
+   W x=252 s=0 z=100 t=sailed
+   W x=314 s=0 z=100 t=the
+   W x=354 s=2 z=100 t=Pagination
   LINE y=660 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=through
    W x=87 s=0 z=100 t=the
@@ -3249,12 +3249,12 @@ SPINE 5 href=OEBPS/chapter2_part2.xhtml pages=4 truncated=0 cssFallback=0
    W x=426 s=0 z=100 t=own
   LINE y=420 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=harbourmaster
-   W x=133 s=0 z=100 t=—
-   W x=153 s=0 z=100 t=a
-   W x=178 s=0 z=100 t=different
-   W x=272 s=0 z=100 t=one
-   W x=317 s=0 z=100 t=from
-   W x=370 s=0 z=100 t=the
+   W x=139 s=0 z=100 t=—
+   W x=158 s=0 z=100 t=a
+   W x=182 s=0 z=100 t=different
+   W x=275 s=0 z=100 t=one
+   W x=319 s=0 z=100 t=from
+   W x=371 s=0 z=100 t=the
    W x=414 s=0 z=100 t=East
   LINE y=444 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=Harbor
@@ -3415,16 +3415,16 @@ SPINE 5 href=OEBPS/chapter2_part2.xhtml pages=4 truncated=0 cssFallback=0
    W x=442 s=0 z=100 t=in
   LINE y=152 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=the
-   W x=42 s=0 z=100 t=cut
-   W x=76 s=0 z=100 t=—
-   W x=94 s=0 z=100 t=they
-   W x=144 s=0 z=100 t=say
+   W x=41 s=0 z=100 t=cut
+   W x=79 s=0 z=100 t=—
+   W x=96 s=0 z=100 t=they
+   W x=145 s=0 z=100 t=say
    W x=184 s=0 z=100 t=three
-   W x=243 s=0 z=100 t=metres
-   W x=309 s=0 z=100 t=at
-   W x=342 s=0 z=100 t=low
-   W x=380 s=0 z=100 t=water,
-   W x=444 s=0 z=100 t=we
+   W x=242 s=0 z=100 t=metres
+   W x=307 s=0 z=100 t=at
+   W x=339 s=0 z=100 t=low
+   W x=376 s=0 z=100 t=water,
+   W x=439 s=0 z=100 t=we
   LINE y=176 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=say
    W x=39 s=0 z=100 t=two
@@ -3438,15 +3438,15 @@ SPINE 5 href=OEBPS/chapter2_part2.xhtml pages=4 truncated=0 cssFallback=0
    W x=426 s=0 z=100 t=the
   LINE y=200 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=location
-   W x=92 s=0 z=100 t=of
-   W x=127 s=0 z=100 t=the
-   W x=171 s=0 z=100 t=inner
-   W x=229 s=0 z=100 t=reef
-   W x=271 s=0 z=100 t=—
-   W x=291 s=0 z=100 t=they
+   W x=91 s=0 z=100 t=of
+   W x=125 s=0 z=100 t=the
+   W x=168 s=0 z=100 t=inner
+   W x=225 s=0 z=100 t=reef
+   W x=273 s=0 z=100 t=—
+   W x=292 s=0 z=100 t=they
    W x=343 s=0 z=100 t=put
-   W x=383 s=0 z=100 t=it
-   W x=412 s=0 z=100 t=forty
+   W x=382 s=0 z=100 t=it
+   W x=410 s=0 z=100 t=forty
   LINE y=224 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=metres
    W x=68 s=0 z=100 t=south
@@ -3658,14 +3658,14 @@ SPINE 5 href=OEBPS/chapter2_part2.xhtml pages=4 truncated=0 cssFallback=0
    W x=368 s=0 z=100 t=alongside
   LINE y=124 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
-   W x=42 s=2 z=100 t=Pagination
-   W x=142 s=0 z=100 t=.
-   W x=163 s=0 z=100 t=The
-   W x=201 s=0 z=100 t=pilot
-   W x=250 s=0 z=100 t=—
+   W x=41 s=2 z=100 t=Pagination
+   W x=141 s=0 z=100 t=.
+   W x=161 s=0 z=100 t=The
+   W x=198 s=0 z=100 t=pilot
+   W x=251 s=0 z=100 t=—
    W x=268 s=0 z=100 t=whose
-   W x=327 s=0 z=100 t=name,
-   W x=388 s=0 z=100 t=Anchora
+   W x=326 s=0 z=100 t=name,
+   W x=386 s=0 z=100 t=Anchora
   LINE y=148 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=had
    W x=38 s=0 z=100 t=learned,
@@ -3761,24 +3761,24 @@ SPINE 5 href=OEBPS/chapter2_part2.xhtml pages=4 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=pontoon.”
   LINE y=452 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=27 s=0 z=100 t=Anchora
-   W x=107 s=0 z=100 t=drew
-   W x=148 s=0 z=100 t=both
-   W x=198 s=0 z=100 t=harbors
-   W x=275 s=0 z=100 t=on
-   W x=308 s=0 z=100 t=a
-   W x=330 s=0 z=100 t=single
-   W x=395 s=0 z=100 t=sheet
-   W x=450 s=0 z=100 t=—
+   W x=106 s=0 z=100 t=drew
+   W x=146 s=0 z=100 t=both
+   W x=195 s=0 z=100 t=harbors
+   W x=271 s=0 z=100 t=on
+   W x=303 s=0 z=100 t=a
+   W x=324 s=0 z=100 t=single
+   W x=388 s=0 z=100 t=sheet
+   W x=446 s=0 z=100 t=—
   LINE y=476 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=one
-   W x=42 s=0 z=100 t=chart,
-   W x=109 s=0 z=100 t=two
-   W x=147 s=0 z=100 t=basins,
-   W x=218 s=0 z=100 t=no
-   W x=251 s=0 z=100 t=ambiguity
-   W x=337 s=0 z=100 t=—
-   W x=354 s=0 z=100 t=and
-   W x=395 s=0 z=100 t=labeled
+   W x=41 s=0 z=100 t=chart,
+   W x=107 s=0 z=100 t=two
+   W x=144 s=0 z=100 t=basins,
+   W x=214 s=0 z=100 t=no
+   W x=246 s=0 z=100 t=ambiguity
+   W x=335 s=0 z=100 t=—
+   W x=351 s=0 z=100 t=and
+   W x=391 s=0 z=100 t=labeled
   LINE y=500 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=it
    W x=33 s=0 z=100 t=with
@@ -3994,13 +3994,13 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=414 s=0 z=100 t=Each
   LINE y=195 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=number
-   W x=66 s=0 z=100 t=represented
-   W x=173 s=0 z=100 t=a
-   W x=196 s=0 z=100 t=different
-   W x=288 s=0 z=100 t=world
+   W x=65 s=0 z=100 t=represented
+   W x=171 s=0 z=100 t=a
+   W x=193 s=0 z=100 t=different
+   W x=284 s=0 z=100 t=world
    W x=337 s=0 z=100 t=—
-   W x=355 s=0 z=100 t=a
-   W x=378 s=0 z=100 t=different
+   W x=354 s=0 z=100 t=a
+   W x=376 s=0 z=100 t=different
   LINE y=219 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=temperature,
    W x=116 s=0 z=100 t=a
@@ -4099,15 +4099,15 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=452 s=0 z=100 t=—
   LINE y=467 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=because
-   W x=70 s=0 z=100 t=she
-   W x=107 s=0 z=100 t=was,
-   W x=149 s=0 z=100 t=above
-   W x=207 s=0 z=100 t=all,
-   W x=252 s=0 z=100 t=a
-   W x=271 s=0 z=100 t=cartographer
-   W x=392 s=0 z=100 t=—
-   W x=406 s=0 z=100 t=a
-   W x=425 s=0 z=100 t=sub-
+   W x=69 s=0 z=100 t=she
+   W x=105 s=0 z=100 t=was,
+   W x=146 s=0 z=100 t=above
+   W x=203 s=0 z=100 t=all,
+   W x=247 s=0 z=100 t=a
+   W x=265 s=0 z=100 t=cartographer
+   W x=386 s=0 z=100 t=—
+   W x=399 s=0 z=100 t=a
+   W x=417 s=0 z=100 t=sub-
   LINE y=491 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=heading.
  PAGE 1 elements=29 footnotes=0
@@ -4331,16 +4331,16 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=grey
   LINE y=648 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=day
-   W x=34 s=0 z=100 t=—
+   W x=35 s=0 z=100 t=—
    W x=49 s=0 z=100 t=electric
-   W x=122 s=0 z=100 t=blue,
-   W x=173 s=0 z=100 t=acid
-   W x=214 s=0 z=100 t=yellow,
-   W x=283 s=0 z=100 t=a
-   W x=303 s=0 z=100 t=hot
-   W x=345 s=0 z=100 t=pink
-   W x=384 s=0 z=100 t=that
-   W x=436 s=0 z=100 t=no
+   W x=121 s=0 z=100 t=blue,
+   W x=171 s=0 z=100 t=acid
+   W x=211 s=0 z=100 t=yellow,
+   W x=279 s=0 z=100 t=a
+   W x=298 s=0 z=100 t=hot
+   W x=339 s=0 z=100 t=pink
+   W x=377 s=0 z=100 t=that
+   W x=428 s=0 z=100 t=no
   LINE y=672 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=chart
    W x=55 s=0 z=100 t=convention
@@ -4507,14 +4507,14 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=435 s=0 z=100 t=its
   LINE y=364 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=throat
-   W x=70 s=0 z=100 t=—
-   W x=84 s=0 z=100 t=and
-   W x=122 s=0 z=100 t=she
-   W x=159 s=0 z=100 t=revised
-   W x=227 s=0 z=100 t=her
-   W x=263 s=0 z=100 t=opinion
-   W x=334 s=0 z=100 t=to
-   W x=363 s=0 z=100 t=“beautiful
+   W x=71 s=0 z=100 t=—
+   W x=85 s=0 z=100 t=and
+   W x=123 s=0 z=100 t=she
+   W x=160 s=0 z=100 t=revised
+   W x=228 s=0 z=100 t=her
+   W x=264 s=0 z=100 t=opinion
+   W x=335 s=0 z=100 t=to
+   W x=364 s=0 z=100 t=“beautiful
   LINE y=388 x=0 align=0 mult=1.000 hfid=0 words=2
    W x=0 s=0 z=100 t=but
    W x=33 s=0 z=100 t=inconvenient.”
@@ -4742,14 +4742,14 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=422 s=0 z=100 t=away
   LINE y=88 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=sharply
-   W x=70 s=0 z=100 t=—
-   W x=86 s=0 z=100 t=not
+   W x=72 s=0 z=100 t=—
+   W x=87 s=0 z=100 t=not
    W x=128 s=0 z=100 t=gradually,
-   W x=233 s=0 z=100 t=not
-   W x=275 s=0 z=100 t=gently,
-   W x=350 s=0 z=100 t=but
-   W x=386 s=0 z=100 t=with
-   W x=429 s=0 z=100 t=the
+   W x=232 s=0 z=100 t=not
+   W x=273 s=0 z=100 t=gently,
+   W x=347 s=0 z=100 t=but
+   W x=382 s=0 z=100 t=with
+   W x=424 s=0 z=100 t=the
   LINE y=112 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=decisiveness
    W x=112 s=0 z=100 t=of
@@ -4960,11 +4960,11 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=102 s=0 z=100 t=a
    W x=121 s=0 z=100 t=kedge
    W x=173 s=0 z=100 t=anchor
-   W x=241 s=0 z=100 t=—
-   W x=255 s=0 z=100 t=a
-   W x=274 s=0 z=100 t=small,
-   W x=338 s=0 z=100 t=light
-   W x=393 s=0 z=100 t=anchor
+   W x=242 s=0 z=100 t=—
+   W x=256 s=0 z=100 t=a
+   W x=275 s=0 z=100 t=small,
+   W x=339 s=0 z=100 t=light
+   W x=394 s=0 z=100 t=anchor
   LINE y=676 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=attached
    W x=87 s=0 z=100 t=to
@@ -5135,21 +5135,21 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=103 s=0 z=100 t=reef.
    W x=157 s=0 z=100 t=At
    W x=183 s=0 z=100 t=springs
-   W x=249 s=0 z=100 t=—
-   W x=264 s=0 z=100 t=when
-   W x=310 s=0 z=100 t=the
-   W x=349 s=0 z=100 t=tidal
-   W x=402 s=0 z=100 t=range
+   W x=251 s=0 z=100 t=—
+   W x=266 s=0 z=100 t=when
+   W x=312 s=0 z=100 t=the
+   W x=351 s=0 z=100 t=tidal
+   W x=404 s=0 z=100 t=range
   LINE y=368 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=was
-   W x=39 s=0 z=100 t=at
-   W x=73 s=0 z=100 t=its
-   W x=110 s=0 z=100 t=greatest
-   W x=194 s=0 z=100 t=—
-   W x=213 s=0 z=100 t=she
+   W x=38 s=0 z=100 t=at
+   W x=71 s=0 z=100 t=its
+   W x=107 s=0 z=100 t=greatest
+   W x=196 s=0 z=100 t=—
+   W x=214 s=0 z=100 t=she
    W x=255 s=0 z=100 t=estimated
-   W x=350 s=0 z=100 t=the
-   W x=393 s=0 z=100 t=current
+   W x=349 s=0 z=100 t=the
+   W x=391 s=0 z=100 t=current
   LINE y=392 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=would
    W x=52 s=0 z=100 t=exceed
@@ -5401,15 +5401,15 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=434 s=0 z=100 t=to
   LINE y=88 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=black.
-   W x=62 s=0 z=100 t=It
-   W x=91 s=0 z=100 t=was
-   W x=128 s=0 z=100 t=a
-   W x=150 s=0 z=100 t=gradual
-   W x=231 s=0 z=100 t=transition
-   W x=332 s=0 z=100 t=—
-   W x=349 s=0 z=100 t=not
-   W x=392 s=0 z=100 t=a
-   W x=414 s=0 z=100 t=line,
+   W x=61 s=0 z=100 t=It
+   W x=89 s=0 z=100 t=was
+   W x=125 s=0 z=100 t=a
+   W x=146 s=0 z=100 t=gradual
+   W x=226 s=0 z=100 t=transition
+   W x=330 s=0 z=100 t=—
+   W x=346 s=0 z=100 t=not
+   W x=388 s=0 z=100 t=a
+   W x=409 s=0 z=100 t=line,
   LINE y=112 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=not
    W x=44 s=0 z=100 t=a
@@ -5487,14 +5487,14 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=435 s=0 z=100 t=an
   LINE y=308 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=extension
-   W x=90 s=0 z=100 t=—
-   W x=108 s=0 z=100 t=fifty
-   W x=163 s=0 z=100 t=fathoms
-   W x=249 s=0 z=100 t=of
+   W x=94 s=0 z=100 t=—
+   W x=111 s=0 z=100 t=fifty
+   W x=165 s=0 z=100 t=fathoms
+   W x=250 s=0 z=100 t=of
    W x=282 s=0 z=100 t=spare
-   W x=337 s=0 z=100 t=line
-   W x=383 s=0 z=100 t=she
-   W x=424 s=0 z=100 t=kept
+   W x=336 s=0 z=100 t=line
+   W x=381 s=0 z=100 t=she
+   W x=421 s=0 z=100 t=kept
   LINE y=332 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=coiled
    W x=61 s=0 z=100 t=in
@@ -5550,15 +5550,15 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=393 s=0 z=100 t=hundred
   LINE y=480 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=fathoms
-   W x=81 s=0 z=100 t=—
-   W x=98 s=0 z=100 t=nearly
-   W x=165 s=0 z=100 t=half
+   W x=84 s=0 z=100 t=—
+   W x=100 s=0 z=100 t=nearly
+   W x=166 s=0 z=100 t=half
    W x=218 s=0 z=100 t=a
-   W x=240 s=0 z=100 t=mile
-   W x=284 s=0 z=100 t=of
-   W x=316 s=0 z=100 t=line,
-   W x=369 s=0 z=100 t=its
-   W x=404 s=0 z=100 t=weight
+   W x=239 s=0 z=100 t=mile
+   W x=282 s=0 z=100 t=of
+   W x=313 s=0 z=100 t=line,
+   W x=365 s=0 z=100 t=its
+   W x=399 s=0 z=100 t=weight
   LINE y=504 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=now
    W x=44 s=0 z=100 t=enough
@@ -5571,14 +5571,14 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=the
   LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=hauling
-   W x=78 s=0 z=100 t=—
-   W x=94 s=0 z=100 t=she
-   W x=133 s=0 z=100 t=felt
-   W x=180 s=0 z=100 t=a
-   W x=201 s=0 z=100 t=distant,
-   W x=284 s=0 z=100 t=uncertain
-   W x=378 s=0 z=100 t=bump.
-   W x=430 s=0 z=100 t=The
+   W x=81 s=0 z=100 t=—
+   W x=97 s=0 z=100 t=she
+   W x=136 s=0 z=100 t=felt
+   W x=183 s=0 z=100 t=a
+   W x=204 s=0 z=100 t=distant,
+   W x=287 s=0 z=100 t=uncertain
+   W x=381 s=0 z=100 t=bump.
+   W x=433 s=0 z=100 t=The
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=lead
    W x=46 s=0 z=100 t=had
@@ -5671,15 +5671,15 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=415 s=0 z=100 t=clay
   LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=that
-   W x=53 s=0 z=100 t=told
-   W x=101 s=0 z=100 t=her
-   W x=139 s=0 z=100 t=the
-   W x=179 s=0 z=100 t=bottom
-   W x=248 s=0 z=100 t=was
-   W x=284 s=0 z=100 t=soft
-   W x=334 s=0 z=100 t=sediment
-   W x=412 s=0 z=100 t=—
-   W x=428 s=0 z=100 t=the
+   W x=52 s=0 z=100 t=told
+   W x=99 s=0 z=100 t=her
+   W x=136 s=0 z=100 t=the
+   W x=175 s=0 z=100 t=bottom
+   W x=243 s=0 z=100 t=was
+   W x=278 s=0 z=100 t=soft
+   W x=327 s=0 z=100 t=sediment
+   W x=407 s=0 z=100 t=—
+   W x=422 s=0 z=100 t=the
   LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=accumulated
    W x=116 s=0 z=100 t=drift
@@ -5847,15 +5847,15 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=336 s=0 z=100 t=direction.
   LINE y=564 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=27 s=0 z=100 t=She
-   W x=70 s=0 z=100 t=drew
-   W x=111 s=0 z=100 t=a
-   W x=133 s=0 z=100 t=single
-   W x=198 s=0 z=100 t=contour
-   W x=279 s=0 z=100 t=line
-   W x=324 s=0 z=100 t=on
-   W x=357 s=0 z=100 t=her
-   W x=396 s=0 z=100 t=chart
-   W x=451 s=0 z=100 t=—
+   W x=69 s=0 z=100 t=drew
+   W x=109 s=0 z=100 t=a
+   W x=130 s=0 z=100 t=single
+   W x=194 s=0 z=100 t=contour
+   W x=274 s=0 z=100 t=line
+   W x=318 s=0 z=100 t=on
+   W x=350 s=0 z=100 t=her
+   W x=388 s=0 z=100 t=chart
+   W x=446 s=0 z=100 t=—
   LINE y=588 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
    W x=37 s=0 z=100 t=four-
@@ -5875,8 +5875,8 @@ SPINE 6 href=OEBPS/chapter3.xhtml pages=10 truncated=0 cssFallback=0
    W x=296 s=0 z=100 t=of
    W x=326 s=0 z=100 t=the
    W x=365 s=0 z=100 t=boat
-   W x=411 s=0 z=100 t=—
-   W x=426 s=0 z=100 t=and
+   W x=413 s=0 z=100 t=—
+   W x=428 s=0 z=100 t=and
   LINE y=636 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=wrote
    W x=56 s=2 z=100 t=400+
@@ -6137,14 +6137,14 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=It
    W x=27 s=0 z=100 t=was
    W x=62 s=0 z=100 t=small
-   W x=117 s=0 z=100 t=—
-   W x=132 s=0 z=100 t=perhaps
-   W x=202 s=0 z=100 t=a
-   W x=222 s=0 z=100 t=quarter
-   W x=295 s=0 z=100 t=of
-   W x=325 s=0 z=100 t=a
-   W x=345 s=0 z=100 t=mile
-   W x=387 s=0 z=100 t=across,
+   W x=119 s=0 z=100 t=—
+   W x=134 s=0 z=100 t=perhaps
+   W x=204 s=0 z=100 t=a
+   W x=224 s=0 z=100 t=quarter
+   W x=297 s=0 z=100 t=of
+   W x=327 s=0 z=100 t=a
+   W x=347 s=0 z=100 t=mile
+   W x=389 s=0 z=100 t=across,
   LINE y=531 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=roughly
    W x=77 s=0 z=100 t=circular,
@@ -6327,7 +6327,7 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=274 s=0 z=100 t=were
    W x=313 s=0 z=100 t=small
    W x=369 s=0 z=100 t=penguins
-   W x=449 s=0 z=100 t=—
+   W x=450 s=0 z=100 t=—
   LINE y=268 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=about
    W x=57 s=0 z=100 t=eighteen
@@ -6472,13 +6472,13 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
   LINE y=660 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=was
    W x=35 s=0 z=100 t=continuous
-   W x=141 s=0 z=100 t=—
-   W x=156 s=0 z=100 t=fine
-   W x=200 s=0 z=100 t=white
-   W x=251 s=0 z=100 t=sand,
-   W x=307 s=0 z=100 t=no
-   W x=338 s=0 z=100 t=rocks,
-   W x=398 s=0 z=100 t=gently
+   W x=143 s=0 z=100 t=—
+   W x=158 s=0 z=100 t=fine
+   W x=202 s=0 z=100 t=white
+   W x=253 s=0 z=100 t=sand,
+   W x=309 s=0 z=100 t=no
+   W x=340 s=0 z=100 t=rocks,
+   W x=400 s=0 z=100 t=gently
   LINE y=684 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=shelving
    W x=86 s=0 z=100 t=into
@@ -6593,13 +6593,13 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=the
   LINE y=244 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=compass
-   W x=77 s=0 z=100 t=bearing
-   W x=152 s=0 z=100 t=to
-   W x=186 s=0 z=100 t=the
-   W x=229 s=0 z=100 t=nearest
-   W x=309 s=0 z=100 t=known
-   W x=369 s=0 z=100 t=landmark
-   W x=453 s=0 z=100 t=—
+   W x=76 s=0 z=100 t=bearing
+   W x=150 s=0 z=100 t=to
+   W x=183 s=0 z=100 t=the
+   W x=225 s=0 z=100 t=nearest
+   W x=304 s=0 z=100 t=known
+   W x=363 s=0 z=100 t=landmark
+   W x=452 s=0 z=100 t=—
   LINE y=268 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=the
    W x=38 s=0 z=100 t=headland
@@ -6690,13 +6690,13 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=365 s=0 z=100 t=contents.
   LINE y=544 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=She
-   W x=42 s=0 z=100 t=checked
-   W x=108 s=0 z=100 t=—
+   W x=41 s=0 z=100 t=checked
+   W x=109 s=0 z=100 t=—
    W x=124 s=0 z=100 t=carefully,
-   W x=224 s=0 z=100 t=methodically,
-   W x=353 s=0 z=100 t=the
-   W x=393 s=0 z=100 t=way
-   W x=428 s=0 z=100 t=she
+   W x=223 s=0 z=100 t=methodically,
+   W x=351 s=0 z=100 t=the
+   W x=390 s=0 z=100 t=way
+   W x=424 s=0 z=100 t=she
   LINE y=568 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=checked
    W x=71 s=0 z=100 t=everything.
@@ -6770,13 +6770,13 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
   LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=reading
    W x=74 s=0 z=100 t=order
-   W x=125 s=0 z=100 t=—
-   W x=141 s=0 z=100 t=she
-   W x=180 s=0 z=100 t=was,
-   W x=224 s=0 z=100 t=after
-   W x=282 s=0 z=100 t=all,
-   W x=329 s=0 z=100 t=reading
-   W x=403 s=0 z=100 t=about
+   W x=128 s=0 z=100 t=—
+   W x=144 s=0 z=100 t=she
+   W x=183 s=0 z=100 t=was,
+   W x=227 s=0 z=100 t=after
+   W x=285 s=0 z=100 t=all,
+   W x=332 s=0 z=100 t=reading
+   W x=406 s=0 z=100 t=about
   LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=it
    W x=24 s=0 z=100 t=right
@@ -6785,10 +6785,10 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=163 s=0 z=100 t=so
    W x=192 s=0 z=100 t=were
    W x=232 s=0 z=100 t=you
-   W x=269 s=0 z=100 t=—
-   W x=284 s=0 z=100 t=but
-   W x=319 s=0 z=100 t=no
-   W x=350 s=0 z=100 t=navigation
+   W x=271 s=0 z=100 t=—
+   W x=286 s=0 z=100 t=but
+   W x=321 s=0 z=100 t=no
+   W x=352 s=0 z=100 t=navigation
   LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=entry
    W x=53 s=0 z=100 t=pointed
@@ -6884,13 +6884,13 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=383 s=0 z=100 t=question
   LINE y=320 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=before
-   W x=60 s=0 z=100 t=—
-   W x=76 s=0 z=100 t=perhaps
+   W x=62 s=0 z=100 t=—
+   W x=77 s=0 z=100 t=perhaps
    W x=147 s=0 z=100 t=from
-   W x=196 s=0 z=100 t=other
-   W x=256 s=0 z=100 t=cartographers
-   W x=389 s=0 z=100 t=who
-   W x=428 s=0 z=100 t=had
+   W x=195 s=0 z=100 t=other
+   W x=254 s=0 z=100 t=cartographers
+   W x=386 s=0 z=100 t=who
+   W x=424 s=0 z=100 t=had
   LINE y=344 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=stumbled
    W x=79 s=0 z=100 t=upon
@@ -7244,13 +7244,13 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=343 s=0 z=100 t=cartographic
   LINE y=544 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=perspective,
-   W x=110 s=0 z=100 t=an
-   W x=144 s=0 z=100 t=orphan
-   W x=211 s=0 z=100 t=—
-   W x=229 s=0 z=100 t=and
+   W x=109 s=0 z=100 t=an
+   W x=142 s=0 z=100 t=orphan
+   W x=213 s=0 z=100 t=—
+   W x=230 s=0 z=100 t=and
    W x=271 s=0 z=100 t=Anchora’s
-   W x=373 s=0 z=100 t=atlas
-   W x=436 s=0 z=100 t=did
+   W x=372 s=0 z=100 t=atlas
+   W x=434 s=0 z=100 t=did
   LINE y=568 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=not
    W x=39 s=0 z=100 t=have
@@ -7367,14 +7367,14 @@ SPINE 7 href=OEBPS/interlude.xhtml pages=6 truncated=0 cssFallback=0
    W x=50 s=0 z=100 t=all.
   LINE y=148 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=27 s=0 z=100 t=But
-   W x=70 s=0 z=100 t=the
-   W x=114 s=0 z=100 t=sand
-   W x=167 s=0 z=100 t=between
-   W x=240 s=0 z=100 t=her
-   W x=282 s=0 z=100 t=toes
-   W x=328 s=0 z=100 t=—
+   W x=69 s=0 z=100 t=the
+   W x=112 s=0 z=100 t=sand
+   W x=164 s=0 z=100 t=between
+   W x=236 s=0 z=100 t=her
+   W x=277 s=0 z=100 t=toes
+   W x=329 s=0 z=100 t=—
    W x=348 s=0 z=100 t=fine,
-   W x=405 s=0 z=100 t=white,
+   W x=404 s=0 z=100 t=white,
   LINE y=172 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=faintly
    W x=72 s=0 z=100 t=squeaky
@@ -7579,13 +7579,13 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=427 s=0 z=100 t=the
   LINE y=648 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=southeast
-   W x=100 s=0 z=100 t=—
-   W x=124 s=0 z=100 t=close
-   W x=187 s=0 z=100 t=enough
-   W x=270 s=0 z=100 t=to
-   W x=309 s=0 z=100 t=reach
-   W x=374 s=0 z=100 t=in
-   W x=408 s=0 z=100 t=three
+   W x=110 s=0 z=100 t=—
+   W x=133 s=0 z=100 t=close
+   W x=195 s=0 z=100 t=enough
+   W x=277 s=0 z=100 t=to
+   W x=315 s=0 z=100 t=reach
+   W x=379 s=0 z=100 t=in
+   W x=412 s=0 z=100 t=three
   LINE y=672 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=days
    W x=47 s=0 z=100 t=of
@@ -7720,13 +7720,13 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=429 s=0 z=100 t=the
   LINE y=268 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=southeast
-   W x=100 s=0 z=100 t=—
-   W x=116 s=0 z=100 t=a
-   W x=137 s=0 z=100 t=soldier’s
-   W x=228 s=0 z=100 t=wind,
-   W x=276 s=0 z=100 t=steady
-   W x=341 s=0 z=100 t=and
-   W x=381 s=0 z=100 t=reliable,
+   W x=103 s=0 z=100 t=—
+   W x=119 s=0 z=100 t=a
+   W x=140 s=0 z=100 t=soldier’s
+   W x=231 s=0 z=100 t=wind,
+   W x=279 s=0 z=100 t=steady
+   W x=344 s=0 z=100 t=and
+   W x=384 s=0 z=100 t=reliable,
   LINE y=292 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
    W x=42 s=0 z=100 t=kind
@@ -7759,10 +7759,10 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=160 s=0 z=100 t=seas
    W x=208 s=0 z=100 t=were
    W x=249 s=0 z=100 t=moderate
-   W x=333 s=0 z=100 t=—
-   W x=349 s=0 z=100 t=a
-   W x=370 s=0 z=100 t=long,
-   W x=430 s=0 z=100 t=low
+   W x=336 s=0 z=100 t=—
+   W x=352 s=0 z=100 t=a
+   W x=373 s=0 z=100 t=long,
+   W x=433 s=0 z=100 t=low
   LINE y=392 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=swell
    W x=53 s=0 z=100 t=from
@@ -7778,11 +7778,11 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=75 s=0 z=100 t=easy,
    W x=130 s=0 z=100 t=rocking
    W x=202 s=0 z=100 t=motion
-   W x=269 s=0 z=100 t=—
-   W x=285 s=0 z=100 t=and
-   W x=325 s=0 z=100 t=the
-   W x=365 s=0 z=100 t=boat
-   W x=414 s=0 z=100 t=made
+   W x=272 s=0 z=100 t=—
+   W x=288 s=0 z=100 t=and
+   W x=328 s=0 z=100 t=the
+   W x=368 s=0 z=100 t=boat
+   W x=417 s=0 z=100 t=made
   LINE y=440 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=six
    W x=31 s=0 z=100 t=knots
@@ -7941,13 +7941,13 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=447 s=0 z=100 t=a
   LINE y=100 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=suggestion
-   W x=105 s=0 z=100 t=—
-   W x=121 s=0 z=100 t=a
-   W x=142 s=0 z=100 t=slight
-   W x=208 s=0 z=100 t=thickening
-   W x=308 s=0 z=100 t=of
-   W x=339 s=0 z=100 t=the
-   W x=379 s=0 z=100 t=horizon,
+   W x=108 s=0 z=100 t=—
+   W x=124 s=0 z=100 t=a
+   W x=145 s=0 z=100 t=slight
+   W x=211 s=0 z=100 t=thickening
+   W x=311 s=0 z=100 t=of
+   W x=342 s=0 z=100 t=the
+   W x=382 s=0 z=100 t=horizon,
   LINE y=124 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=a
    W x=26 s=0 z=100 t=shade
@@ -8034,13 +8034,13 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=415 s=0 z=100 t=sea,
   LINE y=344 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=and
-   W x=47 s=0 z=100 t=there
-   W x=111 s=0 z=100 t=was
-   W x=154 s=0 z=100 t=the
-   W x=201 s=0 z=100 t=compass.
-   W x=292 s=0 z=100 t=Everything
-   W x=407 s=0 z=100 t=else
-   W x=449 s=0 z=100 t=—
+   W x=46 s=0 z=100 t=there
+   W x=109 s=0 z=100 t=was
+   W x=151 s=0 z=100 t=the
+   W x=197 s=0 z=100 t=compass.
+   W x=287 s=0 z=100 t=Everything
+   W x=401 s=0 z=100 t=else
+   W x=452 s=0 z=100 t=—
   LINE y=368 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=the
    W x=47 s=0 z=100 t=harbors
@@ -8059,11 +8059,11 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=413 s=0 z=100 t=their
   LINE y=416 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=inexplicable
-   W x=109 s=0 z=100 t=geography
-   W x=204 s=0 z=100 t=—
-   W x=223 s=0 z=100 t=fell
-   W x=272 s=0 z=100 t=away.
-   W x=332 s=0 z=100 t=What
+   W x=108 s=0 z=100 t=geography
+   W x=208 s=0 z=100 t=—
+   W x=226 s=0 z=100 t=fell
+   W x=274 s=0 z=100 t=away.
+   W x=333 s=0 z=100 t=What
    W x=387 s=0 z=100 t=remained
   LINE y=440 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=was
@@ -8177,26 +8177,26 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=265 s=0 z=100 t=four-
    W x=315 s=0 z=100 t=hundred-
    W x=391 s=0 z=100 t=fathom
-  LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=contour
-   W x=81 s=0 z=100 t=line
-   W x=126 s=0 z=100 t=she
-   W x=166 s=0 z=100 t=had
-   W x=208 s=0 z=100 t=found
-   W x=270 s=0 z=100 t=over
-   W x=321 s=0 z=100 t=the
-   W x=362 s=0 z=100 t=deep
-   W x=404 s=0 z=100 t=water,
+   W x=90 s=0 z=100 t=line
+   W x=144 s=0 z=100 t=she
+   W x=193 s=0 z=100 t=had
+   W x=244 s=0 z=100 t=found
+   W x=315 s=0 z=100 t=over
+   W x=375 s=0 z=100 t=the
+   W x=425 s=0 z=100 t=deep
  PAGE 3 elements=24 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=0 z=100 t=and
-   W x=51 s=0 z=100 t=penciled
-   W x=136 s=0 z=100 t=in
-   W x=173 s=0 z=100 t=a
-   W x=205 s=0 z=100 t=tentative
-   W x=314 s=0 z=100 t=route
-   W x=384 s=0 z=100 t=to
-   W x=426 s=0 z=100 t=the
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=9
+   W x=0 s=0 z=100 t=water,
+   W x=64 s=0 z=100 t=and
+   W x=106 s=0 z=100 t=penciled
+   W x=182 s=0 z=100 t=in
+   W x=210 s=0 z=100 t=a
+   W x=233 s=0 z=100 t=tentative
+   W x=333 s=0 z=100 t=route
+   W x=394 s=0 z=100 t=to
+   W x=427 s=0 z=100 t=the
   LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=archipelago.
   LINE y=52 x=0 align=0 mult=1.000 hfid=0 words=9
@@ -8338,16 +8338,16 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=381 s=0 z=100 t=degrees,
   LINE y=392 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=which
-   W x=52 s=0 z=100 t=it
-   W x=77 s=0 z=100 t=did
-   W x=108 s=0 z=100 t=roughly
-   W x=188 s=0 z=100 t=once
-   W x=236 s=0 z=100 t=an
-   W x=268 s=0 z=100 t=hour
-   W x=317 s=0 z=100 t=—
-   W x=333 s=0 z=100 t=and
-   W x=373 s=0 z=100 t=went
-   W x=418 s=0 z=100 t=below
+   W x=51 s=0 z=100 t=it
+   W x=75 s=0 z=100 t=did
+   W x=105 s=0 z=100 t=roughly
+   W x=184 s=0 z=100 t=once
+   W x=231 s=0 z=100 t=an
+   W x=262 s=0 z=100 t=hour
+   W x=313 s=0 z=100 t=—
+   W x=328 s=0 z=100 t=and
+   W x=367 s=0 z=100 t=went
+   W x=411 s=0 z=100 t=below
   LINE y=416 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=to
    W x=30 s=0 z=100 t=make
@@ -8600,24 +8600,24 @@ SPINE 9 href=OEBPS/chapter4_part2.xhtml pages=5 truncated=0 cssFallback=0
    W x=412 s=0 z=100 t=Even
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
-   W x=44 s=0 z=100 t=tell-
-   W x=90 s=0 z=100 t=tales
-   W x=145 s=0 z=100 t=—
-   W x=165 s=0 z=100 t=small
-   W x=227 s=0 z=100 t=strips
-   W x=288 s=0 z=100 t=of
-   W x=323 s=0 z=100 t=yarn
+   W x=43 s=0 z=100 t=tell-
+   W x=89 s=0 z=100 t=tales
+   W x=150 s=0 z=100 t=—
+   W x=169 s=0 z=100 t=small
+   W x=230 s=0 z=100 t=strips
+   W x=290 s=0 z=100 t=of
+   W x=324 s=0 z=100 t=yarn
    W x=375 s=0 z=100 t=attached
   LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=to
-   W x=31 s=0 z=100 t=the
-   W x=71 s=0 z=100 t=shrouds
-   W x=149 s=0 z=100 t=to
-   W x=180 s=0 z=100 t=indicate
-   W x=258 s=0 z=100 t=wind
-   W x=298 s=0 z=100 t=direction
-   W x=381 s=0 z=100 t=—
-   W x=397 s=0 z=100 t=drooped
+   W x=30 s=0 z=100 t=the
+   W x=69 s=0 z=100 t=shrouds
+   W x=146 s=0 z=100 t=to
+   W x=176 s=0 z=100 t=indicate
+   W x=253 s=0 z=100 t=wind
+   W x=292 s=0 z=100 t=direction
+   W x=377 s=0 z=100 t=—
+   W x=392 s=0 z=100 t=drooped
   LINE y=600 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=vertically,
    W x=107 s=0 z=100 t=pointing
@@ -8763,14 +8763,14 @@ SPINE 9 href=OEBPS/chapter4_part2.xhtml pages=5 truncated=0 cssFallback=0
    W x=344 s=0 z=100 t=uninterested
   LINE y=268 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=in
-   W x=29 s=0 z=100 t=change.
-   W x=113 s=0 z=100 t=Tapping
-   W x=183 s=0 z=100 t=it
-   W x=205 s=0 z=100 t=—
-   W x=224 s=0 z=100 t=a
+   W x=28 s=0 z=100 t=change.
+   W x=111 s=0 z=100 t=Tapping
+   W x=180 s=0 z=100 t=it
+   W x=207 s=0 z=100 t=—
+   W x=225 s=0 z=100 t=a
    W x=248 s=0 z=100 t=gentle,
-   W x=327 s=0 z=100 t=respectful
-   W x=427 s=0 z=100 t=tap
+   W x=326 s=0 z=100 t=respectful
+   W x=425 s=0 z=100 t=tap
   LINE y=292 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=with
    W x=42 s=0 z=100 t=the
@@ -8929,14 +8929,14 @@ SPINE 9 href=OEBPS/chapter4_part2.xhtml pages=5 truncated=0 cssFallback=0
    W x=415 s=0 z=100 t=last
   LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=packet
-   W x=63 s=0 z=100 t=of
-   W x=96 s=0 z=100 t=instant
-   W x=171 s=0 z=100 t=—
-   W x=189 s=0 z=100 t=she
+   W x=62 s=0 z=100 t=of
+   W x=94 s=0 z=100 t=instant
+   W x=173 s=0 z=100 t=—
+   W x=190 s=0 z=100 t=she
    W x=230 s=0 z=100 t=was
-   W x=268 s=0 z=100 t=rationing
-   W x=366 s=0 z=100 t=now),
-   W x=426 s=0 z=100 t=and
+   W x=267 s=0 z=100 t=rationing
+   W x=364 s=0 z=100 t=now),
+   W x=423 s=0 z=100 t=and
  PAGE 2 elements=31 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=wrote
@@ -9286,12 +9286,12 @@ SPINE 9 href=OEBPS/chapter4_part2.xhtml pages=5 truncated=0 cssFallback=0
    W x=426 s=0 z=100 t=the
   LINE y=124 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=afternoon
-   W x=112 s=0 z=100 t=wore
-   W x=164 s=0 z=100 t=on,
-   W x=212 s=0 z=100 t=drifting
-   W x=299 s=0 z=100 t=imperceptibly
-   W x=405 s=0 z=100 t=—
-   W x=429 s=0 z=100 t=the
+   W x=110 s=0 z=100 t=wore
+   W x=160 s=0 z=100 t=on,
+   W x=206 s=0 z=100 t=drifting
+   W x=291 s=0 z=100 t=imperceptibly
+   W x=406 s=0 z=100 t=—
+   W x=428 s=0 z=100 t=the
   LINE y=148 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=current
    W x=73 s=0 z=100 t=was
@@ -9379,15 +9379,15 @@ SPINE 9 href=OEBPS/chapter4_part2.xhtml pages=5 truncated=0 cssFallback=0
    W x=429 s=0 z=100 t=the
   LINE y=368 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=north
-   W x=59 s=0 z=100 t=—
-   W x=74 s=0 z=100 t=a
-   W x=94 s=0 z=100 t=small,
-   W x=159 s=0 z=100 t=dark
-   W x=203 s=0 z=100 t=patch
-   W x=258 s=0 z=100 t=of
-   W x=288 s=0 z=100 t=ruffled
-   W x=361 s=0 z=100 t=water
-   W x=414 s=0 z=100 t=that
+   W x=61 s=0 z=100 t=—
+   W x=76 s=0 z=100 t=a
+   W x=96 s=0 z=100 t=small,
+   W x=161 s=0 z=100 t=dark
+   W x=205 s=0 z=100 t=patch
+   W x=260 s=0 z=100 t=of
+   W x=290 s=0 z=100 t=ruffled
+   W x=363 s=0 z=100 t=water
+   W x=416 s=0 z=100 t=that
   LINE y=392 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=raced
    W x=55 s=0 z=100 t=across
@@ -9748,24 +9748,24 @@ SPINE 10 href=OEBPS/chapter4_part3.xhtml pages=4 truncated=0 cssFallback=0
    W x=427 s=0 z=100 t=wind
   LINE y=380 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=was
-   W x=42 s=0 z=100 t=from
-   W x=97 s=0 z=100 t=the
-   W x=143 s=0 z=100 t=northwest
-   W x=236 s=0 z=100 t=—
-   W x=258 s=0 z=100 t=exactly
-   W x=335 s=0 z=100 t=the
-   W x=381 s=0 z=100 t=direction
+   W x=41 s=0 z=100 t=from
+   W x=95 s=0 z=100 t=the
+   W x=140 s=0 z=100 t=northwest
+   W x=241 s=0 z=100 t=—
+   W x=262 s=0 z=100 t=exactly
+   W x=338 s=0 z=100 t=the
+   W x=383 s=0 z=100 t=direction
   LINE y=404 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=she
    W x=38 s=0 z=100 t=needed
-   W x=98 s=0 z=100 t=—
-   W x=113 s=0 z=100 t=and
-   W x=152 s=0 z=100 t=blowing
-   W x=221 s=0 z=100 t=at
-   W x=251 s=0 z=100 t=what
-   W x=299 s=0 z=100 t=she
-   W x=337 s=0 z=100 t=estimated
-   W x=428 s=0 z=100 t=was
+   W x=100 s=0 z=100 t=—
+   W x=115 s=0 z=100 t=and
+   W x=154 s=0 z=100 t=blowing
+   W x=223 s=0 z=100 t=at
+   W x=253 s=0 z=100 t=what
+   W x=301 s=0 z=100 t=she
+   W x=339 s=0 z=100 t=estimated
+   W x=430 s=0 z=100 t=was
   LINE y=428 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=twenty
    W x=65 s=0 z=100 t=knots,
@@ -9916,11 +9916,11 @@ SPINE 10 href=OEBPS/chapter4_part3.xhtml pages=4 truncated=0 cssFallback=0
    W x=116 s=0 z=100 t=through
    W x=200 s=0 z=100 t=the
    W x=239 s=0 z=100 t=water
-   W x=290 s=0 z=100 t=—
-   W x=305 s=0 z=100 t=her
-   W x=342 s=0 z=100 t=best
-   W x=384 s=0 z=100 t=speed
-   W x=433 s=0 z=100 t=of
+   W x=292 s=0 z=100 t=—
+   W x=307 s=0 z=100 t=her
+   W x=344 s=0 z=100 t=best
+   W x=386 s=0 z=100 t=speed
+   W x=435 s=0 z=100 t=of
   LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
    W x=40 s=0 z=100 t=voyage.
@@ -10108,14 +10108,14 @@ SPINE 10 href=OEBPS/chapter4_part3.xhtml pages=4 truncated=0 cssFallback=0
    W x=214 s=0 z=100 t=humility.
   LINE y=564 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=27 s=0 z=100 t=She
-   W x=72 s=0 z=100 t=made
-   W x=123 s=0 z=100 t=coffee
-   W x=186 s=0 z=100 t=—
-   W x=205 s=0 z=100 t=the
-   W x=248 s=0 z=100 t=last
+   W x=71 s=0 z=100 t=made
+   W x=121 s=0 z=100 t=coffee
+   W x=189 s=0 z=100 t=—
+   W x=207 s=0 z=100 t=the
+   W x=249 s=0 z=100 t=last
    W x=300 s=0 z=100 t=packet,
-   W x=372 s=0 z=100 t=which
-   W x=427 s=0 z=100 t=she
+   W x=371 s=0 z=100 t=which
+   W x=425 s=0 z=100 t=she
   LINE y=588 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=regarded
    W x=80 s=0 z=100 t=as
@@ -10125,8 +10125,8 @@ SPINE 10 href=OEBPS/chapter4_part3.xhtml pages=4 truncated=0 cssFallback=0
    W x=255 s=0 z=100 t=and
    W x=293 s=0 z=100 t=an
    W x=323 s=0 z=100 t=incentive
-   W x=410 s=0 z=100 t=—
-   W x=424 s=0 z=100 t=and
+   W x=411 s=0 z=100 t=—
+   W x=425 s=0 z=100 t=and
   LINE y=612 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=drank
    W x=55 s=0 z=100 t=it
@@ -10228,14 +10228,14 @@ SPINE 10 href=OEBPS/chapter4_part3.xhtml pages=4 truncated=0 cssFallback=0
    W x=431 s=0 z=100 t=met
   LINE y=124 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=water
-   W x=51 s=0 z=100 t=—
+   W x=52 s=0 z=100 t=—
    W x=66 s=0 z=100 t=a
-   W x=86 s=0 z=100 t=slight
-   W x=151 s=0 z=100 t=bump,
-   W x=200 s=0 z=100 t=barely
-   W x=260 s=0 z=100 t=perceptible,
-   W x=361 s=0 z=100 t=that
-   W x=413 s=0 z=100 t=could
+   W x=85 s=0 z=100 t=slight
+   W x=149 s=0 z=100 t=bump,
+   W x=197 s=0 z=100 t=barely
+   W x=256 s=0 z=100 t=perceptible,
+   W x=356 s=0 z=100 t=that
+   W x=407 s=0 z=100 t=could
   LINE y=148 x=0 align=0 mult=1.000 hfid=0 words=12
    W x=0 s=0 z=100 t=have
    W x=51 s=0 z=100 t=been
@@ -10340,13 +10340,13 @@ SPINE 10 href=OEBPS/chapter4_part3.xhtml pages=4 truncated=0 cssFallback=0
   LINE y=416 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
    W x=41 s=0 z=100 t=northwest
-   W x=134 s=0 z=100 t=—
-   W x=151 s=0 z=100 t=toward
-   W x=217 s=0 z=100 t=her,
-   W x=264 s=0 z=100 t=as
-   W x=295 s=0 z=100 t=it
-   W x=321 s=0 z=100 t=happened,
-   W x=412 s=0 z=100 t=which
+   W x=138 s=0 z=100 t=—
+   W x=155 s=0 z=100 t=toward
+   W x=221 s=0 z=100 t=her,
+   W x=268 s=0 z=100 t=as
+   W x=299 s=0 z=100 t=it
+   W x=325 s=0 z=100 t=happened,
+   W x=416 s=0 z=100 t=which
   LINE y=440 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=felt
    W x=49 s=0 z=100 t=like
@@ -10401,12 +10401,12 @@ SPINE 10 href=OEBPS/chapter4_part3.xhtml pages=4 truncated=0 cssFallback=0
    W x=38 s=0 z=100 t=the
    W x=80 s=0 z=100 t=bottom
    W x=151 s=0 z=100 t=now
-   W x=186 s=0 z=100 t=—
-   W x=204 s=0 z=100 t=a
-   W x=227 s=0 z=100 t=sandy
-   W x=286 s=0 z=100 t=seabed
-   W x=350 s=0 z=100 t=dappled
-   W x=419 s=0 z=100 t=with
+   W x=191 s=0 z=100 t=—
+   W x=209 s=0 z=100 t=a
+   W x=232 s=0 z=100 t=sandy
+   W x=291 s=0 z=100 t=seabed
+   W x=355 s=0 z=100 t=dappled
+   W x=424 s=0 z=100 t=with
   LINE y=612 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=shadows
    W x=76 s=0 z=100 t=from
@@ -10675,8 +10675,8 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=144 s=0 z=100 t=and
    W x=182 s=0 z=100 t=profoundly
    W x=284 s=0 z=100 t=uninteresting
-   W x=412 s=0 z=100 t=—
-   W x=426 s=0 z=100 t=the
+   W x=413 s=0 z=100 t=—
+   W x=427 s=0 z=100 t=the
   LINE y=195 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=kind
    W x=40 s=0 z=100 t=of
@@ -10996,18 +10996,18 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=401 s=0 z=100 t=island
   LINE y=528 x=0 align=0 mult=1.000 hfid=0 words=13
    W x=0 s=0 z=100 t=replied:
-   W x=70 s=2 z=100 t=Hello
-   W x=123 s=2 z=100 t=…
-   W x=141 s=2 z=100 t=hello
-   W x=198 s=2 z=100 t=…
-   W x=216 s=2 z=100 t=hello
-   W x=273 s=2 z=100 t=…
-   W x=291 s=2 z=100 t=ello
-   W x=336 s=2 z=100 t=…
-   W x=354 s=2 z=100 t=lo
-   W x=381 s=2 z=100 t=…
-   W x=399 s=0 z=100 t=It
-   W x=425 s=0 z=100 t=was,
+   W x=69 s=2 z=100 t=Hello
+   W x=122 s=2 z=100 t=…
+   W x=139 s=2 z=100 t=hello
+   W x=196 s=2 z=100 t=…
+   W x=213 s=2 z=100 t=hello
+   W x=270 s=2 z=100 t=…
+   W x=287 s=2 z=100 t=ello
+   W x=332 s=2 z=100 t=…
+   W x=349 s=2 z=100 t=lo
+   W x=376 s=2 z=100 t=…
+   W x=393 s=0 z=100 t=It
+   W x=418 s=0 z=100 t=was,
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=she
    W x=38 s=0 z=100 t=reflected,
@@ -11268,15 +11268,15 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=428 s=0 z=100 t=the
   LINE y=512 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=cliffs
-   W x=60 s=0 z=100 t=were
-   W x=101 s=0 z=100 t=deep
-   W x=142 s=0 z=100 t=enough
-   W x=217 s=0 z=100 t=to
-   W x=248 s=0 z=100 t=row
-   W x=283 s=0 z=100 t=into
-   W x=328 s=0 z=100 t=—
-   W x=344 s=0 z=100 t=dark,
-   W x=397 s=0 z=100 t=dripping
+   W x=59 s=0 z=100 t=were
+   W x=99 s=0 z=100 t=deep
+   W x=139 s=0 z=100 t=enough
+   W x=213 s=0 z=100 t=to
+   W x=243 s=0 z=100 t=row
+   W x=277 s=0 z=100 t=into
+   W x=324 s=0 z=100 t=—
+   W x=339 s=0 z=100 t=dark,
+   W x=391 s=0 z=100 t=dripping
   LINE y=536 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=spaces
    W x=66 s=0 z=100 t=where
@@ -11560,25 +11560,25 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=400 s=0 z=100 t=narrow
   LINE y=136 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=passes
-   W x=65 s=0 z=100 t=at
-   W x=98 s=0 z=100 t=the
-   W x=140 s=0 z=100 t=cardinal
-   W x=224 s=0 z=100 t=points.
-   W x=299 s=0 z=100 t=From
-   W x=346 s=0 z=100 t=the
-   W x=388 s=0 z=100 t=air
-   W x=420 s=0 z=100 t=—
-   W x=438 s=0 z=100 t=or
+   W x=64 s=0 z=100 t=at
+   W x=96 s=0 z=100 t=the
+   W x=137 s=0 z=100 t=cardinal
+   W x=220 s=0 z=100 t=points.
+   W x=294 s=0 z=100 t=From
+   W x=340 s=0 z=100 t=the
+   W x=381 s=0 z=100 t=air
+   W x=417 s=0 z=100 t=—
+   W x=434 s=0 z=100 t=or
   LINE y=160 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=from
-   W x=50 s=0 z=100 t=a
-   W x=72 s=0 z=100 t=sufficiently
-   W x=188 s=0 z=100 t=tall
-   W x=238 s=0 z=100 t=mast
-   W x=285 s=0 z=100 t=—
-   W x=302 s=0 z=100 t=it
-   W x=328 s=0 z=100 t=looked
-   W x=396 s=0 z=100 t=exactly
+   W x=49 s=0 z=100 t=a
+   W x=70 s=0 z=100 t=sufficiently
+   W x=185 s=0 z=100 t=tall
+   W x=234 s=0 z=100 t=mast
+   W x=284 s=0 z=100 t=—
+   W x=300 s=0 z=100 t=it
+   W x=325 s=0 z=100 t=looked
+   W x=392 s=0 z=100 t=exactly
   LINE y=184 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=like
    W x=44 s=0 z=100 t=a
@@ -11713,14 +11713,14 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=and
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=anchored
-   W x=92 s=0 z=100 t=in
-   W x=122 s=0 z=100 t=the
-   W x=166 s=0 z=100 t=lagoon.
-   W x=256 s=0 z=100 t=The
-   W x=296 s=0 z=100 t=pass
-   W x=345 s=0 z=100 t=was
-   W x=385 s=0 z=100 t=narrow
-   W x=448 s=0 z=100 t=—
+   W x=91 s=0 z=100 t=in
+   W x=120 s=0 z=100 t=the
+   W x=163 s=0 z=100 t=lagoon.
+   W x=252 s=0 z=100 t=The
+   W x=291 s=0 z=100 t=pass
+   W x=339 s=0 z=100 t=was
+   W x=378 s=0 z=100 t=narrow
+   W x=447 s=0 z=100 t=—
   LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=barely
    W x=59 s=0 z=100 t=thirty
@@ -11744,15 +11744,15 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=410 s=0 z=100 t=white
   LINE y=624 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=sand
-   W x=46 s=0 z=100 t=—
-   W x=65 s=0 z=100 t=and
-   W x=108 s=0 z=100 t=the
-   W x=151 s=0 z=100 t=current
-   W x=227 s=0 z=100 t=through
-   W x=315 s=0 z=100 t=it
-   W x=343 s=0 z=100 t=was
-   W x=382 s=0 z=100 t=brisk
-   W x=431 s=0 z=100 t=on
+   W x=52 s=0 z=100 t=—
+   W x=71 s=0 z=100 t=and
+   W x=114 s=0 z=100 t=the
+   W x=157 s=0 z=100 t=current
+   W x=233 s=0 z=100 t=through
+   W x=321 s=0 z=100 t=it
+   W x=349 s=0 z=100 t=was
+   W x=388 s=0 z=100 t=brisk
+   W x=437 s=0 z=100 t=on
   LINE y=648 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=the
    W x=42 s=0 z=100 t=flood
@@ -11928,15 +11928,15 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=west
   LINE y=364 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=—
-   W x=18 s=0 z=100 t=thirty-
-   W x=81 s=0 z=100 t=two
-   W x=120 s=0 z=100 t=metres
-   W x=186 s=0 z=100 t=versus
-   W x=255 s=0 z=100 t=twenty-
-   W x=318 s=0 z=100 t=eight
+   W x=17 s=0 z=100 t=thirty-
+   W x=80 s=0 z=100 t=two
+   W x=118 s=0 z=100 t=metres
+   W x=183 s=0 z=100 t=versus
+   W x=251 s=0 z=100 t=twenty-
+   W x=314 s=0 z=100 t=eight
    W x=372 s=0 z=100 t=—
-   W x=390 s=0 z=100 t=but
-   W x=428 s=0 z=100 t=the
+   W x=389 s=0 z=100 t=but
+   W x=426 s=0 z=100 t=the
   LINE y=388 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=difference
    W x=97 s=0 z=100 t=was
@@ -12230,15 +12230,15 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=396 s=0 z=100 t=cable’s
   LINE y=112 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=length
-   W x=73 s=0 z=100 t=wide.
-   W x=123 s=0 z=100 t=The
-   W x=161 s=0 z=100 t=two
-   W x=200 s=0 z=100 t=islands
-   W x=275 s=0 z=100 t=were
-   W x=318 s=0 z=100 t=close
-   W x=375 s=0 z=100 t=here
-   W x=419 s=0 z=100 t=—
-   W x=437 s=0 z=100 t=so
+   W x=72 s=0 z=100 t=wide.
+   W x=121 s=0 z=100 t=The
+   W x=158 s=0 z=100 t=two
+   W x=196 s=0 z=100 t=islands
+   W x=270 s=0 z=100 t=were
+   W x=312 s=0 z=100 t=close
+   W x=368 s=0 z=100 t=here
+   W x=416 s=0 z=100 t=—
+   W x=433 s=0 z=100 t=so
   LINE y=136 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=close
    W x=57 s=0 z=100 t=that
@@ -12336,25 +12336,25 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=0 s=0 z=100 t=was
    W x=34 s=0 z=100 t=not
    W x=74 s=0 z=100 t=large
-   W x=129 s=0 z=100 t=—
-   W x=143 s=0 z=100 t=perhaps
-   W x=212 s=0 z=100 t=twenty
-   W x=273 s=0 z=100 t=metres
-   W x=335 s=0 z=100 t=across
-   W x=399 s=0 z=100 t=at
-   W x=428 s=0 z=100 t=its
+   W x=130 s=0 z=100 t=—
+   W x=144 s=0 z=100 t=perhaps
+   W x=213 s=0 z=100 t=twenty
+   W x=274 s=0 z=100 t=metres
+   W x=336 s=0 z=100 t=across
+   W x=400 s=0 z=100 t=at
+   W x=429 s=0 z=100 t=its
   LINE y=428 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=widest
-   W x=54 s=0 z=100 t=—
-   W x=68 s=0 z=100 t=but
-   W x=102 s=0 z=100 t=it
-   W x=125 s=0 z=100 t=was
-   W x=159 s=0 z=100 t=vigorous,
-   W x=255 s=0 z=100 t=and
-   W x=293 s=0 z=100 t=the
-   W x=331 s=0 z=100 t=water
-   W x=383 s=0 z=100 t=within
-   W x=441 s=0 z=100 t=it
+   W x=55 s=0 z=100 t=—
+   W x=69 s=0 z=100 t=but
+   W x=103 s=0 z=100 t=it
+   W x=126 s=0 z=100 t=was
+   W x=160 s=0 z=100 t=vigorous,
+   W x=256 s=0 z=100 t=and
+   W x=294 s=0 z=100 t=the
+   W x=332 s=0 z=100 t=water
+   W x=384 s=0 z=100 t=within
+   W x=442 s=0 z=100 t=it
   LINE y=452 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=moved
    W x=61 s=0 z=100 t=with
@@ -12432,15 +12432,15 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=425 s=0 z=100 t=the
   LINE y=672 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=ebb
-   W x=31 s=0 z=100 t=current
-   W x=101 s=0 z=100 t=—
-   W x=118 s=0 z=100 t=flowing
+   W x=30 s=0 z=100 t=current
+   W x=103 s=0 z=100 t=—
+   W x=119 s=0 z=100 t=flowing
    W x=193 s=0 z=100 t=from
-   W x=243 s=0 z=100 t=north
-   W x=306 s=0 z=100 t=to
-   W x=338 s=0 z=100 t=south
+   W x=242 s=0 z=100 t=north
+   W x=304 s=0 z=100 t=to
+   W x=335 s=0 z=100 t=south
    W x=398 s=0 z=100 t=—
-   W x=415 s=0 z=100 t=more
+   W x=414 s=0 z=100 t=more
   LINE y=696 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=room
    W x=54 s=0 z=100 t=to
@@ -12560,13 +12560,13 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
   LINE y=268 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
    W x=39 s=0 z=100 t=sound
-   W x=96 s=0 z=100 t=—
-   W x=111 s=0 z=100 t=a
-   W x=131 s=0 z=100 t=low,
-   W x=174 s=0 z=100 t=continuous
-   W x=282 s=0 z=100 t=roar,
-   W x=338 s=0 z=100 t=punctuated
-   W x=441 s=0 z=100 t=by
+   W x=98 s=0 z=100 t=—
+   W x=113 s=0 z=100 t=a
+   W x=133 s=0 z=100 t=low,
+   W x=176 s=0 z=100 t=continuous
+   W x=284 s=0 z=100 t=roar,
+   W x=340 s=0 z=100 t=punctuated
+   W x=443 s=0 z=100 t=by
   LINE y=292 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=the
    W x=37 s=0 z=100 t=slap
@@ -12619,15 +12619,15 @@ SPINE 11 href=OEBPS/chapter5.xhtml pages=10 truncated=0 cssFallback=0
    W x=401 s=0 z=100 t=float
   LINE y=440 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=—
-   W x=19 s=0 z=100 t=a
-   W x=43 s=0 z=100 t=sealed
-   W x=111 s=0 z=100 t=bottle
-   W x=179 s=0 z=100 t=with
-   W x=225 s=0 z=100 t=a
-   W x=249 s=0 z=100 t=small
-   W x=310 s=0 z=100 t=flag
-   W x=364 s=0 z=100 t=attached
-   W x=450 s=0 z=100 t=—
+   W x=18 s=0 z=100 t=a
+   W x=41 s=0 z=100 t=sealed
+   W x=108 s=0 z=100 t=bottle
+   W x=175 s=0 z=100 t=with
+   W x=220 s=0 z=100 t=a
+   W x=243 s=0 z=100 t=small
+   W x=303 s=0 z=100 t=flag
+   W x=356 s=0 z=100 t=attached
+   W x=447 s=0 z=100 t=—
   LINE y=464 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=that
    W x=58 s=0 z=100 t=she
@@ -13199,26 +13199,26 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=363 s=0 z=100 t=glamorous
   LINE y=148 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=knot
-   W x=47 s=0 z=100 t=—
-   W x=67 s=0 z=100 t=it
-   W x=96 s=0 z=100 t=is
-   W x=124 s=0 z=100 t=the
-   W x=168 s=0 z=100 t=workhorse
-   W x=265 s=0 z=100 t=of
+   W x=53 s=0 z=100 t=—
+   W x=72 s=0 z=100 t=it
+   W x=100 s=0 z=100 t=is
+   W x=127 s=0 z=100 t=the
+   W x=170 s=0 z=100 t=workhorse
+   W x=266 s=0 z=100 t=of
    W x=300 s=0 z=100 t=the
-   W x=344 s=0 z=100 t=marina,
-   W x=424 s=0 z=100 t=the
+   W x=343 s=0 z=100 t=marina,
+   W x=422 s=0 z=100 t=the
   LINE y=172 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=knot
-   W x=53 s=0 z=100 t=equivalent
-   W x=161 s=0 z=100 t=of
-   W x=195 s=0 z=100 t=a
-   W x=219 s=0 z=100 t=reliable
-   W x=299 s=0 z=100 t=sedan
+   W x=52 s=0 z=100 t=equivalent
+   W x=159 s=0 z=100 t=of
+   W x=192 s=0 z=100 t=a
+   W x=215 s=0 z=100 t=reliable
+   W x=294 s=0 z=100 t=sedan
    W x=354 s=0 z=100 t=—
-   W x=373 s=0 z=100 t=but
-   W x=412 s=0 z=100 t=it
-   W x=440 s=0 z=100 t=is
+   W x=372 s=0 z=100 t=but
+   W x=410 s=0 z=100 t=it
+   W x=437 s=0 z=100 t=is
   LINE y=196 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=satisfyingly
    W x=119 s=0 z=100 t=quick
@@ -13410,14 +13410,14 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=392 s=0 z=100 t=possible
   LINE y=680 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=moment
-   W x=68 s=0 z=100 t=—
-   W x=88 s=0 z=100 t=during
-   W x=156 s=0 z=100 t=a
-   W x=181 s=0 z=100 t=tack,
-   W x=239 s=0 z=100 t=in
-   W x=269 s=0 z=100 t=heavy
+   W x=74 s=0 z=100 t=—
+   W x=93 s=0 z=100 t=during
+   W x=160 s=0 z=100 t=a
+   W x=184 s=0 z=100 t=tack,
+   W x=241 s=0 z=100 t=in
+   W x=270 s=0 z=100 t=heavy
    W x=335 s=0 z=100 t=weather,
-   W x=422 s=0 z=100 t=when
+   W x=421 s=0 z=100 t=when
   LINE y=704 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=both
    W x=53 s=0 z=100 t=hands
@@ -13544,16 +13544,16 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=410 s=0 z=100 t=makes
   LINE y=292 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=it
-   W x=27 s=0 z=100 t=the
-   W x=69 s=0 z=100 t=knot
-   W x=121 s=0 z=100 t=of
-   W x=154 s=0 z=100 t=last
-   W x=205 s=0 z=100 t=resort
-   W x=267 s=0 z=100 t=—
-   W x=285 s=0 z=100 t=the
-   W x=327 s=0 z=100 t=one
-   W x=370 s=0 z=100 t=you
-   W x=412 s=0 z=100 t=reach
+   W x=26 s=0 z=100 t=the
+   W x=67 s=0 z=100 t=knot
+   W x=118 s=0 z=100 t=of
+   W x=150 s=0 z=100 t=last
+   W x=200 s=0 z=100 t=resort
+   W x=266 s=0 z=100 t=—
+   W x=283 s=0 z=100 t=the
+   W x=324 s=0 z=100 t=one
+   W x=366 s=0 z=100 t=you
+   W x=407 s=0 z=100 t=reach
   LINE y=316 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=for
    W x=40 s=0 z=100 t=when
@@ -14114,19 +14114,19 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=378 s=0 z=100 t=chickens’
   LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=behaviour
-   W x=94 s=0 z=100 t=—
-   W x=120 s=0 z=100 t=aggressive,
-   W x=243 s=0 z=100 t=noisy,
-   W x=316 s=0 z=100 t=and
-   W x=366 s=0 z=100 t=apparently
+   W x=105 s=0 z=100 t=—
+   W x=129 s=0 z=100 t=aggressive,
+   W x=250 s=0 z=100 t=noisy,
+   W x=321 s=0 z=100 t=and
+   W x=369 s=0 z=100 t=apparently
   LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=attempting
-   W x=115 s=0 z=100 t=to
-   W x=157 s=0 z=100 t=escape
-   W x=215 s=0 z=100 t=—
-   W x=242 s=0 z=100 t=suggested
-   W x=349 s=0 z=100 t=might
-   W x=418 s=0 z=100 t=more
+   W x=113 s=0 z=100 t=to
+   W x=153 s=0 z=100 t=escape
+   W x=223 s=0 z=100 t=—
+   W x=248 s=0 z=100 t=suggested
+   W x=353 s=0 z=100 t=might
+   W x=420 s=0 z=100 t=more
   LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=accurately
    W x=109 s=0 z=100 t=have
@@ -14455,22 +14455,22 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=415 s=0 z=100 t=flag
   LINE y=388 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=is
-   W x=26 s=0 z=100 t=largely
-   W x=103 s=0 z=100 t=ceremonial
-   W x=202 s=0 z=100 t=—
-   W x=220 s=0 z=100 t=most
+   W x=25 s=0 z=100 t=largely
+   W x=101 s=0 z=100 t=ceremonial
+   W x=204 s=0 z=100 t=—
+   W x=221 s=0 z=100 t=most
    W x=272 s=0 z=100 t=ports
-   W x=328 s=0 z=100 t=grant
-   W x=391 s=0 z=100 t=pratique
+   W x=327 s=0 z=100 t=grant
+   W x=389 s=0 z=100 t=pratique
   LINE y=412 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=automatically
-   W x=134 s=0 z=100 t=—
-   W x=148 s=0 z=100 t=but
-   W x=182 s=0 z=100 t=Anchora
-   W x=259 s=0 z=100 t=flew
-   W x=300 s=0 z=100 t=it
-   W x=323 s=0 z=100 t=anyway,
-   W x=395 s=0 z=100 t=because
+   W x=135 s=0 z=100 t=—
+   W x=149 s=0 z=100 t=but
+   W x=183 s=0 z=100 t=Anchora
+   W x=260 s=0 z=100 t=flew
+   W x=301 s=0 z=100 t=it
+   W x=324 s=0 z=100 t=anyway,
+   W x=396 s=0 z=100 t=because
   LINE y=436 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=traditions
    W x=105 s=0 z=100 t=are
@@ -14739,12 +14739,12 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=43 s=0 z=100 t=minute
    W x=109 s=0 z=100 t=phase
    W x=166 s=0 z=100 t=lag
-   W x=204 s=0 z=100 t=—
-   W x=220 s=0 z=100 t=high
-   W x=270 s=0 z=100 t=water
-   W x=324 s=0 z=100 t=in
-   W x=350 s=0 z=100 t=East
-   W x=402 s=0 z=100 t=Harbor
+   W x=207 s=0 z=100 t=—
+   W x=223 s=0 z=100 t=high
+   W x=273 s=0 z=100 t=water
+   W x=327 s=0 z=100 t=in
+   W x=353 s=0 z=100 t=East
+   W x=405 s=0 z=100 t=Harbor
   LINE y=731 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=occurs
    W x=67 s=0 z=100 t=twelve
@@ -14757,15 +14757,15 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
  PAGE 8 elements=31 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=Harbor
-   W x=60 s=0 z=100 t=—
+   W x=61 s=0 z=100 t=—
    W x=75 s=0 z=100 t=which
-   W x=126 s=0 z=100 t=the
-   W x=165 s=0 z=100 t=locals
-   W x=231 s=0 z=100 t=blame
-   W x=285 s=0 z=100 t=on
-   W x=316 s=0 z=100 t=a
-   W x=336 s=0 z=100 t=submerged
-   W x=425 s=0 z=100 t=rock
+   W x=125 s=0 z=100 t=the
+   W x=163 s=0 z=100 t=locals
+   W x=228 s=0 z=100 t=blame
+   W x=281 s=0 z=100 t=on
+   W x=311 s=0 z=100 t=a
+   W x=330 s=0 z=100 t=submerged
+   W x=418 s=0 z=100 t=rock
   LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=formation
    W x=102 s=0 z=100 t=in
@@ -14926,17 +14926,17 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=85 s=0 z=100 t=navigation
    W x=197 s=0 z=100 t=but
    W x=233 s=0 z=100 t=invisible
-   W x=313 s=0 z=100 t=—
-   W x=329 s=0 z=100 t=and
-   W x=369 s=0 z=100 t=therefore
+   W x=316 s=0 z=100 t=—
+   W x=332 s=0 z=100 t=and
+   W x=372 s=0 z=100 t=therefore
   LINE y=460 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=lethal
-   W x=67 s=0 z=100 t=—
-   W x=87 s=0 z=100 t=at
-   W x=122 s=0 z=100 t=night.
-   W x=195 s=0 z=100 t=Anchora
-   W x=278 s=0 z=100 t=marked
-   W x=346 s=0 z=100 t=these
+   W x=73 s=0 z=100 t=—
+   W x=92 s=0 z=100 t=at
+   W x=126 s=0 z=100 t=night.
+   W x=198 s=0 z=100 t=Anchora
+   W x=280 s=0 z=100 t=marked
+   W x=347 s=0 z=100 t=these
    W x=408 s=0 z=100 t=drying
   LINE y=484 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=heights
@@ -15177,14 +15177,14 @@ SPINE 12 href=OEBPS/appendix.xhtml pages=13 truncated=0 cssFallback=0
    W x=426 s=0 z=100 t=any
   LINE y=388 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=conditions
-   W x=98 s=0 z=100 t=—
-   W x=118 s=0 z=100 t=a
-   W x=143 s=0 z=100 t=rare
-   W x=193 s=0 z=100 t=and
-   W x=237 s=0 z=100 t=valuable
-   W x=330 s=0 z=100 t=quality
+   W x=104 s=0 z=100 t=—
+   W x=123 s=0 z=100 t=a
+   W x=147 s=0 z=100 t=rare
+   W x=196 s=0 z=100 t=and
+   W x=239 s=0 z=100 t=valuable
+   W x=331 s=0 z=100 t=quality
    W x=406 s=0 z=100 t=in
-   W x=436 s=0 z=100 t=an
+   W x=435 s=0 z=100 t=an
   LINE y=412 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=archipelago
    W x=110 s=0 z=100 t=where
@@ -15533,11 +15533,11 @@ SPINE 13 href=OEBPS/backmatter.xhtml pages=4 truncated=0 cssFallback=0
    W x=70 s=0 z=100 t=is
    W x=93 s=0 z=100 t=“dark
    W x=145 s=0 z=100 t=matter”
-   W x=219 s=0 z=100 t=—
-   W x=234 s=0 z=100 t=present
-   W x=304 s=0 z=100 t=in
-   W x=329 s=0 z=100 t=the
-   W x=368 s=0 z=100 t=document,
+   W x=221 s=0 z=100 t=—
+   W x=236 s=0 z=100 t=present
+   W x=306 s=0 z=100 t=in
+   W x=331 s=0 z=100 t=the
+   W x=370 s=0 z=100 t=document,
   LINE y=332 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=reachable
    W x=90 s=0 z=100 t=by
@@ -15596,15 +15596,15 @@ SPINE 13 href=OEBPS/backmatter.xhtml pages=4 truncated=0 cssFallback=0
    W x=388 s=0 z=100 t=content
   LINE y=480 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=above
-   W x=59 s=0 z=100 t=the
-   W x=98 s=0 z=100 t=anchor
-   W x=166 s=0 z=100 t=—
-   W x=181 s=0 z=100 t=the
-   W x=220 s=0 z=100 t=text
-   W x=264 s=0 z=100 t=you
-   W x=303 s=0 z=100 t=are
-   W x=340 s=0 z=100 t=reading
-   W x=413 s=0 z=100 t=right
+   W x=58 s=0 z=100 t=the
+   W x=96 s=0 z=100 t=anchor
+   W x=165 s=0 z=100 t=—
+   W x=179 s=0 z=100 t=the
+   W x=217 s=0 z=100 t=text
+   W x=260 s=0 z=100 t=you
+   W x=298 s=0 z=100 t=are
+   W x=334 s=0 z=100 t=reading
+   W x=406 s=0 z=100 t=right
   LINE y=504 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=now
    W x=35 s=0 z=100 t=—
@@ -16021,21 +16021,21 @@ SPINE 13 href=OEBPS/backmatter.xhtml pages=4 truncated=0 cssFallback=0
    W x=77 s=0 z=100 t=are
    W x=117 s=0 z=100 t=deliberately
    W x=231 s=0 z=100 t=tiny
-   W x=272 s=0 z=100 t=—
-   W x=290 s=0 z=100 t=a
-   W x=313 s=0 z=100 t=single
-   W x=379 s=0 z=100 t=sentence
+   W x=277 s=0 z=100 t=—
+   W x=295 s=0 z=100 t=a
+   W x=318 s=0 z=100 t=single
+   W x=384 s=0 z=100 t=sentence
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=each
-   W x=46 s=0 z=100 t=—
+   W x=47 s=0 z=100 t=—
    W x=61 s=0 z=100 t=to
-   W x=91 s=0 z=100 t=test
-   W x=137 s=0 z=100 t=how
-   W x=175 s=0 z=100 t=the
-   W x=214 s=0 z=100 t=reader
-   W x=276 s=0 z=100 t=handles
-   W x=354 s=0 z=100 t=TOC
-   W x=386 s=0 z=100 t=sections
+   W x=90 s=0 z=100 t=test
+   W x=135 s=0 z=100 t=how
+   W x=172 s=0 z=100 t=the
+   W x=210 s=0 z=100 t=reader
+   W x=271 s=0 z=100 t=handles
+   W x=348 s=0 z=100 t=TOC
+   W x=379 s=0 z=100 t=sections
   LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=too
    W x=40 s=0 z=100 t=small

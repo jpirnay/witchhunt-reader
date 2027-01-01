@@ -925,25 +925,25 @@ SPINE 5 href=OEBPS/chapter6.xhtml pages=2 truncated=0 cssFallback=0
    W x=41 s=1 z=100 t=Sect
    W x=83 s=0 z=100 t=ion
    W x=118 s=0 z=100 t=B
-  LINE y=236 x=0 align=2 mult=1.400 hfid=0 words=12
-   W x=-4 s=1 z=100 t=Ba
-   W x=28 s=1 z=100 t=re
-   W x=63 s=1 z=100 t=li
-   W x=95 s=1 z=100 t=outs
-   W x=159 s=1 z=100 t=ide
-   W x=203 s=1 z=100 t=any
-   W x=259 s=1 z=100 t=li
-   W x=283 s=1 z=100 t=st
-   W x=320 s=1 z=100 t=(
-   W x=337 s=1 z=100 t=no
-   W x=380 s=1 z=100 t=bul
-   W x=421 s=1 z=100 t=let
-  LINE y=270 x=0 align=2 mult=1.400 hfid=0 words=5
-   W x=129 s=1 z=100 t=sho
-   W x=179 s=1 z=100 t=uld
-   W x=230 s=1 z=100 t=app
-   W x=268 s=1 z=100 t=ear
-   W x=313 s=1 z=100 t=)
+  LINE y=236 x=0 align=2 mult=1.400 hfid=0 words=10
+   W x=42 s=1 z=100 t=Ba
+   W x=74 s=1 z=100 t=re
+   W x=109 s=1 z=100 t=li
+   W x=141 s=1 z=100 t=outs
+   W x=205 s=1 z=100 t=ide
+   W x=249 s=1 z=100 t=any
+   W x=305 s=1 z=100 t=li
+   W x=329 s=1 z=100 t=st
+   W x=366 s=1 z=100 t=(
+   W x=383 s=1 z=100 t=no
+  LINE y=270 x=0 align=2 mult=1.400 hfid=0 words=7
+   W x=83 s=1 z=100 t=bul
+   W x=124 s=1 z=100 t=let
+   W x=175 s=1 z=100 t=sho
+   W x=225 s=1 z=100 t=uld
+   W x=276 s=1 z=100 t=app
+   W x=314 s=1 z=100 t=ear
+   W x=359 s=1 z=100 t=)
   LINE y=304 x=0 align=0 mult=1.000 hfid=0 words=17
    W x=18 s=0 z=100 t=The
    W x=54 s=1 z=100 t=li
@@ -1353,28 +1353,28 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=2 truncated=0 cssFallback=0
    W x=218 s=1 z=100 t=and
    W x=282 s=1 z=100 t=Subsc
    W x=362 s=1 z=100 t=ript
-  LINE y=76 x=0 align=2 mult=1.400 hfid=0 words=12
-   W x=-2 s=1 z=100 t=Inl
-   W x=43 s=1 z=100 t=ine
-   W x=92 s=1 z=100 t=sty
-   W x=134 s=1 z=100 t=le
-   W x=162 s=1 z=100 t=:
-   W x=183 s=1 z=100 t=vert
-   W x=243 s=1 z=100 t=ical
-   W x=296 s=1 z=100 t=-
-   W x=310 s=1 z=100 t=ali
-   W x=352 s=1 z=100 t=gn
-   W x=394 s=1 z=100 t=sup
-   W x=435 s=1 z=100 t=er
-  LINE y=110 x=0 align=2 mult=1.400 hfid=0 words=8
-   W x=82 s=1 z=100 t=(
-   W x=99 s=1 z=100 t=sho
-   W x=149 s=1 z=100 t=uld
-   W x=200 s=1 z=100 t=mat
-   W x=249 s=1 z=100 t=ch
-   W x=286 s=1 z=100 t=<
-   W x=301 s=1 z=100 t=sup
-   W x=342 s=1 z=100 t=>)
+  LINE y=76 x=0 align=2 mult=1.400 hfid=0 words=10
+   W x=36 s=1 z=100 t=Inl
+   W x=81 s=1 z=100 t=ine
+   W x=130 s=1 z=100 t=sty
+   W x=172 s=1 z=100 t=le
+   W x=200 s=1 z=100 t=:
+   W x=221 s=1 z=100 t=vert
+   W x=281 s=1 z=100 t=ical
+   W x=334 s=1 z=100 t=-
+   W x=348 s=1 z=100 t=ali
+   W x=390 s=1 z=100 t=gn
+  LINE y=110 x=0 align=2 mult=1.400 hfid=0 words=10
+   W x=44 s=1 z=100 t=sup
+   W x=85 s=1 z=100 t=er
+   W x=120 s=1 z=100 t=(
+   W x=137 s=1 z=100 t=sho
+   W x=187 s=1 z=100 t=uld
+   W x=238 s=1 z=100 t=mat
+   W x=287 s=1 z=100 t=ch
+   W x=324 s=1 z=100 t=<
+   W x=339 s=1 z=100 t=sup
+   W x=380 s=1 z=100 t=>)
   LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=12
    W x=18 s=0 z=100 t=E
    W x=36 s=0 z=100 t==

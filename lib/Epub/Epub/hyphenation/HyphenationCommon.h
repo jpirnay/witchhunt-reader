@@ -19,6 +19,8 @@ uint32_t toLowerGreek(uint32_t cp);
 uint32_t toLowerIndic(uint32_t cp);
 
 bool isLatinLetter(uint32_t cp);
+// A Latin letter, or the middle dot of the geminate l: the Catalan patterns hold "l·l".
+bool isCatalanLetter(uint32_t cp);
 bool isCyrillicLetter(uint32_t cp);
 // A Greek letter, polytonic ones too. Not the ano teleia or an accent standing alone.
 bool isGreekLetter(uint32_t cp);

@@ -242,15 +242,15 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
   LINE y=688 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=words
    W x=50 s=0 z=100 t=again
-   W x=108 s=0 z=100 t=—
-   W x=122 s=0 z=100 t=under
-   W x=176 s=0 z=100 t=ON
-   W x=198 s=0 z=100 t=the
-   W x=236 s=0 z=100 t=middle
-   W x=293 s=0 z=100 t=run
-   W x=330 s=0 z=100 t=joins
-   W x=382 s=0 z=100 t=the
-   W x=420 s=0 z=100 t=body
+   W x=109 s=0 z=100 t=—
+   W x=123 s=0 z=100 t=under
+   W x=177 s=0 z=100 t=ON
+   W x=199 s=0 z=100 t=the
+   W x=237 s=0 z=100 t=middle
+   W x=294 s=0 z=100 t=run
+   W x=331 s=0 z=100 t=joins
+   W x=383 s=0 z=100 t=the
+   W x=421 s=0 z=100 t=body
   LINE y=712 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=baseline
    W x=77 s=0 z=100 t=without
@@ -342,26 +342,26 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=155 s=0 z=100 t=block-
    W x=206 s=0 z=100 t=style
    W x=257 s=0 z=100 t=path.
-  LINE y=321 x=0 align=0 mult=0.800 hfid=0 words=9
+  LINE y=321 x=0 align=0 mult=0.800 hfid=0 words=10
    W x=14 s=0 z=100 t=8b.
-   W x=41 s=0 z=100 t=BLOCK
-   W x=90 s=0 z=100 t=LEVEL
-   W x=144 s=0 z=100 t=DISTINCT:
-   W x=215 s=0 z=100 t=an
-   W x=242 s=0 z=100 t=eighty
-   W x=296 s=0 z=100 t=percent
-   W x=353 s=0 z=100 t=block,
-   W x=402 s=0 z=100 t=outside
-  LINE y=340 x=0 align=0 mult=0.800 hfid=0 words=9
-   W x=0 s=0 z=100 t=both
-   W x=37 s=0 z=100 t=bands,
-   W x=85 s=0 z=100 t=which
-   W x=124 s=0 z=100 t=must
-   W x=161 s=0 z=100 t=keep
-   W x=192 s=0 z=100 t=its
-   W x=217 s=0 z=100 t=size
-   W x=248 s=0 z=100 t=either
-   W x=296 s=0 z=100 t=way.
+   W x=37 s=0 z=100 t=BLOCK
+   W x=82 s=0 z=100 t=LEVEL
+   W x=132 s=0 z=100 t=DISTINCT:
+   W x=199 s=0 z=100 t=an
+   W x=222 s=0 z=100 t=eighty
+   W x=272 s=0 z=100 t=percent
+   W x=325 s=0 z=100 t=block,
+   W x=370 s=0 z=100 t=outside
+   W x=427 s=0 z=100 t=both
+  LINE y=340 x=0 align=0 mult=0.800 hfid=0 words=8
+   W x=0 s=0 z=100 t=bands,
+   W x=48 s=0 z=100 t=which
+   W x=87 s=0 z=100 t=must
+   W x=124 s=0 z=100 t=keep
+   W x=155 s=0 z=100 t=its
+   W x=180 s=0 z=100 t=size
+   W x=211 s=0 z=100 t=either
+   W x=259 s=0 z=100 t=way.
   LINE y=359 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=9.
    W x=44 s=0 z=100 t=BLOCK
@@ -394,35 +394,35 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=353 s=0 z=100 t=ON
    W x=377 s=0 z=100 t=band.
    W x=433 s=0 z=100 t=It
-  LINE y=431 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=431 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=must
-   W x=51 s=0 z=100 t=snap
-   W x=100 s=0 z=100 t=to
-   W x=133 s=0 z=100 t=body
-   W x=178 s=0 z=100 t=under
-   W x=236 s=0 z=100 t=ON,
-   W x=270 s=0 z=100 t=and
-   W x=312 s=0 z=80 t=this
-   W x=352 s=0 z=80 t=nested
-   W x=407 s=0 z=80 t=eighty
-  LINE y=455 x=0 align=0 mult=1.000 hfid=0 words=9
-   W x=0 s=0 z=80 t=percent
-   W x=55 s=0 z=80 t=run
-   W x=86 s=0 z=100 t=must
-   W x=134 s=0 z=100 t=then
-   W x=184 s=0 z=100 t=measure
-   W x=260 s=0 z=100 t=eighty
-   W x=324 s=0 z=100 t=percent
-   W x=392 s=0 z=100 t=of
-   W x=422 s=0 z=100 t=body
-  LINE y=479 x=0 align=0 mult=1.000 hfid=0 words=7
-   W x=0 s=0 z=100 t=—
-   W x=13 s=0 z=100 t=not
-   W x=52 s=0 z=100 t=of
-   W x=80 s=0 z=100 t=the
-   W x=117 s=0 z=100 t=hundred
-   W x=190 s=0 z=100 t=and
-   W x=227 s=0 z=100 t=ten.
+   W x=46 s=0 z=100 t=snap
+   W x=90 s=0 z=100 t=to
+   W x=118 s=0 z=100 t=body
+   W x=158 s=0 z=100 t=under
+   W x=211 s=0 z=100 t=ON,
+   W x=240 s=0 z=100 t=and
+   W x=277 s=0 z=80 t=this
+   W x=312 s=0 z=80 t=nested
+   W x=362 s=0 z=80 t=eighty
+   W x=412 s=0 z=80 t=percent
+  LINE y=455 x=0 align=0 mult=1.000 hfid=0 words=10
+   W x=0 s=0 z=80 t=run
+   W x=31 s=0 z=100 t=must
+   W x=79 s=0 z=100 t=then
+   W x=129 s=0 z=100 t=measure
+   W x=205 s=0 z=100 t=eighty
+   W x=269 s=0 z=100 t=percent
+   W x=337 s=0 z=100 t=of
+   W x=367 s=0 z=100 t=body
+   W x=409 s=0 z=100 t=—
+   W x=424 s=0 z=100 t=not
+  LINE y=479 x=0 align=0 mult=1.000 hfid=0 words=5
+   W x=0 s=0 z=100 t=of
+   W x=28 s=0 z=100 t=the
+   W x=65 s=0 z=100 t=hundred
+   W x=138 s=0 z=100 t=and
+   W x=175 s=0 z=100 t=ten.
   LINE y=503 x=0 align=2 mult=1.060 hfid=0 words=7
    W x=23 s=1 z=100 t=10.
    W x=62 s=1 z=100 t=HEADING
@@ -444,15 +444,15 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=size
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=under
-   W x=57 s=0 z=100 t=both
-   W x=107 s=0 z=100 t=settings
-   W x=188 s=0 z=100 t=—
+   W x=56 s=0 z=100 t=both
+   W x=105 s=0 z=100 t=settings
+   W x=189 s=0 z=100 t=—
    W x=205 s=0 z=100 t=the
-   W x=246 s=0 z=100 t=band
-   W x=293 s=0 z=100 t=spares
-   W x=356 s=0 z=100 t=body
-   W x=400 s=0 z=100 t=text
-   W x=446 s=0 z=100 t=a
+   W x=245 s=0 z=100 t=band
+   W x=291 s=0 z=100 t=spares
+   W x=353 s=0 z=100 t=body
+   W x=396 s=0 z=100 t=text
+   W x=441 s=0 z=100 t=a
   LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=scale
    W x=56 s=0 z=100 t=nobody

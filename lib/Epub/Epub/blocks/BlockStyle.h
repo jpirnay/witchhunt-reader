@@ -110,6 +110,9 @@ struct BlockStyle {
   // Float zones: left-floated images that narrow text width on overlapping lines.
   FloatZone floatZones[kMaxFloatZones] = {};
   int8_t floatZoneCount = 0;
+  // A line that starts at this y of the page or below it is beside none of them: the page has no room for it, and the
+  // next page has no float (ChapterHtmlSlimParser::endFloatRowsWithThePage).
+  int16_t floatRowsEnd = INT16_MAX;
 
   // Clamp one horizontal margin/padding value into [0, maxPx]. The upper bound is
   // MAX_HORIZONTAL_INSET_EM (see above); the lower bound exists because a block is laid out

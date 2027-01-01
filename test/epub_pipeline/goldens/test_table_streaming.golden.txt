@@ -149,7 +149,7 @@ SPINE 2 href=EPUB/text/ch001.xhtml pages=1 truncated=0 cssFallback=0
    W x=68 s=0 z=100 t=block
    W x=116 s=0 z=100 t=layout.
 SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
- PAGE 0 elements=22 footnotes=0
+ PAGE 0 elements=21 footnotes=0
   LINE y=54 x=0 align=1 mult=2.000 hfid=0 words=3
    W x=0 s=1 z=100 t=Rowspan
    W x=160 s=1 z=100 t=and
@@ -259,7 +259,8 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=18 s=0 z=100 t=c9
   LINE y=690 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=18 s=0 z=100 t=c10
-  LINE y=714 x=0 align=0 mult=1.000 hfid=0 words=8
+ PAGE 1 elements=15 footnotes=0
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=Second
    W x=89 s=0 z=100 t=row
    W x=127 s=0 z=100 t=first
@@ -268,60 +269,59 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=291 s=0 z=100 t=arrives
    W x=367 s=0 z=100 t=after
    W x=428 s=0 z=100 t=the
- PAGE 1 elements=14 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=column
    W x=66 s=0 z=100 t=limit
    W x=113 s=0 z=100 t=has
    W x=152 s=0 z=100 t=already
    W x=224 s=0 z=100 t=been
    W x=265 s=0 z=100 t=exceeded.
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=second
    W x=177 s=0 z=100 t=cell.
-  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=third
    W x=165 s=0 z=100 t=cell.
-  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=fourth
    W x=184 s=0 z=100 t=cell.
-  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=fifth
    W x=169 s=0 z=100 t=cell.
-  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=sixth
    W x=165 s=0 z=100 t=cell.
-  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=seventh
    W x=193 s=0 z=100 t=cell.
-  LINE y=168 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=eighth
    W x=181 s=0 z=100 t=cell.
-  LINE y=192 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=ninth
    W x=171 s=0 z=100 t=cell.
-  LINE y=216 x=0 align=0 mult=1.000 hfid=0 words=4
+  LINE y=240 x=0 align=0 mult=1.000 hfid=0 words=4
    W x=18 s=0 z=100 t=Second
    W x=83 s=0 z=100 t=row
    W x=115 s=0 z=100 t=tenth
    W x=173 s=0 z=100 t=cell.
-  LINE y=258 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=282 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=A
    W x=14 s=0 z=100 t=colspan
    W x=86 s=0 z=100 t=table
@@ -332,14 +332,14 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
    W x=315 s=0 z=100 t=grid,
    W x=362 s=0 z=100 t=to
    W x=390 s=0 z=100 t=confirm
-  LINE y=282 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=306 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=the
    W x=37 s=0 z=100 t=non-
    W x=80 s=0 z=100 t=streaming
    W x=172 s=0 z=100 t=path
    W x=218 s=0 z=100 t=is
    W x=239 s=0 z=100 t=untouched.
-  TABLE y=324 x=0 w=460 h=71 cols=2 border=1 rows=2
+  TABLE y=348 x=0 w=460 h=71 cols=2 border=1 rows=2
    ROW h=34 hdr=1 cells=1
     CELL 0 hdr=1 span=2 lines=1
      LN words=4
@@ -358,7 +358,7 @@ SPINE 3 href=EPUB/text/ch002.xhtml pages=2 truncated=0 cssFallback=0
       W x=0 s=0 z=100 t=Body
       W x=43 s=0 z=100 t=cell
       W x=83 s=0 z=100 t=two.
-  LINE y=413 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=437 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=Closing
    W x=74 s=0 z=100 t=text
    W x=116 s=0 z=100 t=after

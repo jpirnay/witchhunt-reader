@@ -808,12 +808,13 @@ class GfxRenderer {
   // Unscaled primitives. The public accessors above apply the font's base scale; these do not,
   // and exist so the *Scaled paths can compound base x residual without applying base twice.
   int rawTextWidth(int fontId, const char* text, EpdFontFamily::Style style) const;
-  int scaledTextAdvanceX(const EpdFontFamily& font, const char* text, EpdFontFamily::Style style,
-                         TextScale scale) const;
   int rawLineHeight(int fontId) const;
   int rawFontAscenderSize(int fontId) const;
   void drawTextAtScale(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
                        TextScale totalScale) const;
+  // Formed text at the scale its glyphs are drawn at, all told (scaled_pen::total): at 1 as the font has them.
+  void drawFormedTextAt(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
+                        TextScale total) const;
   int getTextWidthScaled(int fontId, const char* text, EpdFontFamily::Style style, TextScale scale) const;
   // Ink extents of `text` relative to its baseline, from glyph bitmap metrics:
   // aboveBaseline = tallest glyph ink top, belowBaseline = deepest ink below the

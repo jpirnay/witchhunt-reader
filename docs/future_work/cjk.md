@@ -213,6 +213,22 @@ A styled definition that falls back to plain text, CJK or not, is in [dictionary
 **Where.** `EpubReaderActivity` (`releasePageGlyphArena`, `preRenderMinFreeHeap`, `pageDrawsUnscaled`), `SdCardFont`
 (`setInkOnlyPrewarm`, `releasePageArenaIfAtLeast`).
 
+## A CJK line with Hebrew or Arabic in it
+
+A Chinese or Japanese line that holds a right-to-left word of two letters or more is set by the bidi line pass
+(`ParsedText::placeBidiLine`), which knows less of CJK than the ordinary line (`ParsedText::extractLine`):
+
+- **It can run past its measure.** The breakers count a mark at half its width where two meet and at a line's end, and
+  what push-in gives; the pass sets every piece whole. In the host tests' font `字」。של「字」。字字字` on 75 px ends at 100.
+  Next step: hand the pass the narrowed widths, the edge trims and the push-in shares, or let the breakers count such a
+  line at full widths.
+- **Its ruby and its emphasis dots are not drawn.** The pass records the frames of code runs only.
+- **It has no CJK-Latin gap, and its ideographs do not spread.** `BidiLine::Token` says "space before or not", so a CJK
+  seam arrives glued: a justified line puts all it lacks into the word spaces, and word selection takes every ideograph
+  for a part of the one before it.
+
+Rare: CJK books that quote Hebrew or Arabic.
+
 ## Smaller edge cases from the reviews
 
 None of these is visible in the test books. Each is a one-line note of the case and the symbol.
