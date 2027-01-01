@@ -30,7 +30,7 @@ namespace {
 
 constexpr uint32_t kX3FontAreaBytes = 3538944 - 65536;  // spiffs below the language slot
 constexpr uint8_t kIdentity[glyphstore::kIdentityBytes] = {'s', 'h', 'i', 'p', 'p', 'e', 'd', '1'};
-constexpr uint32_t kSerifTcOversize = 0x9F98;  // 621 points, over the 512-point cap (spec 9.2)
+constexpr uint32_t kSerifTcOversize = 0x9F98;  // 621 points: streamed (ttf::kMaxScratchPoints)
 
 std::vector<std::filesystem::path> shippedOutlineFiles(const std::string& extension) {
   std::vector<std::filesystem::path> files;
@@ -87,7 +87,7 @@ TEST(ShippedOtfFamilies, EachInstallsWithinTheX3StoreAndDraws) {
     for (uint32_t cp = 0x20; cp < 0x30000; ++cp) {
       if (ttf::glyphIndex(fontBytes, face, cp) == 0) continue;
       const bool sampled = mapped++ % 97 == 0 || cp == 0xFFFD;
-      if (!sampled || cp == kSerifTcOversize) continue;
+      if (!sampled) continue;
       const EpdGlyph* glyph = font.glyph(0, cp);
       ASSERT_NE(nullptr, glyph) << "U+" << std::hex << cp;
       EXPECT_GT(glyph->advanceX, 0u) << "U+" << std::hex << cp;
@@ -104,7 +104,7 @@ TEST(ShippedOtfFamilies, EachInstallsWithinTheX3StoreAndDraws) {
   }
 }
 
-TEST(ShippedOtfFamilies, SerifTcDrawsTheOneOversizeGlyphAsMissing) {
+TEST(ShippedOtfFamilies, SerifTcDrawsTheGlyphNoScratchArrayHolds) {
   const std::filesystem::path path = std::filesystem::path(SD_FONTS_DIR) / "NotoSerifTC" / "NotoSerifTC-Regular.otf";
   ASSERT_TRUE(std::filesystem::exists(path));
   MemoryFile file;
@@ -119,7 +119,7 @@ TEST(ShippedOtfFamilies, SerifTcDrawsTheOneOversizeGlyphAsMissing) {
   ttf::Face face;
   ASSERT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(fontBytes, &face));
   EXPECT_NE(0u, ttf::glyphIndex(fontBytes, face, kSerifTcOversize));
-  EXPECT_EQ(nullptr, font.glyph(0, kSerifTcOversize));
+  EXPECT_NE(nullptr, font.glyph(0, kSerifTcOversize));
   EXPECT_NE(0u, ttf::glyphIndex(fontBytes, face, 0x9F95));  // U+9F97 is not mapped in the TC set
   EXPECT_NE(nullptr, font.glyph(0, 0x9F95));
 }

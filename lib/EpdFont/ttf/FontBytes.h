@@ -110,9 +110,10 @@ class FontBytes {
     return readFar(offset, len, dst);
   }
 
-  /// Up to `len` bytes at `offset` in one piece, for a reader that walks them in order (a CFF charstring): in place,
-  /// or in the SD page that holds `offset`, valid until the next read of the far range. *got is how many lie there (at
-  /// least 1). nullptr, with the flag set, exactly where u8(offset) would fail.
+  /// Up to `len` bytes at `offset` in one piece, for a reader that walks them in order (a charstring, a glyph's
+  /// points): in place, or in the SD page that holds `offset`, valid until the next read of the far range, or for a
+  /// reader with several windows while windowEpoch() stays. *got is how many lie there (at least 1). nullptr, with the
+  /// flag set, exactly where u8(offset) would fail.
   const uint8_t* window(const uint32_t offset, const uint32_t len, uint32_t* got) {
     if (offset < inPlace_) {
       const uint32_t room = inPlace_ - offset;
@@ -121,6 +122,8 @@ class FontBytes {
     }
     return windowFar(offset, len, got);
   }
+  /// Changes when a page is read from the card, which may be read over the one a window lies in.
+  uint32_t windowEpoch() const { return epoch_; }
 
   bool outOfRange() const { return outOfRange_; }
   bool ioError() const { return ioError_; }
@@ -145,6 +148,7 @@ class FontBytes {
   uint32_t inPlace_ = 0;
   uint32_t size_ = 0;
   const ttf::SdRange* sd_ = nullptr;
+  uint32_t epoch_ = 0;
   uint8_t far_[4] = {};
   bool outOfRange_ = false;
   bool ioError_ = false;

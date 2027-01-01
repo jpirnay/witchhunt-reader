@@ -64,6 +64,7 @@ const uint8_t* FontBytes::windowFar(const uint32_t offset, const uint32_t len, u
     const uint32_t room = sd_->length - rel;
     const uint8_t* p =
         sd_->cache ? sd_->cache->window(sd_->file, sd_->fileOffset + rel, len < room ? len : room, got) : nullptr;
+    if (sd_->cache) epoch_ = sd_->cache->misses();
     if (p) return p;
     ioError_ = true;
     return nullptr;
@@ -75,7 +76,9 @@ const uint8_t* FontBytes::windowFar(const uint32_t offset, const uint32_t len, u
 bool FontBytes::readFar(const uint32_t offset, const uint32_t len, void* dst) {
   if (sd_ && offset >= sd_->fontOffset && offset - sd_->fontOffset <= sd_->length &&
       len <= sd_->length - (offset - sd_->fontOffset)) {
-    if (sd_->cache && sd_->cache->read(sd_->file, sd_->fileOffset + (offset - sd_->fontOffset), len, dst)) return true;
+    const bool done = sd_->cache && sd_->cache->read(sd_->file, sd_->fileOffset + (offset - sd_->fontOffset), len, dst);
+    if (sd_->cache) epoch_ = sd_->cache->misses();
+    if (done) return true;
     ioError_ = true;
     return false;
   }

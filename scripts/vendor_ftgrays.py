@@ -79,6 +79,7 @@ RASTER_NEW = """\
     void*  memory;
     void*  pool;       /* PATCH(witchhunt): the cell pool given to raster_reset */
     size_t pool_size;  /* PATCH(witchhunt): its size in bytes                   */
+    TTF_Grays_Walk  walk;  /* PATCH(witchhunt): raster_set_mode's, or no function */
 
   } gray_TRaster, *gray_PRaster;
 """
@@ -158,8 +159,91 @@ RESET_NEW = """\
     {
       rast->pool      = pool_base;
       rast->pool_size = pool_base ? (size_t)pool_size : 0;
+      FT_ZERO( &rast->walk );
     }
   }
+"""
+
+WORKER_OLD = """\
+    FT_Outline  outline;     /* input outline */
+"""
+WORKER_NEW = WORKER_OLD + """\
+    TTF_Grays_Walk  walk;    /* PATCH(witchhunt): hands out the outline instead */
+"""
+
+INNER_OLD = """\
+      error = FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
+"""
+INNER_NEW = """\
+      /* PATCH(witchhunt): an outline that is not held is walked, for each band */
+      error = ras.walk.decompose
+                ? ras.walk.decompose( ras.walk.source, &func_interface, &ras )
+                : FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
+"""
+
+CHECKS_OLD = """\
+    /* return immediately if the outline is empty */
+    if ( outline->n_points == 0 || outline->n_contours == 0 )
+      return Smooth_Err_Ok;
+
+    if ( !outline->contours || !outline->points )
+      return FT_THROW( Invalid_Outline );
+
+    if ( outline->n_points !=
+           outline->contours[outline->n_contours - 1] + 1 )
+      return FT_THROW( Invalid_Outline );
+"""
+CHECKS_NEW = """\
+    /* PATCH(witchhunt): with a walk, the outline gives only its flags */
+    ras.walk = ((gray_PRaster)raster)->walk;
+    if ( !ras.walk.decompose )
+    {
+    /* return immediately if the outline is empty */
+    if ( outline->n_points == 0 || outline->n_contours == 0 )
+      return Smooth_Err_Ok;
+
+    if ( !outline->contours || !outline->points )
+      return FT_THROW( Invalid_Outline );
+
+    if ( outline->n_points !=
+           outline->contours[outline->n_contours - 1] + 1 )
+      return FT_THROW( Invalid_Outline );
+    }
+"""
+
+MODE_OLD = """\
+    FT_UNUSED( raster );
+    FT_UNUSED( mode );
+    FT_UNUSED( args );
+
+
+    return 0; /* nothing to do */
+"""
+MODE_NEW = """\
+    /* PATCH(witchhunt): the walk to draw until the next raster_reset */
+    if ( raster && args && mode == TTF_GRAYS_WALK )
+      ((gray_PRaster)raster)->walk = *(const TTF_Grays_Walk*)args;
+
+    return 0;
+"""
+
+WALK_H_OLD = "  FT_EXPORT_VAR( const FT_Raster_Funcs )  ttf_grays_raster;  /* PATCH(witchhunt): renamed */\n"
+WALK_H_NEW = WALK_H_OLD + """\
+
+  /* PATCH(witchhunt): an outline that is not held in memory.  raster_set_mode with TTF_GRAYS_WALK and */
+  /* one of these, after raster_reset: raster_render then calls `decompose` once for each band, as it  */
+  /* would FT_Outline_Decompose, with the same functions and user pointer.  They may leave by longjmp. */
+  /* A result other than 0 ends the render with it; -4 (an overflow) is the raster's own.              */
+  typedef struct  TTF_Grays_Walk_
+  {
+    int   (*decompose)( void*                    source,
+                        const FT_Outline_Funcs*  funcs,
+                        void*                    user );
+    void*  source;
+
+  } TTF_Grays_Walk;
+
+#define TTF_GRAYS_WALK  0x77616C6BUL  /* 'walk' */
 """
 
 INT64_OLD = "#define FT_ULONG_MAX  ULONG_MAX\n"
@@ -238,13 +322,18 @@ def patch_ftgrays(text: str) -> str:
     text = replace_once(text, UDIVPREP_OLD, UDIVPREP_NEW, "FT_UDIVPREP")
     text = replace_once(text, UDIVPREP_FUNC_OLD, UDIVPREP_FUNC_NEW, "gray_udivprep")
     text = replace_once(text, TAGS_OLD, TAGS_NEW, "outline tags type")
+    text = replace_once(text, WORKER_OLD, WORKER_NEW, "worker's walk")
+    text = replace_once(text, INNER_OLD, INNER_NEW, "the walk's call")
+    text = replace_once(text, CHECKS_OLD, CHECKS_NEW, "outline checks")
+    text = replace_once(text, MODE_OLD, MODE_NEW, "gray_raster_set_mode")
     text = replace_once(text, RENAME_OLD + ",\n", RENAME_NEW + ",\n", "raster funcs name")
     return text
 
 
 def patch_ftgrays_h(text: str) -> str:
-    return replace_once(text, RENAME_OLD + ";", RENAME_NEW + ";  /* PATCH(witchhunt): renamed */",
+    text = replace_once(text, RENAME_OLD + ";", RENAME_NEW + ";  /* PATCH(witchhunt): renamed */",
                         "ftgrays.h name")
+    return replace_once(text, WALK_H_OLD, WALK_H_NEW, "ftgrays.h walk")
 
 
 def main() -> None:

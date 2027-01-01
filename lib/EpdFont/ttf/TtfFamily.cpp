@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "TtfFace.h"
+#include "TtfRasterizer.h"  // kOutlineVersion
 #include "TtfStemFit.h"
 
 namespace ttf {
@@ -835,8 +836,10 @@ void setIdentity(const uint8_t (*families)[glyphstore::kIdentityBytes], const ui
     for (uint8_t family = 0; family < count; ++family) {
       hash = glyphstore::fnv1a(families[family], glyphstore::kIdentityBytes, hash);
     }
-    // What the stem fitter draws is the store's alone: the font IDs, seeded by the family identities, stay.
+    // What the stem fitter draws, and which outlines the engine refuses, is the store's alone: the font IDs, seeded by
+    // the family identities, stay.
     hash = glyphstore::fnv1a(&kStemFitVersion, 1, hash);
+    hash = glyphstore::fnv1a(&kOutlineVersion, 1, hash);
     putLe(out + 4 * lane, hash, 4);
   }
 }

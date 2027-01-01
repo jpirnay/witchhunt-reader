@@ -681,8 +681,7 @@ book cannot stall the reader. The interpreter's state lives in the scratch block
   Advances come from `hmtx`, as FreeType's do when the font has one.
 - **Scratch plan:** a CFF font's `maxp` is version 0.5, without point maxima, so a CFF face is planned at the caps
   (512 points, 256 contours). Measured on the CJK subsets: at most 388 points (Serif KR), except one glyph, 龘 in
-  Serif TC at 621 points (697 as TrueType). It draws as missing in either format; a larger block for every family
-  is not worth one glyph (my call).
+  Serif TC at 621 points (697 as TrueType). An outline past the arrays is streamed (`large-outlines.md`).
 - **Synthetic bold** works on CFF outlines unchanged (section 7).
 - **Store and identity:** unchanged. A CFF file is another file, so another identity.
 
