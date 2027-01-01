@@ -9,8 +9,8 @@
 #include "NorFlash.h"
 #include "SimNorFlash.h"
 
-/// A NorFlash over a SimNorFlash whose mappings move, as the ESP-IDF MMU's do (the glyph store maps one flash-mode
-/// style block at a time): map() gives a fresh heap copy of the range at a new address every time, program() and
+/// A NorFlash over a SimNorFlash whose mappings move, as the ESP-IDF MMU's do (the glyph store maps one style
+/// block at a time): map() gives a fresh heap copy of the range at a new address every time, program() and
 /// erase() reach the chip and every live copy that overlaps the range, and unmap() fills the copy with 0xA5 and frees
 /// it. The store keeps working through it; whatever still points into an unmapped copy reads poison.
 class MovingNorFlash final : public NorFlash {

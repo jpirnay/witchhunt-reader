@@ -783,12 +783,15 @@ TEST(TtfFamily, AFamilyFitsTheStoreInFlashModeElseInSdMode) {
   EXPECT_TRUE(ttf::fitsStore(cjk, cjkTables, 1, kX3FontArea, 32));
   const uint32_t noTables[1] = {0};  // a file whose SD-mode block cannot be made
   EXPECT_FALSE(ttf::fitsStore(cjk, noTables, 1, kX3FontArea, 32));
-  // Four styles of 1 MB with 450 KB of tables each: too large whole, and their tables, mapped together, pass the
-  // mapping budget.
+  // Four styles of 1 MB with 450 KB of tables each: too large whole, but one style's tables are mapped at a time.
   const uint32_t wide[4] = {1000000, 1000000, 1000000, 1000000};
   const uint32_t wideTables[4] = {450000, 450000, 450000, 450000};
-  EXPECT_FALSE(ttf::fitsStore(wide, wideTables, 4, kX3FontArea, 32));
-  EXPECT_FALSE(ttf::fitsStore(family, familyTables, 4, kX3FontArea, 12));  // too few mapping pages either way
+  EXPECT_TRUE(ttf::fitsStore(wide, wideTables, 4, kX3FontArea, 32));
+  const uint32_t widerTables[4] = {900000, 900000, 900000, 900000};  // more than the font area holds
+  EXPECT_FALSE(ttf::fitsStore(wide, widerTables, 4, kX3FontArea, 32));
+  // 3 pages of tables, an index page, a pair page, a 4-page log and 2 spare.
+  EXPECT_TRUE(ttf::fitsStore(family, familyTables, 4, kX3FontArea, 11));
+  EXPECT_FALSE(ttf::fitsStore(family, familyTables, 4, kX3FontArea, 10));  // too few mapping pages either way
   EXPECT_FALSE(ttf::fitsStore(family, familyTables, 0, kX3FontArea, 32));
 }
 

@@ -810,7 +810,7 @@ produces; a power cut leaves at worst bytes nothing references.
 |---|---|---|
 | 0 | 4 KB sector | `Header`, written last at install: `u32` magic `CPTT`, `u16` version, `u16` header bytes, the set's 16-byte identity, the `Geometry` (style count, flags, the regions' offsets and sizes, `segmentBytes`; flag 0x01, `kFlagGdefKerning`: installed with GDEF-aware kerning, its byte reserved and zero before, so a store without it is installed again when a family's kerning depends on GDEF; flag 0x02, `kFlagScriptKerning`: installed with the primary script's kern lookups first, so a store without it is installed again when a family's kerning the script tiers change), 8 `StyleInfo` (a style block's offset, size, mode and file size; in SD mode also its file's stamp and its outlines, below), then `u32` FNV-1a over all of it. The sector's last word, erased at install, is programmed `GDEF` once a store without flag 0x01 was found to hold no family whose kerning depends on GDEF, the word before it `SCRP` once one without flag 0x02 was found to hold none the script tiers change: later opens skip those checks |
 | 4 KB | 4 KB sector | The state: 32 face entries `{u32 face, u32 claimed}`, then the `u32` wipe word, then the rebuild journal: 479 entries `{u32 base, u32 done}` |
-| 64 KB | 64 KB pages | The style blocks, each family's styles in the set's order, each on its own page so one maps alone; the SD-mode blocks after every flash-mode one |
+| 64 KB | 64 KB pages | The style blocks, each family's styles in the set's order, each on its own page so one maps alone; an install puts the SD-mode blocks after every flash-mode one |
 | `indexOffset` | whole pages | Glyph index: 8-byte slots `{u32 key, u32 value}`, open addressing, at most 128 probes |
 | `pairOffset` | 64 KB | Kerning pairs: `{u32 left << 16 \| right, u32 pairStyle << 16 \| i16 font units}` |
 | `logOffset` | whole pages | The log, a ring of equal segments (`segmentBytes` each, a whole number of 4 KB sectors; 4 to 64 of them): each opens with a 16-byte `SegmentHeader`, then glyph records, append only: `u32 key`, the 16-byte `EpdGlyph`, the 2-bit bitmap, padded to 4 bytes |
@@ -824,8 +824,8 @@ produces; a power cut leaves at worst bytes nothing references.
   there (`SdOutlines::fileOffset`, `length`). A shaping font's `CPac` is a made table of that directory (checksum 0),
   after every copied table and before the outline table (an OpenType CFF file's rebuilt `CFF ` table ends the block). An SD-mode
   `StyleInfo` also holds the file's stamp (`FileSource::stamp`: FNV-1a over its path and modification time); a file
-  that no longer matches its stamp and size installs the set again. Flash-mode blocks map one at a time, the SD-mode
-  ones together.
+  that no longer matches its stamp and size installs the set again. The blocks map one at a time
+  in either mode, each in as many pages as the largest takes.
 - **A face** is a family at one size and Font Weight step: `face = family << 24 | weight << 16 | ppem` (26.6 pixels per
   em, below 1024; the family is its index in the set; the weight is 0 to 3, and always 0 before there were any). An entry is in use once `claimed` reads 0. A glyph key is `codepoint | style << 21 | faceIndex << 23`,
   bits 28-31 zero, so a key never reads as erased. The 32 entries are every family's; taking the last one, or asking

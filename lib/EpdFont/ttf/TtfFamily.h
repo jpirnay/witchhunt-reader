@@ -216,7 +216,7 @@ class SdBlock {
 /// True when the glyph store can install a family with these styles: in flash mode, every style's block
 /// (`fileBytes`, FileProbe::flashBytes: the file and its CPac room) copied into a font area of `usableBytes`, with the
 /// largest style, the index and a minimal log mapped within `freeMapPages`; else in SD mode, every style's tables
-/// (`sdBytes`, FileProbe::sdBytes) copied and mapped together (glyphstore::planLayout). When flash mode does not fit,
+/// (`sdBytes`, FileProbe::sdBytes) copied, the largest mapped (glyphstore::planLayout). When flash mode does not fit,
 /// every style can have a block and one's size is kSdBytesUnknown, true: the load plans the blocks again and decides.
 bool fitsStore(const uint32_t* fileBytes, const uint32_t* sdBytes, uint8_t count, uint32_t usableBytes,
                uint32_t freeMapPages);
