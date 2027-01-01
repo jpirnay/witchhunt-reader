@@ -39,7 +39,7 @@ arrangement, the idea only; none of its code.
 
 ## The Layout tab (#748)
 
-A sheet above the tab bar: font, size, line spacing, margin, darkness, paragraph gap, alignment, hyphenation, the
+A sheet above the tab bar: font, size, line spacing, margin, darkness, weight, paragraph gap, alignment, hyphenation, the
 book's style, and **Applies to** (`LayoutScope`): this book, all books or the book's reading profile. For the book, the
 values are its own settings (`overrides.bin`, #746). For all books or the profile, only the values pressed are stored,
 and the book drops its own, its font included; for all books it leaves its profile too. `storesFor()`
@@ -50,7 +50,8 @@ Text), then the built-in and the card's families: no second picker screen.
 
 **Where it does not fit** (`ReaderBarsLayout::layoutFits()`, `panelFits()`). The sheet balances its rows as wide as
 the screen allows, uses one-line cells where two lines are too tall, and covers the page where no strip of it would be
-left. The Murphy held sideways (240 px high) has room for none of that: its Layout tab opens the reader menu instead.
+left. The Murphy does without the weight, which the reader menu has too ([font-weight.md](font-weight.md)). Held sideways
+(240 px high) it has room for none of that: its Layout tab opens the reader menu instead.
 On the same screen Progress puts its values on one line (`stacksRows()`) and KOReader sync stays in the reader menu
 (`showsSyncRow()`). This is by design, not open work.
 

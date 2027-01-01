@@ -51,7 +51,9 @@ bool decodeUri(const char* in, char* out, const size_t cap, size_t* len) {
 }  // namespace
 
 bool EncryptionXmlParser::setup() {
-  if (!sax_.init(this, startElement, endElement)) {
+  // Not read past an error: an address or an algorithm made up from broken markup decrypts the wrong entry, or none.
+  if (!sax_.init(this, startElement, endElement, nullptr, nullptr, /*htmlVoidTagRepair=*/false,
+                 SaxParser::Profile::Full, SaxParser::Errors::Stop)) {
     LOG_ERR("PRT", "Couldn't allocate memory for parser");
     return false;
   }

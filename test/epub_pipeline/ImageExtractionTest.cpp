@@ -28,6 +28,7 @@
 #include "GfxRenderer.h"
 #include "HalStorage.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -45,8 +46,8 @@ struct ImageExtractionFixture : testing::Test {
 
   void SetUp() override {
     // Per-test dir: ctest -j runs these as parallel processes.
-    work = fs::temp_directory_path() /
-           (std::string("epub_extract_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("epub_extract_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
     cacheDir = (work / "cache").string();
@@ -420,8 +421,8 @@ struct ImageHeapGateFixture : testing::Test {
   uint32_t savedHeap = 0;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("epub_imgheap_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("epub_imgheap_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
     cacheDir = (work / "cache").string();

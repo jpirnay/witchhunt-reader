@@ -11,6 +11,7 @@
 
 #include "XtcParser.h"
 #include "XtcTestBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 
@@ -84,7 +85,7 @@ class XtcChapters : public testing::Test {
 
     const std::string name =
         std::string("xtc_chapters_") + testing::UnitTest::GetInstance()->current_test_info()->name() + ".xtc";
-    path = (std::filesystem::temp_directory_path() / name).string();
+    path = (hostTempDir() / name).string();
     FILE* f = std::fopen(path.c_str(), "wb");
     ASSERT_NE(f, nullptr);
     std::fwrite(out.data(), 1, out.size(), f);

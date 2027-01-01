@@ -4,7 +4,6 @@
 // block is rewound. This binary fills a rewound block (BUILD_ARENA_TRACE), so a line destroyed after it aborts the
 // test, and the layout must be the heap build's, byte for byte.
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <cstdint>
 #include <filesystem>
@@ -15,14 +14,14 @@
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "PipelineRunner.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 fs::path freshWorkDir(const std::string& tag) {
-  const fs::path dir =
-      fs::temp_directory_path() / ("lent_table_layout_" + std::to_string(static_cast<long>(getpid()))) / tag;
+  const fs::path dir = hostTempDir() / "lent_table_layout" / tag;
   std::error_code ec;
   fs::remove_all(dir, ec);
   fs::create_directories(dir);

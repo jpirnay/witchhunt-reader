@@ -161,4 +161,10 @@ Outcome shapeToken(std::string_view text, const Request& request, CallMemory& me
 // RenderLock, as shapeToken.
 bool draws(ShapingFace& face, uint32_t probe);
 
+// Whether the Bismillah sign (arabic::BISMILLAH) is to be written out in its words on `face` at `ppem26_6`: the face
+// draws Arabic, and has no sign that fits a glyph's box (255 pixels a side). Measured by the sign's advance, which the
+// face knows without the outline; in the shipped fonts it is a little wider than the ink. False when the face is not
+// mapped now. Under RenderLock, as shapeToken.
+bool writesOutBismillah(ShapingFace& face, uint32_t ppem26_6);
+
 }  // namespace IndicShaper

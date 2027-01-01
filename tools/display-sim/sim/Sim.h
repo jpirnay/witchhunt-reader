@@ -11,6 +11,9 @@
 //  C3 Overlay   after syncWriteBufferFromDisplayed() copied the secondary, the write buffer is the frame on glass.
 //  C4 Record    whenever the facade answers displayedFrame() != nullptr, that buffer is the frame on glass.
 //  C5 GrayLeft  (soft) after a B/W push, no pixel is left on a gray tone.
+//  Chip         a panel the chip scans and powers itself (the SDK's Model.h, ChipDriven: the T5S3 with SQUID): the
+//               driver did what that panel does not take, or panelNeedsChip() says no while it is at work or powered,
+//               which HalPowerManager's light sleep goes by.
 #pragma once
 #include <algorithm>
 #include <cassert>
@@ -90,7 +93,7 @@ inline std::vector<App> appsOfThisBuild() {
 }
 
 struct Violation {
-  enum class Kind { Glass, Baseline, Overlay, Record, GrayLeft };
+  enum class Kind { Glass, Baseline, Overlay, Record, GrayLeft, Chip };
   Kind kind;
   int pixels;
   int step;
@@ -108,6 +111,8 @@ inline const char* name(Violation::Kind k) {
       return "C4 displayed-frame record";
     case Violation::Kind::GrayLeft:
       return "C5 gray left";
+    case Violation::Kind::Chip:
+      return "chip-driven panel";
   }
   return "?";
 }
@@ -406,6 +411,27 @@ class Sim {
     d.finishDisplayAsync();
     settle("finishDisplayAsync", false);
   }
+  // main.cpp, powerOffPanelWhenIdle(): every pass of an idle loop asks for the power-off until the panel no longer
+  // needs the chip, which it does while it rests after some refreshes. Light sleep waits for the same answer. A refresh
+  // on its way out holds the loop off (ActivityManager::busyReason()); the render pass that started it collects it.
+  void idlePowerOff() {
+#if SIM_HAS_PANEL_NEEDS_CHIP
+    if (!m.chipDriven()) return;
+    if (d.isRefreshPending()) completeDisplay();
+    for (int pass = 0; pass < 200; ++pass) {
+      d.powerOffBetweenFrames();
+      settle("powerOffBetweenFrames", false);
+      if (!d.panelNeedsChip()) return;
+    }
+    flag(Violation::Kind::Chip, 0, "the idle loop never gets the panel off");
+#endif
+  }
+  // HalDisplay::beginPanelPowerOn, from ReaderUtils::powerPanelForTurn().
+  void beginPanelPowerOn() {
+    if (d.isRefreshPending()) return;
+    d.beginPowerOn();
+    settle("beginPowerOn", false);
+  }
   void completeDisplay() {
     d.completeDisplay();
     settle("completeDisplay", false);
@@ -606,10 +632,25 @@ class Sim {
       }
     }
     if (pushedBw && askedFast_ && !anyDiff && stats.clean > before) ++stats.promoted;
+    const bool ranRefresh = !m.events.empty();
     m.events.clear();
     stats.planeWrites = m.planeWrites;
     if (pushedBw) checkGlass(where, true);
     checkRecord(where);
+    checkChip(where, ranRefresh);
+  }
+  // After it the driver's own task gets a little further, as it does beside the loop on the device.
+  void checkChip(const char* where, bool ranRefresh) {
+    ChipDriven* const chip = m.chipDriven();
+    if (!chip) return;
+    for (const auto& what : chip->takeBreaches()) flag(Violation::Kind::Chip, 0, what + " (" + where + ")");
+#if SIM_HAS_PANEL_NEEDS_CHIP
+    if ((chip->working() || chip->powered()) && !d.panelNeedsChip())
+      flag(Violation::Kind::Chip, 0, std::string("panelNeedsChip() says no too early (") + where + ")");
+#endif
+    if (ranRefresh && chip->edges() >= 0 && chip->edges() != int(d.isInverted()))
+      flag(Violation::Kind::Chip, 0, std::string("edges driven for the other background (") + where + ")");
+    chip->step();
   }
   void checkGlass(const char* where, bool bwPush) {
     if (!shownKnown) return;

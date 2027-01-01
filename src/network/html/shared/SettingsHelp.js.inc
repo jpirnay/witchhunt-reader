@@ -68,6 +68,7 @@ const SETTINGS_HELP = {
     "backupFont": "Draws the characters your reading font lacks: a TTF or OTF font on the SD card first, then the built-in Noto Sans. Your font stays the font of everything else. A card font has no effect beside a .cpfont reading font, which can only be used alone.",
     "textAntiAliasing": "Smooths the edges of text with grey. Fast puts a text page and its grey up in one refresh, with one grey level; Two-Pass adds the grey in a second refresh, with two levels. Screens that cannot do Fast offer On and Off.",
     "textDarkness": "How dark text is drawn, from Lighter through Normal up to Maximum.",
+    "fontWeight": "Draws the reading font heavier, in half steps, for TTF and OTF fonts and fonts embedded in a book. Letters get wider too, so books are laid out again. Built-in and .cpfont fonts stay as they are.",
     "publisherFonts": "Uses fonts embedded in the EPUB: Off, Body Text, Accents (headings and quotes), or All. Requires Embedded Style to be on.",
     "paragraphAlignment": "How lines line up: justified, left, centred, right, or as the book sets them (Book's Style).",
     "verticalText": "Sets Chinese, Japanese and Korean books in vertical columns; Automatic follows the book. Not used for other languages.",

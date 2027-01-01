@@ -3118,6 +3118,188 @@ TEST_F(TtfFontTest, SyntheticBoldDrawsAGlyphTooLargeToEmboldenUnemboldened) {
   expectDrawnAs(emboldenedAt(regular, 'W', ppem), *font, kBold, nativeGlyph(fonts[kBold], 'W'));
 }
 
+// --- Font Weight (docs/design/font-weight.md) ---
+
+TEST_F(TtfFontTest, AWeightIsDrawnInEveryStyleAndWidensTheAdvance) {
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  const uint32_t ppem = ttf::ppemFromPoints(14);
+  for (uint8_t weight = 1; weight <= ttf::kMaxWeight; ++weight) {
+    ASSERT_TRUE(font->setBodySize(14, weight));
+    EXPECT_EQ(weight, font->bodyWeight());
+    for (uint8_t style = 0; style < 4; ++style) {
+      for (const uint32_t cp : {uint32_t{'a'}, uint32_t{'W'}, uint32_t{0xE9}, uint32_t{0x2014}}) {
+        SCOPED_TRACE(testing::Message() << "step " << int{weight} << " style " << int{style} << " U+" << std::hex
+                                        << cp);
+        const EpdGlyph* drawn = font->glyph(style, cp);
+        expectDrawnAs(drawnGlyph(files[style].bytes, false, cp, ppem, false, weight), *font, style, drawn);
+        const Reference plain = referenceAt(files[style].bytes, cp, ppem);
+        EXPECT_EQ(plain.metrics.advanceX + (ttf::drawnStrength(ppem, false, weight).x + 2) / 4, drawn->advanceX);
+      }
+      // A space too: the words keep their distance.
+      const int32_t space =
+          referenceAt(files[style].bytes, 'n', ppem).metrics.advanceX - font->glyph(style, 'n')->advanceX;
+      ASSERT_TRUE(font->setBodySize(14));
+      const int32_t before = font->glyph(style, ' ')->advanceX;
+      ASSERT_TRUE(font->setBodySize(14, weight));
+      EXPECT_EQ(before - space, font->glyph(style, ' ')->advanceX);
+    }
+  }
+  EXPECT_FALSE(font->setBodySize(14, ttf::kMaxWeight + 1));
+  EXPECT_EQ(ttf::kMaxWeight, font->bodyWeight());  // unchanged
+}
+
+TEST_F(TtfFontTest, LettersOfOneHeightStayLevelAtEveryWeight) {
+  // The growth raises every top. The fitter's lines rise with it, or flat letters would go to another row than round
+  // ones; at 18 pt and step 3 the row of 'o' is past the reach of 'x', so both take the lower one.
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  for (const uint8_t points : {10, 12, 14, 16, 18}) {
+    for (uint8_t weight = 0; weight <= ttf::kMaxWeight; ++weight) {
+      ASSERT_TRUE(font->setBodySize(points, weight));
+      for (const char* letters : {"xzvuoea", "HETZ"}) {
+        const int16_t top = font->glyph(kRegular, letters[0])->top;
+        for (const char* c = letters; *c; ++c) {
+          EXPECT_EQ(top, font->glyph(kRegular, *c)->top) << *c << " at " << int{points} << " pt, step " << int{weight};
+        }
+      }
+    }
+  }
+}
+
+TEST_F(TtfFontTest, EachWeightHasItsOwnGlyphsInTheStoreAndTheLineStays) {
+  const EpdGlyph plainMetrics = reference(files[kRegular].bytes, 'M', 14).metrics;
+  {
+    const auto font = open();
+    ASSERT_NE(nullptr, font);
+    const EpdGlyph* plain = font->glyph(kRegular, 'M');
+    const EpdFontData before = *font->font(kRegular)->data;
+    ASSERT_TRUE(font->setBodySize(14, 2));
+    const EpdGlyph* heavier = font->glyph(kRegular, 'M');
+    ASSERT_NE(nullptr, heavier);
+    EXPECT_NE(plain, heavier);
+    EXPECT_GT(heavier->advanceX, plainMetrics.advanceX);
+    EXPECT_EQ(before.advanceY, font->font(kRegular)->data->advanceY);
+    EXPECT_EQ(before.ascender, font->font(kRegular)->data->ascender);
+    EXPECT_EQ(before.descender, font->font(kRegular)->data->descender);
+    ASSERT_TRUE(font->setBodySize(14));
+    EXPECT_EQ(plain, font->glyph(kRegular, 'M'));  // still stored under its own weight
+    EXPECT_EQ(2u, font->renders());
+  }
+  // The next boot reads both from the store.
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  expectDrawnAs(reference(files[kRegular].bytes, 'M', 14), *font, kRegular, font->glyph(kRegular, 'M'));
+  ASSERT_TRUE(font->setBodySize(14, 2));
+  expectDrawnAs(drawnGlyph(files[kRegular].bytes, false, 'M', ttf::ppemFromPoints(14), false, 2), *font, kRegular,
+                font->glyph(kRegular, 'M'));
+  EXPECT_EQ(0u, font->renders());
+}
+
+TEST_F(TtfFontTest, ANativeSizeIsHeldAtItsOwnWeight) {
+  // The reader's headings are drawn at the body's weight; the UI's borrowed characters, at the same size, at none.
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  ASSERT_TRUE(font->setBodySize(14, 3));
+  const EpdFont* heading[4] = {};
+  const EpdFont* ui[4] = {};
+  ASSERT_TRUE(font->nativeFonts(20, heading, nullptr, font->bodyWeight()));
+  ASSERT_TRUE(font->nativeFonts(20, ui));
+  EXPECT_NE(heading[kRegular], ui[kRegular]);
+  EXPECT_EQ(2u, font->nativeSizeCount());
+  expectDrawnAs(drawnGlyph(files[kRegular].bytes, false, 'R', px(20), false, 3), *font, kRegular,
+                nativeGlyph(heading[kRegular], 'R'));
+  expectDrawnAs(referenceAt(files[kRegular].bytes, 'R', px(20)), *font, kRegular, nativeGlyph(ui[kRegular], 'R'));
+  EXPECT_FALSE(font->nativeFonts(20, ui, nullptr, ttf::kMaxWeight + 1));
+  // With every size held, only one of the same weight stands in for another.
+  for (uint8_t i = 0; font->nativeSizeCount() < TtfFont::kMaxNativeSizes; ++i) {
+    ASSERT_TRUE(font->nativeFonts(static_cast<uint8_t>(30 + i), heading, nullptr, 3));
+  }
+  uint32_t served = 0;
+  ASSERT_TRUE(font->nativeFonts(31, ui, &served));
+  EXPECT_EQ(px(20), served);
+  EXPECT_FALSE(font->nativeFonts(31, ui, &served, 1));
+}
+
+TEST_F(TtfFontTest, SyntheticStylesTakeTheWeightOnTopOfTheirOwn) {
+  for (int s = 1; s < 4; ++s) files[s].bytes.clear();
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  ASSERT_TRUE(font->synthetic(kBold));
+  ASSERT_TRUE(font->setBodySize(14, 2));
+  const uint32_t ppem = ttf::ppemFromPoints(14);
+  expectDrawnAs(drawnGlyph(files[kRegular].bytes, false, 'W', ppem, true, 2), *font, kBold, font->glyph(kBold, 'W'));
+  const auto inkOf = [&](const uint8_t style) {
+    const std::vector<uint8_t> bitmap = bitmapOf(*font, style, font->glyph(style, 'W'));
+    uint32_t ink = 0;
+    for (const uint8_t b : bitmap) ink += (b >> 6) + (b >> 4 & 3) + (b >> 2 & 3) + (b & 3);
+    return ink;
+  };
+  EXPECT_GT(inkOf(kBold), inkOf(kRegular));  // bold still stands out
+  // The italic leans at the weight: as wide an advance as the upright's.
+  EXPECT_EQ(font->glyph(kRegular, 'W')->advanceX, font->glyph(kItalic, 'W')->advanceX);
+}
+
+TEST_F(TtfFontTest, AChineseCharacterKeepsItsAdvanceAtEveryWeight) {
+  files[kRegular].bytes = readFixture("NotoSerifJP-CffFlat.otf");
+  for (int s = 1; s < 4; ++s) files[s].bytes.clear();
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  const std::vector<uint8_t>& file = files[kRegular].bytes;
+  const uint32_t ppem = ttf::ppemFromPoints(14);
+  std::vector<uint32_t> characters;
+  for (const uint32_t cp : mappedCodepoints(file)) {
+    if (utf8IsCjkBreakable(cp) && characters.size() < 60) characters.push_back(cp);
+  }
+  ASSERT_GE(characters.size(), 30u);
+  for (const uint8_t weight : {1, 3}) {
+    ASSERT_TRUE(font->setBodySize(14, weight));
+    for (const uint32_t cp : characters) {
+      SCOPED_TRACE(testing::Message() << "step " << int{weight} << " U+" << std::hex << cp);
+      const Reference plain = referenceAt(file, cp, ppem);
+      const Reference want = drawnGlyph(file, false, cp, ppem, false, weight, true);
+      EXPECT_EQ(plain.metrics.advanceX, want.metrics.advanceX);
+      expectDrawnAs(want, *font, kRegular, font->glyph(kRegular, cp));
+      // In synthetic bold the advance grows by the bold's strength, as it did.
+      EXPECT_EQ(emboldenedAt(file, cp, ppem).metrics.advanceX, font->glyph(kBold, cp)->advanceX);
+    }
+  }
+}
+
+TEST_F(TtfFontTest, AGlyphTooLargeForTheWeightIsDrawnWithoutIt) {
+  // As a glyph too large to embolden: never marked missing. At the largest native size the output region decides.
+  files[kRegular].bytes = readFont("Ubuntu/Ubuntu-Regular.ttf");
+  for (int s = 1; s < 4; ++s) files[s].bytes.clear();
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  const std::vector<uint8_t>& file = files[kRegular].bytes;
+  const uint32_t ppem = px(font->maxNativePx());
+  const ttf::Strength strength = ttf::drawnStrength(ppem, false, ttf::kMaxWeight);
+  std::vector<uint32_t> tooLarge;
+  {
+    FontBytes bytes(file.data(), static_cast<uint32_t>(file.size()));
+    ttf::Face face;
+    ASSERT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
+    ttf::Rasterizer rasterizer;
+    ASSERT_TRUE(
+        rasterizer.allocate(ttf::planScratch(face, px(TtfFont::kMaxNativePx), false, false, false, ttf::kMaxWeight)));
+    for (const uint32_t cp : mappedCodepoints(file)) {
+      EpdGlyph metrics{};
+      if (rasterizer.load(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &metrics) != ttf::Status::Ok) continue;
+      if (rasterizer.embolden(strength, &metrics) == ttf::Status::Unsupported) tooLarge.push_back(cp);
+    }
+  }
+  ASSERT_FALSE(tooLarge.empty());
+  const EpdFont* fonts[4] = {};
+  ASSERT_TRUE(font->nativeFonts(font->maxNativePx(), fonts, nullptr, ttf::kMaxWeight));
+  for (const uint32_t cp : tooLarge) {
+    SCOPED_TRACE(testing::Message() << "U+" << std::hex << cp);
+    expectDrawnAs(referenceAt(file, cp, ppem), *font, kRegular, nativeGlyph(fonts[kRegular], cp));
+  }
+  expectDrawnAs(drawnGlyph(file, false, 'W', ppem, false, ttf::kMaxWeight), *font, kRegular,
+                nativeGlyph(fonts[kRegular], 'W'));
+}
+
 // What a synthetic style costs: its fonts in each size, as a style with a file costs, and no file of its own.
 TEST_F(TtfFontTest, ASyntheticStyleCostsItsFontsAndNoFile) {
   Font built = kernedBoxes();

@@ -6615,6 +6615,8 @@ bool ChapterHtmlSlimParser::finalize() {
       endAtParseError();
       success = false;
     }
+    // The chapter goes on behind it, but says that text is missing.
+    if (saxParser_.truncationFlags() & SaxParser::kTextLost) success = false;
   }
 
   const uint32_t totalTimeMs = millis() - streamStartTimeMs;
@@ -6625,16 +6627,18 @@ bool ChapterHtmlSlimParser::finalize() {
   // truncated (dropped) the excess. Surface it so out-of-bounds documents are
   // diagnosable rather than failing invisibly (e.g. XPath/anchor drift). Also
   // surfaces voidTag: the source had an HTML-style unclosed void element
-  // (<br>, <hr>, ...) that the parser auto-closed rather than failing on, and
-  // trailingData: the file had padding bytes after </html> that were ignored.
+  // (<br>, <hr>, ...) that the parser auto-closed rather than failing on,
+  // trailingData: the file had padding bytes after </html> that were ignored, and
+  // markup: an error in the markup that was read past.
   if (const uint32_t trunc = saxParser_.truncationFlags()) {
     LOG_DBG("EHP",
             "SaxParser hit fixed-capacity limits (flags=0x%lx): elemName=%d attrName=%d attrVal=%d maxAttrs=%d "
-            "maxDepth=%d voidTag=%d trailingData=%d",
+            "maxDepth=%d voidTag=%d trailingData=%d markup=%d",
             static_cast<unsigned long>(trunc), (trunc & SaxParser::kTruncElemName) != 0,
             (trunc & SaxParser::kTruncAttrName) != 0, (trunc & SaxParser::kTruncAttrValue) != 0,
             (trunc & SaxParser::kTruncMaxAttrs) != 0, (trunc & SaxParser::kTruncMaxDepth) != 0,
-            (trunc & SaxParser::kVoidTagRepaired) != 0, (trunc & SaxParser::kTrailingDataIgnored) != 0);
+            (trunc & SaxParser::kVoidTagRepaired) != 0, (trunc & SaxParser::kTrailingDataIgnored) != 0,
+            (trunc & SaxParser::kMarkupRepaired) != 0);
     // Of these, only the depth cap changes what the reader shows (the tree is flattened past
     // 64 levels); the others truncate names and attribute values the layout does not use.
     if (trunc & SaxParser::kTruncMaxDepth) noteCapOverflow(kCapSaxDepth, "element nesting depth");
@@ -7942,7 +7946,10 @@ void ChapterHtmlSlimParser::appendLinkText(const char* s, const int len) {
 void ChapterHtmlSlimParser::trimLinkText() {
   char (&text)[FOOTNOTE_NUMBER_LEN] = currentFootnote.number;
   size_t& textLen = currentFootnoteLinkTextLen;
-  while (textLen > 0 && (text[textLen - 1] == ' ' || text[textLen - 1] == ']')) --textLen;
+  // A full one ends where the room did: inside a character, or behind a ']' the page's word goes on after.
+  const bool full = textLen == sizeof(text) - 1;
+  textLen = static_cast<size_t>(utf8SafeTruncateBuffer(text, static_cast<int>(textLen)));
+  while (textLen > 0 && (text[textLen - 1] == ' ' || (text[textLen - 1] == ']' && !full))) --textLen;
   text[textLen] = '\0';
 }
 
@@ -8498,7 +8505,7 @@ void ChapterHtmlSlimParser::measureTable() {
     [[maybe_unused]] const uint32_t startedMs = millis();
     const uint32_t from = saxParser_.elementStart();
     uint32_t at = from;
-    bool more = reader.begin(memory);
+    bool more = reader.begin(memory, (saxParser_.truncationFlags() & SaxParser::kMarkupRepaired) != 0);
     while (more) {
       const int got = sourceAhead_->read(at, piece, kPiece);
       if (got < 0) {

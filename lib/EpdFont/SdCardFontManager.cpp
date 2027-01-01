@@ -33,14 +33,14 @@ SdCardFontManager::~SdCardFontManager() {
 }
 
 // FNV-1a continuation: seeds with contentHash, then hashes family name + point size.
-int SdCardFontManager::computeFontId(uint32_t contentHash, const char* familyName, uint8_t pointSize) {
+int SdCardFontManager::computeFontId(uint32_t contentHash, const char* familyName, uint8_t pointSize, uint8_t weight) {
   static constexpr uint32_t FNV_PRIME = 16777619u;
   uint32_t hash = contentHash;
   while (*familyName) {
     hash ^= static_cast<uint8_t>(*familyName++);
     hash *= FNV_PRIME;
   }
-  hash ^= pointSize;
+  hash ^= pointSize | static_cast<uint32_t>(weight) << 8;  // at weight 0 the ID it had before there were weights
   hash *= FNV_PRIME;
   int id = static_cast<int>(hash);
   return id != 0 ? id : 1;
@@ -200,18 +200,19 @@ uint32_t askedKey(const SdCardFontFamilyInfo* const* families, const uint8_t cou
 
 bool SdCardFontManager::loadTtfFamilies(const SdCardFontFamilyInfo* const* families, const uint8_t count,
                                         GfxRenderer& renderer, const uint8_t targetPtSize,
-                                        const std::function<void()>& onColdLoad) {
-  return loadTtf(families, count, renderer, targetPtSize, onColdLoad, TtfChoice::FewerIfNeeded);
+                                        const std::function<void()>& onColdLoad, const uint8_t weight) {
+  return loadTtf(families, count, renderer, targetPtSize, weight, onColdLoad, TtfChoice::FewerIfNeeded);
 }
 
 bool SdCardFontManager::openTtfFamiliesReadOnly(const SdCardFontFamilyInfo* const* families, const uint8_t count,
-                                                GfxRenderer& renderer, const uint8_t targetPtSize) {
-  return loadTtf(families, count, renderer, targetPtSize, {}, TtfChoice::ExactlyThese);
+                                                GfxRenderer& renderer, const uint8_t targetPtSize,
+                                                const uint8_t weight) {
+  return loadTtf(families, count, renderer, targetPtSize, weight, {}, TtfChoice::ExactlyThese);
 }
 
 bool SdCardFontManager::loadTtf(const SdCardFontFamilyInfo* const* families, uint8_t count, GfxRenderer& renderer,
-                                const uint8_t targetPtSize, const std::function<void()>& onColdLoad,
-                                const TtfChoice choice) {
+                                const uint8_t targetPtSize, const uint8_t weight,
+                                const std::function<void()>& onColdLoad, const TtfChoice choice) {
   if (!renderer_) renderer_ = &renderer;
   if (!loadedFamilyName_.empty()) unloadAll(renderer);
   if (count == 0) return false;
@@ -257,8 +258,8 @@ bool SdCardFontManager::loadTtf(const SdCardFontFamilyInfo* const* families, uin
   for (uint8_t f = 0; f < loaded; ++f) {
     const char* name = families[f]->name.c_str();
     const uint32_t identityHash = ttf::identityHash(opened->identities[f]);
-    const int fontId = computeFontId(identityHash, name, targetPtSize);
-    if (!ttfSet_->font(f)->setBodySize(targetPtSize) || renderer.getFontMap().count(fontId) != 0) {
+    const int fontId = computeFontId(identityHash, name, targetPtSize, weight);
+    if (!ttfSet_->font(f)->setBodySize(targetPtSize, weight) || renderer.getFontMap().count(fontId) != 0) {
       LOG_ERR("SDMGR", "TTF family %s cannot be drawn at %u pt (id=%d)", name, targetPtSize, fontId);
       break;
     }
@@ -267,7 +268,7 @@ bool SdCardFontManager::loadTtf(const SdCardFontFamilyInfo* const* families, uin
     family.identityHash = identityHash;
     registerTtfFace(renderer, f, fontId);
     family.nativeBase = pickNativeBase(renderer, identityHash, name);
-    LOG_INF("SDMGR", "TTF family %s at %u pt (id=%d)", name, targetPtSize, fontId);
+    LOG_INF("SDMGR", "TTF family %s at %u pt, weight %u (id=%d)", name, targetPtSize, weight, fontId);
   }
   if (ttfCount_ == 0) {
     ttfSet_.reset();
@@ -298,6 +299,7 @@ bool SdCardFontManager::loadTtf(const SdCardFontFamilyInfo* const* families, uin
   ttfAsked_ = askedKey(families, count);
   loadedFamilyName_ = ttfFamilies_[0].name;
   loadedPointSize_ = targetPtSize;
+  loadedWeight_ = weight;
   lendUiFont();
   return true;
 }
@@ -367,7 +369,7 @@ std::optional<ResolvedFont<EpdFontFamily>> SdCardFontManager::resolveTtfSize(voi
   const uint8_t px = ttf::nativeIdPixels(fontId);
   const EpdFont* fonts[4] = {};
   uint32_t served = 0;
-  if (!font.nativeFonts(px, fonts, &served)) {
+  if (!font.nativeFonts(px, fonts, &served, font.bodyWeight())) {
     LOG_ERR("SDMGR", "%u px cannot be drawn natively; the body face serves", px);
     for (uint8_t s = 0; s < 4; ++s) fonts[s] = font.font(s);
     served = font.bodyPpem();
@@ -415,27 +417,29 @@ void SdCardFontManager::dropTtfNativeSizes(GfxRenderer& renderer) {
   for (uint8_t f = 0; f < ttfCount_; ++f) ttfSet_->font(f)->dropNativeSizes();
 }
 
-bool SdCardFontManager::setTtfBodySize(GfxRenderer& renderer, const uint8_t pointSize) {
+bool SdCardFontManager::setTtfBodySize(GfxRenderer& renderer, const uint8_t pointSize, const uint8_t weight) {
   if (!ttfSet_) return false;
-  if (pointSize == loadedPointSize_) {
+  if (pointSize == loadedPointSize_ && weight == loadedWeight_) {
     lendUiFont();  // again after a book open's dropTtfNativeSizes()
     return true;
   }
-  // A native size the body stood in for was scaled from the old body size: all of them go, and come back on demand.
+  // A native size the body stood in for was scaled from the old body size, and each is drawn at the old weight: all of
+  // them go, and come back on demand.
   dropTtfNativeSizes(renderer);
   for (uint8_t f = 0; f < ttfCount_; ++f) {
     TtfFamily& family = ttfFamilies_[f];
-    const int fontId = computeFontId(family.identityHash, family.name.c_str(), pointSize);
+    const int fontId = computeFontId(family.identityHash, family.name.c_str(), pointSize, weight);
     if (fontId != family.fontId && fontIdTaken(renderer, fontId)) {
       LOG_ERR("SDMGR", "Font ID %d for %s@%u collides with a registered font", fontId, family.name.c_str(), pointSize);
       return false;
     }
-    if (!ttfSet_->font(f)->setBodySize(pointSize)) return false;
+    if (!ttfSet_->font(f)->setBodySize(pointSize, weight)) return false;
     renderer.removeFont(family.fontId);
     registerTtfFace(renderer, f, fontId);
-    LOG_INF("SDMGR", "TTF family %s now at %u pt (id=%d)", family.name.c_str(), pointSize, fontId);
+    LOG_INF("SDMGR", "TTF family %s now at %u pt, weight %u (id=%d)", family.name.c_str(), pointSize, weight, fontId);
   }
   loadedPointSize_ = pointSize;
+  loadedWeight_ = weight;
   lendUiFont();
   return true;
 }
@@ -483,8 +487,9 @@ bool SdCardFontManager::resumeTtf(const SdCardFontFamilyInfo* const* families, G
   }
   const uint32_t asked = ttfAsked_;
   const uint8_t pointSize = loadedPointSize_;
+  const uint8_t weight = loadedWeight_;
   unloadAll(renderer);  // the suspended state: nothing of the set is left to free
-  bool same = loadTtf(families, count, renderer, pointSize, {}, TtfChoice::ExactlyThese) && ttfCount_ == count;
+  bool same = loadTtf(families, count, renderer, pointSize, weight, {}, TtfChoice::ExactlyThese) && ttfCount_ == count;
   for (uint8_t f = 0; same && f < count; ++f) {
     same = ttfFamilies_[f].fontId == fontIds[f] && ttfFamilies_[f].nativeBase == nativeBases[f];
   }
@@ -688,6 +693,7 @@ void SdCardFontManager::unloadAll(GfxRenderer& renderer) {
   loaded_.clear();
   loadedFamilyName_.clear();
   loadedPointSize_ = 0;
+  loadedWeight_ = 0;
   if (FlashFontPartition::isMapped()) FlashFontPartition::unmap();
 }
 

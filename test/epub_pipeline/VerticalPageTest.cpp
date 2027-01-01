@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Epub/Page.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 
@@ -46,7 +47,7 @@ Page pageOf(const bool vertical) {
 bool alwaysAbort() { return true; }
 
 std::string tempPath(const std::string& name) {
-  const auto dir = std::filesystem::temp_directory_path() / "vertical_page_test";
+  const auto dir = hostTempDir() / "vertical_page_test";
   std::filesystem::create_directories(dir);
   return (dir / name).string();
 }

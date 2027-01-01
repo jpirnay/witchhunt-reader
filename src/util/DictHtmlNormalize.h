@@ -15,8 +15,8 @@
 // while the layout path is driven by a strict XML parser. This bridges the two:
 //
 //   - wraps the fragment in <html><body>, because a fragment routinely has more
-//     than one top-level element and the parser stops at the first root's end
-//     tag (SaxParser::kTrailingDataIgnored);
+//     than one top-level element, and text before the first one, which the
+//     parser takes for stray bytes;
 //   - lowercases element and attribute names, because both the XML parser's
 //     start/end matching and ChapterHtmlSlimParser's strcmp dispatch are
 //     case-sensitive, so <B>bold</b> is both a parse error and an unstyled word;
@@ -30,12 +30,12 @@
 // Deliberately NOT done here: self-closing void elements (<br> -> <br/>) and
 // dropping the </br> that may follow one. SaxParser's htmlVoidTagRepair already
 // rewrites the byte stream for both, and ChapterHtmlSlimParser enables it. The
-// residue is an unpaired </br> with no <br> before it, which stays a parse error
-// and falls back to plain text.
+// residue, an unpaired </br> with no <br> before it, it reads as a line break.
+// Nor are mismatched or crossed tags put right here: the parser reads past them
+// as a browser does (SaxParser::Errors::ReadOn).
 //
 // Returns false when `out` refused a write -- which for the parser sink means
-// the fragment failed to parse, so the caller falls back to plain text. Damage
-// this cannot repair (mismatched or crossed tags) surfaces the same way.
+// the fragment failed to parse, so the caller falls back to plain text.
 bool normalizeDictionaryHtml(const std::string& html, Print& out);
 
 // Write a plain-text definition as the XHTML document an HTML definition of the same text would be, streaming it into

@@ -882,9 +882,9 @@ bool FlashGlyphStore::readFaceEntry(const uint8_t i, FaceEntry& entry) const {
   return flash_.read(kFaceTableOffset + i * static_cast<uint32_t>(sizeof(FaceEntry)), &entry, sizeof entry);
 }
 
-bool FlashGlyphStore::faceIndex(const uint8_t family, const uint32_t ppem26_6, uint8_t* index) {
-  if (!open_ || family >= kMaxStyles || ppem26_6 > 0xFFFFFFu || index == nullptr) return false;
-  const uint32_t face = faceOf(family, ppem26_6);
+bool FlashGlyphStore::faceIndex(const uint8_t family, const uint32_t ppem26_6, uint8_t* index, const uint8_t weight) {
+  if (!open_ || family >= kMaxStyles || ppem26_6 > 0xFFFFu || index == nullptr) return false;
+  const uint32_t face = faceOf(family, ppem26_6, weight);
   int free = -1;
   uint8_t freeCount = 0;
   for (uint8_t i = 0; i < kFaceEntries; ++i) {

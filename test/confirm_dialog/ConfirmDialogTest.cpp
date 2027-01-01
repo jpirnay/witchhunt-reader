@@ -146,9 +146,9 @@ Drawn draw(const Board& board, ConfirmDialog::Spec spec) {
   device.safeArea = board.bezel();
   device.hasTouch = true;
   const fui::InputSnapshot input{};
-  fui::InteractionBuffer<24> interactions;
-  fui::Frame<24> frame(target, device, input, interactions);
-  fui::Screen<24> screen(frame, tokens);
+  fui::InteractionBuffer<26> interactions;
+  fui::Frame<26> frame(target, device, input, interactions);
+  fui::Screen<26> screen(frame, tokens);
   ConfirmDialog::draw(screen, spec);
 
   Drawn drawn;

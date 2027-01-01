@@ -94,6 +94,7 @@ and heading sizes, drop caps, horizontal rules, page breaks, avoiding widows and
 | Built-in reader fonts | ✅ Serif (made from Source Serif 4 Caption) and Noto Sans, 10–26 pt (20–26 pt enlarged from 18 pt) | ⚠️ Noto Sans, 12–18 pt; Noto Serif and OpenDyslexic as downloads |
 | Publisher fonts (the book's embedded fonts) | ✅ body text, accents or both, on every board | ⚠️ boards with PSRAM only: all but the body font (the default), or all text |
 | A font of your choice in menus and titles | ❌ only their size, Normal or Large | ✅ a suitable family from the card |
+| A reading font drawn heavier | ✅ Font Weight, three steps, for TTF and OTF fonts and a book's own | ❌ |
 | Characters the reading font lacks | ✅ drawn from a font you choose (Backup Font) or the built-in Noto Sans; a `.cpfont` font takes Noto Sans only | ⚠️ filled from Noto Sans when a downloadable font is built, not on the reader |
 | A book in another script picks a font of that script | ✅ uses an installed family, or offers to download one | ❌ choose the font by hand |
 

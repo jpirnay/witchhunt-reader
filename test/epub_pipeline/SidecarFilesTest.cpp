@@ -15,6 +15,7 @@
 #include <string>
 
 #include "SidecarFiles.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -24,8 +25,8 @@ struct SidecarFilesFixture : testing::Test {
   fs::path work;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("sidecar_files_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("sidecar_files_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

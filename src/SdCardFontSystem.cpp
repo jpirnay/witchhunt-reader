@@ -519,7 +519,7 @@ bool SdCardFontSystem::familyMapsCodepoint(const SdCardFontFamilyInfo& family, c
 }
 
 bool SdCardFontSystem::openReadOnly(GfxRenderer& renderer, const char* const* familyNames, const uint8_t count,
-                                    const uint8_t pointSize) {
+                                    const uint8_t pointSize, const uint8_t weight) {
   const SdCardFontFamilyInfo* families[SdCardFontManager::kMaxTtfFamilies] = {};
   uint8_t found = 0;
   for (uint8_t i = 0; i < count && found < SdCardFontManager::kMaxTtfFamilies; ++i) {
@@ -527,7 +527,8 @@ bool SdCardFontSystem::openReadOnly(GfxRenderer& renderer, const char* const* fa
     if (family && family->ttf()) families[found++] = family;
   }
   if (found == 0 || families[0] != findFamily(familyNames[0])) return false;
-  return manager_.openTtfFamiliesReadOnly(families, found, renderer, sizeListFor(familyNames[0]).snap(pointSize));
+  return manager_.openTtfFamiliesReadOnly(families, found, renderer, sizeListFor(familyNames[0]).snap(pointSize),
+                                          weight);
 }
 
 void SdCardFontSystem::selectLanguageFamily(const char* family) {
@@ -794,8 +795,9 @@ void SdCardFontSystem::begin(GfxRenderer& renderer) {
 }
 
 void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer, const char* const* wantedFamilies, const uint8_t count,
-                                    const uint8_t pointSize, const std::function<void()>& onColdLoad,
-                                    const FlashCachePolicy policy, BuildArena* const arena) {
+                                    const uint8_t pointSize, const uint8_t weight,
+                                    const std::function<void()>& onColdLoad, const FlashCachePolicy policy,
+                                    BuildArena* const arena) {
   // The families found, in the order asked; one beside the first only when both are TrueType (a .cpfont family has
   // the font area to itself).
   const SdCardFontFamilyInfo* families[SdCardFontManager::kMaxTtfFamilies] = {};
@@ -812,17 +814,19 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer, const char* const* wa
   // that size, not by the stored one (11 pt beside Serif's 10). The reader asks for them at it (buildBookFontFamilies).
   const bool builtinBody = findFamily(wantedFamilies[0]) == nullptr;
   const uint8_t bodyPt = builtinBody ? ReaderSizeList::builtin().snap(pointSize) : pointSize;
-  loadFamilies(renderer, families, found, sizeListOf(*families[0]).snap(bodyPt), onColdLoad, policy, arena);
+  // Nor at a weight that font cannot take: they would stand out of its text.
+  loadFamilies(renderer, families, found, sizeListOf(*families[0]).snap(bodyPt), builtinBody ? 0 : weight, onColdLoad,
+               policy, arena);
 }
 
 void SdCardFontSystem::ensureLoadedForPreview(GfxRenderer& renderer, const SdCardFontFamilyInfo& family,
                                               const uint8_t pointSize, BuildArena* const arena) {
   const SdCardFontFamilyInfo* const one = &family;
-  loadFamilies(renderer, &one, 1, sizeListOf(family).snap(pointSize), {}, FlashCachePolicy::ReadOnly, arena);
+  loadFamilies(renderer, &one, 1, sizeListOf(family).snap(pointSize), 0, {}, FlashCachePolicy::ReadOnly, arena);
 }
 
 void SdCardFontSystem::loadFamilies(GfxRenderer& renderer, const SdCardFontFamilyInfo* const* families,
-                                    const uint8_t found, const uint8_t targetPt,
+                                    const uint8_t found, const uint8_t targetPt, const uint8_t weight,
                                     const std::function<void()>& onColdLoad, const FlashCachePolicy policy,
                                     BuildArena* const arena) {
   const SdCardFontFamilyInfo* family = families[0];
@@ -832,7 +836,7 @@ void SdCardFontSystem::loadFamilies(GfxRenderer& renderer, const SdCardFontFamil
     // reclaim, a rebuild), and the last book's sizes go.
     manager_.dropTtfNativeSizes(renderer);
     manager_.makeTtfRoom(FlashGlyphStore::Budget::Open, onColdLoad);
-    manager_.setTtfBodySize(renderer, targetPt);
+    manager_.setTtfBodySize(renderer, targetPt, weight);
     return;
   }
   if (!family->ttf() && family->name == manager_.currentFamilyName()) {
@@ -854,8 +858,10 @@ void SdCardFontSystem::loadFamilies(GfxRenderer& renderer, const SdCardFontFamil
   // Both now agree: the closest face is loaded and the requested size is served from it, scaled,
   // under an alias ID (SdCardFontManager::ensureSizeAlias). The chosen typeface AND the chosen
   // size, which is what the setting promised.
-  const bool loaded = found > 1 ? manager_.loadTtfFamilies(families, found, renderer, targetPt, onColdLoad)
-                                : manager_.loadFamily(*family, renderer, targetPt, onColdLoad, policy, arena);
+  // A preview of a TrueType family is loadFamily()'s to refuse.
+  const bool outlines = found > 1 || (family->ttf() && policy == FlashCachePolicy::ReadWrite);
+  const bool loaded = outlines ? manager_.loadTtfFamilies(families, found, renderer, targetPt, onColdLoad, weight)
+                               : manager_.loadFamily(*family, renderer, targetPt, onColdLoad, policy, arena);
   if (!loaded) LOG_ERR("SDFS", "Failed to load SD font family: %s", family->name.c_str());
 }
 

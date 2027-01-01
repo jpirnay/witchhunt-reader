@@ -12,6 +12,7 @@
 
 #include "HalClock.h"
 #include "ReadingStats.h"
+#include "test/shims/HostTempDir.h"
 
 // Link stubs: ReadingStats.cpp reaches the clock only for "today".
 namespace HalClock {
@@ -89,8 +90,7 @@ class StoreTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    dir_ =
-        std::filesystem::temp_directory_path() / (std::string("rst-") + info->test_suite_name() + "-" + info->name());
+    dir_ = hostTempDir() / (std::string("rst-") + info->test_suite_name() + "-" + info->name());
     std::filesystem::remove_all(dir_);
     std::filesystem::create_directories(dir_);
     path_ = (dir_ / "reading-stats.bin").generic_string();

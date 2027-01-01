@@ -70,9 +70,12 @@ class TtfFont {
   TtfFont& operator=(const TtfFont&) = delete;
 
   /// Serves `pointSize`: the face metrics at that size, and its face index in the store. False when it is 0
-  /// or over kMaxPointSize, or its line height does not fit EpdFontData (advanceY over 255).
-  bool setBodySize(uint8_t pointSize);
+  /// or over kMaxPointSize, or its line height does not fit EpdFontData (advanceY over 255). `weight`: the Font Weight
+  /// step every style is drawn at (docs/design/font-weight.md), at most ttf::kMaxWeight: strokes grow on both axes, and
+  /// advances with them, but for a Chinese character's and a shaped run's. The line height stays.
+  bool setBodySize(uint8_t pointSize, uint8_t weight = 0);
   uint8_t bodySize() const { return pointSize_; }
+  uint8_t bodyWeight() const { return body_.weight; }
   /// The body face's font for `style`; nullptr for a style the family lacks (EpdFontFamily then falls back). A family
   /// none of whose files is bold draws bold, and bold italic without a file of its own, emboldened (spec 7.1). A family
   /// none of whose files is italic draws italic, and bold italic without a file of its own, slanted (spec 7.4).
@@ -89,12 +92,12 @@ class TtfFont {
   /// left it reaches (head.xMin) would not fit EpdGlyphRef's int8 there. Larger text is this size scaled.
   uint8_t maxNativePx() const { return maxNativePx_; }
 
-  /// The fonts of the native size `px` (whole pixels per em), by style, made on first use; nullptr for a style the
-  /// family lacks. When all kMaxNativeSizes are held, or memory is short, the nearest size held serves instead:
-  /// `servedPpem` (26.6) says which, so the caller can scale it to `px`. False, with `fonts` untouched, when `px`
-  /// is outside kMinNativePx..kMaxNativePx, a line height does not fit EpdFontData, or no size can serve. They live
-  /// until dropNativeSizes() or the font's end.
-  bool nativeFonts(uint8_t px, const EpdFont* (&fonts)[4], uint32_t* servedPpem = nullptr);
+  /// The fonts of the native size `px` (whole pixels per em) at the Font Weight step `weight`, by style, made on first
+  /// use; nullptr for a style the family lacks. When all kMaxNativeSizes are held, or memory is short, the nearest size
+  /// held at that step serves instead: `servedPpem` (26.6) says which, so the caller can scale it to `px`. False, with
+  /// `fonts` untouched, when `px` is outside kMinNativePx..kMaxNativePx, a line height does not fit EpdFontData, or no
+  /// size can serve. They live until dropNativeSizes() or the font's end.
+  bool nativeFonts(uint8_t px, const EpdFont* (&fonts)[4], uint32_t* servedPpem = nullptr, uint8_t weight = 0);
   /// Whether the regular style's cmap maps `codepoint`: a lookup in its tables, nothing rendered.
   bool mapsCodepoint(uint32_t codepoint);
   /// Frees every native size, and the set's ring with them. Only once nothing refers to their fonts any more
@@ -164,8 +167,8 @@ class TtfFont {
     bool holdsShapingFace() const override { return owner->holdsShapingFace(style); }
   };
 
-  /// One pixel size: its index in the store's face table and the fonts of the family's styles. Never copied or moved:
-  /// each font points at its own data, and each provider at its size.
+  /// One pixel size at one weight: its index in the store's face table and the fonts of the family's styles. Never
+  /// copied or moved: each font points at its own data, and each provider at its size.
   struct Size {
     struct StyleFont {
       EpdFontData data{};
@@ -176,7 +179,8 @@ class TtfFont {
     Size(const Size&) = delete;
     Size& operator=(const Size&) = delete;
 
-    uint32_t ppem = 0;  // 26.6; 0 until configured
+    uint32_t ppem = 0;   // 26.6; 0 until configured
+    uint8_t weight = 0;  // the Font Weight step
     uint8_t index = 0;
     bool indexValid = false;
     bool claimTried = false;  // in store generation `generation`
@@ -244,10 +248,10 @@ class TtfFont {
   void releaseShapingFaces();
   void chooseSynthetic();
   bool fontBytes(uint8_t style, FontBytes* bytes);
-  bool configure(Size& size, uint32_t ppem);
+  bool configure(Size& size, uint32_t ppem, uint8_t weight);
   void rebase(Size& size);
-  Size* nativeSize(uint8_t px);
-  Size* nearestNative(uint32_t ppem);
+  Size* nativeSize(uint8_t px, uint8_t weight);
+  Size* nearestNative(uint32_t ppem, uint8_t weight);
   bool claimSize(Size& size);
   bool storeKey(Size& size, uint8_t style, uint32_t codepoint, uint32_t* key);
   const EpdGlyph* glyph(Size& size, uint8_t style, uint32_t codepoint);
@@ -446,10 +450,10 @@ class TtfFontSet {
   void freeRing();
   bool ownsBitmap(const EpdGlyph* glyph, const uint8_t*& bitmap) const;
   void failed(uint8_t style, uint32_t codepoint, ttf::Status status, bool haveKey, uint32_t key);
-  // The stem fitter's reference values for `script`'s glyphs of `face` at `ppem26_6`, emboldened or not: from fits_,
-  // else measured on its 'o' or the script's characters (TtfFont.cpp). Loads them into the scratch block: call before
-  // loading the glyph.
-  ttf::Status fitReferences(FontBytes& bytes, const ttf::Face& face, uint32_t ppem26_6, bool bold,
+  // The stem fitter's reference values for `script`'s glyphs of `face` at `ppem26_6`, emboldened or not and at a Font
+  // Weight step: from fits_, else measured on its 'o' or the script's characters (TtfFont.cpp). Loads them into the
+  // scratch block: call before loading the glyph.
+  ttf::Status fitReferences(FontBytes& bytes, const ttf::Face& face, uint32_t ppem26_6, bool bold, uint8_t weight,
                             ttf::FitScript script, ttf::StemFitReferences* references);
   void noteCommit(FlashGlyphStore::Commit result);
   void noteWiped(uint32_t startMs);
@@ -470,6 +474,7 @@ class TtfFontSet {
     uint32_t face = 0;  // the face's stamp; 0: empty
     uint16_t ppem = 0;
     bool bold = false;
+    uint8_t weight = 0;
     ttf::FitScript script = ttf::FitScript::Default;
     ttf::StemFitReferences references;
   };

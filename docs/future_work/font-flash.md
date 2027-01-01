@@ -27,10 +27,10 @@ Already shipped, so nobody redoes it: the built-in glyph record went from 16 to 
 - **The output region is planned for the largest heading**: 4 KB of the block's 10 in nearly every font, where a body
   glyph takes about 250 bytes (the design's last section). A block of 8 KB would do for body text; a heading would need
   its own plan, or more bands.
-- **`packSpans()`** multiplies per pixel: 11 to 16 % of the raster. Filling whole runs might halve it.
 
-**Glyphs still refused.** Over the 111 fonts checked only Arabic ornaments, one or two a font: ﷽ (U+FDFD) is about ten
-ems wide, and a glyph's box holds 255 px (`EpdGlyph`). Another font's ﷽ is as wide, so the Backup Font is no help there.
+**Glyphs still refused.** Over the 111 fonts checked only Arabic ornaments, one or two a font, wider than the 255 px a
+glyph's box holds (`EpdGlyph`). In the fonts we ship that is ﷽ (U+FDFD), which book text writes out in its words
+([text-shaping.md](../text-shaping.md)); a vertical column and a ruby text still get the missing sign.
 Also refused, and in none of those fonts: components placed by matching points, and those with scaled offsets
 (FreeType draws both).
 

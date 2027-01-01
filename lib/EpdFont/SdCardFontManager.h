@@ -58,17 +58,17 @@ class SdCardFontManager {
   // TTF families drawn together from one glyph store (TtfFontSet, spec 11.1), the body's first: the reader's font
   // or the book's body family, and a book's accent families beside it (BookFonts::kMaxAccents).
   static constexpr uint8_t kMaxTtfFamilies = 4;
-  // Loads TTF families together, each with its body face at targetPtSize and a window of native sizes;
-  // onColdLoad fires before the set is installed. When they cannot be drawn together (the set does not fit the
-  // font area or the store's style blocks, a family other than the first cannot be read), families are left out
-  // from the end, the least used accent first, until the rest can; never the first. False when even the first
-  // cannot.
+  // Loads TTF families together, each with its body face at targetPtSize and a window of native sizes, all of them at
+  // the Font Weight step `weight` (TtfFont::setBodySize); onColdLoad fires before the set is installed. When they
+  // cannot be drawn together (the set does not fit the font area or the store's style blocks, a family other than the
+  // first cannot be read), families are left out from the end, the least used accent first, until the rest can; never
+  // the first. False when even the first cannot.
   bool loadTtfFamilies(const SdCardFontFamilyInfo* const* families, uint8_t count, GfxRenderer& renderer,
-                       uint8_t targetPtSize, const std::function<void()>& onColdLoad = {});
+                       uint8_t targetPtSize, const std::function<void()>& onColdLoad = {}, uint8_t weight = 0);
   // Loads exactly these TTF families only when the glyph store holds them as a set already, as resumeTtf() does:
   // nothing is installed, wiped or left out. For screens outside the reader that draw book text.
   bool openTtfFamiliesReadOnly(const SdCardFontFamilyInfo* const* families, uint8_t count, GfxRenderer& renderer,
-                               uint8_t targetPtSize);
+                               uint8_t targetPtSize, uint8_t weight = 0);
   // True when the TTF families last loaded were asked for as these, in this order, from the same files: a book's
   // family is told from another book's of the same name by its files (SdCardFontFamilyInfo::filesKey).
   bool ttfFamiliesLoaded(const SdCardFontFamilyInfo* const* families, uint8_t count) const;
@@ -92,9 +92,10 @@ class SdCardFontManager {
   // set loads or its body size is set, and nullptr before the set's native sizes go (CjkUiFonts::setReaderFont).
   void setUiFontHook(void (*hook)(TtfFont* font)) { uiFontHook_ = hook; }
 
-  // The loaded TTF families' body size: for each, a new font ID drawn natively at pointSize, never scaled.
+  // The loaded TTF families' body size and Font Weight step: for each, a new font ID drawn natively at pointSize, never
+  // scaled. Each step has font IDs of its own, so a chapter laid out at one is never taken for another's.
   // False when no TTF family is loaded, the size is out of range, or an ID collides.
-  bool setTtfBodySize(GfxRenderer& renderer, uint8_t pointSize);
+  bool setTtfBodySize(GfxRenderer& renderer, uint8_t pointSize, uint8_t weight = 0);
   // Makes room in the loaded set's glyph store (TtfFontSet::makeRoom): Open at book and chapter open (it runs a pending
   // wipe, left by a failed write or a full face table, first), Idle in idle time. Only under RenderLock. True when it
   // did work.
@@ -133,8 +134,9 @@ class SdCardFontManager {
 
   // A loaded TTF family's native sizes (headings, CSS sizes, drop caps at their own pixel size). The renderer
   // asks for a size's font ID the first time something is laid out or drawn with it (the resolver installed at
-  // load), and the face is made then. Their IDs come from a window FontSizeLadder::setNative() computes too, one
-  // window per family.
+  // load), and the face is made then, at the body's weight. Their IDs come from a window FontSizeLadder::setNative()
+  // computes too, one window per family, the same at every weight: what is laid out with them is kept under the body
+  // font's ID (Section's layout key), which tells the weight.
   struct NativeSizes {
     int32_t base = 0;       // font ID base | px
     uint32_t bodyPpem = 0;  // the body face's pixels per em, 26.6
@@ -161,6 +163,8 @@ class SdCardFontManager {
   // Point size that was actually loaded (closest match to targetPtSize).
   // 0 if nothing loaded.
   uint8_t currentPointSize() const { return loadedPointSize_; };
+  // The Font Weight step the loaded TTF families are drawn at.
+  uint8_t ttfWeight() const { return loadedWeight_; }
 
  private:
   struct LoadedFont {
@@ -179,8 +183,8 @@ class SdCardFontManager {
   // Whether loadTtfFamilies() leaves families out when they cannot load together, or loads exactly these.
   enum class TtfChoice : uint8_t { FewerIfNeeded, ExactlyThese };
   bool loadTtf(const SdCardFontFamilyInfo* const* families, uint8_t count, GfxRenderer& renderer, uint8_t targetPtSize,
-               const std::function<void()>& onColdLoad, TtfChoice choice);
-  static int computeFontId(uint32_t contentHash, const char* familyName, uint8_t pointSize);
+               uint8_t weight, const std::function<void()>& onColdLoad, TtfChoice choice);
+  static int computeFontId(uint32_t contentHash, const char* familyName, uint8_t pointSize, uint8_t weight = 0);
   // The loaded TTF set closed and its font IDs out of the renderer: unloadAll() and suspendTtf(). The families'
   // names, font IDs and windows stay.
   void closeTtfSet(GfxRenderer& renderer);
@@ -196,6 +200,7 @@ class SdCardFontManager {
   void (*uiFontHook_)(TtfFont* font) = nullptr;
   std::string loadedFamilyName_;
   uint8_t loadedPointSize_ = 0;
+  uint8_t loadedWeight_ = 0;  // TTF families only
   std::vector<LoadedFont> loaded_;
   // A .cpfont copied into flash came out other than its file: without this, every open would copy it again.
   bool flashDropsWrites_ = false;

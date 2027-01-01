@@ -432,11 +432,13 @@ def fit_mark(pts, ppem, top):
 def lines_for(x_height, cap_height, scale16_16, o_top):
     """The baseline, then OS/2's x-height and cap height lines (font units > 0), as (position, top, row). The
     x-height line's row comes from the top of 'o' when that is within a pixel of it (FreeType decides the row from
-    the round letters' overshoot)."""
+    the round letters' overshoot) and the row is in the line's own reach, so 'o' and 'x' go to the same one."""
     lines = [(0, False, 0)]
     if x_height > 0:
         lp = mul_fix(x_height, scale16_16)
-        row = (o_top + XH_BIAS) & ~63 if o_top > 0 and abs(o_top - lp) <= 64 else (lp + XH_BIAS) & ~63
+        row = (o_top + XH_BIAS) & ~63
+        if o_top <= 0 or abs(o_top - lp) > 64 or abs(row - lp) > BLUE_REACH:
+            row = (lp + XH_BIAS) & ~63
         lines.append((lp, True, row))
     if cap_height > 0:
         lp = mul_fix(cap_height, scale16_16)

@@ -22,6 +22,7 @@
 
 #include "HalStorage.h"  // FsFile (stdio-backed shim)
 #include "ProgressiveJpeg.h"
+#include "test/shims/HostTempDir.h"
 
 #ifndef FIXTURE_DIR
 #define FIXTURE_DIR "."
@@ -471,9 +472,7 @@ TEST(ProgressiveJpeg, StepPollsTheAbortHook) {
 // The reader's image lane has to give its workspace back on every page turn. A checkpoint taken
 // at any step -- mid index pass or between bands -- and resumed by a fresh decoder in a fresh
 // workspace must continue with exactly the rows the uninterrupted decode would have emitted.
-std::string tempPath(const std::string& name) {
-  return (std::filesystem::temp_directory_path() / ("pjpeg_" + name)).string();
-}
+std::string tempPath(const std::string& name) { return (hostTempDir() / ("pjpeg_" + name)).string(); }
 
 class ProgressiveJpegCheckpoint : public testing::TestWithParam<std::tuple<const char*, int>> {};
 

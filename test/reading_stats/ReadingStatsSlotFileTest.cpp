@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ReadingStatsSlotFile.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 
@@ -81,8 +82,7 @@ class SlotFileTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    dir_ =
-        std::filesystem::temp_directory_path() / (std::string("rsb-") + info->test_suite_name() + "-" + info->name());
+    dir_ = hostTempDir() / (std::string("rsb-") + info->test_suite_name() + "-" + info->name());
     std::filesystem::remove_all(dir_);
     std::filesystem::create_directories(dir_);
     path_ = (dir_ / "reading-stats.bin").generic_string();
