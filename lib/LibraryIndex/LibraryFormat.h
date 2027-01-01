@@ -46,8 +46,9 @@ static_assert(acceptRules(false) != acceptRules(true) && acceptRules(false) != 0
 // index whose hashes were made another way is rebuilt, and its join makes each author's hash again
 // from the name the index stores: the old ones would not meet the new. Revision 0 hashed the folded
 // name as written, so "Abel,Barbara" and "Barbara Abel" were two authors; 1 reads a name with one
-// comma surname first and keeps only its letters and digits.
-constexpr uint8_t AUTHOR_KEYS_REVISION = 1;
+// comma surname first and keeps only its letters and digits; 2 normalizes typographic punctuation,
+// folds Cyrillic/Greek/Vietnamese case/diacritics, and handles generational suffixes (Jr./Sr./II-IV).
+constexpr uint8_t AUTHOR_KEYS_REVISION = 2;
 // Where the index and a build's working files live on the card. A host test keeps them in a folder of its own.
 #ifndef LIBRARY_INDEX_DIR
 #define LIBRARY_INDEX_DIR "/.crosspoint/library"

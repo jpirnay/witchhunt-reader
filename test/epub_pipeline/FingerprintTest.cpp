@@ -253,4 +253,18 @@ TEST_F(FingerprintFixture, AnEditThatKeepsEverySizeIsCaughtByTheStamp) {
   EXPECT_FALSE(canaryAlive()) << "the edited book kept the cache built from the one before";
 }
 
+TEST_F(FingerprintFixture, LoadForMetadataInvalidatesStaleCacheAfterContentSwap) {
+  fs::copy_file(kBookA, bookPath);
+  ASSERT_EQ(loadTitle(), "Heading Font Size Test");
+  plantCanary();
+
+  fs::remove(bookPath);
+  fs::copy_file(kBookB, bookPath);
+
+  Epub epub(bookPath.string(), cacheDir);
+  ASSERT_TRUE(epub.loadForMetadata());
+  EXPECT_FALSE(canaryAlive()) << "loadForMetadata must clear stale cache after external overwrite";
+  EXPECT_NE(epub.getTitle(), "Heading Font Size Test");
+}
+
 }  // namespace
