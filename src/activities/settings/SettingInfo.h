@@ -80,6 +80,7 @@ enum class SettingAction : uint8_t {
   Network,
   ClearCache,
   ScreenRepair,
+  CalibrateDisplay,
   CheckForUpdates,
   SdFirmwareUpdate,
   AllFiles,
