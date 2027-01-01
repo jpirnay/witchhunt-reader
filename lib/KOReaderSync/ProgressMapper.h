@@ -62,7 +62,8 @@ class ProgressMapper {
 
   /**
    * What a record says about its position without opening the book: the spine its DocFragment
-   * names and the body-child paragraph its p[N] names, both read from the XPath string. No page;
+   * names and the body-child paragraph its p[N] names, or the spine and the id of a followed link,
+   * all read from the XPath string. No page;
    * that needs the chapter. Enough for ProgressComparison to decide which side is further before
    * anything is inflated. spineCount <= 0 skips the range check on the spine.
    */

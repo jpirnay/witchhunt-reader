@@ -50,7 +50,10 @@ Implemented in `ProgressMapper::toKOReader`.
    onto the page holding that text (the page after the image, when the image fills a page of its
    own). A page that starts at the chapter's total (a last page holding only an image or spacing)
    names the end of the chapter's last text node. The element path remains only for stray text in
-   table rows, which crengine keeps no text node for.
+   table rows, which crengine keeps no text node for, and for a formula: a page that starts inside
+   `<math>` names that element, for crengine builds a tree of its own in it (`mathml.cpp`: `<mfenced>`
+   becomes brackets around a row that the chapter does not have). Elements are named without their
+   namespace prefix, as crengine names them (`<m:math>` is `math[1]`).
 3. Without an offset (a section cache without one, a page past the LUT), the byte-fraction scan
    (`ChapterXPathIndexer::findXPathForProgress`) names the paragraph proportional to intra-spine progress.
 4. If XPath extraction fails, fall back to the synthetic chapter path:
@@ -65,12 +68,21 @@ character instead.
 
 Implemented in `ProgressMapper::toCrossPoint`.
 
+0. After a followed link KOReader sends the link, until the page is turned: `#_doc_fragment_5_ note1`, the
+   spine item from 0 and the id, without the space in older versions and without an id for a link to a file.
+   The chapter is not read for it: `CrossPointPosition::anchor` carries the id, and the reader finds its page
+   in the section cache as it does for a link of the book (`EpubNavigationTarget::makeSynced`). Where the
+   chapter has no such id, the percentage gives the page.
 1. Attempt to parse `DocFragment[N]` from incoming XPath; convert N to 0-based `spineIndex = N - 1`.
 2. If valid, attempt XPath-to-offset mapping via `ChapterXPathIndexer::findProgressForXPath`.
-   (2b) An exact text-point match carries the resolved offset (`CrossPointPosition::visibleTextOffset`);
-   the reader lands on the page by `Section::getPageForVisibleTextOffset`: the last page whose start
-   is <= the offset, so pages sharing one start (an image or rule page before the text at that
-   offset) resolve to the last of them, the text page. The paragraph LUT snap below is the fallback
+   (2b) An exact match carries the resolved offset (`CrossPointPosition::visibleTextOffset`): a text
+   point's, or that of the start of the element the XPath names. KOReader names an element and no text
+   after a jump from its contents list, until the page is turned (`.../body/div[2]/h2[1].0`), and Kavita
+   always does. The reader lands on the page by `Section::getPageForVisibleTextOffset`: the last page
+   whose start is <= the offset, so pages sharing one start (an image or rule page before the text at
+   that offset) resolve to the last of them, the text page. So an element, or a text of whitespace, before the picture
+   a chapter begins with carries no offset: its share of the chapter, 0, is the first page. Nor does the
+   chapter's root (`.../body`), which names the chapter only. The paragraph LUT snap below is the fallback
    for inexact matches and failed resolves.
 3. If the match is **not exact** and disagrees with KOReader's `percentage` by more than 1% of
    the book inside the same spine, use the percentage-derived intra-spine progress instead.
@@ -81,10 +93,11 @@ Implemented in `ProgressMapper::toCrossPoint`.
    (e.g. `/body/DocFragment[7]/body/p[685]/text().96` -> `paragraphIndex = 685`).
 5. Convert resolved intra-spine progress to page estimate.
 6. If the XPath does not resolve but names a spine, keep that spine and take the page from the
-   percentage within it; a chapter-start XPath (no `p`/`li` predicate, ending in `.0`) pins the
-   first page instead. Without a usable `DocFragment`, estimate spine and page from the percentage.
+   percentage within it; a chapter-start XPath (no `p`/`li` predicate, every other index 1,
+   ending in `.0`) pins the first page instead. Without a usable `DocFragment`, estimate spine and page
+   from the percentage.
 
-The reader lands through the most precise anchor the result carries (`NavigationTarget`): the
+The reader lands through the most precise anchor the result carries (`NavigationTarget`): a link's id, else the
 content offset (`Section::getPageForVisibleTextOffset`), else a list item
 (`Section::getPageForListItemIndex`, for an XPath ending in `/li[N]`), else a paragraph, else the
 page estimate. For a paragraph index, `EpubReaderActivity` refines the page estimate using the
@@ -114,16 +127,17 @@ Matching for reverse lookup:
 
 If no match is found, caller must fallback to percentage.
 
-An element with no text of its own (a wrapper such as `section` or `div`) is matched at its
-**end** tag, so an ancestor-only match on a wrapper lands at the wrapper's end, often the
-chapter's last page. This is why inexact matches still defer to the percentage.
+The element the XPath names is matched at its **start** tag. An ancestor of it, or a sibling, is
+looked at where its own text begins, and one with no text of its own (a wrapper such as `section` or
+`div`) at its **end** tag, often the chapter's last page. This is why inexact matches still defer to
+the percentage.
 
 ## crengine's text nodes
 
 `N` and `M` in `text()[N].M` count crengine's DOM, not our SAX stream, because KOReader resolves
-the point in crengine. The rules (R1-R7 in the header comment of `ChapterXPathForwardMapper.cpp`,
+the point in crengine. The rules (R1-R8 in the header comment of `ChapterXPathForwardMapper.cpp`,
 read from koreader/crengine `lvtinydom.cpp` and `lvxml.cpp`) that both mappers share through
-`StackState::onTextChunk`:
+`StackState::readText`:
 
 - `ldomElementWriter::onText`: the first whitespace-only text run of a non-`pre` block (no child
   yet) is dropped, so `<p>\n  <em>x</em> rest</p>` has one text node.
@@ -131,11 +145,26 @@ read from koreader/crengine `lvtinydom.cpp` and `lvxml.cpp`) that both mappers s
   `M` indexes that stored text in codepoints. `<pre>` keeps its text raw.
 - `ldomNode::removeStandaloneWhitespaceTextChildrenInMixedContent`: in an element with block
   children and inline content, a whitespace-only text node is deleted unless it sits between two
-  inline-ish siblings.
+  inline-ish siblings. One that is kept is a place, that of the text after it: KOReader names it for a
+  page that begins with a picture or a line break (`.../h2[5]/text()[1].0`). We never push one.
 - `createXPointerV1/V2`: a `text()[N]` that does not exist is a null XPointer, which
   `LVDocView::getBookmarkPage` treats as page 0. `table`, `thead`, `tbody`, `tfoot` and `tr` keep
-  no text, so stray text there is pushed as the element path.
-- Accepted gap (R6): a comment splits a text node in crengine; our parser does not see comments.
+  no text, so stray text there is pushed as the element path. The same goes for an `M` past the end of
+  its node: KOReader opens the book at its first page.
+- `LVXMLParser::ReadText` (R8): a text of more than 8,192 characters is several text nodes. crengine cuts
+  it behind the last space, CR or LF of those 8,192, or after all of them where there is none (Chinese,
+  Japanese), and counts source characters: `&#8217;` is seven, a CR LF two. Our parser hands both over as
+  one character, and says so beside it (`SaxParser::reportSource`). A push therefore reads on to the next
+  blank behind the word it names, or to the end of its text, before it says which node that word is in. A
+  pull of an `M` past the end of a node counts on into the next ones: our own pushes did not know the cut
+  once, and CrossPoint's do not.
+- `LVXMLParser::Parse` (R6): a comment and both ends of a CDATA section end a text node, and a
+  whitespace-only text beside one is a text of its own for the first and the third rule. A processing
+  instruction (`<?pagebreak number="7"?>`) is an empty inline child element besides. `SaxParser::reportSource`
+  reports these places. crengine reads an instruction's content as attributes; what it makes of one with
+  other content (`<?pb 7?>`: it skips the text up to the next tag) we do not follow.
+- Accepted gap (R5): in `<pre>` crengine stores a tab as the spaces up to the next eighth column, which are
+  one codepoint here, and leaves out a newline right behind `<pre>`. So `M` can be some characters off.
 - Accepted gap (R7): crengine decides block-ness and `pre` from computed CSS (`isBlockNode`,
   `white_space >= pre-line`); we decide from tag names. `span{display:block}`, `div{display:inline}`
   or `white-space: pre-wrap` over pretty-printed whitespace can shift `N` or `M`.
@@ -228,8 +257,8 @@ When a chapter opens under another layout, `StarAnchoring::settleKnown()` reloca
 
 ## Known Limitations
 
-- On reverse mapping, the page is an estimate where the position carries no text point (renderer
-  differences). The paragraph LUT refines this but cannot guarantee an exact page.
+- On reverse mapping, the page is an estimate where the position names neither a text nor an element that
+  the chapter has (renderer differences). The paragraph LUT refines this but cannot guarantee an exact page.
 - XPath mapping uses the original spine XHTML while pagination comes from the distilled renderer
   output, so page drift is possible, but only for pages that push no text point of their own.
 - A page that pushes a text point, inside inline elements too, comes back on itself.
@@ -247,10 +276,11 @@ When a chapter opens under another layout, `StarAnchoring::settleKnown()` reloca
 ```
 
 `off=` is the resolved content offset and whether the result carries it (`1` only for a text point
-matched to the codepoint). The source in parentheses is one of:
+matched to the codepoint, or the element the XPath names). The source in parentheses is one of:
 
 - `xpath`: the XPath resolved and was used as is
 - `xpath+percentage`: an inexact XPath match was replaced by the percentage
+- `link`: a followed link, its chapter and id (the page, `off=` and `exact=` say nothing then)
 - `xpath-spine+chapter-start`: the XPath did not resolve; spine from the XPath, first page
 - `xpath-spine+percentage`: the XPath did not resolve; spine from the XPath, page from the percentage
 - `percentage`: no usable XPath at all
@@ -265,6 +295,10 @@ Host coverage, in `test/epub_pipeline/`:
   `ProgressMapper::toCrossPoint`.
 - `ProgressMapperRoundTripTest.cpp` pushes every page of every corpus chapter, pulls it back and
   snaps it as the reader does; it must land on the page it left.
+- `KOReaderPositionsTest.cpp` maps what KOReader itself names: the top of each of 347 pages, and contents
+  entries, followed links and places other programs name, in a made-up book of 26 chapters with one trait
+  of markup each. Both spellings are pulled, and what we push must name the same text node. The positions
+  (`KOReaderPositions.h`) were taken once from KOReader's engine; a changed chapter needs them taken again.
 - `TextNodeRulesTest.cpp` (crengine's text-node rules), `XPathExtractionTest.cpp` (the string side:
   spine, paragraph, normalisation), `StreamedParseTest.cpp` (the streamed parse) and
   `VisibleTextOffsetLutTest.cpp` (the content-offset LUT).

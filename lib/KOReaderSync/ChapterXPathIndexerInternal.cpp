@@ -23,8 +23,6 @@ std::string toLowerStr(std::string value) {
 
 bool isSkippableTag(const std::string& tag) { return VisibleText::isNonVisibleTag(tag.c_str()); }
 
-bool isWhitespaceOnly(const char* text, const int len) { return VisibleText::visibleBytes(text, len) == 0; }
-
 static size_t countVisibleBytesInUtf8String(const char* str) {
   return VisibleText::visibleBytes(str, static_cast<int>(strlen(str)));
 }
@@ -58,106 +56,6 @@ bool allowsTextChildren(const std::string& tag) {
     if (tag == t) return false;
   }
   return true;
-}
-
-namespace {
-
-// Walks one character-data chunk codepoint by codepoint as crengine stores it (R2), calling
-// visit(counted, visible) for each: `counted` is 1 for a codepoint the stored text has and 0 for a
-// whitespace codepoint that continues a collapsed run; `visible` is its bytes VisibleText counts.
-// An entity reference is walked as its expansion. Stops early when visit returns false.
-//
-// Codepoints are stepped by their lead byte within [text, text + len), not with
-// utf8NextCodepoint: the SAX buffer flushes every 256 bytes, so a codepoint can straddle two
-// chunks, and utf8NextCodepoint would read past the chunk's end looking for its continuation bytes.
-// A straddling codepoint counts once, in the chunk that holds its lead byte; continuation bytes
-// opening a chunk finish the previous chunk's last codepoint and add only their visible bytes.
-template <typename Visit>
-void walkStoredCodepoints(const char* text, const int len, const bool collapse, bool& lastWasSpace, Visit&& visit) {
-  const auto* p = reinterpret_cast<const unsigned char*>(text);
-  const auto* end = p + (len > 0 ? len : 0);
-  if (isEntityRef(text, len)) {
-    if (const char* resolved = lookupHtmlEntity(text, static_cast<size_t>(len))) {
-      p = reinterpret_cast<const unsigned char*>(resolved);
-      end = p + strlen(resolved);
-    }
-  }
-  const auto isContinuation = [](const unsigned char c) { return (c & 0xC0) == 0x80; };
-  size_t carried = 0;
-  while (p < end && isContinuation(*p)) {
-    ++p;
-    ++carried;
-  }
-  if (carried > 0 && !visit(size_t{0}, carried)) {
-    return;
-  }
-  while (p < end) {
-    const unsigned char lead = *p;
-    const unsigned char* next = p + 1;
-    while (next < end && isContinuation(*next)) {
-      ++next;
-    }
-    size_t counted = 1;
-    if (collapse && (lead == ' ' || lead == '\r' || lead == '\n' || lead == '\t')) {
-      counted = lastWasSpace ? 0 : 1;
-      lastWasSpace = true;
-    } else {
-      lastWasSpace = false;
-    }
-    size_t visible = 0;
-    for (; p < next; ++p) {
-      if (!VisibleText::isSpace(*p)) {
-        visible++;
-      }
-    }
-    if (!visit(counted, visible)) {
-      return;
-    }
-  }
-}
-
-}  // namespace
-
-size_t collapsedCodepoints(const char* text, const int len, const bool collapse, bool& lastWasSpace) {
-  size_t count = 0;
-  walkStoredCodepoints(text, len, collapse, lastWasSpace, [&count](const size_t counted, size_t) {
-    count += counted;
-    return true;
-  });
-  return count;
-}
-
-size_t collapsedCodepointAtVisibleByte(const char* text, const int len, const size_t targetVisibleByte,
-                                       const bool collapse, bool lastWasSpace) {
-  size_t count = 0;
-  size_t seen = 0;
-  walkStoredCodepoints(text, len, collapse, lastWasSpace, [&](const size_t counted, const size_t visible) {
-    // The codepoint holding the byte has the count before it as its index. (Bytes carried over
-    // from the previous chunk come first and answer 0, the closest this chunk can name; a
-    // collapsed whitespace codepoint has no visible byte to hold.)
-    if (targetVisibleByte < seen + visible) {
-      return false;
-    }
-    seen += visible;
-    count += counted;
-    return true;
-  });
-  return count;
-}
-
-size_t visibleBytesBeforeCollapsedCodepoint(const char* text, const int len, const size_t k, const bool collapse,
-                                            bool lastWasSpace) {
-  size_t count = 0;
-  size_t visibleBefore = 0;
-  walkStoredCodepoints(text, len, collapse, lastWasSpace, [&](const size_t counted, const size_t visible) {
-    if (counted > 0 && count == k) {
-      return false;
-    }
-    count += counted;
-    visibleBefore += visible;
-    return true;
-  });
-  return visibleBefore;
 }
 
 // Thread-local-free scratch reused across normalizeXPath() invocations so the
@@ -357,7 +255,7 @@ void bcEnd(void* ud, const char*) {
 
 void bcChar(void* ud, const char* text, const int len) {
   auto* s = static_cast<ByteCounter*>(ud);
-  if (s->skipDepth >= 0 || s->bodyStartDepth < 0 || len <= 0 || isWhitespaceOnly(text, len)) {
+  if (s->skipDepth >= 0 || s->bodyStartDepth < 0 || len <= 0) {
     return;
   }
   s->totalTextBytes += countVisibleBytes(text, len);

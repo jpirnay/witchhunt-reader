@@ -57,7 +57,7 @@ class ChapterXPathIndexer {
    * Resolve a KOReader XPath to an intra-spine progress ratio.
    *
    * Matching strategy:
-   * 1) exact anchor path match,
+   * 1) exact anchor path match, an element's at its start tag,
    * 2) index-insensitive path match,
    * 3) ancestor fallback.
    *
@@ -73,11 +73,13 @@ class ChapterXPathIndexer {
    * @param outVisibleOffset Optional. When non-null, receives the match's anchor as a
    *                 visible-text offset in the chapter, the coordinate of
    *                 Section::getPageForVisibleTextOffset(). A position only when
-   *                 *outIsTextPoint is true. Set to 0 when no match was found.
-   * @param outIsTextPoint Optional. When non-null, true only when the match is a
-   *                 /text()[N].M point resolved to the codepoint. An element match, exact or
-   *                 not, is anchored at its first direct text or, lacking any, at its END tag
-   *                 (a Calibre <p><span>text</span></p>), which is no page start.
+   *                 *outIsPlace is true. Set to 0 when no match was found.
+   * @param outIsPlace Optional. When non-null, true only when *outVisibleOffset is where the XPath
+   *                 points: a /text()[N].M point resolved to the codepoint, or the start of the
+   *                 element it names. Not for the chapter's root, nor for an element that starts
+   *                 before the picture a chapter begins with: the share, 0, gives that page, the
+   *                 offset the one with the text after it. Any other match is a stand-in (an
+   *                 ancestor, a sibling), which can be anchored at its end.
    * @param scratch Optional. A lent region for the parse, as for findXPathForVisibleOffset.
    * @param outSearched Optional. When non-null, false when the chapter could not be read to its end (no memory, a card
    *                 error, broken markup): a false return then says nothing about the XPath
@@ -86,7 +88,7 @@ class ChapterXPathIndexer {
   static bool findProgressForXPath(const std::shared_ptr<Epub>& epub, int spineIndex, const std::string& xpath,
                                    ProgressPpb& outIntraSpineProgress, bool& outExactMatch,
                                    uint16_t* outListItemIndex = nullptr, uint32_t* outVisibleOffset = nullptr,
-                                   bool* outIsTextPoint = nullptr, BuildArena* scratch = nullptr,
+                                   bool* outIsPlace = nullptr, BuildArena* scratch = nullptr,
                                    bool* outSearched = nullptr);
 
   /**
