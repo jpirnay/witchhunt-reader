@@ -4010,9 +4010,12 @@ void ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId, co
   }
 
   // Justified, the gaps share what the line lacks, at most an eighth of the measure each; the remainder stays where the
-  // line ends. The line then runs from its start side.
+  // line ends. The line then runs from its start side. A line can be longer than its measure: the breaker counts a CJK
+  // mark at half its width where the line sets it whole. It runs over then, and its gaps keep their width: a share of
+  // less than nothing drew a word over the one before it.
   const bool justified = blockStyle.alignment == CssTextAlign::Justify && !isLastLine && gaps >= 1;
-  const int extra = justified ? std::min((effectivePageWidth - natural) / gaps, effectivePageWidth / 8) : 0;
+  const int spare = std::max(0, effectivePageWidth - natural);
+  const int extra = justified ? std::min(spare / gaps, effectivePageWidth / 8) : 0;
   const int content = natural + extra * gaps;
   int x = lineIndent + gridInset_;
   if (rtl()) {

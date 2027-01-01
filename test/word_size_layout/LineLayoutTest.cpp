@@ -13,6 +13,7 @@
 #include <Utf8.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -154,6 +155,26 @@ TEST(Justification, EveryWordSpaceOfALineGetsTheSameShare) {
     ASSERT_GE(gaps.size(), 5u) << marked;
     EXPECT_GT(gaps[0], GfxRenderer::SPACE_W) << marked;
     for (const int gap : gaps) EXPECT_EQ(gaps[0], gap) << marked;
+  }
+}
+
+// A Chinese line with a Hebrew word in it is set by the line pass for bidi text, which gives the CJK marks their whole
+// width where the breaker counted half: 90 px of words or more on a measure of 80. Its space keeps its width, and the
+// line runs over; a share of what it lacked drew the word over the marks before it.
+TEST(Justification, ABidiLineWiderThanItsMeasureKeepsItsSpaces) {
+  const GfxRenderer renderer;
+  for (const bool hyphenation : {false, true}) {
+    ParsedText text(false, hyphenation, blockStyle(CssTextAlign::Justify));
+    text.addWord("字」。", kRegular);
+    text.addWord("של「字」。字字字字字", kRegular);
+    const auto lines = layout(text, renderer, 80);
+    ASSERT_GE(lines.size(), 2u) << hyphenation;
+    for (const Line& line : lines) {
+      for (const int gap : line.gapsIn) EXPECT_GE(gap, 0) << hyphenation;
+    }
+    const std::vector<int>& gaps = lines[0].gapsIn;
+    EXPECT_GT(lines[0].right, 80) << hyphenation;
+    EXPECT_EQ(GfxRenderer::SPACE_W, *std::max_element(gaps.begin(), gaps.end())) << hyphenation;
   }
 }
 
