@@ -80,11 +80,12 @@ struct Packs {
   int prepared = 0;
   int asked = 0;  // face() calls: a pack opened or looked in
 
-  void install(const Region region) {
+  void install(const Region region) { install(region, packPath(region)); }
+  void install(const Region region, const std::string& path) {
     auto& font = fonts[static_cast<size_t>(region)];
     font = std::make_unique<SdCardFont>();
     auto& file = files[static_cast<size_t>(region)];
-    file = ShortCardFile::copyOf(packPath(region));
+    file = ShortCardFile::copyOf(path);
     ASSERT_TRUE(font->load(file.c_str()));
   }
   bool installed(const Region region) const { return fonts[static_cast<size_t>(region)] != nullptr; }
@@ -223,6 +224,21 @@ TEST(CjkUiPackFiles, HoldExactlyWhatTheUiLooksUpThere) {
   }
 }
 
+TEST(CjkUiPackFiles, EveryPackHoldsTheEnclosedCharacters) {
+  // U+3200-32FF but the unassigned U+321F: ㈱, ㉑, ㋐, ㉠ and the era name ㋿ among them, with ink at both sizes.
+  for (const auto& pack : cjk_ui_pack::PACKS) {
+    const FileFont font = readCpfont(packPath(pack.region));
+    for (uint32_t cp = 0x3200; cp <= 0x32FF; ++cp) {
+      const bool held = cp != 0x321F;
+      ASSERT_EQ(cjk_ui_pack::covers(pack.region, cp), held) << pack.family << " U+" << std::hex << cp;
+      if (!held) continue;
+      for (const FileStyle& style : font.styles) {
+        EXPECT_FALSE(style.bitmapOf(cp).empty()) << pack.family << " U+" << std::hex << cp;
+      }
+    }
+  }
+}
+
 TEST(CjkUiPackFiles, DrawWhatTheFlashFacesHoldBitForBit) {
   // Same source, same sizes, same pipeline: a character both hold is the same glyph, so a title mixing a
   // translation's characters and the pack's draws as one face.
@@ -301,6 +317,24 @@ TEST_F(CjkUiPackTest, ACharacterNoFlashFaceHoldsDrawsFromThePackInsteadOfTheBox)
   packs.install(Region::SimplifiedChinese);
   provider.setPacks(packs.hooks());
   expectDrawnFrom("\xE9\xBE\x98", Region::SimplifiedChinese);  // 龘
+}
+
+TEST_F(CjkUiPackTest, AnEnclosedCharacterInATitleDrawsFromItsPack) {
+  packs.install(Region::Japanese);
+  provider.setPacks(packs.hooks());
+  expectDrawnFrom("\xE3\x88\xB1\xE8\xAC\x9B\xE8\xAB\x87\xE7\xA4\xBE \xE3\x89\x91", Region::Japanese);  // ㈱講談社 ㉑
+}
+
+TEST_F(CjkUiPackTest, WhatAnOlderPackFileLacksComesFromTheReadersFont) {
+  // A pack from before a range was added: covers() claims ㈱, the file has no glyph for it. The Korean file stands in
+  // for an old Japanese one, with 微, which it lacks as an old pack lacks ㈱.
+  packs.install(Region::Japanese, packPath(Region::Korean));
+  provider.setPacks(packs.hooks());
+  BookFace book({0x5FAE}, 12);
+  provider.setReaderFace(&BookFace::source, &book);
+  provider.beginText("\xE5\xBE\xAE");
+  EXPECT_EQ(packs.prepared, 1);  // asked first
+  EXPECT_EQ(drawn(ui, EpdFont(&ui).getGlyph(0x5FAE)), book.ink());
 }
 
 TEST_F(CjkUiPackTest, ATranslationInACjkUiLanguageStaysWithItsOwnFaceAndReadsNothing) {

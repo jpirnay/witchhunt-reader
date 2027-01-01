@@ -204,8 +204,8 @@
       "files": [
         {
           "name": "ChineseTradUI/ChineseTradUI_10.cpfont",
-          "size": 3255351,
-          "crc32": 2759224928
+          "size": 3293498,
+          "crc32": 1777684410
         }
       ]
     },
@@ -221,8 +221,8 @@
       "files": [
         {
           "name": "ChineseUI/ChineseUI_10.cpfont",
-          "size": 3254801,
-          "crc32": 3387803648
+          "size": 3292970,
+          "crc32": 164695110
         }
       ]
     },
@@ -466,8 +466,8 @@
       "files": [
         {
           "name": "JapaneseUI/JapaneseUI_10.cpfont",
-          "size": 3277046,
-          "crc32": 1229383193
+          "size": 3315247,
+          "crc32": 2216045116
         }
       ]
     },
@@ -483,8 +483,8 @@
       "files": [
         {
           "name": "KoreanUI/KoreanUI_10.cpfont",
-          "size": 1516318,
-          "crc32": 3190584236
+          "size": 1554543,
+          "crc32": 2514741386
         }
       ]
     },
@@ -881,8 +881,8 @@
       "files": [
         {
           "name": "NotoSansJP/NotoSansJP-Regular.otf",
-          "size": 1973812,
-          "crc32": 262016459
+          "size": 2019268,
+          "crc32": 1215073346
         }
       ]
     },
@@ -897,8 +897,8 @@
       "files": [
         {
           "name": "NotoSansKR/NotoSansKR-Regular.otf",
-          "size": 2697464,
-          "crc32": 1291844187
+          "size": 2735912,
+          "crc32": 4263379047
         }
       ]
     },
@@ -1001,8 +1001,8 @@
       "files": [
         {
           "name": "NotoSansSC/NotoSansSC-Regular.otf",
-          "size": 2014304,
-          "crc32": 3079188887
+          "size": 2059384,
+          "crc32": 1564917779
         }
       ]
     },
@@ -1039,8 +1039,8 @@
       "files": [
         {
           "name": "NotoSansTC/NotoSansTC-Regular.otf",
-          "size": 3454208,
-          "crc32": 1208053007
+          "size": 3501044,
+          "crc32": 3682076113
         }
       ]
     },
@@ -1247,8 +1247,8 @@
       "files": [
         {
           "name": "NotoSerifJP/NotoSerifJP-Regular.otf",
-          "size": 2840644,
-          "crc32": 4039930567
+          "size": 2902236,
+          "crc32": 2693908223
         }
       ]
     },
@@ -1263,8 +1263,8 @@
       "files": [
         {
           "name": "NotoSerifKR/NotoSerifKR-Regular.otf",
-          "size": 7332196,
-          "crc32": 4113809641
+          "size": 7379464,
+          "crc32": 1730511195
         }
       ]
     },
@@ -1367,8 +1367,8 @@
       "files": [
         {
           "name": "NotoSerifSC/NotoSerifSC-Regular.otf",
-          "size": 2882752,
-          "crc32": 199158128
+          "size": 2944056,
+          "crc32": 3887162165
         }
       ]
     },
@@ -1405,8 +1405,8 @@
       "files": [
         {
           "name": "NotoSerifTC/NotoSerifTC-Regular.otf",
-          "size": 5051596,
-          "crc32": 979283076
+          "size": 5115140,
+          "crc32": 514923520
         }
       ]
     },
