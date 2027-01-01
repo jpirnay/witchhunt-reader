@@ -411,6 +411,12 @@ class Page {
       return el->getTag() == TAG_PageTable && static_cast<const PageTableFragment&>(*el).hasImages();
     });
   }
+  // The ones renderImagesFromGrayscaleCache() draws. One in a table's cell has no gray there: its table draws it in
+  // black and white.
+  bool hasImagesOutsideTables() const {
+    return std::any_of(elements.begin(), elements.end(),
+                       [](const std::unique_ptr<PageElement>& el) { return el->getTag() == TAG_PageImage; });
+  }
 
   // Returns true if any image on this page would require a decoder allocation —
   // i.e. is not a placeholder AND does not already have a pixel cache on disk.

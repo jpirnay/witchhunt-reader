@@ -451,8 +451,13 @@ class Sim {
     grayPlanes(shown, lsb, msb);
     grayPassWith(lsb, msb, abortAt);
   }
-  void grayPassWith(const Bytes& lsb, const Bytes& msb, int abortAt) {
+  // The same with the planes given, a picture's for one. `sent`: takes what the driver writes up to and with the gray
+  // refresh.
+  void grayPassWith(const Bytes& lsb, const Bytes& msb, int abortAt,
+                    std::vector<freeink::EpdBus::Write>* sent = nullptr) {
     if (!fb() || !shownKnown) return;
+    feedPending();
+    sent_ = sent;
     clear(0x00);
     draw(lsb);
     if (abortAt == 1) return abandonGray();
@@ -466,10 +471,12 @@ class Sim {
     settle("copyGrayscaleMsbBuffers", false);
     d.displayGrayBuffer(turnOff);
     settle("displayGrayBuffer", false);
+    sent_ = nullptr;
     cleanupWithPrevious();
     checkGlass("gray pass", false);
   }
   void abandonGray() {
+    sent_ = nullptr;
     cleanupWithPrevious();
     checkGlass("gray pass abandoned", false);
   }
@@ -563,7 +570,10 @@ class Sim {
   // Feeds the model what the driver sent since the last call, judges the refreshes it ran, then the glass.
   void feedPending() {
     auto& bus = d._bus;
-    for (const auto& w : bus.writes) m.feed(w);
+    for (const auto& w : bus.writes) {
+      if (sent_) sent_->push_back(w);
+      m.feed(w);
+    }
     bus.writes.clear();
   }
   void settle(const char* where, bool pushedBw) {
@@ -631,6 +641,7 @@ class Sim {
   unsigned framesShipped_ = 0;
   uint8_t pendingSettle_ = 0;
   bool askedFast_ = false;
+  std::vector<freeink::EpdBus::Write>* sent_ = nullptr;  // grayPassWith()'s
   bool arenaLent_ = false, standing_ = false;
   Bytes arena_;
 };

@@ -1159,6 +1159,9 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   renderer.drawImage(MoonIcon, inset, pageHeight - MOONICON_HEIGHT - inset, MOONICON_WIDTH, MOONICON_HEIGHT);
   const bool moonFast = DarkMode::moonGoesOutFast(renderer.isOutputInverted());
   if (!moonFast) renderer.requestPanelSync();
+  // The HALF a reader leaves the next screen when a picture's gray is on a dark page (PageGrayPass::exitOwesHalf) is
+  // for a screen in the page's place. Here the page stays, and the HALF would flash it white as the moon goes on.
+  if (renderer.graysPicturesWhileInverted()) renderer.clearRefreshOverride();
   // The moon is drawn over the page like a popup, and in Dark Mode it must go out FAST: a clean owed by the refresh
   // debt would flash the dark page white. The change to this screen is a checkpoint, so it is shipped under a hold.
   const GfxRenderer::CheckpointHold hold(renderer);

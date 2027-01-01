@@ -102,7 +102,41 @@ All three need text anti-aliasing on and a resident, non-degraded secondary
 |---|---|---|
 | Single push | `supportsGrayFrame()`: the T5S3, and the X4 Pro, the X4 Classic, the Murphy, the Picco and the EEGO A4 on text pages with Text Anti-Aliasing on Fast | `beginGrayCapture()` makes the B/W render write both planes as it goes; page and greys go out as one waveform (`triggerGrayscaleFrame()`). |
 | Inline | `!usesDeferredAa()`: an async-capable panel that is not an X3 and does not keep its deferred pass (X4, X4 Pro, X4 Classic, SSD1677 Picco, Sticky) | B/W page via `triggerDisplayAsync()`, then `renderGrayscalePlanesInterleaved()`. While the reader is flipping it waits after the B/W waveform before committing, and a press in that time cancels it, so a reader flipping through pages is not held by a pass they will never see (`AaSettle.h`). Flipping: the page was reached by a page turn less than `BG_BUILD_BORROW_QUIET_MS` (1.5 s) after the turn before it. The wait is the shorter of 400 ms and the time the pass before ran past its last abort point (its gray refresh and the restore: 0.42 s on the X4 Pro, 0.16 s on the X4). A page the reader stays on (a book open, a jump, a chapter's first page at a reading pace, a redraw) gets its gray with no wait. A turn parked on the render lock counts as a press (`pageTurnWaitingForLock_`): by then it has been drained and released, and nothing else shows it. Skipped when a page turn is already on its way. |
-| Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400, the Murphy's UC8253 and the EEGO A4's UC8279C, whose drivers can overlap and which were checked with this pass only). On an inline panel too: the page a chapter build drew, and the first page after Dark Mode, while the polarity change is owed to the panel | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
+| Deferred | the X3, any panel that cannot overlap, and the panels named in `HalDisplay::keepsDeferredGrayPass()` (the Picco's SE0400, the Murphy's UC8253 and the EEGO A4's UC8279C, whose drivers can overlap and which were checked with this pass only). In Dark Mode, whatever the panel. On an inline panel too: the page a chapter build drew, and the first page after Dark Mode, while the polarity change is owed to the panel | The B/W page is shown; `runDeferredGrayscalePass()` runs `renderGrayscalePlanesSequential()` from idle time, and a page turn aborts it. |
+
+### Dark Mode: a pass of the pictures alone
+
+Dark Mode inverts each B/W frame on its way out and leaves the gray planes as they are (`HalDisplay::setInverted()`). A
+picture is drawn inverted into the frame, in the B/W pass only (`GfxRenderer::keepsImagePolarity()`), so the glass holds
+the same picture as in normal polarity and the same planes give it the same grays. Text is another matter: the pass
+lightens what the page drew black (`lut_picco_se0400_gray`), and a glyph's edge on a black page is white before it comes.
+
+So where the driver allows its overlay over an inverted page (`grayscaleWhileInverted()` in the SDK, asked through
+`graysPicturesWhileInverted()`), a page with pictures gets a pass that draws the pictures and no text. Every pixel of the
+page around them is in neither plane and rests. Everywhere else Dark Mode draws the pictures as **Images**: Black & White
+does. What a page's pass draws is one decision, `PageGrayPass::covers()`, and every site of the reader asks it
+(`EpubReaderActivity::grayPassFor()`):
+
+| | Text Anti-Aliasing on | off |
+|---|---|---|
+| normal polarity | text and pictures | no pass |
+| Dark Mode, `graysPicturesWhileInverted()` (the Picco's SE0400, YRD and OPM panels) | pictures alone; a page of text has no pass | no pass |
+| Dark Mode, `invertsGrayFrame()` (the T5S3) | text alone, in the single push | no pass |
+| Dark Mode, any other panel | no pass | no pass |
+
+- No panel refreshes asynchronously while inverted (`HalDisplay::supportsAsyncRefresh()`), so the pass is the deferred
+  one, or the replay of a pre-rendered page.
+- The deferred pass keeps what was decided when its page was drawn (`PendingGrayscale::covers`): a switch of Dark Mode can
+  fall between the two.
+- The pass replays no picture in a table's cell, in either polarity. In Dark Mode a page whose pictures are all in tables
+  gets none.
+- The reader leaves the next screen a HALF when a picture's gray is on the glass, as it does after any anti-aliased page
+  in normal polarity (`PageGrayPass::exitOwesHalf()`). Quick Resume drops it: its page stays, and the moon goes on FAST.
+- The simulator's case `dark-picture` (`tools/display-sim/`) shows the same picture in both polarities and an untouched
+  page around it. It does not model tones or flashing.
+
+The idea is CrossInk's (`21362974`, Julia Nguyen), which does it on the X4 Pro with absolute planes of the whole page. The
+other boards: [display-and-refresh.md](future_work/display-and-refresh.md#picture-grays-in-dark-mode-on-the-other-boards).
 
 ### One-pass text (X4 Pro, X4 Classic, Murphy M3, BOOX Picco, EEGO A4, X3, X4)
 
@@ -413,7 +447,7 @@ What upstream's branch holds beyond the slice we took, and where each piece coul
 | Drive gray pixels to the new target on the next B/W frame | Only SSD1677 lacks this. Its 48 KB mask fits SSD1677 X4 Pro units, not a C3 |
 | Separate reader and UI waveforms, ">1/8 of bytes changed" test | Only where we own two fast waveforms: X3, Murphy |
 | Dark-mode black re-drive | Any differential driver, but expect a background pulse. Test first |
-| AA on inverted pages | The facade change is generic. Each driver needs a LUT proven on dark pages |
+| AA on inverted pages | Done for a page's pictures on the Picco (above, "Dark Mode: a pass of the pictures alone"). Text needs tables that gray a white pixel too, as the one-pass ones do, proven on dark pages |
 | XTH4 tail fix in `Uc8279X3Luts.h` | Applies directly, our table lacks it. Unverified against stock, so test on a UC8279 X3 |
 | Doses checked against the LUT (`testTextWaveforms`) | Copy for any external-LUT driver |
 | Rest-frame LUT, Picco init and power policy | Panel-specific, skip |

@@ -32,9 +32,10 @@ constexpr bool invertsOutput(const bool darkMode, const ScreenPolarity screen, c
   return darkMode;
 }
 
-// Whether text anti-aliasing the reader asks for reaches the panel. Inverted, the gray planes do not survive
-// (HalDisplay::setInverted), so the gray passes would cost their render and show nothing; only a panel whose single
-// push mirrors its greys keeps them (HalDisplay::invertsGrayFrame: the LilyGo T5S3).
+// Whether text anti-aliasing the reader asks for reaches the panel. Inverted, a gray pass has nothing to give text:
+// most panels take none (HalDisplay::setInverted), and one that does can only lighten, where a glyph's edge is white
+// already (PageGrayPass.h: its pictures still get theirs). Only a panel whose single push mirrors its greys keeps them
+// (HalDisplay::invertsGrayFrame: the LilyGo T5S3).
 constexpr bool showsTextAntiAliasing(const bool wanted, const bool outputInverted, const bool panelInvertsGrayFrame) {
   return wanted && (!outputInverted || panelInvertsGrayFrame);
 }

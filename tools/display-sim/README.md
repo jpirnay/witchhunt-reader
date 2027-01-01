@@ -97,6 +97,7 @@ calls that step makes.
 | `run_all.py` | the matrix and the summary |
 | `sim/Sim.h` | the harness: `HalDisplay`'s and `GfxRenderer`'s calls restated, the app variants, and the checker. First on the include path, so the SDK's boards take it in place of the SDK's own `Sim.h` |
 | `sim/Ops.h` | the operations, the walk executor, the shrinker |
+| `sim/DarkPicture.h` | the hand cases `picture` and `dark-picture`: a page with a picture and its gray pass, in normal polarity and in Dark Mode |
 | `sim/main.cpp` | hand cases, A3a rows, walks, replay |
 | `sim/smoke*.cpp` | per-family smoke runs the models were validated with (`--test`) |
 
@@ -192,10 +193,19 @@ supports; a board without a feature skips its operation in the hand cases.
 | `PictureGray` | a page with a book's picture in gray: the page FAST, then the deferred gray pass with the picture's 4-level cache in it (`EpubReaderActivity::renderContents`, `runDeferredGrayscalePass`). In hand cases only |
 
 The hand cases are L1 to L4 of the handover, in their variants, eleven controls, `picture-turn` and `picture-overlay`
-(gray on the white dots of a dithered picture, with no HALF after it), `fade-menu` and `fade-lend`
-(#1115: a power-down after every refresh), and `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at
-rest), 28 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19. The A3a rows are
-`a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
+(gray on the white dots of a dithered picture, with no HALF after it), `fade-menu` and `fade-lend` (#1115: a power-down
+after every refresh), `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at rest), and `picture` and
+`dark-picture`, 30 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19.
+
+`picture` and `dark-picture` are no sequences of operations (`sim/DarkPicture.h`). Each shows one page with a picture of
+four random tones and its gray pass, then two FASTs, a HALF and the switch of polarity, under the checker. In
+`dark-picture` the output is inverted, the picture is drawn inverted into it, and the two devices are compared: the
+picture's black and white, its gray pixels and what the gray pass sends for them have to be the same, and the page
+around it the exact inverse with no pixel on a tone. Where the panel takes no gray pass in Dark Mode the picture has to
+stay black and white. Each line says which of the two it was, and how many pixels the next FAST leaves on a tone.
+Whether a black page flickers while the pass runs, only the panel shows. `--trace picture` prints both.
+
+The A3a rows are `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
 whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
 `img` (row `b` with the picture warm first) and `bbt` (Background-B's borrow with a build-through that ends before
 any page is turned), each followed by a one-pass turn. Each row reports whether the facade

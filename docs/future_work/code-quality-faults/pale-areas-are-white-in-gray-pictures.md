@@ -22,8 +22,8 @@ white as well; there the dither around them keeps the tone.
 
 **Which readers.** Seen on the X3 only. By reading the code also the X4, X4 Pro, X4 Classic, Picco and Sticky, whose
 gray pass goes over the same base. Not the LilyGo T5S3 and the EEGO A4, where a gray pixel does not depend on the base.
-The Murphy M3 was not looked into. In Dark Mode and without text anti-aliasing only the base is shown, so there pale
-areas are white on every reader.
+The Murphy M3 was not looked into. In Dark Mode (but on the Picco, whose gray pass runs there too) and without text
+anti-aliasing only the base is shown, so there pale areas are white on every reader.
 
 **Tried on the X3**, looked at by the owner:
 
