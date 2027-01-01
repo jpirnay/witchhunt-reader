@@ -21,31 +21,41 @@ HalGPIO gpio;
 
 namespace X3GPIO {
 
+TwoWire& gaugeWire() {
+#if SOC_I2C_NUM > 1
+  if (BoardConfig::ACTIVE.batteryGauge.i2cBus == 1) return Wire1;
+#endif
+  return Wire;
+}
+
 bool readI2CReg16LE(uint8_t addr, uint8_t reg, uint16_t* outValue) {
   // Held across the whole repeated-start transaction: a touch read interleaving
   // between endTransmission(false) and requestFrom() would break it. Runs on the
   // loop task; touch runs on the sampler. No-op on non-touch boards.
   HalI2cBus::Lock i2cLock;
-  Wire.beginTransmission(addr);
-  Wire.write(reg);
-  if (Wire.endTransmission(false) != 0) {
+  TwoWire& wire = gaugeWire();
+  wire.beginTransmission(addr);
+  wire.write(reg);
+  if (wire.endTransmission(false) != 0) {
     return false;
   }
-  if (Wire.requestFrom(addr, static_cast<uint8_t>(2), static_cast<uint8_t>(true)) < 2) {
-    while (Wire.available()) {
-      Wire.read();
+  if (wire.requestFrom(addr, static_cast<uint8_t>(2), static_cast<uint8_t>(true)) < 2) {
+    while (wire.available()) {
+      wire.read();
     }
     return false;
   }
-  const uint8_t lo = Wire.read();
-  const uint8_t hi = Wire.read();
+  const uint8_t lo = wire.read();
+  const uint8_t hi = wire.read();
   *outValue = (static_cast<uint16_t>(hi) << 8) | lo;
   return true;
 }
 
 bool readBQ27220CurrentMA(int16_t* outCurrent) {
   uint16_t raw = 0;
-  if (!readI2CReg16LE(I2C_ADDR_BQ27220, BQ27220_CUR_REG, &raw)) {
+  const uint8_t addr =
+      BoardConfig::ACTIVE.batteryGauge.gaugeAddr != 0 ? BoardConfig::ACTIVE.batteryGauge.gaugeAddr : I2C_ADDR_BQ27220;
+  if (!readI2CReg16LE(addr, BQ27220_CUR_REG, &raw)) {
     return false;
   }
   *outCurrent = static_cast<int16_t>(raw);

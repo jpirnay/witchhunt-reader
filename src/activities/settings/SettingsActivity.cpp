@@ -158,7 +158,13 @@ void SettingsActivity::buildRows(const int tab) {
   }
 
   // Device-only ACTION items — subcategory drives separator insertion automatically.
-  if (category == StrId::STR_CAT_CONTROLS) {
+  if (category == StrId::STR_CAT_DISPLAY) {
+    if (HalCapabilities::vcomCalibrationReadings() > 0) {
+      add(std::move(SettingInfo::Action(StrId::STR_CALIBRATE_DISPLAY, SettingAction::CalibrateDisplay)
+                        .withSubmenu(StrId::STR_MENU_DISP_REFRESH)
+                        .withSubcategory(StrId::STR_MENU_DISP_REFRESH)));
+    }
+  } else if (category == StrId::STR_CAT_CONTROLS) {
     // Button Actions overview lives at the end of the Button Actions section (same subcategory as
     // the per-button submenus, so no new separator is inserted).
     add(std::move(SettingInfo::Action(StrId::STR_BTN_ACTIONS_OVERVIEW, SettingAction::ButtonActionsOverview)

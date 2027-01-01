@@ -559,6 +559,13 @@ uint8_t TextBlock::maxSizePct() const {
   return m;
 }
 
+uint8_t TextBlock::maxSizePctOf(const WordRange& range) {
+  if (range.count == 0 || range.sizes == nullptr || range.sizes->size() < range.first + range.count) return 100;
+  uint8_t m = 0;
+  for (size_t i = 0; i < range.count; i++) m = std::max(m, (*range.sizes)[range.first + i].pct);
+  return m;
+}
+
 uint16_t TextBlock::annotationCount() const {
   if (annotationBytes_ == 0) return 0;
   uint16_t count = 0;
@@ -997,8 +1004,14 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     if (hasDecoration) {
       if ((currentStyle & EpdFontFamily::UNDERLINE) != 0) {
         // Vertical: the side line lies on the over side of the column, off the em box's edge.
-        const int underlineY = vertical ? columnOverEdge(baseline, blockEm) - 2 : baseline + 3;
-        renderer.drawLine(wordX, underlineY, wordX + lineWidth, underlineY, 2, true);
+        // Horizontal SUP/SUB: follow the shifted glyph baseline (like strikethrough below) so
+        // superscript underlines do not float at the main baseline and subscript underlines do not
+        // cut across the lowered glyph.
+        const bool shifted = (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0;
+        const int underlineY =
+            vertical ? columnOverEdge(baseline, blockEm) - 2 : (shifted ? wordY + ascender + 2 : baseline + 3);
+        const int thickness = (!vertical && shifted && scale.raw() < TextScale::percent(75).raw()) ? 1 : 2;
+        renderer.drawLine(wordX, underlineY, wordX + lineWidth, underlineY, thickness, true);
       }
 
       if ((currentStyle & EpdFontFamily::STRIKETHROUGH) != 0) {

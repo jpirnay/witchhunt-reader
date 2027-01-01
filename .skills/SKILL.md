@@ -235,8 +235,8 @@ Formats: `docs/file-formats.md`, `docs/sidecar-files.md`.
   and the language slot; S3 boards without a usable one keep a card-backed image instead
   (`docs/design/flash-area.md`).
 - A section file's header records every input that changes layout (font, sizes, spacing, margins, indent,
-  viewport, ...). A new layout input goes into that header. Any change to a cache's binary layout bumps
-  its version constant (`SECTION_FILE_VERSION` in `Section.cpp`, `BOOK_CACHE_VERSION` in
+  viewport, ...) in one record, `LayoutKey` in `Section.cpp`, which also names the file. A new layout input is a field
+  there and a case in `LayoutFingerprintTest`. Any change to a cache's binary layout bumps its version constant (`SECTION_FILE_VERSION` in `Section.cpp`, `BOOK_CACHE_VERSION` in
   `BookMetadataCache.cpp`, and the others).
 - Version numbers collide between parallel branches. Fetch master right before you resolve a conflict
   or merge: master's numbers stand, and yours move above them. Two layouts that share a version load as

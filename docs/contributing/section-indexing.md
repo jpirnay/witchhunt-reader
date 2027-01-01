@@ -6,24 +6,9 @@ A "section" is one spine item (typically one chapter) laid out into pages for a 
 
 The section cache filename is `{cachePath}/spines/{spineIndex / 32}/{spineIndex}_{propertyHash:08x}.bin` (`Epub::spineCacheDir`). The per-spine caches sit in buckets of 32 spine items because a FAT open scans its directory linearly: the single flat `sections/` directory older firmware used held two files per spine item, 3400+ entries on a book with 1700 spine items, all scanned on every section open. The book-keyed inflated XHTML (`html_{spineIndex}.bin`) and the build's anchor spill share the bucket.
 
-The property hash (`Section::calculatePropertyHash`) is 32-bit FNV-1a over a packed buffer of the rendering parameters in `Section::BuildParams` that affect layout. These twelve are always in it:
+The property hash (`Section::calculatePropertyHash`) is 32-bit FNV-1a over `LayoutKey` (`Section.cpp`), a record of 44 bytes made from `Section::BuildParams`. It holds everything the layout depends on besides the book, and the file's header holds the same record. [file-formats.md](../file-formats.md#header) lists its fields.
 
-| Parameter | Type | Effect on layout |
-|---|---|---|
-| `fontId` | `int` | Glyph metrics, advance widths |
-| `lineCompression` | `TextScale` | Line-height multiplier |
-| `extraParagraphSpacing` | `bool` | Extra gap between paragraphs |
-| `paragraphAlignment` | `u8` | Justify / left / center / right |
-| `viewportWidth` | `u16` | Line break positions |
-| `viewportHeight` | `u16` | Page break positions |
-| `hyphenationEnabled` | `bool` | Hyphenation at line end |
-| `fontSizeNormalization` | `bool` | Near-body font sizes (within ±10 %) render as body text |
-| `embeddedStyle` | `bool` | Whether book CSS is applied |
-| `bionicReadingEnabled` | `bool` | Bold-prefix word transform |
-| `inlineFootnotePreviews` | `bool` | Footnote text expanded inline; when on, `INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION` is hashed too |
-| `imageRendering` | `u8` | Image scaling policy |
-
-The others go in only when they differ from their default, so a layout made before the parameter existed keeps its hash: widow and orphan control when off, the book's line-height floor, the book's font families (with its style on), the vertical-text request when not Off, the hyphenation patterns' key, the body size (with normalisation and the book's style on, when not 100 %) and the paragraph indent when not Book's Style. `calculatePropertyHash` is the list.
+To add a layout setting: a field in `Section::BuildParams`, one in `LayoutKey` with its line in `LayoutKey::of()`, a case in `inputs()` of `test/epub_pipeline/LayoutFingerprintTest.cpp`, and the next `SECTION_FILE_VERSION`. A value that changes nothing under the others is stored as if it were not set (the em without the book's line height, say), so that the pages there are stay good.
 
 Any change to a parameter produces a different hash and a new cache file. Old variants are kept up to `MAX_VARIANTS = 5` per chapter (see Variant eviction below).
 
@@ -36,7 +21,7 @@ Under horizontal layout (`VerticalText::Off`), some EPUBs split a chapter's head
 
 ## Cache load path
 
-`Section::loadSectionFile` opens the candidate file and validates the version byte (`SECTION_FILE_VERSION`, defined at the top of `lib/Epub/Epub/Section.cpp` — it is bumped on every layout change, so read it there rather than trusting a number quoted here) and the twelve render parameters the header stores (the vertical-text request among them). `fontSizeNormalization` and `inlineFootnotePreviews` are not in the header; the hash in the filename is what keys them. Then it:
+`Section::loadSectionFile` opens the candidate file and validates the version byte (`SECTION_FILE_VERSION`, defined at the top of `lib/Epub/Epub/Section.cpp` — it is bumped on every layout change, so read it there rather than trusting a number quoted here) and compares the header's `LayoutKey` with its own, as a whole. Then it:
 
 1. Reads the status byte. `kStatusParseComplete` clear means the cache was truncated (a low-memory partial parse), and the reader shows a hint. The other bits record a degraded build (an image dropped to alt text, a table row demoted to paragraphs, skipped CSS lookups) that earns the spine one rebuild per session, or a fixed capacity that changed the output (`kStatusSimplified`, logged only).
 2. Reads `pageCount` and the page LUT offset.
@@ -73,20 +58,9 @@ On PSRAM boards (`HalCapabilities::buildsInPsram()` / `HalCapabilities::keepsSec
 ### On-disk file structure
 
 ```
-[Header: 40 bytes]
+[Header: 64 bytes]
   u8   version (= SECTION_FILE_VERSION, see Section.cpp)
-  i32  fontId
-  u32  lineCompression     // TextScale, 2^-20ths of 1 (a float before v131)
-  bool extraParagraphSpacing
-  u8   paragraphAlignment
-  u16  viewportWidth
-  u16  viewportHeight
-  bool hyphenationEnabled
-  bool embeddedStyle
-  bool bionicReadingEnabled
-  u8   imageRendering
-  u8   verticalText        // the request the section was built with
-  bool codeStyle
+  LayoutKey                // 44 bytes: everything the layout was made for
   u8   status              // kStatusParseComplete | ...ImageHeaderDegraded | ...TableRowDegraded
                            //   | ...CssDegraded | ...Simplified | ...Vertical | ...ShapingDegraded
   u16  pageCount
@@ -125,6 +99,6 @@ A build needs only image dimensions. They come from the image headers through th
 
 ## Variant eviction
 
-`Section::evictOldVariants` keeps up to `MAX_VARIANTS = 5` variants per spine index. It walks the spine's bucket directory for files whose names start with `{spineIndex}_`, sorts them by SD modification timestamp (newest first), and deletes any beyond the fifth. Extracted images and their caches are keyed by content, not by layout, and are shared across variants, so they are not deleted with a variant; the function only sweeps up image files in the old layout-keyed naming (`img_{spineIndex}_{hash}_*`) that older firmware left behind.
+`Section::evictOldVariants` keeps up to `MAX_VARIANTS = 5` variants per spine index. First it removes the chapter's files of another `SECTION_FILE_VERSION`, whatever their names: a new field in `LayoutKey` gives every layout a new name, so a firmware update would otherwise leave one file per chapter behind. It walks the spine's bucket directory for files whose names start with `{spineIndex}_`, sorts them by SD modification timestamp (newest first), and deletes any beyond the fifth. Extracted images and their caches are keyed by content, not by layout, and are shared across variants, so they are not deleted with a variant; the function only sweeps up image files in the old layout-keyed naming (`img_{spineIndex}_{hash}_*`) that older firmware left behind.
 
 Eviction runs when a fresh build starts (`createSectionFile` and `stepSectionBuild`), unless the caller passes `skipEviction=true`.

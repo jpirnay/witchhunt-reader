@@ -12,8 +12,8 @@ sees and does on the device.
 > trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
 > 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
-> again the same day, against the same commit. The row on options for a book from Home was added on 2027-01-01, against
-> `c6539a7ca`. The boards row, the speed on the X3 and the pictures of
+> again the same day, against the same commit. The rows on options for a book from Home and on filling pages were added on
+> 2027-01-01, against `c6539a7ca`. The boards row, the speed on the X3 and the pictures of
 > both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`; seven pictures of
 > Witch Reader were taken anew on 2026-12-29. The bidi and shaping figures and the speed on the other boards were not
 > measured again: they are from November 2026.
@@ -69,6 +69,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | CSS `white-space` | ✅ all six values: kept spaces, tabs and line breaks, `nowrap`, `pre-line` | ⚠️ `pre`, `pre-wrap` and `break-spaces` keep spaces; `nowrap` and `pre-line` ignored |
 | CSS `initial-letter` | ✅ 2 to 6 lines, raised or sunk | ⚠️ 2 to 6 lines, no raise or sink |
 | Line spacing | ✅ 80–175 % in 11 steps, or the book's `line-height` | ✅ 100–175 % in 7 steps |
+| Pages that end at the same height | ✅ Page Fill, off by default: the space left at a full page's foot goes between its lines | ❌ |
 | Word spacing | ❌ | ✅ 50–200 % of a space |
 | Character spacing | ❌ | ✅ −2 to +2 px |
 | Paragraph indent | ✅ None, 0.5 to 2 em, or the book's own | ✅ 0 to 5 spaces, or the book's own |
@@ -118,7 +119,7 @@ OpenType files on ESP32-S3 boards. On the X3 and X4, see [Memory](#memory).
 | CJK emphasis dots (`text-emphasis`) | ✅ all 10 filled/open styles | ❌ |
 | Hyphenation languages | ✅ 33: English built in, 32 as downloadable packs | ✅ 11, built in |
 | Interface languages | ✅ 32, including Greek, Chinese, Japanese, Korean, Hebrew, Arabic and Persian (plus Saturday week start) | ✅ 34, including Arabic, Hebrew and Persian |
-| CJK book titles in menus | ✅ interface packs (1.5–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
+| CJK book titles in menus | ✅ interface packs (1.6–3.3 MB downloads) | ⚠️ only when the reader font covers CJK |
 | Indic and Burmese book titles in menus | ⚠️ shaped in the last book's font, when it has the script | ❌ not shaped |
 | On-screen keyboard layouts & RTL typing | ✅ 11 layouts (incl. Greek, Hebrew, Arabic), live-joined Arabic typing + visual-to-logical RTL caret | ✅ 10 layouts (no Greek; unjoined Arabic entry) |
 
@@ -173,7 +174,7 @@ and TXT books, a configurable status bar, a Quick Resume sleep screen.
 | The chip sleeps between page turns, to save battery | ✅ every board | ❌ only the Picco, while on USB power |
 | Power off | ⚠️ as a button action or when the sleep time runs out; cuts the battery off on the X4, the T5 S3 and the Picco, a deep sleep on the others | ⚠️ no action for it; on the X4, and on battery on the T5 S3, every sleep cuts the battery off |
 | Low battery | ✅ a message at 15 % and at 5 %, and it goes to sleep by itself before the battery gives out | ❌ |
-| Night mode (white on black) | ✅ Dark Mode, in the reader and every menu; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
+| Night mode (white on black) | ✅ Dark Mode, in the reader and every menu, with the gray shades of a book's pictures on the BOOX Picco; on a schedule, from the light panel or the Picco's slide switch on the boards with a reading light | ✅ |
 | Clock on boards without a clock chip (X4) | ✅ software clock, set by every Wi-Fi connection, or by any button or gesture bound to Sync Time | ❌ boards with a clock chip only |
 | Time zone | ✅ list of 86, or detected from the IP address | ⚠️ list with automatic daylight saving, no detection |
 | Weather panel (Open-Meteo forecast) | ✅ | ❌ |

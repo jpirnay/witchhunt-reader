@@ -81,7 +81,7 @@ struct Random {
 Rasterizer& sharedRasterizer() {
   static Rasterizer rasterizer;
   if (!rasterizer.allocated()) {
-    rasterizer.allocate({kMaxScratchPoints, kMaxScratchContours, kMaxOutputBytes, kPoolBytesFlash});
+    rasterizer.allocate({kMaxOutputBytes});
   }
   return rasterizer;
 }
@@ -158,12 +158,12 @@ void glyphRecord(FontBytes& bytes, const Face& face, const uint16_t glyph, uint3
 }  // namespace
 
 TEST(TtfCorruptFont, DamagedGlyphsFailTheGlyphNotTheDevice) {
-  // Aimed at what a render reads: the glyph's own record, its loca and hmtx entries, maxp's limits (which size
-  // the scratch block) and head. The block is planned from the damaged face, at three pool sizes, and the
-  // glyph and its neighbours are drawn at three sizes. The tail asserts the damage reached the loader.
+  // Aimed at what a render reads: the glyph's own record, its loca and hmtx entries, maxp's limits and head (which
+  // sizes the scratch block). The block is planned from the damaged face, one round in three streaming every outline
+  // and one holding them in a larger work region, and the glyph and its neighbours are drawn at three sizes. The tail
+  // asserts the damage reached the loader.
   const std::vector<std::string> sources = {"SourceSerif4Caption/SourceSerif4Caption-Regular.ttf",
                                             "NotoSans/NotoSans-Italic.ttf", "Inter/Inter-Bold.ttf"};
-  const uint32_t pools[] = {2048, kPoolBytesFlash, kPoolBytesSd};
   const uint32_t sizes[] = {ppemFromPoints(8), ppemFromPoints(14), ppemFromPoints(40)};
   Random random{20261015};
   uint32_t rounds = 0, refused = 0, damagedFailed = 0, renders = 0;
@@ -190,7 +190,7 @@ TEST(TtfCorruptFont, DamagedGlyphsFailTheGlyphNotTheDevice) {
       } else if (kind < 75) {  // its hmtx entry
         const uint32_t entry = intact.hmtx + 4u * (glyph < intact.numHMetrics ? glyph : intact.numHMetrics - 1u);
         font[entry + random.below(4)] = static_cast<uint8_t>(random.next());
-      } else if (kind < 90) {  // maxp's points and contours, which size the scratch block
+      } else if (kind < 90) {  // maxp's points and contours
         set16(font, maxp + 6 + 2 * random.below(4), random.below(65));
       } else {  // head: units per em, the box, the loca format
         const uint32_t fields[] = {18, 36, 38, 40, 42, 50};
@@ -203,7 +203,10 @@ TEST(TtfCorruptFont, DamagedGlyphsFailTheGlyphNotTheDevice) {
         continue;
       }
       Rasterizer rasterizer;
-      if (!rasterizer.allocate(planScratch(face, sizes[2], pools[round % 3]))) {
+      ScratchPlan plan = planScratch(face, sizes[2]);
+      if (round % 3 == 0) plan.heldPoints = 0;
+      if (round % 3 == 1) plan.workBytes = 16384;
+      if (!rasterizer.allocate(plan)) {
         ++refused;
         continue;
       }

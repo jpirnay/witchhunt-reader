@@ -170,10 +170,50 @@ TEST(PashtoShaping, LetterWithoutPresentationFormsFallsBack) {
 // Pashto کور: keheh initial, waw final, reh isolated.
 TEST(PashtoShaping, KehehWord) { EXPECT_EQ(shapeVisual({0x06A9, 0x0648, 0x0631}), (CP{0xFEAD, 0xFEEE, 0xFB90})); }
 
-// Kurdish ڕۆژ: all right-joining; ڕ (U+0695) has no presentation forms and
-// stays as its base codepoint, ۆ and ژ take Presentation Forms-A isolated.
+// Kurdish ڕۆژ: all right-joining, so all isolated. ۆ and ژ take Presentation Forms-A; ڕ has no form in Unicode and
+// takes the private one the built-in UI faces hold (xshapeforms in minibidi.c).
 TEST(KurdishShaping, RightJoiningLetters) {
-  EXPECT_EQ(shapeVisual({0x0695, 0x06C6, 0x0698}), (CP{0xFB8A, 0xFBD9, 0x0695}));
+  EXPECT_EQ(shapeVisual({0x0695, 0x06C6, 0x0698}), (CP{0xFB8A, 0xFBD9, 0xFDD0}));
+  EXPECT_EQ(shapeVisual({0x0628, 0x0695}), (CP{0xFDD1, 0xFE91}));                  // بڕ: final
+  EXPECT_EQ(shapeVisual({0x0628, 0x0695, 0x0628}), (CP{0xFE8F, 0xFDD1, 0xFE91}));  // بڕب: joins nothing after it
+}
+
+// ڵ (U+06B5), lam with small V: the four private forms.
+TEST(KurdishShaping, LamWithSmallV) {
+  EXPECT_EQ(shapeVisual({0x06AF, 0x0648, 0x06B5}), (CP{0xFDD2, 0xFEEE, 0xFB94}));  // گوڵ (flower): isolated
+  EXPECT_EQ(shapeVisual({0x0628, 0x06B5}), (CP{0xFDD3, 0xFE91}));                  // final
+  EXPECT_EQ(shapeVisual({0x06B5, 0x0628}), (CP{0xFE90, 0xFDD4}));                  // initial
+  EXPECT_EQ(shapeVisual({0x0628, 0x06B5, 0x0628}), (CP{0xFE90, 0xFDD5, 0xFE91}));  // medial
+}
+
+// ێ (U+06CE), yeh with small V: the four private forms.
+TEST(KurdishShaping, YehWithSmallV) {
+  EXPECT_EQ(shapeVisual({0x0646, 0x0648, 0x06CE}), (CP{0xFDD6, 0xFEEE, 0xFEE7}));  // نوێ (new): isolated
+  EXPECT_EQ(shapeVisual({0x0628, 0x06CE}), (CP{0xFDD7, 0xFE91}));                  // بێ (without): final
+  EXPECT_EQ(shapeVisual({0x06CE, 0x0628}), (CP{0xFE90, 0xFDD8}));                  // initial
+  EXPECT_EQ(shapeVisual({0x06A9, 0x062A, 0x06CE, 0x0628}), (CP{0xFE90, 0xFDD9, 0xFE98, 0xFB90}));  // کتێب (book)
+}
+
+// ڵ and Alef are one glyph, as Lam and Alef are; with the other Alefs, which Kurdish does not write, they are not.
+TEST(KurdishShaping, LamWithSmallVAndAlefAreOneGlyph) {
+  EXPECT_EQ(shapeVisual({0x06B5, 0x0627}), (CP{0xFDDA}));
+  EXPECT_EQ(shapeVisual({0x0648, 0x06B5, 0x0627, 0x062A}), (CP{0xFE95, 0xFDDA, 0xFEED}));  // وڵات (country): isolated
+  EXPECT_EQ(shapeVisual({0x0628, 0x06B5, 0x0627, 0x0648}), (CP{0xFEED, 0xFDDB, 0xFE91}));  // بڵاو (spread): final
+  EXPECT_EQ(shapeVisual({0x06B5, 0x064E, 0x0627}), (CP{0xFDDA, 0x064E}));                  // a mark between them
+  EXPECT_EQ(shapeVisual({0x06B5, 0x0623}), (CP{0xFE84, 0xFDD4}));
+}
+
+// The private forms are right-to-left letters to the bidi algorithm like every other form, though Unicode's class for
+// their code points is Boundary Neutral: a formed string is what the UI orders. نوێ 2027, and a title of ێ alone.
+TEST(KurdishShaping, AFormedTitleIsOrderedRightToLeft) {
+  for (const CP& title : {CP{0x0646, 0x0648, 0x06CE, ' ', '2', '0', '2', '7'}, CP{0x06CE, ' ', '2', '0', '2', '7'}}) {
+    const std::string formed = BidiUtils::arabicUiForms(encode(title));
+    EXPECT_TRUE(BidiUtils::hasRtlClass(formed.data(), formed.size()));
+    EXPECT_EQ(BidiUtils::detectParagraphLevel(formed.c_str()), 1);
+    EXPECT_EQ(decode(BidiUtils::visualUiLine(formed)), shapeVisual(title));
+  }
+  EXPECT_EQ(shapeVisual({0x0646, 0x0648, 0x06CE, ' ', '2', '0', '2', '7'}),
+            (CP{'2', '0', '2', '7', ' ', 0xFDD6, 0xFEEE, 0xFEE7}));
 }
 
 // AE (U+06D5, Kurdish and Uyghur ە) has no presentation forms of its own in Unicode and is drawn as Heh's: final after
@@ -337,6 +377,24 @@ const std::vector<std::vector<uint32_t>>& uiCorpus() {
       {0x0628, 0x064E, 0x06D5},
       {0x0628, 0x200C, 0x06D5},
       {0x0626, 0x06C7, 0x064A, 0x063A, 0x06C7, 0x0631, 0x0686, 0x06D5},
+      // ڕ, ڵ and ێ (Kurdish): each in every place it can stand, ڵ with Alef, with a mark inside and after ZWNJ
+      {0x0628, 0x0695, 0x0628},
+      {0x06B5},
+      {0x06B5, 0x0628, 0x06B5},
+      {0x0628, 0x06B5, 0x0628},
+      {0x06CE},
+      {0x06CE, 0x0628, 0x06CE},
+      {0x0628, 0x06CE, 0x0628},
+      {0x06B5, 0x0627},
+      {0x0628, 0x06B5, 0x0627},
+      {0x0628, 0x06B5, 0x064E, 0x0627},
+      {0x0628, 0x200C, 0x06B5, 0x0627},
+      {0x06B5, 0x0623},
+      // کتێبی نوێ 2027 (new book) and وڵاتی باڵا (high country)
+      {0x06A9, 0x062A, 0x06CE, 0x0628, 0x06CC, ' ', 0x0646, 0x0648, 0x06CE, ' ', '2', '0', '2', '7'},
+      {0x0648, 0x06B5, 0x0627, 0x062A, 0x06CC, ' ', 0x0628, 0x0627, 0x06B5, 0x0627},
+      // خانهٔ ما (our house, Persian): Hamza above as a mark
+      {0x062E, 0x0627, 0x0646, 0x0647, 0x0654, ' ', 0x0645, 0x0627},
       // Mixed: "Harry Potter" in Persian after a Latin word, digits inside
       {'H', 'P', ' ', 0x0647, 0x0631, 0x06CC, ' ', 0x067E, 0x0627, 0x062A, 0x0631, ' ', '2'},
   };
@@ -392,6 +450,17 @@ TEST(ArabicUiForms, CarriesAPositionToTheFormedTextAndBack) {
   EXPECT_EQ(BidiUtils::arabicUiFormsSource(salam, 6), 6u);  // after the ligature: after the Alef
   EXPECT_EQ(BidiUtils::arabicUiFormsSource(salam, 9), 8u);
   EXPECT_EQ(BidiUtils::arabicUiFormsSource(salam, 1), 2u);  // inside a form: on to the next character
+}
+
+// باڵا: the Alef taken into ڵا maps as the one taken into a Lam-Alef does.
+TEST(ArabicUiForms, CarriesAPositionThroughTheKurdishLigature) {
+  const std::string bala = encode({0x0628, 0x0627, 0x06B5, 0x0627});
+  ASSERT_EQ(decode(BidiUtils::arabicUiForms(bala)), (CP{0xFE91, 0xFE8E, 0xFDDA}));
+  EXPECT_EQ(BidiUtils::arabicUiFormsOffset(bala, 4), 6u);  // before ڵ
+  EXPECT_EQ(BidiUtils::arabicUiFormsOffset(bala, 6), 9u);  // between ڵ and Alef: after the ligature
+  EXPECT_EQ(BidiUtils::arabicUiFormsOffset(bala, 8), 9u);
+  EXPECT_EQ(BidiUtils::arabicUiFormsSource(bala, 6), 4u);
+  EXPECT_EQ(BidiUtils::arabicUiFormsSource(bala, 9), 8u);  // after the ligature: after the Alef
 }
 
 // Latin before it keeps its bytes; a mark rides its letter; text without Arabic maps to itself.

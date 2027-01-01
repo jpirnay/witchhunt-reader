@@ -7,7 +7,9 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "network/WifiJoinVerdict.h"
 #include "network/WifiJoinWatch.h"
+#include "network/WifiScanRetry.h"
 #include "util/ButtonNavigator.h"
 
 // Structure to hold WiFi network information
@@ -97,9 +99,6 @@ class WifiSelectionActivity final : public Activity {
   // asks for the password instead of failing the same way again.
   std::string passwordSuspectSsid;
 
-  // Connection timeouts
-  static constexpr unsigned long CONNECTION_TIMEOUT_MS = 15000;
-  static constexpr unsigned long AUTO_CYCLE_TIMEOUT_MS = 5000;
   // Connect-time scan budget, applied via esp_wifi_set_scan_parameters() (see applyScanBudget()).
   // Scan duration is CHANNELS x DWELL and independent of SSID density; 80 ms puts a 13-channel
   // sweep at ~1040 ms against ~1560 ms at the IDF default of 120 ms, while keeping margin for an
@@ -109,7 +108,12 @@ class WifiSelectionActivity final : public Activity {
   // Documented minimum; only relevant while already associated, which this path is not.
   static constexpr uint8_t SCAN_HOME_CHAN_DWELL_MS = 30;
 
+  wifi_join::ScanRetry scanRetry;
+  bool scanPausing = false;             // between an answer that is not believed and asking again
+  unsigned long scanStepStartedAt = 0;  // the scan was asked for, or the pause began
+
   unsigned long connectionStartTime = 0;
+  bool joinBegun = false;  // the driver took the join (issueWifiBegin())
 
   // WiFi event handler IDs so we can deregister on exit.
   uint16_t evtIdConnected = 0;
@@ -117,10 +121,8 @@ class WifiSelectionActivity final : public Activity {
   uint16_t evtIdStaStart = 0;
   uint16_t evtIdDisconnected = 0;
 
-  // The auto-connect's reports that the last network is missing (WifiJoinWatch): it gives up at the third, not
-  // at CONNECTION_TIMEOUT_MS. Only that join, and only until its first link: a network picked from the list, and
-  // the auto-cycle's candidates, were in the scan seconds before, so a report there is a missed sweep; after a link
-  // the mesh move's pinned scan (WifiApChoice) can report one with the network there.
+  // The join's reports that its network is missing: what they end is wifi_join::judge()'s to say. Only until the first
+  // link: after it the mesh move's pinned scan (WifiApChoice) can report one with the network there.
   WifiJoinWatch joinWatch;
 
   // `headerSubtitle` is the network count render() gives the header: the list and the legend stay
@@ -133,6 +135,7 @@ class WifiSelectionActivity final : public Activity {
   void renderCaptivePortal() const;
 
   void startWifiScan();
+  void requestScan();
   void processWifiScanResults();
   void appendHiddenNetworkEntry();
   void buildAutoCycleCandidates();
@@ -148,6 +151,7 @@ class WifiSelectionActivity final : public Activity {
   void promptPasswordEntry(const char* title = nullptr);
   void attemptConnection();
   void checkConnectionStatus();
+  wifi_join::Target joinTarget() const;
   void abandonConnectAttempt();
   static bool passwordLikelyWrong();
   bool askForPasswordIfLikelyWrong();
@@ -187,5 +191,8 @@ class WifiSelectionActivity final : public Activity {
   // Scanning and associating are work in flight, and a half-entered passphrase is
   // lost if the device sleeps out from under it. Callers reach this screen through
   // startActivityForResult(), so their own override stops applying while it is up.
-  bool preventAutoSleep() override { return true; }
+  // The list and the failure message wait for the reader alone, and sleep like any other screen.
+  bool preventAutoSleep() override {
+    return state != WifiSelectionState::NETWORK_LIST && state != WifiSelectionState::CONNECTION_FAILED;
+  }
 };

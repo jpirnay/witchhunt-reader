@@ -45,7 +45,7 @@ class TtfEmbolden : public ::testing::Test {
     ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
     ppem = ppemFromPoints(40);
     strength = emboldenStrength(ppem);
-    ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem, kPoolBytesFlash)));
+    ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem)));
   }
 
   Drawn draw(const uint16_t glyph, const bool bold) {
@@ -140,7 +140,7 @@ TEST_F(TtfEmbolden, DenseCharactersKeepTheirCountersOpen) {
     for (const uint32_t points : {10u, 12u, 14u}) {
       const uint32_t ppem = ppemFromPoints(points);
       Rasterizer rasterizer;
-      ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem, kPoolBytesFlash, true)));
+      ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem, true)));
       for (const uint32_t cp : dense) {
         const uint16_t glyph = glyphIndex(bytes, face, cp);
         ASSERT_NE(0, glyph) << name << " U+" << std::hex << cp;

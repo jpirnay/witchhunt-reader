@@ -30,7 +30,7 @@ class TtfSlant : public ::testing::Test {
     bytes = FontBytes(data.data(), static_cast<uint32_t>(data.size()));
     ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
     ppem = ppemFromPoints(40);
-    ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem, kPoolBytesFlash, true, true)));
+    ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppem, true, true)));
   }
 
   EpdGlyph draw(const uint16_t glyph, const bool bold, const bool slant) {
@@ -99,7 +99,7 @@ TEST_F(TtfSlant, AfterAFailedLoadItReturnsThatStatus) {
 
 TEST_F(TtfSlant, ABitmapThatNoLongerFitsTheOutputIsUnsupported) {
   Rasterizer tight;
-  ScratchPlan plan = planScratch(face, ppem, kPoolBytesFlash);
+  ScratchPlan plan = planScratch(face, ppem);
   plan.outputBytes = glyphDataBytes(34, 59, true);
   ASSERT_TRUE(tight.allocate(plan));
   EpdGlyph metrics{};

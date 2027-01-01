@@ -15,28 +15,36 @@ class Hyphenator {
     size_t byteOffset;            // Byte position inside the UTF-8 word where a break may occur.
     bool requiresInsertedHyphen;  // true = a visible '-' must be rendered at the break (pattern/fallback breaks).
                                   // false = break occurs at an existing visible separator boundary
-                                  //         (explicit '-' or eligible apostrophe contraction boundary).
+                                  //         (explicit '-', or an apostrophe in a language that shows none there).
   };
 
   // Returns byte offsets where the word may be hyphenated.
   //
   // Break sources (in priority order):
-  //   1. Explicit hyphens already present in the word (e.g. '-' or soft-hyphen U+00AD).
+  //   1. Soft hyphens (U+00AD). A word that holds one between two letters breaks there and after its other hyphens,
+  //      and nowhere else, as CSS has it (CSS Text 3, 6.1): who wrote it said where the word divides. Nor are the
+  //      parts between them words the patterns know: "spre|chen" came out as "sp-re-chen".
+  //   2. Hyphens the word is written with (e.g. '-').
   //      When found, language patterns are additionally run on each alphabetic segment
   //      between separators so compound words can break within their parts.
   //      Example: "US-Satellitensystems" yields breaks after "US-" (no inserted hyphen)
   //               plus pattern breaks inside "Satellitensystems" (Sa|tel|li|ten|sys|tems).
-  //   2. Apostrophe contractions between letters (e.g. all'improvviso).
+  //   3. Apostrophe contractions between letters (e.g. all'improvviso).
   //      Liang patterns are run per alphabetic segment around apostrophes.
   //      A direct break at the apostrophe boundary is allowed only when the left
   //      segment has at least 3 letters and the right segment has at least 3 letters,
   //      avoiding short clitics (e.g. l', d') and contraction tails (e.g. 've, 're, 'll).
-  //   3. Language-specific Liang patterns (e.g. German de_patterns).
+  //      The language says whether there is one and whether it shows a hyphen (ApostropheBreak).
+  //   4. Language-specific Liang patterns (e.g. German de_patterns).
   //      Example: "Quadratkilometer" -> Qua|drat|ki|lo|me|ter.
-  //   4. Fallback every-N-chars splitting (only when includeFallback is true AND no
+  //   5. Fallback every-N-chars splitting (only when includeFallback is true AND no
   //      pattern breaks were found). Used as a last resort to prevent a single oversized
   //      word from overflowing the page width.
   static std::vector<BreakInfo> breakOffsets(const std::string& word, bool includeFallback);
+
+  // Whether a word's soft hyphens say where it breaks, or are passed over: for a line so narrow that the word fits it
+  // at none of them, where its language's breaks are better than a cut anywhere.
+  enum class SoftHyphens : uint8_t { Bind, PassedOver };
 
   // breakOffsets' working memory: the word's code points, the language's break indexes and the breaks found. A layout
   // keeps one (ParsedText::LayoutScratch) and hands it to every word it hyphenates, so a word costs no allocations
@@ -58,7 +66,8 @@ class Hyphenator {
     }
   };
   // The same, in `scratch`: the breaks are left in scratch.breaks (cleared first).
-  static void breakOffsets(const std::string& word, bool includeFallback, Scratch& scratch);
+  static void breakOffsets(const std::string& word, bool includeFallback, Scratch& scratch,
+                           SoftHyphens softHyphens = SoftHyphens::Bind);
 
   // Where a line may end inside the Myanmar text of `word`, in ascending order, none drawing a hyphen: between two
   // syllables of a run, where the fallback's rule allows a cut (myanmar::breakAllowed), whatever the hyphenation

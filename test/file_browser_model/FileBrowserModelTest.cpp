@@ -957,6 +957,50 @@ TEST_F(FileBrowserModelTest, NewAndAuthorsSayWhenTheIndexLeftBooksOut) {
   }
 }
 
+TEST_F(FileBrowserModelTest, NormalFolderCardErrorReportsResultsLostInsteadOfEmpty) {
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_FALSE(model.resultsLost()) << "a genuinely empty folder lost nothing";
+
+  HalFile::cutListings[root] = 0;
+  model.load();
+  EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_TRUE(model.resultsLost()) << "an unreadable empty folder must report an SD card error";
+  HalFile::cutListings.clear();
+}
+
+TEST_F(FileBrowserModelTest, MacOsMetadataStaysHiddenEvenWhenShowHiddenFilesIsOn) {
+  file("Novel.epub");
+  file("._Novel.epub");
+  file(".DS_Store");
+  file(".Trashes/Deleted.epub");
+  file("firmware.bin");
+  file("._firmware.bin");
+  file(".secret/Inside.epub");
+
+  const uint8_t prev = SETTINGS.showHiddenFiles;
+  SETTINGS.showHiddenFiles = 1;
+
+  FileBrowserModel books(FileBrowserModel::Mode::Books);
+  books.setPath(root);
+  books.load();
+  EXPECT_NE(books.findEntry("Novel.epub"), books.entryCount());
+  EXPECT_NE(books.findEntry(".secret/"), books.entryCount());
+  EXPECT_EQ(books.findEntry("._Novel.epub"), books.entryCount());
+  EXPECT_EQ(books.findEntry(".DS_Store"), books.entryCount());
+  EXPECT_EQ(books.findEntry(".Trashes/"), books.entryCount());
+
+  FileBrowserModel fw(FileBrowserModel::Mode::PickFirmware);
+  fw.setPath(root);
+  fw.load();
+  EXPECT_NE(fw.findEntry("firmware.bin"), fw.entryCount());
+  EXPECT_EQ(fw.findEntry("._firmware.bin"), fw.entryCount());
+
+  SETTINGS.showHiddenFiles = prev;
+}
+
 }  // namespace
 
 // Recents are streamed from recent-books.bin a window at a time: rows read as they are reached, forwards or back, and a

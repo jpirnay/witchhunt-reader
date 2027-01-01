@@ -23,12 +23,12 @@
 // measured: 13 KB, half again the X4's 8.5 KB, the fixed allowance this rule replaced -- a 34 KB floor, which refused
 // the pass on most pages of a book with publisher fonts on the X3.
 //
-// A pass that draws glyphs the store does not hold yet pays for their memory too (the scratch block, 10.5-14.5 KB, and
-// in SD mode a 4.2 KB page cache), which a miss makes only for itself: 15-26 KB on the X3, right after the glyph store
-// was installed again under a chapter laid out before. Such a pass is measured apart, and asked for (without half
-// again: that memory does not vary) only while the page drawn last drew such glyphs too; the next one then usually
-// does as well. A miss nobody expected finds what it needs or goes without: the page is drawn incomplete and not
-// shown.
+// A pass that draws glyphs the store does not hold yet pays for their memory too (the scratch block, 10 KB, and
+// in SD mode a 4.2 KB page cache), which a miss makes only for itself: 18-20 KB on the X3 (Iansui, 2027-01-01; 26-27 KB
+// while its block was 17 KB, which refused most of these passes), right after the glyph store was installed again under
+// a chapter laid out before. Such a pass is measured apart, and asked for (without half again: that memory does not
+// vary) only while the page drawn last drew such glyphs too; the next one then usually does as well. A miss nobody
+// expected finds what it needs or goes without: the page is drawn incomplete and not shown.
 namespace PreRenderGate {
 
 constexpr uint32_t kTroughBytes = 21 * 1024;

@@ -250,11 +250,11 @@ std::string words(const std::string& prefix, const int count) {
 TEST_F(LostInChapter, ARefusedLineEndsTheChapterBeforeIt) {
   const std::string body = "<p>" + words("a", 60) + "</p><p>" + words("b", 300) + "</p><p>" + words("c", 60) + "</p>";
   profile.fontSizeNormalization = false;  // no build before this one that uses the lines up
+  profile.viewportHeight = 100;           // pages of a few lines: those before the refused one are kept
   const std::string whole = shown(body);
   EXPECT_FALSE(cut);
   const auto lines = static_cast<size_t>(std::count(whole.begin(), whole.end(), '/'));
   ASSERT_GT(lines, 20u);
-  profile.viewportHeight = 100;  // pages of a few lines: those before the refused one are kept
   for (const size_t allowed : {size_t{9}, size_t{15}, lines - 1}) {
     SCOPED_TRACE("lines allowed: " + std::to_string(allowed));
     const LinesLeft guard(allowed);

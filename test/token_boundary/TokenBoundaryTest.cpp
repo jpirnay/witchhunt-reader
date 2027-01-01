@@ -56,3 +56,14 @@ TEST(TokenBoundaryRuby, ARoleChangesNeitherBreakNorSpace) {
     EXPECT_EQ(TokenBoundary::rubyRole(b), TokenBoundary::RubyRole::None);
   }
 }
+
+// The rule on the code point after the dash alone: a quotation mark of any shape counts as one that closes the word.
+TEST(TokenBoundary, NoBreakAfterADashBeforeWhatClosesItsWord) {
+  constexpr uint32_t kEmDash = 0x2014;
+  for (const uint32_t cp : {0x22u, 0x27u, 0xABu, 0xBBu, 0x2018u, 0x2019u, 0x201Au, 0x201Bu, 0x201Cu, 0x201Du, 0x201Eu,
+                            0x201Fu, 0x2039u, 0x203Au, 0x2Eu, 0x21u, 0x29u, 0x2026u, kEmDash}) {
+    EXPECT_FALSE(TokenBoundary::mayBreakAfterDash(kEmDash, cp)) << "codepoint U+" << std::hex << cp;
+  }
+  EXPECT_TRUE(TokenBoundary::mayBreakAfterDash(kEmDash, 'a'));
+  EXPECT_TRUE(TokenBoundary::mayBreakAfterDash(kEmDash, '('));
+}

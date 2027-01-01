@@ -1,14 +1,15 @@
 BOOK title=Float Layout Test lang=en spine=7 toc=7 reliableToc=1
 SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
- PAGE 0 elements=10 footnotes=0
-  LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=6
-   W x=-1 s=1 z=100 t=Case
-   W x=69 s=1 z=100 t=1:
-   W x=99 s=1 z=100 t=Short
-   W x=190 s=1 z=100 t=left
-   W x=257 s=1 z=100 t=float
-   W x=346 s=1 z=100 t=(60x60)
-  LINE y=34 x=0 align=0 mult=1.000 hfid=0 words=8
+ PAGE 0 elements=11 footnotes=0
+  LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=5
+   W x=60 s=1 z=100 t=Case
+   W x=130 s=1 z=100 t=1:
+   W x=160 s=1 z=100 t=Short
+   W x=251 s=1 z=100 t=left
+   W x=318 s=1 z=100 t=float
+  LINE y=34 x=0 align=2 mult=1.400 hfid=0 words=1
+   W x=172 s=1 z=100 t=(60x60)
+  LINE y=68 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=Expected:
    W x=104 s=0 z=100 t=text
    W x=150 s=0 z=100 t=indents
@@ -17,15 +18,15 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
    W x=288 s=0 z=100 t=lines
    W x=342 s=0 z=100 t=beside
    W x=399 s=0 z=100 t=image,
-  LINE y=58 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=92 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=then
    W x=48 s=0 z=100 t=runs
    W x=93 s=0 z=100 t=full-
    W x=141 s=0 z=100 t=width
    W x=189 s=0 z=100 t=below
    W x=237 s=0 z=100 t=it.
-  IMG y=82 x=0 w=60 h=60 src=<cache>/epub_<hash>/img_23eff0a817c99d9d.png
-  LINE y=82 x=64 align=0 mult=1.000 hfid=0 words=9
+  IMG y=116 x=0 w=60 h=60 src=<cache>/epub_<hash>/img_23eff0a817c99d9d.png
+  LINE y=116 x=64 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=The
    W x=35 s=0 z=100 t=quick
    W x=82 s=0 z=100 t=brown
@@ -35,7 +36,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
    W x=270 s=0 z=100 t=the
    W x=309 s=0 z=100 t=lazy
    W x=355 s=0 z=100 t=dog.
-  LINE y=106 x=64 align=0 mult=1.000 hfid=0 words=9
+  LINE y=140 x=64 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=The
    W x=35 s=0 z=100 t=quick
    W x=82 s=0 z=100 t=brown
@@ -45,7 +46,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
    W x=270 s=0 z=100 t=the
    W x=309 s=0 z=100 t=lazy
    W x=355 s=0 z=100 t=dog.
-  LINE y=130 x=64 align=0 mult=1.000 hfid=0 words=9
+  LINE y=164 x=64 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=The
    W x=35 s=0 z=100 t=quick
    W x=82 s=0 z=100 t=brown
@@ -55,7 +56,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
    W x=270 s=0 z=100 t=the
    W x=309 s=0 z=100 t=lazy
    W x=355 s=0 z=100 t=dog.
-  LINE y=154 x=0 align=0 mult=1.000 hfid=0 words=11
+  LINE y=188 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=The
    W x=33 s=0 z=100 t=quick
    W x=78 s=0 z=100 t=brown
@@ -67,7 +68,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
    W x=339 s=0 z=100 t=dog.
    W x=386 s=0 z=100 t=The
    W x=419 s=0 z=100 t=quick
-  LINE y=178 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=212 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=brown
    W x=52 s=0 z=100 t=fox
    W x=90 s=0 z=100 t=jumps
@@ -78,7 +79,7 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
    W x=329 s=0 z=100 t=The
    W x=365 s=0 z=100 t=quick
    W x=413 s=0 z=100 t=brown
-  LINE y=202 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=236 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=fox
    W x=35 s=0 z=100 t=jumps
    W x=84 s=0 z=100 t=over
@@ -529,17 +530,17 @@ SPINE 5 href=OEBPS/ch6.xhtml pages=1 truncated=0 cssFallback=0
    W x=212 s=0 z=100 t=dog.
 SPINE 6 href=OEBPS/ch7.xhtml pages=2 truncated=0 cssFallback=0
  PAGE 0 elements=30 footnotes=0
-  LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=6
-   W x=-2 s=1 z=100 t=Case
-   W x=68 s=1 z=100 t=7:
-   W x=107 s=1 z=100 t=Tall
-   W x=171 s=1 z=100 t=inline
-   W x=260 s=1 z=100 t=float
-   W x=349 s=1 z=100 t=crossing
-  LINE y=34 x=0 align=2 mult=1.400 hfid=0 words=3
-   W x=124 s=1 z=100 t=a
-   W x=150 s=1 z=100 t=page
-   W x=217 s=1 z=100 t=boundary
+  LINE y=0 x=0 align=2 mult=1.400 hfid=0 words=5
+   W x=58 s=1 z=100 t=Case
+   W x=128 s=1 z=100 t=7:
+   W x=167 s=1 z=100 t=Tall
+   W x=231 s=1 z=100 t=inline
+   W x=320 s=1 z=100 t=float
+  LINE y=34 x=0 align=2 mult=1.400 hfid=0 words=4
+   W x=64 s=1 z=100 t=crossing
+   W x=185 s=1 z=100 t=a
+   W x=211 s=1 z=100 t=page
+   W x=278 s=1 z=100 t=boundary
   LINE y=68 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=Expected:
    W x=107 s=0 z=100 t=the

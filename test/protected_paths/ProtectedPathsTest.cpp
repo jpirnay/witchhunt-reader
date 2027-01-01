@@ -212,3 +212,14 @@ TEST(ProtectedPaths, NobodyWritesTheRenameNote) {
   }
   EXPECT_FALSE(refused("/Books/renaming", Target::Item, false));
 }
+
+TEST(ProtectedPaths, MacOsMetadataIsNeverTreatedAsBooks) {
+  for (const char* name : {"._MyBook.epub", "._firmware.bin", ".DS_Store", ".ds_store", ".Trashes", ".Spotlight-V100",
+                           ".fseventsd", ".TemporaryItems"}) {
+    EXPECT_TRUE(ProtectedPaths::isMacOsMetadata(name)) << name;
+    EXPECT_TRUE(ProtectedPaths::holdsNoBooks(name)) << name;
+  }
+  for (const char* name : {"MyBook.epub", ".hidden-folder", ".crosspoint", "_underscore.epub"}) {
+    EXPECT_FALSE(ProtectedPaths::isMacOsMetadata(name)) << name;
+  }
+}

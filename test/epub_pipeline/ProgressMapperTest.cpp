@@ -854,4 +854,54 @@ TEST_F(ElementPullFixture, AnElementPullOfALongParagraphLandsWhereItStarts) {
   EXPECT_EQ(landingPage(pull(epub, "/body/DocFragment[1]/body/p[2]"), *section), 0);
 }
 
+TEST_F(ProgressMapperFixture, ShiftedDocFragmentResolvesToPercentageSpineWhenExactMatchLivesThere) {
+  // KOReader's DocFragment[1] points at kFlatSpine (flat <p> children, no <section>), while the
+  // DOM path /body/section/p[30]/text().0 and the percentage both belong to kSectionSpine.
+  const ProgressPpb percentage = percentageInto(kSectionSpine, 0.5);
+  const auto pos = map("/body/DocFragment[1]/body/section/p[30]/text().0", percentage);
+
+  EXPECT_EQ(pos.spineIndex, kSectionSpine);
+  EXPECT_TRUE(pos.hasResolvedSpineIndex);
+  EXPECT_TRUE(pos.hasVisibleTextOffset);
+  EXPECT_GT(pos.visibleTextOffset, 0u);
+  EXPECT_NEAR(pos.pageNumber, 19, 2);
+}
+
+TEST_F(ProgressMapperFixture, OutOfRangeDocFragmentProbesPercentageSpineForExactOffset) {
+  // Synthetic cover/TOC in KOReader pushes DocFragment[N] past spineCount: percentage picks the
+  // spine (hasResolvedSpineIndex stays false), and probing it with the DOM suffix recovers the
+  // exact text-point offset.
+  const ProgressPpb percentage = percentageInto(kSectionSpine, 0.5);
+  const auto pos = map("/body/DocFragment[4]/body/section/p[30]/text().0", percentage);
+
+  EXPECT_EQ(pos.spineIndex, kSectionSpine);
+  EXPECT_FALSE(pos.hasResolvedSpineIndex);
+  EXPECT_TRUE(pos.hasVisibleTextOffset);
+  EXPECT_GT(pos.visibleTextOffset, 0u);
+  EXPECT_NEAR(pos.pageNumber, 19, 2);
+}
+
+// A position that names the chapter and no place in it. KOReader's percentage counts its rendered pages and ours the
+// chapter's bytes, so beside a chapter's first page it can point to the end of the chapter before.
+TEST_F(ProgressMapperFixture, APositionThatNamesOnlyAChapterStaysInIt) {
+  for (const char* const chapter : {"/body/DocFragment[2]", "/body/DocFragment[2].0", "/body/DocFragment[2]/body",
+                                    "/body[1]/DocFragment[2]/body[1].0"}) {
+    const auto pos = map(chapter, percentageInto(kFlatSpine, 0.98));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << chapter;
+    EXPECT_TRUE(pos.hasResolvedSpineIndex) << chapter;
+    EXPECT_EQ(pos.pageNumber, 0) << chapter;
+  }
+}
+
+// Every chapter has a body: finding one in the chapter of the percentage says nothing about the place in it.
+TEST_F(ProgressMapperFixture, AnOutOfRangeChapterWithoutAPlaceKeepsThePercentage) {
+  for (const char* const chapter : {"/body/DocFragment[9]", "/body/DocFragment[9]/body", "/body/DocFragment[9]/body.0",
+                                    "/body[1]/DocFragment[9]/body[1].0"}) {
+    const auto pos = map(chapter, percentageInto(kSectionSpine, 0.5));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << chapter;
+    EXPECT_FALSE(pos.hasResolvedSpineIndex) << chapter;
+    EXPECT_NEAR(pos.pageNumber, 20, 1) << chapter;
+  }
+}
+
 }  // namespace

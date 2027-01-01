@@ -533,8 +533,8 @@ None of this has been looked at on a panel yet (`docs/future_work/stem-fitter.md
     µs for Latin at 12 pt.
   - A CFF change timed on the C3 needs the same layout on both sides, or a padded control like this one.
 - RAM:
-  - the tables take 1,840 bytes in the scratch block's cell pool, between `load()` and `rasterize()`, which no
-    other step uses then (`static_assert` in `setPlan()`), and nothing per point;
+  - the tables take 1,840 bytes at the start of the scratch block's work region, between `load()` and `rasterize()`,
+    which no other step uses then (`static_assert` in `setPlan()`), and nothing per point;
   - `TtfFontSet::fits_` holds 192 bytes;
   - the plan's room is described in 3.2.
 

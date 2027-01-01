@@ -134,8 +134,11 @@ void appendSegmentPatternBreaks(const std::vector<CodepointInfo>& cps, const Lan
   }
 }
 
-void appendApostropheContractionBreaks(const std::vector<CodepointInfo>& cps,
+// By the rule of `hyphenator`'s language; of a language with no hyphenator, without a hyphen.
+void appendApostropheContractionBreaks(const std::vector<CodepointInfo>& cps, const LanguageHyphenator* hyphenator,
                                        std::vector<Hyphenator::BreakInfo>& outBreaks) {
+  const ApostropheBreak rule = hyphenator ? hyphenator->apostropheBreak() : ApostropheBreak::Plain;
+  if (rule == ApostropheBreak::None) return;
   constexpr size_t kMinLeftSegmentLen = 3;
   constexpr size_t kMinRightSegmentLen = 3;
   size_t segmentStart = 0;
@@ -160,7 +163,7 @@ void appendApostropheContractionBreaks(const std::vector<CodepointInfo>& cps,
 
         // Avoid stranding short clitics like "l'"/"d'" or contraction tails like "'ve"/"'re"/"'ll".
         if (leftPrefixLen >= kMinLeftSegmentLen && rightSuffixLen >= kMinRightSegmentLen) {
-          outBreaks.push_back({cps[i + 1].byteOffset, false});
+          outBreaks.push_back({cps[i + 1].byteOffset, rule == ApostropheBreak::Hyphen});
         }
       }
       segmentStart = i + 1;
@@ -185,7 +188,8 @@ void sortAndDedupeBreakInfos(std::vector<Hyphenator::BreakInfo>& infos) {
 
 }  // namespace
 
-void Hyphenator::breakOffsets(const std::string& word, const bool includeFallback, Scratch& scratch) {
+void Hyphenator::breakOffsets(const std::string& word, const bool includeFallback, Scratch& scratch,
+                              const SoftHyphens softHyphens) {
   std::vector<BreakInfo>& breaks = scratch.breaks;
   breaks.clear();
   if (word.empty()) {
@@ -196,6 +200,10 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
   std::vector<CodepointInfo>& cps = scratch.cps;
   collectCodepoints(word, cps);
   trimSurroundingPunctuationAndFootnote(cps);
+  if (softHyphens == SoftHyphens::PassedOver) {
+    cps.erase(std::remove_if(cps.begin(), cps.end(), [](const CodepointInfo& cp) { return isSoftHyphen(cp.value); }),
+              cps.end());
+  }
   const auto* hyphenator = cachedHyphenator_;
 
   // Detect apostrophe-like separators early; used by both branches below.
@@ -209,6 +217,11 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
 
   // Explicit hyphen markers (soft or hard) take precedence over language breaks.
   appendExplicitBreakInfos(cps, breaks);
+  // A break that needs a hyphen drawn is a soft hyphen's: the word breaks where it was told to (the header's first
+  // rule).
+  if (std::any_of(breaks.begin(), breaks.end(), [](const BreakInfo& info) { return info.requiresInsertedHyphen; })) {
+    return;
+  }
   if (!breaks.empty()) {
     // When a word contains explicit hyphens we also run Liang patterns on each alphabetic
     // segment between them. Without this, "US-Satellitensystems" would only offer one split
@@ -230,7 +243,7 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
     // Also add apostrophe contraction breaks when present (e.g. "l'état-major"
     // has both an explicit hyphen and an apostrophe that can independently break).
     if (hasApostropheLikeSeparator) {
-      appendApostropheContractionBreaks(cps, breaks);
+      appendApostropheContractionBreaks(cps, hyphenator, breaks);
     }
     // Merge all break points into ascending byte-offset order.
     sortAndDedupeBreakInfos(breaks);
@@ -245,7 +258,7 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
     if (hyphenator) {
       appendSegmentPatternBreaks(cps, *hyphenator, includeFallback, breaks);
     }
-    appendApostropheContractionBreaks(cps, breaks);
+    appendApostropheContractionBreaks(cps, hyphenator, breaks);
     sortAndDedupeBreakInfos(breaks);
     return;
   }
