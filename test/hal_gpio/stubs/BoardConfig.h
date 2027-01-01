@@ -12,6 +12,8 @@ enum class TouchController : uint8_t { Other, Gslx680 };
 constexpr int8_t PIN_UNASSIGNED = -1;
 
 struct BatteryGaugeConfig {
+  uint8_t gaugeAddr = 0;
+  uint8_t i2cBus = 0;
   int8_t i2cSda = PIN_UNASSIGNED;
   int8_t i2cScl = PIN_UNASSIGNED;
 };

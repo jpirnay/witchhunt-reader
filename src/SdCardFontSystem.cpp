@@ -52,7 +52,13 @@ void ttfYield() {
 GfxRenderer* ttfRenderer = nullptr;
 SdCardFontSystem* ttfSystem = nullptr;
 
-bool ttfReclaim() { return ttfRenderer && ttfRenderer->releaseFontCaches(); }
+bool ttfReclaim() {
+  if (!ttfRenderer) return false;
+  if (ttfRenderer->releaseFontCaches()) return true;
+  // On C3, a standing lend (BLE remote) holds the secondary framebuffer and ~20 KB of heap;
+  // reclaiming it frees the heap needed for TTF rasterizer scratch. BLE restarts once the page settles.
+  return !ttfRenderer->hasSecondaryBuffer() && ttfRenderer->reclaimSecondaryBuffer();
+}
 
 uint32_t ttfNowMs() { return millis(); }
 // A page's glyph uses count once: in its black-and-white pass, the first of its passes.

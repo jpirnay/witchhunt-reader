@@ -2346,6 +2346,10 @@ void setup() {
           APP_STATE.showBootScreen ? 1 : 0);
 
   HalSystem::checkPanic();
+  const esp_reset_reason_t bootResetReason = esp_reset_reason();
+  const bool crashedBoot = HalSystem::isRebootFromPanic() || bootResetReason == ESP_RST_PANIC ||
+                           bootResetReason == ESP_RST_INT_WDT || bootResetReason == ESP_RST_TASK_WDT ||
+                           bootResetReason == ESP_RST_WDT || bootResetReason == ESP_RST_BROWNOUT;
   // A changed .txt is told by its size and time stamp, and without a set clock every file gets the same stamp
   // (HalStorage::begin()): a new report as long as the last one would open with that one's laid-out text.
   if (HalSystem::isRebootFromPanic()) {
@@ -2480,8 +2484,10 @@ void setup() {
   // boot-loop guard -- the path cleared from the state until the reader has opened the book -- goes into the one state
   // write the Quick Resume and reader-resume branches make anyway, ahead of their paint: a resume writes state.json
   // once here and once when the reader is in, not twice here. Back is the one held through the wake.
+  // Skip auto-reopening the last book after a crash/watchdog/brownout reboot so a crashing book
+  // does not immediately crash a second time (and overwrite /crash_report.txt) before routing to Home.
   const bool wakeIntoBook = APP_STATE.lastSleepFromReader && !APP_STATE.openEpubPath.empty();
-  const bool resumeIntoBook = !recoveryFirmwareMode && resume != BootResume::Silent && wakeIntoBook &&
+  const bool resumeIntoBook = !recoveryFirmwareMode && !crashedBoot && resume != BootResume::Silent && wakeIntoBook &&
                               !mappedInputManager.isPressed(MappedInputManager::Button::Back) &&
                               APP_STATE.readerActivityLoadCount == 0;
   const std::string resumePath = resumeIntoBook ? APP_STATE.openEpubPath : std::string();
