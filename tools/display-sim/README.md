@@ -27,7 +27,7 @@ their assumptions (below); the device checks that would confirm them are listed 
 Needs Python 3 and a C++17 compiler (`c++`, or `CXX=...`; the runs of record used MSYS2 g++ 16 on Windows). The SDK
 must be checked out (`git submodule update --init freeink-sdk`), or named with `--sdk`.
 
-The panel models, the boards and the stubs are the SDK's display simulator's ([freeink-sdk/libs/display/FreeInkDisplay/test/host/sim](../../freeink-sdk/libs/display/FreeInkDisplay/test/host/sim), from
+The panel models, the boards, the stubs and the building are the SDK's display simulator's ([freeink-sdk/libs/display/FreeInkDisplay/test/host/sim](../../freeink-sdk/libs/display/FreeInkDisplay/test/host/sim), from
 freeink-sdk #47), read from the submodule whatever `--sdk` names, so every tree is judged by the same models. This folder
 holds what is the app's: the harness that restates `HalDisplay`'s and `GfxRenderer`'s calls, the app variants, the A3a
 rows and the smoke runs. A model change goes to the SDK; to run one before it lands, check its branch out in the
@@ -43,13 +43,14 @@ python tools/display-sim/run_all.py --summary-only          # tabulate results/ 
 python tools/display-sim/run_sim.py --flavour c3 -- --board pp-off --app A2 --walks 0
 python tools/display-sim/run_sim.py --flavour c3 -- --board pp-off --app pre-A0 --trace L1-gray --walks 0
 python tools/display-sim/run_sim.py --flavour c3 -- --board pp-off --app A0+A1 --replay PageFast,RenderedPage
-python tools/display-sim/run_sim.py --flavour lilygo --test tools/display-sim/sim/smoke_t5s3.cpp
+python tools/display-sim/run_sim.py --flavour lilygo_lgfx --test tools/display-sim/sim/smoke_t5s3.cpp
 ```
 
 `run_all.py` runs every flavour, dual-buffer and with `EINK_DISPLAY_SINGLE_BUFFER_MODE`, every app variant, the hand
 cases, the A3a rows and 200 random walks of 14 operations per board (seed 1067). With five jobs a tree takes about
 ten minutes. Its `--sdk` takes `TAG=PATH`; the tag names the build folder and the results. A run deletes only the
-results of the tags it runs.
+results of the tags it runs. A flavour whose driver a tree does not have is left out with a line that says so: an SDK
+from before SQUID has no `lilygo`.
 
 `run_sim.py` builds one flavour (several with commas) and runs it; arguments after `--` go to the simulator:
 
@@ -65,7 +66,7 @@ results of the tags it runs.
 
 Per-process choices: `SIM_STICKY=ssd2677` (the Sticky's driver caches its probe; `run_all.py` runs both),
 `SIM_PICCO_PROBE=yrd|depg|opm|se` (which panel the Picco driver's probe sees; all four boards run either way),
-`SIM_T5S3_TEMP_C` (the T5S3's waveform bank; default 25).
+`SIM_T5S3_TEMP_C` (the T5S3's waveform bank with LovyanGFX; default 25).
 
 Build folders go to `build/<tag>/` (ignored by git). The SDK's files are copied there and copied again when they
 change.
@@ -93,7 +94,7 @@ calls that step makes.
 
 | Path | What |
 |---|---|
-| `run_sim.py` | builds one executable per flavour: the SDK's `FreeInkDisplay.cpp` and that env's drivers, copied beside the SDK simulator's `stubs/`, compiled with the env's `-D` set |
+| `run_sim.py` | builds one executable per flavour with the SDK simulator's own `run_sim.py`, which knows each env's `-D` set, drivers and stubs, and puts `sim/` here in front of the SDK's |
 | `run_all.py` | the matrix and the summary |
 | `sim/Sim.h` | the harness: `HalDisplay`'s and `GfxRenderer`'s calls restated, the app variants, and the checker. First on the include path, so the SDK's boards take it in place of the SDK's own `Sim.h` |
 | `sim/Ops.h` | the operations, the walk executor, the shrinker |
@@ -105,7 +106,7 @@ From the SDK's simulator ([freeink-sdk/libs/display/FreeInkDisplay/test/host/sim
 
 | Path there | What |
 |---|---|
-| `stubs/` | Arduino, SPI, FreeRTOS, BoardConfig, the recording `EpdBus`, and for the T5S3 a LovyanGFX stand-in |
+| `stubs/` | Arduino, SPI, FreeRTOS, BoardConfig, the recording `EpdBus`, and for the T5S3 what stands in for LovyanGFX and for what is under SQUID's display object |
 | `Model.h` | `PanelModel` (the glass, refresh events, named assumptions), `Board`, the registry |
 | `models/*.h`, `models/*.md` | one model per controller family and its evidence notes |
 | `boards/*.h` | one board per panel constellation: profile, driver singleton, model |
@@ -124,10 +125,12 @@ A flavour is one firmware env's compile of the library:
 | `sticky` | `sticky-ssd1677-pp-on/-off`, `sticky-ssd2677` | Ssd1677, Ssd2677 | the PSRAM arena |
 | `murphy` | `murphy-uc8253` | Uc8253Murphy | the PSRAM arena |
 | `eego_a4` | `eego-a4-uc8279c` | Uc8279cA4 | the PSRAM arena |
-| `lilygo` | `t5s3-lgfx` | LgfxEpd over Panel_EPD | the PSRAM arena |
+| `lilygo` (`lilygo_t5s3`) | `t5s3-squid` | Squid over squid's display object | the PSRAM arena |
+| `lilygo_lgfx` (`lilygo_t5s3_lgfx`, the comparison build) | `t5s3-lgfx` | LgfxEpd over Panel_EPD | the PSRAM arena |
 
-The T5S3's own firmware drives the panel with SQUID, which has no model here: `t5s3-lgfx` is the comparison build
-`lilygo_t5s3_lgfx`. SQUID's host tests, with a simulated panel of their own, are in `freeink-sdk/libs/display/squid/test`.
+With SQUID the chip draws on the panel itself, in a task of its own. The simulator runs the real driver and squid's real
+display object, and that task goes on while the app's calls come in. The drawing engine, the scan and the power supply
+under them are stood in for; squid's own tests, with a simulated panel, are in `freeink-sdk/libs/display/squid/test`.
 
 The four X4 SSD1677 boards are the four answers the option register can give `Ssd1677Driver::enableRamPingPong()`:
 the bit set in OTP; clear and the write takes; clear and the write does not take; the register unreadable. Where a
@@ -146,7 +149,7 @@ by hand.
 
 ## The checker
 
-Run by `Sim::settle()` after every facade call. "Hard" is C1 to C4; the invariants are the handover's.
+Run by `Sim::settle()` after every facade call. "Hard" is C1 to C4 and Chip; the invariants are the handover's.
 
 | | Checked | When |
 |---|---|---|
@@ -155,6 +158,7 @@ Run by `Sim::settle()` after every facade call. "Hard" is C1 to C4; the invarian
 | C3 Overlay base (I4) | the write buffer equals the frame on the glass | after `syncWriteBufferFromDisplayed()` copied the secondary; after `restoreDisplayedFrame()` said yes |
 | C4 Record (I5) | `displayedFrame()`, when not null, is the frame on the glass | after every call |
 | C5 Gray left (soft) | no pixel rests on a gray tone | after a B/W push; reported, never a failure |
+| Chip | nothing is drawn into an image that a refresh still reads, or scanned with the supplies off; `panelNeedsChip()`, which light sleep asks, says yes until the panel is off and its task idle; the edges driven are those of the background shown | after every call, where the chip drives the panel (the T5S3 with SQUID) |
 
 C1 and C2 leave out pixels on a gray tone: a tone equals no B/W plane. C5 fires after every AA pass followed by a FAST
 on the SSD1677 and the X3, by design of those waveforms (the next page's differential refresh moves only what
@@ -190,19 +194,23 @@ supports; a board without a feature skips its operation in the hand cases.
 | `PowerDownOn` | Sunlight Fading Fix on: every later refresh asks for `turnOff`. Not drawn by the walks, so the walks of record stay as they are; `--power-down` starts every walk with it |
 | `RestedFrame`, `RestedPage` | the full sync of an X3 at rest after heavy use (`refreshRestedPanel()` in `main.cpp`), on a menu and on a reader's page. In hand cases only |
 | `QuietRelease` | Background-B's second try: the second buffer released behind a page that stays (`beginBackgroundRelease`, `endBackgroundBorrow`). In hand cases only |
+| `IdlePowerOff` | the device idles until the panel is off (`powerOffPanelWhenIdle()` in `main.cpp`). With SQUID only, as the next two |
+| `TurnPowered` | the panel powered when a turn's button goes down (`ReaderUtils::powerPanelForTurn`), then `RenderedPage`, or nothing: the last page |
+| `LostScan` | a page whose scan breaks off on the way; the driver tries it again by itself |
 | `PictureGray` | a page with a book's picture in gray: the page FAST, then the deferred gray pass with the picture's 4-level cache in it (`EpubReaderActivity::renderContents`, `runDeferredGrayscalePass`). In hand cases only |
 
 The hand cases are L1 to L4 of the handover, in their variants, eleven controls, `picture-turn` and `picture-overlay`
 (gray on the white dots of a dithered picture, with no HALF after it), `fade-menu` and `fade-lend` (#1115: a power-down
 after every refresh), `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at rest), and `picture` and
-`dark-picture`, 30 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19.
+`dark-picture`, 30 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19. The T5S3
+with SQUID has four more: `chip-idle`, `chip-idle-gray`, `chip-turn` and `chip-lost-scan`.
 
 `picture` and `dark-picture` are no sequences of operations (`sim/DarkPicture.h`). Each shows one page with a picture of
 four random tones and its gray pass, then two FASTs, a HALF and the switch of polarity, under the checker. In
 `dark-picture` the output is inverted, the picture is drawn inverted into it, and the two devices are compared: the
 picture's black and white, its gray pixels and what the gray pass sends for them have to be the same, and the page
 around it the exact inverse with no pixel on a tone. Where the panel takes no gray pass in Dark Mode the picture has to
-stay black and white. Each line says which of the two it was, and how many pixels the next FAST leaves on a tone.
+be the light page's in black and white, before its gray. Each line says which of the two it was, and how many pixels the next FAST leaves on a tone.
 Whether a black page flickers while the pass runs, only the panel shows. `--trace picture` prints both.
 
 The A3a rows are `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
@@ -252,6 +260,12 @@ displayed frame and `beginOnePassMask()` accepts on all five; `A7` loses it and 
 pixels on the X4 and 1,074 on the X3. `A3`'s walks fail on no board; `A7`'s fail 11 to 14 of 200 on each of the eight
 C3 boards, an overlay drawn over a write buffer the display does not know.
 
+**With SQUID** (2027-01-01, the SDK commit that brought its model): `t5s3-squid` passes its 34 hand cases and 200 walks in
+every variant, dual and single buffer, and 100 more walks in each with `--power-down`. The rows of all other boards are
+those of master's simulator, line by line. Of the faults the SDK lists in `models/T5S3Squid.md` this harness finds the
+ones an app call reaches: a refresh not waited for, a failed one not repaired, a panel taken for off while it is powered,
+the edges of the other background.
+
 **The `target` walks** fail through a lend that keeps the displayed frame (`lendScratch(DisplayedFrame)`) taken while
 a deferred async FAST is pending, followed by pushes while lent: the first such push diffs against the wrong plane
 (61,922 px on the X4 in the run with A3's operations; 2 walks of 200 with ping-pong off or unread, 6 on the X3
@@ -285,7 +299,8 @@ UC8279 sheet. Full notes, with every command a model interprets, per file, besid
 | `X3Model.h` | X3, both drivers | PSR, CDI with N2OCP and DDX, DTM1/2, LUT registers | UC8279d layout (no sheet); LUT optical result | `X3.md` |
 | `UltraChipX4Model.h` | X4, X4 Pro, X4 Classic with UC8179 or UC8279 | UC8179 as above, TSSET, partial window | OTP bank per forced temperature; all of the UC8279 | `UltraChipX4.md` |
 | `MurphyA4Model.h` | Murphy, EEGO A4 | UC8253 sheet | plane role swap after a DRF (measured, in the driver); all of the UC8279C | `MurphyA4.md` |
-| `LgfxEpdModel.h` | T5S3 | none (the MCU drives the panel) | a restatement of LovyanGFX Panel_EPD's diff logic and the driver's banks | `T5S3.md` |
+| `SquidModel.h` | T5S3 | none (the MCU drives the panel) | squid's interface: the record it drives from, what each of its refreshes drives, what it does after a failure | `T5S3Squid.md` |
+| `LgfxEpdModel.h` | T5S3 with LovyanGFX | none | a restatement of LovyanGFX Panel_EPD's diff logic and the driver's banks | `T5S3.md` |
 
 A model never looks at what the host meant: it applies its rule to the controller's RAM.
 
@@ -315,9 +330,9 @@ Found by the simulator on 2026-12-09, outside L1 to L4:
 ## Limits
 
 - Black, white and "on a tone". No gray levels, ghosting from waveform quality, DC balance, temperature (but the
-  T5S3's bank), VCOM, busy timing, power sequencing or deep sleep.
+  LovyanGFX T5S3's bank), VCOM, busy timing or deep sleep. Of power only what the Chip check asks of SQUID.
 - OTP waveform contents are in no sheet; what they do is taken from the drivers' records.
-- Every refresh completes before the next call. Nothing is drawn or lent during a waveform except through the three
+- Every refresh completes before the next call, but with SQUID, whose task the calls overtake. Nothing is drawn or lent during a waveform except through the three
   calls meant for it (`triggerDisplayAsync`, `borrowSecondaryBufferDuringRefresh`, the gray frame).
 - Not in the operations: the reader's pre-rendered page held in the write buffer across another lend (lanes B and C),
   the reader's forced HALFs after a popup, window refreshes, 16-level images, sleep and wake, the PSRAM arena failing

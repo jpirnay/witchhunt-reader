@@ -17,6 +17,7 @@
 #include <bit>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <type_traits>
@@ -740,6 +741,12 @@ void refit(std::vector<T>& list, const size_t capacity) {
 }  // namespace
 
 bool ParsedText::reserveWords(const size_t additional) {
+  if (growWordLists(additional)) return true;
+  wordGrowthRefused_ = true;
+  return false;
+}
+
+bool ParsedText::growWordLists(const size_t additional) {
   const size_t requiredSize = words.size() + additional;
   if (words.capacity() >= requiredSize && wordStyles.capacity() >= requiredSize &&
       wordBoundaries.capacity() >= requiredSize && wordSizes.capacity() >= requiredSize &&
@@ -756,10 +763,7 @@ bool ParsedText::reserveWords(const size_t additional) {
   if (splitCapacity_ != 0 && newCapacity > splitCapacity_) {
     newCapacity = requiredSize <= splitCapacity_ ? splitCapacity_ : (requiredSize + 15) / 16 * 16;
   }
-  if (!heapHoldsWordLists(newCapacity)) {
-    wordGrowthRefused_ = true;
-    return false;
-  }
+  if (!heapHoldsWordLists(newCapacity)) return false;
   words.reserve(newCapacity);
   wordStyles.reserve(newCapacity);
   wordBoundaries.reserve(newCapacity);
@@ -1176,6 +1180,48 @@ void ParsedText::resolveAlignment(const bool rtl) {
     blockStyle.alignment = rtl ? CssTextAlign::Right : CssTextAlign::Left;
   } else if (blockStyle.alignment == CssTextAlign::End) {
     blockStyle.alignment = rtl ? CssTextAlign::Left : CssTextAlign::Right;
+  }
+}
+
+void ParsedText::writeOutBismillah(const GfxRenderer& renderer, const int fontId) {
+  if (!ScriptBytes::mayHoldBismillah(scriptBytes_) || vertical_) return;
+  forgetFaceAnswers();  // the last pass's, whose faces a font set reload may have freed
+  constexpr size_t kAdded = std::size(arabic::kBismillahWords) - 1;
+  for (size_t i = 0; i < words.size(); ++i) {
+    const size_t at = arabic::findBismillah(words[i].data(), words[i].size());
+    if (at == words[i].size() || isObject(i) ||
+        TokenBoundary::rubyRole(wordBoundaries[i]) != TokenBoundary::RubyRole::None) {
+      continue;
+    }
+    uint32_t ppem = 0;
+    ShapingFace* const face = shapingFaceFor(renderer, fontId, i, &ppem);
+    if (face == nullptr || !IndicShaper::writesOutBismillah(*face, ppem)) continue;
+    // Not reserveWords, whose refusal ends the parse: no word is lost here, the sign stays as it was.
+    if (!growWordLists(kAdded)) {
+      LOG_ERR("PTX", "No room to write a Bismillah out in a block of %u words", static_cast<unsigned>(words.size()));
+      latchShapingDegraded();
+      return;
+    }
+    // Entries of an earlier pass would be out of step with the words after the new ones.
+    if (shapingState_ && i < shapingState_->store.size()) shapingState_->store.reset();
+    const std::string after = words[i].substr(at + arabic::kBismillahBytes);
+    const uint32_t offset = wordVisibleOffsets[i] +
+                            static_cast<uint32_t>(visibleBytesOutsideControls(words[i].data(), static_cast<int>(at)));
+    words[i].resize(at);
+    words[i] += arabic::kBismillahWords[0];
+    TokenBoundary::Boundary boundary = TokenBoundary::withWordMarks(TokenBoundary::Boundary{}, wordBoundaries[i]);
+    boundary.splitPart = true;  // the first word counts the parser's token
+    for (size_t k = 1; k <= kAdded; ++k) {
+      const size_t added = i + k;
+      words.insert(words.begin() + added, arabic::kBismillahWords[k]);
+      wordStyles.insert(wordStyles.begin() + added, wordStyles[i]);
+      wordSizes.insert(wordSizes.begin() + added, wordSizes[i]);
+      wordVisibleOffsets.insert(wordVisibleOffsets.begin() + added, offset);
+      wordBoundaries.insert(wordBoundaries.begin() + added, boundary);
+    }
+    words[i + kAdded] += after;
+    scriptBytes_ |= ScriptBytes::of(words[i]);
+    i += kAdded - 1;  // the last word next: another sign may follow in the text glued to it
   }
 }
 
@@ -1757,6 +1803,14 @@ bool ParsedText::runLayoutPass(
     return true;
   }
   spaceParts.clear();
+  // Heading blocks lay out (and below render) with a taller real font instead of scaling the
+  // body font. Resolve the effective fontId once; all measurement helpers below take it as
+  // their fontId argument, so widths/kerning/indent are computed in the heading font and stay
+  // consistent with TextBlock::render(). For the scale-fallback path headingFontId==0 and this
+  // is just the body font (fontSizeMultiplier still applies inside the helpers).
+  const int fontId = blockStyle.headingFontId != 0 ? blockStyle.headingFontId : bodyFontId;
+
+  writeOutBismillah(renderer, fontId);
   // Whether the paragraph needs bidi and which way it runs, before anything reads its words or its alignment. A pass
   // without bidi drops its controls first, so the snapshot below is of the text that is laid out.
   decideBidi();
@@ -1768,13 +1822,6 @@ bool ParsedText::runLayoutPass(
     unmergedFrom_ = SIZE_MAX;
     return true;
   }
-
-  // Heading blocks lay out (and below render) with a taller real font instead of scaling the
-  // body font. Resolve the effective fontId once; all measurement helpers below take it as
-  // their fontId argument, so widths/kerning/indent are computed in the heading font and stay
-  // consistent with TextBlock::render(). For the scale-fallback path headingFontId==0 and this
-  // is just the body font (fontSizeMultiplier still applies inside the helpers).
-  const int fontId = blockStyle.headingFontId != 0 ? blockStyle.headingFontId : bodyFontId;
 
   // Whether this pass forms its Indic and Arabic words, then each glued group resolved (deviation 7): the snapshot
   // below is of the tokens that are laid out, as it is of the text without the dropped controls.

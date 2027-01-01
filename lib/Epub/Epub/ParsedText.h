@@ -346,6 +346,13 @@ class ParsedText {
   // Whether this pass needs bidi, and the paragraph's level; a pass that does not drops the controls
   // (dropBidiControls).
   void decideBidi();
+  // Writes each Bismillah sign (arabic::BISMILLAH) out in its four words where the token's font draws Arabic but no
+  // sign that fits a glyph at the size (IndicShaper::writesOutBismillah): tokens as any other, which wrap, stretch and
+  // are shaped as the book's own words. All four keep the sign's offset and the first its count, so positions and links
+  // stay those of the one code point. Text glued to the sign stays glued to the first and the last word. Before
+  // decideBidi, which finds their letters. A pass with no room leaves the sign (latched). A sign in a ruby group or
+  // down a column stays one.
+  void writeOutBismillah(const GfxRenderer& renderer, int fontId);
   // Forgets the paragraph's decision, its open controls and its hanging indent: the block's next words are a new
   // paragraph.
   void forgetParagraph();
@@ -667,6 +674,8 @@ class ParsedText {
   // Room in all five per-word vectors for `additional` more tokens; false (and wordGrowthRefused_)
   // when the heap cannot hold the growth.
   bool reserveWords(size_t additional);
+  // The same without the mark: for tokens the block can do without.
+  bool growWordLists(size_t additional);
   // The line pass's kept buffers back to the heap (bidiState_'s line, tokens and piece arrays, and lineXPosScratch_);
   // the paragraph's direction and open controls stay.
   void releaseLineBuffers();

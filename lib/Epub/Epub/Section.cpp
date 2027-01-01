@@ -47,7 +47,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 173;  // v173: the reader's Word Spacing and Character Spacing;
+constexpr uint8_t SECTION_FILE_VERSION = 174;  // v174: the reader's Word Spacing and Character Spacing;
+                                               // v172: the Bismillah sign is laid out as its words where the font's
+                                               // own does not fit (ParsedText::writeOutBismillah);
                                                // v171: a line of scaled words is broken for the gaps it is drawn with;
                                                // every word space of a justified line stretches; no line ends between a
                                                // dash and the quotation mark that closes its word; table

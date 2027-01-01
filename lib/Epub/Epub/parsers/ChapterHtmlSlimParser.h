@@ -1382,6 +1382,7 @@ class ChapterHtmlSlimParser final : public Print {
   // for it among the page's words (LinkMarkerMatch). A nested tag ends a piece, so a run of spaces folds to one here,
   // whichever pieces it spans, and the ends are trimmed at the link's end: "  [ 12 ] " -> "12", "Chapter " + "II" ->
   // "Chapter II". Folding across pieces: matcha-reader commit a2948697 by Eszter Schuffert.
+  // A longer text is cut to what fits, at a whole character. LinkMarkerMatch tells such a name by the room it left.
   void appendLinkText(const char* s, int len);
   void trimLinkText();
   // The link holds an image and leads to a document of the book: it is kept without text of its own (listed with the

@@ -7949,7 +7949,10 @@ void ChapterHtmlSlimParser::appendLinkText(const char* s, const int len) {
 void ChapterHtmlSlimParser::trimLinkText() {
   char (&text)[FOOTNOTE_NUMBER_LEN] = currentFootnote.number;
   size_t& textLen = currentFootnoteLinkTextLen;
-  while (textLen > 0 && (text[textLen - 1] == ' ' || text[textLen - 1] == ']')) --textLen;
+  // A full one ends where the room did: inside a character, or behind a ']' the page's word goes on after.
+  const bool full = textLen == sizeof(text) - 1;
+  textLen = static_cast<size_t>(utf8SafeTruncateBuffer(text, static_cast<int>(textLen)));
+  while (textLen > 0 && (text[textLen - 1] == ' ' || (text[textLen - 1] == ']' && !full))) --textLen;
   text[textLen] = '\0';
 }
 
