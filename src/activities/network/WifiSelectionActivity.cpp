@@ -33,6 +33,7 @@
 #include "network/WifiApChoice.h"
 #include "network/WifiFallback.h"
 #include "network/WifiJoinTally.h"
+#include "network/WifiJoinVerdict.h"
 #include "util/PluginEvents.h"
 #include "util/QrUtils.h"
 #include "util/ToggleNotice.h"
@@ -65,6 +66,23 @@ void countDisconnectReason(const uint8_t reason) {
       wifiEventOtherFailures.fetch_add(1, std::memory_order_relaxed);
       break;
   }
+}
+
+static_assert(wifi_join::STATUS_NO_SSID_AVAIL == WL_NO_SSID_AVAIL);
+static_assert(wifi_join::STATUS_CONNECT_FAILED == WL_CONNECT_FAILED);
+
+// What a join that ended without a link tells the reader.
+const char* joinErrorText(const wifi_join::Verdict verdict) {
+  switch (verdict) {
+    case wifi_join::Verdict::NotFound:
+      return tr(STR_ERROR_NETWORK_NOT_FOUND);
+    case wifi_join::Verdict::TimedOut:
+      return tr(STR_ERROR_CONNECTION_TIMEOUT);
+    case wifi_join::Verdict::Failed:
+    case wifi_join::Verdict::Wait:
+      break;
+  }
+  return tr(STR_ERROR_GENERAL_FAILURE);
 }
 
 void readDeviceBaseMac(uint8_t mac[6]) { esp_efuse_mac_get_default(mac); }
@@ -882,57 +900,38 @@ void WifiSelectionActivity::checkConnectionStatus() {
     return;
   }
 
-  const unsigned long timeout =
-      state == WifiSelectionState::AUTO_CYCLING ? AUTO_CYCLE_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
-
+  const unsigned long elapsed = millis() - connectionStartTime;
   const bool missing = joinWatch.networkMissing();
+  const wifi_join::Verdict verdict = wifi_join::judge(joinTarget(), {status, missing, elapsed});
+  if (verdict == wifi_join::Verdict::Wait) return;
   if (missing) {
     LOG_INF("WIFI", "%s not found after %u sweeps (+%lu ms)", selectedSSID.c_str(),
-            static_cast<unsigned>(wifi_join::MISSING_AFTER_REPORTS), millis() - connectionStartTime);
-  }
-  if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL || missing) {
-    // Stopped here too, not only on timeout: the core keeps retrying a failed connect by itself.
-    abandonConnectAttempt();
-    if (usedSavedPassword && passwordLikelyWrong()) passwordSuspectSsid = selectedSSID;
-    if (state == WifiSelectionState::AUTO_CONNECTING) {
-      // Primary SSID failed — scan and try remaining saved credentials
-      autoCycleAfterScan = true;
-      startWifiScan();
-      return;
-    }
-    if (state == WifiSelectionState::AUTO_CYCLING) {
-      tryNextAutoCycleCandidate();
-      return;
-    }
-    if (askForPasswordIfLikelyWrong()) return;
-    connectionError = passwordLikelyWrong() ? tr(STR_AUTH_FAILED) : tr(STR_ERROR_GENERAL_FAILURE);
-    if (status == WL_NO_SSID_AVAIL) {
-      connectionError = tr(STR_ERROR_NETWORK_NOT_FOUND);
-    }
-    state = WifiSelectionState::CONNECTION_FAILED;
-    requestUpdate();
-    return;
+            static_cast<unsigned>(wifi_join::MISSING_AFTER_REPORTS), elapsed);
   }
 
-  // Check for timeout
-  if (millis() - connectionStartTime > timeout) {
-    abandonConnectAttempt();
-    if (usedSavedPassword && passwordLikelyWrong()) passwordSuspectSsid = selectedSSID;
-    if (state == WifiSelectionState::AUTO_CONNECTING) {
-      autoCycleAfterScan = true;
-      startWifiScan();
-      return;
-    }
-    if (state == WifiSelectionState::AUTO_CYCLING) {
-      tryNextAutoCycleCandidate();
-      return;
-    }
-    if (askForPasswordIfLikelyWrong()) return;
-    connectionError = passwordLikelyWrong() ? tr(STR_AUTH_FAILED) : tr(STR_ERROR_CONNECTION_TIMEOUT);
-    state = WifiSelectionState::CONNECTION_FAILED;
-    requestUpdate();
+  // Stopped on a failure too, not only on timeout: the core keeps retrying a failed connect by itself.
+  abandonConnectAttempt();
+  if (usedSavedPassword && passwordLikelyWrong()) passwordSuspectSsid = selectedSSID;
+  if (state == WifiSelectionState::AUTO_CONNECTING) {
+    // Primary SSID failed — scan and try remaining saved credentials
+    autoCycleAfterScan = true;
+    startWifiScan();
     return;
   }
+  if (state == WifiSelectionState::AUTO_CYCLING) {
+    tryNextAutoCycleCandidate();
+    return;
+  }
+  if (askForPasswordIfLikelyWrong()) return;
+  connectionError = passwordLikelyWrong() ? tr(STR_AUTH_FAILED) : joinErrorText(verdict);
+  state = WifiSelectionState::CONNECTION_FAILED;
+  requestUpdate();
+}
+
+wifi_join::Target WifiSelectionActivity::joinTarget() const {
+  if (state == WifiSelectionState::AUTO_CONNECTING) return wifi_join::Target::Last;
+  if (state == WifiSelectionState::AUTO_CYCLING) return wifi_join::Target::Fallback;
+  return wifi_join::Target::Picked;
 }
 
 // Stops the attempt in flight and keeps it stopped. WiFi.disconnect() alone does not: the Arduino

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "network/WifiJoinVerdict.h"
 #include "network/WifiJoinWatch.h"
 #include "util/ButtonNavigator.h"
 
@@ -97,9 +98,6 @@ class WifiSelectionActivity final : public Activity {
   // asks for the password instead of failing the same way again.
   std::string passwordSuspectSsid;
 
-  // Connection timeouts
-  static constexpr unsigned long CONNECTION_TIMEOUT_MS = 15000;
-  static constexpr unsigned long AUTO_CYCLE_TIMEOUT_MS = 5000;
   // Connect-time scan budget, applied via esp_wifi_set_scan_parameters() (see applyScanBudget()).
   // Scan duration is CHANNELS x DWELL and independent of SSID density; 80 ms puts a 13-channel
   // sweep at ~1040 ms against ~1560 ms at the IDF default of 120 ms, while keeping margin for an
@@ -118,7 +116,7 @@ class WifiSelectionActivity final : public Activity {
   uint16_t evtIdDisconnected = 0;
 
   // The auto-connect's reports that the last network is missing (WifiJoinWatch): it gives up at the third, not
-  // at CONNECTION_TIMEOUT_MS. Only that join, and only until its first link: a network picked from the list, and
+  // at wifi_join::JOIN_MS. Only that join, and only until its first link: a network picked from the list, and
   // the auto-cycle's candidates, were in the scan seconds before, so a report there is a missed sweep; after a link
   // the mesh move's pinned scan (WifiApChoice) can report one with the network there.
   WifiJoinWatch joinWatch;
@@ -148,6 +146,7 @@ class WifiSelectionActivity final : public Activity {
   void promptPasswordEntry(const char* title = nullptr);
   void attemptConnection();
   void checkConnectionStatus();
+  wifi_join::Target joinTarget() const;
   void abandonConnectAttempt();
   static bool passwordLikelyWrong();
   bool askForPasswordIfLikelyWrong();
