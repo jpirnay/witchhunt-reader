@@ -112,11 +112,11 @@ TEST(TextSpacingSteps, TheirRangesAndTheDefaultInTheMiddle) {
   EXPECT_EQ(nullptr, letterSpacingLabel(kLetterSpacingSteps));
 }
 
-TEST(TextSpacingSteps, AGapKeepsAThirdOfTheSpace) {
+TEST(TextSpacingSteps, AGapKeepsHalfOfTheSpace) {
   EXPECT_EQ(96, TextSpacing{}.gapFP(96, 0));
   EXPECT_EQ(57, (TextSpacing{60, 0}.gapFP(96, 0)));
   EXPECT_EQ(192, (TextSpacing{200, 0}.gapFP(96, 0)));
-  EXPECT_EQ(32, (TextSpacing{60, -10}.gapFP(96, -58)));
+  EXPECT_EQ(48, (TextSpacing{60, -10}.gapFP(96, -58)));
 }
 
 TEST_F(TextSpacingLayout, AWordGapIsThePercentageOfTheFontsSpace) {
@@ -142,7 +142,7 @@ TEST_F(TextSpacingLayout, LettersMoveAndTheGapTakesBothItsSides) {
       EXPECT_EQ(plain[0].words[w].width + letters(plain[0].words[w].text, hundredths), lines[0].words[w].width);
     }
     const int32_t sides = 2 * stub_letter_spacing::fp(18, hundredths);
-    EXPECT_EQ((std::max(96 + sides, 32) + 8) >> 4, lines[0].words[1].x - lines[0].words[0].end())
+    EXPECT_EQ((std::max(96 + sides, 48) + 8) >> 4, lines[0].words[1].x - lines[0].words[0].end())
         << letterSpacingLabel(step);
   }
 }

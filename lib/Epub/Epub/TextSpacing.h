@@ -51,10 +51,10 @@ struct TextSpacing {
   constexpr bool isDefault() const { return wordPercent == 100 && letterHundredths == 0; }
 
   // The gap between two words in the fixed point of both arguments: the font's space `spaceFP` at its percentage, with
-  // the letter spacing of its two sides, `lettersFP` together. The closest settings of both would leave no gap: a third
-  // of the font's space always stays, or two words would read as one.
+  // the letter spacing of its two sides, `lettersFP` together. The closest settings of both would leave no gap: half of
+  // the font's space always stays, or two words read as one (on the Picco's panel a third was too little).
   constexpr int32_t gapFP(const int32_t spaceFP, const int32_t lettersFP) const {
-    return std::max(spaceFP * wordPercent / 100 + lettersFP, spaceFP / 3);
+    return std::max(spaceFP * wordPercent / 100 + lettersFP, spaceFP / 2);
   }
   bool operator==(const TextSpacing&) const = default;
 };
