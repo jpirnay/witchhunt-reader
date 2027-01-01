@@ -6,6 +6,7 @@
 //   - a line is broken for the gaps it is set with, at any size of its words
 //   - justification gives every word space of a line the same share, whatever mark follows it
 //   - a line may end after a dash, but not before the quotation mark that closes the dash's word
+//   - a word with soft hyphens divides at one of them, and elsewhere only on a line none of them fits
 //   - beside a float a word is cut only where its own row is too narrow for it
 
 #include <Utf8.h>
@@ -17,6 +18,7 @@
 
 #include "Epub/ParsedText.h"
 #include "Epub/blocks/TextBlock.h"
+#include "Epub/hyphenation/Hyphenator.h"
 #include "GfxRenderer.h"
 
 namespace {
@@ -228,6 +230,28 @@ TEST(DashBreaks, AQuoteThatOpensGoesWithTheNextWord) {
       EXPECT_EQ(std::vector<std::string>{next}, lines[1].words);
     }
   }
+}
+
+// "Satelliten" + soft hyphen + "systems" at the end of a line, and on lines of its own narrower than either part: there
+// the language's breaks come before a cut between any two letters.
+TEST(SoftHyphens, AWordDividesAtOneAndElsewhereOnlyWhereNoneFits) {
+  const GfxRenderer renderer;
+  const ScopedLanguageHyphenator scoped(Hyphenator::forLanguage("de"));
+  const auto linesAt = [&](const uint16_t width) {
+    ParsedText text(false, /*hyphenationEnabled=*/true, blockStyle(CssTextAlign::Left));
+    text.addWord("drei", kRegular);
+    text.addWord("Satelliten\xC2\xADsystems", kRegular);
+    std::vector<std::string> lines;
+    for (const Line& line : layout(text, renderer, width)) {
+      lines.emplace_back();
+      for (const std::string& word : line.words) lines.back() += (lines.back().empty() ? "" : " ") + word;
+    }
+    return lines;
+  };
+  EXPECT_EQ((std::vector<std::string>{"drei Satelliten-", "systems"}), linesAt(160));
+  // "drei Satelli-" fits 130 px, and is not where the word says it divides.
+  EXPECT_EQ((std::vector<std::string>{"drei", "Satelliten-", "systems"}), linesAt(130));
+  EXPECT_EQ((std::vector<std::string>{"drei", "Satelli-", "ten-", "systems"}), linesAt(80));
 }
 
 // A float 150 px wide beside the first two rows of 300 px. The word of twenty letters is 200 px wide: it comes on the

@@ -635,8 +635,8 @@ TEST(HyphenationStore, GreekWordsBreakAsTheBookWritesThem) {
   EXPECT_EQ(broken("ἀπέναντ\u1FBF"), "ἀπέ-ναντ\u1FBF");
   EXPECT_EQ(broken("ἀπέναντ\u2019"), "ἀπέ-ναντ\u2019");
 
-  // A soft hyphen breaks, and the patterns still break its parts; so does an apostrophe between two words.
-  EXPECT_EQ(broken("δημο\u00ADκρατία"), "δη-μο\u00AD-κρα-τία");
+  // A soft hyphen is where its word breaks, and the only place. An apostrophe between two words is one too.
+  EXPECT_EQ(broken("δημο\u00ADκρατία"), "δημο\u00AD-κρατία");
   EXPECT_EQ(broken("παρ\u2019όλο"), "παρ\u2019|όλο");
 
   // Without its pack a soft hyphen still breaks.

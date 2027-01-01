@@ -3464,6 +3464,11 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
     chooseFrom(myanmarBreaks);
   }
   chooseFrom(hyphenatorBreaks);
+  // A word its soft hyphens leave wider than the line: its language's breaks next, before a cut anywhere.
+  if (chosenWidth < 0 && cutsAnywhere && containsSoftHyphen(word)) {
+    Hyphenator::breakOffsets(word, allowFallbackBreaks, scratch_->hyphenation, Hyphenator::SoftHyphens::PassedOver);
+    chooseFrom(hyphenatorBreaks);
+  }
 
   // The breaks above keep to the language's points and to its shortest parts, so on a line as narrow as a table's
   // column none may fit ("Dehy-drated", "1,000"). Left whole, the word is drawn over the next cell. Cut it at the

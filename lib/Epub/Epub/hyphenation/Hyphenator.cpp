@@ -185,7 +185,8 @@ void sortAndDedupeBreakInfos(std::vector<Hyphenator::BreakInfo>& infos) {
 
 }  // namespace
 
-void Hyphenator::breakOffsets(const std::string& word, const bool includeFallback, Scratch& scratch) {
+void Hyphenator::breakOffsets(const std::string& word, const bool includeFallback, Scratch& scratch,
+                              const SoftHyphens softHyphens) {
   std::vector<BreakInfo>& breaks = scratch.breaks;
   breaks.clear();
   if (word.empty()) {
@@ -196,6 +197,10 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
   std::vector<CodepointInfo>& cps = scratch.cps;
   collectCodepoints(word, cps);
   trimSurroundingPunctuationAndFootnote(cps);
+  if (softHyphens == SoftHyphens::PassedOver) {
+    cps.erase(std::remove_if(cps.begin(), cps.end(), [](const CodepointInfo& cp) { return isSoftHyphen(cp.value); }),
+              cps.end());
+  }
   const auto* hyphenator = cachedHyphenator_;
 
   // Detect apostrophe-like separators early; used by both branches below.
@@ -209,6 +214,11 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
 
   // Explicit hyphen markers (soft or hard) take precedence over language breaks.
   appendExplicitBreakInfos(cps, breaks);
+  // A break that needs a hyphen drawn is a soft hyphen's: the word breaks where it was told to (the header's first
+  // rule).
+  if (std::any_of(breaks.begin(), breaks.end(), [](const BreakInfo& info) { return info.requiresInsertedHyphen; })) {
+    return;
+  }
   if (!breaks.empty()) {
     // When a word contains explicit hyphens we also run Liang patterns on each alphabetic
     // segment between them. Without this, "US-Satellitensystems" would only offer one split
