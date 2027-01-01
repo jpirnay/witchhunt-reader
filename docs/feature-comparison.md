@@ -36,8 +36,8 @@ turns pages with anti-aliasing faster; without anti-aliasing the two turn pages 
 back after 1.4 s, a second sooner than CrossPoint (2.2 s without a Full install). On the X4, the X4 Pro and the
 BOOX Picco both were last measured in November 2026 ([measured](#measured-speed-and-memory)).
 
-**CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, word and
-character spacing, a font of your choice in the menus, guide lines under the text, file rename
+**CrossPoint is ahead on** highlights and clippings, plugins on the device, indexed title and author search, a font
+of your choice in the menus, guide lines under the text, file rename
 and multi-delete on the device, and 34 interface languages. It runs on seven boards Witch Reader does not support
 (M5Stack PaperMono, PaperS3 and M5Paper v1.1, Metalio E-Ink 4 and 4 Plus, Waveshare ESP32-S3-ePaper-3.97 and OnePage
 Reader), plus the Seeed reTerminal Sticky, for which Witch Reader ships an experimental, untested release build.
@@ -70,8 +70,8 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | CSS `initial-letter` | ✅ 2 to 6 lines, raised or sunk | ⚠️ 2 to 6 lines, no raise or sink |
 | Line spacing | ✅ 80–175 % in 11 steps, or the book's `line-height` | ✅ 100–175 % in 7 steps |
 | Pages that end at the same height | ✅ Page Fill, off by default: the space left at a full page's foot goes between its lines | ❌ |
-| Word spacing | ❌ | ✅ 50–200 % of a space |
-| Character spacing | ❌ | ✅ −2 to +2 px |
+| Word spacing | ✅ 60–200 % of a space in 9 steps | ✅ 50–200 % of a space |
+| Character spacing | ✅ −0.10 to +0.10 of the text size in 11 steps | ✅ −2 to +2 px |
 | Paragraph indent | ✅ None, 0.5 to 2 em, or the book's own | ✅ 0 to 5 spaces, or the book's own |
 | Margins | ✅ top and bottom set apart from left and right | ⚠️ one margin for all sides |
 | Progressive JPEG | ✅ full resolution | ⚠️ 1/8 resolution |

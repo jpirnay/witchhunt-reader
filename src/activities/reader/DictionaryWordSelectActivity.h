@@ -95,6 +95,7 @@ class DictionaryWordSelectActivity final : public Activity {
     // the word set upright as one block. On a horizontal line, whether the piece is a shaped word drawn as its glyph
     // run; 0 for any other.
     uint8_t flags;
+    int8_t letterSpacing;  // the line's (TextBlock::WordBox::letterSpacing)
   };
 
   // Screen box of one PIECE of a selectable word, in the frame the page draws in: the turned one on a vertical page,

@@ -1819,6 +1819,7 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = getEffectiveExtraParagraphSpacing();
   p.paragraphIndent = SETTINGS.paragraphIndent;
+  p.textSpacing = TextSpacing::ofSteps(SETTINGS.wordSpacing, SETTINGS.characterSpacing);
   p.paragraphAlignment = getEffectiveParagraphAlignment();
   p.viewportWidth = layout.viewportWidth;
   p.viewportHeight = layout.viewportHeight;
@@ -9957,6 +9958,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = settings.value(Field::ExtraParagraphSpacing) != 0;
   p.paragraphIndent = SETTINGS.paragraphIndent;
+  p.textSpacing = TextSpacing::ofSteps(SETTINGS.wordSpacing, SETTINGS.characterSpacing);
   p.paragraphAlignment = effectiveParagraphAlignment;
   p.viewportWidth = viewportWidth;
   p.viewportHeight = viewportHeight;

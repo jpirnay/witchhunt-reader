@@ -535,7 +535,7 @@ TEST(CutChapterRebuild, AFileLeftAsideGoesBack) {
   const std::string bytes = bytesOf(file);
   // Its header says "no pages" until it is finished: the count is written last.
   std::string begun = bytes;
-  constexpr size_t kPageCountAt = 46;
+  constexpr size_t kPageCountAt = 50;
   ASSERT_EQ(static_cast<uint8_t>(begun[kPageCountAt]) | static_cast<uint8_t>(begun[kPageCountAt + 1]) << 8, whole);
   begun[kPageCountAt] = begun[kPageCountAt + 1] = 0;
   for (const std::string& unfinished :

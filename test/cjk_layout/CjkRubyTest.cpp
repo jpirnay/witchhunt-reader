@@ -122,8 +122,8 @@ TEST(RubyTextBlock, ALineWithoutAnnotationsIsTheBytesItWasBefore) {
   EXPECT_EQ(a, serialized(emptyVector));
   EXPECT_EQ(a, serialized(vectorForm));
   EXPECT_EQ(a[2], 0x00);
-  // Header 5 bytes (no annotationBytes), textOff 4, xpos 4, styles 2, text 8, render style 9.
-  EXPECT_EQ(a.size(), 5u + 4 + 4 + 2 + 8 + 9);
+  // Header 5 bytes (no annotationBytes), textOff 4, xpos 4, styles 2, text 8, render style 10.
+  EXPECT_EQ(a.size(), 5u + 4 + 4 + 2 + 8 + 10);
 }
 
 TEST(RubyTextBlock, CorruptAnnotationsAreRefused) {
@@ -650,6 +650,20 @@ TEST(RubyEdges, AJustifiedLineEndingInAGroupEndsFlushWithItsRuby) {
   // The whole ruby ends there, not only its base: 煙 sits 3 px in from the margin.
   EXPECT_EQ(lines[0].ruby[0].w, 15);
   EXPECT_EQ(lines[0].xpos, (X{0, 11, 22, 34}));
+}
+
+// A base in two pieces has a space between them where its letters are spaced: the box is as wide as the base is drawn,
+// so its ruby stays over the middle of it.
+TEST(RubyEdges, ASpacedBaseKeepsItsRubyOverIt) {
+  // 0.1 em is 1.6 px: 3 px in "Tok", 2 in "yo" and 2 between them.
+  ParsedText text(false, false, aligned(CssTextAlign::Left), /*bionicReadingEnabled=*/true);
+  text.setTextSpacing({100, 10});
+  text.addWord("Tokyo", EpdFontFamily::REGULAR);
+  ASSERT_TRUE(text.addRubyGroup(0, 1, "とうきょう"));
+  const auto lines = layout(text, 400);
+  ASSERT_EQ(lines.size(), 1u);
+  EXPECT_EQ(lines[0].xpos, (X{0, 35}));
+  EXPECT_EQ(boxesOf(lines[0]), (Boxes{{0, 57}}));
 }
 
 TEST(RubyEdges, APageBottomRetryKeepsTheRubyInside) {

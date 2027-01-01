@@ -16,6 +16,7 @@
 #include "FontSizeLadder.h"
 #include "ParagraphIndent.h"
 #include "SpinePageIndex.h"
+#include "TextSpacing.h"
 
 class Page;
 class GfxRenderer;
@@ -349,6 +350,7 @@ class Section {
     uint8_t paragraphAlignment = 0;
     // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h).
     uint8_t paragraphIndent = static_cast<uint8_t>(ParagraphIndent::FromBook);
+    TextSpacing textSpacing;  // the reader's Word Spacing and Character Spacing
     uint16_t viewportWidth = 0;
     uint16_t viewportHeight = 0;
     bool hyphenationEnabled = false;

@@ -4,6 +4,7 @@
 // says it does. Its own file, so a host test can walk it over a real font.
 
 #include <EpdFontFamily.h>
+#include <LetterSpacing.h>
 #include <MarkOverlay.h>
 #include <SmallCaps.h>
 #include <TextScale.h>
@@ -33,13 +34,15 @@ struct Letter {
 
 /// Walks `text` from `penFP` (12.4) and returns where the pen stands after it: the scaled kern and the scaled advance
 /// of each letter are added in 12.4, unsnapped. `onLetter(const Letter&)` is called for each letter, `onMark(cp)` for
-/// each mark that is drawn over the letter before it and moves no pen.
+/// each mark that is drawn over the letter before it and moves no pen. `spacingFP` goes between the letters where they
+/// take it (LetterSpacing.h), 12.4 in the font's own size: it grows with the text, as a kern does.
 template <typename OnLetter, typename OnMark>
 int32_t walk(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style style, const TextScale scale,
-             int32_t penFP, OnLetter&& onLetter, OnMark&& onMark) {
+             int32_t penFP, OnLetter&& onLetter, OnMark&& onMark, const int32_t spacingFP = 0) {
   const bool smallCapsStyle = (style & EpdFontFamily::SMALL_CAPS) != 0;
   uint32_t cp;
   uint32_t prevCp = 0;
+  letter_spacing::Walk spacing(spacingFP);
   while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text)))) {
     if (overlaysItsBase(cp)) {
       onMark(cp);
@@ -47,11 +50,12 @@ int32_t walk(const EpdFontFamily& font, const char* text, const EpdFontFamily::S
     }
     // Without it the word was drawn letter by letter and laid out with its ligatures: "office" at 24 pt ran into the
     // space after it.
-    cp = font.applyLigatures(cp, text, style);
+    if (spacing.joins(cp)) cp = font.applyLigatures(cp, text, style);
+    const int32_t spaceFP = spacing.before(cp);
     // Small-caps composes with the text's scale: folded glyphs are drawn at scale * SCALE.
     const bool folded = smallCapsStyle && smallCaps::fold(cp);
     const TextScale letterScale = folded ? scale * smallCaps::SCALE : scale;
-    if (prevCp != 0) penFP += letterScale.applySymmetric(font.getKerning(prevCp, cp, style));
+    if (prevCp != 0) penFP += letterScale.applySymmetric(font.getKerning(prevCp, cp, style) + spaceFP);
     const EpdGlyphRef glyph = font.getGlyph(cp, style);
     onLetter(Letter{cp, glyph, letterScale, folded, penFP});
     if (!glyph) {
@@ -65,9 +69,9 @@ int32_t walk(const EpdFontFamily& font, const char* text, const EpdFontFamily::S
 }
 
 /// How far the pen goes over `text`, in whole pixels: the snap a glyph's place takes when it is drawn.
-inline int advance(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style style,
-                   const TextScale scale) {
-  return (walk(font, text, style, scale, 0, [](const Letter&) {}, [](uint32_t) {}) + 8) >> 4;
+inline int advance(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style style, const TextScale scale,
+                   const int32_t spacingFP = 0) {
+  return (walk(font, text, style, scale, 0, [](const Letter&) {}, [](uint32_t) {}, spacingFP) + 8) >> 4;
 }
 
 }  // namespace scaled_pen

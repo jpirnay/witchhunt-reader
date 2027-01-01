@@ -84,6 +84,8 @@ const SETTINGS_HELP = {
     "lineSpacing": "Distance between lines of text, in percent of Normal (100%); lower fits more on a page. Book's Style follows the book's own line height.",
     "extraParagraphSpacing": "On adds space between paragraphs; off indents each paragraph's first line instead, unless the book sets its own indent or Paragraph Indent sets one.",
     "paragraphIndent": "First-line indent of body paragraphs. Book's Style keeps the book's; None and 0.5 to 2 em replace it, also with Extra Paragraph Spacing on. Headings, lists, centred text and hanging indents keep the book's.",
+    "wordSpacing": "Gaps between words, in percent of the font's own space (100%). Justified text still stretches them to fill the line.",
+    "characterSpacing": "Space added between letters, or taken away, in parts of the text size. Scripts whose letters join, Chinese and Japanese stay as they are.",
     "syntheticTocFallback": "Builds a table of contents from the headings when a book's own is missing or broken.",
     "bionicReading": "Bolds the first half of each word to guide the eye.",
     "guideDots": "Draws a small dot in each space between words to guide the eye along the line.",

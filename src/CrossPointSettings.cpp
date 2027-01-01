@@ -3,6 +3,7 @@
 #include <BoardConfig.h>
 #include <Epub/LineSpacing.h>
 #include <Epub/ParagraphIndent.h>
+#include <Epub/TextSpacing.h>
 #include <HalCapabilities.h>
 #include <HalStorage.h>
 #include <JsonFile.h>
@@ -343,6 +344,9 @@ static_assert(CrossPointSettings::PARAGRAPH_INDENT_NONE == static_cast<uint8_t>(
                   CrossPointSettings::PARAGRAPH_INDENT_TWO_EM == static_cast<uint8_t>(ParagraphIndent::TwoEm) &&
                   CrossPointSettings::PARAGRAPH_INDENT_FROM_BOOK == static_cast<uint8_t>(ParagraphIndent::FromBook),
               "the stored paragraph indents are ParagraphIndent's");
+static_assert(CrossPointSettings::WORD_SPACING_DEFAULT == kDefaultWordSpacingStep &&
+                  CrossPointSettings::CHARACTER_SPACING_DEFAULT == kDefaultLetterSpacingStep,
+              "the stored spacings are TextSpacing's steps");
 
 TextScale CrossPointSettings::getReaderLineCompression() const {
   // Without a book (the dictionary's pages): no CJK pitch, and Book's style reads as Normal.

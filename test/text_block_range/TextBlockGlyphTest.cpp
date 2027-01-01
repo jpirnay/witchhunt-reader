@@ -23,7 +23,7 @@ namespace {
 
 constexpr int kFontId = 1;
 // What TextBlock::serialize writes after the arena: the alignment byte, the size multiplier, the heading font.
-constexpr size_t kStyleTrailerBytes = sizeof(CssTextAlign) + sizeof(float) + sizeof(int32_t);
+constexpr size_t kStyleTrailerBytes = sizeof(CssTextAlign) + sizeof(float) + sizeof(int32_t) + sizeof(int8_t);
 
 constexpr std::string_view kHindi = "हिन्दी";
 constexpr std::string_view kKi = "कि";
