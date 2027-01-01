@@ -280,8 +280,8 @@ right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`sha
   flags) over the distinct words of the Hindi and Arabic bench chapters: the table reads, the digest tests,
   `mayApply`/`mayStart`, the lookup loop and `settings()`, the skipping iterator, coverage and class lookups, the
   chained-context and GSUB dispatch, and the hot normalization and cmap functions. They execute 91% of the engine's
-  instructions; the whole hot path (15 KB) reaches 92-95%. The S3 links the same functions into IRAM; other targets
-  and the host leave `OT_HOT` empty.
+  instructions; the whole hot path (15 KB) reaches 92-95%. The S3 boards link the same functions into IRAM,
+  all but the T5S3 (`CP_SHAPER_IN_IRAM=0` in `[lilygo_board]`); other targets and the host leave `OT_HOT` empty.
   - X3, parse ms (median of three cold builds; 2026-11-09): master en 1,147, he 2,217, ar 6,339, hi 5,383; the
     engine's CPU work alone (no IRAM) ar 6,071, hi 4,950; with `OT_HOT` ar 4,789 (-24%), hi 4,177 (-22%); Latin and
     Hebrew unchanged.
@@ -291,7 +291,15 @@ right to left, and marks Indic, Arabic, and Myanmar books as shaped-script (`sha
   - The ESP32-S3 boards (X4 Pro, X4 Classic, T5S3, Murphy, Picco, EEGO A4, Sticky) fetch code through a 32 KB instruction cache of their own (8 ways, 32 B lines;
     the prebuilt core's 16 KB until `CP_S3_ICACHE_32KB`, `docs/contributing/board-support.md`, "Instruction cache"),
     beside a 32 KB data cache for the font reads and PSRAM. Its IRAM comes out of internal RAM that allocations over 4 KB
-    leave alone (they go to PSRAM). What `OT_HOT` gains on an S3 is not measured, with either cache.
+    leave alone (they go to PSRAM).
+  - T5S3 with the 32 KB cache, `parse=` ms (median of 12-13 cold builds; 2026-12-31), `OT_HOT` on, then off: a Hindi
+    chapter of 17 pages 1,896 and 2,048 (+8%), an Arabic one of 20 pages 2,154 and 2,362 (+10%), an English one of 22
+    pages 929 and 875, which is no difference: its times fall into two groups, near 870 and 950, either way. Half the
+    builds ran from images with padding between the functions, so that the code sat on other cache lines. With the 16 KB
+    cache it gained more (one image each): hi 2,722 and 3,071, ar 3,187 and 3,824.
+  - Off, it returns 7.2 KB of internal RAM. The T5S3 has the least to spare, so it runs the engine from flash
+    (`docs/contributing/board-support.md`, "Instruction cache"). The Murphy and the X4 Pro never went below 88 KB free in
+    the same tests and keep it on. So do the Picco, the X4 Classic, the EEGO A4 and the Sticky, which are not measured.
 - **Anchors in integer maths** (deviation 22, `Scale::emExactX`). HarfBuzz scales a GPOS anchor in float
   (`em_fscale_x`); the C3 has no FPU. Here an anchor stays exact, in output units times the face's units per em, and
   only the difference `hbRound` takes is rounded, half up. It differs from HarfBuzz's float only where that lands an
