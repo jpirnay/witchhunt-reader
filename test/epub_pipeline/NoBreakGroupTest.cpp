@@ -21,6 +21,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -32,7 +33,7 @@ struct NoBreakGroup : testing::TestWithParam<bool> {  // the parameter: hyphenat
 
   void SetUp() override {
     // The test's name ends in "/On" or "/Off": a folder of its own for each.
-    work = fs::temp_directory_path() / "epub_nobreak" / testing::UnitTest::GetInstance()->current_test_info()->name();
+    work = hostTempDir() / "epub_nobreak" / testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::remove_all(work);
     fs::create_directories(work);
   }

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Epub/converters/PixelCache.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -27,8 +28,7 @@ struct PixelCacheFixture : testing::Test {
   fs::path work;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("pxc_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work = hostTempDir() / (std::string("pxc_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

@@ -286,8 +286,9 @@ bin/clang-format-fix -g               # needs clang-format 21+; formats modified
 - **Tests are host GoogleTest under CMake, never `pio test`.** Build all targets, not only the one you
   changed: a shared header that starts using a new `.cpp` breaks other targets' links. Read
   "100% tests passed" before committing; a pipe into `grep` hides the exit status. Run ctest with the
-  default `TMPDIR`, because a long temp path fails the SD-font suites. New tests use a per-process temp
-  dir. Re-run a failure with `-j1` before you believe it, because a few suites share fixed `/tmp` paths.
+  default `TMPDIR`, because a long temp path fails the SD-font suites. A test writes its files under
+  `hostTempDir()` (`test/shims/HostTempDir.h`), never under a fixed name in `/tmp`: the folder belongs to the
+  process and goes when it ends, so several checkouts can run the suite at the same time.
 - **Time in host tests is frozen.** `millis()` advances only inside a `host_clock::Ticking` scope. A test
   of sliced or time-budgeted code that does not open one compares the blocking path with itself; assert
   the step count is > 1.

@@ -27,6 +27,7 @@
 #include "Epub.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -38,7 +39,7 @@ constexpr int kUnwrappedSpine = 1;  // <body><p> — the control
 const std::string kFixture = std::string(CORPUS_DIR) + "/test_wrapped_paragraphs.epub";
 
 std::string freshCacheDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "paragraph_anchor_test" / tag;
+  const auto dir = hostTempDir() / "paragraph_anchor_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

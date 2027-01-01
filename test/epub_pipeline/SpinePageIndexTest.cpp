@@ -13,13 +13,14 @@
 #include "Epub/Section.h"
 #include "Epub/SpinePageIndex.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 std::string freshDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "spine_page_index_test" / tag;
+  const auto dir = hostTempDir() / "spine_page_index_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

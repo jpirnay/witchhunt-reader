@@ -3,7 +3,6 @@
 // book shows with its pages marked in the text, and "Go to printed page" must lead to the page that shows the number.
 #include <Arduino.h>  // host_clock
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -19,6 +18,7 @@
 #include "GfxRenderer.h"
 #include "HalStorage.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -91,8 +91,7 @@ class PrintedPagesTest : public testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    work = fs::temp_directory_path() / ("printed_pages_" + std::to_string(static_cast<long>(getpid()))) /
-           testing::UnitTest::GetInstance()->current_test_info()->name();
+    work = hostTempDir() / "printed_pages" / testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::remove_all(work);
     fs::create_directories(work);
   }

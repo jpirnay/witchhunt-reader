@@ -19,6 +19,7 @@
 #include "GfxRenderer.h"
 #include "HalStorage.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -31,7 +32,7 @@ struct CssReadFailureTest : testing::Test {
   uint32_t cssOffset = 0;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("css_read_failure_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

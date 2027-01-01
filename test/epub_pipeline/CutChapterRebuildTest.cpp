@@ -7,7 +7,6 @@
 #include <HalStorage.h>
 #include <esp_heap_caps.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -30,6 +29,7 @@
 #include "src/StarAnchoring.h"
 #include "src/activities/reader/ChapterRebuilds.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -70,7 +70,7 @@ struct Book {
   GfxRenderer renderer;
 
   explicit Book(const std::string& tag, const std::string& chapter = body())
-      : work(fs::temp_directory_path() / ("cut_chapter_rebuild_" + std::to_string(static_cast<long>(getpid()))) / tag) {
+      : work(hostTempDir() / "cut_chapter_rebuild" / tag) {
     fs::remove_all(work);
     fs::create_directories(work);
     epub = syntheticBook(work, 0, chapter);

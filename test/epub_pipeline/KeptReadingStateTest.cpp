@@ -23,6 +23,7 @@
 #include "GfxRenderer.h"
 #include "src/BookmarkStore.h"
 #include "src/activities/reader/EpubProgressRecord.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -98,7 +99,7 @@ TEST(KeptReadingState, IndexingAgainForAnotherFormatKeepsWhatTheReaderMade) {
 }
 
 TEST(KeptReadingState, AReopenAfterAKeptClearLandsOnTheSavedPageAndBookmark) {
-  const auto cacheRoot = fs::temp_directory_path() / "kept_reading_state_test";
+  const auto cacheRoot = hostTempDir() / "kept_reading_state_test";
   fs::remove_all(cacheRoot);
   fs::create_directories(cacheRoot);
 

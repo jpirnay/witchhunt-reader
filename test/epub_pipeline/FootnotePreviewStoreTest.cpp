@@ -26,6 +26,7 @@
 #include "StoredZipWriter.h"
 #include "src/activities/reader/ChapterRebuilds.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -36,7 +37,7 @@ constexpr int kChapterSpine = 0;
 constexpr int kNotesSpine = 1;
 
 std::string freshDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "footnote_store_test" / tag;
+  const auto dir = hostTempDir() / "footnote_store_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

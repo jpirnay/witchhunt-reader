@@ -18,6 +18,8 @@
 #include <fstream>
 #include <string>
 
+#include "test/shims/HostTempDir.h"
+
 namespace fs = std::filesystem;
 
 // ---- What the model reaches beyond this test ----------------------------------------------------
@@ -47,7 +49,7 @@ class LibraryFreshnessTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    card_ = fs::temp_directory_path() / ("library_freshness_" + std::string(info->name()));
+    card_ = hostTempDir() / ("library_freshness_" + std::string(info->name()));
     before_ = fs::current_path();
     fs::remove_all(card_);
     fs::create_directories(card_);

@@ -7,7 +7,6 @@
 // stay inside its workspace and emit only rows of the picture. Built with AddressSanitizer and UBSan where
 // the toolchain has them (CMakeLists.txt).
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <climits>
@@ -20,6 +19,7 @@
 
 #include "HalStorage.h"         // FsFile (stdio-backed shim)
 #include "ProgressiveJpeg.cpp"  // the session's layout is private to this file
+#include "test/shims/HostTempDir.h"
 
 #ifndef FIXTURE_DIR
 #define FIXTURE_DIR "."
@@ -32,7 +32,7 @@ namespace PJ = ProgressiveJpeg;
 std::string fixture(const std::string& name) { return std::string(FIXTURE_DIR) + "/" + name; }
 
 std::string tempPath(const std::string& name) {
-  const auto dir = std::filesystem::temp_directory_path() / ("pjpeg_ckpt_" + std::to_string(getpid()));
+  const auto dir = hostTempDir() / "pjpeg_ckpt";
   std::filesystem::create_directories(dir);
   return (dir / name).string();
 }

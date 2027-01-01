@@ -18,6 +18,7 @@
 
 #include "Epub.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -34,7 +35,7 @@ class LostTocRetry : public testing::Test {
   std::string cacheDir;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("lost_toc_retry_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

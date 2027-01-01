@@ -3,7 +3,6 @@
 #include <BufferedFileIO.h>
 #include <Serialization.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <array>
 #include <filesystem>
@@ -13,6 +12,7 @@
 
 #include "Epub/Page.h"
 #include "Epub/blocks/ImageBlock.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 
@@ -80,8 +80,7 @@ std::vector<std::string> contents(const Page& page) {
 }
 
 std::string tempPath(const std::string& name) {
-  const auto dir =
-      std::filesystem::temp_directory_path() / ("page_window_read_" + std::to_string(static_cast<long>(::getpid())));
+  const auto dir = hostTempDir() / "page_window_read";
   std::filesystem::create_directories(dir);
   return (dir / name).string();
 }

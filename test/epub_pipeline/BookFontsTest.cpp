@@ -21,6 +21,7 @@
 #include "SaxParser/SaxParser.h"
 #include "StoredZipWriter.h"
 #include "ZipFile.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -56,8 +57,7 @@ struct BookFontsTest : testing::Test {
   bool deflated = false;  // the chapters as DEFLATE entries, read through an inflate ring, as real books have them
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("book_fonts_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work = hostTempDir() / (std::string("book_fonts_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "../../lib/Epub/Epub/MetadataSidecar.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -21,7 +22,7 @@ class MetadataSidecarReadTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    dir_ = fs::temp_directory_path() / ("sidecar_read_" + std::string(info->name()));
+    dir_ = hostTempDir() / ("sidecar_read_" + std::string(info->name()));
     fs::remove_all(dir_);
     fs::create_directories(dir_);
     book_ = (dir_ / "Some Book.txt").generic_string();

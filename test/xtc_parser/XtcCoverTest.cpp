@@ -12,6 +12,7 @@
 #include "HalStorage.h"
 #include "Xtc.h"
 #include "XtcTestBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -23,9 +24,9 @@ constexpr uint16_t kPageHeight = 240;
 class XtcCoverTest : public ::testing::TestWithParam<uint32_t> {
  protected:
   void SetUp() override {
-    work = fs::temp_directory_path() / ("xtc_cover_" + std::to_string(GetParam()) + "_" +
-                                        std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
-                                        ::testing::UnitTest::GetInstance()->current_test_info()->name()[0]);
+    work = hostTempDir() / ("xtc_cover_" + std::to_string(GetParam()) + "_" +
+                            std::to_string(::testing::UnitTest::GetInstance()->random_seed()) +
+                            ::testing::UnitTest::GetInstance()->current_test_info()->name()[0]);
     fs::remove_all(work);
     fs::create_directories(work / "cache");
     const std::string name = (work.filename() / "book.xtc").string();
