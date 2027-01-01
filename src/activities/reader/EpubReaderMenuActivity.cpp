@@ -673,9 +673,9 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
         {StrId::STR_LINE_SPACING, Field::LineSpacing},       {StrId::STR_VERTICAL_TEXT, Field::VerticalText},
         {StrId::STR_PUBLISHER_FONTS, Field::PublisherFonts}, {StrId::STR_FONT_WEIGHT, Field::FontWeight},
         {StrId::STR_WORD_SPACING, Field::WordSpacing},       {StrId::STR_CHARACTER_SPACING, Field::CharacterSpacing}};
-    for (const auto& [row, field] : kByStoredNumber) {
-      if (item.nameId != row || pending.own.get(field) >= 0) continue;
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(field) + 1));
+    for (const auto& entry : kByStoredNumber) {
+      if (item.nameId != entry.row || pending.own.get(entry.field) >= 0) continue;
+      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(entry.field) + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
     if (item.nameId == StrId::STR_FONT_FAMILY && !pending.hasOwnFont()) {

@@ -122,7 +122,7 @@ The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **D
 - **Word Spacing**: The gaps between words: "60%", "70%", "80%", "90%", "100%" (default), "125%", "150%", "175%", "200%" of the font's own space. Justified text still stretches its gaps to fill the line, from there on. Chinese and Japanese text has no such gaps.
 - **Character Spacing**: Space added between the letters of a word, or taken away: "-0.10 em" to "+0.10 em" in steps of 0.02, "0" by default. An em is the size of the text, so the spacing grows with it. The gaps between words grow or shrink along with it. Arabic, Hindi and other scripts whose letters join stay as their font draws them, and so do Chinese and Japanese characters and vertical text. Spaced letters make no ligatures ("fi").
 
-A change of either spacing lays your books out again. The reader menu's settings and the quick overrides set them for one book. Text that keeps its own spacing, such as program code, is left alone.
+A change of either spacing lays your books out again. The reader menu's settings, the quick overrides and the reader bars' [Text tab](reading.md#text-and-layout-tabs) set them for one book. Text that keeps its own spacing, such as program code, is left alone.
 
 ### Images & Embedded Style
 
