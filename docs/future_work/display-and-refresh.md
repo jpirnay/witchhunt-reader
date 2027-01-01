@@ -587,6 +587,26 @@ not go through the 16-level canvas: `HalDisplay::kMayLendGray8Canvas` is set onl
   with the setting on.
 - If the black-to-white row from gray is the cause, try a gentler drive for flagged gray pixels that end white.
 
+## Picture grays in Dark Mode on the other boards
+
+**Open, looked into 2027-01-01.** On the Picco a book's pictures keep their grays in Dark Mode
+([grayscale-aa-rendering.md](../grayscale-aa-rendering.md#dark-mode-a-pass-of-the-pictures-alone)). The app side asks the
+panel, so another board needs its driver to answer `grayscaleWhileInverted()`, after a look at the panel: the black page
+around the picture must not get brighter while the pass runs. With that answer switched on in a copy of the SDK, the
+simulator showed the same picture in both polarities on every panel. By board:
+
+- **X4, X4 Pro and X4 Classic with an SSD1677, and the X3:** the FAST after the page leaves most of the picture's gray
+  (24,534 of 28,791 px on the X4, 27,713 of 32,266 on the X3; 4,257 and 4,553 in normal polarity), a HALF none. So the
+  grays may come only with **Refresh After Image Pages** on.
+- **X4 Pro and X4 Classic with a UC8179:** the driver first. After a picture's gray pass it takes wrong pixels for the
+  page on the glass, in normal polarity too (`tools/display-sim/README.md`, "Findings beyond the refactor").
+- **X4, X4 Pro and X4 Classic with a UC8279, the X4 with a UC8179, the Murphy M3:** the answer alone.
+- **EEGO A4:** the answer alone, but its gray pass drives every pixel again, the black page too. Look closely.
+- **LilyGo T5S3:** pictures go out on the 16-level canvas there, which the SDK does not lend while inverted. The kind of
+  gray cache is chosen when the book opens, and would have to be chosen again when the polarity changes.
+- **The Picco's DEPG panel and the Sticky:** left out on purpose. The SDK names a visible brightness pulse on dark pages for
+  the first. It may come from the edges of text, which this pass leaves out. Not looked at.
+
 ## For the next SDK resync
 
 Two open Free-Ink PRs would break this firmware silently if they land as they are. Both were still open at the
