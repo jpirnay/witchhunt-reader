@@ -108,13 +108,34 @@ bool SecureHttpClient::isHttps(const std::string& url) {
 
 std::string SecureHttpClient::resolveRedirect(const Url& base, const std::string& location) {
   if (location.find("://") != std::string::npos) return location;  // absolute
-  if (!location.empty() && location[0] == '/') {                   // absolute path
-    return base.scheme + "://" + base.host + ":" + std::to_string(base.port) + location;
+  if (location.size() >= 2 && location[0] == '/' && location[1] == '/') {
+    return base.scheme + ":" + location;  // protocol-relative
+  }
+  const std::string origin = base.scheme + "://" + base.host + ":" + std::to_string(base.port);
+  if (!location.empty() && location[0] == '/') {  // absolute path
+    return origin + location;
+  }
+  // Strip any query/fragment from base.path before resolving relative or query-only locations
+  // (RFC 3986 5.2.2): a '/' inside base's query string is not a path separator.
+  const size_t queryOrFrag = base.path.find_first_of("?#");
+  const std::string_view basePath(base.path.data(), queryOrFrag == std::string::npos ? base.path.size() : queryOrFrag);
+  if (!location.empty() && location[0] == '?') {
+    std::string resolved;
+    resolved.reserve(origin.size() + basePath.size() + location.size());
+    resolved += origin;
+    resolved.append(basePath.data(), basePath.size());
+    resolved += location;
+    return resolved;
   }
   // relative path: strip base path back to last '/'
-  const size_t slash = base.path.rfind('/');
-  const std::string dir = slash == std::string::npos ? "/" : base.path.substr(0, slash + 1);
-  return base.scheme + "://" + base.host + ":" + std::to_string(base.port) + dir + location;
+  const size_t slash = basePath.rfind('/');
+  const std::string_view dir = slash == std::string_view::npos ? std::string_view("/") : basePath.substr(0, slash + 1);
+  std::string resolved;
+  resolved.reserve(origin.size() + dir.size() + location.size());
+  resolved += origin;
+  resolved.append(dir.data(), dir.size());
+  resolved += location;
+  return resolved;
 }
 
 // A server that redirects a request elsewhere, compromised or merely misconfigured, must not hand
