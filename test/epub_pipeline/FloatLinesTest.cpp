@@ -5,6 +5,7 @@
 //   2. Lines beside the float still begin right of it, and the ones below it have the whole width.
 //   3. So it is where the float reaches to the foot of the page, at any height of the page.
 //   4. A build that is lent an arena, which asks for the room of a line before it is made, gives the same pages.
+//   5. A page's last line, broken again so that the page does not end inside a word, is broken for its own row too.
 #include <algorithm>
 #include <sstream>
 
@@ -82,6 +83,37 @@ TEST_F(FloatLines, AreTheSameInABuildThatIsLentAnArena) {
     }
     EXPECT_EQ(dumps[0], dumps[1]) << height;
   }
+}
+
+// Below the float the line broken again had the width of the row beside it, and above one that of the row below.
+TEST_F(FloatLines, FillTheirRowWhereThePageWouldEndInsideAWord) {
+  profile.viewportWidth = 293;
+  profile.hyphenationEnabled = true;
+  std::string words;
+  for (int i = 0; i < 9; ++i) words += "Considerable understanding between neighbouring communities. ";
+  const std::string body =
+      "<div style=\"float:left;width:120px\"><img src=\"a.png\" alt=\"A\" width=\"120\" height=\"100\"/></div>"
+      "<p style=\"text-indent:0;text-align:left\">" +
+      words + "</p>";
+  const GfxRenderer renderer;
+  int below = 0;
+  for (int height = 130; height < 330; height += 4) {
+    profile.viewportHeight = static_cast<uint16_t>(height);
+    shown(body);
+    ASSERT_EQ(1u, pictures.size()) << height;
+    expectClear("page height " + std::to_string(height));
+    for (size_t i = 0; i + 1 < lines.size(); ++i) {
+      const Placed& line = lines[i];
+      if (line.page == lines[i + 1].page) continue;
+      EXPECT_FALSE(line.name.ends_with("-")) << height << ": \"" << line.name << "\"";
+      if (line.page != pictures[0].page || line.y < pictures[0].y + pictures[0].height) continue;
+      ++below;
+      const std::string next = lines[i + 1].name.substr(0, lines[i + 1].name.find(' '));
+      EXPECT_GT(line.width + renderer.getSpaceWidth(0) + renderer.getTextWidth(0, next.c_str()), profile.viewportWidth)
+          << height << ": \"" << next << "\" had room after \"" << line.name << "\"";
+    }
+  }
+  EXPECT_GT(below, 10) << "pages that end below the picture";
 }
 
 }  // namespace

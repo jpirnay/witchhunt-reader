@@ -670,8 +670,9 @@ class ParsedText {
   // Used only for the page-boundary retry line.
   size_t computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, int fontId, int pageWidth,
                                         const std::vector<uint16_t>& wordWidths,
-                                        const std::vector<TokenBoundary::Boundary>& boundaries, size_t lineStartIndex,
-                                        int firstLineIndent, int16_t blockStartY = 0, int lineHeight = 0) const;
+                                        const std::vector<TokenBoundary::Boundary>& boundaries, size_t lineIndex,
+                                        size_t lineStartIndex, int firstLineIndent, int16_t blockStartY = 0,
+                                        int lineHeight = 0) const;
   // Room for one more entry in each list hyphenateWordAtIndex inserts a split word's remainder into, and in the
   // breakers' gaps; false, with the lists' contents unchanged, when the heap has no block for one of them.
   bool reserveSplitRemainder(std::vector<uint16_t>& wordWidths);

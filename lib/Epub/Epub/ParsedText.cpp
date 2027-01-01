@@ -2040,7 +2040,7 @@ bool ParsedText::runLayoutPass(
       // Keep previous lines fixed; recompute only this specific line without hyphenation.
       // Suppression is intentionally line-local.
       const size_t retryBreak = computeSingleLineBreakNoHyphen(renderer, fontId, pageWidth, wordWidths, wordBoundaries,
-                                                               lineStart, firstLineIndent, blockStartY, lineHeight);
+                                                               i, lineStart, firstLineIndent, blockStartY, lineHeight);
 
       lineBreakIndices.resize(i + 1);
       lineEndsWithHyphenatedWord.resize(i + 1);
@@ -2895,16 +2895,16 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
 size_t ParsedText::computeSingleLineBreakNoHyphen(const GfxRenderer& renderer, const int fontId, const int pageWidth,
                                                   const std::vector<uint16_t>& wordWidths,
                                                   const std::vector<TokenBoundary::Boundary>& boundaries,
-                                                  const size_t lineStartIndex, const int firstLineIndent,
-                                                  const int16_t blockStartY, const int lineHeight) const {
+                                                  const size_t lineIndex, const size_t lineStartIndex,
+                                                  const int firstLineIndent, const int16_t blockStartY,
+                                                  const int lineHeight) const {
   // One-line non-hyphenating breaker used by the page-boundary retry path.
   if (lineStartIndex >= wordWidths.size()) {
     return lineStartIndex;
   }
 
-  // lineStartIndex == 0 means this is the first line of the block.
-  const int rowWidth = widthForLine(lineStartIndex == 0 ? 0 : 1, lineHeight, blockStartY, pageWidth);
-  const int effectivePageWidth = rowWidth - rowIndent(lineStartIndex, lineStartIndex == 0, firstLineIndent, rowWidth);
+  const int rowWidth = widthForLine(static_cast<int>(lineIndex), lineHeight, blockStartY, pageWidth);
+  const int effectivePageWidth = rowWidth - rowIndent(lineStartIndex, lineIndex == 0, firstLineIndent, rowWidth);
 
   size_t currentIndex = lineStartIndex;
   int lineWidth = 0;
