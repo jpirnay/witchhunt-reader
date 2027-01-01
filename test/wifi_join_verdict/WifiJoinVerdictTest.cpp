@@ -14,7 +14,9 @@ namespace {
 constexpr Target kTargets[] = {Target::Last, Target::Fallback, Target::Picked};
 
 // A join under way: the status stays WL_DISCONNECTED while the radio sweeps and signs in.
-Progress joining(const unsigned long elapsedMs) { return {.status = 6, .missing = false, .elapsedMs = elapsedMs}; }
+Progress joining(const unsigned long elapsedMs) {
+  return {.status = 6, .missing = false, .associated = false, .elapsedMs = elapsedMs};
+}
 
 }  // namespace
 
@@ -43,4 +45,22 @@ TEST(WifiJoinVerdict, TheLastNetworkAndAPickedOneGetFifteenSeconds) {
     EXPECT_EQ(judge(target, joining(15000)), Verdict::Wait);
     EXPECT_EQ(judge(target, joining(15001)), Verdict::TimedOut);
   }
+}
+
+// Two sweeps of 1.94 s that missed it, then the 2.57 s a join without a miss took.
+TEST(WifiJoinVerdict, AFallbackNetworkMayMissTwoSweeps) {
+  EXPECT_EQ(judge(Target::Fallback, joining(2 * 1940 + 2570)), Verdict::Wait);
+}
+
+TEST(WifiJoinVerdict, AFallbackNetworkThatDoesNotLetTheReaderInIsLeftAfterSevenSeconds) {
+  EXPECT_EQ(judge(Target::Fallback, joining(7000)), Verdict::Wait);
+  EXPECT_EQ(judge(Target::Fallback, joining(7001)), Verdict::TimedOut);
+}
+
+TEST(WifiJoinVerdict, AFallbackNetworkThatLetTheReaderInGetsTimeForTheAddress) {
+  Progress now = joining(15000);
+  now.associated = true;
+  EXPECT_EQ(judge(Target::Fallback, now), Verdict::Wait);
+  now.elapsedMs = 15001;
+  EXPECT_EQ(judge(Target::Fallback, now), Verdict::TimedOut);
 }

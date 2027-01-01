@@ -19,18 +19,22 @@ enum class Target : uint8_t {
 enum class Verdict : uint8_t { Wait, Failed, NotFound, TimedOut };
 
 inline constexpr unsigned long JOIN_MS = 15000;
-inline constexpr unsigned long FALLBACK_JOIN_MS = 5000;
+// For a fallback network to let the reader in. That took 2.6 s where the first sweep heard it
+// (WifiSelectionActivity::issueWifiBegin()), and each missed sweep adds 1.94 s (WifiJoinTally.h): two of them still
+// fit. After that only the address is missing, and the join gets the full JOIN_MS.
+inline constexpr unsigned long FALLBACK_JOIN_MS = 7000;
 
 struct Progress {
   int status;               // WiFi.status(), not WL_CONNECTED
   bool missing;             // WifiJoinWatch::networkMissing()
+  bool associated;          // the access point has let the reader in
   unsigned long elapsedMs;  // since the join began
 };
 
 constexpr Verdict judge(const Target target, const Progress& now) {
   if (now.status == STATUS_CONNECT_FAILED) return Verdict::Failed;
   if (now.status == STATUS_NO_SSID_AVAIL || now.missing) return Verdict::NotFound;
-  const unsigned long limitMs = target == Target::Fallback ? FALLBACK_JOIN_MS : JOIN_MS;
+  const unsigned long limitMs = target == Target::Fallback && !now.associated ? FALLBACK_JOIN_MS : JOIN_MS;
   return now.elapsedMs > limitMs ? Verdict::TimedOut : Verdict::Wait;
 }
 

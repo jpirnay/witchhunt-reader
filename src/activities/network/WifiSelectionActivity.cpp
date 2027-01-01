@@ -902,7 +902,8 @@ void WifiSelectionActivity::checkConnectionStatus() {
 
   const unsigned long elapsed = millis() - connectionStartTime;
   const bool missing = joinWatch.networkMissing();
-  const wifi_join::Verdict verdict = wifi_join::judge(joinTarget(), {status, missing, elapsed});
+  const bool associated = wifiEventAttemptAssociated.load(std::memory_order_relaxed);
+  const wifi_join::Verdict verdict = wifi_join::judge(joinTarget(), {status, missing, associated, elapsed});
   if (verdict == wifi_join::Verdict::Wait) return;
   if (missing) {
     LOG_INF("WIFI", "%s not found after %u sweeps (+%lu ms)", selectedSSID.c_str(),
