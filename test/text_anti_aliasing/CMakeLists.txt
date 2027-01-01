@@ -7,12 +7,9 @@ add_executable(TextAntiAliasingOptionTest
   ${I18N_GENERATED_STRINGS}
 )
 
-add_dependencies(TextAntiAliasingOptionTest i18n_generated)
-
 target_include_directories(TextAntiAliasingOptionTest PRIVATE
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/I18n
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib
   ${REPO_ROOT}/test/epub_pipeline
   ${REPO_ROOT}/test/zip_entry_reader

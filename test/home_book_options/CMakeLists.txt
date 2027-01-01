@@ -6,13 +6,9 @@ add_executable(HomeBookOptionsTest
   ${REPO_ROOT}/lib/Utf8/Utf8.cpp
 )
 
-# FileMenuRows.h names StrIds, so it needs the generated I18nKeys.h; nothing here translates.
-add_dependencies(HomeBookOptionsTest i18n_generated)
-
 target_include_directories(HomeBookOptionsTest PRIVATE
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/I18n
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/lib/FsHelpers
   ${REPO_ROOT}/lib/GfxRenderer
   ${REPO_ROOT}/lib/Utf8

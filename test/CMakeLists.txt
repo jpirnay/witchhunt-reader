@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.19)  # cmake_language(DEFER)
 project(crosspoint_reader_tests C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -192,11 +192,32 @@ add_custom_command(
 # is the mechanism that reliably orders across directories. (add_dependencies on an
 # INTERFACE library would not -- an interface target has no build rule of its own,
 # so the ordering does not reach the consumer's compile step.)
-#
-# A test that pulls in the real <I18n.h> needs BOTH of the lines below:
-#   add_dependencies(<target> i18n_generated)
-#   target_include_directories(<target> PRIVATE ${I18N_GENERATED_DIR})
 add_custom_target(i18n_generated DEPENDS ${I18N_GENERATED_KEYS} ${I18N_GENERATED_STRINGS})
+
+# A tree that has built firmware has a second I18nKeys.h, the firmware's in lib/I18n: without the keys no code uses, and
+# as old as the last `pio run`, so its StrIds can differ from the ones here. A suite that took that one, or both, failed
+# with its IDs off by a few. So every target gets both of these, and a suite that reads I18n.h or I18nKeys.h adds nothing:
+#   - the generated folder ahead of its own include folders, lib/I18n among them;
+#   - its compile after the generator. In a new build tree the header is not there yet, and lib/I18n's would be found.
+# The includes in lib/I18n itself are in angle brackets for the same reason. CI puts files that do not compile where the
+# firmware's are, so a suite that reads them all the same fails there.
+include_directories(BEFORE ${I18N_GENERATED_DIR})
+
+function(compile_after_i18n_generated dir)
+  get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(target IN LISTS targets)
+    get_target_property(type ${target} TYPE)
+    if(type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|OBJECT_LIBRARY)$")
+      add_dependencies(${target} i18n_generated)
+    endif()
+  endforeach()
+  get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+  foreach(subdir IN LISTS subdirs)
+    compile_after_i18n_generated(${subdir})
+  endforeach()
+endfunction()
+# Deferred to the end of this file, when every suite below has its targets.
+cmake_language(DEFER CALL compile_after_i18n_generated ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_subdirectory(${REPO_ROOT}/lib/SaxParser ${CMAKE_CURRENT_BINARY_DIR}/SaxParser)
 
