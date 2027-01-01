@@ -957,6 +957,20 @@ TEST_F(FileBrowserModelTest, NewAndAuthorsSayWhenTheIndexLeftBooksOut) {
   }
 }
 
+TEST_F(FileBrowserModelTest, NormalFolderCardErrorReportsResultsLostInsteadOfEmpty) {
+  FileBrowserModel model;
+  model.setPath(root);
+  model.load();
+  EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_FALSE(model.resultsLost()) << "a genuinely empty folder lost nothing";
+
+  HalFile::cutListings[root] = 0;
+  model.load();
+  EXPECT_EQ(model.entryCount(), 0u);
+  EXPECT_TRUE(model.resultsLost()) << "an unreadable empty folder must report an SD card error";
+  HalFile::cutListings.clear();
+}
+
 }  // namespace
 
 // Recents are streamed from recent-books.bin a window at a time: rows read as they are reached, forwards or back, and a
