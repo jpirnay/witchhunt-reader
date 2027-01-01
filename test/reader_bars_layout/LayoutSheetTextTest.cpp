@@ -107,16 +107,18 @@ void onScreen(const Board& board, const bool sideways, SheetTarget& target, cons
   draw(screen, area, rb::metricsFor(target, tokens, board.tabBar, board.touch, area.width, area.height));
 }
 
-// The texts of the sheet as the board draws it; none where the screen is too low for one (the Murphy held sideways).
+// The texts of both parts of the sheet as the board draws them.
 std::vector<SheetTarget::Text> draw(const Board& board, const bool sideways, const ReaderLayoutSheet::Model& sheet) {
   SheetTarget target(board.faces, board.width < 400 ? MURPHY_NORMAL.small : NORMAL.small);
-  onScreen(board, sideways, target, [&](fui::Screen<26>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
-    rb::Model model;
-    model.panel = rb::Panel::Layout;
-    model.layout = &sheet;
-    if (!rb::layoutFits(metrics, area.height)) return;
-    ReaderLayoutSheet::build(screen, rb::sheetRect(area, model, metrics), sheet, metrics.sheet);
-  });
+  for (const rb::Panel panel : {rb::Panel::Text, rb::Panel::Layout}) {
+    onScreen(board, sideways, target, [&](fui::Screen<26>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
+      rb::Model model;
+      model.panel = panel;
+      model.layout = &sheet;
+      ASSERT_TRUE(rb::panelFits(model, metrics, area.height));
+      ReaderLayoutSheet::build(screen, rb::sheetRect(area, model, metrics), sheet, metrics.sheet, rb::partOf(panel));
+    });
+  }
   return target.written;
 }
 

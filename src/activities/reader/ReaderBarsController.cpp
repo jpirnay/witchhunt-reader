@@ -6,6 +6,7 @@
 #include <Logging.h>
 
 #include <cstdio>
+#include <iterator>
 #include <utility>
 
 #include "MappedInputManager.h"
@@ -73,8 +74,9 @@ void ReaderBarsController::begin(const bool touch, const bool fontWaits, const B
 void ReaderBarsController::appendDebugState(std::string& out) const {
   static constexpr const char* kFocus[] = {"none",   "exit",  "star", "tabs", "prev", "goto", "next",
                                            "layout", "title", "pull", "push", "list", "light"};
-  static constexpr const char* kTab[] = {"navigation", "progress", "layout", "orientation", "more"};
-  static constexpr const char* kPanel[] = {"none", "progress", "layout", "navigation", "orientation"};
+  static constexpr const char* kTab[] = {"navigation", "progress", "text", "layout", "orientation", "more"};
+  static_assert(std::size(kTab) == kTabCount);
+  static constexpr const char* kPanel[] = {"none", "progress", "text", "layout", "navigation", "orientation"};
   SerialCommandGrammar::appendField(out, "focus", kFocus[static_cast<uint8_t>(focus)]);
   SerialCommandGrammar::appendField(out, "tab", kTab[static_cast<uint8_t>(focusedTab)]);
   SerialCommandGrammar::appendField(out, "panel", kPanel[static_cast<uint8_t>(panel)]);
@@ -82,8 +84,8 @@ void ReaderBarsController::appendDebugState(std::string& out) const {
   SerialCommandGrammar::appendField(out, "starred", starred ? 1L : 0L);
   if (info.hasAutoRotate) SerialCommandGrammar::appendField(out, "autorotate", autoRotate ? 1L : 0L);
 #if SERIAL_TEST_API
-  // The Layout tab's values: what a device test checks a press against. Release builds keep the short reply.
-  if (panel != Panel::Layout) return;
+  // The Layout sheet's values: what a device test checks a press against. Release builds keep the short reply.
+  if (!isSheet(panel)) return;
   if (foldedRow != ReaderLayoutSheet::kAllRows) {
     SerialCommandGrammar::appendField(out, "folded", static_cast<long>(foldedRow));
   }
@@ -161,6 +163,7 @@ void ReaderBarsController::fillList(ReaderBarsLayout::Model& model, const Panel 
     }
     case Panel::None:
     case Panel::Progress:
+    case Panel::Text:
     case Panel::Layout:
       break;
   }
@@ -241,19 +244,16 @@ void ReaderBarsController::barsScreen(UiScreen& screen, void* user) {
 }
 
 void ReaderBarsController::buildBars(UiScreen& screen) {
-  // An icon a tab, as KOReader's: five labels did not fit across the Murphy's 240 px, nor most of the translations.
-  const freeink::Icon* icons[kTabCount] = {&icon_navigation_32, &icon_progress_32, &icon_layout_32,
-                                           &icon_orientation_32, &icon_more_32};
+  // An icon a tab, as KOReader's: labels did not fit across the Murphy's 240 px, nor most of the translations.
+  const freeink::Icon* icons[kTabCount] = {&icon_navigation_32, &icon_progress_32,    &icon_text_32,
+                                           &icon_layout_32,     &icon_orientation_32, &icon_more_32};
   for (uint8_t i = 0; i < kTabCount; ++i) {
     tabs[i].label = nullptr;
     tabs[i].icon = fui::bitmapFromIcon(*icons[i]);
     tabs[i].value = static_cast<int16_t>(i);
     // The open panel's tab, or the one under the keys' cursor.
     const auto tab = static_cast<Tab>(i);
-    tabs[i].selected =
-        (panel == Panel::Progress && tab == Tab::Progress) || (panel == Panel::Layout && tab == Tab::Layout) ||
-        (panel == Panel::Navigation && tab == Tab::Navigation) ||
-        (panel == Panel::Orientation && tab == Tab::Orientation) || (focus == Focus::Tabs && tab == focusedTab);
+    tabs[i].selected = (panel != Panel::None && panelOf(tab) == panel) || (focus == Focus::Tabs && tab == focusedTab);
   }
   const fui::TabBarProps props = ListTabBar::props(screen, tabs, kTabCount, ACTION_TAB, focus == Focus::Tabs);
   const ReaderLayoutSheet::Model sheet = sheetModel();
@@ -317,12 +317,10 @@ void ReaderBarsController::openTab(const Tab tab) {
       return;
     case Tab::Navigation:
     case Tab::Progress:
+    case Tab::Text:
     case Tab::Layout:
     case Tab::Orientation: {
-      const Panel wanted = tab == Tab::Navigation    ? Panel::Navigation
-                           : tab == Tab::Progress    ? Panel::Progress
-                           : tab == Tab::Orientation ? Panel::Orientation
-                                                     : Panel::Layout;
+      const Panel wanted = panelOf(tab);
       // A panel closing would have to bring back the page it covered: its own tab again closes the bars, and the reader
       // draws the page afresh.
       if (panel == wanted) {
@@ -342,9 +340,9 @@ void ReaderBarsController::openTab(const Tab tab) {
         // On the current orientation, or the list's first row.
         listFocus = wanted == Panel::Orientation ? info.orientation : uint8_t{0};
         if (focus != Focus::None) {
-          focus = wanted == Panel::Progress ? Focus::GoTo : wanted == Panel::Layout ? Focus::Layout : Focus::List;
+          focus = wanted == Panel::Progress ? Focus::GoTo : isSheet(wanted) ? Focus::Layout : Focus::List;
         }
-        // Another panel's tab switches to it (#1123). One that leaves part of the old panel showing (Layout to
+        // Another panel's tab switches to it (#1123). One that leaves part of the old panel showing (Text to
         // Progress) has the reader draw the page again under the new bars, in the same refresh.
         if (!ReaderBarsLayout::covers(model(), before, metrics, area.height)) pageOwed_ = true;
       }
@@ -357,7 +355,6 @@ void ReaderBarsController::openTab(const Tab tab) {
 }
 
 bool ReaderBarsController::fits(const Panel wanted) const {
-  if (wanted == Panel::Layout) return ReaderBarsLayout::layoutFits(metrics, area.height);
   // As the panel would lie, without opening it.
   ReaderBarsLayout::Model probe = model();
   probe.panel = wanted;
@@ -537,7 +534,8 @@ void ReaderBarsController::showLayout(const ReaderLayout::TabState& next) {
 }
 
 uint8_t ReaderBarsController::layoutTargets(ReaderLayoutSheet::Target (&out)[ReaderLayoutSheet::kMaxTargets]) const {
-  return ReaderLayoutSheet::targets(ReaderBarsLayout::sheetRect(area, model(), metrics), metrics.sheet, out);
+  return ReaderLayoutSheet::targets(ReaderBarsLayout::sheetRect(area, model(), metrics), metrics.sheet, partOf(panel),
+                                    out);
 }
 
 void ReaderBarsController::activateFocus() {
@@ -626,7 +624,7 @@ void ReaderBarsController::moveAlongRow(const int step) {
 // buttons are entered on Go to %, the top bar on the star, the Layout sheet on its nearest target.
 void ReaderBarsController::moveBetweenRows(const int step) {
   ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
-  const uint8_t count = panel == Panel::Layout ? layoutTargets(all) : 0;
+  const uint8_t count = isSheet(panel) ? layoutTargets(all) : 0;
   const ReaderBarsLayout::Model now = model();
   const bool topBar = ReaderBarsLayout::topRect(area, now, metrics).height > 0;
   const bool syncRow = ReaderBarsLayout::showsSyncRow(now, metrics, area.height);
@@ -647,7 +645,7 @@ void ReaderBarsController::moveBetweenRows(const int step) {
       // The last row's first entry.
       focus = Focus::List;
       listFocus = static_cast<uint8_t>((ReaderBarsLayout::listRows(now.listCount, columns) - 1) * columns);
-    } else if (panel == Panel::Layout && count > 0) {
+    } else if (isSheet(panel) && count > 0) {
       // The last row's target nearest the middle.
       int16_t best = static_cast<int16_t>(count - 1);
       for (int16_t i = 0; i < count; ++i) {
@@ -671,7 +669,7 @@ void ReaderBarsController::moveBetweenRows(const int step) {
       if (step < 0) return;
       if (panel == Panel::Progress) {
         focus = Focus::GoTo;
-      } else if (panel == Panel::Layout) {
+      } else if (isSheet(panel)) {
         focus = Focus::Layout;
         layoutFocus = 0;
       } else if (listed && now.listCount > 0) {

@@ -1,5 +1,5 @@
 // The reader bars (ReaderBarsController) laid out by ReaderBarsLayout at every board's size, held upright and sideways,
-// with no panel, Progress and Layout open.
+// with no panel and with each one open.
 //
 // What it holds: every control lies on a bar and on the screen; a strip of the page stays in view between the bars;
 // each action is there once; the top bar's controls keep clear of each other; touch boards get finger-sized Progress
@@ -12,6 +12,7 @@
 #include <cstring>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -154,8 +155,8 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
   laid.metrics = rb::metricsFor(target, tokens, board.tabBar, board.touch, laid.area.width, laid.area.height);
 
   fui::TabItem tabs[rb::kTabCount]{};
-  const freeink::Icon* icons[rb::kTabCount] = {&icon_navigation_32, &icon_progress_32, &icon_layout_32,
-                                               &icon_orientation_32, &icon_more_32};
+  const freeink::Icon* icons[rb::kTabCount] = {&icon_navigation_32, &icon_progress_32,    &icon_text_32,
+                                               &icon_layout_32,     &icon_orientation_32, &icon_more_32};
   for (uint8_t i = 0; i < rb::kTabCount; ++i) {
     tabs[i].icon = fui::bitmapFromIcon(*icons[i]);
     tabs[i].value = i;
@@ -188,17 +189,40 @@ size_t countOf(const Laid& laid, const rb::Button button) {
   return countOf(laid, rb::ACTION_BAR, static_cast<int16_t>(button));
 }
 
+constexpr rb::Panel PANELS[] = {rb::Panel::None,   rb::Panel::Progress,   rb::Panel::Text,
+                                rb::Panel::Layout, rb::Panel::Navigation, rb::Panel::Orientation};
+// The two parts of the Layout sheet.
+constexpr rb::Panel SHEETS[] = {rb::Panel::Text, rb::Panel::Layout};
+
+std::string nameOf(const Board& board, const bool sideways, const rb::Panel panel) {
+  const char* names[] = {"", ", Progress", ", Text", ", Layout", ", Navigation", ", Orientation"};
+  return std::string(board.name) + (sideways ? " sideways" : " upright") + names[static_cast<int>(panel)];
+}
+
+bool fits(const Laid& laid) { return rb::panelFits(laid.model, laid.metrics, laid.area.height); }
+
+// The sheet of `laid`: where it lies, its rows and its key targets.
+fui::Rect sheetOf(const Laid& laid) { return rb::sheetRect(laid.area, laid.model, laid.metrics); }
+std::span<const ReaderLayoutSheet::Row> rowsOf(const Laid& laid) {
+  return ReaderLayoutSheet::rowsOf(rb::partOf(laid.model.panel), laid.metrics.sheet.form);
+}
+fui::Rect cellRect(const Laid& laid, const size_t row, const size_t column) {
+  return ReaderLayoutSheet::cellRect(sheetOf(laid), laid.metrics.sheet, rb::partOf(laid.model.panel),
+                                     static_cast<uint8_t>(row), static_cast<uint8_t>(column));
+}
+uint8_t targetsOf(const Laid& laid, ReaderLayoutSheet::Target (&all)[ReaderLayoutSheet::kMaxTargets]) {
+  return ReaderLayoutSheet::targets(sheetOf(laid), laid.metrics.sheet, rb::partOf(laid.model.panel), all);
+}
+
 template <typename Check>
 void forEveryLayout(Check check) {
   for (const Board& board : BOARDS) {
     for (const bool sideways : {false, true}) {
-      for (const rb::Panel panel :
-           {rb::Panel::None, rb::Panel::Progress, rb::Panel::Layout, rb::Panel::Navigation, rb::Panel::Orientation}) {
-        const char* names[] = {"", ", Progress", ", Layout", ", Navigation", ", Orientation"};
-        SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright") + names[static_cast<int>(panel)]);
+      for (const rb::Panel panel : PANELS) {
+        SCOPED_TRACE(nameOf(board, sideways, panel));
         const Laid laid = layOut(board, sideways, panel);
         // A screen the panel does not fit has none: its tab hands over to the reader (panelFits).
-        if (!rb::panelFits(laid.model, laid.metrics, laid.area.height)) continue;
+        if (!fits(laid)) continue;
         check(board, laid);
       }
     }
@@ -238,25 +262,28 @@ TEST(ReaderBarsLayout, TheBarsLeaveAStripOfThePage) {
   });
 }
 
-// The Layout sheet leaves a finger's width of page to show its changes on, or, where it cannot, takes the whole
-// screen; and on the boards the bars were made for it is there at all, upright and sideways. Only the Murphy held
-// sideways (240 px) may go without it.
+// Both parts of the Layout sheet are there on every board, upright and sideways, and leave a finger's width of page to
+// show their changes on, or, where they cannot, take the whole screen: on the Murphy held sideways (236 px), and the
+// Text part also upright at the large UI font.
 TEST(ReaderBarsLayout, TheLayoutSheetLeavesAStripOrCoversThePage) {
   for (const Board& board : BOARDS) {
     for (const bool sideways : {false, true}) {
-      SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright"));
-      const Laid laid = layOut(board, sideways, rb::Panel::Layout);
-      const bool fits = rb::layoutFits(laid.metrics, laid.area.height);
-      if (std::string(board.name).rfind("Murphy", 0) != 0 || !sideways) EXPECT_TRUE(fits);
-      if (!fits) continue;
-      if (rb::coversPage(laid.model, laid.metrics, laid.area.height)) {
-        EXPECT_EQ(rb::topRect(laid.area, laid.model, laid.metrics).height, 0);
-        EXPECT_EQ(countOf(laid, rb::Button::Exit), 0u);
-        continue;
+      for (const rb::Panel panel : SHEETS) {
+        SCOPED_TRACE(nameOf(board, sideways, panel));
+        const Laid laid = layOut(board, sideways, panel);
+        EXPECT_TRUE(fits(laid));
+        const bool covers = rb::coversPage(laid.model, laid.metrics, laid.area.height);
+        EXPECT_EQ(covers, board.width < 400 &&
+                              (sideways || (std::string(board.name) == "Murphy Large" && panel == rb::Panel::Text)));
+        if (covers) {
+          EXPECT_EQ(rb::topRect(laid.area, laid.model, laid.metrics).height, 0);
+          EXPECT_EQ(countOf(laid, rb::Button::Exit), 0u);
+          continue;
+        }
+        const int page = rb::bottomRect(laid.area, laid.model, laid.metrics).y -
+                         rb::topRect(laid.area, laid.model, laid.metrics).bottom();
+        EXPECT_GE(page, laid.metrics.minPage);
       }
-      const int page = rb::bottomRect(laid.area, laid.model, laid.metrics).y -
-                       rb::topRect(laid.area, laid.model, laid.metrics).bottom();
-      EXPECT_GE(page, laid.metrics.minPage);
     }
   }
 }
@@ -270,7 +297,7 @@ TEST(ReaderBarsLayout, TheListsFitAndLeaveAStripOrCoverThePage) {
         SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright") +
                      (panel == rb::Panel::Navigation ? ", Navigation" : ", Orientation"));
         const Laid laid = layOut(board, sideways, panel);
-        ASSERT_TRUE(rb::panelFits(laid.model, laid.metrics, laid.area.height));
+        ASSERT_TRUE(fits(laid));
         if (rb::coversPage(laid.model, laid.metrics, laid.area.height)) {
           EXPECT_EQ(rb::topRect(laid.area, laid.model, laid.metrics).height, 0);
           continue;
@@ -296,60 +323,82 @@ TEST(ReaderBarsLayout, TheSyncRowIsThereWhereThePageAllowsIt) {
   }
 }
 
-// Every row of the sheet full, from one inset to the other, but for the pixels its columns' widths are rounded down by:
-// a last row with fewer cells than the ones above shares the width among them.
+// Every row of the sheet full, from one inset to the other, but for the pixels its columns' widths are rounded down by.
 TEST(ReaderBarsLayout, TheLayoutSheetsRowsAreFull) {
   forEveryLayout([](const Board&, const Laid& laid) {
-    if (laid.model.panel != rb::Panel::Layout) return;
+    if (!rb::isSheet(laid.model.panel)) return;
     const ReaderLayoutSheet::Metrics& m = laid.metrics.sheet;
-    const fui::Rect sheet = rb::sheetRect(laid.area, laid.model, laid.metrics);
-    int row = -1;
-    int x = 0;
-    const auto endRow = [&] {
-      if (row < 0) return;
+    const fui::Rect sheet = sheetOf(laid);
+    const auto rows = rowsOf(laid);
+    int y = sheet.y + m.gap;
+    for (size_t row = 0; row < rows.size(); ++row) {
+      ASSERT_GE(rows[row].count, 1);
+      int x = sheet.x + m.inset;
+      for (size_t column = 0; column < rows[row].count; ++column) {
+        const fui::Rect rect = cellRect(laid, row, column);
+        EXPECT_EQ(rect.x, x) << "row " << row << ", column " << column;
+        EXPECT_EQ(rect.y, y) << "row " << row << ", column " << column;
+        x = rect.right() + m.gap;
+      }
       const int shortOf = sheet.right() - m.inset - (x - m.gap);
       EXPECT_GE(shortOf, 0) << "row " << row;
       EXPECT_LT(shortOf, 4) << "row " << row;
-    };
-    for (uint8_t cell = 0; cell < ReaderLayoutSheet::kCellCount; ++cell) {
-      if (!ReaderLayoutSheet::hasCell(m, cell)) continue;
-      if (ReaderLayoutSheet::cellRow(m, cell) != row) {
-        endRow();
-        EXPECT_EQ(ReaderLayoutSheet::cellRow(m, cell), row + 1);
-        ++row;
-        x = sheet.x + m.inset;
-      }
-      const fui::Rect rect = ReaderLayoutSheet::cellRect(sheet, m, cell);
-      EXPECT_EQ(rect.x, x) << "cell " << int{cell};
-      x = rect.right() + m.gap;
+      y = cellRect(laid, row, 0).bottom() + m.gap;
     }
-    endRow();
-    EXPECT_EQ(row + 1, ReaderLayoutSheet::rowCount(m));
+    EXPECT_EQ(y, sheet.bottom());
   });
 }
 
-TEST(ReaderBarsLayout, TheLayoutSheetHasEachControlOnce) {
-  forEveryLayout([](const Board& board, const Laid& laid) {
-    if (laid.model.panel != rb::Panel::Layout) return;
-    using ReaderLayoutSheet::ACTION_SHEET;
-    EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::kFontValue), 1u);
-    EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::kScopeValue), 1u);
-    for (uint8_t c = 0; c < ReaderLayout::kControlCount; ++c) {
-      const auto control = static_cast<ReaderLayout::Control>(c);
-      // The Murphy is too low for the weight, and only for that one.
-      const bool there = control != ReaderLayout::Control::Weight || std::string(board.name).rfind("Murphy", 0) != 0;
-      EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::stepValue(control, true)), there ? 1u : 0u)
-          << "control " << int{c};
-      EXPECT_EQ(countOf(laid, ACTION_SHEET, ReaderLayoutSheet::stepValue(control, false)),
-                there && ReaderLayout::isStepper(control) ? 1u : 0u)
-          << "control " << int{c};
+// A control that is set once in a while does not take a row to itself where two fit side by side: the font weight did
+// on every screen held upright (2027-01-01).
+TEST(ReaderBarsLayout, NoControlTakesARowToItselfWhereTwoFit) {
+  forEveryLayout([](const Board&, const Laid& laid) {
+    if (!rb::isSheet(laid.model.panel)) return;
+    if (laid.metrics.sheet.form == ReaderLayoutSheet::Form::Narrow) return;
+    const auto rows = rowsOf(laid);
+    for (size_t row = 0; row < rows.size(); ++row) EXPECT_GE(rows[row].count, 2) << "row " << row;
+  });
+  // And two fit on every board but the Murphy held upright and, at the large UI font, the X4's width.
+  for (const Board& board : BOARDS) {
+    for (const bool sideways : {false, true}) {
+      SCOPED_TRACE(nameOf(board, sideways, rb::Panel::Text));
+      const Laid laid = layOut(board, sideways, rb::Panel::Text);
+      const bool narrow = !sideways && (board.width < 400 || std::string(board.name) == "X4 Pro Large");
+      EXPECT_EQ(laid.metrics.sheet.form == ReaderLayoutSheet::Form::Narrow, narrow);
     }
-    if (!board.touch) return;
+  }
+}
+
+// Each control on one of the two tabs, on every board; the scope, which both change values for, on both.
+TEST(ReaderBarsLayout, TheLayoutSheetsTwoPartsHaveEachControlOnce) {
+  using ReaderLayoutSheet::ACTION_SHEET;
+  for (const Board& board : BOARDS) {
+    for (const bool sideways : {false, true}) {
+      SCOPED_TRACE(nameOf(board, sideways, rb::Panel::None));
+      const Laid text = layOut(board, sideways, rb::Panel::Text);
+      const Laid layout = layOut(board, sideways, rb::Panel::Layout);
+      const auto expectOnce = [&](const int16_t value, const size_t wanted = 1) {
+        EXPECT_EQ(countOf(text, ACTION_SHEET, value) + countOf(layout, ACTION_SHEET, value), wanted)
+            << "value " << value;
+      };
+      expectOnce(ReaderLayoutSheet::kFontValue);
+      for (const Laid* laid : {&text, &layout}) {
+        EXPECT_EQ(countOf(*laid, ACTION_SHEET, ReaderLayoutSheet::kScopeValue), 1u);
+      }
+      for (uint8_t c = 0; c < ReaderLayout::kControlCount; ++c) {
+        const auto control = static_cast<ReaderLayout::Control>(c);
+        expectOnce(ReaderLayoutSheet::stepValue(control, true));
+        expectOnce(ReaderLayoutSheet::stepValue(control, false), ReaderLayout::isStepper(control) ? 1u : 0u);
+      }
+    }
+  }
+  forEveryLayout([](const Board& board, const Laid& laid) {
+    if (!board.touch || !rb::isSheet(laid.model.panel)) return;
     const int16_t minTouch = fui::themeTokensForLineHeight(board.body).minTouchSize;
     for (const auto& hit : laid.hits) {
-      if (hit.action != ReaderLayoutSheet::ACTION_SHEET) continue;
-      EXPECT_GE(hit.rect.height, minTouch) << "action " << hit.action;
-      EXPECT_GE(hit.rect.width, minTouch * 3 / 4) << "action " << hit.action;
+      if (hit.action != ACTION_SHEET) continue;
+      EXPECT_GE(hit.rect.height, minTouch) << "value " << hit.value;
+      EXPECT_GE(hit.rect.width, minTouch * 3 / 4) << "value " << hit.value;
     }
   });
 }
@@ -358,9 +407,11 @@ TEST(ReaderBarsLayout, TheLayoutSheetHasEachControlOnce) {
 // cell, clear of the label and as high as its line.
 TEST(ReaderBarsLayout, AProfilesNameStaysInItsCell) {
   forEveryLayout([](const Board& board, const Laid& laid) {
-    if (laid.model.panel != rb::Panel::Layout) return;
-    const ReaderLayoutSheet::Metrics& m = laid.metrics.sheet;
-    const fui::Rect cell = ReaderLayoutSheet::cellRect(rb::sheetRect(laid.area, laid.model, laid.metrics), m, 1);
+    if (!rb::isSheet(laid.model.panel)) return;
+    // The scope ends the first row of both parts.
+    const size_t column = rowsOf(laid)[0].count - 1;
+    ASSERT_EQ(rowsOf(laid)[0].cells[column], ReaderLayoutSheet::kScopeCell);
+    const fui::Rect cell = cellRect(laid, 0, column);
     const auto written = [&laid](const char* text) {
       return std::find_if(laid.texts.begin(), laid.texts.end(), [text](const DrawnText& t) { return t.text == text; });
     };
@@ -381,11 +432,12 @@ TEST(ReaderBarsLayout, AProfilesNameStaysInItsCell) {
 
 TEST(ReaderBarsLayout, TheLayoutSheetsKeysGoBackTheWayTheyCame) {
   forEveryLayout([](const Board&, const Laid& laid) {
-    if (laid.model.panel != rb::Panel::Layout) return;
+    if (!rb::isSheet(laid.model.panel)) return;
     ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
-    const fui::Rect sheet = rb::sheetRect(laid.area, laid.model, laid.metrics);
-    const uint8_t count = ReaderLayoutSheet::targets(sheet, laid.metrics.sheet, all);
-    EXPECT_EQ(count, ReaderLayoutSheet::kMaxTargets - 2 * (ReaderLayout::kStepperCount - laid.metrics.sheet.steppers));
+    const fui::Rect sheet = sheetOf(laid);
+    const uint8_t count = targetsOf(laid, all);
+    // None was left out for want of room in the array: as many as the sheet has under a finger.
+    EXPECT_EQ(count, countOf(laid, ReaderLayoutSheet::ACTION_SHEET));
     for (int16_t i = 0; i < count; ++i) {
       // Every target lies inside the sheet.
       EXPECT_GE(all[i].rect.y, sheet.y);
@@ -445,10 +497,9 @@ TEST(ReaderBarsLayout, TheKeysRunRoundAListsRow) {
 
 TEST(ReaderBarsLayout, TheKeysRunRoundTheLayoutSheetsRows) {
   forEveryLayout([](const Board&, const Laid& laid) {
-    if (laid.model.panel != rb::Panel::Layout) return;
+    if (!rb::isSheet(laid.model.panel)) return;
     ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
-    const uint8_t count =
-        ReaderLayoutSheet::targets(rb::sheetRect(laid.area, laid.model, laid.metrics), laid.metrics.sheet, all);
+    const uint8_t count = targetsOf(laid, all);
     for (int16_t i = 0; i < count; ++i) {
       // A full turn to the right visits each target of the row once and ends where it began.
       const auto rowSize =
@@ -521,7 +572,7 @@ TEST(ReaderBarsLayout, TheTopBarsControlsKeepClearOfEachOther) {
 
 TEST(ReaderBarsLayout, TouchBoardsGetFingerSizedPanelButtons) {
   forEveryLayout([](const Board& board, const Laid& laid) {
-    if (!board.touch || laid.model.panel == rb::Panel::None || laid.model.panel == rb::Panel::Layout) return;
+    if (!board.touch || laid.model.panel == rb::Panel::None || rb::isSheet(laid.model.panel)) return;
     const int16_t minTouch = fui::themeTokensForLineHeight(board.body).minTouchSize;
     for (const auto& hit : laid.hits) {
       if (hit.action != rb::ACTION_BAR) continue;
@@ -563,67 +614,61 @@ TEST(ReaderBarsLayout, TheLayoutSheetTakesTapsAtTheScreensSides) {
     }
     return -1;
   };
-  for (const Board& board : BOARDS) {
-    if (!board.touch) continue;
-    for (const bool sideways : {false, true}) {
-      SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright"));
-      const Laid whole = layOut(board, sideways, rb::Panel::Layout);
-      if (!rb::layoutFits(whole.metrics, whole.area.height)) continue;
-      const int16_t minTouch = fui::themeTokensForLineHeight(board.body).minTouchSize;
-      for (const auto& hit : whole.hits) {
-        if (hit.action != ReaderLayoutSheet::ACTION_SHEET) continue;
-        EXPECT_GE(hit.rect.width, minTouch) << "value " << hit.value;
-      }
-      ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
-      const uint8_t count =
-          ReaderLayoutSheet::targets(rb::sheetRect(whole.area, whole.model, whole.metrics), whole.metrics.sheet, all);
-      for (int16_t i = 0; i < count; ++i) {
-        const Laid folded = layOut(board, sideways, rb::Panel::Layout, static_cast<int8_t>(all[i].row));
-        const int y = all[i].rect.y + all[i].rect.height / 2;
-        const bool first = i == 0 || all[i - 1].row != all[i].row;
-        const bool last = i + 1 == count || all[i + 1].row != all[i].row;
-        for (const Laid* laid : {&whole, &folded}) {
-          // Every target still answers in its own middle.
-          EXPECT_EQ(pressed(*laid, all[i].rect.x + all[i].rect.width / 2, y), all[i].value);
-          if (first) EXPECT_EQ(pressed(*laid, 0, y), all[i].value);
-          if (last) EXPECT_EQ(pressed(*laid, laid->screen.right() - 1, y), all[i].value);
-        }
+  forEveryLayout([&](const Board& board, const Laid& whole) {
+    if (!board.touch || !rb::isSheet(whole.model.panel)) return;
+    const bool sideways = whole.screen.width > whole.screen.height;
+    const int16_t minTouch = fui::themeTokensForLineHeight(board.body).minTouchSize;
+    for (const auto& hit : whole.hits) {
+      if (hit.action != ReaderLayoutSheet::ACTION_SHEET) continue;
+      EXPECT_GE(hit.rect.width, minTouch) << "value " << hit.value;
+    }
+    ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
+    const uint8_t count = targetsOf(whole, all);
+    for (int16_t i = 0; i < count; ++i) {
+      const Laid folded = layOut(board, sideways, whole.model.panel, static_cast<int8_t>(all[i].row));
+      const int y = all[i].rect.y + all[i].rect.height / 2;
+      const bool first = i == 0 || all[i - 1].row != all[i].row;
+      const bool last = i + 1 == count || all[i + 1].row != all[i].row;
+      for (const Laid* laid : {&whole, &folded}) {
+        // Every target still answers in its own middle.
+        EXPECT_EQ(pressed(*laid, all[i].rect.x + all[i].rect.width / 2, y), all[i].value);
+        if (first) EXPECT_EQ(pressed(*laid, 0, y), all[i].value);
+        if (last) EXPECT_EQ(pressed(*laid, laid->screen.right() - 1, y), all[i].value);
       }
     }
-  }
+  });
 }
 
 // A stepper takes a tap anywhere in its cell: the half it lands in says which way, also over the label and the value.
 TEST(ReaderBarsLayout, EachHalfOfAStepperStepsItsWay) {
-  const auto check = [](const Laid& laid, const uint8_t firstControl, const uint8_t endControl) {
-    const fui::Rect sheet = rb::sheetRect(laid.area, laid.model, laid.metrics);
-    for (uint8_t c = firstControl; c < endControl; ++c) {
-      const auto control = static_cast<ReaderLayout::Control>(c);
-      const fui::Rect cell = ReaderLayoutSheet::cellRect(sheet, laid.metrics.sheet, static_cast<uint8_t>(2 + c));
+  const auto check = [](const Laid& laid, const size_t row) {
+    for (size_t column = 0; column < rowsOf(laid)[row].count; ++column) {
+      const uint8_t shown = rowsOf(laid)[row].cells[column];
+      if (!ReaderLayoutSheet::isStepper(shown)) continue;
+      const fui::Rect cell = cellRect(laid, row, column);
       const int16_t y = static_cast<int16_t>(cell.y + cell.height / 2);
       for (int16_t x = cell.x; x < cell.right(); ++x) {
-        const int16_t wanted = ReaderLayoutSheet::stepValue(control, x >= cell.x + cell.width / 2);
+        const int16_t wanted =
+            ReaderLayoutSheet::stepValue(ReaderLayoutSheet::controlOf(shown), x >= cell.x + cell.width / 2);
         int taking = 0;
         for (const auto& hit : laid.hits) {
           if (!hit.rect.contains(x, y)) continue;
           ++taking;
           EXPECT_EQ(hit.action, ReaderLayoutSheet::ACTION_SHEET);
-          EXPECT_EQ(hit.value, wanted) << "control " << int{c} << " at " << x - cell.x << " of " << cell.width;
+          EXPECT_EQ(hit.value, wanted) << "cell " << int{shown} << " at " << x - cell.x << " of " << cell.width;
         }
-        EXPECT_EQ(taking, 1) << "control " << int{c} << " at " << x - cell.x << " of " << cell.width;
+        EXPECT_EQ(taking, 1) << "cell " << int{shown} << " at " << x - cell.x << " of " << cell.width;
       }
     }
   };
-  for (const Board& board : BOARDS) {
-    for (const bool sideways : {false, true}) {
-      SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways" : " upright"));
-      const Laid whole = layOut(board, sideways, rb::Panel::Layout);
-      if (!rb::layoutFits(whole.metrics, whole.area.height)) continue;
-      check(whole, 0, whole.metrics.sheet.steppers);
-      // Folded to the first row of steppers.
-      check(layOut(board, sideways, rb::Panel::Layout, 1), 0, whole.metrics.sheet.stepperColumns);
+  forEveryLayout([&](const Board& board, const Laid& whole) {
+    if (!rb::isSheet(whole.model.panel)) return;
+    const bool sideways = whole.screen.width > whole.screen.height;
+    for (size_t row = 0; row < rowsOf(whole).size(); ++row) {
+      check(whole, row);
+      check(layOut(board, sideways, whole.model.panel, static_cast<int8_t>(row)), row);
     }
-  }
+  });
 }
 
 // The same tap beside a control is on the bar, not on the page: it does not close the bars.
@@ -644,20 +689,18 @@ TEST(ReaderBarsLayout, TheScreensEdgesBelongToTheBarsAlongThem) {
 // every row the old bars took the new ones take too. And on every board some switch does owe the page, so the check
 // would catch a covers() that always said yes.
 TEST(ReaderBarsLayout, CoversAnswersForEveryRowOfTheOldBars) {
-  constexpr rb::Panel kPanels[] = {rb::Panel::None, rb::Panel::Progress, rb::Panel::Layout, rb::Panel::Navigation,
-                                   rb::Panel::Orientation};
   const auto onRow = [](const Laid& laid, const int y) {
     return rb::onBars(laid.area, laid.model, laid.metrics, laid.area.x, y);
   };
   for (const Board& board : BOARDS) {
     for (const bool sideways : {false, true}) {
       bool pageOwed = false;
-      for (const rb::Panel under : kPanels) {
+      for (const rb::Panel under : PANELS) {
         const Laid before = layOut(board, sideways, under);
-        if (!rb::panelFits(before.model, before.metrics, before.area.height)) continue;
-        for (const rb::Panel over : kPanels) {
+        if (!fits(before)) continue;
+        for (const rb::Panel over : PANELS) {
           const Laid after = layOut(board, sideways, over);
-          if (!rb::panelFits(after.model, after.metrics, after.area.height)) continue;
+          if (!fits(after)) continue;
           SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways, panel " : " upright, panel ") +
                        std::to_string(static_cast<int>(under)) + " to " + std::to_string(static_cast<int>(over)));
           bool hidden = true;
@@ -676,20 +719,17 @@ TEST(ReaderBarsLayout, CoversAnswersForEveryRowOfTheOldBars) {
 
 namespace {
 
-// Every row of the Layout sheet on every board that has it: the bars whole, and folded to that row.
+// Every row of both parts of the Layout sheet on every board that has them: the bars whole, and folded to that row.
 template <typename Check>
 void forEveryFold(Check check) {
-  for (const Board& board : BOARDS) {
-    for (const bool sideways : {false, true}) {
-      const Laid whole = layOut(board, sideways, rb::Panel::Layout);
-      if (!rb::layoutFits(whole.metrics, whole.area.height)) continue;
-      const uint8_t rows = ReaderLayoutSheet::rowCount(whole.metrics.sheet);
-      for (uint8_t row = 0; row < rows; ++row) {
-        SCOPED_TRACE(std::string(board.name) + (sideways ? " sideways, row " : " upright, row ") + std::to_string(row));
-        check(whole, layOut(board, sideways, rb::Panel::Layout, static_cast<int8_t>(row)), row);
-      }
+  forEveryLayout([&](const Board& board, const Laid& whole) {
+    if (!rb::isSheet(whole.model.panel)) return;
+    const bool sideways = whole.screen.width > whole.screen.height;
+    for (uint8_t row = 0; row < rowsOf(whole).size(); ++row) {
+      SCOPED_TRACE("row " + std::to_string(row));
+      check(whole, layOut(board, sideways, whole.model.panel, static_cast<int8_t>(row)), row);
     }
-  }
+  });
 }
 
 }  // namespace
@@ -698,8 +738,7 @@ void forEveryFold(Check check) {
 TEST(ReaderBarsLayout, AFoldedSheetKeepsItsRowInPlace) {
   forEveryFold([](const Laid& whole, const Laid& folded, const uint8_t row) {
     ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
-    const fui::Rect sheet = rb::sheetRect(whole.area, whole.model, whole.metrics);
-    const uint8_t count = ReaderLayoutSheet::targets(sheet, whole.metrics.sheet, all);
+    const uint8_t count = targetsOf(whole, all);
     std::vector<ReaderLayoutSheet::Target> wanted;
     std::copy_if(all, all + count, std::back_inserter(wanted), [&](const auto& t) { return t.row == row; });
     ASSERT_FALSE(wanted.empty());
@@ -734,8 +773,9 @@ TEST(ReaderBarsLayout, AFoldedSheetLeavesThePageAroundItsRow) {
       EXPECT_GT(hit.rect.y, band.y + folded.metrics.rule);
       EXPECT_LT(hit.rect.bottom(), band.bottom() - folded.metrics.rule);
     }
-    // Two thirds of the screen at the least, also where the whole sheet leaves none (the Murphy, 240 px wide).
-    EXPECT_LE(band.height * 3, folded.area.height);
+    // Two thirds of the screen at the least, and more than half of the lowest (the Murphy held sideways, 236 px), where
+    // the whole sheet leaves none.
+    EXPECT_LE(band.height * (folded.area.height < 300 ? 2 : 3), folded.area.height);
     for (int y = 0; y < folded.area.height; ++y) {
       EXPECT_EQ(rb::onBars(folded.area, folded.model, folded.metrics, folded.area.width / 2, y),
                 y >= band.y && y < band.bottom())
@@ -749,10 +789,7 @@ TEST(ReaderBarsLayout, AFoldedSheetSaysUnderItsRowHowToUnfold) {
   forEveryFold([](const Laid& whole, const Laid& folded, const uint8_t row) {
     const fui::Rect band = rb::foldRect(folded.area, folded.model, folded.metrics);
     const fui::Rect hint = rb::hintRect(band, folded.metrics);
-    const fui::Rect sheet = rb::sheetRect(whole.area, whole.model, whole.metrics);
-    const int rowEnd = ReaderLayoutSheet::rowTop(sheet, whole.metrics.sheet, row) +
-                       ReaderLayoutSheet::rowHeight(whole.metrics.sheet, row);
-    EXPECT_GT(hint.y, rowEnd);
+    EXPECT_GT(hint.y, cellRect(whole, row, 0).bottom());
     EXPECT_LT(hint.bottom(), band.bottom() - folded.metrics.rule);
     EXPECT_EQ(hint.height, folded.metrics.hint);
     EXPECT_GT(hint.height, 0);
@@ -780,13 +817,28 @@ TEST(ReaderBarsLayout, TheWholeSheetCoversTheFoldedOne) {
 
 // The fold opens on the row of the press, found by what the press fired.
 TEST(ReaderBarsLayout, EveryPressOfTheSheetHasItsTarget) {
-  const Laid laid = layOut(BOARDS[0], false, rb::Panel::Layout);
-  ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
-  const uint8_t count =
-      ReaderLayoutSheet::targets(rb::sheetRect(laid.area, laid.model, laid.metrics), laid.metrics.sheet, all);
-  for (int16_t i = 0; i < count; ++i) EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, all[i].value), i);
-  EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, ReaderLayoutSheet::stepValue(ReaderLayout::Control::Count, true)),
-            -1);
+  for (const rb::Panel panel : SHEETS) {
+    const Laid laid = layOut(BOARDS[0], false, panel);
+    ReaderLayoutSheet::Target all[ReaderLayoutSheet::kMaxTargets];
+    const uint8_t count = targetsOf(laid, all);
+    for (int16_t i = 0; i < count; ++i) EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, all[i].value), i);
+    EXPECT_EQ(ReaderLayoutSheet::targetOf(all, count, ReaderLayoutSheet::stepValue(ReaderLayout::Control::Count, true)),
+              -1);
+  }
+}
+
+// Each tab but More opens a panel of its own, and the sheet's two tabs a part of it each.
+TEST(ReaderBarsLayout, EachTabOpensAPanelOfItsOwn) {
+  std::vector<rb::Panel> opened;
+  for (uint8_t tab = 0; tab < rb::kTabCount; ++tab) {
+    const rb::Panel panel = rb::panelOf(static_cast<rb::Tab>(tab));
+    EXPECT_EQ(panel == rb::Panel::None, static_cast<rb::Tab>(tab) == rb::Tab::More);
+    EXPECT_EQ(std::count(opened.begin(), opened.end(), panel), 0);
+    opened.push_back(panel);
+  }
+  EXPECT_EQ(opened.size(), std::size(PANELS));
+  EXPECT_EQ(rb::partOf(rb::Panel::Text), ReaderLayoutSheet::Part::Text);
+  EXPECT_EQ(rb::partOf(rb::Panel::Layout), ReaderLayoutSheet::Part::Layout);
 }
 
 // Auto-Rotate switches in place, and the pass that shows its new state left the button without its frame (Picco,

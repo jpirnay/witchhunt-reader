@@ -14,7 +14,7 @@ Once you open a book (EPUB, TXT, Markdown or XTC), the controls shift to reading
   - [Leaving a Book & Keeping Your Place](#leaving-a-book--keeping-your-place)
 - [Reader Bars & Live Layout](#reader-bars--live-layout)
   - [Reader Bars](#reader-bars)
-  - [Layout Sheet (Aa)](#layout-sheet-aa)
+  - [Text and Layout Tabs](#text-and-layout-tabs)
 - [Reader Menu](#reader-menu)
 - [Reading Profiles](#reading-profiles)
 - [Table of Contents (Chapter Selection)](#table-of-contents-chapter-selection)
@@ -73,11 +73,12 @@ Press **Confirm** (the default; can be amended individually under **Settings →
 
 The **top bar** leaves the book (**<**), shows the book's details (a tap on its title) and adds or removes a **[bookmark](#bookmarks)** on the page (the star, filled while the page has one). On a device with a reading light (X4 Pro, LilyGo T5 S3, Murphy M3, BOOX Picco, and frontlit EEGO A4 units) a light bulb beside the star opens the light panel.
 
-The **bottom bar** has five tabs, an icon each:
+The **bottom bar** has six tabs, an icon each:
 
 - **Navigation** (a list): **Select Chapter** opens the **[Table of Contents](#table-of-contents-chapter-selection)**, **Bookmarks** the pages you bookmarked, **Go to printed page** a page of the book's print edition (where the book numbers them), **Search** searches the book (**[below](#searching-the-book)**), and **Go Home** closes the book.
 - **Progress** (a dial): how far you are in the book and in the chapter and the time you have spent in the book, with buttons for the previous chapter, **Go to %** and the next chapter. With **[KOReader Sync](transfer-and-sync.md#koreader-sync)** set up, **Pull** fetches your position from the server and **Push** sends it there. On the Murphy held sideways there is no room for them; the reader menu's **Sync** tab has both.
-- **Layout** (**Aa**): see [Layout Sheet (Aa)](#layout-sheet-aa) below.
+- **Text** (**Aa**): the font and how it is drawn. See [Text and Layout Tabs](#text-and-layout-tabs) below.
+- **Layout** (lines of text between two margins): how the text stands on the page, in the same section.
 - **Orientation** (a turning page): **Portrait**, **Landscape CW**, **Inverted** and **Landscape CCW**, the one you read in marked. On the X3, X4 Classic and BOOX Picco also **Auto-Rotate: On/Off**, which switches in place and takes effect when the bars close.
 - **More** (three dots): opens the **[Reader Menu](#reader-menu)**.
 
@@ -87,19 +88,22 @@ With the keys, **Left / Right** move along a row, **Up / Down** between the rows
 | --- | --- | --- |
 | <img src="../images/reader/bars-navigation.png" width="220" height="330" alt="The reader bars on an Xteink X3 over Pride and Prejudice with the Navigation tab open: Select Chapter, Bookmarks, Search and Go Home."> | <img src="../images/reader/bars-progress.png" width="220" height="330" alt="The reader bars on an Xteink X3 with the Progress tab open: Book 49%, Chapter 2 / 94, Total time, chapter jump buttons with Go to %, and KOReader Sync Pull and Push buttons."> | <img src="../images/motion/orientation-tab.png" width="220" height="330" alt="The reader bars on an Xteink X3, held upright, over a page of Pride and Prejudice. The top bar shows a back arrow, the book's title and a star. Above the bottom bar's five tab icons, the Orientation tab is open: Portrait (selected), Landscape CW, Inverted, Landscape CCW, and Auto-Rotate: On."> |
 
-### Layout Sheet (Aa)
+### Text and Layout Tabs
 
-The **Layout** sheet adjusts the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right), **Darkness** and **Weight** (how heavy the font is drawn) step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap. **Weight** is for TrueType and OpenType fonts; with another font it says "TTF/OTF only". The Murphy M3's sheet has no room for it: use **Font Weight** in the reader menu there.
+These two tabs adjust the font and how the page is laid out, with the page still in view above where the screen leaves room.
 
-**Applies to** says which books the sheet changes, and each press goes on to the next:
+- **Text** (**Aa**): **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Weight** (how heavy the font is drawn) and **Darkness** step down and up with **-** and **+**. **Weight** is for TrueType and OpenType fonts; with another font it says "TTF/OTF only".
+- **Layout**: **Margin** (left and right) steps down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap.
 
-- **This book**: all the values on the sheet become this book's own. No other book changes.
-- **All books**: the sheet shows the global settings, and each value you change is changed there, for every book that has none of its own and none from its profile. This book drops its own values for what the sheet shows and leaves its profile: its **Profile** row is then **None**.
-- The name of the book's **[reading profile](#reading-profiles)**, when it has one: the sheet shows the profile's values, and each value you change goes into the profile, for all its books. This book drops its own values for what the sheet shows.
+**Applies to** is on both tabs and is the same on both. It says which books the tabs change, and each press goes on to the next:
 
-The sheet opens on **This book** when the book has a value of its own on it, else on the profile, else on **All books**.
+- **This book**: all the values on the two tabs become this book's own. No other book changes.
+- **All books**: the tabs show the global settings, and each value you change is changed there, for every book that has none of its own and none from its profile. This book drops its own values for what the tabs show and leaves its profile: its **Profile** row is then **None**.
+- The name of the book's **[reading profile](#reading-profiles)**, when it has one: the tabs show the profile's values, and each value you change goes into the profile, for all its books. This book drops its own values for what the tabs show.
 
-At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. On a touch screen a tap anywhere in the left half of such a button counts as **-**, one in the right half as **+**. A tap on the page, or **Up** or **Down**, brings the sheet and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
+The tabs open on **This book** when the book has a value of its own on one of them, else on the profile, else on **All books**.
+
+At each change the page in front of you is laid out again, starting with the same word, and everything but the row you pressed folds away so that you can see it. Go on pressing **-** and **+** there until it looks right. On a touch screen a tap anywhere in the left half of such a button counts as **-**, one in the right half as **+**. A tap on the page, or **Up** or **Down**, brings the tab and the bars back, as the line under the row says, and **Back** closes them. The page is in black and white while the bars are open, so **Darkness** shows once they close.
 
 <img src="../images/reader/layout-tab.gif" width="266" height="430" alt="Animation on an Xteink X3 over Pride and Prejudice: Confirm opens the reader bars, Right twice goes to the Layout tab, Confirm opens its sheet. Each press on + at Size sets the page larger, from 14 to 17 pt, with only the Size and Line spacing row over it; then the line spacing goes to 130%. Up brings back all settings, and Back closes the bars.">
 
@@ -107,7 +111,7 @@ The rest of the chapter is laid out behind the page while you look at it, and be
 
 On the X3 and X4 a new **Font** waits for the bars to close, marked **Font \*** until then, and the page keeps its font meanwhile: each font is first copied into the device's memory, which takes several seconds, and this way it happens once, for the font you end on. Go on to the font you started with, and nothing changes. The new font goes to what **Applies to** shows when the bars close, so set that first and then choose the font.
 
-On a small screen the sheet takes the whole screen until you change something; on the Murphy held sideways there is no room for it, and **Layout** opens the reader menu instead. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
+On the Murphy M3 held sideways the tabs take the whole screen until you change something. A key bound to **Open reader menu** under **[Controls](controls-and-touch.md#button-actions)** still opens the menu directly.
 
 <img src="../images/reader/bars-layout.png" width="260" height="390" alt="The reader bars' Layout (Aa) sheet on an Xteink X3 over Pride and Prejudice: controls for Font, Applies to, Size, Line spacing, Margin, Darkness, Paragraph gap, Alignment, Hyphens and Book style.">
 
@@ -147,7 +151,7 @@ A reading profile is a set of reading settings with a name, which many books can
 ### What a Profile Holds
 
 - From the reader menu's **Settings** tab: **Embedded Style**, **Images**, **Font Family**, **Font Size**, **Publisher Fonts**, **Font Weight**, **Bionic Reading**, **Guide Dots**, **Paragraph Alignment**, **Line Spacing**, **Vertical Text**, **Text Anti-Aliasing**, **Hyphenation**, **Normalize Font Size** and **Inline Footnote Previews**.
-- From the [Layout Sheet](#layout-sheet-aa): also **Margin**, **Paragraph gap** and **Darkness**.
+- From the [Text and Layout tabs](#text-and-layout-tabs): also **Margin**, **Paragraph gap** and **Darkness**.
 
 A profile holds what you set for a book, and what the book already takes from its profile. Everything else follows your global settings. **Orientation** is not part of a profile. Neither is the reader menu's **Text Darkness**, which changes the global setting: use **Darkness** on the Layout sheet.
 
@@ -201,7 +205,7 @@ Defaults apply to the books on **Automatic**. To keep one book out of them, set 
 
 ### Changing a Profile
 
-On the [Layout Sheet](#layout-sheet-aa) of a book that uses it, press **Applies to** until it shows the profile's name, and change the values there. Each goes into the profile as you change it.
+On the [Text or Layout tab](#text-and-layout-tabs) of a book that uses it, press **Applies to** until it shows the profile's name, and change the values there. Each goes into the profile as you change it.
 
 For the other settings, change them for the book in the reader menu. Then choose **Save to Profile**, the same profile, and **Replace**.
 
