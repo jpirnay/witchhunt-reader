@@ -49,19 +49,31 @@ of 28 fonts both ways, in each combination of bold, fitting and slant, at three 
 FreeType. Against the engine before the change: 3,433,668 draws (111 fonts, 9, 14 and 30 pt, plain, bold, fitted, both),
 3,427,744 the same, 5,924 that were refused and now draw, none different.
 
+## The loader's reads
+
+The loader read a font a byte at a time, each through four calls and, in SD mode, a `memcpy` out of the page cache. It was
+most of an SD-mode glyph's decoding, and a streamed glyph decodes once a pass. `Cursor` (`TtfRasterizer.cpp`) now walks a
+window on the data, as the CFF interpreter does (`FontBytes::window()`). A streamed glyph has up to four cursors on one
+record (contour ends, flags, x, y), so reading for one can read a page over the one another is in:
+`FontBytes::windowEpoch()` changes then, and a cursor looks before each byte.
+
 ## Cost
 
-Instructions of the C3's code per glyph at 14 pt (Unicorn, `-Os`, no LTO), load, fit and raster together:
+Instructions of the C3's code per glyph at 14 pt, fitted (Unicorn, `-Os`, no LTO), load, fit and raster together. Flash
+mode: the font is mapped. SD mode: its outlines come from the card, without the card's own time here.
 
 | | before | after |
 |---|---:|---:|
-| Source Serif 4, ASCII | 36,103 | 36,810 |
-| Noto Sans JP (CFF), dense kanji | 121,064 | 122,413 |
-| Iansui, 62 characters over 512 points, 8 KB pool | refused | 879,430 |
-| ... the same held in arrays of 2,048 points | | 404,547 |
-| ... the same streamed, synthetic bold | refused | 2,440,432 |
+| Source Serif 4, ASCII, 12 pt, flash mode | 36,103 | 35,668 |
+| Noto Sans JP (CFF), dense kanji, 12 pt, flash mode | 121,064 | 122,037 |
+| Iansui, 38 everyday characters, flash mode | 173,426 | 167,549 |
+| ... SD mode | 244,483 | 168,954 |
+| Iansui, 62 characters over 512 points, flash mode | refused | 768,168 |
+| ... SD mode | refused | 776,407 |
+| ... held in arrays of 2,048 points, flash mode, the old reads | | 404,547 |
 
-A streamed glyph takes about twice the work of a held one, once: after that it comes from the glyph store.
+A streamed glyph takes about twice the work of a held one, once: after that it comes from the glyph store. It takes about
+1 KB more stack too: 3,072 bytes at the deepest against 2,048, in C3 code with every step on.
 
 ## Looked at and left
 

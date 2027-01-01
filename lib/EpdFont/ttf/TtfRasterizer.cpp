@@ -54,25 +54,75 @@ uint32_t alignUp(const uint32_t value, const uint32_t alignment) {
   return (value + alignment - 1) / alignment * alignment;
 }
 
-// A glyph record: every read stays inside it, and the first that would not marks it overrun.
-struct Cursor {
-  FontBytes& bytes;
-  uint32_t pos;
-  uint32_t end;
-  bool overrun = false;
+// A glyph record, read in order through a window on it (FontBytes::window()), since every byte of every outline comes
+// this way: every read stays inside it, and the first that would not marks it overrun. Several may read one record side
+// by side.
+class Cursor {
+ public:
+  Cursor(FontBytes& bytes, const uint32_t pos, const uint32_t end) : bytes_(bytes), end_(end), after_(pos) {}
 
   bool take(const uint32_t n) {
-    if (n > end - pos) {
-      overrun = true;
-      pos = end;
-      return false;
+    if (n <= static_cast<uint32_t>(stop_ - at_)) {
+      at_ += n;
+      return true;
     }
-    pos += n;
-    return true;
+    const uint32_t from = pos();
+    const bool fits = n <= end_ - from;
+    if (!fits) overrun = true;
+    at_ = stop_ = nullptr;
+    after_ = fits ? from + n : end_;
+    return fits;
   }
-  uint8_t u8() { return take(1) ? bytes.u8(pos - 1) : 0; }
-  uint16_t u16() { return take(2) ? bytes.u16(pos - 2) : 0; }
+  uint8_t u8() {
+    if (at_ != stop_ && epoch_ == bytes_.windowEpoch()) return *at_++;
+    return refill();
+  }
+  uint16_t u16() {
+    if (stop_ - at_ >= 2 && epoch_ == bytes_.windowEpoch()) {
+      at_ += 2;
+      return static_cast<uint16_t>(at_[-2] << 8 | at_[-1]);
+    }
+    if (end_ - pos() < 2) {
+      take(2);
+      return 0;
+    }
+    const uint8_t high = u8();
+    return static_cast<uint16_t>(high << 8 | u8());
+  }
   int16_t i16() { return static_cast<int16_t>(u16()); }
+
+  bool overrun = false;
+
+ private:
+  uint32_t pos() const { return after_ - static_cast<uint32_t>(stop_ - at_); }
+  // The next byte by a new window; 0 past the end, and where FontBytes::u8() would fail, its flag set.
+  [[gnu::noinline]] uint8_t refill() {
+    const uint32_t from = pos();
+    at_ = stop_ = nullptr;
+    after_ = from;
+    if (from == end_) {
+      overrun = true;
+      return 0;
+    }
+    uint32_t got = 0;
+    const uint8_t* const window = bytes_.window(from, end_ - from, &got);
+    epoch_ = bytes_.windowEpoch();
+    if (!window) {
+      after_ = from + 1;
+      return 0;
+    }
+    at_ = window + 1;
+    stop_ = window + got;
+    after_ = from + got;
+    return window[0];
+  }
+
+  FontBytes& bytes_;
+  uint32_t end_;
+  uint32_t after_;  // the offset behind the window
+  const uint8_t* at_ = nullptr;
+  const uint8_t* stop_ = nullptr;
+  uint32_t epoch_ = 0;
 };
 
 bool inRange(const int64_t value) { return value >= -kMaxCoord && value <= kMaxCoord; }

@@ -19,15 +19,11 @@ Already shipped, so nobody redoes it: the built-in glyph record went from 16 to 
 
 **Next step.** Teach the loader to accept both versions, add the version-5 record to `fontconvert_sdcard.py`, and check `glyph_lookup` and `reader_warm` in `env:bench_font` stay flat.
 
-## The TrueType engine's loader and scratch block
+## The TrueType engine's scratch block and raster
 
 **Open.** From a study of the engine for #1509 (2027-01-01); the stream that came of it is
 [design/large-outlines.md](../design/large-outlines.md). Instruction counts are the C3's code under Unicorn, at 14 pt.
 
-- **The TrueType loader reads a byte at a time.** Each goes through `Cursor::u8`, `FontBytes::at`, `readFar` and the page
-  cache: in SD mode 57,700 of the 84,900 instructions that decode a typical Iansui character (172 points), of 202,600
-  for the whole glyph. The CFF interpreter reads through `FontBytes::window()` already. Estimated gain: 28 % of a CJK
-  glyph in SD mode, 6 % in flash mode, 4 % for Latin. First of these to do.
 - **The cell pool goes by the family's mode, not by its need** (`poolFor` in `TtfFont::openStyles`): 4 KB for a flash-mode
   or accent family. Iansui takes 2.08 passes a glyph with 4 KB and 1.00 with 8 KB, 46 % more work. Boards with PSRAM could
   plan more.
