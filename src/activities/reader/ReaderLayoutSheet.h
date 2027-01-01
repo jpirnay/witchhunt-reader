@@ -155,7 +155,7 @@ inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens&
     // Two side by side without that much (the Murphy held upright; the X4's width at the large UI font): the texts get
     // it from the buttons. A tap has half the cell for each all the same (touchRect).
     const int cell = (room - metrics.gap) / 2;
-    if (metrics.form == Form::Medium && cell < stepper) metrics.step = static_cast<int16_t>(cell * 2 / 13);
+    if (metrics.form == Form::Medium && cell < stepper) metrics.step = static_cast<int16_t>(cell * 3 / 20);
   };
   setRow(small + body + theme.spaceSm * 3);
   // Too tall: a label over its value between the cell's borders and no more. Both parts alike, as the taller one needs
@@ -383,9 +383,9 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
       const int16_t ends = beside.height < rect.height ? 0 : 3;
       for (const int side : {0, 1}) {
         const bool inverted = cursor == side;
-        const int16_t left = side == 0 ? 3 : 1;
+        const int16_t left = side == 0 ? 3 : 0;
         const fui::Rect button = fui::Rect{buttons[side].rect.x, beside.y, m.step, beside.height}.inset(
-            fui::Insets{ends, static_cast<int16_t>(4 - left), ends, left});
+            fui::Insets{ends, static_cast<int16_t>(3 - left), ends, left});
         if (inverted) target.fill(button, black, kRadius - 2);
         fui::TextStyle sign = theme.titleText;
         for (const fui::FontId font : {theme.titleText.font, theme.bodyText.font, theme.smallText.font}) {

@@ -71,7 +71,7 @@ like is under "Aa" and how it stands on the page under Layout:
 
 **On the Murphy** (240 × 416 px) both tabs fit, the weight with them, which the one sheet had no room for; held sideways
 that sheet did not fit at all. Upright a tab takes 163 px. Each stepper had a row to itself there at first, far more
-than it needs. Two side by side leave 78 px between `-` and `+`, and the longest texts need more in the smallest face
+than it needs. Two side by side leave 79 px between `-` and `+`, and the longest texts need more in the smallest face
 ("Zeilenabstand" 83 px, "Foarte întunecat" 98): such a text takes the width of the cell, and `-` and `+` stand beside
 the other line (`drawLabelAndValue()`). Either way a tap counts by the half of the cell it lands in. The X4's width at
 the large UI font has the same narrow buttons. Where the rows would be too tall they are made lower. Where no strip of
