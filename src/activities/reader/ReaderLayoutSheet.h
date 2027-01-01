@@ -20,8 +20,8 @@
 // Both say what the values apply to (LayoutScope), and both show the same one.
 //
 // A part is a grid of cells, each a label over its value: a stepper is [-] label/value [+], any other cell changes with
-// one press. Which cells share a row is written down for each width (rowsOf), so that none stands alone in a row it
-// does not need. The two parts have rows of one height.
+// one press. Which cells share a row is written down for each width (rowsOf), so that none stands alone in a row. The
+// two parts have rows of one height.
 
 namespace ReaderLayout {
 
@@ -73,9 +73,8 @@ constexpr bool isStepper(const uint8_t cell) { return isControl(cell) && ReaderL
 // The sheet's two parts, a tab of the bars each.
 enum class Part : uint8_t { Text, Layout };
 
-// How many steppers the screen takes side by side: one (the Murphy held upright), two (most screens, either way), or
-// four (the T5S3 held sideways).
-enum class Form : uint8_t { Narrow, Medium, Wide };
+// How many steppers the screen takes side by side: two, or four (the T5S3 held sideways).
+enum class Form : uint8_t { Medium, Wide };
 
 // A row's cells, left to right, as wide as each other. They fill the row.
 struct Row {
@@ -100,19 +99,13 @@ inline std::span<const Row> rowsOf(const Part part, const Form form) {
   constexpr uint8_t kAlign = cellOf(Control::Align);
   constexpr uint8_t kHyphens = cellOf(Control::Hyphenation);
   constexpr uint8_t kBookStyle = cellOf(Control::BookStyle);
-  static constexpr Row kTextNarrow[] = {rowOf(kFontCell, kScopeCell), rowOf(kSize), rowOf(kLine), rowOf(kWeight),
-                                        rowOf(kDarkness)};
   static constexpr Row kTextMedium[] = {rowOf(kFontCell, kScopeCell), rowOf(kSize, kLine), rowOf(kWeight, kDarkness)};
   static constexpr Row kTextWide[] = {rowOf(kFontCell, kScopeCell), rowOf(kSize, kLine, kWeight, kDarkness)};
-  static constexpr Row kLayoutNarrow[] = {rowOf(kScopeCell), rowOf(kMargin), rowOf(kParagraph, kAlign),
-                                          rowOf(kHyphens, kBookStyle)};
   static constexpr Row kLayoutMedium[] = {rowOf(kMargin, kScopeCell), rowOf(kParagraph, kAlign),
                                           rowOf(kHyphens, kBookStyle)};
   static constexpr Row kLayoutWide[] = {rowOf(kMargin, kScopeCell), rowOf(kParagraph, kAlign, kHyphens, kBookStyle)};
   const bool isText = part == Part::Text;
   switch (form) {
-    case Form::Narrow:
-      return isText ? std::span<const Row>(kTextNarrow) : std::span<const Row>(kLayoutNarrow);
     case Form::Medium:
       break;
     case Form::Wide:
@@ -139,7 +132,8 @@ inline int16_t height(const Metrics& m, const Part part) { return rowTop(fui::Re
 
 namespace detail {
 constexpr int16_t kBorder = 2;  // around a cell
-}
+constexpr int16_t kClear = 2;   // at either end of a text, unless it has no smaller face to go to
+}  // namespace detail
 
 // `available` is the height the sheet may take: the screen's, less the tab bar and its rule.
 inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens& theme, const int16_t width,
@@ -156,8 +150,12 @@ inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens&
     metrics.row = static_cast<int16_t>(std::max(row, minRow));
     metrics.step = static_cast<int16_t>(metrics.row * 3 / 4);
     // A stepper wants its two buttons and about four characters of value between them.
-    const int stepper = std::max(2 * metrics.step + 4 * body, 1);
-    metrics.form = room < 2 * stepper ? Form::Narrow : room < 4 * stepper ? Form::Medium : Form::Wide;
+    const int stepper = 2 * metrics.step + 4 * body;
+    metrics.form = room < 4 * stepper ? Form::Medium : Form::Wide;
+    // Two side by side without that much (the Murphy held upright; the X4's width at the large UI font): the texts get
+    // it from the buttons. A tap has half the cell for each all the same (touchRect).
+    const int cell = (room - metrics.gap) / 2;
+    if (metrics.form == Form::Medium && cell < stepper) metrics.step = static_cast<int16_t>(cell * 2 / 13);
   };
   setRow(small + body + theme.spaceSm * 3);
   // Too tall: a label over its value between the cell's borders and no more. Both parts alike, as the taller one needs
@@ -271,25 +269,45 @@ inline void drawText(fui::DrawTarget& target, const fui::Rect& rect, const char*
   target.text(rect, text, style);
 }
 
-// A label over its value, centred in `rect`. A text with no room goes down a face, and is cut in the smallest. The two
-// lines stay where they are in the cells beside this one, whatever face a text takes.
-inline void drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& theme, const fui::Rect& rect,
-                              const Cell& cell, const bool inverted) {
+// A label over its value, centred in `rect` less `side` at either end, which a stepper's buttons take. A text with no
+// room goes down a face. One with none in the smallest takes the ends too, and the buttons go beside the other line:
+// the longest of the texts in all languages is nearly as wide as the Murphy's cells ("Foarte întunecat"). With both
+// that long they are cut. The two lines stay where they are in the cells beside this one, whatever face a text takes.
+// Returns where the buttons go, from top to bottom: all of `rect`, or one line of it.
+inline fui::Rect drawLabelAndValue(fui::DrawTarget& target, const fui::ThemeTokens& theme, const fui::Rect& rect,
+                                   const int16_t side, const Cell& cell, const bool inverted) {
   fui::TextStyle label = theme.smallText;
   fui::TextStyle value = theme.bodyText;
   label.color = value.color = inverted ? fui::Color::White : fui::Color::Black;
   label.align = value.align = fui::TextAlign::Center;
-  fui::Rect labelRect = rect;
-  fui::Rect valueRect = rect;
+  const fui::Rect between = rect.inset(fui::Insets{0, side, 0, side});
+  fui::Rect labelRect = between;
+  fui::Rect valueRect = between;
   labelRect.height = target.lineHeight(label.font);
   valueRect.height = target.lineHeight(value.font);
   labelRect.y = static_cast<int16_t>(rect.y + (rect.height - labelRect.height - valueRect.height) / 2);
   valueRect.y = static_cast<int16_t>(labelRect.y + labelRect.height);
   const fui::FontId small = theme.smallText.font;
-  label.font = UiTextRoom::fitFont(target, cell.label, label, labelRect.width, {small, FONT_SLOT_FIT});
-  value.font = UiTextRoom::fitFont(target, cell.value, value, valueRect.width, {value.font, small, FONT_SLOT_FIT});
+  const int room = between.width - 2 * kClear;
+  label.font = UiTextRoom::fitFont(target, cell.label, label, room, {small, FONT_SLOT_FIT});
+  value.font = UiTextRoom::fitFont(target, cell.value, value, room, {value.font, small, FONT_SLOT_FIT});
+  const auto tooLong = [&](const char* text, const fui::TextStyle& style) {
+    return text && target.measureText(style.font, text, style).width > between.width;
+  };
+  const bool longLabel = tooLong(cell.label, label);
+  const bool longValue = tooLong(cell.value, value);
+  fui::Rect buttons = rect;
+  if (longLabel != longValue) {
+    fui::Rect& wide = longLabel ? labelRect : valueRect;
+    const fui::Rect& other = longLabel ? valueRect : labelRect;
+    wide.x = rect.x;
+    wide.width = rect.width;
+    buttons.y = other.y;
+    buttons.height = other.height;
+  }
   if (cell.label) target.text(labelRect, cell.label, label);
   if (cell.value) target.text(valueRect, cell.value, value);
+  return buttons;
 }
 
 }  // namespace detail
@@ -349,25 +367,35 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
       const Cell& content = cell == kFontCell    ? model.font
                             : cell == kScopeCell ? model.scope
                                                  : model.controls[static_cast<uint8_t>(controlOf(cell))];
+      const fui::Rect inside = rect.inset(fui::Insets{0, detail::kBorder, 0, detail::kBorder});
       if (!stepper) {
         const bool inverted = cursor == 0;
         if (inverted) target.fill(rect, black, kRadius);
         target.stroke(rect, black, detail::kBorder, kRadius);
-        const fui::Rect inside = rect.inset(fui::Insets{0, detail::kBorder, 0, detail::kBorder});
-        detail::drawLabelAndValue(target, theme, inside, content, inverted);
+        detail::drawLabelAndValue(target, theme, inside, 0, content, inverted);
         hit(buttons[0]);
         continue;
       }
       target.stroke(rect, black, detail::kBorder, kRadius);
+      const fui::Rect beside = detail::drawLabelAndValue(
+          target, theme, inside, static_cast<int16_t>(m.step - detail::kBorder), content, false);
+      // The sign, and the cursor behind it, between the border and the texts.
+      const int16_t ends = beside.height < rect.height ? 0 : 3;
       for (const int side : {0, 1}) {
         const bool inverted = cursor == side;
-        if (inverted) target.fill(buttons[side].rect.inset(fui::Insets{3, 3, 3, 3}), black, kRadius - 2);
-        detail::drawText(target, buttons[side].rect, side == 0 ? "-" : "+", theme.titleText, inverted);
+        const int16_t left = side == 0 ? 3 : 1;
+        const fui::Rect button = fui::Rect{buttons[side].rect.x, beside.y, m.step, beside.height}.inset(
+            fui::Insets{ends, static_cast<int16_t>(4 - left), ends, left});
+        if (inverted) target.fill(button, black, kRadius - 2);
+        fui::TextStyle sign = theme.titleText;
+        for (const fui::FontId font : {theme.titleText.font, theme.bodyText.font, theme.smallText.font}) {
+          sign.font = font;
+          const fui::Size size = target.measureText(font, "+", sign);
+          if (size.width <= button.width && size.height <= button.height) break;
+        }
+        detail::drawText(target, button, side == 0 ? "-" : "+", sign, inverted);
         hit(buttons[side]);
       }
-      const fui::Rect middle{static_cast<int16_t>(rect.x + m.step), rect.y,
-                             static_cast<int16_t>(rect.width - 2 * m.step), rect.height};
-      detail::drawLabelAndValue(target, theme, middle, content, false);
     }
   }
 }

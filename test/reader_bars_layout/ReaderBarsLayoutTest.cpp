@@ -263,8 +263,7 @@ TEST(ReaderBarsLayout, TheBarsLeaveAStripOfThePage) {
 }
 
 // Both parts of the Layout sheet are there on every board, upright and sideways, and leave a finger's width of page to
-// show their changes on, or, where they cannot, take the whole screen: on the Murphy held sideways (236 px), and the
-// Text part also upright at the large UI font.
+// show their changes on, or, where they cannot, take the whole screen: on the Murphy held sideways (236 px).
 TEST(ReaderBarsLayout, TheLayoutSheetLeavesAStripOrCoversThePage) {
   for (const Board& board : BOARDS) {
     for (const bool sideways : {false, true}) {
@@ -273,8 +272,7 @@ TEST(ReaderBarsLayout, TheLayoutSheetLeavesAStripOrCoversThePage) {
         const Laid laid = layOut(board, sideways, panel);
         EXPECT_TRUE(fits(laid));
         const bool covers = rb::coversPage(laid.model, laid.metrics, laid.area.height);
-        EXPECT_EQ(covers, board.width < 400 &&
-                              (sideways || (std::string(board.name) == "Murphy Large" && panel == rb::Panel::Text)));
+        EXPECT_EQ(covers, board.width < 400 && sideways);
         if (covers) {
           EXPECT_EQ(rb::topRect(laid.area, laid.model, laid.metrics).height, 0);
           EXPECT_EQ(countOf(laid, rb::Button::Exit), 0u);
@@ -349,24 +347,14 @@ TEST(ReaderBarsLayout, TheLayoutSheetsRowsAreFull) {
   });
 }
 
-// A control that is set once in a while does not take a row to itself where two fit side by side: the font weight did
-// on every screen held upright (2027-01-01).
-TEST(ReaderBarsLayout, NoControlTakesARowToItselfWhereTwoFit) {
+// No control takes a row to itself, on no board: the font weight did on every screen held upright, and then each
+// stepper on the Murphy's (2027-01-01).
+TEST(ReaderBarsLayout, NoControlTakesARowToItself) {
   forEveryLayout([](const Board&, const Laid& laid) {
     if (!rb::isSheet(laid.model.panel)) return;
-    if (laid.metrics.sheet.form == ReaderLayoutSheet::Form::Narrow) return;
     const auto rows = rowsOf(laid);
     for (size_t row = 0; row < rows.size(); ++row) EXPECT_GE(rows[row].count, 2) << "row " << row;
   });
-  // And two fit on every board but the Murphy held upright and, at the large UI font, the X4's width.
-  for (const Board& board : BOARDS) {
-    for (const bool sideways : {false, true}) {
-      SCOPED_TRACE(nameOf(board, sideways, rb::Panel::Text));
-      const Laid laid = layOut(board, sideways, rb::Panel::Text);
-      const bool narrow = !sideways && (board.width < 400 || std::string(board.name) == "X4 Pro Large");
-      EXPECT_EQ(laid.metrics.sheet.form == ReaderLayoutSheet::Form::Narrow, narrow);
-    }
-  }
 }
 
 // Each control on one of the two tabs, on every board; the scope, which both change values for, on both.

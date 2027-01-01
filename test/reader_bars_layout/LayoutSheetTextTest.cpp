@@ -67,14 +67,16 @@ struct SheetTarget final : FaceTarget {
     fui::Rect rect;
     fui::TextStyle style;
     int width;
+    rb::Panel panel;
   };
   std::vector<Text> written;
-  std::vector<fui::Rect> dots;  // the mark of the orientation the book is read in
+  rb::Panel panel = rb::Panel::None;  // being drawn
+  std::vector<fui::Rect> dots;        // the mark of the orientation the book is read in
   void text(const fui::Rect rect, const char* text, const fui::TextStyle style) override {
     const int oneLine = measureText(style.font, text, style).width;
     const bool wraps = oneLine > rect.width && drawnWhole(*this, rect, text, style);
     written.push_back(
-        {text, rect, style, wraps ? fui::measureWrappedText(*this, text, style, rect.width).width : oneLine});
+        {text, rect, style, wraps ? fui::measureWrappedText(*this, text, style, rect.width).width : oneLine, panel});
   }
   void fill(const fui::Rect rect, fui::Paint, const uint8_t radius, uint8_t) override {
     if (rect.width == rect.height && radius == rect.width / 2) dots.push_back(rect);
@@ -87,6 +89,14 @@ int inkLeft(const SheetTarget::Text& text) {
   return text.rect.x + (text.style.align == fui::TextAlign::Center  ? spare / 2
                         : text.style.align == fui::TextAlign::Right ? spare
                                                                     : 0);
+}
+
+// Whether the ink of a stepper's sign meets that of `text`. The sign's lies around the middle of its rect.
+bool meets(const SheetTarget::Text& sign, const SheetTarget::Text& text, const int signHeight) {
+  const int middle = sign.rect.y + sign.rect.height / 2;
+  return sign.panel == text.panel && middle + signHeight / 2 > text.rect.y &&
+         middle - signHeight / 2 < text.rect.bottom() && inkLeft(sign) + sign.width > inkLeft(text) &&
+         inkLeft(text) + text.width > inkLeft(sign);
 }
 
 // A screen of the board, for `draw` to put the bars on.
@@ -111,6 +121,7 @@ void onScreen(const Board& board, const bool sideways, SheetTarget& target, cons
 std::vector<SheetTarget::Text> draw(const Board& board, const bool sideways, const ReaderLayoutSheet::Model& sheet) {
   SheetTarget target(board.faces, board.width < 400 ? MURPHY_NORMAL.small : NORMAL.small);
   for (const rb::Panel panel : {rb::Panel::Text, rb::Panel::Layout}) {
+    target.panel = panel;
     onScreen(board, sideways, target, [&](fui::Screen<26>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
       rb::Model model;
       model.panel = panel;
@@ -158,6 +169,14 @@ TEST(LayoutSheetText, EveryLabelAndValueIsWholeInEveryLanguage) {
             if (text.width > text.rect.width) {
               cut.insert(language.name + (sideways ? " sideways: " : " upright: ") + text.text + ": " +
                          std::to_string(text.width) + " px, room for " + std::to_string(text.rect.width));
+            }
+            if (text.text != "-" && text.text != "+") continue;
+            // A third of its line: what a "+" has in the faces here.
+            const int height = board.faces.body.lineHeight() / 3;
+            for (const SheetTarget::Text& other : drawn) {
+              if (&other != &text && meets(text, other, height)) {
+                cut.insert(language.name + (sideways ? " sideways: " : " upright: ") + text.text + " on " + other.text);
+              }
             }
           }
         }

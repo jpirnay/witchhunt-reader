@@ -61,20 +61,23 @@ like is under "Aa" and how it stands on the page under Layout:
 - 212 px on the X3 and the X4 held upright, either tab. A second page behind a "More" cell was drawn first; a tab is one
   press instead of two and needs no cell for the way back.
 - **Applies to** is on both tabs, since both change values, and is one state: changed on one, it is changed on the other.
-- The margin is on Layout so that no control has a row to itself where two fit side by side.
-- **The rows are written down** for three widths (`ReaderLayoutSheet::rowsOf()`), not worked out from the number of
-  controls: one stepper a row (the Murphy held upright; the X4's width at the large UI font), two, or four (the T5S3
-  held sideways). A new control is a place in those tables. `test/reader_bars_layout` checks that each control is there once,
-  that the rows are full, and that every label and value is whole in every language that can be measured.
+- The margin is on Layout so that no control has a row to itself.
+- **The rows are written down** for two widths (`ReaderLayoutSheet::rowsOf()`), not worked out from the number of
+  controls: two steppers a row, or four (the T5S3 held sideways). A new control is a place in those tables.
+  `test/reader_bars_layout` checks that each control is there once, that the rows are full, and that every label and
+  value is whole, and clear of `-` and `+`, in every language that can be measured.
 - Both tabs have rows of one height, as the taller one needs them, so a cell does not change its size from one to the
   other.
 
 **On the Murphy** (240 × 416 px) both tabs fit, the weight with them, which the one sheet had no room for; held sideways
-that sheet did not fit at all. Where the rows would be too tall they are made lower, and the steppers' buttons narrower
-with them. Where no strip of the page would be left, the sheet covers it: held sideways, and upright for "Aa" at the
-large UI font. A panel that fitted no screen would hand over to the reader menu (`ReaderBarsLayout::panelFits()`).
-Held sideways, Progress puts its values on one line there (`stacksRows()`) and KOReader sync stays in the reader menu
-(`showsSyncRow()`). This is by design, not open work.
+that sheet did not fit at all. Upright a tab takes 163 px. Each stepper had a row to itself there at first, far more
+than it needs. Two side by side leave 78 px between `-` and `+`, and the longest texts need more in the smallest face
+("Zeilenabstand" 83 px, "Foarte întunecat" 98): such a text takes the width of the cell, and `-` and `+` stand beside
+the other line (`drawLabelAndValue()`). Either way a tap counts by the half of the cell it lands in. The X4's width at
+the large UI font has the same narrow buttons. Where the rows would be too tall they are made lower. Where no strip of
+the page would be left, held sideways, the sheet covers it. A panel that fitted no screen would hand over to the reader
+menu (`ReaderBarsLayout::panelFits()`). Held sideways, Progress puts its values on one line there (`stacksRows()`) and
+KOReader sync stays in the reader menu (`showsSyncRow()`). This is by design, not open work.
 
 ## The book laid out live under the bars (#749, #764)
 
