@@ -1933,10 +1933,18 @@ class ChapterHtmlSlimParser final : public Print {
   // before sizing, and the block it becomes is turned (drawn upright in the reader's frame).
   void turnIfVertical(ImageDimensions& dims) const;
   void turnIfVertical(ImageBlock* image) const;
+  // Why a page ends where it does.
+  enum class PageEnd : uint8_t {
+    Full,           // what comes next does not fit, or is kept with lines that do not
+    BooksBreak,     // the book starts a page here (emitPageAtBreak)
+    ChapterEnd,     // nothing comes next
+    PictureGoesOn,  // a picture taller than the page is cut here and goes on
+    PreviewEnd,     // a preview's page ends where the chapter's own does (previewEndsBefore)
+  };
   // Emit currentPage to the consumer while keeping paragraphLutPerPage and completedPageCount
   // in lockstep. Every page break MUST go through this helper; open-coded completePageFn
   // calls risk desynchronising paragraphLutPerPage and failing the size check in Section.cpp.
-  void emitPage();
+  void emitPage(PageEnd end);
   // Whether `height` more belongs on the next page, this one ending at `bottom`. Where nothing but space is on the page
   // yet (a margin, blank lines, the tops of boxes) it does not: the space gives way, as at every page break, and the
   // page is used from its top. Ended there it was an empty page; what was placed all the same lay past the edge, never

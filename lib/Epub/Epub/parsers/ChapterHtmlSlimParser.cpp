@@ -2250,7 +2250,7 @@ bool ChapterHtmlSlimParser::makeRoomFor(const int height, BlockStyle* const unde
   const int space = under != nullptr ? spaceAbove(*under) : 0;
   if (currentPageNextY + space + height <= viewportHeight) return true;
   if (needsNextPage(space + height, viewportHeight)) {
-    emitPage();
+    emitPage(PageEnd::Full);
     if (!currentPage) return false;  // no heap for the next page: emitPage stopped the build
   }
   if (under != nullptr) {
@@ -2328,7 +2328,7 @@ bool ChapterHtmlSlimParser::takeBackGapUnderPicture() {
 // Emit the current page, keeping paragraphLutPerPage and completedPageCount in lockstep.
 // Callers must ensure currentPage is non-null and carries content; the helper resets
 // currentPage to a fresh Page and zeroes currentPageNextY so the caller can keep building.
-void ChapterHtmlSlimParser::emitPage() {
+void ChapterHtmlSlimParser::emitPage([[maybe_unused]] const PageEnd end) {
   // Rows packed for a table fragment were laid out for this page, in its arena block, which this emit rewinds: carried
   // over to the next page they would be written and destroyed from overwritten bytes, their lines' arena flags read
   // back as heap pointers to free. What goes into the page's flow places them first (placeWaitingRows), and a page
@@ -2601,7 +2601,7 @@ void ChapterHtmlSlimParser::closeBox() {
     // A box with nothing in it (a rule drawn as a border) that does not fit goes to the next page whole.
     const int height = bottom - box.top;
     if (needsNextPage(bottom - currentPageNextY, viewportHeight)) {
-      emitPage();
+      emitPage(PageEnd::Full);
       if (!currentPage) {
         boxScopes_.pop_back();
         return;
@@ -2770,7 +2770,7 @@ void ChapterHtmlSlimParser::applyPendingPageBreak() {
 }
 
 void ChapterHtmlSlimParser::emitPageAtBreak() {
-  emitPage();
+  emitPage(PageEnd::BooksBreak);
   if (!currentPage) return;
   currentPage->startsAtBreak = true;
   pageStartsAtBreak_ = true;
@@ -3025,12 +3025,13 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
       lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
     }
     const LineRoom room = lineRoomFor(bs, lineHeight, maxSizePct, band, !images.empty());
-    bool breakHere = needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) ||
-                     lineImagesFillPage(images.size()) || previewEndsBefore(currentTextBlock->lastLineVisibleOffset());
+    const bool full =
+        needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) || lineImagesFillPage(images.size());
+    bool breakHere = full || previewEndsBefore(currentTextBlock->lastLineVisibleOffset());
 #ifdef PAGE_FAULT_INJECTION
     if (breakHere && skipEarlyFitBreak()) breakHere = false;
 #endif
-    if (breakHere) emitPage();
+    if (breakHere) emitPage(full ? PageEnd::Full : PageEnd::PreviewEnd);
   }
   ensurePageBlock();
 }
@@ -6585,7 +6586,7 @@ bool ChapterHtmlSlimParser::finalize() {
     // A box whose element never closed closes with the chapter; a parse that stopped early leaves its boxes to the last
     // page's slice, open below.
     while (!boxScopes_.empty() && !layoutFailed && streamSucceeded()) closeBox();
-    if (!layoutFailed && currentPage && !currentPage->elements.empty()) emitPage();
+    if (!layoutFailed && currentPage && !currentPage->elements.empty()) emitPage(PageEnd::ChapterEnd);
     currentTextBlock.reset();
   }
   // However the parse ended -- the last page emitted above, a layout failure, an empty final page, a parse stopped
@@ -6727,15 +6728,16 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
   if (!ensurePage()) return ParsedText::LineProcessResult::Accepted;
 
   LineRoom room = lineRoomFor(lineStyle, lineHeight, maxPct, band, !images.empty());
-  if (needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) || lineImagesFillPage(images.size()) ||
-      previewEndsBefore(lineVisibleOffset)) {
+  const bool full =
+      needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) || lineImagesFillPage(images.size());
+  if (full || previewEndsBefore(lineVisibleOffset)) {
     if (buildArena_ != nullptr) {
       // The line was made in this page's block, which emitPage() rewinds: beforeLineHook's test said it fits.
       line.reset();
       stopOnLinesPastTheirPage("a line");
       return ParsedText::LineProcessResult::Accepted;
     }
-    emitPage();
+    emitPage(full ? PageEnd::Full : PageEnd::PreviewEnd);
     if (!currentPage) return ParsedText::LineProcessResult::Accepted;
     room = lineRoomFor(lineStyle, lineHeight, maxPct, band, !images.empty());  // the new page's
   }
@@ -7352,7 +7354,7 @@ void ChapterHtmlSlimParser::commitPendingRow() {
   // tables span pages as grids rather than flattening at 48 rows.
   if (t.packer.rows.empty() && needsNextPage(headerContrib + rowContrib + closingBorder, viewportHeight)) {
     dropRowLayout();  // its bytes were in the page about to be emitted
-    emitPage();
+    emitPage(PageEnd::Full);
     if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
     ensurePageBlock();
     if (buildArena_) rowBlock = buildArena_->reserveBlock();
@@ -8096,7 +8098,7 @@ void ChapterHtmlSlimParser::placeImageBlockAsBlock(std::unique_ptr<ImageBlock> i
     srcOffset += sliceH;
     LOG_DBG("EHP", "Image slice placed: offset=%d h=%d", srcOffset - sliceH, sliceH);
     if (srcOffset < displayHeight) {
-      emitPage();
+      emitPage(PageEnd::PictureGoesOn);
     }
   }
   placeExtraGap(GapUnder::Picture);
@@ -8697,7 +8699,7 @@ void ChapterHtmlSlimParser::flushTableFragment(TableFragmentPacker& packer) {
       stopOnLinesPastTheirPage("a table fragment");
       return;
     }
-    emitPage();
+    emitPage(PageEnd::Full);
     if (!currentPage) return;  // no heap for the next page: emitPage stopped the build
   }
 
