@@ -35,10 +35,10 @@ std::optional<ProgressPpb> ChapterXPathIndexer::shareOfVisibleOffset(const std::
 bool ChapterXPathIndexer::findProgressForXPath(const std::shared_ptr<Epub>& epub, const int spineIndex,
                                                const std::string& xpath, ProgressPpb& outIntraSpineProgress,
                                                bool& outExactMatch, uint16_t* outListItemIndex,
-                                               uint32_t* outVisibleOffset, bool* outIsTextPoint,
-                                               BuildArena* const scratch, bool* outSearched) {
+                                               uint32_t* outVisibleOffset, bool* outIsPlace, BuildArena* const scratch,
+                                               bool* outSearched) {
   return findProgressForXPathInternal(epub, spineIndex, xpath, outIntraSpineProgress, outExactMatch, outListItemIndex,
-                                      outVisibleOffset, outIsTextPoint, scratch, outSearched);
+                                      outVisibleOffset, outIsPlace, scratch, outSearched);
 }
 
 bool ChapterXPathIndexer::tryExtractSpineIndexFromXPath(const std::string& xpath, int& outSpineIndex) {

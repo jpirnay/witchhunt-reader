@@ -1614,3 +1614,75 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacksForRealBooks) {
     expectEveryFeedTracesAlike(file, doc, {chapter, strict, stopping});
   }
 }
+
+// ---------------------------------------------------------------------------
+// reportSource()
+// ---------------------------------------------------------------------------
+
+namespace {
+// The callbacks in one line: text as it comes, "<a" and ">" for elements, "{&nbsp;}" from the default callback, and
+// what reportSource() adds: "{+5}" before a character the source writes as a reference, "{!}" where a comment or a
+// CDATA section begins or ends and "{?}" at an instruction.
+std::string flatTrace(const std::string& doc, const size_t feed, const bool reported) {
+  std::string out;
+  SaxParser p;
+  EXPECT_TRUE(p.init(
+      &out, [](void* ud, const char* name, const char**) { *static_cast<std::string*>(ud) += std::string("<") + name; },
+      [](void* ud, const char*) { *static_cast<std::string*>(ud) += ">"; },
+      [](void* ud, const char* s, int len) { static_cast<std::string*>(ud)->append(s, len); },
+      [](void* ud, const char* s, int len) { *static_cast<std::string*>(ud) += "{" + std::string(s, len) + "}"; },
+      /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean));
+  if (reported) {
+    p.reportSource([](void* ud, uint32_t more) { *static_cast<std::string*>(ud) += "{+" + std::to_string(more) + "}"; },
+                   [](void* ud, bool instruction) { *static_cast<std::string*>(ud) += instruction ? "{?}" : "{!}"; });
+  }
+  for (size_t i = 0; i < doc.size(); i += feed) {
+    EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(doc.data()) + i, std::min(feed, doc.size() - i)));
+  }
+  EXPECT_TRUE(p.finalize());
+  return out;
+}
+}  // namespace
+
+// Past an error of the markup the text and what is reported of it still tell where a KOReader position is.
+TEST(SaxParser, ReportsTheSourceBehindAnErrorOfTheMarkup) {
+  const std::string doc =
+      "<r>a<b x='1<!--2' y='<?3'>c</b>d 5 < 6 &amp; 7<!x>e</i>f<!-- -- -->g<b x=1<!--h-->i</b>j&#233;</r>";
+  for (size_t feed = 1; feed <= doc.size(); ++feed) {
+    EXPECT_EQ(flatTrace(doc, feed, false), "<ra<bc>d 5 < 6 & 7efg<bi>j\xC3\xA9>") << feed;
+    EXPECT_EQ(flatTrace(doc, feed, true), "<ra<bc>d 5 < 6 {+4}& 7{!}ef{!}{!}g<b{!}i>j{+5}\xC3\xA9>") << feed;
+  }
+  // A file without its last end tags is as whole as it is for who does not ask for this (finalize() in flatTrace).
+  const std::string noEnd = "<html><body><p>a</p>\r\n<!-- b -->\r\n";
+  for (size_t feed = 1; feed <= noEnd.size(); ++feed) {
+    EXPECT_EQ(flatTrace(noEnd, feed, true), "<html<body<pa>\n\r{!}{!}\n\r>>") << feed;
+  }
+}
+
+TEST(SaxParser, ReportsWhatTheTextDoesNotShowOfTheSource) {
+  const std::string doc =
+      "<r\r\na='&#233;\r\n'>&#233;a&#x2014;&amp;b&nbsp;c&#60;\r\nd\re\n\r\n<!-- \r\n&#233; --><![CDATA[f\r\n&amp;]]>"
+      "<br>\r\n&bogus; &#xZ; g & h</r>\r\n";
+  for (size_t feed = 1; feed <= doc.size(); ++feed) {
+    EXPECT_EQ(flatTrace(doc, feed, false),
+              "<r\xC3\xA9"
+              "a\xE2\x80\x94&b{&nbsp;}c<\nd\ne\n\nf\n&amp;<br>\n{&bogus;} &#xZ; g & h>")
+        << feed;
+    EXPECT_EQ(flatTrace(doc, feed, true),
+              "<r{+5}\xC3\xA9"
+              "a{+7}\xE2\x80\x94{+4}&b{&nbsp;}c{+4}<\n\rd\ne\n\n\r{!}{!}{!}f\n\r&amp;{!}<br>\n\r{&bogus;} &#xZ; g & h>")
+        << feed;
+  }
+  // Between texts, in an element's start, right after an element that needs no end tag, and where the reader of an '&'
+  // or of an end tag holds bytes back. Not for what looks like one inside another.
+  const std::string breaks =
+      "<?xml version='1.0'?><r><!-- <?a?> <! > -->a<?pb n=\"1>2\"?>b<br><!--x--><p><![CDATA[<!--]]]]>c&d<!---->!</p> "
+      "> ?</r>";
+  for (size_t feed = 1; feed <= breaks.size(); ++feed) {
+    EXPECT_EQ(flatTrace(breaks, feed, false), "<rab<br><p<!--]]c&d!> > ?>") << feed;
+    EXPECT_EQ(flatTrace(breaks, feed, true), "{?}<r{!}{!}a{?}b<br>{!}{!}<p{!}<!--]]{!}c&d{!}{!}!> > ?>") << feed;
+  }
+  // The '\r' finds the text buffer full.
+  const std::string line(255, 'x');
+  EXPECT_EQ(flatTrace("<r>" + line + "\r\ny</r>", 7, true), "<r" + line + "\n\ry>");
+}

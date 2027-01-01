@@ -9,6 +9,9 @@ using SaxStartCb = void (*)(void* userData, const char* name, const char** atts)
 using SaxEndCb = void (*)(void* userData, const char* name);
 using SaxCharCb = void (*)(void* userData, const char* s, int len);
 using SaxDefaultCb = void (*)(void* userData, const char* s, int len);  // entities / default
+// See SaxParser::reportSource() for these two.
+using SaxReferenceCb = void (*)(void* userData, uint32_t more);
+using SaxBreakCb = void (*)(void* userData, bool instruction);
 
 // XML_Char compatibility alias: expat defined XML_Char as char; we keep the
 // same typedef here so XPath mapper code that uses XML_Char compiles unchanged.
@@ -53,6 +56,17 @@ class SaxParser {
   bool init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxCharCb charCb = nullptr,
             SaxDefaultCb defaultCb = nullptr, bool htmlVoidTagRepair = false, Profile profile = Profile::Full,
             Errors errors = Errors::ReadOn);
+
+  // For a caller that has to know how the text stands in the source (the KOReader XPath mappers: crengine cuts a text
+  // by its source characters, and where a comment stands in it). Call after init(); without it the text comes as ever,
+  // which does not show these:
+  //  - A number reference, and the five names every parser knows, come as their character. `referenceCb` says so before
+  //    the text that begins with that character: the source has `more` characters more for it ("&#233;": 5). One that
+  //    goes to the default callback is there as it is written.
+  //  - The two characters of a "\r\n" are one line end in a text. Here the second follows, as '\r'.
+  //  - A comment, a CDATA section or a processing instruction (`instruction`) between two texts. `breakCb` comes where
+  //    one begins, and again where one ends that is no instruction, after the text before that place.
+  void reportSource(SaxReferenceCb referenceCb, SaxBreakCb breakCb);
 
   // Bytes of parser state init() allocates for `profile` (Full ~10 KB: attribute table, name
   // stack, buffers; Lean the same without the attribute table).

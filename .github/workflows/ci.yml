@@ -387,6 +387,15 @@ jobs:
           key: ccache-${{ runner.os }}-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-
 
+      # A tree that has built firmware has its string tables in lib/I18n, whose StrIds can differ from the tests' own
+      # (test/CMakeLists.txt, "Generated I18n headers"). A fresh checkout has none, so a suite that reads them would pass
+      # here and go wrong on a desk. These stand in for them and do not compile.
+      - name: Stand-ins for the firmware's string tables
+        run: |
+          for f in I18nKeys.h I18nStrings.h I18nStrings.cpp; do
+            echo "#error \"A host test reads the firmware's lib/I18n/$f: see 'Generated I18n headers' in test/CMakeLists.txt\"" > "lib/I18n/$f"
+          done
+
       - name: Configure
         run: cmake -S test -B build/test -G Ninja -DCMAKE_BUILD_TYPE=Release
 
