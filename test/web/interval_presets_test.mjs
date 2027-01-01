@@ -1,6 +1,7 @@
 // The browser converter (tools/ftwasm/js/cpfont-raster.mjs) and fontconvert_sdcard.py offer the same
-// interval presets and resolve a preset list to the same intervals, and latin-ext covers the symbols
-// European text uses: the euro, trade mark and numero signs, and the minus sign.
+// interval presets and resolve a preset list to the same intervals, latin-ext covers the symbols
+// European text uses: the euro, trade mark and numero signs, and the minus sign, and cjk the
+// enclosed characters.
 //
 //   node test/web/interval_presets_test.mjs [deps dir, unused]
 //
@@ -65,6 +66,13 @@ for (const [cp, what] of [[0x20AC, 'euro sign'], [0x2122, 'trade mark sign'], [0
   for (const list of ['latin-ext', 'latin-cyrillic', 'builtin,latin-cyrillic,greek-letters,musical-symbols']) {
     check(covers(resolveIntervals(list), cp), `${list} covers the ${what}`);
   }
+}
+
+// Enclosed CJK Letters and Months, U+3200-32FF: a company's ㈱, the circled numbers past ⑳, circled katakana.
+for (const [cp, what] of [[0x3200, 'first enclosed character'], [0x3231, 'enclosed ㈱'], [0x3251, 'circled ㉑'],
+                          [0x32D0, 'circled ㋐'], [0x32FF, 'last enclosed character']]) {
+  check(covers(resolveIntervals('cjk'), cp), `cjk covers the ${what}`);
+  check(!covers(resolveIntervals('reading'), cp), `reading leaves out the ${what}`);
 }
 
 console.log(failures ? `${failures} failed` : 'all passed');
