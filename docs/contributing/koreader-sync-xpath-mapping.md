@@ -50,7 +50,10 @@ Implemented in `ProgressMapper::toKOReader`.
    onto the page holding that text (the page after the image, when the image fills a page of its
    own). A page that starts at the chapter's total (a last page holding only an image or spacing)
    names the end of the chapter's last text node. The element path remains only for stray text in
-   table rows, which crengine keeps no text node for.
+   table rows, which crengine keeps no text node for, and for a formula: a page that starts inside
+   `<math>` names that element, for crengine builds a tree of its own in it (`mathml.cpp`: `<mfenced>`
+   becomes brackets around a row that the chapter does not have). Elements are named without their
+   namespace prefix, as crengine names them (`<m:math>` is `math[1]`).
 3. Without an offset (a section cache without one, a page past the LUT), the byte-fraction scan
    (`ChapterXPathIndexer::findXPathForProgress`) names the paragraph proportional to intra-spine progress.
 4. If XPath extraction fails, fall back to the synthetic chapter path:

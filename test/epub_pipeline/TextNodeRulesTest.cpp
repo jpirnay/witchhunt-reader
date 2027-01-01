@@ -145,6 +145,32 @@ TEST_F(TextNodeRules, StrayTableTextPushesAsTheElementPath) {
   EXPECT_EQ(push("<table><tr><td>cell text</td></tr></table>", 0), kP + "table[1]/tr[1]/td[1]/text()[1].0");
 }
 
+// crengine builds a tree of its own inside a formula, in which our path may not exist: the formula is named.
+TEST_F(TextNodeRules, TextInAFormulaPushesAsTheFormula) {
+  const std::string body =
+      "<p>aa <math><mi>x</mi></math> bb <math><mfenced><mi>y</mi><mrow><mn>12</mn></mrow></mfenced></math> cc</p>";
+  EXPECT_EQ(push(body, 2), kP + "p[1]/math[1]");
+  EXPECT_EQ(push(body, 5), kP + "p[1]/math[2]");
+  EXPECT_EQ(push(body, 7), kP + "p[1]/math[2]");
+  EXPECT_EQ(push(body, 8), kP + "p[1]/text()[3].1");
+  EXPECT_EQ(pull(body, kP + "p[1]/math[2]"), 5u);
+  EXPECT_EQ(ChapterXPathIndexer::findXPathForProgress(syntheticBook(work, bookCount++, body), 0,
+                                                      ProgressPpb(ProgressPpb::kWhole / 10 * 7)),
+            kP + "p[1]/math[2]");
+}
+
+// crengine names and counts elements without their prefix. What the layout does not read as <style> or <body> is none
+// here either, for both count the same text.
+TEST_F(TextNodeRules, AnElementIsNamedWithoutItsPrefix) {
+  EXPECT_EQ(push("<p>aa <m:math><m:mi>x</m:mi></m:math> bb</p>", 2), kP + "p[1]/math[1]");
+  const std::string body = "<p>a<x:b>b</x:b><b>c</b></p><x:p>d</x:p><p>e</p>";
+  EXPECT_EQ(push(body, 1), kP + "p[1]/b[1]/text()[1].0");
+  EXPECT_EQ(push(body, 2), kP + "p[1]/b[2]/text()[1].0");
+  EXPECT_EQ(push(body, 3), kP + "p[2]/text()[1].0");
+  EXPECT_EQ(pull(body, kP + "p[3]/text()[1].0"), 4u);
+  EXPECT_EQ(pull("<x:style>abc</x:style><p>d</p>", kP + "p[1]/text()[1].0"), 3u);
+}
+
 // Text directly inside an inline element is a text point inside it. Offset 5 is the 6th visible
 // byte, the "w" of "words" (whitespace is not counted); in the span's text node "first " is 6
 // codepoints, so the point is .6.

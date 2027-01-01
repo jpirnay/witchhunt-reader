@@ -20,7 +20,8 @@ namespace ChapterXPathIndexerInternal {
 // block, M the codepoint within the node. That is the shape KOReader emits itself, and the shape
 // our reverse mapper resolves at its text-node-exact tier. Inline elements (em, span, a, ...) are
 // named through: .../p[K]/span[1]/text()[N].M (kTextPointsInsideInlineElements). The element path
-// remains only where allowsTextChildren is false (stray text in table rows). The result is set only
+// remains only where allowsTextChildren is false (stray text in table rows) and for a formula
+// (<math>), which is named and nothing inside it. The result is set only
 // in onCharData, so the push never names an image: an image-led page names the first text after
 // it, and a page starting at the chapter's total gets the end of the last text node (second pass
 // in findXPathForVisibleOffsetInternal).
@@ -118,6 +119,13 @@ struct ForwardState : StackState {
     const size_t behind = totalTextBytes + visible;
     if (inclusive ? behind < targetOffset : behind <= targetOffset) return;
     found = true;
+    // The tree inside a formula is crengine's own (mathml.cpp: <mfenced> becomes brackets around a new row), and not
+    // that of the chapter: the formula is as near as a path can say.
+    if (const size_t formula = formulaDepth(); formula > 0) {
+      result = xpathOfDepth(spineIndex, formula);
+      if (saxParser) saxParser->stop();
+      return;
+    }
     result = currentXPath(spineIndex);
     const std::string& parent = stack.back().tag;
     const bool named = textPointsInBlocks ? kTextPointsInsideInlineElements || isBlockTag(parent) : parent == "body";

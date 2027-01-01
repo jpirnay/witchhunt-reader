@@ -92,6 +92,14 @@ struct StackState {
     for (char& c : node.tag) {
       c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
+    // By the name as it is written, for so the layout counts the text (VisibleText).
+    if (skipDepth < 0 && isSkippableTag(node.tag)) skipDepth = static_cast<int>(depth);
+    // crengine names an element, and counts it among its siblings, by what is behind the prefix: <m:math> is math[1].
+    // The layout finds no text in a <h:body>, so that is none here either.
+    const size_t colon = node.tag.rfind(':');
+    if (colon != std::string::npos && node.tag.compare(colon + 1, std::string::npos, "body") != 0) {
+      node.tag.erase(0, colon + 1);
+    }
     const bool block = isBlockTag(node.tag);
     EndedText ended;
     if (depth > 0) {
@@ -102,9 +110,6 @@ struct StackState {
     if (node.tag == "pre") preDepth++;
     const int sibIdx = ++siblingCounters[depth][node.tag];
     node.index = sibIdx;
-    if (skipDepth < 0 && isSkippableTag(node.tag)) {
-      skipDepth = static_cast<int>(stack.size()) - 1;
-    }
     return ended;
   }
 
@@ -245,7 +250,7 @@ struct StackState {
   // Out-parameter form: appends the path into `out` without freeing it first
   // so the caller controls when to reuse vs reset capacity. Use this in hot
   // paths to amortise the underlying allocation.
-  void buildCurrentXPath(const int spineIndex, std::string& out) const {
+  void buildCurrentXPath(const int spineIndex, std::string& out, const size_t depth) const {
     out.clear();
     out.append("/body/DocFragment[");
     appendInt(out, spineIndex + 1);
@@ -254,7 +259,7 @@ struct StackState {
     if (bi < 0) {
       return;
     }
-    for (size_t i = static_cast<size_t>(bi + 1); i < stack.size(); i++) {
+    for (size_t i = static_cast<size_t>(bi + 1); i < depth; i++) {
       out.push_back('/');
       out.append(stack[i].tag);
       out.push_back('[');
@@ -263,10 +268,21 @@ struct StackState {
     }
   }
 
-  std::string currentXPath(const int spineIndex) const {
+  std::string currentXPath(const int spineIndex) const { return xpathOfDepth(spineIndex, stack.size()); }
+
+  // The path of the open element that has `depth` elements from the root, itself included.
+  std::string xpathOfDepth(const int spineIndex, const size_t depth) const {
     std::string out;
-    buildCurrentXPath(spineIndex, out);
+    buildCurrentXPath(spineIndex, out, depth);
     return out;
+  }
+
+  // The depth of the formula the cursor is in, 0 outside one.
+  size_t formulaDepth() const {
+    for (size_t depth = stack.size(); depth > 0; depth--) {
+      if (stack[depth - 1].tag == "math") return depth;
+    }
+    return 0;
   }
 
   bool shouldSkipText(const int len) const { return skipDepth >= 0 || len <= 0 || !insideBody(); }
