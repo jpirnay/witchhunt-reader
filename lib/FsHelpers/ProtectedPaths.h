@@ -95,6 +95,19 @@ inline std::string_view effectiveName(const std::string_view segment) {
 
 inline bool isDotName(const std::string_view name) { return !name.empty() && name.front() == '.'; }
 
+// macOS Finder/Spotlight/trash metadata left on FAT/exFAT cards: never real books, firmware images,
+// or user files, even when Show Hidden Files is enabled.
+inline constexpr const char* MACOS_METADATA_ITEMS[] = {".DS_Store", ".Trashes", ".Spotlight-V100", ".fseventsd",
+                                                       ".TemporaryItems"};
+
+inline bool isMacOsMetadata(const std::string_view name) {
+  if (startsWithIgnoreCase(name, "._")) return true;
+  for (const char* item : MACOS_METADATA_ITEMS) {
+    if (equalsIgnoreCase(name, item)) return true;
+  }
+  return false;
+}
+
 inline bool isSystemName(const std::string_view name) {
   for (const char* hidden : HIDDEN_ITEMS) {
     if (equalsIgnoreCase(name, hidden)) return true;
@@ -107,10 +120,11 @@ inline bool isSystemName(const std::string_view name) {
 inline bool isProtectedName(const std::string_view name) { return isDotName(name) || isSystemName(name); }
 
 // Never where books are kept: the firmware's own folder (its caches, settings and the credential
-// stores) and the system folders. The book listings and the library index leave them out even with
-// hidden files shown, at any depth -- a cache's copies and leftovers are not the reader's books.
+// stores), macOS metadata files/folders, and the system folders. The book listings and the library
+// index leave them out even with hidden files shown, at any depth -- a cache's copies and leftovers
+// are not the reader's books.
 inline bool holdsNoBooks(const std::string_view name) {
-  return isSystemName(name) || equalsIgnoreCase(name, ".crosspoint");
+  return isSystemName(name) || equalsIgnoreCase(name, ".crosspoint") || isMacOsMetadata(name);
 }
 
 inline bool isHexDigit(const char c) {

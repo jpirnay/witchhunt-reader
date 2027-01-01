@@ -194,6 +194,7 @@ add_executable(EpubPipelineTest
   ImageManifestTest.cpp
   ImageWrapperWidthTest.cpp
   ViewportUnitsTest.cpp
+  FloatLinesTest.cpp
   InlineImageTest.cpp
   BookAlignmentLayoutTest.cpp
   HeadingBlockLayoutTest.cpp
@@ -279,6 +280,7 @@ add_executable(EpubPipelineTest
   CssSheetRangesTest.cpp
   CssReadFailureTest.cpp
   ArchiveReadErrorTest.cpp
+  ArenaPagesTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp

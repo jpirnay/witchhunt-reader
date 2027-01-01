@@ -103,24 +103,15 @@ default` before deciding.
 
 **Next step.** Before starting any lever here, run `env:bench_font` on the X3 and the X4 at current master and put the numbers in the PR next to the after-change run, together with Home and Settings compose times.
 
-## Glyph advances and scaled kerns rounded inconsistently
+## Glyph advances are rounded twice
 
-**Open.** Two rounding mismatches on the glyph path, both kept on purpose so far.
+**Open** (CrossPoint #4431), and kept on purpose so far. The TTF engine rounds a 16.16 advance to 12.4 to the nearest
+step (`(linear + (1 << 11)) >> 12` in `ttf::advance12_4`, `lib/EpdFont/ttf/TtfFace.cpp`), and the renderer snaps each
+advance-plus-kern step to a pixel on its own. An advance whose fraction lies in [15/32, 1/2) px therefore steps one
+pixel too wide every time: about 3 % of glyph and size pairs. Ours matches the converter on purpose
+(`fp4_from_ft16_16` in `lib/EpdFont/scripts/fontconvert.py`, the same rounding), and the embolden path rounds the
+same way. Upstream changed only its FreeType runtime path (crosspoint-reader #4431, merged).
 
-- **Advances rounded twice (CrossPoint #4431).** The TTF engine rounds a 16.16 advance to 12.4 to the nearest step
-  (`(linear + (1 << 11)) >> 12` in `ttf::advance12_4`, `lib/EpdFont/ttf/TtfFace.cpp`), and the renderer snaps each
-  advance-plus-kern step to a pixel on its own. An advance whose fraction lies in [15/32, 1/2) px therefore steps one
-  pixel too wide every time: about 3 % of glyph and size pairs. Ours matches the converter on purpose
-  (`fp4_from_ft16_16` in `lib/EpdFont/scripts/fontconvert.py`, the same rounding), and the embolden path rounds the
-  same way. Upstream changed only its FreeType runtime path (crosspoint-reader #4431, merged).
-- **A negative scaled kern, drawn and measured differently.** `GfxRenderer::drawTextAtScale` scales a kern with
-  `TextScale::apply()` (halves up), while `GfxRenderer::scaledTextAdvanceX`, which `getTextAdvanceX` uses for every
-  word width in layout and which is meant to mirror the draw step for step, uses `applySymmetric()` (halves away from
-  zero). They differ by one 12.4 step for a negative kern at an exact half. Both reproduce the float code they
-  replaced (#867 kept the conversion pixel-equal). Changing the measuring side changes layout: `TextScale.h` notes
-  that a kern rounded otherwise moves words.
-
-**Next step.** For the advances: fix the engine and the converter together (truncate; the result stays float-free)
-and regenerate the built-in fonts, or leave both alone; either way one `SECTION_FILE_VERSION` bump. crosspoint-reader
-#4431, Georg Kaindl (@gkaindl). For the kern: make the draw side round as the measure does (pixels move, layout does
-not), or the measure side as the draw does (words move, a `SECTION_FILE_VERSION` bump), or leave both.
+**Next step.** Fix the engine and the converter together (truncate; the result stays float-free) and regenerate the
+built-in fonts, or leave both alone; either way one `SECTION_FILE_VERSION` bump. crosspoint-reader #4431, Georg Kaindl
+(@gkaindl).

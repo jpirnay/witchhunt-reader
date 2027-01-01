@@ -7,6 +7,7 @@
 #include <HalStorage.h>
 #include <KOReaderDocumentId.h>
 #include <Logging.h>
+#include <ProtectedPaths.h>
 #include <SidecarFiles.h>
 #include <Txt.h>
 #include <Xtc.h>
@@ -149,6 +150,10 @@ void folderMoved(const std::string& oldDir, const std::string& newDir) {
   };
   Move move{oldDir, newDir};
   const auto relocate = [](const std::string& path, void* ctx) {
+    const size_t slash = path.rfind('/');
+    const std::string_view base =
+        slash == std::string::npos ? std::string_view(path) : std::string_view(path).substr(slash + 1);
+    if (ProtectedPaths::isMacOsMetadata(base)) return true;
     const auto& m = *static_cast<const Move*>(ctx);
     bookMoved(m.oldDir + path.substr(m.newDir.size()), path);
     return true;

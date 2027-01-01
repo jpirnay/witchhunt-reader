@@ -513,9 +513,9 @@ TEST_F(BidiLayout, AJustifiedRightToLeftLineFillsTheMeasure) {
   EXPECT_EQ(174, lines[1].words.front().x);
 }
 
-TEST_F(BidiLayout, AJustifiedBidiLineDoesNotStretchTheGapBeforeClosingPunctuation) {
+TEST_F(BidiLayout, AJustifiedBidiLineStretchesTheSpaceBeforeADash) {
   // Two left-to-right paragraphs alike but for their first word: the Hebrew one is laid out by the line pass, the Latin
-  // one by the ordinary path. Justified, neither stretches the space before a closing mark (here a spaced em dash).
+  // one by the ordinary path. Justified, both give the space before a spaced em dash the share of the one after it.
   const std::string tail =
       " alpha \xE2\x80\x94 bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa";
   const GfxRenderer renderer;
@@ -529,7 +529,7 @@ TEST_F(BidiLayout, AJustifiedBidiLineDoesNotStretchTheGapBeforeClosingPunctuatio
       return words[i].x + renderer.getTextAdvanceX(1, words[i].text.c_str(), EpdFontFamily::REGULAR);
     };
     EXPECT_GT(words[3].x - end(2), 6) << first << ": the line is stretched";
-    EXPECT_EQ(6, words[2].x - end(1)) << first << ": the space before the dash keeps its width";
+    EXPECT_EQ(words[3].x - end(2), words[2].x - end(1)) << first << ": both spaces of the dash are alike";
   }
 }
 

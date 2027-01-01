@@ -538,11 +538,11 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=1 truncated=0 cssFallback=0
    W x=419 s=0 z=100 t=show
   LINE y=472 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=hidden".
-   W x=88 s=0 z=100 t=The
-   W x=121 s=0 z=100 t=.hidden
-   W x=197 s=0 z=100 t=class
-   W x=255 s=0 z=100 t=sets
-   W x=304 s=0 z=100 t=display:none,
+   W x=87 s=0 z=100 t=The
+   W x=125 s=0 z=100 t=.hidden
+   W x=200 s=0 z=100 t=class
+   W x=257 s=0 z=100 t=sets
+   W x=305 s=0 z=100 t=display:none,
    W x=433 s=0 z=100 t=but
   LINE y=496 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=p.force-
@@ -554,11 +554,11 @@ SPINE 7 href=OEBPS/chapter8.xhtml pages=1 truncated=0 cssFallback=0
    W x=365 s=0 z=100 t=priority.
   LINE y=520 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=18 s=0 z=100 t=VISIBLE:
-   W x=108 s=0 z=100 t=p.force-
-   W x=179 s=0 z=100 t=show
-   W x=229 s=0 z=100 t=overrides
-   W x=316 s=0 z=100 t=.hidden
-   W x=391 s=0 z=100 t=back
+   W x=107 s=0 z=100 t=p.force-
+   W x=178 s=0 z=100 t=show
+   W x=227 s=0 z=100 t=overrides
+   W x=318 s=0 z=100 t=.hidden
+   W x=392 s=0 z=100 t=back
    W x=435 s=0 z=100 t=to
   LINE y=544 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=display:block.

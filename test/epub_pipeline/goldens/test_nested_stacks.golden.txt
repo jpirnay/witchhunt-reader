@@ -315,22 +315,22 @@ SPINE 0 href=OEBPS/text/chapter1.xhtml pages=3 truncated=0 cssFallback=0
    W x=18 s=0 z=100 t=1.
    W x=40 s=0 z=100 t=LI17A
    W x=93 s=1 z=100 t=LI17B
-  LINE y=328 x=72 align=0 mult=1.000 hfid=0 words=10
+  LINE y=328 x=72 align=0 mult=1.000 hfid=0 words=11
    W x=18 s=0 z=100 t=2.
-   W x=44 s=0 z=100 t=L18a
-   W x=89 s=1 z=100 t=L18b
-   W x=132 s=2 z=100 t=L18c
-   W x=172 s=2 z=100 t=L18d
-   W x=213 s=1 z=100 t=L18e
-   W x=259 s=4 z=100 t=L18f
-   W x=302 s=8 z=100 t=L18g
-   W x=346 s=16 z=50 t=L18h
-   W x=370 s=32 z=50 t=L18i
-  LINE y=352 x=72 align=0 mult=1.000 hfid=0 words=4
-   W x=0 s=0 z=80 t=L18j
-   W x=30 s=3 z=100 t=L18k
-   W x=72 s=4 z=100 t=L18l
-   W x=111 s=0 z=100 t=L18z
+   W x=41 s=0 z=100 t=L18a
+   W x=83 s=1 z=100 t=L18b
+   W x=123 s=2 z=100 t=L18c
+   W x=160 s=2 z=100 t=L18d
+   W x=198 s=1 z=100 t=L18e
+   W x=241 s=4 z=100 t=L18f
+   W x=281 s=8 z=100 t=L18g
+   W x=322 s=16 z=50 t=L18h
+   W x=343 s=32 z=50 t=L18i
+   W x=361 s=0 z=80 t=L18j
+  LINE y=352 x=72 align=0 mult=1.000 hfid=0 words=3
+   W x=0 s=3 z=100 t=L18k
+   W x=42 s=4 z=100 t=L18l
+   W x=81 s=0 z=100 t=L18z
   LINE y=384 x=72 align=0 mult=1.000 hfid=0 words=10
    W x=18 s=0 z=100 t=L19a
    W x=62 s=1 z=100 t=L19b

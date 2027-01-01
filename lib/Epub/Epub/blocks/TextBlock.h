@@ -465,6 +465,8 @@ class TextBlock final : public Block {
   // vertical advance scales with this so an enlarged inline word doesn't collide
   // with the next line.
   uint8_t maxSizePct() const;
+  // The same of the line `range` is made into, before it is: the page must have room for the line it gets.
+  static uint8_t maxSizePctOf(const WordRange& range);
 
   uint16_t annotationCount() const;
   Annotation annotation(uint16_t i) const;

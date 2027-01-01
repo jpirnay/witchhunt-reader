@@ -926,7 +926,7 @@ SPINE 4 href=OEBPS/text/target.xhtml pages=4 truncated=0 cssFallback=0
    W x=299 s=0 z=100 t=closed
    W x=361 s=0 z=100 t=softly
    W x=427 s=0 z=100 t=the
- PAGE 2 elements=31 footnotes=0
+ PAGE 2 elements=30 footnotes=0
   LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=reader
    W x=67 s=0 z=100 t=turned
@@ -1219,7 +1219,8 @@ SPINE 4 href=OEBPS/text/target.xhtml pages=4 truncated=0 cssFallback=0
    W x=321 s=0 z=100 t=kept
    W x=361 s=0 z=100 t=falling
    W x=436 s=0 z=100 t=on
-  LINE y=720 x=0 align=0 mult=1.000 hfid=0 words=9
+ PAGE 3 elements=8 footnotes=0
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=the
    W x=42 s=0 z=100 t=old
    W x=82 s=0 z=100 t=roof
@@ -1229,14 +1230,13 @@ SPINE 4 href=OEBPS/text/target.xhtml pages=4 truncated=0 cssFallback=0
    W x=325 s=0 z=100 t=a
    W x=348 s=0 z=100 t=door
    W x=399 s=0 z=100 t=closed
- PAGE 3 elements=7 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=softly
    W x=64 s=0 z=100 t=the
    W x=101 s=0 z=100 t=reader
    W x=161 s=0 z=100 t=turned
    W x=224 s=0 z=100 t=another.
-  LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=18 s=0 z=100 t=TARGETB
    W x=85 s=0 z=100 t=another
    W x=167 s=0 z=100 t=page
@@ -1245,7 +1245,7 @@ SPINE 4 href=OEBPS/text/target.xhtml pages=4 truncated=0 cssFallback=0
    W x=302 s=0 z=100 t=rain
    W x=347 s=0 z=100 t=kept
    W x=388 s=0 z=100 t=falling
-  LINE y=48 x=0 align=0 mult=1.000 hfid=0 words=10
+  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=on
    W x=31 s=0 z=100 t=the
    W x=70 s=0 z=100 t=old
@@ -1256,7 +1256,7 @@ SPINE 4 href=OEBPS/text/target.xhtml pages=4 truncated=0 cssFallback=0
    W x=338 s=0 z=100 t=a
    W x=358 s=0 z=100 t=door
    W x=406 s=0 z=100 t=closed
-  LINE y=72 x=0 align=0 mult=1.000 hfid=0 words=8
+  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=softly
    W x=68 s=0 z=100 t=the
    W x=109 s=0 z=100 t=reader
@@ -1265,7 +1265,7 @@ SPINE 4 href=OEBPS/text/target.xhtml pages=4 truncated=0 cssFallback=0
    W x=324 s=0 z=100 t=page
    W x=372 s=0 z=100 t=while
    W x=424 s=0 z=100 t=the
-  LINE y=96 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=rain
    W x=47 s=0 z=100 t=kept
    W x=90 s=0 z=100 t=falling
@@ -1275,14 +1275,14 @@ SPINE 4 href=OEBPS/text/target.xhtml pages=4 truncated=0 cssFallback=0
    W x=281 s=0 z=100 t=roof
    W x=333 s=0 z=100 t=and
    W x=374 s=0 z=100 t=somewhere
-  LINE y=120 x=0 align=0 mult=1.000 hfid=0 words=6
+  LINE y=144 x=0 align=0 mult=1.000 hfid=0 words=6
    W x=0 s=0 z=100 t=below
    W x=48 s=0 z=100 t=a
    W x=66 s=0 z=100 t=door
    W x=112 s=0 z=100 t=closed
    W x=172 s=0 z=100 t=softly
    W x=236 s=0 z=100 t=the.
-  LINE y=165 x=0 align=0 mult=1.000 hfid=0 words=5
+  LINE y=189 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=36 s=0 z=100 t=TARGETAFTER
    W x=135 s=0 z=100 t=Text
    W x=173 s=0 z=100 t=after

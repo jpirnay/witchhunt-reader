@@ -188,8 +188,12 @@ class FileBrowserModel {
   // index left books out, and then the count is the index's books, not New's or Authors' rows; in an opened author's
   // list, that author's books.
   [[nodiscard]] std::optional<size_t> cutOffAt() const;
-  // A card-wide search found books and the card took none of them: not the same as finding none.
-  [[nodiscard]] bool resultsLost() const { return deepSearch && deepResults.cut() && deepResults.size() == 0; }
+  // A card-wide search found books and the card took none of them, or a normal folder failed to read
+  // with zero entries kept: not the same as an empty folder.
+  [[nodiscard]] bool resultsLost() const {
+    return (deepSearch && deepResults.cut() && deepResults.size() == 0) ||
+           (!deepSearch && !usesIndex() && listingCut && files.empty());
+  }
   // Absolute path for a row, whichever mode is live. The caller no longer composes it.
   [[nodiscard]] std::string entryFullPath(size_t displayIndex);
   // The row's file size in bytes, or 0 when not known: a directory, a card-wide search result
