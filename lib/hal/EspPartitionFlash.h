@@ -25,8 +25,8 @@ class EspPartitionFlash final : public NorFlash {
   uint32_t freeMapPages() const override;
 
  private:
-  // Every consumer's mappings at once: a .cpfont, the language slot, the glyph store's three (its index and log, its
-  // SD-mode blocks, a style), the hyphenation store's two, and a spare.
+  // Every consumer's mappings at once: a .cpfont, the language slot, the glyph store's two (its index and log, a
+  // style), the hyphenation store's two, and two spares.
   static constexpr int kMaxMaps = 8;
 
   struct Mapping {

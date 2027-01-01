@@ -283,14 +283,16 @@ Japanese deinflection from its table is under [Dictionary on CJK pages](#diction
 
 ## A font with four styles that do not fit is left out whole (#1317)
 
-Planned for: 2.61. A TrueType or OpenType family with Regular, Bold, Italic and Bold Italic is not offered when its
-files do not fit in the font area, which happens with large Chinese fonts on the X3 and X4. Regular and Bold alone would
-often fit: they take 24 pages of the area by calculation, all four styles 40.
+A TrueType or OpenType family is not offered when its styles' tables do not fit in the font area. Four full Chinese
+styles of 8 pages (64 KB each) of tables do fit since one style is mapped at a time. The area itself is the limit now:
+the tables of all styles and at least 7 pages of the store's own in the X3's and X4's 46 pages (52 on the boards with
+PSRAM). By calculation a family of four styles with 10 pages each is still left out, where Regular and Bold alone would
+fit.
 
 - Where: the fit is asked while the card is read (`ttfFits_`, `lib/EpdFont/SdCardFontRegistry.cpp`), but with the glyph
   store open it always says yes, so the load has to leave out the same styles (`SdCardFontManager::loadTtf()`).
-- Next step: load Regular and Bold where four do not fit, and say so. Today a family copied by hand that does not fit
-  gets no message at all.
+- Next step: say on screen that a family copied by hand does not fit; today it gets no message at all. Then load Regular
+  and Bold where four do not fit, once a font turns up that needs it.
 - Characters that only the family's Regular has, in an italic passage, are the work of the reporter's own pull request
-  (#1317), which comes after 2.60. To look at with it: each different character that a style lacks takes a place in the
-  glyph store's index for every size (`TtfFont::hasGlyph()`); nobody has measured what that costs.
+  (#1317). To look at with it: each different character that a style lacks takes a place in the glyph store's index for
+  every size (`TtfFont::hasGlyph()`); nobody has measured what that costs.

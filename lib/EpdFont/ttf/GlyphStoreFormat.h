@@ -12,7 +12,7 @@
 ///                erases it last
 ///   64 KB        style blocks, each starting on a 64 KB page so one maps alone (flash mode: the whole
 ///                TTF, then the CPac of a font that shapes; SD mode: its tables and that CPac behind a directory of
-///                their own), every family's styles in the set's order, the SD-mode blocks after every flash-mode one
+///                their own), every family's styles in the set's order
 ///   indexOffset  glyph index: Slot {key, glyphSlotValue(its segment's epoch, the record's dataOffset), or
 ///                kNoGlyph}, open addressing
 ///   pairOffset   kerning pair index: Slot {left << 16 | right, pairStyle(family, style) << 16 | font units}
@@ -285,7 +285,7 @@ inline uint32_t fnv1a(const void* data, const size_t len, uint32_t hash = 216613
 
 /// What the caller knows before an install: per style block, every family's styles in the set's order, its mode and
 /// its bytes (flash mode: the TTF file and its CPac, if any; SD mode: its tables and their directory, any CPac among
-/// them). SD-mode blocks follow every flash-mode one, so they map together.
+/// them).
 struct PlanInput {
   uint8_t styleCount;
   uint8_t styleMode[kMaxStyles];
@@ -305,14 +305,13 @@ struct Layout {
 };
 
 /// Region sizes from the mapping budget:
-///   log pages = free pages - mapped style pages - index pages - pair pages - 2 spare - reserved pages,
+///   log pages = free pages - the largest style's pages - index pages - pair pages - 2 spare - reserved pages,
 /// the reserved pages left out again when the log would be under kMinLogPages with them; also bounded by the
 /// partition and by the format (a page a segment, at most kMaxSegments of them, under
 /// kMaxLogBytes: 63 pages). The index gets enough pages that 70 % of its slots holds the records the log
 /// holds, so it does not fill first: kExpectedRecordSd bytes each when the body (the first style) is in SD mode, a
-/// font too large for flash mode being a CJK font, else kExpectedRecordFlash. Flash-mode blocks map one at a time,
-/// so the largest counts; SD-mode blocks map together, so all count. False when the log would be under
-/// kMinLogPages, or an SD-mode block comes before a flash-mode one.
+/// font too large for flash mode being a CJK font, else kExpectedRecordFlash. The styles map one at a time in either
+/// mode (FlashGlyphStore::mapStyle()), so only the largest counts. False when the log would be under kMinLogPages.
 bool planLayout(const PlanInput& in, Layout& out);
 
 }  // namespace glyphstore

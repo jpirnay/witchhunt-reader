@@ -776,8 +776,7 @@ Stage 2 plans:
     run. On PSRAM boards keep batch buffers in internal RAM (`EspNorFlash` bounces external sources
     through 512 B, at one write call per 512 B).
   - **Styles:** group a page's misses by style; in flash mode each `mapStyle` switch remaps about 8
-    pages. Consider mapping one style's tables at a time in SD mode too: a 2-style CJK family gets a
-    14-page log instead of 21.
+    pages. SD mode maps one style's tables at a time too since 2027-01 (8.2).
   - **Size indices:** re-claim a face's index when `generation()` changed; a wipe voids every index.
   - **Lifetimes:** `find()` pointers, `logBase()` and `mapStyle()` pointers die at `close()`, `open()`,
     `beginInstall()` and `wipe()`; in flash mode `mapStyle()` for another style unmaps the previous one.
@@ -840,12 +839,29 @@ others read from the card. Built on Stage B phase 3 (PR #503, 11.1.3). Previews 
   in SD mode, the file's stamp as the card gives it (`FileSource::stamp`, FNV-1a over its path and FAT modification
   time), its size, and where glyf is (`SdOutlines`: in the file, and past the block). The table map of 4.2 is gone
   (an SD-mode block is a font of its own, below). `Geometry` lost its mode; the header is 312 B (version 2: 1,240).
-  SD-mode blocks follow every flash-mode one, so they map together, in one mapping beside the one flash-mode block
-  mapped at a time (three of `EspNorFlash`'s four mappings). They are mapped at open, right after the index and log,
-  before any flash-mode block: mapped after one, they would sit between its pages and the free ones, and a larger
-  flash-mode block could find no run of free pages long enough once the smaller one went (review finding). The planner counts the largest flash-mode block and
-  every SD-mode block against the mapping budget, and expects 250 B records when the body itself is in SD mode (a
-  font too large for flash mode is CJK in practice), else 100 B. An older store reads as not installed.
+  One block maps at a time, whatever its mode (`FlashGlyphStore::mapStyle()`), so the planner counts the largest one
+  against the mapping budget. It expects 250 B records when the body itself is in SD mode (a font too large for flash
+  mode is CJK in practice), else 100 B. An older store reads as not installed.
+  Until 2027-01 the SD-mode blocks mapped together, at open, and all of them counted: a Chinese family of four full
+  styles (32 pages of tables, discussion #1317) did not fit the C3's about 30 free pages, and two of its styles left a
+  6-page log. Measured on an X3 with a trial build that mapped each style's own pages (30 pages free, 14 pt, a font of
+  8 pages of tables a style; chapter builds in ms):
+
+  | | together, store empty | one at a time, empty | together, filled | one at a time, filled |
+  |---|---|---|---|---|
+  | Regular and bold, a normal chapter | 5586 | 5628 (91 remaps) | 1177 | 1159 |
+  | Regular and bold, a change of style at every phrase | 9468, 9476 | 9775, 9758 (532 remaps) | 5087, 5626 | 2042, 2043 |
+  | Four styles, a normal chapter | does not fit | 5486 (147 remaps) | | 1172 |
+  | Four styles, a change at every phrase | does not fit | 9443 (645 remaps) | | 2043 |
+
+  A remap alone takes about 80 us, of 3 pages as of 8. The log grew from 6 pages to 14 (two styles; 11 with four): the
+  6 pages were too few for the second chapter, whose builds dropped 4,414 glyphs to make room.
+- **Every block maps as many pages as the largest takes,** from its own first page on, or from as far before it as the
+  end of the style blocks asks for; a style that lies in the window mapped now is read through it. ESP-IDF maps into
+  the first run of free pages long enough, so a small block's own pages would leave a gap too short for a larger one
+  once a hyphenation trie is mapped beside it. The window never reaches the index or the log: after a write ESP-IDF
+  invalidates the cache of one mapping of a page (`spi_flash_check_and_flush_cache()`), and a second one would go on
+  showing what was there before.
 - **An SD-mode block (`ttf::SdBlock`, `TtfFamily.h`)** holds the file's tables the engine reads but glyf (cmap,
   head, hhea, hmtx, loca, maxp, OS/2, GPOS, GSUB, kern, whichever it has), 4-byte aligned in file order, behind a
   table directory of its own whose glyf record points past the block. `parseFace`, the cmap, kerning and ligatures
@@ -866,9 +882,9 @@ others read from the card. Built on Stage B phase 3 (PR #503, 11.1.3). Previews 
   all, so the body stays whole while it fits and a body too large for flash mode takes the accents with it. An
   accent family stays whole only while the log keeps 8 pages (about 5,000 Latin glyphs): beside BookerlyTT, Inter
   whole with the other two accents on the card leaves a 4-page log, all three on the card a 10-page one. When no plan
-  with more on the card fits at all (SD-mode blocks map together, so they can cost more mapping pages than one whole
-  style), the first plan that fit is taken, small log and all, rather than a family left out. The mode is chosen per
-  family, so a family's styles share it.
+  keeps the 8 pages, the one with the largest log is taken, and of equals the one with the most in flash: where a large
+  body style takes the mapping pages, an accent on the card gives the log none. The mode is chosen per family, so a
+  family's styles share it.
 - **Forward reads:** prefetch renders a run's misses in glyph order (3.2), which is file order, so a batch's outline
   reads move forward through the file (host test: a reversed alphabet reads the file in rising offsets). A miss
   outside a batch reads where it must.
@@ -1330,8 +1346,7 @@ then, holding a family set:
   (the largest style block, not the sum). Store hits need no style block mapped, only the index and the log. A
   miss, a kerning lookup or a cmap lookup in another family remaps (about 8 pages), so prefetch must batch per
   (family, style) (the open "group a page's misses by style" item of 8.1). In SD mode (2c-4) only the copied
-  tables are mapped (about 1 page for a Latin subset), so several families' tables could stay mapped at once:
-  Stage B is cheaper on top of 2c-4.
+  tables are mapped (about 1 page for a Latin subset).
 - **Partition space:** the font area is about 3.3 MB; embedded families are subsets (50-300 KB a style), so a
   body plus two accent families fits where one full Latin family (1.8 MB) does today.
 

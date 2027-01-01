@@ -391,18 +391,18 @@ bool TtfFontSet::install(const Files* families, const uint8_t count, const uint8
 
   // Flash mode while the whole set fits; past that the families go to SD mode from the last on, the least used
   // accent first and the body last of all (from family `sdFrom` on, every one is in SD mode). An accent family keeps
-  // flash mode only while the log keeps kAccentFlashLogBytes. A style that can have no SD-mode block keeps size 0
-  // there, which the planner refuses.
+  // flash mode only while the log keeps kAccentFlashLogBytes, or where the card would leave it no more: one style is
+  // mapped at a time, so a large body style can be what holds the log down. A style that can have no SD-mode block
+  // keeps size 0 there, which the planner refuses.
   glyphstore::PlanInput in{};
   in.styleCount = styles;
   in.usableBytes = flash_.size();
   in.freeMapPages = flash_.freeMapPages();
   in.reservedMapPages = hooks.reservedMapPages ? hooks.reservedMapPages() : 0;
-  glyphstore::Layout layout{};
-  glyphstore::Layout fits{};  // the first plan that fits, should none keep the log the rule asks for
-  bool fitted = false;
+  glyphstore::Layout layout{};  // of the plans that fit, the one with the largest log: of equals, the most in flash
   bool planned = false;
-  for (int sdFrom = count; sdFrom >= 0 && !planned; --sdFrom) {
+  bool enough = false;
+  for (int sdFrom = count; sdFrom >= 0 && !enough; --sdFrom) {
     for (uint8_t b = 0; b < styles; ++b) {
       glyphstore::StyleInfo& info = work->info[b];
       if (sdFrom == count - 1) {
@@ -419,13 +419,10 @@ bool TtfFontSet::install(const Files* families, const uint8_t count, const uint8
       in.styleMode[b] = card ? glyphstore::kModeSd : glyphstore::kModeFlash;
       in.styleBytes[b] = card ? info.size : ttf::flashBlockBytes(files[b]->size, work->cpacBytes[b]);
     }
-    if (!glyphstore::planLayout(in, layout)) continue;
-    planned = sdFrom <= 1 || layout.geometry.logSize >= kAccentFlashLogBytes;
-    if (!fitted) fits = layout;
-    fitted = true;
-  }
-  if (!planned && fitted) {
-    layout = fits;  // nothing with more on the card fits: whole, with a smaller log, beats a family left out
+    glyphstore::Layout plan{};
+    if (!glyphstore::planLayout(in, plan)) continue;
+    enough = sdFrom <= 1 || plan.geometry.logSize >= kAccentFlashLogBytes;
+    if (!planned || plan.geometry.logSize > layout.geometry.logSize) layout = plan;
     planned = true;
   }
   if (!planned) {
@@ -1141,7 +1138,7 @@ bool TtfFont::mapsCodepoint(const uint32_t codepoint) {
 }
 
 bool TtfFont::fontBytes(const uint8_t style, FontBytes* bytes) {
-  // Flash mode maps one style block at a time, every family's, so the pointer is fetched again for every render.
+  // The store maps one style block at a time, every family's, so the pointer is fetched again for every render.
   Style& s = *styleAt(style);
   const uint8_t* mapped = set_.store_.mapStyle(s.block);
   if (!mapped) {
@@ -1154,7 +1151,7 @@ bool TtfFont::fontBytes(const uint8_t style, FontBytes* bytes) {
   return true;
 }
 
-// A style's shaping tables where its block is mapped now: flash mode maps one block at a time, every family's, so the
+// A style's shaping tables where its block is mapped now: the store maps one block at a time, every family's, so the
 // base is asked for again on every use (ShapingFace::current()).
 class TtfFont::FileShapingFace final : public ShapingFace {
  public:

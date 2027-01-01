@@ -18,6 +18,7 @@
 #include "BuildArena.h"
 #include "EpdFontFamily.h"
 #include "GlyphProvider.h"
+#include "MovingNorFlash.h"
 #include "SimNorFlash.h"
 #include "TtfBuilder.h"
 #include "TtfFont.h"
@@ -1763,7 +1764,7 @@ namespace {
 
 // Families of files, in the set's order, loaded on `chip` at 14 pt as the set `identity`; null when the set cannot
 // be drawn.
-std::unique_ptr<TtfFontSet> openFamilies(SimNorFlash& chip, const std::vector<MemoryFile*>& families, int& busy,
+std::unique_ptr<TtfFontSet> openFamilies(NorFlash& chip, const std::vector<MemoryFile*>& families, int& busy,
                                          const uint8_t* identity = kIdentitySet, bool* failedForNow = nullptr) {
   auto set = std::make_unique<TtfFontSet>(chip);
   std::vector<std::array<ttf::FileSource, 4>> sources(families.size());
@@ -2009,16 +2010,63 @@ TEST_F(TtfFontSetTest, AFileRewrittenInPlaceAtTheSameSizeAndTimeInstallsTheSetAg
   expectWrittenOnce(chip);
 }
 
-TEST_F(TtfFontSetTest, AnAccentStaysWholeWhenNothingWithMoreOnTheCardFits) {
-  // 47 pages and 14 free mapping pages: both families whole fit with a 4-page log, which the 8-page rule would
-  // refuse; but Inter's tables, mapped beside Source Serif 4 Caption's largest style, pass the mapping budget. Whole
-  // beats left out.
+TEST_F(TtfFontSetTest, StylesOnTheCardDrawAsFlashModeWhileTheirTablesMove) {
+  // The styles' tables map one at a time: each change of style moves them, and what still points at the last one's
+  // reads poison. Every glyph, pair and ligature is asked for right after another style's.
+  SimNorFlash chip{kSdOnlyBytes};
+  MovingNorFlash moving(chip);
+  const auto card = openFamilies(moving, {files}, busy);
+  const auto whole = openFamilies(flash, {files}, busy);
+  ASSERT_NE(nullptr, card);
+  ASSERT_NE(nullptr, whole);
+  ASSERT_TRUE(card->font(0)->readsCard());
+  ASSERT_FALSE(whole->font(0)->readsCard());
+  EXPECT_EQ(2u, moving.liveCopies());  // the glyph regions and one style
+  const uint32_t mapsBefore = moving.maps();
+  for (const uint32_t cp : {uint32_t{'A'}, uint32_t{'g'}, uint32_t{'W'}, uint32_t{0xE9}, uint32_t{0xFB01}}) {
+    for (const uint8_t style : {kRegular, kItalic, kBold, kBoldItalic}) {
+      const EpdGlyph* const fromCard = card->font(0)->glyph(style, cp);
+      const EpdGlyph* const fromFlash = whole->font(0)->glyph(style, cp);
+      ASSERT_NE(nullptr, fromCard) << cp << " in style " << unsigned{style};
+      ASSERT_NE(nullptr, fromFlash) << cp << " in style " << unsigned{style};
+      EXPECT_EQ(fromFlash->advanceX, fromCard->advanceX) << cp << " in style " << unsigned{style};
+      EXPECT_EQ(fromFlash->left, fromCard->left) << cp << " in style " << unsigned{style};
+      EXPECT_EQ(fromFlash->top, fromCard->top) << cp << " in style " << unsigned{style};
+      EXPECT_EQ(bitmapOf(*whole->font(0), style, fromFlash), bitmapOf(*card->font(0), style, fromCard))
+          << cp << " in style " << unsigned{style};
+    }
+  }
+  for (const auto& [left, right] : {std::pair<uint32_t, uint32_t>{'A', 'V'}, {'T', 'o'}, {'W', 'e'}}) {
+    for (const uint8_t style : {kRegular, kItalic, kBold, kBoldItalic}) {
+      EXPECT_EQ(whole->font(0)->kerning(style, left, right), card->font(0)->kerning(style, left, right))
+          << left << ' ' << right << " in style " << unsigned{style};
+    }
+  }
+  EXPECT_GE(moving.maps() - mapsBefore, 20u);  // the tables moved for the glyphs
+  EXPECT_EQ(2u, moving.liveCopies());
+  expectWrittenOnce(chip);
+}
+
+TEST_F(TtfFontSetTest, AnAccentGoesToTheCardOnlyForALargerLog) {
+  // 47 pages and 14 free mapping pages: both families whole leave a 4-page log, where an accent in flash mode asks for
+  // 8. Inter's styles are the larger ones, 6 pages against 4. As the body it takes as many mapping pages with the
+  // accent on the card, which would be read there for nothing.
+  {
+    SimNorFlash tight{47 * kPage, 14};
+    const auto set = openFamilies(tight, {accent, files}, busy);
+    ASSERT_NE(nullptr, set);
+    EXPECT_EQ(2, set->familyCount());
+    EXPECT_FALSE(set->font(0)->readsCard());
+    EXPECT_FALSE(set->font(1)->readsCard());
+    EXPECT_EQ(4 * kPage, set->stats().logSize);
+  }
+  // As the accent its pages go to the log.
   SimNorFlash tight{47 * kPage, 14};
   const auto set = openFamilies(tight, {files, accent}, busy);
   ASSERT_NE(nullptr, set);
-  EXPECT_EQ(2, set->familyCount());
   EXPECT_FALSE(set->font(0)->readsCard());
-  EXPECT_FALSE(set->font(1)->readsCard());
+  EXPECT_TRUE(set->font(1)->readsCard());
+  EXPECT_EQ(6 * kPage, set->stats().logSize);
 }
 
 TEST_F(TtfFontSetTest, ACardReadErrorDrawsTheGlyphAsMissingAndAsksAgain) {

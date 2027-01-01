@@ -27,27 +27,20 @@ bool planLayout(const PlanInput& in, Layout& out) {
 
   uint32_t offset = kHeaderRegionBytes;
   uint32_t stylePages = 0;
-  uint32_t largestFlash = 0;
-  uint32_t sdPages = 0;
+  uint32_t largest = 0;
   for (uint8_t s = 0; s < in.styleCount; ++s) {
     const uint32_t pages = pagesFor(in.styleBytes[s]);
-    const uint8_t mode = in.styleMode[s];
-    if (pages == 0 || mode > kModeSd || (mode == kModeFlash && sdPages != 0)) return false;
+    if (pages == 0 || in.styleMode[s] > kModeSd) return false;
     out.styleOffset[s] = offset;
     out.styleSize[s] = in.styleBytes[s];
-    out.styleMode[s] = mode;
+    out.styleMode[s] = in.styleMode[s];
     offset += pages * kPageBytes;
     stylePages += pages;
-    if (mode == kModeSd) {
-      sdPages += pages;
-    } else if (pages > largestFlash) {
-      largestFlash = pages;
-    }
+    if (pages > largest) largest = pages;
   }
 
   const uint32_t usablePages = in.usableBytes / kPageBytes;
   const uint32_t fixedPages = kHeaderRegionBytes / kPageBytes + stylePages;
-  const uint32_t mappedStyles = largestFlash + sdPages;
   const uint32_t expected = in.styleMode[0] == kModeSd ? kExpectedRecordSd : kExpectedRecordFlash;
 
   // From the largest log the partition could hold, or the format takes, down: the first that fits both the mapping
@@ -57,7 +50,7 @@ bool planLayout(const PlanInput& in, Layout& out) {
   for (const uint32_t reserved : {in.reservedMapPages, uint32_t{0}}) {
     for (uint32_t log = usablePages < kMaxLogPages ? usablePages : kMaxLogPages; log >= kMinLogPages; --log) {
       const uint32_t index = indexPagesFor(log, expected);
-      if (uint64_t{mappedStyles} + index + kPairPages + log + kSparePages + reserved > in.freeMapPages) continue;
+      if (uint64_t{largest} + index + kPairPages + log + kSparePages + reserved > in.freeMapPages) continue;
       if (fixedPages + index + kPairPages + log > usablePages) continue;
       Geometry& g = out.geometry;
       g.styleCount = in.styleCount;
