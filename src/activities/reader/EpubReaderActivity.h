@@ -40,6 +40,7 @@
 #include "LookAheadPause.h"
 #include "OpenBookkeeping.h"
 #include "PackOffer.h"
+#include "PageGrayPass.h"
 #include "ProgressMapper.h"
 #include "ReaderUtils.h"
 #include "ReadingProfileChoice.h"
@@ -715,9 +716,12 @@ class EpubReaderActivity final : public Activity {
   // Cleared by loop() after running the deferred pass, and on every page turn.
   struct PendingGrayscale {
     bool active = false;
-    std::shared_ptr<Page> page;  // page whose text needs the AA pass
-    bool imagesGray = true;      // its images replay their gray cache in the pass (not in Black & White)
-    bool picturesGray = false;   // and at least one was drawn, not a placeholder: pictureGrayOnGlass_ once it ran
+    std::shared_ptr<Page> page;  // page that needs the AA pass
+    // What the pass draws, as decided when the page was: Dark Mode can change before the pass runs, and the page on the
+    // glass is still the one drawn then.
+    PageGrayPass::Covers covers;
+    // covers.pictures, and at least one was drawn, not a placeholder: pictureGrayOnGlass_ once the pass ran.
+    bool picturesGray = false;
     int fontId = 0;
     int marginLeft = 0;
     int contentTop = 0;
@@ -1717,12 +1721,23 @@ class EpubReaderActivity final : public Activity {
   uint8_t imageRenderingSetting() const;
   // Tells the pictures what their 1-bit cache is for (ImageBlock::setOneBitRule).
   void takeOneBitRule();
-  // How this page's images are drawn: the setting, Display drawn as Black & White in Dark Mode
-  // (ReaderImageMode::forOutput). Every gray-pass and gray-canvas decision reads this one.
+  // How this page's images are drawn: the setting, Display drawn as Black & White in Dark Mode on a panel without grays
+  // there (ReaderImageMode::forOutput). Every gray-pass and gray-canvas decision reads this one.
   uint8_t getEffectiveImageRendering() const;
   // Whether the page's images take part in its gray pass: not in Black & White (ReaderImageMode).
   bool imagesTakeGrayPass(const Page& page) const;
+  // What the page's gray pass draws, text, pictures or both; nothing: the page has none (PageGrayPass.h). Every site
+  // that plans, runs or owes the pass of a page that may have pictures asks this; one of a page of text alone asks
+  // getEffectiveTextAntiAliasing().
+  PageGrayPass::Covers grayPassFor(const Page& page) const;
+  // The same where the page is not at hand, only whether it has pictures the pass draws.
+  PageGrayPass::Covers grayPassGiven(bool pageHasPictures) const;
+  // Pictures take a gray pass of their own: Dark Mode, on a panel that lays one over an inverted page.
+  bool graysPicturesInverted() const;
   uint8_t getEffectiveParagraphAlignment() const;
+  // Text Anti-Aliasing is on, on a panel that shows gray at all: pictures have their grays with it too.
+  bool grayIsWanted() const;
+  // Text edges show in gray: wanted, and not lost to Dark Mode (DarkMode::showsTextAntiAliasing).
   bool getEffectiveTextAntiAliasing() const;
   // Text Anti-Aliasing's Fast, where the panel draws it (one refresh for a text page and its grey): the book's own
   // choice, else the setting. On any other panel Fast is the setting's On, and pages go the two-pass way.
