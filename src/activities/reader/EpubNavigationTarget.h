@@ -133,8 +133,8 @@ struct EpubNavigationTarget {
     t.spineProgress = sp.ppb();
     return t;
   }
-  // Where a synced record's place is: at its text, its list item or its paragraph, else at its share of the chapter,
-  // which stands whatever number of pages the chapter turns out to have.
+  // Where a synced record's place is: at its id, its text, its list item or its paragraph, else at its share of the
+  // chapter, which stands whatever number of pages the chapter turns out to have.
   static EpubNavigationTarget makeSynced(const CrossPointPosition& remote);
   static EpubNavigationTarget makeParagraph(uint16_t i, int fallback = 0) {
     EpubNavigationTarget t;

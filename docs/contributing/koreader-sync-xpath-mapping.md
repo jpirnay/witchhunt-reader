@@ -65,6 +65,11 @@ character instead.
 
 Implemented in `ProgressMapper::toCrossPoint`.
 
+0. After a followed link KOReader sends the link, until the page is turned: `#_doc_fragment_5_ note1`, the
+   spine item from 0 and the id, without the space in older versions and without an id for a link to a file.
+   The chapter is not read for it: `CrossPointPosition::anchor` carries the id, and the reader finds its page
+   in the section cache as it does for a link of the book (`EpubNavigationTarget::makeSynced`). Where the
+   chapter has no such id, the percentage gives the page.
 1. Attempt to parse `DocFragment[N]` from incoming XPath; convert N to 0-based `spineIndex = N - 1`.
 2. If valid, attempt XPath-to-offset mapping via `ChapterXPathIndexer::findProgressForXPath`.
    (2b) An exact match carries the resolved offset (`CrossPointPosition::visibleTextOffset`): a text
@@ -88,7 +93,7 @@ Implemented in `ProgressMapper::toCrossPoint`.
    percentage within it; a chapter-start XPath (no `p`/`li` predicate, ending in `.0`) pins the
    first page instead. Without a usable `DocFragment`, estimate spine and page from the percentage.
 
-The reader lands through the most precise anchor the result carries (`NavigationTarget`): the
+The reader lands through the most precise anchor the result carries (`NavigationTarget`): a link's id, else the
 content offset (`Section::getPageForVisibleTextOffset`), else a list item
 (`Section::getPageForListItemIndex`, for an XPath ending in `/li[N]`), else a paragraph, else the
 page estimate. For a paragraph index, `EpubReaderActivity` refines the page estimate using the
@@ -263,6 +268,7 @@ matched to the codepoint, or the element the XPath names). The source in parenth
 
 - `xpath`: the XPath resolved and was used as is
 - `xpath+percentage`: an inexact XPath match was replaced by the percentage
+- `link`: a followed link, its chapter and id (the page, `off=` and `exact=` say nothing then)
 - `xpath-spine+chapter-start`: the XPath did not resolve; spine from the XPath, first page
 - `xpath-spine+percentage`: the XPath did not resolve; spine from the XPath, page from the percentage
 - `percentage`: no usable XPath at all

@@ -137,6 +137,27 @@ TEST(PeekRemote, NestedParagraphGivesOnlyTheSpine) {
   EXPECT_FALSE(pos.hasParagraphIndex);
 }
 
+// What KOReader sends after a followed link, until the page is turned. Its chapters count from 0.
+TEST(PeekRemote, AFollowedLinkGivesItsChapterAndId) {
+  const auto peek = [](const char* const position) { return ProgressMapper::peekRemote({position, std::nullopt}, 20); };
+  for (const auto& [position, id] :
+       {std::pair{"#_doc_fragment_19_ note1", "note1"}, std::pair{"#_doc_fragment_19_note1", "note1"},
+        std::pair{"#_doc_fragment_19_ _note_1", "_note_1"}, std::pair{"#_doc_fragment_19", ""},
+        std::pair{"#_doc_fragment_19_", ""}}) {
+    const auto pos = peek(position);
+    EXPECT_TRUE(pos.hasResolvedSpineIndex) << position;
+    EXPECT_EQ(pos.spineIndex, 19) << position;
+    EXPECT_EQ(pos.anchor, id) << position;
+  }
+  EXPECT_EQ(peek("#_doc_fragment_0_ a").spineIndex, 0);
+  for (const char* const none :
+       {"#_doc_fragment_20_ note1", "#_doc_fragment_", "#_doc_fragment__ a", "#_doc_fragment_1a",
+        "#_doc_fragment_99999999999999999999_ a", "#note1", "_doc_fragment_1_ a"}) {
+    EXPECT_FALSE(peek(none).isPlaced()) << none;
+    EXPECT_TRUE(peek(none).anchor.empty()) << none;
+  }
+}
+
 TEST(PeekRemote, SpineOutOfRangeOrMissingIsNotTrusted) {
   EXPECT_FALSE(
       ProgressMapper::peekRemote({"/body/DocFragment[9]/body/p[1]", ProgressPpb(300000)}, 3).hasResolvedSpineIndex);

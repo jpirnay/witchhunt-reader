@@ -78,7 +78,7 @@ The synchronization strategy therefore combines:
   - High-level mapping from app state to KOReader payload and back.
   - Chooses XPath path or percentage fallback.
   - `peekRemote()`: what a record says from its XPath string alone (spine, body-child
-    paragraph), for comparisons that must not inflate a chapter.
+    paragraph, a followed link's id), for comparisons that must not inflate a chapter.
 
 - [lib/KOReaderSync/ProgressComparison.cpp](../../lib/KOReaderSync/ProgressComparison.cpp)
   - Which side of a sync is further along (see "Which side is further" below).

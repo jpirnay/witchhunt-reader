@@ -3,6 +3,9 @@
 #include <Logging.h>
 
 #include <algorithm>
+#include <cctype>
+#include <limits>
+#include <string_view>
 
 #include "ChapterXPathIndexer.h"
 
@@ -91,6 +94,30 @@ bool isChapterStartXPath(const std::string& xpath) {
   return true;
 }
 
+// The place KOReader gives after a followed link, until the page is turned: the link as crengine writes it
+// (ldomDocumentFragmentWriter::convertHref in lvtinydom.cpp), "#_doc_fragment_5_ note1". The number is the spine
+// item's, from 0; older versions wrote no space, and a link to a whole file has no id.
+struct LinkTarget {
+  int spineIndex;
+  std::string_view id;
+};
+std::optional<LinkTarget> linkTargetOf(const std::string_view position) {
+  constexpr std::string_view kPrefix = "#_doc_fragment_";
+  if (position.substr(0, kPrefix.size()) != kPrefix) return std::nullopt;
+  size_t at = kPrefix.size();
+  int spineIndex = 0;
+  const size_t digits = at;
+  for (; at < position.size() && std::isdigit(static_cast<unsigned char>(position[at])); ++at) {
+    if (spineIndex > std::numeric_limits<uint16_t>::max()) return std::nullopt;
+    spineIndex = spineIndex * 10 + (position[at] - '0');
+  }
+  if (at == digits || (at < position.size() && position[at] != '_')) return std::nullopt;
+  for (const char before : {'_', ' '}) {
+    if (at < position.size() && position[at] == before) ++at;
+  }
+  return LinkTarget{spineIndex, position.substr(at)};
+}
+
 // Page progress within a spine item. Page numbers are 0-based and totalPages is 1-based, so the
 // last page is (totalPages - 1). Dividing by (totalPages - 1) maps page 0 to intra=0 and the last
 // page to intra=1, which is what KOReader expects when round-tripping. Dividing by totalPages
@@ -118,6 +145,14 @@ ProgressPpb ProgressMapper::percentageFor(const std::shared_ptr<Epub>& epub, con
 
 CrossPointPosition ProgressMapper::peekRemote(const KOReaderPosition& koPos, const int spineCount) {
   CrossPointPosition result{};
+  if (const auto link = linkTargetOf(koPos.xpath)) {
+    if (spineCount <= 0 || link->spineIndex < spineCount) {
+      result.spineIndex = link->spineIndex;
+      result.hasResolvedSpineIndex = true;
+      result.anchor = link->id;
+    }
+    return result;
+  }
   int spine = -1;
   if (ChapterXPathIndexer::tryExtractSpineIndexFromXPath(koPos.xpath, spine) && spine >= 0 &&
       (spineCount <= 0 || spine < spineCount)) {
@@ -196,10 +231,24 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
   // actually taken (xpath / xpath+percentage / xpath-spine+percentage / percentage).
   const char* mappingSource = "percentage";
 
+  // A link names a chapter and an id: the reader finds the id's page as it does for a link of its own (makeSynced), and
+  // the chapter need not be read here.
+  const auto link = linkTargetOf(koPos.xpath);
+  const bool haveLink = link && link->spineIndex < spineCount;
+
   int xpathSpineIndex = -1;
-  const bool haveXPathSpine = ChapterXPathIndexer::tryExtractSpineIndexFromXPath(koPos.xpath, xpathSpineIndex) &&
+  const bool haveXPathSpine = !haveLink &&
+                              ChapterXPathIndexer::tryExtractSpineIndexFromXPath(koPos.xpath, xpathSpineIndex) &&
                               xpathSpineIndex >= 0 && xpathSpineIndex < spineCount;
-  if (haveXPathSpine) {
+  if (haveLink) {
+    result.spineIndex = link->spineIndex;
+    result.hasResolvedSpineIndex = true;
+    result.anchor = link->id;
+    // Where the id is not found, KOReader's percentage is that of the page the link led to.
+    resolvedIntraSpineProgress =
+        link->id.empty() ? ProgressPpb() : intraSpineFromPercentage(epub, link->spineIndex, koPos.percentage);
+    mappingSource = "link";
+  } else if (haveXPathSpine) {
     ProgressPpb intraFromXPath;
     uint16_t liIndexFromXPath = 0;
     uint32_t offsetFromXPath = 0;
@@ -263,7 +312,7 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
     }
   }
 
-  if (!usedXPathMapping) {
+  if (!usedXPathMapping && !haveLink) {
     // Heavy XPath resolution failed (typically because heap was too fragmented to
     // inflate the spine at sync time). Salvage as much as we can:
     //   1) Trust the spine index extracted from the XPath itself — it's purely

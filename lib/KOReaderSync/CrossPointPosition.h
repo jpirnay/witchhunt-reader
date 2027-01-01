@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 /**
  * A reading position in CrossPoint's terms: a spine item and a page within it, plus whatever
@@ -25,6 +26,8 @@ struct CrossPointPosition {
   // pull found neither the /text()[N].M point nor the element the record names (an inexact match).
   uint32_t visibleTextOffset = 0;
   bool hasVisibleTextOffset = false;
+  // The id of the element a followed link leads to, as the link writes it; empty: the record names none.
+  std::string anchor;
   // True when spineIndex came from the record's own DocFragment (or from local state), not from
   // the percentage. A percentage-derived spine is an estimate that must not outrank one.
   bool hasResolvedSpineIndex = false;

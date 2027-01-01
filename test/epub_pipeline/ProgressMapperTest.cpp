@@ -41,6 +41,7 @@
 #include "KOReaderSync/ProgressMapper.h"
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
+#include "src/activities/reader/EpubNavigationTarget.h"
 
 namespace fs = std::filesystem;
 
@@ -790,6 +791,39 @@ TEST_F(ElementPullFixture, ATextNodeThatIsNotThereGivesTheStartOfItsElement) {
   uint16_t li = 0;
   EXPECT_EQ(offsetOf(book("<ul><li>aaaa</li><li>bbbb</li></ul>"), "/ul/li[2]/text()[2].0", &li), 4u);
   EXPECT_EQ(li, 2u);
+}
+
+// KOReader's position after a followed link opens the page of the link's target, as a link of ours does. That page is
+// found in the chapter's own table of ids; the share stands in while there is none, or for an id it does not have.
+TEST_F(ElementPullFixture, AFollowedLinkOpensItsTarget) {
+  std::string body;
+  for (int i = 0; i < 200; ++i) {
+    body +=
+        "<p id=\"n" + std::to_string(i) + "\">A paragraph with a good many ordinary words for the page to fill up.</p>";
+  }
+  const auto epub = book(body + "<p id=\"\u00e9t\u00e9\">The last one.</p>");
+  const auto section = buildSection(epub, 0, renderer);
+  const auto land = [&](const char* const position) {
+    const auto pos = pull(epub, position);
+    EXPECT_TRUE(pos.hasResolvedSpineIndex) << position;
+    EXPECT_FALSE(pos.hasVisibleTextOffset) << position;
+    EpubNavigationTarget::makeSynced(pos).resolveInto(*section, 0);
+    return section->currentPage;
+  };
+  const int ofN180 = section->getPageForAnchor("n180").value_or(0);
+  ASSERT_GT(ofN180, section->pageCount / 2 + 1);
+
+  EXPECT_EQ(land("#_doc_fragment_0_ n180"), ofN180);
+  EXPECT_EQ(land("#_doc_fragment_0_n180"), ofN180);
+  EXPECT_EQ(land("#_doc_fragment_0_ %C3%A9t%C3%A9"), section->pageCount - 1);  // as the link in the book writes it
+  EXPECT_EQ(land("#_doc_fragment_0"), 0);
+  EXPECT_EQ(land("#_doc_fragment_0_ nowhere"), section->pageCount / 2);  // pull() names half of the book
+
+  // Left before the chapter is laid out, the book opens near it again: the record of a place holds no id.
+  const auto saved = EpubNavigationTarget::makeSynced(pull(epub, "#_doc_fragment_0_ n180")).placeToSave(0, nullptr);
+  ASSERT_TRUE(saved.has_value());
+  EXPECT_EQ(saved->pageCount, EpubProgressRecord::kShareParts);
+  EXPECT_NEAR(saved->page, EpubProgressRecord::kShareParts / 2, 1);
 }
 
 TEST_F(ElementPullFixture, AnElementPullOfALongParagraphLandsWhereItStarts) {
