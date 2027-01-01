@@ -629,13 +629,14 @@ def rasterize_font_style(fontfile, size, intervals, style_id=0):
             pixels4g = []
             px = 0
             abs_pitch = abs(bitmap.pitch)
+            coverage = bitmap.buffer  # once: freetype-py copies the whole bitmap at every read
             for y in range(bitmap.rows):
                 if bitmap.pitch >= 0:
                     row_offset = y * abs_pitch
                 else:
                     row_offset = (bitmap.rows - 1 - y) * abs_pitch
                 for x in range(bitmap.width):
-                    v = bitmap.buffer[row_offset + x]
+                    v = coverage[row_offset + x]
                     if x % 2 == 0:
                         px = (v >> 4)
                     else:
