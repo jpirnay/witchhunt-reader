@@ -107,6 +107,7 @@ std::vector<Input> inputs() {
       {"hyphenation", [](P& p) { p.hyphenationEnabled = true; }},
       {"the hyphenation patterns", [](P& p) { p.hyphenationLayoutKey = 1; }},
       {"no widow control", [](P& p) { p.widowOrphanControl = false; }},
+      {"page fill", [](P& p) { p.pageFill = true; }},
       {"the font size normalization", [](P& p) { p.fontSizeNormalization = true; }},
       {"the book's style", [](P& p) { p.embeddedStyle = true; }},
       {"the book's body size",

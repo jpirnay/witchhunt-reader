@@ -373,14 +373,14 @@ A `pageNumber` in the anchor map can be past the last page: an id behind the cha
 | `imageRendering`       | u8      |                                                                         |
 | `verticalText`         | u8      | The request (`VerticalText`: 0 Automatic, 1 On, 2 Off)                  |
 | `footnotePreviews`     | u8      | `INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION` (3) when previews are on, so a change in how they expand rebuilds only the chapters that show them; else 0 |
-| `extraParagraphSpacing`| u8      | 0 or 1, as the next six                                                 |
+| `extraParagraphSpacing`| u8      | 0 or 1, as the next seven                                               |
 | `hyphenation`          | u8      |                                                                         |
 | `widowOrphanControl`   | u8      |                                                                         |
 | `fontSizeNormalization`| u8      |                                                                         |
 | `embeddedStyle`        | u8      |                                                                         |
 | `bionicReading`        | u8      |                                                                         |
 | `codeStyle`            | u8      | Code is set apart: a bar beside a `<pre>`, its wrapped lines hung in, a frame around an inline `<code>` |
-| `spare`                | u8      | 0. The record has no padding                                            |
+| `pageFill`             | u8      |                                                                         |
 | status                 | u8      | Bit flags: parse complete, and the "degraded" flags for a build that ran short of heap (image, table row, CSS) or hit a fixed capacity (simplified), bit 5, `kStatusVertical`: the build set the section vertical-rl, which under Automatic depends on the chapter, not on the request alone, and bit 6, `kStatusShapingDegraded`: a shaped-script run was laid out as code points (no memory for it, or the font could not shape it), or for want of memory a word was not split at a line's end or the words were left without Bionic Reading's bold starts, or the texts of its notes could not be read (inline footnote previews), so the reader rebuilds the section once per spine per session, and bit 7, `kStatusCutForHeap`: the parse is not complete because the heap ran out, so the reader rebuilds it once and sets bit 0 in the file as well before it does: with both the chapter is cut short and has been tried again (a parse that broken markup or the page limit ended has neither bit 0 nor bit 7, and stays as it is). The `kStatus*` constants in `Section.cpp` name them. Written as a bool by early builds, so a flag-less file still reads correctly |
 | `pageCount`            | u16     |                                                                         |
 | page LUT offset        | u32     |                                                                         |

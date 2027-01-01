@@ -164,9 +164,10 @@ class TextBlock final : public Block {
   RenderStyle renderStyle;
   uint16_t numWords = 0;
   uint16_t textBytes = 0;  // total size of the text region, including one NUL per word
-  bool sizesPresent = false;
-  bool isValid = true;
-  uint8_t wordFontCount = 0;  // the line's word fonts (see WordFont); 0 on a line in the block's font alone
+  bool sizesPresent : 1 = false;
+  bool isValid : 1 = true;
+  bool stretchAbove_ : 1 = false;  // see setStretchAbove
+  uint8_t wordFontCount = 0;       // the line's word fonts (see WordFont); 0 on a line in the block's font alone
   // Eight bits in the struct's pad byte: a line of a vertical-rl page (see setVertical), how its marks are set down
   // the column (two bits, setColumnMarks), whether it has a Ruby or Emphasis record (it reserves the band above its
   // base), whether the arena is ours to free (see arena), whether the object itself was built in a build arena (make,
@@ -383,6 +384,10 @@ class TextBlock final : public Block {
   // C3 (12 B: its vtable pointer, x and y, and this line's pointer). Only PageLine::make sets it.
   void setHolderInArena() { holderInArena_ = true; }
   bool holderInArena() const { return holderInArena_; }
+  // Page Fill may add space above this line (ChapterHtmlSlimParser::fillPage). Only while its page is laid out: it is
+  // not in the section file.
+  void setStretchAbove() { stretchAbove_ = true; }
+  bool stretchAbove() const { return stretchAbove_; }
 
   const RenderStyle& getRenderStyle() const { return renderStyle; }
   bool isEmpty() override { return numWords == 0; }

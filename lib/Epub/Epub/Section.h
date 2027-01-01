@@ -361,6 +361,9 @@ class Section {
     // Widow and orphan control (ChapterHtmlSlimParser::keepTogetherBreak), the reader's "Avoid Widows & Orphans".
     // A vertical section ignores it.
     bool widowOrphanControl = true;
+    // Page Fill (ChapterHtmlSlimParser::fillPage): what is left at the foot of a full page goes between its lines. It
+    // moves no word to another page or place in its line. A vertical section ignores it.
+    bool pageFill = false;
     bool fontSizeNormalization = true;
     // The size of the book's running text in percent of the reader's (BodySize::read): with fontSizeNormalization
     // and embeddedStyle on, the book's sizes are taken relative to it (ChapterHtmlSlimParser::setBodySizePct).

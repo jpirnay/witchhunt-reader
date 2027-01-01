@@ -381,7 +381,7 @@ struct LayoutKey {
   uint8_t embeddedStyle;
   uint8_t bionicReading;
   uint8_t codeStyle;
-  uint8_t spare;  // 0: keeps the record free of padding
+  uint8_t pageFill;
 
   static LayoutKey of(const Section::BuildParams& p) {
     LayoutKey key{};
@@ -405,6 +405,7 @@ struct LayoutKey {
     key.embeddedStyle = p.embeddedStyle;
     key.bionicReading = p.bionicReadingEnabled;
     key.codeStyle = p.codeStyle;
+    key.pageFill = p.pageFill;
     // Only what the book's CSS can reach.
     if (p.embeddedStyle && p.fontFamilies && p.fontFamilies->count != 0) {
       uint32_t hash = fnv1a(&p.fontFamilies->body, sizeof(p.fontFamilies->body));
@@ -2196,6 +2197,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   st.visitor->setFontSizeLadder(p.fontSizeLadder);
   st.visitor->setBookLineHeight(p.bookLineHeightFloor, p.lineHeightEmPx);
   st.visitor->setWidowOrphanControl(p.widowOrphanControl);
+  st.visitor->setPageFill(p.pageFill);
   st.visitor->setCodeStyle(p.codeStyle);
   st.visitor->setParagraphIndent(p.paragraphIndent);
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);

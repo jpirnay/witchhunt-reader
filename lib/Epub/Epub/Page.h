@@ -189,6 +189,7 @@ class PageBox final : public PageElement {
   static std::unique_ptr<PageBox> deserialize(serialization::BufferedFileReader& in);
   uint16_t getWidth() const { return width; }
   uint16_t getHeight() const { return height; }
+  void setHeight(const uint16_t newHeight) { height = newHeight; }
   const Edge& getEdge(const CssBox::Side side) const { return edges[side]; }
   bool isShaded() const { return shaded; }
 
