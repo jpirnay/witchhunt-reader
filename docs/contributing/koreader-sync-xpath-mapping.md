@@ -162,7 +162,9 @@ The implementation intentionally avoids full DOM storage.
 - Free the XML parser and the inflate state on all success/failure paths.
 - No persistent cache structures are introduced by this module.
 - The parser parses like the layout parser: bare HTML void tags (`<br>`) are repaired and tags are read
-  in either case (`htmlVoidTagRepair`), so both sides see the same tree.
+  in either case (`htmlVoidTagRepair`), and an error in the markup is read past the same way
+  (`SaxParser::Errors::ReadOn`), so both sides see the same tree. KOReader's own parser builds that tree by its own
+  rules: an XPath from behind an error can name another element there.
 
 The streamed pass trades peak for I/O: the SAX parser's state lives alongside the inflate ring (up
 to 32 KB) instead of after it, while the temp file and its SD write are gone. No chapter is mapped
@@ -234,7 +236,7 @@ When a chapter opens under another layout, `StarAnchoring::settleKnown()` reloca
 - A page that starts with an image pushes the text after it, so a push from a full-page image comes
   back one page late, on the text page.
 - Image-only/low-text chapters may yield coarse anchors.
-- Extremely malformed XHTML can force fallback behavior.
+- XHTML that cannot be read to its end (a file that breaks off, a comment that never ends) forces fallback behavior.
 
 ## Operational Logging
 

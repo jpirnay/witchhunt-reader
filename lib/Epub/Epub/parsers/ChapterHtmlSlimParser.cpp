@@ -6558,16 +6558,18 @@ bool ChapterHtmlSlimParser::finalize() {
   // truncated (dropped) the excess. Surface it so out-of-bounds documents are
   // diagnosable rather than failing invisibly (e.g. XPath/anchor drift). Also
   // surfaces voidTag: the source had an HTML-style unclosed void element
-  // (<br>, <hr>, ...) that the parser auto-closed rather than failing on, and
-  // trailingData: the file had padding bytes after </html> that were ignored.
+  // (<br>, <hr>, ...) that the parser auto-closed rather than failing on,
+  // trailingData: the file had padding bytes after </html> that were ignored, and
+  // markup: an error in the markup that was read past.
   if (const uint32_t trunc = saxParser_.truncationFlags()) {
     LOG_DBG("EHP",
             "SaxParser hit fixed-capacity limits (flags=0x%lx): elemName=%d attrName=%d attrVal=%d maxAttrs=%d "
-            "maxDepth=%d voidTag=%d trailingData=%d",
+            "maxDepth=%d voidTag=%d trailingData=%d markup=%d",
             static_cast<unsigned long>(trunc), (trunc & SaxParser::kTruncElemName) != 0,
             (trunc & SaxParser::kTruncAttrName) != 0, (trunc & SaxParser::kTruncAttrValue) != 0,
             (trunc & SaxParser::kTruncMaxAttrs) != 0, (trunc & SaxParser::kTruncMaxDepth) != 0,
-            (trunc & SaxParser::kVoidTagRepaired) != 0, (trunc & SaxParser::kTrailingDataIgnored) != 0);
+            (trunc & SaxParser::kVoidTagRepaired) != 0, (trunc & SaxParser::kTrailingDataIgnored) != 0,
+            (trunc & SaxParser::kMarkupRepaired) != 0);
     // Of these, only the depth cap changes what the reader shows (the tree is flattened past
     // 64 levels); the others truncate names and attribute values the layout does not use.
     if (trunc & SaxParser::kTruncMaxDepth) noteCapOverflow(kCapSaxDepth, "element nesting depth");

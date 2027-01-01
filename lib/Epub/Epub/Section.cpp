@@ -46,7 +46,9 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 169;  // v169: a vertical page's last column needs no gap after it, and what
+constexpr uint8_t SECTION_FILE_VERSION = 170;  // v170: a chapter does not end at an error in its markup, nor do a
+                                               // table's columns and the text a page's place is counted in;
+                                               // v169: a vertical page's last column needs no gap after it, and what
                                                // the columns leave is half on each side (Page::verticalBlockExtent);
                                                // v168: a first line's indent gives way before its first word is cut;
                                                // a heading cell is bold, a table's columns are measured in the styles

@@ -29,6 +29,11 @@ class SaxParser {
   // callers that only follow the element tree and its text (the KOReader XPath mappers).
   enum class Profile : uint8_t { Full, Lean };
 
+  // What an error of the markup does. ReadOn: the parse goes on where a browser would, so that a wrong end tag costs no
+  // text (see readPast() in feed()); the document is flagged kMarkupRepaired. Errors that no reading mends still end
+  // it. Stop: the first error ends the parse. For those to whom a document with an error is none at all.
+  enum class Errors : uint8_t { ReadOn, Stop };
+
   // Initialise the parser and register callbacks. Returns false if the underlying
   // engine fails to allocate (same as XML_ParserCreate returning nullptr).
   //
@@ -36,15 +41,16 @@ class SaxParser {
   // nav docs). It auto-closes bare HTML void tags (<br>, <hr>, <meta>, ...) so
   // strict-XML yxml accepts them — but that same repair breaks documents that
   // legitimately PAIR those names with a real end tag: EPUB3 OPF metadata uses
-  // <meta property="...">value</meta>, which the repair turns into a mismatched
-  // close (a hard parse error, book fails to open). Strict-XML parsers
+  // <meta property="...">value</meta>, which the repair turns into an empty
+  // element with its value behind it. Strict-XML parsers
   // (OPF/NCX/container/page-map/OPDS) must leave this off.
   //
   // It also reads the markup in either case, as HTML has it: <P CLASS="a">..</p> is reported as p and class, and
   // <!doctype html> is a doctype. Values and text keep their case. The strict documents hold camelCase names
   // (navPoint), which stay as they are.
   bool init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxCharCb charCb = nullptr,
-            SaxDefaultCb defaultCb = nullptr, bool htmlVoidTagRepair = false, Profile profile = Profile::Full);
+            SaxDefaultCb defaultCb = nullptr, bool htmlVoidTagRepair = false, Profile profile = Profile::Full,
+            Errors errors = Errors::ReadOn);
 
   // Bytes of parser state init() allocates for `profile` (Full ~10 KB: attribute table, name
   // stack, buffers; Lean the same without the attribute table).
@@ -100,6 +106,7 @@ class SaxParser {
                                      // reported ancestor -- the tree is flattened, never shifted
     kVoidTagRepaired = 1u << 5,      // HTML-style unclosed void tag (<br>, <hr>, ...) auto-closed
     kTrailingDataIgnored = 1u << 6,  // bytes after the root element's end tag; parse stopped there
+    kMarkupRepaired = 1u << 7,       // the markup has an error, which was read past
   };
   uint32_t truncationFlags() const;
 

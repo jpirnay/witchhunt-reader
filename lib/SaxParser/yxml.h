@@ -48,7 +48,9 @@ typedef enum {
   YXML_ATTREND = 6,   /* End of attribute       '.."'               */
   YXML_PISTART = 7,   /* Start of a processing instruction          */
   YXML_PICONTENT = 8, /* Content of a PI                            */
-  YXML_PIEND = 9      /* End of a processing instruction            */
+  YXML_PIEND = 9,     /* End of a processing instruction            */
+  YXML_STRAYEND = 10  /* Witch Reader addition, only after yxml_mend(): an end tag that is not the open element's.
+                         Nothing was closed. Its name is at x->attr until the next token. */
 } yxml_ret_t;
 
 /* When, exactly, are tokens returned?
@@ -161,6 +163,20 @@ yxml_place_t yxml_place(const yxml_t*);
 size_t yxml_namerun(yxml_t*, const unsigned char* s, size_t n);
 /* Whether the parser stands in a start tag, behind the element's name and before its '>'. */
 int yxml_instarttag(const yxml_t*);
+
+/* Witch Reader addition (see yxml.c): reading on past an error of the markup. To be asked when yxml_parse(x, ch)
+ * answered YXML_ESYN or YXML_ECLOSE, before any other call: it says what ch means there, and leaves the parser where it
+ * goes on. Nothing of it runs in a document without an error. */
+typedef enum {
+  YXML_MEND_NONE, /* nothing: the error stands */
+  YXML_MEND_DROP, /* ch is dealt with */
+  YXML_MEND_AGAIN /* give ch once more */
+} yxml_mend_t;
+yxml_mend_t yxml_mend(yxml_t*, int ch, yxml_ret_t error);
+/* Ends the open element, as its end tag would. */
+void yxml_endelem(yxml_t*);
+/* The name of the element around the one whose name is given (x->elem, or what this returned); "" around the root. */
+const char* yxml_outer(const yxml_t*, const char* name);
 
 #ifdef __cplusplus
 }

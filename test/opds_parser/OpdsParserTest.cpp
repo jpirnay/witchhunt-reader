@@ -67,6 +67,13 @@ std::vector<OpdsEntry> parseFeed(const char* xml, OpdsParser& parser) {
 }
 }  // namespace
 
+// A login page in place of the feed is no feed without entries.
+TEST(OpdsParser, AWebPageIsNoFeed) {
+  OpdsParser parser;
+  parseFeed("<html><head><title>Log in</title></head><body><p>Name<br></p><input type=text></body></html>", parser);
+  EXPECT_TRUE(parser.error());
+}
+
 TEST(OpdsParser, EpubExtension) {
   OpdsEntry entry;
   ASSERT_TRUE(parseSingleBookEntry(entry, "/books/example.epub"));

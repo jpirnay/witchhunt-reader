@@ -93,7 +93,11 @@ typedef enum {
   YXMLS_xmldecl6,
   YXMLS_xmldecl7,
   YXMLS_xmldecl8,
-  YXMLS_xmldecl9
+  YXMLS_xmldecl9,
+  /* Witch Reader additions, entered by yxml_mend() alone */
+  YXMLS_stray0, /* in the name of an end tag that is not the open element's */
+  YXMLS_stray1, /* behind it */
+  YXMLS_skip    /* in something that is no markup, up to its '>'; then nextstate */
 } yxml_state_t;
 
 #define yxml_isChar(c) 1
@@ -237,6 +241,16 @@ static inline yxml_ret_t yxml_elemclose(yxml_t* x, unsigned ch) {
 static inline yxml_ret_t yxml_elemcloseend(yxml_t* x, unsigned ch) {
   if (*x->elem) return YXML_ECLOSE;
   return yxml_selfclose(x, ch);
+}
+
+/* Witch Reader addition: behind the name of an end tag that is not the open element's. The name leaves the stack at the
+ * '>', and its bytes stay where they are until the next one is pushed. */
+static yxml_ret_t yxml_strayrest(yxml_t* x, unsigned ch) {
+  x->state = YXMLS_stray1;
+  if (ch != (unsigned char)'>') return YXML_OK;
+  x->state = YXMLS_misc2;
+  yxml_popstack(x);
+  return YXML_STRAYEND;
 }
 
 static inline yxml_ret_t yxml_attrstart(yxml_t* x, unsigned ch) {
@@ -995,6 +1009,14 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
         return YXML_OK;
       }
       break;
+    case YXMLS_stray0:
+      if (yxml_isName(ch)) return yxml_pushstackc(x, yxml_folded(x, ch));
+      return yxml_strayrest(x, ch);
+    case YXMLS_stray1:
+      return yxml_strayrest(x, ch);
+    case YXMLS_skip:
+      if (ch == (unsigned char)'>') x->state = x->nextstate;
+      return YXML_OK;
   }
   return YXML_ESYN;
 }
@@ -1134,6 +1156,66 @@ int yxml_instarttag(const yxml_t* x) {
     default:
       return 0;
   }
+}
+
+/* Witch Reader addition, not in upstream yxml: everything below. What yxml_parse() stopped at, and how to read on.
+ *
+ * yxml_parse() leaves the state of the byte before the error, but where a name in an end tag is not the open element's
+ * (YXML_ECLOSE) it is that of the byte itself. */
+
+/* Passes over everything up to the next '>', which ch can be already, and goes on at `next`. */
+static yxml_mend_t yxml_skipto(yxml_t* x, unsigned ch, yxml_state_t next) {
+  x->nextstate = next;
+  x->state = ch == (unsigned char)'>' ? next : YXMLS_skip;
+  return YXML_MEND_DROP;
+}
+
+/* The end tag being read is not the open element's: what was read of its name, x->elem being behind the part that is
+ * the same, goes onto the stack like an attribute's, and the rest follows it. */
+static yxml_mend_t yxml_stray(yxml_t* x) {
+  const char* const same = x->elem;
+  const char* s;
+  x->elem = (char*)x->stack + x->stacklen;
+  while (*(x->elem - 1)) x->elem--;
+  if (x->stacklen + 2 >= x->stacksize) return YXML_MEND_NONE;
+  x->stacklen++;
+  x->stack[x->stacklen] = 0;
+  x->attr = (char*)x->stack + x->stacklen;
+  for (s = x->elem; s < same; s++) {
+    if (yxml_pushstackc(x, (unsigned char)*s) != YXML_OK) return YXML_MEND_NONE;
+  }
+  x->state = YXMLS_stray0;
+  return YXML_MEND_AGAIN;
+}
+
+yxml_mend_t yxml_mend(yxml_t* x, int _ch, yxml_ret_t error) {
+  unsigned ch = (unsigned)(_ch + 256) & 0xff;
+  if (!ch) return YXML_MEND_NONE;
+  if (ch == 0xd) ch = 0xa;
+  if (error == YXML_ECLOSE) return yxml_stray(x);
+  switch ((yxml_state_t)x->state) {
+    case YXMLS_etag0: /* "</ b>", "</>", "</3" */
+      return yxml_isSP(ch) ? YXML_MEND_DROP : yxml_skipto(x, ch, YXMLS_misc2);
+    case YXMLS_etag1: /* "</b,>" */
+      return yxml_stray(x);
+    case YXMLS_etag2: /* "</b x>": the space closed the element */
+      return yxml_skipto(x, ch, YXMLS_misc2);
+    default:
+      return YXML_MEND_NONE;
+  }
+}
+
+void yxml_endelem(yxml_t* x) {
+  x->state = YXMLS_misc2; /* misc3 after the root */
+  yxml_selfclose(x, 0);
+}
+
+const char* yxml_outer(const yxml_t* x, const char* name) {
+  const char* s = name - 1; /* the 0 between the two */
+  if (s > (const char*)x->stack) {
+    while (*(s - 1)) s--;
+  }
+  return s;
 }
 
 /* vim: set noet sw=4 ts=4: */

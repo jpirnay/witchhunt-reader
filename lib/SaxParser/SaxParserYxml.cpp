@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <iterator>
 #include <new>
 #include <type_traits>
@@ -212,6 +213,8 @@ struct SaxParserImpl {
   // Opt-in (see SaxParser::init): repair is for HTML-flavored documents only.
   // Strict-XML documents (EPUB3 OPF) pair <meta>...</meta> and must not be touched.
   bool voidRepairEnabled = false;
+  bool stopsAtErrors = false;  // Errors::Stop
+  bool endedLast = false;      // an element ended, and no text came after it: see endsWhole()
 
   // Explicit-end-tag suppression, armed whenever a self-close is synthesized.
   //
@@ -307,6 +310,7 @@ static bool isTagNameByte(const uint8_t c) {
 static bool isYxmlNameByte(const uint8_t c) { return isTagNameByte(c) || c == '.' || c >= 0x80; }
 
 static void flushChar(SaxParserImpl* impl) {
+  if (impl->charLen > 0) impl->endedLast = false;
   if (impl->charCb && impl->charLen > 0) {
     impl->charCb(impl->userData, impl->charBuf, static_cast<int>(impl->charLen));
   }
@@ -351,6 +355,82 @@ static void fireStart(SaxParserImpl* impl) {
   impl->inOpeningTag = false;
 }
 
+// An element begins: its start is reported with the next token, when its attributes are read.
+static void beginElement(SaxParserImpl* impl, const char* const name) {
+  if (impl->inOpeningTag) fireStart(impl);
+  flushChar(impl);
+  ++impl->openElems;
+  impl->endedLast = false;
+  if (strlen(name) > kElemNameLen - 1) impl->truncFlags |= SaxParser::kTruncElemName;
+  strncpy(impl->pendingElem, name, kElemNameLen - 1);
+  impl->pendingElem[kElemNameLen - 1] = '\0';
+  impl->pendingElemStart = impl->lastTagOpen;
+  if (impl->attrs) impl->attrs->clear();
+  impl->inOpeningTag = true;
+}
+
+// The innermost open element ends. yxml has it off its stack already.
+static void endElement(SaxParserImpl* impl) {
+  if (impl->inOpeningTag) fireStart(impl);
+  flushChar(impl);
+  impl->endedLast = true;
+  if (impl->overflowDepth > 0) {
+    --impl->overflowDepth;  // its start was never reported; see fireStart
+  } else {
+    if (impl->endCb && impl->elemDepth > 0) {
+      impl->endCb(impl->userData, impl->elemStack[impl->elemDepth - 1]);
+    }
+    if (impl->elemDepth > 0) --impl->elemDepth;
+  }
+  if (impl->openElems > 0 && --impl->openElems == 0) impl->rootClosed = true;
+}
+
+static bool isOneOf(const char* const name, const std::initializer_list<const char*> names) {
+  return std::any_of(names.begin(), names.end(), [name](const char* const n) { return strcmp(name, n) == 0; });
+}
+
+// Whether an end tag `name` has no say over the elements around `open`: a cell's text none over its table, an item's
+// none over the list around its own. HTML draws the lines in the same places ("has an element in scope").
+static bool endsNothingAround(const char* const open, const char* const name) {
+  // A script can write tags. Where its own end tag was left out, that of the document's part ends it.
+  if (isOneOf(open, {"script", "style"})) return !isOneOf(name, {"head", "body", "html"});
+  if (isOneOf(name, {"table", "body", "html"})) return false;
+  if (isOneOf(name, {"tr", "td", "th", "tbody", "thead", "tfoot"})) return strcmp(open, "table") == 0;
+  if (strcmp(name, "li") == 0 && isOneOf(open, {"ul", "ol"})) return true;
+  return isOneOf(open, {"td", "th", "caption", "table"});
+}
+
+static bool isHeading(const char* const name) {
+  return name[0] == 'h' && name[1] >= '1' && name[1] <= '6' && name[2] == '\0';
+}
+
+// How many elements the end tag `name` ends, which is not the innermost one's: that of an element further out ends
+// what is open inside it as well. 0 for one that ends nothing.
+static size_t strayEndReach(const SaxParserImpl* impl, const char* const name) {
+  size_t count = 0;
+  for (const char* open = impl->x.elem; open[0] != '\0'; open = yxml_outer(&impl->x, open)) {
+    ++count;
+    if (strcmp(open, name) == 0) return count;
+    if (isHeading(open) && isHeading(name)) return count;  // "<h2>..</h3>": its number is wrong, not its place
+    if (endsNothingAround(open, name)) return 0;
+  }
+  return 0;
+}
+
+// Whether the document ends here with all of its text, though elements are open: an HTML document whose last end tags
+// were left out, of elements that frame it. One that breaks off does so in an element with text of its own, or behind
+// a start tag, or in the middle of the frame's own text; only between two paragraphs the two look the same.
+static bool endsWhole(const SaxParserImpl* impl) {
+  if (!impl->voidRepairEnabled || impl->stopsAtErrors || !impl->endedLast || impl->entityLen != 0) return false;
+  if (yxml_place(&impl->x) != YXML_INCONTENT) return false;
+  const auto isSpace = [](const char c) { return c == ' ' || c == '\n' || c == '\t'; };
+  if (!std::all_of(impl->charBuf, impl->charBuf + impl->charLen, isSpace)) return false;
+  for (const char* open = impl->x.elem; open[0] != '\0'; open = yxml_outer(&impl->x, open)) {
+    if (!isOneOf(open, {"html", "body", "div", "section"})) return false;
+  }
+  return true;
+}
+
 // Reports what was read before the document broke off, at an error or its end: a start tag is held back until the next
 // token, which does not come now, and the text after the last tag until a tag. A tag that broke off itself is left out.
 static void fireRest(SaxParserImpl* impl) {
@@ -393,7 +473,7 @@ void SaxParser::reset() {
 SaxParser::~SaxParser() { reset(); }
 
 bool SaxParser::init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxCharCb charCb, SaxDefaultCb defaultCb,
-                     bool htmlVoidTagRepair, const Profile profile) {
+                     bool htmlVoidTagRepair, const Profile profile, const Errors errors) {
   reset();
   stopped_ = false;
   errorLine_ = 0;
@@ -428,6 +508,7 @@ bool SaxParser::init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxChar
   impl->defaultCb = defaultCb;
   impl->userData = userData;
   impl->voidRepairEnabled = htmlVoidTagRepair;
+  impl->stopsAtErrors = errors == Errors::Stop;
 
   yxml_init(&impl->x, impl->yxmlStack, kStackSize);
   if (htmlVoidTagRepair) yxml_foldcase(&impl->x);
@@ -494,15 +575,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     }
     switch (r) {
       case YXML_ELEMSTART:
-        if (impl->inOpeningTag) fireStart(impl);
-        flushChar(impl);
-        ++impl->openElems;
-        if (strlen(impl->x.elem) > kElemNameLen - 1) impl->truncFlags |= SaxParser::kTruncElemName;
-        strncpy(impl->pendingElem, impl->x.elem, kElemNameLen - 1);
-        impl->pendingElem[kElemNameLen - 1] = '\0';
-        impl->pendingElemStart = impl->lastTagOpen;
-        if (impl->attrs) impl->attrs->clear();
-        impl->inOpeningTag = true;
+        beginElement(impl, impl->x.elem);
         break;
       case YXML_ATTRSTART:
         // Profile::Lean: parsed by yxml, not kept, not a truncation.
@@ -515,17 +588,18 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
         if (impl->attrs) impl->attrs->finish();
         break;
       case YXML_ELEMEND:
-        if (impl->inOpeningTag) fireStart(impl);
-        flushChar(impl);
-        if (impl->overflowDepth > 0) {
-          --impl->overflowDepth;  // its start was never reported; see fireStart
-        } else {
-          if (impl->endCb && impl->elemDepth > 0) {
-            impl->endCb(impl->userData, impl->elemStack[impl->elemDepth - 1]);
-          }
-          if (impl->elemDepth > 0) --impl->elemDepth;
+        endElement(impl);
+        break;
+      case YXML_STRAYEND:
+        if (impl->voidRepairEnabled && strcmp(impl->x.attr, "br") == 0) {
+          beginElement(impl, "br");  // written for <br/>, and a line break in every browser
+          endElement(impl);
+          break;
         }
-        if (impl->openElems > 0 && --impl->openElems == 0) impl->rootClosed = true;
+        for (size_t left = strayEndReach(impl, impl->x.attr); left > 0 && !stopped_; --left) {
+          yxml_endelem(&impl->x);
+          endElement(impl);
+        }
         break;
       case YXML_PISTART:
       case YXML_PICONTENT:
@@ -537,8 +611,34 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     return true;
   };
 
+  // ---------------------------------------------------------------------------
+  // Errors of the markup
+  //
+  // yxml ends the parse at the first one. A browser reads on, and so does this: what is missing there is the rest of
+  // the chapter. yxml_mend() says what the byte yxml stopped at means, and the loop around it gives the byte again
+  // where it now fits. Returns the token that came of it, or the error, where it stands.
+  // ---------------------------------------------------------------------------
+  auto readPast = [impl](const uint8_t c, yxml_ret_t error) -> yxml_ret_t {
+    if (impl->stopsAtErrors) return error;
+    const uint64_t sourceBytes = impl->x.total;  // c is counted in both, once
+    const uint32_t line = impl->x.line;
+    while (error == YXML_ESYN || error == YXML_ECLOSE) {
+      const yxml_mend_t how = yxml_mend(&impl->x, static_cast<int>(c), error);
+      if (how == YXML_MEND_NONE) return error;
+      impl->truncFlags |= SaxParser::kMarkupRepaired;
+      if (how == YXML_MEND_DROP) return YXML_OK;
+      error = yxml_parse(&impl->x, static_cast<int>(c));
+      impl->x.total = sourceBytes;
+      impl->x.line = line;
+    }
+    return error;
+  };
+
   // Feed one byte to yxml and dispatch the result.
-  auto feedByte = [&](unsigned char c) -> bool { return dispatchToken(yxml_parse(&impl->x, static_cast<int>(c))); };
+  auto feedByte = [&](unsigned char c) -> bool {
+    const yxml_ret_t r = yxml_parse(&impl->x, static_cast<int>(c));
+    return dispatchToken(r < 0 ? readPast(c, r) : r);
+  };
 
   // ---------------------------------------------------------------------------
   // References
@@ -896,7 +996,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       continue;
     }
     if (r == YXML_ATTRVAL) pending = Run::kValue;
-    if (!dispatchToken(r)) return false;
+    if (!dispatchToken(r < 0 ? readPast(c, r) : r)) return false;
   }
 
   impl->sourceBase += static_cast<uint32_t>(len);
@@ -909,7 +1009,16 @@ bool SaxParser::finalize() {
 
   if (stopped_) return true;
 
+  const bool whole = endsWhole(impl);
   fireRest(impl);
+  if (whole) {
+    impl->truncFlags |= kMarkupRepaired;
+    while (impl->openElems > 0 && !stopped_) {
+      yxml_endelem(&impl->x);
+      endElement(impl);
+    }
+    return true;
+  }
 
   yxml_ret_t r = yxml_eof(&impl->x);
   if (r != YXML_OK) {

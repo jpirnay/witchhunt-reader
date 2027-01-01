@@ -73,8 +73,9 @@ class LostTocRetry : public testing::Test {
       const std::string ncxHead =
           "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" "
           "version=\"2005-1\">\n<navMap>\n";
-      // Broken: the navMap is never closed, so the parser stops at </ncx> before any entry is made.
-      zip.add("toc.ncx", toc == Toc::Parses ? ncxHead + navPoints + "</navMap>\n</ncx>\n" : ncxHead + "</ncx>\n");
+      // Broken: a comment that never ends, before any entry. Markup that can be read past would not do.
+      zip.add("toc.ncx",
+              toc == Toc::Parses ? ncxHead + navPoints + "</navMap>\n</ncx>\n" : ncxHead + "<!-- </navMap>\n</ncx>\n");
     }
     zip.add("content.opf",
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" "

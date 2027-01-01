@@ -1034,7 +1034,9 @@ TEST(PagePreviewFinder, KeepsARowsPictureUntilTheTableEnds) {
 
 TEST(PagePreviewFinder, FailsPastTheEndAndOnWhatDoesNotParse) {
   EXPECT_FALSE(placeOf("<html><body><p>One</p></body></html>", 3).found);
-  EXPECT_FALSE(placeOf("<html><body><p>One</i></p><p>two</p></body></html>", 4).found);
+  EXPECT_FALSE(placeOf("<html><body><p>One<!-- </p><p>two</p></body></html>", 4).found);
+  EXPECT_TRUE(placeOf("<html><body><p>One</i></p><p>two</p></body></html>", 4).found)
+      << "read past, as the layout does";
   PagePreviewFinder finder;
   EXPECT_FALSE(finder.begin("/nothing/here.xhtml", 3, PagePreviewFinder::Starts::Text));
 }

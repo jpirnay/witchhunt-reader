@@ -492,7 +492,10 @@ TEST(TableColumnReaderTest, StopsWhereTheGridDoes) {
   };
   EXPECT_EQ(kept, stopsAfter("<table>" + row + "</table>", "<table><tr><td>another table</td></tr></table>"));
   EXPECT_EQ(kept, stopsAfter("<table>" + row + "<tr><td><table>", "<tr><td>one inside it</td></tr></table>"));
-  EXPECT_EQ(kept, shown(read("<table>" + row + "<tr><td>broken</p></td></tr></table>").needs));
+  EXPECT_EQ(kept, shown(read("<table>" + row + "<tr><td>broken<!-- </td></tr></table>").needs));
+  // An error the layout reads past is read past here.
+  EXPECT_EQ(column("broken", "broken") + "p0",
+            shown(read("<table>" + row + "<tr><td>broken</p></td></tr></table>").needs));
   std::string endless = "<table>";
   while (endless.size() < 2 * TableColumnReader::kMaxBytes) endless += row;
   const Read got = read(endless);
