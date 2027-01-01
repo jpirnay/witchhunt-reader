@@ -97,6 +97,7 @@ calls that step makes.
 | `run_all.py` | the matrix and the summary |
 | `sim/Sim.h` | the harness: `HalDisplay`'s and `GfxRenderer`'s calls restated, the app variants, and the checker. First on the include path, so the SDK's boards take it in place of the SDK's own `Sim.h` |
 | `sim/Ops.h` | the operations, the walk executor, the shrinker |
+| `sim/DarkPicture.h` | the hand cases `picture` and `dark-picture`: a page with a picture and its gray pass, in normal polarity and in Dark Mode |
 | `sim/main.cpp` | hand cases, A3a rows, walks, replay |
 | `sim/smoke*.cpp` | per-family smoke runs the models were validated with (`--test`) |
 
@@ -189,9 +190,20 @@ supports; a board without a feature skips its operation in the hand cases.
 | `PowerDownOn` | Sunlight Fading Fix on: every later refresh asks for `turnOff`. Not drawn by the walks, so the walks of record stay as they are; `--power-down` starts every walk with it |
 | `RestedFrame`, `RestedPage` | the full sync of an X3 at rest after heavy use (`refreshRestedPanel()` in `main.cpp`), on a menu and on a reader's page. In hand cases only |
 
-The hand cases are L1 to L4 of the handover, in their variants, seven controls, and `fade-menu` and `fade-lend`
-(#1115: a power-down after every refresh), and `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at
-rest), 22 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19. The A3a rows are
+The hand cases are L1 to L4 of the handover, in their variants, eleven controls, `fade-menu` and `fade-lend` (#1115: a
+power-down after every refresh), `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at rest), and
+`picture` and `dark-picture`, 28 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have
+19, those before 2026-12-27 have 22, those before 2027-01-01 have 26.
+
+`picture` and `dark-picture` are no sequences of operations (`sim/DarkPicture.h`). Each shows one page with a picture of
+four random tones and its gray pass, then two FASTs, a HALF and the switch of polarity, under the checker. In
+`dark-picture` the output is inverted, the picture is drawn inverted into it, and the two devices are compared: the
+picture's black and white, its gray pixels and what the gray pass sends for them have to be the same, and the page
+around it the exact inverse with no pixel on a tone. Where the panel takes no gray pass in Dark Mode the picture has to
+stay black and white. Each line says which of the two it was, and how many pixels the next FAST leaves on a tone.
+Whether a black page flickers while the pass runs, only the panel shows. `--trace picture` prints both.
+
+The A3a rows are
 `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
 whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
 `img` (row `b` with the picture warm first) and `bbt` (Background-B's borrow with a build-through that ends before
@@ -292,6 +304,11 @@ Found by the simulator on 2026-12-09, outside L1 to L4:
   (clean on `d4fac965`).
 - **Murphy `displayWindow`** leaves the facade's previous frame stale (C2 1,153 px and C1 604 px on the next FAST;
   `MurphyA4.md`). Latent: `GfxRenderer::displayWindow` has no caller.
+- **A picture's gray on a UC8179 with the PSRAM arena** (X4 Pro, X4 Classic; case `picture`, open, 2027-01-01): after
+  the gray pass the driver works the page out from the two planes, which gives a gray pixel on a white dot of the
+  picture's dither back as black. The next FAST diffs against that (C2 23,817 px) and leaves 3,501 px of the next page
+  unprinted (C1). The HALF of Refresh After Image Pages hides it. Not seen on a panel. `dark-picture` is clean there:
+  the picture stays black and white.
 - **Text AA on the panel** (`_textAa` on the S3 SSD1677 boards) cannot be reached from the app, which passes Absolute
   only (`SsdS3.md`).
 - **A stale `bw` in `cleanupGrayscaleBuffers`** is trusted by the UC8279 X4 driver on the PSRAM boards too

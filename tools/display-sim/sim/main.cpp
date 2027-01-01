@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 
+#include "DarkPicture.h"
 #include "Ops.h"
 #include "boards/All.h"
 using namespace sim;
@@ -376,6 +377,14 @@ int main(int argc, char** argv) {
               id.c_str(), an.c_str(), c.id, o.failed ? "FAIL" : "ok", o.hard, o.soft, firstText(o).c_str(),
               o.stats.fastAsked, o.stats.differential, o.stats.clean, o.stats.gray, o.stats.promoted,
               o.stats.planeWrites);
+        }
+        // A page with a picture, which no operation draws (DarkPicture.h). --trace picture shows both.
+        const PictureCases pictures = pictureCases(make, app, traceCase == "picture");
+        for (const bool dark : {false, true}) {
+          const PictureCase& c = dark ? pictures.darkPicture : pictures.picture;
+          std::printf("CASE %s | %s | %s | %s | hard %d soft %d | %s | %s\n", id.c_str(), an.c_str(),
+                      dark ? "dark-picture" : "picture", c.failed ? "FAIL" : "ok", c.hard, c.soft, c.first.c_str(),
+                      c.what.c_str());
         }
 #if SIM_DUAL
         for (char row : {'r', 'a', 'b', 'c', 'd', 'e', 'f'}) {
