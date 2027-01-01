@@ -3,6 +3,7 @@
 #include <Logging.h>
 
 #include <algorithm>
+#include <cctype>
 
 #include "ChapterXPathIndexer.h"
 
@@ -89,6 +90,28 @@ bool isChapterStartXPath(const std::string& xpath) {
     if (xpath[i] != '0') return false;
   }
   return true;
+}
+
+// Replace the 1-based DocFragment[N] index in an XPath with targetSpineIndex + 1 so
+// ChapterXPathIndexer can probe another candidate spine with the same DOM suffix.
+std::string rewriteDocFragmentSpine(const std::string& xpath, const int targetSpineIndex) {
+  if (xpath.empty() || targetSpineIndex < 0) return {};
+  static constexpr char kKey[] = "/docfragment[";
+  static constexpr size_t kKeyLen = sizeof(kKey) - 1;
+  std::string lower = xpath;
+  for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const size_t pos = lower.find(kKey);
+  if (pos == std::string::npos) return {};
+  const size_t numStart = pos + kKeyLen;
+  size_t numEnd = numStart;
+  while (numEnd < xpath.size() && std::isdigit(static_cast<unsigned char>(xpath[numEnd]))) numEnd++;
+  if (numEnd == numStart || numEnd >= xpath.size() || xpath[numEnd] != ']') return {};
+  std::string out;
+  out.reserve(xpath.size() + 4);
+  out.append(xpath, 0, numStart);
+  out.append(std::to_string(targetSpineIndex + 1));
+  out.append(xpath, numEnd, xpath.size() - numEnd);
+  return out;
 }
 
 // Page progress within a spine item. Page numbers are 0-based and totalPages is 1-based, so the
@@ -199,13 +222,15 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
   int xpathSpineIndex = -1;
   const bool haveXPathSpine = ChapterXPathIndexer::tryExtractSpineIndexFromXPath(koPos.xpath, xpathSpineIndex) &&
                               xpathSpineIndex >= 0 && xpathSpineIndex < spineCount;
+  bool xpathSearched = false;
   if (haveXPathSpine) {
     ProgressPpb intraFromXPath;
     uint16_t liIndexFromXPath = 0;
     uint32_t offsetFromXPath = 0;
     bool textPointFromXPath = false;
     if (ChapterXPathIndexer::findProgressForXPath(epub, xpathSpineIndex, koPos.xpath, intraFromXPath, xpathExactMatch,
-                                                  &liIndexFromXPath, &offsetFromXPath, &textPointFromXPath)) {
+                                                  &liIndexFromXPath, &offsetFromXPath, &textPointFromXPath, nullptr,
+                                                  &xpathSearched)) {
       result.spineIndex = xpathSpineIndex;
       result.hasResolvedSpineIndex = true;
       resolvedIntraSpineProgress = intraFromXPath;
@@ -253,14 +278,61 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
       }
       mappingSource = usedPercentageReconcile ? "xpath+percentage" : "xpath";
     }
+
+    // When the XPath spine was parsed cleanly without an exact match (or matched nothing at all)
+    // and KOReader's percentage points to a different spine, DocFragment[N] may be shifted by a
+    // synthetic cover/TOC or non-linear spine item. Probe the percentage spine with the same DOM
+    // suffix: an exact match there confirms the shift and yields the exact text point.
+    if (xpathSearched && !xpathExactMatch && koPos.percentage) {
+      int percentageSpineIndex = -1;
+      ProgressPpb percentageIntraSpine;
+      if (resolveFromPercentage(epub, koPos.percentage, spineCount, percentageSpineIndex, percentageIntraSpine) &&
+          percentageSpineIndex != xpathSpineIndex) {
+        const std::string rewritten = rewriteDocFragmentSpine(koPos.xpath, percentageSpineIndex);
+        ProgressPpb pctXPathIntra;
+        bool pctExact = false;
+        uint16_t pctLi = 0;
+        uint32_t pctOffset = 0;
+        bool pctTextPoint = false;
+        if (!rewritten.empty() &&
+            ChapterXPathIndexer::findProgressForXPath(epub, percentageSpineIndex, rewritten, pctXPathIntra, pctExact,
+                                                      &pctLi, &pctOffset, &pctTextPoint) &&
+            pctExact) {
+          LOG_INF("ProgressMapper", "DocFragment spine %d did not match; exact XPath found in percentage spine %d",
+                  xpathSpineIndex, percentageSpineIndex);
+          result.spineIndex = percentageSpineIndex;
+          result.hasResolvedSpineIndex = true;
+          resolvedIntraSpineProgress = pctXPathIntra;
+          usedXPathMapping = true;
+          xpathExactMatch = true;
+          result.listItemIndex = pctLi;
+          result.hasListItemIndex = pctLi > 0;
+          result.visibleTextOffset = pctTextPoint ? pctOffset : 0;
+          result.hasVisibleTextOffset = pctTextPoint;
+          mappingSource = "pct-spine+xpath";
+        } else if (!usedXPathMapping && !isChapterStartXPath(koPos.xpath)) {
+          LOG_INF("ProgressMapper", "DocFragment spine %d had no XPath match; falling back to percentage spine %d",
+                  xpathSpineIndex, percentageSpineIndex);
+          result.spineIndex = percentageSpineIndex;
+          result.hasResolvedSpineIndex = false;
+          resolvedIntraSpineProgress = percentageIntraSpine;
+          usedXPathMapping = true;
+          mappingSource = "percentage-fallback";
+        }
+      }
+    }
+
     // Extract paragraph index from XPath for direct page lookup via section cache.
     // Done regardless of whether the heavy XPath resolver succeeded — the paragraph
     // LUT lookup later (in EpubNavigationTarget::resolveInto) snaps
     // to the precise page, so even without intra resolution we get an exact landing.
-    uint16_t pIndex = 0;
-    if (ChapterXPathIndexer::tryExtractParagraphIndexFromXPath(koPos.xpath, pIndex)) {
-      result.paragraphIndex = pIndex;
-      result.hasParagraphIndex = true;
+    // Skip when percentage-fallback moved to a different spine without an exact XPath match.
+    if (!usedXPathMapping || result.spineIndex == xpathSpineIndex || xpathExactMatch) {
+      uint16_t pIndex = 0;
+      if (ChapterXPathIndexer::tryExtractParagraphIndexFromXPath(koPos.xpath, pIndex)) {
+        result.paragraphIndex = pIndex;
+        result.hasParagraphIndex = true;
+      }
     }
   }
 
@@ -299,6 +371,36 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
       }
       result.spineIndex = percentageSpineIndex;
       resolvedIntraSpineProgress = percentageIntraSpine;
+      // Out-of-range DocFragment[N] (e.g. KOReader inserted a synthetic cover/TOC so the last
+      // chapter exceeds spineCount): probe percentageSpineIndex with the DOM suffix for exact
+      // text-point landing while keeping hasResolvedSpineIndex false (spine came from percentage).
+      const std::string rewritten = rewriteDocFragmentSpine(koPos.xpath, percentageSpineIndex);
+      if (!rewritten.empty()) {
+        ProgressPpb pctXPathIntra;
+        bool pctExact = false;
+        uint16_t pctLi = 0;
+        uint32_t pctOffset = 0;
+        bool pctTextPoint = false;
+        if (ChapterXPathIndexer::findProgressForXPath(epub, percentageSpineIndex, rewritten, pctXPathIntra, pctExact,
+                                                      &pctLi, &pctOffset, &pctTextPoint) &&
+            pctExact) {
+          resolvedIntraSpineProgress = pctXPathIntra;
+          if (pctLi > 0) {
+            result.listItemIndex = pctLi;
+            result.hasListItemIndex = true;
+          }
+          if (pctTextPoint) {
+            result.visibleTextOffset = pctOffset;
+            result.hasVisibleTextOffset = true;
+          }
+          uint16_t pIndex = 0;
+          if (ChapterXPathIndexer::tryExtractParagraphIndexFromXPath(koPos.xpath, pIndex)) {
+            result.paragraphIndex = pIndex;
+            result.hasParagraphIndex = true;
+          }
+          mappingSource = "pct-spine+xpath";
+        }
+      }
     }
   }
 
