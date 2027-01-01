@@ -99,12 +99,6 @@ constexpr int32_t kSlant = 0x366A;
 ///
 /// An outline of any size: one the scratch arrays cannot hold is not held at all. load(), each step after it and each
 /// band of rasterize() then run the font's data through once more, a point at a time, and apply the steps taken so far
-/// on the way (TtfOutlineStream.h). The pixels are the same; the time is about that of a load per pass. Two things
-/// follow: `bytes` and `face` must stay as they are until the glyph is rasterized (load() keeps pointers to them), and
-/// the steps come in the engine's order, embolden(), fit(), slant(), each once at most, or report Unsupported.
-///
-/// An outline of any size: one the scratch arrays cannot hold is not held at all. load(), each step after it and each
-/// band of rasterize() then run the font's data through once more, a point at a time, and apply the steps taken so far
 /// on the way (TtfOutlineStream.h). The pixels are the same; each pass takes about as long as a load. Two things
 /// follow: `bytes` and `face` must stay as they are until the glyph is rasterized (load() keeps pointers to them), and
 /// the steps come in the engine's order, embolden(), fit(), slant(), each once at most, or report Unsupported.
