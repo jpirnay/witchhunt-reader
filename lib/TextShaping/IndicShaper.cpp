@@ -839,4 +839,13 @@ bool draws(ShapingFace& face, const uint32_t probe) {
   return shaping == nullptr || shaping->nominalGlyph(probe, &glyph);
 }
 
+bool writesOutBismillah(ShapingFace& face, const uint32_t ppem26_6) {
+  const ot::Face* const shaping = face.current();
+  uint32_t glyph = 0;
+  if (shaping == nullptr || !shaping->nominalGlyph(arabic::kProbe, &glyph)) return false;
+  if (!shaping->nominalGlyph(arabic::BISMILLAH, &glyph)) return true;
+  constexpr int64_t kMostPixels = UINT8_MAX;  // EpdGlyph's width
+  return static_cast<int64_t>(shaping->advance(glyph)) * ppem26_6 > (kMostPixels << 6) * shaping->upem();
+}
+
 }  // namespace IndicShaper
