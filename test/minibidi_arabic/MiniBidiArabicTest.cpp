@@ -176,6 +176,22 @@ TEST(KurdishShaping, RightJoiningLetters) {
   EXPECT_EQ(shapeVisual({0x0695, 0x06C6, 0x0698}), (CP{0xFB8A, 0xFBD9, 0x0695}));
 }
 
+// AE (U+06D5, Kurdish and Uyghur ە) has no presentation forms of its own in Unicode and is drawn as Heh's: final after
+// a letter that joins it, isolated after one that does not. It joins nothing after it.
+// The cases are CrossPoint PR #3333's (Amin Alaee, Phạm Bình An); there the isolated letter stays U+06D5.
+TEST(KurdishShaping, AeJoinsTheLetterBeforeIt) {
+  EXPECT_EQ(shapeVisual({0x0628, 0x06D5}), (CP{0xFEEA, 0xFE91}));                  // بە
+  EXPECT_EQ(shapeVisual({0x0628, 0x06D5, 0x062A}), (CP{0xFE95, 0xFEEA, 0xFE91}));  // بەت: Teh stays isolated
+  EXPECT_EQ(shapeVisual({0x0646, 0x0627, 0x0645, 0x06D5}), (CP{0xFEEA, 0xFEE3, 0xFE8E, 0xFEE7}));  // نامە (letter)
+  EXPECT_EQ(shapeVisual({0x0628, 0x064E, 0x06D5}), (CP{0xFEEA, 0xFE91, 0x064E}));  // a mark between them
+}
+
+TEST(KurdishShaping, AeStandsAloneAfterALetterThatDoesNotJoin) {
+  EXPECT_EQ(shapeVisual({0x06D5}), (CP{0xFEE9}));
+  EXPECT_EQ(shapeVisual({0x062F, 0x06D5}), (CP{0xFEE9, 0xFEA9}));          // دە
+  EXPECT_EQ(shapeVisual({0x0628, 0x200C, 0x06D5}), (CP{0xFEE9, 0xFE8F}));  // ZWNJ blocks the join
+}
+
 /* ── ZWJ / ZWNJ joining formatters ───────────────────────────────────── */
 
 // ZWNJ blocks joining across it but leaves the outer sides to normal
@@ -314,6 +330,13 @@ const std::vector<std::vector<uint32_t>>& uiCorpus() {
        0x0646},
       // A vowelled Lam-Alef after Beh: بِلَا
       {0x0628, 0x0650, 0x0644, 0x064E, 0x0627},
+      // AE: alone, joined, after Dal, after a mark, after ZWNJ, and ئۇيغۇرچە (Uyghur)
+      {0x06D5},
+      {0x0628, 0x06D5, 0x062A},
+      {0x062F, 0x06D5},
+      {0x0628, 0x064E, 0x06D5},
+      {0x0628, 0x200C, 0x06D5},
+      {0x0626, 0x06C7, 0x064A, 0x063A, 0x06C7, 0x0631, 0x0686, 0x06D5},
       // Mixed: "Harry Potter" in Persian after a Latin word, digits inside
       {'H', 'P', ' ', 0x0647, 0x0631, 0x06CC, ' ', 0x067E, 0x0627, 0x062A, 0x0631, ' ', '2'},
   };

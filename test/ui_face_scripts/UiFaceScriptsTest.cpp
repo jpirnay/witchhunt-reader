@@ -143,7 +143,7 @@ TEST(UiFaceScripts, EveryFormTheMapperWritesDrawsFromEveryFace) {
       }
     }
   }
-  EXPECT_GT(forms, 250u);  // the walk reaches the forms: 298 today
+  EXPECT_GT(forms, 250u);  // the walk reaches the forms: 302 today
   // The Lam-Alef ligatures, alone and after a letter that joins them.
   for (const uint32_t alef : {0x0622u, 0x0623u, 0x0625u, 0x0627u}) {
     std::string lamAlef;
@@ -168,4 +168,13 @@ TEST(UiFaceScripts, ArabicPersianAndUrduTitlesDrawFormedFromEveryFace) {
   }
   // Digits and punctuation stay as they are, and are held too: ٢٠٢٦، ۱۴۰۵؟
   expectEveryFaceHolds("\xD9\xA2\xD9\xA0\xD9\xA2\xD9\xA6\xD8\x8C \xDB\xB1\xDB\xB4\xDB\xB0\xDB\xB5\xD8\x9F");
+}
+
+TEST(UiFaceScripts, TheLetterAeDrawsFormedFromEveryFace) {
+  // U+06D5 is in no face; Heh's isolated and final forms, which it is drawn as, are in all of them. Alone, after Beh
+  // and after Dal; then نامە and مەدەنىيەت, a Kurdish and a Uyghur word.
+  for (const char* text : {"\xDB\x95", "\xD8\xA8\xDB\x95", "\xD8\xAF\xDB\x95", "\xD9\x86\xD8\xA7\xD9\x85\xDB\x95",
+                           "\xD9\x85\xDB\x95\xD8\xAF\xDB\x95\xD9\x86\xD9\x89\xD9\x8A\xDB\x95\xD8\xAA"}) {
+    expectEveryFaceHolds(BidiUtils::arabicUiForms(text));
+  }
 }
