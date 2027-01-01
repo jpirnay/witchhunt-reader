@@ -1039,9 +1039,9 @@ int ParsedText::kernBefore(const GfxRenderer& renderer, const int fontId, const 
 int ParsedText::naturalGapBefore(const GfxRenderer& renderer, const int fontId, const size_t j) const {
   const TokenBoundary::Boundary& boundary = wordBoundaries[j];
   const int pad = codePadBefore(j);
-  if (boundary.continues) return pad + kernBefore(renderer, fontId, j);
+  if (boundary.continues) return pad + wordScale(j - 1).apply(kernBefore(renderer, fontId, j));
   if (boundary.noSpaceBefore) return pad + cjkLatinGapBefore(renderer, fontId, j);
-  return pad + spaceBefore(renderer, fontId, j);
+  return pad + wordScale(spaceSource(fontId, j)).apply(spaceBefore(renderer, fontId, j));
 }
 
 bool ParsedText::stretchesGapBefore(const size_t j) const {
@@ -4355,25 +4355,16 @@ ParsedText::LineProcessResult ParsedText::extractLine(
       if (cjkGap == 0 && boundary.noSpaceBefore && !isKeptSpaceRun(lastBreakAt + wordIdx - 1)) {
         cjkGap = lastBreakAt + wordIdx;
       }
-      if (TokenBoundary::hasSpace(boundary)) {
-        // Inter-word gaps scale with the effective size of the word whose space it is (spaceSource).
-        const size_t j = lastBreakAt + wordIdx;
-        totalNaturalGaps += wordScale(spaceSource(fontId, j)).apply(spaceBefore(renderer, fontId, j));
-      } else {
-        // The CJK-Latin gap is already scaled to its CJK side.
-        const size_t j = lastBreakAt + wordIdx;
-        const int gap = cjkLatinGapBefore(renderer, fontId, j);
-        totalNaturalGaps += gap;
-        gapShrinkTotal += gapShrinkBefore(j, codePadBefore(j) + gap);
-      }
     } else if (wordIdx > 0) {
       // Non-breaking space tokens are visible spaces: count them as justifiable gaps so justifyExtra reaches them too.
       if (isStretchableSpace(wordIdx)) actualGapCount++;
-      // Cross-boundary kerning for continuation words (e.g. nonbreaking spaces, attached punctuation)
-      totalNaturalGaps +=
-          wordScale(lastBreakAt + wordIdx - 1).apply(kernBefore(renderer, fontId, lastBreakAt + wordIdx));
     }
-    if (wordIdx > 0) totalNaturalGaps += codePadBefore(lastBreakAt + wordIdx);
+    if (wordIdx > 0) {
+      const size_t j = lastBreakAt + wordIdx;
+      const int gap = naturalGapBefore(renderer, fontId, j);
+      totalNaturalGaps += gap;
+      gapShrinkTotal += gapShrinkBefore(j, gap);
+    }
   }
 
   // Calculate spacing (account for float zone narrowing + first-line indent)
@@ -4444,7 +4435,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   const auto gapGive = [&](const size_t wordIdx, const int gap) {
     if (need == 0) return 0;
     const size_t j = lastBreakAt + wordIdx;
-    const int amount = gapShrinkBefore(j, codePadBefore(j) + gap);
+    const int amount = gapShrinkBefore(j, gap);
     const int give = pushInShare(gapsBefore, amount, gapsGive, gapShrinkTotal);
     gapsBefore += amount;
     return give;
@@ -4552,38 +4543,19 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     }
     if (isCode(token)) addToFrame(wordIdx, xpos + startPad, xpos + box - endPad);
     lineXPos.push_back(static_cast<int16_t>(xpos + startPad - inkShift(wordIdx, box - startPad - endPad) + rubyShift));
-    if (wordIdx + 1 < lineWordCount) xpos += codePadBefore(token + 1);
+    xpos += box;
+    if (wordIdx + 1 == lineWordCount) continue;
 
-    const bool nextIsContinuation = wordIdx + 1 < lineWordCount && boundaries[lastBreakAt + wordIdx + 1].continues;
-    if (nextIsContinuation) {
-      int advance = box;
-      // Cross-boundary kerning for continuation words (e.g. nonbreaking spaces, attached punctuation)
-      advance += wordScale(lastBreakAt + wordIdx).apply(kernBefore(renderer, fontId, lastBreakAt + wordIdx + 1));
-      // Non-breaking space tokens are stretchable — expand them during justification like normal spaces.
-      if (isStretchableSpace(wordIdx) && blockStyle.alignment == CssTextAlign::Justify && !isLastLine) {
-        advance += gapExtra();
-      }
-      xpos += advance;
-    } else {
-      int gap = 0;
-      if (wordIdx + 1 < lineWordCount) {
-        // A CJK gap has no natural width but the CJK-Latin gap; it takes the justification share below.
-        if (TokenBoundary::hasSpace(boundaries[lastBreakAt + wordIdx + 1])) {
-          const size_t j = lastBreakAt + wordIdx + 1;
-          gap = wordScale(spaceSource(fontId, j)).apply(spaceBefore(renderer, fontId, j));
-        } else {
-          gap = gapShrinkTotal > 0 ? cjkLatinGapBefore(renderer, fontId, lastBreakAt + wordIdx + 1) : 0;
-          gap -= gapGive(wordIdx + 1, gap);
-        }
-        // Don't stretch the gap before closing punctuation — it looks wrong with
-        // extra space before ".", ")", "»" etc.
-        if (blockStyle.alignment == CssTextAlign::Justify && !isLastLine &&
-            stretchesGapBefore(lastBreakAt + wordIdx + 1)) {
-          gap += gapExtra();
-        }
-      }
-      xpos += box + gap;
-    }
+    // The gap the line was broken with. A line that has no CJK-Latin gap (the loop above found nothing that gives) does
+    // not look for one again at each of its CJK gaps.
+    const size_t next = token + 1;
+    const bool emptyCjkGap = gapShrinkTotal == 0 && !boundaries[next].continues && boundaries[next].noSpaceBefore;
+    const int gap = emptyCjkGap ? codePadBefore(next) : naturalGapBefore(renderer, fontId, next);
+    xpos += gap - gapGive(wordIdx + 1, gap);
+    if (blockStyle.alignment != CssTextAlign::Justify || isLastLine) continue;
+    // A no-break space token stretches like a word gap; before closing punctuation no gap does — it looks wrong with
+    // extra space before ".", ")", "»" etc.
+    if (boundaries[next].continues ? isStretchableSpace(wordIdx) : stretchesGapBefore(next)) xpos += gapExtra();
   }
 
   // One Emphasis record per run of consecutive tokens with the same mark, outside ruby groups (ruby wins over a mark

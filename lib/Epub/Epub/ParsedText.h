@@ -588,10 +588,12 @@ class ParsedText {
   // Adds an empty Frame record to the line's annotations; null, logged, when the heap has no room for it: the line is
   // then drawn without that frame.
   TextBlock::Annotation* addFrameRecord();
-  // The natural gap before words[j] (j > 0), unscaled: kerning across a glued boundary, nothing at a
-  // CJK gap but the CJK-Latin gap, which is a quarter of the CJK side's scaled em, else the space advance; and the
-  // padding of a frame around inline code there (codePadBefore).
-  // Every breaker measures gaps through this.
+  // The natural gap before words[j] (j > 0), as it is drawn: kerning across a glued boundary, at the left word's
+  // scale; nothing at a CJK gap but the CJK-Latin gap, which is a quarter of the CJK side's scaled em; else the space
+  // advance at the scale of spaceSource()'s word; and the padding of a frame around inline code there (codePadBefore).
+  // Every breaker measures gaps through this and extractLine places the words by it, so a line is never broken for
+  // other gaps than it is set with: counted unscaled, they set an enlarged heading past the margin and broke small
+  // text early.
   int naturalGapBefore(const GfxRenderer& renderer, int fontId, size_t j) const;
   // The CJK-Latin gap before words[j] (j > 0) in pixels, already scaled to the CJK side: callers must not
   // multiply it by wordScale. 0 unless the profile sets it and the boundary is a breakable CJK gap between

@@ -342,26 +342,26 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=35 s=0 z=100 t=block-
    W x=82 s=0 z=100 t=style
    W x=129 s=0 z=100 t=path.
-  LINE y=315 x=0 align=0 mult=0.800 hfid=0 words=9
+  LINE y=315 x=0 align=0 mult=0.800 hfid=0 words=10
    W x=14 s=0 z=100 t=8b.
-   W x=41 s=0 z=100 t=BLOCK
-   W x=90 s=0 z=100 t=LEVEL
-   W x=144 s=0 z=100 t=DISTINCT:
-   W x=215 s=0 z=100 t=an
-   W x=242 s=0 z=100 t=eighty
-   W x=296 s=0 z=100 t=percent
-   W x=353 s=0 z=100 t=block,
-   W x=402 s=0 z=100 t=outside
-  LINE y=334 x=0 align=0 mult=0.800 hfid=0 words=9
-   W x=0 s=0 z=100 t=both
-   W x=37 s=0 z=100 t=bands,
-   W x=85 s=0 z=100 t=which
-   W x=124 s=0 z=100 t=must
-   W x=161 s=0 z=100 t=keep
-   W x=192 s=0 z=100 t=its
-   W x=217 s=0 z=100 t=size
-   W x=248 s=0 z=100 t=either
-   W x=296 s=0 z=100 t=way.
+   W x=37 s=0 z=100 t=BLOCK
+   W x=82 s=0 z=100 t=LEVEL
+   W x=132 s=0 z=100 t=DISTINCT:
+   W x=199 s=0 z=100 t=an
+   W x=222 s=0 z=100 t=eighty
+   W x=272 s=0 z=100 t=percent
+   W x=325 s=0 z=100 t=block,
+   W x=370 s=0 z=100 t=outside
+   W x=427 s=0 z=100 t=both
+  LINE y=334 x=0 align=0 mult=0.800 hfid=0 words=8
+   W x=0 s=0 z=100 t=bands,
+   W x=48 s=0 z=100 t=which
+   W x=87 s=0 z=100 t=must
+   W x=124 s=0 z=100 t=keep
+   W x=155 s=0 z=100 t=its
+   W x=180 s=0 z=100 t=size
+   W x=211 s=0 z=100 t=either
+   W x=259 s=0 z=100 t=way.
   LINE y=353 x=0 align=0 mult=1.100 hfid=0 words=9
    W x=20 s=0 z=100 t=9.
    W x=47 s=0 z=100 t=BLOCK

@@ -1,6 +1,7 @@
 add_executable(WordSizeLayoutTest
   WordSizeLayoutTest.cpp
   WordFontSlotTest.cpp
+  LineLayoutTest.cpp
   BackupFontTest.cpp
   InlineObjectLayoutTest.cpp
   ShapedLayoutTest.cpp

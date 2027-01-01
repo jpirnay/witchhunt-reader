@@ -38,7 +38,9 @@ TEST(LongBlockSplit, AWideLineOfManyTokensDoesNotSplitOnEveryWord) {
   EXPECT_GT(pages, 0);
   std::printf("[ LongBlockSplit ] splits: %d\n", gSplits);
   EXPECT_GT(gSplits, 0);  // the log was captured
-  EXPECT_LE(gSplits, 12);
+  // One line holds the stress paragraph's 400 tokens, so no split gives any away: each waits for 48 more than the last
+  // kept, 7 of them from 97 tokens on, in each of the harness's two builds.
+  EXPECT_LE(gSplits, 14);
 }
 
 }  // namespace
