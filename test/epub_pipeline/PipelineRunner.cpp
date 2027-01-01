@@ -229,6 +229,7 @@ Section::BuildParams buildParams(const Profile& profile, const uint8_t bodySizeP
   p.lineHeightEmPx = profile.lineHeightEmPx;
   p.extraParagraphSpacing = profile.extraParagraphSpacing;
   p.paragraphIndent = profile.paragraphIndent;
+  p.textSpacing = profile.textSpacing;
   p.paragraphAlignment = profile.paragraphAlignment;
   p.viewportWidth = profile.viewportWidth;
   p.viewportHeight = profile.viewportHeight;

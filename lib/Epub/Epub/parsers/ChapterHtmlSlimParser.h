@@ -2290,6 +2290,8 @@ class ChapterHtmlSlimParser final : public Print {
   // The reader's Paragraph Indent, a stored ParagraphIndent (ParagraphIndent.h): Book's Style by default. Every page
   // paragraph takes it; a table cell's text keeps Book's Style.
   void setParagraphIndent(const uint8_t indent) { paragraphIndent_ = indent; }
+  // The reader's Word Spacing and Character Spacing, for every text of the chapter: none by default.
+  void setTextSpacing(const TextSpacing& spacing) { textSpacing_ = spacing; }
 
  private:
   // Snap a completed block's effective font size (block multiplier, after uniform per-word
@@ -2368,6 +2370,7 @@ class ChapterHtmlSlimParser final : public Print {
   bool codeStyle_ = false;  // see setCodeStyle
   // See setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);
+  TextSpacing textSpacing_;  // see setTextSpacing
   static constexpr int kOrphans = 2;
   static constexpr int kWidows = 2;
   static constexpr int kKeepWithNextLines = 2;  // body lines a heading keeps room for below it

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "Epub/CjkPunctuation.h"
+#include "StubLetterSpacing.h"
 
 class ShapingFace;
 
@@ -74,6 +75,7 @@ class GfxRenderer {
     EpdFontFamily::Style style;
     Orientation frame;  // the live orientation at the call
     bool black;
+    int32_t spacingFP = 0;
   };
   mutable std::vector<DrawCall> drawCalls;
 
@@ -119,9 +121,13 @@ class GfxRenderer {
   }
   // Test seam: called on every measurement, so a test can count them. Null: nothing.
   inline static void (*onTextAdvance)() = nullptr;
-  int getTextAdvanceX(const int fontId, const char* text, EpdFontFamily::Style /*style*/) const {
+  int32_t letterSpacingFP(const int fontId, const int hundredths) const {
+    return stub_letter_spacing::fp(ascender(fontId), hundredths);
+  }
+  int getTextAdvanceX(const int fontId, const char* text, EpdFontFamily::Style /*style*/,
+                      const int32_t spacingFP = 0) const {
     if (onTextAdvance != nullptr) onTextAdvance();
-    return countCodepoints(text) * glyphW(fontId);
+    return countCodepoints(text) * glyphW(fontId) + stub_letter_spacing::width(text, spacingFP);
   }
   // Where a glyph's ink sits in its advance, as a CJK font draws its marks: an opening bracket on the right half,
   // a closing bracket, 。 and 、 on the left half, the other marks centred; anything else fills its advance.
@@ -230,12 +236,12 @@ class GfxRenderer {
   }
   // The page's words come formed (drawFormedText); this stub records both entry points alike.
   void drawFormedText(int fontId, int x, int y, const char* text, bool black = true,
-                      EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {
-    drawCalls.push_back({text, fontId, x, y, TextScale(), style, live, black});
+                      EpdFontFamily::Style style = EpdFontFamily::REGULAR, const int32_t spacingFP = 0) const {
+    drawCalls.push_back({text, fontId, x, y, TextScale(), style, live, black, spacingFP});
   }
   void drawFormedTextScaled(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
-                            const TextScale scale) const {
-    drawCalls.push_back({text, fontId, x, y, scale, style, live, black});
+                            const TextScale scale, const int32_t spacingFP = 0) const {
+    drawCalls.push_back({text, fontId, x, y, scale, style, live, black, spacingFP});
   }
   void drawText(int fontId, int x, int y, const char* text, bool black = true,
                 EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {

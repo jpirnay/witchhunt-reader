@@ -122,8 +122,8 @@ TEST(RubyTextBlock, ALineWithoutAnnotationsIsTheBytesItWasBefore) {
   EXPECT_EQ(a, serialized(emptyVector));
   EXPECT_EQ(a, serialized(vectorForm));
   EXPECT_EQ(a[2], 0x00);
-  // Header 5 bytes (no annotationBytes), textOff 4, xpos 4, styles 2, text 8, render style 9.
-  EXPECT_EQ(a.size(), 5u + 4 + 4 + 2 + 8 + 9);
+  // Header 5 bytes (no annotationBytes), textOff 4, xpos 4, styles 2, text 8, render style 10.
+  EXPECT_EQ(a.size(), 5u + 4 + 4 + 2 + 8 + 10);
 }
 
 TEST(RubyTextBlock, CorruptAnnotationsAreRefused) {

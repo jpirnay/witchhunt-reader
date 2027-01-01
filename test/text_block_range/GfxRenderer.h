@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include "StubLetterSpacing.h"
+
 class ShapingFace;
 
 // Where a glyph's ink sits in its advance (the real renderer's GlyphInk).
@@ -57,6 +59,7 @@ class GfxRenderer {
     TextScale scale;
     EpdFontFamily::Style style;
     Orientation frame;  // the live orientation at the call
+    int32_t spacingFP = 0;
   };
   mutable std::vector<DrawCall> drawCalls;
 
@@ -97,8 +100,12 @@ class GfxRenderer {
 
   // --- Measurement surface used by ParsedText ---
   int getSpaceWidth(int /*fontId*/, EpdFontFamily::Style /*style*/ = EpdFontFamily::REGULAR) const { return SPACE_W; }
-  int getTextAdvanceX(int /*fontId*/, const char* text, EpdFontFamily::Style /*style*/) const {
-    return countCodepoints(text) * GLYPH_W;
+  int32_t letterSpacingFP(int /*fontId*/, const int hundredths) const {
+    return stub_letter_spacing::fp(ASCENDER, hundredths);
+  }
+  int getTextAdvanceX(int /*fontId*/, const char* text, EpdFontFamily::Style /*style*/,
+                      const int32_t spacingFP = 0) const {
+    return countCodepoints(text) * GLYPH_W + stub_letter_spacing::width(text, spacingFP);
   }
   int getSpaceAdvance(int /*fontId*/, uint32_t /*leftCp*/, uint32_t /*rightCp*/, EpdFontFamily::Style /*style*/) const {
     return SPACE_W;
@@ -138,14 +145,14 @@ class GfxRenderer {
   }
   // The page's words come formed (drawFormedText); this stub records both entry points alike.
   void drawFormedText(int fontId, int x, int y, const char* text, bool black = true,
-                      EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {
+                      EpdFontFamily::Style style = EpdFontFamily::REGULAR, const int32_t spacingFP = 0) const {
     (void)black;
-    drawCalls.push_back({text, fontId, x, y, TextScale(), style, live});
+    drawCalls.push_back({text, fontId, x, y, TextScale(), style, live, spacingFP});
   }
   void drawFormedTextScaled(int fontId, int x, int y, const char* text, bool black, EpdFontFamily::Style style,
-                            const TextScale scale) const {
+                            const TextScale scale, const int32_t spacingFP = 0) const {
     (void)black;
-    drawCalls.push_back({text, fontId, x, y, scale, style, live});
+    drawCalls.push_back({text, fontId, x, y, scale, style, live, spacingFP});
   }
   void drawText(int fontId, int x, int y, const char* text, bool black = true,
                 EpdFontFamily::Style style = EpdFontFamily::REGULAR) const {

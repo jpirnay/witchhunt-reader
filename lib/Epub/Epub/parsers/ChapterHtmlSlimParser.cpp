@@ -30,6 +30,7 @@
 #include "../HashUtils.h"
 #include "../HeapGrowth.h"
 #include "../Page.h"
+#include "../SpacedGap.h"
 #include "../VerticalDraw.h"
 #include "../converters/ImageDecoderFactory.h"
 #include "../converters/ImageToFramebufferDecoder.h"
@@ -655,7 +656,12 @@ const char* getAttribute(const char** atts, const char* attrName) {
 std::string ChapterHtmlSlimParser::abbreviateInlineFootnote(const char* text) const {
   if (!text || *text == '\0') return {};
   const int maxAdvance = static_cast<int>(viewportWidth) * 2;
-  const int spaceAdvance = renderer.getSpaceWidth(fontId);
+  // The note is set in the text around it: with the reader's spacing, where there is some.
+  const int8_t letters = textSpacing_.letterHundredths;
+  const int spaceAdvance = textSpacing_.isDefault()
+                               ? renderer.getSpaceWidth(fontId)
+                               : spacedGap(renderer, fontId, TextScale(), textSpacing_,
+                                           renderer.spaceGlyphAdvanceFP(fontId, EpdFontFamily::REGULAR), 2);
   int usedAdvance = 0;
   std::string result;
   const char* cursor = text;
@@ -665,7 +671,8 @@ std::string ChapterHtmlSlimParser::abbreviateInlineFootnote(const char* text) co
     const char* wordStart = cursor;
     while (*cursor != '\0' && *cursor != ' ') ++cursor;
     const std::string previewWord(wordStart, static_cast<size_t>(cursor - wordStart));
-    const int wordAdvance = renderer.getTextWidth(fontId, previewWord.c_str());
+    const int wordAdvance =
+        TextBlock::horizontalWidth(renderer, fontId, previewWord.c_str(), EpdFontFamily::REGULAR, TextScale(), letters);
     const int separatorAdvance = result.empty() ? 0 : spaceAdvance;
     if (!result.empty() && usedAdvance + separatorAdvance + wordAdvance > maxAdvance) {
       result += "...";
@@ -8298,6 +8305,7 @@ void ChapterHtmlSlimParser::setBackupFonts(const BackupFontSet& backups) {
 
 void ChapterHtmlSlimParser::setUpText(ParsedText& text) {
   text.setTypography(typography_);
+  text.setTextSpacing(textSpacing_);
   text.setShapingLatch(&shapingDegradedAny_);
   text.setVertical(vertical_);
   text.setBackupFont(backupFont_.get());
@@ -8493,7 +8501,7 @@ void ChapterHtmlSlimParser::measureTable() {
     const auto marks = vertical_ ? std::optional<ColumnMarks>(typography_.columnMarks) : std::nullopt;
     const uint8_t codePad = codeStyle_ && !vertical_ ? ParsedText::kCodePad : 0;
     TableColumnReader reader(renderer, fontId, marks, codePad, currentTable->contentWidth, effectiveBold,
-                             styled ? &styles : nullptr, bionicReadingEnabled, typography_.cjkLatinGap);
+                             styled ? &styles : nullptr, bionicReadingEnabled, typography_.cjkLatinGap, textSpacing_);
     uint8_t* const piece = memory + TableColumnReader::stateBytes(styled);
     [[maybe_unused]] const uint32_t startedMs = millis();
     const uint32_t from = saxParser_.elementStart();

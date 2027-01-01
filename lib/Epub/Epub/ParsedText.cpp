@@ -6,6 +6,7 @@
 #include <GfxRenderer.h>
 #include <IndicScripts.h>
 #include <IndicShaper.h>
+#include <LetterSpacing.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <MyanmarScript.h>
@@ -31,6 +32,7 @@
 #include "HeapGrowth.h"
 #include "ScriptBytes.h"
 #include "ShapedStore.h"
+#include "SpacedGap.h"
 #include "TextEmphasis.h"
 #include "VerticalDraw.h"
 #include "VerticalOrientation.h"
@@ -47,12 +49,11 @@ namespace {
 constexpr uint32_t kObjectCodepoint = 0xFFFC;
 constexpr char kObjectText[] = "\xEF\xBF\xBC";
 
-// The parts of an inter-word space, remembered for one layout pass (spaceBefore()). Every line break and every
+// The parts of an inter-word space, remembered for one layout pass (wordGapBefore()). Every line break and every
 // extracted line asks for the same gaps again, and getSpaceAdvance() looked up the font, the space glyph and its
 // kerning with both neighbours each time: 7% of a Latin chapter's build on the X3 (2026-11-09 profile). The parts are
-// what it sums, so the one rounding step (snapSpaceAdvance()) and the result are the same. Cleared at each
-// layoutAndExtractLines(), so a font set reloaded between passes is never read stale; section builds lay out on the
-// loop task, one pass at a time. 560 B.
+// what it sums before its one rounding step (snapSpaceAdvance()). Cleared at each layoutAndExtractLines(), so a font
+// set reloaded between passes is never read stale; section builds lay out on the loop task, one pass at a time. 560 B.
 class SpaceParts {
  public:
   void clear() {
@@ -61,12 +62,10 @@ class SpaceParts {
     next_ = 0;
   }
 
-  int space(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style, const uint32_t leftCp,
-            const uint32_t rightCp) {
+  int32_t spaceFP(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style,
+                  const uint32_t leftCp, const uint32_t rightCp) {
     const uint8_t slot = glyphSlot(renderer, fontId, style);
-    const int32_t totalFP =
-        glyphs_[slot].advanceFP + kern(renderer, slot, leftCp, false) + kern(renderer, slot, rightCp, true);
-    return renderer.snapSpaceAdvance(fontId, totalFP);
+    return glyphs_[slot].advanceFP + kern(renderer, slot, leftCp, false) + kern(renderer, slot, rightCp, true);
   }
 
  private:
@@ -304,12 +303,12 @@ void stripSoftHyphensInPlace(std::string& word) {
 }
 
 // Uses advance width (sum of glyph advances + kerning) rather than bounding box width so that italic glyph overhangs
-// don't inflate inter-word spacing. `column`: the marks of the column the text runs down (ParsedText::column); none on
-// a horizontal line.
+// don't inflate inter-word spacing. `pen`: how the paragraph's line is drawn (ParsedText::pen).
 int textAdvance(const GfxRenderer& renderer, const int fontId, const char* text, const EpdFontFamily::Style style,
-                const std::optional<ColumnMarks> column) {
-  return column ? verticalTextAdvance(renderer, fontId, text, style, TextScale(), *column)
-                : renderer.getTextAdvanceX(fontId, text, style);
+                const LinePen pen) {
+  return pen.column
+             ? verticalTextAdvance(renderer, fontId, text, style, TextScale(), *pen.column)
+             : renderer.getTextAdvanceX(fontId, text, style, renderer.letterSpacingFP(fontId, pen.letterHundredths));
 }
 
 uint16_t scaledWidth(const int raw, const TextScale scale) {
@@ -326,12 +325,11 @@ bool isSpaceRun(const std::string_view text) {
 // copied. A lone space is the font's space width, and a run of kept spaces that many of them, so a run of four is
 // exactly four word spaces wide on every line.
 uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const char* text,
-                          const EpdFontFamily::Style style, const TextScale scale,
-                          const std::optional<ColumnMarks> column) {
+                          const EpdFontFamily::Style style, const TextScale scale, const LinePen pen) {
   if (text[0] == ' ' && isSpaceRun(text)) {
     return scaledWidth(static_cast<int>(strlen(text)) * renderer.getSpaceWidth(fontId, style), scale);
   }
-  return scaledWidth(textAdvance(renderer, fontId, text, style, column), scale);
+  return scaledWidth(textAdvance(renderer, fontId, text, style, pen), scale);
 }
 
 // Returns the advance width for the first `bytes` of a word while ignoring soft hyphen glyphs and optionally appending
@@ -339,24 +337,24 @@ uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const c
 // prefix).
 uint16_t measureWordPrefixWidth(const GfxRenderer& renderer, const int fontId, const std::string& word,
                                 const size_t bytes, const EpdFontFamily::Style style, const bool appendHyphen,
-                                const TextScale scale, const std::optional<ColumnMarks> column, std::string& scratch) {
+                                const TextScale scale, const LinePen pen, std::string& scratch) {
   scratch.assign(word, 0, bytes);
   const bool hasSoftHyphen = containsSoftHyphen(scratch);
-  if (!hasSoftHyphen && !appendHyphen) return measureWordWidth(renderer, fontId, scratch.c_str(), style, scale, column);
+  if (!hasSoftHyphen && !appendHyphen) return measureWordWidth(renderer, fontId, scratch.c_str(), style, scale, pen);
   if (hasSoftHyphen) stripSoftHyphensInPlace(scratch);
   if (appendHyphen) scratch.push_back('-');
-  return scaledWidth(textAdvance(renderer, fontId, scratch.c_str(), style, column), scale);
+  return scaledWidth(textAdvance(renderer, fontId, scratch.c_str(), style, pen), scale);
 }
 
 // Returns the advance width for a word while ignoring soft hyphen glyphs and optionally appending a visible hyphen.
 uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const std::string& word,
                           const EpdFontFamily::Style style, const bool appendHyphen = false, const TextScale scale = {},
-                          const std::optional<ColumnMarks> column = std::nullopt) {
+                          const LinePen pen = {}) {
   if (!containsSoftHyphen(word) && !appendHyphen) {
-    return measureWordWidth(renderer, fontId, word.c_str(), style, scale, column);
+    return measureWordWidth(renderer, fontId, word.c_str(), style, scale, pen);
   }
   std::string sanitized;
-  return measureWordPrefixWidth(renderer, fontId, word, word.size(), style, appendHyphen, scale, column, sanitized);
+  return measureWordPrefixWidth(renderer, fontId, word, word.size(), style, appendHyphen, scale, pen, sanitized);
 }
 
 uint16_t clampedWidth(const int width) { return static_cast<uint16_t>(std::clamp(width, 0, UINT16_MAX)); }
@@ -399,7 +397,7 @@ void appendUnshapedCodepoints(std::string& out, const std::string_view word, con
 // of a paragraph that needs bidi (`bidi`) without the controls and joiners its line does not draw. `scratch` takes the
 // piece's bytes, NUL-terminated.
 uint16_t measurePiece(const GfxRenderer& renderer, const int font, const EpdFontFamily::Style style,
-                      const TextScale scale, const std::optional<ColumnMarks> column, const ShapedStore& store,
+                      const TextScale scale, const LinePen pen, const ShapedStore& store,
                       const ShapedStore::Piece& piece, const std::string_view text, const bool bidi,
                       std::string& scratch) {
   if (piece.kind == IndicShaper::PieceKind::Glyphs) {
@@ -411,7 +409,7 @@ uint16_t measurePiece(const GfxRenderer& renderer, const int font, const EpdFont
     scratch.assign(text.substr(piece.begin, piece.end - piece.begin));
     if (bidi) dropUndrawn(scratch);
   }
-  return measureWordWidth(renderer, font, scratch, style, false, scale, column);
+  return measureWordWidth(renderer, font, scratch, style, false, scale, pen);
 }
 
 // The bytes measurePiece copies into its scratch for the longest of `pieces` (a glyph run copies none).
@@ -617,7 +615,7 @@ bool combineRequestedFor(const uint8_t mode, const std::string_view token) {
 // for full-width punctuation and no grid is made from it.
 int cjkEm(const GfxRenderer& renderer, const int fontId, const EpdFontFamily::Style style, const TextScale scale) {
   if (!renderer.hasGlyph(fontId, 0x4E00, style)) return 0;
-  return measureWordWidth(renderer, fontId, "\xE4\xB8\x80", style, scale, std::nullopt);  // 一
+  return measureWordWidth(renderer, fontId, "\xE4\xB8\x80", style, scale, LinePen{});  // 一
 }
 
 // An item's part of what a push-in tier gives (`tierNeed` of the tier's `tierTotal`), shared in line order by
@@ -1066,32 +1064,87 @@ int ParsedText::widthForLine(const int lineIndex, const int lineHeight, const in
   return std::max(1, pageWidth - indent);
 }
 
-int ParsedText::spaceBefore(const GfxRenderer& renderer, const int fontId, const size_t j) const {
+uint32_t ParsedText::lastCharacter(const size_t i) const { return lastCodepointPastControls(words[i]); }
+uint32_t ParsedText::firstCharacter(const size_t i) const { return firstCodepointPastControls(words[i].c_str()); }
+
+bool ParsedText::edgeTakesSpacing(const size_t i, const uint32_t cp) const {
+  const bool mark =
+      i < scratch_->markClass_.size() && scratch_->markClass_[i] != static_cast<uint8_t>(CjkPunctuation::Class::None);
+  return !mark && !isObject(i) && letter_spacing::takes(cp);
+}
+
+int ParsedText::wordGapBefore(const GfxRenderer& renderer, const int fontId, const size_t j) const {
   const size_t source = spaceSource(fontId, j);
+  const int font = wordFontId(source, fontId);
   // An object kerns with nothing: the space beside it is the plain space.
   const uint32_t left = isObject(j - 1) ? 0 : lastCodepoint(words[j - 1]);
   const uint32_t right = isObject(j) ? 0 : firstCodepoint(words[j]);
-  if (!rememberSpaceParts) {
-    return renderer.getSpaceAdvance(wordFontId(source, fontId), left, right, wordStyles[source]);
+  const int32_t spaceFP = rememberSpaceParts ? spaceParts.spaceFP(renderer, font, wordStyles[source], left, right)
+                                             : renderer.spaceGlyphAdvanceFP(font, wordStyles[source]) +
+                                                   renderer.kerningFP(font, left, ' ', wordStyles[source]) +
+                                                   renderer.kerningFP(font, ' ', right, wordStyles[source]);
+  const TextSpacing spacing = gapSpacing();
+  if (spacing.isDefault()) return wordScale(source).apply(renderer.snapSpaceAdvance(font, spaceFP));
+  int sides = 0;
+  if (spacing.letterHundredths != 0) {
+    sides = (edgeTakesSpacing(j - 1, lastCharacter(j - 1)) ? 1 : 0) + (edgeTakesSpacing(j, firstCharacter(j)) ? 1 : 0);
   }
-  return spaceParts.space(renderer, wordFontId(source, fontId), wordStyles[source], left, right);
+  return spacedGap(renderer, font, wordScale(source), spacing, spaceFP, sides);
 }
 
-int ParsedText::kernBefore(const GfxRenderer& renderer, const int fontId, const size_t j) const {
-  if (isObject(j - 1) || isObject(j)) return 0;
-  const int left = wordFontId(j - 1, fontId);
-  if (left != wordFontId(j, fontId)) return 0;
-  // The engine kerns by code point, and the shaper kerned inside its runs: a glued gap beside a glyph run takes none.
-  if (shapes_ && (glyphEdge(j - 1, true) || glyphEdge(j, false))) return 0;
-  return renderer.getKerning(left, lastCodepoint(words[j - 1]), firstCodepoint(words[j]), wordStyles[j - 1]);
+uint16_t ParsedText::noBreakSpaceWidth(const GfxRenderer& renderer, const int fontId, const size_t i) const {
+  const int font = wordFontId(i, fontId);
+  const TextSpacing spacing = gapSpacing();
+  if (spacing.isDefault()) return measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i));
+  int sides = 0;
+  if (i > 0 && wordBoundaries[i].continues && edgeTakesSpacing(i - 1, lastCharacter(i - 1))) ++sides;
+  if (i + 1 < words.size() && wordBoundaries[i + 1].continues && edgeTakesSpacing(i + 1, firstCharacter(i + 1))) {
+    ++sides;
+  }
+  return static_cast<uint16_t>(
+      spacedGap(renderer, font, wordScale(i), spacing, renderer.spaceGlyphAdvanceFP(font, wordStyles[i]), sides));
+}
+
+int32_t ParsedText::seamSpacingFP(const GfxRenderer& renderer, const int font, const size_t left, const size_t right,
+                                  const std::string_view leftText, const std::string_view rightText) const {
+  const int8_t hundredths = letterSpacing();
+  if (hundredths == 0) return 0;
+  const uint32_t leftCp = lastCodepointPastControls(leftText);
+  const uint32_t rightCp = firstCodepointPastControls(rightText.data());
+  if (!edgeTakesSpacing(left, leftCp) || !edgeTakesSpacing(right, rightCp)) return 0;
+  return letter_spacing::between(leftCp, rightCp) ? renderer.letterSpacingFP(font, hundredths) : 0;
+}
+
+int ParsedText::seamBetween(const GfxRenderer& renderer, const int fontId, const size_t left, const size_t right,
+                            const std::string_view leftText, const std::string_view rightText) const {
+  if (isObject(left) || isObject(right)) return 0;
+  const int font = wordFontId(left, fontId);
+  const bool kerns = font == wordFontId(right, fontId);
+  const uint32_t leftCp = lastCodepoint(leftText);
+  const uint32_t rightCp = firstCodepoint(rightText.data());
+  const int32_t spacingFP = seamSpacingFP(renderer, font, left, right, leftText, rightText);
+  if (spacingFP == 0) {
+    return kerns ? wordScale(left).apply(renderer.getKerning(font, leftCp, rightCp, wordStyles[left])) : 0;
+  }
+  const int32_t kernFP = kerns ? renderer.kerningFP(font, leftCp, rightCp, wordStyles[left]) : 0;
+  return renderer.snapSpaceAdvance(font, wordScale(left).applySymmetric(kernFP + spacingFP));
 }
 
 int ParsedText::naturalGapBefore(const GfxRenderer& renderer, const int fontId, const size_t j) const {
   const TokenBoundary::Boundary& boundary = wordBoundaries[j];
   const int pad = codePadBefore(j);
-  if (boundary.continues) return pad + wordScale(j - 1).apply(kernBefore(renderer, fontId, j));
-  if (boundary.noSpaceBefore) return pad + cjkLatinGapBefore(renderer, fontId, j);
-  return pad + wordScale(spaceSource(fontId, j)).apply(spaceBefore(renderer, fontId, j));
+  if (boundary.continues) {
+    // The engine kerns by code point, and the shaper kerned inside its runs: a glued gap beside a glyph run takes none.
+    if (shapes_ && (glyphEdge(j - 1, true) || glyphEdge(j, false))) return pad;
+    return pad + seamBetween(renderer, fontId, j - 1, j, words[j - 1], words[j]);
+  }
+  if (boundary.noSpaceBefore) {
+    const int font = wordFontId(j - 1, fontId);
+    const int32_t spacingFP = seamSpacingFP(renderer, font, j - 1, j, words[j - 1], words[j]);
+    if (spacingFP != 0) return pad + renderer.snapSpaceAdvance(font, wordScale(j - 1).applySymmetric(spacingFP));
+    return pad + cjkLatinGapBefore(renderer, fontId, j);
+  }
+  return pad + wordGapBefore(renderer, fontId, j);
 }
 
 bool ParsedText::stretchesGapBefore(const size_t j) const {
@@ -1427,6 +1480,7 @@ uint32_t ParsedText::shapeKey(const GfxRenderer& renderer, const int fontId, con
   key = mixKey(key, renderer.fontBaseScale(font).raw());
   key = mixKey(key, ppem);
   key = mixKey(key, static_cast<uint8_t>((face ? 1 : 0) | (vertical_ ? 2 : 0)));
+  key = mixKey(key, letterSpacing());  // the width of a piece that is drawn as its text
   return key;
 }
 
@@ -1462,6 +1516,7 @@ bool ParsedText::widthKeyFor(const GfxRenderer& renderer, const int font, const 
   // Down a column the marks decide whether ：； are measured upright (one em) or sideways (their advance).
   key = mixKey(key, static_cast<uint8_t>(vertical_ ? 1 + static_cast<uint8_t>(typography_.columnMarks) : 0));
   key = mixKey(key, static_cast<uint8_t>(of));
+  key = mixKey(key, letterSpacing());
   out.textHash = HashUtils::fnvHash64(text.data(), text.size());
   out.key = key;
   out.length = static_cast<uint16_t>(text.size());
@@ -1473,7 +1528,7 @@ uint16_t ParsedText::plainTokenWidth(const GfxRenderer& renderer, const int font
   const bool kept = widthKeyFor(renderer, font, i, WidthOf::Text, key);
   uint16_t width = 0;
   if (kept && wordCache_->lookUpWidth(key.textHash, key.length, key.key, width)) return width;
-  width = measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), column());
+  width = measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), pen());
   // A width of 0 is not kept: the renderer answers 0 for a font it cannot find (logged), which is no width of the word.
   if (kept && width != 0) wordCache_->insertWidth(key.textHash, key.length, key.key, width);
   return width;
@@ -1492,7 +1547,7 @@ uint16_t ParsedText::bidiTokenWidth(const GfxRenderer& renderer, const int font,
   std::string& form = bidiState_->tokenForm;
   // Drawn as its text, it has the width it has in any paragraph.
   if (!BidiLine::tokenForm(words[i], open, level_, scratch, form, &plain)) return plainTokenWidth(renderer, font, i);
-  width = measureWordWidth(renderer, font, form, wordStyles[i], false, wordScale(i), column());
+  width = measureWordWidth(renderer, font, form, wordStyles[i], false, wordScale(i), pen());
   if (kept && plain && width != 0) wordCache_->insertWidth(key.textHash, key.length, key.key, width);
   return width;
 }
@@ -1569,8 +1624,8 @@ bool ParsedText::shapeToken(const GfxRenderer& renderer, const int fontId, const
     }
     for (size_t p = 0; p < pieces->size(); ++p) {
       store.setWidth(i, p,
-                     measurePiece(renderer, font, wordStyles[i], wordScale(i), column(), store, (*pieces)[p], text,
-                                  bidi_, shapingState_->measureScratch));
+                     measurePiece(renderer, font, wordStyles[i], wordScale(i), pen(), store, (*pieces)[p], text, bidi_,
+                                  shapingState_->measureScratch));
     }
   }
   if (pieces->empty()) return false;
@@ -1618,15 +1673,15 @@ int ParsedText::shapedPrefixWidth(const GfxRenderer& renderer, const int fontId,
       state.measureScratch.reserve(scratchBytesFor(state.store, state.store.openPieces()));  // once, as checked
       width = 0;
       for (const ShapedStore::Piece& piece : state.store.openPieces()) {
-        width += measurePiece(renderer, font, wordStyles[i], wordScale(i), column(), state.store, piece, candidate,
-                              bidi_, state.measureScratch);
+        width += measurePiece(renderer, font, wordStyles[i], wordScale(i), pen(), state.store, piece, candidate, bidi_,
+                              state.measureScratch);
       }
     } else if (outcome != IndicShaper::Outcome::Plain) {
       latchShapingDegraded();  // measured as code points below, as any run that could not be shaped is laid out
     }
     state.store.abandon();
   }
-  return width >= 0 ? width : measureWordWidth(renderer, font, candidate, wordStyles[i], false, wordScale(i), column());
+  return width >= 0 ? width : measureWordWidth(renderer, font, candidate, wordStyles[i], false, wordScale(i), pen());
 }
 
 bool ParsedText::glyphEdge(const size_t i, const bool last) const {
@@ -2487,7 +2542,7 @@ void ParsedText::calculateWordWidths(const GfxRenderer& renderer, const int font
       } else if (bidi_ && withoutControls(words[i], bidiState_->tokenForm)) {
         // No scratch (logged): the block is laid out without bidi, and its controls are not drawn.
         out.push_back(
-            measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), column()));
+            measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), pen()));
       } else {
         out.push_back(plainTokenWidth(renderer, font, i));
       }
@@ -2499,6 +2554,12 @@ void ParsedText::calculateWordWidths(const GfxRenderer& renderer, const int font
   }
   prefetchBatch.flush(renderer);
   applyPunctuationWidths(renderer, fontId, out);
+  // Once the full-width marks are known, which take no Character Spacing.
+  if (!gapSpacing().isDefault()) {
+    for (size_t i = 0; i < words.size(); ++i) {
+      if (isNoBreakSpace(i)) out[i] = noBreakSpaceWidth(renderer, fontId, i);
+    }
+  }
   // After the marks are narrowed: a narrowed mark lends a ruby only its narrowed width.
   applyRubyWidths(renderer, fontId, out);
 }
@@ -3490,7 +3551,7 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
       const size_t drawn = needsHyphen ? offset - undrawnBeforeHyphen(word, offset) : offset;
       const int prefixWidth =
           shapedWord ? shapedPrefixWidth(renderer, fontId, wordIndex, drawn, needsHyphen)
-                     : measureWordPrefixWidth(renderer, font, word, drawn, style, needsHyphen, scale, column(), prefix);
+                     : measureWordPrefixWidth(renderer, font, word, drawn, style, needsHyphen, scale, pen(), prefix);
       if (prefixWidth > availableWidth) {
         tooWide[needsHyphen] = true;
         continue;  // too wide, as every longer prefix of its kind
@@ -3605,12 +3666,12 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
     uint16_t shaped = 0;
     wordWidths[wordIndex] = shapeToken(renderer, fontId, wordIndex, &shaped)
                                 ? shaped
-                                : measureWordWidth(renderer, font, words[wordIndex], style, false, scale, column());
+                                : measureWordWidth(renderer, font, words[wordIndex], style, false, scale, pen());
     remainderWidth = shapeToken(renderer, fontId, wordIndex + 1, &shaped)
                          ? shaped
-                         : measureWordWidth(renderer, font, remainder, style, false, scale, column());
+                         : measureWordWidth(renderer, font, remainder, style, false, scale, pen());
   } else {
-    remainderWidth = measureWordWidth(renderer, font, remainder, style, false, scale, column());
+    remainderWidth = measureWordWidth(renderer, font, remainder, style, false, scale, pen());
   }
   wordWidths.insert(wordWidths.begin() + wordIndex + 1, remainderWidth);
   if (wordIndex < scratch_->plainForm_.size()) {
@@ -3757,8 +3818,9 @@ bool ParsedText::formBidiPieces(const GfxRenderer& renderer, const int fontId, c
         isObject(i)) {
       return static_cast<int16_t>(scratch_->wordWidths_[i]);
     }
+    if (isNoBreakSpace(i)) return static_cast<int16_t>(noBreakSpaceWidth(renderer, fontId, i));
     return static_cast<int16_t>(measureWordWidth(renderer, wordFontId(i, fontId), display + piece.displayBegin,
-                                                 wordStyles[i], wordScale(i), column()));
+                                                 wordStyles[i], wordScale(i), pen()));
   };
   // The store piece, not Text, that piece v draws, by Task 5's contract: one at most, the line cut at the store's
   // edges, a piece's bytes one segment's and the undrawn ones beside it (which are Text). Null: the piece is drawn as
@@ -3992,24 +4054,16 @@ void ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId, co
   // The token whose word space comes before piece v (a Space gap): at least 1, since a fallback line names a word's own
   // token for a space between pieces that are not neighbours.
   const auto spaceToken = [&](const size_t v) { return std::max<size_t>(first + pieces[v].spaceToken, 1); };
-  // The gap before piece v, unstretched: a word space is the space before its token, scaled as the space source's; a
-  // glued pair kerns across the code points that face each other on the line, in the left piece's font and scale,
-  // unless either is a glyph run, which the shaper kerned inside (step 8; a run has no form).
+  // The gap before piece v, unstretched: a word space is the one the line was broken with, before its token; a glued
+  // pair takes the seam of the code points that face each other on the line, in the left piece's font and scale, unless
+  // either is a glyph run, which the shaper kerned inside (step 8; a run has no form).
   const auto gapBefore = [&](const size_t v) {
     const BidiLine::Piece& piece = pieces[v];
     if (piece.gapBefore == BidiLine::Gap::Space) {
-      const size_t j = spaceToken(v);
-      return wordScale(spaceSource(fontId, j)).apply(spaceBefore(renderer, fontId, j));
+      return wordGapBefore(renderer, fontId, spaceToken(v));
     }
     if (piece.gapBefore != BidiLine::Gap::Glued || form(v - 1).empty() || form(v).empty()) return 0;
-    const size_t left = first + pieces[v - 1].token;
-    const size_t right = first + piece.token;
-    if (isObject(left) || isObject(right)) return 0;
-    const int font = wordFontId(left, fontId);
-    if (font != wordFontId(right, fontId)) return 0;
-    const int kern =
-        renderer.getKerning(font, lastCodepoint(form(v - 1)), firstCodepoint(form(v).data()), wordStyles[left]);
-    return wordScale(left).apply(kern);
+    return seamBetween(renderer, fontId, first + pieces[v - 1].token, first + piece.token, form(v - 1), form(v));
   };
   // A word space stretches when the line is justified, as on the ordinary path; and so does a piece drawn as a space (a
   // no-break space), between two pieces: at an end of the line its share would only hold the line in from the margin.
@@ -4276,7 +4330,7 @@ bool ParsedText::viewShapedPieces(const GfxRenderer& renderer, const int fontId,
         // Copied for its NUL, within the room reserved above; a run holds no soft hyphen.
         state.measureScratch.assign(bytes);
         before += measureWordWidth(renderer, wordFontId(i, fontId), state.measureScratch.c_str(), wordStyles[i],
-                                   wordScale(i), column());
+                                   wordScale(i), pen());
       }
       const std::string_view form =
           piece.kind == IndicShaper::PieceKind::Reordered ? store.form(piece) : std::string_view();
@@ -4545,7 +4599,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     const uint32_t cp = utf8NextCodepoint(&p);
     if (cp == 0 || *p != 0 || CjkPunctuation::classOf(cp) == CjkPunctuation::Class::None) return 0;
     const int font = wordFontId(i, fontId);
-    const int natural = measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), column());
+    const int natural = measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), pen());
     if (box >= natural) return 0;
     int inkStart = 0;
     int inkSize = 0;
@@ -4642,7 +4696,8 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     // The gap the line was broken with. A line that has no CJK-Latin gap (the loop above found nothing that gives) does
     // not look for one again at each of its CJK gaps.
     const size_t next = token + 1;
-    const bool emptyCjkGap = gapShrinkTotal == 0 && !boundaries[next].continues && boundaries[next].noSpaceBefore;
+    const bool emptyCjkGap =
+        gapShrinkTotal == 0 && letterSpacing() == 0 && !boundaries[next].continues && boundaries[next].noSpaceBefore;
     const int gap = emptyCjkGap ? codePadBefore(next) : naturalGapBefore(renderer, fontId, next);
     xpos += gap - gapGive(wordIdx + 1, gap);
     if (blockStyle.alignment != CssTextAlign::Justify || isLastLine) continue;
@@ -4908,6 +4963,7 @@ ParsedText::LineProcessResult ParsedText::emitLine(
     --textLinesLeft();
   }
 #endif
+  if (block) block->setLetterSpacing(letterSpacing());
   if (!block || !block->valid()) {
     lineRefused_ = !block || block->refusedForHeap();
     LOG_ERR("PTX", "No line made of %u words (%u free, largest block %u)", static_cast<unsigned>(end - first),

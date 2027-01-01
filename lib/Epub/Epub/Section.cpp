@@ -47,7 +47,8 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 171;  // v171: a line of scaled words is broken for the gaps it is drawn with;
+constexpr uint8_t SECTION_FILE_VERSION = 173;  // v173: the reader's Word Spacing and Character Spacing;
+                                               // v171: a line of scaled words is broken for the gaps it is drawn with;
                                                // every word space of a justified line stretches; no line ends between a
                                                // dash and the quotation mark that closes its word; table
                                                // text set as paragraphs is hyphenated and keeps its lines together;
@@ -381,7 +382,9 @@ struct LayoutKey {
   uint32_t backupFonts;          // the backup fonts' IDs, hashed; 0: none
   uint16_t viewportWidth;
   uint16_t viewportHeight;
-  uint16_t lineHeightEmPx;  // 0 without bookLineHeightFloor
+  uint16_t lineHeightEmPx;     // 0 without bookLineHeightFloor
+  uint16_t wordSpacingPct;     // of the font's own space
+  int16_t letterSpacingCents;  // hundredths of an em
   uint8_t paragraphAlignment;
   uint8_t paragraphIndent;
   uint8_t bodySizePct;  // 100 where the book's sizes are not taken relative to it
@@ -403,6 +406,8 @@ struct LayoutKey {
     key.lineCompression = p.lineCompression.raw();
     key.bookLineHeightFloor = p.bookLineHeightFloor.raw();
     key.lineHeightEmPx = key.bookLineHeightFloor != 0 ? p.lineHeightEmPx : uint16_t{0};
+    key.wordSpacingPct = p.textSpacing.wordPercent;
+    key.letterSpacingCents = p.textSpacing.letterHundredths;
     key.hyphenationKey = p.hyphenationLayoutKey;
     key.viewportWidth = p.viewportWidth;
     key.viewportHeight = p.viewportHeight;
@@ -2214,6 +2219,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   st.visitor->setPageFill(p.pageFill);
   st.visitor->setCodeStyle(p.codeStyle);
   st.visitor->setParagraphIndent(p.paragraphIndent);
+  st.visitor->setTextSpacing(p.textSpacing);
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);
   if (p.embeddedStyle && p.fontFamilies) st.visitor->setFontFamilies(*p.fontFamilies);
   if (p.backupFonts && p.backupFonts->count != 0) st.visitor->setBackupFonts(*p.backupFonts);
