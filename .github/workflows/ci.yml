@@ -78,12 +78,15 @@ jobs:
       - name: Install PlatformIO Core
         run: uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.2.zip
 
-      - name: Cache PlatformIO packages
-        uses: actions/cache@v4
+      # Restores the C3 builds' packages and saves none. pio check does not finish a rebuild of the C3's core, so
+      # packages saved from here can hold a core that counts as rebuilt and is not: iram_budget.py then stops every
+      # later run (2027-01-01, after a restore from the S3 builds' packages, which have no rebuilt C3 core).
+      - name: Restore PlatformIO packages
+        uses: actions/cache/restore@v4
         with:
           path: ~/.platformio
-          key: pio-v3-${{ runner.os }}-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
-          restore-keys: pio-v3-${{ runner.os }}-
+          key: pio-v3-${{ runner.os }}-c3-${{ hashFiles('platformio.ini', 'scripts/patch_pioarduino_cache.py') }}
+          restore-keys: pio-v3-${{ runner.os }}-c3-
 
       - name: Pin pioarduino core inside the platform penv
         run: |

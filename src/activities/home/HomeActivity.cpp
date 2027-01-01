@@ -24,10 +24,14 @@
 #include <string>
 #include <vector>
 
+#include "BookActions.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "FileContextMenuActivity.h"
 #include "GlobalBookmarkIndex.h"
 #include "HomeClockCadence.h"
+#include "HomeTakeUp.h"
+#include "HomeTouchTarget.h"
 #include "KOReaderDocumentId.h"
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
@@ -35,6 +39,7 @@
 #include "RecentBooksStore.h"
 #include "TouchUi.h"
 #include "UiLanguagePacks.h"
+#include "activities/reader/FinishedBookActivity.h"
 #include "activities/reader/ReaderActivity.h"
 #include "components/UITheme.h"
 #include "components/themes/TapTargets.h"
@@ -525,6 +530,9 @@ void HomeActivity::onEnter() {
 
   const auto& metrics = UITheme::getInstance().getMetrics();
   loadRecentBooks(metrics.homeRecentBooksCount);
+#if CP_TOUCH_UI
+  HomeTakeUp::bringToFront(recentBooks, frontBookPath);
+#endif
   // The themes draw each recent book's history and pace from the stats cache; fill it here, on the
   // loop task, so their render() reads no file. A warm cache makes this free.
   std::vector<std::string> recentDocIds;
@@ -927,11 +935,11 @@ void HomeActivity::render(RenderLock&&) {
   firstRenderDone = true;
 }
 
-// A tap on a cover or a menu entry. Both sets of targets were published by whichever theme
-// painted them, so this knows nothing about where a cover or a row physically sits -- which is
-// the point, given four themes that lay the home screen out four different ways (one cover, a
-// card with tiles, a carousel, and a menu that is a vertical row list in two themes, a grid of
-// tiles in one and a horizontal icon strip in the carousel).
+// A tap on a cover or a menu entry, or a long touch on a cover. Both sets of targets were published
+// by whichever theme painted them, so this knows nothing about where a cover or a row physically
+// sits -- which is the point, given four themes that lay the home screen out four different ways
+// (one cover, a card with tiles, a carousel, and a menu that is a vertical row list in two themes, a
+// grid of tiles in one and a horizontal icon strip in the carousel).
 //
 // Apply the same configurable selection/activation policy as other selectable touch surfaces.
 // This includes the carousel's horizontal icon row as well as covers and vertical menu rows.
@@ -949,33 +957,27 @@ bool HomeActivity::handleHomeTouch() {
   // The menu's targets go on after its entries with the widgets that open something.
   const int menuCount = static_cast<int>(menuEntries.size()) + widgetActionCount_;
 
-  // Covers first: in the carousel theme the side covers slide behind the centre one, and the
-  // recorder orders them so the visible one wins. The two sets never overlap each other.
-  // Both are bounds-checked against the CURRENT data, not the data the render saw: the targets
-  // are published on the render task and recentBooks/menuEntries can change under a tap.
-  int selector = -1;
-  bool isBook = false;
+  using Kind = HomeTouchTarget::Kind;
+  HomeTouchTarget target;
   const auto resolve = [&](const int x, const int y) {
-    const int book = TapTargets::homeCovers().hitTest(x, y);
-    if (book >= 0 && book < recentsCount) {
-      selector = book;
-      isBook = true;
-      return true;
-    }
-    const int menu = TapTargets::homeMenu().hitTest(x, y);
-    if (menu >= 0 && menu < menuCount) {
-      selector = recentsCount + menu;
-      isBook = false;
-      return true;
-    }
-    return false;
+    target = HomeTouchTarget::at(x, y, recentsCount, menuCount);
+    return target.kind != Kind::None;
   };
 
   int x = 0;
   int y = 0;
+  // Ahead of the two below, which the same contact answers as well. Off the books a long touch stays what it was: the
+  // tap it ends in. The selection stays where it is, so that Back leaves Home as it was.
+  if (mappedInput.peekScreenLongPress(x, y) && resolve(x, y) && target.kind == Kind::Book) {
+    mappedInput.suppressTouchContact();  // the lift would open the book
+    openBookOptions(target.index);
+    return true;
+  }
   // Claimed but not acted on: moving the selection mid-contact would defeat the two-step below.
   if (mappedInput.wasScreenTouchDown(x, y) && resolve(x, y)) return true;
   if (!mappedInput.wasScreenTapped(x, y) || !resolve(x, y)) return false;
+  const bool isBook = target.kind == Kind::Book;
+  const int selector = isBook ? target.index : recentsCount + target.index;
 
   // The whole selector is one range (covers then menu), so the comparison happens in that frame
   // and a tap on the menu correctly counts as "new" while a cover is selected, and vice versa.
@@ -1008,6 +1010,89 @@ void HomeActivity::onSelectBook(const std::string& path) {
   hint.selectName = path;  // used to re-focus the book in the recents strip after return
   activityManager.replaceWithReader(path, std::move(hint));
 }
+
+#if CP_TOUCH_UI
+void HomeActivity::openBookOptions(const int index) {
+  // A cover made in slices keeps files of its book's cache folder open, which Delete Book Cache removes. The next pass
+  // starts that cover again.
+  coverLoader.reset();
+  startActivityForResult(
+      std::make_unique<FileContextMenuActivity>(renderer, mappedInput, recentBooks[index].path,
+                                                CrossPointSettings::SORT_BY_NAME, CrossPointSettings::SORT_ASCENDING,
+                                                /*offerDirectoryActions=*/false, /*searchActive=*/false,
+                                                /*offerGoToFolder=*/true, /*offerFileManagement=*/false,
+                                                /*offerViewChoice=*/false, FileContextMenuActivity::ListSource::Home),
+      [this, index](const ActivityResult& res) {
+        const auto* menu = res.isCancelled ? nullptr : std::get_if<MenuResult>(&res.data);
+        if (menu != nullptr) runBookOption(menu->action, index);
+      });
+}
+
+// Home is drawn again when this returns, as after every screen it opened: for Back there is nothing to do.
+void HomeActivity::runBookOption(const int action, const int index) {
+  using Action = FileContextMenuActivity::Action;
+  const RecentBook& book = recentBooks[index];
+  const size_t slash = book.path.rfind('/');
+  const size_t nameAt = slash == std::string::npos ? 0 : slash + 1;
+  const std::string name = book.title.empty() ? utf8NfcNorm(book.path.substr(nameAt)) : book.title;
+  switch (static_cast<Action>(action)) {
+    case Action::FetchAndOpen:
+      BookActions::fetchOnOpen(book.path);
+      onSelectBook(book.path);
+      return;
+    case Action::Open:
+      onSelectBook(book.path);
+      return;
+    case Action::MarkAsRead:
+      BookActions::markAsRead(
+          *this, renderer, mappedInput, book.path,
+          [](Activity& screen, const std::string& path, const std::string& nowAt, const FinishedBookResult& picked) {
+            auto& self = static_cast<HomeActivity&>(screen);
+            if (picked.action == BookFinished::FinishedBookAction::OpenNextBook && !picked.nextBookPath.empty()) {
+              self.onSelectBook(picked.nextBookPath);
+              return;
+            }
+            self.reopenAfter(path, nowAt);
+          });
+      return;
+    case Action::Info:
+      BookActions::showInfo(*this, renderer, mappedInput, book.path);
+      return;
+    case Action::DeleteCache:
+      BookActions::deleteCache(*this, renderer, mappedInput, book.path, name,
+                               [](Activity& screen, const std::string& path) {
+                                 static_cast<HomeActivity&>(screen).reopenAfter(path, path);
+                               });
+      return;
+    case Action::RemoveFromRecents:
+      BookActions::removeFromRecents(
+          *this, renderer, mappedInput, book.path, name,
+          [](Activity& screen, const std::string& path) { static_cast<HomeActivity&>(screen).reopenAfter(path, {}); });
+      return;
+    case Action::GoToFolder: {
+      ReturnHint hint;  // Back from there is Home, on this book
+      hint.selectName = book.path;
+      activityManager.setReturnHint(std::move(hint));
+      activityManager.goToLibrary(LibraryTab::Books, nameAt > 1 ? book.path.substr(0, slash) : "/",
+                                  book.path.substr(nameAt));
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+// A new Home rather than this one brought up to date: what a book's Options change reaches all that onEnter() reads
+// for the screen, its covers, the Bookmarks entry, the progress and how many books there are to lay out.
+void HomeActivity::reopenAfter(const std::string& path, std::string nowAt) {
+  // The finished-book settings may have taken it off the list.
+  if (!nowAt.empty() && RECENT_BOOKS.getBookByPath(nowAt).path.empty()) nowAt.clear();
+  HomeTakeUp next = HomeTakeUp::after(recentBooks, path, nowAt);
+  auto home = makeUniqueNoThrow<HomeActivity>(renderer, mappedInput, std::move(next.select));
+  if (home) home->frontBookPath = std::move(next.front);
+  activityManager.replaceActivity(std::move(home));
+}
+#endif  // CP_TOUCH_UI
 
 void HomeActivity::cycleRecentBooks(const int step) {
   if (recentBooks.size() < 2) return;

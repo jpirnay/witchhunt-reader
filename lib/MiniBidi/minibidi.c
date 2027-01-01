@@ -275,7 +275,11 @@ static const struct {
  * letter, always in the order isolated, final, initial, medial (matching
  * the SHAPE_* offsets below): 2 = isolated+final, 4 = all.
  * Letters absent here have no presentation forms and keep their base
- * codepoint.  Sorted ascending (binary search). */
+ * codepoint.  Sorted ascending (binary search).
+ * witchhunt: AE (U+06D5) is the exception: Unicode gives it no forms, and it
+ * takes HEH's.  The final form is CrossPoint PR #3333's (Amin Alaee, Phạm
+ * Bình An).  The isolated one is ours: the built-in UI faces hold no U+06D5,
+ * and Noto draws both letters with the same outlines. */
 static const struct {
   ucschar cp;
   ucschar isolated;
@@ -322,6 +326,8 @@ static const struct {
     {0x06D0, 0xFBE4, 4}, /* e (Pashto ې) */
     {0x06D2, 0xFBAE, 2}, /* yeh barree (Urdu ے) */
     {0x06D3, 0xFBB0, 2}, /* yeh barree with hamza above (ۓ) */
+    {0x06D5, 0xFEE9, 2}, /* ae (Kurdish/Uyghur ە): heh's isolated and final
+                            forms (Forms-B), see above */
 };
 
 /* Contextual form offsets from the isolated form — identical ordering in
