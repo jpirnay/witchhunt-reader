@@ -233,6 +233,12 @@ sync, not only after an earlier Wi-Fi session. After two Wi-Fi sessions the radi
 more free than `BleRadioPolicy` asks for (22.9 KB at 16). Look at that board first when something new takes internal
 RAM.
 
+So the T5S3 alone runs the shaping engine from flash (`CP_SHAPER_IN_IRAM=0` in `[lilygo_board]`), which returns 7.2 KB.
+The tables above are from before that. With the 32 KB cache, engine in IRAM, then in flash: Home after a start 117.0 ->
+124.2 KB, in a book with Bluetooth on 57.2 -> 64.5 KB, lowest while a chapter is laid out with Bluetooth on 24.9 -> 33.2 KB
+(one run each). A background sync asks for 67.6 KB, so the radio still steps aside for it. Hindi and Arabic chapters take
+8-10% longer to lay out (`docs/text-shaping.md`, "The face and its plans").
+
 Light sleep, deep sleep (ended by a timer), Bluetooth, TLS, Wi-Fi and USB Drive ran with it on all three. Not run:
 Picco, X4 Classic, EEGO A4 and Sticky.
 
