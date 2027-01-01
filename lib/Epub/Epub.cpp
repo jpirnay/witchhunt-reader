@@ -922,6 +922,7 @@ bool Epub::clearCacheIfContentChanged() const {
     return false;
   }
   LOG_INF("EBP", "Book content changed at same path, rebuilding cache");
+  clearCoverMetadataMemo();
   clearCache(BookCache::Keep::ReadingState);
   return true;
 }
@@ -1560,6 +1561,10 @@ bool Epub::loadForCover(BuildArena* scratch) {
   forgetMetadataMemos();
   cssParser.reset(new CssParser(cachePath));  // constructed for API symmetry; not parsed here
 
+  // Invalidate stale book.bin/cover/thumbs if the EPUB was externally overwritten at the same path
+  // before falling into the book.bin fast path. Zero ZIP I/O when no book.bin exists yet.
+  if (BookMetadataCache::cacheExists(cachePath)) clearCacheIfContentChanged();
+
   // Fast path: a book.bin already exists — it carries coverItemHref, no OPF parse needed.
   if (bookMetadataCache->load()) {
     applyMetadataSidecar();
@@ -1624,6 +1629,9 @@ bool Epub::loadForMetadata(BuildArena* scratch, const bool useBookBin) {
   bookMetadataCache.reset(new BookMetadataCache(cachePath));
   forgetMetadataMemos();
   cssParser.reset(new CssParser(cachePath));  // constructed for API symmetry; not parsed here
+
+  // Invalidate stale book.bin/details/thumbs if the book was externally overwritten at the same path.
+  if (BookMetadataCache::cacheExists(cachePath)) clearCacheIfContentChanged();
 
   // Fast path: an existing book.bin already carries title/author/series, no OPF parse needed --
   // unless the caller wants what book.bin does not keep (the primary author and its file-as).
