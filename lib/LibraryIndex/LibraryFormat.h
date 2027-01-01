@@ -31,7 +31,9 @@ constexpr uint16_t MAX_STRING = 1024;
 // recorded under another value is rebuilt. Revision 1: ProtectedPaths::holdsNoBooks at any depth
 // (revision 0 skipped only the root's .crosspoint and System Volume Information). Revision 2: also
 // the firmware's own files at the root, its resource folders and the crash report (FirmwareFiles).
-constexpr uint8_t ACCEPT_RULES_REVISION = 2;
+// Revision 3: macOS metadata (AppleDouble ._* and .DS_Store/.Trashes/.Spotlight-V100/.fseventsd)
+// excluded by holdsNoBooks even when Show Hidden Files is on.
+constexpr uint8_t ACCEPT_RULES_REVISION = 3;
 constexpr uint8_t acceptRules(const bool showHidden) {
   return static_cast<uint8_t>((ACCEPT_RULES_REVISION << 1) | (showHidden ? 1 : 0));
 }
