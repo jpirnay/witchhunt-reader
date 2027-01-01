@@ -429,6 +429,12 @@ void liangBreakIndexes(const std::vector<CodepointInfo>& cps, const SerializedHy
   if (!patterns.available()) {
     return;
   }
+  // No break leaves both parts long enough, whatever the patterns say: a third of the words an English page asks for
+  // (the first that does not fit a line, often a short one). Their walks were the card's reads on a C3 that reads the
+  // trie there (PagedTrieReader).
+  if (cps.size() < config.minPrefix + config.minSuffix) {
+    return;
+  }
   // AugmentedWord uses fixed-size C arrays (no heap allocation) to avoid
   // fragmenting the heap across hundreds of words during page layout.
   AugmentedWord augmented;

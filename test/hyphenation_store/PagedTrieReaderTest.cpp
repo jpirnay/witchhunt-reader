@@ -280,6 +280,28 @@ TEST(PagedTrieReader, ADamagedTrieIsWalkedInsideItsBounds) {
   }
 }
 
+// A word with fewer letters than its two parts need has no break in any patterns, and is not looked up: nothing is read
+// for it. One letter more is.
+TEST(PagedTrieReader, AWordTooShortToBreakReadsNothing) {
+  const std::vector<HostedPack> packs = hostedPacks();
+  const auto german = std::find_if(packs.begin(), packs.end(), [](const HostedPack& p) { return p.code == "de"; });
+  ASSERT_NE(german, packs.end());
+  const hyphpack::Header h = headerOf(german->bytes);
+  FileSource file(german->bytes);
+  PagedTrieReader reader(file, hyphpack::kHeaderBytes, h.payloadSize);
+  const SerializedHyphenationPatterns patterns{h.rootOffset, nullptr, h.payloadSize, &reader};
+  const LanguageEntry& entry = *findLanguageEntry("de");
+  const LanguageHyphenator two(patterns, entry.isLetter, entry.toLower, 2, 2);
+  const LanguageHyphenator three(patterns, entry.isLetter, entry.toLower, 3, 3);
+  file.reads = 0;
+  for (const char* word : {"", "o", "so", "der", "für"}) EXPECT_TRUE(two.breakIndexes(collectCodepoints(word)).empty());
+  for (const char* word : {"eine", "Nacht"}) EXPECT_TRUE(three.breakIndexes(collectCodepoints(word)).empty());
+  EXPECT_EQ(0u, file.reads);
+  EXPECT_EQ((std::vector<size_t>{2}), two.breakIndexes(collectCodepoints("Nase")));
+  EXPECT_GT(file.reads, 0u);
+  EXPECT_EQ((std::vector<size_t>{3}), three.breakIndexes(collectCodepoints("Wasser")));
+}
+
 // The registry hands a pack language its patterns from the card as from the store: the provider gives a reader, and
 // the book's words break through Hyphenator as they would from the flash store.
 TEST(PagedTrieReader, TheRegistryHyphenatesThroughACardProvider) {
