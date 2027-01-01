@@ -38,7 +38,8 @@ namespace {
 //      unchanged.
 // v23: a contents list does not end at an entity or an '&' in a title; a v22 cache holds the part before it. Layout
 //      unchanged.
-constexpr uint8_t BOOK_CACHE_VERSION = 23;
+// v24: a contents list does not end at an error in the markup; a v23 cache holds the part before it. Layout unchanged.
+constexpr uint8_t BOOK_CACHE_VERSION = 24;
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";

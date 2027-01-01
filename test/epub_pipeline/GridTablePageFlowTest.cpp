@@ -292,8 +292,8 @@ HeapAndArena buildBothWays(const fs::path& work, const std::string& bookPath, co
 
 }  // namespace
 
-// A markup error after a table that spans pages: the chapter ends there, and its pages are those of the same table
-// with nothing after it.
+// A comment that never ends, in a table that spans pages: the chapter ends there, and its pages are those of the same
+// table with nothing after it.
 TEST(GridTablePageFlow, ATableTheMarkupBreaksOffInKeepsItsRows) {
   const fs::path work = freshWorkDir("broken_markup");
   std::string rows = "<table><tr><th>Head</th><th>Other</th></tr>";
@@ -302,7 +302,7 @@ TEST(GridTablePageFlow, ATableTheMarkupBreaksOffInKeepsItsRows) {
     return syntheticBook(work, book, body)->getPath();
   };
   const std::string whole = bookOf(0, rows + "</table>");
-  const std::string broken = bookOf(1, rows + "</oops></table><p>lost</p>");
+  const std::string broken = bookOf(1, rows + "<!-- </table><p>lost</p>");
   const int height = *std::begin(kViewportHeights);
   for (const bool inArena : {false, true}) {
     const std::string tag = inArena ? "arena" : "heap";

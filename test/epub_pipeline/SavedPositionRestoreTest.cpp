@@ -1334,7 +1334,7 @@ std::string sentences(const int count) {
 // A chapter of text and pictures: 'T' a few pages of text, 'P' a picture that fills a page in both layouts, 'W' one
 // so wide that two share an upright page, 'Q' one that fills an upright page and leaves room for text on a sideways
 // one, 'E' a table with an empty cell, which has no place in the text and is where a build can be cut off,
-// 'X' markup that ends any build.
+// 'X' a comment that never ends, which ends any build.
 std::shared_ptr<Epub> picturedBook(const std::string& tag, const std::string& parts) {
   std::string body;
   std::vector<SyntheticFile> files;
@@ -1348,7 +1348,7 @@ std::shared_ptr<Epub> picturedBook(const std::string& tag, const std::string& pa
       continue;
     }
     if (part == 'X') {
-      body += "<p>broken</q>\n";
+      body += "<p>broken<!-- \n";
       continue;
     }
     const std::string name = "p" + std::to_string(files.size()) + ".png";

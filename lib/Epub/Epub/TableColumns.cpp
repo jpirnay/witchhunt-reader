@@ -227,13 +227,14 @@ TableColumnWidths divideTableWidth(const TableColumnNeeds& needs, const uint16_t
   return widths;
 }
 
-bool TableColumnReader::begin(void* state) {
+bool TableColumnReader::begin(void* state, const bool broken) {
   const bool styled = styles_ != nullptr;
   parser_.setExternalState(state, parserBytes(styled));
   kept_ = new (static_cast<uint8_t*>(state) + parserBytes(styled)) Kept{};
   renderer_.ensureFontReady(fontId_, " ");  // endWord() asks for its width
   // As the layout reads the chapter: HTML's bare void tags repaired.
   if (parser_.init(this, onStart, onEnd, onText, onEntity, /*htmlVoidTagRepair=*/true, profile(styled))) {
+    if (broken) parser_.expectErrors();
     return true;
   }
   LOG_ERR("TBL", "%s", parser_.errorString());
