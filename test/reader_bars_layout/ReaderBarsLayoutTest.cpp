@@ -66,16 +66,11 @@ struct Board {
 };
 
 constexpr fui::Insets A4_COVERED{24, 12, 16, 12};
-constexpr fui::Insets MURPHY_COVERED{2, 2, 12, 2};
 constexpr Board BOARDS[] = {
-    {"X3", 528, 792, false, 54, 23, 25, 30},
-    {"X4", 480, 800, false, 54, 23, 25, 30},
-    {"X4 Pro", 480, 800, true, 54, 23, 25, 30},
-    {"X4 Pro Large", 480, 800, true, 54, 25, 30, 35},
-    {"T5S3", 540, 960, true, 54, 23, 25, 30},
-    {"EEGO A4", 552, 768, true, 54, 23, 25, 30, A4_COVERED},
-    {"Murphy", 240, 416, true, 34, 17, 20, 25, MURPHY_COVERED},
-    {"Murphy Large", 240, 416, true, 34, 23, 25, 30, MURPHY_COVERED},
+    {"X3", 528, 792, false, 54, 23, 25, 30},    {"X4", 480, 800, false, 54, 23, 25, 30},
+    {"X4 Pro", 480, 800, true, 54, 23, 25, 30}, {"X4 Pro Large", 480, 800, true, 54, 25, 30, 35},
+    {"T5S3", 540, 960, true, 54, 23, 25, 30},   {"EEGO A4", 552, 768, true, 54, 23, 25, 30, A4_COVERED},
+    {"Murphy", 240, 416, true, 34, 17, 20, 25}, {"Murphy Large", 240, 416, true, 34, 23, 25, 30},
 };
 
 // The longest name a reading profile can have (ReadingProfiles::kMaxNameBytes).

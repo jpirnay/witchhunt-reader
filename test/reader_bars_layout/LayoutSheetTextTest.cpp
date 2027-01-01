@@ -31,7 +31,6 @@ struct Board {
 };
 constexpr fui::Insets COVERED{9, 3, 3, 3};
 constexpr fui::Insets A4_COVERED{24, 12, 16, 12};
-constexpr fui::Insets MURPHY_COVERED{2, 2, 12, 2};
 const Board BOARDS[] = {
     {"X4", 480, 800, false, 54, NORMAL, COVERED, 0},
     {"X4 Large", 480, 800, false, 54, LARGE, COVERED, 0},
@@ -39,8 +38,8 @@ const Board BOARDS[] = {
     {"X4 Pro Large", 480, 800, true, 54, LARGE, COVERED, 0},
     {"X3", 528, 792, false, 54, NORMAL, COVERED, 0},
     {"EEGO A4 Large", 552, 768, true, 54, LARGE, A4_COVERED, 0},
-    {"Murphy", 240, 416, true, 34, MURPHY_NORMAL, MURPHY_COVERED, 0},
-    {"Murphy Large", 240, 416, true, 34, NORMAL, MURPHY_COVERED, 0},
+    {"Murphy", 240, 416, true, 34, MURPHY_NORMAL, COVERED, 0},
+    {"Murphy Large", 240, 416, true, 34, NORMAL, COVERED, 0},
 };
 
 // The controls in ReaderLayout::Control's order, and every value ReaderBarsController::cellValue() gives each.
