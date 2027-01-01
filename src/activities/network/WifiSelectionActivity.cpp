@@ -320,7 +320,10 @@ void WifiSelectionActivity::buildAutoCycleCandidates() {
   autoCycleCandidates.clear();
   autoCycleCandidateIndex = 0;
 
-  WifiFallback fallback(WIFI_STORE.getLastConnectedSsid());  // already tried
+  // The last network has been tried, but its sweeps can have missed it. Not again with a password the router turned
+  // down: that one is asked for when the others fail too (promptForSuspectNetwork()).
+  const std::string& last = WIFI_STORE.getLastConnectedSsid();
+  WifiFallback fallback(last, last == passwordSuspectSsid ? WifiFallback::Again::No : WifiFallback::Again::AfterOthers);
   for (const auto& net : networks) {
     if (net.isHiddenPlaceholder) continue;
     fallback.hear(net.ssid, net.rssi, WIFI_STORE.hasSavedCredential(net.ssid));

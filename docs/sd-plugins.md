@@ -424,8 +424,9 @@ Wi-Fi reports it missing three times in a row (about 7.3 s on the X3); a present
 network can miss a sweep or two before it joins. If that fails and other networks
 are saved, it scans, again if the scan is refused or hears nothing, and tries the
 saved ones it hears, strongest first, each for 10 s at most and all of it, the
-last network included, within 20 s. A scan does not name a hidden network, so a
-hidden one is joined only as the last network. A network joined this way becomes the last one, so only the first sleep
+last network included, within 20 s. A last network that Wi-Fi had reported
+missing gets what is left of that time if the scan hears it. A scan does not name
+a hidden network, so a hidden one is joined only as the last network. A network joined this way becomes the last one, so only the first sleep
 in a new place takes longer. A failed join or request does not hold up the sleep,
 and the queue waits for the next connection; a sleep counts as one failed join
 only when no network could be joined. After 3 failed sleep joins in a row a sleep tries once
