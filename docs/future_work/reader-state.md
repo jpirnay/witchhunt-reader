@@ -152,7 +152,7 @@ of the chapters ([../epub-toc-navigation.md](../epub-toc-navigation.md)).
 - Next step: read the NCX for its page list alone when the navigation document has none, and measure what that adds to a
   first open. An NCX of 117 KB took about 240 ms on the X3.
 
-## Layout tab: a slow preview near the end of a long chapter, and pages that differ
+## Layout sheet: a slow preview near the end of a long chapter, and pages that differ
 
 Planned for: 2.61.
 

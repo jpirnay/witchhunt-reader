@@ -450,8 +450,8 @@ inline bool buildsInPsram() { return keepsSecondaryBuffer(); }
 // end (1.65 s: 0.35 s of reset, init and planes, the HALF waveform, the nudge; 2026-11-17).
 inline bool decodesThroughRefresh() { return !sdUsesSpi() && keepsSecondaryBuffer(); }
 
-// A new font on the reader bars' Layout tab waits for them to close; every other value there is laid out under them at
-// once (EpubReaderActivity's live bars). The C3s: a new family is copied into the flash font area before the chapter
+// A new font on the reader bars' Layout sheet waits for them to close; every other value there is laid out under them
+// at once (EpubReaderActivity's live bars). The C3s: a new family is copied into the flash font area before the chapter
 // is laid out again, a 3 MB erase and the file, 7 s on the X3 for each Font press while the reader goes round the
 // fonts (2026-11-13). The live build itself fits their heap: its low point was 2.6 KB under that of a build after the
 // bars close (29.6 against 32.2 KB free, X3). The PSRAM boards lay a new font out at once (4 to 15 s a step on the

@@ -11,7 +11,7 @@
 #include "ReaderLayoutValues.h"
 #include "ReadingProfileChoice.h"
 
-// What a press on one of the Layout tab's controls (ReaderLayout::Control, ReaderLayoutSheet.h) does to the values
+// What a press on one of the Layout sheet's controls (ReaderLayout::Control, ReaderLayoutSheet.h) does to the values
 // behind it (ReaderLayoutValues).
 namespace ReaderLayout {
 
@@ -82,8 +82,8 @@ inline bool press(ReaderLayoutValues& values, const Control control, const int d
   return !(values == before);
 }
 
-// The Layout tab: the change on show, and where its font stands. The reader applies live() after a press, once the bars
-// showing it are painted, and says so with applied(); when the bars close with owedAtClose(), `change` itself.
+// The Layout sheet: the change on show, and where its font stands. The reader applies live() after a press, once the
+// bars showing it are painted, and says so with applied(); when the bars close with owedAtClose(), `change` itself.
 struct TabState {
   // As the tab shows it. Its `fontHeld` is live()'s to say.
   ReaderLayoutChange change;

@@ -479,7 +479,7 @@ TEST_F(SaveToProfileTest, AProfileNameIsTrimmedAtBothEndsAndSpacesAloneAreEmpty)
   EXPECT_EQ(trimmedProfileName(""), "");
 }
 
-// The fields the Layout tab shows, its font's two among them.
+// The fields the Layout sheet shows, its font's two among them.
 constexpr Field kTabFields[] = {Field::FontSize,
                                 Field::LineSpacing,
                                 Field::MarginHorizontal,
@@ -497,7 +497,7 @@ using ReaderLayout::Control;
 constexpr uint16_t bits(const Control control) { return ReaderLayoutChange::bitOf(control); }
 constexpr uint16_t kFont = ReaderLayoutChange::kFontBit;
 
-// A book with the Layout tab open, and what the reader does with storesFor()'s answer: the profile to the file, the
+// A book with the Layout sheet open, and what the reader does with storesFor()'s answer: the profile to the file, the
 // settings to SETTINGS, and the book's settings resolved again.
 class LayoutStoresTest : public ReadingProfileChoiceTest {
  protected:

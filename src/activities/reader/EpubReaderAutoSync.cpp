@@ -62,7 +62,7 @@ std::string hashFor(const std::string& path, const DocumentMatchMethod method) {
 
 // The caller holds the render lock (see above).
 bool EpubReaderActivity::autoSyncReaderIsQuiet() const {
-  // Under a page laid out alone (a change on the Layout tab) the section is of the layout before, on the page before
+  // Under a page laid out alone (a change on the Layout sheet) the section is of the layout before, on the page before
   // the turns since: not the reader's place.
   // Nor is the page shown while the saved place is awaited: compared with it, a server's older place counts as the
   // further one, and would be written over the reader's.

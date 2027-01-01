@@ -1,6 +1,6 @@
 # The page laid out alone for a layout change
 
-A change on the reader bars' Layout tab shows on the page the reader has open before the chapter is laid out again:
+A change on the reader bars' Layout sheet shows on the page the reader has open before the chapter is laid out again:
 that one page is laid out, from its first word, and the bars fold to the row that was pressed so that it can be seen.
 The chapter follows behind it, in idle time. This is the record of how that works and where it is not exact. The bars
 themselves are in [reader-bars.md](reader-bars.md).

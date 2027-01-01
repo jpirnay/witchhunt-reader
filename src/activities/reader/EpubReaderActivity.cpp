@@ -7177,7 +7177,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
   }
 
   // Under the live bars the page they cover stays until the build reaches the text: the popup would land on them, and
-  // the Layout tab already shows the change.
+  // the Layout sheet already shows the change.
   if (liveOverlayOpen()) {
     paintLiveOverlay(lock);
     return;
@@ -10363,7 +10363,7 @@ void EpubReaderActivity::dismissLiveBars() {
   if (!liveBarsOpen()) return;
   liveBars_->end();
   liveBars_.reset();
-  // Each change on the Layout tab drew a whole page FAST, over the bars' black tab and button, and the page stays up
+  // Each change on the Layout sheet drew a whole page FAST, over the bars' black tab and button, and the page stays up
   // now for as long as it is read (X3, 2026-12-16: the sizes tried before showed through).
   if (std::exchange(liveLayoutChanged_, false) && HalCapabilities::halfRefreshIsGentle()) {
     forceHalfRefreshAfterPopup_ = true;
@@ -10511,8 +10511,8 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
     SETTINGS.autoRotate = SETTINGS.autoRotate ? 0 : 1;
     SETTINGS.saveToFile();
   }
-  // The Layout tab's values before anything else: the book may be laid out again with them, or opened again. They come
-  // only with a font that waited, and that one is stored once: there is no font of the entry to go back to.
+  // The Layout sheet's values before anything else: the book may be laid out again with them, or opened again. They
+  // come only with a font that waited, and that one is stored once: there is no font of the entry to go back to.
   if (bars && bars->layoutChanged && applyReaderLayout(bars->layout, nullptr) == LayoutApplied::BookReopens) {
     using Action = ReaderBarsResult::Action;
     if (bars->action == Action::Exit) {

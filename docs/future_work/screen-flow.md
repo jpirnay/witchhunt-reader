@@ -15,7 +15,7 @@ Status: open items as of 2026-12-26.
 
 ## The reader bars: a layout change still waits
 
-The reader bars and their live Layout tab shipped (#747-#764); what they do and why is in
+The reader bars and their live Layout sheet shipped (#747-#764); what they do and why is in
 [../design/reader-bars.md](../design/reader-bars.md). A change shows on the page alone, laid out from its place in the
 chapter, and the chapter follows behind it: [../design/layout-preview.md](../design/layout-preview.md).
 

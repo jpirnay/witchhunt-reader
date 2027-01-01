@@ -1,4 +1,4 @@
-// EpubReaderActivity's page laid out alone for a change on the Layout tab (LayoutPreview,
+// EpubReaderActivity's page laid out alone for a change on the Layout sheet (LayoutPreview,
 // docs/design/layout-preview.md): where it starts, when it is laid out, and how the chapter laid out anew behind it
 // takes over. The passes that draw it are the reader's own (EpubReaderActivity.cpp, loadShownPage).
 
@@ -213,7 +213,7 @@ void EpubReaderActivity::settlePreview() {
     dropPreview();
     return;
   }
-  // Only the Layout tab changes the layout while the bars are open, and says so (previewLayoutChange).
+  // Only the Layout sheet changes the layout while the bars are open, and says so (previewLayoutChange).
   if (liveBarsOpen()) return;
   if (!layoutPreview_->needed() ||
       (layoutPreview_->ready() && layoutPreview_->laidOutKey != Section::layoutFingerprintFor(previewBuildParams()))) {

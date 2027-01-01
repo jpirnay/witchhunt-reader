@@ -186,7 +186,7 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
       }));
 
   // Reader font family: default, then the built-in and the card's families as the settings list them
-  // (fontFamilyOptionCount), mapped to the book's overrides by the helpers the reader bars' Layout tab shares.
+  // (fontFamilyOptionCount), mapped to the book's overrides by the helpers the reader bars' Layout sheet shares.
   {
     // The families' names are read here, on the loop task, not by the render that first draws the row.
     sdFontSystem.registry().nameCount();
