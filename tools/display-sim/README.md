@@ -188,10 +188,13 @@ supports; a board without a feature skips its operation in the hand cases.
 | `ImagePage` | `RenderedPage` with the picture warm's lend before the prewarm (`EpubReaderActivity::renderContents`) |
 | `PowerDownOn` | Sunlight Fading Fix on: every later refresh asks for `turnOff`. Not drawn by the walks, so the walks of record stay as they are; `--power-down` starts every walk with it |
 | `RestedFrame`, `RestedPage` | the full sync of an X3 at rest after heavy use (`refreshRestedPanel()` in `main.cpp`), on a menu and on a reader's page. In hand cases only |
+| `QuietRelease` | Background-B's second try: the second buffer released behind a page that stays (`beginBackgroundRelease`, `endBackgroundBorrow`). In hand cases only |
+| `PictureGray` | a page with a book's picture in gray: the page FAST, then the deferred gray pass with the picture's 4-level cache in it (`EpubReaderActivity::renderContents`, `runDeferredGrayscalePass`). In hand cases only |
 
-The hand cases are L1 to L4 of the handover, in their variants, seven controls, and `fade-menu` and `fade-lend`
+The hand cases are L1 to L4 of the handover, in their variants, eleven controls, `picture-turn` and `picture-overlay`
+(gray on the white dots of a dithered picture, with no HALF after it), `fade-menu` and `fade-lend`
 (#1115: a power-down after every refresh), and `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at
-rest), 22 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19. The A3a rows are
+rest), 28 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19. The A3a rows are
 `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
 whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
 `img` (row `b` with the picture warm first) and `bbt` (Background-B's borrow with a build-through that ends before
