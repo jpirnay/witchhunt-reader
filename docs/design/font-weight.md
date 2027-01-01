@@ -56,6 +56,14 @@ At +1½ about a quarter of the enclosed gaps in dense Chinese characters fill at
 ## Cost
 
 One setting byte and no memory while reading. A glyph is emboldened when it is first drawn and comes from the store
-afterwards. Synthetic bold, which does the same work along one axis, added about 0.3 ms per Latin glyph and up to
-0.65 ms per dense Chinese character on the X4 (`cjk-ttf-fonts.md`, 7.3). The weight's own cost has not been measured on
-a device yet.
+afterwards. Measured on an X3 at 14 pt (b9f531a9f, 2027-01-01), the parse part of laying out one chapter:
+
+| | Normal | +½ | +1 | +1½ |
+|---|---|---|---|---|
+| Chinese (Noto Sans TC), 979 glyphs not stored yet | 4,458–4,479 ms | 5,086 ms | 5,102 ms | 5,105 ms |
+| the same, all stored | 844–847 ms | 844 ms | 846 ms | 839 ms |
+| English (Bookerly), 174 glyphs not stored yet | 1,251 ms | 1,331 ms | 1,314 ms | 1,333 ms |
+
+So a step adds about 0.6 ms to the first drawing of a Chinese character and about 0.4 ms to a letter's, whichever step
+it is, and nothing after that. The Chinese chapter has 18 pages at every weight; the English one goes from 20 to 21.
+Going back to a weight lays nothing out again.
