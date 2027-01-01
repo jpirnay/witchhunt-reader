@@ -1,9 +1,9 @@
 # Outlines of any size in the TrueType engine
 
-Record of two changes to how the engine keeps a glyph's outline, both of 2027-01-01: the outline stream
+Record of three changes to how the engine keeps a glyph's outline, all of 2027-01-01: the outline stream
 (`lib/EpdFont/ttf/TtfOutlineStream.h`, `TtfOutlineStream.cpp`) for
-[#1509](https://github.com/jpirnay/witchhunt-reader/issues/1509), and after it the packed outline
-(`TtfPackedOutline.h`), which made the scratch block small and one size for every font.
+[#1509](https://github.com/jpirnay/witchhunt-reader/issues/1509); the packed outline (`TtfPackedOutline.h`), which made
+the scratch block small and one size for every font; and a larger block on the boards with PSRAM.
 
 ## Why
 
@@ -54,7 +54,7 @@ X3's or X4's heap. Without it the glyph is drawn as missing.
 Two of them, the curve tag and a mark on each contour's last point take 31 bits. There is no contour table. The box comes
 from the load itself, which measures each point as it writes it down, and the orientation with it.
 
-**One region.** Output first, then 6 KB for the rest:
+**One region.** Output first, then 6 KB for the rest (16 KB on the boards with PSRAM, below):
 
 ```
 | bitmaps, from the start -> | free          ... cells ...          | <- records, from the end |
@@ -127,6 +127,24 @@ The block, planned for a family's largest size:
 **Why 6 KB.** With 4 KB the everyday Iansui characters take 1.37 bands and 23 % more than with the arrays, with 5 KB 6 %
 more, with 6 KB or 8 KB 3 %. 8 KB help only the glyphs over 512 points (390,923 instead of 495,495).
 
+## The boards with PSRAM
+
+6 KB is what an X3 or X4 can spare. The S3 boards have the room, and there a block past 4,096 bytes lies in PSRAM
+whatever its size, so a larger one takes no internal RAM. They take 16 KB for the work region (`kWorkBytesPsram`), a
+block of 20,480 B, and hold up to 3,584 points. The pixels are the same at every size
+(`TtfWorkRegion.ItsSizeNeverChangesTheOutput`). Instructions as above, SD mode, 14 pt, in brackets the bands:
+
+| | 6 KB | 16 KB |
+|---|---:|---:|
+| Fredericka the Great, ASCII, 55 and none of 94 streamed | 1,005,763 | 534,974 |
+| Iansui, 62 characters over 512 points | 495,495 (1.77) | 390,923 |
+| ... bold | 772,808 (1.68) | 673,407 |
+| ... 38 everyday characters at 26 pt, unfitted | 300,307 (1.84) | 201,401 |
+| ... at 14 pt | 173,889 (1.00) | 173,889 (1.00) |
+
+With 12 KB Fredericka takes 584,744, and 24 KB give nothing more. A font whose glyphs fit 6 KB gains nothing. During a
+section build the block comes out of the lent arena, as on every board, and from the heap when that has no room.
+
 The deepest stack, in C3 code with bold, fit and slant on: 2,192 bytes for a held glyph (2,112 with the arrays), 3,088
 for a streamed one (3,120). The X3/X4 image is 2,162 bytes smaller.
 
@@ -151,8 +169,22 @@ in between, pages turned one after the other:
 Laying a chapter out with its glyphs: the vertical Iansui page 770 to 617 ms, Fredericka 2,361 to 1,842 ms (X3) and
 1,611 to 1,219 ms (X4 Classic). One run each.
 
+The 16 KB work region on the X4 Classic, against the build before it (master b69b9610f): laying out a chapter with no
+glyph stored, as another font was installed in between. Eight pages are the same but for the clock, and the lowest free
+internal RAM is no lower. The ranges are two to four runs, a single value one run.
+
+| | 6 KB | 16 KB |
+|---|---:|---:|
+| Fredericka the Great, 14 pt, 78 glyphs drawn | 679 to 681 ms | 404 to 410 ms |
+| ... the page of #1509, 94 glyphs | 1,188 ms | 585 ms |
+| ... 22 pt, 78 glyphs | 889 to 897 ms | 498 to 512 ms |
+| Iansui, 63 glyphs, 45 of them characters of 336 to 665 points, 14 pt | 498 to 585 ms | 440 to 447 ms |
+| ... 22 pt | 698 to 702 ms | 521 to 529 ms |
+
 ## Looked at and left
 
+- **Filling whole runs in `packSpans()`**, which multiplies per pixel (11 to 16 % of the raster). Measured with the same
+  pixels: it saves 0 to 2 % of a glyph.
 - **Streaming every glyph** would hold no point and cost each common glyph a decode per pass.
 - **A smaller output region.** Planned for the largest heading, 4 KB in nearly every font, where a body glyph takes
   about 250 bytes. The cells take what a bitmap leaves, so it is not idle, but a block of 8 KB would do for body text.
