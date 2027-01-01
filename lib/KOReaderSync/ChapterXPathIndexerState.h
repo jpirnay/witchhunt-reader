@@ -45,12 +45,15 @@ struct OpenText {
   // Both up to its last blank, that one included: where crengine cuts a text that grows too long. 0 before the first.
   uint32_t storedToBlank = 0;
   uint32_t sourceToBlank = 0;
+  // Whitespace-only texts right before it, which a break (R6) or a cut ended: R3 judges them all together.
+  int blanksBefore = 0;
 };
 
-// The text that an element's start or end ended: its number among the text nodes of its element, 0 for none.
+// What an element's start or end, or a break, ended: a text, or whitespace-only ones that crengine keeps.
 struct EndedText {
-  int node = 0;
-  uint32_t length = 0;  // in stored codepoints
+  int node = 0;         // the last one's number among the text nodes of its element; 0: nothing ended
+  uint32_t length = 0;  // of a text, in stored codepoints
+  int blanks = 0;       // how many whitespace-only ones, `node` the last of them; 0: it is a text
 };
 
 struct StackState {
@@ -132,6 +135,22 @@ struct StackState {
     return ended;
   }
 
+  // R6: a comment, a CDATA section or a processing instruction (`instruction`) begins or ends at this place.
+  EndedText breakText(const bool instruction) {
+    if (stack.empty()) return {};
+    StackNode& parent = stack.back();
+    if (!instruction && text.kind != OpenText::Kind::Node) {
+      endBlank(parent);
+      return {};
+    }
+    const EndedText ended = closeTextRun(parent, false, false);
+    if (instruction) {  // an empty element to crengine, and an inline one
+      parent.childSeen = true;
+      parent.prevSiblingIsBlock = false;
+    }
+    return ended;
+  }
+
   // crengine hands a text on when it has read this many characters of it (R8).
   static constexpr uint32_t kTextNodeSource = 8192;
 
@@ -140,8 +159,9 @@ struct StackState {
 
   // Accounts for one chunk of character data under stack.back(), codepoint by codepoint as crengine stores it (R2), and
   // in one walk. Called for EVERY chunk, whitespace-only ones included. What it finds it tells `mapper`:
-  //   onTextNode()          a text node began: stack.back().textNodeCount is its number, text.stored the codepoints it
-  //                         has already (whitespace, or what a cut left it).
+  //   onTextNode(blanks)    a text node began: stack.back().textNodeCount is its number, text.stored the codepoints it
+  //                         has already (whitespace, or what a cut left it). The `blanks` nodes before it are of
+  //                         whitespace only, known to be nodes only now.
   //   onCodepoint(visible)  the next codepoint of that node, number text.stored in it, with `visible` bytes that
   //                         VisibleText counts. totalTextBytes stands before it. Not told of one that only continues a
   //                         run of spaces.
@@ -177,8 +197,7 @@ struct StackState {
       }
       if (visible > 0 && text.kind != OpenText::Kind::Node) {
         // Visible text: the run is a node, and a provisional whitespace prefix is part of it.
-        beginTextNode();
-        mapper.onTextNode();
+        mapper.onTextNode(beginTextNode());
       } else if (text.kind == OpenText::Kind::None) {
         text.kind = OpenText::Kind::Blank;
       }
@@ -201,22 +220,15 @@ struct StackState {
     }
   }
 
-  // A child boundary under `parent`: a child element starts (`nextIsBlock` says which kind) or the
-  // parent itself ends. Settles a provisional whitespace-only run the way crengine's DOM does.
+  // A child boundary under `parent`: a child element starts (`nextIsBlock` says which kind), the
+  // parent itself ends, or a break (R6). Settles the whitespace-only texts before it the way crengine's DOM does.
   EndedText closeTextRun(StackNode& parent, const bool nextIsBlock, const bool parentEnds) {
+    if (text.kind != OpenText::Kind::Node) endBlank(parent);
     const OpenText ended = std::exchange(text, OpenText{});
-    if (ended.kind == OpenText::Kind::None) return {};
-    if (ended.kind == OpenText::Kind::Blank) {
-      // R1 (ldomElementWriter::onText): the first whitespace-only run of a non-pre block is dropped.
-      const bool firstOfBlock = !parent.childSeen && isBlockTag(parent.tag) && preDepth == 0;
-      // R3 (removeStandaloneWhitespaceTextChildrenInMixedContent): in mixed content a whitespace-only
-      // node survives only between two inline-ish siblings.
-      const bool mixed = parent.blockChildSeen || nextIsBlock;
-      const bool betweenInlines = parent.childSeen && !parent.prevSiblingIsBlock && !nextIsBlock && !parentEnds;
-      if (firstOfBlock || (mixed && !betweenInlines)) return {};
-      countTextNode(parent);
-    }
-    return {parent.textNodeCount, ended.stored};
+    if (ended.kind == OpenText::Kind::Node) return {parent.textNodeCount, ended.stored, 0};
+    if (ended.blanksBefore == 0 || !keepsBlanks(parent, nextIsBlock, parentEnds)) return {};
+    countTextNodes(parent, ended.blanksBefore);
+    return {parent.textNodeCount, 0, ended.blanksBefore};
   }
 
   int bodyIdx() const {
@@ -264,22 +276,44 @@ struct StackState {
 
   static bool isContinuation(const unsigned char c) { return (c & 0xC0) == 0x80; }
 
-  static void countTextNode(StackNode& parent) {
-    parent.textNodeCount++;
+  static void countTextNodes(StackNode& parent, const int nodes) {
+    parent.textNodeCount += nodes;
     parent.childSeen = true;
     parent.prevSiblingIsBlock = false;
   }
 
-  void beginTextNode() {
-    countTextNode(stack.back());
+  // The number of whitespace-only nodes between the last child and this one.
+  int beginTextNode() {
+    StackNode& parent = stack.back();
+    int blanks = std::exchange(text.blanksBefore, 0);
+    if (!keepsBlanks(parent, /*nextIsBlock=*/false, /*parentEnds=*/false)) blanks = 0;
+    countTextNodes(parent, blanks + 1);
     text.kind = OpenText::Kind::Node;
+    return blanks;
+  }
+
+  // A break, a cut or a child boundary ends a text that is whitespace so far.
+  void endBlank(const StackNode& parent) {
+    int blanks = text.blanksBefore;
+    // R1 (ldomElementWriter::onText): the first whitespace-only text of a non-pre block is dropped.
+    const bool firstOfBlock = !parent.childSeen && isBlockTag(parent.tag) && preDepth == 0;
+    if (text.kind == OpenText::Kind::Blank && !firstOfBlock) blanks++;
+    text = OpenText{};
+    text.blanksBefore = blanks;
+  }
+
+  // R3 (removeStandaloneWhitespaceTextChildrenInMixedContent): in mixed content whitespace-only nodes
+  // survive only between two inline-ish siblings.
+  static bool keepsBlanks(const StackNode& parent, const bool nextIsBlock, const bool parentEnds) {
+    const bool mixed = parent.blockChildSeen || nextIsBlock;
+    return !mixed || (parent.childSeen && !parent.prevSiblingIsBlock && !nextIsBlock && !parentEnds);
   }
 
   // R8: the text has as many characters as crengine reads before it hands a text on.
   template <typename MapperT>
   void cutText(MapperT& mapper) {
     if (text.kind == OpenText::Kind::Blank) {
-      closeTextRun(stack.back(), /*nextIsBlock=*/false, /*parentEnds=*/false);
+      endBlank(stack.back());
       return;
     }
     OpenText rest;
@@ -294,9 +328,7 @@ struct StackState {
     mapper.onTextCut();
     rest.endsInSpace = rest.source > 0 && text.endsInSpace;
     text = rest;
-    if (rest.source == 0) return;
-    beginTextNode();
-    mapper.onTextNode();
+    if (rest.source > 0) mapper.onTextNode(beginTextNode());
   }
 
   // Appends a non-negative int as decimal digits without allocating a temp
@@ -340,6 +372,11 @@ void parserCharCb(void* ud, const char* text, const int len) {
 template <typename StateT>
 void parserReferenceCb(void* ud, const uint32_t more) {
   static_cast<StateT*>(ud)->onReference(more);
+}
+
+template <typename StateT>
+void parserBreakCb(void* ud, const bool instruction) {
+  static_cast<StateT*>(ud)->onBreak(instruction);
 }
 
 template <typename StateT>

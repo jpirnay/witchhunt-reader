@@ -154,7 +154,13 @@ read from koreader/crengine `lvtinydom.cpp` and `lvxml.cpp`) that both mappers s
   blank behind the word it names, or to the end of its text, before it says which node that word is in. A
   pull of an `M` past the end of a node counts on into the next ones: our own pushes did not know the cut
   once, and CrossPoint's do not.
-- Accepted gap (R6): a comment splits a text node in crengine; our parser does not see comments.
+- `LVXMLParser::Parse` (R6): a comment and both ends of a CDATA section end a text node, and a
+  whitespace-only text beside one is a text of its own for the first and the third rule. A processing
+  instruction (`<?pagebreak number="7"?>`) is an empty inline child element besides. `SaxParser::reportSource`
+  reports these places. crengine reads an instruction's content as attributes; what it makes of one with
+  other content (`<?pb 7?>`: it skips the text up to the next tag) we do not follow.
+- Accepted gap (R5): in `<pre>` crengine stores a tab as the spaces up to the next eighth column, which are
+  one codepoint here, and leaves out a newline right behind `<pre>`. So `M` can be some characters off.
 - Accepted gap (R7): crengine decides block-ness and `pre` from computed CSS (`isBlockNode`,
   `white_space >= pre-line`); we decide from tag names. `span{display:block}`, `div{display:inline}`
   or `white-space: pre-wrap` over pretty-printed whitespace can shift `N` or `M`.

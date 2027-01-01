@@ -182,10 +182,18 @@ struct ReverseState : StackState {
     if (depth == targetDepth) targetDepth = 0;
   }
 
+  void onBreak(const bool instruction) {
+    const EndedText ended = breakText(instruction);
+    if (ended.node == 0) return;
+    noteEndOf(ended, stack.size());
+    if (bestTier == MatchTier::EXACT || stack.size() != targetDepth) return;
+    if (ended.node == targetTextNodeIndex) carryPast(ended.length);
+  }
+
   void onCharData(const char* s, const int len) { readText(*this, s, len); }
 
   // StackState::readText() calls these three.
-  void onTextNode() {
+  void onTextNode(const int blanks) {
     StackNode& parent = stack.back();
     if (!parent.hasText) {
       parent.hasText = true;
@@ -193,7 +201,9 @@ struct ReverseState : StackState {
     }
     watch = Watch::Nothing;
     if (stack.size() != targetDepth || bestTier == MatchTier::EXACT) return;
-    if (parent.textNodeCount == targetTextNodeIndex) {
+    if (isOneOf(blanks, parent.textNodeCount - 1)) {
+      matchText();
+    } else if (parent.textNodeCount == targetTextNodeIndex) {
       watch = Watch::Target;
       // In the whitespace it begins with, which takes no place in the visible text. What a cut left it was looked
       // through before the cut.
@@ -224,11 +234,16 @@ struct ReverseState : StackState {
       if (targetCharOffset == text.storedToBlank) {
         matchText();  // the node's end, with nothing after its last blank
       } else {
-        // Past its end. Our own pushes did not count the cut once, and CrossPoint's do not.
-        targetTextNodeIndex++;
-        targetCharOffset -= text.storedToBlank;
+        carryPast(text.storedToBlank);
       }
     }
+  }
+
+  // The target is past the end of its text node, which is `length` codepoints long and ended by no element: a push that
+  // counts on over a cut or a break. Ours did once, and CrossPoint's do over a cut.
+  void carryPast(const uint32_t length) {
+    targetTextNodeIndex++;
+    targetCharOffset -= length;
   }
 
   // A text in the element at `depth` ended. A target at its very end is matched here, for no codepoint follows it, and
@@ -236,7 +251,13 @@ struct ReverseState : StackState {
   // with a picture or a line break.
   void noteEndOf(const EndedText& ended, const size_t depth) {
     if (ended.node == 0 || depth != targetDepth || bestTier == MatchTier::EXACT) return;
-    if (ended.node == targetTextNodeIndex && targetCharOffset <= ended.length) matchText();
+    const bool inText = ended.node == targetTextNodeIndex && targetCharOffset <= ended.length;
+    if (inText || isOneOf(ended.blanks, ended.node)) matchText();
+  }
+
+  // The target's text node is one of the `count` that end with number `last`.
+  bool isOneOf(const int count, const int last) const {
+    return targetTextNodeIndex > last - count && targetTextNodeIndex <= last;
   }
 
   void matchText() { matchText(totalTextBytes); }
@@ -316,7 +337,7 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
                       parserDefaultCb<ReverseState>, /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean)) {
     return false;
   }
-  saxParser.reportSource(parserReferenceCb<ReverseState>);
+  saxParser.reportSource(parserReferenceCb<ReverseState>, parserBreakCb<ReverseState>);
 
   const bool parseOk = streamSpine(epub, spineIndex, saxParser, pass.arena());
 

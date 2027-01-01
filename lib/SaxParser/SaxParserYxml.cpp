@@ -142,7 +142,8 @@ struct SaxParserImpl {
   SaxEndCb endCb = nullptr;
   SaxCharCb charCb = nullptr;
   SaxDefaultCb defaultCb = nullptr;
-  SaxReferenceCb referenceCb = nullptr;  // with it the source is reported: see SaxParser::reportSource()
+  SaxReferenceCb referenceCb = nullptr;  // with these two the source is reported: see SaxParser::reportSource()
+  SaxBreakCb breakCb = nullptr;
   void* userData = nullptr;
 
   // Character-data accumulation; flushed before every start/end event and at
@@ -438,8 +439,11 @@ bool SaxParser::init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxChar
   return true;
 }
 
-void SaxParser::reportSource(const SaxReferenceCb referenceCb) {
-  if (impl_) static_cast<SaxParserImpl*>(impl_)->referenceCb = referenceCb;
+void SaxParser::reportSource(const SaxReferenceCb referenceCb, const SaxBreakCb breakCb) {
+  if (!impl_) return;
+  auto* impl = static_cast<SaxParserImpl*>(impl_);
+  impl->referenceCb = referenceCb;
+  impl->breakCb = breakCb;
 }
 
 bool SaxParser::feed(const uint8_t* buf, size_t len) {
@@ -547,6 +551,16 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   // Feed one byte to yxml and dispatch the result.
   auto feedByte = [&](unsigned char c) -> bool { return dispatchToken(yxml_parse(&impl->x, static_cast<int>(c))); };
 
+  // The start of the element and the text before the place that the parser stands at, for a callback that comes after
+  // them.
+  auto deliverBefore = [impl] {
+    if (impl->inOpeningTag) {
+      impl->byteOffset = static_cast<uint32_t>(impl->x.total);
+      fireStart(impl);
+    }
+    flushChar(impl);
+  };
+
   // ---------------------------------------------------------------------------
   // References
   //
@@ -572,14 +586,6 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     const bool number = whole && ref[1] == '#';
     const yxml_place_t place = yxml_place(&impl->x);
     const uint64_t sourceBytes = impl->x.total + strlen(ref);
-    // The start of the element and the text before it come first.
-    const auto deliverBefore = [&] {
-      if (impl->inOpeningTag) {
-        impl->byteOffset = static_cast<uint32_t>(impl->x.total);
-        fireStart(impl);
-      }
-      flushChar(impl);
-    };
     const auto tellLength = [&] {
       if (!impl->referenceCb || place != YXML_INCONTENT) return;
       deliverBefore();
@@ -885,12 +891,29 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       continue;
     }
 
+    const uint32_t sourceAt = impl->sourceBase + static_cast<uint32_t>(i);
+    // Comments, CDATA sections and instructions, for reportSource(): one begins with this byte, or may end with it.
+    bool literalMayEnd = false;
+    if (impl->breakCb && (c == '!' || c == '?' || c == '>')) {
+      const bool inLiteral = yxml_place(&impl->x) == YXML_INLITERAL;
+      literalMayEnd = inLiteral && c == '>';
+      if (!inLiteral && c != '>' && sourceAt == impl->lastTagOpen + 1) {
+        deliverBefore();
+        impl->breakCb(impl->userData, c == '?');
+        if (stopped_) break;
+      }
+    }
+
     // Fast-path the two most frequent tokens without entering the switch.
     // In content-heavy XHTML, YXML_CONTENT fires on almost every byte of text;
     // in structural XML, YXML_OK dominates.
     yxml_ret_t r = yxml_parse(&impl->x, static_cast<int>(c));
-    const uint32_t sourceAt = impl->sourceBase + static_cast<uint32_t>(i);
     if (r == YXML_OK) {
+      if (literalMayEnd && yxml_place(&impl->x) != YXML_INLITERAL) {
+        deliverBefore();
+        impl->breakCb(impl->userData, false);
+        continue;
+      }
       if (isYxmlNameByte(c)) pending = Run::kName;  // a name's first byte, or one a run stopped short of
       if (c == '\n' && sourceAt == impl->textAfterCr && impl->charCb) appendChar(impl, "\r");
       continue;

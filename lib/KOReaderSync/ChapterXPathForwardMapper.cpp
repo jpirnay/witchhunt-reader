@@ -35,12 +35,18 @@ namespace ChapterXPathIndexerInternal {
 //      text in codepoints: <p>Hello\n      world</p> stores "Hello world", w at M=6.
 //   R3 ldomNode::removeStandaloneWhitespaceTextChildrenInMixedContent: in an element with block
 //      children AND inline content, a whitespace-only text node is deleted unless it sits between
-//      two inline-ish siblings (an inline element or a text node).
+//      two inline-ish siblings (an inline element or a text node). Several in a row (R6, R8) share
+//      their siblings.
 //   R4 createXPointerV1/V2: a text()[N] that does not exist is a null XPointer, and
 //      LVDocView::getBookmarkPage(null) is page 0: one node too many sends KOReader to the book's
 //      first page.
 //   R5 <pre> (TXTFLG_PRE, inherited by descendants): R1 and R2 do not apply; text is stored raw.
-//   R6 (accepted gap) a comment splits a text node in crengine; our SAX parser reports no comment.
+//      (Accepted gap) but for a tab, which becomes the spaces up to the next eighth column, and a
+//      newline right behind <pre>, which is left out.
+//   R6 LVXMLParser::Parse hands the text on at a comment, and at both ends of a CDATA section: what
+//      follows is the next text node, and a whitespace-only piece is judged by R1 and R3 on its own.
+//      A processing instruction (<?pagebreak n?>) is an empty inline child element besides.
+//      CrossPoint PR #4897 by Uri Tauber (@Uri-Tauber) ends a text node at these as well.
 //   R7 (accepted gap) crengine decides block-ness and pre from computed CSS (isBlockNode,
 //      white_space >= pre-line); we decide from tag names (isBlockTag, <pre>). span{display:block},
 //      div{display:inline} or white-space: pre-wrap over pretty-printed whitespace can shift N or M.
@@ -93,6 +99,11 @@ struct ForwardState : StackState {
     popElement();
   }
 
+  void onBreak(const bool instruction) {
+    settlePoint();
+    breakText(instruction);
+  }
+
   void onCharData(const char* s, const int len) {
     readText(*this, s, len);
     // No cut comes before a blank that is read.
@@ -100,7 +111,7 @@ struct ForwardState : StackState {
   }
 
   // StackState::readText() calls these three.
-  void onTextNode() {}
+  void onTextNode(int) {}
 
   void onCodepoint(const uint32_t visible) {
     if (found || visible == 0) return;
@@ -192,7 +203,7 @@ std::string findXPathForProgressInternal(const std::shared_ptr<Epub>& epub, cons
   }
 
   state.saxParser = &saxParser;
-  saxParser.reportSource(parserReferenceCb<ForwardState>);
+  saxParser.reportSource(parserReferenceCb<ForwardState>, parserBreakCb<ForwardState>);
   streamSpine(epub, spineIndex, saxParser);
   state.settlePoint();
 
@@ -224,7 +235,7 @@ std::string visibleOffsetPass(const std::shared_ptr<Epub>& epub, const int spine
     return "";
   }
   state.saxParser = &saxParser;
-  saxParser.reportSource(parserReferenceCb<ForwardState>);
+  saxParser.reportSource(parserReferenceCb<ForwardState>, parserBreakCb<ForwardState>);
   const bool completed = streamSpine(epub, spineIndex, saxParser, pass.arena());
   state.settlePoint();
   atChapterEnd = completed && state.result.empty() && state.totalTextBytes == visibleOffset;

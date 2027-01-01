@@ -1571,7 +1571,8 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacksForRealBooks) {
 
 namespace {
 // The callbacks in one line: text as it comes, "<a" and ">" for elements, "{&nbsp;}" from the default callback, and
-// what reportSource() adds: "{+5}" before a character the source writes as a reference.
+// what reportSource() adds: "{+5}" before a character the source writes as a reference, "{!}" where a comment or a
+// CDATA section begins or ends and "{?}" at an instruction.
 std::string flatTrace(const std::string& doc, const size_t feed, const bool reported) {
   std::string out;
   SaxParser p;
@@ -1582,8 +1583,8 @@ std::string flatTrace(const std::string& doc, const size_t feed, const bool repo
       [](void* ud, const char* s, int len) { *static_cast<std::string*>(ud) += "{" + std::string(s, len) + "}"; },
       /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean));
   if (reported) {
-    p.reportSource(
-        [](void* ud, uint32_t more) { *static_cast<std::string*>(ud) += "{+" + std::to_string(more) + "}"; });
+    p.reportSource([](void* ud, uint32_t more) { *static_cast<std::string*>(ud) += "{+" + std::to_string(more) + "}"; },
+                   [](void* ud, bool instruction) { *static_cast<std::string*>(ud) += instruction ? "{?}" : "{!}"; });
   }
   for (size_t i = 0; i < doc.size(); i += feed) {
     EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(doc.data()) + i, std::min(feed, doc.size() - i)));
@@ -1604,8 +1605,17 @@ TEST(SaxParser, ReportsWhatTheTextDoesNotShowOfTheSource) {
         << feed;
     EXPECT_EQ(flatTrace(doc, feed, true),
               "<r{+5}\xC3\xA9"
-              "a{+7}\xE2\x80\x94{+4}&b{&nbsp;}c{+4}<\n\rd\ne\n\n\rf\n\r&amp;<br>\n\r{&bogus;} &#xZ; g & h>")
+              "a{+7}\xE2\x80\x94{+4}&b{&nbsp;}c{+4}<\n\rd\ne\n\n\r{!}{!}{!}f\n\r&amp;{!}<br>\n\r{&bogus;} &#xZ; g & h>")
         << feed;
+  }
+  // Between texts, in an element's start, right after an element that needs no end tag, and where the reader of an '&'
+  // or of an end tag holds bytes back. Not for what looks like one inside another.
+  const std::string breaks =
+      "<?xml version='1.0'?><r><!-- <?a?> <! > -->a<?pb n=\"1>2\"?>b<br><!--x--><p><![CDATA[<!--]]]]>c&d<!---->!</p> "
+      "> ?</r>";
+  for (size_t feed = 1; feed <= breaks.size(); ++feed) {
+    EXPECT_EQ(flatTrace(breaks, feed, false), "<rab<br><p<!--]]c&d!> > ?>") << feed;
+    EXPECT_EQ(flatTrace(breaks, feed, true), "{?}<r{!}{!}a{?}b<br>{!}{!}<p{!}<!--]]{!}c&d{!}{!}!> > ?>") << feed;
   }
   // The '\r' finds the text buffer full.
   const std::string line(255, 'x');

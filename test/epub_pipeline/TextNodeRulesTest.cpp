@@ -87,6 +87,57 @@ TEST_F(TextNodeRules, ATextOfWhitespaceIsFoundWhereCrengineKeepsIt) {
   EXPECT_EQ(pull("<div><p>a</p>\n<p>b</p></div>", kP + "div[1]/text()[1].0"), UINT32_MAX);
 }
 
+// R6: a comment, a CDATA section and a processing instruction end a text node, without being an element with a name.
+// The nodes are those KOReader's own engine (v2026.07.2-310) has for the same markup.
+TEST_F(TextNodeRules, ACommentEndsATextNode) {
+  const std::string body = "<p>aaaa <!-- note --> bbbb <em>cccc</em> dddd</p>";
+  EXPECT_EQ(push(body, 0), kP + "p[1]/text()[1].0");
+  EXPECT_EQ(push(body, 4), kP + "p[1]/text()[2].1");
+  EXPECT_EQ(push(body, 12), kP + "p[1]/text()[3].1");
+  EXPECT_EQ(pull(body, kP + "p[1]/text()[1].5"), 4u);
+  EXPECT_EQ(pull(body, kP + "p[1]/text()[2].3"), 6u);
+  EXPECT_EQ(pull(body, kP + "p[1]/text()[3].1"), 12u);
+  // What we and others sent before they knew of it counts on over the comment.
+  EXPECT_EQ(pull(body, kP + "p[1]/text()[1].8"), 6u);
+  // Not where an element ended the text: the comment is none of it.
+  EXPECT_EQ(pull("<p>aaaa<em><!-- a --></em>bbbb</p>", kP + "p[1]/text()[1].6"), UINT32_MAX);
+  // The page's start and the comment in one chunk or not.
+  EXPECT_EQ(push("<p>" + std::string(300, 'x') + "<!--c-->y</p>", 300), kP + "p[1]/text()[2].0");
+}
+
+TEST_F(TextNodeRules, WhitespaceBesideACommentIsJudgedOnItsOwn) {
+  EXPECT_EQ(push("<div>\n<!-- a -->\n<!-- b -->\n<p>x</p>\n<!-- c -->\ny</div>", 1), kP + "div[1]/text()[1].1");
+  EXPECT_EQ(push("<p>\n<!-- a --><em>x</em> y</p>", 1), kP + "p[1]/text()[1].1");
+  EXPECT_EQ(push("<p>x<!-- a --> <em>y</em> z</p>", 2), kP + "p[1]/text()[3].1");
+  // Next to a block all of it goes, not only the part that touches the block.
+  const std::string listed = "<div>x<br/> <!-- a --> <!-- b --> <p>y</p>z</div>";
+  EXPECT_EQ(push(listed, 2), kP + "div[1]/text()[2].0");
+  EXPECT_EQ(pull(listed, kP + "div[1]/text()[2].0"), 2u);
+  const std::string between = "<div>x<br/> <!-- a --> <!-- b --> <b>y</b>z</div>";
+  EXPECT_EQ(push(between, 2), kP + "div[1]/text()[5].0");
+  for (const char* const node : {"2", "3", "4"}) {
+    EXPECT_EQ(pull(between, kP + "div[1]/text()[" + node + "].0"), 1u) << node;
+  }
+  EXPECT_EQ(pull("<p>x<br/> <!-- a --> y</p>", kP + "p[1]/text()[2].0"), 1u);
+}
+
+TEST_F(TextNodeRules, ACdataSectionIsATextNode) {
+  const std::string body = "<p>aaaa<![CDATA[ <b> & ]]>cccc</p>";
+  EXPECT_EQ(push(body, 4), kP + "p[1]/text()[2].1");
+  EXPECT_EQ(push(body, 8), kP + "p[1]/text()[3].0");
+  EXPECT_EQ(pull(body, kP + "p[1]/text()[2].5"), 7u);
+  EXPECT_EQ(pull(body, kP + "p[1]/text()[3].2"), 10u);
+}
+
+// An instruction is an empty inline element to crengine: whitespace after it does not begin the block.
+TEST_F(TextNodeRules, AnInstructionIsAnInlineChild) {
+  EXPECT_EQ(push("<p>one <?pb n=\"7\"?> two <em>x</em> three</p>", 3), kP + "p[1]/text()[2].1");
+  const std::string body = "<p><?pb n=\"7\"?> <em>x</em> i00001 <!-- c --> <em>y</em><![CDATA[ ]]><b>z</b> tail</p>";
+  EXPECT_EQ(push(body, 1), kP + "p[1]/text()[2].1");
+  EXPECT_EQ(push(body, 9), kP + "p[1]/text()[5].1");
+  EXPECT_EQ(push("<div><?pb?>  <p>in</p>  text</div>", 2), kP + "div[1]/text()[1].1");
+}
+
 // table, thead, tbody, tfoot and tr keep no text in crengine: stray text there names the element,
 // because a text point would be a null XPointer (R4). A cell keeps its text point.
 TEST_F(TextNodeRules, StrayTableTextPushesAsTheElementPath) {
