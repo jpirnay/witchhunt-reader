@@ -1861,7 +1861,7 @@ bool ChapterHtmlSlimParser::splitLongBlock() {
     activeFloatBottom_ = static_cast<int16_t>(
         currentPageNextY + (splitBlockStyle.floatZones[0].bottom - splitBlockStyle.floatZones[0].top));
   }
-  endFloatZonesWithThePage(splitBlockStyle, splitLineHeight);
+  endFloatRowsWithThePage(splitBlockStyle, splitLineHeight);
   // The bases are counted from the end below: the pass must not merge them (deviation 7) before their reading
   // makes them a group.
   if (pendingBases != kNoRubyGroup) currentTextBlock->keepUnmergedFrom(currentTextBlock->size() - pendingBases);
@@ -3024,6 +3024,7 @@ void ChapterHtmlSlimParser::beforeLineHook(const uint8_t maxSizePct, const bool 
       takeLaidOutSizes(images);
       lineHeight = lineImageBox(lineText(bs, lineHeight, maxSizePct, band), images).height;
     }
+    clearFloats(bs, lineHeight);
     const LineRoom room = lineRoomFor(bs, lineHeight, maxSizePct, band, !images.empty());
     bool breakHere = needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) ||
                      lineImagesFillPage(images.size()) || previewEndsBefore(textBeingPlaced()->lastLineVisibleOffset());
@@ -6429,13 +6430,27 @@ int ChapterHtmlSlimParser::columnShift() const {
   return std::max<int>(std::min(shift, viewportHeight - end), -columnLead_);
 }
 
-void ChapterHtmlSlimParser::endFloatZonesWithThePage(BlockStyle& style, const int lineHeight) const {
+void ChapterHtmlSlimParser::endFloatRowsWithThePage(BlockStyle& style, const int lineHeight) const {
   if (style.floatZoneCount == 0) return;
   const LineRoom room = lineRoomFor(style, lineHeight, 100, 0, /*hasImages=*/false);
-  const int tooLow = room.bottom - room.height + 1;
+  style.floatRowsEnd = static_cast<int16_t>(room.bottom - room.height + 1);
+}
+
+int ChapterHtmlSlimParser::floatWidthBeside(const BlockStyle& style, const int lineHeight, int* const below) const {
+  int width = 0;
   for (int i = 0; i < style.floatZoneCount; ++i) {
-    FloatZone& zone = style.floatZones[i];
-    zone.bottom = static_cast<int16_t>(std::min<int>(zone.bottom, tooLow));
+    const FloatZone& zone = style.floatZones[i];
+    if (currentPageNextY >= zone.bottom || currentPageNextY + lineHeight <= zone.top) continue;
+    width += zone.width;
+    if (below != nullptr) *below = std::max<int>(*below, zone.bottom);
+  }
+  return width;
+}
+
+void ChapterHtmlSlimParser::clearFloats(const BlockStyle& style, const int lineHeight) {
+  int below = currentPageNextY;
+  if (floatWidthBeside(style, lineHeight, &below) > textBeingPlaced()->linePlace().floatWidth) {
+    currentPageNextY = static_cast<int16_t>(below);
   }
 }
 
@@ -6721,6 +6736,7 @@ ParsedText::LineProcessResult ChapterHtmlSlimParser::addLineToPage(
 
   // No page to put it on: the build has stopped (ensurePage, emitPage), and the line goes as a refused PageLine does.
   if (!ensurePage()) return ParsedText::LineProcessResult::Accepted;
+  if (currentTextBlock) clearFloats(lineStyle, lineHeight);
 
   LineRoom room = lineRoomFor(lineStyle, lineHeight, maxPct, band, !images.empty());
   if (needsNextPage(room.height, room.bottom) || keepTogetherBreak(lineHeight) || lineImagesFillPage(images.size()) ||
@@ -7058,7 +7074,7 @@ void ChapterHtmlSlimParser::makePages() {
     activeFloatTop_ = static_cast<int16_t>(currentPageNextY);
     activeFloatBottom_ = static_cast<int16_t>(currentPageNextY + (mbs.floatZones[0].bottom - mbs.floatZones[0].top));
   }
-  endFloatZonesWithThePage(currentTextBlock->getBlockStyle(), lineHeightForFloat);
+  endFloatRowsWithThePage(currentTextBlock->getBlockStyle(), lineHeightForFloat);
   resolveBackupFont(*currentTextBlock);
   const bool laidOut = currentTextBlock->layoutAndExtractLines(
       renderer, fontId, effectiveWidth,

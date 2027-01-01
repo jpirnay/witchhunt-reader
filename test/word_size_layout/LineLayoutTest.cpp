@@ -6,6 +6,7 @@
 //   - a line is broken for the gaps it is set with, at any size of its words
 //   - justification gives every word space of a line the same share, whatever mark follows it
 //   - a line may end after a dash, but not before the quotation mark that closes the dash's word
+//   - beside a float a word is cut only where its own row is too narrow for it
 
 #include <Utf8.h>
 #include <gtest/gtest.h>
@@ -227,4 +228,43 @@ TEST(DashBreaks, AQuoteThatOpensGoesWithTheNextWord) {
       EXPECT_EQ(std::vector<std::string>{next}, lines[1].words);
     }
   }
+}
+
+// A float 150 px wide beside the first two rows of 300 px. The word of twenty letters is 200 px wide: it comes on the
+// fourth row, which holds it.
+TEST(FloatRows, AWordIsMeasuredAgainstItsOwnRow) {
+  const GfxRenderer renderer;
+  const std::string longWord = "abcdefghijklmnopqrst";
+  for (const bool hyphenation : {false, true}) {
+    BlockStyle style = blockStyle(CssTextAlign::Left);
+    style.floatZones[0] = FloatZone{0, 40, 150, false};
+    style.floatZoneCount = 1;
+    ParsedText text(false, hyphenation, style);
+    for (const char* word : {"aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff", longWord.c_str(), "gggg", "hhhh"}) {
+      text.addWord(word, kRegular);
+    }
+    const auto lines = layout(text, renderer, 300, 100, /*lineHeight=*/20);
+    bool whole = false;
+    for (const Line& line : lines) {
+      for (const std::string& word : line.words) whole |= word == longWord;
+    }
+    EXPECT_TRUE(whole) << hyphenation;
+    ASSERT_GE(lines.size(), 3u);
+    EXPECT_LE(lines[0].right, 150);
+    EXPECT_LE(lines[1].right, 150);
+  }
+}
+
+// On the first row it fits no line: it is cut there, for that row, and goes on below.
+TEST(FloatRows, AWordTooWideForItsRowIsCutForIt) {
+  const GfxRenderer renderer;
+  BlockStyle style = blockStyle(CssTextAlign::Left);
+  style.floatZones[0] = FloatZone{0, 20, 150, false};
+  style.floatZoneCount = 1;
+  ParsedText text(false, false, style);
+  for (const char* word : {"abcdefghijklmnopqrst", "gggg"}) text.addWord(word, kRegular);
+  const auto lines = layout(text, renderer, 300, 100, /*lineHeight=*/20);
+  ASSERT_EQ(2u, lines.size());
+  EXPECT_LE(lines[0].right, 150);
+  EXPECT_GE(lines[0].right, 120);
 }

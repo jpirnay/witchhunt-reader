@@ -67,6 +67,9 @@ class ParsedText {
     // Lines from this one to the paragraph's last; 0 when that is not known yet (the pass
     // stops short of the paragraph's end, see includeLastLine).
     uint16_t linesLeft = 0;
+    // What the floats beside the row the line was broken for took of it. The row is where the line stands if every line
+    // above it is as tall as the block's: the page finds out (ChapterHtmlSlimParser::clearFloats).
+    uint16_t floatWidth = 0;
   };
 
   // How a ruby group's tokens sit in their widths (applyRubyWidths), in pixels: `start` on the leader and `end` on

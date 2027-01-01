@@ -636,7 +636,14 @@ class ChapterHtmlSlimParser final : public Print {
   int textBottom() const;
   // Of the zones a block is laid out beside, once they are where the page has them: no line that starts too low for the
   // page is beside one. It goes over to the next page, where the float is not (emitPage), and is broken for that.
-  void endFloatZonesWithThePage(BlockStyle& style, int lineHeight) const;
+  void endFloatRowsWithThePage(BlockStyle& style, int lineHeight) const;
+  // What the floats take of a line `lineHeight` high at the page's next y; `below`, when given, is raised to where the
+  // last of them ends.
+  int floatWidthBeside(const BlockStyle& style, int lineHeight, int* below = nullptr) const;
+  // Moves the next line below the floats when more of them is beside it than it was broken for (LinePlace::floatWidth):
+  // lines lower than the block's, a few words of small text, bring the ones after them up beside the float. Set there,
+  // a line would run off the page. Before each of the tests whether the page has room for the line.
+  void clearFloats(const BlockStyle& style, int lineHeight);
   // The room a line needs on the page, and where the page ends for it. A row of a horizontal page takes its whole
   // height down to textBottom(). The page's last column ends where its characters do: the gap to the next is blank, and
   // so is the page's first `columnLead_`, which the page gives up when it needs it (columnShift). A page of 454 px

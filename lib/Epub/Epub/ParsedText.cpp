@@ -1026,6 +1026,7 @@ int ParsedText::widthForLine(const int lineIndex, const int lineHeight, const in
                              const int pageWidth) const {
   if (lineHeight == 0 || blockStyle.floatZoneCount == 0) return pageWidth;
   const int lineTop = blockStartY + lineIndex * lineHeight;
+  if (lineTop >= blockStyle.floatRowsEnd) return pageWidth;
   int indent = 0;
   for (int i = 0; i < blockStyle.floatZoneCount; ++i) {
     const auto& z = blockStyle.floatZones[i];
@@ -2667,10 +2668,9 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
     return;
   }
 
-  // Ensure any word that would overflow even as the first entry on a line is split using fallback hyphenation.
-  for (size_t i = 0; i < wordWidths.size(); ++i) {
+  // A word that would overflow even as the first entry on a line `rowWidth` wide is split using fallback hyphenation.
+  const auto splitToFit = [&](const size_t i, const int rowWidth) {
     // First word needs to fit in reduced width if there's an indent
-    const int rowWidth = widthForLine(0, lineHeight, blockStartY, pageWidth);
     // A line of its own holds the whole frame around a token of inline code.
     const int effectiveWidth = rowWidth - rowIndent(i, i == 0, firstLineIndent, rowWidth) - 2 * codeEdgePad(i);
     while (wordWidths[i] > effectiveWidth) {
@@ -2678,6 +2678,32 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
         break;
       }
     }
+  };
+
+  // The row each word is on when every row takes what fits, so the DP can call widthForLine() per line start in O(1):
+  // all zeros without a float. No line the DP starts at a word is above that row, and beside a float a row is never
+  // wider than one below it, so a line always fits where it lands. Split on the way: beside a float a word is measured
+  // against its own row, and one that has room below the float stays whole.
+  std::vector<int>& lineIndexForWord = scratch_->lineIndexForWord_;
+  lineIndexForWord.clear();
+  if (lineHeight > 0 && blockStyle.floatZoneCount > 0) {
+    lineIndexForWord.reserve(words.size());
+    int lineIdx = 0;
+    for (size_t cur = 0; cur < words.size(); ++lineIdx) {
+      const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
+      const int lineW = rowWidth - rowIndent(cur, lineIdx == 0, firstLineIndent, rowWidth);
+      splitToFit(cur, rowWidth);
+      int w = wordWidths[cur];
+      lineIndexForWord.push_back(lineIdx);
+      for (++cur; cur < words.size() && !TokenBoundary::startsLine(boundaries[cur]); ++cur) {
+        w += naturalGapBefore(renderer, fontId, cur) + wordWidths[cur];
+        if (w > lineW) break;
+        lineIndexForWord.push_back(lineIdx);
+      }
+    }
+  } else {
+    for (size_t i = 0; i < wordWidths.size(); ++i) splitToFit(i, pageWidth);
+    lineIndexForWord.assign(words.size(), 0);
   }
 
   const size_t totalWordCount = words.size();
@@ -2691,34 +2717,6 @@ void ParsedText::computeLineBreaks(const GfxRenderer& renderer, const int fontId
   interWordGaps.assign(totalWordCount, 0);
   for (size_t j = 1; j < totalWordCount; ++j) {
     interWordGaps[j] = naturalGapBefore(renderer, fontId, j);
-  }
-
-  // Greedy pre-pass: map each word-start index to its line number so the DP can
-  // call widthForLine(lineIdx, ...) per-word-start in O(1).
-  std::vector<int>& lineIndexForWord = scratch_->lineIndexForWord_;
-  lineIndexForWord.assign(totalWordCount, 0);
-  if (lineHeight > 0 && blockStyle.floatZoneCount > 0) {
-    int lineIdx = 0;
-    size_t cur = 0;
-    while (cur < totalWordCount) {
-      const int rowWidth = widthForLine(lineIdx, lineHeight, blockStartY, pageWidth);
-      const int lineW = rowWidth - rowIndent(cur, lineIdx == 0, firstLineIndent, rowWidth);
-      int w = 0;
-      size_t start = cur;
-      while (cur < totalWordCount) {
-        const int gap = (cur > start) ? interWordGaps[cur] : 0;
-        if (cur > start && (w + gap + wordWidths[cur] > lineW || TokenBoundary::startsLine(boundaries[cur]))) break;
-        lineIndexForWord[cur] = lineIdx;
-        w += gap + wordWidths[cur];
-        ++cur;
-      }
-      // Guard: if no progress (single oversized word), advance anyway
-      if (cur == start) {
-        lineIndexForWord[cur] = lineIdx;
-        ++cur;
-      }
-      ++lineIdx;
-    }
   }
 
   // DP table to store the minimum badness (cost) of lines starting at index i
@@ -4307,6 +4305,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
   // runLayoutPass); the lines after it take the hang.
   const int rowWidth = widthForLine(static_cast<int>(breakIndex), lineHeight, blockStartY, pageWidth);
   const int lineIndent = rowIndent(lastBreakAt, breakIndex == 0, firstLineIndent, rowWidth);
+  linePlace_.floatWidth = static_cast<uint16_t>(pageWidth - rowWidth);
 
   // A line of a paragraph that needs bidi: one UAX #9 pass over its tokens (decision 5). Its pieces are placed in
   // visual order, unless the line is its tokens as they stand in a left-to-right paragraph: that takes the path below.
