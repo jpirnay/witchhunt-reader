@@ -27,7 +27,10 @@ parser.add_argument("--compress", dest="compress", action="store_true", help="Co
 parser.add_argument("--zopfli", dest="zopfli", action="store_true", help="Use Zopfli for the DEFLATE backend instead of zlib. Produces standard raw-DEFLATE streams (decoded unchanged by the on-device uzlib inflater), typically a few percent smaller than zlib -9, at the cost of much slower compression. Requires --compress and the 'zopfli' package.")
 parser.add_argument("--codepoints-file", dest="codepoints_file", action="store", help="Generate ONLY the characters in this UTF-8 text file (each distinct character once; control characters are ignored), instead of the default intervals and --additional-intervals. No kerning or ligatures: for the CJK UI faces, which serve the characters a translation uses as fallback glyphs of the Inter UI faces (see scripts/build_cjk_ui_fonts.py).")
 parser.add_argument("--threshold", dest="threshold", type=float, default=0.4, help="Coverage threshold (0-1) for 1-bit black/white quantisation: pixels with greyscale coverage >= threshold become black. Lower = bolder stems. Default 0.4. Ignored for --2bit.")
+parser.add_argument("--share-bitmaps", dest="share_bitmaps", action="store_true", help="Store the bitmap of glyphs drawn alike (Latin A, Cyrillic A, Greek Alpha) once, each of them pointing at it through its offset. An uncompressed face only: a compressed one stores no offsets, a glyph's place in its group is the sum of the glyphs before it.")
 args = parser.parse_args()
+if args.share_bitmaps and args.compress:
+    parser.error("--share-bitmaps needs the offsets of an uncompressed face; it cannot be combined with --compress")
 
 GlyphProps = namedtuple("GlyphProps", ["width", "height", "advance_x", "left", "top", "data_length", "data_offset", "code_point"])
 
@@ -502,10 +505,20 @@ face = load_glyph(ord('|'))
 
 glyph_data = []
 glyph_props = []
-for index, glyph in enumerate(all_glyphs):
-    props, packed = glyph
-    glyph_data.extend([b for b in packed])
+stored_at = {}  # --share-bitmaps: where glyph_data already holds these bytes
+shared_bytes = 0
+for props, packed in all_glyphs:
+    if args.share_bitmaps:
+        offset = stored_at.setdefault(packed, len(glyph_data))
+        props = props._replace(data_offset=offset)
+        if offset != len(glyph_data):
+            shared_bytes += len(packed)
+            glyph_props.append(props)
+            continue
+    glyph_data.extend(packed)
     glyph_props.append(props)
+if args.share_bitmaps:
+    print(f"bitmaps stored once: {shared_bytes} bytes saved", file=sys.stderr)
 
 # --- Kerning pair extraction ---
 # Modern fonts store kerning in the OpenType GPOS table, which FreeType's

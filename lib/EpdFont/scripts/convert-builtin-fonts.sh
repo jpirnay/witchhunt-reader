@@ -222,21 +222,27 @@ UI_SCRIPT_INTERVALS=(
 # efb903b545a00a557c9d2dd739725157c04bf44215ba31b8ca3a805f099fdc33). The UI draws Arabic in its contextual presentation
 # forms (BidiUtils::arabicUiForms), so the faces carry what that mapper writes rather than the letters: every form
 # shape_logical() can give (Presentation Forms-B U+FE80-FEFC and the Forms-A forms of lib/MiniBidi/minibidi.c's
-# xshapeforms table), the harakat and superscript alef, Arabic punctuation and tatweel, and the Arabic-Indic and
-# Persian digits; the host test ui_face_scripts checks that every form the mapper writes is there. The UI cut of Noto
-# Sans Arabic, because its ink stays on the faces' line: at 12 pt no glyph reaches more than 1 px below the descender,
-# where Noto Sans Arabic draws meem and yeh 4 px below it and Pashto's e 7 px, and it costs no more. The subset holds
+# xshapeforms table), the harakat, the maddah and the two hamzas that are marks, and superscript alef, Arabic
+# punctuation and tatweel, and the Arabic-Indic and Persian digits; the host test ui_face_scripts checks that every form
+# the mapper writes is there. Kurdish's U+0695, U+06B5 and U+06CE have no forms in Unicode: add_ui_arabic_forms.py gives
+# their shapes private code points, U+FDD0-FDDB. The letters of Pashto, Sindhi, Urdu and others that have none either
+# (docs/i18n.md names them) are left out, and the UI leaves them to the reader's font. The UI cut of Noto
+# Sans Arabic, because its ink stays on the faces' line: at 12 pt no glyph reaches more than 1 px below the descender
+# but U+0695, whose V below reaches 3 px (4 px at 14 pt), where Noto Sans Arabic draws meem and yeh 4 px below it and
+# Pashto's e 7 px, and it costs no more. The subset holds
 # these characters alone and none of the layout tables: the UI kerns a pair in the order it draws it, left to right,
 # and an Arabic pair is kerned in reading order, so its 120 pairs would land on the wrong letters. Measured on
-# fd48c5b79: default env +84,448 B, Murphy +104,080 B. inter_ui_14_bold, the largest face, then holds 64,937 B of
-# bitmap, 598 B short of the 64 KB an uncompressed face's uint16 offsets reach: the next script it takes needs that
-# face compressed or its offsets widened.
+# fd48c5b79: default env +84,448 B, Murphy +104,080 B. inter_ui_14_bold is the largest face, and the uint16 offsets of
+# an uncompressed face reach 64 KB of bitmap. Written out glyph by glyph it held 64,937 B, 598 B short of that; with
+# --share-bitmaps below, which stores what Latin, Greek and Cyrillic draw alike once, it holds 61,026 B, Kurdish and
+# the marks included (4,146 B of flash on the C3). A script that does not fit into what is left needs that face
+# compressed or its offsets widened.
 UI_ARABIC_INTERVALS=(
   "0x060C,0x060C"  # Arabic comma
   "0x061B,0x061B"  # Arabic semicolon
   "0x061F,0x061F"  # Arabic question mark
   "0x0640,0x0640"  # tatweel
-  "0x064B,0x0652"  # harakat, fathatan to sukun
+  "0x064B,0x0655"  # harakat, fathatan to sukun; maddah above, hamza above and below
   "0x0660,0x066C"  # Arabic-Indic digits, percent sign, decimal and thousands separators
   "0x0670,0x0670"  # superscript alef
   "0x06D4,0x06D4"  # Urdu full stop
@@ -245,6 +251,7 @@ UI_ARABIC_INTERVALS=(
   "0xFBD3,0xFBDC"  # Forms-A: ng, u, oe, yu
   "0xFBDE,0xFBE7"  # Forms-A: ve, Kirghiz oe and yu, Pashto e
   "0xFBFC,0xFBFF"  # Forms-A: Farsi yeh
+  "0xFDD0,0xFDDB"  # private: the forms of Kurdish's U+0695, U+06B5 and U+06CE (add_ui_arabic_forms.py)
   "0xFE80,0xFEFC"  # Forms-B: every form of U+0621-064A, and the Lam-Alef ligatures
 )
 UI_SCRIPT_INTERVALS+=("${UI_ARABIC_INTERVALS[@]}")
@@ -258,7 +265,9 @@ UI_SCRIPT_DIR="$(mktemp -d)"
 for style in ${UI_FONT_STYLES[@]}; do
   python -m fontTools.subset "../../../assets/sd-fonts/NotoSansHebrew/NotoSansHebrew-${style}.ttf" \
     --unicodes="U+0591-05F4" --layout-features='*' --output-file="$UI_SCRIPT_DIR/Hebrew-${style}.ttf"
-  python -m fontTools.subset "../builtinFonts/source/NotoSansArabicUI/NotoSansArabicUI-${style}.ttf" \
+  python add_ui_arabic_forms.py "../builtinFonts/source/NotoSansArabicUI/NotoSansArabicUI-${style}.ttf" \
+    "$UI_SCRIPT_DIR/ArabicSource-${style}.ttf"
+  python -m fontTools.subset "$UI_SCRIPT_DIR/ArabicSource-${style}.ttf" \
     --unicodes="$arabic_unicodes" --drop-tables+=GSUB,GPOS,GDEF --output-file="$UI_SCRIPT_DIR/Arabic-${style}.ttf"
 done
 
@@ -269,7 +278,7 @@ for size in ${UI_FONT_SIZES[@]}; do
     output_path="../builtinFonts/${font_name}.h"
 
     cmd=(python fontconvert.py "$font_name" "$size" "$inter_path" "$UI_SCRIPT_DIR/Hebrew-${style}.ttf"
-      "$UI_SCRIPT_DIR/Arabic-${style}.ttf")
+      "$UI_SCRIPT_DIR/Arabic-${style}.ttf" --share-bitmaps)
     for interval in "${UI_LANG_INTERVALS[@]}" "${UI_SCRIPT_INTERVALS[@]}"; do
       cmd+=(--additional-intervals "$interval")
     done
@@ -284,11 +293,11 @@ for interval in "${UI_SCRIPT_INTERVALS[@]}"; do
   ui_script_args+=(--additional-intervals "$interval")
 done
 python fontconvert.py notosans_8_regular 8 ../builtinFonts/source/NotoSans/NotoSans-Regular.ttf \
-  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" "${ui_script_args[@]}" \
+  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" --share-bitmaps "${ui_script_args[@]}" \
   > ../builtinFonts/notosans_8_regular.h
 # Murphy uses a dedicated 6 pt face for the Small UI role at its Normal size setting.
 python fontconvert.py notosans_6_regular 6 ../builtinFonts/source/NotoSans/NotoSans-Regular.ttf \
-  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" "${ui_script_args[@]}" \
+  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" --share-bitmaps "${ui_script_args[@]}" \
   > ../builtinFonts/notosans_6_regular.h
 rm -rf "$UI_SCRIPT_DIR"
 
