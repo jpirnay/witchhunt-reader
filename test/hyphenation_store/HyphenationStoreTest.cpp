@@ -437,7 +437,8 @@ TEST(HyphenationStore, PackLanguagesHyphenateExactlyAsTheBuiltInTries) {
   for (const auto& b : kBuiltins) {
     SCOPED_TRACE(b.code);
     const LanguageHyphenator reference(*b.patterns, b.cyrillic ? isCyrillicLetter : isLatinLetter,
-                                       b.cyrillic ? toLowerCyrillic : toLowerLatin);
+                                       b.cyrillic ? toLowerCyrillic : toLowerLatin, 2, 2, true,
+                                       findLanguageEntry(b.code)->apostropheBreak);
     // One language mapped at a time, as a book open leaves it (kMaxMapped is 2).
     forgetPackPatterns();
     store.unmapAll();
@@ -603,6 +604,62 @@ std::string broken(const std::string& word) {
 
 }  // namespace
 
+// A line may end after an apostrophe inside a word, as each language has it: in Ukrainian and Belarusian the sign is
+// part of the spelling and the break needs its hyphen, in French an elision is never left at a line's end, and in
+// Italian and Turkish it may be, without a hyphen. Short parts stay with their word in all of them.
+TEST(HyphenationStore, AnApostropheBreaksAsItsLanguageHasIt) {
+  SimNorFlash flash(kRegionBytes);
+  HyphenationStore store(flash);
+  ASSERT_TRUE(store.mount());
+  ProviderScope scope(store);
+  const struct {
+    const char* language;
+    const char* word;
+    const char* expected;
+  } kCases[] = {
+      {"uk", "комп’ютер", "комп’-ютер"},
+      {"uk", "комп'ютер", "комп'-ютер"},
+      {"uk", "пам’ятати", "пам’-ята-ти"},
+      {"uk", "м’ята", "м’ята"},
+      {"be", "камп’ютар", "камп’-ютар"},
+      {"fr", "aujourd’hui", "au-jourd’hui"},
+      {"fr", "lorsqu’ils", "lors-qu’ils"},
+      {"fr", "presqu'île", "pres-qu'île"},
+      {"fr", "l’homme", "l’homme"},
+      {"fr", "presqu’île-là", "pres-qu’île-|là"},
+      {"it", "dell’universo", "dell’|uni-ver-so"},
+      {"it", "l’uomo", "l’uo-mo"},
+      {"tr", "İstanbul’dan", "İs-tan-bul’|dan"},
+  };
+  const char* stored = "";
+  for (const auto& c : kCases) {
+    if (std::string(stored) != c.language) {
+      ASSERT_EQ(fillFrom(store, hostedPack(c.language)), HyphenationStore::Fill::Stored) << c.language;
+      forgetPackPatterns();
+      store.unmapAll();
+      stored = c.language;
+    }
+    Hyphenator::setLanguageHyphenator(Hyphenator::forLanguage(c.language));
+    EXPECT_EQ(c.expected, broken(c.word)) << c.language;
+  }
+}
+
+// The middle dot of the geminate l is a letter to the Catalan patterns; words with one came back whole.
+TEST(HyphenationStore, CatalanWordsBreakAtTheGeminateL) {
+  SimNorFlash flash(kRegionBytes);
+  HyphenationStore store(flash);
+  ASSERT_TRUE(store.mount());
+  ASSERT_EQ(fillFrom(store, hostedPack("ca")), HyphenationStore::Fill::Stored);
+  ProviderScope scope(store);
+  Hyphenator::setLanguageHyphenator(Hyphenator::forLanguage("ca"));
+  EXPECT_EQ(broken("intel·ligent"), "in-tel·-li-gent");
+  EXPECT_EQ(broken("pel·lícula"), "pel·-lí-cu-la");
+  EXPECT_EQ(broken("col·legi"), "col·-le-gi");
+  EXPECT_EQ(broken("IL·LUSIÓ"), "IL·-LU-SIÓ");
+  EXPECT_EQ(broken("l’il·lusió"), "l’il·-lu-sió");
+  EXPECT_EQ(broken("pellicula·"), "pe-lli-cu-la·") << "a dot at a word's end is a mark beside it";
+}
+
 // What Greek needs besides its patterns: both spellings, its capitals, its punctuation and its soft hyphens.
 TEST(HyphenationStore, GreekWordsBreakAsTheBookWritesThem) {
   SimNorFlash flash(kRegionBytes);
@@ -635,8 +692,8 @@ TEST(HyphenationStore, GreekWordsBreakAsTheBookWritesThem) {
   EXPECT_EQ(broken("ἀπέναντ\u1FBF"), "ἀπέ-ναντ\u1FBF");
   EXPECT_EQ(broken("ἀπέναντ\u2019"), "ἀπέ-ναντ\u2019");
 
-  // A soft hyphen breaks, and the patterns still break its parts; so does an apostrophe between two words.
-  EXPECT_EQ(broken("δημο\u00ADκρατία"), "δη-μο\u00AD-κρα-τία");
+  // A soft hyphen is where its word breaks, and the only place. An apostrophe between two words is one too.
+  EXPECT_EQ(broken("δημο\u00ADκρατία"), "δημο\u00AD-κρατία");
   EXPECT_EQ(broken("παρ\u2019όλο"), "παρ\u2019|όλο");
 
   // Without its pack a soft hyphen still breaks.

@@ -91,7 +91,8 @@ is not part of A3.
 - **CJK gaps stretch** when a line is justified; the CJK–Latin gap stretches too (5.4).
 - **The remainder is spread:** after `spare / gaps`, the leftover pixels go 1 px each to evenly spaced gaps, so a
   justified CJK line ends flush. Upstream's lines are ragged by up to one glyph.
-- **Latin rules stay as they are:** no stretch before closing punctuation, and the `effWidth/8` cap.
+- **Latin rules stay as they are:** the `effWidth/8` cap. No stretch before closing punctuation, at a gap without a
+  space; a word space stretches whatever follows it (since section version 170).
 - **No guide dots** at a CJK gap (decided at render time from the boundary's codepoints; nothing stored).
 - **Last lines** of a paragraph stay unjustified, as today. (KOReader gives the last line the spacing of the line
   above to keep columns; out of scope, section 10.)

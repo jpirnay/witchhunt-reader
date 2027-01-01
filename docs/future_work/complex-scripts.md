@@ -58,8 +58,10 @@ first page (master 74b8fc803, before #674), line extraction took 42% of Hebrew: 
   (`SECTION_FILE_VERSION`).
 - **The plain path** (305 ms for 2,574 tokens, 118 µs each): `bidi_class` per code point (`lib/MiniBidi/minibidi.c`:
   a binary search in each of two tables for a code point the first lacks), the `HebrewShaper` walk, and the lock that
-  `BidiUtils::workspaceAvailable` takes. #793 made that lock a static FreeRTOS mutex on the device, so re-measure
-  before working on it.
+  `BidiUtils::workspaceAvailable` takes. #793 made that lock a static FreeRTOS mutex on the device, and a plain token
+  whose form differs from its text now takes its width from the word cache when it came before in the chapter
+  (`ParsedText::bidiTokenWidth`), which spares its form too: re-measure before working on it. A token drawn as its text
+  (a Latin word in a right-to-left paragraph) is still formed each time.
 - **The Liang patterns.** In the Latin twin's profile the line breaker took 19%: its split search 14%, of which
   measuring the candidates 5.3% (cut in #675) and the Liang patterns 4.5% (`LiangHyphenation`,
   `lib/Epub/Epub/hyphenation/`). Since then a layout pass reuses one hyphenation scratch, and the tries come from the

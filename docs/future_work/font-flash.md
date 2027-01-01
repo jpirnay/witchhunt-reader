@@ -19,6 +19,25 @@ Already shipped, so nobody redoes it: the built-in glyph record went from 16 to 
 
 **Next step.** Teach the loader to accept both versions, add the version-5 record to `fontconvert_sdcard.py`, and check `glyph_lookup` and `reader_warm` in `env:bench_font` stay flat.
 
+## The TrueType engine's scratch block and raster
+
+**Open.** From a study of the engine for #1509 (2027-01-01); the stream that came of it is
+[design/large-outlines.md](../design/large-outlines.md). Instruction counts are the C3's code under Unicorn, at 14 pt.
+
+- **The output region is planned for the largest heading**: 4 KB of the block's 10 in nearly every font, where a body
+  glyph takes about 250 bytes (the design's last section). A block of 8 KB would do for body text; a heading would need
+  its own plan, or more bands.
+- **`packSpans()`** multiplies per pixel: 11 to 16 % of the raster. Filling whole runs might halve it.
+
+**Glyphs still refused.** Over the 111 fonts checked only Arabic ornaments, one or two a font: ﷽ (U+FDFD) is about ten
+ems wide, and a glyph's box holds 255 px (`EpdGlyph`). Another font's ﷽ is as wide, so the Backup Font is no help there.
+Also refused, and in none of those fonts: components placed by matching points, and those with scaled offsets
+(FreeType draws both).
+
+**A refused glyph and the Backup Font.** `TtfFont::hasGlyph()` answers from the cmap until the glyph was tried once, so a
+refused glyph's first place in a book gets the missing sign and later ones the Backup Font. Trying it there would draw
+glyphs one by one that `prefetch()` draws in batches; only worth it once a font turns up that needs it.
+
 ## A packed-glyph cache that outlives one page
 
 **Open.** Decoded glyphs live in per-page slots that each prewarm refills, plus a 4-slot fallback cache (`FontDecompressor::FALLBACK_CACHE_SLOTS`). UI screens never prewarm, so a UI face that missed would thrash those four slots on every repaint. That is why the Inter UI faces ship uncompressed, and why the CJK UI faces, which are compressed, are read from the language pack slot for the active language instead of decoded.
@@ -84,24 +103,15 @@ default` before deciding.
 
 **Next step.** Before starting any lever here, run `env:bench_font` on the X3 and the X4 at current master and put the numbers in the PR next to the after-change run, together with Home and Settings compose times.
 
-## Glyph advances and scaled kerns rounded inconsistently
+## Glyph advances are rounded twice
 
-**Open.** Two rounding mismatches on the glyph path, both kept on purpose so far.
+**Open** (CrossPoint #4431), and kept on purpose so far. The TTF engine rounds a 16.16 advance to 12.4 to the nearest
+step (`(linear + (1 << 11)) >> 12` in `ttf::advance12_4`, `lib/EpdFont/ttf/TtfFace.cpp`), and the renderer snaps each
+advance-plus-kern step to a pixel on its own. An advance whose fraction lies in [15/32, 1/2) px therefore steps one
+pixel too wide every time: about 3 % of glyph and size pairs. Ours matches the converter on purpose
+(`fp4_from_ft16_16` in `lib/EpdFont/scripts/fontconvert.py`, the same rounding), and the embolden path rounds the
+same way. Upstream changed only its FreeType runtime path (crosspoint-reader #4431, merged).
 
-- **Advances rounded twice (CrossPoint #4431).** The TTF engine rounds a 16.16 advance to 12.4 to the nearest step
-  (`(linear + (1 << 11)) >> 12` in `ttf::advance12_4`, `lib/EpdFont/ttf/TtfFace.cpp`), and the renderer snaps each
-  advance-plus-kern step to a pixel on its own. An advance whose fraction lies in [15/32, 1/2) px therefore steps one
-  pixel too wide every time: about 3 % of glyph and size pairs. Ours matches the converter on purpose
-  (`fp4_from_ft16_16` in `lib/EpdFont/scripts/fontconvert.py`, the same rounding), and the embolden path rounds the
-  same way. Upstream changed only its FreeType runtime path (crosspoint-reader #4431, merged).
-- **A negative scaled kern, drawn and measured differently.** `GfxRenderer::drawTextAtScale` scales a kern with
-  `TextScale::apply()` (halves up), while `GfxRenderer::scaledTextAdvanceX`, which `getTextAdvanceX` uses for every
-  word width in layout and which is meant to mirror the draw step for step, uses `applySymmetric()` (halves away from
-  zero). They differ by one 12.4 step for a negative kern at an exact half. Both reproduce the float code they
-  replaced (#867 kept the conversion pixel-equal). Changing the measuring side changes layout: `TextScale.h` notes
-  that a kern rounded otherwise moves words.
-
-**Next step.** For the advances: fix the engine and the converter together (truncate; the result stays float-free)
-and regenerate the built-in fonts, or leave both alone; either way one `SECTION_FILE_VERSION` bump. crosspoint-reader
-#4431, Georg Kaindl (@gkaindl). For the kern: make the draw side round as the measure does (pixels move, layout does
-not), or the measure side as the draw does (words move, a `SECTION_FILE_VERSION` bump), or leave both.
+**Next step.** Fix the engine and the converter together (truncate; the result stays float-free) and regenerate the
+built-in fonts, or leave both alone; either way one `SECTION_FILE_VERSION` bump. crosspoint-reader #4431, Georg Kaindl
+(@gkaindl).

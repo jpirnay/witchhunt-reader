@@ -3,6 +3,7 @@
  *
  * Bidi classes for the scripts the firmware draws, for the code points bidiclasses.t does not list.
  * NSM reads as L in the left-to-right blocks. ON is not listed: bidi_class() falls back to it.
+ * U+FDD0-FDDB are AL, not Unicode's BN: minibidi.c's private Kurdish forms.
  * Sorted ascending by first (binary search). */
 {0x0370, 0x0373, L},
 {0x0376, 0x037D, L},
@@ -120,7 +121,8 @@
 {0xFC00, 0xFD3D, AL},
 {0xFD50, 0xFD8F, AL},
 {0xFD92, 0xFDC7, AL},
-{0xFDD0, 0xFDEF, BN},
+{0xFDD0, 0xFDDB, AL},
+{0xFDDC, 0xFDEF, BN},
 {0xFDF0, 0xFDFC, AL},
 {0xFE1A, 0xFE1F, L},
 {0xFF00, 0xFF00, L},

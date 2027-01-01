@@ -89,9 +89,10 @@ struct Compared {
 // Every page of `section` against its preview under the same settings; and laid out otherwise, which must give a page
 // that starts at the same text.
 void compare(const std::shared_ptr<Epub>& epub, const int spine, GfxRenderer& renderer, Compared& out,
-             const std::string& name) {
+             const std::string& name, const bool pageFill = false) {
   // A small page: as many page starts in as many places as the corpus gives.
-  const Section::BuildParams p = params(300, 240);
+  Section::BuildParams p = params(300, 240);
+  p.pageFill = pageFill;
   Section::BuildParams other = params(260, 240);
   other.lineCompression = TextScale::percent(130);
   other.extraParagraphSpacing = true;
@@ -381,7 +382,8 @@ std::string document(const std::string& body) { return "<html><body>" + body + "
 
 }  // namespace
 
-TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
+namespace {
+void compareTheCorpus(const bool pageFill) {
   const fs::path work = fs::temp_directory_path() / ("page_preview_corpus_" + std::to_string(getpid()));
   fs::remove_all(work);
   fs::create_directories(work);
@@ -398,8 +400,8 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
     GfxRenderer renderer;
     Compared here;
     for (int spine = 0; spine < epub->getSpineItemsCount(); ++spine) {
-      compare(epub, spine, renderer, here, book.stem().string());
-      if (HasFatalFailure()) return;
+      compare(epub, spine, renderer, here, book.stem().string(), pageFill);
+      if (testing::Test::HasFatalFailure()) return;
     }
     if (getenv("PREVIEW_DIFFS") && here.same != here.pages) {
       std::cerr << "\n@@ " << book.stem().string() << ": " << here.same << " of " << here.pages << "\n"
@@ -416,6 +418,10 @@ TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) {
   EXPECT_LE(all.pages - all.same, 85) << "PREVIEW_DIFFS=1 prints them";
   fs::remove_all(work);
 }
+}  // namespace
+
+TEST(PagePreview, IsThePageItselfThroughoutTheCorpus) { compareTheCorpus(/*pageFill=*/false); }
+TEST(PagePreview, IsThePageItselfWithPageFillThroughoutTheCorpus) { compareTheCorpus(/*pageFill=*/true); }
 
 // The lines of a table's cells: in a grid, whose rows a page has whole, and in rows set as paragraphs, whose lines the
 // pages are cut between. The preview starts at any of them, and has to break the cell where the page does.

@@ -559,6 +559,13 @@ uint8_t TextBlock::maxSizePct() const {
   return m;
 }
 
+uint8_t TextBlock::maxSizePctOf(const WordRange& range) {
+  if (range.count == 0 || range.sizes == nullptr || range.sizes->size() < range.first + range.count) return 100;
+  uint8_t m = 0;
+  for (size_t i = 0; i < range.count; i++) m = std::max(m, (*range.sizes)[range.first + i].pct);
+  return m;
+}
+
 uint16_t TextBlock::annotationCount() const {
   if (annotationBytes_ == 0) return 0;
   uint16_t count = 0;

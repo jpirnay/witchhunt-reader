@@ -14,6 +14,7 @@
 #include "DetectTimezoneActivity.h"
 #include "DiagnosticScreens.h"
 #include "DictionarySelectionActivity.h"
+#include "DisplayCalibrationActivity.h"
 #include "EnumSelectionActivity.h"
 #include "FontDownloadActivity.h"
 #include "FontScalingTestActivity.h"
@@ -68,6 +69,8 @@ std::unique_ptr<Activity> createActivityForAction(SettingAction action, GfxRende
       return std::make_unique<ClearCacheActivity>(renderer, mappedInput);
     case SettingAction::ScreenRepair:
       return std::make_unique<ScreenRepairActivity>(renderer, mappedInput);
+    case SettingAction::CalibrateDisplay:
+      return std::make_unique<DisplayCalibrationActivity>(renderer, mappedInput);
     case SettingAction::CheckForUpdates:
       return std::make_unique<OtaUpdateActivity>(renderer, mappedInput);
     case SettingAction::SdFirmwareUpdate:

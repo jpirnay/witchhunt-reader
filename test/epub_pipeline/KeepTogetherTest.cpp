@@ -27,6 +27,7 @@
 //   9. A vertical section (the viewport is swapped, so the frame is the same 100 px column by
 //      240 px block extent) fills its pages whatever the setting says; a heading still keeps
 //      with its text.
+//  10. The text of a table's cell that is set as paragraphs keeps the same rules.
 //
 // test_keep_together.epub sets shapes 1-5 and its golden pins them in heap mode, the harness
 // default, so those run here in the lent arena only. The rest run in both modes: the book has no
@@ -34,6 +35,7 @@
 // so no golden reaches the widow on the last page of a paragraph longer than a page.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -43,6 +45,7 @@
 #include "Epub.h"
 #include "Epub/Page.h"
 #include "Epub/Section.h"
+#include "Epub/hyphenation/Hyphenator.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
 
@@ -52,8 +55,9 @@ namespace {
 
 struct Layout {
   uint16_t pages = 0;
-  std::map<std::string, uint16_t> pageOf;  // each word's page
-  std::map<uint16_t, int> linesOn;         // text lines per page
+  std::map<std::string, uint16_t> pageOf;      // each word's page
+  std::map<uint16_t, int> linesOn;             // text lines per page
+  std::map<uint16_t, std::string> lastWordOf;  // the last word of each page
 };
 
 class KeepTogetherLayout : public testing::Test {
@@ -63,6 +67,7 @@ class KeepTogetherLayout : public testing::Test {
   int words = 0;
   bool lentArena = false;
   bool widowOrphanControl = true;
+  bool hyphenation = false;
   bool vertical = false;
   std::shared_ptr<Epub> book;  // the last one laid out
 
@@ -73,6 +78,7 @@ class KeepTogetherLayout : public testing::Test {
     params.lineCompression = TextScale();
     params.embeddedStyle = true;
     params.widowOrphanControl = widowOrphanControl;
+    params.hyphenationEnabled = hyphenation;
     if (vertical) {
       params.verticalText = VerticalText::On;
       params.viewportWidth = 240;
@@ -110,6 +116,12 @@ class KeepTogetherLayout : public testing::Test {
     }
     return out + "</p>";
   }
+  // The same text in the cell of a table that is no grid: it holds another table.
+  std::string cell(const int lines, std::string* first = nullptr, std::string* last = nullptr) {
+    std::string text = para(lines, first, last);
+    text = text.substr(3, text.size() - 7);
+    return "<table><tr><td>" + text + "<table><tr><td>" + word() + "</td></tr></table></td></tr></table>";
+  }
   std::string fill(const int lines) {
     std::string out;
     for (int i = 0; i < lines; ++i) out += para(1);
@@ -145,6 +157,7 @@ class KeepTogetherLayout : public testing::Test {
         const TextBlock& block = *static_cast<const PageLine&>(*el).getBlock();
         out.linesOn[p]++;
         for (uint16_t w = 0; w < block.wordCount(); ++w) out.pageOf[block.wordText(w)] = p;
+        if (block.wordCount() > 0) out.lastWordOf[p] = block.wordText(block.wordCount() - 1);
       }
     }
     return out;
@@ -240,6 +253,86 @@ TEST_P(KeepTogetherFixture, ParagraphLaidOutInPartsKeepsItsLastLines) {
   EXPECT_EQ(l.linesOn.at(9), 9);
   EXPECT_EQ(l.linesOn.at(10), 2);
   EXPECT_EQ(l.pageOf.at(last), 10);
+}
+
+// The split falls on the paragraph's last word. Its last line alone is left to place then, and the line before it must
+// not have taken the page's last room.
+TEST_P(KeepTogetherFixture, AParagraphThatEndsWhereItIsSplitLeavesNoWidow) {
+  for (int lines = 97; lines <= 99; ++lines) {
+    for (int above = 0; above < 10; ++above) {
+      std::string last, lastInCell;
+      auto l = layout(fill(above) + para(lines, nullptr, &last));
+      EXPECT_GE(l.linesOn.at(l.pageOf.at(last)), 2) << lines << " lines after " << above;
+      l = layout(fill(above) + cell(lines, nullptr, &lastInCell) + "<p style=\"page-break-before:always\">n</p>");
+      EXPECT_GE(l.linesOn.at(l.pageOf.at(lastInCell)), 2) << lines << " lines of a cell after " << above;
+    }
+  }
+}
+
+// The line that is kept may end in a word the pass cut. The next pass has to get the word whole: a page's last line
+// must not end in half of one, and it asks for that only of the words it cuts itself.
+TEST_P(KeepTogetherFixture, ALineKeptAtASplitEndsNoPageInAHyphen) {
+  hyphenation = true;
+  Hyphenator::setPreferredLanguage("en");
+  // Every word fits a line whole, and most of them can be cut.
+  std::string text;
+  for (int i = 0; i < 60; ++i) text += "to a market or a number in a winter as a dinner is at silver ";
+  for (int above = 0; above < 10; ++above) {
+    const auto l = layout(fill(above) + "<p>" + text + "</p>");
+    EXPECT_GT(l.pages, 3);
+    EXPECT_TRUE(
+        std::any_of(l.pageOf.begin(), l.pageOf.end(), [](const auto& word) { return word.first.back() == '-'; }));
+    for (const auto& [page, word] : l.lastWordOf) {
+      EXPECT_NE(word.back(), '-') << "page " << page << " after " << above << " ends in \"" << word << "\"";
+    }
+  }
+  Hyphenator::setPreferredLanguage("");
+}
+
+// The cell's text has its own count of lines. The rule asked the block before it, which was at its last line.
+TEST_P(KeepTogetherFixture, TableTextLeavesNoOrphan) {
+  std::string first;
+  const auto l = layout(fill(9) + cell(4, &first));
+  EXPECT_EQ(l.pageOf.at(first), 1);
+  EXPECT_EQ(l.linesOn.at(0), 9);
+}
+
+TEST_P(KeepTogetherFixture, TableTextLeavesNoWidow) {
+  std::string first, last;
+  const auto l = layout(fill(7) + cell(4, &first, &last));
+  EXPECT_EQ(l.pageOf.at(first), 0);
+  EXPECT_EQ(l.linesOn.at(0), 9);
+  EXPECT_EQ(l.pageOf.at(last), 1);
+}
+
+// A cell has all its paragraphs in one text. Each keeps the rule for itself, and a line after a <br> is as free as it
+// is on the page.
+TEST_P(KeepTogetherFixture, EachParagraphOfACellCountsItsOwnLines) {
+  const auto cellOf = [this](const std::string& content) {
+    return "<table><tr><td>" + content + "<table><tr><td>" + word() + "</td></tr></table></td></tr></table>";
+  };
+  // A cell's paragraph has a first-line indent: this word has room beside it, and still no other word has beside both.
+  const std::string first = "aaaaf";
+  auto l = layout(fill(6) + cellOf(para(3) + "<p>" + first + " " + word() + " " + word() + " " + word() + "</p>"));
+  EXPECT_EQ(l.linesOn.at(0), 9);
+  EXPECT_EQ(l.pageOf.at(first), 1);
+
+  const std::string above = word(), below = word();
+  l = layout(fill(9) + cellOf("<p>" + above + "<br/>" + below + "</p>"));
+  EXPECT_EQ(l.linesOn.at(0), 10);
+  EXPECT_EQ(l.pageOf.at(above), 0);
+  EXPECT_EQ(l.pageOf.at(below), 1);
+  l = layout(fill(9) + "<p>" + above + "<br/>" + below + "</p>");
+  EXPECT_EQ(l.pageOf.at(above), 0) << "the page's own text does the same";
+  EXPECT_EQ(l.pageOf.at(below), 1);
+}
+
+TEST_P(KeepTogetherFixture, TableTextFillsThePageWithTheControlOff) {
+  widowOrphanControl = false;
+  std::string first, last;
+  const auto l = layout(fill(7) + cell(4, &first, &last));
+  EXPECT_EQ(l.linesOn.at(0), 10);
+  EXPECT_EQ(l.pageOf.at(last), 1);
 }
 
 TEST_P(KeepTogetherFixture, ControlOffFillsThePage) {

@@ -46,6 +46,21 @@
 
   FT_EXPORT_VAR( const FT_Raster_Funcs )  ttf_grays_raster;  /* PATCH(witchhunt): renamed */
 
+  /* PATCH(witchhunt): the outline, in the caller's own form.  raster_set_mode with TTF_GRAYS_WALK and   */
+  /* one of these, after raster_reset: raster_render then calls `decompose` once for each band, as full  */
+  /* FreeType does FT_Outline_Decompose, with its functions and user pointer.  They may leave by longjmp. */
+  /* A result other than 0 ends the render with it; -4 (an overflow) is the raster's own.                */
+  typedef struct  TTF_Grays_Walk_
+  {
+    int   (*decompose)( void*                    source,
+                        const FT_Outline_Funcs*  funcs,
+                        void*                    user );
+    void*  source;
+
+  } TTF_Grays_Walk;
+
+#define TTF_GRAYS_WALK  0x77616C6BUL  /* 'walk' */
+
 
 #ifdef __cplusplus
   }

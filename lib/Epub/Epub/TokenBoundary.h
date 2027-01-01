@@ -42,7 +42,7 @@ inline bool isBreakableDash(const uint32_t cp) {
   }
 }
 
-// Closing punctuation that should not have extra space inserted before it during justification.
+// Closing punctuation: where no space stands before it, justification inserts none (ParsedText::stretchesGapBefore).
 // Includes common closing brackets/quotes and sentence-ending marks. En/em dashes
 // are also treated as inline separators here to avoid justification stretch
 // immediately before them.
@@ -70,11 +70,35 @@ inline bool isClosingPunctuation(const uint32_t cp) {
   }
 }
 
+// A quotation mark of any shape. Which of them opens and which closes is the language's: „…“, “…”, »…«, «…», ”…”.
+inline bool isQuoteMark(const uint32_t cp) {
+  switch (cp) {
+    case '"':
+    case '\'':
+    case 0x00AB:  // «
+    case 0x00BB:  // »
+    case 0x2018:  // ‘
+    case 0x2019:  // ’
+    case 0x201A:  // ‚
+    case 0x201B:  // ‛
+    case 0x201C:  // “
+    case 0x201D:  // ”
+    case 0x201E:  // „
+    case 0x201F:  // ‟
+    case 0x2039:  // ‹
+    case 0x203A:  // ›
+      return true;
+    default:
+      return false;
+  }
+}
+
 // May a line end between a dash and what follows it? Not inside a run of dashes, not before punctuation that closes
-// the word, and not where a hyphen introduces a number (a phone number, a sign).
+// the word, and not where a hyphen introduces a number (a phone number, a sign). A quotation mark is taken for one that
+// closes: whether it opens the next word shows in what follows it, which ParsedText reads.
 inline bool mayBreakAfterDash(const uint32_t dash, const uint32_t next) {
   if (!isBreakableDash(dash) || isBreakableDash(next)) return false;
-  if (isClosingPunctuation(next)) return false;
+  if (isClosingPunctuation(next) || isQuoteMark(next)) return false;
   const bool digitFollows = next >= '0' && next <= '9';
   return !(digitFollows && (dash == '-' || dash == 0x2010));
 }

@@ -57,6 +57,21 @@ TEST(ReaderImageMode, OnlyBlackAndWhiteHasAOneBitCacheOfItsOwn) {
   }
 }
 
+// A Display picture that keeps its grays in Dark Mode is a Display picture to every other decision too: the gray cache
+// it needs is decoded, its page is no text page to the one-pass paths and the pre-render, and the log calls it gray.
+// Without the grays it is a Black & White one. Its 1-bit base is the same file either way.
+TEST(ReaderImageMode, InvertedOutputKeepsDisplaysGraysWhereThePanelHasThem) {
+  const uint8_t gray = ReaderImageMode::forOutput(kDisplay, /*outputInverted=*/true, /*graysInverted=*/true);
+  EXPECT_TRUE(ReaderImageMode::imagesTakeGrayPass(/*pageHasImages=*/true, gray));
+  EXPECT_STREQ(ReaderImageMode::logLabel(true, gray), "gray");
+  const uint8_t bw = ReaderImageMode::forOutput(kDisplay, /*outputInverted=*/true, /*graysInverted=*/false);
+  EXPECT_FALSE(ReaderImageMode::imagesTakeGrayPass(/*pageHasImages=*/true, bw));
+  EXPECT_STREQ(ReaderImageMode::logLabel(true, bw), "bw");
+  EXPECT_EQ(ReaderImageMode::forLayout(gray), ReaderImageMode::forLayout(bw));
+  // The reader's own Black & White stays, whatever the panel can.
+  EXPECT_FALSE(ReaderImageMode::imagesInGray(ReaderImageMode::forOutput(kBlackWhite, true, true)));
+}
+
 // Without images there is nothing to decide: a text page is a text page whatever the setting says.
 TEST(ReaderImageMode, ATextPageTakesNoImageGrayPass) {
   for (uint8_t mode = 0; mode < S::IMAGE_RENDERING_COUNT; ++mode) {

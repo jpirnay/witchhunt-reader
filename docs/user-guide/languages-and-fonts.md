@@ -113,7 +113,7 @@ Good to know:
 
 The menu fonts hold Latin, Cyrillic, Greek, Hebrew and Arabic letters. Arabic, Persian and Urdu titles, authors and chapter names are joined and run right to left in every menu font, with no download: vowel marks are centred over their letter, and lam-alef is the only ligature. For book titles, authors and chapter names in other scripts, on the screens outside a book, the Font Manager offers interface packs. They install like a font, are not offered as reading fonts, and are left out of **Download All**.
 
-- **ChineseUI, ChineseTradUI, JapaneseUI, KoreanUI** (1.5–3.3 MB each): CJK titles are drawn whole instead of with boxes for the characters the menu fonts lack. A title with Japanese kana takes the Japanese pack first and one with Hangul the Korean one; any other takes the interface language's region first, then Simplified Chinese, Traditional Chinese, Japanese and Korean, so one title keeps one region's character forms. Inside a book, the book's own font draws them.
+- **ChineseUI, ChineseTradUI, JapaneseUI, KoreanUI** (1.6–3.3 MB each): CJK titles are drawn whole instead of with boxes for the characters the menu fonts lack. A title with Japanese kana takes the Japanese pack first and one with Hangul the Korean one; any other takes the interface language's region first, then Simplified Chinese, Traditional Chinese, Japanese and Korean, so one title keeps one region's character forms. Inside a book, the book's own font draws them.
 - Indic and Myanmar titles have no interface pack yet: see **[Current Limitations](troubleshooting-and-limitations.md#current-limitations--roadmap)**.
 
 ---

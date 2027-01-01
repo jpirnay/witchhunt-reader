@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "AnchorRecords.h"
@@ -46,8 +47,24 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 170;  // v170: a chapter does not end at an error in its markup, nor do a
+constexpr uint8_t SECTION_FILE_VERSION = 172;  // v172: a chapter does not end at an error in its markup, nor do a
                                                // table's columns and the text a page's place is counted in;
+                                               // v171: a line of scaled words is broken for the gaps it is drawn with;
+                                               // every word space of a justified line stretches; no line ends between a
+                                               // dash and the quotation mark that closes its word; table
+                                               // text set as paragraphs is hyphenated and keeps its lines together;
+                                               // beside a float a word is cut for its own row, and no line
+                                               // is set where it does not fit;
+                                               // a build in an arena gives a line of small words the room it takes;
+                                               // a paragraph that ends where it is split leaves no widow;
+                                               // a word with soft hyphens divides at one of them;
+                                               // a break at an apostrophe shows a hyphen in Ukrainian and
+                                               // Belarusian, and French has none;
+                                               // Catalan words with a geminate l (l·l) are hyphenated;
+                                               // a CJK line with Hebrew or Arabic in it, longer than its measure,
+                                               // keeps its word spaces;
+                                               // v170: the header holds everything the layout was made for (LayoutKey),
+                                               // and the file is named by it;
                                                // v169: a vertical page's last column needs no gap after it, and what
                                                // the columns leave is half on each side (Page::verticalBlockExtent);
                                                // v168: a first line's indent gives way before its first word is cut;
@@ -336,22 +353,104 @@ constexpr uint8_t SECTION_FILE_VERSION = 170;  // v170: a chapter does not end a
                                                // (v58: block sizes snap to the FontSizeLadder, uniform spans fold;
                                                //  v57: sup/sub scaling moved into the per-word size channel)
 
+// FNV-1a, 32 bits. `hash`: of what goes before, to hash in parts.
+uint32_t fnv1a(const void* data, const size_t length, uint32_t hash = 0x811C9DC5) {
+  const auto* bytes = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < length; ++i) {
+    hash ^= bytes[i];
+    hash *= 0x01000193;
+  }
+  return hash;
+}
+
+// Bump when preview expansion semantics change: only the chapters laid out with previews are then laid out again.
+// 3: a "note" of Unicode spaces alone is no longer expanded into " ( )" (#388).
+constexpr uint8_t INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION = 3;
+
+// Everything a chapter's layout depends on besides the book: BuildParams as it stands in the file's header. Written,
+// compared and hashed (the file's name, and what its page numbers are counted in) as a whole, so a layout setting is
+// one field here and its line in of(). A value that changes nothing under the others is stored as if it were not set:
+// the same pages have the same key.
+//
+// A new field needs a new SECTION_FILE_VERSION, whatever its default. The files of the version before have other names
+// then, and go when the chapter is laid out the next time (evictOldVariants).
+struct LayoutKey {
+  int32_t fontId;
+  uint32_t lineCompression;      // TextScale, 2^-20ths of 1
+  uint32_t bookLineHeightFloor;  // the same; 0: the book's line height is not used
+  uint32_t hyphenationKey;       // Hyphenator::layoutKey
+  uint32_t fontFamilies;         // the book's other families, hashed; 0: none in use
+  uint32_t backupFonts;          // the backup fonts' IDs, hashed; 0: none
+  uint16_t viewportWidth;
+  uint16_t viewportHeight;
+  uint16_t lineHeightEmPx;  // 0 without bookLineHeightFloor
+  uint8_t paragraphAlignment;
+  uint8_t paragraphIndent;
+  uint8_t bodySizePct;  // 100 where the book's sizes are not taken relative to it
+  uint8_t imageRendering;
+  uint8_t verticalText;
+  uint8_t footnotePreviews;  // INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION; 0: off
+  uint8_t extraParagraphSpacing;
+  uint8_t hyphenation;
+  uint8_t widowOrphanControl;
+  uint8_t fontSizeNormalization;
+  uint8_t embeddedStyle;
+  uint8_t bionicReading;
+  uint8_t codeStyle;
+  uint8_t pageFill;
+
+  static LayoutKey of(const Section::BuildParams& p) {
+    LayoutKey key{};
+    key.fontId = p.fontId;
+    key.lineCompression = p.lineCompression.raw();
+    key.bookLineHeightFloor = p.bookLineHeightFloor.raw();
+    key.lineHeightEmPx = key.bookLineHeightFloor != 0 ? p.lineHeightEmPx : uint16_t{0};
+    key.hyphenationKey = p.hyphenationLayoutKey;
+    key.viewportWidth = p.viewportWidth;
+    key.viewportHeight = p.viewportHeight;
+    key.paragraphAlignment = p.paragraphAlignment;
+    key.paragraphIndent = p.paragraphIndent;
+    key.bodySizePct = p.fontSizeNormalization && p.embeddedStyle ? p.bodySizePct : uint8_t{100};
+    key.imageRendering = p.imageRendering;
+    key.verticalText = static_cast<uint8_t>(p.verticalText);
+    key.footnotePreviews = p.inlineFootnotePreviews ? INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION : uint8_t{0};
+    key.extraParagraphSpacing = p.extraParagraphSpacing;
+    key.hyphenation = p.hyphenationEnabled;
+    key.widowOrphanControl = p.widowOrphanControl;
+    key.fontSizeNormalization = p.fontSizeNormalization;
+    key.embeddedStyle = p.embeddedStyle;
+    key.bionicReading = p.bionicReadingEnabled;
+    key.codeStyle = p.codeStyle;
+    key.pageFill = p.pageFill;
+    // Only what the book's CSS can reach.
+    if (p.embeddedStyle && p.fontFamilies && p.fontFamilies->count != 0) {
+      uint32_t hash = fnv1a(&p.fontFamilies->body, sizeof(p.fontFamilies->body));
+      for (int i = 0; i < p.fontFamilies->count; ++i) {
+        const BlockFontFamilies::Family& family = p.fontFamilies->families[i];
+        hash = fnv1a(&family.key, sizeof(family.key), hash);
+        hash = fnv1a(&family.bodyFontId, sizeof(family.bodyFontId), hash);
+        hash = fnv1a(&family.ladder.nativeBase, sizeof(family.ladder.nativeBase), hash);
+      }
+      key.fontFamilies = hash;
+    }
+    if (p.backupFonts && p.backupFonts->count != 0) {
+      uint32_t hash = fnv1a(&p.backupFonts->count, sizeof(p.backupFonts->count));
+      for (uint8_t n = 0; n < p.backupFonts->count; ++n) {
+        hash = fnv1a(&p.backupFonts->fonts[n].fontId, sizeof(p.backupFonts->fonts[n].fontId), hash);
+      }
+      key.backupFonts = hash;
+    }
+    return key;
+  }
+  bool operator==(const LayoutKey& other) const = default;
+};
+static_assert(std::has_unique_object_representations_v<LayoutKey>, "written and hashed as bytes: no padding");
+
 namespace header {
 constexpr uint32_t kVersion = 0;
-constexpr uint32_t kFontId = kVersion + sizeof(uint8_t);
-constexpr uint32_t kLineCompression = kFontId + sizeof(int);
-constexpr uint32_t kExtraParagraphSpacing = kLineCompression + sizeof(uint32_t);
-constexpr uint32_t kParagraphAlignment = kExtraParagraphSpacing + sizeof(bool);
-constexpr uint32_t kViewportWidth = kParagraphAlignment + sizeof(uint8_t);
-constexpr uint32_t kViewportHeight = kViewportWidth + sizeof(uint16_t);
-constexpr uint32_t kHyphenationEnabled = kViewportHeight + sizeof(uint16_t);
-constexpr uint32_t kEmbeddedStyle = kHyphenationEnabled + sizeof(bool);
-constexpr uint32_t kBionicReadingEnabled = kEmbeddedStyle + sizeof(bool);
-constexpr uint32_t kImageRendering = kBionicReadingEnabled + sizeof(bool);
-constexpr uint32_t kVerticalText = kImageRendering + sizeof(uint8_t);
-constexpr uint32_t kCodeStyle = kVerticalText + sizeof(uint8_t);
-constexpr uint32_t kParseComplete = kCodeStyle + sizeof(bool);
-constexpr uint32_t kPageCount = kParseComplete + sizeof(bool);
+constexpr uint32_t kLayout = kVersion + sizeof(uint8_t);
+constexpr uint32_t kStatus = kLayout + sizeof(LayoutKey);
+constexpr uint32_t kPageCount = kStatus + sizeof(uint8_t);
 constexpr uint32_t kPageLut = kPageCount + sizeof(uint16_t);
 constexpr uint32_t kAnchorMap = kPageLut + sizeof(uint32_t);
 constexpr uint32_t kPageBreakMap = kAnchorMap + sizeof(uint32_t);
@@ -359,7 +458,7 @@ constexpr uint32_t kParagraphLut = kPageBreakMap + sizeof(uint32_t);
 constexpr uint32_t kSize = kParagraphLut + sizeof(uint32_t);
 }  // namespace header
 
-// The byte at header::kParseComplete. It was a bool, so files written before the flags existed
+// The byte at header::kStatus. It was a bool, so files written before the flags existed
 // read as "complete / not degraded" or "truncated" exactly as before -- no version bump.
 //   kStatusImageHeaderDegraded: an image was laid out as alt text because the heap could not
 //   size it right then, or dropped because the heap could not hold its page element (see
@@ -500,7 +599,7 @@ std::optional<KeptLayout> keptLayoutAt(const std::string& path) {
   if (!get(header::kVersion, version)) return unread;
   if (version != SECTION_FILE_VERSION) return std::nullopt;
   KeptLayout kept;
-  if (!get(header::kParseComplete, kept.status) || !get(header::kPageCount, kept.pages)) return unread;
+  if (!get(header::kStatus, kept.status) || !get(header::kPageCount, kept.pages)) return unread;
   if (kept.pages == 0) return std::nullopt;
   uint32_t table = 0;
   if (!get(header::kPageLut, table)) return unread;
@@ -525,9 +624,6 @@ std::optional<KeptLayout> keptLayoutAt(const std::string& path) {
 #include <algorithm>
 
 namespace {
-constexpr uint32_t FNV_PRIME = 0x01000193;         // 16777619
-constexpr uint32_t FNV_OFFSET_BASIS = 0x811C9DC5;  // 2166136261
-
 // Free-heap pre-filter for a HEAP-BACKED build with embedded CSS (an arena-backed build takes
 // its ruleset from the lent region and is exempt -- see heapAllowsEmbeddedStyle). It is not the
 // safety mechanism: that is the contig check below (a failed std::vector reserve aborts under
@@ -668,40 +764,6 @@ static size_t zipArenaBytesFor(const size_t inflatedSize) {
   return PARSE_CHUNK_BYTES + InflateReader::ringSizeFor(inflatedSize) + 2 * alignof(std::max_align_t);
 }
 
-// Bump when preview expansion semantics change. This is hashed only for preview-enabled
-// variants, leaving the much more common preview-off section caches untouched.
-// 3: a "note" of Unicode spaces alone is no longer expanded into " ( )" (#388).
-constexpr uint8_t INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION = 3;
-
-uint32_t fnv1a(const uint8_t* data, size_t length) {
-  uint32_t hash = FNV_OFFSET_BASIS;
-  for (size_t i = 0; i < length; ++i) {
-    hash ^= data[i];
-    hash *= FNV_PRIME;
-  }
-  return hash;
-}
-
-// The line compression as the variant key hashes it: the bytes the key hashed while it was a float (its IEEE-754
-// single), for the line-spacing steps, which are whole percents. A book's section files keep their names so, and the
-// format bump rebuilds each in place instead of beside a new one the card would keep until variant eviction. A CJK
-// pitch (a ratio of the font's metrics) has no float to recall: it hashes its TextScale.
-struct LegacyCompressionKey {
-  uint8_t percent;
-  uint32_t floatBits;
-};
-constexpr LegacyCompressionKey kLegacyCompressionKeys[] = {
-    {85, 0x3F59999A},  {90, 0x3F666666},  {95, 0x3F733333},  {100, 0x3F800000}, {110, 0x3F8CCCCD},
-    {120, 0x3F99999A}, {130, 0x3FA66666}, {135, 0x3FACCCCD}, {145, 0x3FB9999A}, {150, 0x3FC00000},
-    {160, 0x3FCCCCCD}, {165, 0x3FD33333}, {175, 0x3FE00000}};
-
-uint32_t compressionKey(const TextScale compression) {
-  for (const LegacyCompressionKey& key : kLegacyCompressionKeys) {
-    if (compression == TextScale::percent(key.percent)) return key.floatBits;
-  }
-  return compression.raw();
-}
-
 // A cache variant's property hash under this section format: what a page number is counted in. Never 0, which says
 // "not known".
 uint32_t layoutFingerprintOf(const uint32_t propertyHash) {
@@ -774,84 +836,8 @@ void Section::becomeCarried(const BuildParams& p) {
 }
 
 uint32_t Section::calculatePropertyHash(const BuildParams& p) {
-  uint8_t buffer[112];
-  static_assert(sizeof(buffer) >= 23 + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint16_t) +
-                                      BlockFontFamilies::kMaxFamilies * 3 * sizeof(int32_t) + sizeof(uint8_t) +
-                                      sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint8_t) +
-                                      BackupFontSet::kMaxFonts * sizeof(int32_t) + sizeof(bool),
-                "the settings (23 B), Book's style line spacing, every family, the vertical request, the "
-                "hyphenation patterns, the body size, the paragraph indent, the backup fonts and the code style fit");
-  size_t offset = 0;
-
-  auto append = [&](const void* ptr, size_t size) {
-    memcpy(buffer + offset, ptr, size);
-    offset += size;
-  };
-
-  append(&p.fontId, sizeof(p.fontId));
-  const uint32_t lineCompression = compressionKey(p.lineCompression);
-  append(&lineCompression, sizeof(lineCompression));
-  append(&p.extraParagraphSpacing, sizeof(p.extraParagraphSpacing));
-  append(&p.paragraphAlignment, sizeof(p.paragraphAlignment));
-  append(&p.viewportWidth, sizeof(p.viewportWidth));
-  append(&p.viewportHeight, sizeof(p.viewportHeight));
-  append(&p.hyphenationEnabled, sizeof(p.hyphenationEnabled));
-  // Only when off: the default, on, keeps the key every chapter laid out since widow control has.
-  if (!p.widowOrphanControl) {
-    append(&p.widowOrphanControl, sizeof(p.widowOrphanControl));
-  }
-  append(&p.fontSizeNormalization, sizeof(p.fontSizeNormalization));
-  append(&p.embeddedStyle, sizeof(p.embeddedStyle));
-  append(&p.bionicReadingEnabled, sizeof(p.bionicReadingEnabled));
-  append(&p.inlineFootnotePreviews, sizeof(p.inlineFootnotePreviews));
-  if (p.inlineFootnotePreviews) {
-    append(&INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION, sizeof(INLINE_FOOTNOTE_PREVIEW_LAYOUT_VERSION));
-  }
-  append(&p.imageRendering, sizeof(p.imageRendering));
-  if (p.bookLineHeightFloor.raw() > 0) {
-    const uint32_t floor = compressionKey(p.bookLineHeightFloor);
-    append(&floor, sizeof(floor));
-    append(&p.lineHeightEmPx, sizeof(p.lineHeightEmPx));
-  }
-  // Only what the book's CSS can reach, and only when there is any: a variant without families keeps its old key.
-  if (p.embeddedStyle && p.fontFamilies && p.fontFamilies->count != 0) {
-    append(&p.fontFamilies->body, sizeof(p.fontFamilies->body));
-    for (int i = 0; i < p.fontFamilies->count; ++i) {
-      const BlockFontFamilies::Family& family = p.fontFamilies->families[i];
-      append(&family.key, sizeof(family.key));
-      append(&family.bodyFontId, sizeof(family.bodyFontId));
-      append(&family.ladder.nativeBase, sizeof(family.ladder.nativeBase));
-    }
-  }
-  // Only when the reader may set the book vertically: Off, every Latin book's request, keeps the key it had.
-  if (p.verticalText != VerticalText::Off) {
-    const auto request = static_cast<uint8_t>(p.verticalText);
-    append(&request, sizeof(request));
-  }
-  // Only when the patterns are not the image's own of before packs: those layouts keep their key.
-  if (p.hyphenationLayoutKey != 0) {
-    append(&p.hyphenationLayoutKey, sizeof(p.hyphenationLayoutKey));
-  }
-  // Only when the book's sizes are taken relative to it: a book whose running text is at the reader's size keeps its
-  // key, and so does every book with normalization or its style off.
-  if (p.fontSizeNormalization && p.embeddedStyle && p.bodySizePct != 100) {
-    append(&p.bodySizePct, sizeof(p.bodySizePct));
-  }
-  // Only when the reader chose one: Book's Style, the default, keeps the key every chapter had before the setting.
-  if (p.paragraphIndent != static_cast<uint8_t>(ParagraphIndent::FromBook)) {
-    append(&p.paragraphIndent, sizeof(p.paragraphIndent));
-  }
-  // Only those there are: a book in a built-in font without a chosen backup keeps its key, and one in a font from the
-  // card with the built-in backup alone the key it has had since there was one.
-  for (uint8_t n = 0; p.backupFonts && n < p.backupFonts->count; ++n) {
-    append(&p.backupFonts->fonts[n].fontId, sizeof(p.backupFonts->fonts[n].fontId));
-  }
-  // Only when on: a layout without it keeps its key.
-  if (p.codeStyle) {
-    append(&p.codeStyle, sizeof(p.codeStyle));
-  }
-
-  return fnv1a(buffer, offset);
+  const LayoutKey key = LayoutKey::of(p);
+  return fnv1a(&key, sizeof(key));
 }
 
 namespace {
@@ -978,7 +964,6 @@ void Section::evictOldVariants(const BuildParams& p) {
   const uint32_t asked = calculatePropertyHash(p);
   const uint32_t plain = calculatePropertyHash(noCss);
   const std::array<uint32_t, 4> own = {asked, plain, carryingHash(asked), carryingHash(plain)};
-  bool ownThere = false;
 
   const std::string bucketDir = Epub::spineCacheDir(epub->getCachePath(), spineIndex);
   std::vector<SectionVariant> variants;
@@ -1002,16 +987,33 @@ void Section::evictOldVariants(const BuildParams& p) {
         uint16_t md = 0, mt = 0;
         f.getModifyDateTime(&md, &mt);
         variants.push_back({name, md, mt});
-        const auto hash = static_cast<uint32_t>(strtoul(name + prefixLen, nullptr, 16));
-        ownThere = ownThere || std::find(own.begin(), own.end(), hash) != own.end();
       } else if (endsWith(name, len, kRebuildSuffix) || endsWith(name, len, FileReplace::kAsideSuffix)) {
         leftovers.emplace_back(name);
       }
     }
     f.close();
   }
-  nothingThere_ = !ownThere && !dir.listingCut();
+  const bool listedWhole = !dir.listingCut();
   dir.close();
+  // A file of another section version is no layout any more, and since its name follows from its header it is one that
+  // may never be asked for again: a firmware update would leave one for every chapter. Opened by its path: an entry of
+  // a folder's walk is not deciphered, and a protected book's cache is.
+  std::erase_if(variants, [&bucketDir](const SectionVariant& variant) {
+    const std::string path = bucketDir + "/" + variant.filename;
+    FsFile in;
+    uint8_t version = SECTION_FILE_VERSION;
+    if (!Storage.openFileForRead("SCT", path, in) || in.read(&version, sizeof(version)) != sizeof(version))
+      return false;
+    in.close();
+    if (version == SECTION_FILE_VERSION || !Storage.remove(path.c_str())) return false;
+    LOG_DBG("SCT", "Removed a section file of version %u: %s", version, path.c_str());
+    return true;
+  });
+  const bool ownThere = std::any_of(variants.begin(), variants.end(), [&own, prefixLen](const SectionVariant& variant) {
+    const auto hash = static_cast<uint32_t>(strtoul(variant.filename.c_str() + prefixLen, nullptr, 16));
+    return std::find(own.begin(), own.end(), hash) != own.end();
+  });
+  nothingThere_ = !ownThere && listedWhole;
   if (!leftovers.empty()) nothingThere_ = false;  // one of them may take the name asked for
   static_assert(sizeof(FileReplace::kAsideSuffix) == sizeof(kRebuildSuffix));
   const auto baseOf = [&bucketDir](const std::string& name) {
@@ -1160,44 +1162,16 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page, serialization::Buff
   return position;
 }
 
-void Section::writeSectionFileHeader(const int fontId, const TextScale lineCompression,
-                                     const bool extraParagraphSpacing, const uint8_t paragraphAlignment,
-                                     const uint16_t viewportWidth, const uint16_t viewportHeight,
-                                     const bool hyphenationEnabled, const bool embeddedStyle,
-                                     const bool bionicReadingEnabled, const uint8_t imageRendering,
-                                     const VerticalText verticalText, const bool codeStyle) {
+void Section::writeSectionFileHeader(const BuildParams& p) {
   if (!file) {
     LOG_DBG("SCT", "File not open for writing header");
     return;
   }
-  const auto verticalTextByte = static_cast<uint8_t>(verticalText);
-  static_assert(header::kSize == sizeof(SECTION_FILE_VERSION) + sizeof(fontId) + sizeof(lineCompression) +
-                                     sizeof(extraParagraphSpacing) + sizeof(paragraphAlignment) +
-                                     sizeof(viewportWidth) + sizeof(viewportHeight) + sizeof(hyphenationEnabled) +
-                                     sizeof(embeddedStyle) + sizeof(bionicReadingEnabled) + sizeof(imageRendering) +
-                                     sizeof(verticalTextByte) + sizeof(codeStyle) + sizeof(bool) + sizeof(pageCount) +
-                                     sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
-                "Header size mismatch");
   serialization::writePod(file, SECTION_FILE_VERSION);
-  serialization::writePod(file, fontId);
-  serialization::writePod(file, lineCompression.raw());
-  serialization::writePod(file, extraParagraphSpacing);
-  serialization::writePod(file, paragraphAlignment);
-  serialization::writePod(file, viewportWidth);
-  serialization::writePod(file, viewportHeight);
-  serialization::writePod(file, hyphenationEnabled);
-  serialization::writePod(file, embeddedStyle);
-  serialization::writePod(file, bionicReadingEnabled);
-  serialization::writePod(file, imageRendering);
-  serialization::writePod(file, verticalTextByte);
-  serialization::writePod(file, codeStyle);
-  serialization::writePod(file, false);      // Placeholder for the status byte (patched later)
-  serialization::writePod(file, pageCount);  // Placeholder for page count (will be initially 0, patched later)
-  serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for LUT offset (patched later)
-  serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for anchor map offset (patched later)
-  serialization::writePod(file,
-                          static_cast<uint32_t>(0));  // Placeholder for page break label map offset (patched later)
-  serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for paragraph LUT offset (patched later)
+  serialization::writePod(file, LayoutKey::of(p));
+  // The rest is patched when the build ends: the status byte, the page count and the four tables' offsets.
+  constexpr uint8_t kLater[header::kSize - header::kStatus] = {};
+  serialization::writePod(file, kLater);
 }
 
 bool Section::loadSectionFile(const BuildParams& p) {
@@ -1236,6 +1210,7 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
   const auto fileKey = [carries](const uint32_t hash) { return carries ? carryingHash(hash) : hash; };
   filePath = getSectionFilePath(fileKey(propertyHash));
   // The variant actually opened: the requested one, or the no-CSS one it falls back to.
+  BuildParams opened = p;
   uint32_t openedHash = fileKey(propertyHash);
   layoutFingerprint_ = 0;
   // A file that is not this layout's is removed; clearCache() leaves a fresh section's request, so this one's is put
@@ -1259,18 +1234,15 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
     given = given && file.read(&value, sizeof(value)) >= 0;
   };
 
-  bool usingEmbeddedStyleFallback = false;
   if (plainOnly || !Storage.openFileForRead("SCT", filePath, file)) {
     // Fallback: allow loading a no-CSS cache variant when embedded CSS is enabled.
     if (p.embeddedStyle) {
-      BuildParams noCss = p;
-      noCss.embeddedStyle = false;
-      const uint32_t fallbackHash = fileKey(calculatePropertyHash(noCss));
+      opened.embeddedStyle = false;
+      const uint32_t fallbackHash = fileKey(calculatePropertyHash(opened));
       const std::string fallbackPath = getSectionFilePath(fallbackHash);
       if (Storage.openFileForRead("SCT", fallbackPath, file)) {
         filePath = fallbackPath;
         openedHash = fallbackHash;
-        usingEmbeddedStyleFallback = true;
         embeddedStyleFallback = true;
         LOG_INF("SCT", "Using no-CSS section cache fallback: %s", filePath.c_str());
       } else {
@@ -1292,41 +1264,13 @@ bool Section::loadLayout(const BuildParams& p, const bool plainOnly, bool& refus
       return refuse();
     }
 
-    int fileFontId;
-    uint16_t fileViewportWidth, fileViewportHeight;
-    uint32_t fileLineCompression;
-    bool fileExtraParagraphSpacing;
-    uint8_t fileParagraphAlignment;
-    bool fileHyphenationEnabled;
-    bool fileEmbeddedStyle;
-    bool fileBionicReadingEnabled;
-    uint8_t fileImageRendering;
-    uint8_t fileVerticalText;
-    bool fileCodeStyle;
+    LayoutKey made;
     uint8_t fileStatus;
-    get(fileFontId);
-    get(fileLineCompression);
-    get(fileExtraParagraphSpacing);
-    get(fileParagraphAlignment);
-    get(fileViewportWidth);
-    get(fileViewportHeight);
-    get(fileHyphenationEnabled);
-    get(fileEmbeddedStyle);
-    get(fileBionicReadingEnabled);
-    get(fileImageRendering);
-    get(fileVerticalText);
-    get(fileCodeStyle);
+    get(made);
     get(fileStatus);
     if (!given) return leave();
 
-    const bool embeddedStyleMatches =
-        (p.embeddedStyle == fileEmbeddedStyle) || (usingEmbeddedStyleFallback && !fileEmbeddedStyle);
-    if (p.fontId != fileFontId || p.lineCompression.raw() != fileLineCompression ||
-        p.extraParagraphSpacing != fileExtraParagraphSpacing || p.paragraphAlignment != fileParagraphAlignment ||
-        p.viewportWidth != fileViewportWidth || p.viewportHeight != fileViewportHeight ||
-        p.hyphenationEnabled != fileHyphenationEnabled || !embeddedStyleMatches ||
-        p.bionicReadingEnabled != fileBionicReadingEnabled || p.imageRendering != fileImageRendering ||
-        static_cast<uint8_t>(p.verticalText) != fileVerticalText || p.codeStyle != fileCodeStyle) {
+    if (made != LayoutKey::of(opened)) {
       LOG_ERR("SCT", "Deserialization failed: Parameters do not match");
       return refuse();
     }
@@ -1485,9 +1429,9 @@ bool Section::markFile(const uint8_t set, const uint8_t clear) {
   FsFile marked;
   if (!Storage.openFileForUpdate("SCT", filePath, marked)) return false;
   uint8_t status = 0;
-  bool ok = marked.seek(header::kParseComplete) && marked.read(&status, sizeof(status)) == sizeof(status);
+  bool ok = marked.seek(header::kStatus) && marked.read(&status, sizeof(status)) == sizeof(status);
   status = static_cast<uint8_t>((status & ~clear) | set);
-  ok = ok && marked.seek(header::kParseComplete) && marked.write(&status, sizeof(status)) == sizeof(status);
+  ok = ok && marked.seek(header::kStatus) && marked.write(&status, sizeof(status)) == sizeof(status);
   return marked.close() && ok;
 }
 
@@ -2164,9 +2108,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
     cardRefused_ = true;
     return BuildPhaseResult::Failed;
   }
-  writeSectionFileHeader(p.fontId, p.lineCompression, p.extraParagraphSpacing, p.paragraphAlignment, p.viewportWidth,
-                         p.viewportHeight, p.hyphenationEnabled, p.embeddedStyle, p.bionicReadingEnabled,
-                         p.imageRendering, p.verticalText, p.codeStyle);
+  writeSectionFileHeader(p);
   st.lut.clear();
   // One u32 per page, appended by the completePageFn below across the whole parse. Pre-sized for
   // the same reason as the parser's paragraph LUT — see estimatePagesForSpine and
@@ -2271,6 +2213,7 @@ Section::BuildPhaseResult Section::runBuildSetup(BuildState& st) {
   st.visitor->setFontSizeLadder(p.fontSizeLadder);
   st.visitor->setBookLineHeight(p.bookLineHeightFloor, p.lineHeightEmPx);
   st.visitor->setWidowOrphanControl(p.widowOrphanControl);
+  st.visitor->setPageFill(p.pageFill);
   st.visitor->setCodeStyle(p.codeStyle);
   st.visitor->setParagraphIndent(p.paragraphIndent);
   if (p.embeddedStyle) st.visitor->setBodySizePct(p.bodySizePct);
@@ -3058,9 +3001,9 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
   st.pageWriter.reset();
 
   // Patch header with final parseComplete/pageCount and offsets.
-  const size_t headerPatchStart = header::kParseComplete;
+  const size_t headerPatchStart = header::kStatus;
   if (!file.seek(headerPatchStart)) {
-    LOG_ERR("SCT", "Failed to seek to section header patch offset %u", header::kParseComplete);
+    LOG_ERR("SCT", "Failed to seek to section header patch offset %u", header::kStatus);
     dropRefusedFile();
     return BuildPhaseResult::Failed;
   }

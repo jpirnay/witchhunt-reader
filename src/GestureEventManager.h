@@ -47,11 +47,10 @@ class GestureEventManager {
   //                   CORNERS. Plain taps and the five long-press ZONES belong to
   //                   the screen — a tap on a list row is that row, and a zone is
   //                   a third of the glass — but a corner is an eighth of the
-  //                   shorter edge at an extremity, and outside the reader the
-  //                   only other long-press consumer is the button hint strip
-  //                   along the bottom. Everything else out there resolves on
-  //                   taps, so the corners cost nothing and are what let the
-  //                   reading light toggle mean the same thing on every screen.
+  //                   shorter edge at an extremity, so it takes little from the
+  //                   long presses a screen has itself (a book on Home, a row
+  //                   or cover in the Library), and it lets the reading light
+  //                   toggle mean the same thing on every screen.
   //
   // Outside the reader a gesture bound to a reader-scoped action is left
   // unclaimed rather than swallowed, exactly as the button path does.

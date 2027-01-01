@@ -63,6 +63,8 @@ POOL_CAP_NEW = """\
   /* PATCH(witchhunt): no FT_MAX_GRAY_POOL; the cell pool is the caller's (gray_raster_reset). */
   /* A pool must hold at least this many bytes, the smallest the upstream code allows.         */
 #define GRAY_MIN_POOL_BYTES  2048
+  /* What lies past this is not used: a cell's place is a 16-bit offset.                       */
+#define GRAY_MAX_POOL_BYTES  65536
 """
 
 RASTER_OLD = """\
@@ -79,6 +81,7 @@ RASTER_NEW = """\
     void*  memory;
     void*  pool;       /* PATCH(witchhunt): the cell pool given to raster_reset */
     size_t pool_size;  /* PATCH(witchhunt): its size in bytes                   */
+    TTF_Grays_Walk  walk;  /* PATCH(witchhunt): raster_set_mode's, or no function */
 
   } gray_TRaster, *gray_PRaster;
 """
@@ -107,7 +110,7 @@ CONVERT_NEW = """\
   {
     /* PATCH(witchhunt): the cells live in the caller's pool, not in a stack array */
     TCell*   buffer = (TCell*)raster->pool;
-    size_t   cells  = raster->pool_size / sizeof ( TCell );
+    size_t   cells  = FT_MIN( raster->pool_size, GRAY_MAX_POOL_BYTES ) / sizeof ( TCell );
     size_t   height = (size_t)( ras.cbox.yMax - ras.cbox.yMin );
     size_t   n = cells / 8;
     TCoord   y;
@@ -158,8 +161,89 @@ RESET_NEW = """\
     {
       rast->pool      = pool_base;
       rast->pool_size = pool_base ? (size_t)pool_size : 0;
+      FT_ZERO( &rast->walk );
     }
   }
+"""
+
+WORKER_OLD = """\
+    FT_Outline  outline;     /* input outline */
+"""
+WORKER_NEW = WORKER_OLD + """\
+    TTF_Grays_Walk  walk;    /* PATCH(witchhunt): hands out the outline's points */
+"""
+
+INNER_OLD = """\
+      error = FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
+"""
+INNER_NEW = """\
+      /* PATCH(witchhunt): the engine walks its outline itself, for each band */
+      error = ras.walk.decompose( ras.walk.source, &func_interface, &ras );
+"""
+
+# FT_Outline_Decompose(), from the guard that opens the standalone-only functions to the one that closes them.
+DECOMPOSE_START = """\
+#ifdef STANDALONE_
+
+  /**************************************************************************
+   *
+   * The following functions should only compile in stand-alone mode,
+"""
+DECOMPOSE_END = "#endif /* STANDALONE_ */\n"
+DECOMPOSE_NEW = "  /* PATCH(witchhunt): no FT_Outline_Decompose(); the engine walks its outline (TTF_GRAYS_WALK). */\n"
+
+CHECKS_OLD = """\
+    /* return immediately if the outline is empty */
+    if ( outline->n_points == 0 || outline->n_contours == 0 )
+      return Smooth_Err_Ok;
+
+    if ( !outline->contours || !outline->points )
+      return FT_THROW( Invalid_Outline );
+
+    if ( outline->n_points !=
+           outline->contours[outline->n_contours - 1] + 1 )
+      return FT_THROW( Invalid_Outline );
+"""
+CHECKS_NEW = """\
+    /* PATCH(witchhunt): the outline gives only its flags; its points come by the walk */
+    ras.walk = ((gray_PRaster)raster)->walk;
+    if ( !ras.walk.decompose )
+      return FT_THROW( Invalid_Outline );
+"""
+
+MODE_OLD = """\
+    FT_UNUSED( raster );
+    FT_UNUSED( mode );
+    FT_UNUSED( args );
+
+
+    return 0; /* nothing to do */
+"""
+MODE_NEW = """\
+    /* PATCH(witchhunt): the walk to draw until the next raster_reset */
+    if ( raster && args && mode == TTF_GRAYS_WALK )
+      ((gray_PRaster)raster)->walk = *(const TTF_Grays_Walk*)args;
+
+    return 0;
+"""
+
+WALK_H_OLD = "  FT_EXPORT_VAR( const FT_Raster_Funcs )  ttf_grays_raster;  /* PATCH(witchhunt): renamed */\n"
+WALK_H_NEW = WALK_H_OLD + """\
+
+  /* PATCH(witchhunt): the outline, in the caller's own form.  raster_set_mode with TTF_GRAYS_WALK and   */
+  /* one of these, after raster_reset: raster_render then calls `decompose` once for each band, as full  */
+  /* FreeType does FT_Outline_Decompose, with its functions and user pointer.  They may leave by longjmp. */
+  /* A result other than 0 ends the render with it; -4 (an overflow) is the raster's own.                */
+  typedef struct  TTF_Grays_Walk_
+  {
+    int   (*decompose)( void*                    source,
+                        const FT_Outline_Funcs*  funcs,
+                        void*                    user );
+    void*  source;
+
+  } TTF_Grays_Walk;
+
+#define TTF_GRAYS_WALK  0x77616C6BUL  /* 'walk' */
 """
 
 INT64_OLD = "#define FT_ULONG_MAX  ULONG_MAX\n"
@@ -206,8 +290,62 @@ UDIVPREP_FUNC_NEW = UDIVPREP_FUNC_OLD + """\
 
 """
 
-TAGS_OLD ="    char*       tags;\n"
-TAGS_NEW = "    unsigned char*  tags;  /* PATCH(witchhunt): ftimage.h's type (was char*) */\n"
+CELL_OLD = """\
+  typedef struct  TCell_
+  {
+    TCoord  x;     /* same with gray_TWorker.ex    */
+    TCoord  cover; /* same with gray_TWorker.cover */
+    TArea   area;
+    PCell   next;
+
+  } TCell;
+"""
+CELL_NEW = """\
+  /* PATCH(witchhunt): 12 bytes a cell, not 16: the next one is an offset into the pool (TCellRef), and */
+  /* it shares a word with x, as no bitmap of the engine's is wider than 255 pixels.                    */
+  typedef unsigned short  TCellRef;
+
+  typedef struct  TCell_
+  {
+    short     x;
+    TCellRef  next;
+    TCoord    cover; /* same with gray_TWorker.cover */
+    TArea     area;
+
+  } TCell;
+
+#define CELL_AT( ref )    ( (PCell)( ras.pool + ( ref ) ) )
+#define CELL_REF( cell )  ( (TCellRef)( (unsigned char*)( cell ) - ras.pool ) )
+"""
+
+YCELLS_OLD = """\
+    PCell*      ycells;      /* array of cell linked-lists; one per      */
+"""
+YCELLS_NEW = """\
+    unsigned char*  pool;    /* PATCH(witchhunt): what a TCellRef counts from */
+    TCellRef*   ycells;      /* array of cell linked-lists; one per      */
+"""
+
+MAX_X_OLD = "#define CELL_MAX_X_VALUE    INT_MAX\n"
+MAX_X_NEW = "#define CELL_MAX_X_VALUE    SHRT_MAX  /* PATCH(witchhunt): x is a short */\n"
+
+# Each spot that takes a cell by its pointer, with how often it stands in the source.
+CELL_USES = [
+    ("      PCell*  pcell = ras.ycells + ey_index;\n      PCell   cell;\n",
+     "      TCellRef*  pcell = ras.ycells + ey_index;\n      PCell      cell;\n", 1),
+    ("        cell = *pcell;\n", "        cell = CELL_AT( *pcell );\n", 1),
+    ("      cell->x     = ex;\n", "      cell->x     = (short)ex;\n", 1),
+    ("      *pcell      = cell;\n", "      *pcell      = CELL_REF( cell );\n", 1),
+    ("cell  = ras.ycells[y - ras.min_ey];\n", "cell  = CELL_AT( ras.ycells[y - ras.min_ey] );\n", 2),
+    ("cell = ras.ycells[y - ras.min_ey];\n", "cell = CELL_AT( ras.ycells[y - ras.min_ey] );\n", 1),
+    ("cell = cell->next )\n", "cell = CELL_AT( cell->next ) )\n", 3),
+    ("    ras.cell_null->next  = NULL;\n", "    ras.cell_null->next  = 0;\n", 1),
+    ("    ras.ycells     = (PCell*)buffer;\n",
+     "    ras.pool       = (unsigned char*)buffer;\n    ras.ycells     = (TCellRef*)buffer;\n", 1),
+    ("          ras.ycells[i] = ras.cell_null;\n", "          ras.ycells[i] = CELL_REF( ras.cell_null );\n", 1),
+    ("        n = ( (size_t)ras.count_ey * sizeof ( PCell ) + sizeof ( TCell ) - 1 )\n",
+     "        n = ( (size_t)ras.count_ey * sizeof ( TCellRef ) + sizeof ( TCell ) - 1 )\n", 1),
+]
 
 RENAME_OLD = "ft_grays_raster"
 RENAME_NEW = "ttf_grays_raster"
@@ -217,11 +355,15 @@ def read_lf(path: pathlib.Path) -> str:
     return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
-def replace_once(text: str, old: str, new: str, what: str) -> str:
+def replace_times(text: str, old: str, new: str, times: int, what: str) -> str:
     count = text.count(old)
-    if count != 1:
-        sys.exit(f"vendor_ftgrays: {what}: expected the anchor once, found it {count} times")
+    if count != times:
+        sys.exit(f"vendor_ftgrays: {what}: expected the anchor {times} time(s), found it {count} times")
     return text.replace(old, new)
+
+
+def replace_once(text: str, old: str, new: str, what: str) -> str:
+    return replace_times(text, old, new, 1, what)
 
 
 def patch_ftgrays(text: str) -> str:
@@ -237,14 +379,25 @@ def patch_ftgrays(text: str) -> str:
     text = replace_once(text, RESET_OLD, RESET_NEW, "gray_raster_reset")
     text = replace_once(text, UDIVPREP_OLD, UDIVPREP_NEW, "FT_UDIVPREP")
     text = replace_once(text, UDIVPREP_FUNC_OLD, UDIVPREP_FUNC_NEW, "gray_udivprep")
-    text = replace_once(text, TAGS_OLD, TAGS_NEW, "outline tags type")
+    text = replace_once(text, CELL_OLD, CELL_NEW, "the cell")
+    text = replace_once(text, YCELLS_OLD, YCELLS_NEW, "the rows' cells")
+    text = replace_once(text, MAX_X_OLD, MAX_X_NEW, "the last cell's x")
+    for old, new, times in CELL_USES:
+        text = replace_times(text, old, new, times, f"cells by reference: {old.strip()}")
+    start = text.index(DECOMPOSE_START)
+    text = text[:start] + DECOMPOSE_NEW + text[text.index(DECOMPOSE_END, start) + len(DECOMPOSE_END) :]
+    text = replace_once(text, WORKER_OLD, WORKER_NEW, "worker's walk")
+    text = replace_once(text, INNER_OLD, INNER_NEW, "the walk's call")
+    text = replace_once(text, CHECKS_OLD, CHECKS_NEW, "outline checks")
+    text = replace_once(text, MODE_OLD, MODE_NEW, "gray_raster_set_mode")
     text = replace_once(text, RENAME_OLD + ",\n", RENAME_NEW + ",\n", "raster funcs name")
     return text
 
 
 def patch_ftgrays_h(text: str) -> str:
-    return replace_once(text, RENAME_OLD + ";", RENAME_NEW + ";  /* PATCH(witchhunt): renamed */",
+    text = replace_once(text, RENAME_OLD + ";", RENAME_NEW + ";  /* PATCH(witchhunt): renamed */",
                         "ftgrays.h name")
+    return replace_once(text, WALK_H_OLD, WALK_H_NEW, "ftgrays.h walk")
 
 
 def main() -> None:

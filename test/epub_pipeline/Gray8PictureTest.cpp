@@ -4,7 +4,8 @@
 // On such a panel (the T5S3) a page with pictures goes out on that canvas: the page as the B/W pass drew it, then each
 // picture's samples over its box. These tests pin that a picture's samples land where the B/W pass draws it, whole or
 // as one slice of a picture split over pages, upright or turned, in a table cell too; that the sink writes nothing but
-// the canvas; and that a picture that gets no gray keeps what the B/W pass drew there.
+// the canvas; and that a picture that gets no gray keeps what the B/W pass drew there. And, on the other panels, which
+// of a page's pictures its gray pass draws.
 #include <gtest/gtest.h>
 #include <unistd.h>
 
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Epub/Page.h"
@@ -491,6 +493,60 @@ TEST_F(Gray8PictureFixture, APageOffersEveryPictureATableCellsToo) {
     for (int x = 0; x < kPanelW; ++x) stray += !picture.contains(x, y) && !cell.contains(x, y) && at(x, y) != kUnset;
   }
   EXPECT_EQ(stray, 0);
+}
+
+// On the panels without such a canvas the page's gray pass replays the pictures' Bayer caches, but none of a table's
+// cells. Page::hasImagesOutsideTables() says whether there is one to replay: in Dark Mode the pass runs for that alone
+// (EpubReaderActivity::grayPassFor).
+TEST_F(Gray8PictureFixture, TheGrayPassDrawsThePicturesOutsideTables) {
+  const std::string path = (work / "img.png").string();
+  const auto picture = [&] {
+    return std::make_unique<ImageBlock>(path, 60, 80, "", kPngBook, "OEBPS/images/scaling_test.png");
+  };
+  constexpr uint16_t kRowHeight = 80 + 2 * TABLE_CELL_PADDING;
+  const auto table = [&] {
+    std::vector<TableRow> rows(1);
+    rows[0].height = kRowHeight;
+    rows[0].cells.resize(1);
+    rows[0].cells[0].images.push_back(picture());
+    return std::make_unique<PageTableFragment>(1, TableColumnWidths{200}, 200, kRowHeight + 2, /*lineHeight=*/24,
+                                               std::move(rows), 100, 150);
+  };
+  // The bits a plane of the pass sets on an empty one, inside `box` and outside it.
+  const auto marked = [&](const Page& page, const GfxRenderer::RenderMode plane, const Box& box) {
+    fillFrameBuffer(0x00);
+    renderer.setRenderMode(plane);
+    page.renderImagesFromGrayscaleCache(renderer, 0, 0);
+    renderer.setRenderMode(GfxRenderer::BW);
+    std::pair<int, int> n{0, 0};
+    for (int y = 0; y < kPanelH; ++y) {
+      for (int x = 0; x < kPanelW; ++x) {
+        if (!black(x, y)) (box.contains(x, y) ? n.first : n.second)++;
+      }
+    }
+    return n;
+  };
+
+  Page tableAlone;
+  tableAlone.elements.push_back(table());
+  tableAlone.warmImageCaches(renderer, 0, 0, true, true, /*alsoWarmGrayscale=*/true);
+  ASSERT_TRUE(fs::exists(work / "img.60x80.bayer.pxc"));
+  EXPECT_TRUE(tableAlone.hasImages());
+  EXPECT_FALSE(tableAlone.hasImagesOutsideTables());
+
+  Page both;
+  both.elements.push_back(table());
+  both.elements.push_back(std::make_unique<PageImage>(picture(), 10, 20));
+  EXPECT_TRUE(both.hasImagesOutsideTables());
+  EXPECT_FALSE(Page().hasImagesOutsideTables());
+
+  const Box own{10, 20, 60, 80};
+  for (const auto plane : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
+    EXPECT_EQ(marked(tableAlone, plane, own), std::make_pair(0, 0)) << "plane " << plane;
+    const auto [inside, outside] = marked(both, plane, own);
+    EXPECT_GT(inside, 0) << "plane " << plane;
+    EXPECT_EQ(outside, 0) << "plane " << plane;
+  }
 }
 
 }  // namespace

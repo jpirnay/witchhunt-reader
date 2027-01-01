@@ -886,6 +886,54 @@ TEST_F(ShapedLayout, TheWordCacheShapesARepeatedWordOnce) {
   EXPECT_EQ(0u, cache.stats().bypassed);
 }
 
+// A word of a right-to-left paragraph is measured in its drawn form. Its width is kept as a Latin word's is, under the
+// paragraph's level too, and a hit spares the form as well: 75 tokens of three words are three measurements, and the
+// next paragraph's none. The lines are those of a build without the cache.
+TEST_F(ShapedLayout, TheWordCacheMeasuresARepeatedRightToLeftWordOnce) {
+  const std::string shalom = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", olam = "\xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D";
+  const auto paragraph = [&](const std::vector<std::string>& words, const int times) {
+    std::vector<Word> out;
+    for (int k = 0; k < times; ++k) {
+      for (const std::string& word : words) out.push_back({word});
+    }
+    return out;
+  };
+  int measured = 0;
+  static int* counter = nullptr;  // the seam takes no capture
+  counter = &measured;
+  const auto measuredLayout = [&](ParsedText& text, const std::vector<Word>& words) {
+    add(text, words);
+    measured = 0;
+    GfxRenderer::onTextAdvance = [] { ++*counter; };
+    const std::vector<std::string> lines = bytesOfLines(layOut(text, renderer, 300));
+    GfxRenderer::onTextAdvance = nullptr;
+    return lines;
+  };
+  // Words with a comma take the paragraph's direction for it; two brackets are mirrored and keep no width.
+  const std::vector<Word> rightToLeft = paragraph({shalom, olam, shalom + ","}, 25);
+  const std::vector<Word> leftToRight = paragraph({"peace", shalom, shalom + ",", "(" + olam + ")"}, 25);
+
+  ParsedText plain(false, false, noIndentStyle());
+  const std::vector<std::string> expectedRtl = measuredLayout(plain, rightToLeft);
+  EXPECT_EQ(75, measured);
+  plain.reset(noIndentStyle());
+  const std::vector<std::string> expectedLtr = measuredLayout(plain, leftToRight);
+
+  BuildArena arena(52272);
+  WordShapeCache cache;
+  ASSERT_TRUE(cache.arm(arena, WordShapeCache::kWordCacheBytes));
+  ParsedText text(false, false, noIndentStyle());
+  text.setWordCache(&cache);
+  EXPECT_EQ(expectedRtl, measuredLayout(text, rightToLeft));
+  EXPECT_EQ(3, measured);
+  text.reset(noIndentStyle());
+  EXPECT_EQ(expectedRtl, measuredLayout(text, rightToLeft));
+  EXPECT_EQ(0, measured);
+  // The comma stands on the other side in a left-to-right paragraph: the width kept for the first is not taken.
+  text.reset(noIndentStyle());
+  EXPECT_EQ(expectedLtr, measuredLayout(text, leftToRight));
+}
+
 TEST_F(ShapedLayout, AGluedTokenIsAlwaysShaped) {
   // क<b>म</b>ल twice: three tokens kept apart, each shaped with its neighbours as context, so never looked up.
   const std::vector<Word> words = {{kKa}, {kMa, EpdFontFamily::BOLD, true}, {kLa, EpdFontFamily::REGULAR, true},
