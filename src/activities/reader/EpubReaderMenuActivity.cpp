@@ -637,8 +637,17 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
       const auto defaultEffective = (pending.base(Field::EmbeddedStyle) != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
       return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
     }
-    if (item.nameId == StrId::STR_IMAGES && pending.own.imageRenderingOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::ImageRendering) + 1));
+    // The rows whose options are Default and then the setting's values by their stored number.
+    static constexpr struct {
+      StrId row;
+      Field field;
+    } kByStoredNumber[] = {
+        {StrId::STR_IMAGES, Field::ImageRendering},          {StrId::STR_PARA_ALIGNMENT, Field::ParagraphAlignment},
+        {StrId::STR_LINE_SPACING, Field::LineSpacing},       {StrId::STR_VERTICAL_TEXT, Field::VerticalText},
+        {StrId::STR_PUBLISHER_FONTS, Field::PublisherFonts}, {StrId::STR_FONT_WEIGHT, Field::FontWeight}};
+    for (const auto& [row, field] : kByStoredNumber) {
+      if (item.nameId != row || pending.own.get(field) >= 0) continue;
+      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(field) + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
     if (item.nameId == StrId::STR_FONT_FAMILY && !pending.hasOwnFont()) {
@@ -650,22 +659,6 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
     if (item.nameId == StrId::STR_FONT_SIZE && pending.own.fontSizeOverride < 0) {
       const auto label = item.getEnumOptionLabel(
           static_cast<uint8_t>(1 + pendingSizeList().indexOf(static_cast<uint8_t>(pending.base(Field::FontSize)))));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_PARA_ALIGNMENT && pending.own.paragraphAlignmentOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::ParagraphAlignment) + 1));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_LINE_SPACING && pending.own.lineSpacingOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::LineSpacing) + 1));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_VERTICAL_TEXT && pending.own.verticalTextOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::VerticalText) + 1));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_PUBLISHER_FONTS && pending.own.publisherFontsOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::PublisherFonts) + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
     if (item.nameId == StrId::STR_TEXT_AA && pending.own.textAntiAliasingOverride < 0) {
