@@ -448,9 +448,24 @@ class ParsedText {
   // shaped, or its pieces measured for want of memory).
   bool shapeToken(const GfxRenderer& renderer, int fontId, size_t i, uint16_t* width,
                   GlyphPrefetchBatch* prefetchBatch = nullptr);
+  // What the word cache keeps a width of token i under.
+  struct WidthKey {
+    uint64_t textHash = 0;
+    uint32_t key = 0;  // what the measurement reads besides the text
+    uint16_t length = 0;
+  };
+  // What the width is of: the token's own text, or its form in a paragraph of this level (bidiTokenWidth).
+  enum class WidthOf : uint8_t { Text, FormAtLevel0, FormAtLevel1 };
+  // False when the cache cannot hold token i: there is none, or the token is empty or too long for an entry.
+  bool widthKeyFor(const GfxRenderer& renderer, int font, size_t i, WidthOf of, WidthKey& out) const;
   // Token i's width as measureWordWidth gives it in `font`, from the word cache when the token came before in the same
   // font, style, size and direction, else measured and kept there.
   uint16_t plainTokenWidth(const GfxRenderer& renderer, int font, size_t i);
+  // The same of token i's drawn form in a paragraph that needs bidi (BidiLine::tokenForm, whose `open`, `scratch` and
+  // `plain` these are). The form of a plain token, with no control open before it, depends on its text and the
+  // paragraph's level alone, so its width is kept under those, and a hit spares the form as well as the measurement.
+  uint16_t bidiTokenWidth(const GfxRenderer& renderer, int font, size_t i, const BidiLine::OpenControls& open,
+                          BidiLine::Scratch& scratch, bool& plain);
   // Plain binary search for the widest legal Myanmar syllable prefix fitting `availableWidth`.
   // `breaks` must be ascending in `(0, words[wordIndex].size())` (as myanmarLineEndBreaks returns).
   bool chooseMyanmarBreak(const GfxRenderer& renderer, int fontId, size_t wordIndex, int availableWidth,

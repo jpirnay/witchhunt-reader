@@ -1448,13 +1448,12 @@ IndicShaper::Outcome ParsedText::shapeInto(const GfxRenderer& renderer, const in
   return IndicShaper::shapeToken(text, request, memory, shapingState_->store);
 }
 
-uint16_t ParsedText::plainTokenWidth(const GfxRenderer& renderer, const int font, const size_t i) {
+bool ParsedText::widthKeyFor(const GfxRenderer& renderer, const int font, const size_t i, const WidthOf of,
+                             WidthKey& out) const {
   const std::string& text = words[i];
-  if (wordCache_ == nullptr || text.empty() || text.size() > UINT8_MAX) {
-    return measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), column());
-  }
-  // What the measurement reads besides the text. Its own seed, apart from shapeKey's: a width is never taken for a
-  // token's pieces, nor pieces for a width (the entry's kind tells them apart as well).
+  if (wordCache_ == nullptr || text.empty() || text.size() > UINT8_MAX) return false;
+  // Its own seed, apart from shapeKey's: a width is never taken for a token's pieces, nor pieces for a width (the
+  // entry's kind tells them apart as well).
   uint32_t key = kKeySeed ^ 0x57494454u;  // "WIDT"
   key = mixKey(key, static_cast<int32_t>(font));
   key = mixKey(key, static_cast<uint8_t>(wordStyles[i]));
@@ -1462,13 +1461,39 @@ uint16_t ParsedText::plainTokenWidth(const GfxRenderer& renderer, const int font
   key = mixKey(key, renderer.fontBaseScale(font).raw());
   // Down a column the marks decide whether ：； are measured upright (one em) or sideways (their advance).
   key = mixKey(key, static_cast<uint8_t>(vertical_ ? 1 + static_cast<uint8_t>(typography_.columnMarks) : 0));
-  const uint64_t textHash = HashUtils::fnvHash64(text.data(), text.size());
-  const auto length = static_cast<uint16_t>(text.size());
+  key = mixKey(key, static_cast<uint8_t>(of));
+  out.textHash = HashUtils::fnvHash64(text.data(), text.size());
+  out.key = key;
+  out.length = static_cast<uint16_t>(text.size());
+  return true;
+}
+
+uint16_t ParsedText::plainTokenWidth(const GfxRenderer& renderer, const int font, const size_t i) {
+  WidthKey key;
+  const bool kept = widthKeyFor(renderer, font, i, WidthOf::Text, key);
   uint16_t width = 0;
-  if (wordCache_->lookUpWidth(textHash, length, key, width)) return width;
-  width = measureWordWidth(renderer, font, text, wordStyles[i], false, wordScale(i), column());
+  if (kept && wordCache_->lookUpWidth(key.textHash, key.length, key.key, width)) return width;
+  width = measureWordWidth(renderer, font, words[i], wordStyles[i], false, wordScale(i), column());
   // A width of 0 is not kept: the renderer answers 0 for a font it cannot find (logged), which is no width of the word.
-  if (width != 0) wordCache_->insertWidth(textHash, length, key, width);
+  if (kept && width != 0) wordCache_->insertWidth(key.textHash, key.length, key.key, width);
+  return width;
+}
+
+uint16_t ParsedText::bidiTokenWidth(const GfxRenderer& renderer, const int font, const size_t i,
+                                    const BidiLine::OpenControls& open, BidiLine::Scratch& scratch, bool& plain) {
+  WidthKey key;
+  const bool kept =
+      open.count == 0 && widthKeyFor(renderer, font, i, rtl() ? WidthOf::FormAtLevel1 : WidthOf::FormAtLevel0, key);
+  uint16_t width = 0;
+  if (kept && wordCache_->lookUpWidth(key.textHash, key.length, key.key, width)) {
+    plain = true;
+    return width;
+  }
+  std::string& form = bidiState_->tokenForm;
+  // Drawn as its text, it has the width it has in any paragraph.
+  if (!BidiLine::tokenForm(words[i], open, level_, scratch, form, &plain)) return plainTokenWidth(renderer, font, i);
+  width = measureWordWidth(renderer, font, form, wordStyles[i], false, wordScale(i), column());
+  if (kept && plain && width != 0) wordCache_->insertWidth(key.textHash, key.length, key.key, width);
   return width;
 }
 
@@ -2457,11 +2482,9 @@ void ParsedText::calculateWordWidths(const GfxRenderer& renderer, const int font
                                          : shapeToken(renderer, fontId, i, &shapedWidth, &prefetchBatch))) {
         // A token with pieces is as wide as they are: its runs' advances and its other code points measured as today.
         out.push_back(shapedWidth);
-      } else if (scratch != nullptr &&
-                 BidiLine::tokenForm(words[i], open, level_, *scratch, bidiState_->tokenForm, &plainToken)) {
-        out.push_back(
-            measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), column()));
-      } else if (bidi_ && scratch == nullptr && withoutControls(words[i], bidiState_->tokenForm)) {
+      } else if (scratch != nullptr) {
+        out.push_back(bidiTokenWidth(renderer, font, i, open, *scratch, plainToken));
+      } else if (bidi_ && withoutControls(words[i], bidiState_->tokenForm)) {
         // No scratch (logged): the block is laid out without bidi, and its controls are not drawn.
         out.push_back(
             measureWordWidth(renderer, font, bidiState_->tokenForm, wordStyles[i], false, wordScale(i), column()));
