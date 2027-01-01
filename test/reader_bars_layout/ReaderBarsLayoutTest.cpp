@@ -143,8 +143,9 @@ Laid layOut(const Board& board, const bool sideways, const rb::Panel panel,
   }
   laid.sheet.font = {"Font", "Literata"};
   laid.sheet.scope = {"Applies to", kLongProfileName};
-  const char* controlLabels[ReaderLayout::kControlCount] = {"Size",       "Lines",     "Margin",  "Darkness",  "Weight",
-                                                            "Paragraphs", "Alignment", "Hyphens", "Book style"};
+  const char* controlLabels[ReaderLayout::kControlCount] = {"Size",      "Lines",        "Margin",         "Darkness",
+                                                            "Weight",    "Word spacing", "Letter spacing", "Paragraphs",
+                                                            "Alignment", "Hyphens",      "Book style"};
   for (uint8_t i = 0; i < ReaderLayout::kControlCount; ++i) laid.sheet.controls[i] = {controlLabels[i], "Maximum"};
   laid.model.layout = &laid.sheet;
   laid.metrics = rb::metricsFor(target, tokens, board.tabBar, board.touch, laid.area.width, laid.area.height);
@@ -350,6 +351,19 @@ TEST(ReaderBarsLayout, NoControlTakesARowToItself) {
     const auto rows = rowsOf(laid);
     for (size_t row = 0; row < rows.size(); ++row) EXPECT_GE(rows[row].count, 2) << "row " << row;
   });
+}
+
+// Held sideways there is height for two or three rows: Text, with the most controls, takes no more of it than Layout.
+// Upright it has one row more, and the page the room for it.
+TEST(ReaderBarsLayout, SidewaysTheTextTabIsNoTallerThanTheLayoutTab) {
+  for (const Board& board : BOARDS) {
+    for (const bool sideways : {false, true}) {
+      SCOPED_TRACE(nameOf(board, sideways, rb::Panel::Text));
+      const size_t text = rowsOf(layOut(board, sideways, rb::Panel::Text)).size();
+      const size_t layout = rowsOf(layOut(board, sideways, rb::Panel::Layout)).size();
+      EXPECT_EQ(text, sideways ? layout : layout + 1);
+    }
+  }
 }
 
 // Each control on one of the two tabs, on every board; the scope, which both change values for, on both.

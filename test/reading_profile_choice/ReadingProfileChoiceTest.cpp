@@ -490,7 +490,9 @@ constexpr Field kTabFields[] = {Field::FontSize,
                                 Field::ParagraphAlignment,
                                 Field::FontFamily,
                                 Field::PublisherFonts,
-                                Field::FontWeight};
+                                Field::FontWeight,
+                                Field::WordSpacing,
+                                Field::CharacterSpacing};
 
 using ReaderLayout::Control;
 
@@ -569,6 +571,8 @@ class LayoutStoresTest : public ReadingProfileChoiceTest {
     values.hyphenation = settings.value(Field::Hyphenation) != 0;
     values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
     values.fontWeight = static_cast<uint8_t>(settings.value(Field::FontWeight));
+    values.wordSpacing = static_cast<uint8_t>(settings.value(Field::WordSpacing));
+    values.letterSpacing = static_cast<uint8_t>(settings.value(Field::CharacterSpacing));
     values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
     return values;
   }
@@ -730,6 +734,8 @@ TEST_F(LayoutStoresTest, EachControlChangesItsOwnSetting) {
   values.marginHorizontal = 25;
   values.textDarkness = CrossPointSettings::DARKNESS_MAXIMUM;
   values.fontWeight = CrossPointSettings::FONT_WEIGHT_ONE;
+  values.wordSpacing = 7;
+  values.letterSpacing = 3;
   values.extraParagraphSpacing = true;
   values.paragraphAlignment = CrossPointSettings::RIGHT_ALIGN;
   values.hyphenation = true;
@@ -744,6 +750,8 @@ TEST_F(LayoutStoresTest, EachControlChangesItsOwnSetting) {
       {Control::Margin, Field::MarginHorizontal, 25},
       {Control::Darkness, Field::TextDarkness, CrossPointSettings::DARKNESS_MAXIMUM},
       {Control::Weight, Field::FontWeight, CrossPointSettings::FONT_WEIGHT_ONE},
+      {Control::Word, Field::WordSpacing, 7},
+      {Control::Letter, Field::CharacterSpacing, 3},
       {Control::Paragraph, Field::ExtraParagraphSpacing, 1},
       {Control::Align, Field::ParagraphAlignment, CrossPointSettings::RIGHT_ALIGN},
       {Control::Hyphenation, Field::Hyphenation, 1},

@@ -53,6 +53,8 @@ const ControlTexts CONTROLS[ReaderLayout::kControlCount] = {
     {"STR_LAYOUT_MARGIN", {"100"}},
     {"STR_LAYOUT_DARKNESS", {"STR_NORMAL", "STR_DARK", "STR_EXTRA_DARK", "STR_MAX_DARK", "STR_LIGHT"}},
     {"STR_LAYOUT_WEIGHT", {"STR_NORMAL", "+½", "+1", "+1½", "STR_LAYOUT_WEIGHT_NONE"}},
+    {"STR_LAYOUT_WORDS", {"60%", "100%", "200%"}},
+    {"STR_LAYOUT_LETTERS", {"-0.10", "0", "+0.02", "+0.08", "+0.10"}},
     {"STR_LAYOUT_PARAGRAPH_GAP", {"STR_ON", "STR_OFF"}},
     {"STR_LAYOUT_ALIGN", {"STR_JUSTIFY", "STR_ALIGN_LEFT", "STR_CENTER", "STR_ALIGN_RIGHT", "STR_BOOK_S_STYLE"}},
     {"STR_LAYOUT_HYPHENS", {"STR_ON", "STR_OFF"}},
@@ -136,6 +138,8 @@ std::vector<SheetTarget::Text> draw(const Board& board, const bool sideways, con
 
 TEST(LayoutSheetText, EveryLabelAndValueIsWholeInEveryLanguage) {
   const std::vector<Language> all = languages();
+  const auto english = std::find_if(all.begin(), all.end(), [](const Language& l) { return l.name == "english"; });
+  ASSERT_NE(english, all.end());
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
     std::set<std::string> cut;
@@ -145,7 +149,12 @@ TEST(LayoutSheetText, EveryLabelAndValueIsWholeInEveryLanguage) {
         const auto textOf = [&](const std::string& key) -> std::string {
           if (key.compare(0, 4, "STR_") != 0) return key;
           const auto found = language.strings.find(key);
-          return found == language.strings.end() ? "" : found->second;
+          if (found != language.strings.end()) return found->second;
+          // As the device shows a text with no translation.
+          const auto fallback = english->strings.find(key);
+          if (fallback != english->strings.end()) return fallback->second;
+          ADD_FAILURE() << "no such text: " << key;
+          return "";
         };
         if (textOf("STR_ON").empty() || !measurable(textOf("STR_ON") + textOf("STR_LAYOUT_LINES"))) continue;
         // Each control's next value with every pass, until the longest list of them is through.

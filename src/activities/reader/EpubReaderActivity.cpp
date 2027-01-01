@@ -10801,6 +10801,8 @@ ReaderLayoutValues EpubReaderActivity::layoutValuesOf(const BookReaderSettings& 
   values.hyphenation = settings.value(Field::Hyphenation) != 0;
   values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
   values.fontWeight = static_cast<uint8_t>(settings.value(Field::FontWeight));
+  values.wordSpacing = static_cast<uint8_t>(settings.value(Field::WordSpacing));
+  values.letterSpacing = static_cast<uint8_t>(settings.value(Field::CharacterSpacing));
   values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
   return values;
 }

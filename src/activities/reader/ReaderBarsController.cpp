@@ -1,11 +1,13 @@
 #include "ReaderBarsController.h"
 
 #include <Epub/LineSpacing.h>
+#include <Epub/TextSpacing.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
 
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <utility>
 
@@ -35,9 +37,9 @@ constexpr StrId kAlignmentLabels[] = {StrId::STR_JUSTIFY, StrId::STR_ALIGN_LEFT,
 static_assert(sizeof(kAlignmentLabels) / sizeof(kAlignmentLabels[0]) == CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT);
 // The controls' labels, in ReaderLayout::Control order.
 constexpr StrId kControlLabels[] = {
-    StrId::STR_LAYOUT_SIZE,     StrId::STR_LAYOUT_LINES,   StrId::STR_LAYOUT_MARGIN,
-    StrId::STR_LAYOUT_DARKNESS, StrId::STR_LAYOUT_WEIGHT,  StrId::STR_LAYOUT_PARAGRAPH_GAP,
-    StrId::STR_LAYOUT_ALIGN,    StrId::STR_LAYOUT_HYPHENS, StrId::STR_LAYOUT_BOOK_STYLE};
+    StrId::STR_LAYOUT_SIZE,   StrId::STR_LAYOUT_LINES,   StrId::STR_LAYOUT_MARGIN,    StrId::STR_LAYOUT_DARKNESS,
+    StrId::STR_LAYOUT_WEIGHT, StrId::STR_LAYOUT_WORDS,   StrId::STR_LAYOUT_LETTERS,   StrId::STR_LAYOUT_PARAGRAPH_GAP,
+    StrId::STR_LAYOUT_ALIGN,  StrId::STR_LAYOUT_HYPHENS, StrId::STR_LAYOUT_BOOK_STYLE};
 static_assert(sizeof(kControlLabels) / sizeof(kControlLabels[0]) == ReaderLayout::kControlCount);
 
 const char* text(const StrId id) { return I18n::getInstance().get(id); }
@@ -99,6 +101,8 @@ void ReaderBarsController::appendDebugState(std::string& out) const {
   SerialCommandGrammar::appendField(out, "margin", static_cast<long>(values.marginHorizontal));
   SerialCommandGrammar::appendField(out, "darkness", static_cast<long>(values.textDarkness));
   SerialCommandGrammar::appendField(out, "weight", static_cast<long>(values.fontWeight));
+  SerialCommandGrammar::appendField(out, "words", static_cast<long>(values.wordSpacing));
+  SerialCommandGrammar::appendField(out, "letters", static_cast<long>(values.letterSpacing));
   SerialCommandGrammar::appendField(out, "paragraphs", values.extraParagraphSpacing ? 1L : 0L);
   SerialCommandGrammar::appendField(out, "align", static_cast<long>(values.paragraphAlignment));
   SerialCommandGrammar::appendField(out, "hyphens", values.hyphenation ? 1L : 0L);
@@ -222,6 +226,17 @@ const char* ReaderBarsController::cellValue(const Control control) {
       if (!info.sizes.outlines) return text(StrId::STR_LAYOUT_WEIGHT_NONE);
       const char* step = fontWeightStepLabel(values.fontWeight);
       return step ? step : text(StrId::STR_NORMAL);
+    }
+    case Control::Word: {
+      const char* percent = wordSpacingLabel(values.wordSpacing);
+      return percent ? percent : wordSpacingLabel(kDefaultWordSpacingStep);
+    }
+    case Control::Letter: {
+      // Its number alone: with the unit, "-0.10 em" ran up to the Murphy's [-] and read as one with it.
+      const char* ems = letterSpacingLabel(values.letterSpacing);
+      if (!ems) ems = letterSpacingLabel(kDefaultLetterSpacingStep);
+      snprintf(number, sizeof(cellValues[0]), "%.*s", static_cast<int>(strcspn(ems, " ")), ems);
+      return number;
     }
     case Control::Paragraph:
       return onOff(values.extraParagraphSpacing);

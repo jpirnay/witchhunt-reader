@@ -15,7 +15,7 @@
 // laid out by test/reader_bars_layout at every board's size.
 //
 // Two tabs of the bars share it, a part of it each:
-//  - Text ("Aa"): the font, the size, the line spacing, the font's weight and the darkness;
+//  - Text ("Aa"): the font, the size, the spacing of lines, words and letters, the font's weight and the darkness;
 //  - Layout: the margin, the paragraph spacing, the alignment, the hyphenation and the book's style.
 // Both say what the values apply to (LayoutScope), and both show the same one.
 //
@@ -25,7 +25,7 @@
 
 namespace ReaderLayout {
 
-constexpr uint8_t kStepperCount = 5;
+constexpr uint8_t kStepperCount = 7;
 constexpr bool isStepper(const Control control) { return static_cast<uint8_t>(control) < kStepperCount; }
 
 }  // namespace ReaderLayout
@@ -73,8 +73,9 @@ constexpr bool isStepper(const uint8_t cell) { return isControl(cell) && ReaderL
 // The sheet's two parts, a tab of the bars each.
 enum class Part : uint8_t { Text, Layout };
 
-// How many steppers the screen takes side by side: two, or four (the T5S3 held sideways).
-enum class Form : uint8_t { Medium, Wide };
+// How many steppers the screen takes side by side: two held upright, three held sideways, four on the T5S3 sideways.
+enum class Form : uint8_t { Two, Three, Four };
+constexpr int columnsOf(const Form form) { return 2 + static_cast<int>(form); }
 
 // A row's cells, left to right, as wide as each other. They fill the row.
 struct Row {
@@ -95,23 +96,32 @@ inline std::span<const Row> rowsOf(const Part part, const Form form) {
   constexpr uint8_t kMargin = cellOf(Control::Margin);
   constexpr uint8_t kDarkness = cellOf(Control::Darkness);
   constexpr uint8_t kWeight = cellOf(Control::Weight);
+  constexpr uint8_t kWord = cellOf(Control::Word);
+  constexpr uint8_t kLetter = cellOf(Control::Letter);
   constexpr uint8_t kParagraph = cellOf(Control::Paragraph);
   constexpr uint8_t kAlign = cellOf(Control::Align);
   constexpr uint8_t kHyphens = cellOf(Control::Hyphenation);
   constexpr uint8_t kBookStyle = cellOf(Control::BookStyle);
-  static constexpr Row kTextMedium[] = {rowOf(kFontCell, kScopeCell), rowOf(kSize, kLine), rowOf(kWeight, kDarkness)};
-  static constexpr Row kTextWide[] = {rowOf(kFontCell, kScopeCell), rowOf(kSize, kLine, kWeight, kDarkness)};
-  static constexpr Row kLayoutMedium[] = {rowOf(kMargin, kScopeCell), rowOf(kParagraph, kAlign),
-                                          rowOf(kHyphens, kBookStyle)};
-  static constexpr Row kLayoutWide[] = {rowOf(kMargin, kScopeCell), rowOf(kParagraph, kAlign, kHyphens, kBookStyle)};
+  static constexpr Row kTextTwo[] = {rowOf(kFontCell, kScopeCell), rowOf(kSize, kLine), rowOf(kWord, kLetter),
+                                     rowOf(kWeight, kDarkness)};
+  static constexpr Row kTextThree[] = {rowOf(kFontCell, kScopeCell), rowOf(kSize, kWeight, kDarkness),
+                                       rowOf(kLine, kWord, kLetter)};
+  static constexpr Row kTextFour[] = {rowOf(kFontCell, kSize, kLine, kScopeCell),
+                                      rowOf(kWord, kLetter, kWeight, kDarkness)};
+  // Its one-press cells read better two to a row than three: also where three steppers fit.
+  static constexpr Row kLayoutTwo[] = {rowOf(kMargin, kScopeCell), rowOf(kParagraph, kAlign),
+                                       rowOf(kHyphens, kBookStyle)};
+  static constexpr Row kLayoutFour[] = {rowOf(kMargin, kScopeCell), rowOf(kParagraph, kAlign, kHyphens, kBookStyle)};
   const bool isText = part == Part::Text;
   switch (form) {
-    case Form::Medium:
+    case Form::Two:
       break;
-    case Form::Wide:
-      return isText ? std::span<const Row>(kTextWide) : std::span<const Row>(kLayoutWide);
+    case Form::Three:
+      return isText ? std::span<const Row>(kTextThree) : std::span<const Row>(kLayoutTwo);
+    case Form::Four:
+      return isText ? std::span<const Row>(kTextFour) : std::span<const Row>(kLayoutFour);
   }
-  return isText ? std::span<const Row>(kTextMedium) : std::span<const Row>(kLayoutMedium);
+  return isText ? std::span<const Row>(kTextTwo) : std::span<const Row>(kLayoutTwo);
 }
 
 struct Metrics {
@@ -119,7 +129,7 @@ struct Metrics {
   int16_t step = 0;   // the width of a stepper's [-] and [+]
   int16_t gap = 0;    // between rows, and above and below them
   int16_t inset = 0;  // between the screen's sides and the cells
-  Form form = Form::Medium;
+  Form form = Form::Two;
 };
 
 // Where row `row` of cells starts, down from the top of `sheet`: a gap above each row.
@@ -151,11 +161,18 @@ inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens&
     metrics.step = static_cast<int16_t>(metrics.row * 3 / 4);
     // A stepper wants its two buttons and about four characters of value between them.
     const int stepper = 2 * metrics.step + 4 * body;
-    metrics.form = room < 4 * stepper ? Form::Medium : Form::Wide;
-    // Two side by side without that much (the Murphy held upright; the X4's width at the large UI font): the texts get
+    const auto cellWidth = [&](const Form form) {
+      return (room - (columnsOf(form) - 1) * metrics.gap) / columnsOf(form);
+    };
+    metrics.form = cellWidth(Form::Four) >= stepper    ? Form::Four
+                   : cellWidth(Form::Three) >= stepper ? Form::Three
+                                                       : Form::Two;
+    // No height for the rows of two (the Murphy held sideways): three, which are no narrower than its two upright.
+    if (metrics.form == Form::Two && height(metrics, Part::Text) > available) metrics.form = Form::Three;
+    // Side by side without the width a stepper wants (the Murphy; the X4's width at the large UI font): the texts get
     // it from the buttons. A tap has half the cell for each all the same (touchRect).
-    const int cell = (room - metrics.gap) / 2;
-    if (metrics.form == Form::Medium && cell < stepper) metrics.step = static_cast<int16_t>(cell * 3 / 20);
+    const int cell = cellWidth(metrics.form);
+    if (cell < stepper) metrics.step = static_cast<int16_t>(cell * 3 / 20);
   };
   setRow(small + body + theme.spaceSm * 3);
   // Too tall: a label over its value between the cell's borders and no more. Both parts alike, as the taller one needs
@@ -184,8 +201,8 @@ struct Target {
   int16_t centre = 0;
   fui::Rect rect{};
 };
-// What the part with the most has, Text: the font, the scope and two for each of its four steppers.
-constexpr uint8_t kMaxTargets = 10;
+// What the part with the most has, Text: the font, the scope and two for each of its six steppers.
+constexpr uint8_t kMaxTargets = 14;
 
 inline uint8_t targets(const fui::Rect& sheet, const Metrics& m, const Part part, Target (&out)[kMaxTargets]) {
   uint8_t count = 0;

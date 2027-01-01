@@ -39,13 +39,13 @@ arrangement, the idea only; none of its code.
 
 ## The Layout sheet (#748)
 
-A sheet above the tab bar: font, size, line spacing, margin, darkness, weight, paragraph gap, alignment, hyphenation, the
-book's style, and **Applies to** (`LayoutScope`): this book, all books or the book's reading profile. For the book, the
+A sheet above the tab bar: font, size, line, word and letter spacing, weight, darkness, margin, paragraph gap, alignment,
+hyphenation, the book's style, and **Applies to** (`LayoutScope`): this book, all books or the book's reading profile. For the book, the
 values are its own settings (`overrides.bin`, #746). For all books or the profile, only the values pressed are stored,
 and the book drops its own, its font included; for all books it leaves its profile too. `storesFor()`
 (`src/ReadingProfileChoice.h`) holds these rules, host-tested. Margin, paragraph spacing and darkness gained
-per-book overrides for it, appended to `overrides.bin`; margin and paragraph spacing were already in the section header,
-so no `SECTION_FILE_VERSION` bump. The font cell goes round the fonts, the book's own first (Publisher Fonts' All
+per-book overrides for it, appended to `overrides.bin`, and so did the word and letter spacing later. What of them lays
+a page out was already in the section header, so no `SECTION_FILE_VERSION` bump. The font cell goes round the fonts, the book's own first (Publisher Fonts' All
 Text), then the built-in and the card's families: no second picker screen.
 
 **Two tabs, a part of the sheet each.** It was one tab until 2027-01-01, and grew with each value: with the font weight
@@ -56,21 +56,26 @@ like is under "Aa" and how it stands on the page under Layout:
 |---|---|
 | Font, Applies to | Margin, Applies to |
 | Size, Line spacing | Paragraph gap, Alignment |
-| Weight, Darkness | Hyphens, Book style |
+| Word spacing, Letter spacing | Hyphens, Book style |
+| Weight, Darkness | |
 
-- 212 px on the X3 and the X4 held upright, either tab. A second page behind a "More" cell was drawn first; a tab is one
+- 280 px on the X3 and the X4 held upright, Layout 212. A second page behind a "More" cell was drawn first; a tab is one
   press instead of two and needs no cell for the way back.
 - **Applies to** is on both tabs, since both change values, and is one state: changed on one, it is changed on the other.
 - The margin is on Layout so that no control has a row to itself.
-- **The rows are written down** for two widths (`ReaderLayoutSheet::rowsOf()`), not worked out from the number of
-  controls: two steppers a row, or four (the T5S3 held sideways). A new control is a place in those tables.
+- **The rows are written down** for three widths (`ReaderLayoutSheet::rowsOf()`), not worked out from the number of
+  controls: two steppers a row held upright, three held sideways, four on the T5S3 sideways. Sideways, where height is
+  short, "Aa" so takes no more rows than Layout. A new control is a place in those tables.
   `test/reader_bars_layout` checks that each control is there once, that the rows are full, and that every label and
   value is whole, and clear of `-` and `+`, in every language that can be measured.
+- **Letter spacing** is a number without its unit, "-0.10" for the settings' "-0.10 em": with it, the value's minus ran
+  up to the `-` button on the Murphy.
 - Both tabs have rows of one height, as the taller one needs them, so a cell does not change its size from one to the
   other.
 
 **On the Murphy** (240 × 416 px) both tabs fit, the weight with them, which the one sheet had no room for; held sideways
-that sheet did not fit at all. Upright a tab takes 163 px. Each stepper had a row to itself there at first, far more
+that sheet did not fit at all. Upright "Aa" takes 216 px and Layout 163. Held sideways three steppers a row are needed
+for the height, and have more width each than the two upright. Each stepper had a row to itself there at first, far more
 than it needs. Two side by side leave 79 px between `-` and `+`, and the longest texts need more in the smallest face
 ("Zeilenabstand" 83 px, "Foarte întunecat" 98): such a text takes the width of the cell, and `-` and `+` stand beside
 the other line (`drawLabelAndValue()`). Either way a tap counts by the half of the cell it lands in. The X4's width at

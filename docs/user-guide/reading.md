@@ -92,7 +92,7 @@ With the keys, **Left / Right** move along a row, **Up / Down** between the rows
 
 These two tabs adjust the font and how the page is laid out, with the page still in view above where the screen leaves room.
 
-- **Text** (**Aa**): **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Weight** (how heavy the font is drawn) and **Darkness** step down and up with **-** and **+**. **Weight** is for TrueType and OpenType fonts; with another font it says "TTF/OTF only".
+- **Text** (**Aa**): **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Word spacing**, **Letter spacing** (the settings' **[Character Spacing](settings.md#layout--spacing)**), **Weight** (how heavy the font is drawn) and **Darkness** step down and up with **-** and **+**. **Weight** is for TrueType and OpenType fonts; with another font it says "TTF/OTF only".
 - **Layout**: **Margin** (left and right) steps down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap.
 
 **Applies to** is on both tabs and is the same on both. It says which books the tabs change, and each press goes on to the next:

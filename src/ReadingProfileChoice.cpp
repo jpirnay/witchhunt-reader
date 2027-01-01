@@ -106,6 +106,10 @@ int8_t& settingOf(BookReaderOverrides& values, const Control control) {
       return values.textDarknessOverride;
     case Control::Weight:
       return values.fontWeightOverride;
+    case Control::Word:
+      return values.wordSpacingOverride;
+    case Control::Letter:
+      return values.characterSpacingOverride;
     case Control::Paragraph:
       return values.extraParagraphSpacingOverride;
     case Control::Align:
@@ -131,6 +135,10 @@ int8_t valueOf(const ReaderLayoutValues& values, const Control control) {
       return static_cast<int8_t>(values.textDarkness);
     case Control::Weight:
       return static_cast<int8_t>(values.fontWeight);
+    case Control::Word:
+      return static_cast<int8_t>(values.wordSpacing);
+    case Control::Letter:
+      return static_cast<int8_t>(values.letterSpacing);
     case Control::Paragraph:
       return values.extraParagraphSpacing ? 1 : 0;
     case Control::Align:

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Epub/LineSpacing.h>
+#include <Epub/TextSpacing.h>
 
 #include <cstdint>
 #include <optional>
@@ -61,6 +62,16 @@ inline bool press(ReaderLayoutValues& values, const Control control, const int d
       if (!sizes.outlines) break;  // the cell says so in the value's place
       const int next = static_cast<int>(values.fontWeight) + delta;
       if (next >= 0 && next < CrossPointSettings::FONT_WEIGHT_COUNT) values.fontWeight = static_cast<uint8_t>(next);
+      break;
+    }
+    case Control::Word: {
+      const int next = static_cast<int>(values.wordSpacing) + delta;
+      if (next >= 0 && next < kWordSpacingSteps) values.wordSpacing = static_cast<uint8_t>(next);
+      break;
+    }
+    case Control::Letter: {
+      const int next = static_cast<int>(values.letterSpacing) + delta;
+      if (next >= 0 && next < kLetterSpacingSteps) values.letterSpacing = static_cast<uint8_t>(next);
       break;
     }
     case Control::Paragraph:

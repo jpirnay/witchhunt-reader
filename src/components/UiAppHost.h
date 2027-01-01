@@ -10,7 +10,7 @@ class MappedInputManager;
 
 class UiAppHost {
  public:
-  // Up to 26 interactions on a screen (the reader bars with their Text tab open have 20) and 8 action handlers: the
+  // Up to 26 interactions on a screen (the reader bars with their Text tab open have 24) and 8 action handlers: the
   // light drawer has all eight. FreeInkApp::on() drops a handler past the cap without a sign, so renderUi() logs it.
   using UiApp = freeink::ui::FreeInkApp<26, 8>;
   using UiScreen = UiApp::ScreenType;
