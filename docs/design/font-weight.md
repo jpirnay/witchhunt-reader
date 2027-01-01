@@ -53,6 +53,9 @@ At +1½ about a quarter of the enclosed gaps in dense Chinese characters fill at
 - **The Murphy's Layout sheet** has no room for a fifth stepper (`ReaderLayoutSheet::Metrics::steppers`): 388 px of
   rows for 366. The weight is in the reader menu and the settings there.
 
+The row on the Layout sheet is not final: a full row is too much room there for a setting that is changed now and then.
+The sheet is to be laid out anew once the word and character spacings are done.
+
 ## Cost
 
 One setting byte and no memory while reading. A glyph is emboldened when it is first drawn and comes from the store
