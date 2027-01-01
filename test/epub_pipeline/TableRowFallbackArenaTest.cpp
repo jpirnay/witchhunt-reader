@@ -21,6 +21,7 @@
 #include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -44,7 +45,7 @@ std::vector<std::string> wordsOn(const Page& page) {
 // Builds spine 0 at `viewportHeight` (in a lent-size arena when `inArena`) and reads every page
 // back. A page that does not load is recorded as a single "<unreadable>" word.
 PageWords buildAndRead(const std::string& tag, const int viewportHeight, const bool inArena) {
-  const auto dir = fs::temp_directory_path() / "table_row_fallback_arena" / tag;
+  const auto dir = hostTempDir() / "table_row_fallback_arena" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   auto epub = std::make_shared<Epub>(std::string(CORPUS_DIR) + "/test_table_cell_overflow.epub", dir.string());

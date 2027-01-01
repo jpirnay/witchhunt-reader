@@ -24,6 +24,7 @@
 #include "AllocationRefusal.h"
 #include "BookMetadataCache.h"
 #include "SpineHrefMatch.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -33,7 +34,7 @@ class BookMetadataCacheTest : public testing::Test {
  protected:
   void SetUp() override {
     const testing::TestInfo* info = testing::UnitTest::GetInstance()->current_test_info();
-    cacheDir_ = (fs::temp_directory_path() / ("bmc_test_" + std::string(info->name()))).string();
+    cacheDir_ = (hostTempDir() / ("bmc_test_" + std::string(info->name()))).string();
     fs::remove_all(cacheDir_);
     fs::create_directories(cacheDir_);
   }

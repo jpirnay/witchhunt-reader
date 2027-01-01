@@ -5,7 +5,6 @@
 #include <Arduino.h>
 #include <GfxRenderer.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <filesystem>
 #include <memory>
@@ -17,6 +16,7 @@
 #include "Epub/Section.h"
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -25,8 +25,7 @@ namespace {
 constexpr size_t kLentBytes = 52272;  // the X3's secondary framebuffer, lent to background builds
 
 fs::path freshWorkDir(const std::string& tag) {
-  const fs::path dir =
-      fs::temp_directory_path() / ("lent_build_teardown_" + std::to_string(static_cast<long>(getpid()))) / tag;
+  const fs::path dir = hostTempDir() / "lent_build_teardown" / tag;
   std::error_code ec;
   fs::remove_all(dir, ec);
   fs::create_directories(dir);

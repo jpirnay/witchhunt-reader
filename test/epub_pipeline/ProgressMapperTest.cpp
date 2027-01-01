@@ -41,6 +41,7 @@
 #include "KOReaderSync/ProgressMapper.h"
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -75,7 +76,7 @@ struct ProgressMapperFixture : testing::Test {
   std::shared_ptr<Epub> epub;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("progress_mapper_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
@@ -655,8 +656,8 @@ struct ElementPullFixture : testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("element_pull_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("element_pull_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

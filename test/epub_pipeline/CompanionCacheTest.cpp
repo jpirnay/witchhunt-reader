@@ -21,6 +21,7 @@
 #include "Epub/blocks/ImageBlock.h"
 #include "Epub/converters/PngToFramebufferConverter.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -35,8 +36,8 @@ struct CompanionCacheFixture : testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("png_companion_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("png_companion_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
     const std::string cacheDir = (work / "cache").string();

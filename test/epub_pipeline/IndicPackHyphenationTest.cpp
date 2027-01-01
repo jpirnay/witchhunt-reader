@@ -23,6 +23,7 @@
 #include "PipelineRunner.h"
 #include "SyntheticBook.h"
 #include "Utf8.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -63,7 +64,7 @@ std::vector<uint32_t> codepoints(const std::string& s) {
 }  // namespace
 
 TEST(IndicPackHyphenation, AHindiBookBreaksBetweenSyllablesWithoutAHyphen) {
-  const fs::path work = fs::temp_directory_path() / "indic_pack_hyphenation";
+  const fs::path work = hostTempDir() / "indic_pack_hyphenation";
   fs::remove_all(work);
   fs::create_directories(work);
   {

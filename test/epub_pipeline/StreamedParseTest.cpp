@@ -13,6 +13,7 @@
 #include "KOReaderSync/ChapterXPathIndexerInternal.h"
 #include "SaxParser/SaxFeedSink.h"
 #include "SaxParser/SaxParser.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -38,7 +39,7 @@ struct StreamedParseFixture : testing::Test {
   std::shared_ptr<Epub> epub;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("streamed_parse_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

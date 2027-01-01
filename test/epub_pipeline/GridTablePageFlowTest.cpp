@@ -21,7 +21,6 @@
 #include <Arduino.h>
 #include <BuildArena.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -39,6 +38,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -194,8 +194,7 @@ struct Built {
 };
 
 fs::path freshWorkDir(const std::string& tag) {
-  const fs::path dir =
-      fs::temp_directory_path() / ("grid_table_page_flow_" + std::to_string(static_cast<long>(getpid()))) / tag;
+  const fs::path dir = hostTempDir() / "grid_table_page_flow" / tag;
   std::error_code ec;
   fs::remove_all(dir, ec);
   fs::create_directories(dir);

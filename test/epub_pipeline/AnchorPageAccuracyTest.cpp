@@ -23,6 +23,7 @@
 #include "Epub/Page.h"
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -49,7 +50,7 @@ Section::BuildParams params() {
 }
 
 std::string freshCacheDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "anchor_page_accuracy" / tag;
+  const auto dir = hostTempDir() / "anchor_page_accuracy" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

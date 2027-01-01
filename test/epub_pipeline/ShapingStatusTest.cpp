@@ -19,6 +19,7 @@
 #include "PipelineRunner.h"
 #include "SyntheticBook.h"
 #include "TextShaping.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -103,7 +104,7 @@ struct ShapingStatus : testing::Test {
 
   void SetUp() override {
     // One directory per case: ctest runs the cases as parallel processes.
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("shaping_status_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
