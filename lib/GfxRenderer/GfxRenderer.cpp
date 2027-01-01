@@ -32,6 +32,7 @@
 #include "ImageScale.h"
 #include "PackedPlaneTiles.h"
 #include "ScaledGlyphResample.h"
+#include "ScaledPen.h"
 #include "UiShapedText.h"
 
 const uint8_t* GfxRenderer::getGlyphBitmap(const EpdFontData* fontData, const EpdGlyphRef& glyph) const {
@@ -1225,56 +1226,34 @@ void GfxRenderer::drawTextAtScale(const int fontId, const int x, const int y, co
 
   // RAW: `scale` already carries the font's base, so the public accessor would apply it twice.
   const int yPos = y + scale.apply(rawFontAscenderSize(fontId));
-  int32_t cursorFP = x << 4;  // 12.4 fixed-point
 
-  const bool smallCapsStyle = (style & EpdFontFamily::SMALL_CAPS) != 0;
   // Sup/sub glyphs keep the crisp dark-shade threshold the dedicated 50% sampler used:
   // dropping the light-gray AA level stops small raised/lowered digits going muddy.
   const bool isSupSub = (style & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0;
-  uint32_t cp;
-  uint32_t prevCp = 0;
   int lastBaseX = x;
   MarkPlacement marks;
-  const char* p = text;
-  while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&p)))) {
-    if (overlaysItsBase(cp)) {
-      // On its letter, as drawCodepoints() puts it: the pen stands after the letter by now.
-      const EpdGlyphRef mark = font.getGlyph(cp, style);
-      if (!mark) continue;
-      const MarkPlacement::Offset at = marks.place(cp, scale.apply(mark.left), scale.apply(mark.top),
-                                                   scale.apply(mark.width), scale.apply(mark.height));
-      renderCharAtScale(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise, black, style, scale,
-                        /*minRaw2Bit=*/isSupSub ? 2 : 1);
-      continue;
-    }
-
-    // Small-caps composes with the heading scale: folded glyphs render at scale*SCALE.
-    const bool folded = smallCapsStyle && smallCaps::fold(cp);
-    const TextScale effScale = folded ? scale * smallCaps::SCALE : scale;
-
-    const EpdGlyphRef glyph = font.getGlyph(cp, style);
-    if (!glyph) {
-      prevCp = cp;
-      marks.onLetter(0, 0, 0);
-      continue;
-    }
-
-    // Apply kerning scaled
-    if (prevCp) {
-      const int kern = font.getKerning(prevCp, cp, style);
-      cursorFP += effScale.apply(kern);
-    }
-
-    const int cursorX = (cursorFP + 8) >> 4;
-    renderCharAtScale(*this, renderModeSnapshot, font, cp, cursorX, yPos, black, style, effScale,
-                      /*minRaw2Bit=*/(folded || isSupSub) ? 2 : 1);
-    lastBaseX = cursorX;
-    marks.onLetter(effScale.apply(glyph.left), effScale.apply(glyph.width), effScale.apply(glyph.top));
-
-    const int scaledAdvanceFP = effScale.apply(glyph.advanceX);
-    cursorFP += scaledAdvanceFP;
-    prevCp = cp;
-  }
+  scaled_pen::walk(
+      font, text, style, scale, x << 4,
+      [&](const scaled_pen::Letter& letter) {
+        if (!letter.glyph) {
+          marks.onLetter(0, 0, 0);
+          return;
+        }
+        lastBaseX = (letter.penFP + 8) >> 4;
+        renderCharAtScale(*this, renderModeSnapshot, font, letter.cp, lastBaseX, yPos, black, style, letter.scale,
+                          /*minRaw2Bit=*/(letter.folded || isSupSub) ? 2 : 1);
+        marks.onLetter(letter.scale.apply(letter.glyph.left), letter.scale.apply(letter.glyph.width),
+                       letter.scale.apply(letter.glyph.top));
+      },
+      [&](const uint32_t cp) {
+        // On its letter, as drawCodepoints() puts it: the pen stands after the letter by now.
+        const EpdGlyphRef mark = font.getGlyph(cp, style);
+        if (!mark) return;
+        const MarkPlacement::Offset at = marks.place(cp, scale.apply(mark.left), scale.apply(mark.top),
+                                                     scale.apply(mark.width), scale.apply(mark.height));
+        renderCharAtScale(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise, black, style,
+                          scale, /*minRaw2Bit=*/isSupSub ? 2 : 1);
+      });
 }
 
 void GfxRenderer::drawGlyphRun(const int fontId, const int x, const int y, const GlyphRun& run, const bool black,
@@ -3146,32 +3125,6 @@ int GfxRenderer::getKerning(const int fontId, const uint32_t leftCp, const uint3
   return fp4::toPixel(kernFP);  // snap 4.4 fixed-point to nearest pixel
 }
 
-// Mirrors drawTextAtScale()'s cursor arithmetic step for step: scaled kern added in 12.4, scaled
-// advance added in 12.4, one snap at the end. Any divergence here shows up as text that does not
-// fit the box it was measured into.
-int GfxRenderer::scaledTextAdvanceX(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style style,
-                                    const TextScale scale) const {
-  uint32_t cp;
-  uint32_t prevCp = 0;
-  int32_t cursorFP = 0;  // 12.4 fixed-point, exactly as the draw cursor
-  while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text)))) {
-    if (overlaysItsBase(cp)) continue;
-    cp = font.applyLigatures(cp, text, style);
-    const bool folded = (style & EpdFontFamily::SMALL_CAPS) != 0 && smallCaps::fold(cp);
-    const TextScale effScale = folded ? scale * smallCaps::SCALE : scale;
-
-    if (prevCp != 0) cursorFP += effScale.applySymmetric(font.getKerning(prevCp, cp, style));
-    const EpdGlyphRef glyph = font.getGlyph(cp, style);
-    if (!glyph) {
-      prevCp = 0;
-      continue;
-    }
-    cursorFP += effScale.apply(glyph.advanceX);
-    prevCp = cp;
-  }
-  return (cursorFP + 8) >> 4;  // the same snap the draw applies to a glyph position
-}
-
 bool GfxRenderer::getGlyphInk(const int fontId, const uint32_t cp, const EpdFontFamily::Style style,
                               GlyphInk& ink) const {
   const EpdFontFamily* const family = findFontFamily(fontId);
@@ -3227,7 +3180,7 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, EpdFontFami
   // them at 24, so the layout believed a line held more than it did.
   const TextScale baseScale = fontBaseScale(fontId);
   if (!baseScale.isOne()) {
-    return scaledTextAdvanceX(*family, text, style, baseScale);
+    return scaled_pen::advance(*family, text, style, baseScale);
   }
   // Unscaled, drawText's own walk: differential rounding, kerning, ligatures and small caps as it draws them.
   return ui_shaping::codepointAdvance(*family, text, style);
