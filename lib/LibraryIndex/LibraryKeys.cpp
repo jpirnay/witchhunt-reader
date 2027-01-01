@@ -3,6 +3,7 @@
 #include <Utf8.h>
 
 #include <cctype>
+#include <string_view>
 
 #include "LibraryFormat.h"
 
@@ -51,6 +52,67 @@ const char* expansion(const uint32_t cp) {
   }
 }
 
+// ASCII base letter for Vietnamese Latin Extended-B / Latin Extended Additional vowels,
+// and ASCII equivalents for typographic apostrophes, dashes, and quotes. Returns 0 otherwise.
+char asciiFold(const uint32_t cp) {
+  if (cp == 0x01A0 || cp == 0x01A1) return 'o';  // Ơ ơ
+  if (cp == 0x01AF || cp == 0x01B0) return 'u';  // Ư ư
+  if (cp >= 0x1EA0 && cp <= 0x1EB7) return 'a';
+  if (cp >= 0x1EB8 && cp <= 0x1EC7) return 'e';
+  if (cp >= 0x1EC8 && cp <= 0x1ECB) return 'i';
+  if (cp >= 0x1ECC && cp <= 0x1EE3) return 'o';
+  if (cp >= 0x1EE4 && cp <= 0x1EF1) return 'u';
+  if (cp >= 0x1EF2 && cp <= 0x1EF9) return 'y';
+  if (cp == 0x2018 || cp == 0x2019 || cp == 0x02BC || cp == 0x2032) return '\'';
+  if ((cp >= 0x2010 && cp <= 0x2015) || cp == 0x2212) return '-';
+  if (cp == 0x201C || cp == 0x201D) return '"';
+  return 0;
+}
+
+// Case and accent folding for Cyrillic and Greek so "ЛЕВ ТОЛСТОЙ" / "Лев Толстой" and
+// "ΚΑΖΑΝΤΖΑΚΗΣ" / "Καζαντζάκης" group as one author and sort case-insensitively.
+uint32_t foldCyrillicOrGreek(const uint32_t cp) {
+  // Cyrillic
+  if (cp >= 0x0410 && cp <= 0x042F) return cp + 0x20;  // А..Я -> а..я
+  if (cp >= 0x0400 && cp <= 0x040F) return cp + 0x50;  // Ѐ..Џ (incl. Ё, Є, І, Ї, Ў) -> ѐ..џ
+  if (cp == 0x0490) return 0x0491;                     // Ґ -> ґ
+  // Greek
+  if ((cp >= 0x0391 && cp <= 0x03A1) || (cp >= 0x03A3 && cp <= 0x03A9)) return cp + 0x20;  // Α..Ρ, Σ..Ω -> α..ω
+  switch (cp) {
+    case 0x0386:  // Ά
+    case 0x03AC:  // ά
+      return 0x03B1;
+    case 0x0388:  // Έ
+    case 0x03AD:  // έ
+      return 0x03B5;
+    case 0x0389:  // Ή
+    case 0x03AE:  // ή
+      return 0x03B7;
+    case 0x038A:  // Ί
+    case 0x0390:  // ΐ
+    case 0x03AA:  // Ϊ
+    case 0x03AF:  // ί
+    case 0x03CA:  // ϊ
+      return 0x03B9;
+    case 0x038C:  // Ό
+    case 0x03CC:  // ό
+      return 0x03BF;
+    case 0x038E:  // Ύ
+    case 0x03AB:  // Ϋ
+    case 0x03B0:  // ΰ
+    case 0x03CD:  // ύ
+    case 0x03CB:  // ϋ
+      return 0x03C5;
+    case 0x038F:  // Ώ
+    case 0x03CE:  // ώ
+      return 0x03C9;
+    case 0x03C2:  // ς (final sigma)
+      return 0x03C3;
+    default:
+      return cp;
+  }
+}
+
 bool isSpace(const uint32_t cp) { return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0xA0; }
 
 void appendUtf8(std::string& out, const uint32_t cp) {
@@ -86,6 +148,24 @@ std::string tidySpaces(const std::string& text) {
   return out;
 }
 
+bool equalsIgnoreCaseAscii(const std::string_view a, const std::string_view b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+  }
+  return true;
+}
+
+// Generational name suffixes that follow a surname (e.g. "Martin Luther King Jr.",
+// "Martin Luther King, Jr.", "King, Martin Luther, Jr.") and must not be mistaken for
+// the surname itself or a given name after a comma.
+bool isGenerationalSuffix(std::string_view token) {
+  if (!token.empty() && token.back() == '.') token.remove_suffix(1);
+  return equalsIgnoreCaseAscii(token, "jr") || equalsIgnoreCaseAscii(token, "sr") ||
+         equalsIgnoreCaseAscii(token, "ii") || equalsIgnoreCaseAscii(token, "iii") ||
+         equalsIgnoreCaseAscii(token, "iv");
+}
+
 // The surname and the given names of a name holding exactly one comma, both there: how a catalogue
 // writes a name ("Abel,Barbara", "Adams, Douglas"), and many books do. False for any other name.
 bool splitAtComma(const std::string& name, std::string& surname, std::string& given) {
@@ -94,6 +174,18 @@ bool splitAtComma(const std::string& name, std::string& surname, std::string& gi
   surname = tidySpaces(name.substr(0, comma));
   given = tidySpaces(name.substr(comma + 1));
   return !surname.empty() && !given.empty();
+}
+
+// Split "Surname, Given, Suffix" (exactly two commas with a generational suffix at the end).
+bool splitTwoCommaSuffix(const std::string& name, std::string& surname, std::string& given, std::string& suffix) {
+  const size_t first = name.find(',');
+  if (first == std::string::npos) return false;
+  const size_t second = name.find(',', first + 1);
+  if (second == std::string::npos || name.find(',', second + 1) != std::string::npos) return false;
+  surname = tidySpaces(name.substr(0, first));
+  given = tidySpaces(name.substr(first + 1, second - first - 1));
+  suffix = tidySpaces(name.substr(second + 1));
+  return !surname.empty() && !given.empty() && isGenerationalSuffix(suffix);
 }
 
 // Tidied spacing, and one space after a single comma.
@@ -129,8 +221,10 @@ std::string fold(const std::string& text) {
       out += letters;
     } else if (cp >= 0xC0 && cp < 0x180 && kLatinBase[cp - 0xC0] != '*') {
       out += kLatinBase[cp - 0xC0];
+    } else if (const char mapped = asciiFold(cp)) {
+      out += mapped;
     } else {
-      appendUtf8(out, cp);
+      appendUtf8(out, foldCyrillicOrGreek(cp));
     }
   }
   return out;
@@ -140,9 +234,29 @@ std::string authorFilingName(const std::string& name, const std::string& fileAs)
   std::string filing = tidyFiling(fileAs);
   if (!filing.empty()) return filing;
   filing = tidyFiling(name);
+  std::string left;
+  std::string right;
+  if (splitAtComma(filing, left, right)) {
+    if (isGenerationalSuffix(right)) {
+      // "Martin Luther King, Jr." -> "King, Martin Luther, Jr."
+      const size_t lastSpace = left.rfind(' ');
+      if (lastSpace == std::string::npos) return filing;
+      return left.substr(lastSpace + 1) + ", " + left.substr(0, lastSpace) + ", " + right;
+    }
+    return filing;
+  }
+  if (filing.find(',') != std::string::npos) return filing;
   const size_t lastSpace = filing.rfind(' ');
-  if (filing.find(',') != std::string::npos || lastSpace == std::string::npos) return filing;
-  return filing.substr(lastSpace + 1) + ", " + filing.substr(0, lastSpace);
+  if (lastSpace == std::string::npos) return filing;
+  const std::string tail = filing.substr(lastSpace + 1);
+  const std::string head = filing.substr(0, lastSpace);
+  if (isGenerationalSuffix(tail)) {
+    // "Martin Luther King Jr." -> "King, Martin Luther, Jr." (never "Jr., Martin Luther King").
+    const size_t prevSpace = head.rfind(' ');
+    if (prevSpace == std::string::npos) return filing;
+    return head.substr(prevSpace + 1) + ", " + head.substr(0, prevSpace) + ", " + tail;
+  }
+  return tail + ", " + head;
 }
 
 std::string filingKey(const std::string& filing) {
@@ -161,7 +275,16 @@ std::string filingKey(const std::string& filing) {
 uint32_t authorHash(const std::string& name) {
   std::string surname;
   std::string given;
-  const std::string folded = fold(splitAtComma(name, surname, given) ? given + " " + surname : name);
+  std::string suffix;
+  std::string canonical;
+  if (splitTwoCommaSuffix(name, surname, given, suffix)) {
+    canonical = given + " " + surname + " " + suffix;
+  } else if (splitAtComma(name, surname, given)) {
+    canonical = isGenerationalSuffix(given) ? (surname + " " + given) : (given + " " + surname);
+  } else {
+    canonical = name;
+  }
+  const std::string folded = fold(canonical);
   std::string key;
   key.reserve(folded.size());
   for (const char c : folded) {

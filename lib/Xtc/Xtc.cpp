@@ -18,6 +18,111 @@
 #include <cstdlib>
 #include <cstring>
 
+namespace {
+
+constexpr char XTC_FINGERPRINT_FILE[] = "/fingerprint.bin";
+constexpr uint32_t XTC_FINGERPRINT_MAGIC = 0x58544346u;  // "XTCF"
+constexpr size_t XTC_FINGERPRINT_BYTES = 24;
+
+struct XtcFingerprint {
+  uint64_t fileSize = 0;
+  uint32_t modified = 0;
+  uint32_t pageCount = 0;
+  uint32_t headerHash = 0;
+
+  bool operator==(const XtcFingerprint& o) const {
+    return fileSize == o.fileSize && modified == o.modified && pageCount == o.pageCount && headerHash == o.headerHash;
+  }
+};
+
+uint32_t fnv1aBytes(const uint8_t* data, const size_t len) {
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < len; ++i) {
+    hash ^= data[i];
+    hash *= 16777619u;
+  }
+  return hash;
+}
+
+bool computeXtcFingerprint(const std::string& filepath, const uint32_t pageCount, XtcFingerprint& out) {
+  FsFile f;
+  if (!Storage.openFileForRead("XTC", filepath, f)) return false;
+  out.fileSize = f.size();
+  uint16_t pdate = 0;
+  uint16_t ptime = 0;
+  out.modified = f.getModifyDateTime(&pdate, &ptime) ? ((static_cast<uint32_t>(pdate) << 16) | ptime) : 0;
+  uint8_t head[256] = {};
+  const int n = f.read(head, sizeof(head));
+  f.close();
+  if (n <= 0) return false;
+  out.pageCount = pageCount;
+  out.headerHash = fnv1aBytes(head, static_cast<size_t>(n));
+  return true;
+}
+
+bool readStoredXtcFingerprint(const std::string& cachePath, XtcFingerprint& out) {
+  // Plain open so a first open with no cache yet does not log a miss.
+  FsFile f = Storage.open((cachePath + XTC_FINGERPRINT_FILE).c_str());
+  if (!f) return false;
+  uint8_t buf[XTC_FINGERPRINT_BYTES] = {};
+  const int got = f.read(buf, sizeof(buf));
+  f.close();
+  if (got != static_cast<int>(sizeof(buf))) return false;
+  uint32_t magic = 0;
+  memcpy(&magic, buf, 4);
+  if (magic != XTC_FINGERPRINT_MAGIC) return false;
+  memcpy(&out.fileSize, buf + 4, 8);
+  memcpy(&out.modified, buf + 12, 4);
+  memcpy(&out.pageCount, buf + 16, 4);
+  memcpy(&out.headerHash, buf + 20, 4);
+  return true;
+}
+
+void writeStoredXtcFingerprint(const std::string& cachePath, const XtcFingerprint& fp) {
+  uint8_t buf[XTC_FINGERPRINT_BYTES] = {};
+  memcpy(buf, &XTC_FINGERPRINT_MAGIC, 4);
+  memcpy(buf + 4, &fp.fileSize, 8);
+  memcpy(buf + 12, &fp.modified, 4);
+  memcpy(buf + 16, &fp.pageCount, 4);
+  memcpy(buf + 20, &fp.headerHash, 4);
+  FsFile f;
+  if (!Storage.openFileForWrite("XTC", cachePath + XTC_FINGERPRINT_FILE, f)) {
+    LOG_ERR("XTC", "Could not write fingerprint sidecar");
+    return;
+  }
+  f.write(buf, sizeof(buf));
+  f.close();
+}
+
+}  // namespace
+
+bool Xtc::clearCacheIfContentChanged() const {
+  if (!loaded || !parser || !Storage.exists(cachePath.c_str())) return false;
+  XtcFingerprint current;
+  if (!computeXtcFingerprint(filepath, parser->getPageCount(), current)) return false;
+  XtcFingerprint stored;
+  if (!readStoredXtcFingerprint(cachePath, stored)) {
+    // Pre-fingerprint cache (created before this firmware) or fresh directory: pin current content.
+    writeStoredXtcFingerprint(cachePath, current);
+    return false;
+  }
+  if (stored == current) return false;
+  LOG_INF("XTC", "XTC content changed at same path, clearing stale cache");
+  clearCache(BookCache::Keep::ReadingState);
+  setupCacheDir();
+  writeStoredXtcFingerprint(cachePath, current);
+  return true;
+}
+
+void Xtc::writeContentFingerprint() const {
+  if (!loaded || !parser) return;
+  if (Storage.exists((cachePath + XTC_FINGERPRINT_FILE).c_str())) return;
+  XtcFingerprint current;
+  if (computeXtcFingerprint(filepath, parser->getPageCount(), current)) {
+    writeStoredXtcFingerprint(cachePath, current);
+  }
+}
+
 bool Xtc::load() {
   LOG_DBG("XTC", "Loading XTC: %s", filepath.c_str());
 
@@ -33,6 +138,7 @@ bool Xtc::load() {
   }
 
   loaded = true;
+  clearCacheIfContentChanged();
   clearPageCache();  // drop any transposed page planes from a previous session
   LOG_DBG("XTC", "Loaded XTC: %s (%lu pages)", filepath.c_str(), parser->getPageCount());
   return true;
@@ -49,17 +155,16 @@ bool Xtc::clearCache(const BookCache::Keep keep) const {
 }
 
 void Xtc::setupCacheDir() const {
-  if (Storage.exists(cachePath.c_str())) {
-    return;
-  }
-
-  // Create directories recursively
-  for (size_t i = 1; i < cachePath.length(); i++) {
-    if (cachePath[i] == '/') {
-      Storage.mkdir(cachePath.substr(0, i).c_str());
+  if (!Storage.exists(cachePath.c_str())) {
+    // Create directories recursively
+    for (size_t i = 1; i < cachePath.length(); i++) {
+      if (cachePath[i] == '/') {
+        Storage.mkdir(cachePath.substr(0, i).c_str());
+      }
     }
+    Storage.mkdir(cachePath.c_str());
   }
-  Storage.mkdir(cachePath.c_str());
+  writeContentFingerprint();
 }
 
 std::string Xtc::getTitle() const {
