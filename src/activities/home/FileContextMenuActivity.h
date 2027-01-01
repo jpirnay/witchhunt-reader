@@ -9,7 +9,8 @@
 // direction, show hidden files, show extensions). When a regular file is
 // selected, file-specific actions (Open, Info, Delete, ...) are appended below.
 // A file the reader cannot open, which only All files lists, gets Remove and
-// Move to folder.
+// Move to folder. For a book held on Home the menu has the file-specific actions
+// alone (ListSource::Home).
 //
 // Display options are cycled inline (DynamicEnum) and the resulting state is
 // returned to FileBrowserActivity when the menu closes. File actions finish the
@@ -86,6 +87,7 @@ class FileContextMenuActivity final : public MenuListActivity {
   uint8_t browserView;
 
   void buildMenuItems();
+  void addFileActions();
   void onActionSelected(int index) override;
   void onBackPressed() override;
   // Long Back commits the display options as Back does; the browser persists them only from this

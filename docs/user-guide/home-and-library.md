@@ -7,6 +7,7 @@ This guide covers the screens outside a book: customising your Home screen, brow
 ## On this page
 
 - [Home Screen](#home-screen)
+  - [Options for a Book](#options-for-a-book)
   - [Themes & Lyra Tiles Layouts](#themes--lyra-tiles-layouts)
   - [Building a Custom Layout](#building-a-custom-layout)
   - [Pictures on Home](#pictures-on-home)
@@ -40,6 +41,14 @@ What Home looks like is up to the **UI Theme** (**Settings → Display**). Here 
 | <img src="../images/home/tiles-reader.png" width="180" height="250" alt="Lyra Tiles: a card at the top with the cover of Pride and Prejudice, its title, author, reading history and progress bar; under it big tiles for Library, Reading Stats and File Transfer, then More and Settings."> | <img src="../images/home/lyra-carousel.png" width="180" height="300" alt="Lyra Carousel: the cover of Frankenstein large in the middle with the covers of the next books at its sides, the author, title and reading history under it, and a row of icons for Library, Reading Stats, File Transfer, Weather and Settings."> | <img src="../images/home/lyra.png" width="180" height="250" alt="Lyra: a highlighted card with the cover, title, author, progress and reading history of Pride and Prejudice, and under it a list with icons: Library, Reading Stats, File Transfer, Weather, Settings."> | <img src="../images/home/classic.png" width="180" height="250" alt="Classic: the cover of Pride and Prejudice with its title, author, reading history and Continue Reading over it, and under it framed buttons for Library, Reading Stats, File Transfer, Weather and Settings."> |
 
 Under each book's cover is a line of its reading history, such as *Read 3h 18m over 5 days - last 6m ago*. It counts the days you opened the book on, not the number of times you opened it. Each theme shows as much of it as it has room for: where the full line would not fit, as on the X3's Lyra Carousel or at the Large UI font size, a short form such as *3h 18m · 5d* sits in the cover's badge instead. The day count is left out until the device's clock has been set.
+
+### Options for a Book
+
+On a touch screen, hold a book on Home to open its options menu, in every theme and layout that shows books: the card, the covers of Lyra Carousel, at its sides too, and the **Also reading** row. A tap still opens the book.
+
+The menu has what the Library's [Recent](#recent-new-and-authors-tabs) tab offers for a book: **Open**, **Fetch Progress & Open** (an EPUB, when KOReader sync is set up), **Mark as read**, **Info** and **Delete Book Cache** (not for TXT and Markdown), **Remove from recents**, which takes the book off Home and off the Recent tab but not off the card, and **Go to folder**, which opens the Library in the folder the book is in. Home then shows the change at once, with the next of your recent books in the place of one you removed. **Back** closes the menu and leaves Home as it was.
+
+Without a touch screen, the options menu of the Library's Recent tab does the same.
 
 ### Themes & Lyra Tiles Layouts
 

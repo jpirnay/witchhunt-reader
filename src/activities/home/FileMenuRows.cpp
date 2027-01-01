@@ -16,8 +16,9 @@ Rows forFile(const std::string_view path, const Offers& offers) {
   const bool isTxt = FsHelpers::hasTextBookExtension(path);
   const bool isImage =
       FsHelpers::hasBmpExtension(path) || FsHelpers::hasJpgExtension(path) || FsHelpers::hasPngExtension(path);
-  // Off the list, not off the card: Recent Books swaps the file's own Remove for that.
-  const StrId remove = offers.source == ListSource::Recents ? StrId::STR_REMOVE_FROM_RECENTS : StrId::STR_REMOVE;
+  // Off the list, not off the card: Recent Books and Home swap the file's own Remove for that.
+  const bool recents = offers.source == ListSource::Recents || offers.source == ListSource::Home;
+  const StrId remove = recents ? StrId::STR_REMOVE_FROM_RECENTS : StrId::STR_REMOVE;
 
   if (isBin) {
     // Only the firmware picker lists a .bin, and there Select already flashes it. What the picker

@@ -12,9 +12,9 @@
 namespace FileMenuRows {
 
 // The list the menu was opened on. Recents and Index (the Library's New and Authors) have a fixed order and list books
-// from all over the card: no sort, no hidden-files toggle, no search. Only Recents' Remove takes a book off its list
-// rather than off the card.
-enum class ListSource : uint8_t { Folder, Recents, Index };
+// from all over the card: no sort, no hidden-files toggle, no search. Home is no list: nothing about how one is shown.
+// The Remove of Recents and Home takes a book off the recents rather than off the card.
+enum class ListSource : uint8_t { Folder, Recents, Index, Home };
 
 struct Offers {
   ListSource source = ListSource::Folder;

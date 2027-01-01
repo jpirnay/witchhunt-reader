@@ -32,6 +32,12 @@ FileContextMenuActivity::FileContextMenuActivity(
 }
 
 void FileContextMenuActivity::buildMenuItems() {
+  // Home shows a book, not a list whose display could be chosen: its actions alone, and no heading over them.
+  if (source == ListSource::Home) {
+    addFileActions();
+    return;
+  }
+
   auto* self = this;
 
   // Entering the folder is what someone opening this menu on a directory almost always came for.
@@ -115,6 +121,10 @@ void FileContextMenuActivity::buildMenuItems() {
 
   // --- File-specific actions (only when a supported file is selected) ---
   menuItems.push_back(SettingInfo::Separator(StrId::STR_TOOL_UTILITIES));
+  addFileActions();
+}
+
+void FileContextMenuActivity::addFileActions() {
   const FileMenuRows::Rows rows = FileMenuRows::forFile(filePath, {.source = source,
                                                                    .fetchAndOpen = KOREADER_STORE.hasCredentials(),
                                                                    .goToFolder = offerGoToFolder,
