@@ -8302,6 +8302,8 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   if (glyphStarvedRedraw_) {
     // The page drew with gaps (above): the next pass draws it again, once this one has given its memory back, and not
     // as a pre-render, which would find no more memory than this pass did. Its AA is not worth waiting for.
+    // If a standing lend (C3 BLE remote) still holds the secondary framebuffer, reclaim it before retrying.
+    if (!renderer.hasSecondaryBuffer()) renderer.reclaimSecondaryBuffer();
     glyphStarvedRedraw_ = false;
     requestUpdate();
   } else if (!preRenderedPage.ready && !backgroundBuildThrough_ && !uiOverPage() && section && !sectionStale() &&

@@ -281,6 +281,9 @@ class LentLookupScratch {
     if (!dict_.isCompressed()) return;
     [[maybe_unused]] const char* where = "on the heap, no framebuffer to lend";  // for the log
     size_t size = 0;
+    // On C3, a standing lend (BLE remote) holds the secondary framebuffer while the reader is active;
+    // reclaim it so compressed .dict.dz lookups (36 KB inflate scratch) do not OOM on the general heap.
+    if (!renderer_.hasSecondaryBuffer()) renderer_.reclaimSecondaryBuffer();
     if (renderer_.hasSecondaryBuffer()) {
       RenderLock lock(activity_);
       renderer_.syncWriteBufferFromDisplayed();
