@@ -658,7 +658,8 @@ FitScript fitScriptOf(const uint32_t codepoint) {
   const auto in = [codepoint](const uint32_t first, const uint32_t last) {
     return codepoint >= first && codepoint <= last;
   };
-  if (in(0x0900, 0x097F) || in(0xA8E0, 0xA8FF)) return FitScript::Devanagari;
+  // Devanagari, Vedic Extensions (U+1CD0-1CFF), and Devanagari Extended.
+  if (in(0x0900, 0x097F) || in(0x1CD0, 0x1CFF) || in(0xA8E0, 0xA8FF)) return FitScript::Devanagari;
   if (in(0x0980, 0x09FF)) return FitScript::Bengali;
   // Arabic, its supplement and extensions, and both presentation-form blocks.
   if (in(0x0600, 0x06FF) || in(0x0750, 0x077F) || in(0x0870, 0x08FF) || in(0xFB50, 0xFDFF) || in(0xFE70, 0xFEFF)) {
