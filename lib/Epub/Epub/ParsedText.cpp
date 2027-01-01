@@ -4620,31 +4620,47 @@ ParsedText::LineProcessResult ParsedText::extractLine(
 
   // One ruby box per group leader on the line, over the leader and the followers the line holds. A follower with no
   // leader on its line (a group the breaker had to split) has nothing to hang its ruby on and is skipped. The box is
-  // the group's base, or the whole ruby where that is longer, overhanging the base's left by the leader's `start`:
-  // over the neighbour mid-line, inside the leader's own box when the group opens the line.
+  // the group's base as it is drawn, with the seams between its tokens, or the whole ruby where that is longer,
+  // overhanging the base's left by the leader's `start`: over the neighbour mid-line, inside the leader's own box when
+  // the group opens the line. So it is closed once the group's last token is placed.
   scratch_->lineAnnotations_.clear();
   size_t rubyOrdinal = rubyTexts_.empty() ? 0 : leadersBefore(lastBreakAt);
-  const auto addRubyBox = [&](const size_t wordIdx, const int boxLeft) {
+  struct OpenRuby {
+    size_t record = SIZE_MAX;  // in lineAnnotations_; SIZE_MAX: no group is open
+    const std::string* text = nullptr;
+    size_t lastWord = 0;
+    int left = 0;   // where its base starts
+    int start = 0;  // the leader's RubyEdge::start
+    int base = 0;   // its tokens' widths
+    int gaps = 0;   // and what lies between them
+  } openRuby;
+  const auto openRubyBox = [&](const size_t wordIdx, const int boxLeft) {
     if (rubyOrdinal >= rubyTexts_.size()) return;
-    const std::string& text = rubyTexts_[rubyOrdinal++];
     const size_t leader = lastBreakAt + wordIdx;
-    const int start = scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[leader].start;
-    size_t groupCount = 1;
-    int base = wordWidths[leader];
-    while (wordIdx + groupCount < lineWordCount &&
-           TokenBoundary::rubyRole(boundaries[leader + groupCount]) == TokenBoundary::RubyRole::Follower) {
-      base += wordWidths[leader + groupCount];
-      ++groupCount;
+    openRuby = {};
+    openRuby.start = scratch_->rubyEdge_.empty() ? 0 : scratch_->rubyEdge_[leader].start;
+    openRuby.left = boxLeft + (wordIdx == 0 ? openRuby.start : 0);
+    openRuby.lastWord = wordIdx;
+    while (openRuby.lastWord + 1 < lineWordCount &&
+           TokenBoundary::rubyRole(boundaries[lastBreakAt + openRuby.lastWord + 1]) ==
+               TokenBoundary::RubyRole::Follower) {
+      ++openRuby.lastWord;
     }
-    const int baseLeft = boxLeft + (wordIdx == 0 ? start : 0);
-    const int ruby = rubyWidth(renderer, fontId, leader, text);
+    openRuby.record = scratch_->lineAnnotations_.size();
     TextBlock::Annotation& a = scratch_->lineAnnotations_.emplace_back();
     a.firstWord = static_cast<uint16_t>(wordIdx);
-    a.wordCount = static_cast<uint16_t>(groupCount);
-    a.x = static_cast<int16_t>(ruby <= base ? baseLeft : baseLeft - start);
-    a.width = static_cast<uint16_t>(std::max(base, ruby));
+    a.wordCount = static_cast<uint16_t>(openRuby.lastWord - wordIdx + 1);
     a.kind = TextBlock::AnnotationKind::Ruby;
-    a.text = text;
+    openRuby.text = &rubyTexts_[rubyOrdinal++];
+    a.text = *openRuby.text;
+  };
+  const auto closeRubyBox = [&]() {
+    TextBlock::Annotation& a = scratch_->lineAnnotations_[openRuby.record];
+    const int drawn = openRuby.base + openRuby.gaps;
+    const int ruby = rubyWidth(renderer, fontId, lastBreakAt + a.firstWord, *openRuby.text);
+    a.x = static_cast<int16_t>(ruby <= drawn ? openRuby.left : openRuby.left - openRuby.start + openRuby.gaps / 2);
+    a.width = static_cast<uint16_t>(std::max(drawn, ruby));
+    openRuby.record = SIZE_MAX;
   };
 
   // One Frame record per run of inline code the line holds words of, from kCodePad px before the first to as much after
@@ -4686,12 +4702,16 @@ ParsedText::LineProcessResult ParsedText::extractLine(
       rubyShift = edge.lead + (wordIdx == 0 ? edge.start : 0);
     }
     if (!rubyTexts_.empty() && TokenBoundary::rubyRole(boundaries[token]) == TokenBoundary::RubyRole::Leader) {
-      addRubyBox(wordIdx, xpos + startPad);
+      openRubyBox(wordIdx, xpos + startPad);
     }
     if (isCode(token)) addToFrame(wordIdx, xpos + startPad, xpos + box - endPad);
     lineXPos.push_back(static_cast<int16_t>(xpos + startPad - inkShift(wordIdx, box - startPad - endPad) + rubyShift));
     xpos += box;
+    const bool inRuby = openRuby.record != SIZE_MAX;
+    if (inRuby) openRuby.base += wordWidths[token];
+    if (inRuby && wordIdx == openRuby.lastWord) closeRubyBox();
     if (wordIdx + 1 == lineWordCount) continue;
+    const int placedTo = xpos;
 
     // The gap the line was broken with. A line that has no CJK-Latin gap (the loop above found nothing that gives) does
     // not look for one again at each of its CJK gaps.
@@ -4700,9 +4720,12 @@ ParsedText::LineProcessResult ParsedText::extractLine(
         gapShrinkTotal == 0 && letterSpacing() == 0 && !boundaries[next].continues && boundaries[next].noSpaceBefore;
     const int gap = emptyCjkGap ? codePadBefore(next) : naturalGapBefore(renderer, fontId, next);
     xpos += gap - gapGive(wordIdx + 1, gap);
-    if (blockStyle.alignment != CssTextAlign::Justify || isLastLine) continue;
     // A no-break space token stretches like a word gap.
-    if (boundaries[next].continues ? isStretchableSpace(wordIdx) : stretchesGapBefore(next)) xpos += gapExtra();
+    if (blockStyle.alignment == CssTextAlign::Justify && !isLastLine &&
+        (boundaries[next].continues ? isStretchableSpace(wordIdx) : stretchesGapBefore(next))) {
+      xpos += gapExtra();
+    }
+    if (openRuby.record != SIZE_MAX) openRuby.gaps += xpos - placedTo;
   }
 
   // One Emphasis record per run of consecutive tokens with the same mark, outside ruby groups (ruby wins over a mark

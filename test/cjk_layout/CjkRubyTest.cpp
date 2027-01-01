@@ -652,6 +652,20 @@ TEST(RubyEdges, AJustifiedLineEndingInAGroupEndsFlushWithItsRuby) {
   EXPECT_EQ(lines[0].xpos, (X{0, 11, 22, 34}));
 }
 
+// A base in two pieces has a space between them where its letters are spaced: the box is as wide as the base is drawn,
+// so its ruby stays over the middle of it.
+TEST(RubyEdges, ASpacedBaseKeepsItsRubyOverIt) {
+  // 0.1 em is 1.6 px: 3 px in "Tok", 2 in "yo" and 2 between them.
+  ParsedText text(false, false, aligned(CssTextAlign::Left), /*bionicReadingEnabled=*/true);
+  text.setTextSpacing({100, 10});
+  text.addWord("Tokyo", EpdFontFamily::REGULAR);
+  ASSERT_TRUE(text.addRubyGroup(0, 1, "とうきょう"));
+  const auto lines = layout(text, 400);
+  ASSERT_EQ(lines.size(), 1u);
+  EXPECT_EQ(lines[0].xpos, (X{0, 35}));
+  EXPECT_EQ(boxesOf(lines[0]), (Boxes{{0, 57}}));
+}
+
 TEST(RubyEdges, APageBottomRetryKeepsTheRubyInside) {
   // The retry re-lays a hyphenated line with its words whole: it merges tokens back and measures again, so the
   // ruby's reserves must stay in step with the tokens. 아あああ煙 is 55 px; with 煙's ruby 3 px past it the line
