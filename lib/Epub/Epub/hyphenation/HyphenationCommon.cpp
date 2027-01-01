@@ -71,6 +71,8 @@ bool isLatinLetter(const uint32_t cp) {
   }
 }
 
+bool isCatalanLetter(const uint32_t cp) { return cp == 0x00B7 || isLatinLetter(cp); }
+
 bool isCyrillicLetter(const uint32_t cp) { return (cp >= 0x0400 && cp <= 0x052F); }
 
 bool isGreekLetter(const uint32_t cp) {

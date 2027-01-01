@@ -644,6 +644,22 @@ TEST(HyphenationStore, AnApostropheBreaksAsItsLanguageHasIt) {
   }
 }
 
+// The middle dot of the geminate l is a letter to the Catalan patterns; words with one came back whole.
+TEST(HyphenationStore, CatalanWordsBreakAtTheGeminateL) {
+  SimNorFlash flash(kRegionBytes);
+  HyphenationStore store(flash);
+  ASSERT_TRUE(store.mount());
+  ASSERT_EQ(fillFrom(store, hostedPack("ca")), HyphenationStore::Fill::Stored);
+  ProviderScope scope(store);
+  Hyphenator::setLanguageHyphenator(Hyphenator::forLanguage("ca"));
+  EXPECT_EQ(broken("intel·ligent"), "in-tel·-li-gent");
+  EXPECT_EQ(broken("pel·lícula"), "pel·-lí-cu-la");
+  EXPECT_EQ(broken("col·legi"), "col·-le-gi");
+  EXPECT_EQ(broken("IL·LUSIÓ"), "IL·-LU-SIÓ");
+  EXPECT_EQ(broken("l’il·lusió"), "l’il·-lu-sió");
+  EXPECT_EQ(broken("pellicula·"), "pe-lli-cu-la·") << "a dot at a word's end is a mark beside it";
+}
+
 // What Greek needs besides its patterns: both spellings, its capitals, its punctuation and its soft hyphens.
 TEST(HyphenationStore, GreekWordsBreakAsTheBookWritesThem) {
   SimNorFlash flash(kRegionBytes);

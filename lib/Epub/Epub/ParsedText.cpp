@@ -266,6 +266,35 @@ bool allUnspacedCjk(const std::string& text) {
   return true;
 }
 
+constexpr std::string_view MIDDLE_DOT_UTF8 = "\xC2\xB7";
+
+// The bytes before `offset` of `word` that go when a hyphen is drawn there: Catalan writes the geminate l of
+// "intel·ligent" without its dot over two lines, "intel-" and "ligent". 0 at every other break.
+size_t undrawnBeforeHyphen(const std::string_view word, const size_t offset) {
+  const auto isL = [](const char c) { return c == 'l' || c == 'L'; };
+  constexpr size_t dot = MIDDLE_DOT_UTF8.size();
+  const bool geminate = offset > dot && offset < word.size() && word.substr(offset - dot, dot) == MIDDLE_DOT_UTF8 &&
+                        isL(word[offset - dot - 1]) && isL(word[offset]);
+  return geminate ? dot : 0;
+}
+
+// Ends the first part of a split word in the hyphen its line shows. A dot that is not drawn (undrawnBeforeHyphen)
+// becomes a soft hyphen after it: as invisible, and as long, so the part keeps the word's count of bytes, and a hyphen
+// before one is what takeHyphen() knows the dot by.
+void addHyphen(std::string& part, const size_t undrawn) {
+  part.resize(part.size() - undrawn);
+  part.push_back('-');
+  if (undrawn != 0) part.append(SOFT_HYPHEN_UTF8);
+}
+
+// Undoes addHyphen().
+void takeHyphen(std::string& part) {
+  const size_t undrawn = part.ends_with(SOFT_HYPHEN_UTF8) ? SOFT_HYPHEN_BYTES : 0;
+  if (part.size() <= undrawn || part[part.size() - undrawn - 1] != '-') return;
+  part.resize(part.size() - undrawn - 1);
+  if (undrawn != 0) part.append(MIDDLE_DOT_UTF8);
+}
+
 // Removes every soft hyphen in-place so rendered glyphs match measured widths.
 void stripSoftHyphensInPlace(std::string& word) {
   size_t pos = 0;
@@ -1940,9 +1969,7 @@ bool ParsedText::runLayoutPass(
       }
 
       std::string merged = words[splitIndex];
-      if (removeInsertedHyphen && !merged.empty() && merged.back() == '-') {
-        merged.pop_back();
-      }
+      if (removeInsertedHyphen) takeHyphen(merged);
       merged += words[splitIndex + 1];
       words[splitIndex] = std::move(merged);
       words.erase(words.begin() + splitIndex + 1);
@@ -3437,9 +3464,10 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
 
       const bool needsHyphen = info.requiresInsertedHyphen;
       if (tooWide[needsHyphen]) continue;
-      const int prefixWidth = shapedWord ? shapedPrefixWidth(renderer, fontId, wordIndex, offset, needsHyphen)
-                                         : measureWordPrefixWidth(renderer, font, word, offset, style, needsHyphen,
-                                                                  scale, column(), prefix);
+      const size_t drawn = needsHyphen ? offset - undrawnBeforeHyphen(word, offset) : offset;
+      const int prefixWidth =
+          shapedWord ? shapedPrefixWidth(renderer, fontId, wordIndex, drawn, needsHyphen)
+                     : measureWordPrefixWidth(renderer, font, word, drawn, style, needsHyphen, scale, column(), prefix);
       if (prefixWidth > availableWidth) {
         tooWide[needsHyphen] = true;
         continue;  // too wide, as every longer prefix of its kind
@@ -3499,11 +3527,10 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   }
 
   // Split the word at the selected breakpoint and append a hyphen if required.
+  const size_t undrawn = chosenNeedsHyphen ? undrawnBeforeHyphen(words[wordIndex], chosenOffset) : 0;
   std::string remainder = words[wordIndex].substr(chosenOffset);  // not `word`: the list may have moved just above
   words[wordIndex].resize(chosenOffset);
-  if (chosenNeedsHyphen) {
-    words[wordIndex].push_back('-');
-  }
+  if (chosenNeedsHyphen) addHyphen(words[wordIndex], undrawn);
 
   // Insert the remainder word (with matching style, size and continuation flag) directly after the prefix.
   words.insert(words.begin() + wordIndex + 1, remainder);

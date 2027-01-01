@@ -21,6 +21,7 @@ namespace {
 // Each language's rules: how its letters are told and lowered, its minima, whether its breaks show a hyphen, and how it
 // breaks at an apostrophe where that is not ApostropheBreak::Plain.
 #define LATIN isLatinLetter, toLowerLatin
+#define CATALAN isCatalanLetter, toLowerLatin
 #define CYRILLIC isCyrillicLetter, toLowerCyrillic
 #define GREEK isGreekLetter, toLowerGreek
 #define INDIC isIndicLetter, toLowerIndic
@@ -64,7 +65,7 @@ const LanguageEntry kEntries[] = {
     {"danish", "da", LATIN, 2, 2, true, nullptr, 0},
     {"slovenian", "sl", LATIN, 2, 2, true, nullptr, 0},
     {"lithuanian", "lt", LATIN, 2, 2, true, nullptr, 0},
-    {"catalan", "ca", LATIN, 2, 2, true, nullptr, 0},
+    {"catalan", "ca", CATALAN, 2, 2, true, nullptr, 0},
     {"belarusian", "be", CYRILLIC, 2, 2, true, nullptr, 0, ApostropheBreak::Hyphen},
     {"finnish", "fi", LATIN, 2, 2, true, nullptr, 0},
     {"turkish", "tr", LATIN, 2, 2, true, nullptr, 0},
@@ -86,6 +87,7 @@ const LanguageEntry kEntries[] = {
 constexpr size_t kEntryCount = sizeof(kEntries) / sizeof(kEntries[0]);
 
 #undef LATIN
+#undef CATALAN
 #undef CYRILLIC
 #undef GREEK
 #undef INDIC

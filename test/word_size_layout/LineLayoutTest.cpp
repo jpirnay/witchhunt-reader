@@ -7,11 +7,14 @@
 //   - justification gives every word space of a line the same share, whatever mark follows it
 //   - a line may end after a dash, but not before the quotation mark that closes the dash's word
 //   - a word with soft hyphens divides at one of them, and elsewhere only on a line none of them fits
+//   - the geminate l of Catalan loses its dot where a line ends at it, and has it again when the line is set anew
 //   - beside a float a word is cut only where its own row is too narrow for it
 
 #include <Utf8.h>
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,6 +22,7 @@
 #include "Epub/ParsedText.h"
 #include "Epub/blocks/TextBlock.h"
 #include "Epub/hyphenation/Hyphenator.h"
+#include "Epub/hyphenation/LanguageRegistry.h"
 #include "GfxRenderer.h"
 
 namespace {
@@ -252,6 +256,82 @@ TEST(SoftHyphens, AWordDividesAtOneAndElsewhereOnlyWhereNoneFits) {
   // "drei Satelli-" fits 130 px, and is not where the word says it divides.
   EXPECT_EQ((std::vector<std::string>{"drei", "Satelliten-", "systems"}), linesAt(130));
   EXPECT_EQ((std::vector<std::string>{"drei", "Satelli-", "ten-", "systems"}), linesAt(80));
+}
+
+namespace {
+
+// The Catalan patterns, from the pack the repo hosts: its header (HyphenationPack.h) holds the root at 12 and the
+// trie's size at 16.
+struct CatalanPack {
+  std::vector<uint8_t> bytes;
+  LanguageHyphenator hyphenator;
+
+  CatalanPack() {
+    std::ifstream in(HYPHENATION_PACK_DIR "/Hyphenation-Catalan/hyph-ca.cphyph", std::ios::binary);
+    bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    if (bytes.size() <= 24) return;
+    const auto word = [&](const size_t at) {
+      return bytes[at] | bytes[at + 1] << 8 | bytes[at + 2] << 16 | static_cast<uint32_t>(bytes[at + 3]) << 24;
+    };
+    const LanguageEntry& entry = *findLanguageEntry("ca");
+    hyphenator = LanguageHyphenator(SerializedHyphenationPatterns{word(12), bytes.data() + 24, word(16)},
+                                    entry.isLetter, entry.toLower, entry.minPrefix, entry.minSuffix);
+  }
+};
+
+// The lines of "molt" and `word` at `width`, the first one set anew without its hyphenation when `retry`, as at the
+// foot of a page; `lastOffset` gets the book's offset of the last line's first word, whose own is 4.
+std::vector<std::string> linesAfterMolt(const std::string& word, const uint16_t width, const bool retry,
+                                        uint32_t* lastOffset = nullptr) {
+  const GfxRenderer renderer;
+  ParsedText text(false, /*hyphenationEnabled=*/true, blockStyle(CssTextAlign::Left));
+  text.addWord("molt", kRegular, false, false, 100, /*visibleOffset=*/0);
+  text.addWord(word, kRegular, false, false, 100, /*visibleOffset=*/4);
+  std::vector<std::string> lines;
+  text.layoutAndExtractLines(
+      renderer, kFontId, width,
+      [&](std::unique_ptr<TextBlock> block, const bool endsHyphenated, const bool suppressRetry) {
+        if (retry && endsHyphenated && !suppressRetry && lines.empty()) {
+          return ParsedText::LineProcessResult::RetryWithoutHyphenation;
+        }
+        std::string line;
+        for (uint16_t i = 0; i < block->wordCount(); ++i) line += (i > 0 ? " " : "") + std::string(block->wordText(i));
+        lines.push_back(line);
+        if (lastOffset) *lastOffset = text.lastLineVisibleOffset();
+        return ParsedText::LineProcessResult::Accepted;
+      },
+      /*includeLastLine=*/true);
+  return lines;
+}
+
+}  // namespace
+
+// "intel·ligent" over two lines is "intel-" and "ligent" (the Institut's Ortografia catalana). The line has room for
+// "molt intel-" to the pixel: the dot is neither drawn nor counted.
+TEST(GeminateL, LosesItsDotWhereTheLineEndsAtIt) {
+  const CatalanPack catalan;
+  ASSERT_TRUE(catalan.hyphenator.hasPatterns());
+  const ScopedLanguageHyphenator scoped(&catalan.hyphenator);
+  uint32_t offset = 0;
+  EXPECT_EQ((std::vector<std::string>{"molt intel-", "ligent"}), linesAfterMolt("intel·ligent", 105, false, &offset));
+  EXPECT_EQ(4u + 7u, offset) << "the dot is text of the book: its two bytes count";
+  EXPECT_EQ((std::vector<std::string>{"molt IL-", "LUSIÓ"}), linesAfterMolt("IL·LUSIÓ", 75, false));
+  // A break elsewhere leaves the dot where it is.
+  EXPECT_EQ((std::vector<std::string>{"molt intel·li-", "gent"}), linesAfterMolt("intel·ligent", 135, false));
+}
+
+// The line is asked for again without its hyphenation at a page's foot: the word is the book's again.
+TEST(GeminateL, HasItsDotAgainWhenTheLineIsSetAnew) {
+  const CatalanPack catalan;
+  {
+    const ScopedLanguageHyphenator scoped(&catalan.hyphenator);
+    EXPECT_EQ((std::vector<std::string>{"molt", "intel·ligent"}), linesAfterMolt("intel·ligent", 120, true));
+    EXPECT_EQ((std::vector<std::string>{"molt", "excel·lent"}), linesAfterMolt("excel·lent", 110, true));
+  }
+  // A soft hyphen between two letters l was never a dot.
+  const ScopedLanguageHyphenator scoped(Hyphenator::forLanguage("de"));
+  EXPECT_EQ((std::vector<std::string>{"molt Satel-", "liten"}), linesAfterMolt("Satel\xC2\xADliten", 110, false));
+  EXPECT_EQ((std::vector<std::string>{"molt", "Satelliten"}), linesAfterMolt("Satel\xC2\xADliten", 110, true));
 }
 
 // A float 150 px wide beside the first two rows of 300 px. The word of twenty letters is 200 px wide: it comes on the
