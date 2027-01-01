@@ -23,11 +23,8 @@ target_include_directories(KeyboardLabelsTest PRIVATE
   # KeyboardLayoutSet.h for the layouts' native names: I18n.h and the generated keys it includes.
   ${REPO_ROOT}/src
   ${REPO_ROOT}/lib/I18n
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/freeink-sdk/libs/ui/FreeInkUI/include
 )
-
-add_dependencies(KeyboardLabelsTest i18n_generated)
 
 target_link_libraries(KeyboardLabelsTest PRIVATE
   crosspoint_test_common

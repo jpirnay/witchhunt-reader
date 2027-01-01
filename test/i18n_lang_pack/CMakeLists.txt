@@ -36,11 +36,9 @@ foreach(release 2.40 2.41RC)
 endforeach()
 add_custom_target(i18n_legacy_slot DEPENDS ${LEGACY_FIXTURES})
 
-# The generated headers first: a tree that has built firmware has its own (stripped) copies in lib/I18n.
 # esp_rom_crc.h and esp_partition.h are the flash_lang_partition test's stand-ins; uzlib is
 # font_group_stream's uzlib_font_ring.
 set(LANG_PACK_INCLUDES
-  ${I18N_GENERATED_DIR}
   ${REPO_ROOT}/test/flash_lang_partition
   ${REPO_ROOT}/test/shims
   ${REPO_ROOT}/lib/I18n
@@ -59,7 +57,7 @@ add_executable(LangPackTest
 )
 target_include_directories(LangPackTest PRIVATE ${LANG_PACK_INCLUDES})
 target_compile_definitions(LangPackTest PRIVATE LANG_PACKS_DIR="${LANG_PACKS_DIR}")
-add_dependencies(LangPackTest i18n_generated i18n_lang_packs)
+add_dependencies(LangPackTest i18n_lang_packs)
 target_link_libraries(LangPackTest PRIVATE
   crosspoint_test_common
   uzlib_font_ring
@@ -81,7 +79,7 @@ add_executable(LangPackConvertTest
 )
 target_include_directories(LangPackConvertTest PRIVATE ${LANG_PACK_INCLUDES})
 target_compile_definitions(LangPackConvertTest PRIVATE LEGACY_FIXTURES_DIR="${CMAKE_CURRENT_BINARY_DIR}")
-add_dependencies(LangPackConvertTest i18n_generated i18n_legacy_slot)
+add_dependencies(LangPackConvertTest i18n_legacy_slot)
 target_link_libraries(LangPackConvertTest PRIVATE
   crosspoint_test_common
   uzlib_font_ring
@@ -104,7 +102,7 @@ add_executable(LangCardStringsTest
 )
 target_include_directories(LangCardStringsTest PRIVATE ${LANG_PACK_INCLUDES} ${REPO_ROOT}/lib/Memory)
 target_compile_definitions(LangCardStringsTest PRIVATE LANG_PACKS_DIR="${LANG_PACKS_DIR}")
-add_dependencies(LangCardStringsTest i18n_generated i18n_lang_packs)
+add_dependencies(LangCardStringsTest i18n_lang_packs)
 target_link_libraries(LangCardStringsTest PRIVATE
   crosspoint_test_common
   uzlib_font_ring
@@ -137,7 +135,7 @@ foreach(case "LangSlotPsramImageTest;0" "LangSlotX4ProFactoryTableTest;0x14000")
   )
   target_compile_definitions(${target} PRIVATE LANG_PACKS_DIR="${LANG_PACKS_DIR}" CONFIG_SPIRAM=1
                                                TEST_PARTITION_BYTES=${partitionBytes}u)
-  add_dependencies(${target} i18n_generated i18n_lang_packs)
+  add_dependencies(${target} i18n_lang_packs)
   target_link_libraries(${target} PRIVATE
     crosspoint_test_common
     uzlib_font_ring
