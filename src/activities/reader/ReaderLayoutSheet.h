@@ -15,14 +15,15 @@
 //
 // A grid of cells, each a label over its value:
 //  - first a row of two: the font, one press a family, and what the values apply to (LayoutScope);
-//  - then the four steppers (size, line spacing, margin, darkness), each [-] label/value [+];
+//  - then the five steppers (size, line spacing, margin, darkness, the font's weight), each [-] label/value [+];
 //  - then the four that change with one press (paragraph spacing, alignment, hyphenation, the book's style).
 // As many cells a row as the width takes: two steppers and four of the others on a portrait X4, one stepper a row on
-// the Murphy, four of each on a landscape X4.
+// the Murphy. A last row with fewer cells than the ones above shares the width among them. A screen too low for all of
+// them (the Murphy) does without the last stepper, the weight: the reader menu has it too.
 
 namespace ReaderLayout {
 
-constexpr uint8_t kStepperCount = 4;
+constexpr uint8_t kStepperCount = 5;
 constexpr bool isStepper(const Control control) { return static_cast<uint8_t>(control) < kStepperCount; }
 
 }  // namespace ReaderLayout
@@ -60,11 +61,12 @@ struct Model {
 };
 
 struct Metrics {
-  int16_t row = 0;         // a row of cells
-  int16_t stepperRow = 0;  // a row of steppers
-  int16_t step = 0;        // the width of a stepper's [-] and [+]
-  int16_t gap = 0;         // between rows, and above and below them
-  int16_t inset = 0;       // between the screen's sides and the cells
+  int16_t row = 0;                   // a row of cells
+  int16_t stepperRow = 0;            // a row of steppers
+  int16_t step = 0;                  // the width of a stepper's [-] and [+]
+  int16_t gap = 0;                   // between rows, and above and below them
+  int16_t inset = 0;                 // between the screen's sides and the cells
+  uint8_t steppers = kStepperCount;  // the controls up to this one have a cell, and those after the steppers
   uint8_t stepperColumns = 2;
   uint8_t pressColumns = 4;
   // A stepper's label and value on one line, label left and value right, where a label over its value leaves the sheet
@@ -104,26 +106,32 @@ inline Metrics metricsFor(const fui::DrawTarget& target, const fui::ThemeTokens&
   const int stepperCell = 2 * metrics.step + 4 * body;
   const int pressCell = body * 11 / 2;
   // As many a row as fit, then spread evenly: four cells with room for three a row make two rows of two, not three and
-  // a lone one with the rest of its row empty.
+  // a lone one across the whole of its row.
   const auto balanced = [](const int count, const int fit) {
     const int rows = (count + fit - 1) / fit;
     return static_cast<uint8_t>((count + rows - 1) / rows);
   };
-  metrics.stepperColumns = balanced(kStepperCount, std::clamp(room / std::max(stepperCell, 1), 1, 4));
   metrics.pressColumns = balanced(kControlCount - kStepperCount, std::clamp(room / std::max(pressCell, 1), 2, 4));
   // Too tall: the rows lower, a label over its value between the cell's borders and no more. Where that is still too
-  // tall, the steppers on one line.
+  // tall, the steppers on one line; and then the same without the last of them.
   const int tight = small + body + 2 * detail::kBorder;
-  if (height(metrics) > available) setRows(tight, tight);
-  if (height(metrics) > available) {
-    metrics.singleLine = true;
-    setRows(tight, body + theme.spaceSm * 2);
+  for (const uint8_t steppers : {kStepperCount, static_cast<uint8_t>(kStepperCount - 1)}) {
+    metrics.steppers = steppers;
+    metrics.stepperColumns = balanced(steppers, std::clamp(room / std::max(stepperCell, 1), 1, 4));
+    metrics.singleLine = false;
+    setRows(spacious, spacious);
+    if (height(metrics) > available) setRows(tight, tight);
+    if (height(metrics) > available) {
+      metrics.singleLine = true;
+      setRows(tight, body + theme.spaceSm * 2);
+    }
+    if (height(metrics) <= available) break;
   }
   return metrics;
 }
 
 inline uint8_t stepperRows(const Metrics& m) {
-  return static_cast<uint8_t>((kStepperCount + m.stepperColumns - 1) / m.stepperColumns);
+  return static_cast<uint8_t>((m.steppers + m.stepperColumns - 1) / m.stepperColumns);
 }
 inline uint8_t pressRows(const Metrics& m) {
   constexpr uint8_t kPressCount = kControlCount - kStepperCount;
@@ -148,6 +156,8 @@ inline int16_t height(const Metrics& m) { return rowTop(fui::Rect{}, m, rowCount
 
 // The cells: 0 the font, 1 the scope, then 2 + each Control.
 constexpr uint8_t kCellCount = 2 + kControlCount;
+// Not for a stepper the screen has no room for (Metrics::steppers).
+inline bool hasCell(const Metrics& m, const uint8_t cell) { return cell < 2 + m.steppers || cell >= 2 + kStepperCount; }
 
 inline uint8_t cellRow(const Metrics& m, const uint8_t cell) {
   if (cell < 2) return 0;
@@ -158,20 +168,20 @@ inline uint8_t cellRow(const Metrics& m, const uint8_t cell) {
 
 inline fui::Rect cellRect(const fui::Rect& sheet, const Metrics& m, const uint8_t cell) {
   const uint8_t row = cellRow(m, cell);
-  uint8_t column = 0;
+  uint8_t column = cell;
   uint8_t columns = 2;
+  // Cell `index` of `count`, up to `fit` a row: the last row has what is left.
+  const auto place = [&](const int index, const int count, const int fit) {
+    column = static_cast<uint8_t>(index % fit);
+    columns = static_cast<uint8_t>(std::min(fit, count - index + column));
+  };
   if (cell >= 2) {
-    const uint8_t control = static_cast<uint8_t>(cell - 2);
+    const int control = cell - 2;
     if (control < kStepperCount) {
-      columns = m.stepperColumns;
-      column = static_cast<uint8_t>(control % columns);
+      place(control, m.steppers, m.stepperColumns);
     } else {
-      columns = m.pressColumns;
-      const uint8_t index = static_cast<uint8_t>(control - kStepperCount);
-      column = static_cast<uint8_t>(index % columns);
+      place(control - kStepperCount, kControlCount - kStepperCount, m.pressColumns);
     }
-  } else {
-    column = cell;
   }
   const int room = sheet.width - 2 * m.inset;
   const int width = (room - (columns - 1) * m.gap) / columns;
@@ -204,6 +214,7 @@ inline uint8_t targets(const fui::Rect& sheet, const Metrics& m, Target (&out)[k
   add(1, kScopeValue, cellRect(sheet, m, 1));
   for (uint8_t control = 0; control < kControlCount; ++control) {
     const auto index = static_cast<uint8_t>(2 + control);
+    if (!hasCell(m, index)) continue;
     const fui::Rect cell = cellRect(sheet, m, index);
     const auto c = static_cast<Control>(control);
     if (ReaderLayout::isStepper(c)) {
@@ -355,6 +366,7 @@ void build(ScreenT& screen, const fui::Rect& sheet, const Model& model, const Me
 
   uint8_t index = 0;
   for (uint8_t cell = 0; cell < kCellCount; ++cell) {
+    if (!hasCell(m, cell)) continue;
     const fui::Rect rect = cellRect(sheet, m, cell);
     const Cell& content = cell == 0 ? model.font : cell == 1 ? model.scope : model.controls[cell - 2];
     const bool stepper = cell >= 2 && ReaderLayout::isStepper(static_cast<Control>(cell - 2));

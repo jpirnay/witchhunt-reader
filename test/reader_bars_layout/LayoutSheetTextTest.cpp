@@ -53,6 +53,7 @@ const ControlTexts CONTROLS[ReaderLayout::kControlCount] = {
     {"STR_LAYOUT_LINES", {"100%", "STR_BOOK_S_STYLE"}},
     {"STR_LAYOUT_MARGIN", {"100"}},
     {"STR_LAYOUT_DARKNESS", {"STR_NORMAL", "STR_DARK", "STR_EXTRA_DARK", "STR_MAX_DARK", "STR_LIGHT"}},
+    {"STR_LAYOUT_WEIGHT", {"STR_NORMAL", "+½", "+1", "+1½", "STR_LAYOUT_WEIGHT_NONE"}},
     {"STR_LAYOUT_PARAGRAPH_GAP", {"STR_ON", "STR_OFF"}},
     {"STR_LAYOUT_ALIGN", {"STR_JUSTIFY", "STR_ALIGN_LEFT", "STR_CENTER", "STR_ALIGN_RIGHT", "STR_BOOK_S_STYLE"}},
     {"STR_LAYOUT_HYPHENS", {"STR_ON", "STR_OFF"}},
@@ -99,9 +100,9 @@ void onScreen(const Board& board, const bool sideways, SheetTarget& target, cons
   const fui::Insets& covered = board.covered;
   device.safeArea = sideways ? fui::Insets{covered.left, covered.top, covered.right, covered.bottom} : covered;
   const fui::InputSnapshot input{};
-  fui::InteractionBuffer<24> interactions;
-  fui::Frame<24> frame(target, device, input, interactions);
-  fui::Screen<24> screen(frame, tokens);
+  fui::InteractionBuffer<26> interactions;
+  fui::Frame<26> frame(target, device, input, interactions);
+  fui::Screen<26> screen(frame, tokens);
   const fui::Rect area = screen.contentRect();
   draw(screen, area, rb::metricsFor(target, tokens, board.tabBar, board.touch, area.width, area.height));
 }
@@ -109,7 +110,7 @@ void onScreen(const Board& board, const bool sideways, SheetTarget& target, cons
 // The texts of the sheet as the board draws it; none where the screen is too low for one (the Murphy held sideways).
 std::vector<SheetTarget::Text> draw(const Board& board, const bool sideways, const ReaderLayoutSheet::Model& sheet) {
   SheetTarget target(board.faces, board.width < 400 ? MURPHY_NORMAL.small : NORMAL.small);
-  onScreen(board, sideways, target, [&](fui::Screen<24>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
+  onScreen(board, sideways, target, [&](fui::Screen<26>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
     rb::Model model;
     model.panel = rb::Panel::Layout;
     model.layout = &sheet;
@@ -199,7 +200,7 @@ TEST(ReaderBarsText, EveryButtonAndRowIsWholeInEveryLanguage) {
           model.title = "";
           SheetTarget target(board.faces, board.width < 400 ? MURPHY_NORMAL.small : NORMAL.small);
           onScreen(board, sideways, target,
-                   [&](fui::Screen<24>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
+                   [&](fui::Screen<26>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
                      if (!rb::panelFits(model, metrics, area.height)) return;
                      rb::build(screen, model, metrics, fui::TabBarProps{});
                    });

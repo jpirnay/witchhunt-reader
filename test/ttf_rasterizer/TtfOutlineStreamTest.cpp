@@ -26,24 +26,34 @@ struct Steps {
   bool bold;
   bool fit;
   bool slant;
+  uint8_t weight = 0;
+  bool kept = false;  // the weight leaves the advance as it is
+
+  Strength strength(const uint32_t ppem) const { return drawnStrength(ppem, bold, weight, kept); }
 };
-constexpr Steps kSteps[] = {{"plain", false, false, false},       {"bold", true, false, false},
-                            {"slanted", false, false, true},      {"bold slanted", true, false, true},
-                            {"fitted", false, true, false},       {"bold fitted", true, true, false},
-                            {"fitted slanted", false, true, true}};
+constexpr Steps kSteps[] = {{"plain", false, false, false},
+                            {"bold", true, false, false},
+                            {"slanted", false, false, true},
+                            {"bold slanted", true, false, true},
+                            {"fitted", false, true, false},
+                            {"bold fitted", true, true, false},
+                            {"fitted slanted", false, true, true},
+                            {"heavier", false, true, false, 1},
+                            {"heavier in place", false, true, false, 3, true},
+                            {"bold heavier slanted in place", true, true, true, 2, true}};
 
 StemFitReferences referencesOf(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const uint32_t ppem,
-                               const bool bold) {
+                               const Strength& strength) {
   FitScript script = FitScript::Default;
   EXPECT_TRUE(shapedScriptOf(bytes, face, &script));
-  StemFitReferences references = stemFitLines(face, ppem);
+  StemFitReferences references = stemFitLines(face, ppem, strength.y);
   if (script != FitScript::Default) {
-    EXPECT_EQ(Status::Ok, rasterizer.measureScript(bytes, face, ppem, bold, script, &references));
+    EXPECT_EQ(Status::Ok, rasterizer.measureScript(bytes, face, ppem, strength, script, &references));
     return references;
   }
   EpdGlyph metrics{};
   Status status = rasterizer.load(bytes, face, glyphIndex(bytes, face, 'o'), ppem, &metrics);
-  if (status == Status::Ok && bold) status = rasterizer.embolden(emboldenStrength(ppem), &metrics);
+  if (status == Status::Ok && strength.any()) status = rasterizer.embolden(strength, &metrics);
   EXPECT_EQ(Status::Ok, rasterizer.measureStemFit(&references));
   return references;
 }
@@ -57,7 +67,8 @@ bool same(const StemFitReferences& a, const StemFitReferences& b) {
 Status draw(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const uint16_t glyph, const uint32_t ppem,
             const Steps& steps, const StemFitReferences& references, EpdGlyph* metrics) {
   Status status = rasterizer.load(bytes, face, glyph, ppem, metrics);
-  if (status == Status::Ok && steps.bold) status = rasterizer.embolden(emboldenStrength(ppem), metrics);
+  const Strength strength = steps.strength(ppem);
+  if (status == Status::Ok && strength.any()) status = rasterizer.embolden(strength, metrics);
   if (status == Status::Ok && steps.fit) status = rasterizer.fit(references, !steps.slant, metrics);
   if (status == Status::Ok && steps.slant) status = rasterizer.slant(metrics);
   return status == Status::Ok ? rasterizer.rasterize(rasterizer.output()) : status;
@@ -114,8 +125,8 @@ TEST_P(TtfStreamed, EveryGlyphIsDrawnAsWhenItIsHeld) {
       const Steps& steps = kSteps[s];
       StemFitReferences references;
       if (steps.fit) {
-        references = referencesOf(held, bytes, face, ppem, steps.bold);
-        ASSERT_TRUE(same(references, referencesOf(stream, bytes, face, ppem, steps.bold))) << steps.name;
+        references = referencesOf(held, bytes, face, ppem, steps.strength(ppem));
+        ASSERT_TRUE(same(references, referencesOf(stream, bytes, face, ppem, steps.strength(ppem)))) << steps.name;
       }
       for (uint32_t g = (s + size) % 3; g < face.numGlyphs; g += 3) {
         EpdGlyph want{};

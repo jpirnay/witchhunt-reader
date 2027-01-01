@@ -367,7 +367,8 @@ A style the family has a file for is never synthesized.
 **Known limit.** A book face declared bold in CSS whose file says regular (`macStyle` 0, weight under 600) is
 emboldened, unlike in a browser: `pickFaces` moves a lone face to the regular slot and its CSS weight is not kept.
 
-There is no setting to turn it off (my call).
+There is no setting to turn it off (my call). **Font Weight** draws every style heavier on top of it, with the same
+code: [font-weight.md](font-weight.md).
 
 ### 7.2 How
 

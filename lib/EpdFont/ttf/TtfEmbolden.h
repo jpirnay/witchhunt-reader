@@ -41,7 +41,7 @@ uint32_t normLen(FT_Vector* v);
     const int32_t l = lIn < lOut ? lIn : lOut;
     const int32_t most = mulFix(l, d);
     shift.x = mulFix(xstrength, q) <= most ? mulDiv(sx, xstrength, d) : mulDiv(sx, l, q);
-    // No strength, no shift (d > 0): the engine's bold has none down (emboldenStrength()).
+    // No strength, no shift (d > 0): synthetic bold alone has none down (emboldenStrength()).
     if (ystrength != 0) shift.y = mulFix(ystrength, q) <= most ? mulDiv(sy, ystrength, d) : mulDiv(sy, l, q);
   }
   return shift;

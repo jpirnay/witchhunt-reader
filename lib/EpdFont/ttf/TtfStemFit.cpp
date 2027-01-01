@@ -663,18 +663,20 @@ FitScript fitScriptOf(const uint32_t codepoint) {
   return FitScript::Default;
 }
 
-StemFitReferences stemFitLines(const Face& face, const uint32_t ppem26_6) {
+StemFitReferences stemFitLines(const Face& face, const uint32_t ppem26_6, const int32_t rise) {
   StemFitReferences references;
   const int32_t scale = unitsToPixels(face, ppem26_6);
   constexpr int32_t kLineMax = INT16_MAX - 63;  // the line and its row in 16 bits
-  if (face.xHeight > 0 && mulFix(face.xHeight, scale) <= kLineMax) {
+  const int32_t xHeight = mulFix(face.xHeight, scale) + rise;
+  const int32_t capHeight = mulFix(face.capHeight, scale) + rise;
+  if (face.xHeight > 0 && xHeight <= kLineMax) {
     references.hasXHeight = true;
-    references.xHeight = static_cast<int16_t>(mulFix(face.xHeight, scale));
+    references.xHeight = static_cast<int16_t>(xHeight);
     references.xHeightRow = static_cast<int16_t>((references.xHeight + kXHeightBias) & ~63);
   }
-  if (face.capHeight > 0 && mulFix(face.capHeight, scale) <= kLineMax) {
+  if (face.capHeight > 0 && capHeight <= kLineMax) {
     references.hasCapHeight = true;
-    references.capHeight = static_cast<int16_t>(mulFix(face.capHeight, scale));
+    references.capHeight = static_cast<int16_t>(capHeight);
     references.capRow = static_cast<int16_t>((references.capHeight + kXHeightBias) & ~63);
   }
   return references;
@@ -825,7 +827,7 @@ bool Rasterizer::measuredTop(const bool flat, int32_t* top) {
   return found;
 }
 
-Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint32_t ppem26_6, const bool bold,
+Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint32_t ppem26_6, const Strength& strength,
                                  FitScript script, StemFitReferences* references) {
   *references = StemFitReferences{};
   if (script == FitScript::Shaped && !shapedScriptOf(bytes, face, &script)) return Status::Transient;
@@ -841,7 +843,7 @@ Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint3
     if (glyph == 0) return Status::Unsupported;
     EpdGlyph metrics{};
     Status loaded = load(bytes, face, glyph, ppem26_6, &metrics);
-    if (loaded == Status::Ok && bold) loaded = embolden(emboldenStrength(ppem26_6), &metrics);
+    if (loaded == Status::Ok && strength.any()) loaded = embolden(strength, &metrics);
     if (loaded == Status::Ok && empty_) return Status::Unsupported;
     return loaded == Status::Ok || loaded == Status::Transient ? loaded : Status::Unsupported;
   };
@@ -902,8 +904,10 @@ Status Rasterizer::measureStemFit(StemFitReferences* references) {
   if (loaded_ == Status::Transient) return loaded_;
   // FreeType takes the x-height row from the round letters' overshoot (af_latin_metrics_scale_dim): Merriweather at
   // 14 pt has every x-height top on row 17 that way, on row 16 from OS/2's flat x-height.
+  // Not a row past the flat letters' reach: 'o' would go up to it and 'x' stay a row below (Literata at 17 pt).
   if (references->hasXHeight && top > 0 && absOf(top - references->xHeight) <= 64) {
-    references->xHeightRow = static_cast<int16_t>((top + kXHeightBias) & ~63);
+    const int32_t row = (top + kXHeightBias) & ~63;
+    if (absOf(row - references->xHeight) <= kBlueReach) references->xHeightRow = static_cast<int16_t>(row);
   }
   return Status::Ok;
 }

@@ -78,20 +78,31 @@ struct ScratchPlan {
 /// less than the em square, since head's box can lie; capped. A bitmap past the output's cap at a planned size reports
 /// Unsupported. `emboldened`: with room for synthetic bold's growth too, twice its strength each way (a sharp corner
 /// reaches past the strength). `slanted`: with room for synthetic italic's shear too, the planned height times kSlant,
-/// across. `fitted`: with room for the stem fitter's moves too (TtfStemFit.h), two pixels each way.
+/// across. `fitted`: with room for the stem fitter's moves too (TtfStemFit.h), two pixels each way. `weight`: with room
+/// for that Font Weight step's growth too, as for synthetic bold's.
 ScratchPlan planScratch(const Face& face, uint32_t maxPpem26_6, bool emboldened = false, bool slanted = false,
-                        bool fitted = false);
+                        bool fitted = false, uint8_t weight = 0);
 /// The larger of each part, so one block serves every style of a family.
 ScratchPlan mergePlans(const ScratchPlan& a, const ScratchPlan& b);
 
-/// How much synthetic bold grows a glyph (spec 7.2): the outline's growth on each axis, 26.6 pixels. Never negative:
-/// emboldenStrength() never returns one, and embolden() does not check.
+/// How much a glyph grows (spec 7.2; docs/design/font-weight.md): the outline's growth on each axis, 26.6 pixels. Never
+/// negative: drawnStrength() never returns one, and embolden() does not check.
 struct Strength {
   int32_t x = 0;
   int32_t y = 0;
+  /// The part of `x` that the advance does not grow by: the outline takes half of it to each side, so a glyph whose
+  /// place is given (a Chinese character's em, a shaped run's advances) stays in the middle of it. At most `x`.
+  int32_t kept = 0;
+
+  bool any() const { return x != 0 || y != 0; }
 };
 /// Synthetic bold's strength at `ppem26_6`.
 Strength emboldenStrength(uint32_t ppem26_6);
+/// The Font Weight's heaviest step. A step is half a pixel at 64 px per em, on both axes, as KOReader's is.
+constexpr uint8_t kMaxWeight = 3;
+/// What a style grows by at Font Weight step `weight` (0: none), a synthetic bold one (`bold`) besides its own
+/// strength. `keepsAdvance`: the weight's part is `kept`.
+Strength drawnStrength(uint32_t ppem26_6, bool bold, uint8_t weight, bool keepsAdvance = false);
 /// Synthetic italic's shear (spec 7.4), 16.16: FT_GlyphSlot_Oblique's, about 12 degrees.
 constexpr int32_t kSlant = 0x366A;
 
@@ -144,11 +155,12 @@ class Rasterizer {
   /// dataLength; dataOffset is 0. The converter auto-hints its bitmaps, so only advances and line metrics
   /// match a .cpfont of the same font; the boxes and pixels match FreeType unhinted.
   Status load(FontBytes& bytes, const Face& face, uint16_t glyph, uint32_t ppem26_6, EpdGlyph* metrics);
-  /// Synthetic bold (spec 7.2): emboldens the outline of the last load() exactly as FreeType's FT_Outline_EmboldenXY
-  /// does with `strength`, and updates its `metrics` the way FT_GlyphSlot_AdjustWeight does: the bitmap box from the
-  /// new outline, a non-zero advance strength.x wider (12.4, rounded; zero stays zero). An outline FreeType cannot
-  /// orient stays as it is, the advance growing all the same. After a failed load() it returns that status; a bitmap
-  /// that no longer fits reports what load() would.
+  /// Synthetic bold (spec 7.2) and the Font Weight: emboldens the outline of the last load() exactly as FreeType's
+  /// FT_Outline_EmboldenXY does with `strength`, then moves it left by half of strength.kept, and updates its `metrics`
+  /// the way FT_GlyphSlot_AdjustWeight does: the bitmap box from the new outline, a non-zero advance strength.x wider,
+  /// less strength.kept (12.4, rounded; zero stays zero). An outline FreeType cannot orient stays as it is, the advance
+  /// growing all the same. After a failed load() it returns that status; a bitmap that no longer fits reports what
+  /// load() would.
   Status embolden(const Strength& strength, EpdGlyph* metrics);
   /// Synthetic italic (spec 7.4): shears the outline of the last load() (and embolden()) exactly as FreeType's
   /// FT_GlyphSlot_Oblique does, each point's x gaining FT_MulFix(y, kSlant) measured from the glyph's origin, and boxes
@@ -166,12 +178,12 @@ class Rasterizer {
   /// the last load() (and embolden()), which is 'o': into `references`, which stemFitLines() made. After a failed
   /// load() it changes nothing. Transient when an SD read of a streamed 'o' failed: `references` are not to be kept.
   Status measureStemFit(StemFitReferences* references);
-  /// A shaped script's references (design 2.13), measured on its own characters as `bold` draws them: its standard
+  /// A shaped script's references (design 2.13), measured on its own characters grown by `strength`: its standard
   /// widths and its top line. Shaped: the face's script (shapedScriptOf()) first. Loads each character, so the glyph
   /// to draw is loaded after it. A face with no rules for it gets references whose `fits` is false. Transient on an
   /// SD read that failed.
-  Status measureScript(FontBytes& bytes, const Face& face, uint32_t ppem26_6, bool bold, FitScript script,
-                       StemFitReferences* references);
+  Status measureScript(FontBytes& bytes, const Face& face, uint32_t ppem26_6, const Strength& strength,
+                       FitScript script, StemFitReferences* references);
   /// Point `i` of the outline of the last load() (and what followed it) at the glyph's origin, 26.6. False past the
   /// last point, after a failed load() or for a streamed outline. The host tests compare fitted points with the
   /// reference through it.

@@ -45,8 +45,8 @@ constexpr uint8_t kModeSd = 1;     ///< it holds the tables; the outlines are re
 /// Style blocks of every family together: two families of four, or a body of four and four one-style accent
 /// families. A family has at least its regular style, so a set has at most this many families.
 constexpr uint8_t kMaxStyles = 8;
-/// Faces (a family at one size) claimed since the last wipe, every family's: a book's body takes 5-10 sizes and an
-/// accent family 2-4.
+/// Faces (a family at one size and weight) claimed since the last wipe, every family's: a book's body takes 5-10 sizes
+/// and an accent family 2-4.
 constexpr uint8_t kFaceEntries = 32;
 constexpr uint32_t kIdentityBytes = 16;
 
@@ -124,10 +124,12 @@ constexpr uint32_t makeKey(const uint32_t codepoint, const uint8_t style, const 
 }
 constexpr bool isGlyphKey(const uint32_t key) { return (key >> 28) == 0; }
 constexpr uint8_t keyFaceIndex(const uint32_t key) { return static_cast<uint8_t>((key >> 23) & 0x1Fu); }
-/// A face-table entry's face: the family in the top byte, the pixels per em (26.6, under 2^14 at 120 px) below it.
-/// A family is below kMaxStyles, so a face never reads as erased.
-constexpr uint32_t faceOf(const uint8_t family, const uint32_t ppem26_6) {
-  return (static_cast<uint32_t>(family) << 24) | (ppem26_6 & 0xFFFFFFu);
+/// A face-table entry's face: the family in the top byte, the Font Weight step (docs/design/font-weight.md) below it,
+/// and the pixels per em (26.6, under 2^14 at 120 px) in the low half. At step 0 it is what it was before there were
+/// steps, when the pixels per em had all 24 bits: an older store's faces go on being found, and older firmware passes
+/// over the other steps'. A family is below kMaxStyles, so a face never reads as erased.
+constexpr uint32_t faceOf(const uint8_t family, const uint32_t ppem26_6, const uint8_t weight = 0) {
+  return (static_cast<uint32_t>(family) << 24) | (static_cast<uint32_t>(weight) << 16) | (ppem26_6 & 0xFFFFu);
 }
 constexpr uint32_t pairKey(const uint16_t left, const uint16_t right) {
   return (static_cast<uint32_t>(left) << 16) | right;
@@ -253,7 +255,7 @@ static_assert(sizeof(SegmentHeader) == kSegmentHeaderBytes, "a segment header is
 /// A face-table entry. In use once `claimed` reads zero. The face is written first and `claimed` last, so
 /// an entry cut short reads as neither free nor in use, and is never claimed again.
 struct FaceEntry {
-  uint32_t face;  ///< faceOf(family, ppem)
+  uint32_t face;  ///< faceOf(family, ppem, weight)
   uint32_t claimed;
 };
 static_assert(sizeof(FaceEntry) == 8, "a face entry is 8 bytes");

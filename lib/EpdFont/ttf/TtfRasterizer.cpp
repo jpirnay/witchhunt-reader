@@ -436,7 +436,7 @@ const char* statusName(const Status status) {
 }
 
 ScratchPlan planScratch(const Face& face, const uint32_t maxPpem26_6, const bool emboldened, const bool slanted,
-                        const bool fitted) {
+                        const bool fitted, const uint8_t weight) {
   ScratchPlan plan;
   plan.maxPpem26_6 = maxPpem26_6 < kMaxPpem26_6 ? maxPpem26_6 : kMaxPpem26_6;
   const int32_t scale = unitsToPixels(face, plan.maxPpem26_6);
@@ -445,10 +445,11 @@ ScratchPlan planScratch(const Face& face, const uint32_t maxPpem26_6, const bool
   const int32_t em = ((mulFix(face.unitsPerEm, scale) + 63) >> 6) + 2;
   int32_t width = ((mulFix(face.xMax, scale) + 63) >> 6) - (mulFix(face.xMin, scale) >> 6) + 2;
   int32_t height = ((mulFix(face.yMax, scale) + 63) >> 6) - (mulFix(face.yMin, scale) >> 6) + 2;
-  if (emboldened) {
-    // Room below the output cap for synthetic bold's growth: twice the strength each way, since a sharp corner
-    // reaches past it. At the cap itself there is none; such a glyph is drawn unemboldened (TtfFont::load).
-    const Strength grow = emboldenStrength(plan.maxPpem26_6);
+  if (emboldened || weight > 0) {
+    // Room below the output cap for the growth of synthetic bold and the Font Weight: twice the strength each way,
+    // since a sharp corner reaches past it. At the cap itself there is none; such a glyph is drawn without
+    // (TtfFont::load).
+    const Strength grow = drawnStrength(plan.maxPpem26_6, emboldened, weight);
     width += 2 * ((grow.x + 63) >> 6);
     height += 2 * ((grow.y + 63) >> 6);
   }
@@ -475,6 +476,16 @@ Strength emboldenStrength(const uint32_t ppem26_6) {
   // 議 驚 stays blank in 35-57% of cases at 10-14 pt and 66 enclosed counters fill; across only, in 69-91% and none
   // fills. The stems carry the weight, in Latin text too.
   return {static_cast<int32_t>((ppem26_6 + 32) >> 6) * 0x0AAA / 1024, 0};
+}
+
+Strength drawnStrength(const uint32_t ppem26_6, const bool bold, const uint8_t weight, const bool keepsAdvance) {
+  Strength strength = bold ? emboldenStrength(ppem26_6) : Strength{};
+  // KOReader's embolden_bitmap strength: the pixels per em over 64, times its weight delta, here in halves.
+  const auto grow = static_cast<int32_t>((ppem26_6 * weight + 64) >> 7);
+  strength.x += grow;
+  strength.y += grow;
+  if (keepsAdvance) strength.kept = grow;
+  return strength;
 }
 
 ScratchPlan mergePlans(const ScratchPlan& a, const ScratchPlan& b) {
@@ -602,11 +613,12 @@ Status Rasterizer::slant(EpdGlyph* metrics) {
 
 Status Rasterizer::embolden(const Strength& strength, EpdGlyph* metrics) {
   if (loaded_ != Status::Ok) return loaded_;
-  // FT_GlyphSlot_AdjustWeight: a non-zero advance grows by the horizontal strength, whatever became of the outline;
+  // FT_GlyphSlot_AdjustWeight: a non-zero advance grows by the horizontal strength (ours less what is kept), whatever
+  // became of the outline;
   // an advance that rounds to zero (12.4) stays zero (a joiner, a zero-width space). FreeType tests the 26.6 advance;
   // the two differ only below 1/32 px.
   if (metrics->advanceX != 0) {
-    const uint32_t advance = metrics->advanceX + (static_cast<uint32_t>(strength.x) + 2) / 4;
+    const uint32_t advance = metrics->advanceX + (static_cast<uint32_t>(strength.x - strength.kept) + 2) / 4;
     if (advance > 0xFFFF) return loaded_ = Status::Unsupported;
     metrics->advanceX = static_cast<uint16_t>(advance);
   }

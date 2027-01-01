@@ -32,7 +32,7 @@ inline uint8_t darknessRank(const uint8_t darkness) {
 
 // Changes `values` for one press on `control`: `delta` -1 or +1 on a stepper (stopping at either end), ignored on the
 // others. `sizes` are the sizes the book's font offers (sdFontSystem.sizeListFor), which the size steps through as the
-// reader's own size keys do. True when anything changed.
+// reader's own size keys do; they also say whether it has weights. True when anything changed.
 inline bool press(ReaderLayoutValues& values, const Control control, const int delta, const ReaderSizeList& sizes) {
   const ReaderLayoutValues before = values;
   switch (control) {
@@ -55,6 +55,12 @@ inline bool press(ReaderLayoutValues& values, const Control control, const int d
     case Control::Darkness: {
       const int next = static_cast<int>(darknessRank(values.textDarkness)) + delta;
       if (next >= 0 && next < kDarknessSteps) values.textDarkness = kDarknessOrder[next];
+      break;
+    }
+    case Control::Weight: {
+      if (!sizes.outlines) break;  // the cell says so in the value's place
+      const int next = static_cast<int>(values.fontWeight) + delta;
+      if (next >= 0 && next < CrossPointSettings::FONT_WEIGHT_COUNT) values.fontWeight = static_cast<uint8_t>(next);
       break;
     }
     case Control::Paragraph:

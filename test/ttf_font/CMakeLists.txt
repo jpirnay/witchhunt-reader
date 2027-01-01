@@ -6,6 +6,7 @@ add_executable(TtfFontTest
   TtfFontTest.cpp
   TtfRegistryTest.cpp
   CardFontCopyTest.cpp
+  TtfFamilyWeightTest.cpp
   ${REPO_ROOT}/test/flash_area/SimFlashArea.cpp
   ${REPO_ROOT}/lib/hal/FlashAreaRegion.cpp
   ${REPO_ROOT}/lib/hal/FlashFontPartition.cpp
