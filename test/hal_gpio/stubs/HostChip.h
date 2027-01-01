@@ -50,7 +50,9 @@ struct HostWire {
   int available() { return 0; }
   int read() { return -1; }
 };
+using TwoWire = HostWire;
 inline HostWire Wire;
+inline HostWire Wire1;
 struct HostSpi {
   void begin(int, int, int, int) {}
 };

@@ -11,11 +11,12 @@ namespace OpdsScratch {
 inline constexpr char kFolder[] = "/.crosspoint/opds_0";
 inline constexpr char kPage[] = "/.crosspoint/opds_0/page.dat";       // OpdsEntryList
 inline constexpr char kPageIndex[] = "/.crosspoint/opds_0/page.idx";  // OpdsEntryList, while a page arrives
+inline constexpr char kFeed[] = "/.crosspoint/opds_0/feed.tmp";       // staged HTTP feed body before parsing
 inline constexpr char kWayBack[] = "/.crosspoint/opds_0/back.dat";    // OpdsWayBack
 inline constexpr char kCoverJpg[] = "/.crosspoint/opds_0/cover.jpg";  // as downloaded
 inline constexpr char kCoverBmp[] = "/.crosspoint/opds_0/cover.bmp";  // as the book detail draws it
 
-inline constexpr const char* kFiles[] = {kPage, kPageIndex, kWayBack, kCoverJpg, kCoverBmp};
+inline constexpr const char* kFiles[] = {kPage, kPageIndex, kFeed, kWayBack, kCoverJpg, kCoverBmp};
 
 // Before the browser writes any of them: makes the folder, and removes what a power cut or a crash left.
 void prepare();

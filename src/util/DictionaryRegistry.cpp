@@ -36,8 +36,8 @@ bool findStem(const char* folderPath, std::string& stemOut) {
   foundStem[0] = '\0';
   for (auto entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
     entry.getName(name, sizeof(name));
-    // Skip macOS metadata files (AppleDouble resource forks)
-    if (entry.isDirectory() || strncmp(name, "._", 2) == 0) continue;
+    // Skip hidden files and macOS metadata (AppleDouble resource forks)
+    if (entry.isDirectory() || name[0] == '.') continue;
 
     const size_t len = strlen(name);
     if (len <= 4 || strcmp(name + len - 4, ".idx") != 0) continue;

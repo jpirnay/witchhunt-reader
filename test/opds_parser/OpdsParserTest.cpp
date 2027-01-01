@@ -98,6 +98,25 @@ TEST(OpdsParser, SlashTerminatedKepubPath) {
   ASSERT_TRUE(assertSingleFormat(entry, "kepub", ".kepub.epub"));
 }
 
+TEST(OpdsParser, QueryAndFragmentAreStrippedBeforeSuffixMatch) {
+  OpdsEntry entry;
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/example.kepub.epub?raw=1"));
+  ASSERT_TRUE(assertSingleFormat(entry, "kepub", ".kepub.epub"));
+  EXPECT_EQ(entry.acquisitionLinks[0].href, "/books/example.kepub.epub?raw=1");
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/opds/download/6516/kepub/?token=abc#top"));
+  ASSERT_TRUE(assertSingleFormat(entry, "kepub", ".kepub.epub"));
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/comic.xtc?raw=1", "application/octet-stream"));
+  ASSERT_TRUE(assertSingleFormat(entry, "xtc", ".xtc"));
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/comic.xtc?raw=1", "application/x-xtc"));
+  ASSERT_TRUE(assertSingleFormat(entry, "xtc", ".xtc"));
+
+  ASSERT_TRUE(parseSingleBookEntry(entry, "/books/comic.xtch#v2", "application/x-xtch"));
+  ASSERT_TRUE(assertSingleFormat(entry, "xtch", ".xtch"));
+}
+
 TEST(OpdsParser, DistinctAcquisitionFormatsRemainSeparate) {
   const char* xml = R"(<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">

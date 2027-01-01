@@ -750,4 +750,31 @@ TEST_F(ElementPullFixture, AnElementPullOfALongParagraphLandsWhereItStarts) {
   EXPECT_EQ(landingPage(pull(epub, "/body/DocFragment[1]/body/p[2]"), *section), 0);
 }
 
+TEST_F(ProgressMapperFixture, ShiftedDocFragmentResolvesToPercentageSpineWhenExactMatchLivesThere) {
+  // KOReader's DocFragment[1] points at kFlatSpine (flat <p> children, no <section>), while the
+  // DOM path /body/section/p[30]/text().0 and the percentage both belong to kSectionSpine.
+  const ProgressPpb percentage = percentageInto(kSectionSpine, 0.5);
+  const auto pos = map("/body/DocFragment[1]/body/section/p[30]/text().0", percentage);
+
+  EXPECT_EQ(pos.spineIndex, kSectionSpine);
+  EXPECT_TRUE(pos.hasResolvedSpineIndex);
+  EXPECT_TRUE(pos.hasVisibleTextOffset);
+  EXPECT_GT(pos.visibleTextOffset, 0u);
+  EXPECT_NEAR(pos.pageNumber, 19, 2);
+}
+
+TEST_F(ProgressMapperFixture, OutOfRangeDocFragmentProbesPercentageSpineForExactOffset) {
+  // Synthetic cover/TOC in KOReader pushes DocFragment[N] past spineCount: percentage picks the
+  // spine (hasResolvedSpineIndex stays false), and probing it with the DOM suffix recovers the
+  // exact text-point offset.
+  const ProgressPpb percentage = percentageInto(kSectionSpine, 0.5);
+  const auto pos = map("/body/DocFragment[4]/body/section/p[30]/text().0", percentage);
+
+  EXPECT_EQ(pos.spineIndex, kSectionSpine);
+  EXPECT_FALSE(pos.hasResolvedSpineIndex);
+  EXPECT_TRUE(pos.hasVisibleTextOffset);
+  EXPECT_GT(pos.visibleTextOffset, 0u);
+  EXPECT_NEAR(pos.pageNumber, 19, 2);
+}
+
 }  // namespace

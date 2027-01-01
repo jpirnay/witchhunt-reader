@@ -1004,8 +1004,14 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     if (hasDecoration) {
       if ((currentStyle & EpdFontFamily::UNDERLINE) != 0) {
         // Vertical: the side line lies on the over side of the column, off the em box's edge.
-        const int underlineY = vertical ? columnOverEdge(baseline, blockEm) - 2 : baseline + 3;
-        renderer.drawLine(wordX, underlineY, wordX + lineWidth, underlineY, 2, true);
+        // Horizontal SUP/SUB: follow the shifted glyph baseline (like strikethrough below) so
+        // superscript underlines do not float at the main baseline and subscript underlines do not
+        // cut across the lowered glyph.
+        const bool shifted = (currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0;
+        const int underlineY =
+            vertical ? columnOverEdge(baseline, blockEm) - 2 : (shifted ? wordY + ascender + 2 : baseline + 3);
+        const int thickness = (!vertical && shifted && scale.raw() < TextScale::percent(75).raw()) ? 1 : 2;
+        renderer.drawLine(wordX, underlineY, wordX + lineWidth, underlineY, thickness, true);
       }
 
       if ((currentStyle & EpdFontFamily::STRIKETHROUGH) != 0) {

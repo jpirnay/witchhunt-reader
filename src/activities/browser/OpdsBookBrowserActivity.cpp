@@ -3,6 +3,7 @@
 #include <BookKey.h>
 #include <Epub.h>
 #include <FreePath.h>
+#include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
@@ -15,7 +16,6 @@
 #include <OpdsAcquisition.h>
 #include <OpdsFeedParser.h>
 #include <OpdsSearchTemplate.h>
-#include <OpdsStream.h>
 #include <OpenSearchDescription.h>
 #include <WiFi.h>
 
@@ -635,52 +635,91 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   // Root feed: path is empty (first open or back-to-root navigation).
   const bool isRootFeed = path.empty();
 
-  std::string url = (path.find("http") == 0) ? path : UrlUtils::buildUrl(server.url, path);
+  const std::string url = UrlUtils::buildUrl(server.url, path);
   LOG_DBG("OPDS", "Fetching: %s", url.c_str());
-
-  OpdsFeedParser parser;
-  // Without the release key the LCP service enrols no reader, so a loan is not offered at all.
-  parser.offerLoans = LcpClient::officialBuild();
 
   // Nothing draws the list from here on: the screen is on "Loading" (loadFeed()).
   const auto fail = [this](const char* message) {
     entries.clear();
+    Storage.remove(OpdsScratch::kFeed);
     showError(message);
   };
+
+  // Stage the feed body to SD first so wolfSSL/TLS buffers are freed before OpdsFeedParser and
+  // OpdsEntryList allocate on the C3 heap, and so downloadToFile() can use Range chunks on tight
+  // heaps and report the final post-redirect URL for resolving relative links.
+  std::string finalUrl;
+  {
+    const CatalogLogin login = loginFor(url);
+    const HttpDownloader::DownloadError fetched = HttpDownloader::downloadToFile(
+        url, OpdsScratch::kFeed,
+        [this](unsigned int, unsigned int) {
+          backFromLoading = backFromLoading || backAsked();
+          return !backFromLoading;
+        },
+        login.username, login.password, catalogTlsPolicy(), {}, {}, nullptr, &finalUrl);
+    if (backFromLoading || fetched == HttpDownloader::ABORTED) {
+      // loop() goes back, under "Loading" as it stands. The press is answered with that.
+      buttonEvents.drain();
+      entries.clear();
+      Storage.remove(OpdsScratch::kFeed);
+      return;
+    }
+    if (fetched != HttpDownloader::OK) {
+      if (fetched == HttpDownloader::FILE_ERROR) {
+        fail(tr(STR_SD_CARD_ERROR));
+      } else {
+        fail(fetched == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_FETCH_FEED_FAILED));
+      }
+      return;
+    }
+  }
+
+  const std::string& baseUrl = finalUrl.empty() ? url : finalUrl;
 
   if (!entries.begin()) {
     fail(tr(STR_SD_CARD_ERROR));
     return;
   }
 
+  OpdsFeedParser parser;
+  // Without the release key the LCP service enrols no reader, so a loan is not offered at all.
+  parser.offerLoans = LcpClient::officialBuild();
   parser.onEntryParsed = [&](OpdsEntry entry) {
-    resolveEntryLinks(entry, url);
+    resolveEntryLinks(entry, baseUrl);
     entries.add(entry);
   };
 
   {
-    // A page may be megabytes long: it is left on Back, and not loaded to its end for a card that takes no more of it.
-    OpdsParserStream stream{parser, [this] {
-                              backFromLoading = backFromLoading || backAsked();
-                              return !backFromLoading && !entries.failed();
-                            }};
-    const CatalogLogin login = loginFor(url);
-    const HttpDownloader::DownloadError fetched =
-        HttpDownloader::fetchUrl(url, stream, login.username, login.password, catalogTlsPolicy());
+    FsFile feedFile;
+    if (!Storage.openFileForRead("OPDS", OpdsScratch::kFeed, feedFile)) {
+      fail(tr(STR_SD_CARD_ERROR));
+      return;
+    }
+    uint8_t buf[512];
+    bool readError = false;
+    while (!backFromLoading && !entries.failed()) {
+      const int n = feedFile.read(buf, sizeof(buf));
+      if (n < 0) {
+        readError = true;
+        break;
+      }
+      if (n == 0) break;
+      parser.write(buf, static_cast<size_t>(n));
+      backFromLoading = backFromLoading || backAsked();
+    }
+    feedFile.close();
+    Storage.remove(OpdsScratch::kFeed);
     if (backFromLoading) {
-      // loop() goes back, under "Loading" as it stands. The press is answered with that.
       buttonEvents.drain();
       entries.clear();
       return;
     }
-    if (entries.failed()) {
+    if (readError || entries.failed()) {
       fail(tr(STR_SD_CARD_ERROR));
       return;
     }
-    if (fetched != HttpDownloader::OK) {
-      fail(fetched == HttpDownloader::AUTH_ERROR ? tr(STR_AUTH_FAILED) : tr(STR_FETCH_FEED_FAILED));
-      return;
-    }
+    parser.flush();
   }
 
   if (parser.error()) {
@@ -700,18 +739,20 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   }
 
   searchTemplate = parser.getSearchTemplate();
-  if (searchTemplate.empty() && !parser.getOsdUrl().empty()) {
-    fetchOsdTemplate(UrlUtils::buildUrl(url, parser.getOsdUrl()));
+  if (!searchTemplate.empty()) {
+    searchTemplate = UrlUtils::buildUrl(baseUrl, searchTemplate);
+  } else if (!parser.getOsdUrl().empty()) {
+    fetchOsdTemplate(UrlUtils::buildUrl(baseUrl, parser.getOsdUrl()));
   }
 
   const auto& nextUrl = parser.getNextPageUrl();
   const auto& prevUrl = parser.getPrevPageUrl();
   if (!prevUrl.empty()) {
     entries.addInFront(
-        OpdsEntry{OpdsEntryType::NAVIGATION, tr(STR_PREV_PAGE), "", UrlUtils::buildUrl(url, prevUrl), ""});
+        OpdsEntry{OpdsEntryType::NAVIGATION, tr(STR_PREV_PAGE), "", UrlUtils::buildUrl(baseUrl, prevUrl), ""});
   }
   if (!nextUrl.empty()) {
-    entries.add(OpdsEntry{OpdsEntryType::NAVIGATION, tr(STR_NEXT_PAGE), "", UrlUtils::buildUrl(url, nextUrl), ""});
+    entries.add(OpdsEntry{OpdsEntryType::NAVIGATION, tr(STR_NEXT_PAGE), "", UrlUtils::buildUrl(baseUrl, nextUrl), ""});
   }
   if (!entries.finish(searchTemplate)) {
     fail(tr(STR_SD_CARD_ERROR));
@@ -808,8 +849,7 @@ void OpdsBookBrowserActivity::downloadBook(const OpdsEntry& book, const OpdsAcqu
   setStatus(BrowserState::DOWNLOADING, book.title);
   requestUpdate(true);
 
-  std::string downloadUrl =
-      (acquisition.href.rfind("http", 0) == 0) ? acquisition.href : UrlUtils::buildUrl(server.url, acquisition.href);
+  const std::string downloadUrl = UrlUtils::buildUrl(server.url, acquisition.href);
   const char* folder = SETTINGS.opdsDownloadFolder;  // "" => SD root
   bool haveFolder = folder[0] != '\0';
   if (haveFolder && !Storage.exists(folder) && !Storage.mkdir(folder)) {
@@ -916,8 +956,7 @@ HttpDownloader::ProgressCallback OpdsBookBrowserActivity::downloadProgressCallba
 // The cover an EPUB's entry shows, saved beside the book (docs/sidecar-files.md). A failure loses only the cover.
 void OpdsBookBrowserActivity::downloadCoverSidecar(const std::string& imageHref, const std::string& bookPath) {
   if (imageHref.empty()) return;
-  const std::string coverUrl =
-      (imageHref.rfind("http", 0) == 0) ? imageHref : UrlUtils::buildUrl(server.url, imageHref);
+  const std::string coverUrl = UrlUtils::buildUrl(server.url, imageHref);
 
   std::string baseFilename = bookPath;
   size_t dotPos = baseFilename.find_last_of('.');
@@ -925,14 +964,9 @@ void OpdsBookBrowserActivity::downloadCoverSidecar(const std::string& imageHref,
     baseFilename.resize(dotPos);
   }
 
-  std::string ext = ".jpg";
-  if (imageHref.length() >= 4) {
-    std::string lowerHref = imageHref.substr(imageHref.length() - 4);
-    std::transform(lowerHref.begin(), lowerHref.end(), lowerHref.begin(), ::tolower);
-    if (lowerHref == ".png") {
-      ext = ".png";
-    }
-  }
+  std::string_view cleanHref(imageHref);
+  cleanHref = cleanHref.substr(0, cleanHref.find_first_of("?#"));
+  const char* const ext = FsHelpers::checkFileExtension(cleanHref, ".png") ? ".png" : ".jpg";
   std::string sidecarPath = baseFilename + ext;
 
   // The bar starts again for the cover; it would otherwise stand at the book's 100%.
@@ -1135,8 +1169,7 @@ void OpdsBookBrowserActivity::fetchCoverForEntry(const OpdsEntry& entry) {
   Storage.remove(OpdsScratch::kCoverBmp);
   if (entry.imageHref.empty()) return;
 
-  const std::string coverUrl =
-      (entry.imageHref.rfind("http", 0) == 0) ? entry.imageHref : UrlUtils::buildUrl(server.url, entry.imageHref);
+  const std::string coverUrl = UrlUtils::buildUrl(server.url, entry.imageHref);
   LOG_DBG("OPDS", "Fetching cover: %s", coverUrl.c_str());
 
   const CatalogLogin login = loginFor(coverUrl);
