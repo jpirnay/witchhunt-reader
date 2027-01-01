@@ -23,7 +23,7 @@ namespace {
 // The named element is the one a /text()[N].M target is in, for when it has no such text here: KOReader may count its
 // text nodes otherwise. It is no exact match: the text can be far behind the start of a long element.
 // For /text()[N].M, N and M count crengine's DOM: N the text node as crengine keeps them, M the
-// codepoint in the text as crengine stores it, whitespace runs collapsed (rules R1-R5 in
+// codepoint in the text as crengine stores it, whitespace runs collapsed (rules R1-R8 in
 // ChapterXPathForwardMapper.cpp; StackState counts them for both mappers). M is converted back
 // to internal visible-byte progress.
 
@@ -43,7 +43,17 @@ struct ReverseState : StackState {
   std::string targetTag;  // of targetNorm's deepest element
 
   int targetTextNodeIndex = 0;
-  int targetCharOffset = 0;
+  uint32_t targetCharOffset = 0;
+  size_t targetDepth = 0;  // stack.size() in the target's element, while that is open and a text is looked for
+
+  // What the text node being read has to do with the target's.
+  enum class Watch : uint8_t {
+    Nothing,
+    Target,
+    Before,  // the one before it: should crengine cut this one (R8), its last word begins the target's
+  };
+  Watch watch = Watch::Nothing;
+  size_t offsetBehindBlank = 0;  // Watch::Before: of the target codepoint counted from the last blank
 
   // Running <li> count at any depth. Mirrors xpathListItemIndex in ChapterHtmlSlimParser
   // so the index captured at match time can be used as a key into the section's li LUT.
@@ -62,10 +72,6 @@ struct ReverseState : StackState {
   bool bestIsPlace = false;
   // The chapter begins with a picture: one came before any text.
   bool pictureLeads = false;
-  // The text-node match was at its chunk's END. The next chunk of the same node starts at the same
-  // codepoint and takes over: if it opens with the tail of a codepoint the SAX buffer's flush
-  // split, only that chunk knows the visible bytes before the target.
-  bool bestExactAtChunkEnd = false;
   const char* bestTierName = nullptr;
   // Snapshot of liCount at the moment the best match was captured. The reverse
   // mapper surfaces this so the runtime can call Section::getPageForListItemIndex()
@@ -109,7 +115,7 @@ struct ReverseState : StackState {
           if (charEnd > cursor) {
             const long charOff = std::strtol(raw.substr(cursor, charEnd - cursor).c_str(), nullptr, 10);
             if (charOff >= 0) {
-              targetCharOffset = static_cast<int>(charOff);
+              targetCharOffset = static_cast<uint32_t>(charOff);
             }
           }
         }
@@ -127,7 +133,8 @@ struct ReverseState : StackState {
   }
 
   void onStartElement(const char* rawName) {
-    pushElement(rawName);
+    const EndedText ended = pushElement(rawName);
+    noteEndOf(ended, stack.size() - 1);
     // Increment after pushElement so stack.back().tag is already lowercased and
     // matches the parser-side counter, which also fires on startElement.
     if (!stack.empty() && stack.back().tag == "li") {
@@ -147,6 +154,7 @@ struct ReverseState : StackState {
     if (xpath != targetNorm) return;
     if (targetTextNodeIndex > 0) {
       tryUpdate(MatchTier::NAMED_ELEMENT, pathDepth(xpath), "named-element", false);
+      targetDepth = stack.size();
       return;
     }
     tryUpdate(MatchTier::EXACT, pathDepth(xpath), "element", true);
@@ -168,56 +176,81 @@ struct ReverseState : StackState {
     if (!stack.empty() && !stack.back().hasText) {
       checkMatch();
     }
-    popElement();
+    const size_t depth = stack.size();
+    noteEndOf(popElement(), depth);
+    if (depth == targetDepth) targetDepth = 0;
   }
 
-  void onCharData(const char* text, const int len) {
-    if (shouldSkipText(len) || stack.empty()) {
-      return;
-    }
-    const TextRun run = onTextChunk(text, len);  // every chunk, before any early return
-    const size_t visible = countVisibleBytes(text, len);
+  void onCharData(const char* s, const int len) { readText(*this, s, len); }
 
-    if (targetTextNodeIndex > 0 && run.counts) {
-      const std::string xpath = normalizeXPath(currentXPath(spineIndex));
-      if (xpath == targetNorm) {
-        stack.back().hasText = true;
-        const size_t charOff = static_cast<size_t>(targetCharOffset);
-        const bool continuesEndMatch = bestExactAtChunkEnd && charOff == run.codepointsBefore;
-        if (run.nodeIndex == targetTextNodeIndex && (bestTier < MatchTier::EXACT || continuesEndMatch)) {
-          bool carry = run.spaceBefore;
-          const size_t codepoints = collapsedCodepoints(text, len, preDepth == 0, carry);
-          if (charOff >= run.codepointsBefore && charOff <= run.codepointsBefore + codepoints) {
-            bestExactAtChunkEnd = charOff == run.codepointsBefore + codepoints;
-            const size_t pos =
-                totalTextBytes + visibleBytesBeforeCollapsedCodepoint(text, len, charOff - run.codepointsBefore,
-                                                                      preDepth == 0, run.spaceBefore);
-            bestTier = MatchTier::EXACT;
-            bestDepth = pathDepth(xpath);
-            bestOffset = pos;
-            bestExact = true;
-            bestIsPlace = true;
-            bestTierName = "text-node-exact";
-            bestLiIndex = liCount;
-          }
-        }
-        totalTextBytes += visible;
-        return;
-      }
-    }
-
-    if (visible == 0) {
-      return;
-    }
-    if (!stack.empty() && !stack.back().hasText) {
-      stack.back().hasText = true;
+  // StackState::readText() calls these three.
+  void onTextNode() {
+    StackNode& parent = stack.back();
+    if (!parent.hasText) {
+      parent.hasText = true;
       checkMatch();
     }
+    watch = Watch::Nothing;
+    if (stack.size() != targetDepth || bestTier == MatchTier::EXACT) return;
+    if (parent.textNodeCount == targetTextNodeIndex) {
+      watch = Watch::Target;
+      // In the whitespace it begins with, which takes no place in the visible text. What a cut left it was looked
+      // through before the cut.
+      if (targetCharOffset < text.stored) matchText();
+    } else if (parent.textNodeCount + 1 == targetTextNodeIndex) {
+      watch = Watch::Before;
+    }
+  }
 
-    totalTextBytes += visible;
+  void onCodepoint(uint32_t) {
+    switch (watch) {
+      case Watch::Nothing:
+        break;
+      case Watch::Target:
+        if (text.stored == targetCharOffset) matchText();
+        break;
+      case Watch::Before:
+        if (text.stored - text.storedToBlank == targetCharOffset) offsetBehindBlank = totalTextBytes;
+        break;
+    }
+  }
+
+  void onTextCut() {
+    const uint32_t left = text.stored - text.storedToBlank;
+    if (watch == Watch::Before && targetCharOffset < left) {
+      matchText(offsetBehindBlank);
+    } else if (watch == Watch::Target) {
+      if (targetCharOffset == text.storedToBlank) {
+        matchText();  // the node's end, with nothing after its last blank
+      } else {
+        // Past its end. Our own pushes did not count the cut once, and CrossPoint's do not.
+        targetTextNodeIndex++;
+        targetCharOffset -= text.storedToBlank;
+      }
+    }
+  }
+
+  // An element under `depth` open ones, or that one itself, ended a text: a target at its very end is matched here, for
+  // no codepoint follows it.
+  void noteEndOf(const EndedText& ended, const size_t depth) {
+    if (ended.node == 0 || depth != targetDepth || bestTier == MatchTier::EXACT) return;
+    if (ended.node == targetTextNodeIndex && targetCharOffset <= ended.length) matchText();
+  }
+
+  void matchText() { matchText(totalTextBytes); }
+  void matchText(const size_t offset) {
+    bestTier = MatchTier::EXACT;
+    bestDepth = pathDepth(targetNorm);
+    bestOffset = offset;
+    bestExact = true;
+    bestIsPlace = true;
+    bestTierName = "text-node-exact";
+    bestLiIndex = liCount;
+    watch = Watch::Nothing;
   }
 
   void checkMatch() {
+    if (bestTier == MatchTier::EXACT) return;  // nothing is better, and a path costs two strings
     const std::string xpath = normalizeXPath(currentXPath(spineIndex));
     const int depth = pathDepth(xpath);
 
@@ -281,6 +314,7 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
                       parserDefaultCb<ReverseState>, /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean)) {
     return false;
   }
+  saxParser.reportSource(parserReferenceCb<ReverseState>);
 
   const bool parseOk = streamSpine(epub, spineIndex, saxParser, pass.arena());
 
@@ -315,10 +349,10 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
   }
 
   if (state.targetTextNodeIndex > 0) {
-    LOG_DBG("KOX", "Reverse: spine=%d %s match textNode=%d char=%d offset=%zu/%zu -> progress=%lu ppb li=%d for '%s'",
-            spineIndex, state.bestTierName, state.targetTextNodeIndex, state.targetCharOffset, state.bestOffset,
-            state.totalTextBytes, static_cast<unsigned long>(outIntraSpineProgress.ppb()), state.bestLiIndex,
-            xpath.c_str());
+    LOG_DBG("KOX", "Reverse: spine=%d %s match textNode=%d char=%u offset=%zu/%zu -> progress=%lu ppb li=%d for '%s'",
+            spineIndex, state.bestTierName, state.targetTextNodeIndex, static_cast<unsigned>(state.targetCharOffset),
+            state.bestOffset, state.totalTextBytes, static_cast<unsigned long>(outIntraSpineProgress.ppb()),
+            state.bestLiIndex, xpath.c_str());
   } else {
     LOG_DBG("KOX", "Reverse: spine=%d %s match offset=%zu/%zu -> progress=%lu ppb li=%d for '%s'", spineIndex,
             state.bestTierName, state.bestOffset, state.totalTextBytes,

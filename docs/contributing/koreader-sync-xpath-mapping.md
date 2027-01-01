@@ -126,9 +126,9 @@ the percentage.
 ## crengine's text nodes
 
 `N` and `M` in `text()[N].M` count crengine's DOM, not our SAX stream, because KOReader resolves
-the point in crengine. The rules (R1-R7 in the header comment of `ChapterXPathForwardMapper.cpp`,
+the point in crengine. The rules (R1-R8 in the header comment of `ChapterXPathForwardMapper.cpp`,
 read from koreader/crengine `lvtinydom.cpp` and `lvxml.cpp`) that both mappers share through
-`StackState::onTextChunk`:
+`StackState::readText`:
 
 - `ldomElementWriter::onText`: the first whitespace-only text run of a non-`pre` block (no child
   yet) is dropped, so `<p>\n  <em>x</em> rest</p>` has one text node.
@@ -139,7 +139,15 @@ read from koreader/crengine `lvtinydom.cpp` and `lvxml.cpp`) that both mappers s
   inline-ish siblings.
 - `createXPointerV1/V2`: a `text()[N]` that does not exist is a null XPointer, which
   `LVDocView::getBookmarkPage` treats as page 0. `table`, `thead`, `tbody`, `tfoot` and `tr` keep
-  no text, so stray text there is pushed as the element path.
+  no text, so stray text there is pushed as the element path. The same goes for an `M` past the end of
+  its node: KOReader opens the book at its first page.
+- `LVXMLParser::ReadText` (R8): a text of more than 8,192 characters is several text nodes. crengine cuts
+  it behind the last space, CR or LF of those 8,192, or after all of them where there is none (Chinese,
+  Japanese), and counts source characters: `&#8217;` is seven, a CR LF two. Our parser hands both over as
+  one character, and says so beside it (`SaxParser::reportSource`). A push therefore reads on to the next
+  blank behind the word it names, or to the end of its text, before it says which node that word is in. A
+  pull of an `M` past the end of a node counts on into the next ones: our own pushes did not know the cut
+  once, and CrossPoint's do not.
 - Accepted gap (R6): a comment splits a text node in crengine; our parser does not see comments.
 - Accepted gap (R7): crengine decides block-ness and `pre` from computed CSS (`isBlockNode`,
   `white_space >= pre-line`); we decide from tag names. `span{display:block}`, `div{display:inline}`

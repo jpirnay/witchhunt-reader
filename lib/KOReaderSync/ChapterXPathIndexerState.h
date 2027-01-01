@@ -1,8 +1,14 @@
 #pragma once
 
+#include <Epub/VisibleText.h>
+#include <SaxParser/HtmlEntities.h>
+
 #include <cctype>
+#include <cstdint>
+#include <cstring>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ChapterXPathIndexerInternal.h"
@@ -16,16 +22,35 @@ namespace ChapterXPathIndexerInternal {
 struct StackNode {
   std::string tag;
   int index = 1;
-  // Text-node bookkeeping that mirrors crengine's DOM (rules R1-R5 in ChapterXPathForwardMapper.cpp).
+  // Text-node bookkeeping that mirrors crengine's DOM (rules R1-R8 in ChapterXPathForwardMapper.cpp).
   int textNodeCount = 0;            // text nodes materialised so far under this element
-  size_t codepointsInTextNode = 0;  // collapsed codepoints of the open (or provisional) run so far
   bool hasText = false;             // reverse mapper: the element has had visible text
-  bool inTextNode = false;          // a node is open: visible text since the last child boundary
-  bool pendingWhitespace = false;   // a whitespace-only run is open and not yet a node
-  bool lastWasSpace = false;        // the open run ends in whitespace (R2 carry across chunks)
   bool childSeen = false;           // crengine childCount != 0: an element or a materialised node
   bool blockChildSeen = false;      // a block child has started: R3 applies from here on
-  bool prevSiblingIsBlock = false;  // the last child boundary was a block element's end
+  bool prevSiblingIsBlock = false;  // the last child is a block element
+};
+
+// The text being read: what stands between two children of an element, or the piece of it that crengine makes one text
+// node of (R8). One for the whole stack, for an element that starts ends the text before it.
+struct OpenText {
+  enum class Kind : uint8_t {
+    None,
+    Blank,  // whitespace so far: whether crengine keeps it is known at the next child (closeTextRun)
+    Node,
+  };
+  Kind kind = Kind::None;
+  bool endsInSpace = false;  // R2 carry across chunks
+  uint32_t stored = 0;       // its codepoints, as crengine stores them
+  uint32_t source = 0;       // its characters in the source
+  // Both up to its last blank, that one included: where crengine cuts a text that grows too long. 0 before the first.
+  uint32_t storedToBlank = 0;
+  uint32_t sourceToBlank = 0;
+};
+
+// The text that an element's start or end ended: its number among the text nodes of its element, 0 for none.
+struct EndedText {
+  int node = 0;
+  uint32_t length = 0;  // in stored codepoints
 };
 
 struct StackState {
@@ -33,6 +58,7 @@ struct StackState {
   // Open <pre> elements around the cursor: inside one, text is stored raw (R5).
   int preDepth = 0;
   size_t totalTextBytes = 0;
+  OpenText text;
   std::vector<StackNode> stack;
   // Sibling-name → count map per parent depth. Index `d` holds the counts for
   // children that live at depth `d` in the DOM (i.e. queried just before
@@ -48,7 +74,7 @@ struct StackState {
     siblingCounters.resize(32);
   }
 
-  void pushElement(const char* rawName) {
+  EndedText pushElement(const char* rawName) {
     const size_t depth = stack.size();
     if (siblingCounters.size() <= depth) {
       siblingCounters.resize(depth + 1);
@@ -64,9 +90,10 @@ struct StackState {
       c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     const bool block = isBlockTag(node.tag);
+    EndedText ended;
     if (depth > 0) {
       StackNode& parent = stack[depth - 1];  // after emplace_back: the vector may have moved
-      closeTextRun(parent, block, false);
+      ended = closeTextRun(parent, block, false);
       if (block) parent.blockChildSeen = true;
     }
     if (node.tag == "pre") preDepth++;
@@ -75,11 +102,12 @@ struct StackState {
     if (skipDepth < 0 && isSkippableTag(node.tag)) {
       skipDepth = static_cast<int>(stack.size()) - 1;
     }
+    return ended;
   }
 
-  void popElement() {
+  EndedText popElement() {
     if (stack.empty()) {
-      return;
+      return {};
     }
     if (skipDepth == static_cast<int>(stack.size()) - 1) {
       skipDepth = -1;
@@ -92,7 +120,7 @@ struct StackState {
     if (childDepth < siblingCounters.size()) {
       siblingCounters[childDepth].clear();
     }
-    closeTextRun(stack.back(), false, true);
+    const EndedText ended = closeTextRun(stack.back(), false, true);
     const bool block = isBlockTag(stack.back().tag);
     if (stack.back().tag == "pre") preDepth--;
     stack.pop_back();
@@ -100,70 +128,94 @@ struct StackState {
       StackNode& parent = stack.back();
       parent.childSeen = true;
       parent.prevSiblingIsBlock = block;
-      parent.inTextNode = false;
-      parent.pendingWhitespace = false;
-      parent.lastWasSpace = false;
     }
+    return ended;
   }
 
-  struct TextRun {
-    bool counts;              // false: whitespace-only and still provisional, no node yet
-    int nodeIndex;            // 1-based text() index of the node the chunk belongs to
-    size_t codepointsBefore;  // collapsed codepoints of that node before this chunk
-    bool spaceBefore;         // the node's text before this chunk ends in whitespace
-  };
+  // crengine hands a text on when it has read this many characters of it (R8).
+  static constexpr uint32_t kTextNodeSource = 8192;
 
-  // Account for one character-data chunk under stack.back(). Called for EVERY chunk inside <body>
-  // that shouldSkipText() lets through, whitespace-only ones included.
-  TextRun onTextChunk(const char* text, const int len) {
-    StackNode& n = stack.back();
-    const bool collapse = preDepth == 0;
-    if (!n.inTextNode) {
-      if (isWhitespaceOnly(text, len)) {
-        if (!n.pendingWhitespace) {
-          n.pendingWhitespace = true;
-          n.codepointsInTextNode = 0;
-          n.lastWasSpace = false;
-        }
-        n.codepointsInTextNode += collapsedCodepoints(text, len, collapse, n.lastWasSpace);
-        return {false, n.textNodeCount + 1, 0, false};
+  // The character that the next chunk begins with is a reference in the source, `more` characters longer.
+  void onReference(const uint32_t more) { referenceMore = more; }
+
+  // Accounts for one chunk of character data under stack.back(), codepoint by codepoint as crengine stores it (R2), and
+  // in one walk. Called for EVERY chunk, whitespace-only ones included. What it finds it tells `mapper`:
+  //   onTextNode()          a text node began: stack.back().textNodeCount is its number, text.stored the codepoints it
+  //                         has already (whitespace, or what a cut left it).
+  //   onCodepoint(visible)  the next codepoint of that node, number text.stored in it, with `visible` bytes that
+  //                         VisibleText counts. totalTextBytes stands before it. Not told of one that only continues a
+  //                         run of spaces.
+  //   onTextCut()           the node ends at text.storedToBlank. What `text` has after that begins the next one.
+  //
+  // Codepoints are stepped by their lead byte within [s, s + len), not with utf8NextCodepoint: the SAX buffer flushes
+  // every 256 bytes, so a codepoint can straddle two chunks, and utf8NextCodepoint would read past the chunk's end
+  // looking for its continuation bytes. A straddling codepoint counts once, in the chunk that holds its lead byte;
+  // continuation bytes opening a chunk finish the previous chunk's last codepoint and add only their visible bytes.
+  template <typename MapperT>
+  void readText(MapperT& mapper, const char* s, const int len) {
+    uint32_t source = 1 + std::exchange(referenceMore, 0);
+    if (shouldSkipText(len)) return;
+    const auto* p = reinterpret_cast<const unsigned char*>(s);
+    const unsigned char* end = p + len;
+    if (isEntityRef(s, len)) {
+      if (const char* const resolved = lookupHtmlEntity(s, static_cast<size_t>(len))) {
+        p = reinterpret_cast<const unsigned char*>(resolved);
+        end = p + strlen(resolved);
+        source = static_cast<uint32_t>(len);
       }
-      // Visible text: the run is a node, and a provisional whitespace prefix is part of it.
-      n.inTextNode = true;
-      n.textNodeCount++;
-      n.childSeen = true;
-      if (!n.pendingWhitespace) {
-        n.codepointsInTextNode = 0;
-        n.lastWasSpace = false;
-      }
-      n.pendingWhitespace = false;
     }
-    const TextRun run{true, n.textNodeCount, n.codepointsInTextNode, n.lastWasSpace};
-    n.codepointsInTextNode += collapsedCodepoints(text, len, collapse, n.lastWasSpace);
-    return run;
+    const bool collapse = preDepth == 0;
+    while (p < end) {
+      const unsigned char lead = *p++;
+      uint32_t visible = VisibleText::isSpace(lead) ? 0 : 1;
+      if (lead >= 0x80) {
+        for (; p < end && isContinuation(*p); ++p) visible += VisibleText::isSpace(*p) ? 0 : 1;
+        if (isContinuation(lead)) {
+          totalTextBytes += visible;
+          continue;
+        }
+      }
+      if (visible > 0 && text.kind != OpenText::Kind::Node) {
+        // Visible text: the run is a node, and a provisional whitespace prefix is part of it.
+        beginTextNode();
+        mapper.onTextNode();
+      } else if (text.kind == OpenText::Kind::None) {
+        text.kind = OpenText::Kind::Blank;
+      }
+      const bool blank = visible == 0 && (lead == ' ' || lead == '\r' || lead == '\n' || lead == '\t');
+      // A '\r' is the other half of the '\n' before it (SaxParser::reportSource): <pre> has one line end there as well.
+      const bool stored = collapse ? !blank || !text.endsInSpace : lead != '\r';
+      if (stored) {
+        if (text.kind == OpenText::Kind::Node) mapper.onCodepoint(visible);
+        text.stored++;
+      }
+      text.endsInSpace = blank;
+      totalTextBytes += visible;
+      text.source += source;
+      if (blank && lead != '\t' && source == 1) {
+        text.storedToBlank = text.stored;
+        text.sourceToBlank = text.source;
+      }
+      source = 1;
+      if (text.source >= kTextNodeSource) cutText(mapper);
+    }
   }
 
   // A child boundary under `parent`: a child element starts (`nextIsBlock` says which kind) or the
   // parent itself ends. Settles a provisional whitespace-only run the way crengine's DOM does.
-  void closeTextRun(StackNode& parent, const bool nextIsBlock, const bool parentEnds) {
-    if (parent.pendingWhitespace) {
+  EndedText closeTextRun(StackNode& parent, const bool nextIsBlock, const bool parentEnds) {
+    const OpenText ended = std::exchange(text, OpenText{});
+    if (ended.kind == OpenText::Kind::Blank) {
       // R1 (ldomElementWriter::onText): the first whitespace-only run of a non-pre block is dropped.
       const bool firstOfBlock = !parent.childSeen && isBlockTag(parent.tag) && preDepth == 0;
       // R3 (removeStandaloneWhitespaceTextChildrenInMixedContent): in mixed content a whitespace-only
       // node survives only between two inline-ish siblings.
       const bool mixed = parent.blockChildSeen || nextIsBlock;
       const bool betweenInlines = parent.childSeen && !parent.prevSiblingIsBlock && !nextIsBlock && !parentEnds;
-      if (!firstOfBlock && !(mixed && !betweenInlines)) {
-        parent.textNodeCount++;
-        parent.childSeen = true;
-      }
-      parent.pendingWhitespace = false;
+      if (!firstOfBlock && !(mixed && !betweenInlines)) countTextNode(parent);
     }
-    parent.inTextNode = false;
-    parent.lastWasSpace = false;
+    return ended.kind == OpenText::Kind::Node ? EndedText{parent.textNodeCount, ended.stored} : EndedText{};
   }
-
-  void onCharData(const char*, int) {}
 
   int bodyIdx() const {
     for (int i = static_cast<int>(stack.size()) - 1; i >= 0; i--) {
@@ -206,6 +258,45 @@ struct StackState {
   bool shouldSkipText(const int len) const { return skipDepth >= 0 || len <= 0 || !insideBody(); }
 
  private:
+  uint32_t referenceMore = 0;  // see onReference()
+
+  static bool isContinuation(const unsigned char c) { return (c & 0xC0) == 0x80; }
+
+  static void countTextNode(StackNode& parent) {
+    parent.textNodeCount++;
+    parent.childSeen = true;
+    parent.prevSiblingIsBlock = false;
+  }
+
+  void beginTextNode() {
+    countTextNode(stack.back());
+    text.kind = OpenText::Kind::Node;
+  }
+
+  // R8: the text has as many characters as crengine reads before it hands a text on.
+  template <typename MapperT>
+  void cutText(MapperT& mapper) {
+    if (text.kind == OpenText::Kind::Blank) {
+      closeTextRun(stack.back(), /*nextIsBlock=*/false, /*parentEnds=*/false);
+      return;
+    }
+    OpenText rest;
+    if (text.sourceToBlank > 0) {
+      rest.source = text.source - text.sourceToBlank;
+      rest.stored = text.stored - text.storedToBlank;
+    } else {
+      // A reference it cuts through is a reference no longer: what is left of it is text as it is written.
+      text.storedToBlank = text.stored;
+      rest.source = rest.stored = text.source - kTextNodeSource;
+    }
+    mapper.onTextCut();
+    rest.endsInSpace = rest.source > 0 && text.endsInSpace;
+    text = rest;
+    if (rest.source == 0) return;
+    beginTextNode();
+    mapper.onTextNode();
+  }
+
   // Appends a non-negative int as decimal digits without allocating a temp
   // std::string (std::to_string would allocate per call).
   static void appendInt(std::string& out, int value) {
@@ -242,6 +333,11 @@ void parserEndCb(void* ud, const char*) {
 template <typename StateT>
 void parserCharCb(void* ud, const char* text, const int len) {
   static_cast<StateT*>(ud)->onCharData(text, len);
+}
+
+template <typename StateT>
+void parserReferenceCb(void* ud, const uint32_t more) {
+  static_cast<StateT*>(ud)->onReference(more);
 }
 
 template <typename StateT>

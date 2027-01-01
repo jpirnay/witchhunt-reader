@@ -26,7 +26,7 @@ namespace ChapterXPathIndexerInternal {
 // in findXPathForVisibleOffsetInternal).
 //
 // N and M count crengine's DOM, not our SAX stream (koreader/crengine, crengine/src/lvtinydom.cpp
-// and lvxml.cpp, read 2026-10-06). StackState::onTextChunk/closeTextRun keep one counter for both
+// and lvxml.cpp, read 2026-10-06). StackState::readText/closeTextRun keep one counter for both
 // mappers:
 //   R1 ldomElementWriter::onText: the first whitespace-only text run of a non-pre block element
 //      (no child yet) is dropped at parse time; <p>\n  <em>x</em> rest</p> has one text node.
@@ -44,6 +44,12 @@ namespace ChapterXPathIndexerInternal {
 //   R7 (accepted gap) crengine decides block-ness and pre from computed CSS (isBlockNode,
 //      white_space >= pre-line); we decide from tag names (isBlockTag, <pre>). span{display:block},
 //      div{display:inline} or white-space: pre-wrap over pretty-printed whitespace can shift N or M.
+//   R8 LVXMLParser::ReadText (TEXT_SPLIT_SIZE; read 2027-01-01): a text is handed on as soon as 8192
+//      characters of its source are read, cut behind the last space, CR or LF among them, or after all
+//      8192 where there is none. What is left begins the next text node, whose spaces collapse on their
+//      own. A reference counts with all its characters ("&#8217;" is 7) and a "\r\n" with both. So a
+//      long paragraph is several text nodes, and an M that counts on past the end of the first is a
+//      null XPointer as well (R4).
 // Whitespace for R1-R3 is crengine's IsEmptySpace set: space, CR, LF, TAB. NBSP is a character.
 //
 // The fraction path (no page offset) keeps the form it had before: the element path, so the
@@ -63,51 +69,72 @@ constexpr bool kTextPointsInsideInlineElements = true;
 struct ForwardState : StackState {
   int spineIndex;
   size_t targetOffset;
-  // The fraction path's target can equal the chapter's total (intra 1.0) and must name the chunk
-  // that ENDS there; a page's start is a byte of text and must name the chunk that CONTAINS it.
+  // The fraction path's target can equal the chapter's total (intra 1.0) and must name the text
+  // that ENDS there; a page's start is a byte of text and must name the codepoint that HOLDS it.
   bool inclusive = true;
   // Which text is named to the character: in any block element (a page's start), or only directly
   // in <body> (the fraction path; see the header comment).
   bool textPointsInBlocks = false;
   std::string result;
   bool found = false;
+  // The text point, until it is settled: crengine may still cut its node before that word (R8). 0: none.
+  int pointNode = 0;
+  uint32_t pointCodepoint = 0;
   SaxParser* saxParser = nullptr;
 
   ForwardState(const int spineIndex, const size_t targetOffset) : spineIndex(spineIndex), targetOffset(targetOffset) {}
 
-  void onStartElement(const char* rawName) { pushElement(rawName); }
-  void onEndElement() { popElement(); }
+  void onStartElement(const char* rawName) {
+    settlePoint();
+    pushElement(rawName);
+  }
+  void onEndElement() {
+    settlePoint();
+    popElement();
+  }
 
-  void onCharData(const char* text, const int len) {
-    if (shouldSkipText(len) || found || stack.empty()) {
-      return;
+  void onCharData(const char* s, const int len) {
+    readText(*this, s, len);
+    // No cut comes before a blank that is read.
+    if (pointNode > 0 && text.storedToBlank > pointCodepoint) settlePoint();
+  }
+
+  // StackState::readText() calls these three.
+  void onTextNode() {}
+
+  void onCodepoint(const uint32_t visible) {
+    if (found || visible == 0) return;
+    const size_t behind = totalTextBytes + visible;
+    if (inclusive ? behind < targetOffset : behind <= targetOffset) return;
+    found = true;
+    result = currentXPath(spineIndex);
+    const std::string& parent = stack.back().tag;
+    const bool named = textPointsInBlocks ? kTextPointsInsideInlineElements || isBlockTag(parent) : parent == "body";
+    if (named && allowsTextChildren(parent)) {
+      pointNode = stack.back().textNodeCount;
+      pointCodepoint = text.stored + (behind == targetOffset ? 1 : 0);
+    } else if (saxParser) {
+      saxParser->stop();
     }
-    StackNode& parent = stack.back();
-    const TextRun run = onTextChunk(text, len);  // every chunk, before any early return
-    const size_t visible = countVisibleBytes(text, len);
-    if (!run.counts || visible == 0) {
-      return;
+  }
+
+  void onTextCut() {
+    if (pointNode == 0) return;
+    // The very end of the node is a place in it, where nothing is left for the next.
+    const uint32_t cut = text.storedToBlank;
+    if (pointCodepoint > cut || (pointCodepoint == cut && text.stored > cut)) {
+      pointNode++;
+      pointCodepoint -= cut;
     }
-    // Fraction path: the target can equal the chapter total and names the chunk that ENDS there.
-    // Offset path: a page's start is a byte of text and names the chunk that CONTAINS it.
-    const bool reached = inclusive ? totalTextBytes + visible >= targetOffset : totalTextBytes + visible > targetOffset;
-    if (reached) {
-      const bool blockParent = textPointsInBlocks ? isBlockTag(parent.tag) : parent.tag == "body";
-      const bool inlineParent = textPointsInBlocks && kTextPointsInsideInlineElements && !isBlockTag(parent.tag);
-      if ((blockParent || inlineParent) && allowsTextChildren(parent.tag)) {
-        const size_t targetVisibleByteInChunk = targetOffset - totalTextBytes;
-        const size_t cpInChunk =
-            collapsedCodepointAtVisibleByte(text, len, targetVisibleByteInChunk, preDepth == 0, run.spaceBefore);
-        result = currentXPath(spineIndex) + "/text()[" + std::to_string(run.nodeIndex) + "]." +
-                 std::to_string(run.codepointsBefore + cpInChunk);
-      } else {
-        result = currentXPath(spineIndex);
-      }
-      found = true;
-      if (saxParser) saxParser->stop();
-      return;
-    }
-    totalTextBytes += visible;
+    settlePoint();
+  }
+
+  // The point's text node is known to hold it. Also to be called once the chapter is read: nothing follows its text.
+  void settlePoint() {
+    if (pointNode == 0) return;
+    result += "/text()[" + std::to_string(pointNode) + "]." + std::to_string(pointCodepoint);
+    pointNode = 0;
+    if (saxParser) saxParser->stop();
   }
 };
 
@@ -165,7 +192,9 @@ std::string findXPathForProgressInternal(const std::shared_ptr<Epub>& epub, cons
   }
 
   state.saxParser = &saxParser;
+  saxParser.reportSource(parserReferenceCb<ForwardState>);
   streamSpine(epub, spineIndex, saxParser);
+  state.settlePoint();
 
   if (state.result.empty()) {
     state.result = "/body/DocFragment[" + std::to_string(spineIndex + 1) + "]/body";
@@ -178,7 +207,7 @@ std::string findXPathForProgressInternal(const std::shared_ptr<Epub>& epub, cons
 
 namespace {
 
-// One streamed pass of the offset path. `inclusive` names the chunk that ENDS at the target
+// One streamed pass of the offset path. `inclusive` names the text that ENDS at the target
 // instead of the one that contains it. `atChapterEnd` reports a pass that found nothing because
 // the target is the chapter's own total: the parse completed and counted exactly that many bytes.
 std::string visibleOffsetPass(const std::shared_ptr<Epub>& epub, const int spineIndex, const uint32_t visibleOffset,
@@ -195,7 +224,9 @@ std::string visibleOffsetPass(const std::shared_ptr<Epub>& epub, const int spine
     return "";
   }
   state.saxParser = &saxParser;
+  saxParser.reportSource(parserReferenceCb<ForwardState>);
   const bool completed = streamSpine(epub, spineIndex, saxParser, pass.arena());
+  state.settlePoint();
   atChapterEnd = completed && state.result.empty() && state.totalTextBytes == visibleOffset;
   return state.result;
 }
@@ -208,8 +239,8 @@ std::string findXPathForVisibleOffsetInternal(const std::shared_ptr<Epub>& epub,
   std::string result = visibleOffsetPass(epub, spineIndex, visibleOffset, /*inclusive=*/false, atChapterEnd, scratch);
   // A page that starts at the chapter's total (a last page holding only an image or spacing) has no
   // text at or after its start, and the fraction fallback would land early. Name the end of the
-  // last text node instead: the inclusive pass picks the chunk that ends there, and one past its
-  // last visible byte is its collapsed count. The passes run one after the other, never together.
+  // last text node instead: the inclusive pass picks the codepoint that ends there and names the
+  // place behind it. The passes run one after the other, never together.
   if (result.empty() && atChapterEnd && visibleOffset > 0) {
     bool unused = false;
     result = visibleOffsetPass(epub, spineIndex, visibleOffset, /*inclusive=*/true, unused, scratch);

@@ -142,6 +142,7 @@ struct SaxParserImpl {
   SaxEndCb endCb = nullptr;
   SaxCharCb charCb = nullptr;
   SaxDefaultCb defaultCb = nullptr;
+  SaxReferenceCb referenceCb = nullptr;  // with it the source is reported: see SaxParser::reportSource()
   void* userData = nullptr;
 
   // Character-data accumulation; flushed before every start/end event and at
@@ -162,6 +163,8 @@ struct SaxParserImpl {
   uint32_t sourceBase = 0;
   uint32_t lastTagOpen = 0;
   uint32_t pendingElemStart = 0;
+  // For reportSource(): the byte behind the last '\r' of a text. A '\n' there is the other half of that line end.
+  uint32_t textAfterCr = UINT32_MAX;
 
   // Element-name stack for end-tag callbacks (yxml's x.elem points to the
   // parent at ELEMEND time, not the element just closed).
@@ -435,6 +438,10 @@ bool SaxParser::init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxChar
   return true;
 }
 
+void SaxParser::reportSource(const SaxReferenceCb referenceCb) {
+  if (impl_) static_cast<SaxParserImpl*>(impl_)->referenceCb = referenceCb;
+}
+
 bool SaxParser::feed(const uint8_t* buf, size_t len) {
   if (!impl_) return false;
   if (!buf && len > 0) return false;
@@ -565,19 +572,28 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     const bool number = whole && ref[1] == '#';
     const yxml_place_t place = yxml_place(&impl->x);
     const uint64_t sourceBytes = impl->x.total + strlen(ref);
-    bool ok = true;
-    if (place == YXML_INLITERAL || (whole && knownToYxml)) {
-      ok = feedText(ref);
-    } else if (place == YXML_INMARKUP) {
-      // Around the root or between attributes: it means nothing, and what follows is good.
-      if (!whole) ok = feedText(ref);
-    } else if (whole && !number && place == YXML_INCONTENT && impl->defaultCb) {
-      // The start of the element and the text before it come first.
+    // The start of the element and the text before it come first.
+    const auto deliverBefore = [&] {
       if (impl->inOpeningTag) {
         impl->byteOffset = static_cast<uint32_t>(impl->x.total);
         fireStart(impl);
       }
       flushChar(impl);
+    };
+    const auto tellLength = [&] {
+      if (!impl->referenceCb || place != YXML_INCONTENT) return;
+      deliverBefore();
+      impl->referenceCb(impl->userData, static_cast<uint32_t>(impl->entityLen - 1));
+    };
+    bool ok = true;
+    if (place == YXML_INLITERAL || (whole && knownToYxml)) {
+      if (whole) tellLength();
+      ok = feedText(ref);
+    } else if (place == YXML_INMARKUP) {
+      // Around the root or between attributes: it means nothing, and what follows is good.
+      if (!whole) ok = feedText(ref);
+    } else if (whole && !number && place == YXML_INCONTENT && impl->defaultCb) {
+      deliverBefore();
       impl->defaultCb(impl->userData, ref, impl->entityLen);
     } else {
       char character[8];
@@ -587,6 +603,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       } else if (whole) {
         value = lookupHtmlEntity(ref, static_cast<size_t>(impl->entityLen));
       }
+      if (value) tellLength();
       ok = value ? feedText(value) : feedText("&amp;") && feedText(ref + 1);
     }
     impl->x.total = sourceBytes;  // byteOffset() counts the document's bytes, not those given for them
@@ -872,12 +889,15 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     // In content-heavy XHTML, YXML_CONTENT fires on almost every byte of text;
     // in structural XML, YXML_OK dominates.
     yxml_ret_t r = yxml_parse(&impl->x, static_cast<int>(c));
+    const uint32_t sourceAt = impl->sourceBase + static_cast<uint32_t>(i);
     if (r == YXML_OK) {
       if (isYxmlNameByte(c)) pending = Run::kName;  // a name's first byte, or one a run stopped short of
+      if (c == '\n' && sourceAt == impl->textAfterCr && impl->charCb) appendChar(impl, "\r");
       continue;
     }
     if (r == YXML_CONTENT) {
       pending = Run::kText;
+      if (c == '\r' && impl->referenceCb) impl->textAfterCr = sourceAt + 1;
       if (impl->inOpeningTag) {
         impl->byteOffset = static_cast<uint32_t>(impl->x.total);
         fireStart(impl);

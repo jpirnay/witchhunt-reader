@@ -1,5 +1,5 @@
 // The text() numbering and .M offsets we push and pull follow crengine's DOM, not our SAX stream.
-// Rules R1-R5 and the crengine functions they come from are in ChapterXPathForwardMapper.cpp's
+// Rules R1-R8 and the crengine functions they come from are in ChapterXPathForwardMapper.cpp's
 // header comment. Offsets below are visible bytes before the target word (Task 1's rule: every
 // non-whitespace byte counts; NBSP from &nbsp; is two).
 #include <KOReaderSync/ChapterXPathIndexer.h>
@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 
@@ -84,6 +85,128 @@ TEST_F(TextNodeRules, TextInsideASpanPushesAsATextPointInsideTheSpan) {
   const std::string body = "<p><span>first words and more words</span></p>";
   EXPECT_EQ(push(body, 5), kP + "p[1]/span[1]/text()[1].6");
   EXPECT_EQ(pull(body, kP + "p[1]/span[1]/text()[1].6"), 5u);
+}
+
+// R8: crengine cuts a text that is longer than 8192 characters in the source into several text nodes. The lengths of
+// the nodes below are what KOReader's own engine (v2026.07.2-310) says of the same markup: a position past the end of a
+// node is none there, and KOReader opens the book's first page.
+struct LongText : TextNodeRules {
+  // "a00001", "a00002", ...: six visible bytes each, so word i (from 1) is at offset 6 * (i - 1) plus what stands
+  // before.
+  static std::string words(const char letter, const int count, const std::string& between = " ") {
+    std::string out;
+    char word[8];
+    for (int i = 1; i <= count; ++i) {
+      snprintf(word, sizeof(word), "%c%05d", letter, i);
+      out += (i > 1 ? between : "") + word;
+    }
+    return out;
+  }
+  static std::string point(const int node, const int codepoint, const std::string& element = "p[1]") {
+    return kP + element + "/text()[" + std::to_string(node) + "]." + std::to_string(codepoint);
+  }
+  void expectBothWays(const std::string& body, const uint32_t offset, const std::string& position) {
+    EXPECT_EQ(push(body, offset), position);
+    EXPECT_EQ(pull(body, position), offset) << position;
+  }
+};
+
+// 1,170 words of seven characters are 8,190: the 8,192nd is in the next one, which begins the second node.
+TEST_F(LongText, IsCutBehindItsLastBlankBefore8192Characters) {
+  const std::string body = "<p>" + words('a', 4000) + "</p>";
+  expectBothWays(body, 0, point(1, 0));
+  expectBothWays(body, 6 * 1169, point(1, 7 * 1169));
+  expectBothWays(body, 6 * 1170, point(2, 0));
+  expectBothWays(body, 6 * 1170 + 3, point(2, 3));  // in the word that was read before the cut was known
+  expectBothWays(body, 6 * 1171, point(2, 7));
+  expectBothWays(body, 6 * 2340, point(3, 0));
+  expectBothWays(body, 6 * 3999, point(4, 7 * (3999 - 3510)));
+  // The end of a node is where the next one begins, and the chapter's end that of the last.
+  EXPECT_EQ(pull(body, point(1, 7 * 1170)), 6u * 1170);
+  expectBothWays(body, 6 * 4000, point(4, 7 * (4000 - 3510) - 1));
+}
+
+// What counts is the source: "\r\n" is two characters there and one in the text, a reference as many as it is written
+// with. The cut comes that much earlier in the text.
+TEST_F(LongText, IsCutByItsSourceCharacters) {
+  const std::string lines = "<p>" + words('a', 2500, "\r\n") + "</p>";
+  expectBothWays(lines, 6 * 1023, point(1, 7 * 1023));
+  expectBothWays(lines, 6 * 1024, point(2, 0));
+  expectBothWays(lines, 6 * 2048, point(3, 0));
+
+  std::string references = "<p>";
+  for (int i = 1; i <= 2500; i += 2) {
+    char pair[64];
+    snprintf(pair, sizeof(pair), "b%05d&#8217; b%05d&amp; ", i, i + 1);
+    references += pair;
+  }
+  references += "</p>";
+  // A pair is 26 characters in the source, 16 in the text and 16 visible bytes, three of them the quotation mark's.
+  expectBothWays(references, 16 * 314, point(1, 16 * 314));
+  expectBothWays(references, 16 * 315, point(2, 0));
+  expectBothWays(references, 16 * 945 + 9, point(4, 8));
+}
+
+TEST_F(LongText, WithoutABlankIsCutAt8192Characters) {
+  const std::string whole(8192, 'c');
+  expectBothWays("<p>" + whole + "</p>", 8191, point(1, 8191));
+  expectBothWays("<p>" + whole + "</p>", 8192, point(1, 8192));
+  expectBothWays("<p>" + whole + "d</p>", 8192, point(2, 0));
+  // Nothing is left of it: the next text begins a node as any other does.
+  expectBothWays("<p>" + std::string(8191, 'c') + " <i>e</i>f</p>", 8192, point(2, 0));
+  // U+4E00 and on, three bytes each: no blank in the whole chapter.
+  std::string han;
+  for (int i = 0; i < 9000; ++i) {
+    const int c = 0x4E00 + i;
+    han += {static_cast<char>(0xE0 | (c >> 12)), static_cast<char>(0x80 | ((c >> 6) & 0x3F)),
+            static_cast<char>(0x80 | (c & 0x3F))};
+  }
+  expectBothWays("<p>" + han + "</p>", 3 * 8191, point(1, 8191));
+  expectBothWays("<p>" + han + "</p>", 3 * 8192, point(2, 0));
+  expectBothWays("<p>" + han + "</p>", 3 * 8999, point(2, 807));
+  // The cut goes through a reference: "&n" ends the first node there, and "bsp;" begins the second.
+  const std::string tied = "<p>" + words('k', 1000, "&nbsp;") + "</p>";
+  expectBothWays(tied, 8 * 682, point(1, 7 * 682));
+  expectBothWays(tied, 8 * 683, point(2, 4));
+}
+
+// A long word behind the last blank begins the second node, and all of it was read before the cut.
+TEST_F(LongText, IsCutFarBackWhereItsLastBlankStands) {
+  const std::string body = "<p>" + words('f', 1000) + " " + std::string(3000, 'g') + " " + words('h', 300) + "</p>";
+  expectBothWays(body, 6000, point(2, 0));
+  expectBothWays(body, 6000 + 1000, point(2, 1000));
+  expectBothWays(body, 6000 + 2500, point(2, 2500));
+  expectBothWays(body, 6000 + 3000, point(2, 3001));
+}
+
+// <pre> keeps its text as it is, line ends of two characters included, which are one there too.
+TEST_F(LongText, InPreIsCutAsWell) {
+  const std::string body = "<pre>" + words('m', 2500, "\r\n") + "</pre>";
+  expectBothWays(body, 6 * 1023, point(1, 7 * 1023, "pre[1]"));
+  expectBothWays(body, 6 * 1024, point(2, 0, "pre[1]"));
+  const std::string blanks = "<pre>" + words('m', 2500, "\n  ") + "</pre>";
+  expectBothWays(blanks, 6 * 910, point(2, 0, "pre[1]"));  // 910 times nine are 8,190
+}
+
+// A text inside an element is a text of its own, whatever stands around it.
+TEST_F(LongText, CountsInItsOwnElement) {
+  const std::string body = "<div><p>" + words('a', 1000) + " <i>" + words('b', 1000) + "</i> " + words('c', 3000) +
+                           "</p>" + words('d', 2000) + "</div>";
+  expectBothWays(body, 6000, point(1, 0, "div[1]/p[1]/i[1]"));
+  expectBothWays(body, 12000, point(2, 1, "div[1]/p[1]"));
+  expectBothWays(body, 12000 + 6 * 1170, point(3, 0, "div[1]/p[1]"));
+  expectBothWays(body, 30000 + 6 * 1170, point(2, 0, "div[1]"));
+}
+
+// Positions that were counted without the cut: what we pushed once, and what CrossPoint pushes.
+TEST_F(LongText, APositionPastTheCutCountsOn) {
+  const std::string body = "<p>" + words('a', 4000) + "</p>";
+  EXPECT_EQ(pull(body, point(1, 7 * 1170)), 6u * 1170);
+  EXPECT_EQ(pull(body, point(1, 7 * 1170 + 2)), 6u * 1170 + 2);
+  EXPECT_EQ(pull(body, point(1, 7 * 1500)), 6u * 1500);
+  EXPECT_EQ(pull(body, point(1, 7 * 3900 + 1)), 6u * 3900 + 1);
+  // Past the end of the whole text there is nothing, and the paragraph is the place.
+  EXPECT_EQ(pull(body, point(1, 7 * 4000 + 1)), UINT32_MAX);
 }
 
 // NBSP is a character, not whitespace, on both sides.

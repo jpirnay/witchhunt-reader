@@ -9,6 +9,7 @@ using SaxStartCb = void (*)(void* userData, const char* name, const char** atts)
 using SaxEndCb = void (*)(void* userData, const char* name);
 using SaxCharCb = void (*)(void* userData, const char* s, int len);
 using SaxDefaultCb = void (*)(void* userData, const char* s, int len);  // entities / default
+using SaxReferenceCb = void (*)(void* userData, uint32_t more);         // see SaxParser::reportSource()
 
 // XML_Char compatibility alias: expat defined XML_Char as char; we keep the
 // same typedef here so XPath mapper code that uses XML_Char compiles unchanged.
@@ -45,6 +46,14 @@ class SaxParser {
   // (navPoint), which stay as they are.
   bool init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxCharCb charCb = nullptr,
             SaxDefaultCb defaultCb = nullptr, bool htmlVoidTagRepair = false, Profile profile = Profile::Full);
+
+  // For a caller that has to know how long the text is in the source (the KOReader XPath mappers: crengine cuts a text
+  // by its source characters). Call after init(); without it the text comes as ever, which does not show these:
+  //  - A number reference, and the five names every parser knows, come as their character. `referenceCb` says so before
+  //    the text that begins with that character: the source has `more` characters more for it ("&#233;": 5). One that
+  //    goes to the default callback is there as it is written.
+  //  - The two characters of a "\r\n" are one line end in a text. Here the second follows, as '\r'.
+  void reportSource(SaxReferenceCb referenceCb);
 
   // Bytes of parser state init() allocates for `profile` (Full ~10 KB: attribute table, name
   // stack, buffers; Lean the same without the attribute table).

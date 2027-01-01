@@ -1564,3 +1564,50 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacksForRealBooks) {
     expectEveryFeedTracesAlike(file, doc, {chapter, strict, stopping});
   }
 }
+
+// ---------------------------------------------------------------------------
+// reportSource()
+// ---------------------------------------------------------------------------
+
+namespace {
+// The callbacks in one line: text as it comes, "<a" and ">" for elements, "{&nbsp;}" from the default callback, and
+// what reportSource() adds: "{+5}" before a character the source writes as a reference.
+std::string flatTrace(const std::string& doc, const size_t feed, const bool reported) {
+  std::string out;
+  SaxParser p;
+  EXPECT_TRUE(p.init(
+      &out, [](void* ud, const char* name, const char**) { *static_cast<std::string*>(ud) += std::string("<") + name; },
+      [](void* ud, const char*) { *static_cast<std::string*>(ud) += ">"; },
+      [](void* ud, const char* s, int len) { static_cast<std::string*>(ud)->append(s, len); },
+      [](void* ud, const char* s, int len) { *static_cast<std::string*>(ud) += "{" + std::string(s, len) + "}"; },
+      /*htmlVoidTagRepair=*/true, SaxParser::Profile::Lean));
+  if (reported) {
+    p.reportSource(
+        [](void* ud, uint32_t more) { *static_cast<std::string*>(ud) += "{+" + std::to_string(more) + "}"; });
+  }
+  for (size_t i = 0; i < doc.size(); i += feed) {
+    EXPECT_TRUE(p.feed(reinterpret_cast<const uint8_t*>(doc.data()) + i, std::min(feed, doc.size() - i)));
+  }
+  EXPECT_TRUE(p.finalize());
+  return out;
+}
+}  // namespace
+
+TEST(SaxParser, ReportsWhatTheTextDoesNotShowOfTheSource) {
+  const std::string doc =
+      "<r\r\na='&#233;\r\n'>&#233;a&#x2014;&amp;b&nbsp;c&#60;\r\nd\re\n\r\n<!-- \r\n&#233; --><![CDATA[f\r\n&amp;]]>"
+      "<br>\r\n&bogus; &#xZ; g & h</r>\r\n";
+  for (size_t feed = 1; feed <= doc.size(); ++feed) {
+    EXPECT_EQ(flatTrace(doc, feed, false),
+              "<r\xC3\xA9"
+              "a\xE2\x80\x94&b{&nbsp;}c<\nd\ne\n\nf\n&amp;<br>\n{&bogus;} &#xZ; g & h>")
+        << feed;
+    EXPECT_EQ(flatTrace(doc, feed, true),
+              "<r{+5}\xC3\xA9"
+              "a{+7}\xE2\x80\x94{+4}&b{&nbsp;}c{+4}<\n\rd\ne\n\n\rf\n\r&amp;<br>\n\r{&bogus;} &#xZ; g & h>")
+        << feed;
+  }
+  // The '\r' finds the text buffer full.
+  const std::string line(255, 'x');
+  EXPECT_EQ(flatTrace("<r>" + line + "\r\ny</r>", 7, true), "<r" + line + "\n\ry>");
+}
