@@ -777,4 +777,27 @@ TEST_F(ProgressMapperFixture, OutOfRangeDocFragmentProbesPercentageSpineForExact
   EXPECT_NEAR(pos.pageNumber, 19, 2);
 }
 
+// A position that names the chapter and no place in it. KOReader's percentage counts its rendered pages and ours the
+// chapter's bytes, so beside a chapter's first page it can point to the end of the chapter before.
+TEST_F(ProgressMapperFixture, APositionThatNamesOnlyAChapterStaysInIt) {
+  for (const char* const chapter : {"/body/DocFragment[2]", "/body/DocFragment[2].0", "/body/DocFragment[2]/body",
+                                    "/body[1]/DocFragment[2]/body[1].0"}) {
+    const auto pos = map(chapter, percentageInto(kFlatSpine, 0.98));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << chapter;
+    EXPECT_TRUE(pos.hasResolvedSpineIndex) << chapter;
+    EXPECT_EQ(pos.pageNumber, 0) << chapter;
+  }
+}
+
+// Every chapter has a body: finding one in the chapter of the percentage says nothing about the place in it.
+TEST_F(ProgressMapperFixture, AnOutOfRangeChapterWithoutAPlaceKeepsThePercentage) {
+  for (const char* const chapter : {"/body/DocFragment[9]", "/body/DocFragment[9]/body", "/body/DocFragment[9]/body.0",
+                                    "/body[1]/DocFragment[9]/body[1].0"}) {
+    const auto pos = map(chapter, percentageInto(kSectionSpine, 0.5));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << chapter;
+    EXPECT_FALSE(pos.hasResolvedSpineIndex) << chapter;
+    EXPECT_NEAR(pos.pageNumber, 20, 1) << chapter;
+  }
+}
+
 }  // namespace

@@ -121,6 +121,9 @@ enum class LineEnd : uint8_t {
 // A dash a line may end after inside a word: "Jean-" and "Luc". No hyphen is added there.
 inline bool isDash(const uint32_t cp) { return cp == '-' || (cp >= 0x2010 && cp <= 0x2015); }
 
+// `markerRoom` of a marker that is the whole text of its link.
+inline constexpr size_t kNeverCut = SIZE_MAX;
+
 // Consume one token of `marker` with one page word.
 //
 // `markerPos` is how much of the marker earlier words already accounted for; it advances past the
@@ -138,11 +141,13 @@ inline bool isDash(const uint32_t cp) { return cp == '-' || (cp >= 0x2010 && cp 
 // the link does not have ("Chap-" and "ter"), after a dash of its own, or, in a column too narrow for the word,
 // anywhere, the front then being alone on its line. Two digits are not taken for such a cut: they are two numbers.
 //
-// `markerCut`: the marker may be the front of a longer link text (the parser keeps FOOTNOTE_NUMBER_LEN - 1 bytes), and
-// its last token then the front of the word: "The Adventure of the Speckled B" for "... Speckled Band". Such a link is
-// complete at the word the text was cut in.
+// `markerRoom`: the marker may be the front of a longer link text (the parser keeps the whole characters that fit in
+// FOOTNOTE_NUMBER_LEN - 1 bytes), and its last token then the front of the word: "The Adventure of the Speckled B" for
+// "... Speckled Band". Such a link is complete at the word the text was cut in. This is how many bytes the marker left
+// unused: it was cut in this word only if the character the word goes on with needs more. One that had room for the "2"
+// is not taken for the front of "Note 12". A full one always may be.
 inline bool consumeToken(const char* marker, const size_t markerLen, size_t& markerPos, const char* word,
-                         const size_t wordLen, const bool nextGlued = false, const bool markerCut = false,
+                         const size_t wordLen, const bool nextGlued = false, const size_t markerRoom = kNeverCut,
                          const LineEnd lineEnd = LineEnd::No) {
   if (marker == nullptr) return false;
 
@@ -171,7 +176,18 @@ inline bool consumeToken(const char* marker, const size_t markerLen, size_t& mar
   const bool hyphenated = lineEnd != LineEnd::No && coreLen > 1 && coreLen <= tokenLen && word[wordEnd - 1] == '-' &&
                           marker[tokenCoreStart + coreLen - 1] != '-';
   if (hyphenated) --coreLen;
-  const bool cutHere = coreLen > tokenLen && markerCut && pos == markerLen;
+  bool cutHere = false;
+  if (coreLen > tokenLen && pos == markerLen) {
+    // A bracket at the marker's end is not in the token's core, and is in the middle of the word.
+    size_t next = wordStart + tokenLen;
+    for (size_t i = tokenCoreEnd; i < pos && next < wordEnd && word[next] == marker[i]; ++i) ++next;
+    if (next < wordEnd) {
+      // At a hyphen the layout added, the character that did not fit is the next line's: taken for the longest.
+      const bool goesOnBelow = lineEnd != LineEnd::No && next + 1 == wordEnd && word[next] == '-';
+      const int needed = goesOnBelow ? 4 : utf8CodepointLen(static_cast<unsigned char>(word[next]));
+      cutHere = static_cast<size_t>(needed) > markerRoom;
+    }
+  }
   if (coreLen > tokenLen && !cutHere) return false;
   const size_t compared = cutHere ? tokenLen : coreLen;
   for (size_t i = 0; i < compared; ++i) {
@@ -198,11 +214,13 @@ inline bool consumeToken(const char* marker, const size_t markerLen, size_t& mar
 }
 
 // True when every token of the marker has been accounted for -- i.e. the run of page words that
-// matched is the whole link text and its box is complete.
-inline bool complete(const char* marker, const size_t markerLen, size_t markerPos) {
-  if (marker == nullptr) return false;
-  while (markerPos < markerLen && isSpace(marker[markerPos])) ++markerPos;
-  return markerPos >= markerLen && markerLen > 0;
+// matched is the whole link text and its box is complete. What is left may be wrappers, which match no word: a text cut
+// behind an opening bracket ("The editor [" for "The editor [Smith]") ends in one.
+inline bool complete(const char* marker, const size_t markerLen, const size_t markerPos) {
+  if (marker == nullptr || markerPos == 0) return false;
+  size_t start = 0;
+  size_t end = 0;
+  return markerPos >= markerLen || !core(marker + markerPos, markerLen - markerPos, start, end);
 }
 
 }  // namespace LinkMarkerMatch

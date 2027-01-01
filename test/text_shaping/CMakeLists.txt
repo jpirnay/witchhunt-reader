@@ -34,6 +34,7 @@ target_include_directories(TextShapingTest PRIVATE
 target_compile_definitions(TextShapingTest PRIVATE
   SHAPING_FIXTURE_DIR="${REPO_ROOT}/test/complex_shaper/data"
   TTF_FIXTURE_DIR="${REPO_ROOT}/test/fixtures/fonts"
+  SD_FONT_DIR="${REPO_ROOT}/assets/sd-fonts"  # the Arabic families as they ship
 )
 
 target_link_libraries(TextShapingTest PRIVATE

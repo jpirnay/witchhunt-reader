@@ -47,8 +47,10 @@
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-constexpr uint8_t SECTION_FILE_VERSION = 172;  // v172: a chapter does not end at an error in its markup, nor do a
+constexpr uint8_t SECTION_FILE_VERSION = 173;  // v173: a chapter does not end at an error in its markup, nor do a
                                                // table's columns and the text a page's place is counted in;
+                                               // v172: the Bismillah sign is laid out as its words where the font's
+                                               // own does not fit (ParsedText::writeOutBismillah);
                                                // v171: a line of scaled words is broken for the gaps it is drawn with;
                                                // every word space of a justified line stretches; no line ends between a
                                                // dash and the quotation mark that closes its word; table

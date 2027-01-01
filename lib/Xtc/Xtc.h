@@ -41,6 +41,8 @@ class Xtc {
   std::string pageGrayCachePath(uint32_t pageIndex) const;
   void touchPageCache(uint32_t pageIndex) const;  // record use + evict overflow
   void clearPageCache() const;                    // drop all persisted page_* planes
+  bool clearCacheIfContentChanged() const;
+  void writeContentFingerprint() const;
 
  public:
   explicit Xtc(std::string filepath, const std::string& cacheDir) : filepath(std::move(filepath)), loaded(false) {

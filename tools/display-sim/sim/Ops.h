@@ -47,6 +47,11 @@ enum class OpKind : uint8_t {
                  // screen with nothing drawn; with an odd arg the buffer stays away for the page turned to after it
   PictureGray,   // a page with a book's picture in gray: pushed FAST, then the deferred gray pass with the picture's
                  // 4-level cache in it (EpubReaderActivity::renderContents, runDeferredGrayscalePass)
+  // Only where the chip drives the panel itself (Sim.h, checkChip()), so the other boards' walks stay as they are:
+  IdlePowerOff,  // the device idles until the panel is off (main.cpp, powerOffPanelWhenIdle)
+  TurnPowered,   // a turn whose panel is powered when the button goes down (ReaderUtils::powerPanelForTurn), then
+                 // RenderedPage; with an odd arg the turn comes to nothing (the last page) and no refresh follows
+  LostScan,      // a page whose scan breaks off on the way; the driver tries it again by itself
   Count
 };
 // Whether the random walks draw it. The rest are in hand cases only, so the walks of record stay as they are.
@@ -61,7 +66,8 @@ inline const char* name(OpKind k) {
       "OnePassPage",  "GrayFramePage", "Overlay",        "LendBuildPageGray", "LendSearchStep",
       "LendScreen",   "GlyphLendPage", "ReleaseSession", "LendDuringRefresh", "StandingLend",
       "SeedRed",      "InvertToggle",  "ReaderLend",     "BackgroundBorrow",  "ImagePage",
-      "PowerDownOn",  "RestedFrame",   "RestedPage",     "QuietRelease",      "PictureGray"};
+      "PowerDownOn",  "RestedFrame",   "RestedPage",     "QuietRelease",      "PictureGray",
+      "IdlePowerOff", "TurnPowered",   "LostScan"};
   return names[int(k)];
 }
 struct Op {
@@ -262,6 +268,10 @@ class Runner {
         return s.d.composesOnePassText();
       case OpKind::GrayFramePage:
         return s.d.supportsGrayFrame();
+      case OpKind::IdlePowerOff:
+      case OpKind::TurnPowered:
+      case OpKind::LostScan:
+        return s.m.chipDriven() != nullptr;
 #if !SIM_DUAL
       case OpKind::LendBuildPageGray:
       case OpKind::LendSearchStep:
@@ -412,6 +422,26 @@ class Runner {
         s.draw(fresh(op.arg));
         s.triggerAsync(Mode::Half, "rested page");
         s.finishAsync();
+        break;
+      case OpKind::IdlePowerOff:
+        s.idlePowerOff();
+        break;
+      case OpKind::TurnPowered:
+        s.beginPanelPowerOn();
+        if (op.arg % 2 != 0) break;
+        prewarmLend();
+        s.draw(fresh(op.arg));
+        s.triggerAsync(Mode::Fast);
+        s.finishAsync();
+        break;
+      case OpKind::LostScan:
+        s.finishAsync();
+        s.m.chipDriven()->finish();  // what is still under way is not the scan that fails
+        s.m.chipDriven()->fail(ChipDriven::Fault::Scan, 1);
+        s.draw(fresh(op.arg));
+        s.triggerAsync(Mode::Fast, "a page whose first scan broke off");
+        s.finishAsync();
+        s.m.chipDriven()->fail(ChipDriven::Fault::Scan, 0);
         break;
       case OpKind::Count:
         break;

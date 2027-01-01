@@ -173,6 +173,24 @@ std::vector<NamedSeq> handCases() {
   };
 }
 
+// For a panel the chip drives itself (the T5S3 with SQUID): what the app does between two pages.
+std::vector<NamedSeq> chipCases() {
+  return {
+      {"chip-idle",
+       "a turn, the device idles until the panel is off, 2 turns",
+       {{K::RenderedPage, 1}, {K::IdlePowerOff, 0}, {K::RenderedPage, 2}, {K::PageFast, 3}}},
+      {"chip-idle-gray",
+       "... after a page with its gray",
+       {{K::RenderedPage, 1}, {K::GrayPass, 0}, {K::IdlePowerOff, 0}, {K::RenderedPage, 2}, {K::GrayPass, 0}}},
+      {"chip-turn",
+       "from idle, a turn with the panel powered ahead, one that comes to nothing, idle again",
+       {{K::IdlePowerOff, 0}, {K::TurnPowered, 2}, {K::TurnPowered, 1}, {K::IdlePowerOff, 0}, {K::PageFast, 3}}},
+      {"chip-lost-scan",
+       "a page whose scan breaks off, its gray, a popup, a turn",
+       {{K::RenderedPage, 1}, {K::LostScan, 2}, {K::GrayPass, 0}, {K::Overlay, 3}, {K::RenderedPage, 4}}},
+  };
+}
+
 std::string firstText(const Outcome& o) {
   if (!o.failed) return "-";
   char buf[256];
@@ -324,6 +342,7 @@ int main(int argc, char** argv) {
   for (auto& make : boardRegistry()) {
     std::string id, title;
     std::vector<OpKind> kinds;
+    std::vector<NamedSeq> sequences = handCases();
     {
       auto board = make();
       id = board->id;
@@ -331,6 +350,8 @@ int main(int argc, char** argv) {
       board->prepare();
       Sim s(*board, apps[0]);
       Runner probe(s);
+      if (s.m.chipDriven())
+        for (auto& c : chipCases()) sequences.push_back(std::move(c));
       std::printf(
           "BOARD %s | %s | env %s | %dx%d | driver %s | model %s | psram-arena %d | settle %d | has-run %d | "
           "buffers %s | gray-overlay %d | composes-one-pass %d | gray-frame %d | fast-needs-host-frame %d\n",
@@ -374,7 +395,7 @@ int main(int argc, char** argv) {
         continue;
       }
       if (cases) {
-        for (const auto& c : handCases()) {
+        for (const auto& c : sequences) {
           const bool trace = traceCase == c.id;
           if (trace) std::printf("  trace %s on %s, %s: %s\n", c.id, id.c_str(), an.c_str(), describe(c.seq).c_str());
           const Outcome o = runSeq(make, app, c.seq, trace);

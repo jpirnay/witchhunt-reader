@@ -42,11 +42,22 @@ const char* statusName(Status status);
 constexpr uint8_t kOutlineVersion = 1;
 constexpr uint32_t kMaxOutputBytes = 4096;  ///< the 2-bit output region
 /// The work region: the outline's records and, in what they leave, ftgrays' cells, which also take what the output
-/// region has free. Enough for 1,024 points beside the fewest cells ftgrays takes; an outline with more is streamed.
-/// Chosen where the time stops falling: 4 KB draw dense Chinese glyphs in two bands at 14 pt and cost a fifth more, 8
-/// KB gain nothing there (docs/design/large-outlines.md). Every board takes the same: a glyph that misses asks an X3's
-/// or X4's heap for it in one piece.
-constexpr uint32_t kWorkBytes = 6144;
+/// region has free. An outline with more points than it holds beside the fewest cells ftgrays takes is streamed.
+/// On the C3s it is the smallest that draws everyday glyphs in one band, since a glyph that misses asks their heap for
+/// the block in one piece: 1,024 points held; 4 KB draw dense Chinese glyphs in two bands at 14 pt and cost a fifth
+/// more, 8 KB gain nothing there.
+constexpr uint32_t kWorkBytesSmall = 6144;
+/// The boards with PSRAM, where malloc puts a block this size: 3,584 points held. Brush faces (Fredericka the Great)
+/// then stream nothing and take half the time, glyphs of 26 pt and over 512 points one band
+/// (docs/design/large-outlines.md).
+constexpr uint32_t kWorkBytesPsram = 16384;
+// The macro HalCapabilities::keepsSecondaryBuffer() reads: HalCapabilities needs the device's BoardConfig, which the
+// host tests and the bench do not have.
+#if defined(BOARD_HAS_PSRAM) && BOARD_HAS_PSRAM
+constexpr uint32_t kWorkBytes = kWorkBytesPsram;
+#else
+constexpr uint32_t kWorkBytes = kWorkBytesSmall;
+#endif
 constexpr uint32_t kMaxPpem26_6 = 255 << 6;  ///< larger sizes cannot fit EpdGlyph's 8-bit width and height
 /// Outline coordinates (26.6) past this either way are Unsupported: far past any glyph that fits, and every product
 /// stays in range.
