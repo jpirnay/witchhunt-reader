@@ -39,19 +39,21 @@ int walk(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style
     cp = font.applyLigatures(cp, text, style);
     // Decided per letter: capitals, digits and punctuation stay full size.
     const bool folded = smallCapsStyle && smallCaps::fold(cp);
+    int step = 0;
     if (prevCp != 0) {
       auto kernFP = static_cast<int32_t>(font.getKerning(prevCp, cp, style));  // 4.4 fixed point
       if (folded) kernFP = smallCaps::SCALE.apply(kernFP);
-      x += fp4::toPixel(prevAdvanceFP + kernFP);
+      step = fp4::toPixel(prevAdvanceFP + kernFP);
     }
     const EpdGlyphRef glyph = font.getGlyph(cp, style);
     if (!glyph) {
-      x += fp4::toPixel(prevAdvanceFP);
+      x += fp4::toPixel(prevAdvanceFP);  // past the letter before it, as EpdFont::getTextBounds() goes
       onLetter(Letter{cp, glyph, folded, x});
       prevCp = 0;
       prevAdvanceFP = 0;
       continue;
     }
+    x += step;
     onLetter(Letter{cp, glyph, folded, x});
     prevAdvanceFP = folded ? smallCaps::SCALE.apply(glyph.advanceX) : glyph.advanceX;
     prevCp = cp;
