@@ -38,3 +38,29 @@ TEST(TtfFixed, MulDivRoundsHalfAwayFromZero) {
   EXPECT_EQ(2, mulDiv(3, 1, 2));  // 1.5
   EXPECT_EQ(0x7FFFFFFF, mulDiv(1, 1, 0));
 }
+
+TEST(TtfFixed, MulDivIsTheSameEitherSideOfThirtyTwoBits) {
+  // A dividend of 32 bits takes a 32-bit division: a * b + c / 2 on both sides of 2^32, against the quotient by its
+  // definition.
+  const int32_t as[] = {1, 3, 46341, 65535, 65536, 92681, 131071, 2147483647};
+  const int32_t cs[] = {1, 2, 3, 4097, 65536, 100001, 2147483647};
+  uint32_t small = 0;
+  uint32_t large = 0;
+  for (const int32_t a : as) {
+    for (const int32_t c : cs) {
+      for (int step = -3; step <= 3; ++step) {
+        // b so that the dividend lies `step` times a from 2^32.
+        const int64_t b = ((int64_t{1} << 32) - c / 2) / a + step;
+        if (b < 0 || b > INT32_MAX) continue;
+        const uint64_t dividend = static_cast<uint64_t>(a) * static_cast<uint64_t>(b) + static_cast<uint32_t>(c) / 2;
+        (dividend >> 32 ? large : small)++;
+        const uint64_t quotient = mulDivWide(a, static_cast<int32_t>(b), c);
+        ASSERT_LE(quotient * static_cast<uint32_t>(c), dividend) << a << " * " << b << " / " << c;
+        ASSERT_GT((quotient + 1) * static_cast<uint32_t>(c), dividend) << a << " * " << b << " / " << c;
+        ASSERT_EQ(-static_cast<int64_t>(quotient), mulDivWide(a, static_cast<int32_t>(-b), c));
+      }
+    }
+  }
+  EXPECT_GT(small, 50u);
+  EXPECT_GT(large, 50u);
+}
