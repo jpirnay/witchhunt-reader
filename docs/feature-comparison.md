@@ -12,8 +12,8 @@ sees and does on the device.
 > trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
 > 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
-> again the same day, against the same commit. The row on filling pages was added on 2027-01-01, against `c6539a7ca`. The
-> boards row, the speed on the X3 and the pictures of
+> again the same day, against the same commit. The rows on options for a book from Home and on filling pages were added on
+> 2027-01-01, against `c6539a7ca`. The boards row, the speed on the X3 and the pictures of
 > both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`; seven pictures of
 > Witch Reader were taken anew on 2026-12-29. The bidi and shaping figures and the speed on the other boards were not
 > measured again: they are from November 2026.
@@ -142,6 +142,7 @@ HarfBuzz 14.5. The Indic row counts book words drawn the same as the reference.
 | Cover grid in the Library | ✅ in every tab | ❌ text lists; covers on the Home screen only |
 | Folder sorting | ✅ name, date, size or type | ⚠️ folders by name only; the Library tabs sort by title, author or date added |
 | File actions on the device | ✅ move, new folder, mark read, info, set as sleep image | ✅ delete several at once, rename, move |
+| Options for a book from Home | ✅ hold it on a touch screen: open, mark as read, info, delete its cache, remove from recents, go to its folder | ❌ a tap opens it; file actions are in the file browser |
 | Book info screen for books on the card | ✅ cover, metadata, paged description | ⚠️ for OPDS catalog entries only |
 | Bookmarks across all books | ✅ | ❌ per book |
 | Highlights and clippings | ❌ | ✅ saved to a Kindle-style `My Clippings.txt`, synced; 256 per book on the X3/X4 |

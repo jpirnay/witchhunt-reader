@@ -121,6 +121,7 @@ def _arabic_forms() -> dict:
         if (0x0621 <= letter <= 0x064A) != (cp >= 0xFE70):
             continue
         forms.setdefault(letter, set()).add(cp)
+    forms[0x06D5] = {0xFEE9, 0xFEEA}  # AE has no forms of its own: minibidi's xshapeforms gives it HEH's
     return forms
 
 
