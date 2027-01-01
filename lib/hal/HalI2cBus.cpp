@@ -3,6 +3,7 @@
 #include <HalCapabilities.h>
 #include <Logging.h>
 #include <Wire.h>
+#include <soc/soc_caps.h>
 
 #if FREEINK_CAP_TOUCH
 
@@ -62,24 +63,27 @@ void HalI2cBus::ensureBusStarted() {
   if (started) return;
   started = true;
 
-  // Which pins do our own (non-touch) peripherals need? The gauge and the
-  // sensor block each carry their own copy; take whichever is populated. They
-  // agree on every board we ship -- one physical bus -- and a board that ever
-  // splits them across two controllers would need the i2cBus field honoured
-  // here too.
+  // Which bus and pins do our own (non-touch) peripherals need? The gauge and
+  // the sensor block each carry their own copy; take whichever is populated.
+  // Boards that split touch and gauge/RTC across two I2C controllers (e.g.
+  // Seeed reTerminal Sticky: touch on Wire SDA3/SCL2, gauge+RTC on Wire1
+  // SDA1/SCL0) must start the peripheral's own bus rather than re-initing Wire.
   const BoardConfig::BatteryGaugeConfig& gauge = BoardConfig::ACTIVE.batteryGauge;
   const BoardConfig::SensorsConfig& sensors = BoardConfig::ACTIVE.sensors;
   int8_t sda = BoardConfig::PIN_UNASSIGNED;
   int8_t scl = BoardConfig::PIN_UNASSIGNED;
   uint32_t hz = 400000;
+  uint8_t bus = 0;
   if (gauge.gaugeAddr != 0 && gauge.i2cSda != BoardConfig::PIN_UNASSIGNED) {
     sda = gauge.i2cSda;
     scl = gauge.i2cScl;
     hz = gauge.i2cHz;
+    bus = gauge.i2cBus;
   } else if (sensors.rtcAddr != 0 && sensors.i2cSda != BoardConfig::PIN_UNASSIGNED) {
     sda = sensors.i2cSda;
     scl = sensors.i2cScl;
     hz = sensors.i2cHz;
+    bus = sensors.i2cBus;
   }
   if (sda == BoardConfig::PIN_UNASSIGNED) {
     // Nothing of ours lives on I2C (X4). Leave the bus alone entirely.
@@ -91,17 +95,23 @@ void HalI2cBus::ensureBusStarted() {
   return;
 #endif
 
-  // The SDK's InputManager already started this bus for the touch controller.
-  // Starting it again would break it -- see the header.
+  // The SDK's InputManager already started Wire (bus 0) for the touch
+  // controller. Starting it again would break it -- see the header.
   const BoardConfig::TouchConfig& touch = BoardConfig::ACTIVE.touch;
-  if (BoardConfig::hasTouch() && touch.sda == sda && touch.scl == scl) {
+  if (bus == 0 && BoardConfig::hasTouch() && touch.sda == sda && touch.scl == scl) {
     LOG_INF("I2C", "Bus already started by the touch driver (SDA%d/SCL%d); not re-initialising", sda, scl);
     return;
   }
 
-  Wire.begin(sda, scl, hz);
+  TwoWire& wire =
+#if SOC_I2C_NUM > 1
+      (bus == 1) ? Wire1 :
+#endif
+                 Wire;
+  wire.begin(sda, scl, hz);
   // Short timeout: a wedged peripheral must not stall the loop task. Matches
   // what the gauge path has always used.
-  Wire.setTimeOut(4);
-  LOG_INF("I2C", "Bus started SDA%d/SCL%d @%luHz", sda, scl, static_cast<unsigned long>(hz));
+  wire.setTimeOut(4);
+  LOG_INF("I2C", "Bus %u started SDA%d/SCL%d @%luHz", static_cast<unsigned>(bus), sda, scl,
+          static_cast<unsigned long>(hz));
 }

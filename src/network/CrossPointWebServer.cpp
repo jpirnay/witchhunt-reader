@@ -1446,11 +1446,13 @@ void CrossPointWebServer::handleFileListData() const {
   if (folder && folder.isDirectory()) {
     LOG_DBG("WEB", "Scanning files in: %s", currentPath.c_str());
     const bool read = readWholeFolder(folder, name.get(), [&](FsFile& entry, const char* entryName) {
-      // Dot items only when the user has asked for hidden files; the system folders never.
-      // The same rules isProtectedWebPath() enforces, so nothing listed here is refused
-      // when clicked, bar the credential stores and, while hidden files are off, what a
-      // dot folder named by its path lists (above).
-      if ((!hiddenAllowed() && ProtectedPaths::isDotName(entryName)) || ProtectedPaths::isSystemName(entryName)) return;
+      // Dot items only when the user has asked for hidden files; system folders and macOS metadata
+      // never (isProtectedWebPath() refuses dot-named items anyway, so listing ._* / .DS_Store only
+      // produced undeletable ghost rows).
+      if ((!hiddenAllowed() && ProtectedPaths::isDotName(entryName)) || ProtectedPaths::isSystemName(entryName) ||
+          ProtectedPaths::isMacOsMetadata(entryName)) {
+        return;
+      }
       const bool isFolder = entry.isDirectory();
       doc.clear();
       doc["name"] = entryName;

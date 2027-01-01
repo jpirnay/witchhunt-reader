@@ -476,4 +476,19 @@ TEST_F(LibraryBuilderTest, PhasesThatNeedTheFramebufferWaitForIt) {
   EXPECT_EQ(builder.step(nullptr), LibraryBuilder::Phase::Join) << "no framebuffer, no progress";
 }
 
+TEST_F(LibraryBuilderTest, MacOsMetadataIsNeverIndexedEvenWithShowHiddenOn) {
+  file("Books/Mort.epub");
+  file("Books/._Mort.epub");
+  file(".Trashes/Deleted.epub");
+  file(".hidden/Secret.epub");
+
+  LibraryBuilder::Config c = config();
+  c.showHidden = true;
+  ASSERT_EQ(build(std::move(c)), LibraryBuilder::Phase::Done);
+
+  LibraryIndexReader index;
+  ASSERT_TRUE(index.open(indexPath()));
+  EXPECT_EQ(index.header().bookCount, 2u) << "Mort.epub and .hidden/Secret.epub only; no ._* or .Trashes";
+}
+
 }  // namespace
