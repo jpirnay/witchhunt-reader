@@ -19,6 +19,30 @@ Already shipped, so nobody redoes it: the built-in glyph record went from 16 to 
 
 **Next step.** Teach the loader to accept both versions, add the version-5 record to `fontconvert_sdcard.py`, and check `glyph_lookup` and `reader_warm` in `env:bench_font` stay flat.
 
+## The TrueType engine's loader and scratch block
+
+**Open.** From a study of the engine for #1509 (2027-01-01); the stream that came of it is
+[design/large-outlines.md](../design/large-outlines.md). Instruction counts are the C3's code under Unicorn, at 14 pt.
+
+- **The TrueType loader reads a byte at a time.** Each goes through `Cursor::u8`, `FontBytes::at`, `readFar` and the page
+  cache: in SD mode 57,700 of the 84,900 instructions that decode a typical Iansui character (172 points), of 202,600
+  for the whole glyph. The CFF interpreter reads through `FontBytes::window()` already. Estimated gain: 28 % of a CJK
+  glyph in SD mode, 6 % in flash mode, 4 % for Latin. First of these to do.
+- **The cell pool goes by the family's mode, not by its need** (`poolFor` in `TtfFont::openStyles`): 4 KB for a flash-mode
+  or accent family. Iansui takes 2.08 passes a glyph with 4 KB and 1.00 with 8 KB, 46 % more work. Boards with PSRAM could
+  plan more.
+- **Compact outline records** (the design's last section) would take 1.6 to 2.0 KB off the block. Not built.
+- **`packSpans()`** multiplies per pixel: 11 to 16 % of the raster. Filling whole runs might halve it.
+
+**Glyphs still refused.** Over the 111 fonts checked only Arabic ornaments, one or two a font: ﷽ (U+FDFD) is about ten
+ems wide, and a glyph's box holds 255 px (`EpdGlyph`). Another font's ﷽ is as wide, so the Backup Font is no help there.
+Also refused, and in none of those fonts: components placed by matching points, and those with scaled offsets
+(FreeType draws both).
+
+**A refused glyph and the Backup Font.** `TtfFont::hasGlyph()` answers from the cmap until the glyph was tried once, so a
+refused glyph's first place in a book gets the missing sign and later ones the Backup Font. Trying it there would draw
+glyphs one by one that `prefetch()` draws in batches; only worth it once a font turns up that needs it.
+
 ## A packed-glyph cache that outlives one page
 
 **Open.** Decoded glyphs live in per-page slots that each prewarm refills, plus a 4-slot fallback cache (`FontDecompressor::FALLBACK_CACHE_SLOTS`). UI screens never prewarm, so a UI face that missed would thrash those four slots on every repaint. That is why the Inter UI faces ship uncompressed, and why the CJK UI faces, which are compressed, are read from the language pack slot for the active language instead of decoded.
