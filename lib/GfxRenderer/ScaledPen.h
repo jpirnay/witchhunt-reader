@@ -13,6 +13,15 @@
 
 namespace scaled_pen {
 
+/// What a text's own scale and its font's base scale (GfxRenderer::fontBaseScale) come to: the one scale the font's
+/// glyphs are drawn at. Within 1 % of 1 it is exactly 1, where they are drawn as they are: the resample is not worth
+/// its blur. A zero `scale` has always meant "as is", not "nothing". For text and glyph runs alike, so a shaped run and
+/// its unshaped fallback agree.
+constexpr TextScale total(const TextScale scale, const TextScale base) {
+  const TextScale product = (scale.raw() == 0 ? TextScale() : scale) * base;
+  return product > TextScale::percent(99) && product < TextScale::percent(101) ? TextScale() : product;
+}
+
 /// A letter as the walk comes to it: a ligature its letters make, a lower-case letter folded to its small capital.
 struct Letter {
   uint32_t cp;

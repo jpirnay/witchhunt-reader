@@ -990,15 +990,16 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
 
 void GfxRenderer::drawFormedText(const int fontId, const int x, const int y, const char* text, const bool black,
                                  const EpdFontFamily::Style style) const {
-  // A synthesised size has no faces of its own, so the unscaled blitter below cannot draw it --
-  // it walks raw glyph advances, which belong to the master. Hand it to the resampling path at
-  // the font's own scale. Real faces (the overwhelming majority) skip this with one comparison.
-  {
-    const TextScale base = fontBaseScale(fontId);
-    if (!base.isOne()) {
-      drawTextAtScale(fontId, x, y, text, black, style, base);
-      return;
-    }
+  drawFormedTextAt(fontId, x, y, text, black, style, fontBaseScale(fontId));
+}
+
+void GfxRenderer::drawFormedTextAt(const int fontId, const int x, const int y, const char* text, const bool black,
+                                   const EpdFontFamily::Style style, const TextScale total) const {
+  // The unscaled blitter below draws the glyphs as the font has them. Anything else goes to the resampling path: a
+  // synthesised size too, which has no faces of its own and whose raw advances belong to the master.
+  if (!total.isOne()) {
+    drawTextAtScale(fontId, x, y, text, black, style, total);
+    return;
   }
   // cannot draw a NULL / empty string
   if (text == nullptr || *text == '\0') {
@@ -1016,7 +1017,8 @@ void GfxRenderer::drawFormedText(const int fontId, const int x, const int y, con
     return;
   }
   family->beginText(text, style);  // the string decides its glyphs' source (GlyphProvider::beginText)
-  drawCodepoints(*family, x, y + getFontAscenderSize(fontId), text, black, style);
+  // RAW, as in drawTextAtScale(): a scaled font is drawn here where the text's own scale takes its back.
+  drawCodepoints(*family, x, y + rawFontAscenderSize(fontId), text, black, style);
 }
 
 void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const int yPos, const char* text,
@@ -1163,25 +1165,14 @@ void GfxRenderer::drawShapedUiText(const int fontId, const EpdFontFamily& font, 
   }
 }
 
-// Whether a total scale draws on the unscaled blitter: within 1% of 1 the resample is not worth its blur. One
-// definition for drawTextScaled and for glyph runs, so a shaped run and its unshaped fallback agree.
-static bool drawsUnscaled(const TextScale total) {
-  return total > TextScale::percent(99) && total < TextScale::percent(101);
-}
-
-// A caller's residual scale times the font's base scale. A zero residual has always meant "draw as is", not "draw
-// nothing": an early version of the scaled wrapper returned instead, which silently changed behaviour for any caller
-// passing 0 to mean unscaled.
-static TextScale totalScale(const TextScale scale, const TextScale base) {
-  return (scale.raw() == 0 ? TextScale() : scale) * base;
-}
-
 // Public entry: `scale` is the CSS/heading residual, compounded with the font's base scale so a
 // heading at 1.6em inside synthesised 24 pt body text is ONE resample at 1.2 x 1.6, not two.
 void GfxRenderer::drawTextScaled(const int fontId, const int x, const int y, const char* text, const bool black,
                                  const EpdFontFamily::Style style, const TextScale scale) const {
-  // Unscaled it is drawText, which forms, shapes or orders the text once (the order is not idempotent).
-  if (drawsUnscaled(totalScale(scale, fontBaseScale(fontId)))) {
+  // Unscaled it is drawText, which forms, shapes or orders the text once (the order is not idempotent). Not in a scaled
+  // font: drawText draws that at its base scale.
+  const TextScale base = fontBaseScale(fontId);
+  if (base.isOne() && scaled_pen::total(scale, base).isOne()) {
     drawText(fontId, x, y, text, black, style);
     return;
   }
@@ -1198,15 +1189,9 @@ void GfxRenderer::drawTextScaled(const int fontId, const int x, const int y, con
 
 void GfxRenderer::drawFormedTextScaled(const int fontId, const int x, const int y, const char* text, const bool black,
                                        const EpdFontFamily::Style style, const TextScale scale) const {
-  const TextScale total = totalScale(scale, fontBaseScale(fontId));
-  if (drawsUnscaled(total)) {
-    // Exactly 1 after compounding: the unscaled blitter is both faster and sharper. The text is formed already (a
-    // page's word or piece), so it is drawn as given: drawText would form, shape or order it again, and the order is
-    // not idempotent.
-    drawFormedText(fontId, x, y, text, black, style);
-    return;
-  }
-  drawTextAtScale(fontId, x, y, text, black, style, total);
+  // The text is formed already (a page's word or piece), so it is drawn as given at any scale: drawText would form,
+  // shape or order it again, and the order is not idempotent.
+  drawFormedTextAt(fontId, x, y, text, black, style, scaled_pen::total(scale, fontBaseScale(fontId)));
 }
 
 void GfxRenderer::drawTextAtScale(const int fontId, const int x, const int y, const char* text, const bool black,
@@ -1281,10 +1266,9 @@ void GfxRenderer::drawGlyphRun(const int fontId, const int x, const int y, const
     return;
   }
 
-  // drawTextScaled's total scale: unscaled (drawsUnscaled) the run takes drawText's blitter and pen, at anything else
-  // drawTextAtScale's.
-  const TextScale total = totalScale(scale, fontBaseScale(fontId));
-  const bool scaled = !drawsUnscaled(total);
+  // drawTextScaled's total scale: at 1 the run takes the unscaled blitter and pen, at anything else drawTextAtScale's.
+  const TextScale total = scaled_pen::total(scale, fontBaseScale(fontId));
+  const bool scaled = !total.isOne();
   // drawText's baseline at 1 (where its base scale is 1 too), drawTextAtScale's otherwise.
   const int ascender = rawFontAscenderSize(fontId);
   const int yPos = y + (scaled ? total.apply(ascender) : ascender);
@@ -1324,7 +1308,7 @@ void GfxRenderer::drawGlyphRun(const int fontId, const int x, const int y, const
 }
 
 int GfxRenderer::glyphRunWidth(const int fontId, const GlyphRun& run, const TextScale scale) const {
-  return glyphRunAdvance(run, !drawsUnscaled(totalScale(scale, fontBaseScale(fontId))));
+  return glyphRunAdvance(run, !scaled_pen::total(scale, fontBaseScale(fontId)).isOne());
 }
 
 void GfxRenderer::prefetchGlyphs(const int fontId, const uint16_t* const glyphs, const size_t count,
