@@ -6,18 +6,18 @@ Part of [First-open speed](../first-open-speed.md).
 `liangBreakIndexes` 61 ms, the pattern automaton's `decodeState` 31 ms and `ParsedText::hyphenateWordAtIndex` 51 ms.
 That is about 4% of the build, the largest single block in line layout.
 
-**Why it matters.** It may be paid more than once per word. `ParsedText` can lay a paragraph out in more than one pass
-(`runLayoutPass`, a `preserveSource` pass restores the words), and a word near a line end can be hyphenated in each.
-If that happens often, remembering a word's break points for the rest of the paragraph would remove most of the
-repeat.
+**Not paid twice.** Counted on the host (English, the GPL's text, a 300 px measure, 1,172 lines): the hyphenator is asked
+881 times, for 531 different words. Prose is laid out once a paragraph, and 35 asks (4%) repeat a word of the same
+paragraph, so a memo per paragraph would save about that. 40% repeat a word of the chapter, but a memo for a chapter
+grows with its text, and a licence repeats itself more than a novel does. 76% of the asks end in no hyphen.
 
-**Where.** `ParsedText::hyphenateWordAtIndex` and `ParsedText::runLayoutPass` (`lib/Epub/Epub/ParsedText.cpp`),
-`liangBreakIndexes` and the serialized pattern automaton (`lib/Epub/Epub/hyphenation/`).
+**Where.** `ParsedText::hyphenateWordAtIndex` (`lib/Epub/Epub/ParsedText.cpp`), `liangBreakIndexes` and the serialized
+pattern automaton (`lib/Epub/Epub/hyphenation/`).
 
-**What was tried.** Nothing yet.
+**What was tried.** Words shorter than their two smallest parts are not looked up any more: 38% of the English lookups
+at 300 px and 33% at 440 px, and 16% of the German. Not timed on a device.
 
-**Estimate.** Unknown until counted. If words are hyphenated again across passes, perhaps 50–100 ms a chapter on the
-X3; if each word is hyphenated once, the automaton's own speed is all that is left.
-
-**Next step.** Count calls to `hyphenateWordAtIndex` and distinct words hyphenated for the test chapter (a host test of
-the chapter is enough). Then decide between a per-paragraph memo of break points and a faster pattern lookup.
+**Next step.** What is left is the cost of one walk: for an English word 29 transitions, 233 child bytes compared (88 of
+them in the root node's list) and 311 trie bytes read; for a German one 40, 350 and 492. The child lists are sorted and
+scanned from their start, so a scan that stops at the first larger byte, or a binary search in the root node, would save
+part of the compares. Profile the chapter build on the X3 again first.

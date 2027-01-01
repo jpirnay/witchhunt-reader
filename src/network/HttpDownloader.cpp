@@ -131,7 +131,8 @@ size_t largestFreeBlock() { return heap_caps_get_largest_free_block(MALLOC_CAP_D
 HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::string& username,
                                            const std::string& password, Sink& sink, HttpDownloader::TlsPolicy tls,
                                            const HttpDownloader::RedirectFilter& redirectAllowed,
-                                           const HttpDownloader::Headers& headers, int* httpStatus) {
+                                           const HttpDownloader::Headers& headers, int* httpStatus,
+                                           std::string* finalUrl) {
   const WifiPowerSaveGuard psGuard;
   logPreCallContext(url);
   const unsigned long startMs = millis();
@@ -177,6 +178,7 @@ HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::st
           static_cast<unsigned>(http.lastHandshakeMinFree()), static_cast<unsigned>(http.lastHandshakeMinLargest()));
   // A negative rc is the client's own error: no answer came.
   if (httpStatus) *httpStatus = rc > 0 ? rc : 0;
+  if (finalUrl) *finalUrl = http.lastUrl();
   if (rc == crosspoint::SecureHttpClient::ERR_ABORTED) {
     return HttpDownloader::ABORTED;
   }
@@ -202,8 +204,9 @@ HttpDownloader::DownloadError runGetSecure(const std::string& url, const std::st
 HttpDownloader::DownloadError runGetDispatch(const std::string& url, const std::string& username,
                                              const std::string& password, Sink& sink, HttpDownloader::TlsPolicy tls,
                                              const HttpDownloader::RedirectFilter& redirectAllowed = {},
-                                             const HttpDownloader::Headers& headers = {}, int* httpStatus = nullptr) {
-  return runGetSecure(url, username, password, sink, tls, redirectAllowed, headers, httpStatus);
+                                             const HttpDownloader::Headers& headers = {}, int* httpStatus = nullptr,
+                                             std::string* finalUrl = nullptr) {
+  return runGetSecure(url, username, password, sink, tls, redirectAllowed, headers, httpStatus, finalUrl);
 }
 }  // namespace
 
@@ -397,10 +400,12 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
                                                              ProgressCallback progress, const std::string& username,
                                                              const std::string& password, TlsPolicy tls,
                                                              const RedirectFilter& redirectAllowed,
-                                                             const Headers& headers, int* httpStatus) {
+                                                             const Headers& headers, int* httpStatus,
+                                                             std::string* finalUrl) {
   LOG_DBG("HTTP", "Downloading: %s", url.c_str());
   LOG_DBG("HTTP", "Destination: %s", destPath.c_str());
   if (httpStatus) *httpStatus = 0;
+  if (finalUrl) finalUrl->clear();
 
   const std::string partPath = partPathFor(destPath);
   FsFile file;
@@ -418,7 +423,8 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     return Storage.openFileForWrite("HTTP", partPath.c_str(), file);
   };
 
-  const DownloadError result = runGetDispatch(url, username, password, sink, tls, redirectAllowed, headers, httpStatus);
+  const DownloadError result =
+      runGetDispatch(url, username, password, sink, tls, redirectAllowed, headers, httpStatus, finalUrl);
   return finishFileDownload(result, destPath, file, sink.downloaded);
 }
 

@@ -189,4 +189,24 @@ TEST(CredentialOrigin, AnUnparseableUrlSharesNone) {
   EXPECT_FALSE(SecureHttpClient::sameCredentialOrigin("https://opds.example/opds", "not a url"));
 }
 
+TEST_F(CredentialRedirect, RelativeRedirectIgnoresSlashesInsideBaseQueryString) {
+  EXPECT_EQ(getThrough("https://opds.example/v2/feed?next=a/b/c", {"page2.xml"}), 200);
+  ASSERT_EQ(FakeNet::requests().size(), 2u);
+  EXPECT_EQ(FakeNet::requests()[1].rfind("GET /v2/page2.xml ", 0), 0u) << FakeNet::requests()[1];
+  EXPECT_EQ(http.lastUrl(), "https://opds.example:443/v2/page2.xml");
+}
+
+TEST_F(CredentialRedirect, QueryOnlyRedirectKeepsBasePathWithoutOldQuery) {
+  EXPECT_EQ(getThrough("https://opds.example/v2/feed?page=1", {"?page=2"}), 200);
+  ASSERT_EQ(FakeNet::requests().size(), 2u);
+  EXPECT_EQ(FakeNet::requests()[1].rfind("GET /v2/feed?page=2 ", 0), 0u) << FakeNet::requests()[1];
+}
+
+TEST_F(CredentialRedirect, ProtocolRelativeRedirectUsesBaseSchemeAndDropsCredentialsOnNewHost) {
+  EXPECT_EQ(getThrough("https://opds.example/v2/feed", {"//cdn.example/book.epub"}), 200);
+  ASSERT_EQ(FakeNet::requests().size(), 2u);
+  EXPECT_EQ(FakeNet::requests()[1].rfind("GET /book.epub ", 0), 0u) << FakeNet::requests()[1];
+  EXPECT_TRUE(noCredentialsSent(1));
+}
+
 }  // namespace

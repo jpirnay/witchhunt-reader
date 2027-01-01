@@ -107,14 +107,14 @@ SPINE 0 href=OEBPS/ch1.xhtml pages=1 truncated=0 cssFallback=0
     WD t=मुिक्त
    W x=57 s=0 z=100 t=मिलेगी
     WD t=िमलेगी
-   W x=114 s=0 z=100 t=)
-   W x=134 s=0 z=100 t=सर्वसाधारण
-   W x=216 s=0 z=100 t=के
-   W x=239 s=0 z=100 t=लिए
+   W x=116 s=0 z=100 t=)
+   W x=136 s=0 z=100 t=सर्वसाधारण
+   W x=218 s=0 z=100 t=के
+   W x=241 s=0 z=100 t=लिए
     WD t=िलए
-   W x=270 s=0 z=100 t=सर्वोच्च
-   W x=352 s=0 z=100 t=आकांक्षा
-   W x=414 s=0 z=100 t=घोषित
+   W x=272 s=0 z=100 t=सर्वोच्च
+   W x=354 s=0 z=100 t=आकांक्षा
+   W x=416 s=0 z=100 t=घोषित
     WD t=घोिषत
   LINE y=255 x=0 align=0 mult=1.000 hfid=0 words=3
    W x=0 s=0 z=100 t=किया
