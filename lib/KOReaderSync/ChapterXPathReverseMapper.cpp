@@ -163,7 +163,8 @@ struct ReverseState : StackState {
   }
 
   // A page of pictures starts at the offset of the text after it, and an offset gives the page with that text. An
-  // element that starts before the chapter's first picture is the chapter's start, which its share of 0 says.
+  // element, or a text of whitespace, before the chapter's first picture is the chapter's start, which its share of 0
+  // says.
   void notePicture() {
     const std::string& tag = stack.back().tag;
     if (pictureLeads || totalTextBytes > 0 || (tag != "img" && tag != "image" && tag != "svg")) return;
@@ -230,8 +231,9 @@ struct ReverseState : StackState {
     }
   }
 
-  // An element under `depth` open ones, or that one itself, ended a text: a target at its very end is matched here, for
-  // no codepoint follows it.
+  // A text in the element at `depth` ended. A target at its very end is matched here, for no codepoint follows it, and
+  // one in a text of whitespace only, which is known to be a node only now: KOReader names one for a page that begins
+  // with a picture or a line break.
   void noteEndOf(const EndedText& ended, const size_t depth) {
     if (ended.node == 0 || depth != targetDepth || bestTier == MatchTier::EXACT) return;
     if (ended.node == targetTextNodeIndex && targetCharOffset <= ended.length) matchText();

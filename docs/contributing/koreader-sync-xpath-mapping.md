@@ -72,7 +72,7 @@ Implemented in `ProgressMapper::toCrossPoint`.
    after a jump from its contents list, until the page is turned (`.../body/div[2]/h2[1].0`), and Kavita
    always does. The reader lands on the page by `Section::getPageForVisibleTextOffset`: the last page
    whose start is <= the offset, so pages sharing one start (an image or rule page before the text at
-   that offset) resolve to the last of them, the text page. So an element that starts before the picture
+   that offset) resolve to the last of them, the text page. So an element, or a text of whitespace, before the picture
    a chapter begins with carries no offset: its share of the chapter, 0, is the first page. Nor does the
    chapter's root (`.../body`), which names the chapter only. The paragraph LUT snap below is the fallback
    for inexact matches and failed resolves.
@@ -136,7 +136,8 @@ read from koreader/crengine `lvtinydom.cpp` and `lvxml.cpp`) that both mappers s
   `M` indexes that stored text in codepoints. `<pre>` keeps its text raw.
 - `ldomNode::removeStandaloneWhitespaceTextChildrenInMixedContent`: in an element with block
   children and inline content, a whitespace-only text node is deleted unless it sits between two
-  inline-ish siblings.
+  inline-ish siblings. One that is kept is a place, that of the text after it: KOReader names it for a
+  page that begins with a picture or a line break (`.../h2[5]/text()[1].0`). We never push one.
 - `createXPointerV1/V2`: a `text()[N]` that does not exist is a null XPointer, which
   `LVDocView::getBookmarkPage` treats as page 0. `table`, `thead`, `tbody`, `tfoot` and `tr` keep
   no text, so stray text there is pushed as the element path. The same goes for an `M` past the end of

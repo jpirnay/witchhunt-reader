@@ -746,6 +746,16 @@ TEST_F(ElementPullFixture, AnElementBeforeTheFirstPictureIsTheChaptersStart) {
   EXPECT_EQ(later.visibleTextOffset, 5u);
 }
 
+// KOReader's position for a page that begins with a picture is the whitespace before it, if there is any.
+TEST_F(ElementPullFixture, TheWhitespaceBeforeTheFirstPictureIsTheChaptersStart) {
+  const auto epub = book("<h2><a id=\"x\"></a> <img src=\"pic.png\" alt=\"\"/> Title</h2><p>text</p>",
+                         {{"pic.png", "image/png", syntheticPngHeader(480, 800)}});
+  const auto section = buildSection(epub, 0, renderer);
+  ASSERT_GE(section->pageCount, 2);
+  EXPECT_EQ(landingPage(pull(epub, "/body/DocFragment[1]/body/h2/text()[1].0"), *section), 0);
+  EXPECT_EQ(landingPage(pull(epub, "/body/DocFragment[1]/body/h2/text()[2].1"), *section), 1);
+}
+
 TEST_F(ElementPullFixture, ATextPointInsideTheSpanCarriesItsOffset) {
   const auto pos = pull(book(kSpanParagraphs), "/body/DocFragment[1]/body/p[2]/span[1]/text().3");
   ASSERT_TRUE(pos.hasVisibleTextOffset);

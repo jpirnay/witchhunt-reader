@@ -71,6 +71,22 @@ TEST_F(TextNodeRules, MixedContentDropsWhitespaceNextToBlocks) {
   EXPECT_EQ(push("<div><p>c</p><span>a</span> <span>b</span>tail</div>", 3), kP + "div[1]/text()[2].0");
 }
 
+// A text of whitespace only is a place too, that of the text after it: KOReader names it for a page that begins with a
+// picture or a line break.
+TEST_F(TextNodeRules, ATextOfWhitespaceIsFoundWhereCrengineKeepsIt) {
+  const std::string spaced = "<p>aaaa</p><p><b>b</b> <i>i</i> rest</p>";
+  EXPECT_EQ(pull(spaced, kP + "p[2]/text()[1].0"), 5u);
+  EXPECT_EQ(pull(spaced, kP + "p[2]/text()[1].1"), 5u);
+  EXPECT_EQ(pull(spaced, kP + "p[2]/text()[2].0"), 6u);
+  EXPECT_EQ(pull("<p>aaaa</p><h2><a id=\"x\"></a>\n<br/>\n<img src=\"p.png\"/>\ntitle</h2>", kP + "h2[1]/text()[2].0"),
+            4u);
+  EXPECT_EQ(pull("<p>x<b>y</b> </p><p>z</p>", kP + "p[1]/text()[2].0"), 2u);  // the last child
+  EXPECT_EQ(pull("<pre>x<b>y</b>\n\n<b>z</b></pre>", kP + "pre[1]/text()[2].2"), 2u);
+  // One that crengine drops (R1, R3) is none.
+  EXPECT_EQ(pull("<p>\n<em>x</em></p>", kP + "p[1]/text()[1].0"), UINT32_MAX);
+  EXPECT_EQ(pull("<div><p>a</p>\n<p>b</p></div>", kP + "div[1]/text()[1].0"), UINT32_MAX);
+}
+
 // table, thead, tbody, tfoot and tr keep no text in crengine: stray text there names the element,
 // because a text point would be a null XPointer (R4). A cell keeps its text point.
 TEST_F(TextNodeRules, StrayTableTextPushesAsTheElementPath) {

@@ -205,6 +205,7 @@ struct StackState {
   // parent itself ends. Settles a provisional whitespace-only run the way crengine's DOM does.
   EndedText closeTextRun(StackNode& parent, const bool nextIsBlock, const bool parentEnds) {
     const OpenText ended = std::exchange(text, OpenText{});
+    if (ended.kind == OpenText::Kind::None) return {};
     if (ended.kind == OpenText::Kind::Blank) {
       // R1 (ldomElementWriter::onText): the first whitespace-only run of a non-pre block is dropped.
       const bool firstOfBlock = !parent.childSeen && isBlockTag(parent.tag) && preDepth == 0;
@@ -212,9 +213,10 @@ struct StackState {
       // node survives only between two inline-ish siblings.
       const bool mixed = parent.blockChildSeen || nextIsBlock;
       const bool betweenInlines = parent.childSeen && !parent.prevSiblingIsBlock && !nextIsBlock && !parentEnds;
-      if (!firstOfBlock && !(mixed && !betweenInlines)) countTextNode(parent);
+      if (firstOfBlock || (mixed && !betweenInlines)) return {};
+      countTextNode(parent);
     }
-    return ended.kind == OpenText::Kind::Node ? EndedText{parent.textNodeCount, ended.stored} : EndedText{};
+    return {parent.textNodeCount, ended.stored};
   }
 
   int bodyIdx() const {
