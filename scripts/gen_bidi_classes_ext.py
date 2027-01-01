@@ -47,6 +47,11 @@ FILE_BLOCKS = [
     (0x2212, 0x2213),  # minus sign, minus-or-plus sign
 ]
 
+# The noncharacters that stand for the forms of three Kurdish letters Unicode encodes none for (the xshapeforms table
+# of lib/MiniBidi/minibidi.c). The file has them as BN, which the algorithm passes over; they are letters, as every
+# other form is.
+PRIVATE_FORMS = (0xFDD0, 0xFDDB)
+
 LONG_NAMES = {
     "Left_To_Right": "L",
     "Right_To_Left": "R",
@@ -75,6 +80,8 @@ def parse(text):
         hi = int(last or first, 16)
         for cp in range(lo, hi + 1):
             classes[cp] = name
+    for cp in range(PRIVATE_FORMS[0], PRIVATE_FORMS[1] + 1):
+        classes[cp] = "AL"
     return classes
 
 
@@ -132,6 +139,7 @@ def main():
         " *",
         " * Bidi classes for the scripts the firmware draws, for the code points bidiclasses.t does not list.",
         " * NSM reads as L in the left-to-right blocks. ON is not listed: bidi_class() falls back to it.",
+        f" * U+{PRIVATE_FORMS[0]:04X}-{PRIVATE_FORMS[1]:04X} are AL, not Unicode's BN: minibidi.c's private Kurdish forms.",
         " * Sorted ascending by first (binary search). */",
     ]
     lines += [f"{{0x{first:04X}, 0x{last:04X}, {cls}}}," for first, last, cls in runs]

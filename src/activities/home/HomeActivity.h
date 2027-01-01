@@ -130,10 +130,20 @@ class HomeActivity final : public Activity {
   int focusSelectorIndex = -1;
 
   void onSelectBook(const std::string& path);
+#if CP_TOUCH_UI
+  // The book the list starts with instead of the newest, for a Home that follows another (reopenAfter).
+  std::string frontBookPath;
+  // A long touch on the book at `index`: the Options the Library's Recent tab has for it.
+  void openBookOptions(int index);
+  void runBookOption(int action, int index);
+  // What Home shows of the book at `path` has changed, or the book is at `nowAt` now, "" for no longer on the list.
+  void reopenAfter(const std::string& path, std::string nowAt);
+#endif
   // A horizontal swipe on a theme that asks for it (BaseTheme::homeSwipeCyclesBooks): the next
   // (step 1) or previous (step -1) recent book moves to the front, where the theme shows it.
   void cycleRecentBooks(int step);
-  // Tap on a cover or a menu entry: opens it. Returns true when the touch was consumed.
+  // Tap on a cover or a menu entry: opens it. Long touch on a cover: that book's Options. Returns true when the touch
+  // was consumed.
   // Inert on non-touch boards. Reads the targets the active theme published.
   bool handleHomeTouch();
   void dispatchMenuAction(HomeMenuAction action);

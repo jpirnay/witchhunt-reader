@@ -3,12 +3,14 @@
 #include <string>
 
 #include "../MenuListActivity.h"
+#include "FileMenuRows.h"
 
 // Context menu for file browser. Always shows display options (sort mode, sort
 // direction, show hidden files, show extensions). When a regular file is
 // selected, file-specific actions (Open, Info, Delete, ...) are appended below.
 // A file the reader cannot open, which only All files lists, gets Remove and
-// Move to folder.
+// Move to folder. For a book held on Home the menu has the file-specific actions
+// alone (ListSource::Home).
 //
 // Display options are cycled inline (DynamicEnum) and the resulting state is
 // returned to FileBrowserActivity when the menu closes. File actions finish the
@@ -41,10 +43,8 @@ class FileContextMenuActivity final : public MenuListActivity {
     RefreshLibrary,
   };
 
-  // The list the menu was opened on. Recents and Index (the Library's New and Authors) have a fixed
-  // order and list books from all over the card: no sort, no hidden-files toggle, no search. Only
-  // Recents' Remove takes a book off its list rather than off the card.
-  enum class ListSource : uint8_t { Folder, Recents, Index };
+  // The list the menu was opened on, which decides the display options and, with the file, its actions.
+  using ListSource = FileMenuRows::ListSource;
 
   explicit FileContextMenuActivity(
       GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& filePath = "",
@@ -87,6 +87,7 @@ class FileContextMenuActivity final : public MenuListActivity {
   uint8_t browserView;
 
   void buildMenuItems();
+  void addFileActions();
   void onActionSelected(int index) override;
   void onBackPressed() override;
   // Long Back commits the display options as Back does; the browser persists them only from this

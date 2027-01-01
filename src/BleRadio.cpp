@@ -12,6 +12,7 @@
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <nimble/porting/nimble/include/syscfg/syscfg.h>
 #include <strings.h>
 
 #include <optional>
@@ -37,6 +38,11 @@ extern MappedInputManager mappedInputManager;  // main.cpp
 
 static_assert(BleRemoteKeys::kHoldMs == ButtonEventManager::LONG_PRESS_MS,
               "a remote's hold must be the hardware buttons' long press");
+
+// A remote NimBLE has no room for makes it delete another one's keys, while the SDK goes on listing that one as paired.
+static_assert(MYNEWT_VAL(BLE_STORE_MAX_BONDS) >= freeink::BleKeyboardHost::kMaxBonds &&
+                  MYNEWT_VAL(BLE_STORE_MAX_CSFCS) >= freeink::BleKeyboardHost::kMaxBonds,
+              "NimBLE must keep the keys of every remote the SDK lists");
 
 namespace BleRadio {
 

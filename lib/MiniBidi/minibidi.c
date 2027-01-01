@@ -275,7 +275,15 @@ static const struct {
  * letter, always in the order isolated, final, initial, medial (matching
  * the SHAPE_* offsets below): 2 = isolated+final, 4 = all.
  * Letters absent here have no presentation forms and keep their base
- * codepoint.  Sorted ascending (binary search). */
+ * codepoint.  Sorted ascending (binary search).
+ * witchhunt: AE (U+06D5) is the exception: Unicode gives it no forms, and it
+ * takes HEH's.  The final form is CrossPoint PR #3333's (Amin Alaee, Phạm
+ * Bình An).  The isolated one is ours: the built-in UI faces hold no U+06D5,
+ * and Noto draws both letters with the same outlines.
+ * witchhunt: Kurdish ڕ ڵ ێ have none either.  Theirs are at U+FDD0-FDD9,
+ * and ڵا at LAM_V_ALEF: noncharacters, which no text holds and only the
+ * built-in UI faces draw (lib/EpdFont/scripts/add_ui_arabic_forms.py).
+ * Nothing stores them. */
 static const struct {
   ucschar cp;
   ucschar isolated;
@@ -297,6 +305,7 @@ static const struct {
     {0x068D, 0xFB82, 2}, /* ddahal (Sindhi ڍ) */
     {0x068E, 0xFB86, 2}, /* dul (Sindhi ڎ) */
     {0x0691, 0xFB8C, 2}, /* rreh (Urdu ڑ) */
+    {0x0695, 0xFDD0, 2}, /* reh with small V below (Kurdish ڕ), see above */
     {0x0698, 0xFB8A, 2}, /* jeh (Farsi ژ) */
     {0x06A4, 0xFB6A, 4}, /* veh (Kurdish ڤ) */
     {0x06A6, 0xFB6E, 4}, /* peheh (Sindhi ڦ) */
@@ -305,6 +314,7 @@ static const struct {
     {0x06AF, 0xFB92, 4}, /* gaf (Farsi/Urdu گ) */
     {0x06B1, 0xFB9A, 4}, /* ngoeh (Sindhi ڱ) */
     {0x06B3, 0xFB96, 4}, /* gueh (Sindhi ڳ) */
+    {0x06B5, 0xFDD2, 4}, /* lam with small V (Kurdish ڵ), see above */
     {0x06BA, 0xFB9E, 2}, /* noon ghunna (Urdu ں) — dual-joining but only
                             isolated+final forms exist; initial/medial
                             contexts keep the base codepoint */
@@ -319,10 +329,17 @@ static const struct {
     {0x06C9, 0xFBE2, 2}, /* kirghiz yu */
     {0x06CB, 0xFBDE, 2}, /* ve */
     {0x06CC, 0xFBFC, 4}, /* farsi yeh (Farsi/Urdu ی) */
+    {0x06CE, 0xFDD6, 4}, /* farsi yeh with small V (Kurdish ێ), see above */
     {0x06D0, 0xFBE4, 4}, /* e (Pashto ې) */
     {0x06D2, 0xFBAE, 2}, /* yeh barree (Urdu ے) */
     {0x06D3, 0xFBB0, 2}, /* yeh barree with hamza above (ۓ) */
+    {0x06D5, 0xFEE9, 2}, /* ae (Kurdish/Uyghur ە): heh's isolated and final
+                            forms (Forms-B), see above */
 };
+
+/* witchhunt: ڵا (U+06B5 U+0627), isolated; the final form follows it, as
+   with the Lam-Alefs of Forms-B. */
+#define LAM_V_ALEF 0xFDDA
 
 /* Contextual form offsets from the isolated form — identical ordering in
    Presentation Forms-A and -B, matching mintty's SFINAL/SINITIAL/SMEDIAL
@@ -433,6 +450,10 @@ int do_shape(bidi_char* line, bidi_char* to, int count) {
             to[pv].wc = LIGATURE_PLACEHOLDER; /* deviation 2: mintty writes 0x20 */
             break;
           }
+        } else if (line[i].wc == 0x6B5 && pv >= 0 && line[pv].wc == 0x627) { /* witchhunt: ڵا */
+          to[i].wc = LAM_V_ALEF + (tempShape == SL || tempShape == SD || tempShape == SC);
+          to[pv].wc = LIGATURE_PLACEHOLDER;
+          break;
         }
 
         /* Arabic joining formatters: adapt forms (mintty) */
@@ -501,8 +522,9 @@ ucschar shape_logical(ucschar prev, ucschar c, ucschar next, int* absorbs_next) 
   const uchar after = next ? stype(next) : SU;
   const int joins_before = before == SL || before == SD || before == SC;
   if (type == SR) return shape_form(c, joins_before ? SHAPE_FINAL : SHAPE_ISOLATED);
+  ucschar lig = 0;
+  if (c == 0x6B5 && next == 0x627) lig = LAM_V_ALEF;
   if (c == 0x644) {
-    ucschar lig = 0;
     switch (next) {
       case 0x622: /* Alef with Madda above */
         lig = 0xFEF5;
@@ -519,10 +541,10 @@ ucschar shape_logical(ucschar prev, ucschar c, ucschar next, int* absorbs_next) 
       default:
         break;
     }
-    if (lig) {
-      *absorbs_next = 1;
-      return joins_before ? lig + 1 : lig; /* the final form follows the isolated one */
-    }
+  }
+  if (lig) {
+    *absorbs_next = 1;
+    return joins_before ? lig + 1 : lig; /* the final form follows the isolated one */
   }
   const int joins_after = after == SR || after == SD || after == SC;
   if (joins_before) return shape_form(c, joins_after ? SHAPE_MEDIAL : SHAPE_FINAL);

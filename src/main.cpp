@@ -3439,13 +3439,14 @@ void loop() {
       // The PSRAM boards poll at their low clock when it declines: that one leaves USB and a Bluetooth LE radio alone,
       // and one declines for as long as it idles (the T5S3). They come out of a slice at the normal clock like the
       // others, and change only when the answer does.
-      if (!HalPowerManager::waitsOnBusClock()) powerManager.setPowerSaving(false);
+      const bool waitOnBus = powerManager.waitsOnBusClock();
+      if (!waitOnBus) powerManager.setPowerSaving(false);
       refreshRestedPanel();
       powerOffPanelWhenIdle(lastActivityTime);
       if (powerManager.lightSleep(gpio)) {
         powerManager.setPowerSaving(false);
       } else {
-        if (HalPowerManager::waitsOnBusClock()) powerManager.setPowerSaving(true);
+        if (waitOnBus) powerManager.setPowerSaving(true);
         delay(10);  // declined (render Lock, WiFi, USB, mid-debounce, touch, frontlight): poll at 100 Hz
       }
     } else {

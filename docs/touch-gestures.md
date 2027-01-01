@@ -132,8 +132,10 @@ boot; `HalGPIO::supportsMultiTouch()`). The Murphy M3's CHSC6x reports one finge
 
 Outside a book, **taps belong to whatever is on screen** — a row, a cover, a keyboard
 key, a button hint. Swipes are interpreted as gestures, and so are the four corner
-**holds**: they are small and at the extremities, and nothing else outside a book acts
-on a hold except the button hint strip along the bottom.
+**holds**: they are small and at the extremities. A hold elsewhere belongs to the screen:
+a book on Home and a row or cover in the Library open their options menu, and a button
+hint does what holding that button does. Where a corner lies over one of them, the corner
+goes first.
 
 So the top-left corner hold turns the reading light on and off **on every screen**, not
 just while reading. One gesture, one meaning, wherever you are.
@@ -150,6 +152,8 @@ works on every screen.
 | Gesture | What it does |
 | --- | --- |
 | Tap a row, cover, folder or button hint | Open / activate it (or select first, then tap again, when **Tap Action** is set to *Select, then activate*) |
+| Hold a book on Home | Open its options menu: open, mark as read, details, remove from recents and more. In every theme, on the card, the carousel's covers and the Also reading row |
+| Hold a row or cover in the Library | Open its options menu |
 | Hold a button hint | The same as holding that button |
 | **Hold the top-left corner** | **Toggle reading light** — the same as in a book |
 | Swipe up / down over a list | Page the list |

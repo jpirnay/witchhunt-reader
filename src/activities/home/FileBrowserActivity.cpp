@@ -12,11 +12,8 @@
 #include <ImageScale.h>
 #include <LibraryBuilder.h>
 #include <Memory.h>
-#include <RecordFile.h>
 #include <SidecarFiles.h>
-#include <Txt.h>
 #include <Utf8.h>
-#include <Xtc.h>
 
 #include <algorithm>
 #include <cctype>
@@ -30,23 +27,19 @@
 #include "../ListTabBar.h"
 #include "../reader/FinishedBookActivity.h"
 #include "../reader/ReaderActivity.h"
-#include "../settings/ClearCacheActivity.h"
 #include "../util/BmpViewerActivity.h"
 #include "../util/ConfirmationActivity.h"
 #include "../util/KeyboardEntryActivity.h"
+#include "BookActions.h"
 #include "BookCacheReset.h"
 #include "BookDetails.h"
-#include "BookInfoActivity.h"
 #include "BookRelocation.h"
 #include "CoverThumbLoader.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "FileContextMenuActivity.h"
-#include "GlobalBookmarkIndex.h"
-#include "KOReaderCredentialStore.h"
 #include "LibraryFreshness.h"
 #include "MappedInputManager.h"
-#include "RecentBooksStore.h"
 #include "SerialTestApi.h"
 #include "components/BookProgressPresentation.h"
 #include "components/UITheme.h"
@@ -882,12 +875,7 @@ void FileBrowserActivity::activateSelected(const bool longPress) {
     return;
   }
 
-  if (longPress && KOREADER_STORE.hasCredentials() && FsHelpers::hasEpubExtension(fullPath)) {
-    auto& sync = APP_STATE.koReaderSyncSession;
-    sync.autoPullEpubPath = fullPath;
-    sync.postAction = KOReaderSyncPostAction::Reader;
-    APP_STATE.saveToFile();
-  }
+  if (longPress) BookActions::fetchOnOpen(fullPath);
   activityManager.replaceWithReader(std::move(fullPath), returnHint(entry));
 }
 
@@ -1336,15 +1324,10 @@ void FileBrowserActivity::removeFromRecents(const std::string& bookPath) {
     const size_t slash = bookPath.rfind('/');
     title = getFileName(slash == std::string::npos ? bookPath : bookPath.substr(slash + 1));
   }
-  startActivityForResult(
-      std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_REMOVE_FROM_RECENTS_QUESTION), title),
-      [this, bookPath](const ActivityResult& res) {
-        if (!res.isCancelled) {
-          RECENT_BOOKS.removeBook(bookPath);
-          rereadRows(bookPath, bookPath);
-        }
-        requestUpdate();
-      });
+  BookActions::removeFromRecents(*this, renderer, mappedInput, bookPath, title,
+                                 [](Activity& screen, const std::string& path) {
+                                   static_cast<FileBrowserActivity&>(screen).rereadRows(path, path);
+                                 });
 }
 
 // The views are for books: the Library's tabs list them; the other browsers list files.
@@ -1598,12 +1581,7 @@ void FileBrowserActivity::handleContextMenuAction(int action, const std::string&
       return;
     }
     case Action::FetchAndOpen: {
-      if (KOREADER_STORE.hasCredentials() && FsHelpers::hasEpubExtension(fullPath)) {
-        auto& sync = APP_STATE.koReaderSyncSession;
-        sync.autoPullEpubPath = fullPath;
-        sync.postAction = KOReaderSyncPostAction::Reader;
-        APP_STATE.saveToFile();
-      }
+      BookActions::fetchOnOpen(fullPath);
       activityManager.replaceWithReader(std::string(fullPath), returnHint(entry));
       return;
     }
@@ -1611,8 +1589,7 @@ void FileBrowserActivity::handleContextMenuAction(int action, const std::string&
       doMarkAsRead(fullPath);
       return;
     case Action::Info:
-      startActivityForResult(std::make_unique<BookInfoActivity>(renderer, mappedInput, fullPath),
-                             [this](const ActivityResult&) { requestUpdate(); });
+      BookActions::showInfo(*this, renderer, mappedInput, fullPath);
       return;
     case Action::DeleteCache:
       doDeleteCache(fullPath, entry);
@@ -1633,63 +1610,22 @@ void FileBrowserActivity::handleContextMenuAction(int action, const std::string&
 }
 
 void FileBrowserActivity::doMarkAsRead(const std::string& fullPath) {
-  std::string cachePath;
-  uint8_t data[7] = {0};
-  size_t dataLen = 0;
-
-  if (FsHelpers::hasEpubExtension(fullPath)) {
-    Epub epub(fullPath, "/.crosspoint");
-    epub.setupCacheDir();
-    cachePath = epub.getCachePath();
-    // 7-byte EPUB progress: spine(2) + page(2) + pageCount(2) + percent(1)
-    data[6] = 100;
-    dataLen = 7;
-  } else if (FsHelpers::hasXtcExtension(fullPath)) {
-    Xtc xtc(fullPath, "/.crosspoint");
-    xtc.setupCacheDir();
-    cachePath = xtc.getCachePath();
-    // 5-byte XTC progress: page(4) + percent(1)
-    data[4] = 100;
-    dataLen = 5;
-  } else if (FsHelpers::hasTextBookExtension(fullPath)) {
-    Txt txt(fullPath, "/.crosspoint");
-    txt.setupCacheDir();
-    cachePath = txt.getCachePath();
-    // 7-byte TXT progress: page(2) + offset(4) + percent(1)
-    data[6] = 100;
-    dataLen = 7;
-  } else {
-    return;
-  }
-
-  if (!RecordFile::write("FBR", cachePath + "/progress.bin", data, dataLen)) {
-    LOG_ERR("FBR", "Failed to write progress for mark-as-read: %s", fullPath.c_str());
-    return;
-  }
-  LOG_INF("FBR", "Marked as read: %s", fullPath.c_str());
-
-  // Series/index/author unknown without loading: the next book is the next file by name.
-  startActivityForResult(std::make_unique<FinishedBookActivity>(renderer, mappedInput, fullPath),
-                         [this, fullPath](const ActivityResult& result) {
-                           if (result.isCancelled) {
-                             requestUpdate();
-                             return;
-                           }
-                           const auto& [action, nextBookPath] = std::get<FinishedBookResult>(result.data);
-                           if (action == BookFinished::FinishedBookAction::GoHome) {
-                             BookFinished::applyFinishedBookSettings(fullPath, false);
-                             onGoHome();
-                             return;
-                           }
-                           if (action == BookFinished::FinishedBookAction::OpenNextBook && !nextBookPath.empty()) {
-                             BookFinished::applyFinishedBookSettings(fullPath, false);
-                             activityManager.replaceWithReader(nextBookPath, returnHint({}));
-                             return;
-                           }
-                           // Stay — apply side effects then reload the list (file may have moved to /COMPLETED).
-                           rereadRows(fullPath, BookFinished::applyFinishedBookSettings(fullPath, false));
-                           requestUpdate(true);
-                         });
+  BookActions::markAsRead(
+      *this, renderer, mappedInput, fullPath,
+      [](Activity& screen, const std::string& path, const std::string& nowAt, const FinishedBookResult& picked) {
+        auto& self = static_cast<FileBrowserActivity&>(screen);
+        if (picked.action == BookFinished::FinishedBookAction::GoHome) {
+          self.onGoHome();
+          return;
+        }
+        if (picked.action == BookFinished::FinishedBookAction::OpenNextBook && !picked.nextBookPath.empty()) {
+          activityManager.replaceWithReader(picked.nextBookPath, self.returnHint({}));
+          return;
+        }
+        // Stay: the list is read again (the file may have moved to /COMPLETED).
+        self.rereadRows(path, nowAt);
+        self.requestUpdate(true);
+      });
 }
 
 void FileBrowserActivity::doSetAsSleepCover(const std::string& fullPath) {
@@ -1723,20 +1659,13 @@ void FileBrowserActivity::doSetAsSleepCover(const std::string& fullPath) {
 }
 
 void FileBrowserActivity::doDeleteCache(const std::string& fullPath, const std::string& entry) {
-  auto confirmation = std::make_unique<ConfirmationActivity>(renderer, mappedInput,
-                                                             ClearCacheActivity::bookQuestion(utf8NfcNorm(entry)));
-  startActivityForResult(std::move(confirmation), [this, fullPath](const ActivityResult& res) {
-    if (!res.isCancelled) {
-      const BookCache::Keep keep = ClearCacheActivity::keepFor(res);
-      clearBookCacheIfNeeded(fullPath, keep);
-      // The bookmarks went with the cache: the Bookmarks list forgets them now, not at its next open.
-      if (keep == BookCache::Keep::Nothing) GLOBAL_BOOKMARKS.removeBySourcePath(fullPath);
-      RenderLock lock(*this);
-      bookRows.clear();  // its cover went with the cache, and its progress unless it was kept
-      LOG_INF("FBR", "Cache deleted for: %s", fullPath.c_str());
-    }
-    requestUpdate();
-  });
+  BookActions::deleteCache(*this, renderer, mappedInput, fullPath, utf8NfcNorm(entry),
+                           [](Activity& screen, const std::string&) {
+                             auto& self = static_cast<FileBrowserActivity&>(screen);
+                             RenderLock lock(self);
+                             // its cover went with the cache, and its progress unless it was kept
+                             self.bookRows.clear();
+                           });
 }
 
 // As with a move: deleting a book from the book browser deletes the sidecars that browser never

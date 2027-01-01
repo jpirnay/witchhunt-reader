@@ -8,15 +8,20 @@
 #include "TtfFace.h"
 #include "TtfStemFit.h"
 
-struct FT_BBox_;  // ftimage.h's control box, which fit() hands placeBox()
+struct FT_BBox_;     // ftimage.h's control box, which fit() hands placeBox()
+struct FT_Outline_;  // ... its outline, and ftgrays.h's walk over one, which runGrays() draws
+struct TTF_Grays_Walk_;
 
 namespace ttf {
+
+class PointSink;     // TtfOutlineStream.h
+struct StreamState;  // ... and what a streamed outline keeps
 
 /// What became of a glyph (spec 6.1).
 enum class Status : uint8_t {
   Ok,           ///< loaded or drawn; a glyph with no outline (a space) loads with width and height 0
-  Unsupported,  ///< permanent: a point-matched or scaled-offset component, more points or contours than the
-                ///< scratch block holds, too deep or too many components, a CFF charstring using `random` or
+  Unsupported,  ///< permanent: a point-matched or scaled-offset component, more than 65,535 points (FreeType's
+                ///< own count is 16 bits), too deep or too many components, a CFF charstring using `random` or
                 ///< past the interpreter's operator budget, a CFF size scale past 32 bits once multiplied by
                 ///< the font DICT's units-per-em ratio, a bitmap over 255 px a side or over the output region,
                 ///< or coordinates out of range (past kMaxCoord, or a CFF point past 32 bits in font units once
@@ -31,12 +36,17 @@ enum class Status : uint8_t {
 constexpr bool isPermanent(const Status status) { return status == Status::Unsupported || status == Status::Malformed; }
 const char* statusName(Status status);
 
-constexpr uint16_t kMaxScratchPoints = 512;    ///< about 4.6 KB on the C3 (9 B a point)
-constexpr uint16_t kMaxScratchContours = 256;  ///< 2 B a contour
-constexpr uint32_t kMaxOutputBytes = 4096;     ///< the 2-bit output region
-constexpr uint32_t kPoolBytesFlash = 4096;     ///< ftgrays' cell pool for a family in flash mode
-constexpr uint32_t kPoolBytesSd = 8192;        ///< ... and in SD mode (CJK: about 37% faster than 4 KB)
-constexpr uint32_t kMaxPpem26_6 = 255 << 6;    ///< larger sizes cannot fit EpdGlyph's 8-bit width and height
+/// What the scratch arrays hold at most, 9 B a point on the C3 and 2 B a contour. No limit of a glyph: a larger outline
+/// is streamed (Rasterizer, "An outline of any size"). The arrays are the quick way for all but a few.
+constexpr uint16_t kMaxScratchPoints = 512;
+constexpr uint16_t kMaxScratchContours = 256;
+/// Hashed into the glyph store's identity (setIdentity()) beside kStemFitVersion: bump when the engine draws a glyph it
+/// refused before, so the marks installed stores keep of refused glyphs go. 1: outlines of any size.
+constexpr uint8_t kOutlineVersion = 1;
+constexpr uint32_t kMaxOutputBytes = 4096;   ///< the 2-bit output region
+constexpr uint32_t kPoolBytesFlash = 4096;   ///< ftgrays' cell pool for a family in flash mode
+constexpr uint32_t kPoolBytesSd = 8192;      ///< ... and in SD mode (CJK: about 37% faster than 4 KB)
+constexpr uint32_t kMaxPpem26_6 = 255 << 6;  ///< larger sizes cannot fit EpdGlyph's 8-bit width and height
 /// Outline coordinates (26.6) past this either way are Unsupported: far past any glyph that fits, and every product
 /// stays in range.
 constexpr int64_t kMaxCoord = 1 << 24;
@@ -57,10 +67,11 @@ struct ScratchPlan {
 
 /// The plan for one face: points and contours from maxp, or for CFF outlines, which maxp does not count, the caps
 /// and the interpreter's state; the output from head's box at `maxPpem26_6` (the largest size the family renders),
-/// but never less than the em square, since head's box can lie; each capped. A glyph past a cap at a planned size
-/// reports Unsupported. `emboldened`: with room for synthetic bold's growth too, twice its strength each way (a sharp
-/// corner reaches past the strength). `slanted`: with room for synthetic italic's shear too, the planned height times
-/// kSlant, across. `fitted`: with room for the stem fitter's moves too (TtfStemFit.h), two pixels each way.
+/// but never less than the em square, since head's box can lie; each capped. A bitmap past the output's cap at a
+/// planned size reports Unsupported; an outline past the arrays, whatever maxp said, is streamed. `emboldened`: with
+/// room for synthetic bold's growth too, twice its strength each way (a sharp corner reaches past the strength).
+/// `slanted`: with room for synthetic italic's shear too, the planned height times kSlant, across. `fitted`: with room
+/// for the stem fitter's moves too (TtfStemFit.h), two pixels each way.
 ScratchPlan planScratch(const Face& face, uint32_t maxPpem26_6, uint32_t poolBytes, bool emboldened = false,
                         bool slanted = false, bool fitted = false);
 /// The larger of each part, so one block serves every style of a family.
@@ -85,6 +96,12 @@ constexpr int32_t kSlant = 0x366A;
 ///
 /// Two steps, so a caller can learn a glyph's size before choosing where it goes: load() reads and scales
 /// the outline into the scratch block and reports the metrics; rasterize() draws it anywhere.
+///
+/// An outline of any size: one the scratch arrays cannot hold is not held at all. load(), each step after it and each
+/// band of rasterize() then run the font's data through once more, a point at a time, and apply the steps taken so far
+/// on the way (TtfOutlineStream.h). The pixels are the same; each pass takes about as long as a load. Two things
+/// follow: `bytes` and `face` must stay as they are until the glyph is rasterized (load() keeps pointers to them), and
+/// the steps come in the engine's order, embolden(), fit(), slant(), each once at most, or report Unsupported.
 ///
 /// Not reentrant across instances: ftgrays' standalone raster object is a static, so renders must not overlap.
 /// The engine renders only under RenderLock.
@@ -138,8 +155,8 @@ class Rasterizer {
   Status fit(const StemFitReferences& references, bool fitX, EpdGlyph* metrics);
   /// The stem fitter's standard widths, and the x-height row from the top of 'o' (design 2.12), from the outline of
   /// the last load() (and embolden()), which is 'o': into `references`, which stemFitLines() made. After a failed
-  /// load() it changes nothing.
-  void measureStemFit(StemFitReferences* references);
+  /// load() it changes nothing. Transient when an SD read of a streamed 'o' failed: `references` are not to be kept.
+  Status measureStemFit(StemFitReferences* references);
   /// A shaped script's references (design 2.13), measured on its own characters as `bold` draws them: its standard
   /// widths and its top line. Shaped: the face's script (shapedScriptOf()) first. Loads each character, so the glyph
   /// to draw is loaded after it. A face with no rules for it gets references whose `fits` is false. Transient on an
@@ -147,8 +164,11 @@ class Rasterizer {
   Status measureScript(FontBytes& bytes, const Face& face, uint32_t ppem26_6, bool bold, FitScript script,
                        StemFitReferences* references);
   /// Point `i` of the outline of the last load() (and what followed it) at the glyph's origin, 26.6. False past the
-  /// last point or after a failed load(). The host tests compare fitted points with the reference through it.
+  /// last point, after a failed load() or for a streamed outline. The host tests compare fitted points with the
+  /// reference through it.
   bool outlinePoint(uint16_t i, int32_t* x, int32_t* y) const;
+  /// Whether the outline of the last load() is streamed: larger than the scratch arrays.
+  bool streamed() const { return loaded_ == Status::Ok && streamed_; }
   /// Draws the glyph of the last load() into `dst`, writing all of its dataLength bytes (MSB-first, rows
   /// continuous, as .cpfont bitmaps). After a failed load() it writes nothing and returns that status.
   Status rasterize(uint8_t* dst);
@@ -161,8 +181,28 @@ class Rasterizer {
   /// load()'s CFF outlines, into the scratch arrays at `scale` (26.6 per font unit), setting the outline's size. In
   /// TtfCffLoad.cpp: in a unit of its own, the CFF loader's locals and inlining choices stay out of load()'s frame and
   /// the TrueType loader's, which recurses through compound glyphs on the render task's stack.
+  /// `full`: Unsupported because the arrays are too small.
   Status loadCff(FontBytes& bytes, const Face& face, uint16_t glyph, int32_t scale, uint16_t* numPoints,
-                 uint16_t* numContours);
+                 uint16_t* numContours, bool* full);
+
+  // --- A streamed outline (TtfOutlineStream.cpp) ---
+
+  StreamState& stream() const;
+  /// load()'s, once the arrays proved too small: the outline's box and orientation from a first pass.
+  Status beginStream(FontBytes& bytes, const Face& face, uint16_t glyph, int32_t scale);
+  Status emboldenStream(const Strength& strength);
+  Status slantStream();
+  Status rasterizeStream(uint8_t* dst) const;
+  Status measureStream(uint32_t* points, int32_t* pp1x);
+  /// One pass: the outline into `sink` as its steps leave it, at the glyph's origin or from its bitmap box's corner
+  /// (`boxed`).
+  Status replay(PointSink& sink, bool boxed) const;
+  /// One pass over the source, unstepped. `pp1x`: where the first pass leaves the phantom point of load()'s shift.
+  Status walkSource(PointSink& sink, int32_t* pp1x) const;
+  Status walkTrueType(PointSink& sink, int32_t* pp1x) const;  // TtfRasterizer.cpp, load()'s loader
+  Status walkCff(PointSink& sink) const;                      // TtfCffLoad.cpp, as loadCff()
+  /// ftgrays over `outline`, or over what `walk` hands it, in the first `poolBytes` of the block.
+  Status runGrays(uint8_t* dst, const FT_Outline_& outline, uint32_t poolBytes, TTF_Grays_Walk_* walk) const;
 
   /// load()'s bitmap box from the outline as it now is: moves the points so the box starts at (0, 0), records the
   /// corner it moved them from, and fills the box part of `metrics`. Leaves loaded_ alone.
@@ -176,6 +216,10 @@ class Rasterizer {
   /// The outline's orientation as it now is (FT_Outline_Get_Orientation): +1 TrueType's, -1 PostScript's, 0 none.
   /// For fit() and measureStemFit(), which live in TtfStemFit.cpp.
   int8_t orientationNow() const;
+  /// The segments on `axis` of the outline as it now is, into the fitter's table in the cell pool (design 2.3). False
+  /// when there are more than it holds, or a pass over a streamed outline failed: loaded_ is that failure then.
+  bool findSegmentsOf(int axis, bool trueType, uint8_t* count);
+  int32_t highestPoint() const;
   /// The width of the strongest stem on `axis` of the outline of the last load(), 0 when it has none (design 2.12).
   int16_t measuredWidth(int axis);
   /// The top of that outline from the baseline: its highest flat top edge (`flat`) or its highest point (2.13). False
@@ -191,9 +235,11 @@ class Rasterizer {
   uint32_t contoursOffset_ = 0;
   uint32_t tagsOffset_ = 0;
   uint32_t decoderOffset_ = 0;
+  uint32_t streamOffset_ = 0;
   uint32_t outputOffset_ = 0;
   // The last load(): its status, outline size and bitmap box.
   Status loaded_ = Status::Malformed;
+  bool streamed_ = false;  // not in the arrays: numPoints_ then says only whether it has an outline
   uint16_t numPoints_ = 0;
   uint16_t numContours_ = 0;
   uint16_t width_ = 0;

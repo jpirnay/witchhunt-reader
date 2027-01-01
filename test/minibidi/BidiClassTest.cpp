@@ -72,6 +72,14 @@ TEST(BidiClassTest, HebrewPointsUpstreamLacks) {
   EXPECT_TRUE(BidiUtils::isTransparentMark(0x05C7));
 }
 
+TEST(BidiClassTest, ThePrivateKurdishFormsAreArabicLetters) {
+  EXPECT_EQ(bidi_class(0xFDD0), AL);  // BN in the UCD, as the noncharacters after them still are
+  EXPECT_EQ(bidi_class(0xFDDB), AL);
+  EXPECT_EQ(bidi_class(0xFDDC), BN);
+  EXPECT_EQ(bidi_class(0xFDEF), BN);
+  EXPECT_TRUE(BidiUtils::hasRtlClass("\xEF\xB7\x90", 3));  // U+FDD0: in the byte scan's range
+}
+
 TEST(BidiClassTest, LigaturesScriptsAndLetterlikeSymbols) {
   EXPECT_EQ(bidi_class(0xFB01), L);
   EXPECT_EQ(bidi_class(0x2074), EN);
