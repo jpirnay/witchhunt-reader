@@ -13,7 +13,6 @@
 #include <MyanmarScript.h>
 #include <OtFace.h>
 #include <ShapingFace.h>
-#include <SmallCaps.h>
 #include <TextShaping.h>
 #include <TextTruncation.h>
 #include <Utf8.h>
@@ -24,6 +23,8 @@
 #include <cstring>
 #include <new>
 #include <optional>
+
+#include "PlainPen.h"
 
 namespace ui_shaping {
 
@@ -454,44 +455,7 @@ const Shaped* shape(const EpdFontFamily& family, const EpdFontFamily::Style styl
 }
 
 int codepointAdvance(const EpdFontFamily& family, const char* text, const EpdFontFamily::Style style) {
-  uint32_t cp;
-  uint32_t prevCp = 0;
-  int widthPx = 0;
-  int32_t prevAdvanceFP = 0;  // 12.4 fixed-point: prev glyph's advance + next kern for snap
-  while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text)))) {
-    if (overlaysItsBase(cp)) {
-      continue;
-    }
-    cp = family.applyLigatures(cp, text, style);
-
-    // Small-caps fold — mirror drawText so measurement and rendering agree exactly.
-    const bool folded = (style & EpdFontFamily::SMALL_CAPS) != 0 && smallCaps::fold(cp);
-
-    // Differential rounding: snap (previous advance + current kern) together,
-    // matching drawText so measurement and rendering agree exactly.
-    if (prevCp != 0) {
-      auto kernFP = static_cast<int32_t>(family.getKerning(prevCp, cp, style));  // 4.4 fixed-point kern
-      if (folded) kernFP = smallCaps::SCALE.apply(kernFP);
-      widthPx += fp4::toPixel(prevAdvanceFP + kernFP);  // snap 12.4 fixed-point to nearest pixel
-    }
-
-    const EpdGlyphRef glyph = family.getGlyph(cp, style);
-    if (!glyph) {
-      widthPx += fp4::toPixel(prevAdvanceFP);
-      prevCp = 0;
-      prevAdvanceFP = 0;
-      continue;
-    }
-    prevAdvanceFP = glyph.advanceX;
-    // SUP/SUB no longer halve here — superscript/subscript words are measured at their
-    // explicit per-word scale by the layout code, matching drawTextScaled exactly.
-    if (folded) {
-      prevAdvanceFP = smallCaps::SCALE.apply(prevAdvanceFP);
-    }
-    prevCp = cp;
-  }
-  widthPx += fp4::toPixel(prevAdvanceFP);  // final glyph's advance
-  return widthPx;
+  return plain_pen::advance(family, text, style);
 }
 
 int width(const EpdFontFamily& family, const EpdFontFamily::Style style, const char* text, const bool mayShape) {

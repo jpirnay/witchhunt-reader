@@ -31,6 +31,7 @@
 #include "ImagePolarity.h"
 #include "ImageScale.h"
 #include "PackedPlaneTiles.h"
+#include "PlainPen.h"
 #include "ScaledGlyphResample.h"
 #include "ScaledPen.h"
 #include "UiShapedText.h"
@@ -1025,88 +1026,52 @@ void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const i
                                  const bool black, const EpdFontFamily::Style style) const {
   const int screenWidth = getScreenWidth();
   const int screenHeight = getScreenHeight();
+  const auto renderModeSnapshot = getRenderMode();
   int lastBaseX = x;
   MarkPlacement marks;
-  int lastBaseAdvanceFP = 0;  // 12.4 fixed-point
-  int32_t prevAdvanceFP = 0;  // 12.4 fixed-point: prev glyph's advance + next kern for snap
-  const auto renderModeSnapshot = getRenderMode();
+  plain_pen::walk(
+      font, text, style, x,
+      [&](const plain_pen::Letter& letter) {
+        lastBaseX = letter.x;
+        const EpdGlyphRef& glyph = letter.glyph;
+        if (!glyph) {
+          marks.onLetter(0, 0, 0);
+          return;
+        }
+        // A folded letter is drawn at smallCaps::SCALE, and its metrics with it.
+        const bool folded = letter.folded;
+        const int effLeft = folded ? smallCaps::SCALE.applyTruncated(glyph.left) : glyph.left;
+        const int effWidth = folded ? smallCaps::SCALE.apply(glyph.width) : glyph.width;
+        const int effHeight = folded ? smallCaps::SCALE.apply(glyph.height) : glyph.height;
+        const int effTop = folded ? smallCaps::SCALE.applyTruncated(glyph.top) : glyph.top;
+        marks.onLetter(effLeft, effWidth, effTop);
+        // SUP/SUB glyph scaling is not applied here: superscript/subscript words carry an explicit per-word size
+        // percentage (ChapterHtmlSlimParser), so they arrive via drawTextScaled. The SUP/SUB style bits only shift the
+        // baseline in TextBlock::render.
 
-  uint32_t cp;
-  uint32_t prevCp = 0;
-  while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text)))) {
-    if (overlaysItsBase(cp)) {
-      const EpdGlyphRef combiningGlyph = font.getGlyph(cp, style);
-      if (!combiningGlyph) continue;
-      const MarkPlacement::Offset at =
-          marks.place(cp, combiningGlyph.left, combiningGlyph.top, combiningGlyph.width, combiningGlyph.height);
-      renderCharImpl<TextRotation::None>(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise,
-                                         black, style);
-      continue;
-    }
-
-    cp = font.applyLigatures(cp, text, style);
-
-    // Small-caps: fold lowercase to its uppercase glyph and draw it scaled.  Decided
-    // per glyph so already-uppercase letters, digits and punctuation stay full-size.
-    const bool smallCapsStyle = (style & EpdFontFamily::SMALL_CAPS) != 0;
-    const bool folded = smallCapsStyle && smallCaps::fold(cp);
-
-    // Differential rounding: snap (previous advance + current kern) as one unit so
-    // identical character pairs always produce the same pixel step regardless of
-    // where they fall on the line.
-    if (prevCp != 0) {
-      auto kernFP = static_cast<int32_t>(font.getKerning(prevCp, cp, style));  // 4.4 fixed-point kern
-      if (folded) kernFP = smallCaps::SCALE.apply(kernFP);
-      lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP);  // snap 12.4 fixed-point to nearest pixel
-    }
-
-    const EpdGlyphRef glyph = font.getGlyph(cp, style);
-    if (!glyph) {
-      lastBaseX += fp4::toPixel(prevAdvanceFP);
-      prevCp = 0;
-      prevAdvanceFP = 0;
-      marks.onLetter(0, 0, 0);
-      lastBaseAdvanceFP = 0;
-      continue;
-    }
-
-    // Folded glyphs render at smallCaps::SCALE, so layout metrics scale to match.
-    const int effLeft = folded ? smallCaps::SCALE.applyTruncated(glyph.left) : glyph.left;
-    const int effWidth = folded ? smallCaps::SCALE.apply(glyph.width) : glyph.width;
-    const int effHeight = folded ? smallCaps::SCALE.apply(glyph.height) : glyph.height;
-    const int effTop = folded ? smallCaps::SCALE.applyTruncated(glyph.top) : glyph.top;
-
-    marks.onLetter(effLeft, effWidth, effTop);
-    lastBaseAdvanceFP = glyph.advanceX;
-
-    // SUP/SUB glyph scaling is no longer applied here: superscript/subscript words carry
-    // an explicit per-word size percentage (ChapterHtmlSlimParser), so they arrive via
-    // drawTextScaled. The SUP/SUB style bits only shift the baseline in TextBlock::render.
-    if (folded) {
-      lastBaseAdvanceFP = smallCaps::SCALE.apply(lastBaseAdvanceFP);
-    }
-    prevAdvanceFP = lastBaseAdvanceFP;
-
-    // Skip rasterization for glyphs fully outside the logical viewport.
-    // This avoids expensive per-pixel bounds checks and noisy OOB logs when
-    // long lines overflow past the right edge.
-    const int glyphX = lastBaseX + effLeft;
-    const int glyphY = yPos - effTop;
-    const bool glyphOffscreen = (effWidth <= 0 || effHeight <= 0 || glyphX >= screenWidth || glyphY >= screenHeight ||
-                                 glyphX + effWidth <= 0 || glyphY + effHeight <= 0);
-    if (glyphOffscreen) {
-      prevCp = cp;
-      continue;
-    }
-
-    if (folded) {
-      renderCharAtScale(*this, renderModeSnapshot, font, cp, lastBaseX, yPos, black, style, smallCaps::SCALE,
-                        /*minRaw2Bit=*/2);
-    } else {
-      renderCharImpl<TextRotation::None>(*this, renderModeSnapshot, font, cp, lastBaseX, yPos, black, style);
-    }
-    prevCp = cp;
-  }
+        // Skip rasterization for glyphs fully outside the logical viewport.
+        // This avoids expensive per-pixel bounds checks and noisy OOB logs when
+        // long lines overflow past the right edge.
+        const int glyphX = lastBaseX + effLeft;
+        const int glyphY = yPos - effTop;
+        if (effWidth <= 0 || effHeight <= 0 || glyphX >= screenWidth || glyphY >= screenHeight ||
+            glyphX + effWidth <= 0 || glyphY + effHeight <= 0) {
+          return;
+        }
+        if (folded) {
+          renderCharAtScale(*this, renderModeSnapshot, font, letter.cp, lastBaseX, yPos, black, style, smallCaps::SCALE,
+                            /*minRaw2Bit=*/2);
+        } else {
+          renderCharImpl<TextRotation::None>(*this, renderModeSnapshot, font, letter.cp, lastBaseX, yPos, black, style);
+        }
+      },
+      [&](const uint32_t cp) {
+        const EpdGlyphRef mark = font.getGlyph(cp, style);
+        if (!mark) return;
+        const MarkPlacement::Offset at = marks.place(cp, mark.left, mark.top, mark.width, mark.height);
+        renderCharImpl<TextRotation::None>(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise,
+                                           black, style);
+      });
 }
 
 void GfxRenderer::drawShapedUiText(const int fontId, const EpdFontFamily& font, const int x, const int y,
