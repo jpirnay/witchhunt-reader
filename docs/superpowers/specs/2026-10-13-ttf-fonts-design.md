@@ -844,18 +844,20 @@ others read from the card. Built on Stage B phase 3 (PR #503, 11.1.3). Previews 
   mode is CJK in practice), else 100 B. An older store reads as not installed.
   Until 2027-01 the SD-mode blocks mapped together, at open, and all of them counted: a Chinese family of four full
   styles (32 pages of tables, discussion #1317) did not fit the C3's about 30 free pages, and two of its styles left a
-  6-page log. Measured on an X3 with a trial build that mapped each style's own pages (30 pages free, 14 pt, a font of
-  8 pages of tables a style; chapter builds in ms):
+  6-page log. Measured on an X3 (14 pt, a font of 8 pages of tables a style; chapter builds in ms; "together" on a
+  trial build with 30 mapping pages free, "one at a time" on the final code with 29):
 
   | | together, store empty | one at a time, empty | together, filled | one at a time, filled |
   |---|---|---|---|---|
-  | Regular and bold, a normal chapter | 5586 | 5628 (91 remaps) | 1177 | 1159 |
-  | Regular and bold, a change of style at every phrase | 9468, 9476 | 9775, 9758 (532 remaps) | 5087, 5626 | 2042, 2043 |
-  | Four styles, a normal chapter | does not fit | 5486 (147 remaps) | | 1172 |
-  | Four styles, a change at every phrase | does not fit | 9443 (645 remaps) | | 2043 |
+  | Regular and bold, a normal chapter | 5586 | 5678 | 1177 | 1155 |
+  | Regular and bold, a change of style at every phrase | 9468, 9476 | 9822 | 5087, 5626 | 2036 |
+  | Four styles, a normal chapter | does not fit | 5579 | | 1159 |
+  | Four styles, a change at every phrase | does not fit | 9569 | | 2038 |
 
-  A remap alone takes about 80 us, of 3 pages as of 8. The log grew from 6 pages to 14 (two styles; 11 with four): the
-  6 pages were too few for the second chapter, whose builds dropped 4,414 glyphs to make room.
+  A remap alone takes about 80 us, of 3 pages as of 8; the trial build counted 91 to 645 of them in a row of the table.
+  The log grew from 6 pages to 13 (two styles; 11 with four): the 6 pages were too few for the second chapter, whose
+  builds dropped 4,414 glyphs to make room. A German chapter with its hyphenation trie (4 pages) mapped beside a family
+  of one large and one small style built without a mapping refused.
 - **Every block maps as many pages as the largest takes,** from its own first page on, or from as far before it as the
   end of the style blocks asks for; a style that lies in the window mapped now is read through it. ESP-IDF maps into
   the first run of free pages long enough, so a small block's own pages would leave a gap too short for a larger one
