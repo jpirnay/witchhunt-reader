@@ -1933,10 +1933,18 @@ class ChapterHtmlSlimParser final : public Print {
   // before sizing, and the block it becomes is turned (drawn upright in the reader's frame).
   void turnIfVertical(ImageDimensions& dims) const;
   void turnIfVertical(ImageBlock* image) const;
+  // Why a page ends where it does.
+  enum class PageEnd : uint8_t {
+    Full,           // what comes next does not fit, or is kept with lines that do not
+    BooksBreak,     // the book starts a page here (emitPageAtBreak)
+    ChapterEnd,     // nothing comes next
+    PictureGoesOn,  // a picture taller than the page is cut here and goes on
+    PreviewEnd,     // a preview's page ends where the chapter's own does (previewEndsBefore)
+  };
   // Emit currentPage to the consumer while keeping paragraphLutPerPage and completedPageCount
   // in lockstep. Every page break MUST go through this helper; open-coded completePageFn
   // calls risk desynchronising paragraphLutPerPage and failing the size check in Section.cpp.
-  void emitPage();
+  void emitPage(PageEnd end);
   // Whether `height` more belongs on the next page, this one ending at `bottom`. Where nothing but space is on the page
   // yet (a margin, blank lines, the tops of boxes) it does not: the space gives way, as at every page break, and the
   // page is used from its top. Ended there it was an empty page; what was placed all the same lay past the edge, never
@@ -2266,6 +2274,8 @@ class ChapterHtmlSlimParser final : public Print {
   // Widow and orphan control (keepTogetherBreak), on by default. Off, a page fills before a paragraph's lines go
   // over; a heading still keeps with its text. A vertical section ignores it and always fills.
   void setWidowOrphanControl(const bool on) { widowOrphanControl_ = on; }
+  // Page Fill (fillPage), off by default. A vertical section ignores it.
+  void setPageFill(const bool on) { pageFill_ = on; }
   // Sets code apart, by tag and whether or not the book's style is on: a bar beside a <pre>, in text that keeps its
   // spaces the rows of a wrapped line hung in (ParsedText::setCodeHang), and a frame around the words of a <code>
   // outside a <pre> (TextBlock::AnnotationKind::Frame; not down a column). Off by default.
@@ -2319,6 +2329,20 @@ class ChapterHtmlSlimParser final : public Print {
   // The reader's "Avoid Widows & Orphans" (setWidowOrphanControl). Off, only headings end a page early. A vertical
   // section ignores it.
   bool widowOrphanControl_ = true;
+  // Page Fill (setPageFill). Where a full page's lines end above the text area's foot, the space left goes between
+  // them, so that pages end at the same height. No line changes its page or its place along the line.
+  //
+  // Space goes only above a line of the page's text that follows another one with nothing between (TextBlock::
+  // setStretchAbove, set as the line is placed): a picture, a rule, a table, a frame, and a float or drop cap with the
+  // lines beside it, each move as one piece with the line above. All such gaps grow alike, by at most an eighth of a
+  // body line each; a page that would need more is left as it is, as are those that end for another reason (PageEnd).
+  // The idea is CrossInk's "Auto-fit Line Spacing" (Julia Nguyen, @uxjulia, c1e08114).
+  void fillPage();
+  bool pageFill_ = false;
+  bool lineIsLast_ = false;  // what was placed last on the page is a line of its text
+  int16_t linesEnd_ = 0;     // where the lowest of them ends, by its advance, or a drop cap beside them
+  // The foot of the page's content: of `linesEnd`, its lines', and of everything else on it.
+  int contentEnd(int linesEnd) const;
   bool codeStyle_ = false;  // see setCodeStyle
   // See setParagraphIndent.
   uint8_t paragraphIndent_ = static_cast<uint8_t>(ParagraphIndent::FromBook);

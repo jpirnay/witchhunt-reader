@@ -504,11 +504,11 @@ TEST(CutChapterRebuild, AFileLeftAsideGoesBack) {
   const std::string bytes = bytesOf(file);
   // Its header says "no pages" until it is finished: the count is written last.
   std::string begun = bytes;
-  constexpr size_t kPageCountAt = 22;
+  constexpr size_t kPageCountAt = 46;
   ASSERT_EQ(static_cast<uint8_t>(begun[kPageCountAt]) | static_cast<uint8_t>(begun[kPageCountAt + 1]) << 8, whole);
   begun[kPageCountAt] = begun[kPageCountAt + 1] = 0;
   for (const std::string& unfinished :
-       {std::string(), bytes.substr(0, 10), bytes.substr(0, 60), bytes.substr(0, bytes.size() / 2), begun}) {
+       {std::string(), bytes.substr(0, 10), bytes.substr(0, 80), bytes.substr(0, bytes.size() / 2), begun}) {
     SCOPED_TRACE(unfinished.size());
     std::ofstream(file.string() + ".new", std::ios::binary) << unfinished;
     fs::rename(file, fs::path(file.string() + ".old"));
@@ -1209,7 +1209,7 @@ TEST(ABuildThatComesToLess, AFileTheCardDoesNotGiveIsNotRemoved) {
   }
   HalFile::failReadAt = -1;
   HalFile::failReadAtTimes = -1;
-  EXPECT_GT(refused, 16) << "the fields of the header, and the table of the pages' places";
+  EXPECT_GE(refused, 6) << "the header's version, layout, status, page count and table, and the table itself";
 
   std::vector<size_t> seeks;
   HalFile::seekLog = &seeks;

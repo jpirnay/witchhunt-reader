@@ -74,6 +74,7 @@ const SETTINGS_HELP = {
     "embeddedStyle": "Follows the book's own formatting and styles; turn off to ignore them.",
     "hyphenationEnabled": "Splits long words at line ends with a hyphen, for more even spacing.",
     "widowOrphanControl": "Avoids leaving a single line of a paragraph alone at the top or bottom of a page.",
+    "pageFill": "Spreads the space left at the foot of a full page between its lines, so that pages end at the same height.",
     "fontSizeNormalization": "Shows text the book sets only slightly larger or smaller (within 10%) at your normal font size.",
     "imageRendering": "Show pictures in books, show them in black and white with no grey step (Black & White), draw a box in their place (Placeholder), or leave them out (Suppress).",
     "largeImagePlaceholder": "Shows a placeholder in place of images too large to show in the page.",

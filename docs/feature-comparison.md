@@ -12,8 +12,8 @@ sees and does on the device.
 > trying text settings was added on 2026-12-16, against CrossPoint develop `608608f31`, and the one on the chip sleeping
 > between page turns the same day, against `57c17e41b`. The row on characters the reading font lacks was added on
 > 2026-12-25, against `bc9d22c67`. For Witch Reader 2.60 the rows that either project has changed since were checked
-> again the same day, against the same commit. The row on options for a book from Home was added on 2027-01-01, against
-> `c6539a7ca`. The boards row, the speed on the X3 and the pictures of
+> again the same day, against the same commit. The rows on options for a book from Home and on filling pages were added on
+> 2027-01-01, against `c6539a7ca`. The boards row, the speed on the X3 and the pictures of
 > both under [Rendering comparisons](#rendering-comparisons) are from 2026-12-28, against `82bb8a3cb`; seven pictures of
 > Witch Reader were taken anew on 2026-12-29. The bidi and shaping figures and the speed on the other boards were not
 > measured again: they are from November 2026.
@@ -69,6 +69,7 @@ Each section ends with a "Both have" line for features the two firmwares share.
 | CSS `white-space` | ✅ all six values: kept spaces, tabs and line breaks, `nowrap`, `pre-line` | ⚠️ `pre`, `pre-wrap` and `break-spaces` keep spaces; `nowrap` and `pre-line` ignored |
 | CSS `initial-letter` | ✅ 2 to 6 lines, raised or sunk | ⚠️ 2 to 6 lines, no raise or sink |
 | Line spacing | ✅ 80–175 % in 11 steps, or the book's `line-height` | ✅ 100–175 % in 7 steps |
+| Pages that end at the same height | ✅ Page Fill, off by default: the space left at a full page's foot goes between its lines | ❌ |
 | Word spacing | ❌ | ✅ 50–200 % of a space |
 | Character spacing | ❌ | ✅ −2 to +2 px |
 | Paragraph indent | ✅ None, 0.5 to 2 em, or the book's own | ✅ 0 to 5 spaces, or the book's own |
