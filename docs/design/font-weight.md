@@ -34,8 +34,9 @@ At +1½ about a quarter of the enclosed gaps in dense Chinese characters fill at
 
 ## What keeps the weights apart
 
-- **The glyph store.** A face's key has the weight in bits 16-23, which were 0. What is stored stays valid, no font is
-  installed again, and each weight takes one of the store's 32 face entries for every size it is used at.
+- **The glyph store.** A face's key has the weight in bits 16-23, which were 0. The weight alone makes no
+  stored glyph invalid, and each weight takes one of the store's 32 face entries for every size it is used at. (The
+  fitter's x-height fix that shipped with it does have the stores drawn again, once: `kStemFitVersion` 3.)
 - **The laid-out chapters.** The body font's ID has the weight in it, and a section file is kept under that ID. Normal
   has the ID it always had, so no `SECTION_FILE_VERSION` went up. Going back to a weight finds its chapters again.
 - **Headings and other sizes** keep one window of IDs at every weight: they are drawn at the body's, and what is laid
