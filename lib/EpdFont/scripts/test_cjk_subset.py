@@ -103,6 +103,14 @@ class CharacterSets(unittest.TestCase):
         for name in cjk_subset.CHARSETS:
             self.assertLessEqual(marks, cjk_subset.family_set(name, self.empty), name)
 
+    def test_every_family_keeps_the_enclosed_characters(self):
+        block = set(range(0x3200, 0x3300)) - {0x321F}  # unassigned
+        self.assertLessEqual({0x3231, 0x3251, 0x32D0, 0x3260, 0x32FF}, block)  # ㈱ ㉑ ㋐ ㉠ ㋿
+        for name in cjk_subset.CHARSETS:
+            family = cjk_subset.family_set(name, self.empty)
+            self.assertLessEqual(block, family, name)
+            self.assertNotIn(0x321F, family, name)
+
     def test_an_unknown_charset_fails(self):
         with self.assertRaises(cjk_subset.BuildError):
             cjk_subset.charset("vi", self.empty)
@@ -117,7 +125,7 @@ class CharacterSets(unittest.TestCase):
     @unittest.skipUnless(PINNED_UNIHAN.exists(), "the pinned Unihan is not cached")
     def test_the_real_sets_have_their_measured_sizes(self):
         sizes = {name: len(cjk_subset.family_set(name, PINNED_UNIHAN)) for name in cjk_subset.CHARSETS}
-        self.assertEqual(sizes, {"ja": 8496, "zh-Hans": 9219, "zh-Hant": 14057, "ko": 17309})
+        self.assertEqual(sizes, {"ja": 8743, "zh-Hans": 9464, "zh-Hant": 14311, "ko": 17506})
 
 
 class Build(unittest.TestCase):

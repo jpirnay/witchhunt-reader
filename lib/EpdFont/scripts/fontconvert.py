@@ -272,10 +272,11 @@ def ink_centre(slot, level=lambda coverage: coverage):
     level(coverage). None when nothing is inked."""
     bitmap = slot.bitmap
     pitch = abs(bitmap.pitch)
+    pixels = bitmap.buffer  # once: freetype-py copies the whole bitmap at every read
     total = moment = 0
     for y in range(bitmap.rows):
         for x in range(bitmap.width):
-            weight = level(bitmap.buffer[y * pitch + x])
+            weight = level(pixels[y * pitch + x])
             total += weight
             moment += weight * (x + 0.5)
     return slot.bitmap_left + moment / total if total else None
@@ -437,9 +438,10 @@ for i_start, i_end in intervals:
             px = 0
             src_pitch = abs(bitmap.pitch)
             cutoff = int(round(threshold * 255))
+            pixels = bitmap.buffer  # once, as in ink_centre()
             for y in range(bitmap.rows):
                 for x in range(bitmap.width):
-                    bit = 1 if bitmap.buffer[y * src_pitch + x] >= cutoff else 0
+                    bit = 1 if pixels[y * src_pitch + x] >= cutoff else 0
                     px = (px << 1) | bit
 
                     if (y * bitmap.width + x) % 8 == 7:
