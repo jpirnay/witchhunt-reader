@@ -429,12 +429,30 @@ class Sim {
         lsb[i] = uint8_t(edge & ((y & 1) ? 0xAA : 0x55));
       }
   }
+  // A dithered picture in the middle of page p, and its gray in the planes of p's text. The B/W pass draws a book's
+  // picture from its 1-bit cache, a dither of its own, and the gray pass replays the 4-level cache over it
+  // (ReaderImageMode.h), so a gray lies on white dots of the page as well as on black ones.
+  void addPicture(Bytes& p, Bytes& lsb, Bytes& msb, unsigned seed) const {
+    std::mt19937 r(seed * 2654435761u + 29);
+    for (int y = H / 4; y < H - H / 4; ++y)
+      for (int xb = WB / 4; xb < WB - WB / 4; ++xb) {
+        const size_t i = size_t(y) * WB + xb;
+        const uint8_t gray = uint8_t(r()), dark = uint8_t(r() & gray);
+        p[i] = uint8_t(r());
+        msb[i] = gray;
+        lsb[i] = dark;
+      }
+  }
   // GfxRenderer::renderGrayscalePlanesSequential (GfxRenderer.h:1045-1082) and abandonGrayscalePass (:994-1002).
   // abortAt: 0 = runs to the end, 1 = aborted before the LSB copy, 2 = aborted before the MSB copy.
   void grayPassSequential(int abortAt) {
     if (!fb() || !shownKnown) return;
     Bytes lsb, msb;
     grayPlanes(shown, lsb, msb);
+    grayPassWith(lsb, msb, abortAt);
+  }
+  void grayPassWith(const Bytes& lsb, const Bytes& msb, int abortAt) {
+    if (!fb() || !shownKnown) return;
     clear(0x00);
     draw(lsb);
     if (abortAt == 1) return abandonGray();
