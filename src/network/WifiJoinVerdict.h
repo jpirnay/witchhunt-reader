@@ -6,7 +6,6 @@
 // host tests reach it.
 namespace wifi_join {
 
-inline constexpr int STATUS_NO_SSID_AVAIL = 1;   // WL_NO_SSID_AVAIL
 inline constexpr int STATUS_CONNECT_FAILED = 4;  // WL_CONNECT_FAILED
 
 // The network a join is for.
@@ -33,9 +32,13 @@ struct Progress {
 
 constexpr Verdict judge(const Target target, const Progress& now) {
   if (now.status == STATUS_CONNECT_FAILED) return Verdict::Failed;
-  if (now.status == STATUS_NO_SSID_AVAIL || now.missing) return Verdict::NotFound;
+  // WL_NO_SSID_AVAIL is no verdict: the core sets it after every sweep that missed the network, until its own reconnect
+  // hides it again. `missing` counts those sweeps. Only the last network is given up for them before its time: the
+  // others, except for a name typed by hand, were in the scan seconds before, so a report there is a missed sweep.
+  if (now.missing && target == Target::Last) return Verdict::NotFound;
   const unsigned long limitMs = target == Target::Fallback && !now.associated ? FALLBACK_JOIN_MS : JOIN_MS;
-  return now.elapsedMs > limitMs ? Verdict::TimedOut : Verdict::Wait;
+  if (now.elapsedMs <= limitMs) return Verdict::Wait;
+  return now.missing ? Verdict::NotFound : Verdict::TimedOut;
 }
 
 }  // namespace wifi_join

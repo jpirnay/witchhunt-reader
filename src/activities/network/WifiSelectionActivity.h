@@ -115,10 +115,8 @@ class WifiSelectionActivity final : public Activity {
   uint16_t evtIdStaStart = 0;
   uint16_t evtIdDisconnected = 0;
 
-  // The auto-connect's reports that the last network is missing (WifiJoinWatch): it gives up at the third, not
-  // at wifi_join::JOIN_MS. Only that join, and only until its first link: a network picked from the list, and
-  // the auto-cycle's candidates, were in the scan seconds before, so a report there is a missed sweep; after a link
-  // the mesh move's pinned scan (WifiApChoice) can report one with the network there.
+  // The join's reports that its network is missing: what they end is wifi_join::judge()'s to say. Only until the first
+  // link: after it the mesh move's pinned scan (WifiApChoice) can report one with the network there.
   WifiJoinWatch joinWatch;
 
   // `headerSubtitle` is the network count render() gives the header: the list and the legend stay

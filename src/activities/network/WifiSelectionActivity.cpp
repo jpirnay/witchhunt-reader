@@ -68,7 +68,6 @@ void countDisconnectReason(const uint8_t reason) {
   }
 }
 
-static_assert(wifi_join::STATUS_NO_SSID_AVAIL == WL_NO_SSID_AVAIL);
 static_assert(wifi_join::STATUS_CONNECT_FAILED == WL_CONNECT_FAILED);
 
 // What a join that ended without a link tells the reader.
@@ -750,11 +749,7 @@ void WifiSelectionActivity::issueWifiBegin() {
   const unsigned long preBeginMs = millis() - connectionStartTime;
   LOG_DBG("WIFI", "WiFi.begin -> %s (scan=all-channel sorted-by-signal, pre-begin %lu ms)", selectedSSID.c_str(),
           preBeginMs);
-  if (state == WifiSelectionState::AUTO_CONNECTING) {
-    joinWatch.start();
-  } else {
-    joinWatch.stop();
-  }
+  joinWatch.start();
   if (pwd) {
     WiFi.begin(selectedSSID.c_str(), pwd);
   } else {

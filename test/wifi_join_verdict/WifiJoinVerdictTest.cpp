@@ -64,3 +64,22 @@ TEST(WifiJoinVerdict, AFallbackNetworkThatLetTheReaderInGetsTimeForTheAddress) {
   now.elapsedMs = 15001;
   EXPECT_EQ(judge(Target::Fallback, now), Verdict::TimedOut);
 }
+
+// WL_NO_SSID_AVAIL, which the loop can read on a board with two cores before the core's reconnect hides it.
+TEST(WifiJoinVerdict, OneMissedSweepEndsNoJoin) {
+  for (const Target target : kTargets) {
+    Progress now = joining(1950);
+    now.status = 1;
+    EXPECT_EQ(judge(target, now), Verdict::Wait);
+  }
+}
+
+TEST(WifiJoinVerdict, ANetworkFromTheScanKeepsItsTimeThoughItIsMissing) {
+  for (const Target target : {Target::Fallback, Target::Picked}) {
+    Progress now = joining(5800);
+    now.missing = true;
+    EXPECT_EQ(judge(target, now), Verdict::Wait);
+    now.elapsedMs = 15001;
+    EXPECT_EQ(judge(target, now), Verdict::NotFound);
+  }
+}
