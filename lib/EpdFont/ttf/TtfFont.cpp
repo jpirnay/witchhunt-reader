@@ -1364,7 +1364,7 @@ ttf::Status TtfFontSet::fitReferences(FontBytes& bytes, const ttf::Face& face, c
       ttf::Status loaded = rasterizer_.load(bytes, face, o, ppem26_6, &metrics);
       if (loaded == ttf::Status::Ok && bold) loaded = rasterizer_.embolden(ttf::emboldenStrength(ppem26_6), &metrics);
       if (loaded == ttf::Status::Transient) return loaded;
-      rasterizer_.measureStemFit(&measured);
+      if (rasterizer_.measureStemFit(&measured) != ttf::Status::Ok) return ttf::Status::Transient;
     }
   } else {
     const ttf::Status loaded = rasterizer_.measureScript(bytes, face, ppem26_6, bold, script, &measured);

@@ -7,8 +7,10 @@
 #include <cstring>
 
 #include "TtfCffCharString.h"  // kCffDecoderBytes
+#include "TtfEmbolden.h"
 #include "TtfFixed.h"
 #include "TtfGrays.h"
+#include "TtfOutlineStream.h"
 
 namespace ttf {
 
@@ -35,39 +37,104 @@ constexpr uint16_t kScaledOffset = 0x0800;
 constexpr int kMaxDepth = 8;                  // nesting below the top glyph; fonts use 1 to 3
 constexpr uint16_t kMaxComponentLoads = 256;  // per glyph: a compound of compounds cannot run away
 
+// Where a component's points go (spec 5.6), innermost first: the 2.14 transform as FreeType holds it, in 16.16
+// (x' = x*xx + y*xy, y' = x*yx + y*yy), then the offset, in 26.6.
+struct Placement {
+  int32_t xx = 0x10000;
+  int32_t xy = 0;
+  int32_t yx = 0;
+  int32_t yy = 0x10000;
+  int32_t dx = 0;
+  int32_t dy = 0;
+  bool transformed = false;
+  const Placement* outer = nullptr;  // the placement of the compound it is part of
+};
+
 uint32_t alignUp(const uint32_t value, const uint32_t alignment) {
   return (value + alignment - 1) / alignment * alignment;
 }
 
-// A glyph record: every read stays inside it, and the first that would not marks it overrun.
-struct Cursor {
-  FontBytes& bytes;
-  uint32_t pos;
-  uint32_t end;
-  bool overrun = false;
+// A glyph record, read in order through a window on it (FontBytes::window()), since every byte of every outline comes
+// this way: every read stays inside it, and the first that would not marks it overrun. Several may read one record side
+// by side.
+class Cursor {
+ public:
+  Cursor(FontBytes& bytes, const uint32_t pos, const uint32_t end) : bytes_(bytes), end_(end), after_(pos) {}
 
   bool take(const uint32_t n) {
-    if (n > end - pos) {
-      overrun = true;
-      pos = end;
-      return false;
+    if (n <= static_cast<uint32_t>(stop_ - at_)) {
+      at_ += n;
+      return true;
     }
-    pos += n;
-    return true;
+    const uint32_t from = pos();
+    const bool fits = n <= end_ - from;
+    if (!fits) overrun = true;
+    at_ = stop_ = nullptr;
+    after_ = fits ? from + n : end_;
+    return fits;
   }
-  uint8_t u8() { return take(1) ? bytes.u8(pos - 1) : 0; }
-  uint16_t u16() { return take(2) ? bytes.u16(pos - 2) : 0; }
+  uint8_t u8() {
+    if (at_ != stop_ && epoch_ == bytes_.windowEpoch()) return *at_++;
+    return refill();
+  }
+  uint16_t u16() {
+    if (stop_ - at_ >= 2 && epoch_ == bytes_.windowEpoch()) {
+      at_ += 2;
+      return static_cast<uint16_t>(at_[-2] << 8 | at_[-1]);
+    }
+    if (end_ - pos() < 2) {
+      take(2);
+      return 0;
+    }
+    const uint8_t high = u8();
+    return static_cast<uint16_t>(high << 8 | u8());
+  }
   int16_t i16() { return static_cast<int16_t>(u16()); }
+
+  bool overrun = false;
+
+ private:
+  uint32_t pos() const { return after_ - static_cast<uint32_t>(stop_ - at_); }
+  // The next byte by a new window; 0 past the end, and where FontBytes::u8() would fail, its flag set.
+  [[gnu::noinline]] uint8_t refill() {
+    const uint32_t from = pos();
+    at_ = stop_ = nullptr;
+    after_ = from;
+    if (from == end_) {
+      overrun = true;
+      return 0;
+    }
+    uint32_t got = 0;
+    const uint8_t* const window = bytes_.window(from, end_ - from, &got);
+    epoch_ = bytes_.windowEpoch();
+    if (!window) {
+      after_ = from + 1;
+      return 0;
+    }
+    at_ = window + 1;
+    stop_ = window + got;
+    after_ = from + got;
+    return window[0];
+  }
+
+  FontBytes& bytes_;
+  uint32_t end_;
+  uint32_t after_;  // the offset behind the window
+  const uint8_t* at_ = nullptr;
+  const uint8_t* stop_ = nullptr;
+  uint32_t epoch_ = 0;
 };
 
 bool inRange(const int64_t value) { return value >= -kMaxCoord && value <= kMaxCoord; }
 
 // --- Synthetic bold: FreeType 2.13.3's outline emboldening (ftoutln.c, ftcalc.c), bit for bit ---
 
-// FT_Vector_NormLen: `v` scaled to unit length (16.16), and its length returned. FreeType's own integer Newton
-// iteration, in its own 32-bit types: the wrap-arounds it relies on are the same on every target.
 int msb(const uint32_t v) { return 31 - __builtin_clz(v); }  // FT_MSB; v is never 0
 
+}  // namespace
+
+// FT_Vector_NormLen: `v` scaled to unit length (16.16), and its length returned. FreeType's own integer Newton
+// iteration, in its own 32-bit types: the wrap-arounds it relies on are the same on every target.
 uint32_t normLen(FT_Vector* v) {
   int32_t x_ = static_cast<int32_t>(v->x);
   int32_t y_ = static_cast<int32_t>(v->y);
@@ -122,7 +189,7 @@ uint32_t normLen(FT_Vector* v) {
   return l;
 }
 
-enum class Orientation : uint8_t { TrueType, PostScript, None };
+namespace {
 
 // FT_Outline_Get_Orientation: the sign of the control polygon's area, by the nonzero winding rule.
 Orientation orientation(const FT_Vector* points, const unsigned short* contours, const uint16_t numContours,
@@ -203,30 +270,7 @@ bool emboldenXY(FT_Vector* points, const unsigned short* contours, const uint16_
           anchor = in;
           lAnchor = lIn;
         }
-        const auto ix = static_cast<int32_t>(in.x);
-        const auto iy = static_cast<int32_t>(in.y);
-        const auto ox = static_cast<int32_t>(out.x);
-        const auto oy = static_cast<int32_t>(out.y);
-        int32_t d = mulFix(ix, ox) + mulFix(iy, oy);
-        if (d > -0xF000) {  // a turn of less than about 160 degrees
-          d += 0x10000;
-          // Along the lateral bisector, in the outline's orientation.
-          int32_t sx = iy + oy;
-          int32_t sy = ix + ox;
-          if (orient == Orientation::TrueType) {
-            sx = -sx;
-          } else {
-            sy = -sy;
-          }
-          // Limited, so collapsing segments are handled.
-          int32_t q = mulFix(ox, iy) - mulFix(oy, ix);
-          if (orient == Orientation::TrueType) q = -q;
-          const int32_t l = lIn < lOut ? lIn : lOut;
-          shift.x = mulFix(xstrength, q) <= mulFix(l, d) ? mulDiv(sx, xstrength, d) : mulDiv(sx, l, q);
-          shift.y = mulFix(ystrength, q) <= mulFix(l, d) ? mulDiv(sy, ystrength, d) : mulDiv(sy, l, q);
-        } else {
-          shift.x = shift.y = 0;
-        }
+        shift = emboldenShift(in, lIn, out, lOut, orient, xstrength, ystrength);
         for (; i != j; i = i < last ? i + 1 : first) {
           points[i].x += xstrength + shift.x;
           points[i].y += ystrength + shift.y;
@@ -271,6 +315,8 @@ void packSpans(const int y, const int count, const FT_Span* spans, void* user) {
 // Reads a glyph into the scratch arrays the way FreeType's TrueType loader does when it does not hint: each
 // simple glyph's points scaled with FT_MulFix as they are read, each component transformed and then offset
 // in 26.6, and the whole outline moved so the left side bearing's phantom point is the origin.
+//
+// With a `sink` the points go there as they are read, placed already, and the arrays are left alone.
 struct Rasterizer::Loader {
   FontBytes& bytes;
   const Face& face;
@@ -280,13 +326,17 @@ struct Rasterizer::Loader {
   unsigned char* tags;
   uint16_t pointCap;
   uint16_t contourCap;
+  PointSink* sink = nullptr;
+  int32_t originX = 0;  // the sink's: added to every x last
   uint16_t numPoints = 0;
   uint16_t numContours = 0;
   uint16_t componentLoads = 0;
+  bool full = false;     // Unsupported only because the arrays are too small
+  bool stopped = false;  // the sink ended the pass
 
   // Appends `glyph` and reports its phantom point pp1.x: the shift FreeType applies when it is the top glyph,
   // or a component flagged USE_MY_METRICS.
-  Status load(const uint16_t glyph, const int depth, int32_t* pp1x) {
+  Status load(const uint16_t glyph, const int depth, const Placement* placement, int32_t* pp1x) {
     if (glyph >= face.numGlyphs) return Status::Malformed;
     uint32_t start = 0;
     uint32_t end = 0;
@@ -314,20 +364,22 @@ struct Rasterizer::Loader {
     cursor.take(6);  // yMin, xMax, yMax
     if (cursor.overrun) return Status::Malformed;
     *pp1x = mulFix(xMin - lsb, scale);
-    if (contourCount >= 0) return loadSimple(cursor, contourCount);
+    if (contourCount >= 0) {
+      return sink ? streamSimple(cursor, contourCount, placement) : loadSimple(cursor, contourCount);
+    }
     if (depth >= kMaxDepth) return Status::Unsupported;
-    return loadCompound(cursor, depth, pp1x);
+    return loadCompound(cursor, depth, placement, pp1x);
   }
 
   Status loadSimple(Cursor& cursor, const int16_t count) {
     if (count == 0) return Status::Ok;
-    if (count > contourCap - numContours) return Status::Unsupported;
+    if (count > contourCap - numContours) return tooMany();
     const uint16_t base = numPoints;
     int32_t last = -1;
     for (int16_t i = 0; i < count; ++i) {
       const uint16_t endPoint = cursor.u16();
       if (cursor.overrun || endPoint <= last) return Status::Malformed;  // FreeType: ends must increase
-      if (endPoint >= pointCap - base) return Status::Unsupported;
+      if (endPoint >= pointCap - base) return tooMany();
       contours[numContours + i] = static_cast<unsigned short>(base + endPoint);
       last = endPoint;
     }
@@ -381,7 +433,107 @@ struct Rasterizer::Loader {
     return Status::Ok;
   }
 
-  Status loadCompound(Cursor& cursor, const int depth, int32_t* pp1x) {
+  Status tooMany() {
+    full = true;
+    return Status::Unsupported;
+  }
+
+  // A simple glyph, a point at a time: its flags, x and y deltas are three runs of bytes, each read at its own place.
+  Status streamSimple(Cursor& cursor, const int16_t count, const Placement* placement) {
+    if (count == 0) return Status::Ok;
+    Cursor ends = cursor;
+    cursor.take(2u * static_cast<uint32_t>(count) - 2);
+    const uint32_t count32 = static_cast<uint32_t>(cursor.u16()) + 1;
+    cursor.take(cursor.u16());  // the instructions
+    if (cursor.overrun) return Status::Malformed;
+    // The outline's own count is 16 bits (FT_Outline): a compound cannot run away.
+    if (count32 > uint32_t{UINT16_MAX} - numPoints) return Status::Unsupported;
+    numPoints = static_cast<uint16_t>(numPoints + count32);
+
+    Cursor flags = cursor;
+    uint32_t xBytes = 0;
+    for (uint32_t i = 0; i < count32;) {
+      const uint8_t flag = cursor.u8();
+      const uint32_t run = (flag & kRepeat) ? 1u + cursor.u8() : 1u;
+      if (cursor.overrun || run > count32 - i) return Status::Malformed;  // FreeType: a run past the last point
+      xBytes += run * ((flag & kXShort) ? 1 : (flag & kXSameOrPositive) ? 0 : 2);
+      i += run;
+    }
+    Cursor xs = cursor;
+    if (!cursor.take(xBytes)) return Status::Malformed;
+    Cursor& ys = cursor;
+
+    int32_t contourEnd = ends.u16();
+    int16_t contour = 0;
+    uint8_t flag = 0;
+    uint8_t repeat = 0;
+    int32_t x = 0;
+    int32_t y = 0;
+    for (uint32_t i = 0; i < count32; ++i) {
+      if (repeat > 0) {
+        --repeat;
+      } else {
+        flag = flags.u8();
+        if (flag & kRepeat) repeat = flags.u8();
+      }
+      if (flag & kXShort) {
+        const int32_t delta = xs.u8();
+        x += (flag & kXSameOrPositive) ? delta : -delta;
+      } else if (!(flag & kXSameOrPositive)) {
+        x += xs.i16();
+      }
+      if (flag & kYShort) {
+        const int32_t delta = ys.u8();
+        y += (flag & kYSameOrPositive) ? delta : -delta;
+      } else if (!(flag & kYSameOrPositive)) {
+        y += ys.i16();
+      }
+      if (ys.overrun) return Status::Malformed;
+      int32_t px = 0;
+      int32_t py = 0;
+      if (!place(x, y, placement, &px, &py)) return Status::Unsupported;
+      if (!sink->point(px, py, (flag & kOnCurve) ? FT_CURVE_TAG_ON : FT_CURVE_TAG_CONIC)) return stop();
+      if (i != static_cast<uint32_t>(contourEnd)) continue;
+      if (!sink->endContour()) return stop();
+      if (++contour < count) {
+        const int32_t next = ends.u16();
+        if (next <= contourEnd) return Status::Malformed;  // FreeType: ends must increase
+        contourEnd = next;
+      }
+    }
+    return contour == count ? Status::Ok : Status::Malformed;
+  }
+
+  Status stop() {
+    stopped = true;
+    return Status::Ok;
+  }
+
+  // A point in font units to where the arrays would hold it once every component is placed. False past the range.
+  bool place(const int32_t x, const int32_t y, const Placement* placement, int32_t* px, int32_t* py) const {
+    int64_t wideX = mulFixWide(x, scale);
+    int64_t wideY = mulFixWide(y, scale);
+    if (!inRange(wideX) || !inRange(wideY)) return false;
+    for (; placement; placement = placement->outer) {
+      const auto fromX = static_cast<int32_t>(wideX);
+      const auto fromY = static_cast<int32_t>(wideY);
+      if (placement->transformed) {
+        wideX = mulFixWide(fromX, placement->xx) + mulFixWide(fromY, placement->xy);
+        wideY = mulFixWide(fromX, placement->yx) + mulFixWide(fromY, placement->yy);
+        if (!inRange(wideX) || !inRange(wideY)) return false;
+      }
+      wideX += placement->dx;
+      wideY += placement->dy;
+      if (!inRange(wideX) || !inRange(wideY)) return false;
+    }
+    wideX += originX;
+    if (!inRange(wideX)) return false;
+    *px = static_cast<int32_t>(wideX);
+    *py = static_cast<int32_t>(wideY);
+    return true;
+  }
+
+  Status loadCompound(Cursor& cursor, const int depth, const Placement* placement, int32_t* pp1x) {
     uint16_t flags = 0;
     do {
       if (++componentLoads > kMaxComponentLoads) return Status::Unsupported;
@@ -396,46 +548,49 @@ struct Rasterizer::Loader {
         arg1 = static_cast<int8_t>(cursor.u8());
         arg2 = static_cast<int8_t>(cursor.u8());
       }
-      // The 2.14 transform as FreeType holds it, in 16.16: x' = x*xx + y*xy, y' = x*yx + y*yy.
-      int32_t xx = 0x10000;
-      int32_t xy = 0;
-      int32_t yx = 0;
-      int32_t yy = 0x10000;
+      Placement here;
       if (flags & kHaveScale) {
-        xx = yy = cursor.i16() * 4;
+        here.xx = here.yy = cursor.i16() * 4;
       } else if (flags & kHaveXyScale) {
-        xx = cursor.i16() * 4;
-        yy = cursor.i16() * 4;
+        here.xx = cursor.i16() * 4;
+        here.yy = cursor.i16() * 4;
       } else if (flags & kHaveTwoByTwo) {
-        xx = cursor.i16() * 4;
-        yx = cursor.i16() * 4;
-        xy = cursor.i16() * 4;
-        yy = cursor.i16() * 4;
+        here.xx = cursor.i16() * 4;
+        here.yx = cursor.i16() * 4;
+        here.xy = cursor.i16() * 4;
+        here.yy = cursor.i16() * 4;
       }
       if (cursor.overrun) return Status::Malformed;
-      const bool transformed = (flags & (kHaveScale | kHaveXyScale | kHaveTwoByTwo)) != 0;
-      if (!(flags & kArgsAreXy)) return Status::Unsupported;                   // point matching (spec 5.6)
-      if (transformed && (flags & kScaledOffset)) return Status::Unsupported;  // Apple's scaled offsets
+      here.transformed = (flags & (kHaveScale | kHaveXyScale | kHaveTwoByTwo)) != 0;
+      if (!(flags & kArgsAreXy)) return Status::Unsupported;                        // point matching (spec 5.6)
+      if (here.transformed && (flags & kScaledOffset)) return Status::Unsupported;  // Apple's scaled offsets
+      here.dx = mulFix(arg1, scale);
+      here.dy = mulFix(arg2, scale);
+      here.outer = placement;
 
       const uint16_t first = numPoints;
       int32_t childPp1x = 0;
-      const Status status = load(child, depth + 1, &childPp1x);
-      if (status != Status::Ok) return status;
-      if (transformed) {
-        for (uint16_t i = first; i < numPoints; ++i) {
-          const int32_t x = static_cast<int32_t>(points[i].x);
-          const int32_t y = static_cast<int32_t>(points[i].y);
-          const int64_t tx = mulFixWide(x, xx) + mulFixWide(y, xy);
-          const int64_t ty = mulFixWide(x, yx) + mulFixWide(y, yy);
-          if (!inRange(tx) || !inRange(ty)) return Status::Unsupported;
-          points[i].x = static_cast<FT_Pos>(tx);
-          points[i].y = static_cast<FT_Pos>(ty);
-        }
-      }
-      if (!translate(first, mulFix(arg1, scale), mulFix(arg2, scale))) return Status::Unsupported;
+      const Status status = load(child, depth + 1, &here, &childPp1x);
+      if (status != Status::Ok || stopped) return status;
+      if (!sink && (!transform(first, here) || !translate(first, here.dx, here.dy))) return Status::Unsupported;
       if (flags & kUseMyMetrics) *pp1x = childPp1x;
     } while (flags & kMoreComponents);
     return Status::Ok;
+  }
+
+  // The array's points from `first` on through the transform; false when one would leave the coordinate range.
+  bool transform(const uint16_t first, const Placement& by) {
+    if (!by.transformed) return true;
+    for (uint16_t i = first; i < numPoints; ++i) {
+      const int32_t x = static_cast<int32_t>(points[i].x);
+      const int32_t y = static_cast<int32_t>(points[i].y);
+      const int64_t tx = mulFixWide(x, by.xx) + mulFixWide(y, by.xy);
+      const int64_t ty = mulFixWide(x, by.yx) + mulFixWide(y, by.yy);
+      if (!inRange(tx) || !inRange(ty)) return false;
+      points[i].x = static_cast<FT_Pos>(tx);
+      points[i].y = static_cast<FT_Pos>(ty);
+    }
+    return true;
   }
 
   // Moves the points from `first` on; false when one would leave the coordinate range.
@@ -552,6 +707,12 @@ bool Rasterizer::setPlan(const ScratchPlan& plan) {
   static_assert(kStemFitScratchBytes <= 2048, "the stem fitter's tables fit the smallest pool");
   decoderOffset_ = 0;
   outputOffset_ = tagsOffset_ + plan.points;
+  // An outline the arrays cannot hold is streamed: what it keeps lies before the output, where the arrays and the end
+  // of the pool are, and the cells take the rest. Only a pool of 4 KB beside arrays of under about 100 points grows by
+  // it.
+  const uint32_t state = kStreamStateBytes + plan.decoderBytes;
+  if (outputOffset_ < kMinCellPoolBytes + state + 7) outputOffset_ = kMinCellPoolBytes + state + 7;
+  streamOffset_ = (outputOffset_ - state) & ~uint32_t{7};
   blockBytes_ = outputOffset_ + plan.outputBytes;
   plan_ = plan;  // last: `plan` may be plan_ itself, as allocate(plan()) passes it
   return true;
@@ -584,6 +745,7 @@ Status Rasterizer::load(FontBytes& bytes, const Face& face, const uint16_t glyph
                         EpdGlyph* metrics) {
   *metrics = EpdGlyph{};
   numPoints_ = numContours_ = width_ = height_ = 0;
+  streamed_ = false;
   if (!block_) return loaded_ = Status::Transient;
   if (ppem26_6 == 0 || ppem26_6 > kMaxPpem26_6) return loaded_ = Status::Unsupported;
 
@@ -601,26 +763,41 @@ Status Rasterizer::load(FontBytes& bytes, const Face& face, const uint16_t glyph
   // the TrueType outline's shift, stays 0.
   int32_t pp1x = 0;
   Status status = face.outlines == Face::Outlines::Cff
-                      ? loadCff(bytes, face, glyph, loader.scale, &loader.numPoints, &loader.numContours)
-                      : loader.load(glyph, 0, &pp1x);
+                      ? loadCff(bytes, face, glyph, loader.scale, &loader.numPoints, &loader.numContours, &loader.full)
+                      : loader.load(glyph, 0, nullptr, &pp1x);
   if (bytes.ioError()) status = Status::Transient;
   if (status == Status::Ok && bytes.outOfRange()) status = Status::Malformed;
   if (status == Status::Ok && !loader.translate(0, -pp1x, 0)) status = Status::Unsupported;
+  if (status == Status::Unsupported && loader.full) status = beginStream(bytes, face, glyph, loader.scale);
   if (status != Status::Ok) return loaded_ = status;
   const uint32_t advance = advance12_4(bytes, face, glyph, ppem26_6);
   if (bytes.ioError()) return loaded_ = Status::Transient;
   if (advance > 0xFFFF) return loaded_ = Status::Unsupported;  // past the 4,095.9 px EpdGlyph::advanceX holds
 
   metrics->advanceX = static_cast<uint16_t>(advance);
-  numPoints_ = loader.numPoints;
-  numContours_ = loader.numContours;
+  if (!streamed_) {
+    numPoints_ = loader.numPoints;
+    numContours_ = loader.numContours;
+  }
   left_ = bottom_ = 0;
   ppem_ = ppem26_6;
   return loaded_ = placeBox(metrics);
 }
 
+// The streamed outline's points, by the same loader: into `sink`, `pp1x` as load() has it.
+Status Rasterizer::walkTrueType(PointSink& sink, int32_t* pp1x) const {
+  const StreamState& state = stream();
+  Loader loader{*state.bytes, *state.face, state.scale, nullptr, nullptr, nullptr, 0, 0, &sink, state.originX};
+  return loader.load(state.glyph, 0, nullptr, pp1x);
+}
+
 Status Rasterizer::placeBox(EpdGlyph* metrics) {
   if (numPoints_ == 0) return placeBox(metrics, nullptr);
+  if (streamed_) {
+    const StreamState& state = stream();
+    const FT_BBox box{state.xMin, state.yMin, state.xMax, state.yMax};
+    return placeBox(metrics, &box);
+  }
   // FreeType's control box.
   const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
   FT_BBox box{points[0].x, points[0].y, points[0].x, points[0].y};
@@ -654,7 +831,8 @@ Status Rasterizer::placeBox(EpdGlyph* metrics, const FT_BBox_* control) {
       // caller must plan again, and nothing is wrong with the glyph.
       return ppem_ > plan_.maxPpem26_6 ? Status::Transient : Status::Unsupported;
     }
-    for (uint16_t i = 0; i < numPoints_; ++i) {  // the box now starts at (0, 0), as ftgrays' clip box does
+    const uint16_t held = streamed_ ? 0 : numPoints_;
+    for (uint16_t i = 0; i < held; ++i) {  // the box now starts at (0, 0), as ftgrays' clip box
       points[i].x -= left * 64;
       points[i].y -= bottom * 64;
     }
@@ -680,14 +858,15 @@ void Rasterizer::unbox() {
 }
 
 int8_t Rasterizer::orientationNow() const {
-  const Orientation orient =
-      orientation(reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_),
-                  reinterpret_cast<const unsigned short*>(block_ + contoursOffset_), numContours_, numPoints_);
+  const Orientation orient = streamed_ ? stream().orientation
+                                       : orientation(reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_),
+                                                     reinterpret_cast<const unsigned short*>(block_ + contoursOffset_),
+                                                     numContours_, numPoints_);
   return orient == Orientation::TrueType ? 1 : orient == Orientation::PostScript ? -1 : 0;
 }
 
 bool Rasterizer::outlinePoint(const uint16_t i, int32_t* x, int32_t* y) const {
-  if (loaded_ != Status::Ok || i >= numPoints_) return false;
+  if (loaded_ != Status::Ok || streamed_ || i >= numPoints_) return false;
   const FT_Vector& point = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_)[i];
   *x = static_cast<int32_t>(point.x) + left_ * 64;
   *y = static_cast<int32_t>(point.y) + bottom_ * 64;
@@ -698,6 +877,10 @@ Status Rasterizer::slant(EpdGlyph* metrics) {
   if (loaded_ != Status::Ok) return loaded_;
   if (numPoints_ == 0) return Status::Ok;
   // FT_GlyphSlot_Oblique: x += FT_MulFix(y, xy) for every point, from the glyph's origin; the advance stays.
+  if (streamed_) {
+    const Status status = slantStream();
+    return loaded_ = status == Status::Ok ? placeBox(metrics) : status;
+  }
   unbox();
   auto* points = reinterpret_cast<FT_Vector*>(block_ + pointsOffset_);
   for (uint16_t i = 0; i < numPoints_; ++i) points[i].x += mulFix(static_cast<int32_t>(points[i].y), kSlant);
@@ -715,6 +898,10 @@ Status Rasterizer::embolden(const Strength& strength, EpdGlyph* metrics) {
     metrics->advanceX = static_cast<uint16_t>(advance);
   }
   if (numPoints_ == 0) return Status::Ok;
+  if (streamed_) {
+    const Status status = emboldenStream(strength);
+    return loaded_ = status == Status::Ok ? placeBox(metrics) : status;
+  }
   // Back where FreeType has the outline (its orientation reads absolute coordinates), emboldened, boxed again.
   unbox();
   auto* points = reinterpret_cast<FT_Vector*>(block_ + pointsOffset_);
@@ -728,6 +915,7 @@ Status Rasterizer::rasterize(uint8_t* dst) {
   const uint32_t bytes = glyphDataBytes(width_, height_, true);
   if (bytes == 0) return Status::Ok;
   std::memset(dst, 0, bytes);
+  if (streamed_) return rasterizeStream(dst);
 
   FT_Outline outline{};
   outline.n_contours = numContours_;
@@ -736,7 +924,11 @@ Status Rasterizer::rasterize(uint8_t* dst) {
   outline.tags = block_ + tagsOffset_;
   outline.contours = reinterpret_cast<unsigned short*>(block_ + contoursOffset_);
   outline.flags = FT_OUTLINE_NONE;  // nonzero winding, as TrueType and CFF (ftgrays ignores REVERSE_FILL)
+  return runGrays(dst, outline, plan_.poolBytes, nullptr);
+}
 
+Status Rasterizer::runGrays(uint8_t* dst, const FT_Outline& outline, const uint32_t poolBytes,
+                            TTF_Grays_Walk* walk) const {
   SpanSink sink{dst, width_, height_};
   FT_Raster_Params params{};
   params.source = &outline;
@@ -748,7 +940,8 @@ Status Rasterizer::rasterize(uint8_t* dst) {
 
   FT_Raster raster = nullptr;
   ttf_grays_raster.raster_new(nullptr, &raster);
-  ttf_grays_raster.raster_reset(raster, block_, plan_.poolBytes);
+  ttf_grays_raster.raster_reset(raster, block_, poolBytes);
+  if (walk) ttf_grays_raster.raster_set_mode(raster, TTF_GRAYS_WALK, walk);
   return ttf_grays_raster.raster_render(raster, &params) == 0 ? Status::Ok : Status::Malformed;
 }
 

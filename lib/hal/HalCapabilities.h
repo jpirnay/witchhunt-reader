@@ -314,6 +314,21 @@ inline unsigned long panelIdlePowerOffAfterMs() {
   return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ? 120000 : 0;
 }
 
+// Number of HalDisplay::refreshVcom() readings a manual display calibration takes, or 0 where the panel has no
+// manual VCOM calibration. On the EEGO A4 (UC8279C), UcVcom stores a three-reading history whose median replaces
+// the stock 0x32 VCOM_DC value; three calls replace the whole history with fresh readings.
+constexpr uint8_t vcomCalibrationReadingsFor(const BoardConfig::DisplayController controller) {
+  switch (controller) {
+    case BoardConfig::DisplayController::UC8279C:
+      return 3;
+    default:
+      return 0;
+  }
+}
+static_assert(vcomCalibrationReadingsFor(BoardConfig::DisplayController::UC8279C) == 3);
+static_assert(vcomCalibrationReadingsFor(BoardConfig::DisplayController::SSD1677) == 0);
+inline uint8_t vcomCalibrationReadings() { return vcomCalibrationReadingsFor(BoardConfig::ACTIVE.displayController); }
+
 // The 4-level image dither's table for this board's panel (quantizeGray4() in BitmapHelpers.h, copied there by
 // setupDisplayAndFonts()): the three thresholds, and for each level the value fed back to the diffuser, the sRGB gray
 // whose L* matches where that level sits between the panel's black and white. Measured on the gray-lab stand with

@@ -168,6 +168,7 @@ Outside a book, **taps belong to whatever is on screen** — a row, a cover, a k
 | Gesture | What it does |
 | --- | --- |
 | Tap a row, cover, folder or button hint | Open it (with *Select, then activate*: select it; tap again to open it) |
+| Hold a book on Home, or a row or cover in the Library | Its options menu ([on Home](home-and-library.md#options-for-a-book), [in the Library](home-and-library.md#books-tab)) |
 | Hold a button hint | The same as holding that button |
 | Swipe up / down over a list | Page the list (on both Bookmarks lists and Wi-Fi networks, a swipe does nothing for now) |
 | Swipe **right from the left edge** | Back |

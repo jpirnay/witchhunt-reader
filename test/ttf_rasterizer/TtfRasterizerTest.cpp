@@ -138,17 +138,26 @@ TEST_F(TtfRasterizerTest, TooManyComponentsAreUnsupported) {
   EXPECT_EQ(Status::Unsupported, draw(bomb));
 }
 
-TEST_F(TtfRasterizerTest, OutlinesPastTheScratchCapsAreUnsupported) {
+TEST_F(TtfRasterizerTest, OutlinesPastTheScratchArraysAreStreamed) {
   ScratchPlan small = roomyPlan();
   small.points = 4;
   small.contours = 1;
   const uint16_t five = add(outline({{{0, 0}, {64, 0}, {64, 64}, {32, 96}, {0, 64}}}));
-  EXPECT_EQ(Status::Unsupported, draw(five, kUnitPpem, small));
+  EXPECT_EQ(Status::Ok, draw(five, kUnitPpem, small));
+  EXPECT_TRUE(rasterizer.streamed());
+  const std::string house = image;
   const uint16_t two = add(outline({rect(0, 0, 32, 32), rect(64, 0, 96, 32)}));
   small.points = 8;
-  EXPECT_EQ(Status::Unsupported, draw(two, kUnitPpem, small));
+  EXPECT_EQ(Status::Ok, draw(two, kUnitPpem, small));
+  EXPECT_TRUE(rasterizer.streamed());
+  const std::string boxes = image;
   small.contours = 2;
   EXPECT_EQ(Status::Ok, draw(two, kUnitPpem, small));
+  EXPECT_FALSE(rasterizer.streamed());
+  EXPECT_EQ(boxes, image);
+  EXPECT_EQ(Status::Ok, draw(five, kUnitPpem, small));
+  EXPECT_FALSE(rasterizer.streamed());
+  EXPECT_EQ(house, image);
 }
 
 TEST_F(TtfRasterizerTest, AdvancesTooWideForAnEpdGlyphAreUnsupported) {
@@ -373,8 +382,8 @@ TEST(TtfScratch, ASlantedPlanHasRoomForTheShear) {
 
 TEST(TtfScratch, TheInterpretersStateLivesInTheCellPool) {
   // The state is dead once load() has the outline, so a CFF plan takes no more scratch than a TrueType one of the same
-  // points and contours.
-  ScratchPlan plan{13, 3, 100, kPoolBytesFlash};
+  // points and contours. A streamed outline needs it to the end, where the arrays of a CFF plan lie.
+  ScratchPlan plan{kMaxScratchPoints, kMaxScratchContours, 100, kPoolBytesFlash};
   Rasterizer trueType;
   ASSERT_TRUE(trueType.setPlan(plan));
   plan.decoderBytes = kCffDecoderBytes;

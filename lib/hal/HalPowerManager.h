@@ -18,6 +18,7 @@ extern HalPowerManager powerManager;  // Singleton
 class HalPowerManager {
   int normalFreq = 0;  // MHz
   bool isLowPower = false;
+  int currentLowFreq_ = 0;  // MHz currently set by setPowerSaving(true); 0 when not in idle low-power mode
 
   // I2C fuel gauge configuration for X3 battery monitoring
   bool _batteryUseI2C = false;                   // True if using I2C fuel gauge (X3), false for ADC (X4)
@@ -159,9 +160,10 @@ class HalPowerManager {
   // Control CPU frequency for power saving
   void setPowerSaving(bool enabled);
 
-  // The low clock leaves the bus clock alone (IdleClock::keepsBusClock), so USB, touch and a Bluetooth LE radio go on
-  // as at full speed: the loop may stay at it for as long as light sleep declines. The PSRAM boards.
-  static bool waitsOnBusClock();
+  // The wait clock leaves the bus clock alone (IdleClock::keepsBusClock), so USB, touch and a Bluetooth LE radio go on
+  // as at full speed: the loop may stay at it for as long as light sleep declines. Always true on PSRAM boards (80 MHz)
+  // and on non-PSRAM boards while a Bluetooth LE radio is active (80 MHz instead of 10 MHz).
+  bool waitsOnBusClock() const;
 
   ClockStats clockStats() const;
 
@@ -185,8 +187,9 @@ class HalPowerManager {
   void ensureFullSpeed();
 
   // A Bluetooth LE radio is up (src/BleRadio.cpp, the one caller): while it is, lightSleep() declines, and the clock is
-  // not lowered below what keeps the 80 MHz APB clock the controller needs: the C3s stay at full speed, the PSRAM
-  // boards still wait at 80 MHz (IdleClock.h). Light sleep without a configured low-power clock stops the controller.
+  // lowered to 80 MHz (IdleClock::BUS_CLOCK_FLOOR_MHZ) on every board — keeping the 80 MHz APB clock the controller
+  // needs while still stepping down from 160 MHz on C3 and 240 MHz on S3. Light sleep without a configured low-power
+  // clock stops the controller.
   // Set it true before begin(), after ensureFullSpeed(), and false only once the radio's end() finished.
   void setRadioActive(bool active) { radioActive_.store(active, std::memory_order_relaxed); }
   bool radioActive() const { return radioActive_.load(std::memory_order_relaxed); }
