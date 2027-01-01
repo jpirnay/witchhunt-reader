@@ -72,8 +72,9 @@ ProgressPpb intraSpineFromPercentage(const std::shared_ptr<Epub>& epub, const in
 }
 
 // KOReader emits chapter-start XPaths as ".../body/<wrapper>.0" or just
-// ".../body/text()[1].0" — there's no paragraph segment, and the character offset is 0.
-// These unambiguously denote "the start of the spine"; we can pin intra=0 without
+// ".../body/text()[1].0" — there's no paragraph segment, every element is the first of its
+// kind, and the character offset is 0.
+// These denote "the start of the spine"; we can pin intra=0 without
 // inflating the chapter. Catches the common case of starting a new chapter on
 // another device, which previously round-tripped through book-percentage byte math
 // and landed several pages into the chapter due to byte-vs-page-density skew.
@@ -82,6 +83,13 @@ bool isChapterStartXPath(const std::string& xpath) {
   // position information that can't be flattened to "start of spine".
   if (xpath.find("/p[") != std::string::npos) return false;
   if (xpath.find("/li[") != std::string::npos) return false;
+  // One of a higher number has others before it: "/h2[20]/span.0" is the start of a heading, not of the chapter.
+  constexpr std::string_view kFragment = "DocFragment[";
+  const size_t fragment = xpath.find(kFragment);
+  size_t index = xpath.find('[', fragment == std::string::npos ? 0 : fragment + kFragment.size());
+  for (; index != std::string::npos; index = xpath.find('[', index + 1)) {
+    if (xpath.compare(index, 3, "[1]") != 0) return false;
+  }
   // The path must end with a ".0" text-point segment. The reverse mapper already
   // strips text() suffixes for matching, but here we look at the raw form: either
   // "<tag>.0" (cursor at start of element) or "text()[1].0" / similar (cursor at

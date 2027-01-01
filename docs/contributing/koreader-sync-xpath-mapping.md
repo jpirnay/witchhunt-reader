@@ -93,8 +93,9 @@ Implemented in `ProgressMapper::toCrossPoint`.
    (e.g. `/body/DocFragment[7]/body/p[685]/text().96` -> `paragraphIndex = 685`).
 5. Convert resolved intra-spine progress to page estimate.
 6. If the XPath does not resolve but names a spine, keep that spine and take the page from the
-   percentage within it; a chapter-start XPath (no `p`/`li` predicate, ending in `.0`) pins the
-   first page instead. Without a usable `DocFragment`, estimate spine and page from the percentage.
+   percentage within it; a chapter-start XPath (no `p`/`li` predicate, every other index 1,
+   ending in `.0`) pins the first page instead. Without a usable `DocFragment`, estimate spine and page
+   from the percentage.
 
 The reader lands through the most precise anchor the result carries (`NavigationTarget`): a link's id, else the
 content offset (`Section::getPageForVisibleTextOffset`), else a list item

@@ -234,6 +234,23 @@ TEST_F(ProgressMapperFixture, UnresolvedChapterStartKeepsTheXPathSpineWhenPercen
   EXPECT_EQ(pos.pageNumber, 0);
 }
 
+// Only the first of each kind is the chapter's start. What stands further on goes by the percentage.
+TEST_F(ProgressMapperFixture, OnlyTheFirstOfEachKindIsAnUnresolvedChapterStart) {
+  const ProgressPpb percentage = percentageInto(kBrokenSpine, 0.4);
+  for (const char* const start :
+       {"/body/DocFragment[3].0", "/body/DocFragment[3]/body.0", "/body/DocFragment[3]/body/h1/text().0",
+        "/body[1]/DocFragment[3]/body[1]/h1[1]/text()[1].0", "/body/DocFragment[3]/body/div.0",
+        "/body/DocFragment[3]/body/section/header/h1/span.0", "/body/DocFragment[3]/body/div[1]/div[1]/h2[1].0"}) {
+    EXPECT_EQ(map(start, percentage, kBrokenSpine).pageNumber, 0) << start;
+  }
+  for (const char* const inside :
+       {"/body/DocFragment[3]/body/div[21]/text().0", "/body/DocFragment[3]/body/h2[20]/span.0",
+        "/body[1]/DocFragment[3]/body[1]/h2[20]/span[1]/text()[1].0", "/body/DocFragment[3]/body/div/h2[11].0",
+        "/body/DocFragment[3]/body/div/text()[12].0"}) {
+    EXPECT_NEAR(map(inside, percentage, kBrokenSpine).pageNumber, 16, 1) << inside;  // 0.4 of 40 pages
+  }
+}
+
 TEST_F(ProgressMapperFixture, UnresolvedParagraphTakesThePageFromThePercentage) {
   const ProgressPpb percentage = percentageInto(kBrokenSpine, 0.4);
 
