@@ -5,8 +5,7 @@
 #include "TtfFixed.h"
 #include "TtfGrays.h"
 
-// FT_Outline_EmboldenXY's arithmetic for one point (ftoutln.c), for the two that walk an outline with it: emboldenXY()
-// over the scratch arrays, and the stream (TtfOutlineStream.cpp). Never include this from a header (TtfGrays.h).
+// FT_Outline_EmboldenXY's arithmetic for one point (ftoutln.c). Never include this from a header (TtfGrays.h).
 namespace ttf {
 
 enum class Orientation : uint8_t { TrueType, PostScript, None };

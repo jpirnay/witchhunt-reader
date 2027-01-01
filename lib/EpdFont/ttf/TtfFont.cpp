@@ -874,12 +874,8 @@ TtfFont::StylesResult TtfFont::openStyles(const ttf::FileSource (&files)[4], uin
     }
     styleCount_ = count;
   }
-  // Planned for the largest size drawn: a native size (5 x 26 pt's pixels per em, about) above the body sizes. A
-  // body too large for flash mode is a CJK font in practice, and draws about 37% faster with the larger pool.
+  // Planned for the largest size drawn: a native size (5 x 26 pt's pixels per em, about) above the body sizes.
   const uint32_t largest = std::max(ttf::ppemFromPoints(kMaxPointSize), static_cast<uint32_t>(kMaxNativePx) << 6);
-  const auto poolFor = [this](const Style& style) {
-    return style.onCard && family_ == 0 ? ttf::kPoolBytesSd : ttf::kPoolBytesFlash;
-  };
   for (uint8_t s = 0; s < 4; ++s) {
     if (files[s].size == 0) continue;
     Style& style = styles_[fileSlot_[s]];
@@ -941,7 +937,7 @@ TtfFont::StylesResult TtfFont::openStyles(const ttf::FileSource (&files)[4], uin
     }
     ttf::resolveLigatures(bytes, style.face, &style.ligatures);
     maxNativePx_ = std::min(maxNativePx_, nativeCeilingPx(style.face));
-    *plan = ttf::mergePlans(*plan, ttf::planScratch(style.face, largest, poolFor(style), false, false, fitsStems()));
+    *plan = ttf::mergePlans(*plan, ttf::planScratch(style.face, largest, false, false, fitsStems()));
   }
   if (!draws(0)) return StylesResult::Failed;
   if (!body_.styles) {
@@ -958,8 +954,7 @@ TtfFont::StylesResult TtfFont::openStyles(const ttf::FileSource (&files)[4], uin
   for (uint8_t s = 0; s < 4; ++s) {
     if (!synthetic(s) || !draws(s)) continue;
     const Style& source = *styleAt(s);
-    *plan = ttf::mergePlans(
-        *plan, ttf::planScratch(source.face, largest, poolFor(source), emboldened(s), slanted(s), fitsStems()));
+    *plan = ttf::mergePlans(*plan, ttf::planScratch(source.face, largest, emboldened(s), slanted(s), fitsStems()));
   }
   return StylesResult::Ok;
 }

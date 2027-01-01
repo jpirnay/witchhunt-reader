@@ -1009,8 +1009,8 @@ void expectTheBlockDrawsAsTheFile(const std::vector<uint8_t>& font, const std::s
   const uint32_t ppem = ppemFromPoints(14);
   Rasterizer fromFile;
   Rasterizer fromBlock;
-  ASSERT_TRUE(fromFile.allocate(planScratch(face, ppem, kPoolBytesFlash))) << name;
-  ASSERT_TRUE(fromBlock.allocate(planScratch(sdFace, ppem, kPoolBytesSd))) << name;
+  ASSERT_TRUE(fromFile.allocate(planScratch(face, ppem))) << name;
+  ASSERT_TRUE(fromBlock.allocate(planScratch(sdFace, ppem))) << name;
   for (uint32_t g = 0; g < face.numGlyphs; ++g) {
     const std::string glyph = name + " glyph " + std::to_string(g);
     whole.clearErrors();

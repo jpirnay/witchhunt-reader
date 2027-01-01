@@ -1,5 +1,6 @@
 // The vendored FreeType rasterizer (lib/EpdFont/ttf/third_party/freetype): it renders in the caller's cell
-// pool, never on the stack, and the pool's size changes nothing but the number of bands.
+// pool, never on the stack, the pool's size changes nothing but the number of bands, and the outline is the caller's
+// own.
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -12,27 +13,25 @@
 
 namespace {
 
-// An outline of straight-edged contours in 26.6, every point on the curve.
+// An outline of straight-edged contours in 26.6, every point on the curve, which hands its lines out itself.
 struct Polygon {
-  std::vector<FT_Vector> points;
-  std::vector<unsigned char> tags;
-  std::vector<unsigned short> contours;
+  std::vector<std::vector<FT_Vector>> contours;
+  int walks = 0;
 
   void add(const std::initializer_list<std::pair<long, long>> corners) {
-    for (const auto& [x, y] : corners) {
-      points.push_back({x, y});
-      tags.push_back(FT_CURVE_TAG_ON);
-    }
-    contours.push_back(static_cast<unsigned short>(points.size() - 1));
+    contours.emplace_back();
+    for (const auto& [x, y] : corners) contours.back().push_back({x, y});
   }
-  FT_Outline outline() {
-    FT_Outline o{};
-    o.n_points = static_cast<unsigned short>(points.size());
-    o.n_contours = static_cast<unsigned short>(contours.size());
-    o.points = points.data();
-    o.tags = tags.data();
-    o.contours = contours.data();
-    return o;
+  static int walk(void* source, const FT_Outline_Funcs* funcs, void* raster) {
+    Polygon& polygon = *static_cast<Polygon*>(source);
+    ++polygon.walks;
+    for (const std::vector<FT_Vector>& contour : polygon.contours) {
+      if (const int error = funcs->move_to(&contour.front(), raster)) return error;
+      for (size_t i = 1; i <= contour.size(); ++i) {
+        if (const int error = funcs->line_to(&contour[i % contour.size()], raster)) return error;
+      }
+    }
+    return 0;
   }
 };
 
@@ -54,7 +53,7 @@ void accumulate(const int y, const int count, const FT_Span* spans, void* user) 
 
 int render(Polygon& polygon, Image* image, unsigned char* pool, const unsigned long poolBytes) {
   image->coverage.assign(static_cast<size_t>(image->width * image->height), 0);
-  FT_Outline outline = polygon.outline();
+  const FT_Outline outline{};  // its flags alone are read
   FT_Raster_Params params{};
   params.source = &outline;
   params.flags = FT_RASTER_FLAG_AA | FT_RASTER_FLAG_DIRECT | FT_RASTER_FLAG_CLIP;
@@ -65,6 +64,8 @@ int render(Polygon& polygon, Image* image, unsigned char* pool, const unsigned l
   FT_Raster raster = nullptr;
   ttf_grays_raster.raster_new(nullptr, &raster);
   ttf_grays_raster.raster_reset(raster, pool, poolBytes);
+  TTF_Grays_Walk walk{Polygon::walk, &polygon};
+  ttf_grays_raster.raster_set_mode(raster, TTF_GRAYS_WALK, &walk);
   return ttf_grays_raster.raster_render(raster, &params);
 }
 
@@ -107,9 +108,44 @@ TEST(TtfGrays, ThePoolSizeChangesOnlyTheBands) {
   Image small{64, 64, {}};
   Image large{64, 64, {}};
   ASSERT_EQ(0, render(shape, &small, pool, 2048));
+  EXPECT_GT(shape.walks, 1);  // once for each band
+  shape.walks = 0;
   ASSERT_EQ(0, render(shape, &large, pool, sizeof pool));
+  EXPECT_EQ(1, shape.walks);
   EXPECT_EQ(large.coverage, small.coverage);
   int inked = 0;
   for (const int c : large.coverage) inked += c > 0;
   EXPECT_GT(inked, 1500);  // 2 * 30^2 less the hole's 2 * 10^2, plus the edges
+}
+
+TEST(TtfGrays, APoolPastWhatACellsOffsetReachesIsUsedAsFar) {
+  // A cell names the next by a 16-bit offset into the pool: what lies past 64 KB is left alone. The picture is as wide
+  // and as high as a glyph can be, with a cell in every column of its edges.
+  Polygon shape;
+  shape.add({{1, 1}, {255 * 64 - 1, 77}, {255 * 64 - 9, 255 * 64 - 1}, {13, 255 * 64 - 50}});
+  shape.add({{127 * 64, 20 * 64}, {20 * 64, 127 * 64}, {127 * 64, 234 * 64}, {234 * 64, 127 * 64}});
+  std::vector<uint64_t> block(100000 / 8, 0xA5A5A5A5A5A5A5A5);
+  auto* const pool = reinterpret_cast<unsigned char*>(block.data());
+  Image small{255, 255, {}};
+  Image large{255, 255, {}};
+  ASSERT_EQ(0, render(shape, &large, pool, 100000));
+  for (size_t i = 65536 / 8; i < block.size(); ++i) ASSERT_EQ(0xA5A5A5A5A5A5A5A5, block[i]) << i;
+  ASSERT_EQ(0, render(shape, &small, pool, 2048));
+  EXPECT_EQ(large.coverage, small.coverage);
+}
+
+TEST(TtfGrays, WithoutAWalkNothingIsRendered) {
+  alignas(8) unsigned char pool[2048];
+  const FT_Outline outline{};
+  Image image{4, 4, std::vector<int>(16)};
+  FT_Raster_Params params{};
+  params.source = &outline;
+  params.flags = FT_RASTER_FLAG_AA | FT_RASTER_FLAG_DIRECT | FT_RASTER_FLAG_CLIP;
+  params.gray_spans = accumulate;
+  params.user = &image;
+  params.clip_box.xMax = params.clip_box.yMax = 4;
+  FT_Raster raster = nullptr;
+  ttf_grays_raster.raster_new(nullptr, &raster);
+  ttf_grays_raster.raster_reset(raster, pool, sizeof pool);
+  EXPECT_NE(0, ttf_grays_raster.raster_render(raster, &params));
 }

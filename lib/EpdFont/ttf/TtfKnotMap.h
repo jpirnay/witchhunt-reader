@@ -3,15 +3,15 @@
 #include <cstdint>
 
 // The stem fitter's map (docs/design/stem-fitter.md 2.11), for the two that move points with it: Rasterizer::fit() over
-// the scratch arrays, and the stream (TtfOutlineStream.cpp).
+// a held outline, and the stream (TtfOutlineStream.cpp).
 namespace ttf {
 
 /// The most knots an axis has: both edges of 48 stems, and the outline's two ends.
 constexpr uint8_t kMaxKnots = 2 * 48 + 2;
 
 struct Knot {
-  int32_t from;  // origin
-  int32_t to;    // fitted
+  int16_t from;  // origin
+  int16_t to;    // fitted
 };
 
 // 2.11's map: monotone and piecewise linear through the knots, and beyond the end knots their shift. Points along a
@@ -20,22 +20,14 @@ struct Knot {
 // elsewhere the division is a multiplication by the interval's reciprocal, corrected to the exact quotient.
 class KnotMap {
  public:
-  // `reciprocal`: room for `count` entries, written here.
-  KnotMap(const Knot* knot, const uint8_t count, uint32_t* reciprocal)
-      : knot_(knot),
-        reciprocal_(reciprocal),
-        firstFrom_(knot[0].from),
+  KnotMap(const Knot* knot, const uint8_t count)
+      : firstFrom_(knot[0].from),
         firstShift_(knot[0].to - knot[0].from),
         lastFrom_(knot[count - 1].from),
         lastShift_(knot[count - 1].to - knot[count - 1].from),
+        upper_(knot + 1),
         aFrom_(knot[0].from),
-        bFrom_(knot[0].from) {
-    for (uint8_t k = 1; k < count; ++k) {
-      // 2 * den >= 2 when the interval has points: ceil(2^32 / d), or 2^32 / d for a power of two; else unused.
-      const uint32_t d = 2 * static_cast<uint32_t>(knot[k].from - knot[k - 1].from);
-      reciprocal[k] = d != 0 ? UINT32_MAX / d + 1 : 0;
-    }
-  }
+        bFrom_(knot[0].from) {}
 
   [[gnu::always_inline]] int32_t operator()(const int32_t from) {
     if (from <= firstFrom_) return from + firstShift_;
@@ -49,7 +41,9 @@ class KnotMap {
       aTo_ = upper_[-1].to;
       bFrom_ = upper_->from;
       bTo_ = upper_->to;
-      m_ = reciprocal_[upper_ - knot_];
+      // 2 * den >= 2 when the interval has points: ceil(2^32 / d), or 2^32 / d for a power of two; else unused.
+      const uint32_t d = 2 * static_cast<uint32_t>(bFrom_ - aFrom_);
+      m_ = d != 0 ? UINT32_MAX / d + 1 : 0;
     }
     if (from == bFrom_) return bTo_;  // the quotient below is bTo - aTo exactly
     // x / d rounded half up, x = 2 * num + den < 2^31 + 2^15 within the 2^15 spans fitAxis() checked. The product's
@@ -64,13 +58,11 @@ class KnotMap {
   }
 
  private:
-  const Knot* knot_;
-  const uint32_t* reciprocal_;
   int32_t firstFrom_;
   int32_t firstShift_;
   int32_t lastFrom_;
   int32_t lastShift_;
-  const Knot* upper_ = knot_ + 1;  // the interval's upper knot; empty until the first value inside
+  const Knot* upper_;  // the interval's upper knot; empty until the first value inside
   int32_t aFrom_;
   int32_t aTo_ = 0;
   int32_t bFrom_;

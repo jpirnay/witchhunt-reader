@@ -494,14 +494,21 @@ typedef ptrdiff_t  FT_PtrDist;
 
   typedef struct TCell_*  PCell;
 
+  /* PATCH(witchhunt): 12 bytes a cell, not 16: the next one is an offset into the pool (TCellRef), and */
+  /* it shares a word with x, as no bitmap of the engine's is wider than 255 pixels.                    */
+  typedef unsigned short  TCellRef;
+
   typedef struct  TCell_
   {
-    TCoord  x;     /* same with gray_TWorker.ex    */
-    TCoord  cover; /* same with gray_TWorker.cover */
-    TArea   area;
-    PCell   next;
+    short     x;
+    TCellRef  next;
+    TCoord    cover; /* same with gray_TWorker.cover */
+    TArea     area;
 
   } TCell;
+
+#define CELL_AT( ref )    ( (PCell)( ras.pool + ( ref ) ) )
+#define CELL_REF( cell )  ( (TCellRef)( (unsigned char*)( cell ) - ras.pool ) )
 
   typedef struct TPixmap_
   {
@@ -513,6 +520,8 @@ typedef ptrdiff_t  FT_PtrDist;
   /* PATCH(witchhunt): no FT_MAX_GRAY_POOL; the cell pool is the caller's (gray_raster_reset). */
   /* A pool must hold at least this many bytes, the smallest the upstream code allows.         */
 #define GRAY_MIN_POOL_BYTES  2048
+  /* What lies past this is not used: a cell's place is a 16-bit offset.                       */
+#define GRAY_MAX_POOL_BYTES  65536
 
   /* FT_Span buffer size for direct rendering only */
 #define FT_MAX_GRAY_SPANS  16
@@ -538,13 +547,14 @@ typedef ptrdiff_t  FT_PtrDist;
     PCell       cell_free;   /* call allocation next free slot           */
     PCell       cell_null;   /* last cell, used as dumpster and limit    */
 
-    PCell*      ycells;      /* array of cell linked-lists; one per      */
+    unsigned char*  pool;    /* PATCH(witchhunt): what a TCellRef counts from */
+    TCellRef*   ycells;      /* array of cell linked-lists; one per      */
                              /* vertical coordinate in the current band  */
 
     TPos        x,  y;       /* last point position */
 
     FT_Outline  outline;     /* input outline */
-    TTF_Grays_Walk  walk;    /* PATCH(witchhunt): hands out the outline instead */
+    TTF_Grays_Walk  walk;    /* PATCH(witchhunt): hands out the outline's points */
     TPixmap     target;      /* target pixmap */
 
     FT_Raster_Span_Func  render_span;
@@ -566,7 +576,7 @@ typedef ptrdiff_t  FT_PtrDist;
 
   /* The |x| value of the null cell.  Must be the largest possible */
   /* integer value stored in a `TCell.x` field.                    */
-#define CELL_MAX_X_VALUE    INT_MAX
+#define CELL_MAX_X_VALUE    SHRT_MAX  /* PATCH(witchhunt): x is a short */
 
 
 #define FT_INTEGRATE( ras, a, b )                                       \
@@ -596,12 +606,12 @@ typedef ptrdiff_t  FT_PtrDist;
 
     for ( y = ras.min_ey; y < ras.max_ey; y++ )
     {
-      PCell  cell = ras.ycells[y - ras.min_ey];
+      PCell  cell = CELL_AT( ras.ycells[y - ras.min_ey] );
 
 
       printf( "%3d:", y );
 
-      for ( ; cell != ras.cell_null; cell = cell->next )
+      for ( ; cell != ras.cell_null; cell = CELL_AT( cell->next ) )
         printf( " (%3d, c:%4d, a:%6d)",
                 cell->x, cell->cover, cell->area );
       printf( "\n" );
@@ -636,15 +646,15 @@ typedef ptrdiff_t  FT_PtrDist;
       ras.cell = ras.cell_null;
     else
     {
-      PCell*  pcell = ras.ycells + ey_index;
-      PCell   cell;
+      TCellRef*  pcell = ras.ycells + ey_index;
+      PCell      cell;
 
 
       ex = FT_MAX( ex, ras.min_ex - 1 );
 
       while ( 1 )
       {
-        cell = *pcell;
+        cell = CELL_AT( *pcell );
 
         if ( cell->x > ex )
           break;
@@ -660,12 +670,12 @@ typedef ptrdiff_t  FT_PtrDist;
       if ( cell >= ras.cell_null )
         ft_longjmp( ras.jump_buffer, 1 );
 
-      cell->x     = ex;
+      cell->x     = (short)ex;
       cell->area  = 0;
       cell->cover = 0;
 
       cell->next  = *pcell;
-      *pcell      = cell;
+      *pcell      = CELL_REF( cell );
 
     Found:
       ras.cell = cell;
@@ -1439,291 +1449,7 @@ typedef ptrdiff_t  FT_PtrDist;
   }
 
 
-#ifdef STANDALONE_
-
-  /**************************************************************************
-   *
-   * The following functions should only compile in stand-alone mode,
-   * i.e., when building this component without the rest of FreeType.
-   *
-   */
-
-  /**************************************************************************
-   *
-   * @Function:
-   *   FT_Outline_Decompose
-   *
-   * @Description:
-   *   Walk over an outline's structure to decompose it into individual
-   *   segments and Bézier arcs.  This function is also able to emit
-   *   `move to' and `close to' operations to indicate the start and end
-   *   of new contours in the outline.
-   *
-   * @Input:
-   *   outline ::
-   *     A pointer to the source target.
-   *
-   *   func_interface ::
-   *     A table of `emitters', i.e., function pointers
-   *     called during decomposition to indicate path
-   *     operations.
-   *
-   * @InOut:
-   *   user ::
-   *     A typeless pointer which is passed to each
-   *     emitter during the decomposition.  It can be
-   *     used to store the state during the
-   *     decomposition.
-   *
-   * @Return:
-   *   Error code.  0 means success.
-   */
-  static int
-  FT_Outline_Decompose( const FT_Outline*        outline,
-                        const FT_Outline_Funcs*  func_interface,
-                        void*                    user )
-  {
-#undef SCALED
-#define SCALED( x )  ( (x) * ( 1L << shift ) - delta )
-
-    FT_Vector   v_last;
-    FT_Vector   v_control;
-    FT_Vector   v_start;
-
-    FT_Vector*  point;
-    FT_Vector*  limit;
-    unsigned char*  tags;  /* PATCH(witchhunt): ftimage.h's type (was char*) */
-
-    int         error;
-
-    int   n;         /* index of contour in outline     */
-    int   first;     /* index of first point in contour */
-    int   last;      /* index of last point in contour  */
-
-    char  tag;       /* current point's state           */
-
-    int   shift;
-    TPos  delta;
-
-
-    if ( !outline )
-      return FT_THROW( Invalid_Outline );
-
-    if ( !func_interface )
-      return FT_THROW( Invalid_Argument );
-
-    shift = func_interface->shift;
-    delta = func_interface->delta;
-
-    last = -1;
-    for ( n = 0; n < outline->n_contours; n++ )
-    {
-      FT_TRACE5(( "FT_Outline_Decompose: Contour %d\n", n ));
-
-      first = last + 1;
-      last  = outline->contours[n];
-      if ( last < first )
-        goto Invalid_Outline;
-
-      limit = outline->points + last;
-
-      v_start   = outline->points[first];
-      v_start.x = SCALED( v_start.x );
-      v_start.y = SCALED( v_start.y );
-
-      v_last   = outline->points[last];
-      v_last.x = SCALED( v_last.x );
-      v_last.y = SCALED( v_last.y );
-
-      v_control = v_start;
-
-      point = outline->points + first;
-      tags  = outline->tags   + first;
-      tag   = FT_CURVE_TAG( tags[0] );
-
-      /* A contour cannot start with a cubic control point! */
-      if ( tag == FT_CURVE_TAG_CUBIC )
-        goto Invalid_Outline;
-
-      /* check first point to determine origin */
-      if ( tag == FT_CURVE_TAG_CONIC )
-      {
-        /* first point is conic control.  Yes, this happens. */
-        if ( FT_CURVE_TAG( outline->tags[last] ) == FT_CURVE_TAG_ON )
-        {
-          /* start at last point if it is on the curve */
-          v_start = v_last;
-          limit--;
-        }
-        else
-        {
-          /* if both first and last points are conic,         */
-          /* start at their middle and record its position    */
-          /* for closure                                      */
-          v_start.x = ( v_start.x + v_last.x ) / 2;
-          v_start.y = ( v_start.y + v_last.y ) / 2;
-
-          v_last = v_start;
-        }
-        point--;
-        tags--;
-      }
-
-      FT_TRACE5(( "  move to (%.2f, %.2f)\n",
-                  v_start.x / 64.0, v_start.y / 64.0 ));
-      error = func_interface->move_to( &v_start, user );
-      if ( error )
-        goto Exit;
-
-      while ( point < limit )
-      {
-        point++;
-        tags++;
-
-        tag = FT_CURVE_TAG( tags[0] );
-        switch ( tag )
-        {
-        case FT_CURVE_TAG_ON:  /* emit a single line_to */
-          {
-            FT_Vector  vec;
-
-
-            vec.x = SCALED( point->x );
-            vec.y = SCALED( point->y );
-
-            FT_TRACE5(( "  line to (%.2f, %.2f)\n",
-                        vec.x / 64.0, vec.y / 64.0 ));
-            error = func_interface->line_to( &vec, user );
-            if ( error )
-              goto Exit;
-            continue;
-          }
-
-        case FT_CURVE_TAG_CONIC:  /* consume conic arcs */
-          v_control.x = SCALED( point->x );
-          v_control.y = SCALED( point->y );
-
-        Do_Conic:
-          if ( point < limit )
-          {
-            FT_Vector  vec;
-            FT_Vector  v_middle;
-
-
-            point++;
-            tags++;
-            tag = FT_CURVE_TAG( tags[0] );
-
-            vec.x = SCALED( point->x );
-            vec.y = SCALED( point->y );
-
-            if ( tag == FT_CURVE_TAG_ON )
-            {
-              FT_TRACE5(( "  conic to (%.2f, %.2f)"
-                          " with control (%.2f, %.2f)\n",
-                          vec.x / 64.0, vec.y / 64.0,
-                          v_control.x / 64.0, v_control.y / 64.0 ));
-              error = func_interface->conic_to( &v_control, &vec, user );
-              if ( error )
-                goto Exit;
-              continue;
-            }
-
-            if ( tag != FT_CURVE_TAG_CONIC )
-              goto Invalid_Outline;
-
-            v_middle.x = ( v_control.x + vec.x ) / 2;
-            v_middle.y = ( v_control.y + vec.y ) / 2;
-
-            FT_TRACE5(( "  conic to (%.2f, %.2f)"
-                        " with control (%.2f, %.2f)\n",
-                        v_middle.x / 64.0, v_middle.y / 64.0,
-                        v_control.x / 64.0, v_control.y / 64.0 ));
-            error = func_interface->conic_to( &v_control, &v_middle, user );
-            if ( error )
-              goto Exit;
-
-            v_control = vec;
-            goto Do_Conic;
-          }
-
-          FT_TRACE5(( "  conic to (%.2f, %.2f)"
-                      " with control (%.2f, %.2f)\n",
-                      v_start.x / 64.0, v_start.y / 64.0,
-                      v_control.x / 64.0, v_control.y / 64.0 ));
-          error = func_interface->conic_to( &v_control, &v_start, user );
-          goto Close;
-
-        default:  /* FT_CURVE_TAG_CUBIC */
-          {
-            FT_Vector  vec1, vec2;
-
-
-            if ( point + 1 > limit                             ||
-                 FT_CURVE_TAG( tags[1] ) != FT_CURVE_TAG_CUBIC )
-              goto Invalid_Outline;
-
-            point += 2;
-            tags  += 2;
-
-            vec1.x = SCALED( point[-2].x );
-            vec1.y = SCALED( point[-2].y );
-
-            vec2.x = SCALED( point[-1].x );
-            vec2.y = SCALED( point[-1].y );
-
-            if ( point <= limit )
-            {
-              FT_Vector  vec;
-
-
-              vec.x = SCALED( point->x );
-              vec.y = SCALED( point->y );
-
-              FT_TRACE5(( "  cubic to (%.2f, %.2f)"
-                          " with controls (%.2f, %.2f) and (%.2f, %.2f)\n",
-                          vec.x / 64.0, vec.y / 64.0,
-                          vec1.x / 64.0, vec1.y / 64.0,
-                          vec2.x / 64.0, vec2.y / 64.0 ));
-              error = func_interface->cubic_to( &vec1, &vec2, &vec, user );
-              if ( error )
-                goto Exit;
-              continue;
-            }
-
-            FT_TRACE5(( "  cubic to (%.2f, %.2f)"
-                        " with controls (%.2f, %.2f) and (%.2f, %.2f)\n",
-                        v_start.x / 64.0, v_start.y / 64.0,
-                        vec1.x / 64.0, vec1.y / 64.0,
-                        vec2.x / 64.0, vec2.y / 64.0 ));
-            error = func_interface->cubic_to( &vec1, &vec2, &v_start, user );
-            goto Close;
-          }
-        }
-      }
-
-      /* close the contour with a line segment */
-      FT_TRACE5(( "  line to (%.2f, %.2f)\n",
-                  v_start.x / 64.0, v_start.y / 64.0 ));
-      error = func_interface->line_to( &v_start, user );
-
-    Close:
-      if ( error )
-        goto Exit;
-    }
-
-    FT_TRACE5(( "FT_Outline_Decompose: Done\n", n ));
-    return Smooth_Err_Ok;
-
-  Exit:
-    FT_TRACE5(( "FT_Outline_Decompose: Error 0x%x\n", error ));
-    return error;
-
-  Invalid_Outline:
-    return FT_THROW( Invalid_Outline );
-  }
-
-#endif /* STANDALONE_ */
+  /* PATCH(witchhunt): no FT_Outline_Decompose(); the engine walks its outline (TTF_GRAYS_WALK). */
 
 
   FT_DEFINE_OUTLINE_FUNCS(
@@ -1750,10 +1476,8 @@ typedef ptrdiff_t  FT_PtrDist;
     {
       if ( continued )
         FT_Trace_Disable();
-      /* PATCH(witchhunt): an outline that is not held is walked, for each band */
-      error = ras.walk.decompose
-                ? ras.walk.decompose( ras.walk.source, &func_interface, &ras )
-                : FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
+      /* PATCH(witchhunt): the engine walks its outline itself, for each band */
+      error = ras.walk.decompose( ras.walk.source, &func_interface, &ras );
       if ( continued )
         FT_Trace_Enable();
 
@@ -1786,14 +1510,14 @@ typedef ptrdiff_t  FT_PtrDist;
 
     for ( y = ras.min_ey; y < ras.max_ey; y++ )
     {
-      PCell   cell  = ras.ycells[y - ras.min_ey];
+      PCell   cell  = CELL_AT( ras.ycells[y - ras.min_ey] );
       TCoord  x     = ras.min_ex;
       TArea   cover = 0;
 
       unsigned char*  line = ras.target.origin - ras.target.pitch * y;
 
 
-      for ( ; cell != ras.cell_null; cell = cell->next )
+      for ( ; cell != ras.cell_null; cell = CELL_AT( cell->next ) )
       {
         TArea  area;
 
@@ -1839,12 +1563,12 @@ typedef ptrdiff_t  FT_PtrDist;
 
     for ( y = ras.min_ey; y < ras.max_ey; y++ )
     {
-      PCell   cell  = ras.ycells[y - ras.min_ey];
+      PCell   cell  = CELL_AT( ras.ycells[y - ras.min_ey] );
       TCoord  x     = ras.min_ex;
       TArea   cover = 0;
 
 
-      for ( ; cell != ras.cell_null; cell = cell->next )
+      for ( ; cell != ras.cell_null; cell = CELL_AT( cell->next ) )
       {
         TArea  area;
 
@@ -1913,7 +1637,7 @@ typedef ptrdiff_t  FT_PtrDist;
   {
     /* PATCH(witchhunt): the cells live in the caller's pool, not in a stack array */
     TCell*   buffer = (TCell*)raster->pool;
-    size_t   cells  = raster->pool_size / sizeof ( TCell );
+    size_t   cells  = FT_MIN( raster->pool_size, GRAY_MAX_POOL_BYTES ) / sizeof ( TCell );
     size_t   height = (size_t)( ras.cbox.yMax - ras.cbox.yMin );
     size_t   n = cells / 8;
     TCoord   y;
@@ -1931,10 +1655,11 @@ typedef ptrdiff_t  FT_PtrDist;
     ras.cell_null->x     = CELL_MAX_X_VALUE;
     ras.cell_null->area  = 0;
     ras.cell_null->cover = 0;
-    ras.cell_null->next  = NULL;
+    ras.cell_null->next  = 0;
 
     /* set up vertical bands */
-    ras.ycells     = (PCell*)buffer;
+    ras.pool       = (unsigned char*)buffer;
+    ras.ycells     = (TCellRef*)buffer;
 
     if ( height > n )
     {
@@ -1966,9 +1691,9 @@ typedef ptrdiff_t  FT_PtrDist;
 
         /* memory management: zero out and skip ycells */
         for ( i = 0; i < ras.count_ey; ++i )
-          ras.ycells[i] = ras.cell_null;
+          ras.ycells[i] = CELL_REF( ras.cell_null );
 
-        n = ( (size_t)ras.count_ey * sizeof ( PCell ) + sizeof ( TCell ) - 1 )
+        n = ( (size_t)ras.count_ey * sizeof ( TCellRef ) + sizeof ( TCell ) - 1 )
               / sizeof ( TCell );
 
         ras.cell_free = buffer + n;
@@ -2031,21 +1756,10 @@ typedef ptrdiff_t  FT_PtrDist;
     if ( !outline )
       return FT_THROW( Invalid_Outline );
 
-    /* PATCH(witchhunt): with a walk, the outline gives only its flags */
+    /* PATCH(witchhunt): the outline gives only its flags; its points come by the walk */
     ras.walk = ((gray_PRaster)raster)->walk;
     if ( !ras.walk.decompose )
-    {
-    /* return immediately if the outline is empty */
-    if ( outline->n_points == 0 || outline->n_contours == 0 )
-      return Smooth_Err_Ok;
-
-    if ( !outline->contours || !outline->points )
       return FT_THROW( Invalid_Outline );
-
-    if ( outline->n_points !=
-           outline->contours[outline->n_contours - 1] + 1 )
-      return FT_THROW( Invalid_Outline );
-    }
 
     ras.outline = *outline;
 

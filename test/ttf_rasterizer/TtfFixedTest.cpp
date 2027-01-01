@@ -3,8 +3,11 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdlib>
 
 #include "TtfFixed.h"
+#include "TtfGrays.h"
+#include "TtfOutlineStream.h"
 
 using namespace ttf;
 
@@ -63,4 +66,35 @@ TEST(TtfFixed, MulDivIsTheSameEitherSideOfThirtyTwoBits) {
   }
   EXPECT_GT(small, 50u);
   EXPECT_GT(large, 50u);
+}
+
+TEST(TtfFixed, NearPointsAreScaledAsMulFixScales) {
+  // The scales of small print to the largest size, for 16 to 16,384 units per em; every unit near the limits of the
+  // near ones and round 0, where the rounding turns.
+  for (const int32_t scale : {1, 4, 1867, 59744, 122356, 229376, 1048576, 66846720, INT32_MAX}) {
+    const NearPoints near(scale, 300, -7000);
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t most = 0;  // the largest near one
+    for (int32_t step = 1 << 21; step > 0; step /= 2) {
+      if (near.place(most + step, 0, &x, &y)) most += step;
+    }
+    ASSERT_LT(most, 1 << 21);
+    for (const int32_t from : {-most, -20000, 0, 20000, most - 2000}) {
+      for (int32_t units = from; units < from + 2000; ++units) {
+        if (!near.place(units, -units, &x, &y)) {
+          ASSERT_GE(std::abs(units), most) << scale;
+          continue;
+        }
+        ASSERT_EQ(mulFix(units, scale) + 300, x) << units << " by " << scale;
+        ASSERT_EQ(mulFix(-units, scale) - 7000, y) << -units << " by " << scale;
+      }
+    }
+    EXPECT_FALSE(near.place(INT32_MIN, 0, &x, &y));
+    EXPECT_FALSE(near.place(0, INT32_MAX, &x, &y));
+  }
+  int32_t x = 0;
+  int32_t y = 0;
+  EXPECT_FALSE(NearPoints::none().place(0, 0, &x, &y));
+  EXPECT_FALSE(NearPoints(0, 0, 0).place(0, 0, &x, &y));
 }

@@ -30,7 +30,7 @@ namespace {
 
 constexpr uint32_t kX3FontAreaBytes = 3538944 - 65536;  // spiffs below the language slot
 constexpr uint8_t kIdentity[glyphstore::kIdentityBytes] = {'s', 'h', 'i', 'p', 'p', 'e', 'd', '1'};
-constexpr uint32_t kSerifTcOversize = 0x9F98;  // 621 points: streamed (ttf::kMaxScratchPoints)
+constexpr uint32_t kSerifTcOversize = 0x9F98;  // 621 points: refused until outlines of any size were drawn
 
 std::vector<std::filesystem::path> shippedOutlineFiles(const std::string& extension) {
   std::vector<std::filesystem::path> files;
