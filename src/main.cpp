@@ -101,6 +101,7 @@
 #include "network/WifiFallback.h"
 #include "network/WifiJoinTally.h"
 #include "network/WifiJoinWatch.h"
+#include "network/WifiScanRetry.h"
 #include "network/WifiSessionEnd.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
@@ -925,22 +926,29 @@ static void abandonSleepJoin() {
   }
 }
 
-// Scans once and hands every access point heard to `fallback`. False when `wakePressed` ended it. A scan the busy
-// radio refuses is asked for again, three times in all (upstream CrossPoint PR #4752 met such refusals).
+// Scans and hands every access point heard to `fallback`. False when `wakePressed` ended it. A scan that is refused or
+// hears nothing is asked for again (WifiScanRetry.h).
 static bool scanForSleepEvents(WifiFallback& fallback, const unsigned long deadline, bool (*wakePressed)()) {
-  constexpr int SCAN_TRIES = 3;
-  constexpr unsigned long SCAN_RETRY_MS = 500;
   const unsigned long began = millis();
+  const auto wokenWhileWaiting = [wakePressed] {
+    HalSystem::feedWatchdog();
+    if (wakePressed()) return true;
+    delay(WakeGate::POLL_INTERVAL_MS);
+    return false;
+  };
+  wifi_join::ScanRetry retry;
   int16_t found = WIFI_SCAN_FAILED;
-  for (int tries = 0; tries < SCAN_TRIES && found == WIFI_SCAN_FAILED && beforeDeadline(deadline); tries++) {
-    const unsigned long retryAt = millis() + SCAN_RETRY_MS;
+  for (bool again = true; again && beforeDeadline(deadline);) {
+    const unsigned long askedAt = millis();
     found = WiFi.scanNetworks(/*async=*/true);
-    while (beforeDeadline(deadline) &&
-           (found == WIFI_SCAN_RUNNING || (found == WIFI_SCAN_FAILED && beforeDeadline(retryAt)))) {
-      HalSystem::feedWatchdog();
-      if (wakePressed()) return false;
-      delay(WakeGate::POLL_INTERVAL_MS);
-      if (found == WIFI_SCAN_RUNNING) found = WiFi.scanComplete();
+    while (found == WIFI_SCAN_RUNNING && beforeDeadline(deadline)) {
+      if (wokenWhileWaiting()) return false;
+      found = WiFi.scanComplete();
+    }
+    again = retry.askAgain(found, millis() - askedAt);
+    const unsigned long pauseEnd = millis() + wifi_join::SCAN_RETRY_MS;
+    while (again && beforeDeadline(pauseEnd) && beforeDeadline(deadline)) {
+      if (wokenWhileWaiting()) return false;
     }
   }
   for (int i = 0; i < found; i++) {

@@ -69,6 +69,7 @@ void countDisconnectReason(const uint8_t reason) {
 }
 
 static_assert(wifi_join::STATUS_CONNECT_FAILED == WL_CONNECT_FAILED);
+static_assert(wifi_join::SCAN_FAILED == WIFI_SCAN_FAILED);
 
 // What a join that ended without a link tells the reader.
 const char* joinErrorText(const wifi_join::Verdict verdict) {
@@ -305,7 +306,13 @@ void WifiSelectionActivity::startWifiScan() {
   abandonConnectAttempt();
   delay(100);
 
-  // Start async scan
+  scanRetry = {};
+  requestScan();
+}
+
+void WifiSelectionActivity::requestScan() {
+  scanPausing = false;
+  scanStepStartedAt = millis();
   WiFi.scanNetworks(true);  // true = async scan
 }
 
@@ -414,10 +421,26 @@ void WifiSelectionActivity::showNetworkListFromAutoConnect() {
 }
 
 void WifiSelectionActivity::processWifiScanResults() {
+  const unsigned long stepMs = millis() - scanStepStartedAt;
+  if (scanPausing) {
+    if (stepMs >= wifi_join::SCAN_RETRY_MS) requestScan();
+    return;
+  }
+
   const int16_t scanResult = WiFi.scanComplete();
 
   if (scanResult == WIFI_SCAN_RUNNING) {
     // Scan still in progress
+    return;
+  }
+
+  if (scanRetry.askAgain(scanResult, stepMs)) {
+    LOG_INF("WIFI", "Scan %s after %lu ms: asking again", scanResult == WIFI_SCAN_FAILED ? "refused" : "heard nothing",
+            stepMs);
+    // A join that took the radio from the scan is stopped first, and has the pause to let go of it.
+    abandonConnectAttempt();
+    scanPausing = true;
+    scanStepStartedAt = millis();
     return;
   }
 

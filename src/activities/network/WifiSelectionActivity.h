@@ -9,6 +9,7 @@
 #include "activities/Activity.h"
 #include "network/WifiJoinVerdict.h"
 #include "network/WifiJoinWatch.h"
+#include "network/WifiScanRetry.h"
 #include "util/ButtonNavigator.h"
 
 // Structure to hold WiFi network information
@@ -107,6 +108,10 @@ class WifiSelectionActivity final : public Activity {
   // Documented minimum; only relevant while already associated, which this path is not.
   static constexpr uint8_t SCAN_HOME_CHAN_DWELL_MS = 30;
 
+  wifi_join::ScanRetry scanRetry;
+  bool scanPausing = false;             // between an answer that is not believed and asking again
+  unsigned long scanStepStartedAt = 0;  // the scan was asked for, or the pause began
+
   unsigned long connectionStartTime = 0;
   bool joinBegun = false;  // the driver took the join (issueWifiBegin())
 
@@ -130,6 +135,7 @@ class WifiSelectionActivity final : public Activity {
   void renderCaptivePortal() const;
 
   void startWifiScan();
+  void requestScan();
   void processWifiScanResults();
   void appendHiddenNetworkEntry();
   void buildAutoCycleCandidates();
