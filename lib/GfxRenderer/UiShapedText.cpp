@@ -454,8 +454,9 @@ const Shaped* shape(const EpdFontFamily& family, const EpdFontFamily::Style styl
   return &lastShaped;
 }
 
-int codepointAdvance(const EpdFontFamily& family, const char* text, const EpdFontFamily::Style style) {
-  return plain_pen::advance(family, text, style);
+int codepointAdvance(const EpdFontFamily& family, const char* text, const EpdFontFamily::Style style,
+                     const int32_t spacingFP) {
+  return plain_pen::advance(family, text, style, spacingFP);
 }
 
 int width(const EpdFontFamily& family, const EpdFontFamily::Style style, const char* text, const bool mayShape) {

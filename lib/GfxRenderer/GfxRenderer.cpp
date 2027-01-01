@@ -990,16 +990,17 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
 }
 
 void GfxRenderer::drawFormedText(const int fontId, const int x, const int y, const char* text, const bool black,
-                                 const EpdFontFamily::Style style) const {
-  drawFormedTextAt(fontId, x, y, text, black, style, fontBaseScale(fontId));
+                                 const EpdFontFamily::Style style, const int32_t spacingFP) const {
+  drawFormedTextAt(fontId, x, y, text, black, style, fontBaseScale(fontId), spacingFP);
 }
 
 void GfxRenderer::drawFormedTextAt(const int fontId, const int x, const int y, const char* text, const bool black,
-                                   const EpdFontFamily::Style style, const TextScale total) const {
+                                   const EpdFontFamily::Style style, const TextScale total,
+                                   const int32_t spacingFP) const {
   // The unscaled blitter below draws the glyphs as the font has them. Anything else goes to the resampling path: a
   // synthesised size too, which has no faces of its own and whose raw advances belong to the master.
   if (!total.isOne()) {
-    drawTextAtScale(fontId, x, y, text, black, style, total);
+    drawTextAtScale(fontId, x, y, text, black, style, total, spacingFP);
     return;
   }
   // cannot draw a NULL / empty string
@@ -1019,11 +1020,11 @@ void GfxRenderer::drawFormedTextAt(const int fontId, const int x, const int y, c
   }
   family->beginText(text, style);  // the string decides its glyphs' source (GlyphProvider::beginText)
   // RAW, as in drawTextAtScale(): a scaled font is drawn here where the text's own scale takes its back.
-  drawCodepoints(*family, x, y + rawFontAscenderSize(fontId), text, black, style);
+  drawCodepoints(*family, x, y + rawFontAscenderSize(fontId), text, black, style, spacingFP);
 }
 
 void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const int yPos, const char* text,
-                                 const bool black, const EpdFontFamily::Style style) const {
+                                 const bool black, const EpdFontFamily::Style style, const int32_t spacingFP) const {
   const int screenWidth = getScreenWidth();
   const int screenHeight = getScreenHeight();
   const auto renderModeSnapshot = getRenderMode();
@@ -1071,7 +1072,8 @@ void GfxRenderer::drawCodepoints(const EpdFontFamily& font, const int x, const i
         const MarkPlacement::Offset at = marks.place(cp, mark.left, mark.top, mark.width, mark.height);
         renderCharImpl<TextRotation::None>(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise,
                                            black, style);
-      });
+      },
+      spacingFP);
 }
 
 void GfxRenderer::drawShapedUiText(const int fontId, const EpdFontFamily& font, const int x, const int y,
@@ -1153,14 +1155,16 @@ void GfxRenderer::drawTextScaled(const int fontId, const int x, const int y, con
 }
 
 void GfxRenderer::drawFormedTextScaled(const int fontId, const int x, const int y, const char* text, const bool black,
-                                       const EpdFontFamily::Style style, const TextScale scale) const {
+                                       const EpdFontFamily::Style style, const TextScale scale,
+                                       const int32_t spacingFP) const {
   // The text is formed already (a page's word or piece), so it is drawn as given at any scale: drawText would form,
   // shape or order it again, and the order is not idempotent.
-  drawFormedTextAt(fontId, x, y, text, black, style, scaled_pen::total(scale, fontBaseScale(fontId)));
+  drawFormedTextAt(fontId, x, y, text, black, style, scaled_pen::total(scale, fontBaseScale(fontId)), spacingFP);
 }
 
 void GfxRenderer::drawTextAtScale(const int fontId, const int x, const int y, const char* text, const bool black,
-                                  const EpdFontFamily::Style style, const TextScale scale) const {
+                                  const EpdFontFamily::Style style, const TextScale scale,
+                                  const int32_t spacingFP) const {
   if (text == nullptr || *text == '\0') return;
 
   if (fontCacheManager_ && fontCacheManager_->isScanning()) {
@@ -1203,7 +1207,8 @@ void GfxRenderer::drawTextAtScale(const int fontId, const int x, const int y, co
                                                      scale.apply(mark.width), scale.apply(mark.height));
         renderCharAtScale(*this, renderModeSnapshot, font, cp, lastBaseX + at.along, yPos - at.raise, black, style,
                           scale, /*minRaw2Bit=*/isSupSub ? 2 : 1);
-      });
+      },
+      spacingFP);
 }
 
 void GfxRenderer::drawGlyphRun(const int fontId, const int x, const int y, const GlyphRun& run, const bool black,
@@ -3104,7 +3109,8 @@ void GfxRenderer::releaseShapingFaces() {
   if (shapingFaceRelease_) shapingFaceRelease_();
 }
 
-int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, EpdFontFamily::Style style) const {
+int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, const EpdFontFamily::Style style,
+                                 const int32_t spacingFP) const {
   const EpdFontFamily* const family = findFontFamily(fontId);
   if (!family) {
     LOG_ERR("GFX", "Font %d not found", fontId);
@@ -3129,10 +3135,16 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, EpdFontFami
   // them at 24, so the layout believed a line held more than it did.
   const TextScale baseScale = fontBaseScale(fontId);
   if (!baseScale.isOne()) {
-    return scaled_pen::advance(*family, text, style, baseScale);
+    return scaled_pen::advance(*family, text, style, baseScale, spacingFP);
   }
   // Unscaled, drawText's own walk: differential rounding, kerning, ligatures and small caps as it draws them.
-  return ui_shaping::codepointAdvance(*family, text, style);
+  return ui_shaping::codepointAdvance(*family, text, style, spacingFP);
+}
+
+int32_t GfxRenderer::letterSpacingFP(const int fontId, const int hundredths) const {
+  if (hundredths == 0) return 0;
+  const int32_t scaled = static_cast<int32_t>(rawFontAscenderSize(fontId)) * 16 * hundredths;
+  return (scaled + (scaled < 0 ? -50 : 50)) / 100;
 }
 
 int GfxRenderer::rawFontAscenderSize(const int fontId) const {

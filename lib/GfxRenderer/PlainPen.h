@@ -4,6 +4,7 @@
 // file, so a host test can walk it over a real font.
 
 #include <EpdFontFamily.h>
+#include <LetterSpacing.h>
 #include <MarkOverlay.h>
 #include <SmallCaps.h>
 #include <Utf8.h>
@@ -23,25 +24,27 @@ struct Letter {
 /// Walks `text` from `x` and returns where the pen stands after it. Each step is the advance of the letter before and
 /// the kern to this one, snapped together, so the same pair of letters is as far apart wherever it comes on a line.
 /// `onLetter(const Letter&)` is called for each letter, `onMark(cp)` for each mark that is drawn over the letter before
-/// it and moves no pen.
+/// it and moves no pen. `spacingFP` goes between the letters where they take it (LetterSpacing.h), 12.4 fixed point.
 template <typename OnLetter, typename OnMark>
 int walk(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style style, int x, OnLetter&& onLetter,
-         OnMark&& onMark) {
+         OnMark&& onMark, const int32_t spacingFP = 0) {
   const bool smallCapsStyle = (style & EpdFontFamily::SMALL_CAPS) != 0;
   uint32_t cp;
   uint32_t prevCp = 0;
   int32_t prevAdvanceFP = 0;  // 12.4 fixed point
+  letter_spacing::Walk spacing(spacingFP);
   while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text)))) {
     if (overlaysItsBase(cp)) {
       onMark(cp);
       continue;
     }
-    cp = font.applyLigatures(cp, text, style);
+    if (spacing.joins(cp)) cp = font.applyLigatures(cp, text, style);
+    const int32_t spaceFP = spacing.before(cp);
     // Decided per letter: capitals, digits and punctuation stay full size.
     const bool folded = smallCapsStyle && smallCaps::fold(cp);
     int step = 0;
     if (prevCp != 0) {
-      auto kernFP = static_cast<int32_t>(font.getKerning(prevCp, cp, style));  // 4.4 fixed point
+      auto kernFP = static_cast<int32_t>(font.getKerning(prevCp, cp, style)) + spaceFP;
       if (folded) kernFP = smallCaps::SCALE.apply(kernFP);
       step = fp4::toPixel(prevAdvanceFP + kernFP);
     }
@@ -62,8 +65,9 @@ int walk(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style
 }
 
 /// How far the pen goes over `text`, in whole pixels.
-inline int advance(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style style) {
-  return walk(font, text, style, 0, [](const Letter&) {}, [](uint32_t) {});
+inline int advance(const EpdFontFamily& font, const char* text, const EpdFontFamily::Style style,
+                   const int32_t spacingFP = 0) {
+  return walk(font, text, style, 0, [](const Letter&) {}, [](uint32_t) {}, spacingFP);
 }
 
 }  // namespace plain_pen
