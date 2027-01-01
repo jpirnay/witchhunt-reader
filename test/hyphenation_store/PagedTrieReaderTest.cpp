@@ -105,7 +105,7 @@ LanguageHyphenator hyphenatorOf(const std::string& code, const SerializedHyphena
   const LanguageEntry* entry = findLanguageEntry(code.c_str());
   EXPECT_NE(entry, nullptr) << code;
   return LanguageHyphenator(patterns, entry->isLetter, entry->toLower, entry->minPrefix, entry->minSuffix,
-                            entry->insertsHyphen);
+                            entry->insertsHyphen, entry->apostropheBreak);
 }
 
 // A pack whose trie starts `pad` bytes later in its file than the pack's own 24.

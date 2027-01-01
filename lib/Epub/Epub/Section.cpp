@@ -55,6 +55,8 @@ constexpr uint8_t SECTION_FILE_VERSION = 170;  // v170: a line of scaled words i
                                                // a build in an arena gives a line of small words the room it takes;
                                                // a paragraph that ends where it is split leaves no widow;
                                                // a word with soft hyphens divides at one of them;
+                                               // a break at an apostrophe shows a hyphen in Ukrainian and
+                                               // Belarusian, and French has none;
                                                // v169: a vertical page's last column needs no gap after it, and what
                                                // the columns leave is half on each side (Page::verticalBlockExtent);
                                                // v168: a first line's indent gives way before its first word is cut;

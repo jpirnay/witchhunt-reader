@@ -10,9 +10,9 @@
 // English's trie is compiled into the image. Every other language's comes from a hyphenation pack on the SD card
 // (HyphenationPack.h): the board's provider (setHyphenationPatternProvider) maps it from the flash store on the C3
 // and loads it into PSRAM on the S3. The language table itself -- how a language's letters are told and lowered, its
-// minima, whether its breaks show a hyphen -- is const and stays here: a pack carries data only. A pack language is
-// hyphenated by one of two pack slots, given to it when its patterns are first asked for: the open book's language,
-// and one more (a page of another book), as the flash store maps two at once.
+// minima, whether its breaks show a hyphen, how it breaks at an apostrophe -- is const and stays here: a pack carries
+// data only. A pack language is hyphenated by one of two pack slots, given to it when its patterns are first asked for:
+// the open book's language, and one more (a page of another book), as the flash store maps two at once.
 //
 // Host tests that lay out books define HYPHENATION_ALL_BUILTIN and get the tries of the ten languages that were
 // compiled in before packs compiled in again.
@@ -30,6 +30,7 @@ struct LanguageEntry {
   // language that had none: a pack holding exactly those bytes lays books out as the image did
   // (hyphenationLayoutKey).
   uint32_t imageTrieCrc;
+  ApostropheBreak apostropheBreak = ApostropheBreak::Plain;
 };
 
 struct LanguageEntryView {

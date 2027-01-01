@@ -437,7 +437,8 @@ TEST(HyphenationStore, PackLanguagesHyphenateExactlyAsTheBuiltInTries) {
   for (const auto& b : kBuiltins) {
     SCOPED_TRACE(b.code);
     const LanguageHyphenator reference(*b.patterns, b.cyrillic ? isCyrillicLetter : isLatinLetter,
-                                       b.cyrillic ? toLowerCyrillic : toLowerLatin);
+                                       b.cyrillic ? toLowerCyrillic : toLowerLatin, 2, 2, true,
+                                       findLanguageEntry(b.code)->apostropheBreak);
     // One language mapped at a time, as a book open leaves it (kMaxMapped is 2).
     forgetPackPatterns();
     store.unmapAll();
@@ -602,6 +603,46 @@ std::string broken(const std::string& word) {
 }
 
 }  // namespace
+
+// A line may end after an apostrophe inside a word, as each language has it: in Ukrainian and Belarusian the sign is
+// part of the spelling and the break needs its hyphen, in French an elision is never left at a line's end, and in
+// Italian and Turkish it may be, without a hyphen. Short parts stay with their word in all of them.
+TEST(HyphenationStore, AnApostropheBreaksAsItsLanguageHasIt) {
+  SimNorFlash flash(kRegionBytes);
+  HyphenationStore store(flash);
+  ASSERT_TRUE(store.mount());
+  ProviderScope scope(store);
+  const struct {
+    const char* language;
+    const char* word;
+    const char* expected;
+  } kCases[] = {
+      {"uk", "комп’ютер", "комп’-ютер"},
+      {"uk", "комп'ютер", "комп'-ютер"},
+      {"uk", "пам’ятати", "пам’-ята-ти"},
+      {"uk", "м’ята", "м’ята"},
+      {"be", "камп’ютар", "камп’-ютар"},
+      {"fr", "aujourd’hui", "au-jourd’hui"},
+      {"fr", "lorsqu’ils", "lors-qu’ils"},
+      {"fr", "presqu'île", "pres-qu'île"},
+      {"fr", "l’homme", "l’homme"},
+      {"fr", "presqu’île-là", "pres-qu’île-|là"},
+      {"it", "dell’universo", "dell’|uni-ver-so"},
+      {"it", "l’uomo", "l’uo-mo"},
+      {"tr", "İstanbul’dan", "İs-tan-bul’|dan"},
+  };
+  const char* stored = "";
+  for (const auto& c : kCases) {
+    if (std::string(stored) != c.language) {
+      ASSERT_EQ(fillFrom(store, hostedPack(c.language)), HyphenationStore::Fill::Stored) << c.language;
+      forgetPackPatterns();
+      store.unmapAll();
+      stored = c.language;
+    }
+    Hyphenator::setLanguageHyphenator(Hyphenator::forLanguage(c.language));
+    EXPECT_EQ(c.expected, broken(c.word)) << c.language;
+  }
+}
 
 // What Greek needs besides its patterns: both spellings, its capitals, its punctuation and its soft hyphens.
 TEST(HyphenationStore, GreekWordsBreakAsTheBookWritesThem) {

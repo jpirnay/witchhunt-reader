@@ -134,8 +134,11 @@ void appendSegmentPatternBreaks(const std::vector<CodepointInfo>& cps, const Lan
   }
 }
 
-void appendApostropheContractionBreaks(const std::vector<CodepointInfo>& cps,
+// By the rule of `hyphenator`'s language; of a language with no hyphenator, without a hyphen.
+void appendApostropheContractionBreaks(const std::vector<CodepointInfo>& cps, const LanguageHyphenator* hyphenator,
                                        std::vector<Hyphenator::BreakInfo>& outBreaks) {
+  const ApostropheBreak rule = hyphenator ? hyphenator->apostropheBreak() : ApostropheBreak::Plain;
+  if (rule == ApostropheBreak::None) return;
   constexpr size_t kMinLeftSegmentLen = 3;
   constexpr size_t kMinRightSegmentLen = 3;
   size_t segmentStart = 0;
@@ -160,7 +163,7 @@ void appendApostropheContractionBreaks(const std::vector<CodepointInfo>& cps,
 
         // Avoid stranding short clitics like "l'"/"d'" or contraction tails like "'ve"/"'re"/"'ll".
         if (leftPrefixLen >= kMinLeftSegmentLen && rightSuffixLen >= kMinRightSegmentLen) {
-          outBreaks.push_back({cps[i + 1].byteOffset, false});
+          outBreaks.push_back({cps[i + 1].byteOffset, rule == ApostropheBreak::Hyphen});
         }
       }
       segmentStart = i + 1;
@@ -240,7 +243,7 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
     // Also add apostrophe contraction breaks when present (e.g. "l'état-major"
     // has both an explicit hyphen and an apostrophe that can independently break).
     if (hasApostropheLikeSeparator) {
-      appendApostropheContractionBreaks(cps, breaks);
+      appendApostropheContractionBreaks(cps, hyphenator, breaks);
     }
     // Merge all break points into ascending byte-offset order.
     sortAndDedupeBreakInfos(breaks);
@@ -255,7 +258,7 @@ void Hyphenator::breakOffsets(const std::string& word, const bool includeFallbac
     if (hyphenator) {
       appendSegmentPatternBreaks(cps, *hyphenator, includeFallback, breaks);
     }
-    appendApostropheContractionBreaks(cps, breaks);
+    appendApostropheContractionBreaks(cps, hyphenator, breaks);
     sortAndDedupeBreakInfos(breaks);
     return;
   }

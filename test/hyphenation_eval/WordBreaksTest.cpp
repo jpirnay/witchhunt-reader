@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "lib/Epub/Epub/hyphenation/Hyphenator.h"
+#include "lib/Epub/Epub/hyphenation/LanguageRegistry.h"
 
 namespace {
 
@@ -97,4 +98,15 @@ TEST(SoftHyphens, PassedOverTheyLeaveTheWordItsPatterns) {
     EXPECT_EQ("Sa=tel=li=ten=sys=tems", broken(soft(marked), true, Hyphenator::SoftHyphens::PassedOver)) << marked;
   }
   EXPECT_EQ("spre=chen", broken(soft("sp-re-chen"), true, Hyphenator::SoftHyphens::PassedOver));
+}
+
+// The hyphenators of the patterns compiled in are made beside the table of languages: each has its row's rules.
+TEST(ApostropheBreaks, ACompiledInHyphenatorHasItsLanguagesRule) {
+  size_t compiledIn = 0;
+  for (const LanguageEntry& entry : getLanguageEntries()) {
+    if (!entry.builtIn) continue;
+    EXPECT_EQ(entry.apostropheBreak, entry.builtIn->apostropheBreak()) << entry.cliName;
+    ++compiledIn;
+  }
+  EXPECT_EQ(10u, compiledIn);
 }
