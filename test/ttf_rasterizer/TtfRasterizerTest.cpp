@@ -23,10 +23,7 @@ constexpr uint32_t kUnitPpem = 1000;  // one font unit = 1/64 px
 
 ScratchPlan roomyPlan() {
   ScratchPlan plan;
-  plan.points = 64;
-  plan.contours = 16;
   plan.outputBytes = 1024;
-  plan.poolBytes = kPoolBytesFlash;
   return plan;
 }
 
@@ -42,8 +39,8 @@ class TtfRasterizerTest : public ::testing::Test {
     data = buildFont(font);
     bytes = FontBytes(data.data(), static_cast<uint32_t>(data.size()));
     if (parseFace(bytes, &face) != FaceStatus::Ok) return Status::Malformed;
-    if (!rasterizer.allocated() || rasterizer.plan().points != plan.points ||
-        rasterizer.plan().outputBytes != plan.outputBytes || rasterizer.plan().contours != plan.contours ||
+    if (!rasterizer.allocated() || rasterizer.plan().heldPoints != plan.heldPoints ||
+        rasterizer.plan().outputBytes != plan.outputBytes || rasterizer.plan().workBytes != plan.workBytes ||
         rasterizer.plan().maxPpem26_6 != plan.maxPpem26_6) {
       if (!rasterizer.allocate(plan)) return Status::Transient;
     }
@@ -138,26 +135,78 @@ TEST_F(TtfRasterizerTest, TooManyComponentsAreUnsupported) {
   EXPECT_EQ(Status::Unsupported, draw(bomb));
 }
 
-TEST_F(TtfRasterizerTest, OutlinesPastTheScratchArraysAreStreamed) {
-  ScratchPlan small = roomyPlan();
-  small.points = 4;
-  small.contours = 1;
-  const uint16_t five = add(outline({{{0, 0}, {64, 0}, {64, 64}, {32, 96}, {0, 64}}}));
-  EXPECT_EQ(Status::Ok, draw(five, kUnitPpem, small));
-  EXPECT_TRUE(rasterizer.streamed());
-  const std::string house = image;
-  const uint16_t two = add(outline({rect(0, 0, 32, 32), rect(64, 0, 96, 32)}));
-  small.points = 8;
-  EXPECT_EQ(Status::Ok, draw(two, kUnitPpem, small));
-  EXPECT_TRUE(rasterizer.streamed());
-  const std::string boxes = image;
-  small.contours = 2;
-  EXPECT_EQ(Status::Ok, draw(two, kUnitPpem, small));
+TEST_F(TtfRasterizerTest, AnOutlineWithMorePointsThanTheBlockHoldsIsStreamed) {
+  // The records take the work region but for the 2 KB ftgrays needs at least, four bytes a point.
+  ScratchPlan plan = roomyPlan();
+  plan.workBytes = 5120;
+  constexpr int kHeld = (5120 - 2048) / 4;
+  // A comb of `teeth`, four points each, and one point more with `extra`.
+  const auto comb = [](const int teeth, const bool extra) {
+    std::vector<Point> points;
+    for (int i = 0; i < teeth; ++i) {
+      const auto x = static_cast<int16_t>(i * 4);
+      const auto right = static_cast<int16_t>(x + 2);
+      points.insert(points.end(), {{x, 0}, {x, 200}, {right, 200}, {right, static_cast<int16_t>(i % 90 + 10)}});
+    }
+    if (extra) points.push_back({static_cast<int16_t>(teeth * 4), -50});
+    return points;
+  };
+  const uint16_t most = add(outline({comb(kHeld / 4, false)}));
+  const uint16_t over = add(outline({comb(kHeld / 4, true)}));
+  ASSERT_EQ(Status::Ok, draw(most, 200, plan));
   EXPECT_FALSE(rasterizer.streamed());
-  EXPECT_EQ(boxes, image);
-  EXPECT_EQ(Status::Ok, draw(five, kUnitPpem, small));
-  EXPECT_FALSE(rasterizer.streamed());
-  EXPECT_EQ(house, image);
+  const std::string held = image;
+  ASSERT_EQ(Status::Ok, draw(over, 200, plan));
+  EXPECT_TRUE(rasterizer.streamed());
+  const std::string streamed = image;
+  // Either as a block with more room holds it, and as one that holds nothing streams it.
+  for (const uint16_t held26 : {UINT16_MAX, 0}) {
+    ScratchPlan other = roomyPlan();
+    other.workBytes = 16384;
+    other.heldPoints = held26;
+    ASSERT_EQ(Status::Ok, draw(most, 200, other));
+    EXPECT_EQ(held26 == 0, rasterizer.streamed());
+    EXPECT_EQ(held, image);
+    ASSERT_EQ(Status::Ok, draw(over, 200, other));
+    EXPECT_EQ(held26 == 0, rasterizer.streamed());
+    EXPECT_EQ(streamed, image);
+  }
+}
+
+TEST_F(TtfRasterizerTest, APointIsHeldWhereverTheGlyphLies) {
+  // A record keeps a coordinate modulo 256 px: the same shape at the origin and hundreds of pixels off it, either way,
+  // through every step that moves points.
+  const std::vector<Point> shape = {{0, 0}, {900, 30}, {700, 400, false}, {950, 800}, {40, 760}, {300, 300, false}};
+  const int16_t offsets[] = {0, 8192, 16384, 24576, -8192, -24576};
+  for (const bool held : {true, false}) {
+    ScratchPlan plan = roomyPlan();
+    if (!held) plan.heldPoints = 0;
+    std::string plain;
+    std::string bold;
+    for (const int16_t dx : offsets) {
+      for (const int16_t dy : offsets) {
+        std::vector<Point> moved = shape;
+        for (Point& point : moved) {
+          point.x = static_cast<int16_t>(point.x + dx);
+          point.y = static_cast<int16_t>(point.y + dy);
+        }
+        const uint16_t g = add(outline({moved}));
+        SCOPED_TRACE(testing::Message() << dx << ", " << dy << (held ? " held" : " streamed"));
+        ASSERT_EQ(Status::Ok, draw(g, kUnitPpem, plan));
+        ASSERT_EQ(!held, rasterizer.streamed());
+        ASSERT_EQ(dx / 64, metrics.left);
+        ASSERT_EQ(dy / 64 + 13, metrics.top);
+        if (plain.empty()) plain = image;
+        ASSERT_EQ(plain, image);
+        ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, g, kUnitPpem, &metrics));
+        ASSERT_EQ(Status::Ok, rasterizer.embolden({40, 24}, &metrics));
+        ASSERT_EQ(Status::Ok, rasterizer.rasterize(rasterizer.output()));
+        if (bold.empty()) bold = picture(metrics, rasterizer.output());
+        ASSERT_EQ(bold, picture(metrics, rasterizer.output()));
+      }
+    }
+    EXPECT_NE(plain, bold);
+  }
 }
 
 TEST_F(TtfRasterizerTest, AdvancesTooWideForAnEpdGlyphAreUnsupported) {
@@ -269,29 +318,53 @@ TEST_F(TtfRasterizerTest, RasterizeWritesWhereItIsTold) {
   EXPECT_EQ(0xFF, dst[1]);  // past dataLength: untouched
 }
 
-TEST(TtfScratch, ThePlanFollowsTheFontAndItsCaps) {
+TEST_F(TtfRasterizerTest, TheCellsLeaveTheBitmapsBeforeAlone) {
+  // A caller fills the output region with one bitmap after another (TtfFont's prefetch): the cells take what lies
+  // behind the bitmap drawn, never one before it, and with the bitmap outside the block all but the outline.
+  std::vector<std::vector<Point>> bars;
+  for (int16_t i = 0; i < 40; ++i)
+    bars.push_back(rect(static_cast<int16_t>(i * 50), 0, static_cast<int16_t>(i * 50 + 30), 3000));
+  const uint16_t g = add(outline(bars));
+  for (const uint16_t heldPoints : {UINT16_MAX, 0}) {
+    ScratchPlan plan;
+    plan.outputBytes = kMaxOutputBytes;
+    plan.heldPoints = heldPoints;
+    ASSERT_EQ(Status::Ok, draw(g, kUnitPpem, plan));
+    const std::string want = image;
+    const uint32_t length = metrics.dataLength;
+    std::vector<uint8_t> outside(length + 1, 0xA5);
+    ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, g, kUnitPpem, &metrics));
+    ASSERT_EQ(Status::Ok, rasterizer.rasterize(outside.data()));
+    EXPECT_EQ(want, picture(metrics, outside.data()));
+    EXPECT_EQ(0xA5, outside[length]);
+    for (const uint32_t at : {uint32_t{1}, uint32_t{900}, kMaxOutputBytes - length}) {
+      ASSERT_EQ(Status::Ok, rasterizer.load(bytes, face, g, kUnitPpem, &metrics));
+      std::memset(rasterizer.output(), 0xA5, at);
+      ASSERT_EQ(Status::Ok, rasterizer.rasterize(rasterizer.output() + at));
+      EXPECT_EQ(want, picture(metrics, rasterizer.output() + at)) << at;
+      for (uint32_t i = 0; i < at; ++i) ASSERT_EQ(0xA5, rasterizer.output()[i]) << i << " of " << at;
+    }
+  }
+}
+
+TEST(TtfScratch, TheOutputFollowsTheFontAndItsCap) {
   Face face;
   face.unitsPerEm = 1000;
-  face.maxPoints = 600;
-  face.maxContours = 40;
   face.xMax = 1000;
   face.yMax = 1000;
-  const ScratchPlan plan = planScratch(face, 1000, kPoolBytesFlash);
-  EXPECT_EQ(kMaxScratchPoints, plan.points);
-  EXPECT_EQ(40, plan.contours);
+  const ScratchPlan plan = planScratch(face, 1000);
   EXPECT_EQ(81u, plan.outputBytes);  // 16 px and a pixel each way: 18 x 18 at 2 bits
-  EXPECT_EQ(kPoolBytesFlash, plan.poolBytes);
+  EXPECT_EQ(kWorkBytes, plan.workBytes);
+  EXPECT_EQ(UINT16_MAX, plan.heldPoints);
   EXPECT_EQ(1000u, plan.maxPpem26_6);
-  EXPECT_EQ(kMaxOutputBytes, planScratch(face, kMaxPpem26_6, kPoolBytesFlash).outputBytes);
+  EXPECT_EQ(kMaxOutputBytes, planScratch(face, kMaxPpem26_6).outputBytes);
 }
 
 TEST(TtfScratch, TheOutputRegionNeverTrustsAnEmptyHeadBox) {
   // FreeType does not trust head's box; a font that leaves it 0 must still fit em-sized glyphs.
   Face face;
   face.unitsPerEm = 1000;
-  face.maxPoints = 64;
-  face.maxContours = 8;
-  EXPECT_EQ(81u, planScratch(face, 1000, kPoolBytesFlash).outputBytes);  // the em square: 16 px + 2
+  EXPECT_EQ(81u, planScratch(face, 1000).outputBytes);  // the em square: 16 px + 2
 }
 
 TEST_F(TtfRasterizerTest, AGlyphTooBigForThePlannedSizesIsTransient) {
@@ -306,50 +379,42 @@ TEST_F(TtfRasterizerTest, AGlyphTooBigForThePlannedSizesIsTransient) {
 }
 
 TEST(TtfScratch, OneBlockServesEveryStyle) {
-  const ScratchPlan a{100, 10, 500, kPoolBytesFlash};
-  const ScratchPlan b{50, 20, 900, kPoolBytesSd};
-  const ScratchPlan m = mergePlans(a, b);
-  EXPECT_EQ(100, m.points);
-  EXPECT_EQ(20, m.contours);
-  EXPECT_EQ(900u, m.outputBytes);
-  EXPECT_EQ(kPoolBytesSd, m.poolBytes);
+  const ScratchPlan a{500, 1000, 8192};
+  const ScratchPlan b{900, 800, 6144};
+  for (const ScratchPlan& m : {mergePlans(a, b), mergePlans(b, a)}) {
+    EXPECT_EQ(900u, m.outputBytes);
+    EXPECT_EQ(1000u, m.maxPpem26_6);
+    EXPECT_EQ(8192u, m.workBytes);
+  }
 }
 
-TEST(TtfScratch, ACffFaceIsPlannedAtTheCapsWithTheInterpretersState) {
-  // maxp does not count a CFF font's points: the caps, and the charstring interpreter's region.
+TEST(TtfScratch, EveryKindOfFaceTakesTheSameBlock) {
+  // The charstring interpreter's state lies where the cells will, so a CFF face asks for no more.
+  Face face;
+  face.unitsPerEm = 1000;
+  face.xMax = 1000;
+  face.yMax = 1000;
+  Rasterizer trueType;
+  ASSERT_TRUE(trueType.setPlan(planScratch(face, 1000)));
+  face.outlines = Face::Outlines::Cff;
+  Rasterizer cff;
+  ASSERT_TRUE(cff.setPlan(planScratch(face, 1000)));
+  EXPECT_EQ(88u + kWorkBytes, trueType.scratchBytes());  // 81 bytes of output, and the region on 8
+  EXPECT_EQ(trueType.scratchBytes(), cff.scratchBytes());
+}
+
+TEST(TtfScratch, AnEmboldenedPlanHasRoomForTheGrowth) {
   Face face;
   face.outlines = Face::Outlines::Cff;
   face.unitsPerEm = 1000;
   face.xMax = 1000;
   face.yMax = 1000;
-  const ScratchPlan cff = planScratch(face, 1000, kPoolBytesFlash);
-  EXPECT_EQ(kMaxScratchPoints, cff.points);
-  EXPECT_EQ(kMaxScratchContours, cff.contours);
-  EXPECT_EQ(kCffDecoderBytes, cff.decoderBytes);
-  EXPECT_EQ(81u, cff.outputBytes);  // head's box as for TrueType: 18 x 18 at 2 bits
-  face.outlines = Face::Outlines::TrueType;
-  face.maxPoints = 600;
-  face.maxContours = 40;
-  const ScratchPlan trueType = planScratch(face, 1000, kPoolBytesFlash);
-  EXPECT_EQ(0u, trueType.decoderBytes);
-  EXPECT_EQ(kCffDecoderBytes, mergePlans(trueType, cff).decoderBytes);
-  EXPECT_EQ(kCffDecoderBytes, mergePlans(cff, trueType).decoderBytes);
-}
-
-TEST(TtfScratch, AnEmboldenedPlanHasRoomForTheGrowthAndKeepsTheCffCaps) {
-  Face face;
-  face.outlines = Face::Outlines::Cff;
-  face.unitsPerEm = 1000;
-  face.xMax = 1000;
-  face.yMax = 1000;
-  const ScratchPlan plain = planScratch(face, 1000, kPoolBytesFlash);
-  const ScratchPlan bold = planScratch(face, 1000, kPoolBytesFlash, true);
+  const ScratchPlan plain = planScratch(face, 1000);
+  const ScratchPlan bold = planScratch(face, 1000, true);
   EXPECT_EQ(81u, plain.outputBytes);
   EXPECT_EQ(90u, bold.outputBytes);  // 20 x 18: two pixels across for emboldenStrength(1000).x = 42/64, none down
-  EXPECT_EQ(kMaxScratchPoints, bold.points);
-  EXPECT_EQ(kMaxScratchContours, bold.contours);
-  EXPECT_EQ(kCffDecoderBytes, bold.decoderBytes);
-  EXPECT_EQ(kMaxOutputBytes, planScratch(face, kMaxPpem26_6, kPoolBytesFlash, true).outputBytes);
+  EXPECT_EQ(plain.workBytes, bold.workBytes);
+  EXPECT_EQ(kMaxOutputBytes, planScratch(face, kMaxPpem26_6, true).outputBytes);
 }
 
 TEST(TtfScratch, TheEmboldenedGrowthIsClampedWithTheBox) {
@@ -359,9 +424,9 @@ TEST(TtfScratch, TheEmboldenedGrowthIsClampedWithTheBox) {
   face.unitsPerEm = 1000;
   face.xMax = 5000;
   face.yMax = 1000;
-  const ScratchPlan bold = planScratch(face, 3840, kPoolBytesFlash, true);
+  const ScratchPlan bold = planScratch(face, 3840, true);
   EXPECT_EQ(255u * 62u / 4u + 1u, bold.outputBytes);  // 255 x 62 at 2 bits: 3953, not a width of 261
-  EXPECT_EQ(bold.outputBytes, planScratch(face, 3840, kPoolBytesFlash).outputBytes);
+  EXPECT_EQ(bold.outputBytes, planScratch(face, 3840).outputBytes);
 }
 
 TEST(TtfScratch, ASlantedPlanHasRoomForTheShear) {
@@ -370,49 +435,11 @@ TEST(TtfScratch, ASlantedPlanHasRoomForTheShear) {
   face.unitsPerEm = 1000;
   face.xMax = 1000;
   face.yMax = 1000;
-  EXPECT_EQ(99u, planScratch(face, 1000, kPoolBytesFlash, false, true).outputBytes);  // 22 x 18: 18 rows x kSlant,
-                                                                                      // rounded up, is 4 px across
-  const ScratchPlan both = planScratch(face, 1000, kPoolBytesFlash, true, true);
+  EXPECT_EQ(99u, planScratch(face, 1000, false, true).outputBytes);  // 22 x 18: 18 rows x kSlant,
+                                                                     // rounded up, is 4 px across
+  const ScratchPlan both = planScratch(face, 1000, true, true);
   EXPECT_EQ(108u, both.outputBytes);  // 24 x 18: and emboldening's 2
-  EXPECT_EQ(kMaxScratchPoints, both.points);
-  EXPECT_EQ(kMaxScratchContours, both.contours);
-  EXPECT_EQ(kCffDecoderBytes, both.decoderBytes);
-  EXPECT_EQ(kMaxOutputBytes, planScratch(face, kMaxPpem26_6, kPoolBytesFlash, true, true).outputBytes);
-}
-
-TEST(TtfScratch, TheInterpretersStateLivesInTheCellPool) {
-  // The state is dead once load() has the outline, so a CFF plan takes no more scratch than a TrueType one of the same
-  // points and contours. A streamed outline needs it to the end, where the arrays of a CFF plan lie.
-  ScratchPlan plan{kMaxScratchPoints, kMaxScratchContours, 100, kPoolBytesFlash};
-  Rasterizer trueType;
-  ASSERT_TRUE(trueType.setPlan(plan));
-  plan.decoderBytes = kCffDecoderBytes;
-  Rasterizer cff;
-  ASSERT_TRUE(cff.setPlan(plan));
-  EXPECT_EQ(trueType.scratchBytes(), cff.scratchBytes());
-  plan.decoderBytes = kCffDecoderBytes - 8;  // too small for the interpreter
-  EXPECT_FALSE(cff.setPlan(plan));
-  plan.decoderBytes = kCffDecoderBytes + 8;
-  EXPECT_FALSE(cff.setPlan(plan));
-}
-
-TEST(TtfScratch, ACffGlyphInABlockPlannedWithoutTheInterpreterIsTransient) {
-  // The plan's fault, not the glyph's: drawn once the block is planned for the face.
-  const std::vector<uint8_t> data = readFixture("CffOperators.otf");
-  FontBytes bytes(data.data(), static_cast<uint32_t>(data.size()));
-  Face face;
-  ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
-  const uint16_t glyph = glyphIndex(bytes, face, 'A');
-  ASSERT_NE(0, glyph);
-  ScratchPlan plan = planScratch(face, kUnitPpem, kPoolBytesFlash);
-  plan.decoderBytes = 0;
-  Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(plan));
-  EpdGlyph metrics{};
-  EXPECT_EQ(Status::Transient, rasterizer.render(bytes, face, glyph, kUnitPpem, &metrics));
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, kUnitPpem, kPoolBytesFlash)));
-  EXPECT_EQ(Status::Ok, rasterizer.render(bytes, face, glyph, kUnitPpem, &metrics));
-  EXPECT_GT(metrics.width, 0);
+  EXPECT_EQ(kMaxOutputBytes, planScratch(face, kMaxPpem26_6, true, true).outputBytes);
 }
 
 TEST(TtfCffLoad, APointPastThirtyTwoBitsOnceOffsetIsUnsupported) {
@@ -440,7 +467,7 @@ TEST(TtfCffLoad, APointPastThirtyTwoBitsOnceOffsetIsUnsupported) {
   ASSERT_EQ(Status::Ok, cffGlyphSource(bytes, face, 2, &source));
   ASSERT_EQ(2147482993, source.matrix.dx);
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(14), kPoolBytesFlash)));
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(14))));
   // At a 26.6 ppem of 1 and head's 16,384 units per em the scale is 4 (16.16): 2,147,481,993 units are 131,072 in
   // 26.6, 2,048 px.
   EpdGlyph metrics{};
@@ -467,7 +494,7 @@ TEST(TtfCffLoad, AFontDictScalePastThirtyTwoBitsIsUnsupported) {
   ASSERT_EQ(100000u, source.scaleNum);
   ASSERT_EQ(1000u, source.scaleDen);
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, kMaxPpem26_6, kPoolBytesFlash)));
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, kMaxPpem26_6)));
   EpdGlyph metrics{};
   EXPECT_EQ(Status::Ok, rasterizer.render(bytes, face, 1, 5242, &metrics));
   EXPECT_EQ(Status::Unsupported, rasterizer.render(bytes, face, 1, 5243, &metrics));
@@ -476,11 +503,10 @@ TEST(TtfCffLoad, AFontDictScalePastThirtyTwoBitsIsUnsupported) {
 
 TEST(TtfScratch, AllocationHoldsThePlanAndRefusesImpossibleOnes) {
   Rasterizer rasterizer;
-  const ScratchPlan plan{512, 256, 4096, kPoolBytesSd};
+  const ScratchPlan plan{4096};
   ASSERT_TRUE(rasterizer.allocate(plan));
   EXPECT_TRUE(rasterizer.allocated());
-  // The pool, 512 points (a vector and a tag each), 256 contour ends, the output.
-  EXPECT_GE(rasterizer.scratchBytes(), kPoolBytesSd + 512u * 9 + 256u * 2 + 4096);
+  EXPECT_EQ(4096 + kWorkBytes, rasterizer.scratchBytes());
   EXPECT_NE(nullptr, rasterizer.output());
   const uint32_t bytes = rasterizer.scratchBytes();
   rasterizer.release();
@@ -493,7 +519,13 @@ TEST(TtfScratch, AllocationHoldsThePlanAndRefusesImpossibleOnes) {
   EXPECT_EQ(bytes, rasterizer.scratchBytes());
   ASSERT_TRUE(rasterizer.allocate(rasterizer.plan()));
   EXPECT_EQ(bytes, rasterizer.scratchBytes());
-  EXPECT_FALSE(rasterizer.allocate({512, 256, 4096, 1024}));  // pool under ftgrays' minimum
-  EXPECT_FALSE(rasterizer.allocate({kMaxScratchPoints + 1, 1, 64, kPoolBytesFlash}));
-  EXPECT_FALSE(rasterizer.allocate({8, 1, kMaxOutputBytes + 1, kPoolBytesFlash}));
+  EXPECT_FALSE(rasterizer.allocate({4096, 1000, 2048}));  // no room for a streamed outline's state beside the cells
+  EXPECT_FALSE(rasterizer.allocate({4096, 1000, kWorkBytes + 4}));  // the cells and tables start on 8 bytes
+  EXPECT_FALSE(rasterizer.allocate({kMaxOutputBytes + 1}));
+  EXPECT_FALSE(rasterizer.allocate({4096, kMaxPpem26_6 + 1}));
+  EXPECT_FALSE(rasterizer.allocate({4096, 0}));
+  // A plan refused leaves the one before, and its block.
+  EXPECT_EQ(4096u, rasterizer.plan().outputBytes);
+  EXPECT_EQ(bytes, rasterizer.scratchBytes());
+  EXPECT_TRUE(rasterizer.allocated());
 }

@@ -20,6 +20,8 @@
 #include "TtfCffCharString.h"
 #include "TtfFace.h"
 #include "TtfFixed.h"
+#include "TtfGrays.h"
+#include "TtfOutlineStream.h"
 #include "TtfRasterizer.h"
 #include "TtfTestUtil.h"
 
@@ -128,16 +130,28 @@ Shape drawnShape(const std::vector<OutlinePoint>& points, const std::vector<int>
   return shape;
 }
 
-// The engine over a whole font: parseFace once, then any glyph, into arrays far larger than any test glyph needs.
+// What the interpreter hands on, point by point.
+class ShapeSink final : public PointSink {
+ public:
+  explicit ShapeSink(Shape& shape) : shape_(shape) {}
+  bool point(const int32_t x, const int32_t y, const uint8_t tag) override {
+    shape_.points.push_back({x, y, tag});
+    return true;
+  }
+  bool endContour() override {
+    shape_.ends.push_back(static_cast<int>(shape_.points.size()) - 1);
+    return true;
+  }
+
+ private:
+  Shape& shape_;
+};
+
+// The engine over a whole font: parseFace once, then any glyph.
 class Engine {
  public:
-  explicit Engine(const std::vector<uint8_t>& data, const uint16_t maxPoints = 4096, const uint16_t maxContours = 1024)
-      : data_(data),
-        bytes_(data_.data(), static_cast<uint32_t>(data_.size())),
-        points_(maxPoints),
-        tags_(maxPoints),
-        contours_(maxContours),
-        decoder_(new CffDecoder) {
+  explicit Engine(const std::vector<uint8_t>& data)
+      : data_(data), bytes_(data_.data(), static_cast<uint32_t>(data_.size())), decoder_(new CffDecoder) {
     ok_ = parseFace(bytes_, &face_) == FaceStatus::Ok && face_.outlines == Face::Outlines::Cff;
   }
 
@@ -154,19 +168,21 @@ class Engine {
            source.scaleNum == source.scaleDen;
   }
 
-  Shape glyph(const uint16_t glyph) {
+  // `before`: points the outline is taken to have already.
+  Shape glyph(const uint16_t glyph, const uint16_t before = 0) {
     Shape shape;
     bytes_.clearErrors();
     CffGlyphSource source;
     shape.status = cffGlyphSource(bytes_, face_, glyph, &source);
     if (shape.status != Status::Ok) return shape;
-    CffOutline out{points_.data(), tags_.data(), contours_.data(), static_cast<uint16_t>(points_.size()),
-                   static_cast<uint16_t>(contours_.size())};
+    ShapeSink sink(shape);
+    CffOutline out{sink, before};
     shape.status = runCharString(bytes_, face_, source, decoder_.get(), &out);
-    if (shape.status != Status::Ok) return shape;
-    shape.drawn = true;
-    for (uint32_t i = 0; i < out.numPoints; ++i) shape.points.push_back({points_[i].x, points_[i].y, tags_[i]});
-    for (uint32_t i = 0; i < out.numContours; ++i) shape.ends.push_back(contours_[i]);
+    shape.drawn = shape.status == Status::Ok;
+    if (!shape.drawn) {
+      shape.points.clear();
+      shape.ends.clear();
+    }
     return shape;
   }
 
@@ -175,9 +191,6 @@ class Engine {
   FontBytes bytes_;
   Face face_;
   bool ok_ = false;
-  std::vector<FT_Vector> points_;
-  std::vector<unsigned char> tags_;
-  std::vector<unsigned short> contours_;
   std::unique_ptr<CffDecoder> decoder_;
 };
 
@@ -893,14 +906,14 @@ TEST(TtfCffCharString, ACorruptedCharStringDrawsAsFreeTypeOrNotAtAll) {
 
 // --- Limits ---
 
-TEST(TtfCffCharString, MorePointsOrContoursThanTheOutlineHoldsAreUnsupported) {
+TEST(TtfCffCharString, MorePointsThanFreeTypeCountsAreUnsupported) {
+  // FreeType's outline counts its points in 16 bits, those its builder takes back among them.
   // Two triangles of three points, but the second's closing point is added before the builder removes it: 7 points.
   const auto font = fontWith(cs(100, 100, op::rmoveto, 200, 0, 0, 200, op::rlineto, 300, 300, op::rmoveto, 200, 0, 0,
                                 200, op::rlineto, op::endchar));
-  EXPECT_TRUE(Engine(font, 7, 2).glyph(1).drawn);
-  EXPECT_EQ(Status::Unsupported, Engine(font, 6, 2).glyph(1).status);
-  EXPECT_EQ(Status::Unsupported, Engine(font, 7, 1).glyph(1).status);
+  EXPECT_TRUE(Engine(font).glyph(1, UINT16_MAX - 7).drawn);
+  EXPECT_EQ(Status::Unsupported, Engine(font).glyph(1, UINT16_MAX - 6).status);
   const auto square = fontWith(cs(10, 20, op::rmoveto, 100, 0, 0, 100, -100, 0, op::rlineto, op::endchar));
-  EXPECT_EQ(Status::Unsupported, Engine(square, 4, 1).glyph(1).status);
-  EXPECT_TRUE(Engine(square, 5, 1).glyph(1).drawn);
+  EXPECT_EQ(Status::Unsupported, Engine(square).glyph(1, UINT16_MAX - 4).status);
+  EXPECT_TRUE(Engine(square).glyph(1, UINT16_MAX - 5).drawn);
 }

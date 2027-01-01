@@ -7937,7 +7937,7 @@ void EpubReaderActivity::renderContents(RenderLock& lock, std::unique_ptr<Page> 
   const uint32_t missesBefore = glyph_miss::drawnCount();
   {
     // The prewarm puts the page's TrueType glyphs into the glyph store, and each one the store does not hold yet (the
-    // store installed again, a new size or style) is a miss: a 10.5-14.5 KB scratch block, in SD mode a 4.2 KB page
+    // store installed again, a new size or style) is a miss: a 10 KB scratch block, in SD mode a 4.2 KB page
     // cache too. Made on the heap, that stayed until the pass gave RenderLock back (X3, the first page after the store
     // was installed again: free fell from 50.3 to 38.7 KB in the prewarm and was still 39.9 KB at the BW render). The
     // built-in fonts' prewarm streams each glyph group through a ring of up to 4 KB on the heap beside the page slots

@@ -73,7 +73,7 @@ TEST_P(StemFitGolden, FitsEveryGlyphAsTheReference) {
   ASSERT_EQ(c.glyphs, face.numGlyphs);
   const uint32_t ppem = ppemFromPoints(c.points);
   Rasterizer rasterizer;
-  ScratchPlan plan = planScratch(face, ppem, kPoolBytesFlash);
+  ScratchPlan plan = planScratch(face, ppem);
   plan.outputBytes = kMaxOutputBytes;
   ASSERT_TRUE(rasterizer.allocate(plan));
 
@@ -165,7 +165,7 @@ class StemFitRules : public ::testing::Test {
   // Loads 'I' at `ppem` and fits it; its outline's x and y extents, 26.6.
   void fitBar(const uint32_t ppem, const bool fitX, int32_t* xMin, int32_t* xMax, int32_t* yMax) {
     Rasterizer rasterizer;
-    ASSERT_TRUE(rasterizer.allocate(planScratch(face_, ppem, kPoolBytesFlash)));
+    ASSERT_TRUE(rasterizer.allocate(planScratch(face_, ppem)));
     const StemFitReferences references = stemFitLines(face_, ppem);
     EpdGlyph metrics{};
     ASSERT_EQ(Status::Ok, rasterizer.load(bytes_, face_, 1, ppem, &metrics));
@@ -298,7 +298,7 @@ class StemFitShaped : public ::testing::Test {
     data_ = buildFont(font);
     bytes_ = FontBytes(data_.data(), static_cast<uint32_t>(data_.size()));
     ASSERT_EQ(FaceStatus::Ok, parseFace(bytes_, &face_));
-    ASSERT_TRUE(rasterizer_.allocate(planScratch(face_, kPpem, kPoolBytesFlash)));
+    ASSERT_TRUE(rasterizer_.allocate(planScratch(face_, kPpem)));
   }
 
   // A glyph of one TrueType (clockwise) rectangle.
@@ -406,7 +406,7 @@ TEST(StemFitBench, TheDeviceBenchExpectsThisOutput) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(40), kPoolBytesFlash, true, true, true)));
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(40), true, true, true)));
   const uint32_t ppem = ppemFromPoints(14);
   const StemFitReferences references = measure(rasterizer, bytes, face, ppem);
   uint32_t hash = ttf_golden::kSeed;
@@ -433,8 +433,8 @@ TEST(StemFit, PlansRoomForTheMoves) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   // At 16 px: the em square, 16 + 2 px a side; fitted, 4 more: 22 x 22 at 2 bits.
-  EXPECT_EQ(glyphDataBytes(18, 18, true), planScratch(face, 16 * 64, kPoolBytesFlash).outputBytes);
-  EXPECT_EQ(glyphDataBytes(22, 22, true), planScratch(face, 16 * 64, kPoolBytesFlash, false, false, true).outputBytes);
+  EXPECT_EQ(glyphDataBytes(18, 18, true), planScratch(face, 16 * 64).outputBytes);
+  EXPECT_EQ(glyphDataBytes(22, 22, true), planScratch(face, 16 * 64, false, false, true).outputBytes);
 }
 
 }  // namespace

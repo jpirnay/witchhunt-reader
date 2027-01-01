@@ -1,6 +1,6 @@
-// Outlines larger than the scratch arrays, which the engine streams from the font instead of holding
-// (TtfOutlineStream.h). A block planned with arrays of one point streams every glyph, so the stream is checked against
-// the arrays over whole fonts, and against FreeType for outlines no array holds.
+// Outlines with more points than the scratch block holds, which the engine streams from the font instead
+// (TtfOutlineStream.h). A block planned to hold none streams every glyph, so the stream is checked against the held
+// outlines over whole fonts, and against FreeType for outlines the block never holds.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -63,16 +63,14 @@ Status draw(Rasterizer& rasterizer, FontBytes& bytes, const Face& face, const ui
   return status == Status::Ok ? rasterizer.rasterize(rasterizer.output()) : status;
 }
 
-ScratchPlan arraysFor(const Face& face, const uint32_t ppem) {
-  ScratchPlan plan = planScratch(face, ppem, kPoolBytesFlash, true, true, true);
+ScratchPlan holding(const Face& face, const uint32_t ppem) {
+  ScratchPlan plan = planScratch(face, ppem, true, true, true);
   plan.outputBytes = kMaxOutputBytes;
   return plan;
 }
 
-// `plan` with arrays nothing but an empty glyph fits in.
 ScratchPlan streaming(ScratchPlan plan) {
-  plan.points = 1;
-  plan.contours = 1;
+  plan.heldPoints = 0;
   return plan;
 }
 
@@ -96,7 +94,7 @@ class TtfStreamed : public ::testing::TestWithParam<std::string> {};
 
 }  // namespace
 
-TEST_P(TtfStreamed, EveryGlyphIsDrawnAsFromTheArrays) {
+TEST_P(TtfStreamed, EveryGlyphIsDrawnAsWhenItIsHeld) {
   const std::vector<uint8_t> data = readAny(GetParam());
   ASSERT_FALSE(data.empty());
   FontBytes bytes(data.data(), static_cast<uint32_t>(data.size()));
@@ -108,22 +106,22 @@ TEST_P(TtfStreamed, EveryGlyphIsDrawnAsFromTheArrays) {
   uint32_t drawn = 0;
   for (uint32_t size = 0; size < 3; ++size) {
     const uint32_t ppem = sizes[size];
-    Rasterizer arrays;
+    Rasterizer held;
     Rasterizer stream;
-    ASSERT_TRUE(arrays.allocate(arraysFor(face, ppem)));
-    ASSERT_TRUE(stream.allocate(streaming(arraysFor(face, ppem))));
+    ASSERT_TRUE(held.allocate(holding(face, ppem)));
+    ASSERT_TRUE(stream.allocate(streaming(holding(face, ppem))));
     for (uint32_t s = 0; s < std::size(kSteps); ++s) {
       const Steps& steps = kSteps[s];
       StemFitReferences references;
       if (steps.fit) {
-        references = referencesOf(arrays, bytes, face, ppem, steps.bold);
+        references = referencesOf(held, bytes, face, ppem, steps.bold);
         ASSERT_TRUE(same(references, referencesOf(stream, bytes, face, ppem, steps.bold))) << steps.name;
       }
       for (uint32_t g = (s + size) % 3; g < face.numGlyphs; g += 3) {
         EpdGlyph want{};
         EpdGlyph got{};
         const auto glyph = static_cast<uint16_t>(g);
-        const Status wanted = draw(arrays, bytes, face, glyph, ppem, steps, references, &want);
+        const Status wanted = draw(held, bytes, face, glyph, ppem, steps, references, &want);
         ASSERT_EQ(wanted, draw(stream, bytes, face, glyph, ppem, steps, references, &got))
             << "glyph " << g << " " << steps.name << " @" << ppem;
         if (wanted != Status::Ok) continue;
@@ -131,9 +129,9 @@ TEST_P(TtfStreamed, EveryGlyphIsDrawnAsFromTheArrays) {
         ASSERT_TRUE(want.width == got.width && want.height == got.height && want.left == got.left &&
                     want.top == got.top && want.advanceX == got.advanceX && want.dataLength == got.dataLength)
             << "glyph " << g << " " << steps.name << " @" << ppem;
-        ASSERT_EQ(0, std::memcmp(arrays.output(), stream.output(), want.dataLength))
-            << "glyph " << g << " " << steps.name << " @" << ppem << ", arrays then stream:\n"
-            << picture(want, arrays.output()) << "---\n"
+        ASSERT_EQ(0, std::memcmp(held.output(), stream.output(), want.dataLength))
+            << "glyph " << g << " " << steps.name << " @" << ppem << ", held then streamed:\n"
+            << picture(want, held.output()) << "---\n"
             << picture(got, stream.output());
         drawn += want.dataLength > 0;
       }
@@ -164,8 +162,8 @@ void expectAsFreeType(const Font& font, const bool expectStreamed) {
     const uint32_t ppem = ppemFromPoints(points);
     const FreeTypeReference reference(data, points);
     ASSERT_TRUE(reference.ok());
-    ScratchPlan plan = arraysFor(face, ppem);
-    if (!expectStreamed) plan = streaming(plan);  // small enough for the arrays: made to stream
+    ScratchPlan plan = holding(face, ppem);
+    if (!expectStreamed) plan = streaming(plan);  // small enough to be held: made to stream
     Rasterizer rasterizer;
     ASSERT_TRUE(rasterizer.allocate(plan));
     const int32_t strength = emboldenStrength(ppem).x;
@@ -217,14 +215,14 @@ std::vector<Point> ring(const int count, const int cx, const int cy, const int r
 
 }  // namespace
 
-TEST(TtfOutlineStream, OutlinesNoArrayHoldsMatchFreeType) {
+TEST(TtfOutlineStream, OutlinesTheBlockNeverHoldsMatchFreeType) {
   Font font;
   font.glyphs.resize(8);
   font.glyphs[0].contours = {rect(0, 0, 400, 700)};
-  font.glyphs[1].contours = {ring(513, 400, 350, 340, 0xFFFFFFFF)};                               // one over
+  font.glyphs[1].contours = {ring(1025, 400, 350, 340, 0xFFFFFFFF)};                              // one over
   font.glyphs[2].contours = {ring(1400, 400, 350, 340, 0x6DB6DB6D)};                              // one long contour
   font.glyphs[3].contours = {ring(900, 400, 350, 340, 0), ring(700, 400, 350, 200, 0x55555555)};  // off the curve all
-  for (int y = 0; y < 20; ++y) {  // more contours than the arrays hold, and than a bold pass draws
+  for (int y = 0; y < 20; ++y) {  // more contours than a bold pass draws
     for (int x = 0; x < 15; ++x) {
       font.glyphs[4].contours.push_back(rect(static_cast<int16_t>(x * 50), static_cast<int16_t>(y * 40),
                                              static_cast<int16_t>(x * 50 + 30), static_cast<int16_t>(y * 40 + 25)));
@@ -279,7 +277,7 @@ TEST(TtfOutlineStream, MorePointsThanFreeTypeCountsAreUnsupported) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(14), kPoolBytesFlash)));
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(14))));
   EpdGlyph metrics{};
   EXPECT_EQ(Status::Ok, rasterizer.render(bytes, face, 1, ppemFromPoints(14), &metrics));
   EXPECT_EQ(Status::Unsupported, rasterizer.render(bytes, face, 2, ppemFromPoints(14), &metrics));
@@ -303,16 +301,12 @@ TEST(TtfOutlineStream, AMaxpThatCountsTooLowRefusesNothing) {
   Face face;
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   Rasterizer rasterizer;
-  for (const uint32_t pool : {2048u, kPoolBytesFlash, kPoolBytesSd}) {
-    const ScratchPlan plan = planScratch(face, ppemFromPoints(14), pool);
-    ASSERT_EQ(4, plan.points);
-    ASSERT_TRUE(rasterizer.allocate(plan));
-    EpdGlyph metrics{};
-    ASSERT_EQ(Status::Ok, rasterizer.render(bytes, face, 1, ppemFromPoints(14), &metrics)) << pool;
-    const ReferenceGlyph expected = FreeTypeReference(data, 14).glyph(1);
-    ASSERT_EQ(expected.bitmap.size(), metrics.dataLength);
-    EXPECT_EQ(0, std::memcmp(expected.bitmap.data(), rasterizer.output(), expected.bitmap.size())) << pool;
-  }
+  ASSERT_TRUE(rasterizer.allocate(planScratch(face, ppemFromPoints(14))));
+  EpdGlyph metrics{};
+  ASSERT_EQ(Status::Ok, rasterizer.render(bytes, face, 1, ppemFromPoints(14), &metrics));
+  const ReferenceGlyph expected = FreeTypeReference(data, 14).glyph(1);
+  ASSERT_EQ(expected.bitmap.size(), metrics.dataLength);
+  EXPECT_EQ(0, std::memcmp(expected.bitmap.data(), rasterizer.output(), expected.bitmap.size()));
 }
 
 TEST(TtfOutlineStream, TheStepsComeOnceAndInOrder) {
@@ -322,7 +316,7 @@ TEST(TtfOutlineStream, TheStepsComeOnceAndInOrder) {
   ASSERT_EQ(FaceStatus::Ok, parseFace(bytes, &face));
   const uint32_t ppem = ppemFromPoints(14);
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(streaming(arraysFor(face, ppem))));
+  ASSERT_TRUE(rasterizer.allocate(streaming(holding(face, ppem))));
   const StemFitReferences references = stemFitLines(face, ppem);
   const uint16_t a = glyphIndex(bytes, face, 'a');
   EpdGlyph metrics{};
@@ -372,7 +366,7 @@ TEST(TtfOutlineStream, AReadThatFailsInAnyPassIsTransient) {
   ASSERT_EQ(FaceStatus::Ok, parseFace(whole, &face));
   const uint32_t ppem = ppemFromPoints(14);
   Rasterizer rasterizer;
-  ASSERT_TRUE(rasterizer.allocate(arraysFor(face, ppem)));
+  ASSERT_TRUE(rasterizer.allocate(holding(face, ppem)));
   const StemFitReferences references = stemFitLines(face, ppem);
   const Steps& steps = kSteps[5];  // bold and fitted: the most passes
   EpdGlyph want{};
@@ -403,7 +397,7 @@ TEST(TtfOutlineStream, AReadThatFailsInAnyPassIsTransient) {
   EXPECT_EQ(0, std::memcmp(bitmap.data(), rasterizer.output(), bitmap.size()));
 }
 
-TEST(TtfOutlineStream, ACffOutlineNoArrayHoldsMatchesFreeType) {
+TEST(TtfOutlineStream, ACffOutlineTheBlockNeverHoldsMatchesFreeType) {
   // 400 curves in one contour, 300 boxes, and a contour that closes on its first point before its end.
   const auto put = [](Bytes& out, std::initializer_list<int32_t> operands, const uint8_t op) {
     putType2Op(out, operands, op);
@@ -440,7 +434,7 @@ TEST(TtfOutlineStream, ACffOutlineNoArrayHoldsMatchesFreeType) {
     const uint32_t ppem = ppemFromPoints(points);
     const FreeTypeReference reference(data, points);
     Rasterizer rasterizer;
-    ASSERT_TRUE(rasterizer.allocate(arraysFor(face, ppem)));
+    ASSERT_TRUE(rasterizer.allocate(holding(face, ppem)));
     for (const int32_t bold : {0, emboldenStrength(ppem).x}) {
       for (uint16_t g = 1; g <= 3; ++g) {
         SCOPED_TRACE(testing::Message() << "glyph " << g << " @" << points << " bold " << bold);

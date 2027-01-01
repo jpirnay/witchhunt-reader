@@ -109,8 +109,8 @@ Reference slantedAt(const std::vector<uint8_t>& file, const uint32_t cp, const u
   ttf::Face face;
   EXPECT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
   ttf::Rasterizer rasterizer;
-  EXPECT_TRUE(rasterizer.allocate(
-      ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true, true)));
+  EXPECT_TRUE(
+      rasterizer.allocate(ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, true, true)));
   const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold, ttf::fitScriptOf(cp));
   Reference ref;
   EXPECT_EQ(ttf::Status::Ok, rasterizer.load(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &ref.metrics));
@@ -135,8 +135,8 @@ Reference drawnAt(const std::vector<uint8_t>& file, const uint32_t cp, const uin
   ttf::Face face;
   EXPECT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
   ttf::Rasterizer rasterizer;
-  EXPECT_TRUE(rasterizer.allocate(
-      ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true, true)));
+  EXPECT_TRUE(
+      rasterizer.allocate(ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, true, true)));
   const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold, ttf::fitScriptOf(cp));
   const uint16_t index = ttf::glyphIndex(bytes, face, cp);
   Reference ref;
@@ -3045,8 +3045,7 @@ TEST_F(TtfFontTest, SyntheticBoldDrawsAGlyphTooLargeToEmboldenUnemboldened) {
     ttf::Face face;
     ASSERT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
     ttf::Rasterizer rasterizer;
-    ASSERT_TRUE(rasterizer.allocate(
-        ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, true)));
+    ASSERT_TRUE(rasterizer.allocate(ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, true)));
     for (const uint32_t cp : mappedCodepoints(regular)) {
       EpdGlyph metrics{};
       if (rasterizer.load(bytes, face, ttf::glyphIndex(bytes, face, cp), ppem, &metrics) != ttf::Status::Ok) continue;

@@ -85,10 +85,16 @@ static_assert(sizeof(Item) == 20, "the item table is 48 x 20 bytes");
   to.strength = from.strength;
 }
 
-// The tables in the cell pool: segments, partners and items side by side; the crowding bounds and then the knots where
-// the segments were, dead by then.
+// An edge's origin and its fitted place, as the planner takes them.
+struct WideKnot {
+  int32_t from;
+  int32_t to;
+};
+
+// The tables in the work region: segments, partners and items side by side; the crowding bounds and then the knots
+// where the segments were, dead by then.
 constexpr uint32_t kSegmentsOffset = 0;
-constexpr uint32_t kRegionBytes = kMaxKnots * sizeof(Knot);
+constexpr uint32_t kRegionBytes = kMaxKnots * sizeof(WideKnot);
 static_assert(kRegionBytes >= kMaxSegments * sizeof(Segment) && kRegionBytes >= 2 * kMaxItems * sizeof(int32_t),
               "the knots' region holds the segments and the crowding bounds");
 constexpr uint32_t kPartnersOffset = kSegmentsOffset + kRegionBytes;
@@ -103,13 +109,13 @@ struct Tables {
         items(reinterpret_cast<Item*>(pool + kItemsOffset)),
         low(reinterpret_cast<int32_t*>(pool + kSegmentsOffset)),
         high(low + kMaxItems),
-        knots(reinterpret_cast<Knot*>(pool + kSegmentsOffset)) {}
+        knots(reinterpret_cast<WideKnot*>(pool + kSegmentsOffset)) {}
   Segment* segments;
   uint8_t* partners;
   Item* items;
   int32_t* low;   // 2.9's forward bounds
   int32_t* high;  // ... and backward bounds
-  Knot* knots;
+  WideKnot* knots;
 };
 
 int32_t absOf(const int32_t v) { return v < 0 ? -v : v; }
@@ -163,10 +169,6 @@ const ScriptRules* rulesOf(const FitScript script) {
 }
 
 // A point's coordinate on A (`u`) or across it (`v`), chosen once per axis rather than per point.
-using Coord = FT_Pos FT_Vector::*;
-Coord alongOf(const int axis) { return axis == 0 ? &FT_Vector::x : &FT_Vector::y; }
-Coord acrossOf(const int axis) { return axis == 0 ? &FT_Vector::y : &FT_Vector::x; }
-[[gnu::always_inline]] inline int32_t at(const FT_Vector& p, const Coord c) { return static_cast<int32_t>(p.*c); }
 
 // +1 or -1 when an edge of this extent (to minus from) runs along A (by its direction), 0 when not, kNoClass when it
 // has no length.
@@ -284,28 +286,30 @@ class SegmentWalk {
   Run head_{};
 };
 
-// The segments of every contour in the arrays. False when there are more than the table holds.
-bool findSegments(const FT_Vector* points, const unsigned short* ends, const uint16_t numContours, const int axis,
-                  const bool trueType, Segment* segments, uint8_t* count) {
-  const Coord u = alongOf(axis);
-  const Coord v = acrossOf(axis);
+// The segments of a held outline, its points counted from (fromX, fromY) and moved by (toX, toY). False when there are
+// more than the table holds.
+bool findSegments(const PackedOutline& held, const int32_t fromX, const int32_t fromY, const int32_t toX,
+                  const int32_t toY, const int axis, const bool trueType, Segment* segments, uint8_t* count) {
   SegmentWalk walk(axis, trueType, segments);
-  const FT_Vector* point = points;
-  for (uint16_t c = 0; c < numContours; ++c) {
-    const FT_Vector* const last = points + ends[c];  // load() checked the ends ascend
-    walk.begin(at(*point, u), at(*point, v));
-    while (point != last) {
-      ++point;
-      if (!walk.point(at(*point, u), at(*point, v))) return false;
+  const PackedOutline::Coordinate across = axis == 0 ? held.x(fromX) : held.y(fromY);
+  const PackedOutline::Coordinate along = axis == 0 ? held.y(fromY) : held.x(fromX);
+  const int32_t toU = axis == 0 ? toX : toY;
+  const int32_t toV = axis == 0 ? toY : toX;
+  const uint32_t* const end = held.top - held.count;
+  for (const uint32_t* at = held.top; at != end;) {
+    uint32_t record = *--at;
+    walk.begin(across.of(record) + toU, along.of(record) + toV);
+    while (!(record & PackedOutline::kLast)) {
+      record = *--at;
+      if (!walk.point(across.of(record) + toU, along.of(record) + toV)) return false;
     }
-    ++point;
     if (!walk.end()) return false;
   }
   *count = walk.count;
   return true;
 }
 
-// The same of a streamed outline.
+// An outline's segments, its points coming one by one.
 class SegmentSink final : public PointSink {
  public:
   SegmentSink(const int axis, const bool trueType, Segment* segments)
@@ -608,15 +612,15 @@ uint8_t planAxis(const int axis, const uint8_t segmentCount, const int32_t umin,
     if (item.hi != item.lo) t.knots[knots++] = {item.hi, low + item.fitted};
   }
   if (umin < t.knots[0].from) {
-    const Knot first = t.knots[0];
+    const WideKnot first = t.knots[0];
     int32_t to = minOf(umin, first.to - ((first.from - umin) >> 1));
     if (axis == 1 && absOf(umin) <= tolerance) to = minOf(0, first.to);  // the baseline
-    std::memmove(&t.knots[1], &t.knots[0], knots * sizeof(Knot));
+    std::memmove(&t.knots[1], &t.knots[0], knots * sizeof(WideKnot));
     t.knots[0] = {umin, to};
     ++knots;
   }
   if (umax > t.knots[knots - 1].from) {
-    const Knot last = t.knots[knots - 1];
+    const WideKnot last = t.knots[knots - 1];
     int32_t to = maxOf(umax, last.to + ((umax - last.from) >> 1));
     if (axis == 1) {
       bool pinned = false;
@@ -708,129 +712,75 @@ bool shapedScriptOf(FontBytes& bytes, const Face& face, FitScript* script) {
 
 Status Rasterizer::fit(const StemFitReferences& references, const bool fitX, EpdGlyph* metrics) {
   if (loaded_ != Status::Ok) return loaded_;
-  if (numPoints_ == 0 || ppem_ > kStemFitMaxPpem26_6) return Status::Ok;
+  if (empty_ || ppem_ > kStemFitMaxPpem26_6) return Status::Ok;
   StreamState* const streamed = streamed_ ? &stream() : nullptr;
   if (streamed && streamed->stage >= StreamState::Stage::Fitted) return loaded_ = Status::Unsupported;
-  // One pass moves the outline to the glyph's origin, where the lines and the grid are (unbox()), and takes its control
-  // box there and the sum whose sign is its orientation (FT_Outline_Get_Orientation's, contour by contour from each
-  // one's last point). load() made the contours' ends ascend to the last point.
-  auto* points = reinterpret_cast<FT_Vector*>(block_ + pointsOffset_);
-  const auto* ends = reinterpret_cast<const unsigned short*>(block_ + contoursOffset_);
-  const FT_Pos dx = left_ * 64;
-  const FT_Pos dy = bottom_ * 64;
-  left_ = bottom_ = 0;  // where the outline is from here to placeBox(), a streamed one's passes too
-  FT_BBox box{};
-  if (streamed) {  // known since the pass that loaded it, or emboldened it
-    streamed->stage = StreamState::Stage::Fitted;
-    box = {streamed->xMin, streamed->yMin, streamed->xMax, streamed->yMax};
-  } else {
-    box = {points[0].x + dx, points[0].y + dy, points[0].x + dx, points[0].y + dy};
-  }
-  // Exact within kCoordMax, the only outline it is read for; past it, it wraps.
-  uint64_t area = 0;
-  uint32_t i = 0;
-  for (uint16_t c = 0; c < numContours_; ++c) {
-    const uint32_t end = ends[c];
-    auto prevX = static_cast<uint32_t>(points[end].x + dx);
-    auto prevY = static_cast<uint32_t>(points[end].y + dy);
-    for (; i <= end; ++i) {
-      const FT_Pos x = points[i].x += dx;
-      const FT_Pos y = points[i].y += dy;
-      box.xMin = x < box.xMin ? x : box.xMin;
-      box.xMax = x > box.xMax ? x : box.xMax;
-      box.yMin = y < box.yMin ? y : box.yMin;
-      box.yMax = y > box.yMax ? y : box.yMax;
-      const auto curX = static_cast<uint32_t>(x);
-      const auto curY = static_cast<uint32_t>(y);
-      area += static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(curY - prevY)) *
-                                    static_cast<int32_t>(curX + prevX));
-      prevX = curX;
-      prevY = curY;
-    }
-  }
-  if (references.marksFollow && references.hasXHeight && box.yMin >= references.xHeight - toleranceOf(ppem_)) {
+  if (streamed) streamed->stage = StreamState::Stage::Fitted;
+  if (references.marksFollow && references.hasXHeight && yMin_ >= references.xHeight - toleranceOf(ppem_)) {
     // 2.13: a glyph wholly above the script's top line (a vowel sign or a mark over the headline) moves with the line,
     // as a whole. GPOS placed it against its base's unfitted top, which the line moves by just as much.
     const int32_t shift = references.xHeightRow - references.xHeight;
-    if (streamed) {
-      streamed->lift = shift;
-      streamed->yMin += shift;
-      streamed->yMax += shift;
-    } else {
-      for (uint16_t k = 0; k < numPoints_; ++k) points[k].y += shift;
-    }
-    box.yMin += shift;
-    box.yMax += shift;
-    return loaded_ = placeBox(metrics, &box);
+    (streamed ? streamed->lift : held_.shiftY) += shift;
+    yMin_ += shift;
+    yMax_ += shift;
+    return loaded_ = placeBox(metrics);
   }
   // Every table entry fits 16 bits.
-  const bool inRange =
-      box.xMin >= -kCoordMax && box.xMax <= kCoordMax && box.yMin >= -kCoordMax && box.yMax <= kCoordMax;
-  int8_t orientation = 0;  // +1 TrueType's, -1 PostScript's, as orientationNow()
-  if (inRange && box.xMin != box.xMax && box.yMin != box.yMax) {
-    // FreeType scales x and y to 14 bits before its sum. Within kCoordMax x needs no scaling, nor y under 2^15 high,
-    // and the sum above is FreeType's. The 255 px load() and embolden() box allows is lower; should that change, a
-    // taller outline is asked of FreeType's own sum.
-    const auto sum = static_cast<int64_t>(area);
-    orientation = streamed || box.yMax - box.yMin >= 32768 ? orientationNow() : sum > 0 ? -1 : sum < 0 ? 1 : 0;
-  }
-  if (orientation != 0) {
+  const bool inRange = xMin_ >= -kCoordMax && xMax_ <= kCoordMax && yMin_ >= -kCoordMax && yMax_ <= kCoordMax;
+  if (inRange && orientation_ != Orientation::None) {
     TopLine tops[2];
     uint8_t topCount = 0;
     if (references.hasXHeight) tops[topCount++] = {references.xHeight, references.xHeightRow};
     if (references.hasCapHeight) tops[topCount++] = {references.capHeight, references.capRow};
-    const Tables tables(block_);
-    const bool trueType = orientation > 0;
-    auto xMin = static_cast<int32_t>(box.xMin);
-    auto xMax = static_cast<int32_t>(box.xMax);
-    auto yMin = static_cast<int32_t>(box.yMin);
-    auto yMax = static_cast<int32_t>(box.yMax);
-    // Fits an axis whose extent is *low..*high, and moves the extent's ends to theirs: the map is monotone, so they
+    const Tables tables(work());
+    // Fits an axis whose extent is low..high, and moves the extent's ends to theirs: the map is monotone, so they
     // stay the ends. Leaves both alone when the axis has nothing to fit, or more than the tables hold.
-    const auto fitAxis = [&](const int axis, const uint8_t lines, int32_t* low, int32_t* high) {
+    const auto fitAxis = [&](const int axis, const uint8_t lines, int32_t& low, int32_t& high) {
       uint8_t segments = 0;
-      if (!findSegmentsOf(axis, trueType, &segments) || segments == 0) return;
-      const uint8_t knots =
-          planAxis(axis, segments, *low, *high, ppem_, references.stdWidth[axis], tops, lines, tables);
+      if (!findSegmentsOf(axis, false, &segments) || segments == 0) return;
+      const uint8_t knots = planAxis(axis, segments, low, high, ppem_, references.stdWidth[axis], tops, lines, tables);
       if (knots == 0) return;
-      // 2.11: one map, every point. The reciprocals go in the item table, dead now.
-      static_assert(kMaxKnots * sizeof(uint32_t) <= kMaxItems * sizeof(Item), "the reciprocals fit the items' table");
-      KnotMap map(tables.knots, knots, reinterpret_cast<uint32_t*>(tables.items));
-      if (streamed) {  // each pass from here on maps them
-        std::memcpy(streamed->knot[axis], tables.knots, knots * sizeof(Knot));
+      // 2.11: one map, every point. A held outline's are mapped now, from the item table, dead by then; a streamed
+      // one's in each pass from here on.
+      static_assert(kMaxKnots * sizeof(Knot) <= kMaxItems * sizeof(Item), "the map's knots fit the items' table");
+      Knot* const kept = streamed ? streamed->knot[axis] : reinterpret_cast<Knot*>(tables.items);
+      for (uint8_t k = 0; k < knots; ++k) {
+        kept[k] = {static_cast<int16_t>(tables.knots[k].from), static_cast<int16_t>(tables.knots[k].to)};
+      }
+      KnotMap map(kept, knots);
+      if (streamed) {
         streamed->knots[axis] = knots;
       } else {
-        const Coord u = alongOf(axis);
-        for (uint32_t k = 0; k < numPoints_; ++k) points[k].*u = map(at(points[k], u));
+        const int32_t from = low & ~63;  // the box's corner
+        const PackedOutline::Coordinate read = axis == 0 ? held_.x(from) : held_.y(from);
+        const PackedOutline::Coordinate write = axis == 0 ? held_.x(0) : held_.y(0);
+        uint32_t* const end = held_.top - held_.count;
+        for (uint32_t* at = held_.top; at != end;) {
+          --at;
+          *at = write.with(*at, map(read.of(*at) + from));
+        }
       }
-      *low = map(*low);
-      *high = map(*high);
+      low = map(low);
+      high = map(high);
     };
     // x first: y then sees the fitted columns.
     // The x fit leaves y and its extent as they are.
-    if (fitX) fitAxis(0, 0, &xMin, &xMax);
-    fitAxis(1, topCount, &yMin, &yMax);
+    if (fitX) fitAxis(0, 0, xMin_, xMax_);
+    fitAxis(1, topCount, yMin_, yMax_);
     if (loaded_ != Status::Ok) return loaded_;  // a pass over a streamed outline failed
-    if (streamed) {
-      streamed->xMin = xMin;
-      streamed->yMin = yMin;
-      streamed->xMax = xMax;
-      streamed->yMax = yMax;
-    }
-    box = {xMin, yMin, xMax, yMax};
   }
-  return loaded_ = placeBox(metrics, &box);
+  return loaded_ = placeBox(metrics);
 }
 
-bool Rasterizer::findSegmentsOf(const int axis, const bool trueType, uint8_t* count) {
-  Segment* const segments = Tables(block_).segments;
+bool Rasterizer::findSegmentsOf(const int axis, const bool boxed, uint8_t* count) {
+  Segment* const segments = Tables(work()).segments;
+  const bool trueType = orientation_ == Orientation::TrueType;
   if (!streamed_) {
-    return findSegments(reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_),
-                        reinterpret_cast<const unsigned short*>(block_ + contoursOffset_), numContours_, axis, trueType,
+    return findSegments(held_, left26(), bottom26(), boxed ? 0 : left26(), boxed ? 0 : bottom26(), axis, trueType,
                         segments, count);
   }
   SegmentSink sink(axis, trueType, segments);
-  const Status status = replay(sink, true);
+  const Status status = replay(sink, boxed);
   if (status != Status::Ok) {
     loaded_ = status;
     return false;
@@ -840,12 +790,11 @@ bool Rasterizer::findSegmentsOf(const int axis, const bool trueType, uint8_t* co
 }
 
 int16_t Rasterizer::measuredWidth(const int axis) {
-  const int8_t orientation = orientationNow();
-  if (orientation == 0) return 0;
+  if (orientation_ == Orientation::None) return 0;
   // On the boxed outline: a move by whole pixels changes no width.
-  const Tables tables(block_);
+  const Tables tables(work());
   uint8_t segmentCount = 0;
-  if (!findSegmentsOf(axis, orientation > 0, &segmentCount)) return 0;
+  if (!findSegmentsOf(axis, true, &segmentCount)) return 0;
   const uint8_t stems = pairStems(tables.segments, segmentCount, ppem_, tables.partners, tables.items);
   const Item* strongest = nullptr;  // the first of the strongest
   for (uint8_t k = 0; k < stems; ++k) {
@@ -854,26 +803,16 @@ int16_t Rasterizer::measuredWidth(const int axis) {
   return strongest ? static_cast<int16_t>(strongest->hi - strongest->lo) : 0;
 }
 
-// The y of the boxed outline's highest point.
-int32_t Rasterizer::highestPoint() const {
-  if (streamed_) return stream().yMax - bottom_ * 64;
-  const auto* points = reinterpret_cast<const FT_Vector*>(block_ + pointsOffset_);
-  int32_t highest = static_cast<int32_t>(points[0].y);
-  for (uint16_t i = 1; i < numPoints_; ++i) highest = maxOf(highest, static_cast<int32_t>(points[i].y));
-  return highest;
-}
-
 bool Rasterizer::measuredTop(const bool flat, int32_t* top) {
   int32_t highest = 0;
   bool found = false;
   if (!flat) {
-    highest = highestPoint();
+    highest = yMax_ - bottom26();
     found = true;
   } else {
-    const int8_t orientation = orientationNow();
-    const Tables tables(block_);
+    const Tables tables(work());
     uint8_t segmentCount = 0;
-    if (orientation != 0 && findSegmentsOf(1, orientation > 0, &segmentCount)) {
+    if (orientation_ != Orientation::None && findSegmentsOf(1, true, &segmentCount)) {
       for (uint8_t s = 0; s < segmentCount; ++s) {
         if (tables.segments[s].pol != -1) continue;  // a top edge: ink below it
         highest = found ? maxOf(highest, tables.segments[s].pos) : tables.segments[s].pos;
@@ -882,7 +821,7 @@ bool Rasterizer::measuredTop(const bool flat, int32_t* top) {
     }
   }
   // The boxed outline's rows are counted from its bottom; the lines from the baseline.
-  *top = highest + bottom_ * 64;
+  *top = highest + bottom26();
   return found;
 }
 
@@ -903,7 +842,7 @@ Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint3
     EpdGlyph metrics{};
     Status loaded = load(bytes, face, glyph, ppem26_6, &metrics);
     if (loaded == Status::Ok && bold) loaded = embolden(emboldenStrength(ppem26_6), &metrics);
-    if (loaded == Status::Ok && numPoints_ == 0) return Status::Unsupported;
+    if (loaded == Status::Ok && empty_) return Status::Unsupported;
     return loaded == Status::Ok || loaded == Status::Transient ? loaded : Status::Unsupported;
   };
   // Per axis: the strongest stem of the first standard character that loads, else of the first line character. When
@@ -956,9 +895,9 @@ Status Rasterizer::measureScript(FontBytes& bytes, const Face& face, const uint3
 }
 
 Status Rasterizer::measureStemFit(StemFitReferences* references) {
-  if (loaded_ != Status::Ok || numPoints_ == 0) return Status::Ok;
+  if (loaded_ != Status::Ok || empty_) return Status::Ok;
   // On the boxed outline: a move by whole pixels changes no width. The top of 'o' is counted from the baseline.
-  const int32_t top = highestPoint() + bottom_ * 64;
+  const int32_t top = yMax_;
   for (int axis = 0; axis < 2; ++axis) references->stdWidth[axis] = measuredWidth(axis);
   if (loaded_ == Status::Transient) return loaded_;
   // FreeType takes the x-height row from the round letters' overshoot (af_latin_metrics_scale_dim): Merriweather at

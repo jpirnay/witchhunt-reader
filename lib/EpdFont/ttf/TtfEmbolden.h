@@ -5,8 +5,7 @@
 #include "TtfFixed.h"
 #include "TtfGrays.h"
 
-// FT_Outline_EmboldenXY's arithmetic for one point (ftoutln.c), for the two that walk an outline with it: emboldenXY()
-// over the scratch arrays, and the stream (TtfOutlineStream.cpp). Never include this from a header (TtfGrays.h).
+// FT_Outline_EmboldenXY's arithmetic for one point (ftoutln.c). Never include this from a header (TtfGrays.h).
 namespace ttf {
 
 enum class Orientation : uint8_t { TrueType, PostScript, None };
@@ -40,8 +39,10 @@ uint32_t normLen(FT_Vector* v);
     int32_t q = mulFix(ox, iy) - mulFix(oy, ix);
     if (orient == Orientation::TrueType) q = -q;
     const int32_t l = lIn < lOut ? lIn : lOut;
-    shift.x = mulFix(xstrength, q) <= mulFix(l, d) ? mulDiv(sx, xstrength, d) : mulDiv(sx, l, q);
-    shift.y = mulFix(ystrength, q) <= mulFix(l, d) ? mulDiv(sy, ystrength, d) : mulDiv(sy, l, q);
+    const int32_t most = mulFix(l, d);
+    shift.x = mulFix(xstrength, q) <= most ? mulDiv(sx, xstrength, d) : mulDiv(sx, l, q);
+    // No strength, no shift (d > 0): the engine's bold has none down (emboldenStrength()).
+    if (ystrength != 0) shift.y = mulFix(ystrength, q) <= most ? mulDiv(sy, ystrength, d) : mulDiv(sy, l, q);
   }
   return shift;
 }

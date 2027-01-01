@@ -20,8 +20,9 @@ constexpr uint8_t kStemFitVersion = 2;
 /// No fitting above 48 px per em (26.6): there unhinted text measured level with fitted.
 constexpr uint32_t kStemFitMaxPpem26_6 = 3072;
 
-/// The fitter's tables, in the scratch block's cell pool (Rasterizer::setPlan() refuses a pool under 2,048 bytes):
-/// 96 segments, their partners and 48 stems per axis; then the crowding bounds, then 98 knots, where the segments were.
+/// The fitter's tables, at the start of the scratch block's work region (no outline record reaches its first
+/// kMinCellPoolBytes): 96 segments, their partners and 48 stems per axis; then the crowding bounds, then 98 knots,
+/// where the segments were.
 constexpr uint32_t kStemFitScratchBytes = 1840;
 
 /// Whose rules fit a glyph (design 2.13). Default: the Latin and CJK rules of 2.12, from 'o' and OS/2. The shaped
