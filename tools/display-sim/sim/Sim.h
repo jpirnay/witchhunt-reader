@@ -429,18 +429,32 @@ class Sim {
         lsb[i] = uint8_t(edge & ((y & 1) ? 0xAA : 0x55));
       }
   }
+  // A dithered picture in the middle of page p, and its gray in the planes of p's text. The B/W pass draws a book's
+  // picture from its 1-bit cache, a dither of its own, and the gray pass replays the 4-level cache over it
+  // (ReaderImageMode.h), so a gray lies on white dots of the page as well as on black ones.
+  void addPicture(Bytes& p, Bytes& lsb, Bytes& msb, unsigned seed) const {
+    std::mt19937 r(seed * 2654435761u + 29);
+    for (int y = H / 4; y < H - H / 4; ++y)
+      for (int xb = WB / 4; xb < WB - WB / 4; ++xb) {
+        const size_t i = size_t(y) * WB + xb;
+        const uint8_t gray = uint8_t(r()), dark = uint8_t(r() & gray);
+        p[i] = uint8_t(r());
+        msb[i] = gray;
+        lsb[i] = dark;
+      }
+  }
   // GfxRenderer::renderGrayscalePlanesSequential (GfxRenderer.h:1045-1082) and abandonGrayscalePass (:994-1002).
   // abortAt: 0 = runs to the end, 1 = aborted before the LSB copy, 2 = aborted before the MSB copy.
   void grayPassSequential(int abortAt) {
     if (!fb() || !shownKnown) return;
     Bytes lsb, msb;
     grayPlanes(shown, lsb, msb);
-    grayPassOf(lsb, msb, abortAt);
+    grayPassWith(lsb, msb, abortAt);
   }
   // The same with the planes given, a picture's for one. `sent`: takes what the driver writes up to and with the gray
   // refresh.
-  void grayPassOf(const Bytes& lsb, const Bytes& msb, int abortAt,
-                  std::vector<freeink::EpdBus::Write>* sent = nullptr) {
+  void grayPassWith(const Bytes& lsb, const Bytes& msb, int abortAt,
+                    std::vector<freeink::EpdBus::Write>* sent = nullptr) {
     if (!fb() || !shownKnown) return;
     feedPending();
     sent_ = sent;
@@ -627,7 +641,7 @@ class Sim {
   unsigned framesShipped_ = 0;
   uint8_t pendingSettle_ = 0;
   bool askedFast_ = false;
-  std::vector<freeink::EpdBus::Write>* sent_ = nullptr;  // grayPassOf()'s
+  std::vector<freeink::EpdBus::Write>* sent_ = nullptr;  // grayPassWith()'s
   bool arenaLent_ = false, standing_ = false;
   Bytes arena_;
 };

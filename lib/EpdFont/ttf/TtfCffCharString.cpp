@@ -5,6 +5,7 @@
 #include "TtfFace.h"
 #include "TtfFixed.h"
 #include "TtfGrays.h"  // FT_Vector and the curve tags
+#include "TtfOutlineStream.h"
 #include "TtfRasterizer.h"
 
 namespace ttf {
@@ -186,6 +187,9 @@ class Interpreter {
   // --- The outline builder (psft.c, psobjs.c) ---
   bool checkPoints(uint32_t count);
   void addPoint(Point p, bool on);
+  [[gnu::noinline]] void sinkPoint(int32_t x, int32_t y, bool on);  // out of addPoint(), which every point takes
+  void give(int32_t x, int32_t y, bool on);
+  void endSinkContour();
   bool addPoint1(Point p);
   bool startPoint(Point p);
   void builderMoveTo();
@@ -941,7 +945,8 @@ void Interpreter::pushQueued() {
 
 bool Interpreter::checkPoints(const uint32_t count) {
   if (uint32_t{out_.numPoints} + count > out_.maxPoints) {
-    fail(Status::Unsupported);  // more points than the scratch arrays hold
+    fail(Status::Unsupported);  // more points than the scratch arrays hold, or than FreeType's outline counts
+    out_.full = !out_.sink;
     return false;
   }
   return true;
@@ -949,11 +954,53 @@ bool Interpreter::checkPoints(const uint32_t count) {
 
 // ps_builder_add_point: cf2's 16.16 device coordinates at 1/64, `>> 10`, are integer font units.
 void Interpreter::addPoint(const Point p, const bool on) {
+  if (out_.sink) {
+    sinkPoint(p.x >> 10, p.y >> 10, on);
+    return;
+  }
   FT_Vector& point = out_.points[out_.numPoints];
   point.x = p.x >> 10;
   point.y = p.y >> 10;
   out_.tags[out_.numPoints] = on ? FT_CURVE_TAG_ON : FT_CURVE_TAG_CUBIC;
   ++out_.numPoints;
+}
+
+void Interpreter::give(const int32_t x, const int32_t y, const bool on) {
+  if (!out_.stopped && !out_.sink->point(x, y, on ? FT_CURVE_TAG_ON : FT_CURVE_TAG_CUBIC)) {
+    out_.stopped = finished_ = true;
+  }
+}
+
+// A point for the sink: held while closeContour() may still take it back. Several on one place draw as one does.
+void Interpreter::sinkPoint(const int32_t x, const int32_t y, const bool on) {
+  ++out_.numPoints;
+  if (!out_.open) {
+    out_.open = true;
+    out_.begun = false;
+    out_.closing = 0;
+    out_.firstX = x;
+    out_.firstY = y;
+    return;
+  }
+  if (on && x == out_.firstX && y == out_.firstY) {
+    if (out_.closing < 2) ++out_.closing;
+    return;
+  }
+  if (!out_.begun || out_.closing > 0) give(out_.firstX, out_.firstY, true);
+  out_.begun = true;
+  out_.closing = 0;
+  give(x, y, on);
+}
+
+// closeContour() for the sink. A contour whose points all lie in one place draws nothing, but the box takes it in when
+// closing leaves it two points or more.
+void Interpreter::endSinkContour() {
+  const bool stays = out_.begun || out_.closing > 1;
+  if (out_.open && stays) {
+    if (!out_.begun) give(out_.firstX, out_.firstY, true);
+    if (!out_.stopped && !out_.sink->endContour()) out_.stopped = finished_ = true;
+  }
+  out_.open = false;
 }
 
 bool Interpreter::addPoint1(const Point p) {
@@ -966,8 +1013,10 @@ bool Interpreter::addPoint1(const Point p) {
 // before it ends at the last point.
 bool Interpreter::startPoint(const Point p) {
   d_.pathBegun = true;
+  if (out_.sink) return addPoint1(p);
   if (out_.numContours >= out_.maxContours) {
     fail(Status::Unsupported);  // more contours than the scratch arrays hold
+    out_.full = true;
     return false;
   }
   if (out_.numContours > 0) out_.contours[out_.numContours - 1] = static_cast<unsigned short>(out_.numPoints - 1);
@@ -999,6 +1048,10 @@ void Interpreter::builderCubeTo(const Point p0, const Point p1, const Point p2, 
 // ps_builder_close_contour: a contour that got no point is dropped; the last point goes when it is on the curve and
 // equal to the first; a contour left with one point is dropped.
 void Interpreter::closeContour() {
+  if (out_.sink) {
+    endSinkContour();
+    return;
+  }
   const int first = out_.numContours <= 1 ? 0 : out_.contours[out_.numContours - 2] + 1;
   if (out_.numContours > 0 && first == out_.numPoints) {
     --out_.numContours;

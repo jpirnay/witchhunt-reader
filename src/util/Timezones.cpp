@@ -32,9 +32,10 @@ constexpr TimezoneInfo TABLE[] = {
     {"Midway", "SST11", -44},
     {"Honolulu", "HST10", -40},
     {"Anchorage", "AKST9AKDT,M3.2.0,M11.1.0", -36},
-    {"Los Angeles / Vancouver", "PST8PDT,M3.2.0,M11.1.0", -32},
+    {"Los Angeles", "PST8PDT,M3.2.0,M11.1.0", -32},
     {"Denver / Edmonton", "MST7MDT,M3.2.0,M11.1.0", -28},
-    {"Phoenix", "MST7", -28},
+    // Vancouver moved to permanent UTC-7 in November 2026 (crosspoint-reader PR #4994, Steve Statia).
+    {"Phoenix / Vancouver", "MST7", -28},
     {"Chicago / Winnipeg", "CST6CDT,M3.2.0,M11.1.0", -24},
     {"Mexico City", "CST6", -24},
     {"New York / Toronto", "EST5EDT,M3.2.0,M11.1.0", -20},
@@ -150,7 +151,7 @@ constexpr uint8_t LEGACY_TO_TABLE[] = {
     8,   // 12 TZ_EST         EST5EDT        -> New York / Toronto
     6,   // 13 TZ_CST         CST6CDT        -> Chicago / Winnipeg
     4,   // 14 TZ_MST         MST7MDT        -> Denver / Edmonton
-    3,   // 15 TZ_PST         PST8PDT        -> Los Angeles / Vancouver
+    3,   // 15 TZ_PST         PST8PDT        -> Los Angeles
     10,  // 16 TZ_AST_ADT     AST4ADT        -> Halifax
     41,  // 17 TZ_ACST_ACDT   ACST-9:30ACDT  -> Adelaide
     2,   // 18 TZ_AKST_AKDT   AKST9AKDT      -> Anchorage

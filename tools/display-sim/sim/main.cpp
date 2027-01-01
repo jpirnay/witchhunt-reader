@@ -135,6 +135,13 @@ std::vector<NamedSeq> handCases() {
       {"ctl-onepass",
        "one-pass pages, or the gray frame, where the board has them",
        {{K::OnePassPage, 1}, {K::OnePassPage, 2}, {K::GrayFramePage, 3}, {K::GrayFramePage, 4}, {K::PageFast, 5}}},
+      // A book's picture in gray with "Refresh After Image Pages" off: no HALF follows it.
+      {"picture-turn",
+       "a page with a dithered picture and its gray, 2 turns",
+       {{K::RenderedPage, 1}, {K::PictureGray, 2}, {K::RenderedPage, 3}, {K::PageFast, 4}}},
+      {"picture-overlay",
+       "... a popup over the picture, a turn",
+       {{K::RenderedPage, 1}, {K::PictureGray, 2}, {K::Overlay, 3}, {K::RenderedPage, 4}}},
       // #1115: Sunlight Fading Fix, a power-down after every refresh.
       {"fade-menu",
        "power-down after every refresh: a menu's moves",

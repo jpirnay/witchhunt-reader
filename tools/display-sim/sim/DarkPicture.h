@@ -85,7 +85,7 @@ inline Shot shoot(const BoardFactory& make, App app, bool dark, bool trace) {
   s.triggerAsync(Mode::Fast, "page with a picture");
   s.finishAsync();
   out.gray = s.grayOverlaySupported();
-  if (out.gray) s.grayPassOf(lsb, msb, 0, &out.sent);
+  if (out.gray) s.grayPassWith(lsb, msb, 0, &out.sent);
   out.glass = s.m.glass;
   out.tones = s.m.grayMask;
 

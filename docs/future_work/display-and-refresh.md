@@ -598,9 +598,8 @@ simulator showed the same picture in both polarities on every panel. By board:
 - **X4, X4 Pro and X4 Classic with an SSD1677, and the X3:** the FAST after the page leaves most of the picture's gray
   (24,534 of 28,791 px on the X4, 27,713 of 32,266 on the X3; 4,257 and 4,553 in normal polarity), a HALF none. So the
   grays may come only with **Refresh After Image Pages** on.
-- **X4 Pro and X4 Classic with a UC8179:** the driver first. After a picture's gray pass it takes wrong pixels for the
-  page on the glass, in normal polarity too (`tools/display-sim/README.md`, "Findings beyond the refactor").
-- **X4, X4 Pro and X4 Classic with a UC8279, the X4 with a UC8179, the Murphy M3:** the answer alone.
+- **X4, X4 Pro and X4 Classic with a UC8179 or a UC8279, the Murphy M3:** the answer alone. The UC8179 driver of the boards
+  with PSRAM took wrong pixels for the page on the glass after a picture's gray; fixed 2027-01-01 (SDK #87).
 - **EEGO A4:** the answer alone, but its gray pass drives every pixel again, the black page too. Look closely.
 - **LilyGo T5S3:** pictures go out on the 16-level canvas there, which the SDK does not lend while inverted. The kind of
   gray cache is chosen when the book opens, and would have to be chosen again when the polarity changes.

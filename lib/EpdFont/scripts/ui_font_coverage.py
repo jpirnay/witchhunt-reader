@@ -122,6 +122,10 @@ def _arabic_forms() -> dict:
             continue
         forms.setdefault(letter, set()).add(cp)
     forms[0x06D5] = {0xFEE9, 0xFEEA}  # AE has no forms of its own: minibidi's xshapeforms gives it HEH's
+    # Nor have these three Kurdish letters: theirs have private code points (add_ui_arabic_forms.py).
+    forms[0x0695] = {0xFDD0, 0xFDD1}
+    forms[0x06B5] = {0xFDD2, 0xFDD3, 0xFDD4, 0xFDD5}
+    forms[0x06CE] = {0xFDD6, 0xFDD7, 0xFDD8, 0xFDD9}
     return forms
 
 

@@ -189,11 +189,13 @@ supports; a board without a feature skips its operation in the hand cases.
 | `ImagePage` | `RenderedPage` with the picture warm's lend before the prewarm (`EpubReaderActivity::renderContents`) |
 | `PowerDownOn` | Sunlight Fading Fix on: every later refresh asks for `turnOff`. Not drawn by the walks, so the walks of record stay as they are; `--power-down` starts every walk with it |
 | `RestedFrame`, `RestedPage` | the full sync of an X3 at rest after heavy use (`refreshRestedPanel()` in `main.cpp`), on a menu and on a reader's page. In hand cases only |
+| `QuietRelease` | Background-B's second try: the second buffer released behind a page that stays (`beginBackgroundRelease`, `endBackgroundBorrow`). In hand cases only |
+| `PictureGray` | a page with a book's picture in gray: the page FAST, then the deferred gray pass with the picture's 4-level cache in it (`EpubReaderActivity::renderContents`, `runDeferredGrayscalePass`). In hand cases only |
 
-The hand cases are L1 to L4 of the handover, in their variants, eleven controls, `fade-menu` and `fade-lend` (#1115: a
-power-down after every refresh), `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at rest), and
-`picture` and `dark-picture`, 28 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have
-19, those before 2026-12-27 have 22, those before 2027-01-01 have 26.
+The hand cases are L1 to L4 of the handover, in their variants, eleven controls, `picture-turn` and `picture-overlay`
+(gray on the white dots of a dithered picture, with no HALF after it), `fade-menu` and `fade-lend` (#1115: a power-down
+after every refresh), `rest-menu`, `rest-page` and `rest-onepass` (#1180: the full sync at rest), and `picture` and
+`dark-picture`, 30 in all; the results of record before 2026-12-15 have 17, those before 2026-12-26 have 19.
 
 `picture` and `dark-picture` are no sequences of operations (`sim/DarkPicture.h`). Each shows one page with a picture of
 four random tones and its gray pass, then two FASTs, a HALF and the switch of polarity, under the checker. In
@@ -203,8 +205,7 @@ around it the exact inverse with no pixel on a tone. Where the panel takes no gr
 stay black and white. Each line says which of the two it was, and how many pixels the next FAST leaves on a tone.
 Whether a black page flickers while the pass runs, only the panel shows. `--trace picture` prints both.
 
-The A3a rows are
-`a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
+The A3a rows are `a-ref` (no lend), `a` (the build page's lend, the deferred gray pass, a one-pass turn), `b` (a one-pass turn
 whose prewarm lends), and for A3 `lend` (a reader lend that draws nothing), `bb` (Background-B's quiet borrow) and
 `img` (row `b` with the picture warm first) and `bbt` (Background-B's borrow with a build-through that ends before
 any page is turned), each followed by a one-pass turn. Each row reports whether the facade
@@ -304,11 +305,6 @@ Found by the simulator on 2026-12-09, outside L1 to L4:
   (clean on `d4fac965`).
 - **Murphy `displayWindow`** leaves the facade's previous frame stale (C2 1,153 px and C1 604 px on the next FAST;
   `MurphyA4.md`). Latent: `GfxRenderer::displayWindow` has no caller.
-- **A picture's gray on a UC8179 with the PSRAM arena** (X4 Pro, X4 Classic; case `picture`, open, 2027-01-01): after
-  the gray pass the driver works the page out from the two planes, which gives a gray pixel on a white dot of the
-  picture's dither back as black. The next FAST diffs against that (C2 23,817 px) and leaves 3,501 px of the next page
-  unprinted (C1). The HALF of Refresh After Image Pages hides it. Not seen on a panel. `dark-picture` is clean there:
-  the picture stays black and white.
 - **Text AA on the panel** (`_textAa` on the S3 SSD1677 boards) cannot be reached from the app, which passes Absolute
   only (`SsdS3.md`).
 - **A stale `bw` in `cleanupGrayscaleBuffers`** is trusted by the UC8279 X4 driver on the PSRAM boards too

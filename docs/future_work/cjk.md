@@ -77,14 +77,6 @@ touch the hosted `.otf` families; it hits a CJK font that a reader converts to `
 - **Next step:** read the table in place when it sits 4-byte aligned in the mapped partition, and keep the heap
   copy for an unaligned one. Then check that a Japanese `.cpfont` keeps pre-rendering on.
 
-### 龘 in Noto Serif TC
-
-**Parked.** U+9F98 has 621 points, over the rasterizer's scratch cap of 512 (`ttf::kMaxScratchPoints`), and draws as
-missing in either outline format (cjk-ttf-fonts.md 9.2). A larger block for every family is not worth one glyph. A Hong
-Kong or full-set family would need it.
-
-**Next step.** Raise the cap only if such a family is added.
-
 ## Font Manager follow-ups
 
 **Open.** Left out of the CJK families' round (cjk-ttf-fonts.md 6.5). The update rule's accepted limits are in its
