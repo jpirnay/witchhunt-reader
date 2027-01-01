@@ -17,19 +17,18 @@ namespace {
 
 // The pull's reverse mapping, as far as a star needs it: the offset of the text the XPath names. Our own push names
 // text to the codepoint (/text()[N].M); only stray text in a table row is named by its element, which an exact match
-// anchors at that text. Anything else is a stand-in (an ancestor, a sibling) and lands nowhere a page starts.
+// anchors at its start. Anything else is a stand-in (an ancestor, a sibling) and lands nowhere a page starts.
 // `searched` is false when the chapter could not be read for it: another time it may resolve.
 std::optional<uint32_t> resolveXPath(const std::shared_ptr<Epub>& epub, const int spineIndex, const std::string& xpath,
                                      BuildArena* const scratch, bool& searched) {
   ProgressPpb intra;
   bool exact = false;
   uint32_t offset = 0;
-  bool textPoint = false;
   const unsigned long start = millis();
   const bool found = ChapterXPathIndexer::findProgressForXPath(epub, spineIndex, xpath, intra, exact, nullptr, &offset,
-                                                               &textPoint, scratch, &searched);
+                                                               nullptr, scratch, &searched);
   const unsigned long took = millis() - start;
-  if (!found || (!textPoint && !exact)) {
+  if (!found || !exact) {
     LOG_INF("STAR", "Spine %d: %s %s (%lu ms)", spineIndex, xpath.c_str(),
             searched ? "did not resolve" : "could not be looked for", took);
     return std::nullopt;

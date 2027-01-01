@@ -17,6 +17,9 @@ namespace {
 // Reverse mapper: translate KOReader XPath to intra-spine progress.
 // Matching preference order is strict and deterministic:
 //   exact > named element > exact-no-index > ancestor > ancestor-no-index.
+// A target that names an element and no text (KOReader after a jump from its contents list, Kavita always) is the place
+// where that element starts, whatever its text stands in. CrossPoint PR #4897 by Uri Tauber (@Uri-Tauber) takes it at
+// its start tag too.
 // The named element is the one a /text()[N].M target is in, for when it has no such text here: KOReader may count its
 // text nodes otherwise. It is no exact match: the text can be far behind the start of a long element.
 // For /text()[N].M, N and M count crengine's DOM: N the text node as crengine keeps them, M the
@@ -53,10 +56,12 @@ struct ReverseState : StackState {
   int bestDepth = -1;
   size_t bestOffset = 0;
   bool bestExact = false;
-  // The best match is a /text()[N].M point matched to the codepoint. Only then is bestOffset a
-  // position: an element match sits at the element's first direct text, or at its END tag when it
-  // has none (<p><span>text</span></p>).
-  bool bestIsTextPoint = false;
+  // bestOffset is a place in the text: that of a /text()[N].M point matched to the codepoint, or the start of the
+  // element the target names. Any other match only stands in for the target: an ancestor's offset can be that of its
+  // end.
+  bool bestIsPlace = false;
+  // The chapter begins with a picture: one came before any text.
+  bool pictureLeads = false;
   // The text-node match was at its chunk's END. The next chunk of the same node starts at the same
   // codepoint and takes over: if it opens with the tail of a codepoint the SAX buffer's flush
   // split, only that chunk knows the visible bytes before the target.
@@ -129,17 +134,33 @@ struct ReverseState : StackState {
       liCount++;
     }
     noteNamedElement();
+    notePicture();
   }
 
   // Noted at its start tag and not at its first text: that may all be in child elements, and then the element is not
   // looked at again before its end tag.
   void noteNamedElement() {
-    if (targetTextNodeIndex <= 0 || bestTier >= MatchTier::NAMED_ELEMENT || stack.empty() ||
-        stack.back().tag != targetTag) {
+    if (bestTier >= MatchTier::NAMED_ELEMENT || stack.empty() || stack.back().tag != targetTag || !insideBody()) {
       return;
     }
     const std::string xpath = normalizeXPath(currentXPath(spineIndex));
-    if (xpath == targetNorm) tryUpdate(MatchTier::NAMED_ELEMENT, pathDepth(xpath), "named-element", false);
+    if (xpath != targetNorm) return;
+    if (targetTextNodeIndex > 0) {
+      tryUpdate(MatchTier::NAMED_ELEMENT, pathDepth(xpath), "named-element", false);
+      return;
+    }
+    tryUpdate(MatchTier::EXACT, pathDepth(xpath), "element", true);
+    // The chapter's root says which chapter, and no more: readers send it beside a percentage that says where.
+    bestIsPlace = targetTag != "body";
+  }
+
+  // A page of pictures starts at the offset of the text after it, and an offset gives the page with that text. An
+  // element that starts before the chapter's first picture is the chapter's start, which its share of 0 says.
+  void notePicture() {
+    const std::string& tag = stack.back().tag;
+    if (pictureLeads || totalTextBytes > 0 || (tag != "img" && tag != "image" && tag != "svg")) return;
+    pictureLeads = true;
+    if (bestTier == MatchTier::EXACT) bestIsPlace = false;
   }
 
   void onEndElement() {
@@ -175,7 +196,7 @@ struct ReverseState : StackState {
             bestDepth = pathDepth(xpath);
             bestOffset = pos;
             bestExact = true;
-            bestIsTextPoint = true;
+            bestIsPlace = true;
             bestTierName = "text-node-exact";
             bestLiIndex = liCount;
           }
@@ -200,11 +221,7 @@ struct ReverseState : StackState {
     const std::string xpath = normalizeXPath(currentXPath(spineIndex));
     const int depth = pathDepth(xpath);
 
-    if (xpath == targetNorm) {
-      // The element of a /text()[N].M target is noted at its start (noteNamedElement()).
-      if (targetTextNodeIndex <= 0) tryUpdate(MatchTier::EXACT, depth, "exact", true);
-      return;
-    }
+    if (xpath == targetNorm) return;  // noted at its start (noteNamedElement())
     if (isAncestorPath(xpath, targetNorm)) {
       tryUpdate(MatchTier::ANCESTOR, depth, "ancestor", false);
       return;
@@ -224,7 +241,7 @@ struct ReverseState : StackState {
       bestDepth = depth;
       bestOffset = totalTextBytes;
       bestExact = isExact;
-      bestIsTextPoint = false;
+      bestIsPlace = false;
       bestTierName = tierName;
       bestLiIndex = liCount;
     }
@@ -235,7 +252,7 @@ struct ReverseState : StackState {
 
 bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int spineIndex, const std::string& xpath,
                                   ProgressPpb& outIntraSpineProgress, bool& outExactMatch, uint16_t* outListItemIndex,
-                                  uint32_t* outVisibleOffset, bool* outIsTextPoint, BuildArena* const scratch,
+                                  uint32_t* outVisibleOffset, bool* outIsPlace, BuildArena* const scratch,
                                   bool* outSearched) {
   outIntraSpineProgress = ProgressPpb();
   outExactMatch = false;
@@ -245,8 +262,8 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
   if (outVisibleOffset) {
     *outVisibleOffset = 0;
   }
-  if (outIsTextPoint) {
-    *outIsTextPoint = false;
+  if (outIsPlace) {
+    *outIsPlace = false;
   }
   if (outSearched) {
     *outSearched = false;
@@ -282,8 +299,8 @@ bool findProgressForXPathInternal(const std::shared_ptr<Epub>& epub, const int s
   if (outVisibleOffset) {
     *outVisibleOffset = static_cast<uint32_t>(state.bestOffset);
   }
-  if (outIsTextPoint) {
-    *outIsTextPoint = state.bestIsTextPoint;
+  if (outIsPlace) {
+    *outIsPlace = state.bestIsPlace;
   }
   outIntraSpineProgress = ProgressPpb::of(state.bestOffset, state.totalTextBytes);  // 0 for a chapter without text
 

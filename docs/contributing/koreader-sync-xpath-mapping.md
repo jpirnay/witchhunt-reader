@@ -67,10 +67,14 @@ Implemented in `ProgressMapper::toCrossPoint`.
 
 1. Attempt to parse `DocFragment[N]` from incoming XPath; convert N to 0-based `spineIndex = N - 1`.
 2. If valid, attempt XPath-to-offset mapping via `ChapterXPathIndexer::findProgressForXPath`.
-   (2b) An exact text-point match carries the resolved offset (`CrossPointPosition::visibleTextOffset`);
-   the reader lands on the page by `Section::getPageForVisibleTextOffset`: the last page whose start
-   is <= the offset, so pages sharing one start (an image or rule page before the text at that
-   offset) resolve to the last of them, the text page. The paragraph LUT snap below is the fallback
+   (2b) An exact match carries the resolved offset (`CrossPointPosition::visibleTextOffset`): a text
+   point's, or that of the start of the element the XPath names. KOReader names an element and no text
+   after a jump from its contents list, until the page is turned (`.../body/div[2]/h2[1].0`), and Kavita
+   always does. The reader lands on the page by `Section::getPageForVisibleTextOffset`: the last page
+   whose start is <= the offset, so pages sharing one start (an image or rule page before the text at
+   that offset) resolve to the last of them, the text page. So an element that starts before the picture
+   a chapter begins with carries no offset: its share of the chapter, 0, is the first page. Nor does the
+   chapter's root (`.../body`), which names the chapter only. The paragraph LUT snap below is the fallback
    for inexact matches and failed resolves.
 3. If the match is **not exact** and disagrees with KOReader's `percentage` by more than 1% of
    the book inside the same spine, use the percentage-derived intra-spine progress instead.
@@ -114,9 +118,10 @@ Matching for reverse lookup:
 
 If no match is found, caller must fallback to percentage.
 
-An element with no text of its own (a wrapper such as `section` or `div`) is matched at its
-**end** tag, so an ancestor-only match on a wrapper lands at the wrapper's end, often the
-chapter's last page. This is why inexact matches still defer to the percentage.
+The element the XPath names is matched at its **start** tag. An ancestor of it, or a sibling, is
+looked at where its own text begins, and one with no text of its own (a wrapper such as `section` or
+`div`) at its **end** tag, often the chapter's last page. This is why inexact matches still defer to
+the percentage.
 
 ## crengine's text nodes
 
@@ -226,8 +231,8 @@ When a chapter opens under another layout, `StarAnchoring::settleKnown()` reloca
 
 ## Known Limitations
 
-- On reverse mapping, the page is an estimate where the position carries no text point (renderer
-  differences). The paragraph LUT refines this but cannot guarantee an exact page.
+- On reverse mapping, the page is an estimate where the position names neither a text nor an element that
+  the chapter has (renderer differences). The paragraph LUT refines this but cannot guarantee an exact page.
 - XPath mapping uses the original spine XHTML while pagination comes from the distilled renderer
   output, so page drift is possible, but only for pages that push no text point of their own.
 - A page that pushes a text point, inside inline elements too, comes back on itself.
@@ -245,7 +250,7 @@ When a chapter opens under another layout, `StarAnchoring::settleKnown()` reloca
 ```
 
 `off=` is the resolved content offset and whether the result carries it (`1` only for a text point
-matched to the codepoint). The source in parentheses is one of:
+matched to the codepoint, or the element the XPath names). The source in parentheses is one of:
 
 - `xpath`: the XPath resolved and was used as is
 - `xpath+percentage`: an inexact XPath match was replaced by the percentage

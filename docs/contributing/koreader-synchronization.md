@@ -111,7 +111,7 @@ The synchronization strategy therefore combines:
 - [lib/KOReaderSync/ChapterXPathReverseMapper.cpp](../../lib/KOReaderSync/ChapterXPathReverseMapper.cpp)
   - Maps XPath to intra-spine progress.
   - Supports exact and tolerant matching tiers.
-  - Handles /text()[N].M codepoint offsets.
+  - Handles /text()[N].M codepoint offsets, and elements named without a text, at their start.
 
 ### Shared parser/state/utilities
 

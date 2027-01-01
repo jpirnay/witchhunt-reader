@@ -647,8 +647,8 @@ TEST_F(OffsetPushFixture, AParagraphAfterAnEntityPullsBackToItsOffset) {
   EXPECT_EQ(section->getPageForVisibleTextOffset(back.visibleTextOffset), std::optional<uint16_t>(1));
 }
 
-// Calibre's shape: every paragraph's text sits in a <span>, so a <p> has no direct text and its
-// element match is anchored at its END tag.
+// Positions that name an element and no text in it. KOReader sends them after a jump from its contents list, until the
+// page is turned, and Kavita always.
 struct ElementPullFixture : testing::Test {
   fs::path work;
   int bookCount = 0;
@@ -662,7 +662,9 @@ struct ElementPullFixture : testing::Test {
   }
   void TearDown() override { fs::remove_all(work); }
 
-  std::shared_ptr<Epub> book(const std::string& body) { return syntheticBook(work, bookCount++, body); }
+  std::shared_ptr<Epub> book(const std::string& body, const std::vector<SyntheticFile>& extra = {}) {
+    return syntheticBook(work, bookCount++, body, extra);
+  }
 
   static CrossPointPosition pull(const std::shared_ptr<Epub>& epub, const std::string& xpath) {
     return ProgressMapper::toCrossPoint(epub, KOReaderPosition{xpath, ProgressPpb(ProgressPpb::kWhole / 2)});
@@ -687,20 +689,61 @@ struct ElementPullFixture : testing::Test {
   }
 };
 
+// Calibre's shape: every paragraph's text sits in a <span>, so a <p> has no text of its own.
 const char* const kSpanParagraphs = "<p><span>first paragraph text</span></p><p><span>second paragraph text</span></p>";
 
-TEST_F(ElementPullFixture, AnElementMatchCarriesNoOffset) {
+// It did not while an element without text of its own was only looked at once it was read, and then stood for its end.
+TEST_F(ElementPullFixture, AnElementIsThePlaceWhereItStarts) {
   const auto epub = book(kSpanParagraphs);
 
   const auto paragraph = pull(epub, "/body/DocFragment[1]/body/p[2]");
   EXPECT_EQ(paragraph.spineIndex, 0);
-  EXPECT_FALSE(paragraph.hasVisibleTextOffset) << paragraph.visibleTextOffset;
-  // The paragraph LUT lands it, as it did before offsets.
+  ASSERT_TRUE(paragraph.hasVisibleTextOffset);
+  EXPECT_EQ(paragraph.visibleTextOffset, 18u);  // "firstparagraphtext"
   EXPECT_TRUE(paragraph.hasParagraphIndex);
   EXPECT_EQ(paragraph.paragraphIndex, 2);
 
-  // The chapter's root is matched at </body>, the chapter's last byte.
-  EXPECT_FALSE(pull(epub, "/body/DocFragment[1]/body").hasVisibleTextOffset);
+  // The chapter's root names the chapter only: the percentage beside it says where.
+  const auto root = pull(epub, "/body/DocFragment[1]/body");
+  EXPECT_FALSE(root.hasVisibleTextOffset);
+  EXPECT_EQ(root.spineShare, std::optional<ProgressPpb>(ProgressPpb()));
+}
+
+// The elements contents entries point to, in KOReader's spelling before and since 2026 (CrossPoint PR #4688): a
+// heading, one inside it, an empty one before it, and what a whole chapter stands in.
+TEST_F(ElementPullFixture, AContentsEntryIsThePlaceOfItsElement) {
+  const auto epub = book(
+      "<div id=\"c1\"><h2><a>one</a></h2><p>aaaa</p></div>"
+      "<div id=\"c2\"><section><a id=\"x\"></a><h2><span><a>two</a></span></h2><p>bbbb</p></section></div>");
+  for (const char* const position :
+       {"/body/DocFragment[1]/body/div[2].0", "/body/DocFragment[1]/body/div[2]/section.0",
+        "/body/DocFragment[1]/body/div[2]/section/a.0", "/body/DocFragment[1]/body/div[2]/section/h2.0",
+        "/body[1]/DocFragment[1]/body[1]/div[2]/section[1]/h2[1]/span[1]/a[1].0"}) {
+    const auto pos = pull(epub, position);
+    ASSERT_TRUE(pos.hasVisibleTextOffset) << position;
+    EXPECT_EQ(pos.visibleTextOffset, 7u) << position;  // "one" and "aaaa"
+  }
+}
+
+// Pages of pictures start at the offset of the text after them, so the offset of a chapter's start is no longer its
+// first page where that is a picture.
+TEST_F(ElementPullFixture, AnElementBeforeTheFirstPictureIsTheChaptersStart) {
+  const std::string picture = "<p><img src=\"pic.png\" alt=\"\"/></p>";
+  const auto epub = book("<div><div>" + picture + "</div><h1>Title</h1><div>" + picture + "text</div></div>",
+                         {{"pic.png", "image/png", syntheticPngHeader(480, 800)}});
+  const auto section = buildSection(epub, 0, renderer);
+  ASSERT_GE(section->pageCount, 3);
+
+  for (const char* const first : {"div.0", "div/div[1].0", "div/div[1]/p.0", "div/div[1]/p/img.0"}) {
+    const auto pos = pull(epub, std::string("/body/DocFragment[1]/body/") + first);
+    EXPECT_EQ(pos.spineShare, std::optional<ProgressPpb>(ProgressPpb())) << first;
+    EXPECT_EQ(landingPage(pos, *section), 0) << first;
+  }
+  // The heading after it, and an element with a picture further on.
+  EXPECT_EQ(landingPage(pull(epub, "/body/DocFragment[1]/body/div/h1.0"), *section), 1);
+  const auto later = pull(epub, "/body/DocFragment[1]/body/div/div[2].0");
+  ASSERT_TRUE(later.hasVisibleTextOffset);
+  EXPECT_EQ(later.visibleTextOffset, 5u);
 }
 
 TEST_F(ElementPullFixture, ATextPointInsideTheSpanCarriesItsOffset) {
@@ -746,7 +789,7 @@ TEST_F(ElementPullFixture, AnElementPullOfALongParagraphLandsWhereItStarts) {
   const auto section = buildSection(epub, 0, renderer);
   ASSERT_GT(section->pageCount, 1);
 
-  // Landing on the element's anchor would be the paragraph's last page.
+  // Its end would be the paragraph's last page.
   EXPECT_EQ(landingPage(pull(epub, "/body/DocFragment[1]/body/p[2]"), *section), 0);
 }
 
