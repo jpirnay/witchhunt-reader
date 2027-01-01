@@ -21,14 +21,14 @@ namespace {
 // match. Mirrors what the reader's scan does.
 // `glued[i]`, when given, says page word i + 1 is glued to word i with no space (TextBlock::wordContinues).
 int runLength(const std::string& marker, const std::vector<std::string>& words, bool& done,
-              const std::vector<bool>& glued = {}, const bool markerCut = false) {
+              const std::vector<bool>& glued = {}, const size_t markerRoom = LinkMarkerMatch::kNeverCut) {
   size_t pos = 0;
   int used = 0;
   for (size_t i = 0; i < words.size(); ++i) {
     const std::string& word = words[i];
     const bool nextGlued = i < glued.size() && glued[i];
     if (!LinkMarkerMatch::consumeToken(marker.c_str(), marker.size(), pos, word.c_str(), word.size(), nextGlued,
-                                       markerCut)) {
+                                       markerRoom)) {
       break;
     }
     ++used;
@@ -235,7 +235,7 @@ TEST(LinkMarkerMatch, ATextCutInsideAWordIsCompleteAtThatWord) {
   const std::string cut = "The Adventure of the Speckled B";
   const std::vector<std::string> words = {"The", "Adventure", "of", "the", "Speckled", "Band", "next"};
   bool done = false;
-  EXPECT_EQ(runLength(cut, words, done, {}, /*markerCut=*/true), 6);
+  EXPECT_EQ(runLength(cut, words, done, {}, /*markerRoom=*/0), 6);
   EXPECT_TRUE(done);
   EXPECT_EQ(runLength(cut, words, done), 5);
   EXPECT_FALSE(done) << "a whole text never matches the front of a word";
@@ -243,15 +243,48 @@ TEST(LinkMarkerMatch, ATextCutInsideAWordIsCompleteAtThatWord) {
 
 TEST(LinkMarkerMatch, OnlyTheLastTokenOfACutTextMayBeTheFrontOfAWord) {
   bool done = false;
-  EXPECT_EQ(runLength("Chap one", {"Chapter", "one"}, done, {}, /*markerCut=*/true), 0);
+  EXPECT_EQ(runLength("Chap one", {"Chapter", "one"}, done, {}, /*markerRoom=*/0), 0);
   EXPECT_FALSE(done);
   // Cut inside a character: the bytes it has are the word's.
   EXPECT_EQ(runLength("Kapitel \xC3",
                       {"Kapitel",
                        "\xC3\x9C"
                        "ber"},
-                      done, {}, /*markerCut=*/true),
+                      done, {}, /*markerRoom=*/0),
             2);
+  EXPECT_TRUE(done);
+}
+
+// The parser keeps whole characters: a text cut before one that did not fit is up to three bytes short of full.
+TEST(LinkMarkerMatch, ATextCutBeforeACharacterThatDidNotFitIsCompleteAtThatWord) {
+  const std::vector<std::string> words = {"Записки", "о", "Шерлоке", "Холмсе"};
+  bool done = false;
+  EXPECT_EQ(runLength("Записки о Шерлок", words, done, {}, /*markerRoom=*/1), 3);
+  EXPECT_TRUE(done);
+  EXPECT_EQ(runLength("Записки о Шерлок", words, done, {}, /*markerRoom=*/2), 2) << "the next letter had room";
+  EXPECT_FALSE(done);
+  // A character of three bytes, and CJK text, where each is a page word.
+  EXPECT_EQ(runLength("The Typographer", {"The", "Typographer\u2019s"}, done, {}, /*markerRoom=*/2), 2);
+  EXPECT_TRUE(done);
+  EXPECT_EQ(runLength("第一章", {"第", "一", "章", "的"}, done, {}, /*markerRoom=*/1), 3);
+  EXPECT_TRUE(done);
+}
+
+TEST(LinkMarkerMatch, AWholeTextIsNotTheFrontOfALongerNumber) {
+  bool done = false;
+  EXPECT_EQ(runLength("гл 1", {"гл", "12"}, done, {}, /*markerRoom=*/1), 1);
+  EXPECT_FALSE(done);
+}
+
+TEST(LinkMarkerMatch, ATextCutBehindABracketIsComplete) {
+  bool done = false;
+  // The bracket closes inside the word: the character behind it is the one that did not fit.
+  EXPECT_EQ(runLength("see [12]", {"see", "[12]\u2013[15]"}, done, {}, /*markerRoom=*/2), 2);
+  EXPECT_TRUE(done);
+  EXPECT_EQ(runLength("see [12]", {"see", "[12]a"}, done, {}, /*markerRoom=*/0), 2);
+  EXPECT_TRUE(done);
+  // It opens, and nothing of its word was kept: no word would ever match it.
+  EXPECT_EQ(runLength("see [", {"see", "[\u00C9tude]"}, done, {}, /*markerRoom=*/1), 1);
   EXPECT_TRUE(done);
 }
 
@@ -261,11 +294,11 @@ namespace {
 
 // As runLength, of words that each end their line.
 bool matchesOverLines(const std::string& marker, const std::vector<std::string>& words,
-                      const LinkMarkerMatch::LineEnd lineEnd, const bool markerCut = false) {
+                      const LinkMarkerMatch::LineEnd lineEnd, const size_t markerRoom = LinkMarkerMatch::kNeverCut) {
   size_t pos = 0;
   for (const std::string& word : words) {
     if (!LinkMarkerMatch::consumeToken(marker.c_str(), marker.size(), pos, word.c_str(), word.size(),
-                                       /*nextGlued=*/false, markerCut, lineEnd)) {
+                                       /*nextGlued=*/false, markerRoom, lineEnd)) {
       return false;
     }
   }
@@ -314,6 +347,10 @@ TEST(LinkMarkerMatch, TwoNumbersOnLinesOfTheirOwnAreNotALink) {
 
 // The stored text ends inside the word, and the page splits the word before or after that place.
 TEST(LinkMarkerMatch, ACutTextMatchesAHyphenatedWord) {
-  EXPECT_TRUE(matchesOverLines("The Speck", {"The", "Spec-", "kled"}, LineEnd::Yes, /*markerCut=*/true));
-  EXPECT_TRUE(matchesOverLines("The Speck", {"The", "Speckled-"}, LineEnd::Yes, /*markerCut=*/true));
+  EXPECT_TRUE(matchesOverLines("The Speck", {"The", "Spec-", "kled"}, LineEnd::Yes, /*markerRoom=*/0));
+  EXPECT_TRUE(matchesOverLines("The Speck", {"The", "Speckled-"}, LineEnd::Yes, /*markerRoom=*/0));
+  // Cut where the layout splits it: the letter that did not fit is on the next line.
+  EXPECT_TRUE(matchesOverLines("о Шер", {"о", "Шер-"}, LineEnd::Yes, /*markerRoom=*/1));
+  EXPECT_FALSE(matchesOverLines("о Шер", {"о", "Шер-"}, LineEnd::Yes, /*markerRoom=*/4)) << "any letter had room";
+  EXPECT_FALSE(matchesOverLines("о Шер", {"о", "Шер-"}, LineEnd::No, /*markerRoom=*/1)) << "a hyphen of the book's own";
 }
