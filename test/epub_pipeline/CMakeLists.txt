@@ -269,6 +269,7 @@ add_executable(EpubPipelineTest
   SameBookTest.cpp
   ProgressMapperTest.cpp
   ProgressMapperRoundTripTest.cpp
+  KOReaderPositionsTest.cpp
   XPathExtractionTest.cpp
   VisibleTextTest.cpp
   VisibleTextOffsetLutTest.cpp

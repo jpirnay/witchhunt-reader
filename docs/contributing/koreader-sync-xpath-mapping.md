@@ -293,6 +293,10 @@ Host coverage, in `test/epub_pipeline/`:
   `ProgressMapper::toCrossPoint`.
 - `ProgressMapperRoundTripTest.cpp` pushes every page of every corpus chapter, pulls it back and
   snaps it as the reader does; it must land on the page it left.
+- `KOReaderPositionsTest.cpp` maps what KOReader itself names: the top of each of 347 pages, and contents
+  entries, followed links and places other programs name, in a made-up book of 26 chapters with one trait
+  of markup each. Both spellings are pulled, and what we push must name the same text node. The positions
+  (`KOReaderPositions.h`) were taken once from KOReader's engine; a changed chapter needs them taken again.
 - `TextNodeRulesTest.cpp` (crengine's text-node rules), `XPathExtractionTest.cpp` (the string side:
   spine, paragraph, normalisation), `StreamedParseTest.cpp` (the streamed parse) and
   `VisibleTextOffsetLutTest.cpp` (the content-offset LUT).
