@@ -239,8 +239,30 @@ The tables above are from before that. With the 32 KB cache, engine in IRAM, the
 (one run each). A background sync asks for 67.6 KB, so the radio still steps aside for it. Hindi and Arabic chapters take
 8-10% longer to lay out (`docs/text-shaping.md`, "The face and its plans").
 
-Light sleep, deep sleep (ended by a timer), Bluetooth, TLS, Wi-Fi and USB Drive ran with it on all three. Not run:
-Picco, X4 Classic, EEGO A4 and Sticky.
+The cache measured the same way on a Picco, an X4 Classic and an EEGO A4 (2027-01-01): a chapter of 225, 231 and 212
+pages, four builds and 20 page turns with each size; the deep pages (210, 215 and 200) are from two openings each. With 16 KB, then with 32 KB:
+
+| | Picco | X4 Classic | EEGO A4 |
+|---|---|---|---|
+| `parse=` | 5.50 -> 4.19 s (-24%) | 6.31 -> 4.70 s (-25%) | 6.24 -> 4.71 s (-25%) |
+| Instruction cache misses in the chapter | 3.20 -> 1.94 M | 3.25 -> 1.95 M | 3.65 -> 2.23 M |
+| A deep page of a chapter not laid out yet, until shown | 7.09 -> 5.69 s | 9.08 -> 7.75 s | 8.29 -> 6.76 s |
+| First page of that chapter, until shown | 1.96 -> 1.82 s | 3.98 -> 3.82 s | 2.96 -> 2.88 s |
+| Page turn, press to panel done | 535 -> 520 ms | 794 -> 776 ms | 748 -> 724 ms |
+
+Their free internal RAM, read with 32 KB only. None of them comes near the T5S3's figures:
+
+| With 32 KB | Picco | X4 Classic | EEGO A4 |
+|---|---|---|---|
+| Home after a start | 170.7 KB | 180.3 KB | 172.9 KB |
+| Lowest in the TLS update check | 100.7 KB | 109.9 KB | 111.4 KB |
+| Lowest in a 3 MB WebDAV transfer | 96.8 KB | 104.8 KB | 104.4 KB |
+| Lowest while a chapter is laid out with Bluetooth on | 81.0 KB | 95.6 KB | 97.2 KB |
+
+Light sleep, deep sleep (ended by a timer), Bluetooth, TLS, Wi-Fi and USB Drive ran with it on all six, over USB with the
+serial test API. By hand, sleep and wake by the Power button, and touch where the board has it, worked on all six
+(2027-01-01), on the Murphy with a build on ESP-IDF 6.1.1 from before the cache. Not run with it: the Sticky, and the
+front light by hand.
 
 ### Memory
 
@@ -483,6 +505,10 @@ What ran on 2026-12-11, over USB with the serial test API unless it says otherwi
 | On battery: 20 quick taps after a few idle seconds | no touch | all registered, by hand |
 | On battery: sleep and wake by Power, touch after the wake | not run | yes, by hand |
 | OTA, battery life | not run | not run |
+
+Both have since run Wi-Fi (the TLS update check, WebDAV 3 MB both ways), Bluetooth on and off, light sleep and a deep sleep
+that a timer ends, over USB (2026-12-31 and 2027-01-01, ESP-IDF 6.1.1). By hand, both slept and woke by the Power button
+(2027-01-01).
 
 What is marked "not run" is still owed. What else is known to be missing:
 [future work](../future_work/newer-boards.md).
