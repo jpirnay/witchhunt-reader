@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -29,16 +30,17 @@ namespace {
 struct Face {
   const char* name;
   const EpdFontData* data;
+  size_t bitmapBytes;
 };
 
+#define UI_FACE(face) {#face, &face, sizeof(face##Bitmaps)}
 // ui_font_coverage.py's UI_FACE_HEADERS.
 const Face FACES[] = {
-    {"notosans_6_regular", &notosans_6_regular},   {"notosans_8_regular", &notosans_8_regular},
-    {"inter_ui_8_regular", &inter_ui_8_regular},   {"inter_ui_8_bold", &inter_ui_8_bold},
-    {"inter_ui_10_regular", &inter_ui_10_regular}, {"inter_ui_10_bold", &inter_ui_10_bold},
-    {"inter_ui_12_regular", &inter_ui_12_regular}, {"inter_ui_12_bold", &inter_ui_12_bold},
-    {"inter_ui_14_regular", &inter_ui_14_regular}, {"inter_ui_14_bold", &inter_ui_14_bold},
+    UI_FACE(notosans_6_regular),  UI_FACE(notosans_8_regular), UI_FACE(inter_ui_8_regular),  UI_FACE(inter_ui_8_bold),
+    UI_FACE(inter_ui_10_regular), UI_FACE(inter_ui_10_bold),   UI_FACE(inter_ui_12_regular), UI_FACE(inter_ui_12_bold),
+    UI_FACE(inter_ui_14_regular), UI_FACE(inter_ui_14_bold),
 };
+#undef UI_FACE
 
 // The face's own table, no fallbacks: the faces carry no provider here.
 bool holds(const EpdFontData* face, const uint32_t cp) { return static_cast<bool>(EpdFont(face).findGlyph(cp)); }
@@ -176,5 +178,43 @@ TEST(UiFaceScripts, TheLetterAeDrawsFormedFromEveryFace) {
   for (const char* text : {"\xDB\x95", "\xD8\xA8\xDB\x95", "\xD8\xAF\xDB\x95", "\xD9\x86\xD8\xA7\xD9\x85\xDB\x95",
                            "\xD9\x85\xDB\x95\xD8\xAF\xDB\x95\xD9\x86\xD9\x89\xD9\x8A\xDB\x95\xD8\xAA"}) {
     expectEveryFaceHolds(BidiUtils::arabicUiForms(text));
+  }
+}
+
+TEST(UiFaceScripts, GlyphsDrawnAlikeShareOneBitmap) {
+  // fontconvert.py --share-bitmaps: in code point order each glyph's bitmap is either new, right behind the last new
+  // one, or one stored before, and no byte of the array belongs to none.
+  for (const Face& face : FACES) {
+    std::map<std::string, uint32_t> storedAt;
+    size_t stored = 0;
+    size_t shared = 0;
+    for (uint32_t i = 0; i < face.data->intervalCount; ++i) {
+      const EpdUnicodeInterval& interval = face.data->intervals[i];
+      for (uint32_t cp = interval.first; cp <= interval.last; ++cp) {
+        const EpdGlyphRef glyph = EpdFont(face.data).findGlyph(cp);
+        ASSERT_TRUE(glyph) << face.name << " U+" << std::hex << cp;
+        const size_t bytes = glyphDataBytes(glyph.width, glyph.height, false);
+        if (bytes == 0) continue;
+        const uint32_t offset = epdGlyphBitmapOffset(face.data, glyph);
+        ASSERT_LE(offset + bytes, face.bitmapBytes) << face.name << " U+" << std::hex << cp;
+        const std::string bitmap(reinterpret_cast<const char*>(face.data->bitmap) + offset, bytes);
+        const auto [at, isNew] = storedAt.emplace(bitmap, offset);
+        EXPECT_EQ(offset, isNew ? stored : at->second) << face.name << " U+" << std::hex << cp;
+        if (isNew) {
+          stored += bytes;
+        } else {
+          ++shared;
+        }
+      }
+    }
+    EXPECT_EQ(stored, face.bitmapBytes) << face.name;
+    EXPECT_GT(shared, 50u) << face.name;
+  }
+  // Latin A, Cyrillic А and Greek Α.
+  for (const Face& face : FACES) {
+    const EpdFont font(face.data);
+    const uint32_t latin = epdGlyphBitmapOffset(face.data, font.findGlyph('A'));
+    EXPECT_EQ(epdGlyphBitmapOffset(face.data, font.findGlyph(0x0410)), latin) << face.name;
+    EXPECT_EQ(epdGlyphBitmapOffset(face.data, font.findGlyph(0x0391)), latin) << face.name;
   }
 }

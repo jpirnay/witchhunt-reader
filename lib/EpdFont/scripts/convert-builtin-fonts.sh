@@ -228,9 +228,10 @@ UI_SCRIPT_INTERVALS=(
 # where Noto Sans Arabic draws meem and yeh 4 px below it and Pashto's e 7 px, and it costs no more. The subset holds
 # these characters alone and none of the layout tables: the UI kerns a pair in the order it draws it, left to right,
 # and an Arabic pair is kerned in reading order, so its 120 pairs would land on the wrong letters. Measured on
-# fd48c5b79: default env +84,448 B, Murphy +104,080 B. inter_ui_14_bold, the largest face, then holds 64,937 B of
-# bitmap, 598 B short of the 64 KB an uncompressed face's uint16 offsets reach: the next script it takes needs that
-# face compressed or its offsets widened.
+# fd48c5b79: default env +84,448 B, Murphy +104,080 B. inter_ui_14_bold is the largest face, and the uint16 offsets of
+# an uncompressed face reach 64 KB of bitmap. Written out glyph by glyph it held 64,937 B, 598 B short of that; with
+# --share-bitmaps below, which stores what Latin, Greek and Cyrillic draw alike once, it holds 60,298 B. A script that
+# does not fit into what is left needs that face compressed or its offsets widened.
 UI_ARABIC_INTERVALS=(
   "0x060C,0x060C"  # Arabic comma
   "0x061B,0x061B"  # Arabic semicolon
@@ -269,7 +270,7 @@ for size in ${UI_FONT_SIZES[@]}; do
     output_path="../builtinFonts/${font_name}.h"
 
     cmd=(python fontconvert.py "$font_name" "$size" "$inter_path" "$UI_SCRIPT_DIR/Hebrew-${style}.ttf"
-      "$UI_SCRIPT_DIR/Arabic-${style}.ttf")
+      "$UI_SCRIPT_DIR/Arabic-${style}.ttf" --share-bitmaps)
     for interval in "${UI_LANG_INTERVALS[@]}" "${UI_SCRIPT_INTERVALS[@]}"; do
       cmd+=(--additional-intervals "$interval")
     done
@@ -284,11 +285,11 @@ for interval in "${UI_SCRIPT_INTERVALS[@]}"; do
   ui_script_args+=(--additional-intervals "$interval")
 done
 python fontconvert.py notosans_8_regular 8 ../builtinFonts/source/NotoSans/NotoSans-Regular.ttf \
-  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" "${ui_script_args[@]}" \
+  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" --share-bitmaps "${ui_script_args[@]}" \
   > ../builtinFonts/notosans_8_regular.h
 # Murphy uses a dedicated 6 pt face for the Small UI role at its Normal size setting.
 python fontconvert.py notosans_6_regular 6 ../builtinFonts/source/NotoSans/NotoSans-Regular.ttf \
-  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" "${ui_script_args[@]}" \
+  "$UI_SCRIPT_DIR/Hebrew-Regular.ttf" "$UI_SCRIPT_DIR/Arabic-Regular.ttf" --share-bitmaps "${ui_script_args[@]}" \
   > ../builtinFonts/notosans_6_regular.h
 rm -rf "$UI_SCRIPT_DIR"
 
