@@ -327,3 +327,85 @@ TEST(BackupFontSet, HoldsItsFontsInOrderAndNoFontThatIsNotLoaded) {
   EXPECT_EQ(7, set.fonts[0].fontId);
   EXPECT_EQ(8, set.fonts[1].fontId);
 }
+
+
+TEST_F(BackupFontFixture, NativeItalicFallsBackBeforeTheExternalFaceAndKeepsDecorations) {
+  renderer.nativeItalic = true;
+  for (const auto requested : {EpdFontFamily::ITALIC, EpdFontFamily::BOLD_ITALIC}) {
+    ParsedText text(false, false, style());
+    text.setBackupFont(backup.get());
+    text.addWord("AV臺ffi", requested, true);
+    std::vector<int> actual;
+    std::string joined;
+    text.layoutAndExtractLines(
+        renderer, kBody, 1000,
+        [&](std::unique_ptr<TextBlock> line, bool, bool) {
+          for (uint16_t i = 0; i < line->wordCount(); ++i) {
+            EXPECT_EQ(nullptr, line->wordFont(i));
+            actual.push_back(line->wordStyle(i));
+            joined += line->wordText(i);
+          }
+          return ParsedText::LineProcessResult::Accepted;
+        },
+        true);
+    const int decorated = requested | EpdFontFamily::UNDERLINE;
+    EXPECT_EQ((std::vector<int>{decorated, decorated & ~EpdFontFamily::ITALIC, decorated}), actual);
+    EXPECT_EQ("AV臺ffi", joined);
+  }
+}
+
+TEST_F(BackupFontFixture, UprightRunTakesTheBaseAndMarkTogether) {
+  renderer.nativeItalic = true;
+  const auto runs = backup->runsOf("Ae\u0301B", EpdFontFamily::ITALIC, 0);
+  ASSERT_EQ(3u, runs.size());
+  EXPECT_EQ(1u, runs[1].at);
+  EXPECT_EQ(4u, runs[2].at);
+  EXPECT_EQ(0, runs[1].slot);
+  EXPECT_EQ(kRegular, runs[1].style);
+}
+
+TEST_F(BackupFontFixture, BothFacesMissingKeepsTheOriginalBackupStyle) {
+  renderer.nativeItalic = true;
+  missing.body = {U'臺'};
+  const auto runs = backup->runsOf("臺", EpdFontFamily::BOLD_ITALIC, 0);
+  ASSERT_EQ(1u, runs.size());
+  EXPECT_EQ(kSlot, runs[0].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD_ITALIC, runs[0].style);
+}
+
+TEST_F(BackupFontFixture, WithoutNativeItalicTheExistingPathStaysInCharge) {
+  EXPECT_TRUE(backup->runsOf("臺A", EpdFontFamily::ITALIC, 0).empty());
+  renderer.nativeItalic = true;
+  EXPECT_TRUE(backup->runsOf("臺A", EpdFontFamily::BOLD, 0).empty());
+  EXPECT_TRUE(backup->runsOf("AVffi", EpdFontFamily::ITALIC, 0).empty());
+}
+
+TEST_F(BackupFontFixture, UprightRunsPreserveMixedLineBreaksAndPunctuation) {
+  const auto layout = [&](bool partial, int width) {
+    renderer.nativeItalic = partial;
+    ParsedText text(false, false, style());
+    text.setBackupFont(backup.get());
+    text.addWord("臺灣AV，漢字「ffi」閱讀。", EpdFontFamily::BOLD_ITALIC);
+    return lines(text, width);
+  };
+  for (int width : {40, 60, 80, 200}) {
+    const auto reference = layout(false, width);
+    EXPECT_FALSE(reference.empty());
+    EXPECT_EQ(reference, layout(true, width));
+  }
+}
+
+TEST_F(BackupFontFixture, UprightPrecedesChosenBackupAndMissingInBothKeepsItalic) {
+  renderer.nativeItalic = true;
+  missing.chosenHas = {' ', U'臺', U'漢'};
+  missing.body = {U'漢'};
+  useBackups({kChosen, kBackup});
+  const auto runs = backup->runsOf("臺漢A", EpdFontFamily::BOLD_ITALIC, 0);
+  ASSERT_EQ(3u, runs.size());
+  EXPECT_EQ(0, runs[0].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD, runs[0].style);
+  EXPECT_EQ(BackupFont::slotOf(0), runs[1].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD_ITALIC, runs[1].style);
+  EXPECT_EQ(0, runs[2].slot);
+  EXPECT_EQ(EpdFontFamily::BOLD_ITALIC, runs[2].style);
+}

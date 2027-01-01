@@ -178,8 +178,11 @@ class GfxRenderer {
   mutable int hasGlyphCalls = 0;
   // Test seam: the characters a font lacks. Null: LATIN_FONT's alone.
   inline static bool (*lacks)(int fontId, uint32_t cp) = nullptr;
+  bool nativeItalic = false;
+  bool hasNativeItalic(int, EpdFontFamily::Style) const { return nativeItalic; }
   bool hasGlyph(const int fontId, const uint32_t cp, const EpdFontFamily::Style style) const {
     ++hasGlyphCalls;
+    if (nativeItalic && fontId == 1 && (style & EpdFontFamily::ITALIC) && cp >= 0x300) return false;
     if (scanning) hasGlyphQueries.emplace_back(cp, style);  // only a scan test pays for the allocation
     if (lacks != nullptr && lacks(fontId, cp)) return false;
     return fontId != LATIN_FONT || cp < 0x2E80;

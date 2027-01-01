@@ -97,6 +97,9 @@ class GlyphProvider {
  public:
   virtual ~GlyphProvider() = default;
 
+  // Only a real italic file paired with its upright face opts into per-character style fallback.
+  virtual bool hasNativeItalic(uint8_t /*requested*/) const { return false; }
+
   /// The glyph for `codepoint`, or nullptr when the font has none. The record must stay valid at
   /// least until the next missGlyph() call on ANY provider of the same font: SdCardFont's styles
   /// share one miss ring. Callers consume the record (and its bitmap) before the next lookup.

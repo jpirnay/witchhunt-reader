@@ -2842,6 +2842,8 @@ TEST_F(TtfFontTest, ARegularOnlyFamilyDrawsBoldEmboldenedItalicSlantedAndBoldIta
   ASSERT_NE(nullptr, font->font(kBold));
   ASSERT_NE(nullptr, font->font(kItalic));
   ASSERT_NE(nullptr, font->font(kBoldItalic));
+  EXPECT_FALSE(font->font(kItalic)->data->provider->hasNativeItalic(kItalic));
+  EXPECT_FALSE(font->font(kBoldItalic)->data->provider->hasNativeItalic(kBoldItalic));
   EXPECT_NE(font->font(kRegular), font->font(kBold));
   EXPECT_NE(font->font(kRegular), font->font(kItalic));
   EXPECT_NE(font->font(kRegular), font->font(kBoldItalic));
@@ -2888,6 +2890,8 @@ TEST_F(TtfFontTest, BoldItalicIsEmboldenedFromTheItalicWhenThereIsOne) {
   ASSERT_NE(nullptr, font);
   EXPECT_TRUE(font->synthetic(kBold));
   EXPECT_TRUE(font->synthetic(kBoldItalic));
+  ASSERT_NE(nullptr, font->font(kBoldItalic));
+  EXPECT_TRUE(font->font(kBoldItalic)->data->provider->hasNativeItalic(kBoldItalic));
   for (uint8_t s = 0; s < 4; ++s) EXPECT_FALSE(font->slanted(s)) << int{s};
   expectDrawnAs(emboldened(files[kRegular].bytes, 'W', 14), *font, kBold, font->glyph(kBold, 'W'));
   expectDrawnAs(emboldened(files[kItalic].bytes, 'W', 14), *font, kBoldItalic, font->glyph(kBoldItalic, 'W'));

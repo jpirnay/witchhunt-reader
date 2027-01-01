@@ -797,14 +797,14 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   }
   // A line may end after a dash inside a Latin word, whether or not hyphenation is on.
   const std::vector<size_t> dashBreaks = hasCjk ? std::vector<size_t>{} : dashBreakByteOffsets(word, attachToPrevious);
-  // Where the word goes over to a backup font and back, for the characters its own lacks.
+  // Resolve missing glyphs before measuring so shaping and drawing use the same face.
   const std::span<const BackupFont::Run> fontRuns =
       backupFont_ ? backupFont_->runsOf(word, combinedStyle, fontSlot) : std::span<const BackupFont::Run>{};
-  // The font slot of the token at byte `at`, asked in order: every run starts a token.
+  // The font and style of the token at byte `at`, asked in order: every run starts a token.
   size_t fontRun = 0;
-  const auto slotAt = [&](const size_t at) {
+  const auto runAt = [&](const size_t at) {
     while (fontRun + 1 < fontRuns.size() && fontRuns[fontRun + 1].at <= at) ++fontRun;
-    return fontRuns.empty() ? fontSlot : fontRuns[fontRun].slot;
+    return fontRuns.empty() ? BackupFont::Run{0, fontSlot, combinedStyle} : fontRuns[fontRun];
   };
   // The token boundaries: the CJK breaks, then each mark edge that is not already one (glued), the dash breaks, and
   // each change of font at none of those (glued).
@@ -867,7 +867,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   };
   if (cuts.empty()) {
     const TokenBoundary::Boundary only = marked(boundary, word, true);
-    pushToken(std::move(word), combinedStyle, only, size, visibleOffset, slotAt(0));
+    const auto run = runAt(0);
+    pushToken(std::move(word), run.style, only, size, visibleOffset, run.slot);
     return;
   }
   size_t start = 0;
@@ -876,7 +877,8 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     const size_t end = i < cuts.size() ? cuts[i].at : word.size();
     std::string token = word.substr(start, end - start);
     const TokenBoundary::Boundary tokenBoundary = marked(boundary, token, i == 0);
-    pushToken(std::move(token), combinedStyle, tokenBoundary, size, offset, slotAt(start));
+    const auto run = runAt(start);
+    pushToken(std::move(token), run.style, tokenBoundary, size, offset, run.slot);
     // The next token starts where this one's visible bytes end (KOSync positions).
     offset += static_cast<uint32_t>(visibleBytesOutsideControls(word.data() + start, static_cast<int>(end - start)));
     if (i < cuts.size()) {

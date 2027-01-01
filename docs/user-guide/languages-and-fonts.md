@@ -109,6 +109,12 @@ Good to know:
 - **A whole book in another script** takes an installed Noto family of its script for all of its text when your font has none of its letters (see **[Reading Fonts](#reading-fonts)**), whatever the Backup Font is.
 - It works in EPUB, TXT and Markdown books. After you change it, each chapter is prepared once more when you open it; your place is kept.
 
+#### Mixing Latin italics with upright CJK
+
+In EPUB books, if an italic file lacks a character, the reader tries Regular before the Backup Font. For bold italic it tries Bold, including when the reader adds bold to a Regular + Italic pair. Latin letters in the italic file keep their original italics. Chinese characters supplied by Regular look like the surrounding upright text, so Chinese emphasis marked with `<em>` can lose its visible distinction.
+
+To save space, keep full upright files and subset the italic files with [font-family-compact](https://github.com/sungyachang/font-family-compact). Keep typographic quotes and dashes in those files so they match the surrounding Latin text.
+
 ### Interface Packs (CJK Titles)
 
 The menu fonts hold Latin, Cyrillic, Greek, Hebrew and Arabic letters. Arabic, Persian and Urdu titles, authors and chapter names are joined and run right to left in every menu font, with no download: vowel marks are centred over their letter, and lam-alef is the only ligature. For book titles, authors and chapter names in other scripts, on the screens outside a book, the Font Manager offers interface packs. They install like a font, are not offered as reading fonts, and are left out of **Download All**.

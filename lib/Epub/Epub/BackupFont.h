@@ -24,7 +24,7 @@ class GfxRenderer;
 // (TextBlock::WordFont): a page then prewarms and draws them as runs of one font, where a lookup per glyph would go
 // back and forth between two fonts' compressed groups.
 //
-// Per character outside ASCII, with the marks that follow it: the word's font when it has all of it, else the first
+// Outside ASCII, keep marks with the base: try the requested face, its matching upright if italic, then the first
 // backup that has all of it, else what the word's font shows for a character it lacks (a blank, a lookalike, U+FFFD). A
 // font without U+FFFD would show nothing at all: that goes to the last backup, whose U+FFFD says something is missing.
 class BackupFont {
@@ -45,8 +45,9 @@ class BackupFont {
   struct Run {
     size_t at;
     uint8_t slot;
+    EpdFontFamily::Style style;
   };
-  // The runs of `word`, set in `style` in the font of `fontSlot`; none when all of it stays in that font. Valid until
+  // The runs of `word`, set in `style` in the font of `fontSlot`; none when neither font nor style changes. Valid until
   // the next call. Under RenderLock, as every lookup in a font.
   std::span<const Run> runsOf(const std::string& word, EpdFontFamily::Style style, uint8_t fontSlot);
 
@@ -59,7 +60,7 @@ class BackupFont {
   // The slot the character `cp` and the marks after it, up to `end`, are drawn in, `wordSlot` being that of its word,
   // whose font is `wordFontId`. kAnySlot: it draws nothing of its own.
   uint8_t slotFor(uint32_t cp, const unsigned char* marks, const unsigned char* end, uint8_t wordSlot, int wordFontId,
-                  EpdFontFamily::Style style) const;
+                  EpdFontFamily::Style& style, bool tryUpright) const;
   bool covers(int fontId, uint32_t cp, const unsigned char* marks, const unsigned char* end,
               EpdFontFamily::Style style) const;
 

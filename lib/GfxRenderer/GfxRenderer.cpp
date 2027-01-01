@@ -3187,6 +3187,12 @@ bool GfxRenderer::getGlyphInk(const int fontId, const uint32_t cp, const EpdFont
   return true;
 }
 
+bool GfxRenderer::hasNativeItalic(const int fontId, const EpdFontFamily::Style style) const {
+  const auto* family = findFontFamily(fontId);
+  const auto* data = family ? family->getData(style) : nullptr;
+  return data && data->provider && data->provider->hasNativeItalic(style & EpdFontFamily::BOLD_ITALIC);
+}
+
 bool GfxRenderer::hasGlyph(const int fontId, const uint32_t cp, const EpdFontFamily::Style style) const {
   const EpdFontFamily* const family = findFontFamily(fontId);
   return family && family->hasGlyph(cp, style);
