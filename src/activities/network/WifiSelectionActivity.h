@@ -191,5 +191,8 @@ class WifiSelectionActivity final : public Activity {
   // Scanning and associating are work in flight, and a half-entered passphrase is
   // lost if the device sleeps out from under it. Callers reach this screen through
   // startActivityForResult(), so their own override stops applying while it is up.
-  bool preventAutoSleep() override { return true; }
+  // The list and the failure message wait for the reader alone, and sleep like any other screen.
+  bool preventAutoSleep() override {
+    return state != WifiSelectionState::NETWORK_LIST && state != WifiSelectionState::CONNECTION_FAILED;
+  }
 };
