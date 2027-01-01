@@ -128,6 +128,27 @@ bool isDashesOnly(const std::string_view word) {
   return true;
 }
 
+// May a line end between a dash and the text `after` it (TokenBoundary::mayBreakAfterDash)? Quotation marks right after
+// the dash open the next word when one follows them ("No—“Yes” he", "rock-'n'"), and the line may end before them. With
+// nothing behind them, or what closes a word too, they close this one: “Never—” keeps its mark, which would otherwise
+// start the next line alone.
+bool mayBreakAfterDash(const uint32_t dash, const char* const after) {
+  const auto* p = reinterpret_cast<const unsigned char*>(after);
+  bool quoted = false;
+  while (*p != 0) {
+    const uint32_t cp = utf8NextCodepoint(&p);
+    if (cp == 0) break;
+    if (cp == 0x00AD || BidiLine::isUncountedControl(cp)) continue;
+    if (!TokenBoundary::isQuoteMark(cp)) {
+      if (!quoted) return TokenBoundary::mayBreakAfterDash(dash, cp);
+      return TokenBoundary::isBreakableDash(dash) && !TokenBoundary::isBreakableDash(cp) &&
+             !TokenBoundary::isClosingPunctuation(cp);
+    }
+    quoted = true;
+  }
+  return false;
+}
+
 // Where a line may end inside `word`: after a dash with text before it, whatever follows allowing. A dash that opens
 // the word stays on it ("—Well"), unless the word is glued to the one before it. Most words hold neither a '-' nor a
 // multi-byte dash, and only those that do are walked.
@@ -144,10 +165,9 @@ std::vector<size_t> dashBreakByteOffsets(const std::string& word, const bool glu
       if (!utf8IsDefaultIgnorable(cp)) textBefore = true;
       continue;
     }
-    if (!textBefore || *p == 0) continue;
-    const auto* q = p;
-    const uint32_t next = utf8NextCodepoint(&q);
-    if (TokenBoundary::mayBreakAfterDash(cp, next)) offsets.push_back(static_cast<size_t>(p - begin));
+    if (textBefore && mayBreakAfterDash(cp, reinterpret_cast<const char*>(p))) {
+      offsets.push_back(static_cast<size_t>(p - begin));
+    }
   }
   return offsets;
 }
@@ -850,7 +870,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     const uint32_t right = firstCodepointPastControls(word.c_str());
     if ((utf8IsCjkBreakable(left) || utf8IsCjkBreakable(right)) && CjkLineBreak::isGapBetween(left, right)) {
       boundary = TokenBoundary::Boundary{false, true};
-    } else if (TokenBoundary::mayBreakAfterDash(left, right) && !isDashesOnly(words.back())) {
+    } else if (mayBreakAfterDash(left, word.c_str()) && !isDashesOnly(words.back())) {
       boundary = TokenBoundary::Boundary{true, true};
     }
   }

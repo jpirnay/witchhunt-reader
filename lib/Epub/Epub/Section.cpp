@@ -47,6 +47,8 @@
 
 namespace {
 constexpr uint8_t SECTION_FILE_VERSION = 170;  // v170: a line of scaled words is broken for the gaps it is drawn with;
+                                               // every word space of a justified line stretches; no line ends between a
+                                               // dash and the quotation mark that closes its word;
                                                // v169: a vertical page's last column needs no gap after it, and what
                                                // the columns leave is half on each side (Page::verticalBlockExtent);
                                                // v168: a first line's indent gives way before its first word is cut;

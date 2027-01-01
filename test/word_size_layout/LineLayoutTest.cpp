@@ -5,6 +5,7 @@
 //
 //   - a line is broken for the gaps it is set with, at any size of its words
 //   - justification gives every word space of a line the same share, whatever mark follows it
+//   - a line may end after a dash, but not before the quotation mark that closes the dash's word
 
 #include <Utf8.h>
 #include <gtest/gtest.h>
@@ -170,4 +171,60 @@ TEST(Justification, AGluedMarkStaysWithItsWord) {
   EXPECT_EQ(0, lines[0].gapsIn[1]) << "between « and its no-break space";
   EXPECT_GT(lines[0].gapsIn[0], GfxRenderer::SPACE_W);
   EXPECT_EQ(lines[0].gapsIn[0], lines[0].gapsIn[6]);
+}
+
+// "Never—" and its closing quote: the line has room for the dash and not for the mark (130 px of words, a space, 70 px
+// to the dash, of 210). The word goes over whole, as it does before a full stop.
+TEST(DashBreaks, AQuoteThatClosesStaysWithItsDash) {
+  const GfxRenderer renderer;
+  for (const bool hyphenation : {false, true}) {
+    for (const char* quote : {"\"", "”", "'", "’", "«", "“", "‘", "‹", "»", "›", ".", "!\"", "’”", "\",", "'—"}) {
+      const std::string word = std::string("\"Never—") + quote;
+      ParsedText text(false, hyphenation, blockStyle(CssTextAlign::Left));
+      for (const std::string& w : {std::string("aaaa"), std::string("bbbb"), std::string("cccc"), word,
+                                   std::string("he"), std::string("said")}) {
+        text.addWord(w, kRegular);
+      }
+      const auto lines = layout(text, renderer, 210);
+      ASSERT_EQ(2u, lines.size()) << word;
+      EXPECT_EQ((std::vector<std::string>{"aaaa", "bbbb", "cccc"}), lines[0].words) << word;
+    }
+  }
+}
+
+// The closing mark after an inline tag comes as a token of its own, glued to the dash. 208 px: a curly quote alone in
+// its token counts half at the line's end here, as wide as its em in the shim's font (CjkPunctuation).
+TEST(DashBreaks, AQuoteGluedAfterATagStaysWithItsDash) {
+  const GfxRenderer renderer;
+  for (const char* quote : {"\"", "”", "’", "“", "«"}) {
+    ParsedText text(false, false, blockStyle(CssTextAlign::Left));
+    for (const char* w : {"aaaa", "bbbb", "cccc", "\"Never—"}) text.addWord(w, kRegular);
+    text.addWord(quote, kRegular, false, /*attachToPrevious=*/true);
+    for (const char* w : {"he", "said"}) text.addWord(w, kRegular);
+    const auto lines = layout(text, renderer, 208);
+    ASSERT_EQ(2u, lines.size()) << quote;
+    EXPECT_EQ((std::vector<std::string>{"aaaa", "bbbb", "cccc"}), lines[0].words) << quote;
+  }
+}
+
+// A quotation mark that opens the next word goes with it: the line ends after the dash.
+TEST(DashBreaks, AQuoteThatOpensGoesWithTheNextWord) {
+  const GfxRenderer renderer;
+  for (const char* next :
+       {"\"Never\"", "“Never”", "„Never“", "»Never«", "”Never”", "’twas", "\"'Tis", "Never", "(no)"}) {
+    for (const bool glued : {false, true}) {
+      ParsedText text(false, false, blockStyle(CssTextAlign::Left));
+      for (const char* w : {"aaaa", "bbbb"}) text.addWord(w, kRegular);
+      if (glued) {
+        text.addWord("cccc—", kRegular);
+        text.addWord(next, kRegular, false, /*attachToPrevious=*/true);
+      } else {
+        text.addWord(std::string("cccc—") + next, kRegular);
+      }
+      const auto lines = layout(text, renderer, 145);
+      ASSERT_EQ(2u, lines.size()) << next;
+      EXPECT_EQ((std::vector<std::string>{"aaaa", "bbbb", "cccc—"}), lines[0].words) << next;
+      EXPECT_EQ(std::vector<std::string>{next}, lines[1].words);
+    }
+  }
 }
