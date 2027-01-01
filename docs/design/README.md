@@ -43,11 +43,11 @@ pictures, then everything else, with input above all. Section 3 holds the rules 
 framebuffers and for how long (`BuildPageGray.h`, `IndexingPopupGate.h`). Sections 2, 5 and 7 hold the findings,
 options and decisions behind #808-#823. `docs/background-rendering.md` describes the passes as they run.
 
-`reader-bars.md` is the record of the reader bars (#747-#764): why they exist, their tabs and the Layout sheet, where
-the sheet does not fit (the Murphy held sideways), the book laid out live under the bars with the C3s' deferred font
+`reader-bars.md` is the record of the reader bars (#747-#764): why they exist, their tabs and the Layout sheet on two of
+them, what the Murphy's small screen changes, the book laid out live under the bars with the C3s' deferred font
 change and its heap figures, and the profiling that cut the wait for a layout change.
 
-`layout-preview.md` is the record of how a change on the Layout tab shows: the page on screen laid out alone from its
+`layout-preview.md` is the record of how a change on the Layout sheet shows: the page on screen laid out alone from its
 place in the chapter's XHTML, the bars folded to the row pressed, the chapter laid out anew behind it, which of
 its pages the one on screen then stands for, and where a page laid out alone differs from the chapter's own.
 

@@ -152,7 +152,7 @@ struct ReaderBarsResult {
   bool starToggled = false;
   // Auto-Rotate was switched an odd number of times on the Orientation tab: the reader flips the setting.
   bool autoRotateToggled = false;
-  // A font that waited for the bars to close (HalCapabilities::defersLiveFontChange): the Layout tab's values to lay
+  // A font that waited for the bars to close (HalCapabilities::defersLiveFontChange): the Layout sheet's values to lay
   // the book out with, and what they apply to. The reader applies them before it acts on `action`; every other change
   // it applied while the bars were open.
   bool layoutChanged = false;

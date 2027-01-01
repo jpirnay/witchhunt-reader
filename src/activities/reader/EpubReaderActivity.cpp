@@ -139,6 +139,11 @@ static void buildBookFontFamilies(BlockFontFamilies& families, const std::string
 using Field = BookReaderOverrides::Field;
 
 namespace {
+TextSpacing textSpacingOf(const BookReaderSettings& settings) {
+  return TextSpacing::ofSteps(static_cast<uint8_t>(settings.value(Field::WordSpacing)),
+                              static_cast<uint8_t>(settings.value(Field::CharacterSpacing)));
+}
+
 // pagesPerRefresh now comes from SETTINGS.getRefreshFrequency()
 
 // Whether the status bar shows the chapter page count, as text or as a chapter progress bar.
@@ -1819,7 +1824,7 @@ Section::BuildParams EpubReaderActivity::makeSectionBuildParams() const {
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = getEffectiveExtraParagraphSpacing();
   p.paragraphIndent = SETTINGS.paragraphIndent;
-  p.textSpacing = TextSpacing::ofSteps(SETTINGS.wordSpacing, SETTINGS.characterSpacing);
+  p.textSpacing = textSpacingOf(settings_);
   p.paragraphAlignment = getEffectiveParagraphAlignment();
   p.viewportWidth = layout.viewportWidth;
   p.viewportHeight = layout.viewportHeight;
@@ -7177,7 +7182,7 @@ void EpubReaderActivity::renderSectionBuildingPass(RenderLock& lock, const Rende
   }
 
   // Under the live bars the page they cover stays until the build reaches the text: the popup would land on them, and
-  // the Layout tab already shows the change.
+  // the Layout sheet already shows the change.
   if (liveOverlayOpen()) {
     paintLiveOverlay(lock);
     return;
@@ -9958,7 +9963,7 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   p.lineHeightEmPx = lineSpacing.emPx;
   p.extraParagraphSpacing = settings.value(Field::ExtraParagraphSpacing) != 0;
   p.paragraphIndent = SETTINGS.paragraphIndent;
-  p.textSpacing = TextSpacing::ofSteps(SETTINGS.wordSpacing, SETTINGS.characterSpacing);
+  p.textSpacing = textSpacingOf(settings);
   p.paragraphAlignment = effectiveParagraphAlignment;
   p.viewportWidth = viewportWidth;
   p.viewportHeight = viewportHeight;
@@ -10363,7 +10368,7 @@ void EpubReaderActivity::dismissLiveBars() {
   if (!liveBarsOpen()) return;
   liveBars_->end();
   liveBars_.reset();
-  // Each change on the Layout tab drew a whole page FAST, over the bars' black tab and button, and the page stays up
+  // Each change on the Layout sheet drew a whole page FAST, over the bars' black tab and button, and the page stays up
   // now for as long as it is read (X3, 2026-12-16: the sizes tried before showed through).
   if (std::exchange(liveLayoutChanged_, false) && HalCapabilities::halfRefreshIsGentle()) {
     forceHalfRefreshAfterPopup_ = true;
@@ -10511,8 +10516,8 @@ void EpubReaderActivity::onReaderBarsClosed(const ActivityResult& result) {
     SETTINGS.autoRotate = SETTINGS.autoRotate ? 0 : 1;
     SETTINGS.saveToFile();
   }
-  // The Layout tab's values before anything else: the book may be laid out again with them, or opened again. They come
-  // only with a font that waited, and that one is stored once: there is no font of the entry to go back to.
+  // The Layout sheet's values before anything else: the book may be laid out again with them, or opened again. They
+  // come only with a font that waited, and that one is stored once: there is no font of the entry to go back to.
   if (bars && bars->layoutChanged && applyReaderLayout(bars->layout, nullptr) == LayoutApplied::BookReopens) {
     using Action = ReaderBarsResult::Action;
     if (bars->action == Action::Exit) {
@@ -10796,6 +10801,8 @@ ReaderLayoutValues EpubReaderActivity::layoutValuesOf(const BookReaderSettings& 
   values.hyphenation = settings.value(Field::Hyphenation) != 0;
   values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
   values.fontWeight = static_cast<uint8_t>(settings.value(Field::FontWeight));
+  values.wordSpacing = static_cast<uint8_t>(settings.value(Field::WordSpacing));
+  values.letterSpacing = static_cast<uint8_t>(settings.value(Field::CharacterSpacing));
   values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
   return values;
 }

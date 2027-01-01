@@ -12,7 +12,7 @@
 struct ReadingProfile;
 class ReadingProfiles;
 
-// Picking a reading profile for a book, saving a book's settings to one, and what the reader bars' Layout tab stores.
+// Picking a reading profile for a book, saving a book's settings to one, and what the reader bars' Layout sheet stores.
 // A choice is what BookReaderOverrides::profileOverride stores: -1 Automatic, 0 None, else a profile's id.
 
 // A book's own values come before its profile, so they would hide it: drops those `profile` sets itself. The font is
@@ -42,8 +42,8 @@ bool takeSavedProfile(BookReaderOverrides& own, uint8_t id, const std::string& b
 // A typed profile name without the spaces at its ends. Empty: no name.
 std::string_view trimmedProfileName(std::string_view typed);
 
-// The scope the Layout tab opens in: the book's when it has a value of its own that the tab shows, else its profile's,
-// else all books'.
+// The scope the Layout sheet opens in: the book's when it has a value of its own that the tab shows, else its
+// profile's, else all books'.
 LayoutScope firstScope(const BookReaderSettings& book);
 
 // The one after it.
@@ -78,7 +78,8 @@ struct ScopeFont {
   }
 };
 
-// The reading profile the Layout tab offers, as it was when the reader bars opened: All books takes the book out of it.
+// The reading profile the Layout sheet offers, as it was when the reader bars opened: All books takes the book out of
+// it.
 struct OfferedProfile {
   // The book with nothing but the profile: what it has without values of its own. Its profileId is 0 without one.
   BookReaderSettings settings;
@@ -101,7 +102,7 @@ struct LayoutStores {
   bool writeGlobals = false;
 };
 
-// Where a change on the Layout tab goes. `before`: what the book is read with. `onCard`: the offered profile as the
+// Where a change on the Layout sheet goes. `before`: what the book is read with. `onCard`: the offered profile as the
 // card has it, for a change that has something to store there; else null. `languageFontStandsIn`: the book is drawn in
 // a font its language needs, or would be with the offered profile alone (ReaderLayoutChange::takesFontOfBase()); a font
 // of the book's own would take it away. `atEntry`: the tab's (TabState::fontAtEntry()), the scope's font settings when
@@ -111,7 +112,7 @@ LayoutStores storesFor(const ReaderLayoutChange& change, const LayoutFont& font,
                        const OfferedProfile& offered, const ReadingProfile* onCard, bool languageFontStandsIn,
                        std::optional<ScopeFont>* atEntry);
 
-// What the book was laid out with before a change on the Layout tab.
+// What the book was laid out with before a change on the Layout sheet.
 struct LaidOutWith {
   BookReaderSettings settings;
   // The tab's values.

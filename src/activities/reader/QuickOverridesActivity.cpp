@@ -1,6 +1,7 @@
 #include "QuickOverridesActivity.h"
 
 #include <Epub/LineSpacing.h>
+#include <Epub/TextSpacing.h>
 #include <GfxRenderer.h>
 #include <HalCapabilities.h>
 #include <HalDisplay.h>
@@ -211,6 +212,30 @@ void QuickOverridesActivity::buildMenuItems(const bool verticalAllowed) {
                             s->pending.own.lineSpacingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
                           })
                           .withLiteralOptions(lineSpacingStepLabel, kLineSpacingPercentSteps, 1));
+
+  // Word and character spacing: default(-1) + the settings' steps, which are numbers in every language
+  menuItems.push_back(SettingInfo::DynamicEnumCtx(
+                          StrId::STR_WORD_SPACING, {StrId::STR_DEFAULT_VALUE}, self,
+                          [](const void* ctx) -> uint16_t {
+                            const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
+                            return static_cast<uint16_t>(s->pending.own.wordSpacingOverride + 1);
+                          },
+                          [](void* ctx, uint16_t v) {
+                            static_cast<QuickOverridesActivity*>(ctx)->pending.own.wordSpacingOverride =
+                                static_cast<int8_t>(v - 1);
+                          })
+                          .withLiteralOptions(wordSpacingLabel, kWordSpacingSteps));
+  menuItems.push_back(SettingInfo::DynamicEnumCtx(
+                          StrId::STR_CHARACTER_SPACING, {StrId::STR_DEFAULT_VALUE}, self,
+                          [](const void* ctx) -> uint16_t {
+                            const auto* s = static_cast<const QuickOverridesActivity*>(ctx);
+                            return static_cast<uint16_t>(s->pending.own.characterSpacingOverride + 1);
+                          },
+                          [](void* ctx, uint16_t v) {
+                            static_cast<QuickOverridesActivity*>(ctx)->pending.own.characterSpacingOverride =
+                                static_cast<int8_t>(v - 1);
+                          })
+                          .withLiteralOptions(letterSpacingLabel, kLetterSpacingSteps));
 
   // Vertical text: default / automatic / on / off, for a book whose language is ever set vertically
   if (verticalAllowed) {

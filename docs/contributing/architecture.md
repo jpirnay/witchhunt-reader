@@ -146,7 +146,7 @@ Notes:
 
 - "section cache exists" depends on cache-busting parameters such as font and layout-related settings
 - rendering favors reusing precomputed layout data to keep page turns responsive on constrained hardware
-- live layout changes from the reader bars' **Layout (Aa)** sheet re-lay out only the open page via `lib/Epub/Epub/PagePreview.{h,cpp}` and `EpubReaderLayoutPreview.cpp` (`docs/design/layout-preview.md`) while rebuilding the chapter in the background
+- live layout changes from the reader bars' Layout sheet (the **Aa** and **Layout** tabs) re-lay out only the open page via `lib/Epub/Epub/PagePreview.{h,cpp}` and `EpubReaderLayoutPreview.cpp` (`docs/design/layout-preview.md`) while rebuilding the chapter in the background
 - progress/session state is persisted so the reader can reopen at the last position after reboot/sleep
 
 ## KOReader sync position mapping

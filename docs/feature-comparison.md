@@ -359,7 +359,7 @@ CrossPoint, so the two cannot be combined.
 
 | Device | What | Before | After |
 | --- | --- | :---: | :---: |
-| X3 | One size step on the Layout tab, page 132 of a long chapter | 6.2 s | 0.7–0.8 s |
+| X3 | One size step on the Layout sheet, page 132 of a long chapter | 6.2 s | 0.7–0.8 s |
 | X3 | First open: from the page on screen to the whole chapter laid out, in two steps | 5.6 s; 5.0 s | 5.05 s; 4.6 s |
 | X3 | First open: until the layout begins | 1.6 s | 1.15 s |
 | X3 | Page turn in a `.txt` or `.md` file | 1.17 s | 0.86 s |
@@ -376,7 +376,7 @@ CrossPoint, so the two cannot be combined.
 | Murphy M3 | Asleep to Home, tap of Power | 2.99 s | 2.52 s |
 | BOOX Picco | Chapter laid out, new boot loader | 2.65 s | 1.85 s |
 | BOOX Picco | Asleep to Home, tap of Power | 3.03 s | 2.69 s |
-| EEGO A4 | One size step on the Layout tab, page 132 of a long chapter | 7.3 s | 1.3 s |
+| EEGO A4 | One size step on the Layout sheet, page 132 of a long chapter | 7.3 s | 1.3 s |
 | EEGO A4 | Chapter laid out, new boot loader | 3.8 s | 2.9 s |
 | EEGO A4 | Chapter laid out while its page is drawn | 2.9 s | 2.1 s |
 | EEGO A4 | Menu to page | 2.15 s | 1.88 s |

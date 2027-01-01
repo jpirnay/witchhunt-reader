@@ -1,6 +1,7 @@
 #include "BookReaderOverrides.h"
 
 #include <Epub/LineSpacing.h>
+#include <Epub/TextSpacing.h>
 #include <FailedSaves.h>
 #include <FileReplace.h>
 #include <HalStorage.h>
@@ -86,6 +87,10 @@ int8_t BookReaderOverrides::get(const Field field) const {
       return profileOverride;
     case Field::FontWeight:
       return fontWeightOverride;
+    case Field::WordSpacing:
+      return wordSpacingOverride;
+    case Field::CharacterSpacing:
+      return characterSpacingOverride;
     case Field::Count:
       break;
   }
@@ -160,6 +165,12 @@ void BookReaderOverrides::setFromStored(const Field field, const int stored, con
       return;
     case Field::FontWeight:
       fontWeightOverride = inRange(stored, CrossPointSettings::FONT_WEIGHT_COUNT - 1);
+      return;
+    case Field::WordSpacing:
+      wordSpacingOverride = inRange(stored, kWordSpacingSteps - 1);
+      return;
+    case Field::CharacterSpacing:
+      characterSpacingOverride = inRange(stored, kLetterSpacingSteps - 1);
       return;
     case Field::Count:
       return;

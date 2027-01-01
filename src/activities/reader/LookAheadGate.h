@@ -9,7 +9,7 @@ struct Reader {
   bool hasPage = false;         // a book and a chapter are open
   bool isLayingOut = false;     // the chapter on screen: its pages come slice by slice, for minutes in a long one
   bool isSuspended = false;     // another screen is about to open, or the reader to sleep
-  bool areBarsOpen = false;     // the next change on their Layout tab would throw look-ahead away
+  bool areBarsOpen = false;     // the next change on their Layout sheet would throw look-ahead away
   bool isPreRendering = false;  // the next page is armed, or drawn and not shown yet
   bool isRefreshing = false;
   bool isDecoding = false;

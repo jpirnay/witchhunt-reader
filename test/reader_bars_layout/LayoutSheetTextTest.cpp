@@ -31,7 +31,6 @@ struct Board {
 };
 constexpr fui::Insets COVERED{9, 3, 3, 3};
 constexpr fui::Insets A4_COVERED{24, 12, 16, 12};
-constexpr fui::Insets MURPHY_COVERED{2, 2, 12, 2};
 const Board BOARDS[] = {
     {"X4", 480, 800, false, 54, NORMAL, COVERED, 0},
     {"X4 Large", 480, 800, false, 54, LARGE, COVERED, 0},
@@ -39,8 +38,8 @@ const Board BOARDS[] = {
     {"X4 Pro Large", 480, 800, true, 54, LARGE, COVERED, 0},
     {"X3", 528, 792, false, 54, NORMAL, COVERED, 0},
     {"EEGO A4 Large", 552, 768, true, 54, LARGE, A4_COVERED, 0},
-    {"Murphy", 240, 416, true, 34, MURPHY_NORMAL, MURPHY_COVERED, 0},
-    {"Murphy Large", 240, 416, true, 34, NORMAL, MURPHY_COVERED, 0},
+    {"Murphy", 240, 416, true, 34, MURPHY_NORMAL, COVERED, 0},
+    {"Murphy Large", 240, 416, true, 34, NORMAL, COVERED, 0},
 };
 
 // The controls in ReaderLayout::Control's order, and every value ReaderBarsController::cellValue() gives each.
@@ -54,6 +53,8 @@ const ControlTexts CONTROLS[ReaderLayout::kControlCount] = {
     {"STR_LAYOUT_MARGIN", {"100"}},
     {"STR_LAYOUT_DARKNESS", {"STR_NORMAL", "STR_DARK", "STR_EXTRA_DARK", "STR_MAX_DARK", "STR_LIGHT"}},
     {"STR_LAYOUT_WEIGHT", {"STR_NORMAL", "+½", "+1", "+1½", "STR_LAYOUT_WEIGHT_NONE"}},
+    {"STR_LAYOUT_WORDS", {"60%", "100%", "200%"}},
+    {"STR_LAYOUT_LETTERS", {"-0.10", "0", "+0.02", "+0.08", "+0.10"}},
     {"STR_LAYOUT_PARAGRAPH_GAP", {"STR_ON", "STR_OFF"}},
     {"STR_LAYOUT_ALIGN", {"STR_JUSTIFY", "STR_ALIGN_LEFT", "STR_CENTER", "STR_ALIGN_RIGHT", "STR_BOOK_S_STYLE"}},
     {"STR_LAYOUT_HYPHENS", {"STR_ON", "STR_OFF"}},
@@ -67,14 +68,16 @@ struct SheetTarget final : FaceTarget {
     fui::Rect rect;
     fui::TextStyle style;
     int width;
+    rb::Panel panel;
   };
   std::vector<Text> written;
-  std::vector<fui::Rect> dots;  // the mark of the orientation the book is read in
+  rb::Panel panel = rb::Panel::None;  // being drawn
+  std::vector<fui::Rect> dots;        // the mark of the orientation the book is read in
   void text(const fui::Rect rect, const char* text, const fui::TextStyle style) override {
     const int oneLine = measureText(style.font, text, style).width;
     const bool wraps = oneLine > rect.width && drawnWhole(*this, rect, text, style);
     written.push_back(
-        {text, rect, style, wraps ? fui::measureWrappedText(*this, text, style, rect.width).width : oneLine});
+        {text, rect, style, wraps ? fui::measureWrappedText(*this, text, style, rect.width).width : oneLine, panel});
   }
   void fill(const fui::Rect rect, fui::Paint, const uint8_t radius, uint8_t) override {
     if (rect.width == rect.height && radius == rect.width / 2) dots.push_back(rect);
@@ -87,6 +90,14 @@ int inkLeft(const SheetTarget::Text& text) {
   return text.rect.x + (text.style.align == fui::TextAlign::Center  ? spare / 2
                         : text.style.align == fui::TextAlign::Right ? spare
                                                                     : 0);
+}
+
+// Whether the ink of a stepper's sign meets that of `text`. The sign's lies around the middle of its rect.
+bool meets(const SheetTarget::Text& sign, const SheetTarget::Text& text, const int signHeight) {
+  const int middle = sign.rect.y + sign.rect.height / 2;
+  return sign.panel == text.panel && middle + signHeight / 2 > text.rect.y &&
+         middle - signHeight / 2 < text.rect.bottom() && inkLeft(sign) + sign.width > inkLeft(text) &&
+         inkLeft(text) + text.width > inkLeft(sign);
 }
 
 // A screen of the board, for `draw` to put the bars on.
@@ -107,16 +118,19 @@ void onScreen(const Board& board, const bool sideways, SheetTarget& target, cons
   draw(screen, area, rb::metricsFor(target, tokens, board.tabBar, board.touch, area.width, area.height));
 }
 
-// The texts of the sheet as the board draws it; none where the screen is too low for one (the Murphy held sideways).
+// The texts of both parts of the sheet as the board draws them.
 std::vector<SheetTarget::Text> draw(const Board& board, const bool sideways, const ReaderLayoutSheet::Model& sheet) {
   SheetTarget target(board.faces, board.width < 400 ? MURPHY_NORMAL.small : NORMAL.small);
-  onScreen(board, sideways, target, [&](fui::Screen<26>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
-    rb::Model model;
-    model.panel = rb::Panel::Layout;
-    model.layout = &sheet;
-    if (!rb::layoutFits(metrics, area.height)) return;
-    ReaderLayoutSheet::build(screen, rb::sheetRect(area, model, metrics), sheet, metrics.sheet);
-  });
+  for (const rb::Panel panel : {rb::Panel::Text, rb::Panel::Layout}) {
+    target.panel = panel;
+    onScreen(board, sideways, target, [&](fui::Screen<26>& screen, const fui::Rect& area, const rb::Metrics& metrics) {
+      rb::Model model;
+      model.panel = panel;
+      model.layout = &sheet;
+      ASSERT_TRUE(rb::panelFits(model, metrics, area.height));
+      ReaderLayoutSheet::build(screen, rb::sheetRect(area, model, metrics), sheet, metrics.sheet, rb::partOf(panel));
+    });
+  }
   return target.written;
 }
 
@@ -124,6 +138,8 @@ std::vector<SheetTarget::Text> draw(const Board& board, const bool sideways, con
 
 TEST(LayoutSheetText, EveryLabelAndValueIsWholeInEveryLanguage) {
   const std::vector<Language> all = languages();
+  const auto english = std::find_if(all.begin(), all.end(), [](const Language& l) { return l.name == "english"; });
+  ASSERT_NE(english, all.end());
   for (const Board& board : BOARDS) {
     SCOPED_TRACE(board.name);
     std::set<std::string> cut;
@@ -133,7 +149,12 @@ TEST(LayoutSheetText, EveryLabelAndValueIsWholeInEveryLanguage) {
         const auto textOf = [&](const std::string& key) -> std::string {
           if (key.compare(0, 4, "STR_") != 0) return key;
           const auto found = language.strings.find(key);
-          return found == language.strings.end() ? "" : found->second;
+          if (found != language.strings.end()) return found->second;
+          // As the device shows a text with no translation.
+          const auto fallback = english->strings.find(key);
+          if (fallback != english->strings.end()) return fallback->second;
+          ADD_FAILURE() << "no such text: " << key;
+          return "";
         };
         if (textOf("STR_ON").empty() || !measurable(textOf("STR_ON") + textOf("STR_LAYOUT_LINES"))) continue;
         // Each control's next value with every pass, until the longest list of them is through.
@@ -156,6 +177,14 @@ TEST(LayoutSheetText, EveryLabelAndValueIsWholeInEveryLanguage) {
             if (text.width > text.rect.width) {
               cut.insert(language.name + (sideways ? " sideways: " : " upright: ") + text.text + ": " +
                          std::to_string(text.width) + " px, room for " + std::to_string(text.rect.width));
+            }
+            if (text.text != "-" && text.text != "+") continue;
+            // A third of its line: what a "+" has in the faces here.
+            const int height = board.faces.body.lineHeight() / 3;
+            for (const SheetTarget::Text& other : drawn) {
+              if (&other != &text && meets(text, other, height)) {
+                cut.insert(language.name + (sideways ? " sideways: " : " upright: ") + text.text + " on " + other.text);
+              }
             }
           }
         }

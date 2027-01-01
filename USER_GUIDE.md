@@ -9,7 +9,7 @@ Welcome to **Witch Reader**. The guide is split into focused chapters so you can
 | Read my first book & learn my device's keys | [Quick Start](docs/user-guide/getting-started.md#quick-start) · [Supported Devices & Button Layouts](docs/user-guide/getting-started.md#supported-devices--button-layouts) |
 | Copy books over Wi-Fi, USB, Calibre or OPDS | [Transfer Methods at a Glance](docs/user-guide/transfer-and-sync.md#transfer-methods-at-a-glance) · [Web Interface Guide](docs/webserver.md) |
 | Sync reading progress with KOReader | [KOReader Sync](docs/user-guide/transfer-and-sync.md#koreader-sync) |
-| Change fonts, margins, spacing or status bar | [Layout Sheet (Aa)](docs/user-guide/reading.md#layout-sheet-aa) · [Settings → Reader](docs/user-guide/settings.md#reader) |
+| Change fonts, margins, spacing or status bar | [Text and Layout Tabs](docs/user-guide/reading.md#text-and-layout-tabs) · [Settings → Reader](docs/user-guide/settings.md#reader) |
 | Learn touch gestures or adjust the reading light | [Touch Controls](docs/user-guide/controls-and-touch.md#touch-controls) · [Reading Light](docs/user-guide/controls-and-touch.md#reading-light) |
 | Remap buttons, pair a Bluetooth remote or use tilt | [Button Actions](docs/user-guide/controls-and-touch.md#button-actions) · [Bluetooth LE Remote](docs/user-guide/controls-and-touch.md#bluetooth-le-remote) · [Tilt Page Turn](docs/user-guide/controls-and-touch.md#tilt-page-turn-x3-x4-classic-boox-picco) |
 | Customise the Home screen or Sleep screen | [Home Screen](docs/user-guide/home-and-library.md#home-screen) · [Sleep Screen](docs/user-guide/home-and-library.md#sleep-screen) |

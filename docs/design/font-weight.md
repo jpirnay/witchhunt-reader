@@ -50,11 +50,6 @@ At +1½ about a quarter of the enclosed gaps in dense Chinese characters fill at
 - **A family beside a built-in body font** (Backup Font, a book's accent fonts) is drawn at Normal: heavier, it would
   stand out of the text around it.
 - **The interface** is drawn at Normal where it borrows glyphs from the reading font (`CjkUiFonts`).
-- **The Murphy's Layout sheet** has no room for a fifth stepper (`ReaderLayoutSheet::Metrics::steppers`): 388 px of
-  rows for 366. The weight is in the reader menu and the settings there.
-
-The row on the Layout sheet is not final: a full row is too much room there for a setting that is changed now and then.
-The sheet is to be laid out anew once the word and character spacings are done.
 
 ## Cost
 

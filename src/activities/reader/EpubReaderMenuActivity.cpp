@@ -1,6 +1,7 @@
 #include "EpubReaderMenuActivity.h"
 
 #include <Epub/LineSpacing.h>
+#include <Epub/TextSpacing.h>
 #include <GfxRenderer.h>
 #include <HalCapabilities.h>
 #include <HalDisplay.h>
@@ -186,7 +187,7 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
       }));
 
   // Reader font family: default, then the built-in and the card's families as the settings list them
-  // (fontFamilyOptionCount), mapped to the book's overrides by the helpers the reader bars' Layout tab shares.
+  // (fontFamilyOptionCount), mapped to the book's overrides by the helpers the reader bars' Layout sheet shares.
   {
     // The families' names are read here, on the loop task, not by the render that first draws the row.
     sdFontSystem.registry().nameCount();
@@ -356,6 +357,32 @@ void EpubReaderMenuActivity::buildMenuItems(bool hasFootnotes, bool hasStarredPa
                                 s->pending.own.lineSpacingOverride = (v == 0) ? -1 : static_cast<int8_t>(v - 1);
                               })
                               .withLiteralOptions(lineSpacingStepLabel, kLineSpacingPercentSteps, 1)
+                              .withSelectorActivity());
+
+  // Word and character spacing: default(-1) + the settings' steps, which are numbers in every language
+  settingsItems.push_back(SettingInfo::DynamicEnumCtx(
+                              StrId::STR_WORD_SPACING, {StrId::STR_DEFAULT_VALUE}, self,
+                              [](const void* ctx) -> uint16_t {
+                                const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
+                                return static_cast<uint16_t>(s->pending.own.wordSpacingOverride + 1);
+                              },
+                              [](void* ctx, uint16_t v) {
+                                static_cast<EpubReaderMenuActivity*>(ctx)->pending.own.wordSpacingOverride =
+                                    static_cast<int8_t>(v - 1);
+                              })
+                              .withLiteralOptions(wordSpacingLabel, kWordSpacingSteps)
+                              .withSelectorActivity());
+  settingsItems.push_back(SettingInfo::DynamicEnumCtx(
+                              StrId::STR_CHARACTER_SPACING, {StrId::STR_DEFAULT_VALUE}, self,
+                              [](const void* ctx) -> uint16_t {
+                                const auto* s = static_cast<const EpubReaderMenuActivity*>(ctx);
+                                return static_cast<uint16_t>(s->pending.own.characterSpacingOverride + 1);
+                              },
+                              [](void* ctx, uint16_t v) {
+                                static_cast<EpubReaderMenuActivity*>(ctx)->pending.own.characterSpacingOverride =
+                                    static_cast<int8_t>(v - 1);
+                              })
+                              .withLiteralOptions(letterSpacingLabel, kLetterSpacingSteps)
                               .withSelectorActivity());
 
   // Vertical text: default / automatic / on / off, for a book whose language is ever set vertically
@@ -637,8 +664,18 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
       const auto defaultEffective = (pending.base(Field::EmbeddedStyle) != 0) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
       return std::string(tr(STR_DEFAULT_VALUE)) + " (" + defaultEffective + ")";
     }
-    if (item.nameId == StrId::STR_IMAGES && pending.own.imageRenderingOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::ImageRendering) + 1));
+    // The rows whose options are Default and then the setting's values by their stored number.
+    static constexpr struct {
+      StrId row;
+      Field field;
+    } kByStoredNumber[] = {
+        {StrId::STR_IMAGES, Field::ImageRendering},          {StrId::STR_PARA_ALIGNMENT, Field::ParagraphAlignment},
+        {StrId::STR_LINE_SPACING, Field::LineSpacing},       {StrId::STR_VERTICAL_TEXT, Field::VerticalText},
+        {StrId::STR_PUBLISHER_FONTS, Field::PublisherFonts}, {StrId::STR_FONT_WEIGHT, Field::FontWeight},
+        {StrId::STR_WORD_SPACING, Field::WordSpacing},       {StrId::STR_CHARACTER_SPACING, Field::CharacterSpacing}};
+    for (const auto& entry : kByStoredNumber) {
+      if (item.nameId != entry.row || pending.own.get(entry.field) >= 0) continue;
+      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(entry.field) + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
     if (item.nameId == StrId::STR_FONT_FAMILY && !pending.hasOwnFont()) {
@@ -650,22 +687,6 @@ std::string EpubReaderMenuActivity::getItemValueString(int index) const {
     if (item.nameId == StrId::STR_FONT_SIZE && pending.own.fontSizeOverride < 0) {
       const auto label = item.getEnumOptionLabel(
           static_cast<uint8_t>(1 + pendingSizeList().indexOf(static_cast<uint8_t>(pending.base(Field::FontSize)))));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_PARA_ALIGNMENT && pending.own.paragraphAlignmentOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::ParagraphAlignment) + 1));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_LINE_SPACING && pending.own.lineSpacingOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::LineSpacing) + 1));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_VERTICAL_TEXT && pending.own.verticalTextOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::VerticalText) + 1));
-      if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
-    }
-    if (item.nameId == StrId::STR_PUBLISHER_FONTS && pending.own.publisherFontsOverride < 0) {
-      const auto label = item.getEnumOptionLabel(static_cast<uint8_t>(pending.base(Field::PublisherFonts) + 1));
       if (!label.empty()) return std::string(tr(STR_DEFAULT_VALUE)) + " (" + label + ")";
     }
     if (item.nameId == StrId::STR_TEXT_AA && pending.own.textAntiAliasingOverride < 0) {

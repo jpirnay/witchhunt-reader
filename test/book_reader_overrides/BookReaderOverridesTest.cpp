@@ -6,6 +6,7 @@
 #include "BookReaderOverrides.h"
 #include "CrossPointSettings.h"
 #include "Epub/LineSpacing.h"
+#include "Epub/TextSpacing.h"
 
 using Field = BookReaderOverrides::Field;
 
@@ -53,6 +54,23 @@ TEST(BookReaderOverrides, ValuesAFieldCannotHaveFollowTheSetting) {
   overrides.setFromStored(Field::FontSize, 0, kCurrent);
   overrides.setFromStored(Field::LineSpacing, 200, kCurrent);
   EXPECT_FALSE(overrides.any());
+}
+
+TEST(BookReaderOverrides, TheSpacingsKeepEveryStepAndNoOther) {
+  const struct {
+    Field field;
+    uint8_t steps;
+  } spacings[] = {{Field::WordSpacing, kWordSpacingSteps}, {Field::CharacterSpacing, kLetterSpacingSteps}};
+  for (const auto& [field, steps] : spacings) {
+    for (int step = 0; step < steps; ++step) {
+      BookReaderOverrides overrides;
+      overrides.setFromStored(field, step, kCurrent);
+      EXPECT_EQ(overrides.get(field), step);
+    }
+    BookReaderOverrides overrides;
+    overrides.setFromStored(field, steps, kCurrent);
+    EXPECT_FALSE(overrides.any()) << "field " << static_cast<int>(field);
+  }
 }
 
 // Off, Fast and Two-Pass; an override from the switch it was stored 0 or 1, which read as Off and Fast.

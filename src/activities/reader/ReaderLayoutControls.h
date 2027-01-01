@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Epub/LineSpacing.h>
+#include <Epub/TextSpacing.h>
 
 #include <cstdint>
 #include <optional>
@@ -11,7 +12,7 @@
 #include "ReaderLayoutValues.h"
 #include "ReadingProfileChoice.h"
 
-// What a press on one of the Layout tab's controls (ReaderLayout::Control, ReaderLayoutSheet.h) does to the values
+// What a press on one of the Layout sheet's controls (ReaderLayout::Control, ReaderLayoutSheet.h) does to the values
 // behind it (ReaderLayoutValues).
 namespace ReaderLayout {
 
@@ -63,6 +64,16 @@ inline bool press(ReaderLayoutValues& values, const Control control, const int d
       if (next >= 0 && next < CrossPointSettings::FONT_WEIGHT_COUNT) values.fontWeight = static_cast<uint8_t>(next);
       break;
     }
+    case Control::Word: {
+      const int next = static_cast<int>(values.wordSpacing) + delta;
+      if (next >= 0 && next < kWordSpacingSteps) values.wordSpacing = static_cast<uint8_t>(next);
+      break;
+    }
+    case Control::Letter: {
+      const int next = static_cast<int>(values.letterSpacing) + delta;
+      if (next >= 0 && next < kLetterSpacingSteps) values.letterSpacing = static_cast<uint8_t>(next);
+      break;
+    }
     case Control::Paragraph:
       values.extraParagraphSpacing = !values.extraParagraphSpacing;
       break;
@@ -82,8 +93,8 @@ inline bool press(ReaderLayoutValues& values, const Control control, const int d
   return !(values == before);
 }
 
-// The Layout tab: the change on show, and where its font stands. The reader applies live() after a press, once the bars
-// showing it are painted, and says so with applied(); when the bars close with owedAtClose(), `change` itself.
+// The Layout sheet: the change on show, and where its font stands. The reader applies live() after a press, once the
+// bars showing it are painted, and says so with applied(); when the bars close with owedAtClose(), `change` itself.
 struct TabState {
   // As the tab shows it. Its `fontHeld` is live()'s to say.
   ReaderLayoutChange change;

@@ -35,6 +35,8 @@ struct BookReaderOverrides {
     // The reading profile picked for the book. A choice, not a value the book is read with: no setting is behind it.
     Profile,
     FontWeight,
+    WordSpacing,
+    CharacterSpacing,
     Count
   };
   static constexpr uint8_t kFieldCount = static_cast<uint8_t>(Field::Count);
@@ -93,6 +95,9 @@ struct BookReaderOverrides {
   int8_t profileOverride = -1;
   // CrossPointSettings::FONT_WEIGHT.
   int8_t fontWeightOverride = -1;
+  // Steps of lib/Epub/Epub/TextSpacing.h, as CrossPointSettings::wordSpacing and characterSpacing store them.
+  int8_t wordSpacingOverride = -1;
+  int8_t characterSpacingOverride = -1;
 
   // The value of `field`, -1 while the book follows the setting.
   int8_t get(Field field) const;
