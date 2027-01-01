@@ -20,6 +20,7 @@ struct Hits {
   bool control = false;
   bool indic = false;
   bool arabic = false;
+  bool bismillah = false;
   bool myanmar = false;
 };
 
@@ -31,6 +32,7 @@ Hits probe(const std::string& s) {
   h.indic = IndicShaper::holdsIndic(s) || indic::containsIndic(s.c_str());
   h.arabic = arabic::holdsArabic(s.data(), s.size()) || arabic::holdsRunMember(s.data(), s.size()) ||
              arabic::holdsNumberSignWithDigit(s.data(), s.size());
+  h.bismillah = arabic::findBismillah(s.data(), s.size()) != s.size();
   h.myanmar = myanmar::holdsMyanmar(s.data(), s.size());
   return h;
 }
@@ -39,6 +41,7 @@ Hits probe(const std::string& s) {
 bool covers(const uint8_t classes, const Hits& h) {
   return (!h.rtl || ScriptBytes::mayHoldRtl(classes)) && (!h.control || ScriptBytes::mayHoldControl(classes)) &&
          (!h.indic || ScriptBytes::mayHoldIndic(classes)) && (!h.arabic || ScriptBytes::mayHoldArabic(classes)) &&
+         (!h.bismillah || ScriptBytes::mayHoldBismillah(classes)) &&
          (!h.myanmar || ScriptBytes::mayHoldMyanmar(classes));
 }
 

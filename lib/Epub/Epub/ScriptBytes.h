@@ -15,6 +15,7 @@
 // - BidiLine::isControl (dropControls): U+061C (D8 9C), U+200E-200F, 202A-202E (E2 80 8E-8F, AA-AE), 2066-2069
 //   (E2 81 A6-A9).
 // - indic::startsIndic (IndicShaper::holdsIndic, indic::containsIndic): a lead E0.
+// - arabic::findBismillah: a lead EF.
 // - arabic::holdsArabic (and holdsRunMember, holdsNumberSignWithDigit, which need it): a lead D8-DB, DD or E0.
 // - myanmar::holdsMyanmar: a lead E1 or EA.
 // Every class but kControl is the lead byte alone, so a token cut from another, or two joined, hold no byte the classes
@@ -67,6 +68,7 @@ constexpr bool mayHoldRtl(const uint8_t s) { return (s & (kRtlLead | kE0 | kEF |
 constexpr bool mayHoldControl(const uint8_t s) { return (s & (kRtlLead | kControl)) != 0; }
 constexpr bool mayHoldIndic(const uint8_t s) { return (s & kE0) != 0; }
 constexpr bool mayHoldArabic(const uint8_t s) { return (s & (kRtlLead | kE0)) != 0; }
+constexpr bool mayHoldBismillah(const uint8_t s) { return (s & kEF) != 0; }
 constexpr bool mayHoldMyanmar(const uint8_t s) { return (s & (kE1 | kEA)) != 0; }
 
 }  // namespace ScriptBytes
