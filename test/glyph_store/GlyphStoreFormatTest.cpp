@@ -47,6 +47,17 @@ TEST(GlyphStoreFormat, AFaceIsItsFamilyAndItsSize) {
   EXPECT_NE(faceOf(0, 29 << 6), faceOf(1, 29 << 6));
 }
 
+TEST(GlyphStoreFormat, AFaceAtAnotherWeightIsAnotherFace) {
+  // Step 0 is what a store written before the steps holds (family << 24 | ppem), and a step's bits reach neither part.
+  EXPECT_EQ(0x03000740u, faceOf(3, 29 << 6));
+  EXPECT_EQ(0x03000740u, faceOf(3, 29 << 6, 0));
+  EXPECT_EQ(0x03020740u, faceOf(3, 29 << 6, 2));
+  const uint32_t last = faceOf(kMaxStyles - 1, 120 << 6, 3);
+  EXPECT_EQ(static_cast<uint32_t>(kMaxStyles - 1), last >> 24);
+  EXPECT_EQ(120u << 6, last & 0xFFFFu);
+  EXPECT_NE(kErased, last);
+}
+
 TEST(GlyphStoreFormat, APairStyleIsItsFamilyAndItsStyle) {
   EXPECT_EQ(3u, pairStyle(0, 3));  // the first family's pairs are its styles
   EXPECT_EQ(4u, pairStyle(1, 0));

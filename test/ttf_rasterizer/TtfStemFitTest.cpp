@@ -49,7 +49,7 @@ StemFitReferences measure(Rasterizer& rasterizer, FontBytes& bytes, const Face& 
                           const FitScript script = FitScript::Default) {
   if (script != FitScript::Default) {
     StemFitReferences references;
-    EXPECT_EQ(Status::Ok, rasterizer.measureScript(bytes, face, ppem, false, script, &references));
+    EXPECT_EQ(Status::Ok, rasterizer.measureScript(bytes, face, ppem, Strength{}, script, &references));
     return references;
   }
   StemFitReferences references = stemFitLines(face, ppem);
@@ -330,7 +330,7 @@ class StemFitShaped : public ::testing::Test {
 TEST_F(StemFitShaped, TakesTheTopLineFromTheScriptsCharacters) {
   build({});
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Shaped, &references));
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Shaped, &references));
   EXPECT_TRUE(references.fits);
   EXPECT_TRUE(references.marksFollow);
   ASSERT_TRUE(references.hasXHeight);
@@ -342,7 +342,8 @@ TEST_F(StemFitShaped, TakesTheTopLineFromTheScriptsCharacters) {
 TEST_F(StemFitShaped, MovesAMarkAboveTheLineWithIt) {
   build({});
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  ASSERT_EQ(Status::Ok,
+            rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Devanagari, &references));
   const int32_t shift = references.xHeightRow - references.xHeight;
   ASSERT_EQ(-19, shift);
   // Wholly above the line (glyph 2), and reaching below it by less than the tolerance (glyph 3: 768 against 787, a
@@ -362,7 +363,8 @@ TEST_F(StemFitShaped, MovesAMarkAboveTheLineWithIt) {
 TEST_F(StemFitShaped, FitsAGlyphReachingBelowTheLineAsAnyOther) {
   build({});
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  ASSERT_EQ(Status::Ok,
+            rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Devanagari, &references));
   StemFitReferences noMarks = references;
   noMarks.marksFollow = false;
   // Glyph 4 starts at 742, 45 below the line.
@@ -380,7 +382,7 @@ TEST_F(StemFitShaped, CountsAShapedScriptWithoutRulesAsOneMore) {
   ASSERT_TRUE(shapedScriptOf(bytes_, face_, &script));
   EXPECT_EQ(FitScript::Default, script);
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Unfitted, &references));
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Unfitted, &references));
   EXPECT_FALSE(references.fits);
 }
 
@@ -390,10 +392,11 @@ TEST_F(StemFitShaped, LeavesAFaceOfSeveralShapedScriptsUnfitted) {
   ASSERT_TRUE(shapedScriptOf(bytes_, face_, &script));
   EXPECT_EQ(FitScript::Default, script);
   StemFitReferences references;
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Shaped, &references));
+  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Shaped, &references));
   EXPECT_FALSE(references.fits);
   // A code point's glyph names its script itself: the Devanagari references are still there.
-  ASSERT_EQ(Status::Ok, rasterizer_.measureScript(bytes_, face_, kPpem, false, FitScript::Devanagari, &references));
+  ASSERT_EQ(Status::Ok,
+            rasterizer_.measureScript(bytes_, face_, kPpem, Strength{}, FitScript::Devanagari, &references));
   EXPECT_TRUE(references.fits);
   EXPECT_TRUE(references.hasXHeight);
 }
