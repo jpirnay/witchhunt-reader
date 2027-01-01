@@ -185,6 +185,8 @@ yxml_mend_t yxml_mend(yxml_t*, int ch, yxml_ret_t error, const char** before);
 int yxml_unsettled(const yxml_t*, int ch);
 /* Whether the parser stands directly behind the closing quote of an attribute's value. */
 int yxml_behindvalue(const yxml_t*);
+/* Whether the parser passes over something that is no markup, up to its '>'. */
+int yxml_skips(const yxml_t*);
 /* Ends the open element, as its end tag would. */
 void yxml_endelem(yxml_t*);
 /* Both directly behind YXML_ELEMSTART. The first ends the element around the one that begins, as its end tag before it

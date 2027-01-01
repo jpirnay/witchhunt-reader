@@ -114,7 +114,8 @@ class SaxParser {
     kTrailingDataIgnored = 1u << 6,  // bytes after the root element's end tag that are no elements. An XML document's
                                      // parse stopped there
     kMarkupRepaired = 1u << 7,       // the markup has an error, which was read past
-    kTextLost = 1u << 8,             // some of the text was in such an error and is in no callback
+    kTextLost = 1u << 8,             // some of the text was in such an error and is in no callback: behind a missing
+                                     // quote more than could be kept, in a tag without its '>', or before the root
     kRepairNeedsStart = 1u << 9,     // and who reads the source from its middle cannot do the same: an element is where
                                      // the source has none, text comes late, or a start tag has the error
   };

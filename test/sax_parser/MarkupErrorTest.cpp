@@ -700,6 +700,43 @@ TEST(MarkupError, AnHtmlDocumentGoesOnBehindItsRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// What is lost
+// ---------------------------------------------------------------------------
+
+// A tag or a "<!" that lacks its '>' takes what is behind it, in a browser up to the next '>'. Here it ends at the next
+// '<', and the text in it is reported lost.
+TEST(MarkupError, TextThatATagWithoutItsEndTookIsReportedLost) {
+  for (const auto& [doc, tree] : std::vector<Case>{
+           {"<html><p>a <b c d</p><p>e</p></html>", "<html><p>a <b c= d=></b></p><p>e</p></html>"},
+           {"<html><p>a</p b c<p>d</p></html>", "<html><p>a</p><p>d</p></html>"},
+           {"<html><p>a</x b c<i>d</i></p></html>", "<html><p>a<i>d</i></p></html>"},
+           {"<html><p>a <! b c</p><p>d</p></html>", "<html><p>a </p><p>d</p></html>"},
+           {"<html><p>a <? b c</p><p>d</p></html>", "<html><p>a </p><p>d</p></html>"},
+           {"Chapter One, in which <p>a</p>", "<p>a</p>"},
+       }) {
+    const Reading got = read(doc);
+    EXPECT_EQ(got.tree, tree) << doc;
+    EXPECT_TRUE(got.whole) << doc;
+    EXPECT_TRUE(got.flags & SaxParser::kTextLost) << doc;
+  }
+  // None of this was text.
+  for (const char* const doc : {
+           "<html><p>a<br</p><p>b</p></html>",
+           "<html><table><tr><td nowrap<b>a</b></td></tr></table></html>",
+           "<html><p>a</p b='c'><p>d</p x ></html>",
+           "<html><p>a<![if !b]>c<!DOCTYPE html>d<? e ?>f</p></html>",
+           "<html><p a b c d>e</p></html>",
+           "\xEF\xBB\xBF\xC3\xAF\xC2\xBB\xC2\xBF<?xml version=1.0<html><p>a</p></html>",
+           "<html><p>a</p></html><! b c<p>d</p>",
+       }) {
+    const Reading got = read(doc);
+    EXPECT_TRUE(got.whole) << doc;
+    EXPECT_TRUE(got.flags & SaxParser::kMarkupRepaired) << doc;
+    EXPECT_FALSE(got.flags & SaxParser::kTextLost) << doc;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Errors::Stop
 // ---------------------------------------------------------------------------
 

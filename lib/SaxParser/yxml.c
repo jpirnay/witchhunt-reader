@@ -248,13 +248,14 @@ static inline yxml_ret_t yxml_elemcloseend(yxml_t* x, unsigned ch) {
   return yxml_selfclose(x, ch);
 }
 
-/* Witch Reader addition: behind the name of an end tag that is not the open element's. The name leaves the stack at the
- * '>', and its bytes stay where they are until the next one is pushed. */
+/* Witch Reader addition: behind the name of an end tag that is not the open element's. It ends at the '>' or at what
+ * does not belong there, which is skipped. The name leaves the stack, where its bytes stay until the next is pushed. */
 static yxml_ret_t yxml_strayrest(yxml_t* x, unsigned ch) {
   x->state = YXMLS_stray1;
   if (ch == (unsigned char)'<') return YXML_ESYN;
-  if (ch != (unsigned char)'>') return YXML_OK;
-  x->state = YXMLS_misc2;
+  if (yxml_isSP(ch)) return YXML_OK;
+  x->state = ch == (unsigned char)'>' ? YXMLS_misc2 : YXMLS_skip;
+  x->nextstate = YXMLS_misc2;
   yxml_popstack(x);
   return YXML_STRAYEND;
 }
@@ -1028,6 +1029,7 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
     case YXMLS_stray1:
       return yxml_strayrest(x, ch);
     case YXMLS_skip:
+      if (ch == (unsigned char)'<') break; /* its '>' was left out */
       if (ch == (unsigned char)'>') x->state = x->nextstate;
       return YXML_OK;
     case YXMLS_lt:
@@ -1419,6 +1421,10 @@ yxml_mend_t yxml_mend(yxml_t* x, int _ch, yxml_ret_t error, const char** before)
       return begins ? YXML_MEND_TAG : YXML_MEND_AGAIN;
     }
 
+    case YXMLS_skip: /* "<!x<p>" */
+      x->state = x->nextstate;
+      return YXML_MEND_AGAIN;
+
     /* In a comment or a processing instruction, or in what only begins like one */
     case YXMLS_comment0: /* "<!x>", "<!-x>" */
     case YXMLS_comment1:
@@ -1453,9 +1459,16 @@ int yxml_unsettled(const yxml_t* x, int ch) {
 
 int yxml_behindvalue(const yxml_t* x) { return x->state == YXMLS_elem2; }
 
+int yxml_skips(const yxml_t* x) { return x->state == YXMLS_skip; }
+
 void yxml_endelem(yxml_t* x) {
+  const int skips = yxml_skips(x);
   x->state = YXMLS_misc2; /* misc3 after the root */
   yxml_selfclose(x, 0);
+  if (skips) {
+    x->nextstate = x->state;
+    x->state = YXMLS_skip;
+  }
 }
 
 void yxml_endouter(yxml_t* x) {

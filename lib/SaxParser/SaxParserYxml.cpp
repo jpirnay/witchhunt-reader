@@ -241,6 +241,8 @@ struct SaxParserImpl {
   // Strict-XML documents (EPUB3 OPF) pair <meta>...</meta> and must not be touched.
   bool voidRepairEnabled = false;
   bool stopsAtErrors = false;  // Errors::Stop
+  uint8_t strayBytes = 0;      // left out before the root
+  uint8_t bareAttrs = 0;       // of the start tag being read, those without a value
   bool endedLast = false;      // an element ended, and no text came after it: see endsWhole()
 
   // A quoted value with a '>' in it may be one whose closing quote was left out: then the tag ended at that '>', and
@@ -248,10 +250,10 @@ struct SaxParserImpl {
   // on are kept as well, in the part of yxmlStack that is free while a value is read.
   uint16_t heldAt = 0;  // in yxmlStack; 0: none
   uint16_t heldLen = 0;
-  bool heldShort = false;   // there was no room for all of it
-  bool heldSlash = false;   // the '>' came behind a '/'
-  bool valueHasLt = false;  // a '<' came before any '>': the value holds markup, and its quotes are right
-  char valueLast = 0;       // the value's last byte
+  bool heldShort : 1 = false;   // there was no room for all of it
+  bool heldSlash : 1 = false;   // the '>' came behind a '/'
+  bool valueHasLt : 1 = false;  // a '<' came before any '>': the value holds markup, and its quotes are right
+  char valueLast = 0;           // the value's last byte
 
   // Explicit-end-tag suppression, armed whenever a self-close is synthesized.
   //
@@ -413,6 +415,7 @@ static void beginElement(SaxParserImpl* impl, const char* const name) {
   strncpy(impl->pendingElem, name, kElemNameLen - 1);
   impl->pendingElem[kElemNameLen - 1] = '\0';
   impl->pendingElemStart = impl->lastTagOpen;
+  impl->bareAttrs = 0;
   if (impl->attrs) impl->attrs->clear();
   impl->inOpeningTag = true;
 }
@@ -918,6 +921,18 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     return true;
   };
 
+  // Whether text was taken for something else, and is gone: what a tag or a "<!" without its '>' took up to the next
+  // '<', and more before the root than a byte order mark or two, also one encoded twice.
+  auto textWentBy = [impl](const yxml_mend_t how, const bool skipped) -> bool {
+    static constexpr uint8_t kStrayAttrs = 2;
+    static constexpr uint8_t kStrayBytes = 12;
+    if (skipped) return yxml_place(&impl->x) == YXML_INCONTENT;
+    if (how == YXML_MEND_TAG) return impl->bareAttrs >= kStrayAttrs;
+    if (how != YXML_MEND_DROP || impl->openElems > 0 || impl->pastRoot || !impl->voidRepairEnabled) return false;
+    if (impl->strayBytes <= kStrayBytes) ++impl->strayBytes;
+    return impl->strayBytes > kStrayBytes;
+  };
+
   enum class Mend : uint8_t { kNone, kTaken, kAgain };  // the error stands; c is dealt with; c is to be given again
   auto mend = [&](const uint8_t c, const yxml_ret_t error) -> Mend {
     using TagScan = SaxParserImpl::TagScan;
@@ -931,12 +946,15 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       return Mend::kAgain;
     }
     const bool begun = yxml_instarttag(&impl->x);
+    const bool skipped = yxml_skips(&impl->x);
     const char* before = "";
     const yxml_mend_t how = yxml_mend(&impl->x, static_cast<int>(c), error, &before);
     if (how == YXML_MEND_NONE) return Mend::kNone;
     impl->truncFlags |=
         impl->rootClosed && how == YXML_MEND_DROP ? SaxParser::kTrailingDataIgnored : SaxParser::kMarkupRepaired;
     if (begun) impl->truncFlags |= SaxParser::kRepairNeedsStart;
+    if (begun && before[0] == '=' && impl->bareAttrs < UINT8_MAX) ++impl->bareAttrs;
+    if (textWentBy(how, skipped)) impl->truncFlags |= SaxParser::kTextLost;
     const bool inQuotes = yxml_place(&impl->x) == YXML_INATTRVAL && impl->x.quote != 0;
     bool good = true;
     switch (how) {

@@ -2973,6 +2973,7 @@ Section::BuildPhaseResult Section::runBuildFinalize(BuildState& st) {
               st.finalizeOk ? 1 : 0, st.parserStreamOk ? 1 : 0);
       dropFile();
       hasNoText_ = !cutForHeap_ && !cardRefused_;  // the markup's own end (runBuildParse)
+      breaksBeforeItsText_ = hasNoText_ && st.inflatedSize > 0;
       return BuildPhaseResult::Failed;
     }
   }
@@ -3309,6 +3310,7 @@ bool Section::startBuild(const BuildParams& params, const std::function<void(int
   bodySizeSample_ = {};
   cardRefused_ = false;
   hasNoText_ = false;
+  breaksBeforeItsText_ = false;
   const CssParser* css = epub->getCssParser();
   // Same predicate runBuildSetup() uses to decide setIndexArena(): an external scratch region
   // (the borrowed framebuffer) means the ruleset lands in the arena, not the heap.

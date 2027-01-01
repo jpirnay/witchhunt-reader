@@ -187,6 +187,20 @@ TEST(CutChapterRebuild, AChapterWithAMarkupErrorIsWhole) {
   EXPECT_EQ(lastWord(*section), "tail" + std::to_string(kTailParagraphs - 1));
 }
 
+// One that took text with it has: the "<" began no tag, and what came behind it was read as attributes, as browsers do.
+// The chapter goes on.
+TEST(CutChapterRebuild, AChapterWhoseMarkupTookTextSaysSo) {
+  Book book("text_lost",
+            paragraphs("lead", kLeadParagraphs) + "<p>five <six seven eight</p>" + paragraphs("tail", kTailParagraphs));
+  const auto section = book.section();
+  ASSERT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
+  ASSERT_TRUE(section->loadSectionFile(pages()));
+  EXPECT_EQ(section->cut(), Section::Cut::Markup);
+  EXPECT_FALSE(section->endsBeforeItsText());
+  EXPECT_FALSE(ChapterRebuilds::canComeOutBetter(*section));
+  EXPECT_EQ(lastWord(*section), "tail" + std::to_string(kTailParagraphs - 1));
+}
+
 // A comment that never ends cuts the chapter off at the same place in every build.
 TEST(CutChapterRebuild, AChapterCutByItsOwnMarkupIsNotBuiltAgain) {
   Book book("broken", paragraphs("lead", kLeadParagraphs) + "<p>odd<!-- </p>" + paragraphs("tail", kTailParagraphs));
@@ -226,6 +240,7 @@ TEST(ChapterWithoutPages, SaysWhetherItHasText) {
       EXPECT_FALSE(section->loadSectionFile(params));
       section->dropLayout();
       EXPECT_TRUE(section->hasNoText()) << "still known when the reader asks";
+      EXPECT_EQ(section->breaksBeforeItsText(), !document.empty()) << "only a file without a byte is called empty";
     }
   }
 }
@@ -242,6 +257,7 @@ TEST(ChapterWithoutPages, DoesNotTakeAFailureForAnEmptyChapter) {
   EXPECT_FALSE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   HalFile::failWritesFrom = -1;
   EXPECT_FALSE(section->hasNoText()) << "the card";
+  EXPECT_FALSE(section->breaksBeforeItsText());
   EXPECT_TRUE(section->createSectionFile(pages(), {}, /*skipEviction=*/true));
   EXPECT_FALSE(section->hasNoText());
 }

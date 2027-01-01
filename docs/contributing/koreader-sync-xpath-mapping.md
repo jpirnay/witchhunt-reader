@@ -171,7 +171,7 @@ to 32 KB) instead of after it, while the temp file and its SD write are gone. No
 with WiFi up, except the two retry fallbacks (`performSync`, `performUpload`) when the pre-WiFi
 mapping failed:
 - The mappers parse with `SaxParser::Profile::Lean`, which leaves out the attribute table they never
-  read (4,672 B of state on the C3 instead of 9,712 B).
+  read (4,680 B of state on the C3 instead of 9,716 B).
 - **The push position** is mapped in `KOReaderSyncActivity::onEnter`, after the secondary framebuffer
   is released and before WiFi comes up, and reused for the session.
 - **A pull** (and the reader's auto-pull) maps the fetched record with the radio fully down: after the
