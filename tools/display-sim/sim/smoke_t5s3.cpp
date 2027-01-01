@@ -1,5 +1,5 @@
-// Smoke test for the LilyGo T5S3 family (flavour lilygo). Like sim/smoke.cpp, with only this family's board:
-//   python run_sim.py --tag t5s3 --flavour lilygo --test sim/smoke_t5s3.cpp
+// Smoke test for the LilyGo T5S3 with LovyanGFX (flavour lilygo_lgfx). Like sim/smoke.cpp, with only this board:
+//   python run_sim.py --tag t5s3 --flavour lilygo_lgfx --test sim/smoke_t5s3.cpp
 // Case 1 is the acceptance sequence; cases 2a-2c and 3 are the negative tests the family brief asks for.
 #include "Sim.h"
 #include "boards/T5S3.h"
