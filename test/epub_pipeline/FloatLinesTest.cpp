@@ -4,7 +4,9 @@
 //   1. No line stands on a picture, and none passes the edge of the text area.
 //   2. Lines beside the float still begin right of it, and the ones below it have the whole width.
 //   3. So it is where the float reaches to the foot of the page, at any height of the page.
+//   4. A build that is lent an arena, which asks for the room of a line before it is made, gives the same pages.
 #include <algorithm>
+#include <sstream>
 
 #include "PlacedChapter.h"
 
@@ -57,6 +59,29 @@ TEST_F(FloatLines, StayClearOfAFloatAtThePagesFoot) {
     expectClear("page height " + std::to_string(height));
   }
   EXPECT_GT(beside, 0) << "on some of these pages the picture leaves no room for a line below it";
+}
+
+TEST_F(FloatLines, AreTheSameInABuildThatIsLentAnArena) {
+  profile.viewportWidth = 293;
+  for (const int height : {200, 210, 240, 475}) {
+    profile.viewportHeight = static_cast<uint16_t>(height);
+    const std::string epub =
+        syntheticBook(work, books, chapter(120, "75%"), {{"a.png", "image/png", syntheticPngHeader(60, 40)}})
+            ->getPath();
+    std::string dumps[2];
+    for (const size_t arena : {size_t{0}, size_t{52272}}) {
+      profile.lentArenaBytes = arena;
+      std::ostringstream out;
+      const std::string cache = (work / ("cache" + std::to_string(books++))).string();
+      ASSERT_TRUE(pipeline_harness::runAndDump(epub, cache, profile, out));
+      // The pages alone: what a build takes of its memory is told too.
+      std::istringstream all(out.str());
+      for (std::string line; std::getline(all, line);) {
+        if (line.starts_with(" ")) dumps[arena != 0] += line + "\n";
+      }
+    }
+    EXPECT_EQ(dumps[0], dumps[1]) << height;
+  }
 }
 
 }  // namespace

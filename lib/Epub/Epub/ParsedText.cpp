@@ -3910,9 +3910,9 @@ void ParsedText::frameBidiRuns(const size_t first) {
             [](const TextBlock::Annotation& l, const TextBlock::Annotation& r) { return l.firstWord < r.firstWord; });
 }
 
-uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId, const size_t first,
-                                  const int effectivePageWidth, const int lineIndent, const bool isLastLine,
-                                  TextBlock::WordRange& range) {
+void ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId, const size_t first,
+                               const int effectivePageWidth, const int lineIndent, const bool isLastLine,
+                               TextBlock::WordRange& range) {
   BidiState& state = *bidiState_;
   // A logical order numbers its words in a byte: a longer (fallback) line has none, and has none either once a piece
   // left off brings it under the limit (its reading indices are not exact).
@@ -3999,7 +3999,6 @@ uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId,
   state.pieceSizes.reserve(count);
   state.pieceBoundaries.reserve(count);
   state.pieceOrder.reserve(count);
-  uint8_t maxPct = 100;
   size_t frame = 0;  // the first frame that ends at piece v or after it
   for (size_t v = 0; v < count; ++v) {
     const BidiLine::Piece& piece = pieces[v];
@@ -4025,7 +4024,6 @@ uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId,
     const TokenBoundary::Boundary pieceBoundary{piece.gapBefore != BidiLine::Gap::Space, false};
     state.pieceBoundaries.push_back(isObject(i) ? TokenBoundary::withObject(pieceBoundary) : pieceBoundary);
     state.pieceOrder.push_back(piece.readingIndex);
-    maxPct = std::max(maxPct, wordSizes[i].pct);
   }
 
   range = TextBlock::WordRange{};
@@ -4040,7 +4038,6 @@ uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId,
   range.annotations = &frames;
   range.first = 0;
   range.count = count;
-  return maxPct;
 }
 
 void ParsedText::viewWithoutControls(const size_t first, const size_t count, TextBlock::WordRange& range) {
@@ -4316,8 +4313,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     if (!withoutBidi && !bidiLineIsPlain(lastBreakAt, lineWordCount)) {
       const int effectivePageWidth = rowWidth - lineIndent;
       TextBlock::WordRange range;
-      const uint8_t maxPct =
-          placeBidiLine(renderer, fontId, lastBreakAt, effectivePageWidth, lineIndent, endsLine(lineBreak), range);
+      placeBidiLine(renderer, fontId, lastBreakAt, effectivePageWidth, lineIndent, endsLine(lineBreak), range);
       // Only controls, or only letters a glued neighbour's ligature took (a line the breaker's fallback starts after a
       // lam, at its alef: accepted, the letter is drawn in the previous line's ligature): nothing to draw.
       if (range.count == 0) {
@@ -4325,7 +4321,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
         stepOpenControls(lastBreakAt, lineBreak);
         return LineProcessResult::Accepted;
       }
-      return emitLine(range, maxPct, false, lastBreakAt, lineBreak, processLine, lineEndsWithHyphenatedWord,
+      return emitLine(range, false, lastBreakAt, lineBreak, processLine, lineEndsWithHyphenatedWord,
                       suppressHyphenationRetry, bidiState_->line.pieces.data());
     }
   }
@@ -4671,17 +4667,13 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     return LineProcessResult::Accepted;
   }
 
-  uint8_t maxPct = 100;
   bool band = false;
   if (beforeLine_) {
-    for (size_t wordIdx = 0; wordIdx < lineWordCount; wordIdx++) {
-      maxPct = std::max(maxPct, wordSizes[lastBreakAt + wordIdx].pct);
-    }
     // Only a ruby or an emphasis run is drawn in the band above the line.
     band = std::any_of(scratch_->lineAnnotations_.begin(), scratch_->lineAnnotations_.end(),
                        [](const TextBlock::Annotation& a) { return TextBlock::drawnInBand(a.kind); });
   }
-  return emitLine(range, maxPct, band, lastBreakAt, lineBreak, processLine, lineEndsWithHyphenatedWord,
+  return emitLine(range, band, lastBreakAt, lineBreak, processLine, lineEndsWithHyphenatedWord,
                   suppressHyphenationRetry);
 }
 
@@ -4818,7 +4810,7 @@ bool ParsedText::takeObjectsOut(const TextBlock::WordRange& range, const std::ve
 }
 
 ParsedText::LineProcessResult ParsedText::emitLine(
-    const TextBlock::WordRange& range, const uint8_t maxSizePct, const bool band, const size_t first, const size_t end,
+    const TextBlock::WordRange& range, const bool band, const size_t first, const size_t end,
     const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
     const bool lineEndsWithHyphenatedWord, const bool suppressHyphenationRetry, const BidiLine::Piece* pieces) {
   // A line with objects goes on without them: its TextBlock holds its text, lineObjects() the objects.
@@ -4834,7 +4826,7 @@ ParsedText::LineProcessResult ParsedText::emitLine(
   // The page-fit decision runs before the line exists (see beforeLine_): the parser may emit
   // the current page here and open the next one's arena block, so the block built just below
   // is allocated from the page it will actually land on.
-  if (beforeLine_) beforeLine_(maxSizePct, band);
+  if (beforeLine_) beforeLine_(TextBlock::maxSizePctOf(*line), band);
 
   // TextBlock flattens the range into its arena on construct; on arena OOM the
   // block is invalid: the pass ends there and says so, and the caller stops or sets the text another way. A line no

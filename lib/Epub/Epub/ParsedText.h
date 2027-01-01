@@ -367,9 +367,8 @@ class ParsedText {
   bool bidiLineIsPlain(size_t first, size_t count) const;
   // Places bidiState_->line's pieces of the line that starts at token `first` in visual order, as upstream #1700's
   // reordered loop does: fills lineXPosScratch_, the piece vectors, the line's annotations (frameBidiRuns) and `range`.
-  // Returns the line's largest word size percent.
-  uint8_t placeBidiLine(const GfxRenderer& renderer, int fontId, size_t first, int effectivePageWidth, int lineIndent,
-                        bool isLastLine, TextBlock::WordRange& range);
+  void placeBidiLine(const GfxRenderer& renderer, int fontId, size_t first, int effectivePageWidth, int lineIndent,
+                     bool isLastLine, TextBlock::WordRange& range);
   // Fills the line's annotations with a Frame record for each run of inline code of bidiState_->line (its first token
   // `first`) whose pieces stand together on the line, in their visual order; a record names pieces, and its box is
   // still to be set. A run that the line's order takes apart gets none: one box would go round other text too.
@@ -678,7 +677,7 @@ class ParsedText {
   // then its TextBlock, then processLine. A line whose block cannot be had is dropped and counts as accepted. An
   // accepted line steps bidiState_->openControls.
   LineProcessResult emitLine(
-      const TextBlock::WordRange& range, uint8_t maxSizePct, bool band, size_t first, size_t end,
+      const TextBlock::WordRange& range, bool band, size_t first, size_t end,
       const std::function<LineProcessResult(std::unique_ptr<TextBlock>, bool, bool)>& processLine,
       bool lineEndsWithHyphenatedWord, bool suppressHyphenationRetry, const BidiLine::Piece* pieces = nullptr);
   // Fills `out` (cleared first); uses blockStyle.fontSizeMultiplier internally. `passControls`: the bidi controls open

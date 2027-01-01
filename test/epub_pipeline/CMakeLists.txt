@@ -278,6 +278,7 @@ add_executable(EpubPipelineTest
   CssSheetRangesTest.cpp
   CssReadFailureTest.cpp
   ArchiveReadErrorTest.cpp
+  ArenaPagesTest.cpp
   BodySizeTest.cpp
   FirstOpenIndexingTest.cpp
   FirstChapterTest.cpp
