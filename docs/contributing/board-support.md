@@ -202,28 +202,30 @@ The app sets the size at its start, not the bootloader, so an OTA or SD-card upd
 `src/platform/S3InstructionCache.cpp` says what knows the size and how each is changed without rebuilding the core;
 `scripts/s3_icache.py` does the link side and checks every image.
 
-Measured on a Murphy and a T5S3 (2026-12-31, ESP-IDF 6.1.1, QIO bootloader). One image that starts with either size, so
-that the code sits at the same addresses: cold builds of one chapter of Pride and Prejudice (672 pages on the Murphy,
-160 on the T5S3), six each, in the order 32, 16, 16, 32; 20 page turns each. The deep pages are from two openings each.
+Measured on a Murphy, a T5S3 and an X4 Pro (2026-12-31, ESP-IDF 6.1.1, QIO bootloader). One image that starts with
+either size, so that the code sits at the same addresses: cold builds of one chapter of Pride and Prejudice (672, 160
+and 320 pages), six each, in the order 32, 16, 16, 32; 20 page turns each. The deep pages (600, 140 and 280) are from
+two openings each. With 16 KB, then with 32 KB:
 
-| | Murphy, 16 KB | Murphy, 32 KB | T5S3, 16 KB | T5S3, 32 KB |
-|---|---|---|---|---|
-| `parse=` | 8.29 s | 5.93 s (-29%) | 7.05 s | 5.48 s (-22%) |
-| Instruction cache misses in the chapter | 4.72 M | 2.49 M | 3.70 M | 2.23 M |
-| Page 600 of 672 (T5S3: 140 of 160) of a chapter not laid out yet, until shown | 9.73 s | 7.46 s | 7.45 s | 5.92 s |
-| Page turn, press to panel done | 633 ms | 628 ms | 696 ms | 681 ms |
+| | Murphy | T5S3 | X4 Pro |
+|---|---|---|---|
+| `parse=` | 8.29 -> 5.93 s (-29%) | 7.05 -> 5.48 s (-22%) | 6.93 -> 5.48 s (-21%) |
+| Instruction cache misses in the chapter | 4.72 -> 2.49 M | 3.70 -> 2.23 M | 3.75 -> 2.39 M |
+| A deep page of a chapter not laid out yet, until shown | 9.73 -> 7.46 s | 7.45 -> 5.92 s | 9.37 -> 7.99 s |
+| First page of that chapter, until shown | 2.50 -> 2.48 s | 1.77 -> 1.58 s | 3.77 -> 3.79 s |
+| Page turn, press to panel done | 633 -> 628 ms | 696 -> 681 ms | 819 -> 800 ms |
 
-So a miss costs about 1.1 us. A page turn is mostly the panel's time and hardly changes. The first page of a chapter is
-shown while the rest is laid out: 2.50 against 2.48 s on the Murphy, 1.77 against 1.58 s on the T5S3.
+So a miss costs about 1.1 us. A page turn is mostly the panel's time, and the first page is shown while the rest of its
+chapter is laid out: they gain 0.02 s and 0.2 s at most.
 
 The price is 16 KB of internal RAM. Free internal RAM, the same source linked for 16 and for 32 KB:
 
-| | Murphy, 16 KB | Murphy, 32 KB | T5S3, 16 KB | T5S3, 32 KB |
-|---|---|---|---|---|
-| Home after a start | 190.2 KB | 173.8 KB | 133.3 KB | 117.0 KB |
-| Lowest in the TLS update check | 120.7 KB | 104.2 KB | 63.4 KB | 47.1 KB |
-| Lowest in a 3 MB WebDAV transfer | 114.3 KB | 97.9 KB | 56.3 KB | 43.1 KB |
-| Lowest while a chapter is laid out with Bluetooth on | 105.3 KB | 88.8 KB | 42.8 KB | 26.3 KB |
+| | Murphy | T5S3 | X4 Pro |
+|---|---|---|---|
+| Home after a start | 190.2 -> 173.8 KB | 133.3 -> 117.0 KB | 191.7 -> 175.3 KB |
+| Lowest in the TLS update check | 120.7 -> 104.2 KB | 63.4 -> 47.1 KB | 120.8 -> 104.5 KB |
+| Lowest in a 3 MB WebDAV transfer | 114.3 -> 97.9 KB | 56.3 -> 43.1 KB | 117.9 -> 102.6 KB |
+| Lowest while a chapter is laid out with Bluetooth on | 105.3 -> 88.8 KB | 42.8 -> 26.3 KB | 105.8 -> 89.5 KB |
 
 The T5S3 has the least to spare. In a book with Bluetooth on it had 57 KB free at 32 KB (73 KB at 16), which is below
 what a background KOReader sync asks for (`src/network/WifiSessionVerdict.h`), so the radio steps aside for every such
@@ -231,8 +233,8 @@ sync, not only after an earlier Wi-Fi session. After two Wi-Fi sessions the radi
 more free than `BleRadioPolicy` asks for (22.9 KB at 16). Look at that board first when something new takes internal
 RAM.
 
-Light sleep, deep sleep (ended by a timer), Bluetooth, TLS, Wi-Fi and USB Drive ran with it on both boards. Not run: the
-other S3 boards.
+Light sleep, deep sleep (ended by a timer), Bluetooth, TLS, Wi-Fi and USB Drive ran with it on all three. Not run:
+Picco, X4 Classic, EEGO A4 and Sticky.
 
 ### Memory
 
