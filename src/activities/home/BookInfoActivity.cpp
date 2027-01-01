@@ -11,6 +11,7 @@
 #include <Txt.h>
 #include <Xtc.h>
 
+#include <algorithm>
 #include <cstdio>
 
 #include "ReadingStats.h"
@@ -43,6 +44,9 @@ std::string pictureBesideBook(const std::string& bookPath, const int height) {
   if (ReaderActivity::ensureCoverThumb(bookPath, width, height) != ThumbResult::Ok) return {};
   return UITheme::getCoverThumbPath(ReaderActivity::coverThumbPlaceholder(bookPath), width, height);
 }
+
+// Between the rule over the description and its first line.
+constexpr int RULE_GAP = 4;
 
 }  // namespace
 
@@ -166,7 +170,6 @@ void BookInfoActivity::loadData() {
 
 void BookInfoActivity::onEnter() {
   Activity::onEnter();
-  fullRenderDone = false;
   {
     RenderLock lock(*this);
     renderLoading();
@@ -175,99 +178,63 @@ void BookInfoActivity::onEnter() {
   requestUpdate(true);
 }
 
+void BookInfoActivity::nextPage() {
+  if (page + 1 < pageCount) {
+    page++;
+    requestUpdate(true);
+  }
+}
+
+void BookInfoActivity::previousPage() {
+  if (page > 0) {
+    page--;
+    requestUpdate(true);
+  }
+}
+
 // Prev/Next are labelled on the front strip and this screen draws no side hints, so they stay there
 // whichever way the device is held — only which of the two comes first on screen moves, and
 // frontStripPrevious/Next answer that exactly the way mapLabels() does.
 void BookInfoActivity::loop() {
-  const auto goPrev = [this] {
-    if (descPage > 0) {
-      descPage--;
-      requestUpdate(true);
-    }
-  };
-  const auto goNext = [this] {
-    if (descPage + 1 < descTotalPages) {
-      descPage++;
-      requestUpdate(true);
-    }
-  };
-
-  // A description too long for one screen turns by tapping its two halves, the way a book page
-  // does. Bounded to the description band rather than using the reader's full-height zones: this
-  // screen draws a hint strip, and full-height zones would claim the taps meant for it.
-  //
-  // Only while there is somewhere to go. With a one-page description the band means nothing, and
-  // consuming taps over it would be a hole in the screen for no benefit.
+  // A description too long for the overview turns by tapping the two halves of the screen, the way a book page does.
+  // Bounded to what the hint strip leaves rather than using the reader's full-height zones, which would claim the taps
+  // meant for the strip. From the overview there is one way to go, so all of it goes there.
   int tapX = 0;
   int tapY = 0;
-  if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(tapX, tapY)) {
-    // Copy the band under the seqlock before deciding anything with it. A torn read answers
-    // "nothing here" and the tap falls through to the hint strip -- the safe way to be wrong.
-    //
-    // descTotalPages is read plainly: a single aligned int is atomic on this part, and the worst
-    // a one-frame-stale count can do is let a tap through to goNext()/goPrev(), which guard.
-    DescBand band;
-    uint32_t before = 0;
-    bool consistent = false;
-    // cppcheck-suppress knownConditionTrueFalse ; render task mutates the sequence concurrently
-    if (descBandSeq.beginRead(before)) {
-      band = descBand;
-      consistent = descBandSeq.endRead(before);
-    }
-    // cppcheck-suppress knownConditionTrueFalse ; set above, under a sequence cppcheck cannot model
-    if (consistent && descTotalPages > 1) {
-      switch (TapZones::halfOfBand(tapX, tapY, band.x, band.y, band.width, band.height)) {
-        case TapZones::Half::Previous:
-          goPrev();
-          return;
-        case TapZones::Half::Next:
-          goNext();
-          return;
-        case TapZones::Half::None:
-          break;
-      }
+  if (pageCount > 1 && mappedInput.hasTouch() && mappedInput.wasScreenTapped(tapX, tapY)) {
+    const Rect area = UITheme::getContentRect(renderer, true, false);
+    switch (TapZones::halfOfBand(tapX, tapY, area.x, area.y, area.width, area.height)) {
+      case TapZones::Half::Previous:
+        if (page > 0) {
+          previousPage();
+        } else {
+          nextPage();
+        }
+        return;
+      case TapZones::Half::Next:
+        nextPage();
+        return;
+      case TapZones::Half::None:
+        break;
     }
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     finish();
   } else if (mappedInput.wasReleased(MappedInputManager::frontStripPrevious())) {
-    goPrev();
+    previousPage();
   } else if (mappedInput.wasReleased(MappedInputManager::frontStripNext())) {
-    goNext();
+    nextPage();
   }
 }
 
 void BookInfoActivity::render(RenderLock&&) {
-  // Fast path: only the description page / button hints changed. Reuse the
-  // already-rendered header/cover/meta by clearing just those two bands. Cap
-  // consecutive partial renders to bound e-ink ghosting buildup.
-  //
-  // Requires Portrait orientation: the hints-gutter location is derived below
-  // assuming the gutter sits at the bottom, which is only true in Portrait
-  // (PortraitInverted puts it at the top; landscape orientations put it on a
-  // side). In non-Portrait we fall through to a full render to avoid leaving
-  // stale button labels in the real gutter.
-  if (fullRenderDone && loadSucceeded && !description.empty() && partialRenderCount < MAX_PARTIAL_RENDERS &&
-      renderer.getOrientation() == GfxRenderer::Portrait) {
-    // The write framebuffer holds the frame from two refreshes ago (displayBuffer() swaps
-    // buffers), so on alternating page turns it still contains the "Loading" screen or an
-    // older page rather than the current cover/meta. Resync it to the displayed frame before
-    // patching just the description/hints bands; without this the stale top section (cover or
-    // "Loading") ships back to the panel and the cover appears to flip in and out.
-    renderer.syncWriteBufferFromDisplayed();
-    renderer.fillRect(descBand.x, descBand.y, descBand.width, descBand.height, false);
-    renderer.fillRect(0, hintsBandY, renderer.getScreenWidth(), hintsBandHeight, false);
-    // No seqlock bracket here: renderDescriptionAndHints() only READS descBand (it writes the
-    // page count and the wrapped lines). Bumping the counter around it would make a concurrent
-    // tap see a torn read and drop itself for no reason.
-    renderDescriptionAndHints();
-    ++partialRenderCount;
-    renderer.displayBuffer();
+  const int shownPage = page;  // loop() may turn on while this draws
+  if (shownPage > 0) {
+    renderDescriptionPage(shownPage);
     return;
   }
 
-  partialRenderCount = 0;
   renderer.clearScreen();
 
   const auto& metrics = UITheme::getInstance().getMetrics();
@@ -417,71 +384,87 @@ void BookInfoActivity::render(RenderLock&&) {
 
   topSectionBottom = std::max(topSectionBottom, metaY);
 
-  // --- Description: full width below the top section, paged via Left/Right ---
-  // Bracketed because loop() reads this band to resolve a tap, and it runs on the other task:
-  // a half-written rectangle would page the description the wrong way, or page one that is not
-  // on screen. Same bar the touch recorders set for the same reason.
-  descBandSeq.beginWrite();
-  descTotalPages = 0;
-  descLinesPerPage = 0;
-  descBand.x = textX;
-  descBand.width = textWidth;
-  descBand.y = contentBottom;
-  descBand.height = 0;
+  // --- Description: full width below the top section, what fits of it. The pages after this one have it whole ---
+  int pages = 1;  // counted here and told at the end: loop() reads the count while this draws
   if (!description.empty()) {
-    int y = topSectionBottom + metrics.verticalSpacing;
-    if (y + lineHeightSmall + 4 < contentBottom) {
-      renderer.drawLine(textX, y, contentRect.x + contentRect.width - metrics.contentSidePadding, y);
-      y += 4;
-
-      // Record the description band (below the separator) for partial redraws.
-      descBand.y = y;
-      descBand.height = contentBottom - y;
-    }
-  }
-
-  // Hints band spans from the bottom of the content area to the screen bottom.
-  hintsBandY = contentRect.y + contentRect.height;
-  hintsBandHeight = renderer.getScreenHeight() - hintsBandY;
-
-  renderDescriptionAndHints();
-  descBandSeq.endWrite();
-
-  fullRenderDone = true;
-  renderer.displayBuffer();
-}
-
-void BookInfoActivity::renderDescriptionAndHints() {
-  const int lineHeightSmall = renderer.getLineHeight(UI_10_FONT_ID);
-
-  descTotalPages = 0;
-  descLinesPerPage = 0;
-
-  if (!description.empty() && descBand.height > 0) {
-    descLinesPerPage = descBand.height / lineHeightSmall;
-    if (descLinesPerPage > 0) {
-      if (descLines.empty() || descWrappedWidth != descBand.width) {
-        descLines = renderer.wrappedText(UI_10_FONT_ID, description.c_str(), descBand.width, 1000);
-        descWrappedWidth = descBand.width;
-      }
-      const int totalLines = static_cast<int>(descLines.size());
-      descTotalPages = (totalLines + descLinesPerPage - 1) / descLinesPerPage;
-      if (descPage >= descTotalPages) descPage = std::max(0, descTotalPages - 1);
-
-      const int startLine = descPage * descLinesPerPage;
-      const int endLine = std::min(totalLines, startLine + descLinesPerPage);
-      int y = descBand.y;
-      const int bandBottom = descBand.y + descBand.height;
-      for (int i = startLine; i < endLine; ++i) {
-        if (y + lineHeightSmall > bandBottom) break;
-        renderer.drawText(UI_10_FONT_ID, descBand.x, y, descLines[i].c_str());
+    const int ruleY = topSectionBottom + metrics.verticalSpacing;
+    const int textY = ruleY + RULE_GAP;
+    bool whole = false;
+    if (textY + lineHeightSmall <= contentBottom) {
+      renderer.drawLine(textX, ruleY, textX + textWidth, ruleY);
+      const int maxLines = (contentBottom - textY) / lineHeightSmall;
+      int y = textY;
+      for (const auto& line : renderer.wrappedText(UI_10_FONT_ID, description.c_str(), textWidth, maxLines,
+                                                   EpdFontFamily::REGULAR, &whole)) {
+        renderer.drawText(UI_10_FONT_ID, textX, y, line.c_str());
         y += lineHeightSmall;
       }
     }
+    if (!whole) {
+      // All of it, which is not much: the OPF parser ends a description after 1,000 letters.
+      if (descLines.empty()) descLines = renderer.wrappedText(UI_10_FONT_ID, description.c_str(), textWidth, 1000);
+      const int linesPerPage = layOutDescriptionPage().linesPerPage;
+      if (linesPerPage > 0) pages += (static_cast<int>(descLines.size()) + linesPerPage - 1) / linesPerPage;
+    }
   }
 
-  const char* prevLabel = (descPage > 0) ? tr(STR_PREV) : "";
-  const char* nextLabel = (descPage + 1 < descTotalPages) ? tr(STR_NEXT) : "";
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", prevLabel, nextLabel);
+  pageCount = pages;
+
+  drawHints(shownPage);
+  renderer.displayBuffer();
+}
+
+BookInfoActivity::DescriptionLayout BookInfoActivity::layOutDescriptionPage() const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const Rect content = UITheme::getContentRect(renderer, true, false);
+  const int width = content.width - metrics.contentSidePadding * 2;
+  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+
+  DescriptionLayout layout;
+  // Cut sooner than on the overview, which has room for more of them.
+  layout.title = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), width, 2, EpdFontFamily::BOLD);
+  layout.author = renderer.wrappedText(UI_10_FONT_ID, author.c_str(), width, 1);
+  layout.titleY = content.y + metrics.verticalSpacing;
+  layout.authorY = layout.titleY + static_cast<int>(layout.title.size()) * renderer.getLineHeight(UI_12_FONT_ID);
+  layout.ruleY = layout.authorY + static_cast<int>(layout.author.size()) * lineHeight + metrics.verticalSpacing;
+  layout.textY = layout.ruleY + RULE_GAP;
+  const int bottom = content.y + content.height - metrics.verticalSpacing;
+  layout.linesPerPage = std::max(0, bottom - layout.textY) / lineHeight;
+  return layout;
+}
+
+// Without the theme's header, so that a small panel gives the description all the room there is.
+void BookInfoActivity::renderDescriptionPage(const int shownPage) {
+  renderer.clearScreen();
+
+  const int padding = UITheme::getInstance().getMetrics().contentSidePadding;
+  const Rect content = UITheme::getContentRect(renderer, true, false);
+  const int textX = content.x + padding;
+  const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+
+  const DescriptionLayout layout = layOutDescriptionPage();
+  int y = layout.titleY;
+  for (const auto& line : layout.title) {
+    renderer.drawText(UI_12_FONT_ID, textX, y, line.c_str(), true, EpdFontFamily::BOLD);
+    y += renderer.getLineHeight(UI_12_FONT_ID);
+  }
+  for (const auto& line : layout.author) renderer.drawText(UI_10_FONT_ID, textX, layout.authorY, line.c_str());
+  renderer.drawLine(textX, layout.ruleY, content.x + content.width - padding, layout.ruleY);
+
+  const int firstLine = (shownPage - 1) * layout.linesPerPage;
+  const int endLine = std::min(static_cast<int>(descLines.size()), firstLine + layout.linesPerPage);
+  y = layout.textY;
+  for (int i = firstLine; i < endLine; ++i) {
+    renderer.drawText(UI_10_FONT_ID, textX, y, descLines[i].c_str());
+    y += lineHeight;
+  }
+
+  drawHints(shownPage);
+  renderer.displayBuffer();
+}
+
+void BookInfoActivity::drawHints(const int shownPage) {
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", shownPage > 0 ? tr(STR_PREV) : "",
+                                            shownPage + 1 < pageCount ? tr(STR_NEXT) : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }

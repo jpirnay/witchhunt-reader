@@ -175,7 +175,9 @@ The options menu on these tabs has what you can do with the selected book: open 
 
 ## Book Info Screen
 
-The Book Info screen shows full metadata for a book: cover image, title, author, description (paged if long), and reading statistics. Open it with **Info** in the Library's options menu, or from the reader menu while reading.
+The Book Info screen shows full metadata for a book: cover image, title, author, description, and reading statistics. Open it with **Info** in the Library's options menu, or from the reader menu while reading.
+
+A description that does not fit below the cover ends in `…` there. Press **Next**, or tap the screen on a touch reader, to read it from its start on a page of its own, with just the title and the author above it. **Next** and **Prev** turn its pages (so do taps on the right and left half of the screen), and **Prev** on the first one goes back to the cover.
 
 <img src="../images/library/book-info.png" width="240" height="360" alt="The Book Info screen on an Xteink X3 for Pride and Prejudice by Jane Austen: the cover on the left beside the title, author, file size, reading progress, total time and last read date.">
 

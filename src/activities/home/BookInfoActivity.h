@@ -7,7 +7,6 @@
 
 #include "../Activity.h"
 #include "ReadingStats.h"
-#include "components/SeqPublish.h"
 
 class BookInfoActivity final : public Activity {
   const std::string filePath;
@@ -29,37 +28,32 @@ class BookInfoActivity final : public Activity {
   uint8_t statProgress = 0;
   time_t statLastReadEpoch = 0;
 
-  // Description paging (populated lazily on first render)
-  std::vector<std::string> descLines;
-  int descWrappedWidth = 0;
-  int descPage = 0;
-  int descLinesPerPage = 0;
-  int descTotalPages = 0;
+  // Page 0 is the overview: the cover, the details and as much of the description as fits under them. Where that is not
+  // all of it, the pages after it hold the whole description, under the title and the author alone. loop() turns the
+  // pages and render() counts them, each a single aligned int.
+  int page = 0;
+  int pageCount = 1;
+  std::vector<std::string> descLines;  // the description wrapped for those pages; empty while the overview holds it all
 
-  // Partial-render caches: set on the first full render, reused when only the
-  // description page changes.
-  bool fullRenderDone = false;
-  // The rectangle the description is drawn in. One struct rather than four loose ints because
-  // it is PUBLISHED: render() writes it and loop() reads it to resolve a tap, on different
-  // tasks, and only the four together mean anything -- a mix of two frames' values is a tap
-  // answered against a rectangle that was never on screen.
-  struct DescBand {
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
+  // Where a description page's parts go. The overview asks too, for how many lines such a page takes.
+  struct DescriptionLayout {
+    std::vector<std::string> title;
+    std::vector<std::string> author;
+    int titleY = 0;
+    int authorY = 0;
+    int ruleY = 0;
+    int textY = 0;
+    int linesPerPage = 0;
   };
-  DescBand descBand;
-  SeqPublish descBandSeq;
-  int hintsBandY = 0;
-  int hintsBandHeight = 0;
-  int partialRenderCount = 0;
-  static constexpr int MAX_PARTIAL_RENDERS = 10;
 
   static std::string formatFileSize(size_t bytes);
   void renderLoading();
   void loadData();
-  void renderDescriptionAndHints();
+  DescriptionLayout layOutDescriptionPage() const;
+  void renderDescriptionPage(int shownPage);
+  void drawHints(int shownPage);
+  void nextPage();
+  void previousPage();
 
  public:
   bool drawsBookText() const override { return true; }
