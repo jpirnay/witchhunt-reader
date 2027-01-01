@@ -1040,9 +1040,25 @@ TEST(PagePreviewFinder, KeepsARowsPictureUntilTheTableEnds) {
 
 TEST(PagePreviewFinder, FailsPastTheEndAndOnWhatDoesNotParse) {
   EXPECT_FALSE(placeOf("<html><body><p>One</p></body></html>", 3).found);
-  EXPECT_FALSE(placeOf("<html><body><p>One</i></p><p>two</p></body></html>", 4).found);
+  EXPECT_FALSE(placeOf("<html><body><p>One<!-- </p><p>two</p></body></html>", 4).found);
+  EXPECT_TRUE(placeOf("<html><body><p>One</i></p><p>two</p></body></html>", 4).found)
+      << "read past, as the layout does";
   PagePreviewFinder finder;
   EXPECT_FALSE(finder.begin("/nothing/here.xhtml", 3, PagePreviewFinder::Starts::Text));
+}
+
+// What is open at the page is read again from its start tags' places in the source: not where the source has no such
+// tag there, or one that is not read the same way alone.
+TEST(PagePreviewFinder, FailsWhereAnErrorsRepairNeedsWhatCameBefore) {
+  const std::string good = "<html><body><p>One</p><p>two</p></body></html>";
+  EXPECT_TRUE(placeOf(good, 4).found);
+  for (const std::string& broken :
+       {std::string("<h1></h1><p>One</p><p>two</p>"),  // the <body> is not in the source
+        std::string("<html><body><p class='a>One</p><p class='b'>two</p></body></html>"),  // the text was the value's
+        std::string("<html><body class=a'b><p>One</p><p>two</p></body></html>"),
+        std::string("<html><body></i><p>One<p>two</body></html>")}) {
+    EXPECT_FALSE(placeOf(broken, 4).found) << broken;
+  }
 }
 
 TEST(PagePreviewFinder, ReadsALongChapterInSteps) {

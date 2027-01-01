@@ -167,6 +167,10 @@ PagePreviewFinder::Step PagePreviewFinder::step(const uint32_t budgetMs) {
     LOG_ERR("PPV", "Elements nested deeper than %u; their tags are not known", PagePreview::kMaxTags);
     return Step::Failed;
   }
+  if (parser_.truncationFlags() & SaxParser::kRepairNeedsStart) {
+    LOG_ERR("PPV", "The markup's errors are read past from the chapter's start only");
+    return Step::Failed;
+  }
   return Step::Found;
 }
 

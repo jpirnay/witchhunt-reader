@@ -166,7 +166,10 @@ inline PictureCases pictureCases(const BoardFactory& make, App app, bool trace) 
   PictureCase& c = out.darkPicture;
   const Box& box = dark.box;
   const Bytes none(dark.tones.size(), 0x00);
-  fail(c, "the picture's black and white differs", differ(light.glass, dark.glass, box, dark.wb, true));
+  // A picture that stays black and white is the light page's before its gray: under a tone the glass bit says nothing
+  // that holds for every panel (the T5S3's models give the nearer rail).
+  fail(c, "the picture's black and white differs",
+       differ(dark.gray ? light.glass : light.frame, dark.glass, box, dark.wb, true));
   fail(c, "the page around it is not the inverse", differ(dark.glass, inverted(dark.frame), box, dark.wb, false));
   fail(c, "a tone on the page around it", differ(dark.tones, none, box, dark.wb, false));
   fail(c, "the picture's tones differ", differ(dark.gray ? light.tones : none, dark.tones, box, dark.wb, true));

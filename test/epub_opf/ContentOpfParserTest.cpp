@@ -186,6 +186,22 @@ TEST(ContentOpfParser, AnEntityOrAnAmpersandInTheMetadataDoesNotEndIt) {
   EXPECT_EQ(parser.tocNcxPath, "book/toc.ncx");
 }
 
+// Nor did one with a wrong end tag anywhere before that list.
+TEST(ContentOpfParser, AWrongEndTagInTheMetadataDoesNotEndIt) {
+  const std::string cacheDir = makeTempDir();
+  ASSERT_FALSE(cacheDir.empty());
+  TempDirGuard dirGuard(cacheDir);
+  const std::string xml =
+      "<package xmlns:dc='http://purl.org/dc/elements/1.1/'><metadata>"
+      "<dc:title>One</dc:title><dc:creator>Two</dc:contributor></dc:creator><dc:description>a <br> b</dc:description>"
+      "</metadata><manifest><item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/></manifest></package>";
+  ContentOpfParser parser(cacheDir, "/book/", xml.size(), nullptr);
+  ASSERT_TRUE(parseOpfXml(parser, xml));
+  EXPECT_EQ(parser.title, "One");
+  EXPECT_EQ(parser.author, "Two");
+  EXPECT_EQ(parser.tocNcxPath, "book/toc.ncx");
+}
+
 // The spine's page-progression-direction, read with or without a cache: rtl, ltr, or Default when it says nothing or
 // says `default`. Values are case-insensitive; a prefixed spine tag counts.
 TEST(ContentOpfParser, ReadsThePageProgressionDirection) {

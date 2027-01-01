@@ -8,7 +8,10 @@
 #include "OpdsAcquisition.h"
 
 OpdsParser::OpdsParser() {
-  if (!saxParser_.init(this, startElement, endElement, characterData)) {
+  // Not read past an error: what a server sends in place of a feed, a login page above all, would pass for an empty
+  // one.
+  if (!saxParser_.init(this, startElement, endElement, characterData, nullptr, /*htmlVoidTagRepair=*/false,
+                       SaxParser::Profile::Full, SaxParser::Errors::Stop)) {
     errorOccured = true;
     LOG_DBG("OPDS", "Couldn't allocate memory for parser");
   }

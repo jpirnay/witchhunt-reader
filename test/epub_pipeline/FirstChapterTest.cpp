@@ -32,6 +32,7 @@
 #include "Epub/Section.h"
 #include "Epub/blocks/ImageBlock.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 using card_cost::Counters;
@@ -44,7 +45,7 @@ constexpr size_t kX3Block = 20 * 1024;
 
 // The corpus's large cover-sized picture: 1200x1500, 106 KB, progressive greyscale JPEG.
 std::string coverJpeg() {
-  Epub corpus(CORPUS_DIR "/test_jpeg_images.epub", (fs::temp_directory_path() / "first_chapter_corpus").string());
+  Epub corpus(CORPUS_DIR "/test_jpeg_images.epub", (hostTempDir() / "first_chapter_corpus").string());
   size_t size = 0;
   uint8_t* bytes = corpus.readItemContentsToBytes("OEBPS/images/scaling_test.jpg", &size, false);
   std::string out(reinterpret_cast<const char*>(bytes), size);

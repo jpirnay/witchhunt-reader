@@ -12,6 +12,7 @@
 #include <string>
 
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 namespace fs = std::filesystem;
@@ -20,7 +21,7 @@ struct TextNodeRules : testing::Test {
   fs::path work;
   int bookCount = 0;
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("text_node_rules_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

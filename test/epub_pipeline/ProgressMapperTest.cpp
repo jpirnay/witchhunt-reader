@@ -42,6 +42,7 @@
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
 #include "src/activities/reader/EpubNavigationTarget.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -76,7 +77,7 @@ struct ProgressMapperFixture : testing::Test {
   std::shared_ptr<Epub> epub;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("progress_mapper_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
@@ -101,9 +102,9 @@ struct ProgressMapperFixture : testing::Test {
     zip.add("ch13.xhtml", xhtml("<section><header><hgroup><h1><span><a href=\"toc.xhtml\"><span>Chapter 13</span></a>"
                                 "</span><span>The Title</span></h1></hgroup></header>\n" +
                                 paragraphs("Target", 60) + "</section>"));
-    // "<" followed by a space is not XML: the SAX parser stops with an error, the reverse mapper
+    // A comment that never ends: the SAX parser fails at the end of the file, the reverse mapper
     // reports no match, and ProgressMapper takes its no-resolver path.
-    zip.add("ch14.xhtml", xhtml(paragraphs("Broken", 60) + "<p>a < b</p>"));
+    zip.add("ch14.xhtml", xhtml(paragraphs("Broken", 60) + "<!-- "));
     const std::string path = (work / "book.epub").string();
     zip.write(path);
 
@@ -673,8 +674,8 @@ struct ElementPullFixture : testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("element_pull_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("element_pull_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

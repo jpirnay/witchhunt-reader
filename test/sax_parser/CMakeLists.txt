@@ -1,5 +1,6 @@
 add_executable(SaxParserTest
   SaxParserTest.cpp
+  MarkupErrorTest.cpp
 )
 
 target_include_directories(SaxParserTest PRIVATE

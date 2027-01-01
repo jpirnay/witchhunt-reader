@@ -3,6 +3,7 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
@@ -109,24 +110,21 @@ bool validFlashFile(const StyleInfo& style) {
   return cpacRoomOf(style.fileSize, style.size).at <= style.size;
 }
 
-// The style blocks are sector-aligned, in order, between the state sector and the index, the SD-mode ones after
-// every flash-mode one; a flash-mode style's file fits its block; an SD-mode style's outlines lie in its file and past
-// its block.
+// The style blocks are sector-aligned, in order, between the state sector and the index; a flash-mode style's file fits
+// its block; an SD-mode style's outlines lie in its file and past its block.
 bool validStyles(const StyleInfo* styles, const Geometry& g) {
   uint32_t floor = kFirstRegionOffset;
-  bool sd = false;
   for (uint8_t s = 0; s < g.styleCount; ++s) {
     const StyleInfo& style = styles[s];
     if (style.offset < floor || style.offset % kSectorBytes != 0 || style.size == 0) return false;
     if (uint64_t{style.offset} + style.size > g.indexOffset || style.mode > kModeSd) return false;
-    if (style.mode == kModeFlash && (sd || !validFlashFile(style))) return false;
+    if (style.mode == kModeFlash && !validFlashFile(style)) return false;
     if (style.mode == kModeSd) {
       const SdOutlines& o = style.outlines;
       if (o.fontOffset < style.size || uint64_t{o.fontOffset} + o.length > UINT32_MAX ||
           uint64_t{o.fileOffset} + o.length > style.fileSize) {
         return false;
       }
-      sd = true;
     }
     floor = style.offset + style.size;
   }
@@ -245,28 +243,16 @@ FlashGlyphStore::OpenResult FlashGlyphStore::open(const uint8_t identity[kIdenti
   checked = kErased;
   kerningByScript_ = (g.flags & kFlagScriptKerning) != 0 ||
                      (flash_.read(kScriptCheckedOffset, &checked, sizeof checked) && checked == kScriptCheckedMagic);
-  firstSd_ = g.styleCount;
+  uint32_t windowPages = 0;
   for (uint8_t s = 0; s < g.styleCount; ++s) {
     styleOffset_[s] = header->styles[s].offset;
     styleSize_[s] = header->styles[s].size;
-    if (header->styles[s].mode == kModeSd && firstSd_ == g.styleCount) firstSd_ = s;
+    windowPages = std::max(windowPages, pagesFor(styleOffset_[s] % kPageBytes + styleSize_[s]));
   }
+  windowBytes_ = windowPages * kPageBytes;
   index_ = region_;
   pairs_ = region_ + (g.pairOffset - g.indexOffset);
   log_ = region_ + (g.logOffset - g.indexOffset);
-  if (firstSd_ < g.styleCount) {
-    // The SD-mode blocks, which stay mapped, go right beside the regions, before any flash-mode block: a flash-mode
-    // block mapped after them leaves, when it goes, a gap that joins the free pages past it. Mapped after one, they
-    // would split those pages, and a larger flash-mode block could find no run long enough to map into.
-    const uint8_t last = g.styleCount - 1;
-    sdMap_ = flash_.map(styleOffset_[firstSd_], styleOffset_[last] + styleSize_[last] - styleOffset_[firstSd_]);
-    if (!sdMap_) {
-      LOG_ERR("GST", "open: cannot map the SD-mode styles' tables (%u map pages free)",
-              static_cast<unsigned>(flash_.freeMapPages()));
-      close();
-      return OpenResult::MapFailed;
-    }
-  }
   uint32_t wipeWord = kErased;
   if (!flash_.read(kWipeWordOffset, &wipeWord, sizeof wipeWord)) wipeWord = 0;  // unreadable: assume pending
   wipePending_ = wipeWord != kErased;
@@ -318,10 +304,8 @@ bool FlashGlyphStore::markKerningByScript() {
 
 void FlashGlyphStore::close() {
   unmapStyle();
-  if (sdMap_) flash_.unmap(sdMap_);
   if (region_) flash_.unmap(region_);
-  sdMap_ = nullptr;
-  firstSd_ = 0;
+  windowBytes_ = 0;
   region_ = index_ = pairs_ = log_ = nullptr;
   geometry_ = Geometry{};
   kerningHonoursGdef_ = false;
@@ -340,24 +324,30 @@ void FlashGlyphStore::close() {
 
 const uint8_t* FlashGlyphStore::mapStyle(const uint8_t style) {
   if (!open_ || style >= geometry_.styleCount) return nullptr;
-  // The SD-mode blocks, the last ones, are mapped together from open() on: the budget counted them all.
-  if (style >= firstSd_) return sdMap_ + (styleOffset_[style] - styleOffset_[firstSd_]);
-  // Flash mode: one style at a time, so the budget holds only the largest.
-  if (styleMap_ && mappedStyle_ == style) return styleMap_;
-  unmapStyle();
-  styleMap_ = flash_.map(styleOffset_[style], styleSize_[style]);
-  mappedStyle_ = styleMap_ ? style : 0xFF;
-  if (!styleMap_) {
-    LOG_ERR("GST", "cannot map style %u (%u B)", style, static_cast<unsigned>(styleSize_[style]));
+  const uint32_t at = styleOffset_[style];
+  if (styleMap_ && at >= windowAt_ && at + styleSize_[style] <= windowAt_ + windowBytes_) {
+    return styleMap_ + (at - windowAt_);
   }
-  return styleMap_;
+  unmapStyle();
+  // One window at a time, of the largest style's pages for every style: ESP-IDF maps into the first free run long
+  // enough, so a small style's own pages would leave, once something else is mapped beside them (a hyphenation trie), a
+  // gap too short for the largest. It ends with the style blocks at the latest, since a page mapped twice goes stale:
+  // after a write ESP-IDF invalidates the cache of one of its mappings (spi_flash_check_and_flush_cache()), and the
+  // index and the log are written while a style is mapped.
+  windowAt_ = std::min(at - at % kPageBytes, alignUp(geometry_.indexOffset, kPageBytes) - windowBytes_);
+  styleMap_ = flash_.map(windowAt_, windowBytes_);
+  if (!styleMap_) {
+    LOG_ERR("GST", "cannot map style %u (%u B, %u map pages free)", style, static_cast<unsigned>(windowBytes_),
+            static_cast<unsigned>(flash_.freeMapPages()));
+    return nullptr;
+  }
+  return styleMap_ + (at - windowAt_);
 }
 
 bool FlashGlyphStore::unmapStyle() {
   if (!styleMap_) return false;
   flash_.unmap(styleMap_);
   styleMap_ = nullptr;
-  mappedStyle_ = 0xFF;
   return true;
 }
 
@@ -892,9 +882,9 @@ bool FlashGlyphStore::readFaceEntry(const uint8_t i, FaceEntry& entry) const {
   return flash_.read(kFaceTableOffset + i * static_cast<uint32_t>(sizeof(FaceEntry)), &entry, sizeof entry);
 }
 
-bool FlashGlyphStore::faceIndex(const uint8_t family, const uint32_t ppem26_6, uint8_t* index) {
-  if (!open_ || family >= kMaxStyles || ppem26_6 > 0xFFFFFFu || index == nullptr) return false;
-  const uint32_t face = faceOf(family, ppem26_6);
+bool FlashGlyphStore::faceIndex(const uint8_t family, const uint32_t ppem26_6, uint8_t* index, const uint8_t weight) {
+  if (!open_ || family >= kMaxStyles || ppem26_6 > 0xFFFFu || index == nullptr) return false;
+  const uint32_t face = faceOf(family, ppem26_6, weight);
   int free = -1;
   uint8_t freeCount = 0;
   for (uint8_t i = 0; i < kFaceEntries; ++i) {

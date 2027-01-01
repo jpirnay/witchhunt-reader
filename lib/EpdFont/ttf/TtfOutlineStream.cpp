@@ -157,7 +157,8 @@ class ClosingSink final : public PointSink {
 // It gives no point on before it has the next, nor more than it was given, so a held outline is emboldened in place.
 class BoldSink final : public PointSink {
  public:
-  // `half` the strength. `closings`: those of `most` contours from `from` on, which are the ones drawn.
+  // `half` the strength, its `kept` too: the outline goes back left by that. `closings`: those of `most` contours from
+  // `from` on, which are the ones drawn.
   BoldSink(const Strength& half, const Orientation orientation, const Closing* closings, const uint32_t from,
            const uint32_t most, PointSink& next)
       : half_(half), orientation_(orientation), closings_(closings), from_(from), most_(most), next_(next) {}
@@ -225,7 +226,8 @@ class BoldSink final : public PointSink {
     FT_Vector out{x - here_.x, y - here_.y};
     const auto lOut = static_cast<int32_t>(normLen(&out));
     const FT_Vector shift = emboldenShift(in_, lIn_, out, lOut, orientation_, half_.x, half_.y);
-    const bool going = give(half_.x + static_cast<int32_t>(shift.x), half_.y + static_cast<int32_t>(shift.y));
+    const bool going =
+        give(half_.x - half_.kept + static_cast<int32_t>(shift.x), half_.y + static_cast<int32_t>(shift.y));
     here_ = {x, y};
     in_ = out;
     lIn_ = lOut;
@@ -585,7 +587,7 @@ Status Rasterizer::emboldenOutline(const Strength& strength) {
   if (state) state->stage = StreamState::Stage::Bold;
   // As FT_Outline_EmboldenXY(): half the strength, nothing where both halves are none, or where FreeType cannot orient
   // the outline.
-  const Strength half{strength.x / 2, strength.y / 2};
+  const Strength half{strength.x / 2, strength.y / 2, strength.kept / 2};
   if (orientation_ == Orientation::None || (half.x == 0 && half.y == 0)) return Status::Ok;
   if (!state) {
     emboldenHeld(half);

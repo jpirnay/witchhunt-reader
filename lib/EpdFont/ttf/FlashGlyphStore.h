@@ -114,22 +114,20 @@ class FlashGlyphStore {
 
   // --- Session ---
 
-  /// Maps the store (the index, the pairs and the log, and the SD-mode styles' blocks) and finds where writing
-  /// resumes.
+  /// Maps the store (the index, the pairs and the log) and finds where writing resumes.
   OpenResult open(const uint8_t identity[glyphstore::kIdentityBytes]);
   void close();
   bool isOpen() const { return open_; }
   uint8_t styleCount() const { return geometry_.styleCount; }
   /// EpdFontData::bitmap for every TTF face: EpdGlyph::dataOffset is relative to it.
   const uint8_t* logBase() const { return log_; }
-  /// A style's data, mapped. Flash-mode blocks map one at a time: the pointer stays valid until mapStyle() is
-  /// called for another flash-mode style, so re-fetch it after a miss in another style. SD-mode blocks are mapped
-  /// together by open(), and stay mapped.
+  /// A style's data, mapped. The styles map one at a time, in either mode: the pointer stays valid until mapStyle()
+  /// is called for another style, so re-fetch it after a miss in another style.
   const uint8_t* mapStyle(uint8_t style);
-  /// Gives back the flash-mode style mapped now; mapStyle() maps it again. ESP-IDF keeps a record of every mapping on
-  /// the heap, and each change of style takes a new one wherever there is room: the last one stays, and can split the
-  /// block the reader needs back whole (EpubReaderActivity::reallocSecondaryEvictingCaches()). False when none is
-  /// mapped. The mappings of the store itself and of the SD-mode styles stay: they date from open().
+  /// Gives back the style mapped now; mapStyle() maps it again. ESP-IDF keeps a record of every mapping on the heap,
+  /// and each change of style takes a new one wherever there is room: the last one stays, and can split the block the
+  /// reader needs back whole (EpubReaderActivity::reallocSecondaryEvictingCaches()). False when none is mapped. The
+  /// mapping of the store itself stays: it dates from open().
   bool unmapStyle();
   /// A style's header record (its mode; in SD mode its file and outlines). False when not open.
   bool styleInfo(uint8_t style, glyphstore::StyleInfo& out) const;
@@ -172,12 +170,12 @@ class FlashGlyphStore {
 
   // --- Faces ---
 
-  /// The face-table index for `family` (its index in the set) at a pixels-per-em (26.6), claiming a free entry (a
-  /// flash write) on first use. Every family's faces share the table. False when all entries are taken, on a write
-  /// error, or for a new face while wipe is pending. Taking the last entry makes the wipe pending but stops nothing
-  /// else: the claimed faces go on storing their glyphs until the wipe. A wipe empties the table: indices claimed
-  /// before it are void, and commits under them are refused until they are claimed again.
-  bool faceIndex(uint8_t family, uint32_t ppem26_6, uint8_t* index);
+  /// The face-table index for `family` (its index in the set) at a pixels-per-em (26.6) and a Font Weight step,
+  /// claiming a free entry (a flash write) on first use. Every family's faces share the table. False when all entries
+  /// are taken, on a write error, or for a new face while wipe is pending. Taking the last entry makes the wipe pending
+  /// but stops nothing else: the claimed faces go on storing their glyphs until the wipe. A wipe empties the table:
+  /// indices claimed before it are void, and commits under them are refused until they are claimed again.
+  bool faceIndex(uint8_t family, uint32_t ppem26_6, uint8_t* index, uint8_t weight = 0);
 
   // --- Kerning pairs ---
 
@@ -375,10 +373,10 @@ class FlashGlyphStore {
   const uint8_t* index_ = nullptr;
   const uint8_t* pairs_ = nullptr;
   const uint8_t* log_ = nullptr;
-  const uint8_t* styleMap_ = nullptr;  // the flash-mode style mapped now
-  const uint8_t* sdMap_ = nullptr;     // every SD-mode style's block
-  uint8_t mappedStyle_ = 0xFF;
-  uint8_t firstSd_ = 0;  // the first SD-mode block; styleCount() when none
+  // The window over the style blocks: windowBytes_ of them from windowAt_ on, the style asked for last among them.
+  const uint8_t* styleMap_ = nullptr;
+  uint32_t windowAt_ = 0;
+  uint32_t windowBytes_ = 0;  // the largest style's pages
   // The ring. A live segment's epoch is the one in its header; a free one's is kErased. The live segments run from
   // the tail to the head in ring order, their epochs growing; with none live, head_ is the segment the first record
   // opens.

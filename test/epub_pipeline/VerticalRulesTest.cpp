@@ -26,6 +26,7 @@
 #include "Epub/VerticalOrientation.h"
 #include "Epub/blocks/ImageBlock.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -61,8 +62,8 @@ class VerticalRules : public testing::TestWithParam<Book> {
 
   void SetUp() override {
     // Per test as well as per book: ctest runs the cases of one book side by side.
-    work = fs::temp_directory_path() / (std::string("epub_vertical_rules_") + GetParam().name + "_" +
-                                        testing::UnitTest::GetInstance()->current_test_info()->name());
+    work = hostTempDir() / (std::string("epub_vertical_rules_") + GetParam().name + "_" +
+                            testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

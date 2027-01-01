@@ -32,6 +32,13 @@ class SaxParser {
   // callers that only follow the element tree and its text (the KOReader XPath mappers).
   enum class Profile : uint8_t { Full, Lean };
 
+  // What an error of the markup does. ReadOn: the parse goes on where a browser would, so that a wrong end tag, an
+  // attribute without its quotes, a bare "<" or a missing </head> costs no text (see readPast() and placeElement() in
+  // feed()); the document is flagged kMarkupRepaired. In an HTML document (htmlVoidTagRepair) what comes behind the
+  // root is read as well. Errors that no reading mends still end it. Stop: the first error ends the parse. For those to
+  // whom a document with an error is none at all.
+  enum class Errors : uint8_t { ReadOn, Stop };
+
   // Initialise the parser and register callbacks. Returns false if the underlying
   // engine fails to allocate (same as XML_ParserCreate returning nullptr).
   //
@@ -39,15 +46,16 @@ class SaxParser {
   // nav docs). It auto-closes bare HTML void tags (<br>, <hr>, <meta>, ...) so
   // strict-XML yxml accepts them — but that same repair breaks documents that
   // legitimately PAIR those names with a real end tag: EPUB3 OPF metadata uses
-  // <meta property="...">value</meta>, which the repair turns into a mismatched
-  // close (a hard parse error, book fails to open). Strict-XML parsers
+  // <meta property="...">value</meta>, which the repair turns into an empty
+  // element with its value behind it. Strict-XML parsers
   // (OPF/NCX/container/page-map/OPDS) must leave this off.
   //
   // It also reads the markup in either case, as HTML has it: <P CLASS="a">..</p> is reported as p and class, and
   // <!doctype html> is a doctype. Values and text keep their case. The strict documents hold camelCase names
   // (navPoint), which stay as they are.
   bool init(void* userData, SaxStartCb startCb, SaxEndCb endCb, SaxCharCb charCb = nullptr,
-            SaxDefaultCb defaultCb = nullptr, bool htmlVoidTagRepair = false, Profile profile = Profile::Full);
+            SaxDefaultCb defaultCb = nullptr, bool htmlVoidTagRepair = false, Profile profile = Profile::Full,
+            Errors errors = Errors::ReadOn);
 
   // For a caller that has to know how the text stands in the source (the KOReader XPath mappers: crengine cuts a text
   // by its source characters, and where a comment stands in it). Call after init(); without it the text comes as ever,
@@ -69,6 +77,10 @@ class SaxParser {
   // nothing; the memory must simply outlive every feed()/finalize() call. Cleared by init(), so it has to be set before
   // each.
   void setExternalState(void* storage, size_t bytes);
+
+  // After init(), for a parser that begins in the middle of a document: another one has read past errors before that
+  // place (kMarkupRepaired). Where end tags were left out the two then agree.
+  void expectErrors();
 
   // Feed a chunk of bytes. Returns false on parse error; errorLine()/errorString()
   // are valid after a false return.
@@ -113,7 +125,13 @@ class SaxParser {
                                      // reported (start or end); their text flows to the deepest
                                      // reported ancestor -- the tree is flattened, never shifted
     kVoidTagRepaired = 1u << 5,      // HTML-style unclosed void tag (<br>, <hr>, ...) auto-closed
-    kTrailingDataIgnored = 1u << 6,  // bytes after the root element's end tag; parse stopped there
+    kTrailingDataIgnored = 1u << 6,  // bytes after the root element's end tag that are no elements. An XML document's
+                                     // parse stopped there
+    kMarkupRepaired = 1u << 7,       // the markup has an error, which was read past
+    kTextLost = 1u << 8,             // some of the text was in such an error and is in no callback: behind a missing
+                                     // quote more than could be kept, in a tag without its '>', or before the root
+    kRepairNeedsStart = 1u << 9,     // and who reads the source from its middle cannot do the same: an element is where
+                                     // the source has none, text comes late, or a start tag has the error
   };
   uint32_t truncationFlags() const;
 

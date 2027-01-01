@@ -25,14 +25,14 @@ import run_sim  # noqa: E402
 RESULTS = HERE / "results"
 
 
-def job(tag: str, sdk: Path, flavour: str, single: bool, variant: str, args) -> str:
+def job(tag: str, root: Path, flavour: str, single: bool, variant: str, args) -> str:
     name = f"{tag}{'-single' if single else ''}-{flavour}{'-' + variant if variant else ''}"
     out = RESULTS / (name + ".txt")
     try:
-        exe = run_sim.build(sdk, tag, flavour, single, HERE / "sim/main.cpp")
-    except subprocess.CalledProcessError:
+        exe = run_sim.build(root, flavour, single, HERE / "sim/main.cpp")
+    except RuntimeError as error:
         out.write_text("BUILD FAILED\n")
-        return name + ": build failed"
+        return f"{name}: build failed\n{error}"
     env = dict(os.environ)
     if variant:
         env["SIM_STICKY"] = variant
@@ -124,14 +124,17 @@ def main() -> int:
                 old.unlink()
         jobs = []
         for tag, sdk in trees.items():
-            for single in ([False] if args.no_single else [False, True]):
-                for flavour in run_sim.FLAVOURS:
+            root = run_sim.stage(sdk.resolve(), tag)  # once per tree, before the parallel builds
+            for flavour in run_sim.FLAVOURS:
+                missing = run_sim.missing_driver(sdk, flavour)
+                if missing:
+                    print(f"{tag}-{flavour}: left out, this tree has no {missing}")
+                    continue
+                for single in ([False] if args.no_single else [False, True]):
                     for variant in (["ssd1677", "ssd2677"] if flavour == "sticky" else [""]):
-                        jobs.append((tag, sdk, flavour, single, variant))
-        # Staged once per tree before the parallel builds; and two jobs must not build the same objects at once (the
-        # Sticky's two variants share a build), so the second variant runs in a later batch.
-        for tag, sdk in trees.items():
-            run_sim.build(sdk, tag, "c3", False, HERE / "sim/main.cpp")
+                        jobs.append((tag, root, flavour, single, variant))
+        # Two jobs must not build the same objects at once (the Sticky's two variants share a build), so the second
+        # variant runs in a later batch.
         seen, first, later = set(), [], []
         for j in jobs:
             key = (j[0], j[2], j[3])

@@ -27,6 +27,7 @@
 #include "Epub/blocks/TextBlock.h"
 #include "HeapTrack.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -100,7 +101,7 @@ int main(const int argc, char** argv) {
     return 2;
   }
   if (cacheDir.empty()) {
-    const auto dir = fs::temp_directory_path() / "epub_pipeline_dump";
+    const auto dir = hostTempDir() / "epub_pipeline_dump";
     fs::remove_all(dir);
     cacheDir = dir.string();
   }

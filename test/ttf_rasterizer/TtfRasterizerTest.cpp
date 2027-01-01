@@ -415,6 +415,9 @@ TEST(TtfScratch, AnEmboldenedPlanHasRoomForTheGrowth) {
   EXPECT_EQ(90u, bold.outputBytes);  // 20 x 18: two pixels across for emboldenStrength(1000).x = 42/64, none down
   EXPECT_EQ(plain.workBytes, bold.workBytes);
   EXPECT_EQ(kMaxOutputBytes, planScratch(face, kMaxPpem26_6, true).outputBytes);
+  // The heaviest Font Weight at 1000: 23/64 more on both axes, so 2 px each way, and 4 across with the bold's 42/64.
+  EXPECT_EQ(100u, planScratch(face, 1000, false, false, false, kMaxWeight).outputBytes);  // 20 x 20
+  EXPECT_EQ(110u, planScratch(face, 1000, true, false, false, kMaxWeight).outputBytes);   // 22 x 20
 }
 
 TEST(TtfScratch, TheEmboldenedGrowthIsClampedWithTheBox) {

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ZipFile.h"
+#include "test/shims/HostTempDir.h"
 
 // A one-entry ZIP whose stored entry claims an uncompressed size of 0xFFFFFFFF (corrupt, or the
 // ZIP64 marker): readFileToMemory with a trailing NUL used to wrap that size + 1 to a 0-byte
@@ -76,7 +77,7 @@ std::string writeZip(const std::string& name, const std::string& data, uint32_t 
   put32(zip, cdOffset);
   put16(zip, 0);  // comment length
 
-  const std::string path = ::testing::TempDir() + "zip_corrupt_size_" + std::to_string(uncompressedSize) + ".zip";
+  const std::string path = (hostTempDir() / ("zip_corrupt_size_" + std::to_string(uncompressedSize) + ".zip")).string();
   FILE* f = fopen(path.c_str(), "wb");
   EXPECT_NE(f, nullptr);
   if (f != nullptr) {

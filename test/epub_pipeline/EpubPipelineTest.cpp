@@ -47,13 +47,14 @@
 #include "Epub/BlockFontFamilies.h"
 #include "Epub/css/CssParser.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
 namespace {
 
 std::string freshCacheDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / "epub_pipeline_test" / tag;
+  const auto dir = hostTempDir() / "epub_pipeline_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

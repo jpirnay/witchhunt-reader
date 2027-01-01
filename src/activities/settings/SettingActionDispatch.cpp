@@ -139,6 +139,7 @@ std::unique_ptr<Activity> createSelectorActivity(const SettingInfo& setting, Gfx
     selector->withNote(sdFontSystem.drawsAlone(SETTINGS.sdFontFamilyName) ? StrId::STR_BACKUP_FONT_CPFONT
                                                                           : StrId::STR_BACKUP_FONT_HINT);
   }
+  if (selector && setting.nameId == StrId::STR_FONT_WEIGHT) selector->withNote(StrId::STR_FONT_WEIGHT_HINT);
   return selector;
 }
 

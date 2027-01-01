@@ -1667,6 +1667,32 @@ TEST(IndicShaper, CutsMyanmarPiecesAtRunEdges) {
   EXPECT_EQ(PieceKind::Text, shaped.pieces[2].kind);
 }
 
+TEST(IndicShaper, WritesTheBismillahOutWhereTheFontsSignDoesNotFitAGlyph) {
+  for (const char* const name :
+       {"NotoNaskhArabic/NotoNaskhArabic-Regular.ttf", "NotoNaskhArabic/NotoNaskhArabic-Bold.ttf",
+        "NotoSansArabic/NotoSansArabic-Regular.ttf", "NotoSansArabic/NotoSansArabic-Bold.ttf"}) {
+    SCOPED_TRACE(name);
+    FixtureShapingFace face(readFont(SD_FONT_DIR, name));
+    const ot::Face* const shaping = face.current();
+    ASSERT_NE(nullptr, shaping);
+    uint32_t sign = 0;
+    ASSERT_TRUE(shaping->nominalGlyph(arabic::BISMILLAH, &sign));
+    // The largest size at which the sign's advance is 255 pixels at most, and the next one.
+    const uint32_t most = static_cast<uint32_t>(int64_t{255 << 6} * shaping->upem() / shaping->advance(sign));
+    EXPECT_FALSE(IndicShaper::writesOutBismillah(face, most));
+    EXPECT_TRUE(IndicShaper::writesOutBismillah(face, most + 1));
+    EXPECT_GT(most, 20u * 64);
+    EXPECT_LT(most, 27u * 64);  // below 14 pt, the default reading size
+  }
+  FixtureShapingFace noSign(readFont(TTF_FIXTURE_DIR, kFontNotoNaskhArabicShapingRegular));
+  EXPECT_TRUE(IndicShaper::writesOutBismillah(noSign, 12 * 64));
+  FixtureShapingFace noArabic(layoutFont("Devanagari"));
+  EXPECT_FALSE(IndicShaper::writesOutBismillah(noArabic, 30 * 64));
+  FixtureShapingFace unmapped(readFont(TTF_FIXTURE_DIR, kFontNotoNaskhArabicShapingRegular));
+  unmapped.mapped = false;
+  EXPECT_FALSE(IndicShaper::writesOutBismillah(unmapped, 30 * 64));
+}
+
 TEST(IndicShaper, AFontWithoutMyanmarLeavesItText) {
   FixtureShapingFace face(layoutFont("Devanagari"));
   ASSERT_NE(nullptr, face.current());

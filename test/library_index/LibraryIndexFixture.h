@@ -16,12 +16,13 @@
 #include <string>
 #include <vector>
 
+#include "test/shims/HostTempDir.h"
+
 class LibraryIndexFixture : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    dir_ = (std::filesystem::temp_directory_path() /
-            ("library_index_" + std::string(info->test_suite_name()) + "_" + info->name()))
+    dir_ = (hostTempDir() / ("library_index_" + std::string(info->test_suite_name()) + "_" + info->name()))
                .generic_string();
     std::filesystem::remove_all(dir_);
     std::filesystem::create_directories(dir_);

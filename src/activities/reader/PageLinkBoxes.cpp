@@ -92,7 +92,7 @@ void LinkWalk::line(const TextBlock& block, const int x, const int y) {
 
     const char* marker = links_[next_].number;
     const size_t markerLen = strlen(marker);
-    const bool markerCut = markerLen + 1 == sizeof(FootnoteEntry::number);
+    const size_t markerRoom = sizeof(FootnoteEntry::number) - 1 - markerLen;
     const char* text = block.wordText(i);
     const size_t textLen = block.wordTextLen(i);
     // The next word glued to this one (no space): a link's text may then continue inside it.
@@ -102,13 +102,13 @@ void LinkWalk::line(const TextBlock& block, const int x, const int y) {
     const LineEnd lineEnd = k + 1 < block.wordCount() ? LineEnd::No : k > 0 ? LineEnd::Yes : LineEnd::Alone;
 
     bool matched =
-        LinkMarkerMatch::consumeToken(marker, markerLen, markerPos_, text, textLen, nextGlued, markerCut, lineEnd);
+        LinkMarkerMatch::consumeToken(marker, markerLen, markerPos_, text, textLen, nextGlued, markerRoom, lineEnd);
     if (!matched && markerPos_ != 0) {
       // A multi-word run that started earlier and then diverged. Drop it and give this word a
       // fresh chance at being the first token, rather than losing the link to a false start.
       drop();
       matched =
-          LinkMarkerMatch::consumeToken(marker, markerLen, markerPos_, text, textLen, nextGlued, markerCut, lineEnd);
+          LinkMarkerMatch::consumeToken(marker, markerLen, markerPos_, text, textLen, nextGlued, markerRoom, lineEnd);
     }
     if (!matched) continue;
 

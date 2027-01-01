@@ -115,8 +115,9 @@ class TableColumnReader {
 
   // `styled`: with `styles`.
   static size_t stateBytes(const bool styled = false) { return parserBytes(styled) + sizeof(Kept); }
-  // `state`: the memory, aligned as any object, and the reader's until it is gone. False when it does not start.
-  bool begin(void* state);
+  // `state`: the memory, aligned as any object, and the reader's until it is gone. `broken`: the layout has read past
+  // errors in the chapter's markup (SaxParser::expectErrors()). False when it does not start.
+  bool begin(void* state, bool broken = false);
   // The next bytes of the source, the first at the '<' of the <table>. False when no more are wanted: the table's end,
   // a table inside it (which ends the grid), kMaxBytes, or XHTML that does not parse.
   bool feed(const uint8_t* data, size_t size);

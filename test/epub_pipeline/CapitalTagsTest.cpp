@@ -15,6 +15,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -24,8 +25,8 @@ struct CapitalTagsFixture : testing::Test {
   fs::path work;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("epub_capitals_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("epub_capitals_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

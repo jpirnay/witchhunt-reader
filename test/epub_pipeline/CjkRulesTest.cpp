@@ -22,6 +22,7 @@
 #include "Epub/TypographyProfile.h"
 #include "GfxRenderer.h"
 #include "PipelineRunner.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -503,7 +504,7 @@ class CjkRules : public testing::TestWithParam<Case> {
     // One directory per test, not per book: ctest -j runs a book's three tests side by side, and one
     // test's remove_all would pull the cache from under another's build.
     const std::string test = testing::UnitTest::GetInstance()->current_test_info()->name();
-    const auto cacheDir = fs::temp_directory_path() / "epub_pipeline_test" /
+    const auto cacheDir = hostTempDir() / "epub_pipeline_test" /
                           ("cjk_rules_" + test.substr(0, test.find('/')) + "_" + fs::path(c.epub).stem().string() +
                            (c.hyphenation ? "_hyph" : "") + (alignment() == 0 ? "_justified" : ""));
     fs::remove_all(cacheDir);
@@ -822,7 +823,7 @@ INSTANTIATE_TEST_SUITE_P(CjkCorpus, CjkJustifiedRules, testing::ValuesIn(booksJu
 // that its one-line control has, and the text of <dl>, <section> and <figure>, which the parser lays
 // out in one block, keeps a space at each seam.
 TEST(CjkBlockSeams, ALineBreakAtABlockOrListItemStaysASpace) {
-  const auto cacheDir = fs::temp_directory_path() / "epub_pipeline_test" / "cjk_block_seams";
+  const auto cacheDir = hostTempDir() / "epub_pipeline_test" / "cjk_block_seams";
   fs::remove_all(cacheDir);
   fs::create_directories(cacheDir);
   pipeline_harness::Profile profile;
@@ -878,7 +879,7 @@ TEST(CjkBlockSeams, ALineBreakAtABlockOrListItemStaysASpace) {
 // cannot start a line (the fixture's case 10, after Hong lou meng's hard-wrapped source). With
 // quotes on both sides, the line break stays a space.
 TEST(CjkQuoteSeams, ALineBreakNextToAQuoteInCjkTextVanishes) {
-  const auto cacheDir = fs::temp_directory_path() / "epub_pipeline_test" / "cjk_quote_seams";
+  const auto cacheDir = hostTempDir() / "epub_pipeline_test" / "cjk_quote_seams";
   fs::remove_all(cacheDir);
   fs::create_directories(cacheDir);
   pipeline_harness::Profile profile;

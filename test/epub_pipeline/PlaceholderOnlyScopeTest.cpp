@@ -14,6 +14,7 @@
 #include "Epub/blocks/ImageBlock.h"
 #include "Epub/converters/PixelCache.h"
 #include "GfxRenderer.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -27,7 +28,7 @@ struct PlaceholderOnlyScopeFixture : testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("placeholder_scope_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

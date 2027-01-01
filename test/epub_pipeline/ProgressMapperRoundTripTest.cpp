@@ -28,6 +28,7 @@
 #include "GfxRenderer.h"
 #include "KOReaderSync/ChapterXPathIndexer.h"
 #include "KOReaderSync/ProgressMapper.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -100,7 +101,7 @@ struct RoundTripFixture : testing::TestWithParam<std::string> {
     for (char& c : tag) {
       if (c == '/') c = '_';
     }
-    work = fs::temp_directory_path() / "progress_mapper_roundtrip" / tag;
+    work = hostTempDir() / "progress_mapper_roundtrip" / tag;
     fs::remove_all(work);
     fs::create_directories(work);
     epub = std::make_shared<Epub>(GetParam(), (work / "cache").string());

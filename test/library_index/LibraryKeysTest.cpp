@@ -37,8 +37,49 @@ TEST(LibraryKeys, FoldCollapsesWhitespaceRuns) {
   EXPECT_EQ(LibraryKeys::fold("  Ursula K.\n   Le\tGuin \xC2\xA0"), "ursula k. le guin");
 }
 
-TEST(LibraryKeys, FoldKeepsOtherScriptsAsTheyAre) {
-  EXPECT_EQ(LibraryKeys::fold("\xD0\x9B\xD0\xB5\xD0\xB2"), "\xD0\x9B\xD0\xB5\xD0\xB2");  // Лев
+TEST(LibraryKeys, FoldKeepsCaselessScriptsAsTheyAre) {
+  EXPECT_EQ(LibraryKeys::fold("\xE6\x9D\x91\xE4\xB8\x8A"), "\xE6\x9D\x91\xE4\xB8\x8A");  // 村上
+}
+
+TEST(LibraryKeys, FoldLowercasesCyrillicGreekAndVietnamese) {
+  // Cyrillic: Лев / ЛЕВ -> лев; Ukrainian Ґ -> ґ, Ё -> ё
+  EXPECT_EQ(LibraryKeys::fold("\xD0\x9B\xD0\xB5\xD0\xB2"), "\xD0\xBB\xD0\xB5\xD0\xB2");
+  EXPECT_EQ(
+      LibraryKeys::authorHash("\xD0\x9B\xD0\x95\xD0\x92 \xD0\xA2\xD0\x9E\xD0\x9B\xD0\xA1\xD0\xA2\xD0\x9E\xD0\x99"),
+      LibraryKeys::authorHash("\xD0\x9B\xD0\xB5\xD0\xB2 \xD0\xA2\xD0\xBE\xD0\xBB\xD1\x81\xD1\x82\xD0\xBE\xD0\xB9"));
+  EXPECT_EQ(LibraryKeys::fold("\xD0\x81\xD2\x90"), "\xD1\x91\xD2\x91");
+
+  // Greek: uppercase without tonos matches lowercase with tonos & final sigma
+  EXPECT_EQ(LibraryKeys::authorHash(
+                "\xCE\x9A\xCE\x91\xCE\x96\xCE\x91\xCE\x9D\xCE\xA4\xCE\x96\xCE\x91\xCE\x9A\xCE\x97\xCE\xA3"),
+            LibraryKeys::authorHash(
+                "\xCE\x9A\xCE\xB1\xCE\xB6\xCE\xB1\xCE\xBD\xCF\x84\xCE\xB6\xCE\xAC\xCE\xBA\xCE\xB7\xCF\x82"));
+
+  // Vietnamese: Nguyễn Du / Ơ Ư
+  EXPECT_EQ(LibraryKeys::fold("Nguy\xE1\xBB\x85n Du"), "nguyen du");
+  EXPECT_EQ(LibraryKeys::fold("\xC6\xA0\xC6\xAF"), "ou");
+}
+
+TEST(LibraryKeys, TypographicApostrophesAndDashesDoNotSplitAuthors) {
+  EXPECT_EQ(LibraryKeys::authorHash("Flannery O'Connor"), LibraryKeys::authorHash("Flannery O\xE2\x80\x99"
+                                                                                  "Connor"));
+  EXPECT_EQ(LibraryKeys::authorHash("Jussi Adler-Olsen"), LibraryKeys::authorHash("Jussi Adler\xE2\x80\x93Olsen"));
+  EXPECT_EQ(LibraryKeys::filingKey("O\xE2\x80\x99"
+                                   "Connor, Flannery"),
+            LibraryKeys::filingKey("O'Connor, Flannery"));
+}
+
+TEST(LibraryKeys, GenerationalSuffixesFileUnderSurnameAndShareOneHash) {
+  EXPECT_EQ(LibraryKeys::authorFilingName("Martin Luther King Jr.", ""), "King, Martin Luther, Jr.");
+  EXPECT_EQ(LibraryKeys::authorFilingName("Martin Luther King, Jr.", ""), "King, Martin Luther, Jr.");
+  EXPECT_EQ(LibraryKeys::authorFilingName("King, Martin Luther, Jr.", ""), "King, Martin Luther, Jr.");
+  EXPECT_EQ(LibraryKeys::authorFilingName("Robert Jr.", ""), "Robert Jr.");
+
+  const uint32_t expected = LibraryKeys::authorHash("Martin Luther King Jr.");
+  EXPECT_EQ(LibraryKeys::authorHash("Martin Luther King, Jr."), expected);
+  EXPECT_EQ(LibraryKeys::authorHash("King, Martin Luther, Jr."), expected);
+  EXPECT_EQ(LibraryKeys::authorHash("John Smith III"), LibraryKeys::authorHash("Smith, John, III"));
+  EXPECT_EQ(LibraryKeys::authorHash("John Smith, III"), LibraryKeys::authorHash("Smith, John, III"));
 }
 
 // The sort key is the folded filing name with commas and full stops dropped, so a file-as written with

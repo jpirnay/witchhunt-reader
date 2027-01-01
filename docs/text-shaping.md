@@ -62,7 +62,14 @@ cluster or draw an Arabic or Myanmar letter unshaped.
 
 ## A paragraph, step by step
 
-`ParsedText::layoutAndExtractLines` runs these for a paragraph, or for a pass of a long one.
+`ParsedText::layoutAndExtractLines` runs these for a paragraph, or for a pass of a long one. Before them,
+`writeOutBismillah` replaces a sign no glyph can hold: U+FDFD, a whole phrase in one code point, which the shipped
+families draw 10 to 12 em wide, past the 255 px of a glyph's box above about 10 pt (Naskh) or 12 pt (Sans). Where the
+token's face draws Arabic and its sign does not fit at the size, or it has none (`IndicShaper::writesOutBismillah`), the
+token becomes the phrase's four words. They are tokens as the book's own, so they wrap and stretch and the steps below
+shape them; they are about 8 to 10 em wide together, too wide for one piece on a narrow screen. They are parts of one
+parser token (`splitPart`) at the sign's offset, so positions are those of the sign. A sign that fits, one in a ruby
+group and one in a vertical column stay.
 
 1. **Whether the pass shapes** (`decideShaping`, after `decideBidi`): it does when a token holds a byte sequence of
    U+0900-0DFF (`IndicShaper::holdsIndic`), in a paragraph that needs bidi or not; or when the paragraph needs bidi, a
@@ -593,7 +600,7 @@ a line's tokens by the bidi levels. PR 4b teaches it to carry shaped pieces.
 ## What is not shaped yet
 
 - **Presentation forms**: the code points of U+FB50-FDFF and FE70-FEFF are no run members (they are formed already) and
-  draw as plain text.
+  draw as plain text. The Bismillah sign alone is written out where it does not fit ("A paragraph, step by step").
 - **A number sign in a left-to-right paragraph with European digits**: the sign is AN and the digits EN, two levels
   there, so the run spans two bidi segments and is drawn as its code points; with Arabic-Indic digits, or in a
   right-to-left paragraph (where the European digits become AN), it is shaped.
@@ -809,7 +816,8 @@ What is left is in [complex-scripts.md](future_work/complex-scripts.md).
 - `test/text_shaping`: `IndicShaper` (runs, pieces, context, the piecewise loop, refusals), `TextShapingMerge`,
   `IndicRuns`; `FixtureShapingFace.h` is the shared test face.
 - `test/shaped_store` (`ShapedStore`), `test/word_shape_cache` (`WordShapeCache`), `test/memory_arena` (the watermark).
-- `test/word_size_layout/ShapedLayoutTest.cpp`: `ShapedLayout` (widths, merges, splits, refusals, keys) and
+- `test/word_size_layout/ShapedLayoutTest.cpp`: `ShapedLayout` (widths, merges, splits, refusals, keys, the Bismillah
+  sign against its words in the four shipped Arabic fonts) and
   `ShapedLine` (pieces on the line).
 - `test/text_block_range/TextBlockGlyphTest.cpp` (`TextBlockGlyphForms`), `test/ttf_font/TtfShapingTest.cpp`
   (`ShapingFacePlans` among them), `test/ot_shaper` (the plan's memos against the walk).

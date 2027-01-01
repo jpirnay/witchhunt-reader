@@ -89,7 +89,7 @@ With the keys, **Left / Right** move along a row, **Up / Down** between the rows
 
 ### Layout Sheet (Aa)
 
-The **Layout** sheet adjusts the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right) and **Darkness** step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap.
+The **Layout** sheet adjusts the font and how the page is laid out, with the page still in view above where the screen leaves room. **Font** goes round the fonts, starting with the book's own (**Book's fonts**, Publisher Fonts' All Text), then the built-in and the card's. **Size**, **Line spacing**, **Margin** (left and right), **Darkness** and **Weight** (how heavy the font is drawn) step down and up with **-** and **+**; **Paragraph gap**, **Alignment**, **Hyphens** and **Book style** (the book's own CSS) change with one tap. **Weight** is for TrueType and OpenType fonts; with another font it says "TTF/OTF only". The Murphy M3's sheet has no room for it: use **Font Weight** in the reader menu there.
 
 **Applies to** says which books the sheet changes, and each press goes on to the next:
 
@@ -126,7 +126,7 @@ Reach the Reader Menu through **More** in the reader bars (or bind **Open reader
   - **Bookmark Page** and **Bookmarks** (once the book has one)
   - **Footnotes** (when the page has links)
   - **Dictionary**
-- **Settings**: **Profile** and **Save to Profile** (see [Reading Profiles](#reading-profiles)), then per-book overrides for this book only (Embedded Style, Images, Font Family, Font Size, Publisher Fonts, Bionic Reading, Guide Dots, Paragraph Alignment, Line Spacing, Vertical Text when applicable, Text Anti-Aliasing, Hyphenation, Normalize Font Size, and Inline Footnote Previews). **Orientation** and **Text Darkness** are on this tab too, but they change the global setting. Leaving an item on **Default** follows the book's [reading profile](#reading-profiles), and where the profile does not set it, your global setting. Binding **Quick Overrides** to a button or gesture opens **Profile** and these same per-book overrides as a single compact overlay list without entering the full reader menu.
+- **Settings**: **Profile** and **Save to Profile** (see [Reading Profiles](#reading-profiles)), then per-book overrides for this book only (Embedded Style, Images, Font Family, Font Size, Publisher Fonts, Font Weight, Bionic Reading, Guide Dots, Paragraph Alignment, Line Spacing, Vertical Text when applicable, Text Anti-Aliasing, Hyphenation, Normalize Font Size, and Inline Footnote Previews). **Orientation** and **Text Darkness** are on this tab too, but they change the global setting. Leaving an item on **Default** follows the book's [reading profile](#reading-profiles), and where the profile does not set it, your global setting. Binding **Quick Overrides** to a button or gesture opens **Profile** and these same per-book overrides as a single compact overlay list without entering the full reader menu.
 - **Sync**: **Pull**, **Push**, and **Compare** progress with KOReader Sync (see [Using sync while reading](transfer-and-sync.md#using-sync-while-reading)); on ESP32-S3 boards without an account set up yet, offers **KOReader Sync** to configure one directly.
 - **Tools**: **Book info** ([Book Info Screen](home-and-library.md#book-info-screen)), **Reading stats** (reading time, pages and pace for this book), **Mark as read** (opens the [Finished Book Screen](#finished-book-screen)), **Delete Book Cache**, **Take screenshot**, **Show page as QR** (encodes the text of the current page into a QR code so you can scan it onto a phone to copy, share, or translate — shows `...` below the code if the page had to be truncated to fit; press **Back** or **Confirm** to close), and **Go Home**.
 
@@ -146,7 +146,7 @@ A reading profile is a set of reading settings with a name, which many books can
 
 ### What a Profile Holds
 
-- From the reader menu's **Settings** tab: **Embedded Style**, **Images**, **Font Family**, **Font Size**, **Publisher Fonts**, **Bionic Reading**, **Guide Dots**, **Paragraph Alignment**, **Line Spacing**, **Vertical Text**, **Text Anti-Aliasing**, **Hyphenation**, **Normalize Font Size** and **Inline Footnote Previews**.
+- From the reader menu's **Settings** tab: **Embedded Style**, **Images**, **Font Family**, **Font Size**, **Publisher Fonts**, **Font Weight**, **Bionic Reading**, **Guide Dots**, **Paragraph Alignment**, **Line Spacing**, **Vertical Text**, **Text Anti-Aliasing**, **Hyphenation**, **Normalize Font Size** and **Inline Footnote Previews**.
 - From the [Layout Sheet](#layout-sheet-aa): also **Margin**, **Paragraph gap** and **Darkness**.
 
 A profile holds what you set for a book, and what the book already takes from its profile. Everything else follows your global settings. **Orientation** is not part of a profile. Neither is the reader menu's **Text Darkness**, which changes the global setting: use **Darkness** on the Layout sheet.

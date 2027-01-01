@@ -161,12 +161,10 @@ TEST_F(GlyphStoreInstall, AnSdModeStyleNeedsItsOutlinesInItsFileAndPastItsBlock)
   EXPECT_EQ(0u, flash.programCalls());
 }
 
-TEST_F(GlyphStoreInstall, SdModeBlocksComeAfterEveryFlashModeBlock) {
-  const StyleInfo sdFirst[kMaxStyles] = {sdStyle(), flashStyle()};
-  const StyleInfo flashFirst[kMaxStyles] = {flashStyle(), sdStyle()};
-  EXPECT_FALSE(store.beginInstall(twoStyleLayout(kModeSd, kModeFlash), kIdentityA, sdFirst));
-  EXPECT_FALSE(store.beginInstall(twoStyleLayout(kModeFlash, 2), kIdentityA, flashFirst));  // no such mode
-  EXPECT_TRUE(store.beginInstall(twoStyleLayout(kModeFlash, kModeSd), kIdentityA, flashFirst));
+TEST_F(GlyphStoreInstall, AStyleOfAnUnknownModeIsRefused) {
+  const StyleInfo info[kMaxStyles] = {flashStyle(), sdStyle()};
+  EXPECT_FALSE(store.beginInstall(twoStyleLayout(kModeFlash, kModeSd + 1), kIdentityA, info));
+  EXPECT_TRUE(store.beginInstall(twoStyleLayout(kModeFlash, kModeSd), kIdentityA, info));
 }
 
 TEST_F(GlyphStoreInstall, AFlashModeStyleKeepsItsFileSize) {
@@ -205,22 +203,15 @@ TEST_F(GlyphStoreInstall, AFlashModeFileLargerThanItsBlockIsRefused) {
   EXPECT_TRUE(store.beginInstall(layout, kIdentityA, whole));
 }
 
-TEST_F(GlyphStoreInstall, SdModeMapsAllStylesTogether) {
+TEST_F(GlyphStoreInstall, AnSdModeStyleKeepsItsFileAndOutlines) {
   const Layout layout = twoStyleLayout(kModeSd);
-  StyleInfo info[kMaxStyles] = {sdStyle(), sdStyle(0xCAFE)};
+  StyleInfo info[kMaxStyles] = {sdStyle(), sdStyle(0xBEEF)};
   ASSERT_TRUE(install(store, layout, kIdentityA, info));
   ASSERT_EQ(OpenResult::Ready, store.open(kIdentityA));
-  const uint8_t* regular = store.mapStyle(0);
-  const uint8_t* italic = store.mapStyle(1);
-  ASSERT_NE(nullptr, regular);
-  ASSERT_NE(nullptr, italic);
-  EXPECT_EQ(styleByte(0, 5), regular[5]);  // the first pointer is still valid
-  EXPECT_EQ(styleByte(1, 5), italic[5]);
-  EXPECT_EQ(2u, flash.mappings());  // the glyph regions, and one mapping for both styles
   StyleInfo read{};
   ASSERT_TRUE(store.styleInfo(1, read));
   EXPECT_EQ(kModeSd, read.mode);
-  EXPECT_EQ(0xCAFEu, read.fileStamp);
+  EXPECT_EQ(0xBEEFu, read.fileStamp);
   EXPECT_EQ(19700000u, read.fileSize);
   EXPECT_EQ(356736u, read.outlines.fileOffset);
   EXPECT_EQ(4096u, read.outlines.fontOffset);
@@ -228,35 +219,100 @@ TEST_F(GlyphStoreInstall, SdModeMapsAllStylesTogether) {
   EXPECT_EQ(layout.styleOffset[1], read.offset);
 }
 
-TEST_F(GlyphStoreInstall, AFlashModeStyleMapsAloneBesideTheSdModeOnes) {
-  // A body in flash mode and an accent in SD mode (spec 2c-4): the body's block maps on its own, one flash-mode
-  // style at a time; the accent's tables map beside it and stay.
-  Layout layout = twoStyleLayout(kModeFlash, kModeSd);
-  layout.geometry.styleCount = 3;
-  layout.styleOffset[1] = layout.styleOffset[0] + 4096;
-  layout.styleMode[1] = kModeFlash;
-  layout.styleOffset[2] = layout.styleOffset[1] + 4096;
-  layout.styleSize[2] = 4096;
-  layout.styleMode[2] = kModeSd;
-  StyleInfo info[kMaxStyles] = {flashStyle(), flashStyle(), sdStyle()};
-  ASSERT_TRUE(install(store, layout, kIdentityA, info));
-  ASSERT_EQ(OpenResult::Ready, store.open(kIdentityA));
-  // The SD-mode tables map at open, beside the regions and before any flash-mode block: they stay, and a flash-mode
-  // block mapped after them leaves, when it goes, a gap joined to the free pages past it.
-  EXPECT_EQ(2u, flash.mappings());
-  const uint8_t* accent = store.mapStyle(2);
-  ASSERT_NE(nullptr, store.mapStyle(0));
-  const uint8_t* bold = store.mapStyle(1);
+namespace {
+
+// A body in flash mode (styles of 3 and 1 pages) and an accent in SD mode (tables of 2 and 1), planned as a load plans
+// them: the header page, 7 pages of styles, an index page, a pair page and the log.
+constexpr uint32_t kMixedStyleBytes[4] = {3 * kPageBytes - 100, 5000, kPageBytes + 4464, 6000};
+
+struct MixedSet {
+  explicit MixedSet(const uint32_t freePages) : flash(20 * kPageBytes, freePages), store(flash) {
+    PlanInput in{};
+    in.styleCount = 4;
+    in.usableBytes = flash.size();
+    in.freeMapPages = freePages;
+    StyleInfo info[kMaxStyles] = {};
+    for (uint8_t s = 0; s < 4; ++s) {
+      in.styleBytes[s] = kMixedStyleBytes[s];
+      in.styleMode[s] = s < 2 ? kModeFlash : kModeSd;
+      if (s < 2) continue;
+      info[s] = sdStyle();
+      info[s].outlines.fontOffset = 2 * kPageBytes;
+    }
+    planned = planLayout(in, layout) && install(store, layout, kIdentityA, info);
+  }
+
+  // Style `s` mapped where its block is; its bytes, read through the mapping.
+  void expectMapped(const uint8_t s) {
+    const uint8_t* const mapped = store.mapStyle(s);
+    ASSERT_NE(nullptr, mapped) << unsigned{s};
+    EXPECT_EQ(layout.styleOffset[s], static_cast<uint32_t>(mapped - flash.raw())) << unsigned{s};
+    EXPECT_EQ(styleByte(s, 9), mapped[9]) << unsigned{s};
+    EXPECT_EQ(styleByte(s, kMixedStyleBytes[s] - 1), mapped[kMixedStyleBytes[s] - 1]) << unsigned{s};
+  }
+
+  SimNorFlash flash;
+  FlashGlyphStore store;
+  Layout layout{};
+  bool planned = false;
+};
+
+}  // namespace
+
+TEST(GlyphStoreStyleWindow, EveryStyleMapsAloneInTheLargestOnesPages) {
+  MixedSet set{14};
+  ASSERT_TRUE(set.planned);
+  ASSERT_EQ(OpenResult::Ready, set.store.open(kIdentityA));
+  EXPECT_EQ(1u, set.flash.mappings());  // the glyph regions: no style is mapped before it is asked for
+  const uint32_t freePages = set.flash.freeMapPages();
+  for (const uint8_t s : {0, 1, 2, 3, 0, 3, 1, 2, 0, 2}) {
+    set.expectMapped(s);
+    EXPECT_EQ(2u, set.flash.mappings());
+    EXPECT_EQ(freePages - 3, set.flash.freeMapPages()) << unsigned{s};
+  }
+  set.store.close();
+  EXPECT_EQ(0u, set.flash.mappings());
+}
+
+TEST(GlyphStoreStyleWindow, AStyleBesideTheMappedOneIsReadThroughTheSameMapping) {
+  MixedSet set{14};
+  ASSERT_TRUE(set.planned);
+  ASSERT_EQ(OpenResult::Ready, set.store.open(kIdentityA));
+  const uint8_t* const bold = set.store.mapStyle(1);  // one page, and the two after it: the accent's regular
   ASSERT_NE(nullptr, bold);
-  EXPECT_EQ(styleByte(1, 9), bold[9]);
-  EXPECT_EQ(styleByte(2, 9), accent[9]);  // still mapped
-  EXPECT_EQ(3u, flash.mappings());        // the glyph regions, one flash-mode style, the SD-mode tables
-  StyleInfo read{};
-  ASSERT_TRUE(store.styleInfo(1, read));
-  EXPECT_EQ(kModeFlash, read.mode);
-  EXPECT_EQ(0u, read.fileStamp);
-  store.close();
-  EXPECT_EQ(0u, flash.mappings());
+  const uint8_t* const accent = set.store.mapStyle(2);
+  EXPECT_EQ(bold + (set.layout.styleOffset[2] - set.layout.styleOffset[1]), accent);
+  EXPECT_EQ(styleByte(1, 9), bold[9]);  // still mapped
+  EXPECT_EQ(bold, set.store.mapStyle(1));
+}
+
+TEST(GlyphStoreStyleWindow, NoStylesMappingReachesThePagesWrittenWhileItIsMapped) {
+  // ESP-IDF invalidates one mapping of a page after a write: a second one would go on showing what was there before.
+  MixedSet set{14};
+  ASSERT_TRUE(set.planned);
+  ASSERT_EQ(OpenResult::Ready, set.store.open(kIdentityA));
+  const Geometry& g = set.layout.geometry;
+  for (uint8_t s = 0; s < 4; ++s) {
+    set.expectMapped(s);
+    for (uint32_t at = g.indexOffset; at < g.logOffset + g.logSize; at += kPageBytes) {
+      EXPECT_EQ(1u, set.flash.mappingsOf(at)) << "style " << unsigned{s} << ", flash page " << at / kPageBytes;
+    }
+  }
+}
+
+TEST(GlyphStoreStyleWindow, TheLargestStyleMapsAfterATrieWasMappedBesideASmallOne) {
+  // 14 free pages: the log takes what 3 style pages and 2 spare leave. A hyphenation trie of 2 pages, mapped beside the
+  // one-page style, would leave that style's page alone, and 2 past the trie, had the style mapped its own pages.
+  MixedSet set{14};
+  ASSERT_TRUE(set.planned);
+  ASSERT_EQ(OpenResult::Ready, set.store.open(kIdentityA));
+  set.expectMapped(1);
+  const uint8_t* const trie = set.flash.map(0, 2 * kPageBytes);
+  ASSERT_NE(nullptr, trie);
+  set.expectMapped(0);
+  set.expectMapped(3);
+  set.expectMapped(0);
+  set.flash.unmap(trie);
 }
 
 TEST_F(GlyphStoreInstall, FlashModeMapsOneStyleAtATime) {
@@ -289,16 +345,17 @@ TEST_F(GlyphStoreInstall, UnmapStyleGivesTheOneStyleBackUntilItIsAskedFor) {
   EXPECT_EQ(0u, flash.mappings());
 }
 
-TEST_F(GlyphStoreInstall, UnmapStyleLeavesTheSdModeStyles) {
-  StyleInfo info[kMaxStyles] = {sdStyle(), sdStyle(0xCAFE)};
+TEST_F(GlyphStoreInstall, UnmapStyleGivesAnSdModeStyleBackToo) {
+  StyleInfo info[kMaxStyles] = {sdStyle(), sdStyle()};
   ASSERT_TRUE(install(store, twoStyleLayout(kModeSd), kIdentityA, info));
   ASSERT_EQ(OpenResult::Ready, store.open(kIdentityA));
+  ASSERT_NE(nullptr, store.mapStyle(1));
+  EXPECT_EQ(2u, flash.mappings());
+  EXPECT_TRUE(store.unmapStyle());
+  EXPECT_EQ(1u, flash.mappings());
   const uint8_t* italic = store.mapStyle(1);
   ASSERT_NE(nullptr, italic);
-  EXPECT_FALSE(store.unmapStyle());
-  EXPECT_EQ(2u, flash.mappings());
   EXPECT_EQ(styleByte(1, 5), italic[5]);
-  EXPECT_EQ(italic, store.mapStyle(1));
 }
 
 namespace {

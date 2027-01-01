@@ -39,7 +39,7 @@ class FlashAreaRegion final : public NorFlash {
   static uint32_t liveFontAreaMappings();
 
  private:
-  static constexpr int kMaxMaps = 4;  // the glyph regions, a style (or the copied tables), and spares
+  static constexpr int kMaxMaps = 4;  // the glyph regions, a style, and spares
 
   bool inRange(const uint32_t offset, const uint32_t len) const {
     return area_ != nullptr && offset <= size_ && len <= size_ - offset;

@@ -94,6 +94,7 @@ class Section {
   bool triedAgain_ = false;   // so it was, and the chapter has been built again since (noteCutTry)
   bool cardRefused_ = false;  // see cardRefused()
   bool hasNoText_ = false;    // see hasNoText()
+  bool breaksBeforeItsText_ = false;
   bool embeddedStyleFallback = false;
   // Set by the last build when CssParser hit its own low-heap mode mid-parse
   // (lowHeapSkips > 0): some elements were cached without their styles. The cache is
@@ -593,6 +594,8 @@ class Section {
   // before the first text. Every build ends like that, so it is read as an empty chapter is. False for a build that
   // lacked memory, and for one that could not read the chapter.
   bool hasNoText() const { return hasNoText_; }
+  // Of such a chapter: its file is not empty, so what the error hides may be text.
+  bool breaksBeforeItsText() const { return breaksBeforeItsText_; }
   // The chapter was laid out without the book's style, which is asked for. Two ways lead to such a file: the reader had
   // the style switched off, or a build with it was tried and there was no memory for it. Of the second one
   // isCssLowHeapDegraded() is true as well.

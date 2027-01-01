@@ -14,6 +14,7 @@
 
 #include "Epub.h"
 #include "Epub/BookFonts.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -30,7 +31,7 @@ struct FingerprintFixture : testing::Test {
   void SetUp() override {
     // Per-test dir: ctest -j runs these cases as parallel processes, so a
     // shared path would make them clobber each other's caches.
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("epub_fingerprint_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
@@ -251,6 +252,20 @@ TEST_F(FingerprintFixture, AnEditThatKeepsEverySizeIsCaughtByTheStamp) {
 
   EXPECT_EQ(loadTitle(), "Heading Font Size Test");
   EXPECT_FALSE(canaryAlive()) << "the edited book kept the cache built from the one before";
+}
+
+TEST_F(FingerprintFixture, LoadForMetadataInvalidatesStaleCacheAfterContentSwap) {
+  fs::copy_file(kBookA, bookPath);
+  ASSERT_EQ(loadTitle(), "Heading Font Size Test");
+  plantCanary();
+
+  fs::remove(bookPath);
+  fs::copy_file(kBookB, bookPath);
+
+  Epub epub(bookPath.string(), cacheDir);
+  ASSERT_TRUE(epub.loadForMetadata());
+  EXPECT_FALSE(canaryAlive()) << "loadForMetadata must clear stale cache after external overwrite";
+  EXPECT_NE(epub.getTitle(), "Heading Font Size Test");
 }
 
 }  // namespace
