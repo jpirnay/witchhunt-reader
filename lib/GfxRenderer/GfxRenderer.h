@@ -609,6 +609,8 @@ class GfxRenderer {
   bool isOutputInverted() const { return display.isInverted(); }
   void setOutputInverted(const bool inverted) const { display.setInverted(inverted); }
   bool invertsGrayFrame() const { return display.invertsGrayFrame(); }
+  // HalDisplay::graysPicturesWhileInverted: a gray pass over an inverted page, for its pictures alone.
+  bool graysPicturesWhileInverted() const { return display.graysPicturesWhileInverted(); }
   // HalDisplay::picturesWantFullRefresh.
   bool picturesWantFullRefresh() const { return display.picturesWantFullRefresh(); }
 

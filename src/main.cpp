@@ -101,6 +101,7 @@
 #include "network/WifiFallback.h"
 #include "network/WifiJoinTally.h"
 #include "network/WifiJoinWatch.h"
+#include "network/WifiScanRetry.h"
 #include "network/WifiSessionEnd.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
@@ -877,8 +878,9 @@ static bool beforeDeadline(const unsigned long deadline) { return static_cast<lo
 // that the network is missing (WifiJoinWatch): on the X3 an absent network reports at 2.4, 4.8 and 7.3 s, and a present
 // one can miss a sweep or two first. The waits ask at the wake gate's own interval: PowerWatch's timer judges the
 // press, but without one the asking is the reading, and each click of a double click, which can be shorter than 100 ms,
-// must be seen.
-static SleepJoin joinForSleepEvents(const WifiCredential& cred, const unsigned long deadline, bool (*wakePressed)()) {
+// must be seen. `wasMissing` is set to whether those reports ended it.
+static SleepJoin joinForSleepEvents(const WifiCredential& cred, const unsigned long deadline, bool (*wakePressed)(),
+                                    bool* wasMissing = nullptr) {
   LOG_INF("PEVT", "joining %s for plugin events (heap %u, largest %u)", cred.ssid.c_str(),
           static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMaxAllocHeap()));
   WiFi.mode(WIFI_STA);
@@ -901,6 +903,7 @@ static SleepJoin joinForSleepEvents(const WifiCredential& cred, const unsigned l
     delay(WakeGate::POLL_INTERVAL_MS);
   }
   const bool missing = watch.networkMissing();
+  if (wasMissing) *wasMissing = missing;
   watch.stop();
   if (result == SleepJoin::Failed && WiFi.status() == WL_CONNECTED) result = SleepJoin::Connected;
   if (result != SleepJoin::Failed) return result;
@@ -925,22 +928,29 @@ static void abandonSleepJoin() {
   }
 }
 
-// Scans once and hands every access point heard to `fallback`. False when `wakePressed` ended it. A scan the busy
-// radio refuses is asked for again, three times in all (upstream CrossPoint PR #4752 met such refusals).
+// Scans and hands every access point heard to `fallback`. False when `wakePressed` ended it. A scan that is refused or
+// hears nothing is asked for again (WifiScanRetry.h).
 static bool scanForSleepEvents(WifiFallback& fallback, const unsigned long deadline, bool (*wakePressed)()) {
-  constexpr int SCAN_TRIES = 3;
-  constexpr unsigned long SCAN_RETRY_MS = 500;
   const unsigned long began = millis();
+  const auto wokenWhileWaiting = [wakePressed] {
+    HalSystem::feedWatchdog();
+    if (wakePressed()) return true;
+    delay(WakeGate::POLL_INTERVAL_MS);
+    return false;
+  };
+  wifi_join::ScanRetry retry;
   int16_t found = WIFI_SCAN_FAILED;
-  for (int tries = 0; tries < SCAN_TRIES && found == WIFI_SCAN_FAILED && beforeDeadline(deadline); tries++) {
-    const unsigned long retryAt = millis() + SCAN_RETRY_MS;
+  for (bool again = true; again && beforeDeadline(deadline);) {
+    const unsigned long askedAt = millis();
     found = WiFi.scanNetworks(/*async=*/true);
-    while (beforeDeadline(deadline) &&
-           (found == WIFI_SCAN_RUNNING || (found == WIFI_SCAN_FAILED && beforeDeadline(retryAt)))) {
-      HalSystem::feedWatchdog();
-      if (wakePressed()) return false;
-      delay(WakeGate::POLL_INTERVAL_MS);
-      if (found == WIFI_SCAN_RUNNING) found = WiFi.scanComplete();
+    while (found == WIFI_SCAN_RUNNING && beforeDeadline(deadline)) {
+      if (wokenWhileWaiting()) return false;
+      found = WiFi.scanComplete();
+    }
+    again = retry.askAgain(found, millis() - askedAt);
+    const unsigned long pauseEnd = millis() + wifi_join::SCAN_RETRY_MS;
+    while (again && beforeDeadline(pauseEnd) && beforeDeadline(deadline)) {
+      if (wokenWhileWaiting()) return false;
     }
   }
   for (int i = 0; i < found; i++) {
@@ -956,20 +966,24 @@ static bool scanForSleepEvents(WifiFallback& fallback, const unsigned long deadl
 
 // Joins the last network, and when that fails the other saved ones a scan hears, strongest first. The last one goes
 // first, without a scan: it costs nothing while the reader stays in one place, and a scan names no hidden network. A
-// network joined this way becomes the last one, so only the first sleep in a new place takes the detour.
+// network joined this way becomes the last one, so only the first sleep in a new place takes the detour. A last network
+// that three sweeps missed and the scan hears gets what time is left. One that answered and failed does not: that can
+// be 10 s more of radio for nothing. Nor is there a scan for it alone, which every sleep away from it would pay for.
 //
 // Upstream CrossPoint's idea (PR #4531, Justin Mitchell), which scans first.
 static SleepJoin joinSavedNetworkForSleepEvents(bool (*wakePressed)()) {
   const unsigned long deadline = millis() + SLEEP_JOIN_TOTAL_MS;
   const WifiCredential* last = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
+  bool lastWasMissing = false;
   if (last != nullptr) {
-    const SleepJoin joined = joinForSleepEvents(*last, deadline, wakePressed);
+    const SleepJoin joined = joinForSleepEvents(*last, deadline, wakePressed, &lastWasMissing);
     if (joined != SleepJoin::Failed) return joined;
   }
   if (WIFI_STORE.getCredentials().size() > (last != nullptr ? 1u : 0u)) {
     WiFi.mode(WIFI_STA);
     abandonSleepJoin();
-    WifiFallback fallback(last != nullptr ? last->ssid : std::string());
+    WifiFallback fallback(last != nullptr ? last->ssid : std::string(),
+                          lastWasMissing ? WifiFallback::Again::AfterOthers : WifiFallback::Again::No);
     if (!scanForSleepEvents(fallback, deadline, wakePressed)) return SleepJoin::Woken;
     for (const std::string& ssid : fallback.candidates()) {
       if (!beforeDeadline(deadline)) break;

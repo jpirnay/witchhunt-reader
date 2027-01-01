@@ -84,8 +84,7 @@ inline Reference drawnGlyph(const std::vector<uint8_t>& file, const bool byGlyph
   ttf::Face face;
   EXPECT_EQ(ttf::FaceStatus::Ok, ttf::parseFace(bytes, &face));
   ttf::Rasterizer rasterizer;
-  EXPECT_TRUE(rasterizer.allocate(
-      ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, ttf::kPoolBytesFlash, bold)));
+  EXPECT_TRUE(rasterizer.allocate(ttf::planScratch(face, static_cast<uint32_t>(TtfFont::kMaxNativePx) << 6, bold)));
   const ttf::FitScript script = byGlyph ? ttf::FitScript::Shaped : ttf::fitScriptOf(id);
   const ttf::StemFitReferences references = fitReferencesOf(rasterizer, bytes, face, ppem, bold, script);
   const uint16_t gid = byGlyph ? static_cast<uint16_t>(id) : ttf::glyphIndex(bytes, face, id);

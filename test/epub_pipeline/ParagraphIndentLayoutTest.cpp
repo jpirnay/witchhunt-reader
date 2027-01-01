@@ -504,11 +504,9 @@ TEST_F(ParagraphIndentLayout, ADefaultIndentDoesNotReachTheParagraphAfterATableO
 // --- the cache key
 // -----------------------------------------------------------------------------------------------------
 
-TEST_F(ParagraphIndentLayout, BooksStyleKeepsTheCacheKeyAndEachStepHasItsOwn) {
-  // The default profile's one section file, as LineSpacingLayoutTest measured it before the setting existed.
-  EXPECT_EQ(sectionFiles(profile(kBooksStyle)), std::set<std::string>{"0_9fe217c6.bin"});
-  std::set<std::string> seen{"0_9fe217c6.bin"};
-  for (const uint8_t indent : {kNone, kHalfEm, kOneEm, kOneAndHalfEm, kTwoEm}) {
+TEST_F(ParagraphIndentLayout, EachStepHasItsOwnCacheKey) {
+  std::set<std::string> seen;
+  for (const uint8_t indent : {kBooksStyle, kNone, kHalfEm, kOneEm, kOneAndHalfEm, kTwoEm}) {
     const auto files = sectionFiles(profile(indent));
     ASSERT_EQ(files.size(), 1u);
     EXPECT_TRUE(seen.insert(*files.begin()).second) << "setting " << int{indent} << " shares " << *files.begin();

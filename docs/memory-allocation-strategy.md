@@ -277,7 +277,7 @@ Invariants that hold the arena together; new consumers must not break them:
 | `PngStreamDecoder` object | PNG decode | about 3 KB + uzlib state | heap |
 | `renderFromCache` read buffer | every replay of a cached image | ≤ 4 KB | heap (raw `malloc`) |
 | `ParsedText` word vectors and layout scratch | paragraph | 3–4 KB | reused across paragraphs: no allocation per paragraph |
-| TrueType scratch block and SD page cache | a glyph the glyph store lacks | 10.5–14.5 KB + 4.2 KB | the lent arena for one lookup, else the heap until `RenderLock` is given back (§9.7) |
+| TrueType scratch block and SD page cache | a glyph the glyph store lacks | 10 KB + 4.2 KB | the lent arena for one lookup, else the heap until `RenderLock` is given back (§9.7) |
 | A line's word bytes | laid-out line | small | the page block on arena builds, else heap |
 | `TextBlock` object and `PageLine` | laid-out line | 88 B + 24 B (host), 52 B + 12 B (C3) | the page block on arena builds while the image walk's reserve stays free (memory-and-parsing 9b, 9c), else heap; a drop cap's line and a loaded page's lines, heap |
 | Table cell objects | grid row | about 160 B a cell (host) | heap (the cells' line bytes are in the arena on arena builds) |
@@ -852,12 +852,12 @@ file's two maps are made at the end, and the book's page list is looked up on th
 
 ### 9.7 TrueType miss memory
 
-A TrueType set (`TtfFontSet`) draws a glyph the glyph store does not hold in a scratch block (10,542–11,012 B for the
-Latin families measured, 14,528 B for a CJK one) and, in SD mode, through a 4,204-byte page cache. Every other lookup
-reads the mapped store, and a section build stores the chapter's glyphs as it measures them, so a page drawn after its
-build needs neither. They used to be made at load and held for the whole book: 10.5–18.7 KB of a reading heap of
-28–34 KB on the X3 with a book's fonts loaded, which kept the next-page pre-render under its floor on nearly every
-turn.
+A TrueType set (`TtfFontSet`) draws a glyph the glyph store does not hold in a scratch block (10,240 B at most, for every
+family; 10.4–21.5 KB by the font until 2027-01-01, [design/large-outlines.md](design/large-outlines.md)) and, in SD mode,
+through a 4,204-byte page cache. Every other lookup reads the mapped store, and a section build stores the chapter's
+glyphs as it measures them, so a page drawn after its build needs neither. They used to be made at load and held for the
+whole book: 10.5–18.7 KB of a reading heap of 28–34 KB on the X3 with a book's fonts loaded, which kept the next-page
+pre-render under its floor on nearly every turn.
 
 They are made for a miss now (`TtfFontSet::beginMiss`, spec 5.3 and 8.3):
 
@@ -886,7 +886,7 @@ fonts are a TrueType set therefore never builds in place (`InPlaceBuildGate::adm
 `shapedTrueType`): it borrows the buffer from the start, so glyph misses and shaping calls/plans draw in the lent
 region rather than the heap. Measured on the X4 (2026-10-23, chapters of 1.5–9.6 KB admitted
 at about 67.7 KB free): with the glyph store empty, the first miss took 22,792 B of heap for a CFF family's 17,408 +
-4,204 B, the heap-backed SAX state held another 9.7 KB, and every build fell to 8–20 KB, under the parser's hard floor
+4,204 B (the block takes 10,240 B now; not measured again), the heap-backed SAX state held another 9.7 KB, and every build fell to 8–20 KB, under the parser's hard floor
 or the between-slice guard (`RESIDENT_BUILD_ABORT_*`), and was thrown away for a borrowed rebuild, once or twice per
 chapter; with every glyph stored, a Japanese chapter still fell to 28.9 KB at the guard. Such a build would need about
 79–89 KB free at its start, more than the reading heap reaches. Every other book keeps its floors: built-in and .cpfont

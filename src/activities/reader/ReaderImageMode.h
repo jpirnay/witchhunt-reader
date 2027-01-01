@@ -25,16 +25,19 @@ constexpr uint8_t forLayout(const uint8_t mode) {
                                                        : mode;
 }
 
-// The mode a page's images are drawn in. Inverted output (Dark Mode) is B/W, so Display draws them as Black & White
-// does: from the 1-bit cache, no gray pass, no gray canvas, their polarity kept (GfxRenderer::keepsImagePolarity).
-constexpr uint8_t forOutput(const uint8_t mode, const bool outputInverted) {
-  return outputInverted && mode == CrossPointSettings::IMAGES_DISPLAY
+// The mode a page's images are drawn in. Inverted output (Dark Mode) is B/W on most panels, so Display draws them as
+// Black & White does: from the 1-bit cache, no gray pass, no gray canvas, their polarity kept
+// (GfxRenderer::keepsImagePolarity). `graysInverted`: this panel grays them over an inverted page, and the reader has
+// grays on (PageGrayPass.h); Display then stays Display.
+constexpr uint8_t forOutput(const uint8_t mode, const bool outputInverted, const bool graysInverted) {
+  return outputInverted && !graysInverted && mode == CrossPointSettings::IMAGES_DISPLAY
              ? static_cast<uint8_t>(CrossPointSettings::IMAGES_DISPLAY_BW)
              : mode;
 }
 
 // What the 1-bit cache of the images is for, by the setting itself, not by forOutput(): Dark Mode shows Display's
-// images from the base under their grays, so switching it on and off decodes none of them a second time.
+// images from the base under their grays, with the grays or without, so switching it on and off decodes none of them a
+// second time.
 constexpr OneBitRule oneBitRule(const uint8_t setting) {
   return setting == CrossPointSettings::IMAGES_DISPLAY_BW ? OneBitRule::BlackAndWhite : OneBitRule::UnderGrays;
 }

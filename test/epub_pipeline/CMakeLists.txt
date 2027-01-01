@@ -211,6 +211,7 @@ add_executable(EpubPipelineTest
   NoBreakGroupTest.cpp
   ListMarkerTest.cpp
   KeepTogetherTest.cpp
+  PageFillTest.cpp
   NativeSizeLayoutTest.cpp
   RootFontSizeTest.cpp
   PrefixedPackageTest.cpp

@@ -136,7 +136,7 @@ about every five reclaims; a reclaim itself takes about 150 ms.
 **Open.** How UI strings and book text draw in CJK: [../i18n.md](../i18n.md#chinese-japanese-and-korean).
 - **The reader's own passes keep their miss scratch on the heap** (its status-bar title): the reader keeps the
   secondary framebuffer for its grayscale passes, so its passes lend none (`ActivityManager`,
-  `lendFramebufferForGlyphs`). A scratch block planned for the UI's sizes (~9.4 KB against 17.4 KB) would halve it.
+  `lendFramebufferForGlyphs`). The block is 10 KB for every family.
 - **Bold UI text draws CJK in the regular weight.** A synthetic bold would be a 1 px double strike.
 - **The large UI step draws 12 pt CJK under 14 pt Latin headings** (decide). A 14 pt CJK size costs ~125 KB flat,
   ~60 KB compressed, and its active-language faces would need about another 64 KB page of the language pack slot.

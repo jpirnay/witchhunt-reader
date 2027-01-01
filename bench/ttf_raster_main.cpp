@@ -2,10 +2,10 @@
 // source, unscaled) at 14 pt (the body size) and at 40 pt (a large heading). The font is embedded in the image
 // (board_build.embed_files), so it is read through the flash cache, as the glyph store's mapped styles will be. Prints
 // timings, the scratch block, the heap and the loop task's stack, and a hash of the output that must equal the host's
-// (bench/ttf_raster_golden.h). Then every glyph emboldened (synthetic bold, bold_14pt_pool4k and bold_40pt_pool4k),
-// and the same for the kanji at 12 pt (<name>_kanji_12pt_pool8k_bold). Then every glyph slanted (synthetic italic,
-// italic_14pt_pool4k and italic_40pt_pool4k), emboldened then slanted (bolditalic_14pt_pool4k), and the kanji slanted
-// (<name>_kanji_12pt_pool8k_italic). Then the kana and kanji of a Japanese subset at
+// (bench/ttf_raster_golden.h). Then every glyph emboldened (synthetic bold, bold_14pt and bold_40pt),
+// and the same for the kanji at 12 pt (<name>_kanji_12pt_bold). Then every glyph slanted (synthetic italic,
+// italic_14pt and italic_40pt), emboldened then slanted (bolditalic_14pt), and the kanji slanted
+// (<name>_kanji_12pt_italic). Then the kana and kanji of a Japanese subset at
 // 12 pt, as CFF with and without subroutines and as TrueType (test/fixtures/fonts/README.md): what decoding a
 // charstring costs on a store miss. Then the stem fitter (TtfStemFit.h): the same glyphs unfitted, fitted and unfitted
 // again (fit_<font>_<pt>pt_plain, _fit, _plain2, and emboldened _bold, _boldfit), what measuring a face's references on
@@ -208,7 +208,7 @@ void benchStemFit(const char* name, FontBytes& bytes, const Face& face, const ui
                   const uint32_t points, const uint32_t golden, const FitScript script = FitScript::Default) {
   const uint32_t ppem = ppemFromPoints(points);
   Rasterizer rasterizer;
-  if (!rasterizer.allocate(planScratch(face, ppemFromPoints(40), kPoolBytesFlash, true, true, true))) {
+  if (!rasterizer.allocate(planScratch(face, ppemFromPoints(40), true, true, true))) {
     Serial.printf("fit_%s: FATAL: scratch block\n", name);
     return;
   }
@@ -239,9 +239,9 @@ void benchStemFit(const char* name, FontBytes& bytes, const Face& face, const ui
   rasterizer.release();
 }
 
-// One font of the subset at 12 pt: kana and kanji together, the kanji alone (the dense ones), and the kanji
-// with the SD mode's 8 KB pool. Then kana and kanji: drawn twice each (warm), with 8 KB of other
-// flash read before each glyph (polluted), from a copy of the file in RAM (no flash reads of the font), and in SD mode.
+// One font of the subset at 12 pt: kana and kanji together, and the kanji alone (the dense ones). Then kana and kanji:
+// drawn twice each (warm), with 8 KB of other flash read before each glyph (polluted), from a copy of the file in RAM
+// (no flash reads of the font), and in SD mode. The kanji also emboldened and slanted.
 void benchJapanese(const char* name, const uint8_t* start, const uint8_t* end) {
   FontBytes bytes(start, static_cast<uint32_t>(end - start));
   Face face;
@@ -258,7 +258,7 @@ void benchJapanese(const char* name, const uint8_t* start, const uint8_t* end) {
 
   const uint32_t ppem = ppemFromPoints(12);
   Rasterizer rasterizer;
-  if (!rasterizer.allocate(planScratch(face, ppem, kPoolBytesFlash))) {
+  if (!rasterizer.allocate(planScratch(face, ppem))) {
     Serial.printf("%s: FATAL: scratch block\n", name);
     return;
   }
@@ -289,15 +289,11 @@ void benchJapanese(const char* name, const uint8_t* start, const uint8_t* end) {
       Serial.printf("%s: no %u B for the RAM copy\n", name, static_cast<unsigned>(size));
     }
   }
-  rasterizer.allocate(planScratch(face, ppem, kPoolBytesSd, true, true));
-  snprintf(label, sizeof(label), "%s_kanji_12pt_pool8k", name);
-  report(label, renderGlyphs(rasterizer, bytes, face, kanji, kKanjiCount, ppem));
-  snprintf(label, sizeof(label), "%s_kanji_12pt_pool8k_bold", name);
+  rasterizer.allocate(planScratch(face, ppem, true, true));
+  snprintf(label, sizeof(label), "%s_kanji_12pt_bold", name);
   report(label, renderGlyphs(rasterizer, bytes, face, kanji, kKanjiCount, ppem, true));
-  snprintf(label, sizeof(label), "%s_kanji_12pt_pool8k_italic", name);
+  snprintf(label, sizeof(label), "%s_kanji_12pt_italic", name);
   report(label, renderGlyphs(rasterizer, bytes, face, kanji, kKanjiCount, ppem, false, true));
-  snprintf(label, sizeof(label), "%s_kana+kanji_12pt_pool8k", name);
-  report(label, renderGlyphs(rasterizer, bytes, face, glyphs, count, ppem));
   {
     FlashFile file{start, static_cast<uint32_t>(end - start)};
     const FileSource source{file.size, flashRead, &file, 1};
@@ -311,7 +307,7 @@ void benchJapanese(const char* name, const uint8_t* start, const uint8_t* end) {
       FontBytes sd(blockData, block->bytes(), &range);
       Face sdFace;
       if (blockSource.read(blockSource.ctx, 0, blockData, block->bytes()) && parseFace(sd, &sdFace) == FaceStatus::Ok) {
-        snprintf(label, sizeof(label), "%s_sd_12pt_pool8k", name);
+        snprintf(label, sizeof(label), "%s_sd_12pt", name);
         report(label, renderGlyphs(rasterizer, sd, sdFace, glyphs, count, ppem));
         Serial.printf("%s: SD block %u B, %u page reads\n", name, static_cast<unsigned>(block->bytes()),
                       static_cast<unsigned>(pages->misses()));
@@ -367,7 +363,7 @@ void setup() {
   const uint32_t heading = ppemFromPoints(40);
   Rasterizer rasterizer;
   const unsigned heapBefore = freeHeap();
-  if (!rasterizer.allocate(planScratch(face, heading, kPoolBytesFlash, true, true))) {
+  if (!rasterizer.allocate(planScratch(face, heading, true, true))) {
     Serial.println("FATAL: scratch block");
     Serial.println("=== done ===");
     return;
@@ -378,25 +374,29 @@ void setup() {
 
   const unsigned stackBefore = static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr));
   const Run text = renderAll(rasterizer, bytes, face, body);
-  report("render_14pt_pool4k", text);
+  report("render_14pt", text);
   Serial.printf("output hash %08x: %s the host's %08x\n", static_cast<unsigned>(text.hash),
                 text.hash == ttf_golden::kSerifRegular14pt ? "MATCHES" : "DIFFERS FROM",
                 static_cast<unsigned>(ttf_golden::kSerifRegular14pt));
-  report("render_40pt_pool4k", renderAll(rasterizer, bytes, face, heading));
-  report("bold_14pt_pool4k", renderAll(rasterizer, bytes, face, body, true));
-  report("bold_40pt_pool4k", renderAll(rasterizer, bytes, face, heading, true));
-  report("italic_14pt_pool4k", renderAll(rasterizer, bytes, face, body, false, true));
-  report("italic_40pt_pool4k", renderAll(rasterizer, bytes, face, heading, false, true));
-  report("bolditalic_14pt_pool4k", renderAll(rasterizer, bytes, face, body, true, true));
+  report("render_40pt", renderAll(rasterizer, bytes, face, heading));
+  report("bold_14pt", renderAll(rasterizer, bytes, face, body, true));
+  report("bold_40pt", renderAll(rasterizer, bytes, face, heading, true));
+  report("italic_14pt", renderAll(rasterizer, bytes, face, body, false, true));
+  report("italic_40pt", renderAll(rasterizer, bytes, face, heading, false, true));
+  report("bolditalic_14pt", renderAll(rasterizer, bytes, face, body, true, true));
   Serial.printf("loop task stack: lowest free %u B before rendering, %u B after\n", stackBefore,
                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
 
-  // The pool is a speed dial (spec 2): the same glyphs with 2 KB and with the SD mode's 8 KB.
-  rasterizer.allocate(planScratch(face, heading, 2048));
-  report("render_14pt_pool2k", renderAll(rasterizer, bytes, face, body));
-  rasterizer.allocate(planScratch(face, heading, kPoolBytesSd));
-  report("render_14pt_pool8k", renderAll(rasterizer, bytes, face, body));
-  report("render_40pt_pool8k", renderAll(rasterizer, bytes, face, heading));
+  // The work region is a speed dial (kWorkBytes): the same glyphs with 4 KB and with 8 KB.
+  ScratchPlan plan = planScratch(face, heading);
+  plan.workBytes = 4096;
+  rasterizer.allocate(plan);
+  report("render_14pt_work4k", renderAll(rasterizer, bytes, face, body));
+  report("render_40pt_work4k", renderAll(rasterizer, bytes, face, heading));
+  plan.workBytes = 8192;
+  rasterizer.allocate(plan);
+  report("render_14pt_work8k", renderAll(rasterizer, bytes, face, body));
+  report("render_40pt_work8k", renderAll(rasterizer, bytes, face, heading));
   rasterizer.release();
   Serial.printf("after release: heap %u B\n", freeHeap());
 

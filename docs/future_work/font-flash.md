@@ -24,10 +24,9 @@ Already shipped, so nobody redoes it: the built-in glyph record went from 16 to 
 **Open.** From a study of the engine for #1509 (2027-01-01); the stream that came of it is
 [design/large-outlines.md](../design/large-outlines.md). Instruction counts are the C3's code under Unicorn, at 14 pt.
 
-- **The cell pool goes by the family's mode, not by its need** (`poolFor` in `TtfFont::openStyles`): 4 KB for a flash-mode
-  or accent family. Iansui takes 2.08 passes a glyph with 4 KB and 1.00 with 8 KB, 46 % more work. Boards with PSRAM could
-  plan more.
-- **Compact outline records** (the design's last section) would take 1.6 to 2.0 KB off the block. Not built.
+- **The output region is planned for the largest heading**: 4 KB of the block's 10 in nearly every font, where a body
+  glyph takes about 250 bytes (the design's last section). A block of 8 KB would do for body text; a heading would need
+  its own plan, or more bands.
 - **`packSpans()`** multiplies per pixel: 11 to 16 % of the raster. Filling whole runs might halve it.
 
 **Glyphs still refused.** Over the 111 fonts checked only Arabic ornaments, one or two a font: ﷽ (U+FDFD) is about ten
