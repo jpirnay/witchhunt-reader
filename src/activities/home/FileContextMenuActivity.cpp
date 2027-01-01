@@ -1,6 +1,5 @@
 #include "FileContextMenuActivity.h"
 
-#include <FsHelpers.h>
 #include <I18n.h>
 
 #include "../ActivityResult.h"
@@ -115,80 +114,12 @@ void FileContextMenuActivity::buildMenuItems() {
   }
 
   // --- File-specific actions (only when a supported file is selected) ---
-  const std::string_view name{filePath};
-  const bool isBin = FsHelpers::checkFileExtension(name, ".bin");
-  const bool isEpub = FsHelpers::hasEpubExtension(name);
-  const bool isXtc = FsHelpers::hasXtcExtension(name);
-  const bool isTxt = FsHelpers::hasTextBookExtension(name);
-  const bool isImage =
-      FsHelpers::hasBmpExtension(name) || FsHelpers::hasJpgExtension(name) || FsHelpers::hasPngExtension(name);
-
   menuItems.push_back(SettingInfo::Separator(StrId::STR_TOOL_UTILITIES));
-
-  if (isBin) {
-    // Only the firmware picker lists a .bin, and there Select already flashes it. What the picker
-    // cannot do without this menu is get rid of an image that is no longer wanted.
-    menuItems.push_back(SettingInfo::Action(StrId::STR_REMOVE, SettingAction::None));
-  } else if (isImage) {
-    menuItems.push_back(SettingInfo::Action(StrId::STR_OPEN, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_SET_SLEEP_SCREEN, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_REMOVE, SettingAction::None));
-  } else if (isEpub) {
-    menuItems.push_back(SettingInfo::Action(StrId::STR_OPEN, SettingAction::None));
-    if (KOREADER_STORE.hasCredentials()) {
-      menuItems.push_back(SettingInfo::Action(StrId::STR_FETCH_AND_OPEN, SettingAction::None));
-    }
-    menuItems.push_back(SettingInfo::Action(StrId::STR_MARK_AS_READ, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_INFO, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_DELETE_CACHE, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_REMOVE, SettingAction::None));
-  } else if (isXtc) {
-    menuItems.push_back(SettingInfo::Action(StrId::STR_OPEN, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_MARK_AS_READ, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_INFO, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_DELETE_CACHE, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_REMOVE, SettingAction::None));
-  } else if (isTxt) {
-    menuItems.push_back(SettingInfo::Action(StrId::STR_OPEN, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_MARK_AS_READ, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_REMOVE, SettingAction::None));
-  } else if (offerFileManagement) {
-    // Only All files lists a file the reader cannot open. Getting rid of it is most of what there
-    // is to do with one here.
-    menuItems.push_back(SettingInfo::Action(StrId::STR_REMOVE, SettingAction::None));
-  }
-
-  if (fixedOrder) {
-    // Off the list, not off the card: Recent Books swaps the file's own Remove for that.
-    if (source == ListSource::Recents) {
-      for (auto& item : menuItems) {
-        if (item.nameId == StrId::STR_REMOVE) item.nameId = StrId::STR_REMOVE_FROM_RECENTS;
-      }
-    }
-    if (offerGoToFolder) menuItems.push_back(SettingInfo::Action(StrId::STR_GO_TO_FOLDER, SettingAction::None));
-    // New and Authors: build the index again, for what was changed where the firmware did not see it.
-    if (source == ListSource::Index) {
-      menuItems.push_back(SettingInfo::Action(StrId::STR_REFRESH_LIBRARY, SettingAction::None));
-    }
-    return;
-  }
-
-  // Every file can be moved, whatever its type: this is a rename, and rename does not care what
-  // the bytes are.
-  if (offerFileManagement) {
-    menuItems.push_back(SettingInfo::Action(StrId::STR_MOVE_TO_FOLDER, SettingAction::None));
-    menuItems.push_back(SettingInfo::Action(StrId::STR_NEW_FOLDER, SettingAction::None));
-  }
-  // Searching belongs to the folder, not to the row, so it has to be reachable with a file
-  // selected as well -- which is most of the time.
-  if (offerGoToFolder) {
-    menuItems.push_back(SettingInfo::Action(StrId::STR_GO_TO_FOLDER, SettingAction::None));
-  }
-  menuItems.push_back(SettingInfo::Action(StrId::STR_SEARCH, SettingAction::None));
-  menuItems.push_back(SettingInfo::Action(StrId::STR_SEARCH_ALL, SettingAction::None));
-  // No Clear search here. Back already ends a search, which is the gesture people reach for
-  // anyway, and this menu is about the file you selected -- clearing would throw that file away
-  // and drop you at the top of the folder you searched from. The folder menu still offers it.
+  const FileMenuRows::Rows rows = FileMenuRows::forFile(filePath, {.source = source,
+                                                                   .fetchAndOpen = KOREADER_STORE.hasCredentials(),
+                                                                   .goToFolder = offerGoToFolder,
+                                                                   .fileManagement = offerFileManagement});
+  for (const StrId row : rows) menuItems.push_back(SettingInfo::Action(row, SettingAction::None));
 }
 
 void FileContextMenuActivity::finishWithDisplayOptions(Action action) {
