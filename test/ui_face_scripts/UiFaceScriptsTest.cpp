@@ -61,16 +61,17 @@ void expectEveryFaceHolds(const std::string& utf8) {
   }
 }
 
-// convert-builtin-fonts.sh's UI_ARABIC_INTERVALS: every form the mapper writes (Forms-B and the Forms-A of minibidi.c's
-// xshapeforms), the harakat and superscript alef, Arabic punctuation and tatweel, the Arabic-Indic and Persian digits.
+// convert-builtin-fonts.sh's UI_ARABIC_INTERVALS: every form the mapper writes (Forms-B, the Forms-A of minibidi.c's
+// xshapeforms and its private Kurdish ones, U+FDD0-FDDB), the harakat, maddah, the two hamzas that are marks and
+// superscript alef, Arabic punctuation and tatweel, the Arabic-Indic and Persian digits.
 struct Range {
   uint32_t first;
   uint32_t last;
 };
 constexpr Range ARABIC[] = {
-    {0x060C, 0x060C}, {0x061B, 0x061B}, {0x061F, 0x061F}, {0x0640, 0x0640}, {0x064B, 0x0652},
+    {0x060C, 0x060C}, {0x061B, 0x061B}, {0x061F, 0x061F}, {0x0640, 0x0640}, {0x064B, 0x0655},
     {0x0660, 0x066C}, {0x0670, 0x0670}, {0x06D4, 0x06D4}, {0x06F0, 0x06F9}, {0xFB50, 0xFBB1},
-    {0xFBD3, 0xFBDC}, {0xFBDE, 0xFBE7}, {0xFBFC, 0xFBFF}, {0xFE80, 0xFEFC},
+    {0xFBD3, 0xFBDC}, {0xFBDE, 0xFBE7}, {0xFBFC, 0xFBFF}, {0xFDD0, 0xFDDB}, {0xFE80, 0xFEFC},
 };
 
 bool inArabicSet(const uint32_t cp) {
@@ -145,7 +146,7 @@ TEST(UiFaceScripts, EveryFormTheMapperWritesDrawsFromEveryFace) {
       }
     }
   }
-  EXPECT_GT(forms, 250u);  // the walk reaches the forms: 302 today
+  EXPECT_GT(forms, 250u);  // the walk reaches the forms: 314 today
   // The Lam-Alef ligatures, alone and after a letter that joins them.
   for (const uint32_t alef : {0x0622u, 0x0623u, 0x0625u, 0x0627u}) {
     std::string lamAlef;
@@ -177,6 +178,35 @@ TEST(UiFaceScripts, TheLetterAeDrawsFormedFromEveryFace) {
   // and after Dal; then نامە and مەدەنىيەت, a Kurdish and a Uyghur word.
   for (const char* text : {"\xDB\x95", "\xD8\xA8\xDB\x95", "\xD8\xAF\xDB\x95", "\xD9\x86\xD8\xA7\xD9\x85\xDB\x95",
                            "\xD9\x85\xDB\x95\xD8\xAF\xDB\x95\xD9\x86\xD9\x89\xD9\x8A\xDB\x95\xD8\xAA"}) {
+    expectEveryFaceHolds(BidiUtils::arabicUiForms(text));
+  }
+}
+
+TEST(UiFaceScripts, KurdishTitlesDrawFormedFromEveryFace) {
+  // کتێبی کوردی (Kurdish book), ڕۆژی نوێ (new day), گوڵ (flower), وڵات and باڵا (country, high), بڵاوکراوە (published),
+  // گەڕان (search), بێ (without) and ێ and ڵ at the head of a word, where no Kurdish word has them.
+  for (const char* title :
+       {"کتێبی کوردی", "ڕۆژی نوێ", "گوڵ", "وڵات", "باڵا", "بڵاوکراوە", "گەڕان", "بێ", "ێب", "ڵب", "بڵب"}) {
+    const std::string formed = BidiUtils::arabicUiForms(title);
+    for (const uint32_t cp : codepointsOf(formed)) EXPECT_GE(cp, 0xFB50u) << title << " U+" << std::hex << cp;
+    expectEveryFaceHolds(formed);
+  }
+  // The joined forms are glyphs of their own, not the isolated letter again.
+  for (const Face& face : FACES) {
+    const EpdFont font(face.data);
+    for (const Range letter : {Range{0xFDD0, 0xFDD1}, Range{0xFDD2, 0xFDD5}, Range{0xFDD6, 0xFDD9}}) {
+      const uint32_t isolated = epdGlyphBitmapOffset(face.data, font.findGlyph(letter.first));
+      for (uint32_t cp = letter.first + 1; cp <= letter.last; ++cp) {
+        EXPECT_NE(epdGlyphBitmapOffset(face.data, font.findGlyph(cp)), isolated)
+            << face.name << " U+" << std::hex << cp;
+      }
+    }
+  }
+}
+
+TEST(UiFaceScripts, HamzaAndMaddahAsMarksDrawFromEveryFace) {
+  // خانهٔ ما (Persian, our house), and Alef with each of the three marks.
+  for (const char* text : {"خانهٔ ما", "\xD8\xA7\xD9\x93", "\xD8\xA7\xD9\x94", "\xD8\xA7\xD9\x95"}) {
     expectEveryFaceHolds(BidiUtils::arabicUiForms(text));
   }
 }
