@@ -5,6 +5,7 @@
 #include <FlashLangPartition.h>
 #include <HalStorage.h>
 #include <HeapFit.h>
+#include <I18nStrings.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <Serialization.h>
@@ -16,7 +17,6 @@
 #include <string>
 
 #include "CardStringsFile.h"
-#include "I18nStrings.h"
 #include "LangCardStrings.h"
 #include "LangPack.h"
 #include "LangPackConvert.h"
