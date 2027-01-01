@@ -45,11 +45,14 @@ enum class OpKind : uint8_t {
   RestedPage,    // ... in the reader: its page drawn again and pushed the same way through triggerDisplayAsync
   QuietRelease,  // Background-B's second try (beginBackgroundRelease, endBackgroundBorrow): released behind the page on
                  // screen with nothing drawn; with an odd arg the buffer stays away for the page turned to after it
+  PictureGray,   // a page with a book's picture in gray: pushed FAST, then the deferred gray pass with the picture's
+                 // 4-level cache in it (EpubReaderActivity::renderContents, runDeferredGrayscalePass)
   Count
 };
 // Whether the random walks draw it. The rest are in hand cases only, so the walks of record stay as they are.
 inline bool inWalks(OpKind k) {
-  return k != OpKind::PowerDownOn && k != OpKind::RestedFrame && k != OpKind::RestedPage && k != OpKind::QuietRelease;
+  return k != OpKind::PowerDownOn && k != OpKind::RestedFrame && k != OpKind::RestedPage && k != OpKind::QuietRelease &&
+         k != OpKind::PictureGray;
 }
 inline const char* name(OpKind k) {
   static const char* const names[] = {
@@ -58,7 +61,7 @@ inline const char* name(OpKind k) {
       "OnePassPage",  "GrayFramePage", "Overlay",        "LendBuildPageGray", "LendSearchStep",
       "LendScreen",   "GlyphLendPage", "ReleaseSession", "LendDuringRefresh", "StandingLend",
       "SeedRed",      "InvertToggle",  "ReaderLend",     "BackgroundBorrow",  "ImagePage",
-      "PowerDownOn",  "RestedFrame",   "RestedPage",     "QuietRelease"};
+      "PowerDownOn",  "RestedFrame",   "RestedPage",     "QuietRelease",      "PictureGray"};
   return names[int(k)];
 }
 struct Op {
@@ -250,6 +253,7 @@ class Runner {
   bool supported(OpKind k) {
     switch (k) {
       case OpKind::GrayPass:
+      case OpKind::PictureGray:
       case OpKind::GrayAbortLsb:
       case OpKind::GrayAbortMsb:
       case OpKind::GrayOverFrame:
@@ -314,6 +318,16 @@ class Runner {
       case OpKind::GrayPass:
         s.grayPassSequential(0);
         break;
+      case OpKind::PictureGray: {
+        Bytes p = fresh(op.arg), lsb, msb;
+        s.grayPlanes(p, lsb, msb);
+        s.addPicture(p, lsb, msb, op.arg);
+        s.draw(p);
+        s.triggerAsync(Mode::Fast);
+        s.finishAsync();
+        s.grayPassWith(lsb, msb, 0);
+        break;
+      }
       case OpKind::GrayAbortLsb:
         s.grayPassSequential(1);
         break;

@@ -10,11 +10,11 @@ ChineseUI, ChineseTradUI, JapaneseUI, KoreanUI: the CJK characters a book title 
   (10 and 12 pt, regular: font-sizes.sh CJK_UI_FONT_SIZES), from the Noto Sans CJK region the forms belong to, the
   sources sd-fonts.yaml pins for NotoSansSC/TC/JP/KR. The Han packs hold the whole CJK Unified Ideographs block as
   Noto draws it, Japanese the kana and half-width forms too, Korean every Hangul syllable and the compatibility jamo;
-  each the CJK punctuation and the full-width forms. Whole blocks rather than a frequency list: SdCardFont keeps a
-  font's interval table in RAM, and a frequency list of 3,500 characters is 2,500 intervals, 30 KB; whole blocks are a
-  handful. Each is one file, <name>_10.cpfont, whose styles are the sizes (style 0 10 pt, style 1 12 pt): one
-  SdCardFont serves both, where a file per size cost the heap two (2.5 KB each, the X3 measured about 6 KB a pack).
-  src/CjkUiPack.cpp opens them; the CJK fallback (FallbackFaceProvider) serves from them.
+  each the CJK punctuation, the enclosed letters and months and the full-width forms. Whole blocks rather than a
+  frequency list: SdCardFont keeps a font's interval table in RAM, and a frequency list of 3,500 characters is 2,500
+  intervals, 30 KB; whole blocks are a handful. Each is one file, <name>_10.cpfont, whose styles are the sizes (style
+  0 10 pt, style 1 12 pt): one SdCardFont serves both, where a file per size cost the heap two (2.5 KB each, the X3
+  measured about 6 KB a pack). src/CjkUiPack.cpp opens them; the CJK fallback (FallbackFaceProvider) serves from them.
 
 Usage:  python build_ui_script_pack.py [--pack NAME] [--output-dir DIR]
         --output-dir is the pack's own folder (default assets/sd-fonts/<NAME>). build-sd-fonts.py runs it for
@@ -52,6 +52,7 @@ CHUNK = 600
 # The CJK packs' blocks. Noto Sans CJK draws all of them but U+9FF0-9FFF and U+3097-3098, which are left out.
 URO = [(0x4E00, 0x9FEF)]                      # CJK Unified Ideographs
 CJK_PUNCTUATION = [(0x3000, 0x303F)]          # CJK symbols and punctuation, the ideographic space among them
+ENCLOSED = [(0x3200, 0x321E), (0x3220, 0x32FF)]  # enclosed letters, numbers and months; U+321F is unassigned
 FULL_WIDTH = [(0xFF01, 0xFF60)]               # full-width ASCII and brackets
 KANA = [(0x3041, 0x3096), (0x3099, 0x30FF), (0x31F0, 0x31FF), (0xFF61, 0xFF9F)]  # and the half-width forms
 HANGUL = [(0x3131, 0x318E), (0xAC00, 0xD7A3)]  # compatibility jamo, every syllable
@@ -59,10 +60,10 @@ HANGUL = [(0x3131, 0x318E), (0xAC00, 0xD7A3)]  # compatibility jamo, every sylla
 # Each pack: its sizes and weights, its code points' ranges, and its source (the sd-fonts.yaml family whose pinned Noto
 # Sans CJK region OTF it is cut from).
 PACKS = {
-    "ChineseUI": (CJK_SIZES, CJK_PUNCTUATION + URO + FULL_WIDTH, "NotoSansSC"),
-    "ChineseTradUI": (CJK_SIZES, CJK_PUNCTUATION + URO + FULL_WIDTH, "NotoSansTC"),
-    "JapaneseUI": (CJK_SIZES, CJK_PUNCTUATION + KANA + URO + FULL_WIDTH, "NotoSansJP"),
-    "KoreanUI": (CJK_SIZES, CJK_PUNCTUATION + HANGUL + FULL_WIDTH, "NotoSansKR"),
+    "ChineseUI": (CJK_SIZES, CJK_PUNCTUATION + ENCLOSED + URO + FULL_WIDTH, "NotoSansSC"),
+    "ChineseTradUI": (CJK_SIZES, CJK_PUNCTUATION + ENCLOSED + URO + FULL_WIDTH, "NotoSansTC"),
+    "JapaneseUI": (CJK_SIZES, CJK_PUNCTUATION + KANA + ENCLOSED + URO + FULL_WIDTH, "NotoSansJP"),
+    "KoreanUI": (CJK_SIZES, CJK_PUNCTUATION + ENCLOSED + HANGUL + FULL_WIDTH, "NotoSansKR"),
 }
 
 

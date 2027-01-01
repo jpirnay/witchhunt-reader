@@ -17,6 +17,7 @@ typedef struct FT_Vector_ FT_Vector;
 namespace ttf {
 
 struct Face;
+class PointSink;              // TtfOutlineStream.h
 enum class Status : uint8_t;  // TtfRasterizer.h
 
 /// The most operators and operands one glyph may run, seac's components included. A hostile charstring (subroutines
@@ -31,6 +32,10 @@ constexpr uint32_t kCffStorageSize = 32;   ///< CF2_STORAGE_SIZE: the transient 
 /// 16.16 at a scale of 1/64, and ps_builder_add_point keeps `>> 10` of each), tags FT_CURVE_TAG_ON (1) or
 /// FT_CURVE_TAG_CUBIC (2), and the last point of each contour. The arrays must hold one point more than the outline
 /// keeps: a contour's closing point is added, and checked against maxPoints, before the builder removes it again.
+///
+/// With a `sink` the points go there one by one and the arrays are not used. The builder takes back a contour's last
+/// point when it lies on the first, and a contour of one point, so those wait until the next point shows that they
+/// stay.
 struct CffOutline {
   FT_Vector* points;
   unsigned char* tags;
@@ -39,6 +44,15 @@ struct CffOutline {
   uint16_t maxContours;
   uint16_t numPoints = 0;
   uint16_t numContours = 0;
+  bool full = false;  ///< Unsupported only because the arrays are too small
+
+  PointSink* sink = nullptr;
+  bool stopped = false;  ///< the sink ended the run
+  bool open = false;     ///< the contour has its first point ...
+  bool begun = false;    ///< ... and the sink has it too
+  uint8_t closing = 0;   ///< on-curve points that lie on the first, held back: counted to 2
+  int32_t firstX = 0;
+  int32_t firstY = 0;
 };
 
 /// The interpreter's whole state, for one glyph at a time: it lives in the rasterizer's scratch block, not on the
@@ -95,8 +109,9 @@ static_assert(kCffDecoderBytes <= 1024, "the interpreter's state stays a small s
 /// Runs `glyph`'s charstring into `out`, using `decoder` for all its state. Ok; Malformed where FreeType fails the
 /// glyph (an invalid operator use, a stack overflow or underflow, a bad subroutine index or nesting past 16, return
 /// from the glyph's charstring, a nested seac or one whose component the charset does not name, more than 96 stems);
-/// Unsupported for `random` (FreeType seeds it from memory addresses), for more points or contours than `out` holds,
-/// and past kCffMaxOperators; Transient when an SD read fails. On failure `out` holds no outline.
+/// Unsupported for `random` (FreeType seeds it from memory addresses), for more points or contours than `out` holds
+/// (out->full) or more than 65,535 points into a sink, and past kCffMaxOperators; Transient when an SD read fails. On
+/// failure `out` holds no outline.
 Status runCharString(FontBytes& bytes, const Face& face, const CffGlyphSource& glyph, CffDecoder* decoder,
                      CffOutline* out);
 

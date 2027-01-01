@@ -28,7 +28,8 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.ttLib import TTFont
 
 # Latin and punctuation every family carries, for the Latin words, numbers and marks CJK books mix in:
-# ASCII and Latin-1, general punctuation, CJK symbols and punctuation, full- and half-width forms.
+# ASCII and Latin-1, general punctuation, CJK symbols and punctuation, enclosed letters, numbers and months, full- and
+# half-width forms.
 BASE = (
     set(range(0x20, 0x7F))
     | set(range(0xA0, 0x100))
@@ -36,6 +37,10 @@ BASE = (
     | set(range(0x2030, 0x205F))
     | set(range(0x3000, 0x3040))
     | {0x30FC}
+    # Enclosed CJK Letters and Months (㈱ ㉑ ㋐), whole: each national set has a few of them, and no set ㉑ to ㊿.
+    # U+321F is unassigned.
+    | set(range(0x3200, 0x321F))
+    | set(range(0x3220, 0x3300))
     # The CSS text-emphasis marks the reader draws: bullet U+2022 (already in 2010-2027), white bullet, circles,
     # double circles, triangles and the sesame dots. Noto CJK draws all ten; the region sets name none of them.
     | {0x2022, 0x25E6, 0x25CF, 0x25CB, 0x25C9, 0x25CE, 0x25B2, 0x25B3, 0xFE45, 0xFE46}

@@ -239,6 +239,8 @@ TEST(StemFitScripts, TakesACodePointsScriptFromItsBlock) {
   EXPECT_EQ(FitScript::Arabic, fitScriptOf(0xFEFF));
   EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x0900));
   EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x097F));
+  EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x1CD0));
+  EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0x1CFF));
   EXPECT_EQ(FitScript::Devanagari, fitScriptOf(0xA8E0));
   EXPECT_EQ(FitScript::Bengali, fitScriptOf(0x0980));
   EXPECT_EQ(FitScript::Bengali, fitScriptOf(0x09FF));

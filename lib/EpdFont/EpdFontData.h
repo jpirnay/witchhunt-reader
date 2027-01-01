@@ -139,7 +139,9 @@ typedef struct {
 ///
 ///     Uncompressed fonts are the exception — they index a flat bitmap array directly, with no
 ///     walk to piggyback on — so they carry EpdFontData::bitmapOffsets instead. That is the same
-///     two bytes per glyph, but only for the 7 faces that need it rather than all 55.
+///     two bytes per glyph, but only for the 7 faces that need it rather than all 55. Since the
+///     offset is stored there, it need not be the running sum: glyphs drawn alike (Latin A,
+///     Cyrillic А, Greek Α) point at one copy of their bitmap (fontconvert.py --share-bitmaps).
 ///
 /// **Why this does not simply replace EpdGlyph.** Besides the .cpfont format being frozen, SD
 /// fonts point straight into the mmap'd file for their glyph table, so a narrower in-memory
@@ -149,8 +151,8 @@ typedef struct {
 ///
 /// **The one ceiling this introduces:** the uint16 entries of EpdFontData::bitmapOffsets cap an
 /// UNCOMPRESSED font at 64 KB of bitmap data. Compressed fonts have no such table and are bounded
-/// far below that by the per-group cap anyway, so it binds only the 1-bit UI faces;
-/// inter_ui_14_bold, the largest today, is at 45,193 B — roughly one more size step of headroom.
+/// far below that by the per-group cap anyway, so it binds only the 1-bit UI faces. The comment on
+/// UI_ARABIC_INTERVALS in convert-builtin-fonts.sh says how much room the largest of them has left.
 /// fontconvert.py fails the build with an explicit message rather than truncating, and the fix
 /// then is to widen that one table to uint32, which costs only those few faces.
 typedef struct {

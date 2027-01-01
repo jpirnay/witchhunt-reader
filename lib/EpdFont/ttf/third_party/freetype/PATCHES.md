@@ -45,6 +45,10 @@ patch must match its anchor exactly once, so a FreeType update that moves the co
    same value from `b`'s magnitude with a 32-bit unsigned division and `b`'s sign, and 0 for a magnitude past
    32 bits. Equal for every nonzero 32-bit `b` (checked exhaustively), so the output is unchanged: the TrueType
    and CFF oracle comparisons against FreeType and the Bookerly golden hash pass.
+8. **An outline that is walked, not held.** `raster_set_mode` with `TTF_GRAYS_WALK` gives the raster a function
+   that hands out the outline's lines and arcs. `raster_render` calls it once per band where it would call
+   `FT_Outline_Decompose`, and `raster_reset` takes it away. The engine streams outlines larger than its scratch
+   arrays through it (`TtfOutlineStream.cpp`). Without it nothing changes.
 
 The standalone raster object is a single static (upstream): renders must not overlap. The TTF engine
 renders only under `RenderLock`.

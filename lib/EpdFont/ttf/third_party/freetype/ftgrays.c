@@ -544,6 +544,7 @@ typedef ptrdiff_t  FT_PtrDist;
     TPos        x,  y;       /* last point position */
 
     FT_Outline  outline;     /* input outline */
+    TTF_Grays_Walk  walk;    /* PATCH(witchhunt): hands out the outline instead */
     TPixmap     target;      /* target pixmap */
 
     FT_Raster_Span_Func  render_span;
@@ -578,6 +579,7 @@ typedef ptrdiff_t  FT_PtrDist;
     void*  memory;
     void*  pool;       /* PATCH(witchhunt): the cell pool given to raster_reset */
     size_t pool_size;  /* PATCH(witchhunt): its size in bytes                   */
+    TTF_Grays_Walk  walk;  /* PATCH(witchhunt): raster_set_mode's, or no function */
 
   } gray_TRaster, *gray_PRaster;
 
@@ -1748,7 +1750,10 @@ typedef ptrdiff_t  FT_PtrDist;
     {
       if ( continued )
         FT_Trace_Disable();
-      error = FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
+      /* PATCH(witchhunt): an outline that is not held is walked, for each band */
+      error = ras.walk.decompose
+                ? ras.walk.decompose( ras.walk.source, &func_interface, &ras )
+                : FT_Outline_Decompose( &ras.outline, &func_interface, &ras );
       if ( continued )
         FT_Trace_Enable();
 
@@ -2026,6 +2031,10 @@ typedef ptrdiff_t  FT_PtrDist;
     if ( !outline )
       return FT_THROW( Invalid_Outline );
 
+    /* PATCH(witchhunt): with a walk, the outline gives only its flags */
+    ras.walk = ((gray_PRaster)raster)->walk;
+    if ( !ras.walk.decompose )
+    {
     /* return immediately if the outline is empty */
     if ( outline->n_points == 0 || outline->n_contours == 0 )
       return Smooth_Err_Ok;
@@ -2036,6 +2045,7 @@ typedef ptrdiff_t  FT_PtrDist;
     if ( outline->n_points !=
            outline->contours[outline->n_contours - 1] + 1 )
       return FT_THROW( Invalid_Outline );
+    }
 
     ras.outline = *outline;
 
@@ -2162,6 +2172,7 @@ typedef ptrdiff_t  FT_PtrDist;
     {
       rast->pool      = pool_base;
       rast->pool_size = pool_base ? (size_t)pool_size : 0;
+      FT_ZERO( &rast->walk );
     }
   }
 
@@ -2171,12 +2182,11 @@ typedef ptrdiff_t  FT_PtrDist;
                         unsigned long  mode,
                         void*          args )
   {
-    FT_UNUSED( raster );
-    FT_UNUSED( mode );
-    FT_UNUSED( args );
+    /* PATCH(witchhunt): the walk to draw until the next raster_reset */
+    if ( raster && args && mode == TTF_GRAYS_WALK )
+      ((gray_PRaster)raster)->walk = *(const TTF_Grays_Walk*)args;
 
-
-    return 0; /* nothing to do */
+    return 0;
   }
 
 
