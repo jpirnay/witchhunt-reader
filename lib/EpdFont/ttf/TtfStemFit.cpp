@@ -904,8 +904,10 @@ Status Rasterizer::measureStemFit(StemFitReferences* references) {
   if (loaded_ == Status::Transient) return loaded_;
   // FreeType takes the x-height row from the round letters' overshoot (af_latin_metrics_scale_dim): Merriweather at
   // 14 pt has every x-height top on row 17 that way, on row 16 from OS/2's flat x-height.
+  // Not a row past the flat letters' reach: 'o' would go up to it and 'x' stay a row below (Literata at 17 pt).
   if (references->hasXHeight && top > 0 && absOf(top - references->xHeight) <= 64) {
-    references->xHeightRow = static_cast<int16_t>((top + kXHeightBias) & ~63);
+    const int32_t row = (top + kXHeightBias) & ~63;
+    if (absOf(row - references->xHeight) <= kBlueReach) references->xHeightRow = static_cast<int16_t>(row);
   }
   return Status::Ok;
 }

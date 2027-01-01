@@ -3101,6 +3101,24 @@ TEST_F(TtfFontTest, AWeightIsDrawnInEveryStyleAndWidensTheAdvance) {
   EXPECT_EQ(ttf::kMaxWeight, font->bodyWeight());  // unchanged
 }
 
+TEST_F(TtfFontTest, LettersOfOneHeightStayLevelAtEveryWeight) {
+  // The growth raises every top. The fitter's lines rise with it, or flat letters would go to another row than round
+  // ones; at 18 pt and step 3 the row of 'o' is past the reach of 'x', so both take the lower one.
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  for (const uint8_t points : {10, 12, 14, 16, 18}) {
+    for (uint8_t weight = 0; weight <= ttf::kMaxWeight; ++weight) {
+      ASSERT_TRUE(font->setBodySize(points, weight));
+      for (const char* letters : {"xzvuoea", "HETZ"}) {
+        const int16_t top = font->glyph(kRegular, letters[0])->top;
+        for (const char* c = letters; *c; ++c) {
+          EXPECT_EQ(top, font->glyph(kRegular, *c)->top) << *c << " at " << int{points} << " pt, step " << int{weight};
+        }
+      }
+    }
+  }
+}
+
 TEST_F(TtfFontTest, EachWeightHasItsOwnGlyphsInTheStoreAndTheLineStays) {
   const EpdGlyph plainMetrics = reference(files[kRegular].bytes, 'M', 14).metrics;
   {

@@ -869,7 +869,7 @@ produces; a power cut leaves at worst bytes nothing references.
     the last one's `base`, and waits for an open; the hard bound is 3,968 (4,096 less two rings of 64 segments): no
     segment gets an epoch that far past the base until the index is rebuilt, in idle time if need be.
 - **The identity** is FNV-1a over the families' identities in the set's order followed by the stem-fitter version
-  (`ttf::kStemFitVersion`, 2; `ttf::setIdentity`), so stem-fitter updates rebuild the glyph store without invalidating
+  (`ttf::kStemFitVersion`, 3; `ttf::setIdentity`), so stem-fitter updates rebuild the glyph store without invalidating
   laid-out sections; a family's identity is
   FNV-1a over each style file's name, then its size, FAT date and time and table directory digest (`u32`, `u16`,
   `u16`, `u32`, little-endian), and the engine's render version (`ttf::kRenderVersion`, 4; `ttf::familyIdentity`).

@@ -14,8 +14,8 @@ namespace ttf {
 
 /// Hashed into the glyph store's identity (setIdentity()): bump with every change to what the fitter draws, so
 /// installed stores are drawn again. Font IDs, and with them the laid-out sections, stay. 0 turns fitting off.
-/// 2: the shaped scripts (design 2.13).
-constexpr uint8_t kStemFitVersion = 2;
+/// 2: the shaped scripts (design 2.13). 3: the x-height row stays in the flat letters' reach (2.12).
+constexpr uint8_t kStemFitVersion = 3;
 
 /// No fitting above 48 px per em (26.6): there unhinted text measured level with fitted.
 constexpr uint32_t kStemFitMaxPpem26_6 = 3072;
