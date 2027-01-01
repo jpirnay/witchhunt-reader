@@ -53,6 +53,7 @@ constexpr uint8_t SECTION_FILE_VERSION = 170;  // v170: a line of scaled words i
                                                // beside a float a word is cut for its own row, and no line
                                                // is set where it does not fit;
                                                // a build in an arena gives a line of small words the room it takes;
+                                               // a paragraph that ends where it is split leaves no widow;
                                                // v169: a vertical page's last column needs no gap after it, and what
                                                // the columns leave is half on each side (Page::verticalBlockExtent);
                                                // v168: a first line's indent gives way before its first word is cut;

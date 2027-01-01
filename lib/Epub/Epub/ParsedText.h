@@ -209,6 +209,7 @@ class ParsedText {
   // overflowed -- with page-scoped arena blocks, allocating first would leave page N+1 holding
   // bytes that die with page N.
   std::function<void(uint8_t maxSizePct, bool annotated)> beforeLine_;
+  const std::function<bool(size_t keptTokens)>* holdsLineBack_ = nullptr;  // see setHoldsLineBack
   std::vector<EpdFontFamily::Style> wordStyles;
   // How each word joins the one before it (TokenBoundary.h): a space, glued, or a breakable CJK gap.
   // In lockstep with `words` through every insert/erase, like the per-word vectors below.
@@ -903,6 +904,11 @@ class ParsedText {
   uint32_t lastLineTextEnd() const { return lastLineTextEnd_; }
   uint32_t lastLineTokenCount() const { return lastLineTokenCount_; }
   const LinePlace& linePlace() const { return linePlace_; }
+  // Asked by a pass that stops short of the paragraph's end (includeLastLine) before the last line it would give: true
+  // keeps that line for the next pass too. `keptTokens` is what the text would then keep. The line the pass always
+  // keeps may turn out to be the paragraph's last, and by then the one before it is placed and cannot go over with it.
+  // Null, or a function that outlives the text.
+  void setHoldsLineBack(const std::function<bool(size_t keptTokens)>* const holds) { holdsLineBack_ = holds; }
   std::optional<uint32_t> firstWordVisibleOffset() const {
     if (wordVisibleOffsets.empty()) return std::nullopt;
     return wordVisibleOffsets.front();

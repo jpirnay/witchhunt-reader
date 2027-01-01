@@ -2333,6 +2333,11 @@ class ChapterHtmlSlimParser final : public Print {
   // still fits. A placed line is never moved, so the decision looks ahead instead. `nextLine`
   // asks the same for the line after the one about to be placed.
   bool keepTogetherBreak(int lineHeight, bool nextLine = false) const;
+  // The same for a paragraph that is laid out in parts (ParsedText::setHoldsLineBack): true when the part's last line
+  // would take the last room on the page. The line after it, kept for the next part, is then alone on the next page if
+  // the paragraph ends with it.
+  bool holdsLineBack(size_t keptTokens) const;
+  const std::function<bool(size_t)> holdsLineBackHook_ = [this](const size_t kept) { return holdsLineBack(kept); };
   // The reader's "Avoid Widows & Orphans" (setWidowOrphanControl). Off, only headings end a page early. A vertical
   // section ignores it.
   bool widowOrphanControl_ = true;

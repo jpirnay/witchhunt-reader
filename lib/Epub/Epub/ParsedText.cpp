@@ -1918,8 +1918,51 @@ bool ParsedText::runLayoutPass(
   }
   size_t lineCount = includeLastLine ? lineBreakIndices.size() : lineBreakIndices.size() - 1;
 
+  // Undoes the splits of line `line` and of those after it: each split word is one token again.
+  const auto undoSplitsFrom = [&](const size_t line) {
+    std::set<int, std::greater<int>> splitIndexesToUndo;
+    for (size_t lineIdx = line; lineIdx < splitPrefixWordIndexes.size(); ++lineIdx) {
+      const int splitIndex = splitPrefixWordIndexes[lineIdx];
+      if (splitIndex >= 0) {
+        splitIndexesToUndo.insert(splitIndex);
+      }
+    }
+    for (const int splitIndex : splitIndexesToUndo) {
+      if (splitIndex < 0 || static_cast<size_t>(splitIndex + 1) >= words.size()) {
+        continue;
+      }
+      bool removeInsertedHyphen = false;
+      for (size_t lineIdx = line; lineIdx < splitPrefixWordIndexes.size(); ++lineIdx) {
+        if (splitPrefixWordIndexes[lineIdx] == splitIndex && lineIdx < splitInsertedHyphen.size()) {
+          removeInsertedHyphen = splitInsertedHyphen[lineIdx];
+          break;
+        }
+      }
+
+      std::string merged = words[splitIndex];
+      if (removeInsertedHyphen && !merged.empty() && merged.back() == '-') {
+        merged.pop_back();
+      }
+      merged += words[splitIndex + 1];
+      words[splitIndex] = std::move(merged);
+      words.erase(words.begin() + splitIndex + 1);
+      wordStyles.erase(wordStyles.begin() + splitIndex + 1);
+      wordBoundaries.erase(wordBoundaries.begin() + splitIndex + 1);
+      wordSizes.erase(wordSizes.begin() + splitIndex + 1);
+      wordVisibleOffsets.erase(wordVisibleOffsets.begin() + splitIndex + 1);
+      // The rejoined word's entry is stale by its text, and shaped again with the widths below.
+      if (shapingState_) shapingState_->store.erase(splitIndex + 1);
+    }
+  };
+
   lineRefused_ = false;
   for (size_t i = 0; i < lineCount; ++i) {
+    if (!includeLastLine && i > 0 && i + 1 == lineCount && holdsLineBack_ != nullptr &&
+        (*holdsLineBack_)(words.size() - lineBreakIndices[i - 1])) {
+      undoSplitsFrom(i);  // the next pass breaks the line anew, and has to know a word it splits there
+      lineCount = i;
+      break;
+    }
     const bool lineEndedWithHyphenation = i < lineEndsWithHyphenatedWord.size() ? lineEndsWithHyphenatedWord[i] : false;
     // A retried line below keeps this place: it is the same line, laid out again.
     linePlace_ = placeOfLine(i, lineBreakIndices, includeLastLine);
@@ -1936,41 +1979,8 @@ bool ParsedText::runLayoutPass(
       const std::string firstAttemptPreview = buildLinePreview(words, wordBoundaries, lineStart, lineEnd);
       LOG_TRC("PTX", "Line %u requested rerender without hyphenation, first attempt: %s", static_cast<unsigned>(i),
               firstAttemptPreview.c_str());
-      // Undo precomputed splits from this line onward so the retry starts from
-      // clean, unsplit tokens and cannot inherit future hyphenation artifacts.
-      std::set<int, std::greater<int>> splitIndexesToUndo;
-      for (size_t lineIdx = i; lineIdx < splitPrefixWordIndexes.size(); ++lineIdx) {
-        const int splitIndex = splitPrefixWordIndexes[lineIdx];
-        if (splitIndex >= 0) {
-          splitIndexesToUndo.insert(splitIndex);
-        }
-      }
-      for (const int splitIndex : splitIndexesToUndo) {
-        if (splitIndex < 0 || static_cast<size_t>(splitIndex + 1) >= words.size()) {
-          continue;
-        }
-        bool removeInsertedHyphen = false;
-        for (size_t lineIdx = i; lineIdx < splitPrefixWordIndexes.size(); ++lineIdx) {
-          if (splitPrefixWordIndexes[lineIdx] == splitIndex && lineIdx < splitInsertedHyphen.size()) {
-            removeInsertedHyphen = splitInsertedHyphen[lineIdx];
-            break;
-          }
-        }
-
-        std::string merged = words[splitIndex];
-        if (removeInsertedHyphen && !merged.empty() && merged.back() == '-') {
-          merged.pop_back();
-        }
-        merged += words[splitIndex + 1];
-        words[splitIndex] = std::move(merged);
-        words.erase(words.begin() + splitIndex + 1);
-        wordStyles.erase(wordStyles.begin() + splitIndex + 1);
-        wordBoundaries.erase(wordBoundaries.begin() + splitIndex + 1);
-        wordSizes.erase(wordSizes.begin() + splitIndex + 1);
-        wordVisibleOffsets.erase(wordVisibleOffsets.begin() + splitIndex + 1);
-        // The rejoined word's entry is stale by its text, and shaped again with the widths below.
-        if (shapingState_) shapingState_->store.erase(splitIndex + 1);
-      }
+      // The retry starts from clean, unsplit tokens and cannot inherit future hyphenation artifacts.
+      undoSplitsFrom(i);
 
       // Recompute widths after restoring unsplit words.
       calculateWordWidths(renderer, fontId, wordWidths, passControls);

@@ -8177,26 +8177,26 @@ SPINE 8 href=OEBPS/chapter4_part1.xhtml pages=4 truncated=0 cssFallback=0
    W x=265 s=0 z=100 t=four-
    W x=315 s=0 z=100 t=hundred-
    W x=391 s=0 z=100 t=fathom
-  LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=9
+  LINE y=732 x=0 align=0 mult=1.000 hfid=0 words=8
    W x=0 s=0 z=100 t=contour
-   W x=81 s=0 z=100 t=line
-   W x=126 s=0 z=100 t=she
-   W x=166 s=0 z=100 t=had
-   W x=208 s=0 z=100 t=found
-   W x=270 s=0 z=100 t=over
-   W x=321 s=0 z=100 t=the
-   W x=362 s=0 z=100 t=deep
-   W x=404 s=0 z=100 t=water,
+   W x=90 s=0 z=100 t=line
+   W x=144 s=0 z=100 t=she
+   W x=193 s=0 z=100 t=had
+   W x=244 s=0 z=100 t=found
+   W x=315 s=0 z=100 t=over
+   W x=375 s=0 z=100 t=the
+   W x=425 s=0 z=100 t=deep
  PAGE 3 elements=24 footnotes=0
-  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=8
-   W x=0 s=0 z=100 t=and
-   W x=51 s=0 z=100 t=penciled
-   W x=136 s=0 z=100 t=in
-   W x=173 s=0 z=100 t=a
-   W x=205 s=0 z=100 t=tentative
-   W x=314 s=0 z=100 t=route
-   W x=384 s=0 z=100 t=to
-   W x=426 s=0 z=100 t=the
+  LINE y=0 x=0 align=0 mult=1.000 hfid=0 words=9
+   W x=0 s=0 z=100 t=water,
+   W x=64 s=0 z=100 t=and
+   W x=106 s=0 z=100 t=penciled
+   W x=182 s=0 z=100 t=in
+   W x=210 s=0 z=100 t=a
+   W x=233 s=0 z=100 t=tentative
+   W x=333 s=0 z=100 t=route
+   W x=394 s=0 z=100 t=to
+   W x=427 s=0 z=100 t=the
   LINE y=24 x=0 align=0 mult=1.000 hfid=0 words=1
    W x=0 s=0 z=100 t=archipelago.
   LINE y=52 x=0 align=0 mult=1.000 hfid=0 words=9

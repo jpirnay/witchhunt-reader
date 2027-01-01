@@ -3089,6 +3089,15 @@ bool ChapterHtmlSlimParser::keepTogetherBreak(const int lineHeight, const bool n
   return keep <= 0 && onPage >= kOrphans;
 }
 
+bool ChapterHtmlSlimParser::holdsLineBack(const size_t keptTokens) const {
+  if (!widowOrphanControl_ || vertical_ || !currentPage || !currentTextBlock) return false;
+  // No more than leaves the next split where it would be: the word lists are made for that many (splitThresholdAfter).
+  if (keptTokens > kSplitRegrowth) return false;
+  const BlockStyle& style = currentTextBlock->getBlockStyle();
+  const int lineHeight = effectiveLineHeight(style);
+  return lineHeight > 0 && (textBottom() - currentPageNextY) / lineHeight == 1;
+}
+
 void ChapterHtmlSlimParser::ensurePageBlock() {
   if (buildArena_ == nullptr || pageBlock_.valid()) return;
   pageBlock_ = buildArena_->reserveBlock();
@@ -8243,6 +8252,7 @@ void ChapterHtmlSlimParser::setUpText(ParsedText& text) {
 void ChapterHtmlSlimParser::setUpPageText(ParsedText& text) const {
   text.setHyphenationEnabled(blockHyphenates());
   text.setCodeHang(codeStyle_);
+  text.setHoldsLineBack(&holdsLineBackHook_);
 }
 
 std::unique_ptr<ParsedText> ChapterHtmlSlimParser::makeCellText() {
