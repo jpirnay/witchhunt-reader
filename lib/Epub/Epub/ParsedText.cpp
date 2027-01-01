@@ -1045,6 +1045,7 @@ int ParsedText::naturalGapBefore(const GfxRenderer& renderer, const int fontId, 
 }
 
 bool ParsedText::stretchesGapBefore(const size_t j) const {
+  if (TokenBoundary::hasSpace(wordBoundaries[j])) return true;
   return !TokenBoundary::isClosingPunctuation(firstCodepoint(words[j])) && !(j > 0 && isKeptSpaceRun(j - 1));
 }
 
@@ -3930,12 +3931,9 @@ uint8_t ParsedText::placeBidiLine(const GfxRenderer& renderer, const int fontId,
         renderer.getKerning(font, lastCodepoint(form(v - 1)), firstCodepoint(form(v).data()), wordStyles[left]);
     return wordScale(left).apply(kern);
   };
-  // A word space stretches when the line is justified, unless closing punctuation follows it, as on the ordinary path;
-  // and so does a piece drawn as a space (a no-break space), between two pieces: at an end of the line its share would
-  // only hold the line in from the margin.
-  const auto stretchesBefore = [&](const size_t v) {
-    return pieces[v].gapBefore == BidiLine::Gap::Space && stretchesGapBefore(spaceToken(v));
-  };
+  // A word space stretches when the line is justified, as on the ordinary path; and so does a piece drawn as a space (a
+  // no-break space), between two pieces: at an end of the line its share would only hold the line in from the margin.
+  const auto stretchesBefore = [&](const size_t v) { return pieces[v].gapBefore == BidiLine::Gap::Space; };
   const auto stretchesAfter = [&](const size_t v) {
     return v > 0 && v + 1 < count && form(v) == " " && !isKeptSpaceRun(first + pieces[v].token);
   };
@@ -4343,9 +4341,8 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     } else {
       markShrinkTotal += scratch_->shrink_[lastBreakAt + wordIdx];
     }
-    // Count gaps: each word after the first creates a gap, unless it's a continuation.
-    // Gaps before closing punctuation (. , ) » etc.) are excluded from justification
-    // distribution so they stay at natural space width (stretchesGapBefore).
+    // Count gaps: each word after the first creates a gap, unless it's a continuation. Those that do not stretch
+    // (stretchesGapBefore) are excluded from justification's distribution.
     const TokenBoundary::Boundary boundary = boundaries[lastBreakAt + wordIdx];
     if (wordIdx > 0 && !boundary.continues) {
       // A word gap or a CJK gap: both stretch when justified. A word gap is a space wide, a CJK gap has no width but
@@ -4553,8 +4550,7 @@ ParsedText::LineProcessResult ParsedText::extractLine(
     const int gap = emptyCjkGap ? codePadBefore(next) : naturalGapBefore(renderer, fontId, next);
     xpos += gap - gapGive(wordIdx + 1, gap);
     if (blockStyle.alignment != CssTextAlign::Justify || isLastLine) continue;
-    // A no-break space token stretches like a word gap; before closing punctuation no gap does — it looks wrong with
-    // extra space before ".", ")", "»" etc.
+    // A no-break space token stretches like a word gap.
     if (boundaries[next].continues ? isStretchableSpace(wordIdx) : stretchesGapBefore(next)) xpos += gapExtra();
   }
 

@@ -4,6 +4,7 @@
 // fixed-width renderer shim (a glyph 10 px wide, a space 5 px, no kerning unless a test sets some):
 //
 //   - a line is broken for the gaps it is set with, at any size of its words
+//   - justification gives every word space of a line the same share, whatever mark follows it
 
 #include <Utf8.h>
 #include <gtest/gtest.h>
@@ -116,4 +117,57 @@ TEST(LineGaps, AGluedSeamsKerningIsCountedAtItsScale) {
   ASSERT_EQ(1u, fits.size());
   EXPECT_EQ(85, fits[0].right);
   EXPECT_EQ(2u, linesAt(84).size());
+}
+
+// Six words of a justified line, the third one opening with the mark. Every space of the line is as wide as the others:
+// a list of closing marks cannot tell »So« from «So».
+TEST(Justification, EveryWordSpaceOfALineGetsTheSameShare) {
+  const GfxRenderer renderer;
+  for (const char* marked :
+       {"»So«", "›So‹", "«So»", "‹So›", "„So“", "‚So‘", "“So”", "‘So’", "”So”", "»So»", "’So’", "’twas", "\"So\"",
+        "– so", "— so", "… so", "…so",  "–",    "—",    "…",    "?",    "!",    ":",    ";",    ")"}) {
+    ParsedText text(false, false, blockStyle(CssTextAlign::Justify));
+    for (const std::string word : {"Er", "sagte"}) text.addWord(word, kRegular);
+    std::string word;
+    for (const char* p = marked;; ++p) {
+      if (*p != ' ' && *p != 0) {
+        word += *p;
+        continue;
+      }
+      text.addWord(word, kRegular);
+      word.clear();
+      if (*p == 0) break;
+    }
+    for (const std::string rest : {"und", "ging", "weiter"}) text.addWord(rest, kRegular);
+    text.addWord("xxxxxxxxxxxxxxxxxxxxxxxxx", kRegular);  // the second line: the first is justified
+    const auto lines = layout(text, renderer, 400);
+    ASSERT_EQ(2u, lines.size()) << marked;
+    const std::vector<int>& gaps = lines[0].gapsIn;
+    ASSERT_GE(gaps.size(), 5u) << marked;
+    EXPECT_GT(gaps[0], GfxRenderer::SPACE_W) << marked;
+    for (const int gap : gaps) EXPECT_EQ(gaps[0], gap) << marked;
+  }
+}
+
+// A space the book did not write stays away: French with no-break spaces, each glued to its mark, and the full stop
+// glued to the word before it. The no-break spaces stretch as the word spaces do; the seams of the marks do not open.
+TEST(Justification, AGluedMarkStaysWithItsWord) {
+  const GfxRenderer renderer;
+  ParsedText text(false, false, blockStyle(CssTextAlign::Justify));
+  text.addWord("Il", kRegular);
+  text.addWord("«", kRegular);
+  text.addWord(" ", kRegular, false, true);
+  text.addWord("Non", kRegular, false, true);
+  text.addWord(" ", kRegular, false, true);
+  text.addWord("»", kRegular, false, true);
+  text.addWord(".", kRegular, false, true);
+  text.addWord("puis", kRegular);
+  text.addWord("xxxxxxxxxxxxxxxxxxxxxxxxx", kRegular);
+  const auto lines = layout(text, renderer, 250);
+  ASSERT_EQ(2u, lines.size());
+  ASSERT_EQ(8u, lines[0].words.size());
+  EXPECT_EQ(0, lines[0].gapsIn[5]) << "between » and the full stop";
+  EXPECT_EQ(0, lines[0].gapsIn[1]) << "between « and its no-break space";
+  EXPECT_GT(lines[0].gapsIn[0], GfxRenderer::SPACE_W);
+  EXPECT_EQ(lines[0].gapsIn[0], lines[0].gapsIn[6]);
 }

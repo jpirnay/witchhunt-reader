@@ -42,7 +42,7 @@ inline bool isBreakableDash(const uint32_t cp) {
   }
 }
 
-// Closing punctuation that should not have extra space inserted before it during justification.
+// Closing punctuation: where no space stands before it, justification inserts none (ParsedText::stretchesGapBefore).
 // Includes common closing brackets/quotes and sentence-ending marks. En/em dashes
 // are also treated as inline separators here to avoid justification stretch
 // immediately before them.

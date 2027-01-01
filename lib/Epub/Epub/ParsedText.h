@@ -599,8 +599,11 @@ class ParsedText {
   // multiply it by wordScale. 0 unless the profile sets it and the boundary is a breakable CJK gap between
   // Han or kana and a Latin letter or digit.
   int cjkLatinGapBefore(const GfxRenderer& renderer, int fontId, size_t j) const;
-  // Whether justification stretches the gap before words[j]: not before closing punctuation (. , ) » and the like),
-  // which keeps its natural width, nor after a run of kept spaces. Both line paths ask it.
+  // Whether justification stretches the gap before words[j]. Every space of the book's does, whatever follows it: a
+  // mark after a space opens a word as often as it closes one (»du« in German, ”ja” in Swedish, ’twas, a spaced dash),
+  // and a space that stayed narrow before it stood out on every justified line. The rule is CrossInk's 6c92c784 (Julia
+  // Nguyen). A gap with no space of its own does not before closing punctuation, nor after a run of kept spaces. A bidi
+  // line has no such gap: its word spaces all stretch (placeBidiLine).
   bool stretchesGapBefore(size_t j) const;
   // Whether words[i] is a run of kept spaces (see addWord).
   bool isKeptSpaceRun(size_t i) const;

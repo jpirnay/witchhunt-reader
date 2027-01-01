@@ -242,15 +242,15 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
   LINE y=688 x=0 align=0 mult=1.000 hfid=0 words=11
    W x=0 s=0 z=100 t=words
    W x=50 s=0 z=100 t=again
-   W x=108 s=0 z=100 t=—
-   W x=122 s=0 z=100 t=under
-   W x=176 s=0 z=100 t=ON
-   W x=198 s=0 z=100 t=the
-   W x=236 s=0 z=100 t=middle
-   W x=293 s=0 z=100 t=run
-   W x=330 s=0 z=100 t=joins
-   W x=382 s=0 z=100 t=the
-   W x=420 s=0 z=100 t=body
+   W x=109 s=0 z=100 t=—
+   W x=123 s=0 z=100 t=under
+   W x=177 s=0 z=100 t=ON
+   W x=199 s=0 z=100 t=the
+   W x=237 s=0 z=100 t=middle
+   W x=294 s=0 z=100 t=run
+   W x=331 s=0 z=100 t=joins
+   W x=383 s=0 z=100 t=the
+   W x=421 s=0 z=100 t=body
   LINE y=712 x=0 align=0 mult=1.000 hfid=0 words=7
    W x=0 s=0 z=100 t=baseline
    W x=77 s=0 z=100 t=without
@@ -415,8 +415,8 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=269 s=0 z=100 t=percent
    W x=337 s=0 z=100 t=of
    W x=367 s=0 z=100 t=body
-   W x=407 s=0 z=100 t=—
-   W x=422 s=0 z=100 t=not
+   W x=409 s=0 z=100 t=—
+   W x=424 s=0 z=100 t=not
   LINE y=479 x=0 align=0 mult=1.000 hfid=0 words=5
    W x=0 s=0 z=100 t=of
    W x=28 s=0 z=100 t=the
@@ -444,15 +444,15 @@ SPINE 0 href=OEBPS/chapter1.xhtml pages=2 truncated=0 cssFallback=0
    W x=424 s=0 z=100 t=size
   LINE y=552 x=0 align=0 mult=1.000 hfid=0 words=10
    W x=0 s=0 z=100 t=under
-   W x=57 s=0 z=100 t=both
-   W x=107 s=0 z=100 t=settings
-   W x=188 s=0 z=100 t=—
+   W x=56 s=0 z=100 t=both
+   W x=105 s=0 z=100 t=settings
+   W x=189 s=0 z=100 t=—
    W x=205 s=0 z=100 t=the
-   W x=246 s=0 z=100 t=band
-   W x=293 s=0 z=100 t=spares
-   W x=356 s=0 z=100 t=body
-   W x=400 s=0 z=100 t=text
-   W x=446 s=0 z=100 t=a
+   W x=245 s=0 z=100 t=band
+   W x=291 s=0 z=100 t=spares
+   W x=353 s=0 z=100 t=body
+   W x=396 s=0 z=100 t=text
+   W x=441 s=0 z=100 t=a
   LINE y=576 x=0 align=0 mult=1.000 hfid=0 words=9
    W x=0 s=0 z=100 t=scale
    W x=56 s=0 z=100 t=nobody
