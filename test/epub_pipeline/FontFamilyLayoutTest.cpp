@@ -17,6 +17,7 @@
 #include "GfxRenderer.h"
 #include "PipelineRunner.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -53,8 +54,8 @@ struct FontFamilyLayoutFixture : testing::Test {
   int books = 0;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("epub_families_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("epub_families_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

@@ -6939,9 +6939,10 @@ void EpubReaderActivity::renderNormalPass(RenderLock& lock, const RenderLayout& 
 
   if (section->pageCount == 0) {
     LOG_DBG("ERS", "No pages to render");
-    drawChapterMessage(section->cardRefused() ? tr(STR_SD_CARD_ERROR)
-                       : chapterNotBuilt_     ? tr(STR_DICT_LOW_MEMORY)
-                                              : tr(STR_EMPTY_CHAPTER));
+    drawChapterMessage(section->cardRefused()           ? tr(STR_SD_CARD_ERROR)
+                       : chapterNotBuilt_               ? tr(STR_DICT_LOW_MEMORY)
+                       : section->breaksBeforeItsText() ? tr(STR_CHAPTER_UNREADABLE)
+                                                        : tr(STR_EMPTY_CHAPTER));
     renderStatusBar();
     renderer.displayBuffer();
     automaticPageTurnActive = false;
@@ -10792,6 +10793,7 @@ ReaderLayoutValues EpubReaderActivity::layoutValuesOf(const BookReaderSettings& 
   values.paragraphAlignment = static_cast<uint8_t>(settings.value(Field::ParagraphAlignment));
   values.hyphenation = settings.value(Field::Hyphenation) != 0;
   values.textDarkness = static_cast<uint8_t>(settings.value(Field::TextDarkness));
+  values.fontWeight = static_cast<uint8_t>(settings.value(Field::FontWeight));
   values.embeddedStyle = settings.value(Field::EmbeddedStyle) != 0;
   return values;
 }

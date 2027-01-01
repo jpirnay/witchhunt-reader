@@ -142,7 +142,7 @@ TrueType/OpenType families rasterize glyphs on demand into `FlashGlyphStore` ins
 - `openTtfFamiliesReadOnly()` opens the exact set only if `FlashGlyphStore` already holds it, without installing, wiping, or dropping families (used outside the reader to draw book text).
 - `setTtfBodySize()` switches the loaded set's body size natively, and `ttfNativeSizes()` exposes the per-family native pixel-size window used by the renderer's on-demand resolver for headings, CSS sizes, and drop caps.
 - `suspendTtf()` / `resumeTtf()` temporarily tear down the `TtfFontSet`, its open files, and its registered font IDs to reclaim memory for heavy image decodes, then reopen the existing store (`Install::Never`) with the exact same font IDs so nothing has to be re-laid out.
-- Outline rasterization passes through the stem fitter (`lib/EpdFont/ttf/TtfStemFit.{h,cpp}`, `kStemFitVersion = 2`; see [stem-fitter.md](../design/stem-fitter.md)) to sharpen vertical/horizontal stems on e-ink panels.
+- Outline rasterization passes through the stem fitter (`lib/EpdFont/ttf/TtfStemFit.{h,cpp}`, `kStemFitVersion = 3`; see [stem-fitter.md](../design/stem-fitter.md)) to sharpen vertical/horizontal stems on e-ink panels.
 
 ## Reader sizes and size aliases
 

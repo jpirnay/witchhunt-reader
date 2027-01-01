@@ -181,7 +181,10 @@ TEST_P(TtfVsFreeType, EveryGlyphMatchesFreeType) {
 TEST_P(TtfVsFreeType, EveryGlyphEmboldenedMatchesFreeType) {
   for (const uint32_t points : {8u, kPoints, 40u}) {
     const Strength engine = emboldenStrength(ppemFromPoints(points));
-    for (const Strength& strength : {engine, Strength{engine.x, engine.x}}) {  // the engine's; FreeType's own
+    // The engine's bold; FreeType's own; the lightest Font Weight; the heaviest on synthetic bold.
+    for (const Strength& strength :
+         {engine, Strength{engine.x, engine.x}, drawnStrength(ppemFromPoints(points), false, 1),
+          drawnStrength(ppemFromPoints(points), true, kMaxWeight)}) {
       SCOPED_TRACE(testing::Message() << points << " pt, " << strength.x << "," << strength.y << "/64");
       Comparison c;
       compareWithFreeType(GetParam(), data, bytes, face, points, &c, strength);
@@ -275,7 +278,8 @@ INSTANTIATE_TEST_SUITE_P(OverlapFonts, TtfVsFreeTypeOverlap,
                          testName);
 
 TEST(TtfWorkRegion, ItsSizeNeverChangesTheOutput) {
-  // Spec 2: the room for the cells is a speed dial only. Every glyph of a text face, with three work regions.
+  // Spec 2: the room for the cells is a speed dial only. Every glyph of a text face, with three work regions, the two
+  // the boards take among them.
   const std::vector<uint8_t> data = readFont("SourceSerif4Caption/SourceSerif4Caption-Regular.ttf");
   FontBytes bytes(data.data(), static_cast<uint32_t>(data.size()));
   Face face;
@@ -283,10 +287,11 @@ TEST(TtfWorkRegion, ItsSizeNeverChangesTheOutput) {
   const uint32_t ppem = ppemFromPoints(kPoints);
   Rasterizer small, usual, large;
   ScratchPlan plan = planScratch(face, ppem);
+  plan.workBytes = kWorkBytesSmall;
   ASSERT_TRUE(usual.allocate(plan));
   plan.workBytes = 4096;
   ASSERT_TRUE(small.allocate(plan));
-  plan.workBytes = 16384;
+  plan.workBytes = kWorkBytesPsram;
   ASSERT_TRUE(large.allocate(plan));
   for (uint16_t g = 0; g < face.numGlyphs; ++g) {
     EpdGlyph a{}, b{}, c{};
@@ -366,7 +371,10 @@ TEST_P(TtfVsFreeTypeCff, EveryGlyphMatchesFreeType) {
 TEST_P(TtfVsFreeTypeCff, EveryGlyphEmboldenedMatchesFreeType) {
   for (const uint32_t points : {8u, kPoints, 40u}) {
     const Strength engine = emboldenStrength(ppemFromPoints(points));
-    for (const Strength& strength : {engine, Strength{engine.x, engine.x}}) {  // the engine's; FreeType's own
+    // The engine's bold; FreeType's own; the lightest Font Weight; the heaviest on synthetic bold.
+    for (const Strength& strength :
+         {engine, Strength{engine.x, engine.x}, drawnStrength(ppemFromPoints(points), false, 1),
+          drawnStrength(ppemFromPoints(points), true, kMaxWeight)}) {
       SCOPED_TRACE(testing::Message() << points << " pt, " << strength.x << "," << strength.y << "/64");
       Comparison c;
       compareWithFreeType(GetParam(), data, bytes, face, points, &c, strength);

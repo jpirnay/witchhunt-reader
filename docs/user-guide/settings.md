@@ -91,6 +91,7 @@ The Settings screen opens on the tab bar: **Confirm** moves to the next tab, **D
   - **Two-Pass** shows the page first and adds its grey edges, in two grey levels, with a second refresh just after. The edges are skipped while you flip through pages quickly.
   - Fast and Two-Pass replace the former **One-Pass Anti-Aliasing** switch: an update turns anti-aliasing that was on into Fast, whatever One-Pass Anti-Aliasing said, and a book set to "ON" in the reader menu into Fast too. Choose Two-Pass to keep the two steps.
 - **Text Darkness**: Ink density for rendered text — "Normal", "Dark" (default), "Extra Dark", "Maximum", "Lighter".
+- **Font Weight**: Draws the reading font heavier, for a font whose strokes look too thin: "Normal" (default), "+½", "+1", "+1½". It works for TrueType and OpenType fonts and for the fonts a book brings along; Serif, Noto Sans and `.cpfont` fonts stay as they are. Bold text gets heavier by the same step. Letters get a little wider with their strokes, so a change lays your books out again, as a new font size does; Chinese, Japanese and Korean characters keep their width. The reader menu and the **Layout** sheet set it for one book. At "+1½" the small gaps in dense Chinese characters begin to fill at small sizes.
 
 **Font Manager:**
 

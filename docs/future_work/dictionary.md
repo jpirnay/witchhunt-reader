@@ -35,9 +35,12 @@ the owner's two dictionaries was laid out on the host (the real normalizer and p
 - Oxford Dictionary of English (90,602 entries): 23 fail, 22 of them containing `<small>`. `<small>` alone is not
   the cause: 1,233 entries contain it and most lay out; 52 entries nest a `<small>` inside another.
 
-Next step: dump the normalized XHTML of a failing entry from each dictionary and fix `DictHtmlNormalize` (for example
-drop or rewrite a prefixed Mobipocket tag). The host harness that laid the dictionaries out is not in the repository;
-a test should pin the fix with a made-up entry of the same shape.
+That was before the parser read past errors in the markup (`SaxParser::Errors::ReadOn`). A wrong, crossed or missing end
+tag no longer ends an entry, so some of these may lay out now; neither dictionary was laid out again since.
+
+Next step: lay both out again. If entries still fail, dump the normalized XHTML of a failing entry from each dictionary
+and fix `DictHtmlNormalize` (for example drop or rewrite a prefixed Mobipocket tag). The host harness that laid the
+dictionaries out is not in the repository; a test should pin the fix with a made-up entry of the same shape.
 
 **2. The styled layout stops on the heap** (`DHTML` "Styled definition stopped on", an error line on a path that
 recovers). Seen with CC-CEDICT in a TrueType reader font, in a session whose glyph store did not yet hold the

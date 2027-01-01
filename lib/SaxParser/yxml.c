@@ -93,12 +93,21 @@ typedef enum {
   YXMLS_xmldecl6,
   YXMLS_xmldecl7,
   YXMLS_xmldecl8,
-  YXMLS_xmldecl9
+  YXMLS_xmldecl9,
+  /* Witch Reader additions, entered by yxml_mend() alone */
+  YXMLS_stray0, /* in the name of an end tag that is not the open element's */
+  YXMLS_stray1, /* behind it */
+  YXMLS_skip,   /* in something that is no markup, up to its '>'; then nextstate */
+  YXMLS_lt,     /* behind a '<' inside a start tag, which was in nextstate */
+  YXMLS_bare0,  /* in an attribute's value without quotes */
+  YXMLS_bare1,  /* there, behind a '/' */
+  YXMLS_bare2   /* there, in a reference */
 } yxml_state_t;
 
 #define yxml_isChar(c) 1
 /* 0xd should be part of SP, too, but yxml_parse() already normalizes that into 0xa */
 #define yxml_isSP(c) (c == 0x20 || c == 0x09 || c == 0x0a)
+#define yxml_isCtrl(c) (c < 0x20 && !yxml_isSP(c)) /* Witch Reader addition */
 #define yxml_isAlpha(c) ((c | 32) - 'a' < 26)
 #define yxml_isNum(c) (c - '0' < 10)
 #define yxml_isHex(c) (yxml_isNum(c) || (c | 32) - 'a' < 6)
@@ -237,6 +246,18 @@ static inline yxml_ret_t yxml_elemclose(yxml_t* x, unsigned ch) {
 static inline yxml_ret_t yxml_elemcloseend(yxml_t* x, unsigned ch) {
   if (*x->elem) return YXML_ECLOSE;
   return yxml_selfclose(x, ch);
+}
+
+/* Witch Reader addition: behind the name of an end tag that is not the open element's. It ends at the '>' or at what
+ * does not belong there, which is skipped. The name leaves the stack, where its bytes stay until the next is pushed. */
+static yxml_ret_t yxml_strayrest(yxml_t* x, unsigned ch) {
+  x->state = YXMLS_stray1;
+  if (ch == (unsigned char)'<') return YXML_ESYN;
+  if (yxml_isSP(ch)) return YXML_OK;
+  x->state = ch == (unsigned char)'>' ? YXMLS_misc2 : YXMLS_skip;
+  x->nextstate = YXMLS_misc2;
+  yxml_popstack(x);
+  return YXML_STRAYEND;
 }
 
 static inline yxml_ret_t yxml_attrstart(yxml_t* x, unsigned ch) {
@@ -478,6 +499,9 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
         x->state = x->nextstate;
         return YXML_OK;
       }
+      /* No identifier holds a '>': its closing quote was left out, and the next one is the text's. In the declarations
+       * inside a DOCTYPE one can stand. (Witch Reader addition) */
+      if (ch == (unsigned char)'>' && x->nextstate == YXMLS_dt0) break;
       if (yxml_isChar(ch)) return YXML_OK;
       break;
     case YXMLS_dt2:
@@ -792,6 +816,9 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
         x->state = YXMLS_pi3;
         return YXML_OK;
       }
+      /* Word's <?xml:namespace prefix = o ... /> has no "?>", and its ':' is allowed in no instruction's name: in HTML
+       * it ends here, where every browser ends one. (Witch Reader addition) */
+      if (ch == (unsigned char)'>' && x->foldcase && strchr(x->pi, ':')) break;
       if (yxml_isChar(ch)) return yxml_datapi1(x, ch);
       break;
     case YXMLS_pi3:
@@ -799,6 +826,7 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
         x->state = x->nextstate;
         return yxml_pivalend(x, ch);
       }
+      if (ch == (unsigned char)'?') return yxml_datapi1(x, ch); /* "??>" ends it (Witch Reader fix) */
       if (yxml_isChar(ch)) {
         x->state = YXMLS_pi2;
         return yxml_datapi2(x, ch);
@@ -995,6 +1023,41 @@ yxml_ret_t yxml_parse(yxml_t* x, int _ch) {
         return YXML_OK;
       }
       break;
+    case YXMLS_stray0:
+      if (yxml_isName(ch)) return yxml_pushstackc(x, yxml_folded(x, ch));
+      return yxml_strayrest(x, ch);
+    case YXMLS_stray1:
+      return yxml_strayrest(x, ch);
+    case YXMLS_skip:
+      if (ch == (unsigned char)'<') break; /* its '>' was left out */
+      if (ch == (unsigned char)'>') x->state = x->nextstate;
+      return YXML_OK;
+    case YXMLS_lt:
+      break;
+    case YXMLS_bare0:
+    case YXMLS_bare1:
+      if (yxml_isSP(ch)) {
+        x->state = YXMLS_elem1;
+        return yxml_attrvalend(x, ch);
+      }
+      if (ch == (unsigned char)'\'' || ch == (unsigned char)'"') { /* the opening one was left out */
+        x->state = YXMLS_elem2;
+        return yxml_attrvalend(x, ch);
+      }
+      if (ch == (unsigned char)'&') {
+        x->state = YXMLS_bare2;
+        return yxml_refstart(x, ch);
+      }
+      if (ch == (unsigned char)'<' || ch == (unsigned char)'>') break;
+      x->state = ch == (unsigned char)'/' ? YXMLS_bare1 : YXMLS_bare0;
+      return yxml_dataattr(x, ch);
+    case YXMLS_bare2:
+      if (yxml_isRef(ch)) return yxml_ref(x, ch);
+      if (ch == (unsigned char)'\x3b') {
+        x->state = YXMLS_bare0;
+        return yxml_refattrval(x, ch);
+      }
+      break;
   }
   return YXML_ESYN;
 }
@@ -1010,6 +1073,8 @@ yxml_place_t yxml_place(const yxml_t* x) {
     case YXMLS_misc2:
       return YXML_INCONTENT;
     case YXMLS_attr3:
+    case YXMLS_bare0:
+    case YXMLS_bare1:
       return YXML_INATTRVAL;
     case YXMLS_cd0:
     case YXMLS_cd1:
@@ -1043,8 +1108,9 @@ yxml_place_t yxml_place(const yxml_t* x) {
  * yxml_parse() calls leave them, and the state does not change. The caller takes the bytes themselves from s.
  *
  * A run ends before any byte that does more than that: '<' and '&' (markup, a reference), NUL (an error) and '\r'
- * (end-of-line normalization); in an attribute value also its quote, and the bytes yxml_dataattr() rewrites ('\t',
- * '\n') with the other control bytes. A '\n' in content counts a line and stays in the run.
+ * (end-of-line normalization); in an attribute value also its quote, the bytes yxml_dataattr() rewrites ('\t',
+ * '\n') with the other control bytes, and '>', which SaxParser looks at. A '\n' in content counts a line and stays in
+ * the run.
  *
  * Most bytes of a book are such runs: text in a chapter, indentation and attribute values in a TOC. SaxParser::feed()
  * gave each of them a call to yxml_parse() and a dispatch of its own. */
@@ -1079,8 +1145,8 @@ size_t yxml_attrvalrun(yxml_t* x, const unsigned char* s, size_t n) {
   if (x->state != YXMLS_attr3 || x->ignore) return 0;
   for (; i < n; i++) {
     const unsigned ch = s[i];
-    if (ch > '<') continue; /* both quotes, '&' and the control bytes lie below '<' */
-    if (ch == '<' || ch == '&' || ch == x->quote || ch <= 0xd) break;
+    if (ch > '>') continue; /* both quotes, '&' and the control bytes lie below it */
+    if (ch == '<' || ch == '>' || ch == '&' || ch == x->quote || ch <= 0xd) break;
   }
   if (!i) return 0;
   x->total += i;
@@ -1130,10 +1196,304 @@ int yxml_instarttag(const yxml_t* x) {
     case YXMLS_elem1:
     case YXMLS_elem2:
     case YXMLS_elem3:
+    case YXMLS_lt:
+    case YXMLS_bare0:
+    case YXMLS_bare1:
+    case YXMLS_bare2:
       return 1;
     default:
       return 0;
   }
+}
+
+/* Witch Reader addition, not in upstream yxml: everything below. What yxml_parse() stopped at, and how to read on.
+ *
+ * yxml_parse() leaves the state of the byte before the error, but where a name in an end tag is not the open element's
+ * (YXML_ECLOSE) it is that of the byte itself. */
+
+/* Passes over everything up to the next '>', which ch can be already, and goes on at `next`. */
+static yxml_mend_t yxml_skipto(yxml_t* x, unsigned ch, yxml_state_t next) {
+  x->nextstate = next;
+  x->state = ch == (unsigned char)'>' ? next : YXMLS_skip;
+  return YXML_MEND_DROP;
+}
+
+/* The end tag being read is not the open element's: what was read of its name, x->elem being behind the part that is
+ * the same, goes onto the stack like an attribute's, and the rest follows it. */
+static yxml_mend_t yxml_stray(yxml_t* x) {
+  const char* const same = x->elem;
+  const char* s;
+  x->elem = (char*)x->stack + x->stacklen;
+  while (*(x->elem - 1)) x->elem--;
+  if (x->stacklen + 2 >= x->stacksize) return YXML_MEND_NONE;
+  x->stacklen++;
+  x->stack[x->stacklen] = 0;
+  x->attr = (char*)x->stack + x->stacklen;
+  for (s = x->elem; s < same; s++) {
+    if (yxml_pushstackc(x, (unsigned char)*s) != YXML_OK) return YXML_MEND_NONE;
+  }
+  x->state = YXMLS_stray0;
+  return YXML_MEND_AGAIN;
+}
+
+static int yxml_isroot(const yxml_t* x) { return x->elem == (char*)x->stack + 1; }
+
+/* The '<' read last begins no tag: the name that was taken from behind it leaves the stack, where its bytes stay. */
+static yxml_mend_t yxml_notag(yxml_t* x, unsigned ch, const char** before) {
+  const int root = yxml_isroot(x);
+  *before = x->elem;
+  yxml_popstack(x);
+  x->elem = (char*)x->stack + x->stacklen;
+  if (root) return yxml_skipto(x, ch, YXMLS_misc1); /* there is no text around the root */
+  x->elem--;
+  while (*(x->elem - 1)) x->elem--;
+  x->state = YXMLS_misc2;
+  return YXML_MEND_TEXT;
+}
+
+/* A '<' inside a start tag: the byte behind it tells whether it begins a tag. */
+static yxml_mend_t yxml_ltintag(yxml_t* x, yxml_state_t where) {
+  x->nextstate = where;
+  x->state = YXMLS_lt;
+  return YXML_MEND_DROP;
+}
+
+yxml_mend_t yxml_mend(yxml_t* x, int _ch, yxml_ret_t error, const char** before) {
+  unsigned ch = (unsigned)(_ch + 256) & 0xff;
+  const int islt = ch == (unsigned char)'<';
+  *before = "";
+  if (!ch) return YXML_MEND_NONE;
+  if (ch == 0xd) ch = 0xa;
+  if (error == YXML_ECLOSE) return yxml_stray(x);
+  switch ((yxml_state_t)x->state) {
+    /* Around the root. A control byte there says that this is no text: a picture, or padding behind the end. */
+    case YXMLS_init: /* "x<?xml", a second byte order mark, one of UTF-16 */
+    case YXMLS_misc0:
+    case YXMLS_misc1:
+      if (yxml_isCtrl(ch)) return YXML_MEND_NONE;
+      if (x->state == YXMLS_init) x->state = YXMLS_misc0;
+      return YXML_MEND_DROP;
+    case YXMLS_misc3: /* "</html>text": a <body> for it */
+      if (yxml_isCtrl(ch)) return YXML_MEND_NONE;
+      /* A '&' would begin a reference there. A byte order mark is no text. */
+      if (ch == (unsigned char)'&' || ch >= 0xef || (ch >= 0x80 && ch < 0xc0)) return YXML_MEND_DROP;
+      x->state = YXMLS_misc1;
+      *before = "<body>";
+      return YXML_MEND_AGAIN;
+    case YXMLS_le0: /* "< html>", "</p><html>" */
+    case YXMLS_le1:
+    case YXMLS_le3: {
+      const yxml_state_t around = x->state == YXMLS_le3 ? YXMLS_misc3 : YXMLS_misc1;
+      if (ch == (unsigned char)'/') return yxml_skipto(x, ch, around);
+      /* yxml_parse() takes a name here but behind the root: what follows that is read as another root */
+      x->state = yxml_isAlpha(ch) ? YXMLS_le1 : around;
+      return YXML_MEND_AGAIN;
+    }
+    case YXMLS_string:
+      if (x->nextstate == YXMLS_misc0) { /* half a byte order mark */
+        x->state = YXMLS_misc0;
+        return YXML_MEND_AGAIN;
+      }
+      /* "<![if !supportLists]>"; before the root "<!DOCUMENT>", "<?xml version="2.0"?>" */
+      return yxml_skipto(x, ch, x->nextstate == YXMLS_cd0 ? YXMLS_misc2 : YXMLS_misc1);
+    case YXMLS_xmldecl0:
+    case YXMLS_xmldecl1:
+    case YXMLS_xmldecl2: /* "<?xml$" */
+      yxml_popstack(x);
+      return yxml_skipto(x, ch, YXMLS_misc1);
+    case YXMLS_xmldecl3: /* "<?xml encoding=utf-8>" */
+    case YXMLS_xmldecl4:
+    case YXMLS_xmldecl5:
+    case YXMLS_xmldecl6:
+    case YXMLS_xmldecl7:
+    case YXMLS_xmldecl8:
+    case YXMLS_xmldecl9:
+    case YXMLS_ver0:
+    case YXMLS_ver1:
+    case YXMLS_ver2:
+    case YXMLS_ver3:
+    case YXMLS_enc0:
+    case YXMLS_enc1:
+    case YXMLS_enc2:
+    case YXMLS_enc3:
+    case YXMLS_std0:
+    case YXMLS_std1:
+    case YXMLS_std2:
+    case YXMLS_std3:
+    case YXMLS_leq0: /* "<? x" */
+    case YXMLS_lee1: /* "<!x" */
+      return yxml_skipto(x, ch, YXMLS_misc1);
+    case YXMLS_dt1: /* "<!DOCTYPE html PUBLIC "x>" */
+      x->state = YXMLS_misc1;
+      return YXML_MEND_DROP;
+    case YXMLS_dt2: /* "<!DOCTYPE html <html>" */
+      x->state = yxml_isAlpha(ch) ? YXMLS_le1 : YXMLS_dt0;
+      return YXML_MEND_AGAIN;
+
+    /* In the text */
+    case YXMLS_le2: /* "a < b" */
+      x->state = YXMLS_misc2;
+      return YXML_MEND_TEXT;
+    case YXMLS_elem0: /* "a<b, c" */
+      return yxml_notag(x, ch, before);
+
+    /* In an end tag */
+    case YXMLS_etag0: /* "</ b>", "</>", "</3" */
+      if (yxml_isSP(ch)) return YXML_MEND_DROP;
+      if (!islt) return yxml_skipto(x, ch, YXMLS_misc2);
+      x->state = YXMLS_misc2;
+      return YXML_MEND_AGAIN;
+    case YXMLS_etag1: /* "</b,>" */
+      return yxml_stray(x);
+    case YXMLS_etag2: /* "</b x>": the space closed the element */
+      if (!islt) return yxml_skipto(x, ch, YXMLS_misc2);
+      x->state = YXMLS_misc2;
+      return YXML_MEND_AGAIN;
+    case YXMLS_stray0: /* "</b<p>" */
+    case YXMLS_stray1:
+      *before = ">";
+      return YXML_MEND_AGAIN;
+
+    /* In a start tag */
+    case YXMLS_elem1: /* "<b "x">" */
+      return islt ? yxml_ltintag(x, YXMLS_elem1) : YXML_MEND_DROP;
+    case YXMLS_elem2: /* "<b x="1"y="2">" */
+      if (islt) return yxml_ltintag(x, YXMLS_elem2);
+      if (!yxml_isNameStart(ch)) return YXML_MEND_DROP;
+      *before = " ";
+      return YXML_MEND_AGAIN;
+    case YXMLS_elem3: /* "<b/ >", "<b/x="1">", "<http://a.b>" */
+      if (ch == (unsigned char)'/' && x->stack[x->stacklen - 1] == ':' && !yxml_isroot(x)) {
+        return yxml_notag(x, ch, before);
+      }
+      if (islt) return yxml_ltintag(x, YXMLS_elem1);
+      if (yxml_isSP(ch) || ch == (unsigned char)'/') return YXML_MEND_DROP;
+      x->state = YXMLS_elem1;
+      return YXML_MEND_AGAIN;
+    case YXMLS_attr0: /* "<b x>", "<b x y="2">" */
+    case YXMLS_attr1:
+      if (islt) return yxml_ltintag(x, (yxml_state_t)x->state);
+      if (ch == (unsigned char)'>' || ch == (unsigned char)'/') {
+        *before = "=\"\"";
+        return YXML_MEND_AGAIN;
+      }
+      if (x->state == YXMLS_attr0 || !yxml_isNameStart(ch)) return YXML_MEND_DROP;
+      *before = "=\"\" ";
+      return YXML_MEND_AGAIN;
+    case YXMLS_attr2: /* "<b x=>", "<b x=1>" */
+      if (islt) return yxml_ltintag(x, YXMLS_attr2);
+      if (ch == (unsigned char)'>') {
+        *before = "\"\"";
+      } else {
+        x->state = YXMLS_bare0;
+        x->quote = 0;
+      }
+      return YXML_MEND_AGAIN;
+    case YXMLS_attr3: /* "<b x="1<2">" */
+      return yxml_ltintag(x, YXMLS_attr3);
+    case YXMLS_bare0: /* "<b x=1>" */
+    case YXMLS_bare1: /* "<b x=1/>" */
+      if (islt) return yxml_ltintag(x, (yxml_state_t)x->state);
+      *before = " ";
+      return x->state == YXMLS_bare1 ? YXML_MEND_SLASH : YXML_MEND_AGAIN;
+    case YXMLS_lt: {
+      const int begins =
+          yxml_isNameStart(ch) || ch == (unsigned char)'/' || ch == (unsigned char)'!' || ch == (unsigned char)'?';
+      x->state = x->nextstate;
+      switch ((yxml_state_t)x->state) {
+        case YXMLS_attr3:
+          *before = "&lt;";
+          break;
+        case YXMLS_bare0:
+        case YXMLS_bare1:
+          *before = begins ? " " : "&lt;";
+          break;
+        case YXMLS_attr0:
+        case YXMLS_attr1:
+          if (begins) *before = "=\"\"";
+          break;
+        case YXMLS_attr2:
+          if (begins) *before = "\"\"";
+          break;
+        default:
+          break;
+      }
+      return begins ? YXML_MEND_TAG : YXML_MEND_AGAIN;
+    }
+
+    case YXMLS_skip: /* "<!x<p>" */
+      x->state = x->nextstate;
+      return YXML_MEND_AGAIN;
+
+    /* In a comment or a processing instruction, or in what only begins like one */
+    case YXMLS_comment0: /* "<!x>", "<!-x>" */
+    case YXMLS_comment1:
+    case YXMLS_pi0: /* "<? x>" */
+      return yxml_skipto(x, ch, (yxml_state_t)x->nextstate);
+    case YXMLS_lee2: /* "<!x>" */
+      return yxml_skipto(x, ch, YXMLS_misc2);
+    case YXMLS_comment4: /* "<!-- a -- b -->"; "--!>" ends one too */
+      if (ch != (unsigned char)'-' && ch != (unsigned char)'!') x->state = YXMLS_comment2;
+      return YXML_MEND_DROP;
+    case YXMLS_pi1: /* "<?x$>" */
+      yxml_popstack(x);
+      return yxml_skipto(x, ch, (yxml_state_t)x->nextstate);
+    case YXMLS_pi2: /* "<?xml ...?>", which has its place before the root; "<?xml:namespace ... />" */
+      if (ch == (unsigned char)'>') {
+        yxml_popstack(x);
+        x->state = x->nextstate;
+      }
+      return YXML_MEND_DROP;
+    case YXMLS_pi4: /* the same, or "<?x?y?>" */
+      if (ch != (unsigned char)'?') x->state = YXMLS_pi2;
+      return YXML_MEND_DROP;
+    default:
+      return YXML_MEND_NONE;
+  }
+}
+
+int yxml_unsettled(const yxml_t* x, int ch) {
+  return x->state == YXMLS_le2 || (x->state == YXMLS_elem0 && ch != '>') || x->state == YXMLS_lt ||
+         x->state == YXMLS_attr2;
+}
+
+int yxml_behindvalue(const yxml_t* x) { return x->state == YXMLS_elem2; }
+
+int yxml_skips(const yxml_t* x) { return x->state == YXMLS_skip; }
+
+void yxml_endelem(yxml_t* x) {
+  const int skips = yxml_skips(x);
+  x->state = YXMLS_misc2; /* misc3 after the root */
+  yxml_selfclose(x, 0);
+  if (skips) {
+    x->nextstate = x->state;
+    x->state = YXMLS_skip;
+  }
+}
+
+void yxml_endouter(yxml_t* x) {
+  char* const outer = (char*)yxml_outer(x, x->elem);
+  memmove(outer, x->elem, strlen(x->elem) + 1);
+  x->stacklen -= (size_t)(x->elem - outer);
+  x->elem = outer;
+}
+
+int yxml_putouter(yxml_t* x, const char* name) {
+  const size_t size = strlen(name) + 1;
+  if (x->stacklen + size + 1 >= x->stacksize) return 0;
+  memmove(x->elem + size, x->elem, strlen(x->elem) + 1);
+  memcpy(x->elem, name, size);
+  x->stacklen += size;
+  x->elem += size;
+  return 1;
+}
+
+const char* yxml_outer(const yxml_t* x, const char* name) {
+  const char* s = name - 1; /* the 0 between the two */
+  if (s > (const char*)x->stack) {
+    while (*(s - 1)) s--;
+  }
+  return s;
 }
 
 /* vim: set noet sw=4 ts=4: */

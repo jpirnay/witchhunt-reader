@@ -11,6 +11,8 @@
 #include <set>
 #include <string>
 
+#include "test/shims/HostTempDir.h"
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -33,7 +35,7 @@ class FolderSearchTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    root_ = (fs::temp_directory_path() / ("folder_search_" + std::string(info->name()))).generic_string();
+    root_ = (hostTempDir() / ("folder_search_" + std::string(info->name()))).generic_string();
     fs::remove_all(root_);
     fs::create_directories(root_);
   }

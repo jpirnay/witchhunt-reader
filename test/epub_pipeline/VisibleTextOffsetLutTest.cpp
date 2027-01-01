@@ -24,6 +24,7 @@
 #include "KOReaderSync/ChapterXPathIndexerInternal.h"
 #include "KOReaderSync/ProgressMapper.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -58,7 +59,7 @@ struct LutFixture : testing::TestWithParam<std::string> {
     for (char& c : tag) {
       if (c == '/') c = '_';
     }
-    work = fs::temp_directory_path() / "visible_text_lut" / tag;
+    work = hostTempDir() / "visible_text_lut" / tag;
     fs::remove_all(work);
     fs::create_directories(work);
     epub = std::make_shared<Epub>(GetParam(), (work / "cache").string());
@@ -155,7 +156,7 @@ struct SyntheticLutFixture : testing::Test {
   int bookCount = 0;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("visible_text_lut_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);

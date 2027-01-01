@@ -42,11 +42,22 @@ const char* statusName(Status status);
 constexpr uint8_t kOutlineVersion = 1;
 constexpr uint32_t kMaxOutputBytes = 4096;  ///< the 2-bit output region
 /// The work region: the outline's records and, in what they leave, ftgrays' cells, which also take what the output
-/// region has free. Enough for 1,024 points beside the fewest cells ftgrays takes; an outline with more is streamed.
-/// Chosen where the time stops falling: 4 KB draw dense Chinese glyphs in two bands at 14 pt and cost a fifth more, 8
-/// KB gain nothing there (docs/design/large-outlines.md). Every board takes the same: a glyph that misses asks an X3's
-/// or X4's heap for it in one piece.
-constexpr uint32_t kWorkBytes = 6144;
+/// region has free. An outline with more points than it holds beside the fewest cells ftgrays takes is streamed.
+/// On the C3s it is the smallest that draws everyday glyphs in one band, since a glyph that misses asks their heap for
+/// the block in one piece: 1,024 points held; 4 KB draw dense Chinese glyphs in two bands at 14 pt and cost a fifth
+/// more, 8 KB gain nothing there.
+constexpr uint32_t kWorkBytesSmall = 6144;
+/// The boards with PSRAM, where malloc puts a block this size: 3,584 points held. Brush faces (Fredericka the Great)
+/// then stream nothing and take half the time, glyphs of 26 pt and over 512 points one band
+/// (docs/design/large-outlines.md).
+constexpr uint32_t kWorkBytesPsram = 16384;
+// The macro HalCapabilities::keepsSecondaryBuffer() reads: HalCapabilities needs the device's BoardConfig, which the
+// host tests and the bench do not have.
+#if defined(BOARD_HAS_PSRAM) && BOARD_HAS_PSRAM
+constexpr uint32_t kWorkBytes = kWorkBytesPsram;
+#else
+constexpr uint32_t kWorkBytes = kWorkBytesSmall;
+#endif
 constexpr uint32_t kMaxPpem26_6 = 255 << 6;  ///< larger sizes cannot fit EpdGlyph's 8-bit width and height
 /// Outline coordinates (26.6) past this either way are Unsupported: far past any glyph that fits, and every product
 /// stays in range.
@@ -67,20 +78,31 @@ struct ScratchPlan {
 /// less than the em square, since head's box can lie; capped. A bitmap past the output's cap at a planned size reports
 /// Unsupported. `emboldened`: with room for synthetic bold's growth too, twice its strength each way (a sharp corner
 /// reaches past the strength). `slanted`: with room for synthetic italic's shear too, the planned height times kSlant,
-/// across. `fitted`: with room for the stem fitter's moves too (TtfStemFit.h), two pixels each way.
+/// across. `fitted`: with room for the stem fitter's moves too (TtfStemFit.h), two pixels each way. `weight`: with room
+/// for that Font Weight step's growth too, as for synthetic bold's.
 ScratchPlan planScratch(const Face& face, uint32_t maxPpem26_6, bool emboldened = false, bool slanted = false,
-                        bool fitted = false);
+                        bool fitted = false, uint8_t weight = 0);
 /// The larger of each part, so one block serves every style of a family.
 ScratchPlan mergePlans(const ScratchPlan& a, const ScratchPlan& b);
 
-/// How much synthetic bold grows a glyph (spec 7.2): the outline's growth on each axis, 26.6 pixels. Never negative:
-/// emboldenStrength() never returns one, and embolden() does not check.
+/// How much a glyph grows (spec 7.2; docs/design/font-weight.md): the outline's growth on each axis, 26.6 pixels. Never
+/// negative: drawnStrength() never returns one, and embolden() does not check.
 struct Strength {
   int32_t x = 0;
   int32_t y = 0;
+  /// The part of `x` that the advance does not grow by: the outline takes half of it to each side, so a glyph whose
+  /// place is given (a Chinese character's em, a shaped run's advances) stays in the middle of it. At most `x`.
+  int32_t kept = 0;
+
+  bool any() const { return x != 0 || y != 0; }
 };
 /// Synthetic bold's strength at `ppem26_6`.
 Strength emboldenStrength(uint32_t ppem26_6);
+/// The Font Weight's heaviest step. A step is half a pixel at 64 px per em, on both axes, as KOReader's is.
+constexpr uint8_t kMaxWeight = 3;
+/// What a style grows by at Font Weight step `weight` (0: none), a synthetic bold one (`bold`) besides its own
+/// strength. `keepsAdvance`: the weight's part is `kept`.
+Strength drawnStrength(uint32_t ppem26_6, bool bold, uint8_t weight, bool keepsAdvance = false);
 /// Synthetic italic's shear (spec 7.4), 16.16: FT_GlyphSlot_Oblique's, about 12 degrees.
 constexpr int32_t kSlant = 0x366A;
 
@@ -133,11 +155,12 @@ class Rasterizer {
   /// dataLength; dataOffset is 0. The converter auto-hints its bitmaps, so only advances and line metrics
   /// match a .cpfont of the same font; the boxes and pixels match FreeType unhinted.
   Status load(FontBytes& bytes, const Face& face, uint16_t glyph, uint32_t ppem26_6, EpdGlyph* metrics);
-  /// Synthetic bold (spec 7.2): emboldens the outline of the last load() exactly as FreeType's FT_Outline_EmboldenXY
-  /// does with `strength`, and updates its `metrics` the way FT_GlyphSlot_AdjustWeight does: the bitmap box from the
-  /// new outline, a non-zero advance strength.x wider (12.4, rounded; zero stays zero). An outline FreeType cannot
-  /// orient stays as it is, the advance growing all the same. After a failed load() it returns that status; a bitmap
-  /// that no longer fits reports what load() would.
+  /// Synthetic bold (spec 7.2) and the Font Weight: emboldens the outline of the last load() exactly as FreeType's
+  /// FT_Outline_EmboldenXY does with `strength`, then moves it left by half of strength.kept, and updates its `metrics`
+  /// the way FT_GlyphSlot_AdjustWeight does: the bitmap box from the new outline, a non-zero advance strength.x wider,
+  /// less strength.kept (12.4, rounded; zero stays zero). An outline FreeType cannot orient stays as it is, the advance
+  /// growing all the same. After a failed load() it returns that status; a bitmap that no longer fits reports what
+  /// load() would.
   Status embolden(const Strength& strength, EpdGlyph* metrics);
   /// Synthetic italic (spec 7.4): shears the outline of the last load() (and embolden()) exactly as FreeType's
   /// FT_GlyphSlot_Oblique does, each point's x gaining FT_MulFix(y, kSlant) measured from the glyph's origin, and boxes
@@ -155,12 +178,12 @@ class Rasterizer {
   /// the last load() (and embolden()), which is 'o': into `references`, which stemFitLines() made. After a failed
   /// load() it changes nothing. Transient when an SD read of a streamed 'o' failed: `references` are not to be kept.
   Status measureStemFit(StemFitReferences* references);
-  /// A shaped script's references (design 2.13), measured on its own characters as `bold` draws them: its standard
+  /// A shaped script's references (design 2.13), measured on its own characters grown by `strength`: its standard
   /// widths and its top line. Shaped: the face's script (shapedScriptOf()) first. Loads each character, so the glyph
   /// to draw is loaded after it. A face with no rules for it gets references whose `fits` is false. Transient on an
   /// SD read that failed.
-  Status measureScript(FontBytes& bytes, const Face& face, uint32_t ppem26_6, bool bold, FitScript script,
-                       StemFitReferences* references);
+  Status measureScript(FontBytes& bytes, const Face& face, uint32_t ppem26_6, const Strength& strength,
+                       FitScript script, StemFitReferences* references);
   /// Point `i` of the outline of the last load() (and what followed it) at the glyph's origin, 26.6. False past the
   /// last point, after a failed load() or for a streamed outline. The host tests compare fitted points with the
   /// reference through it.

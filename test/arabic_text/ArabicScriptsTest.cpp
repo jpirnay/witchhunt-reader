@@ -220,6 +220,18 @@ TEST(ArabicScripts, ADigitStaysWithTheSignBeforeIt) {
   EXPECT_TRUE(arabic::isClusterBreak(0x0661, 0x0662));
 }
 
+TEST(ArabicScripts, FindBismillahFindsTheSignAlone) {
+  for (uint32_t cp = 0x80; cp <= 0xFFFF; ++cp) {
+    if (cp >= 0xD800 && cp <= 0xDFFF) continue;
+    const std::string s = "ab" + encode(cp) + "c";
+    EXPECT_EQ(cp == arabic::BISMILLAH ? 2u : s.size(), arabic::findBismillah(s.data(), s.size())) << std::hex << cp;
+  }
+  const std::string sign = encode(arabic::BISMILLAH);
+  EXPECT_EQ(arabic::kBismillahBytes, sign.size());
+  EXPECT_EQ(2u, arabic::findBismillah(sign.data(), 2));  // cut off
+  for (const char* const word : arabic::kBismillahWords) EXPECT_TRUE(arabic::endsWithLetter(word, strlen(word)));
+}
+
 TEST(ArabicScripts, HoldsNumberSignWithDigit) {
   const auto holds = [](const std::string& s) { return arabic::holdsNumberSignWithDigit(s.data(), s.size()); };
   EXPECT_TRUE(holds("\xDB\x9D\xD9\xA1"));  // U+06DD U+0661

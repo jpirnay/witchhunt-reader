@@ -86,6 +86,7 @@
 // minibidi's UAX #9 classes and its mirror table (rule 1). Last: its class names are bare enumerators.
 extern "C" {
 #include "minibidi.h"
+#include "test/shims/HostTempDir.h"
 }
 
 namespace fs = std::filesystem;
@@ -670,8 +671,8 @@ class ShapingRules : public testing::TestWithParam<Book> {
 
   void SetUp() override {
     // Per test as well as per book: ctest runs the cases of one book side by side.
-    work = fs::temp_directory_path() / (std::string("epub_shaping_rules_") + GetParam().label + "_" +
-                                        testing::UnitTest::GetInstance()->current_test_info()->name());
+    work = hostTempDir() / (std::string("epub_shaping_rules_") + GetParam().label + "_" +
+                            testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

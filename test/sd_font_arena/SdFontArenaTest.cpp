@@ -7,7 +7,6 @@
 #include <Arduino.h>
 #include <BuildArena.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +23,7 @@
 #include "EpdFontData.h"
 #include "SdCardFont.h"
 #include "ShortCardFile.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 
@@ -143,9 +143,8 @@ std::vector<uint8_t> buildFont(const uint16_t bitmapBytes, const bool kerning, c
 
 // Named after the running test: ctest -j runs each test in its own process.
 std::string writeTemp(const std::vector<uint8_t>& bytes) {
-  const auto path = std::filesystem::temp_directory_path() /
-                    (std::string("sd_font_arena_") + std::to_string(getpid()) + "_" +
-                     testing::UnitTest::GetInstance()->current_test_info()->name() + ".cpfont");
+  const auto path = hostTempDir() / (std::string("sd_font_arena_") +
+                                     testing::UnitTest::GetInstance()->current_test_info()->name() + ".cpfont");
   FILE* f = std::fopen(path.string().c_str(), "wb");
   EXPECT_NE(f, nullptr);
   std::fwrite(bytes.data(), 1, bytes.size(), f);

@@ -7,7 +7,6 @@
 // footnote 888, whose marker was on the next page, and that next page did not list it.
 #include <Arduino.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <filesystem>
 #include <map>
@@ -20,6 +19,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -28,7 +28,7 @@ namespace {
 constexpr int kNoteCount = 60;
 
 std::string freshDir(const std::string& tag) {
-  const auto dir = fs::temp_directory_path() / ("footnote_page_test_" + std::to_string(getpid())) / tag;
+  const auto dir = hostTempDir() / "footnote_page_test" / tag;
   fs::remove_all(dir);
   fs::create_directories(dir);
   return dir.string();

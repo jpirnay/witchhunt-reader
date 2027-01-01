@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 
 #include "ChapterXPathIndexer.h"
 
@@ -94,6 +95,8 @@ bool isChapterStartXPath(const std::string& xpath) {
 
 // Replace the 1-based DocFragment[N] index in an XPath with targetSpineIndex + 1 so
 // ChapterXPathIndexer can probe another candidate spine with the same DOM suffix.
+// Empty where the XPath names a chapter and no place in it (".../DocFragment[25]", ".../DocFragment[25]/body.0"):
+// every chapter has a body, so finding one in another says nothing.
 std::string rewriteDocFragmentSpine(const std::string& xpath, const int targetSpineIndex) {
   if (xpath.empty() || targetSpineIndex < 0) return {};
   static constexpr char kKey[] = "/docfragment[";
@@ -106,6 +109,13 @@ std::string rewriteDocFragmentSpine(const std::string& xpath, const int targetSp
   size_t numEnd = numStart;
   while (numEnd < xpath.size() && std::isdigit(static_cast<unsigned char>(xpath[numEnd]))) numEnd++;
   if (numEnd == numStart || numEnd >= xpath.size() || xpath[numEnd] != ']') return {};
+  size_t place = numEnd + 1;
+  for (const std::string_view body : {"/body[1]", "/body"}) {
+    if (lower.compare(place, body.size(), body) != 0) continue;
+    place += body.size();
+    break;
+  }
+  if (place >= xpath.size() || xpath[place] != '/') return {};
   std::string out;
   out.reserve(xpath.size() + 4);
   out.append(xpath, 0, numStart);
@@ -310,7 +320,7 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
           result.visibleTextOffset = pctTextPoint ? pctOffset : 0;
           result.hasVisibleTextOffset = pctTextPoint;
           mappingSource = "pct-spine+xpath";
-        } else if (!usedXPathMapping && !isChapterStartXPath(koPos.xpath)) {
+        } else if (!usedXPathMapping && !rewritten.empty() && !isChapterStartXPath(koPos.xpath)) {
           LOG_INF("ProgressMapper", "DocFragment spine %d had no XPath match; falling back to percentage spine %d",
                   xpathSpineIndex, percentageSpineIndex);
           result.spineIndex = percentageSpineIndex;

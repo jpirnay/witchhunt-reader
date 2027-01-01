@@ -17,6 +17,7 @@ struct ReaderLayoutValues {
   uint8_t paragraphAlignment = 0;  // CrossPointSettings::PARAGRAPH_ALIGNMENT
   bool hyphenation = false;
   uint8_t textDarkness = 0;  // CrossPointSettings::TEXT_DARKNESS
+  uint8_t fontWeight = 0;    // CrossPointSettings::FONT_WEIGHT
   bool embeddedStyle = false;
 
   bool operator==(const ReaderLayoutValues& other) const = default;
@@ -25,7 +26,7 @@ struct ReaderLayoutValues {
 namespace ReaderLayout {
 
 // The tab's controls, steppers first: every value of ReaderLayoutValues but the font, which has a cell of its own.
-enum class Control : uint8_t { Size, Line, Margin, Darkness, Paragraph, Align, Hyphenation, BookStyle, Count };
+enum class Control : uint8_t { Size, Line, Margin, Darkness, Weight, Paragraph, Align, Hyphenation, BookStyle, Count };
 constexpr uint8_t kControlCount = static_cast<uint8_t>(Control::Count);
 
 // True when `a` and `b` lay a book out differently. Darkness only changes how the page is drawn.

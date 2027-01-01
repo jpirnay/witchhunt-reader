@@ -133,10 +133,10 @@ Laid layOut(const Board& board, const ld::Model& model, const int16_t padding = 
   device.hasTouch = true;
   device.safeArea = edgesOf(board, padding);
   const fui::InputSnapshot input{};
-  fui::InteractionBuffer<24> interactions;  // UiAppHost::UiApp's interaction cap
+  fui::InteractionBuffer<26> interactions;  // UiAppHost::UiApp's interaction cap
   if (tapped) interactions.setFlash(ld::ACTION_TILE, static_cast<int16_t>(*tapped));
-  fui::Frame<24> frame(target, device, input, interactions);
-  fui::Screen<24> screen(frame, tokens);
+  fui::Frame<26> frame(target, device, input, interactions);
+  fui::Screen<26> screen(frame, tokens);
 
   Laid laid;
   laid.edges = device.safeArea;

@@ -441,6 +441,15 @@ class CrossPointSettings {
     DARKNESS_LIGHT = 4,
     TEXT_DARKNESS_COUNT
   };
+  // How much heavier than its file a TTF or OTF reading font is drawn, in the steps the font engine counts
+  // (ttf::kMaxWeight): each adds half of 1/64 em to every stroke. Built-in and .cpfont fonts are bitmaps and have none.
+  enum FONT_WEIGHT {
+    FONT_WEIGHT_NORMAL = 0,
+    FONT_WEIGHT_HALF = 1,
+    FONT_WEIGHT_ONE = 2,
+    FONT_WEIGHT_ONE_AND_HALF = 3,
+    FONT_WEIGHT_COUNT
+  };
 #ifdef ENABLE_IMAGE_DITHERING_EXTENSION
   enum IMAGE_DITHERING {
     IMAGE_DITHER_BAYER = 0,
@@ -520,6 +529,7 @@ class CrossPointSettings {
   // Text darkness (0 = normal, 1 = dark, 2 = extra dark). Default 1 preserves
   // historical AA rendering (both grayscale shades drawn in the MSB pass).
   uint8_t textDarkness = DARKNESS_DARK;
+  uint8_t fontWeight = FONT_WEIGHT_NORMAL;
   // EPUB reading orientation settings
   // 0 = portrait (default), 1 = landscape clockwise, 2 = inverted, 3 = landscape counter-clockwise
   uint8_t orientation = PORTRAIT;

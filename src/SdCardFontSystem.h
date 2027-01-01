@@ -105,7 +105,8 @@ class SdCardFontSystem {
 
   /// The families of a book, loaded read-only for UI screens: only when the glyph store holds them as a set already
   /// (SdCardFontManager::openTtfFamiliesReadOnly). False, nothing loaded, otherwise or when the first is no TrueType.
-  bool openReadOnly(GfxRenderer& renderer, const char* const* familyNames, uint8_t count, uint8_t pointSize);
+  bool openReadOnly(GfxRenderer& renderer, const char* const* familyNames, uint8_t count, uint8_t pointSize,
+                    uint8_t weight);
   /// The first family loaded: the reader's, or what openReadOnly() opened; "" when none is.
   const std::string& loadedFamily() const { return manager_.currentFamilyName(); }
 
@@ -123,18 +124,20 @@ class SdCardFontSystem {
   /// Used when the reader type determines which settings field to consult.
   /// onColdLoad (if set) fires only when the font has to be written to the flash
   /// partition (genuine first load) — callers use it to show a "loading font" popup.
-  void ensureLoaded(GfxRenderer& renderer, const char* familyName, uint8_t pointSize,
+  void ensureLoaded(GfxRenderer& renderer, const char* familyName, uint8_t pointSize, uint8_t weight,
                     const std::function<void()>& onColdLoad = {}, FlashCachePolicy policy = FlashCachePolicy::ReadWrite,
                     BuildArena* arena = nullptr) {
-    ensureLoaded(renderer, &familyName, 1, pointSize, onColdLoad, policy, arena);
+    ensureLoaded(renderer, &familyName, 1, pointSize, weight, onColdLoad, policy, arena);
   }
   /// The same for families drawn together, the body's first ("" or a name not on the card is left out): TrueType
   /// families share one glyph store (SdCardFontManager::loadTtfFamilies); a .cpfont family first is loaded alone.
   /// Kept as loaded only while they are the same families from the same files.
   /// With no family for the body, a built-in font draws it and the others are loaded at the size that font is drawn at.
+  /// `weight`: the Font Weight step TrueType families are drawn at (docs/design/font-weight.md). Bitmap fonts have
+  /// none, a built-in body font among them, and the families beside that one are drawn without it too.
   void ensureLoaded(GfxRenderer& renderer, const char* const* familyNames, uint8_t count, uint8_t pointSize,
-                    const std::function<void()>& onColdLoad = {}, FlashCachePolicy policy = FlashCachePolicy::ReadWrite,
-                    BuildArena* arena = nullptr);
+                    uint8_t weight, const std::function<void()>& onColdLoad = {},
+                    FlashCachePolicy policy = FlashCachePolicy::ReadWrite, BuildArena* arena = nullptr);
 
   /// Load a family only to show it on screen. A family already present in the
   /// flash partition is still mmap'd from there; anything else is read straight
@@ -242,7 +245,8 @@ class SdCardFontSystem {
   const SdCardFontFamilyInfo* findFamily(const char* name) const;
   // ensureLoaded() for the `count` families found, drawn at `targetPt`.
   void loadFamilies(GfxRenderer& renderer, const SdCardFontFamilyInfo* const* families, uint8_t count, uint8_t targetPt,
-                    const std::function<void()>& onColdLoad, FlashCachePolicy policy, BuildArena* arena);
+                    uint8_t weight, const std::function<void()>& onColdLoad, FlashCachePolicy policy,
+                    BuildArena* arena);
   // Reads a book family's directory as a family directory on the card, named "book:<name>"; else empties `family`.
   void scanBookFamily(SdCardFontFamilyInfo& family, const std::string& name, const std::string& dir);
 

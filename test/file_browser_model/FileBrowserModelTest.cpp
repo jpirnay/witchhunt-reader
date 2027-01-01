@@ -28,6 +28,8 @@
 #include <string>
 #include <vector>
 
+#include "test/shims/HostTempDir.h"
+
 namespace fs = std::filesystem;
 
 // ---- Heap accounting --------------------------------------------------------------------------
@@ -128,7 +130,7 @@ class FileBrowserModelTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    root = (fs::temp_directory_path() / ("file_browser_model_" + std::string(info->name()))).generic_string();
+    root = (hostTempDir() / ("file_browser_model_" + std::string(info->name()))).generic_string();
     fs::remove_all(root);
     fs::create_directories(root);
     // The card's own folder, .crosspoint, beside what is listed: the searches keep what they find there.

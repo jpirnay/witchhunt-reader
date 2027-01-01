@@ -15,6 +15,7 @@
 #include "Epub.h"
 #include "Epub/TocFallbackPolicy.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -65,8 +66,7 @@ class TocSource : public testing::Test {
   std::string cacheDir;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("toc_source_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work = hostTempDir() / (std::string("toc_source_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
     bookPath = (work / "book.epub").string();

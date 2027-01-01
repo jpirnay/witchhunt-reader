@@ -230,8 +230,10 @@ Per face, size, synthetic-bold state and script (`StemFitReferences`, 16 bytes; 
   (`stemFitLines()`);
 - `stdWidth[A]`: the width of the strongest stem of 'o' on each axis, or 0. 'o' is loaded as the style draws it,
   emboldened when the style is (`Rasterizer::measureStemFit()`);
-- the x-height row: `(top of 'o' + 40) & ~63` when 'o' tops out within a pixel of the OS/2 x-height, else the
-  line's own row. FreeType decides the row from the round letters' overshoot (`af_latin_metrics_scale_dim`).
+- the x-height row: `(top of 'o' + 40) & ~63` when 'o' tops out within a pixel of the OS/2 x-height and that row is
+  at most `kBlueReach` from it, else the line's own row. Without the second condition (until `kStemFitVersion` 3)
+  the flat letters could not follow 'o' to its row, and 'x' stood a pixel lower than 'o'. That was so at 61 of 1,504
+  combinations of a font and a size from 8 to 23 pt, Literata Regular at 17 pt and Lora from 19 pt among them. FreeType decides the row from the round letters' overshoot (`af_latin_metrics_scale_dim`).
   From the flat OS/2 height, Merriweather at 14 pt puts every x-height top on row 16, where FreeType and unhinted
   text reach 17.
 

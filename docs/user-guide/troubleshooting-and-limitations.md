@@ -18,6 +18,7 @@ For Wi-Fi, browser connection, upload and saved-password issues, see also **[Net
   - [Interface Stuck in English After an Update](#interface-stuck-in-english-after-an-update)
   - ["Emergency Mode" on the Way to Home (X3, X4)](#emergency-mode-on-the-way-to-home-x3-x4)
   - [Characters in a Book Show as Boxes or Question Marks](#characters-in-a-book-show-as-boxes-or-question-marks)
+  - ["Error in the Book"](#error-in-the-book)
   - [Books No Longer Hyphenated After an Update](#books-no-longer-hyphenated-after-an-update)
   - [A Picture in a Book Still Looks as It Did Before an Update](#a-picture-in-a-book-still-looks-as-it-did-before-an-update)
   - [Broken Cache or Config](#broken-cache-or-config)
@@ -98,6 +99,17 @@ Your reading font does not have these characters. The sign shown in their place 
 - **You chose a Backup Font and nothing changed:** either that font lacks the characters too, or your reading font is a `.cpfont`, which can only be used alone. The Backup Font screen says so in that case.
 - **The whole book:** install a font of its script from the **Font Manager**; the reader uses it by itself (see **[Reading Fonts](languages-and-fonts.md#reading-fonts)**).
 - **Titles in menus, not text in books:** see the CJK and Indic entries under **[Current Limitations](#current-limitations--roadmap)**.
+
+### "Error in the Book"
+
+The chapters of an EPUB are files of markup, and some books have mistakes in it: an end tag that is missing or is another one's, a quote left out, a `<` that should have been written `&lt;`. The reader reads on past such a mistake and shows the text behind it, as a web browser does, and says nothing. Something may look different from what was meant: where the end of an italic passage is missing, the rest of its paragraph is italic too.
+
+It says so only where text is missing:
+
+- **Error in the book: chapter may be cut short** (on a page of the chapter): a part of the text could not be told from the markup, or the file ends in the middle.
+- **Error in the book: this chapter cannot be read** (in place of the chapter): nothing in the file could be read as text.
+
+No setting changes that; the file itself has the mistake. If the book was copied or downloaded only in part, copy it again.
 
 ### Books No Longer Hyphenated After an Update
 

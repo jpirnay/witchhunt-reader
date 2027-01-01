@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "test/shims/HostTempDir.h"
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -54,7 +56,7 @@ class LibraryBuilderTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-    card_ = (fs::temp_directory_path() / ("library_builder_" + std::string(info->name()))).generic_string();
+    card_ = (hostTempDir() / ("library_builder_" + std::string(info->name()))).generic_string();
     fs::remove_all(card_);
     fs::create_directories(card_);
   }

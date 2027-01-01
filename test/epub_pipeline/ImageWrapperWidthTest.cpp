@@ -23,6 +23,7 @@
 #include "Epub/blocks/ImageBlock.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -59,8 +60,8 @@ struct ImageWrapperWidthFixture : testing::Test {
   fs::path work;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("epub_imgwrap_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("epub_imgwrap_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }

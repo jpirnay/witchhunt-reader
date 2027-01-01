@@ -7,7 +7,6 @@
 // asks the Section for the entry of the page shown, then for the one before or after it.
 #include <Arduino.h>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -22,6 +21,7 @@
 #include "Epub/Section.h"
 #include "GfxRenderer.h"
 #include "StoredZipWriter.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -93,9 +93,7 @@ class TocSharedPage : public testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    // Per process: other worktrees may run this suite at the same time.
-    work = fs::temp_directory_path() / ("toc_shared_page_" + std::to_string(static_cast<long>(getpid()))) /
-           testing::UnitTest::GetInstance()->current_test_info()->name();
+    work = hostTempDir() / "toc_shared_page" / testing::UnitTest::GetInstance()->current_test_info()->name();
     std::error_code ec;
     fs::remove_all(work, ec);
     fs::create_directories(work);

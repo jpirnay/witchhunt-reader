@@ -17,6 +17,7 @@
 #include "Bitmap.h"
 #include "PackedPlaneTiles.h"
 #include "RowWindow.h"
+#include "test/shims/HostTempDir.h"
 
 namespace {
 
@@ -68,7 +69,7 @@ std::string writeOneBitBmp(const std::string& name, const int width, const int h
   std::mt19937 rng(seed);
   for (int i = 0; i < rowBytes * height; ++i) out.push_back(static_cast<uint8_t>(rng()));
 
-  const std::string path = (std::filesystem::temp_directory_path() / name).string();
+  const std::string path = (hostTempDir() / name).string();
   FILE* f = std::fopen(path.c_str(), "wb");
   std::fwrite(out.data(), 1, out.size(), f);
   std::fclose(f);
@@ -184,7 +185,7 @@ TEST(BitmapRows, PaletteCutShortIsRefused) {
   FILE* in = std::fopen(path.c_str(), "rb");
   ASSERT_EQ(std::fread(bytes.data(), 1, bytes.size(), in), bytes.size());
   std::fclose(in);
-  const std::string cut = (std::filesystem::temp_directory_path() / "bmp_hdr_cut.bmp").string();
+  const std::string cut = (hostTempDir() / "bmp_hdr_cut.bmp").string();
   FILE* out = std::fopen(cut.c_str(), "wb");
   std::fwrite(bytes.data(), 1, bytes.size(), out);
   std::fclose(out);
@@ -226,7 +227,7 @@ std::string writeTwoBitBmp(const std::string& name, const int width, const int h
   }
   std::mt19937 rng(seed);
   for (int i = 0; i < rowBytes * height; ++i) out.push_back(static_cast<uint8_t>(rng()));
-  const std::string path = (std::filesystem::temp_directory_path() / name).string();
+  const std::string path = (hostTempDir() / name).string();
   FILE* f = std::fopen(path.c_str(), "wb");
   std::fwrite(out.data(), 1, out.size(), f);
   std::fclose(f);
@@ -255,7 +256,7 @@ std::string write24BitBmp(const std::string& name, const int width, const int he
   putLE32(out, 0);
   std::mt19937 rng(seed);
   for (int i = 0; i < rowBytes * height; ++i) out.push_back(static_cast<uint8_t>(rng()));
-  const std::string path = (std::filesystem::temp_directory_path() / name).string();
+  const std::string path = (hostTempDir() / name).string();
   FILE* f = std::fopen(path.c_str(), "wb");
   std::fwrite(out.data(), 1, out.size(), f);
   std::fclose(f);

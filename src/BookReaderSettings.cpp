@@ -48,6 +48,8 @@ uint8_t CrossPointSettings::* settingOf(const BookReaderOverrides::Field field) 
       return &CrossPointSettings::extraParagraphSpacing;
     case Field::TextDarkness:
       return &CrossPointSettings::textDarkness;
+    case Field::FontWeight:
+      return &CrossPointSettings::fontWeight;
     case Field::Profile:  // no setting behind it
     case Field::Count:
       break;

@@ -41,6 +41,7 @@
 #include "KOReaderSync/ProgressMapper.h"
 #include "StoredZipWriter.h"
 #include "SyntheticBook.h"
+#include "test/shims/HostTempDir.h"
 
 namespace fs = std::filesystem;
 
@@ -75,7 +76,7 @@ struct ProgressMapperFixture : testing::Test {
   std::shared_ptr<Epub> epub;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
+    work = hostTempDir() /
            (std::string("progress_mapper_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
@@ -100,9 +101,9 @@ struct ProgressMapperFixture : testing::Test {
     zip.add("ch13.xhtml", xhtml("<section><header><hgroup><h1><span><a href=\"toc.xhtml\"><span>Chapter 13</span></a>"
                                 "</span><span>The Title</span></h1></hgroup></header>\n" +
                                 paragraphs("Target", 60) + "</section>"));
-    // "<" followed by a space is not XML: the SAX parser stops with an error, the reverse mapper
+    // A comment that never ends: the SAX parser fails at the end of the file, the reverse mapper
     // reports no match, and ProgressMapper takes its no-resolver path.
-    zip.add("ch14.xhtml", xhtml(paragraphs("Broken", 60) + "<p>a < b</p>"));
+    zip.add("ch14.xhtml", xhtml(paragraphs("Broken", 60) + "<!-- "));
     const std::string path = (work / "book.epub").string();
     zip.write(path);
 
@@ -655,8 +656,8 @@ struct ElementPullFixture : testing::Test {
   GfxRenderer renderer;
 
   void SetUp() override {
-    work = fs::temp_directory_path() /
-           (std::string("element_pull_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+    work =
+        hostTempDir() / (std::string("element_pull_") + testing::UnitTest::GetInstance()->current_test_info()->name());
     fs::remove_all(work);
     fs::create_directories(work);
   }
@@ -775,6 +776,29 @@ TEST_F(ProgressMapperFixture, OutOfRangeDocFragmentProbesPercentageSpineForExact
   EXPECT_TRUE(pos.hasVisibleTextOffset);
   EXPECT_GT(pos.visibleTextOffset, 0u);
   EXPECT_NEAR(pos.pageNumber, 19, 2);
+}
+
+// A position that names the chapter and no place in it. KOReader's percentage counts its rendered pages and ours the
+// chapter's bytes, so beside a chapter's first page it can point to the end of the chapter before.
+TEST_F(ProgressMapperFixture, APositionThatNamesOnlyAChapterStaysInIt) {
+  for (const char* const chapter : {"/body/DocFragment[2]", "/body/DocFragment[2].0", "/body/DocFragment[2]/body",
+                                    "/body[1]/DocFragment[2]/body[1].0"}) {
+    const auto pos = map(chapter, percentageInto(kFlatSpine, 0.98));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << chapter;
+    EXPECT_TRUE(pos.hasResolvedSpineIndex) << chapter;
+    EXPECT_EQ(pos.pageNumber, 0) << chapter;
+  }
+}
+
+// Every chapter has a body: finding one in the chapter of the percentage says nothing about the place in it.
+TEST_F(ProgressMapperFixture, AnOutOfRangeChapterWithoutAPlaceKeepsThePercentage) {
+  for (const char* const chapter : {"/body/DocFragment[9]", "/body/DocFragment[9]/body", "/body/DocFragment[9]/body.0",
+                                    "/body[1]/DocFragment[9]/body[1].0"}) {
+    const auto pos = map(chapter, percentageInto(kSectionSpine, 0.5));
+    EXPECT_EQ(pos.spineIndex, kSectionSpine) << chapter;
+    EXPECT_FALSE(pos.hasResolvedSpineIndex) << chapter;
+    EXPECT_NEAR(pos.pageNumber, 20, 1) << chapter;
+  }
 }
 
 }  // namespace
