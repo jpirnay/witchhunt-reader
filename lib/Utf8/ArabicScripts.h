@@ -155,6 +155,27 @@ inline bool holdsNumberSignWithDigit(const char* utf8, const size_t len) {
   return false;
 }
 
+// The sign U+FDFD, Bismillah: a whole phrase in one code point, which the shipped fonts draw 10 to 12 em wide. That is
+// past the 255 pixels a glyph's box holds at most reading sizes, so the layout writes the phrase out where the sign
+// does not fit (ParsedText::writeOutBismillah). Unicode gives it no decomposition: these are its words as they are
+// commonly spelled, without vowel marks.
+constexpr uint32_t BISMILLAH = 0xFDFD;
+constexpr size_t kBismillahBytes = 3;  // EF B7 BD
+constexpr const char* const kBismillahWords[] = {
+    "\xD8\xA8\xD8\xB3\xD9\x85",                           // beh seen meem
+    "\xD8\xA7\xD9\x84\xD9\x84\xD9\x87",                   // alef lam lam heh
+    "\xD8\xA7\xD9\x84\xD8\xB1\xD8\xAD\xD9\x85\xD9\x86",   // alef lam reh hah meem noon
+    "\xD8\xA7\xD9\x84\xD8\xB1\xD8\xAD\xD9\x8A\xD9\x85"};  // alef lam reh hah yeh meem
+
+// Where the UTF-8 first holds the sign, `len` when it holds none.
+inline size_t findBismillah(const char* utf8, const size_t len) {
+  const auto* p = reinterpret_cast<const unsigned char*>(utf8);
+  for (size_t i = 0; i + kBismillahBytes <= len; i++) {
+    if (p[i] == 0xEF && p[i + 1] == 0xB7 && p[i + 2] == 0xBD) return i;
+  }
+  return len;
+}
+
 // True when the last code point that is not a mark is a run letter, not AL punctuation (tatweel included): the word
 // ends joined-ready.
 inline bool endsWithLetter(const char* utf8, const size_t len) {

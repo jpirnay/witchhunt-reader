@@ -21,6 +21,7 @@
 
 #include "../book_metadata_cache/AllocationRefusal.h"
 #include "ArabicNumberExpected.h"
+#include "ArabicScripts.h"
 #include "Epub/GlyphPrefetchBatch.h"
 #include "Epub/HeapGrowth.h"
 #include "Epub/ParsedText.h"
@@ -1644,6 +1645,169 @@ TEST_F(ShapedLayout, AnAyahSignIsDrawnAroundItsNumberLeftOfTheWord) {
     EXPECT_LT(line->wordXpos(0), line->wordXpos(1));
   }
   EXPECT_FALSE(latch);
+}
+
+// ---- The Bismillah sign, written out in its words where the font's own does not fit a glyph ----
+
+namespace {
+
+const std::string kBismillah = "\xEF\xB7\xBD";  // U+FDFD
+constexpr uint32_t kBookPpem = 30 * 64;         // about 14 pt: the shipped Naskh's sign is 366 px wide there
+
+// What the written-out sign must equal: the same lines as a paragraph of its four words, records and places alike.
+void expectSameLines(const Lines& expected, const Lines& lines) {
+  ASSERT_EQ(expected.size(), lines.size());
+  for (size_t l = 0; l < lines.size(); ++l) {
+    const TextBlock& want = *expected[l];
+    const TextBlock& got = *lines[l];
+    ASSERT_EQ(want.wordCount(), got.wordCount()) << "line " << l;
+    for (uint16_t i = 0; i < got.wordCount(); ++i) {
+      EXPECT_EQ(std::string(want.wordText(i)), got.wordText(i));
+      EXPECT_EQ(want.wordXpos(i), got.wordXpos(i));
+      ASSERT_EQ(want.hasGlyphForm(i), got.hasGlyphForm(i));
+      if (got.hasGlyphForm(i)) EXPECT_EQ(recordsOf(want.glyphForm(i)), recordsOf(got.glyphForm(i)));
+    }
+  }
+}
+
+std::vector<Word> bismillahWords(const uint32_t offset = 0) {
+  std::vector<Word> words;
+  for (const char* const word : arabic::kBismillahWords) {
+    words.push_back({word, EpdFontFamily::REGULAR, false, offset});
+  }
+  return words;
+}
+
+}  // namespace
+
+TEST_F(ShapedLayout, ABismillahTooWideForAGlyphIsLaidOutAsItsFourWords) {
+  // In each shipped Arabic font, at widths the phrase fits in and at ones it has to wrap in.
+  Seam::ppem = kBookPpem;
+  for (const char* const name :
+       {"NotoNaskhArabic/NotoNaskhArabic-Regular.ttf", "NotoNaskhArabic/NotoNaskhArabic-Bold.ttf",
+        "NotoSansArabic/NotoSansArabic-Regular.ttf", "NotoSansArabic/NotoSansArabic-Bold.ttf"}) {
+    SCOPED_TRACE(name);
+    other = std::make_unique<FixtureShapingFace>(readFont(SD_FONT_DIR, name));
+    Seam::face = other.get();
+    for (const int width : {460, 240, 150}) {
+      SCOPED_TRACE(width);
+      latch = false;
+      ParsedText text(false, false, noIndentStyle());
+      text.setShapingLatch(&latch);
+      add(text, {{kBismillah}});
+      const Lines lines = layOut(text, renderer, width);
+      ParsedText written(false, false, noIndentStyle());
+      add(written, bismillahWords());
+      const Lines expected = layOut(written, renderer, width);
+      if (width == 460) EXPECT_EQ(1u, lines.size());
+      if (width == 150) EXPECT_GT(lines.size(), 1u);
+      for (const auto& line : lines) {
+        for (uint16_t i = 0; i < line->wordCount(); ++i) EXPECT_TRUE(line->hasGlyphForm(i));
+      }
+      expectSameLines(expected, lines);
+      EXPECT_FALSE(latch);
+    }
+  }
+}
+
+TEST_F(ShapedLayout, ABismillahThatFitsStaysOneSign) {
+  // At 20 px an em the shipped Naskh's sign is 244 px wide: the font's own is drawn.
+  other = std::make_unique<FixtureShapingFace>(readFont(SD_FONT_DIR, "NotoNaskhArabic/NotoNaskhArabic-Regular.ttf"));
+  Seam::face = other.get();
+  ParsedText text(false, false, noIndentStyle());
+  add(text, {{kBismillah}});
+  const Lines lines = layOut(text, renderer, 460);
+  ASSERT_EQ(1u, lines.size());
+  ASSERT_EQ(1u, lines[0]->wordCount());
+  EXPECT_EQ(kBismillah, lines[0]->wordText(0));
+  EXPECT_FALSE(lines[0]->hasGlyphForm(0));
+}
+
+TEST_F(ShapedLayout, ABismillahIsLeftWhereTheFontDrawsNoArabicOrTheLineRunsDown) {
+  Seam::ppem = kBookPpem;
+  for (const bool vertical : {false, true}) {
+    if (vertical) useFont(kNaskh);  // the Devanagari fixture before: no letter of the phrase
+    ParsedText text(false, false, noIndentStyle());
+    text.setVertical(vertical);
+    add(text, {{kBismillah}});
+    const Lines lines = layOut(text, renderer, 460);
+    ASSERT_EQ(1u, lines.size());
+    ASSERT_EQ(1u, lines[0]->wordCount());
+    EXPECT_EQ(kBismillah, lines[0]->wordText(0));
+  }
+}
+
+TEST_F(ShapedLayout, TextGluedToABismillahStaysOnItsFirstAndLastWord) {
+  // The Naskh fixture has no such sign, so it is written out at any size. Two signs in one token, a guillemet before
+  // and a comma after them.
+  useFont(kNaskh);
+  ParsedText text(false, false, noIndentStyle());
+  text.setShapingLatch(&latch);
+  add(text, {{kKitab}, {kLeftGuillemet + kBismillah + kBismillah + kArabicComma}, {kBeh}});
+  const Lines lines = layOut(text, renderer, 2000);
+  ParsedText written(false, false, noIndentStyle());
+  std::vector<Word> words = bismillahWords();
+  const std::vector<Word> second = bismillahWords();
+  words.insert(words.begin(), {kKitab});
+  words[1].text = kLeftGuillemet + words[1].text;
+  words.back().text += second[0].text;  // glued, as the two signs are
+  words.insert(words.end(), second.begin() + 1, second.end());
+  words.back().text += kArabicComma;
+  words.push_back({kBeh});
+  add(written, words);
+  expectSameLines(layOut(written, renderer, 2000), lines);
+  EXPECT_FALSE(latch);
+}
+
+TEST_F(ShapedLayout, ABismillahWrittenOutCountsAsTheOneTokenItIs) {
+  // The parser's words are counted by lastLineNextOffset: the offset of the first word after the line that is a token
+  // of its own. The words of the sign are parts of one, and all keep its offset.
+  useFont(kNaskh);
+  std::vector<std::string> phrase(std::begin(arabic::kBismillahWords), std::end(arabic::kBismillahWords));
+  ParsedText text(false, false, noIndentStyle());
+  add(text, {{kKitab, EpdFontFamily::REGULAR, false, 10},
+             {kBismillah, EpdFontFamily::REGULAR, false, 17},
+             {kBeh, EpdFontFamily::REGULAR, false, 21}});
+  std::vector<uint32_t> nextOffsets;
+  std::vector<std::string> laidOut;
+  text.layoutAndExtractLines(renderer, 1, 90, [&](std::unique_ptr<TextBlock> line, bool, bool) {
+    for (uint16_t i = 0; i < line->wordCount(); ++i) laidOut.emplace_back(line->wordText(i));
+    nextOffsets.push_back(text.lastLineNextOffset());
+    return ParsedText::LineProcessResult::Accepted;
+  });
+  ASSERT_GT(nextOffsets.size(), 2u);  // the phrase wraps
+  EXPECT_EQ(6u, laidOut.size());
+  for (const uint32_t next : nextOffsets) EXPECT_TRUE(next == 17 || next == 21 || next == UINT32_MAX) << next;
+  for (const std::string& word : phrase) EXPECT_NE(laidOut.end(), std::find(laidOut.begin(), laidOut.end(), word));
+}
+
+TEST_F(ShapedLayout, ABismillahTheHeapHasNoRoomToWriteOutIsLeftAndLatches) {
+  // addWord grows the word lists ahead, so most paragraphs have room for the three words more. One that fills them asks
+  // the heap, which refuses: that sign stays one, and the section is latched for a rebuild.
+  useFont(kNaskh);
+  int left = 0;
+  int writtenOut = 0;
+  for (int before = 0; before < 64; ++before) {
+    SCOPED_TRACE(before);
+    latch = false;
+    ParsedText text(false, false, noIndentStyle());
+    text.setShapingLatch(&latch);
+    for (int i = 0; i < before; ++i) add(text, {{"a"}});
+    add(text, {{kBismillah}});
+    const LargestFreeBlock block(48);
+    const Lines lines = layOut(text, renderer, 4000);
+    ASSERT_EQ(1u, lines.size());
+    if (wordWithText(*lines[0], kBismillah) >= 0) {
+      ++left;
+      EXPECT_EQ(before + 1, lines[0]->wordCount());
+      EXPECT_TRUE(latch);
+    } else {
+      ++writtenOut;
+      EXPECT_EQ(before + 4, lines[0]->wordCount());
+    }
+  }
+  EXPECT_GT(left, 0);
+  EXPECT_GT(writtenOut, 0);
 }
 
 TEST_F(ShapedLayout, AWordWithItsCommaIsTwoTouchingWords) {
