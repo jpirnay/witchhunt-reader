@@ -424,9 +424,8 @@ TEST_F(BookFontsTest, TheTextReferenceDoesNotHideEarlierItems) {
 }
 
 TEST_F(BookFontsTest, ABinarySpineItemIsNoText) {
-  std::string binary = "<body>";
+  std::string binary = "\xFF\xD8\xFF\xE0";  // a picture
   for (int i = 0; i < 2048; ++i) binary += static_cast<char>(i & 0xFF);
-  binary += "</body>";
   const auto epub = book(kProbeCss, {binary, prose("indent", 2 * 1024)});
   EXPECT_EQ(family("EBGaramond"), detect(*epub));  // found() expects no failure
 }

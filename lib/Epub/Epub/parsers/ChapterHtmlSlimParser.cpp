@@ -6548,6 +6548,8 @@ bool ChapterHtmlSlimParser::finalize() {
       endAtParseError();
       success = false;
     }
+    // The chapter goes on behind it, but says that text is missing.
+    if (saxParser_.truncationFlags() & SaxParser::kTextLost) success = false;
   }
 
   const uint32_t totalTimeMs = millis() - streamStartTimeMs;

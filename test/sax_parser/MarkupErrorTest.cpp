@@ -261,6 +261,239 @@ TEST(MarkupError, NothingIsReportedAfterAStopInsideAnEndTag) {
 }
 
 // ---------------------------------------------------------------------------
+// Start tags
+// ---------------------------------------------------------------------------
+
+TEST(MarkupError, AnUnquotedValueIsRead) {
+  expectMended({
+      {"<html><p class=a>b</p></html>", "<html><p class=a>b</p></html>"},
+      {"<html><p class=a id=b >c</p></html>", "<html><p class=a id=b>c</p></html>"},
+      {"<html><p class= a>b</p></html>", "<html><p class=a>b</p></html>"},
+      {"<html><a href=http://a.b/c?d=1&e=2#f>g</a></html>", "<html><a href=http://a.b/c?d=1&e=2#f>g</a></html>"},
+      {"<html><a href=a&b/c>d</a></html>", "<html><a href=a&b/c>d</a></html>"},
+      {"<html><a title=a&amp;b&eacute;c>d</a></html>",
+       "<html><a title=a&b\xC3\xA9"
+       "c>d</a></html>"},
+      {"<html><a title=&quot;a>d</a></html>", "<html><a title=\"a>d</a></html>"},
+      {"<html><p class=>a</p></html>", "<html><p class=>a</p></html>"},
+      // One quote of the two.
+      {"<html><p class=a\">b</p></html>", "<html><p class=a>b</p></html>"},
+      {"<html><p class=a b\" id='c'>d</p></html>", "<html><p class=a b= id=c>d</p></html>"},
+  });
+}
+
+// "/>" behind an unquoted value: of an element that is always empty, and of a strict document's, it is the end. Another
+// one's value ends in the '/', as in every browser: an address often does.
+TEST(MarkupError, ASlashBehindAnUnquotedValueClosesWhatCanBeEmpty) {
+  expectMended({
+      {"<html><p>a<img src=b.jpg/>c</p></html>", "<html><p>a<img src=b.jpg></img>c</p></html>"},
+      {"<html><p>a<img src=b.jpg>c</p></html>", "<html><p>a<img src=b.jpg></img>c</p></html>"},
+      {"<html><p>a<img src=b&c/>d</p></html>", "<html><p>a<img src=b&c></img>d</p></html>"},
+      {"<html><p>a<br clear=/>c</p></html>", "<html><p>a<br clear=></br>c</p></html>"},
+      {"<html><a href=http://a.b/>c</a>d</html>", "<html><a href=http://a.b/>c</a>d</html>"},
+  });
+  expectMended({{"<r><item href=a.b/><item href=c/d /><item id=''/></r>",
+                 "<r><item href=a.b></item><item href=c/d></item><item id=></item></r>"}},
+               Document::Strict);
+}
+
+TEST(MarkupError, AnAttributeWithoutAValueHasAnEmptyOne) {
+  expectMended({
+      {"<html><td nowrap>a</td></html>", "<html><td nowrap=>a</td></html>"},
+      {"<html><td nowrap >a</td></html>", "<html><td nowrap=>a</td></html>"},
+      {"<html><td nowrap id='x'>a</td></html>", "<html><td nowrap= id=x>a</td></html>"},
+      {"<html><p>a<input disabled checked>b</p></html>", "<html><p>a<input disabled= checked=></input>b</p></html>"},
+      {"<html><p>a<input disabled/>b</p></html>", "<html><p>a<input disabled=></input>b</p></html>"},
+  });
+}
+
+TEST(MarkupError, AttributesWithoutASpaceBetweenThemAreTwo) {
+  expectMended({
+      {"<html><p class=\"a\"id=\"b\">c</p></html>", "<html><p class=a id=b>c</p></html>"},
+      {"<html><p class='a'\"id='b'>c</p></html>", "<html><p class=a id=b>c</p></html>"},
+      {"<html><p>a<img src=\"b\"alt=\"c\"/>d</p></html>", "<html><p>a<img src=b alt=c></img>d</p></html>"},
+  });
+}
+
+TEST(MarkupError, WhatIsNoAttributeIsPassedOver) {
+  expectMended({
+      {"<html><p \"a\">b</p></html>", "<html><p a=>b</p></html>"},
+      {"<html><p id='a' $ = class='b'>c</p></html>", "<html><p id=a class=b>c</p></html>"},
+      {"<html><p>a<br \">b<br>c</p></html>", "<html><p>a<br></br>b<br></br>c</p></html>"},
+      {"<html><p>a<br '/>b<br>c</p></html>", "<html><p>a<br></br>b<br></br>c</p></html>"},
+      {"<html><p>a<br/ >b</p></html>", "<html><p>a<br></br>b</p></html>"},
+      {"<html><p>a<br / / >b</p></html>", "<html><p>a<br></br>b</p></html>"},
+      {"<html><p / class='a'>b</p></html>", "<html><p class=a>b</p></html>"},
+      {"<html><p cl$ass='a'>b</p></html>", "<html><p class=a>b</p></html>"},
+      {"<html><p < class='a'>b</p></html>", "<html><p class=a>b</p></html>"},
+      {"<html><p>a<br <>b</p></html>", "<html><p>a<br></br>b</p></html>"},
+  });
+}
+
+TEST(MarkupError, AStartTagWithoutItsEndEndsAtTheNextTag) {
+  expectMended({
+      {"<html><p <b>a</b></p></html>", "<html><p><b>a</b></p></html>"},
+      {"<html><p class='a'<b>b</b></p></html>", "<html><p class=a><b>b</b></p></html>"},
+      {"<html><p class='a' <b>b</b></p></html>", "<html><p class=a><b>b</b></p></html>"},
+      {"<html><p nowrap<b>b</b></p></html>", "<html><p nowrap=><b>b</b></p></html>"},
+      {"<html><p class=<b>b</b></p></html>", "<html><p class=><b>b</b></p></html>"},
+      {"<html><p class=a<b>b</b></p></html>", "<html><p class=a><b>b</b></p></html>"},
+      {"<html><p>a<img src='b' <br>c</p></html>", "<html><p>a<img src=b></img><br></br>c</p></html>"},
+      {"<html><p>a<img src='b' </p><p>c</p></html>", "<html><p>a<img src=b></img></p><p>c</p></html>"},
+      {"<html><p>a<img src='b'/<br/>c</p></html>", "<html><p>a<img src=b></img><br></br>c</p></html>"},
+      {"<html><p id='a' <!-- b -->c</p></html>", "<html><p id=a>c</p></html>"},
+  });
+}
+
+TEST(MarkupError, AnEndTagWithoutItsEndEndsAtTheNextTag) {
+  expectMended({
+      {"<html><p>a</p<p>b</p></html>", "<html><p>a</p><p>b</p></html>"},
+      {"<html><p>a</p <p>b</p></html>", "<html><p>a</p><p>b</p></html>"},
+      {"<html><p>a</b<i>b</i></p></html>", "<html><p>a<i>b</i></p></html>"},
+      {"<html><p>a</<i>b</i></p></html>", "<html><p>a<i>b</i></p></html>"},
+  });
+}
+
+// ---------------------------------------------------------------------------
+// A missing quote
+// ---------------------------------------------------------------------------
+
+// The value runs on to the next quote, over the '>' and the text. What was read of it from the '>' on is the text.
+TEST(MarkupError, AValueWithoutItsClosingQuoteEndsWithItsTag) {
+  expectMended({
+      {"<html><p class=\"a>b c</p><p class=\"d\">e</p></html>", "<html><p class=a>b c</p><p class=d>e</p></html>"},
+      {"<html><p class='a>b <i>c</i></p></html>", "<html><p class=a>b <i>c</i></p></html>"},
+      {"<html><p class=\">b</p></html>", "<html><p class=>b</p></html>"},
+      {"<html><p id='x' class=\"a>b</p></html>", "<html><p id=x class=a>b</p></html>"},
+      // What is in the text comes as it would there.
+      {"<html><p class=\"a>b > c < d &amp; e&eacute;&bogus;\nf</p></html>",
+       "<html><p class=a>b > c < d & e\xC3\xA9&bogus; f</p></html>"},
+      // The text has quotes, which then end the value, or a '<' behind one.
+      {"<html><p class=\"a>He said \"yes\" and</p></html>", "<html><p class=a>He said \"yes\" and</p></html>"},
+      {"<html><p class='a>It's <b>b</b></p></html>", "<html><p class=a>It's <b>b</b></p></html>"},
+      {"<html><p class=\"a>\"b,\"<b>c</b></p></html>", "<html><p class=a>\"b,\"<b>c</b></p></html>"},
+      {"<html><p class=\"a>b\"</p></html>", "<html><p class=a>b\"</p></html>"},
+      {"<html><p class=\"a>b \"&copy;c&amp;</p></html>",
+       "<html><p class=a>b \"\xC2\xA9"
+       "c&</p></html>"},
+      // Elements that are always empty.
+      {"<html><p><img src=\"a.jpg>b</p></html>", "<html><p><img src=a.jpg></img>b</p></html>"},
+      {"<html><p><img src=\"a.jpg/>b</p></html>", "<html><p><img src=a.jpg></img>b</p></html>"},
+      {"<html><p><img src='c' alt=\"a.jpg />b<br>c</p></html>",
+       "<html><p><img src=c alt=a.jpg ></img>b<br></br>c</p></html>"},
+      {"<html><p><a href=\"http://a.b/>c</a></p></html>", "<html><p><a href=http://a.b/>c</a></p></html>"},
+  });
+  expectMended({{"<r><item href='a.b/><item href='c'/></r>", "<r><item href=a.b></item><item href=c></item></r>"},
+                {"<r><text id='a>b</text></r>", "<r><text id=a>b</text></r>"}},
+               Document::Strict);
+}
+
+// A value whose quotes are right holds whatever it likes, if nothing behind it says otherwise.
+TEST(MarkupError, AGoodValueWithAGreaterThanStaysWhole) {
+  const Case kCases[] = {
+      {"<html><p title=\"a > b\">c</p></html>", "<html><p title=a > b>c</p></html>"},
+      {"<html><p title=\"a > b\" id='d'>c</p></html>", "<html><p title=a > b id=d>c</p></html>"},
+      {"<html><p>a<img alt='->'/>c</p></html>", "<html><p>a<img alt=->></img>c</p></html>"},
+      {"<html><p>a<img alt='->'>c</p></html>", "<html><p>a<img alt=->></img>c</p></html>"},
+      {"<html><p title=\"a &lt; b > &lt;c\">c</p></html>", "<html><p title=a < b > <c>c</p></html>"},
+  };
+  for (const auto& [doc, tree] : kCases) {
+    const Reading got = read(doc);
+    EXPECT_EQ(got.tree, tree) << doc;
+    EXPECT_TRUE(got.whole) << doc;
+    EXPECT_FALSE(got.flags & SaxParser::kMarkupRepaired) << doc;
+  }
+  // Nor is a value with markup in it one without its quote: the '<' comes first there.
+  expectMended({
+      {"<html><p title=\"<i>a</i> b\">c</p></html>", "<html><p title=<i>a</i> b>c</p></html>"},
+      {"<html><p title=\"a < b > c\" id='d'>e</p></html>", "<html><p title=a < b > c id=d>e</p></html>"},
+      {"<html><p title='a <b' id='d'>e</p></html>", "<html><p title=a <b id=d>e</p></html>"},
+      {"<html><p title='a <&amp; b'>e</p></html>", "<html><p title=a <& b>e</p></html>"},
+  });
+}
+
+// As much of such a text is kept as the name stack has room for. Where that is not all, the document says so.
+TEST(MarkupError, ALongTextInAValueIsKeptOrReportedMissing) {
+  const std::string fits(1800, 'x');
+  const Reading kept = read("<html><p class=\"a>" + fits + "</p><p>b</p></html>");
+  EXPECT_EQ(kept.tree, "<html><p class=a>" + fits + "</p><p>b</p></html>");
+  EXPECT_TRUE(kept.whole);
+  EXPECT_FALSE(kept.flags & SaxParser::kTextLost);
+
+  std::string longer;
+  while (longer.size() < 3000) longer += "\xE4\xB8\xAD";
+  const Reading cut = read("<html><p class=\"a>" + longer + "</p><p>b</p></html>");
+  EXPECT_TRUE(cut.flags & SaxParser::kTextLost);
+  const std::string head = "<html><p class=a>";
+  const std::string tail = "</p><p>b</p></html>";
+  ASSERT_GT(cut.tree.size(), head.size() + tail.size() + 1900);
+  EXPECT_EQ(cut.tree.substr(0, head.size()), head);
+  EXPECT_EQ(cut.tree.substr(cut.tree.size() - tail.size()), tail) << "what follows is read";
+  const std::string text = cut.tree.substr(head.size(), cut.tree.size() - head.size() - tail.size());
+  EXPECT_EQ(text.size() % 3, 0u) << "no piece of a character";
+  EXPECT_EQ(text, longer.substr(0, text.size()));
+
+  // Nothing is missing where the value was right after all.
+  const Reading right = read("<html><p title=\"a>" + longer + "\">b</p></html>");
+  EXPECT_TRUE(right.whole);
+  EXPECT_FALSE(right.flags & SaxParser::kTextLost);
+}
+
+// ---------------------------------------------------------------------------
+// The text, comments, and what is no text at all
+// ---------------------------------------------------------------------------
+
+TEST(MarkupError, ALessThanThatBeginsNoTagIsText) {
+  expectMended({
+      {"<html><p>a < b</p></html>", "<html><p>a < b</p></html>"},
+      {"<html><p>a <3 b <> c <= d</p></html>", "<html><p>a <3 b <> c <= d</p></html>"},
+      {"<html><p><$a</p></html>", "<html><p><$a</p></html>"},
+      {"<html><p>a<<b>b</b></p></html>", "<html><p>a<<b>b</b></p></html>"},
+      {"<html><p>a<<br>b</p></html>", "<html><p>a<<br></br>b</p></html>"},
+      // A name behind it makes no tag yet, and keeps its letters.
+      {"<html><p>A<Bc, d<E+f</p></html>", "<html><p>A<Bc, d<E+f</p></html>"},
+      {"<html><p>a<b<c<i>d</i></p></html>", "<html><p>a<b<c<i>d</i></p></html>"},
+      {"<html><p><Name@Example.org> <http://Example.org/a></p></html>",
+       "<html><p><Name@Example.org> <http://Example.org/a></p></html>"},
+      // A reference behind it.
+      {"<html><p>a <&amp; b<&bogus; c<d&amp;e</p></html>", "<html><p>a <& b<&bogus; c<d&e</p></html>"},
+  });
+  expectMended({{"<r><title>A < B<C, d</title></r>", "<r><title>A < B<C, d</title></r>"}}, Document::Strict);
+}
+
+TEST(MarkupError, ACommentEndsWhereABrowserEndsIt) {
+  expectMended({
+      {"<html><p>a<!-- b -- c -->d</p></html>", "<html><p>ad</p></html>"},
+      {"<html><p>a<!-- b --->d</p></html>", "<html><p>ad</p></html>"},
+      {"<html><p>a<!------ b ------>d</p></html>", "<html><p>ad</p></html>"},
+      {"<html><p>a<!-- b --!>d</p></html>", "<html><p>ad</p></html>"},
+      {"<html><p>a<!- b ->c</p></html>", "<html><p>ac</p></html>"},
+      {"<html><p>a<!b>c</p></html>", "<html><p>ac</p></html>"},
+      {"<html><p>a<? b>c</p></html>", "<html><p>ac</p></html>"},
+      {"<html><p>a<?b$>c</p></html>", "<html><p>ac</p></html>"},
+      {"<html><p>a<?xml version='1.0'?>c</p></html>", "<html><p>ac</p></html>"},
+      {"<html><p>a<?xml?>c<?b?c?\?>d</p></html>", "<html><p>acd</p></html>"},
+  });
+}
+
+TEST(MarkupError, ANulIsPassedOver) {
+  const std::string nul(1, '\0');
+  for (const auto& [doc, tree] : std::vector<std::pair<std::string, std::string>>{
+           {"<html><p>a" + nul + "b</p>" + nul + nul + "<p>c</p></html>", "<html><p>ab</p><p>c</p></html>"},
+           {"<html><p cl" + nul + "ass='a" + nul + "b'" + nul + ">c</p></html>", "<html><p class=ab>c</p></html>"},
+           {"<html><p>a</" + nul + "p" + nul + "><!-- " + nul + "--" + nul + ">b</html>", "<html><p>a</p>b</html>"},
+           {nul + "<html><p>a</p></html>", "<html><p>a</p></html>"},
+           {"<html><p>a<b" + nul + "r>b&a" + nul + "mp;<hr></h" + nul + "r>c</p></html>",
+            "<html><p>a<br></br>b&<hr></hr>c</p></html>"},
+       }) {
+    const Reading got = read(doc);
+    EXPECT_EQ(got.tree, tree) << doc;
+    EXPECT_TRUE(got.whole) << doc;
+    EXPECT_TRUE(got.flags & SaxParser::kMarkupRepaired) << doc;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Errors::Stop
 // ---------------------------------------------------------------------------
 
@@ -270,6 +503,11 @@ TEST(MarkupError, AParserThatStopsAtErrorsReadsNothingPastOne) {
       {"<html><p>a</p></p><p>b</p></html>", "<html><p>a</p>"},
       {"<html><p>a</ p>b</html>", "<html><p>a"},
       {"<html><body><p>a</p>", "<html><body><p>a</p>"},
+      {"<html><p>a</p><p>b < c</p></html>", "<html><p>a</p><p>b "},
+      {"<html><p>a</p><p class=b>c</p></html>", "<html><p>a</p>"},
+      {"<html><p>a</p><p class='b'id='c'>c</p></html>", "<html><p>a</p>"},
+      {"<html><p>a</p><p class='b>c</p><p class='d'>e</p></html>", "<html><p>a</p>"},
+      {"<html><p>a</p><!-- b -- c --><p>c</p></html>", "<html><p>a</p>"},
   };
   for (const auto& [doc, tree] : kCases) {
     for (const Document kind : {Document::Html, Document::Strict}) {

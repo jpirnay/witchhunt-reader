@@ -1,3 +1,5 @@
+#include <strings.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -89,6 +91,7 @@ struct AttrTable {
   uint16_t used = 0;   // of `values`, by the attributes read whole
   uint16_t end = 0;    // the value being read ends here, with its NUL
   uint16_t limit = 0;  // as far as `end` may go
+  uint16_t held = 0;   // `end` where the value came to its first '>' (SaxParserImpl::heldAt), if it is kept
   bool open = false;   // the attribute being read is kept
 
   void clear() {
@@ -132,8 +135,31 @@ struct AttrTable {
     ++count;
     open = false;
   }
+
+  // The value being read, without the '/' it ends in.
+  void dropSlash() {
+    if (open && end > slots[count].value && values[end - 1] == '/') values[--end] = '\0';
+  }
+
+  static constexpr uint16_t kNotKept = UINT16_MAX;
+  void hold() { held = open ? end : kNotKept; }
+  // The value that came to hold(), being read or the last one read, ends there.
+  void endAtHeld(const bool slash) {
+    if (held == kNotKept) return;
+    end = held;
+    values[end] = '\0';
+    if (open) {
+      if (slash) dropSlash();
+      return;
+    }
+    open = true;
+    --count;
+    if (slash) dropSlash();
+    finish();
+  }
 };
 static_assert(kAttrPoolLen <= UINT16_MAX, "the pool is addressed with 16 bits");
+static_assert(kMaxDepth <= UINT8_MAX, "the depth is counted in 8 bits");
 
 struct SaxParserImpl {
   yxml_t x;
@@ -148,15 +174,15 @@ struct SaxParserImpl {
   // Character-data accumulation; flushed before every start/end event and at
   // the end of each text node (ELEMEND).
   char charBuf[kCharBufLen];
-  size_t charLen = 0;
+  uint16_t charLen = 0;
 
   // Opening-tag accumulation: collected between ELEMSTART and the first
   // non-ATTR token, then fired as a single startCb call. `attrs` is the table
   // placed after this struct in the same allocation (Profile::Full), or null
   // (Profile::Lean: attributes are parsed by yxml but not kept).
   char pendingElem[kElemNameLen];  // element name waiting to be fired
-  AttrTable* attrs = nullptr;
   bool inOpeningTag = false;
+  AttrTable* attrs = nullptr;
 
   // Source positions for elementStart(), in the bytes feed() was given: those of the calls before this one, the last
   // '<' read, and the '<' of the element waiting in pendingElem.
@@ -167,7 +193,7 @@ struct SaxParserImpl {
   // Element-name stack for end-tag callbacks (yxml's x.elem points to the
   // parent at ELEMEND time, not the element just closed).
   char elemStack[kMaxDepth][kElemNameLen];
-  size_t elemDepth = 0;
+  uint8_t elemDepth = 0;
   // Elements opened past kMaxDepth. They are not reported at all (no startCb, and their ELEMEND
   // fires no endCb), so the reported tree is the document flattened at kMaxDepth. Before this
   // the push was skipped but the callbacks still fired: every later endCb then named the wrong
@@ -193,7 +219,7 @@ struct SaxParserImpl {
   // Holds back an '&' and the name behind it until ';' or a byte that is in no name: see takeReference in feed().
   // Longest standard HTML entity name is ~8 chars; 24 bytes covers all cases.
   char entityBuf[24];
-  int entityLen = 0;  // 0 = not accumulating
+  uint8_t entityLen = 0;  // 0 = not accumulating
 
   // Void-element pre-processor: tracks raw start-tag bytes independently of
   // yxml's own token stream so an HTML-style unclosed void tag (<br>, <hr>, ...)
@@ -206,7 +232,7 @@ struct SaxParserImpl {
   };
   TagScan tagScan = TagScan::kNone;
   char tagNameBuf[kElemNameLen];
-  size_t tagNameLen = 0;
+  uint8_t tagNameLen = 0;
   bool tagIsVoid = false;
   char tagQuote = 0;          // 0, '\'' or '"' — attribute value quote currently open
   bool tagPrevSlash = false;  // last unquoted body byte was '/' (already self-closing)
@@ -215,6 +241,16 @@ struct SaxParserImpl {
   bool voidRepairEnabled = false;
   bool stopsAtErrors = false;  // Errors::Stop
   bool endedLast = false;      // an element ended, and no text came after it: see endsWhole()
+
+  // A quoted value with a '>' in it may be one whose closing quote was left out: then the tag ended at that '>', and
+  // the rest is text. Which it is shows only behind it (see endTagAtHeld() in feed()), so the value's bytes from there
+  // on are kept as well, in the part of yxmlStack that is free while a value is read.
+  uint16_t heldAt = 0;  // in yxmlStack; 0: none
+  uint16_t heldLen = 0;
+  bool heldShort = false;   // there was no room for all of it
+  bool heldSlash = false;   // the '>' came behind a '/'
+  bool valueHasLt = false;  // a '<' came before any '>': the value holds markup, and its quotes are right
+  char valueLast = 0;       // the value's last byte
 
   // Explicit-end-tag suppression, armed whenever a self-close is synthesized.
   //
@@ -228,7 +264,7 @@ struct SaxParserImpl {
   // yxml intact — same shape as the entity pre-processor below.
   char voidCloseName[kElemNameLen] = {0};  // element just self-closed; "" = not armed
   char voidCloseBuf[kElemNameLen + 4];     // candidate "</name>" bytes seen so far
-  size_t voidCloseLen = 0;                 // 0 = armed but not yet buffering
+  uint8_t voidCloseLen = 0;                // 0 = armed but not yet buffering
 };
 
 // ---------------------------------------------------------------------------
@@ -323,6 +359,16 @@ static void appendChar(SaxParserImpl* impl, const char* s) {
     if (impl->charLen == kCharBufLen) flushChar(impl);
     impl->charBuf[impl->charLen++] = *s;
   }
+}
+
+// The bytes of a value behind its first '>'.
+static void keepHeld(SaxParserImpl* impl, const void* const bytes, const size_t len) {
+  if (impl->heldAt == 0) return;
+  const size_t at = impl->heldAt + impl->heldLen;
+  const size_t take = std::min(len, kStackSize - at);
+  memcpy(impl->yxmlStack + at, bytes, take);
+  impl->heldLen = static_cast<uint16_t>(impl->heldLen + take);
+  if (take < len) impl->heldShort = true;
 }
 
 static void fireStart(SaxParserImpl* impl) {
@@ -578,14 +624,22 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
         beginElement(impl, impl->x.elem);
         break;
       case YXML_ATTRSTART:
+        impl->heldAt = 0;
+        impl->valueHasLt = false;
+        impl->valueLast = '\0';
         // Profile::Lean: parsed by yxml, not kept, not a truncation.
         if (impl->attrs) impl->truncFlags |= impl->attrs->begin(impl->x.attr);
         break;
-      case YXML_ATTRVAL:
-        if (impl->attrs) impl->truncFlags |= impl->attrs->append(impl->x.data, strlen(impl->x.data));
+      case YXML_ATTRVAL: {
+        const size_t n = strlen(impl->x.data);
+        if (impl->attrs) impl->truncFlags |= impl->attrs->append(impl->x.data, n);
+        keepHeld(impl, impl->x.data, n);
+        impl->valueLast = impl->x.data[n - 1];
         break;
+      }
       case YXML_ATTREND:
         if (impl->attrs) impl->attrs->finish();
+        impl->tagQuote = 0;  // an unquoted value can end at a quote, which then opens none
         break;
       case YXML_ELEMEND:
         endElement(impl);
@@ -612,33 +666,240 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   };
 
   // ---------------------------------------------------------------------------
+  // HTML void-element pre-processor
+  //
+  // Real-world EPUB/OPDS/XHTML content frequently contains HTML-style void
+  // elements (<br>, <hr>, <img src="..">, ...) without the XML-required
+  // self-closing slash. yxml is a strict well-formed-XML engine: an unclosed
+  // <br> parses as an open element awaiting a matching </br>, and the
+  // document eventually fails with a syntax/EOF error rather than laying out
+  // as intended (this is the same class of failure expat had).
+  //
+  // This watches raw start-tag bytes independently of yxml's own token
+  // stream: name, then body up to the terminating unquoted '>'. If the name
+  // is a known HTML void element and the tag isn't already self-closed, it
+  // answers true: a '/' belongs before this byte, the real '>', turning
+  // "<br>" into "<br/>" from yxml's point of view. End tags, comments, CDATA,
+  // PIs and DOCTYPE are left completely alone (identified by the byte right
+  // after '<' and never tracked here), so this can't disturb them.
+  //
+  // A document that pairs a void element with a real end tag (<meta ...></meta>)
+  // is handled too: synthesizing the self-close arms voidCloseName, and the
+  // matching end tag is dropped in feed() before yxml sees it.
+  //
+  // That pairing was once written off here as "essentially never emitted by real
+  // tools". It is not rare at all — XHTML 1.1 requires a void element to either
+  // self-close or be paired, so converters targeting it emit the paired form, and
+  // a FictionBook->XHTML book whose every content file began
+  // <meta ...></meta><link ...></link> failed to open on every single spine.
+  // ---------------------------------------------------------------------------
+  auto tagScanByte = [&](uint8_t c) -> bool {
+    using TagScan = SaxParserImpl::TagScan;
+    if (!impl->voidRepairEnabled) return false;  // strict XML: never rewrite the byte stream
+    if (impl->tagScan == TagScan::kNone) {
+      if (c == '<') impl->tagScan = TagScan::kPendingKind;
+      return false;
+    }
+    if (impl->tagScan == TagScan::kPendingKind) {
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+        impl->tagNameLen = 1;
+        impl->tagNameBuf[0] = static_cast<char>(c);
+        impl->tagScan = TagScan::kName;
+      } else {
+        impl->tagScan = TagScan::kNone;  // end tag / PI / comment / doctype: not our concern
+      }
+      return false;
+    }
+    if (impl->tagScan == TagScan::kName) {
+      if (isTagNameByte(c)) {
+        if (impl->tagNameLen < kElemNameLen - 1) impl->tagNameBuf[impl->tagNameLen++] = static_cast<char>(c);
+        return false;
+      }
+      impl->tagNameBuf[impl->tagNameLen] = '\0';
+      impl->tagIsVoid = isHtmlVoidElement(impl->tagNameBuf);
+      impl->tagQuote = 0;
+      impl->tagPrevSlash = false;
+      impl->tagScan = TagScan::kBody;
+      // fall through: this byte (whitespace, '/' or '>') is itself body content
+    }
+    // TagScan::kBody
+    if (impl->tagQuote) {
+      if (c == impl->tagQuote) impl->tagQuote = 0;
+      impl->tagPrevSlash = false;
+      return false;
+    }
+    if (c == '"' || c == '\'') {
+      impl->tagQuote = static_cast<char>(c);
+      impl->tagPrevSlash = false;
+      return false;
+    }
+    if (c == '>') {
+      impl->tagScan = TagScan::kNone;
+      if (impl->tagIsVoid && !impl->tagPrevSlash) {
+        impl->truncFlags |= SaxParser::kVoidTagRepaired;
+        // Arm end-tag suppression: having just made this element self-closing, a
+        // matching </name> in the source would now close nothing. See the
+        // voidCloseName block in feed().
+        strncpy(impl->voidCloseName, impl->tagNameBuf, kElemNameLen - 1);
+        impl->voidCloseName[kElemNameLen - 1] = '\0';
+        impl->voidCloseLen = 0;
+        return true;
+      }
+      return false;
+    }
+    impl->tagPrevSlash = (c == '/');
+    return false;
+  };
+
+  // ---------------------------------------------------------------------------
   // Errors of the markup
   //
   // yxml ends the parse at the first one. A browser reads on, and so does this: what is missing there is the rest of
-  // the chapter. yxml_mend() says what the byte yxml stopped at means, and the loop around it gives the byte again
-  // where it now fits. Returns the token that came of it, or the error, where it stands.
+  // the chapter. yxml_mend() says what the byte yxml stopped at means, readPast() does it, and the byte is given again
+  // where it now fits.
   // ---------------------------------------------------------------------------
-  auto readPast = [impl](const uint8_t c, yxml_ret_t error) -> yxml_ret_t {
-    if (impl->stopsAtErrors) return error;
-    const uint64_t sourceBytes = impl->x.total;  // c is counted in both, once
+
+  // Gives yxml what the document has left out, or written otherwise. None of it is an error where it is given, and
+  // byteOffset() does not count it.
+  auto give = [&](const char* s) -> bool {
+    const uint64_t sourceBytes = impl->x.total;
+    const uint32_t line = impl->x.line;
+    for (; *s != '\0' && !stopped_; ++s) {
+      const yxml_ret_t r = yxml_parse(&impl->x, static_cast<int>(*s));
+      impl->x.total = sourceBytes;
+      impl->x.line = line;
+      if (!dispatchToken(r)) return false;
+    }
+    return true;
+  };
+
+  // The start tag being read ends here.
+  auto endStartTag = [&]() -> bool {
+    impl->tagQuote = 0;
+    if (tagScanByte('>') && !give("/")) return false;
+    return give(">");
+  };
+
+  // The tag ended at the '>' that the value being read holds, or the one read last when its end was `quoted`: the
+  // closing quote was left out, and what was taken for the value from there on is text.
+  auto endTagAtHeld = [&](const bool quoted) -> bool {
+    const char quote[2] = {static_cast<char>(impl->x.quote), '\0'};
+    const bool closes = impl->heldSlash && (!impl->voidRepairEnabled || impl->tagIsVoid);
+    if (impl->attrs) impl->attrs->endAtHeld(closes);
+    if (!quoted && !give(quote)) return false;
+    impl->tagPrevSlash = closes;
+    if ((closes && !give("/")) || !endStartTag()) return false;
+    const char* const held = reinterpret_cast<const char*>(impl->yxmlStack) + impl->heldAt;
+    size_t len = impl->heldLen;
+    impl->heldAt = 0;
+    if (impl->heldShort) {
+      impl->truncFlags |= SaxParser::kTextLost;
+      while (len > 0 && (held[len - 1] & 0xC0) == 0x80) --len;  // the last character may be in pieces
+      if (len > 0 && (held[len - 1] & 0x80) != 0) --len;
+    }
+    if (impl->inOpeningTag) {
+      impl->byteOffset = static_cast<uint32_t>(impl->x.total);
+      fireStart(impl);
+    }
+    if (!impl->charCb) return true;
+    for (size_t k = 0; k < len && !stopped_; ++k) {
+      if (impl->charLen == kCharBufLen) flushChar(impl);
+      impl->charBuf[impl->charLen++] = held[k];
+    }
+    if (quoted && !stopped_) appendChar(impl, quote);
+    return true;
+  };
+
+  enum class Mend : uint8_t { kNone, kTaken, kAgain };  // the error stands; c is dealt with; c is to be given again
+  auto mend = [&](const uint8_t c, const yxml_ret_t error) -> Mend {
+    using TagScan = SaxParserImpl::TagScan;
+    if (impl->stopsAtErrors) return Mend::kNone;
+    if (impl->heldAt != 0 && yxml_behindvalue(&impl->x)) {
+      // No attribute begins behind a quote, and this value holds a '>': the quote is one of the text's.
+      impl->truncFlags |= SaxParser::kMarkupRepaired;
+      if (!endTagAtHeld(/*quoted=*/true)) return Mend::kNone;
+      if (c == '<') impl->tagScan = TagScan::kPendingKind;
+      return Mend::kAgain;
+    }
+    const bool begun = yxml_instarttag(&impl->x);
+    const char* before = "";
+    const yxml_mend_t how = yxml_mend(&impl->x, static_cast<int>(c), error, &before);
+    if (how == YXML_MEND_NONE) return Mend::kNone;
+    impl->truncFlags |= SaxParser::kMarkupRepaired;
+    const bool inQuotes = yxml_place(&impl->x) == YXML_INATTRVAL && impl->x.quote != 0;
+    bool good = true;
+    switch (how) {
+      case YXML_MEND_NONE:
+        break;
+      case YXML_MEND_DROP:
+        if (!inQuotes) impl->tagQuote = 0;  // c can be a quote, and opens none
+        return Mend::kTaken;
+      case YXML_MEND_AGAIN:
+        if (inQuotes && impl->heldAt == 0) impl->valueHasLt = true;
+        good = give(before);
+        break;
+      case YXML_MEND_TEXT: {
+        if (begun) {  // "<http://": the start was taken for an element's, and waits to be reported
+          impl->inOpeningTag = false;
+          --impl->openElems;
+        }
+        // The scanner has the name in the document's letters, unless it ended it earlier.
+        const bool sameName = impl->tagScan == TagScan::kBody && strcasecmp(impl->tagNameBuf, before) == 0;
+        impl->tagScan = TagScan::kNone;
+        good = give("&lt;") && give(sameName ? impl->tagNameBuf : before) && (!begun || give("/"));
+        break;
+      }
+      case YXML_MEND_TAG:
+        if (inQuotes && impl->heldAt == 0) {
+          impl->valueHasLt = true;
+          good = give(before);
+          break;
+        }
+        impl->tagPrevSlash = false;
+        good = (inQuotes ? endTagAtHeld(/*quoted=*/false) : give(before) && endStartTag()) && give("<");
+        impl->tagScan = TagScan::kPendingKind;
+        tagScanByte(c);
+        break;
+      case YXML_MEND_SLASH: {
+        const bool closes = !impl->voidRepairEnabled || impl->tagIsVoid;
+        if (closes && impl->attrs) impl->attrs->dropSlash();
+        good = give(before) && (!closes || give("/"));
+        break;
+      }
+    }
+    if (c == '<' && yxml_place(&impl->x) == YXML_INCONTENT) impl->tagScan = TagScan::kPendingKind;
+    return good ? Mend::kAgain : Mend::kNone;
+  };
+
+  // c is where yxml stopped. Returns false where the error stands.
+  auto readPast = [&](const uint8_t c, yxml_ret_t error) -> bool {
+    const uint64_t sourceBytes = impl->x.total;
     const uint32_t line = impl->x.line;
     while (error == YXML_ESYN || error == YXML_ECLOSE) {
-      const yxml_mend_t how = yxml_mend(&impl->x, static_cast<int>(c), error);
-      if (how == YXML_MEND_NONE) return error;
-      impl->truncFlags |= SaxParser::kMarkupRepaired;
-      if (how == YXML_MEND_DROP) return YXML_OK;
+      const Mend how = mend(c, error);
+      if (how == Mend::kNone) break;
+      if (how == Mend::kTaken || stopped_) return true;
       error = yxml_parse(&impl->x, static_cast<int>(c));
       impl->x.total = sourceBytes;
       impl->x.line = line;
     }
-    return error;
+    return dispatchToken(error);
   };
 
   // Feed one byte to yxml and dispatch the result.
   auto feedByte = [&](unsigned char c) -> bool {
     const yxml_ret_t r = yxml_parse(&impl->x, static_cast<int>(c));
-    return dispatchToken(r < 0 ? readPast(c, r) : r);
+    return r < 0 ? readPast(c, r) : dispatchToken(r);
   };
+
+  // What a '<', a '=' or a quote read last means, when c comes behind it and is not what yxml gets next.
+  auto settle = [&](const uint8_t c) -> bool {
+    const bool open = yxml_unsettled(&impl->x, c) || (c == '&' && impl->heldAt != 0 && yxml_behindvalue(&impl->x));
+    return impl->stopsAtErrors || !open || mend(c, YXML_ESYN) != Mend::kNone;
+  };
+
+  // Gives the scanner c, and yxml the '/' that belongs before it.
+  auto scanByte = [&](const uint8_t c) -> bool { return !tagScanByte(c) || (settle(c) && !stopped_ && feedByte('/')); };
 
   // ---------------------------------------------------------------------------
   // References
@@ -694,92 +955,6 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
   };
 
   // ---------------------------------------------------------------------------
-  // HTML void-element pre-processor
-  //
-  // Real-world EPUB/OPDS/XHTML content frequently contains HTML-style void
-  // elements (<br>, <hr>, <img src="..">, ...) without the XML-required
-  // self-closing slash. yxml is a strict well-formed-XML engine: an unclosed
-  // <br> parses as an open element awaiting a matching </br>, and the
-  // document eventually fails with a syntax/EOF error rather than laying out
-  // as intended (this is the same class of failure expat had).
-  //
-  // This watches raw start-tag bytes independently of yxml's own token
-  // stream: name, then body up to the terminating unquoted '>'. If the name
-  // is a known HTML void element and the tag isn't already self-closed, a
-  // synthetic '/' is fed to yxml immediately before the real '>', turning
-  // "<br>" into "<br/>" from yxml's point of view. End tags, comments, CDATA,
-  // PIs and DOCTYPE are left completely alone (identified by the byte right
-  // after '<' and never tracked here), so this can't disturb them.
-  //
-  // A document that pairs a void element with a real end tag (<meta ...></meta>)
-  // is handled too: synthesizing the self-close arms voidCloseName, and the
-  // matching end tag is dropped in feed() before yxml sees it.
-  //
-  // That pairing was once written off here as "essentially never emitted by real
-  // tools". It is not rare at all — XHTML 1.1 requires a void element to either
-  // self-close or be paired, so converters targeting it emit the paired form, and
-  // a FictionBook->XHTML book whose every content file began
-  // <meta ...></meta><link ...></link> failed to open on every single spine.
-  // ---------------------------------------------------------------------------
-  auto tagScanByte = [&](uint8_t c) -> bool {
-    using TagScan = SaxParserImpl::TagScan;
-    if (!impl->voidRepairEnabled) return true;  // strict XML: never rewrite the byte stream
-    if (impl->tagScan == TagScan::kNone) {
-      if (c == '<') impl->tagScan = TagScan::kPendingKind;
-      return true;
-    }
-    if (impl->tagScan == TagScan::kPendingKind) {
-      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-        impl->tagNameLen = 1;
-        impl->tagNameBuf[0] = static_cast<char>(c);
-        impl->tagScan = TagScan::kName;
-      } else {
-        impl->tagScan = TagScan::kNone;  // end tag / PI / comment / doctype: not our concern
-      }
-      return true;
-    }
-    if (impl->tagScan == TagScan::kName) {
-      if (isTagNameByte(c)) {
-        if (impl->tagNameLen < kElemNameLen - 1) impl->tagNameBuf[impl->tagNameLen++] = static_cast<char>(c);
-        return true;
-      }
-      impl->tagNameBuf[impl->tagNameLen] = '\0';
-      impl->tagIsVoid = isHtmlVoidElement(impl->tagNameBuf);
-      impl->tagQuote = 0;
-      impl->tagPrevSlash = false;
-      impl->tagScan = TagScan::kBody;
-      // fall through: this byte (whitespace, '/' or '>') is itself body content
-    }
-    // TagScan::kBody
-    if (impl->tagQuote) {
-      if (c == impl->tagQuote) impl->tagQuote = 0;
-      impl->tagPrevSlash = false;
-      return true;
-    }
-    if (c == '"' || c == '\'') {
-      impl->tagQuote = static_cast<char>(c);
-      impl->tagPrevSlash = false;
-      return true;
-    }
-    if (c == '>') {
-      impl->tagScan = TagScan::kNone;
-      if (impl->tagIsVoid && !impl->tagPrevSlash) {
-        impl->truncFlags |= SaxParser::kVoidTagRepaired;
-        // Arm end-tag suppression: having just made this element self-closing, a
-        // matching </name> in the source would now close nothing. See the
-        // voidCloseName block in feed().
-        strncpy(impl->voidCloseName, impl->tagNameBuf, kElemNameLen - 1);
-        impl->voidCloseName[kElemNameLen - 1] = '\0';
-        impl->voidCloseLen = 0;
-        return feedByte('/');  // synthesize self-close before the caller feeds the real '>'
-      }
-      return true;
-    }
-    impl->tagPrevSlash = (c == '/');
-    return true;
-  };
-
-  // ---------------------------------------------------------------------------
   // Plain runs
   //
   // Most bytes of a book are text, and most of a TOC's are names, indentation and attribute values. Byte by byte each
@@ -824,6 +999,8 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
         if (run == 0) return 0;
         impl->tagPrevSlash = false;
         if (impl->attrs) impl->truncFlags |= impl->attrs->append(s, run);
+        keepHeld(impl, s, run);
+        impl->valueLast = static_cast<char>(s[run - 1]);
         return run;
       }
       case Run::kName: {
@@ -873,6 +1050,13 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
     }
 
     const uint8_t c = buf[i];
+    // A NUL belongs to nothing around it: a UTF-16 file, or a block that was never written. Behind the root it is
+    // padding.
+    if (c == '\0' && !impl->stopsAtErrors && !impl->rootClosed) {
+      impl->truncFlags |= SaxParser::kMarkupRepaired;
+      ++impl->x.total;
+      continue;
+    }
     // Where it stands in the source, whatever is withheld, replayed or added below. A '<' that opens no element (a
     // comment's, one inside CDATA) is overtaken by the next one's.
     if (c == '<') impl->lastTagOpen = impl->sourceBase + static_cast<uint32_t>(i);
@@ -933,7 +1117,7 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
         // start of a tag), then fall through and process c as usual.
         for (size_t j = 0; j < impl->voidCloseLen && !stopped_; ++j) {
           const uint8_t b = static_cast<uint8_t>(impl->voidCloseBuf[j]);
-          if (!tagScanByte(b)) return false;
+          if (!scanByte(b)) return false;
           if (!feedByte(b)) return false;
         }
         impl->voidCloseLen = 0;
@@ -942,14 +1126,11 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       }
     }
 
-    if (!tagScanByte(c)) return false;
-    if (stopped_) break;
-
     // A reference is held back until it is whole, or shows that it is none: see takeReference.
     if (impl->entityLen > 0) {
       const bool isNameChar = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '#' ||
                               c == '_' || c == ':';
-      if (isNameChar && impl->entityLen < (int)sizeof(impl->entityBuf) - 2) {
+      if (isNameChar && impl->entityLen < sizeof(impl->entityBuf) - 2) {
         impl->entityBuf[impl->entityLen++] = c;
         continue;
       }
@@ -962,7 +1143,10 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       if (stopped_) break;
       // c is not part of it: read below like any other byte, or begins the next one.
     }
+    if (!scanByte(c)) return false;
+    if (stopped_) break;
     if (c == '&') {
+      if (!settle(c)) return false;
       impl->entityBuf[0] = '&';
       impl->entityLen = 1;
       continue;
@@ -995,8 +1179,23 @@ bool SaxParser::feed(const uint8_t* buf, size_t len) {
       }
       continue;
     }
-    if (r == YXML_ATTRVAL) pending = Run::kValue;
-    if (!dispatchToken(r < 0 ? readPast(c, r) : r)) return false;
+    if (r < 0) {
+      if (!readPast(c, r)) return false;
+      continue;
+    }
+    if (r == YXML_ATTRVAL) {
+      pending = Run::kValue;
+      if (c == '>' && impl->heldAt == 0 && !impl->valueHasLt && !impl->stopsAtErrors) {
+        impl->heldSlash = impl->valueLast == '/';
+        if (impl->attrs) impl->attrs->hold();
+        dispatchToken(r);
+        impl->heldAt = static_cast<uint16_t>(impl->x.stacklen + 1);
+        impl->heldLen = 0;
+        impl->heldShort = false;
+        continue;
+      }
+    }
+    if (!dispatchToken(r)) return false;
   }
 
   impl->sourceBase += static_cast<uint32_t>(len);
@@ -1017,7 +1216,7 @@ bool SaxParser::finalize() {
       yxml_endelem(&impl->x);
       endElement(impl);
     }
-    return true;
+    if (stopped_) return true;
   }
 
   yxml_ret_t r = yxml_eof(&impl->x);

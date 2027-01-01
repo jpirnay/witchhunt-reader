@@ -29,9 +29,10 @@ class SaxParser {
   // callers that only follow the element tree and its text (the KOReader XPath mappers).
   enum class Profile : uint8_t { Full, Lean };
 
-  // What an error of the markup does. ReadOn: the parse goes on where a browser would, so that a wrong end tag costs no
-  // text (see readPast() in feed()); the document is flagged kMarkupRepaired. Errors that no reading mends still end
-  // it. Stop: the first error ends the parse. For those to whom a document with an error is none at all.
+  // What an error of the markup does. ReadOn: the parse goes on where a browser would, so that a wrong end tag, an
+  // attribute without its quotes or a bare "<" costs no text (see readPast() in feed()); the document is flagged
+  // kMarkupRepaired. Errors that no reading mends still end it. Stop: the first error ends the parse. For those to whom
+  // a document with an error is none at all.
   enum class Errors : uint8_t { ReadOn, Stop };
 
   // Initialise the parser and register callbacks. Returns false if the underlying
@@ -107,6 +108,7 @@ class SaxParser {
     kVoidTagRepaired = 1u << 5,      // HTML-style unclosed void tag (<br>, <hr>, ...) auto-closed
     kTrailingDataIgnored = 1u << 6,  // bytes after the root element's end tag; parse stopped there
     kMarkupRepaired = 1u << 7,       // the markup has an error, which was read past
+    kTextLost = 1u << 8,             // some of the text was in such an error and is in no callback
   };
   uint32_t truncationFlags() const;
 

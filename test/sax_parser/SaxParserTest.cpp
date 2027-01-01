@@ -1065,7 +1065,8 @@ TEST(SaxParser, AStartTagBeforeAnErrorOrTheEndIsReported) {
     for (const size_t step : {strlen(xml), size_t{1}}) {
       std::string started;
       SaxParser p;
-      ASSERT_TRUE(p.init(&started, onStart, nullptr, nullptr, nullptr, /*htmlVoidTagRepair=*/true));
+      ASSERT_TRUE(p.init(&started, onStart, nullptr, nullptr, nullptr, /*htmlVoidTagRepair=*/true,
+                         SaxParser::Profile::Full, SaxParser::Errors::Stop));
       bool good = true;
       for (size_t at = 0; good && at < strlen(xml); at += step) {
         good = p.feed(reinterpret_cast<const uint8_t*>(xml) + at, step);
@@ -1580,6 +1581,12 @@ TEST(SaxParser, EveryWayOfFeedingGivesTheByteByByteCallbacks) {
       {"end tags crossed", "<html><body><p>a <b>b <i>c</b> d</i></p><div>e</body></html>"},
       {"end tags missing", "<html><body><div><p>a</p>\n"},
       {"end tags that are none", "<html><p>a</>b</ p>c</p,>d</br>e</html>"},
+      {"attributes without quotes",
+       "<html><p class=a id=b&c/d x = 'e'f=g>h<img src=i/>j<td nowrap k>l</td></p></html>"},
+      {"quote missing", "<html><p class=\"a>" + std::string(700, 'b') + "\n&amp; <i>c</i></p><p id='d>It's</p></html>"},
+      {"quote missing, no room", "<html><p class=\"a>" + longText + longText + longText + "</p><p>b</p></html>"},
+      {"lt in text", "<html><p>a < b<c, d<&amp;<br <b>e</b></p></html>"},
+      {"comments", "<html><p>a<!-- b -- c --->d<!e>f<? g>h<?xml i?>j</p></html>"},
   };
   const std::vector<TraceSetup> setups = everySetup();
   for (const auto& [name, doc] : docs) expectEveryFeedTracesAlike(name, doc, setups);

@@ -166,13 +166,25 @@ int yxml_instarttag(const yxml_t*);
 
 /* Witch Reader addition (see yxml.c): reading on past an error of the markup. To be asked when yxml_parse(x, ch)
  * answered YXML_ESYN or YXML_ECLOSE, before any other call: it says what ch means there, and leaves the parser where it
- * goes on. Nothing of it runs in a document without an error. */
+ * goes on. *before is what to give to yxml_parse() first, none of which is an error, or "". Nothing of it runs in a
+ * document without an error. */
 typedef enum {
-  YXML_MEND_NONE, /* nothing: the error stands */
-  YXML_MEND_DROP, /* ch is dealt with */
-  YXML_MEND_AGAIN /* give ch once more */
+  YXML_MEND_NONE,  /* nothing: the error stands */
+  YXML_MEND_DROP,  /* ch is dealt with */
+  YXML_MEND_AGAIN, /* give *before, and ch once more */
+  YXML_MEND_TEXT,  /* the '<' read last begins no tag: it is text, like the name behind it, which is *before and not to
+                      be given as it is (yxml_foldcase()), the '/' behind that, if there was one, and ch */
+  YXML_MEND_TAG,   /* a '<' inside a start tag, with ch, begins the next tag: give *before, and this one ends. Inside a
+                      quoted value it can be that, or else the value goes on with *before and ch */
+  YXML_MEND_SLASH  /* ch is the '>' behind an unquoted value that took the '/' before it: give *before, then a '/' if
+                      that closes the element, then ch once more */
 } yxml_mend_t;
-yxml_mend_t yxml_mend(yxml_t*, int ch, yxml_ret_t error);
+yxml_mend_t yxml_mend(yxml_t*, int ch, yxml_ret_t error, const char** before);
+/* Whether ch, a '&' or a '>', tells what was read last: a '<', or the '=' behind an attribute's name.
+ * yxml_mend(x, ch, YXML_ESYN) settles it where ch is not to be given next. */
+int yxml_unsettled(const yxml_t*, int ch);
+/* Whether the parser stands directly behind the closing quote of an attribute's value. */
+int yxml_behindvalue(const yxml_t*);
 /* Ends the open element, as its end tag would. */
 void yxml_endelem(yxml_t*);
 /* The name of the element around the one whose name is given (x->elem, or what this returned); "" around the root. */
