@@ -328,7 +328,6 @@ TEST(BackupFontSet, HoldsItsFontsInOrderAndNoFontThatIsNotLoaded) {
   EXPECT_EQ(8, set.fonts[1].fontId);
 }
 
-
 TEST_F(BackupFontFixture, NativeItalicFallsBackBeforeTheExternalFaceAndKeepsDecorations) {
   renderer.nativeItalic = true;
   for (const auto requested : {EpdFontFamily::ITALIC, EpdFontFamily::BOLD_ITALIC}) {

@@ -2898,6 +2898,19 @@ TEST_F(TtfFontTest, BoldItalicIsEmboldenedFromTheItalicWhenThereIsOne) {
   expectDrawnAs(reference(files[kItalic].bytes, 'W', 14), *font, kItalic, font->glyph(kItalic, 'W'));
 }
 
+TEST_F(TtfFontTest, NativeBoldItalicCanUseRegularWhenThereIsNoBoldFile) {
+  files[kBold].bytes.clear();
+  const auto font = open();
+  ASSERT_NE(nullptr, font);
+  ASSERT_EQ(nullptr, font->font(kBold));
+  ASSERT_NE(nullptr, font->font(kBoldItalic));
+  const EpdFontFamily family(font->font(0), font->font(1), font->font(2), font->font(3));
+  const auto* data = family.getData(EpdFontFamily::BOLD_ITALIC);
+  ASSERT_NE(nullptr, data->provider);
+  EXPECT_TRUE(data->provider->hasNativeItalic(kBoldItalic));
+  EXPECT_EQ(family.getData(EpdFontFamily::REGULAR), family.getData(EpdFontFamily::BOLD));
+}
+
 TEST_F(TtfFontTest, AFamilyWithABoldFileIsNeverEmboldened) {
   // Spec 7.1's first row, and 7.4's fourth: a bold file and no bold italic one, with a real italic. synthetic() covers
   // the slant too, so nothing is drawn from another style's file. Bold italic falls back as it always has, to the real

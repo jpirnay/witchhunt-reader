@@ -97,7 +97,7 @@ class GlyphProvider {
  public:
   virtual ~GlyphProvider() = default;
 
-  // Only a real italic file paired with its upright face opts into per-character style fallback.
+  // An italic source can use the family's upright style for missing characters.
   virtual bool hasNativeItalic(uint8_t /*requested*/) const { return false; }
 
   /// The glyph for `codepoint`, or nullptr when the font has none. The record must stay valid at

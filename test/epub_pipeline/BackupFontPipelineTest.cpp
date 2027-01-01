@@ -244,7 +244,6 @@ TEST_F(BackupFontPipeline, AChosenFamilyIsAnotherLayoutThanWithoutItAndThanAlone
   EXPECT_NE(Section::layoutFingerprintFor(q), Section::layoutFingerprintFor(params(false)));
 }
 
-
 TEST_F(BackupFontPipeline, NativeFallbackSurvivesASectionRoundTrip) {
   GfxRenderer::partialItalic = true;
   auto p = params(true);

@@ -111,9 +111,11 @@ Good to know:
 
 #### Mixing Latin italics with upright CJK
 
-In EPUB books, if an italic file lacks a character, the reader tries Regular before the Backup Font. For bold italic it tries Bold, including when the reader adds bold to a Regular + Italic pair. Latin letters in the italic file keep their original italics. Chinese characters supplied by Regular look like the surrounding upright text, so Chinese emphasis marked with `<em>` can lose its visible distinction.
+For EPUB, TXT and Markdown books, this feature requires TTF or OTF files. If a character is missing from an italic file, the reader tries Regular before the Backup Font. For bold italic it tries Bold, which falls back to Regular when no bold face is available. Latin letters in the italic file keep their italics. Chinese text supplied by Regular can lose the visible emphasis of `<em>`.
 
-To save space, keep full upright files and subset the italic files with [font-family-compact](https://github.com/sungyachang/font-family-compact). Keep typographic quotes and dashes in those files so they match the surrounding Latin text.
+On the X3 and X4, start with a full Regular and a Latin-only Italic to leave more memory free. The reader can add bold to both. For native bold, use all four files with full Regular and Bold coverage. Keep typographic quotes and dashes in the italic files so they match the surrounding Latin text.
+
+See [font-family-compact](https://github.com/sungyachang/font-family-compact) for subsetting instructions. Older firmware can show replacement signs for characters removed from compacted fonts. Keep the original files for those versions.
 
 ### Interface Packs (CJK Titles)
 
