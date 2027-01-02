@@ -20,6 +20,13 @@ Entry entry(const int spine, const int page, const int pageCount = 0, const uint
   return e;
 }
 
+// As the reader pushes one for a link it follows.
+Entry link(const int spine, const int page) {
+  Entry e = entry(spine, page);
+  e.openDetour = true;
+  return e;
+}
+
 TEST(EpubLinkBackStack, AFullStackRoundTrips) {
   // Above 255 in every field: both bytes of each matter. The middle entry has no paragraph and no
   // page count, as one recorded mid-build on a chapter of wrapped paragraphs is stored.
@@ -113,62 +120,59 @@ TEST(EpubLinkBackStack, AParagraphNotMarkedValidIsNotStored) {
 TEST(EpubLinkBackStack, AFullStackDropsItsOldestEntry) {
   Entry stack[kMax] = {};
   int depth = 0;
-  int session = 0;
-  for (int jump = 1; jump <= kMax + 1; jump++) EpubLinkBackStack::push(stack, depth, session, entry(jump, jump * 10));
+  for (int jump = 1; jump <= kMax + 1; jump++) EpubLinkBackStack::push(stack, depth, link(jump, jump * 10));
 
   ASSERT_EQ(kMax, depth);
   // Back from the newest jump returns to where it was made; the first origin is the one given up.
   EXPECT_EQ(kMax + 1, stack[depth - 1].spineIndex);
   for (int i = 0; i < kMax; i++) EXPECT_EQ(i + 2, stack[i].spineIndex) << i;
-  EXPECT_EQ(kMax, session) << "every entry left is from this session";
 }
 
 TEST(EpubLinkBackStack, PushBelowCapacityAppends) {
   Entry stack[kMax] = {};
   int depth = 0;
-  int session = 0;
-  EpubLinkBackStack::push(stack, depth, session, entry(4, 1));
-  EpubLinkBackStack::push(stack, depth, session, entry(9, 2));
+  EpubLinkBackStack::push(stack, depth, link(4, 1));
+  EpubLinkBackStack::push(stack, depth, link(9, 2));
   ASSERT_EQ(2, depth);
-  EXPECT_EQ(2, session);
+  EXPECT_TRUE(EpubLinkBackStack::onDetour(stack, depth));
   EXPECT_EQ(4, stack[0].spineIndex);
   EXPECT_EQ(9, stack[1].spineIndex);
 }
 
 // A stack loaded from linkstack.bin is for Back only: the KOSync push on sleep is skipped while a
-// link followed THIS session is still open, as it was before the stack outlived the session.
+// link followed THIS session is still open.
 TEST(EpubLinkBackStack, ALoadedStackIsNotALinkFollowedThisSession) {
   Entry stack[kMax] = {entry(1, 1), entry(2, 2)};
   int depth = 2;  // as decode() leaves it
-  int session = 0;
 
-  EpubLinkBackStack::push(stack, depth, session, entry(3, 3));
+  EpubLinkBackStack::push(stack, depth, link(3, 3));
   EXPECT_EQ(3, depth);
-  EXPECT_EQ(1, session);
+  EXPECT_TRUE(EpubLinkBackStack::onDetour(stack, depth));
 
-  EpubLinkBackStack::pop(depth, session);  // back from the link followed this session
+  EpubLinkBackStack::pop(depth);  // back from the link followed this session
   EXPECT_EQ(2, depth);
-  EXPECT_EQ(0, session) << "the sleep push is due again";
+  EXPECT_FALSE(EpubLinkBackStack::onDetour(stack, depth)) << "the sleep push is due again";
 
-  EpubLinkBackStack::pop(depth, session);  // back from a loaded entry
+  EpubLinkBackStack::pop(depth);  // back from a loaded entry
   EXPECT_EQ(1, depth);
-  EXPECT_EQ(0, session) << "never below zero";
+  EXPECT_FALSE(EpubLinkBackStack::onDetour(stack, depth));
 }
 
-TEST(EpubLinkBackStack, SessionPushesOverAFullLoadedStackCountOnlyWhatIsLeft) {
-  Entry stack[kMax] = {entry(1, 1), entry(2, 2), entry(3, 3)};
-  int depth = kMax;
-  int session = 0;
+// The mark is the reader's, not the book's: a stack saved with a link open is loaded without it.
+TEST(EpubLinkBackStack, AnOpenDetourIsNotStored) {
+  const Entry stack[kMax] = {link(1, 1)};
+  ASSERT_TRUE(EpubLinkBackStack::onDetour(stack, 1));
+  uint8_t data[EpubLinkBackStack::kMaxSize];
+  const size_t size = EpubLinkBackStack::encode(stack, 1, data);
 
-  EpubLinkBackStack::push(stack, depth, session, entry(10, 0));  // drops loaded entry 1
-  EXPECT_EQ(1, session);
-  for (int jump = 11; jump <= 14; jump++) EpubLinkBackStack::push(stack, depth, session, entry(jump, 0));
-  EXPECT_EQ(kMax, depth);
-  EXPECT_EQ(kMax, session) << "the loaded entries have all been dropped";
+  Entry back[kMax];
+  ASSERT_EQ(1, EpubLinkBackStack::decode(data, size, kSpines, back));
+  EXPECT_FALSE(EpubLinkBackStack::onDetour(back, 1));
+}
 
-  for (int i = 0; i < kMax; i++) EpubLinkBackStack::pop(depth, session);
-  EXPECT_EQ(0, depth);
-  EXPECT_EQ(0, session);
+TEST(EpubLinkBackStack, AnEmptyStackIsNoDetour) {
+  const Entry stack[kMax] = {link(1, 1)};  // as left behind by a pop
+  EXPECT_FALSE(EpubLinkBackStack::onDetour(stack, 0));
 }
 
 // The reader on chapter 3 page 10 follows a note into the notes chapter (spine 7), then the note's
@@ -178,15 +182,14 @@ TEST(EpubLinkBackStack, SessionPushesOverAFullLoadedStackCountOnlyWhatIsLeft) {
 TEST(EpubLinkBackStack, AReturnLinkUnwindsToBelowItsOrigin) {
   Entry stack[kMax] = {};
   int depth = 0;
-  int session = 0;
-  EpubLinkBackStack::push(stack, depth, session, entry(3, 10));  // the note marker, tapped
-  EpubLinkBackStack::push(stack, depth, session, entry(7, 2));   // the note's Return, tapped
+  EpubLinkBackStack::push(stack, depth, link(3, 10));  // the note marker, tapped
+  EpubLinkBackStack::push(stack, depth, link(7, 2));   // the note's Return, tapped
 
   const int target = EpubLinkBackStack::returnDepth(stack, depth, 3, 10);
   ASSERT_EQ(0, target);
-  while (depth > target) EpubLinkBackStack::pop(depth, session);
+  while (depth > target) EpubLinkBackStack::pop(depth);
   EXPECT_EQ(0, depth);
-  EXPECT_EQ(0, session) << "the sleep push is due again";
+  EXPECT_FALSE(EpubLinkBackStack::onDetour(stack, depth)) << "the sleep push is due again";
 }
 
 // The marker's id names the page of a nearby line, so the return can land a page either side.
@@ -219,10 +222,8 @@ TEST(EpubLinkBackStack, TheNewestMatchingOriginIsTheOneReturnedTo) {
 
 TEST(EpubLinkBackStack, PopOnAnEmptyStackDoesNothing) {
   int depth = 0;
-  int session = 0;
-  EpubLinkBackStack::pop(depth, session);
+  EpubLinkBackStack::pop(depth);
   EXPECT_EQ(0, depth);
-  EXPECT_EQ(0, session);
 }
 
 class EpubLinkBackStackRejects : public ::testing::Test {

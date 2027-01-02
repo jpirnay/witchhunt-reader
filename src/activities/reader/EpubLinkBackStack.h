@@ -35,6 +35,9 @@ struct EpubLinkBackStack {
     bool hasParagraph = false;
     std::optional<uint32_t> visibleOffset;  // where the page starts in the chapter's text, under any layout
     EpubProgressRecord::PicturePage picture{EpubProgressRecord::PicturePage::kUnknown, 0};  // with a visibleOffset
+    // Pushed in this reader session, by a link or a search the reader has not come back from. Not stored: an entry
+    // read from linkstack.bin is for Back alone. While there is one the reader is on a detour (onDetour()).
+    bool openDetour = false;
   };
 
   static constexpr int kMaxDepth = 3;
@@ -45,33 +48,30 @@ struct EpubLinkBackStack {
   static constexpr uint32_t kNoOffset = UINT32_MAX;
   static constexpr size_t kMaxSize = 2 + kMaxDepth * kEntrySize;
 
-  // `sessionDepth` counts the entries on top of the stack that were pushed in this reader session;
-  // the ones below them were loaded from linkstack.bin, so it starts at 0 whatever was loaded. It
-  // is what "the reader is on a detour right now" means to anything that is not Back -- the KOSync
-  // push on sleep is skipped while it is non-zero -- and keeps that meaning exactly what it was
-  // before the stack outlived the session: a link followed and not yet returned from, this session.
-  // Only entries are persisted, never this count.
+  // Whether a link followed (or a search begun) in this session has not been returned from: what "the reader is on a
+  // detour right now" means to anything that is not Back. The KOSync push on sleep is skipped meanwhile. A stack loaded
+  // from linkstack.bin does not count, or every sleep until the reader pressed Back would skip it.
+  static bool onDetour(const Entry (&stack)[kMaxDepth], const int depth) {
+    for (int i = 0; i < depth; i++) {
+      if (stack[i].openDetour) return true;
+    }
+    return false;
+  }
 
   // A full stack drops its OLDEST entry, so Back from the newest jump always returns to where that
   // jump was made. Refusing the push instead -- what the reader used to do -- sent Back from a
   // fourth jump to the origin of the third, skipping the page the reader had just left.
-  static void push(Entry (&stack)[kMaxDepth], int& depth, int& sessionDepth, const Entry& origin) {
+  static void push(Entry (&stack)[kMaxDepth], int& depth, const Entry& origin) {
     if (depth >= kMaxDepth) {
       for (int i = 1; i < kMaxDepth; i++) stack[i - 1] = stack[i];
       depth = kMaxDepth - 1;
     }
     stack[depth++] = origin;
-    // Session entries are always the newest, so the oldest one dropped above is a loaded one for
-    // as long as any are left; once all are from this session the count simply stays at the depth.
-    if (sessionDepth < depth) sessionDepth++;
   }
 
-  // Removes the newest entry, which is a session one whenever any are left. The caller reads it at
-  // stack[depth] afterwards.
-  static void pop(int& depth, int& sessionDepth) {
-    if (depth <= 0) return;
-    depth--;
-    if (sessionDepth > 0) sessionDepth--;
+  // Removes the newest entry. The caller reads it at stack[depth] afterwards.
+  static void pop(int& depth) {
+    if (depth > 0) depth--;
   }
 
   // A link that lands back where an earlier one was followed from -- a note's "Return", a backlink

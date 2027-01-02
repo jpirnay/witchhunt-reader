@@ -268,10 +268,9 @@ takes no lock of its own but relies on its caller's. The sleep push needs none o
 `ActivityManager` runs `onExit()` under the render lock.
 
 **Links.** The sleep push is skipped while a link followed in this session has not been returned
-from (`sessionLinkDepth_`, kept by `EpubLinkBackStack::push` and `pop`); the position stays pending
-for the next push. It does not read the Back stack's depth (`footnoteDepth`): that stack persists in
-`linkstack.bin` and is reloaded on open, but the session count starts at 0 whatever was loaded, so
-a reopened book still pushes on sleep.
+from (`EpubLinkBackStack::onDetour`); the position stays pending for the next push. It does not read
+the Back stack's depth (`footnoteDepth`): that stack persists in `linkstack.bin` and is reloaded on
+open, but an entry from the file is no open detour, so a reopened book still pushes on sleep.
 
 **A place that is not laid out yet.** After a jump to a contents entry or a link's target the page is known only once
 the build of the chapter has come to it. Until then `EpubReaderActivity::placeForSync()` answers none and nothing is

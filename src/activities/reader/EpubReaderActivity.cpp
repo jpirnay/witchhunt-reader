@@ -9772,7 +9772,8 @@ bool EpubReaderActivity::pushLinkOrigin() {
     saved.visibleOffset = place->offset;
     saved.picture = place->picture;
   }
-  EpubLinkBackStack::push(savedPositions, footnoteDepth, sessionLinkDepth_, saved);
+  saved.openDetour = true;
+  EpubLinkBackStack::push(savedPositions, footnoteDepth, saved);
   noteLinkBackStackChanged();
   LOG_DBG("ERS", "Saved position [%d]: spine %d, page %d, paragraph %d", footnoteDepth, saved.spineIndex,
           saved.pageNumber, saved.hasParagraph ? saved.paragraphIndex : -1);
@@ -9781,7 +9782,7 @@ bool EpubReaderActivity::pushLinkOrigin() {
 
 // Following a note's "Return" link pushed the note as one more Back entry, so Back from the reader's
 // own page went to the note again, and the KOSync push on sleep kept waiting for a return that had
-// happened (sessionLinkDepth_ stayed above 0). Now a link that lands where an earlier one was
+// happened (EpubLinkBackStack::onDetour). Now a link that lands where an earlier one was
 // followed from unwinds the stack to below that entry, the same entries Back would have popped.
 // Checked where the page is known rather than when the link is tapped: a link into another spine
 // has no page until that spine's section is open.
@@ -9801,7 +9802,7 @@ void EpubReaderActivity::settleFollowedLink(const int page) {
   if (depth < 0) return;
   LOG_DBG("ERS", "Link returned to saved position [%d] (spine %d, page %d); Back stack %d -> %d", depth,
           currentSpineIndex, page, footnoteDepth, depth);
-  while (footnoteDepth > depth) EpubLinkBackStack::pop(footnoteDepth, sessionLinkDepth_);
+  while (footnoteDepth > depth) EpubLinkBackStack::pop(footnoteDepth);
   noteLinkBackStackChanged();
 }
 
@@ -9812,7 +9813,7 @@ void EpubReaderActivity::restoreSavedPosition() {
     // do: a heap-recovery reboot saves the stack from the render task (maybeRestartForFragmentedHeap),
     // and between the two it could write back the entry just popped.
     RenderLock lock(*this);
-    EpubLinkBackStack::pop(footnoteDepth, sessionLinkDepth_);
+    EpubLinkBackStack::pop(footnoteDepth);
     noteLinkBackStackChanged();
     const auto& pos = savedPositions[footnoteDepth];
     LOG_DBG("ERS", "Restoring position [%d]: spine %d, page %d, paragraph %d", footnoteDepth, pos.spineIndex,
@@ -9841,7 +9842,6 @@ void EpubReaderActivity::loadLinkBackStack() {
     Storage.remove(path.c_str());
     return;
   }
-  // sessionLinkDepth_ stays 0: none of these links was followed in this session.
   footnoteDepth = depth;
   linkStackOnDisk_ = true;
   LOG_DBG("ERS", "Loaded link stack, depth %d", depth);

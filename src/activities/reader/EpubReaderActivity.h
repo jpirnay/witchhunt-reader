@@ -866,10 +866,6 @@ class EpubReaderActivity final : public Activity {
   static constexpr int MAX_FOOTNOTE_DEPTH = EpubLinkBackStack::kMaxDepth;
   SavedPosition savedPositions[MAX_FOOTNOTE_DEPTH] = {};
   int footnoteDepth = 0;
-  // How many of those entries were pushed in this reader session (EpubLinkBackStack::push). A stack
-  // loaded from linkstack.bin leaves it at 0: Back uses footnoteDepth, but the KOSync push on sleep
-  // is skipped only for a link followed this session, as it was before the stack was persisted.
-  int sessionLinkDepth_ = 0;
   // True while linkstack.bin exists and holds exactly the stack above. The first push or pop after
   // that deletes the file, and the reader's exit writes the stack only while this is false -- so the
   // file is written when the stack changed, never per page turn, and never disagrees with memory.
